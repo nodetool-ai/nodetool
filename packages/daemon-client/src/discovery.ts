@@ -2,7 +2,7 @@
 // native/daemon/client/src/discovery.cpp.
 
 import { createConnection, type Socket } from "node:net";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
@@ -24,11 +24,14 @@ const DRAIN_WAIT_MS = 75_000;
 // The wait before the next connect when the daemon's listen backlog is full.
 const BACKLOG_WAIT_MS = 20;
 
-/** One established session. The socket is paused, and `decoder` holds the bytes read after welcome. */
+/** One established session. The socket is paused. */
 export interface Connected {
   socket: Socket;
   welcome: Welcome;
+  /** Set to the bounds after welcome. */
   decoder: FrameDecoder;
+  /** The bytes after welcome in the read that carried it, not decoded yet. */
+  rest: Uint8Array;
 }
 
 export interface DiscoveryInput {
@@ -97,15 +100,21 @@ async function pause(ms: number, signal: AbortSignal | undefined): Promise<void>
   }
 }
 
-// The first frame after hello, or an error. Leaves the socket paused.
-function readFirstFrame(socket: Socket, decoder: FrameDecoder, signal: AbortSignal | undefined): Promise<Frame[]> {
+interface FirstFrame {
+  frame: Frame;
+  rest: Uint8Array;
+}
+
+// The first frame after hello and the bytes after it, or an error. The rest
+// is not decoded: after welcome it has other bounds (4.2). Leaves the socket paused.
+function readFirstFrame(socket: Socket, decoder: FrameDecoder, signal: AbortSignal | undefined): Promise<FirstFrame> {
   return new Promise((resolvePromise, rejectPromise) => {
     const closedEarly = (): void =>
       done(new DaemonError(ClientErrorCode.offline, "the daemon closed the connection before welcome", undefined, true));
     const onAbort = (): void => done(stopped());
     const timer = setTimeout(closedEarly, HANDSHAKE_TIMEOUT_MS);
     signal?.addEventListener("abort", onAbort, { once: true });
-    function done(outcome: Frame[] | DaemonError): void {
+    function done(outcome: FirstFrame | DaemonError): void {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       socket.pause();
@@ -119,15 +128,15 @@ function readFirstFrame(socket: Socket, decoder: FrameDecoder, signal: AbortSign
       }
     }
     function onData(chunk: Buffer): void {
-      let frames: Frame[];
+      let read: { frames: Frame[]; rest: Uint8Array };
       try {
-        frames = decoder.feed(chunk);
+        read = decoder.feedFirst(chunk);
       } catch (error) {
         done(new DaemonError(ClientErrorCode.protocol, `bad frame before welcome: ${(error as Error).message}`));
         return;
       }
-      if (frames.length > 0) {
-        done(frames);
+      if (read.frames.length > 0) {
+        done({ frame: read.frames[0], rest: read.rest });
       }
     }
     socket.on("data", onData);
@@ -144,8 +153,7 @@ export async function handshake(endpoint: Endpoint, hello: Hello, signal?: Abort
     await checkSocketOwner(endpoint.socket);
     const decoder = new FrameDecoder(boundsBeforeWelcome());
     socket.write(encodeFrame({ type: FrameType.hello, header: helloHeader(hello), payload: new Uint8Array() }, boundsBeforeWelcome()));
-    const frames = await readFirstFrame(socket, decoder, signal);
-    const first = frames[0];
+    const { frame: first, rest } = await readFirstFrame(socket, decoder, signal);
     if (first.type === FrameType.goodbye) {
       let goodbye;
       try {
@@ -155,7 +163,7 @@ export async function handshake(endpoint: Endpoint, hello: Hello, signal?: Abort
       }
       throw goodbyeError(goodbye.error, goodbye.reason);
     }
-    if (first.type !== FrameType.welcome || frames.length !== 1) {
+    if (first.type !== FrameType.welcome) {
       throw new DaemonError(ClientErrorCode.protocol, "the daemon did not answer hello with welcome");
     }
     let welcome: Welcome;
@@ -163,6 +171,16 @@ export async function handshake(endpoint: Endpoint, hello: Hello, signal?: Abort
       welcome = parseWelcome(first.header);
     } catch (error) {
       throw new DaemonError(ClientErrorCode.protocol, `bad welcome: ${(error as Error).message}`);
+    }
+    if (welcome.protocol < hello.protocol.min || welcome.protocol > hello.protocol.max) {
+      throw new DaemonError(
+        ClientErrorCode.protocol,
+        `the daemon chose wire version ${welcome.protocol}, outside ${hello.protocol.min} to ${hello.protocol.max}`
+      );
+    }
+    // A relative path would resolve against the working folder of this process.
+    if (!isAbsolute(welcome.database) || !isAbsolute(welcome.dataDir)) {
+      throw new DaemonError(ClientErrorCode.protocol, "the welcome names a relative database or data folder");
     }
     // The client closes on a welcome that names other paths or breaks the limit rule (4.3, 4.7).
     if (!(await namesDatabase(endpoint, welcome.database)) || !(await namesDatabase(endpoint, join(welcome.dataDir, endpoint.fileName)))) {
@@ -175,7 +193,7 @@ export async function handshake(endpoint: Endpoint, hello: Hello, signal?: Abort
       throw new DaemonError(ClientErrorCode.protocol, `the daemon sent bad limits: ${problem}`);
     }
     decoder.setBounds(boundsAfterWelcome(welcome.limits.maxPayloadBytes));
-    return { socket, welcome, decoder };
+    return { socket, welcome, decoder, rest };
   } catch (error) {
     socket.destroy();
     throw error;
@@ -205,7 +223,7 @@ function text(result: Record<string, unknown>, key: string): string {
  */
 export async function discover(input: DiscoveryInput): Promise<Connected> {
   const signal = input.signal;
-  const deadline = performance.now() + input.startTimeoutMs;
+  let deadline = performance.now() + input.startTimeoutMs;
   let launches = 0;
   let lastWinner = "";
   let last = new DaemonError(ClientErrorCode.noDaemon, `no NodeTool daemon serves ${input.endpoint.database}`, undefined, true);
@@ -286,10 +304,12 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
       }
       // The holder runs its exit and still holds the lock. This launch counts
       // toward neither limit, and no daemon starts until the holder is gone:
-      // its record changes or its process has ended.
+      // its record changes or its process has ended. The wait moves the
+      // start deadline by its length.
       launches -= 1;
       const holderId = text(result, "instanceId");
-      const until = performance.now() + DRAIN_WAIT_MS;
+      const drainStart = performance.now();
+      const until = drainStart + DRAIN_WAIT_MS;
       while (performance.now() < until) {
         const holder = await readLockHolder(input.endpoint.dbDir);
         if (holder.pid <= 0 || holder.instanceId !== holderId || processGone(holder.pid)) {
@@ -297,6 +317,7 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
         }
         await pause(200, signal);
       }
+      deadline += performance.now() - drainStart;
       continue;
     }
     if (kind === "other_database") {

@@ -91,7 +91,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * The compact JSON text of a header. Refuses a value that is not an object
  * and text that is not valid Unicode: JSON.stringify writes a lone surrogate
  * as an escape that the daemon's parser refuses, which would close the
- * connection. The C++ encoder refuses invalid UTF-8 for the same reason.
+ * connection. The C++ encoder refuses invalid UTF-8 for the same reason. A
+ * toJSON method can turn an object into a string or an array, so the check
+ * also reads the text.
  */
 export function headerText(header: unknown): string {
   if (!isPlainObject(header)) {
@@ -113,6 +115,9 @@ export function headerText(header: unknown): string {
   }
   if (text === undefined) {
     throw new FrameError("header_not_json", "frame header is not JSON");
+  }
+  if (!text.startsWith("{")) {
+    throw new FrameError("header_not_object", "frame header is not a JSON object");
   }
   return text;
 }
@@ -206,13 +211,27 @@ export class FrameDecoder {
 
   /** Every frame that `chunk` completes. Throws a FrameError on a violation. */
   feed(chunk: Uint8Array): Frame[] {
+    return this.consume(chunk, false).frames;
+  }
+
+  /**
+   * Stops at the end of the first frame that `chunk` completes and returns
+   * the bytes after it, so the caller can set other bounds before it feeds
+   * them: welcome changes the bound (4.2).
+   */
+  feedFirst(chunk: Uint8Array): { frames: Frame[]; rest: Uint8Array } {
+    const { frames, at } = this.consume(chunk, true);
+    return { frames, rest: chunk.subarray(at) };
+  }
+
+  private consume(chunk: Uint8Array, firstOnly: boolean): { frames: Frame[]; at: number } {
     if (this.error) {
       throw this.error;
     }
     const frames: Frame[] = [];
     let at = 0;
     try {
-      while (at < chunk.length) {
+      while (at < chunk.length && !(firstOnly && frames.length > 0)) {
         if (this.body === null) {
           const take = Math.min(PREFIX_BYTES - this.prefixLen, chunk.length - at);
           this.prefix.set(chunk.subarray(at, at + take), this.prefixLen);
@@ -247,7 +266,7 @@ export class FrameDecoder {
       }
       this.fail(error);
     }
-    return frames;
+    return { frames, at };
   }
 
   /** The peer closed the stream. Throws `truncated` when a partial frame is buffered. */

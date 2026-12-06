@@ -99,13 +99,20 @@ function swapCase(text: string): string {
 /**
  * Fold on macOS when the volume ignores case, exact on Linux. Node has no
  * pathconf(_PC_CASE_SENSITIVE), so the probe looks up the folder under its
- * name with the case swapped and compares the identities.
+ * name with the case swapped and compares the identities. When the probe
+ * would read another volume, the rule is exact: it never takes another file
+ * for the database. `platform` and `lookup` are for tests.
  */
-export async function caseRuleFor(dir: string, identity: FolderIdentity): Promise<CaseRule> {
-  if (process.platform === "win32") {
+export async function caseRuleFor(
+  dir: string,
+  identity: FolderIdentity,
+  platform: NodeJS.Platform = process.platform,
+  lookup: (path: string) => Promise<FolderIdentity | null> = folderIdentity
+): Promise<CaseRule> {
+  if (platform === "win32") {
     return "fold";
   }
-  if (process.platform !== "darwin") {
+  if (platform !== "darwin") {
     return "exact";
   }
   const parts = dir.split(sep);
@@ -114,7 +121,13 @@ export async function caseRuleFor(dir: string, identity: FolderIdentity): Promis
     if (swapped === parts[i]) {
       continue;
     }
-    const probe = await folderIdentity([...parts.slice(0, i), swapped, ...parts.slice(i + 1)].join(sep));
+    // The lookup of parts[i] runs in its parent folder, so the probe shows the
+    // rule of the parent's volume. Above a mount point that is another volume.
+    const parent = await lookup(parts.slice(0, i).join(sep) || sep);
+    if (parent === null || parent.volume !== identity.volume) {
+      return "exact";
+    }
+    const probe = await lookup([...parts.slice(0, i), swapped, ...parts.slice(i + 1)].join(sep));
     return probe !== null && sameIdentity(probe, identity) ? "fold" : "exact";
   }
   // No letter in the path to probe. The default macOS volume ignores case.
@@ -133,7 +146,11 @@ export function sameFileName(a: string, b: string, rule: CaseRule): boolean {
 export async function endpointFor(dataDir: string, fileName = DATABASE_FILE_NAME): Promise<Endpoint> {
   const runtime = runtimeDir();
   const absolute = resolve(dataDir);
-  await mkdir(absolute, { recursive: true });
+  try {
+    await mkdir(absolute, { recursive: true });
+  } catch (error) {
+    throw new DaemonError(ClientErrorCode.validation, `the data folder ${absolute} cannot be created: ${(error as Error).message}`);
+  }
   const identity = await folderIdentity(absolute);
   if (identity === null) {
     throw new DaemonError(ClientErrorCode.validation, `${absolute} is not a directory`);

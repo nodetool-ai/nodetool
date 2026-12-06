@@ -9,10 +9,21 @@ import type { Socket } from "node:net";
 import { discover, type Connected, type DiscoveryInput } from "./discovery.js";
 import { endpointFor } from "./endpoint.js";
 import { ClientErrorCode, DaemonError } from "./errors.js";
-import { boundsAfterWelcome, encodeFrame, encodeFrameParts, FrameDecoder, FrameType, headerText, isWellFormed, type Frame } from "./frame.js";
+import {
+  boundsAfterWelcome,
+  boundsBeforeWelcome,
+  encodeFrame,
+  encodeFrameParts,
+  FrameDecoder,
+  FrameType,
+  headerText,
+  isWellFormed,
+  type Frame
+} from "./frame.js";
 import {
   cancelHeader,
   goodbyeHeader,
+  helloHeader,
   parseGoodbye,
   parseResponse,
   requestText,
@@ -104,6 +115,15 @@ function repeatOf(method: string): Repeat {
   return READ_METHODS.has(method) ? "read" : "write";
 }
 
+// The first `want` entry that the welcome does not list.
+function missingCapability(welcome: Welcome, want: readonly string[]): string | undefined {
+  return want.find((capability) => !welcome.capabilities.includes(capability));
+}
+
+function lacks(capability: string): DaemonError {
+  return new DaemonError(ClientErrorCode.missingCapability, `this daemon lacks ${capability}`, { capability });
+}
+
 interface Pending {
   localId: number;
   method: string;
@@ -143,7 +163,8 @@ export class DaemonClient {
   private openBytes = 0;
   private closed = false;
   private closePromise: Promise<void> | null = null;
-  private reconnecting = false;
+  // A discovery runs. The timer below is the backoff wait before the next one.
+  private discovering = false;
   private reconnectTimer: NodeJS.Timeout | undefined;
   // Aborted by close(): stops a discovery that runs, so no daemon starts after close().
   private readonly stop = new AbortController();
@@ -183,6 +204,11 @@ export class DaemonClient {
       app: { kind: "trusted", name: options.identity.name },
       want
     };
+    try {
+      encodeFrame({ type: FrameType.hello, header: helloHeader(hello), payload: new Uint8Array() }, boundsBeforeWelcome());
+    } catch (error) {
+      throw new DaemonError(ClientErrorCode.validation, `the identity does not fit a hello frame: ${(error as Error).message}`);
+    }
     const input: DiscoveryInput = {
       endpoint,
       hello,
@@ -196,10 +222,10 @@ export class DaemonClient {
     }
     const session = await discover(input);
     // The daemon refuses a missing capability at hello. This check also holds for a daemon that does not.
-    const missing = want.find((capability) => !session.welcome.capabilities.includes(capability));
+    const missing = missingCapability(session.welcome, want);
     if (missing !== undefined) {
       session.socket.destroy();
-      throw new DaemonError(ClientErrorCode.missingCapability, `this daemon lacks ${missing}`, { capability: missing });
+      throw lacks(missing);
     }
     return new DaemonClient(input, session);
   }
@@ -219,7 +245,9 @@ export class DaemonClient {
    * carries the daemon's code and `data` as `details`. After a lost
    * connection the client reconnects and sends reads and documents.save
    * again, and assets.import once more with the same handle. Any other write
-   * rejects with `offline` and `{subject: "outcome_unknown"}` (4.10). An
+   * rejects with `offline` and `{subject: "outcome_unknown"}` (4.10). After
+   * a protocol violation of the daemon, a sent request rejects with
+   * `protocol` and is not sent again (4.2). An
    * aborted signal rejects with `cancelled` and sends `cancel`: a request
    * that already runs still completes in the daemon. The client copies
    * `payload` at the call, so the caller can reuse its buffer.
@@ -340,14 +368,31 @@ export class DaemonClient {
 
   private adopt(session: Connected): void {
     const socket = session.socket;
+    const decoder = session.decoder;
     this.socket = socket;
-    this.decoder = session.decoder;
+    this.decoder = decoder;
     this.welcomeValue = session.welcome;
     this.capabilitySet = new Set(session.welcome.capabilities);
     this.nextWireId = 1;
     socket.on("data", (chunk: Buffer) => this.onData(socket, chunk));
-    socket.on("close", () => this.lost(socket, "end of stream"));
+    socket.on("close", () => {
+      // EOF inside a frame is a transport violation (4.2), not a loss.
+      try {
+        decoder.finish();
+      } catch (error) {
+        this.lost(socket, `the daemon ended the stream inside a frame: ${(error as Error).message}`, true);
+        return;
+      }
+      this.lost(socket, "end of stream");
+    });
     socket.on("error", () => undefined);
+    // A goodbye can arrive in the read that carried welcome.
+    if (session.rest.length > 0) {
+      this.onData(socket, session.rest);
+      if (socket !== this.socket) {
+        return;
+      }
+    }
     socket.resume();
     if (socket.destroyed) {
       this.lost(socket, "end of stream");
@@ -356,7 +401,7 @@ export class DaemonClient {
     this.pump();
   }
 
-  private onData(socket: Socket, chunk: Buffer): void {
+  private onData(socket: Socket, chunk: Uint8Array): void {
     if (socket !== this.socket) {
       return;
     }
@@ -364,7 +409,7 @@ export class DaemonClient {
     try {
       frames = this.decoder.feed(chunk);
     } catch (error) {
-      this.lost(socket, `bad frame from the daemon: ${(error as Error).message}`);
+      this.lost(socket, `bad frame from the daemon: ${(error as Error).message}`, true);
       return;
     }
     for (const frame of frames) {
@@ -372,7 +417,7 @@ export class DaemonClient {
         return;
       }
       if (frame.type === FrameType.response) {
-        this.onResponse(frame);
+        this.onResponse(socket, frame);
       } else if (frame.type === FrameType.goodbye) {
         let why = "goodbye";
         try {
@@ -390,11 +435,13 @@ export class DaemonClient {
     }
   }
 
-  private onResponse(frame: Frame): void {
+  private onResponse(socket: Socket, frame: Frame): void {
     let response;
     try {
       response = parseResponse(frame.header);
-    } catch {
+    } catch (error) {
+      // The id of a bad response cannot be trusted, and it would hold its credit for ever.
+      this.lost(socket, `bad response from the daemon: ${(error as Error).message}`, true);
       return;
     }
     const opened = this.open.get(response.id);
@@ -428,7 +475,10 @@ export class DaemonClient {
   }
 
   // The connection is gone: sort the in-flight requests by the classes of 4.10.
-  private lost(socket: Socket, reason: string): void {
+  // After a violation of the daemon (4.2) no in-flight request is sent again:
+  // the client cannot tell which one the bad frame answered, and a repeat
+  // could meet the same fault until its deadline. Each fails with `protocol`.
+  private lost(socket: Socket, reason: string, violation = false): void {
     if (socket !== this.socket) {
       return;
     }
@@ -439,23 +489,26 @@ export class DaemonClient {
       if (entry === undefined) {
         continue;
       }
-      if (!entry.finished && (entry.repeat === "read" || entry.repeat === "save")) {
+      if (!violation && !entry.finished && (entry.repeat === "read" || entry.repeat === "save")) {
         entry.wireId = 0;
         continue;
       }
       // An import is sent again once, with the same handle: the daemon tells a repeat by the staged asset id.
-      if (!entry.finished && entry.repeat === "import" && !entry.resent) {
+      if (!violation && !entry.finished && entry.repeat === "import" && !entry.resent) {
         entry.resent = true;
         entry.wireId = 0;
         continue;
       }
       this.pending.delete(opened.localId);
-      if (!entry.finished) {
-        this.settle(
-          entry,
-          new DaemonError(ClientErrorCode.offline, `the connection to the NodeTool daemon was lost: ${reason}`, { subject: "outcome_unknown" })
-        );
+      if (entry.finished) {
+        continue;
       }
+      this.settle(
+        entry,
+        violation
+          ? new DaemonError(ClientErrorCode.protocol, `the NodeTool daemon broke the wire protocol: ${reason}`)
+          : new DaemonError(ClientErrorCode.offline, `the connection to the NodeTool daemon was lost: ${reason}`, { subject: "outcome_unknown" })
+      );
     }
     this.open.clear();
     this.openBytes = 0;
@@ -464,34 +517,39 @@ export class DaemonClient {
     }
   }
 
+  // A call that finds no connection asks with delay 0. It cuts a backoff wait
+  // when it is the only waiting call: the calls that met the failures have ended.
   private scheduleReconnect(delayMs: number): void {
-    if (this.reconnecting || this.closed || this.socket !== null) {
+    if (this.closed || this.socket !== null || this.discovering) {
       return;
     }
-    this.reconnecting = true;
-    this.reconnectTimer = setTimeout(() => void this.reconnect(), delayMs);
+    if (this.reconnectTimer !== undefined) {
+      if (delayMs > 0 || this.pending.size > 1) {
+        return;
+      }
+      clearTimeout(this.reconnectTimer);
+      this.backoffMs = BACKOFF_MIN_MS;
+    }
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      void this.reconnect();
+    }, delayMs);
   }
 
   private async reconnect(): Promise<void> {
     if (this.closed || this.pending.size === 0) {
-      this.reconnecting = false;
       return;
     }
+    this.discovering = true;
+    let session: Connected;
     try {
-      const session = await discover({
+      session = await discover({
         ...this.input,
         start: this.input.start && performance.now() >= this.upgradeUntil,
         signal: this.stop.signal
       });
-      this.reconnecting = false;
-      if (this.closed) {
-        session.socket.destroy();
-        return;
-      }
-      this.backoffMs = BACKOFF_MIN_MS;
-      this.adopt(session);
     } catch (error) {
-      this.reconnecting = false;
+      this.discovering = false;
       if (this.closed) {
         return;
       }
@@ -500,17 +558,40 @@ export class DaemonClient {
       // use: every waiting call gets that answer. With no daemon yet, the
       // calls keep their deadlines and the client tries again.
       if (!failure.retryable) {
-        for (const entry of this.pending.values()) {
-          if (!entry.finished) {
-            this.settle(entry, failure);
-          }
-        }
-        this.pending.clear();
+        this.failWaiting(failure);
+        return;
+      }
+      if (this.pending.size === 0) {
+        this.backoffMs = BACKOFF_MIN_MS;
         return;
       }
       this.backoffMs = Math.min(this.backoffMs * 2, BACKOFF_MAX_MS);
       this.scheduleReconnect(this.backoffMs);
+      return;
     }
+    this.discovering = false;
+    if (this.closed) {
+      session.socket.destroy();
+      return;
+    }
+    // A replacement daemon must serve what connect() required.
+    const missing = missingCapability(session.welcome, this.input.hello.want);
+    if (missing !== undefined) {
+      session.socket.destroy();
+      this.failWaiting(lacks(missing));
+      return;
+    }
+    this.backoffMs = BACKOFF_MIN_MS;
+    this.adopt(session);
+  }
+
+  private failWaiting(error: DaemonError): void {
+    for (const entry of this.pending.values()) {
+      if (!entry.finished) {
+        this.settle(entry, error);
+      }
+    }
+    this.pending.clear();
   }
 
   // ---- requests -----------------------------------------------------------
@@ -532,6 +613,17 @@ export class DaemonClient {
       }
       if (best === undefined || this.open.size >= limits.maxRequests) {
         return;
+      }
+      // A request can wait through a reconnect to a daemon with a smaller limit.
+      if (best.payload.length > limits.maxPayloadBytes) {
+        this.pending.delete(best.localId);
+        this.settle(
+          best,
+          new DaemonError(ClientErrorCode.tooLarge, `the payload is above the daemon's limit of ${limits.maxPayloadBytes} bytes`, {
+            limit: limits.maxPayloadBytes
+          })
+        );
+        continue;
       }
       if (this.open.size > 0 && this.openBytes + best.payload.length > limits.maxInboundBytes) {
         return;
@@ -559,18 +651,23 @@ export class DaemonClient {
   }
 
   // A deadline or an abort: the caller gets `error` now. A sent request keeps
-  // its id, and its credit, until the response arrives (4.7).
+  // its id, and its credit, until the response arrives (4.7). A request that
+  // was not sent can have held back the requests behind it.
   private end(localId: number, error: DaemonError): void {
     const entry = this.pending.get(localId);
     if (entry === undefined || entry.finished) {
       return;
     }
-    if (entry.wireId === 0) {
+    const sent = entry.wireId !== 0;
+    if (!sent) {
       this.pending.delete(localId);
     } else if (this.socket !== null) {
       this.socket.write(encodeFrame({ type: FrameType.cancel, header: cancelHeader(entry.wireId), payload: new Uint8Array() }, boundsAfterWelcome()));
     }
     this.settle(entry, error);
+    if (!sent) {
+      this.pump();
+    }
   }
 
   private settle(entry: Pending, outcome: CallResult | DaemonError): void {

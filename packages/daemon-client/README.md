@@ -38,7 +38,9 @@ await client.close();
   as descriptor 3. On macOS it gets no other descriptor. On Linux it also gets
   each descriptor that the Node process inherited without `FD_CLOEXEC`.
 - `connect` rejects with `missing_capability` before any request when a
-  `want` entry is not in the daemon's capabilities.
+  `want` entry is not in the daemon's capabilities. A daemon that replaces it
+  after a reconnect must also list every `want` entry. Otherwise each waiting
+  call rejects with `missing_capability`.
 - `call` waits for request and byte credit from `welcome.limits`.
   - The deadline is 30 s, and 60 s for `documents.save` and `assets.import`.
     A `timeoutMs` of 0 or less means the default.
@@ -50,6 +52,12 @@ await client.close();
   - It sends `assets.import` again once.
   - Other writes, also `rows.put`, `rows.patch` and `rows.batch`, reject with
     `offline` and `details.subject: "outcome_unknown"`.
+  - A waiting payload above the limit of the new daemon rejects with
+    `too_large`.
+- A bad frame, a bad response header or an end of stream inside a frame from
+  the daemon ends the connection. Each request that was sent rejects with
+  `protocol` and is not sent again. The waiting requests go out on the next
+  connection.
 - `close` stops a reconnect that runs, so no daemon starts after it.
 - Windows has no transport yet. `connect` rejects with `unsupported`.
 
@@ -68,6 +76,7 @@ such as `conflict` or `not_found`, or a client code from `ClientErrorCode`.
 | `endpoint_dir` | Another user could replace the runtime folder or the endpoint folder. |
 | `offline` | The connection was lost while the request was open. |
 | `timeout`, `cancelled` | The deadline passed or the caller aborted. |
+| `protocol` | The daemon broke the wire protocol. |
 | `too_large`, `validation` | The client refused the request before it sent it. |
 
 ## Tests

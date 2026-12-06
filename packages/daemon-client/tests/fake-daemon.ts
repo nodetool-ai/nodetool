@@ -33,6 +33,10 @@ export interface FakeOptions {
   welcome?: Record<string, unknown>;
   /** A goodbye header that answers hello in place of welcome. */
   goodbye?: Record<string, unknown>;
+  /** Frames sent in one write with the welcome of the first connection. */
+  welcomeTail?: { type: FrameType; header: Record<string, unknown> }[];
+  /** Serve this data folder, so a second fake can take over the endpoint of the first. */
+  dataDir?: string;
   /** Default: answer `{echo: method}` with the request payload. */
   onRequest?: (request: FakeRequest, connection: FakeConnection) => void;
 }
@@ -43,6 +47,8 @@ export interface FakeDaemon {
   connections: FakeConnection[];
   /** Every frame the clients sent after hello, in arrival order. */
   frames: () => Frame[];
+  /** Ends every connection and stops listening. Keeps the data folder. */
+  stop(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -59,7 +65,7 @@ export async function makeDataDir(prefix: string): Promise<string> {
 }
 
 export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDaemon> {
-  const dataDir = await makeDataDir("daemon-client-fake");
+  const dataDir = options.dataDir ?? (await makeDataDir("daemon-client-fake"));
   const endpoint = await endpointFor(dataDir);
   await mkdir(endpoint.socketDir, { recursive: true, mode: 0o700 });
   await unlink(endpoint.socket).catch(() => undefined);
@@ -69,9 +75,11 @@ export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDa
   const server: Server = createServer((socket) => {
     const decoder = new FrameDecoder();
     let welcomed = false;
-    const write = (type: FrameType, header: Record<string, unknown>, payload: Uint8Array = new Uint8Array()): void => {
+    const encode = (type: FrameType, header: Record<string, unknown>, payload: Uint8Array = new Uint8Array()): Buffer =>
+      encodeFrame({ type, header, payload }, boundsAfterWelcome(limits.maxPayloadBytes));
+    const write = (type: FrameType, header: Record<string, unknown>, payload?: Uint8Array): void => {
       if (!socket.destroyed) {
-        socket.write(encodeFrame({ type, header, payload }, boundsAfterWelcome(limits.maxPayloadBytes)));
+        socket.write(encode(type, header, payload));
       }
     };
     const connection: FakeConnection = {
@@ -101,7 +109,7 @@ export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDa
             return;
           }
           decoder.setBounds(boundsAfterWelcome(limits.maxPayloadBytes));
-          write(FrameType.welcome, {
+          const welcome = encode(FrameType.welcome, {
             protocol: 1,
             daemon: { version: "0.9.0", pid: process.pid, instanceId: "c0ffee00c0ffee00c0ffee00c0ffee00" },
             database: endpoint.database,
@@ -114,6 +122,8 @@ export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDa
             idleTimeoutMs: 30000,
             ...options.welcome
           });
+          const tail = connections.length === 1 ? (options.welcomeTail ?? []) : [];
+          socket.write(Buffer.concat([welcome, ...tail.map((frame) => encode(frame.type, frame.header))]));
           continue;
         }
         connection.frames.push(frame);
@@ -145,12 +155,15 @@ export async function startFakeDaemon(options: FakeOptions = {}): Promise<FakeDa
     endpoint,
     connections,
     frames: () => connections.flatMap((c) => c.frames),
-    async close(): Promise<void> {
+    async stop(): Promise<void> {
       for (const connection of connections) {
         connection.socket.destroy();
       }
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await unlink(endpoint.socket).catch(() => undefined);
+    },
+    async close(): Promise<void> {
+      await this.stop();
       await rm(dataDir, { recursive: true, force: true });
     }
   };

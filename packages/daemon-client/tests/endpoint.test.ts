@@ -6,7 +6,17 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DaemonError } from "../src/errors.js";
-import { checkEndpointDir, endpointFor, endpointKey, namesDatabase, runtimeDir, sameFileName, socketPath } from "../src/endpoint.js";
+import {
+  caseRuleFor,
+  checkEndpointDir,
+  endpointFor,
+  endpointKey,
+  namesDatabase,
+  runtimeDir,
+  sameFileName,
+  socketPath,
+  type FolderIdentity
+} from "../src/endpoint.js";
 
 const made: string[] = [];
 
@@ -94,5 +104,31 @@ describe("endpoint", () => {
     expect(await refusal(inShared)).toMatch(/writable by other users/);
     await symlink(join(base, "good"), join(base, "link"));
     expect(await refusal(join(base, "link", "nodetool-daemon"))).toMatch(/symlink/);
+  });
+
+  // A case-sensitive volume mounted under the case-insensitive /Volumes. The
+  // lookup of "cs" in /Volumes ignores case and reaches the mount, so a probe
+  // across the mount point would report the rule of /Volumes.
+  it("does not probe the case rule across a mount point", async () => {
+    const folders: Record<string, FolderIdentity> = {
+      "/": { volume: 1n, file: 2n },
+      "/Volumes": { volume: 1n, file: 3n },
+      "/Volumes/CS": { volume: 2n, file: 2n },
+      "/Volumes/cs": { volume: 2n, file: 2n },
+      "/Volumes/CS/2024": { volume: 2n, file: 9n },
+      "/Volumes/cs/2024": { volume: 2n, file: 9n }
+    };
+    const lookup = async (path: string): Promise<FolderIdentity | null> => folders[path] ?? null;
+    expect(await caseRuleFor("/Volumes/CS/2024", { volume: 2n, file: 9n }, "darwin", lookup)).toBe("exact");
+    // The data folder is the mount point itself.
+    expect(await caseRuleFor("/Volumes/cs", { volume: 2n, file: 2n }, "darwin", lookup)).toBe("exact");
+    // On one volume the probe still decides.
+    const flat: Record<string, FolderIdentity> = {
+      "/": { volume: 1n, file: 2n },
+      "/Users": { volume: 1n, file: 4n },
+      "/Users/me": { volume: 1n, file: 5n },
+      "/Users/ME": { volume: 1n, file: 5n }
+    };
+    expect(await caseRuleFor("/Users/me", { volume: 1n, file: 5n }, "darwin", async (path) => flat[path] ?? null)).toBe("fold");
   });
 });
