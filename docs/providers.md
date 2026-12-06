@@ -347,7 +347,7 @@ ToAPIs (toapis.com) is an independent gateway for third-party image and video mo
 
 ### Kling AI
 
-The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video, and images cover Kling Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
+The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video. Kling 4.0, 4.0 Flash, 3.0 Omni, and O1 also run reference-to-video through Kling's omni endpoint, with up to 10 reference images on 4.0 and 4.0 Flash and 7 on 3.0 Omni and O1, cited in the prompt as `@image_1`, `@image_2`. Kling reads reference videos only from a public URL and offers no upload, so reference videos and Motion Control are not supported. Images cover Kling Image 4.0 (up to 8K, 10 references), Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
 
 ### Black Forest Labs
 

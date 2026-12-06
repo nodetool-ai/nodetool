@@ -69,6 +69,7 @@ describe("referenceMarkerStyle", () => {
   it("picks the marker style per provider and model", () => {
     expect(referenceMarkerStyle("dreamina", "seedance-2.0")).toBe("bracket");
     expect(referenceMarkerStyle("kie", "kling-4.0/reference-to-video")).toBe("at_underscore");
+    expect(referenceMarkerStyle("kling", "kling-3.0-omni")).toBe("at_underscore");
     expect(referenceMarkerStyle("kie", "grok-imagine/image-to-video")).toBe("at");
     expect(referenceMarkerStyle("kie", "kling-3.0-omni/reference-to-video")).toBe("plain");
     expect(referenceMarkerStyle("kie", "happyhorse/reference-to-video")).toBe("character");

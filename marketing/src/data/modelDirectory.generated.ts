@@ -3958,7 +3958,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1073,
+    "total": 1074,
     "providers": [
       {
         "provider": "fal_ai",
@@ -7342,6 +7342,27 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "kling",
+        "models": [
+          {
+            "id": "kling-image-4.0",
+            "name": "Kling Image 4.0"
+          },
+          {
+            "id": "kling-image-o1",
+            "name": "Kling Image O1"
+          },
+          {
+            "id": "kling-v3",
+            "name": "Kling Image 3.0"
+          },
+          {
+            "id": "kling-v3-omni",
+            "name": "Kling Image 3.0 Omni"
+          }
+        ]
+      },
+      {
         "provider": "toapis",
         "models": [
           {
@@ -7393,23 +7414,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "gemini-nano-banana-2.1",
             "name": "Nano Banana 2.1"
-          }
-        ]
-      },
-      {
-        "provider": "kling",
-        "models": [
-          {
-            "id": "kling-image-o1",
-            "name": "Kling Image O1"
-          },
-          {
-            "id": "kling-v3",
-            "name": "Kling Image 3.0"
-          },
-          {
-            "id": "kling-v3-omni",
-            "name": "Kling Image 3.0 Omni"
           }
         ]
       },
