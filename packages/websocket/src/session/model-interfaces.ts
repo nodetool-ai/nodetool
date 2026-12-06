@@ -19,6 +19,7 @@ import { createFalGenerationLifecycleHooks } from "@nodetool-ai/execution";
 import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { getAssetAdapter, getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
+import { generationModelInterfaces } from "./generation-model-interfaces.js";
 
 /**
  * The server's persistence, as one object.
@@ -114,7 +115,10 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
     },
     // Documents, the entity library and the game templates: shared with the
     // CLI's local runs so a harness run writes the rows the server writes.
-    ...documentModelInterfaces()
+    ...documentModelInterfaces(),
+    // Durable generation records, assets from a file or a stream, the
+    // timeline save of a recovered take, and provider keys.
+    ...generationModelInterfaces()
   };
 }
 

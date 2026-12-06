@@ -41,6 +41,35 @@ export {
   type StorageListResult,
   type StorageStat
 } from "./context.js";
+// The durable generation, asset-source and timeline types of the store port.
+export type {
+  AssetFromFileParams,
+  AssetFromStreamParams,
+  AssetSourceParams,
+  ConditionalRowWrite,
+  ConditionalWrite,
+  DocumentChangeOp,
+  GenerationAcceptance,
+  GenerationAcceptInput,
+  GenerationAttachmentChange,
+  GenerationAttachmentRecord,
+  GenerationAttachmentStatus,
+  GenerationAttemptRecord,
+  GenerationAttemptTransition,
+  GenerationLeaseFence,
+  GenerationOutputRecord,
+  GenerationOutputState,
+  GenerationOutputStatus,
+  GenerationProviderStatus,
+  GenerationRecord,
+  GenerationSubmissionStatus,
+  GenerationTransition,
+  StagedAssetImport,
+  StagedAssetImportResult,
+  TimelineDocumentRevision,
+  TimelineSaveResult,
+  WriteRefusal
+} from "@nodetool-ai/runtime-core";
 
 // The run's workspace, as an interface over any storage backend. Importing
 // `storage-workspace.js` here also installs the factory ProcessingContext uses

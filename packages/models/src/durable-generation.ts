@@ -171,6 +171,7 @@ export interface GenerationOutputSaveState {
   error?: string | null;
   provider_ref?: string | null;
   raw_result?: Record<string, unknown> | null;
+  pending_import?: { handle: string; assetId: string } | null;
 }
 
 export interface GenerationAttachmentTransition {
