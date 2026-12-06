@@ -32,6 +32,7 @@ import type {
   MusicSourceParams,
   TextToMusicParams,
   OutpaintPadding,
+  ReferenceToVideoInputs,
   SegmentPoint
 } from "../providers/types.js";
 import {
@@ -341,13 +342,16 @@ export async function dispatchCapability(
     case "reference_to_video": {
       const images = coerceByteList(params.reference_images);
       const videos = coerceByteList(params.reference_videos);
+      const audios = coerceByteList(params.reference_audios);
       if (images.length === 0 && videos.length === 0) {
         throw new Error(
           "reference_to_video requires at least one reference image or video"
         );
       }
+      const references: ReferenceToVideoInputs = { images, videos };
+      if (audios.length > 0) references.audios = audios;
       return provider.referenceToVideo(
-        { images, videos },
+        references,
         {
           model: { id: req.model, name: req.model, provider: req.provider },
           prompt: isString(params.prompt) ? params.prompt : "",

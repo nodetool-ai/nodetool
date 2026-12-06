@@ -506,7 +506,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_video_from_references",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "b0bda6463e6f",
+    contract: "d82d1eb90f76",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",

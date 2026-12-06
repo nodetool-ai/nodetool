@@ -888,6 +888,7 @@ export class MinimaxProvider extends OpenAICompatProvider {
     if (images.length === 0 && videos.length === 0) throw new Error("reference_to_video requires at least one reference image or video");
     if (params.model.id !== "S2V-01") throw new Error(`MiniMax model ${params.model.id} does not support reference_to_video`);
     if (videos.length > 0) throw new Error(`MiniMax model ${params.model.id} does not support reference videos`);
+    if ((inputs.audios ?? []).some((b) => b.length > 0)) throw new Error(`MiniMax model ${params.model.id} does not support reference audio`);
     if (params.useReferenceVideoAudio === true) throw new Error(`MiniMax model ${params.model.id} does not support reference video audio`);
     if (images.length !== 1) throw new Error(`MiniMax model ${params.model.id} accepts exactly one reference image`);
     return this._generateVideo(params.model.id, {

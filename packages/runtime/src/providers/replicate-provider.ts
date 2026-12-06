@@ -1189,6 +1189,11 @@ export class ReplicateProvider extends BaseProvider {
     params: ReferenceToVideoParams
   ): Promise<Uint8Array> {
     const modelId = params.model.id;
+    // Only images and videos are attached below. Refuse audio rather than
+    // bill a clip that ignores it.
+    if ((inputs.audios ?? []).some((bytes) => bytes.length > 0)) {
+      throw new Error(`Replicate model ${modelId} does not support reference audio`);
+    }
     const model = (await this.getAvailableVideoModels()).find((item) => item.id === modelId);
     if (!model?.supportedTasks?.includes("reference_to_video")) {
       throw new Error(`Replicate model ${modelId} does not support reference_to_video`);

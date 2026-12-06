@@ -878,4 +878,14 @@ describe("FalProvider — music", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("refuses reference audio before upload instead of dropping it", async () => {
+    const upload = vi.fn();
+    const subscribe = vi.fn();
+    const p = createProvider();
+    (p as unknown as { _client: unknown })._client = { subscribe, storage: { upload } };
+    await expect(p.referenceToVideo({ images: [new Uint8Array([0x89, 0x50, 0x4e, 0x47])], videos: [], audios: [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])] }, { model: { id: "minimax/h3/reference-to-video", name: "h3", provider: "fal_ai" }, prompt: "x" })).rejects.toThrow("FAL model minimax/h3/reference-to-video does not support reference audio");
+    expect(upload).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
+  });
 });

@@ -1425,10 +1425,55 @@ describe("generate_video_from_references", () => {
     expect(params["duration_seconds"]).toBe(6);
   });
 
+  it("routes an audio reference into reference_audios", async () => {
+    const WAV = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45
+    ]);
+    const context = contextFor({ "hero.png": PNG, "take.wav": WAV });
+    await asTool(videoFromReferences).process(context, {
+      provider: "atlascloud",
+      model: "bytedance/seedance-2.0/reference-to-video",
+      reference_files: ["hero.png", "take.wav"],
+      prompt: "he says the line"
+    });
+    const params = sentParams(context);
+    expect(params["reference_images"]).toEqual([PNG]);
+    expect(params["reference_videos"]).toEqual([]);
+    expect(params["reference_audios"]).toEqual([WAV]);
+  });
+
+  it("refuses audio references without an image or video", async () => {
+    const context = contextFor({
+      "take.mp3": new Uint8Array([0x49, 0x44, 0x33, 4])
+    });
+    const result = (await asTool(videoFromReferences).process(context, {
+      provider: "atlascloud",
+      model: "bytedance/seedance-2.0/reference-to-video",
+      reference_files: ["take.mp3"]
+    })) as Record<string, unknown>;
+    expect(String(result["error"])).toContain("at least one image or video");
+    expect(context.runProviderPrediction).not.toHaveBeenCalled();
+  });
+
   it("classifies by content when the path carries no extension", () => {
     expect(classifyReferenceMedia("hero.png", PNG)).toBe("image");
     expect(classifyReferenceMedia("clip.mov", MP4)).toBe("video");
+    expect(classifyReferenceMedia("take.mp3", new Uint8Array([0x49, 0x44, 0x33, 4]))).toBe("audio");
+    expect(
+      classifyReferenceMedia(
+        "asset-without-extension",
+        new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])
+      )
+    ).toBe("audio");
     // No extension: the bytes decide.
+    const ftyp = (brand: string) =>
+      new Uint8Array([0, 0, 0, 24, ...Buffer.from(`ftyp${brand}`)]);
+    expect(classifyReferenceMedia("asset-m4a", ftyp("M4A "))).toBe("audio");
+    expect(classifyReferenceMedia("asset-mp4", ftyp("isom"))).toBe("video");
+    const oggPage = (packet: number[]) =>
+      new Uint8Array([...Buffer.from("OggS"), ...new Array(22).fill(0), 1, packet.length, ...packet]);
+    expect(classifyReferenceMedia("asset-ogg", oggPage([0x01, ...Buffer.from("vorbis")]))).toBe("audio");
+    expect(classifyReferenceMedia("asset-ogv", oggPage([0x80, ...Buffer.from("theora")]))).toBe("video");
     expect(classifyReferenceMedia("hero", PNG)).toBe("image");
     expect(classifyReferenceMedia("clip", MP4)).toBe("video");
     // Neither, so the call has to refuse rather than guess.
