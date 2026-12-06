@@ -1,7 +1,7 @@
 import { presetParameterKeys } from "./params.js";
 import type { Catalog } from "./catalog.js";
 import { modelFamily } from "./families.js";
-import type { Preset, PresetMode } from "./schema.js";
+import { isPlainFragment, type Preset, type PresetMode } from "./schema.js";
 import { MAX_PRESET_STACK, presetPairBlock } from "./stack.js";
 
 export interface CompileOptions {
@@ -70,13 +70,13 @@ export function compilePresetStack(
     clauses.push({
       id: preset.id,
       prompt:
-        typeof fragment === "string"
+        isPlainFragment(fragment)
           ? fragment
           : [fragment.prefix, fragment.replace, fragment.suffix]
               .filter(Boolean)
               .join(" ")
     });
-    if (typeof fragment === "string") {
+    if (isPlainFragment(fragment)) {
       prompt = [prompt, fragment].filter(Boolean).join(" ");
     } else {
       prompt = [fragment.prefix, fragment.replace ?? prompt, fragment.suffix].filter(Boolean).join(" ");
