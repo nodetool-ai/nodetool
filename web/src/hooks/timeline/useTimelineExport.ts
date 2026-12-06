@@ -173,6 +173,17 @@ export function useTimelineExport(): UseTimelineExportResult {
           return undefined;
         }
       };
+      // A set saved since its Blender bake makes the bake stale.
+      const model3dAssetRevision = async (
+        assetId: string
+      ): Promise<string | undefined> => {
+        try {
+          return (await getAsset(assetId)).updated_at ?? undefined;
+        } catch {
+          // An unreadable asset skips the revision check, as it does in preview.
+          return undefined;
+        }
+      };
 
       // Coalesce per-frame progress into React state: at most one update per
       // `PROGRESS_UPDATE_INTERVAL_MS`, plus every integer-percent change, plus
@@ -248,6 +259,7 @@ export function useTimelineExport(): UseTimelineExportResult {
             format: options?.format,
             alpha: options?.alpha,
             resolveUrl,
+            model3dAssetRevision,
             signal: controller.signal,
             onProgress: handleProgress
           });

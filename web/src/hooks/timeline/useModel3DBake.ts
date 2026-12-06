@@ -31,6 +31,7 @@ import { animationDurations, parseModel3D } from "@nodetool-ai/model3d";
 import { globalWebSocketManager } from "../../lib/websocket/GlobalWebSocketManager";
 import { runInlineGraphJob } from "../../lib/workflow/runInlineGraphJob";
 import { useAssetStore } from "../../stores/AssetStore";
+import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
 import { getAssetUrl } from "../../utils/assetHelpers";
 import { isObjectLike, isString } from "../../utils/typePredicates";
@@ -128,9 +129,16 @@ export function useModel3DBake(): UseModel3DBakeResult {
         // The animation lengths decide where a looped clip wraps and a held
         // one clamps, and only the glTF knows them.
         const asset = await getAsset(assetId);
+        // The set is saved in place, so its revision is what shows the bake
+        // was rendered from an older set.
+        const assetRevision = asset.updated_at ?? undefined;
         const url = getAssetUrl(asset);
         if (!url) throw new Error(`The glTF asset ${assetId} has no URL.`);
-        const response = await fetch(url, { signal: controller.signal });
+        // The set is saved in place under the same URL: never read a cached copy.
+        const response = await fetch(url, {
+          signal: controller.signal,
+          cache: "no-cache"
+        });
         if (!response.ok) {
           throw new Error(
             `Could not read the glTF asset (${response.status}).`
@@ -200,10 +208,18 @@ export function useModel3DBake(): UseModel3DBakeResult {
         const alpha = style.background.transparent;
         const extension = alpha ? "webm" : "mp4";
         const name = `${clip.name || "clip"}-bake.${extension}`;
+        // Stored in the project the set and the timeline belong to.
+        const projectId =
+          useWorkspaceTabsStore.getState().activeProjectId ?? undefined;
         const stored = await createAsset(
           new File([bytes], name, {
             type: alpha ? "video/webm" : "video/mp4"
-          })
+          }),
+          undefined,
+          undefined,
+          undefined,
+          "file",
+          projectId
         );
 
         const current = timeline.getState().clips.find((c) => c.id === clipId);
@@ -212,7 +228,11 @@ export function useModel3DBake(): UseModel3DBakeResult {
         timeline.getState().patchClip(clipId, {
           model3dStyle: {
             ...liveStyle,
-            bake: { assetId: stored.id, dependencyHash }
+            bake: {
+              assetId: stored.id,
+              dependencyHash,
+              ...(assetRevision !== undefined && { assetRevision })
+            }
           },
           versions: [
             ...(current?.versions ?? []),

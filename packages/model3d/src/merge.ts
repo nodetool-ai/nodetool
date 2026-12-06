@@ -296,7 +296,10 @@ export function mergeGltf(
       shift(sampler, "output", offsets.accessor);
     }
     for (const channel of Array.isArray(animation["channels"]) ? (animation["channels"] as Json[]) : []) {
-      if (isRecord(channel["target"])) shift(channel["target"], "node", offsets.node);
+      if (isRecord(channel["target"])) {
+        shift(channel["target"], "node", offsets.node);
+        shiftAnimationPointer(channel["target"], offsets);
+      }
     }
     return animation;
   });
@@ -342,6 +345,45 @@ export function mergeGltf(
     roots: sourceRoots(from).map((index) => index + offsets.node),
     animations: animations.length
   };
+}
+
+/** The JSON Pointer prefix of each array a `KHR_animation_pointer` can index. */
+const POINTER_ARRAYS: ReadonlyArray<[prefix: string, offset: keyof MergeOffsets]> = [
+  ["/nodes/", "node"],
+  ["/materials/", "material"],
+  ["/meshes/", "mesh"],
+  ["/cameras/", "camera"],
+  ["/textures/", "texture"],
+  [`/extensions/${LIGHTS_EXTENSION}/lights/`, "light"]
+];
+
+interface MergeOffsets {
+  node: number;
+  material: number;
+  mesh: number;
+  camera: number;
+  texture: number;
+  light: number;
+}
+
+/**
+ * Move a `KHR_animation_pointer` target such as `/nodes/0/translation` past
+ * the target's own entries, as `target.node` is moved. Without this the
+ * merged animation drives the set's objects instead of the model's.
+ */
+function shiftAnimationPointer(target: Json, offsets: MergeOffsets): void {
+  const extensions = target["extensions"];
+  const ext = isRecord(extensions) ? extensions["KHR_animation_pointer"] : undefined;
+  if (!isRecord(ext) || typeof ext["pointer"] !== "string") return;
+  const pointer = ext["pointer"];
+  for (const [prefix, key] of POINTER_ARRAYS) {
+    if (!pointer.startsWith(prefix)) continue;
+    const match = /^(\d+)(\/.*)?$/.exec(pointer.slice(prefix.length));
+    if (match) {
+      ext["pointer"] = `${prefix}${Number(match[1]) + offsets[key]}${match[2] ?? ""}`;
+    }
+    return;
+  }
 }
 
 /** The source's active scene roots, or every parentless node when it has no scene. */

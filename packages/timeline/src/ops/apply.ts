@@ -2032,6 +2032,10 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
       height: state.height
     };
     const dependencyHash = computeModel3DBakeHash(clip, sequence);
+    // The set is saved in place, so only the asset's revision shows an edit
+    // to it. Read before the render: a save during it reads as stale.
+    const assetRevision =
+      (await scope.ctx.model3dAssetRevision?.(clip.currentAssetId)) ?? undefined;
     if (!scope.ctx.bakeModel3DClip) {
       return {
         ok: true,
@@ -2048,7 +2052,11 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
     const now = (scope.ctx.now ?? (() => new Date().toISOString()))();
     clip.model3dStyle = {
       ...style,
-      bake: { assetId: baked.assetId, dependencyHash }
+      bake: {
+        assetId: baked.assetId,
+        dependencyHash,
+        ...(assetRevision !== undefined && { assetRevision })
+      }
     };
     // The bake joins the clip's own version history, so an earlier one can
     // be restored the way an earlier generation can.

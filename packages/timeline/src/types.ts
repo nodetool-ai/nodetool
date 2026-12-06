@@ -397,9 +397,11 @@ export interface ClipModel3DStyle {
   /**
    * A Blender render of this clip at a given style. The scene model plays it
    * as video while `dependencyHash` matches the live style; a style edit makes
-   * it stale and the live 3D layer draws again.
+   * it stale and the live 3D layer draws again. `assetRevision` is the glTF
+   * asset's `updated_at` at bake time: a set saved in place keeps its id, so
+   * only the revision shows the bake was rendered from an older set.
    */
-  bake?: { assetId: string; dependencyHash: string };
+  bake?: { assetId: string; dependencyHash: string; assetRevision?: string };
   /**
    * A grey render of this clip's span, kept as a video asset that a video
    * model follows when a storyboard shot is generated (Blockout 3D). It is
