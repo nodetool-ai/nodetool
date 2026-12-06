@@ -31,6 +31,7 @@ export {
   type GenerationResult,
   type GenerationRunOptions,
   type GenerationLifecycleHooks,
+  type GenerationOutputAsset,
   GenerationAlreadyAcceptedError,
   type InjectedTool,
   type NodeContext,

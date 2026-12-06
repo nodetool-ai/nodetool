@@ -10,16 +10,23 @@ import type {
   AppRunContext,
   GenerationLeaseFence,
   GenerationLifecycleHooks,
+  GenerationOutputRecord,
+  GenerationOutputState,
   GenerationProviderRequestOptions,
   GenerationRequest,
   GenerationAttemptTransition,
-  GenerationTransition
+  GenerationTransition,
+  StagedAssetImport
 } from "@nodetool-ai/runtime";
 import {
   appRunGenerationMetadata,
   type GenerationAppRunHooks
 } from "./app-runs.js";
-import { decodeFalOutputs } from "./fal-output-decoder.js";
+import {
+  decodeFalOutputs,
+  stableGenerationOutputAssetId,
+  type FalOutputDescriptor
+} from "./fal-output-decoder.js";
 import { isUnitBilledCapability } from "./pricing.js";
 import type { GenerationStore } from "./store.js";
 import { finalizeAcceptedAppRunGeneration } from "./tracker.js";
@@ -65,6 +72,15 @@ interface FalGenerationState {
   readonly generationLeaseVersion: number;
   readonly attemptLeaseVersion: number;
   readonly heartbeat: LeaseHeartbeat;
+  /** The provider result the live saves name their outputs from. */
+  live?: LiveResult;
+}
+
+interface LiveResult {
+  readonly result: Record<string, unknown>;
+  readonly descriptors: FalOutputDescriptor[];
+  /** The output rows of every descriptor, recorded at the first staged import. */
+  rows?: Promise<GenerationOutputRecord[]>;
 }
 
 interface LeaseHeartbeat {
@@ -293,9 +309,14 @@ export function createFalGenerationLifecycleHooks(
         set
       })
     ).ok;
+  const fenceOf = (state: FalGenerationState): GenerationLeaseFence => ({
+    attemptId: state.attemptId,
+    workerId: state.workerId,
+    leaseVersion: state.attemptLeaseVersion
+  });
   const recordOutput = (
     state: FalGenerationState,
-    descriptor: ReturnType<typeof decodeFalOutputs>[number],
+    descriptor: FalOutputDescriptor,
     rawResult: Record<string, unknown>
   ) =>
     store.recordGenerationOutput({
@@ -466,6 +487,100 @@ export function createFalGenerationLifecycleHooks(
     } as GenerationProviderRequestOptions & { generationId: string };
   };
 
+  /**
+   * Record a staged live import on its output under the attempt lease, as the
+   * recovery finalizer does. The first one records a row for every output of
+   * the result: recovery takes the stored rows of an attempt as its whole
+   * result, so a stop between two saves must leave a row for each.
+   */
+  const recordStagedImport = async (
+    state: FalGenerationState,
+    live: LiveResult,
+    descriptorIndex: number,
+    staged: StagedAssetImport
+  ): Promise<void> => {
+    if (!live.rows) {
+      const rows = (async () => {
+        const recorded: GenerationOutputRecord[] = [];
+        for (const descriptor of live.descriptors) {
+          recorded.push(
+            await recordOutput(
+              state,
+              descriptor,
+              jsonSafe(descriptor.rawResult) as Record<string, unknown>
+            )
+          );
+        }
+        return recorded;
+      })();
+      live.rows = rows;
+      // A failed record publishes nothing, and the next save records again.
+      rows.catch(() => {
+        if (live.rows === rows) live.rows = undefined;
+      });
+    }
+    const row = (await live.rows)[descriptorIndex];
+    const descriptor = live.descriptors[descriptorIndex];
+    const recorded = await store.saveGenerationOutput({
+      userId,
+      id: row.id,
+      state: {
+        status: "saving",
+        pending_import: staged,
+        provider_ref: descriptor.providerRef,
+        raw_result: jsonSafe(descriptor.rawResult) as Record<string, unknown>
+      },
+      fence: fenceOf(state)
+    });
+    if (!recorded.ok) {
+      throw new Error(
+        `The staged import could not be recorded: ${recorded.error}`
+      );
+    }
+  };
+
+  /**
+   * Name the asset of live media output `mediaIndex` as recovery names it, so
+   * a stop between the asset write and the terminal write leaves one asset.
+   * The media are counted in the order the terminal write maps `assetIds` to
+   * them. The identities name the first result the seam saves from: a later
+   * result of the same generation gets no identity, so its assets cannot
+   * take the ids of the first one.
+   */
+  const generationOutputAsset: NonNullable<
+    GenerationLifecycleHooks["generationOutputAsset"]
+  > = ({ generationId, providerResult, mediaIndex }) => {
+    const state = states.get(generationId);
+    if (
+      !state ||
+      typeof providerResult !== "object" ||
+      providerResult === null ||
+      Array.isArray(providerResult)
+    ) {
+      return null;
+    }
+    const result = providerResult as Record<string, unknown>;
+    state.live ??= { result, descriptors: decodeFalOutputs(result) };
+    const live = state.live;
+    if (live.result !== result) return null;
+    const mediaIndexes = live.descriptors.flatMap((descriptor, index) =>
+      descriptor.outputType === "media" ? [index] : []
+    );
+    const descriptorIndex = mediaIndexes[mediaIndex];
+    if (descriptorIndex === undefined) return null;
+    const descriptor = live.descriptors[descriptorIndex];
+    return {
+      id: stableGenerationOutputAssetId(
+        state.generationId,
+        state.attemptId,
+        descriptor.outputKey,
+        descriptor.outputIndex
+      ),
+      onStaged: (staged) =>
+        recordStagedImport(state, live, descriptorIndex, staged)
+    };
+  };
+
   const onProviderRequestBound = async (
     binding: unknown,
     generationId?: string
@@ -573,11 +688,7 @@ export function createFalGenerationLifecycleHooks(
           request.destination?.target_id || options.appRunContext
         );
         let mediaIndex = 0;
-        const fence: GenerationLeaseFence = {
-          attemptId: state.attemptId,
-          workerId: state.workerId,
-          leaseVersion: state.attemptLeaseVersion
-        };
+        const fence = fenceOf(state);
         for (const descriptor of descriptors) {
           const assetId =
             descriptor.outputType === "media"
@@ -588,23 +699,26 @@ export function createFalGenerationLifecycleHooks(
             descriptor,
             jsonSafe(descriptor.rawResult) as Record<string, unknown>
           );
+          const outputState: GenerationOutputState = {
+            status:
+              assetId ||
+              (!needsRecovery && descriptor.outputType === "structured")
+                ? "ready"
+                : "retrying",
+            asset_id: assetId,
+            provider_ref: descriptor.providerRef,
+            error: null,
+            raw_result: jsonSafe(descriptor.rawResult) as Record<
+              string,
+              unknown
+            >
+          };
+          // The asset is published, so a staged import of it is done.
+          if (assetId) outputState.pending_import = null;
           const transitioned = await store.saveGenerationOutput({
             userId,
             id: saved.id,
-            state: {
-              status:
-                assetId ||
-                (!needsRecovery && descriptor.outputType === "structured")
-                  ? "ready"
-                  : "retrying",
-              asset_id: assetId,
-              provider_ref: descriptor.providerRef,
-              error: null,
-              raw_result: jsonSafe(descriptor.rawResult) as Record<
-                string,
-                unknown
-              >
-            },
+            state: outputState,
             fence
           });
           if (transitioned.ok && options.appRuns) {
@@ -672,11 +786,7 @@ export function createFalGenerationLifecycleHooks(
         const descriptors = recoveryOutput
           ? decodeFalOutputs(recoveryOutput)
           : [];
-        const fence: GenerationLeaseFence = {
-          attemptId: state.attemptId,
-          workerId: state.workerId,
-          leaseVersion: state.attemptLeaseVersion
-        };
+        const fence = fenceOf(state);
         for (const descriptor of descriptors) {
           const saved = await recordOutput(
             state,
@@ -772,6 +882,7 @@ export function createFalGenerationLifecycleHooks(
   return {
     onGenerationAccepted,
     onProviderRequestBound,
-    onGenerationTerminal
+    onGenerationTerminal,
+    generationOutputAsset
   };
 }

@@ -86,6 +86,7 @@ import type {
   NodeContextTypes,
   PersistedRecordLike,
   ProcessingContextModelInterfaces,
+  StagedAssetImport,
   ThreadMessagesResultLike
 } from "@nodetool-ai/runtime-core";
 import {
@@ -450,6 +451,35 @@ export interface GenerationRunOptions {
   /** Awaitable host hooks at the provider queue acceptance/binding boundary. */
   onProviderRequestAccepted?: GenerationReceiptScopeOptions["onProviderRequestAccepted"];
   onProviderRequestBound?: GenerationReceiptScopeOptions["onProviderRequestBound"];
+  /**
+   * The asset identity of media output `mediaIndex`, asked just before the
+   * seam saves it. `providerResult` is the result the provider recorded
+   * before its downloads, and `mediaIndex` counts the media the seam saves,
+   * in the order of `assetIds`. Null: the store picks a new id.
+   */
+  generationOutputAsset?: (input: {
+    readonly generationId: string;
+    readonly request: GenerationRequest;
+    readonly providerResult: unknown;
+    readonly mediaIndex: number;
+  }) => GenerationOutputAsset | null;
+}
+
+/**
+ * How a durable host names the asset of one generation output, so the live
+ * save and a recovery save of the same output make one asset.
+ */
+export interface GenerationOutputAsset {
+  /**
+   * The id a replay finds again. A store that accepts it saves the asset
+   * under it. A store that stages imports ignores it and calls `onStaged`.
+   */
+  readonly id: string;
+  /**
+   * Record the staged import on the output under the attempt lease, before
+   * the store publishes it. When it throws, nothing is published.
+   */
+  readonly onStaged: (staged: StagedAssetImport) => Promise<void>;
 }
 
 /** Host-owned durable lifecycle callbacks injected into a context. */
@@ -459,6 +489,7 @@ export type GenerationLifecycleHooks = Pick<
   | "onProviderRequestAccepted"
   | "onProviderRequestBound"
   | "onGenerationTerminal"
+  | "generationOutputAsset"
 >;
 
 /**
@@ -2832,7 +2863,9 @@ export class ProcessingContext implements RuntimeNodeContext {
       parentId: args.parentId,
       nodeId: args.nodeId,
       metadata: args.metadata,
-      ...(args.signal && { signal: args.signal })
+      ...(args.signal && { signal: args.signal }),
+      ...(args.id !== undefined && { id: args.id }),
+      ...(args.onStaged && { onStaged: args.onStaged })
     });
   }
 

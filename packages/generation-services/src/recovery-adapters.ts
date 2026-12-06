@@ -9,7 +9,6 @@
  * created only after a durable attempt identifies its owning user's key, so a
  * restart never guesses credentials or replays a paid POST.
  */
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   storyboardRenderProvenance,
@@ -34,6 +33,7 @@ import {
   ensureBaselineTake
 } from "@nodetool-ai/timeline";
 import type { GenerationAppRunHooks } from "./app-runs.js";
+import { stableGenerationOutputAssetId } from "./fal-output-decoder.js";
 import {
   DurableGenerationRecoveryWorker,
   type DurableGenerationRecoveryOptions,
@@ -58,26 +58,6 @@ export type RecoveryAdapterPort = GenerationStore &
     | "getStoryboard"
     | "updateStoryboard"
   >;
-
-/**
- * The id the asset of one output identity gets on a store that accepts a
- * caller's id. A replay finds the asset an earlier try made instead of
- * creating a second one. It equals the id earlier builds gave the same
- * output, so a replay of an output saved before this build finds it too.
- */
-export function stableGenerationOutputAssetId(
-  generationId: string,
-  attemptId: string,
-  outputKey: string,
-  outputIndex: number
-): string {
-  return createHash("sha256")
-    .update(
-      `fal_generation_output\x00${generationId}:${attemptId}:${outputKey}:${outputIndex}`
-    )
-    .digest("hex")
-    .slice(0, 32);
-}
 
 /** The queue of a recovered attempt, built with its owner's FAL key. */
 export function createFalRecoveryQueueProvider(

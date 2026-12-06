@@ -13,6 +13,7 @@
  * `process`, and no side effects at load time.
  */
 import type { ProcessingMessage } from "@nodetool-ai/protocol";
+import type { StagedAssetImport } from "@nodetool-ai/runtime-core";
 import type { GenerationLifecycleHooks } from "../context.js";
 import type { GenerationOutcome } from "../generation-registry.js";
 import type { EntityRefResolver } from "../prompt-asset-refs.js";
@@ -70,6 +71,10 @@ export interface GenerationStreamAssetArgs {
   nodeId: string | null;
   metadata: Record<string, unknown>;
   signal?: AbortSignal;
+  /** The id a replay finds again: `GenerationOutputAsset.id`. */
+  id?: string;
+  /** Runs after a staging store stages the bytes and before it publishes them. */
+  onStaged?: (staged: StagedAssetImport) => Promise<void>;
 }
 
 /** The run a generation belongs to, as the generation envelope reads it. */

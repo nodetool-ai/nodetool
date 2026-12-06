@@ -31,6 +31,27 @@ export function deterministicFalStorageKey(
   return `generations/${generationId}/${digest}.${safeExtension}`;
 }
 
+/**
+ * The id the asset of one output identity gets on a store that accepts a
+ * caller's id. The live save and every recovery save of the output use it,
+ * so a replay finds the asset an earlier try made instead of creating a
+ * second one. It equals the id earlier builds gave the same output, so a
+ * replay of an output saved before this build finds it too.
+ */
+export function stableGenerationOutputAssetId(
+  generationId: string,
+  attemptId: string,
+  outputKey: string,
+  outputIndex: number
+): string {
+  return createHash("sha256")
+    .update(
+      `fal_generation_output\x00${generationId}:${attemptId}:${outputKey}:${outputIndex}`
+    )
+    .digest("hex")
+    .slice(0, 32);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -14,6 +14,7 @@ import type {
 } from "@nodetool-ai/protocol";
 import { buildAssetGenerationMetadata, isRecord } from "@nodetool-ai/protocol";
 import type {
+  GenerationOutputAsset,
   GenerationRequest,
   GenerationResult,
   GenerationRunOptions,
@@ -23,6 +24,7 @@ import type {
 import {
   GenerationScopeError,
   type GenerationProviderRequestOptions,
+  currentGenerationProviderResult,
   isAuthoritativeProviderTerminalError,
   runWithGenerationReceipt
 } from "../generation-receipt.js";
@@ -96,6 +98,25 @@ export function waitForRetry(
     }, delayMs);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/**
+ * The asset identity of media output `mediaIndex` of `providerResult`, as the
+ * durable host names it, or null.
+ */
+type OutputAssetOf = (
+  providerResult: unknown,
+  mediaIndex: number
+) => GenerationOutputAsset | null;
+
+function outputAssetResolver(
+  hook: GenerationRunOptions["generationOutputAsset"],
+  generationId: string,
+  request: GenerationRequest
+): OutputAssetOf | null {
+  if (!hook) return null;
+  return (providerResult, mediaIndex) =>
+    hook({ generationId, request, providerResult, mediaIndex });
 }
 
 /** Raised by a durable host when an idempotent request is already owned. */
@@ -255,7 +276,12 @@ export async function runGenerationWith<T>(
     const provider = opts?.withoutProvider
       ? null
       : await host.context.getProvider(req.provider);
-    const mediaSink = generationMediaSink(host.context, id, req);
+    const outputAssetOf = outputAssetResolver(
+      opts?.generationOutputAsset ?? host.lifecycle?.generationOutputAsset,
+      id,
+      req
+    );
+    const mediaSink = generationMediaSink(host.context, id, req, outputAssetOf);
     const {
       value: output,
       receipt: recorded,
@@ -276,7 +302,8 @@ export async function runGenerationWith<T>(
           id,
           req,
           encoded ? [encoded.data] : mediaBuffers(output),
-          encoded?.mimeType
+          encoded?.mimeType,
+          (mediaIndex) => outputAssetOf?.(providerResult, mediaIndex) ?? null
         )
       : [];
     const assets = persistedAssets.filter(
@@ -564,14 +591,15 @@ function streamedGenerationMime(
 /**
  * The sink a provider streams result downloads into, when the request asks
  * for it (`persist.stream`) and the host can store a stream. Each result
- * becomes an asset with the name and metadata {@link persistGenerationBytes}
- * gives saved bytes. A request with an exact `path` keeps its results in
- * memory: the stream store takes no path.
+ * becomes an asset with the name, metadata and output identity
+ * {@link persistGenerationBytes} gives saved bytes. A request with an exact
+ * `path` keeps its results in memory: the stream store takes no path.
  */
 function generationMediaSink(
   context: GenerationContext,
   id: string,
-  req: GenerationRequest
+  req: GenerationRequest,
+  outputAssetOf: OutputAssetOf | null
 ): GenerationMediaSink | null {
   const persist = req.persist;
   const createAssetFromStream = context.createAssetFromStream;
@@ -589,6 +617,9 @@ function generationMediaSink(
       const peeked = await peekStream(stream, 64);
       const mime = streamedGenerationMime(req, peeked.head, contentType);
       const ext = extForGenerationMime(mime);
+      // The provider recorded its result before this download.
+      const outputAsset =
+        outputAssetOf?.(currentGenerationProviderResult(), slot.index) ?? null;
       const args: GenerationStreamAssetArgs = {
         name: generationAssetName(id, req, ext, slot.index, slot.count),
         contentType: mime,
@@ -596,7 +627,11 @@ function generationMediaSink(
         parentId: persist.parentId ?? null,
         nodeId: req.nodeId ?? null,
         metadata: { ...metadata },
-        ...(signal && { signal })
+        ...(signal && { signal }),
+        ...(outputAsset && {
+          id: outputAsset.id,
+          onStaged: outputAsset.onStaged
+        })
       };
       const created = await createAssetFromStream.call(context, args);
       const assetId =
@@ -611,20 +646,36 @@ function generationMediaSink(
   };
 }
 
+/** One buffer as a stream of one chunk. */
+async function* singleChunk(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
+  yield bytes;
+}
+
 /**
  * Save a generation's media output as assets, stamping the generation id
  * on each. Bytes only: a segmentation result, a transcript or an embedding
  * is a result and stays on the message. A buffer the provider streamed into
  * an asset already (`streamed-media.ts`) is reported as that asset.
+ *
+ * A buffer whose output identity the durable host names (`outputAssetFor`)
+ * goes to the stream store, which takes that identity, so a recovery save of
+ * the same output finds this asset. The stream store takes no path, so a
+ * buffer with an exact path keeps `createAsset`.
  */
 async function persistGenerationBytes(
   context: GenerationContext,
   id: string,
   req: GenerationRequest,
   buffers: Uint8Array[],
-  mimeOverride?: string
+  mimeOverride?: string,
+  outputAssetFor?: (mediaIndex: number) => GenerationOutputAsset | null
 ): Promise<Array<AssetRef | null>> {
   const canSave = context.hasModelInterface("createAsset");
+  const createAssetFromStream = context.hasModelInterface(
+    "createAssetFromStream"
+  )
+    ? context.createAssetFromStream
+    : undefined;
   const assets: Array<AssetRef | null> = [];
   const metadata = generationAssetMetadata(id, req);
   for (const [index, bytes] of buffers.entries()) {
@@ -633,10 +684,7 @@ async function persistGenerationBytes(
       assets.push({ ...streamed.ref, metadata: { ...streamed.ref.metadata } });
       continue;
     }
-    if (!canSave) {
-      assets.push(null);
-      continue;
-    }
+    const path = numberedPath(req.persist?.path, index);
     const mime =
       req.persist?.mime ??
       mimeOverride ??
@@ -650,10 +698,29 @@ async function persistGenerationBytes(
       nodeId: req.nodeId ?? null,
       metadata: { ...metadata }
     };
-    const path = numberedPath(req.persist?.path, index);
     if (path) createArgs.path = path;
     try {
-      const created = await context.createAsset(createArgs);
+      const outputAsset =
+        createAssetFromStream && !path
+          ? (outputAssetFor?.(index) ?? null)
+          : null;
+      if (!outputAsset && !canSave) {
+        assets.push(null);
+        continue;
+      }
+      const created =
+        outputAsset && createAssetFromStream
+          ? await createAssetFromStream.call(context, {
+              name: createArgs.name,
+              contentType: mime,
+              stream: singleChunk(bytes),
+              parentId: createArgs.parentId,
+              nodeId: createArgs.nodeId,
+              metadata: createArgs.metadata,
+              id: outputAsset.id,
+              onStaged: outputAsset.onStaged
+            })
+          : await context.createAsset(createArgs);
       const assetId =
         isRecord(created) && typeof created.id === "string"
           ? created.id
@@ -798,13 +865,19 @@ export async function runEncodedGeneration<T>(
       }
     );
     const encoded = encodedAudioOf(value);
+    const outputAssetOf = outputAssetResolver(
+      host.lifecycle?.generationOutputAsset,
+      id,
+      req
+    );
     const persistedAssets =
       req.persist && encoded
         ? await persistGenerationBytes(host.context, 
             id,
             req,
             [encoded.data],
-            encoded.mimeType
+            encoded.mimeType,
+            (mediaIndex) => outputAssetOf?.(providerResult, mediaIndex) ?? null
           )
         : [];
     const assets = persistedAssets.filter(

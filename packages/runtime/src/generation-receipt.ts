@@ -116,6 +116,14 @@ export function recordGenerationProviderResult(result: unknown): void {
   if (scope) scope.providerResult = result;
 }
 
+/**
+ * The provider's JSON result recorded so far on the async stack, or
+ * undefined. A provider records it before it downloads the result files.
+ */
+export function currentGenerationProviderResult(): unknown {
+  return store.getStore()?.providerResult;
+}
+
 /** Read callback data supplied by the durable host for the active generation. */
 export function currentGenerationProviderRequestOptions(): GenerationProviderRequestOptions | null {
   return store.getStore()?.providerRequestOptions ?? null;
