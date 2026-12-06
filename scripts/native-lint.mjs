@@ -35,6 +35,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -154,24 +155,38 @@ export function classify(diagnostics, changed, root) {
   return result;
 }
 
-/** Headers and the objects that include them, from `ninja -t deps` output. */
-export function parseNinjaDeps(output, buildDir) {
+/**
+ * A line-by-line reader of `ninja -t deps` output that records headers and the
+ * objects that include them. With `wanted` (a set of absolute header paths)
+ * it records only those headers: a large build's log runs to gigabytes, so it
+ * is read as a stream and never held whole.
+ */
+export function ninjaDepsReader(buildDir, wanted = null) {
   const includers = new Map();
   let object = null;
-  for (const line of output.split("\n")) {
-    const head = line.match(/^(\S.*?): #deps \d+/);
-    if (head) {
-      object = resolve(buildDir, head[1]);
-      continue;
-    }
-    const dep = line.trim();
-    if (object && dep && line.startsWith(" ")) {
+  return {
+    includers,
+    line(line) {
+      const head = line.match(/^(\S.*?): #deps \d+/);
+      if (head) {
+        object = resolve(buildDir, head[1]);
+        return;
+      }
+      const dep = line.trim();
+      if (!object || !dep || !line.startsWith(" ")) return;
       const header = resolve(buildDir, dep);
+      if (wanted && !wanted.has(header)) return;
       if (!includers.has(header)) includers.set(header, []);
       includers.get(header).push(object);
     }
-  }
-  return includers;
+  };
+}
+
+/** Headers and the objects that include them, from `ninja -t deps` output. */
+export function parseNinjaDeps(output, buildDir, wanted = null) {
+  const reader = ninjaDepsReader(buildDir, wanted);
+  for (const line of output.split("\n")) reader.line(line);
+  return reader.includers;
 }
 
 /**
@@ -266,10 +281,17 @@ function prepare(buildDir, units) {
   return result.status === 0 ? null : (result.stdout ?? "") + (result.stderr ?? "");
 }
 
-function ninjaIncluders(buildDir) {
+/** The includers of `headers` from the build's Ninja dependency log, or null when it cannot be read. */
+async function ninjaIncluders(buildDir, headers) {
   if (!existsSync(join(buildDir, "build.ninja"))) return null;
-  const result = spawnSync("ninja", ["-C", buildDir, "-t", "deps"], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
-  return result.status === 0 ? parseNinjaDeps(result.stdout, buildDir) : null;
+  const reader = ninjaDepsReader(buildDir, new Set(headers));
+  const child = spawn("ninja", ["-C", buildDir, "-t", "deps"], { stdio: ["ignore", "pipe", "ignore"] });
+  const closed = new Promise((resolveClose) => {
+    child.on("error", () => resolveClose(null));
+    child.on("close", (status) => resolveClose(status));
+  });
+  for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) reader.line(line);
+  return (await closed) === 0 ? reader.includers : null;
 }
 
 /**
@@ -281,12 +303,12 @@ export async function lint({ root, buildDir, changed, clazy, jobs, prepareUnits 
   if (!existsSync(dbPath)) throw new Error(`${dbPath} not found. Configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`);
   const entries = JSON.parse(readFileSync(dbPath, "utf8"));
   const files = [...changed.keys()];
-  const needIncluders = files.some((f) => HEADER_EXT.has(extname(f)));
+  const headers = files.filter((f) => HEADER_EXT.has(extname(f))).map((f) => resolve(root, f));
   const { units, uncovered } = selectUnits({
     files,
     entries,
     root,
-    includers: needIncluders ? ninjaIncluders(buildDir) : null
+    includers: headers.length ? await ninjaIncluders(buildDir, headers) : null
   });
   for (const file of uncovered) log(`Not analyzed (no translation unit in ${relative(root, buildDir)}): ${file}`);
   if (units.length === 0) {
