@@ -105,6 +105,12 @@ bool insertVersion(sqlite3* db, const KindInfo& kind, const Row& row, const std:
         insert.text(name.value_or(savesql::textOf(row, "name"))).text(description.value_or(savesql::textOf(row, "description")));
         return insert.cell(savesql::cellOf(row, "graph")).text(saveType).done();
     }
+    case Kind::JsScript: {
+        Statement insert(db, "INSERT INTO js_script_versions (id, js_script_id, user_id, name, version, save_type, document, created_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        insert.text(versionId).text(id).text(userId).cell(nameCell).integer(nextVersion(db, "js_script_versions", "js_script_id", id)).text(saveType);
+        return insert.cell(savesql::cellOf(row, "document")).text(now).done();
+    }
     default: return true;
     }
 }
@@ -280,8 +286,16 @@ Committed commitSave(sqlite3* db, const KindInfo& kind, const SaveRequest& reque
         plan.set.emplace_back("file_hash", nullptr);
         plan.set.emplace_back("file_error", nullptr);
     }
-    // D3: the revision another writer stored is kept as a version.
-    if (plan.keepRevision) {
+    if (request.restoreOf) {
+        // keepBeforeRestore: the revision a restore replaces is a version, so the restore can be undone.
+        const bool workflow = kind.kind == Kind::Workflow;
+        const std::string label = "Before restore to v" + std::to_string(*request.restoreOf);
+        if (!insertVersion(db, kind, *stored, workflow ? std::nullopt : std::optional<std::string>(label), workflow ? "checkpoint" : "restore",
+                           workflow ? std::optional<std::string>(label) : std::nullopt)) {
+            return {sqlFailure(db, "the revision before the restore was not kept"), {}, {}};
+        }
+    } else if (plan.keepRevision) {
+        // D3: the revision another writer stored is kept as a version.
         const bool timeline = kind.kind == Kind::Timeline;
         const std::string label(savekinds::kKeptRevisionLabel);
         if (!insertVersion(db, kind, *stored, timeline ? std::optional<std::string>(label) : std::nullopt, timeline ? "manual" : "checkpoint",
@@ -307,7 +321,9 @@ Committed commitSave(sqlite3* db, const KindInfo& kind, const SaveRequest& reque
     if (!written) return {sqlFailure(db, "the written row was not read"), {}, {}};
 
     // 8. The snapshot, best effort.
-    if (auto failure = snapshot(db, kind, plan, *written)) out.outcome.afterCommit.push_back({"snapshot", std::move(*failure)});
+    // A restore takes none: its content is the restored version, and the revision it replaced was kept above.
+    if (request.restoreOf) {
+    } else if (auto failure = snapshot(db, kind, plan, *written)) out.outcome.afterCommit.push_back({"snapshot", std::move(*failure)});
     if (plan.version) out.workflowAutosaves = plan.version->maxAutosaves;
 
     // 9. D1: with no set, a Node server reads the references from the stored content.

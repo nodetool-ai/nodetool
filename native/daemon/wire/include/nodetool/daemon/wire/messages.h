@@ -20,6 +20,8 @@ inline constexpr std::uint32_t kWireVersion = 1;
 namespace capability {
 inline constexpr std::string_view kDocumentsCore = "documents.core.v1";
 inline constexpr std::string_view kDocumentsVersions = "documents.versions.v1";
+// One version of a document: get, create, rename, delete and restore (7.1).
+inline constexpr std::string_view kDocumentsVersionsWrite = "documents.versions.v2";
 inline constexpr std::string_view kRowsRead = "rows.read.v1";
 inline constexpr std::string_view kSettings = "settings.v1";
 inline constexpr std::string_view kChanges = "changes.v1";

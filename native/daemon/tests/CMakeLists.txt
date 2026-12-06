@@ -89,6 +89,12 @@ target_compile_definitions(tst_daemon_text_versions PRIVATE
     NODETOOL_TEXT_VERSIONS_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-text-versions-fixtures.mjs"
     NODETOOL_TEXT_VERSIONS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/text-versions.json")
 
+# One version of a document (7.1, gap C4). The golden file comes from the routers of the server.
+daemon_test(document_versions nodetool_protocol)
+target_compile_definitions(tst_daemon_document_versions PRIVATE
+    NODETOOL_DOCUMENT_VERSIONS_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-document-versions-fixtures.mjs"
+    NODETOOL_DOCUMENT_VERSIONS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/document-versions.json")
+
 # settings.v1 (7.3). The golden file comes from settings-module.ts of document-services.
 daemon_test(settings)
 target_compile_definitions(tst_daemon_settings PRIVATE

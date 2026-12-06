@@ -402,6 +402,7 @@ when every method in it has a backend.
 |---|---|---|
 | `documents.core.v1` | `documents.load`, `documents.save` | S1 |
 | `documents.versions.v1` | `documents.versions` | S1, when the read module has `versions.list` |
+| `documents.versions.v2` | `documents.version`, `documents.createVersion`, `documents.renameVersion`, `documents.deleteVersion`, `documents.restoreVersion` | Q25, gap C4 |
 | `rows.read.v1` | `rows.get`, `rows.getMany`, `rows.list`, `rows.loadDocument` | S1 |
 | `settings.v1` | `settings.*` | S1 |
 | `changes.v1` | `changes.subscribe`, `changes.unsubscribe`, events | S1 |
@@ -770,8 +771,8 @@ the manifest turns it on.
 | Grant | Scope | Operations it covers |
 |---|---|---|
 | `projects` | `"*"`, `"session"`, or a list of project ids | Limits every grant below to these projects. `"session"` is the project of `hello.projectId` or the last `session.setProject`. |
-| `documents.read` | Document kinds | `documents.load`, `rows.loadDocument`, `documents.versions`, every row read of that kind, and its events |
-| `documents.write` | Document kinds | `documents.save`, `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` for that kind |
+| `documents.read` | Document kinds | `documents.load`, `rows.loadDocument`, `documents.versions`, `documents.version`, every row read of that kind, and its events |
+| `documents.write` | Document kinds | `documents.save`, `documents.create`, `documents.remove`, `documents.rename`, `documents.createVersion`, `documents.renameVersion`, `documents.deleteVersion`, `documents.restoreVersion`, `projects.assignDocument` for that kind |
 | `rows.read` | Row kinds that are not document kinds | `rows.get`, `rows.getMany`, `rows.list` and events of that kind. On `asset`: also `assets.textVersions` and `assets.textVersion` |
 | `rows.write` | `project`, `thread`, `message`, `workflow`, `entity` | The matching write methods |
 | `assets.write` | `import`, `metadata`, `bytes` | `assets.stage` and `assets.import`, `assets.updateMetadata`, `assets.replaceBytes`. `bytes` also covers `assets.writeText` and every version write of 7.8 |
@@ -1119,10 +1120,42 @@ Server procedures marked `?` are unverified names.
 | `documents.remove` | `{kind, id}` | | `{}` | `not_found` | `documents.write` | C++: `LifecycleStore` (Q25) | `<router>.delete` (`server.cpp:433`) |
 | `documents.rename` | `{kind, id, name}` | | `{revision}` | `not_found` | `documents.write` | C++: `GapStore` reads the stored revision, then `SaveStore` saves the name and returns one `updated` event (S5, Q25) | `<router>.update` |
 | `documents.versions` | `{kind, id}` | Response: version list JSON | `{}` | `not_found` | `documents.read` | C++: `ReadStore`, procedure `versions.list` (Q25) | `?` |
+| `documents.version` | `{kind, id, version}` | Response: the version row with its copy of the document (`document`, or `graph` for a workflow) | `{}` | `not_found`, `corrupt` | `documents.read` | C++: `VersionStore` (C4) | `<router>.versions.get`. A workflow and an application have none. |
+| `documents.createVersion` | `{kind, id, name?, description?}` | | `{version}`: the new row without the document | `not_found`, `unsupported` | `documents.write` | C++: `VersionStore` (C4) | `<router>.versions.create` |
+| `documents.renameVersion` | `{kind, id, version, name}` | | `{version}` | `not_found`, `unsupported` | `documents.write` | C++: `VersionStore` (C4) | None |
+| `documents.deleteVersion` | `{kind, id, version}` or `{kind, id, versionId}` | | `{deletedVersion}` | `not_found`, `unsupported` | `documents.write` | C++: `VersionStore` (C4) | `<router>.versions.delete` |
+| `documents.restoreVersion` | `{kind, id, version, editingInstance?}` | | `{restoredVersion, revision, projectId, afterCommit}` | `not_found`, `conflict`, `schema_downgrade`, `unsupported` | `documents.write` | C++: `VersionStore` runs the save of `SaveStore` (C4) | `<router>.versions.restore` |
 
 `<router>` is `workflows`, `scripts`, `storyboards`, `sketch` or `timeline`
 (`native/documents/src/documents.cpp:27-35`). `editingInstance` is 32 hex and
 defaults to `hello.instance` (4.6).
+
+The five version methods (`documents.versions.v2`) serve the kinds `workflow`,
+`timeline`, `image_document`, `jsscript` and `application`. A `script` and a
+`storyboard` keep no versions, and the methods answer `unsupported` for them.
+The `versions` procedures of the tRPC routers and the version models set the
+rules, and `fixtures/native-store/document-versions.json` holds their answers.
+
+- A created version is a copy of the stored document with the save type
+  `manual`. A name has 200 characters at most. A workflow name has no limit, and
+  a workflow version also takes a `description`.
+- A rename has no server procedure for these kinds. It follows
+  `assets.renameTextVersion`: the name is trimmed, and a null or blank name
+  clears it.
+- A delete removes a version of any save type.
+- A restore is a save of the content of the version on the stored revision,
+  through the save flow of
+  [daemon-native-store.md](daemon-native-store.md#save-flow-serial-write-lane).
+  The save keeps the revision it replaces in its transaction, as the version
+  "Before restore to v<N>": a `checkpoint` with that description for a
+  workflow, and a `restore` version with that name for the other kinds. It
+  takes no autosave version. It publishes the one `updated` event of the save.
+  The other four methods publish no event.
+- An application version is a release, which `publish` and `release` of the
+  server write with pinned workflow graphs. The daemon reads a release with
+  `documents.version` and answers `unsupported` to the four writes.
+- A version that does not exist is `not_found`. The model of a workflow
+  version and of a release answers null there.
 
 A replayed save publishes its `updated` event again, as the server does
 (`save.ts:267-281` runs phase 3 with `publish: true`, and the save contract

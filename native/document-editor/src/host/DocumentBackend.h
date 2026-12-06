@@ -107,6 +107,9 @@ struct DocumentKindBackendOptions {
     std::shared_ptr<nodetool::session::ServerSession> session;
     // The version list of local services. Empty: none.
     std::function<nodetool::Op<nodetool::Bytes>(nodetool::documents::DocumentKind kind, std::string id)> versions;
+    // Null without a daemon. With no server session, the version actions of a
+    // kind that keeps versions call `documents.versions.v2` on it.
+    std::shared_ptr<nodetool::daemon::Client> daemon;
     // Where completions run: the UI thread.
     std::shared_ptr<nodetool::Receiver> receiver;
 };

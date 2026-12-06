@@ -14,6 +14,7 @@
 #include "secrets_service.h"
 #include "settings_store.h"
 #include "text_versions.h"
+#include "version_store.h"
 #include "start.h"
 
 #include "nodetool/daemon/transport.h"
@@ -91,6 +92,8 @@ constexpr std::string_view kLifecycleProcedure = "\x01lifecycle";
 constexpr std::string_view kRowWriteProcedure = "\x01rows";
 // The procedure name of a request the C++ text version store runs (7.8).
 constexpr std::string_view kTextVersionProcedure = "\x01text";
+// The procedure name of a request the C++ document version store runs (7.1, gap C4).
+constexpr std::string_view kVersionProcedure = "\x01version";
 // The procedure name of a settings.* request the C++ settings store runs (7.3).
 constexpr std::string_view kSettingsProcedure = "\x01settings";
 
@@ -192,6 +195,8 @@ struct Parts {
     std::unique_ptr<LifecycleStore> lifecycle = nullptr;
     // The C++ store of Markdown document versions (7.8). Owned by the daemon until step 6 of the exit.
     std::unique_ptr<TextVersionStore> textVersions = nullptr;
+    // The C++ store of one document version (7.1, gap C4). Owned by the daemon until step 6 of the exit.
+    std::unique_ptr<VersionStore> versions = nullptr;
     // The C++ store of settings.v1 (7.3). Owned by the daemon until step 6 of the exit.
     // Required: serve() does not start without it (Q24).
     std::unique_ptr<SettingsStore> settings = nullptr;
@@ -223,6 +228,8 @@ public:
         m_lifecycle = std::move(parts.lifecycle);
         m_textVersions = std::move(parts.textVersions);
         if (m_textVersions) m_capabilities.emplace_back(wire::capability::kAssetsText);
+        m_versions = std::move(parts.versions);
+        if (m_versions) m_capabilities.emplace_back(wire::capability::kDocumentsVersionsWrite);
         // The C++ save and read stores serve these, with no lane (Q25).
         m_capabilities.emplace_back(wire::capability::kDocumentsCore);
         m_capabilities.emplace_back(wire::capability::kDocumentsVersions);
@@ -317,6 +324,8 @@ private:
     // Markdown documents and their versions (7.8).
     void acceptTextVersion(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void onTextVersionDone(TextVersionOutcome outcome);
+    void acceptVersion(Connection& conn, const wire::Request& request);
+    void onVersionDone(VersionOutcome outcome);
     // settings.v1 (7.3).
     void onSettingsDone(SettingsOutcome outcome);
     void releaseRunning();
@@ -379,6 +388,8 @@ private:
     std::unique_ptr<LifecycleStore> m_lifecycle;
     // Owned here. Ended in finish() with the other C++ stores.
     std::unique_ptr<TextVersionStore> m_textVersions;
+    // Owned here. Ended in finish() with the other C++ stores.
+    std::unique_ptr<VersionStore> m_versions;
     // Owned here. Ended in finish() with the other C++ stores.
     std::unique_ptr<SettingsStore> m_settings;
     // Owned here. Ended in finish() with the other C++ stores.
@@ -816,6 +827,8 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         acceptLifecycle(conn, request, std::move(payload));
     } else if (m_textVersions && textversions::serves(method)) {
         acceptTextVersion(conn, request, std::move(payload));
+    } else if (m_versions && versions::serves(method)) {
+        acceptVersion(conn, request);
     } else if (m_gap && GapStore::serves(method)) {
         acceptGap(conn, request);
     } else if (rowwrites::serves(method)) {
@@ -1154,6 +1167,56 @@ void Daemon::onTextVersionDone(TextVersionOutcome outcome) {
     m_scheduler.settled();
 }
 
+// The five methods of one document version (7.1, gap C4) run in the write
+// scheduler under the key of the saves of the document, so a restore and a
+// save of one document never interleave.
+void Daemon::acceptVersion(Connection& conn, const wire::Request& request) {
+    Json params = request.params.is_object() ? request.params : Json::object();
+    if (!isDocumentKind(stringOf(params, "kind")) || stringOf(params, "id").empty()) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, request.method + " needs a document kind and an id"));
+        return;
+    }
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = VersionStore::keyOf(params);
+    job.priority = request.priority;
+    job.payloadOperation = versions::answersPayload(request.method);
+    job.method = request.method;
+    job.procedure = std::string(kVersionProcedure);
+    job.userId = conn.hello.userId;
+    // The scope is the session's. The operation checks the project of the document it loads against it (5.4).
+    params.erase("scope");
+    if (const Scope scope = scopeOf(conn); !scope.all) params["scope"] = scope.toJson();
+    // The writer of a restore, as of a save: the editing instance of the request, or the one of the connection.
+    std::string editingInstance = stringOf(params, "editingInstance");
+    if (!editingInstance.empty() && !hex32(editingInstance)) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "editingInstance must be 32 lowercase hex characters"));
+        return;
+    }
+    job.input = params.dump();
+    job.writerInstance = editingInstance.empty() ? conn.hello.instance : std::move(editingInstance);
+    job.refreshRoots = request.method == "documents.restoreVersion";
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
+// The version store's worker ended the operation. The response is queued before the event of a restore.
+void Daemon::onVersionDone(VersionOutcome outcome) {
+    if (!m_running) return;
+    const WriteJob job = std::move(*m_running);
+    m_running.reset();
+    if (outcome.error) {
+        refuse(job.connection, job.requestId, std::move(*outcome.error));
+    } else {
+        respond(job.connection, job.requestId, std::move(outcome.result), bytesOf(outcome.payload));
+        for (auto& event : outcome.events) {
+            event.writerInstance = job.writerInstance;
+            publish(event);
+        }
+    }
+    m_scheduler.settled();
+}
+
 // The settings store's worker ended the operation. The body is the response
 // payload, and the response is queued before the events of the write (7.3).
 void Daemon::onSettingsDone(SettingsOutcome outcome) {
@@ -1458,6 +1521,18 @@ void Daemon::startWrite() {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
         m_textVersions->submit(std::move(request), [mailbox = m_mailbox](TextVersionOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onTextVersionDone(std::move(outcome)); });
+        });
+        return;
+    }
+    if (m_versions && m_running->procedure == kVersionProcedure) {
+        VersionRequest request;
+        request.method = m_running->method;
+        request.userId = m_running->userId;
+        request.editingInstance = m_running->writerInstance;
+        request.params = Json::parse(m_running->input, nullptr, false);
+        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
+        m_versions->submit(std::move(request), [mailbox = m_mailbox](VersionOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onVersionDone(std::move(outcome)); });
         });
         return;
     }
@@ -1821,6 +1896,11 @@ int Daemon::finish(bool writeSettled) {
         ::_exit(kExitDrainTimedOut);
     }
     m_textVersions.reset();
+    if (m_versions && m_versions->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the version store did not stop before the exit deadline");
+        ::_exit(kExitDrainTimedOut);
+    }
+    m_versions.reset();
     if (m_settings && m_settings->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
         m_log.line("error", "the settings store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
@@ -2067,6 +2147,10 @@ int serve(ServeOptions options) {
         return failed(rowWrites.error().message);
     }
 
+    // The C++ store of one document version (7.1, gap C4). Without it the daemon serves with no documents.versions.v2.
+    auto versionStore = VersionStore::open({endpoint.value().database, roots});
+    if (!versionStore) log.line("warn", versionStore.error().message);
+
     // 8. Write daemon.json and report `serving`.
     wire::DaemonRecord record;
     record.pid = static_cast<std::int64_t>(transport::selfPid());
@@ -2087,6 +2171,7 @@ int serve(ServeOptions options) {
     parts.reads = std::move(nativeReads).value();
     parts.lifecycle = std::move(nativeLifecycle).value();
     parts.textVersions = std::move(textVersions).value();
+    if (versionStore) parts.versions = std::move(versionStore).value();
     parts.settings = std::move(settings).value();
     parts.rowWrites = std::move(rowWrites).value();
     parts.secrets = std::move(secrets).value();

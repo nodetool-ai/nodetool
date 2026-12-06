@@ -34,6 +34,10 @@ struct SaveRequest {
     // The session's project scope (5.4).
     bool scopeAll = true;
     std::vector<std::string> scopeProjects;
+    // A restore of this version number (documents.restoreVersion). The save
+    // keeps the stored revision as the version "Before restore to v<N>" in its
+    // transaction (keepBeforeRestore of save-rules.ts), in place of the D3 version.
+    std::optional<std::int64_t> restoreOf;
 };
 
 // One step after the commit that failed. The save stays saved.

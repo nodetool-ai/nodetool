@@ -30,6 +30,7 @@ add_library(nodetool_daemon_server STATIC
     settings_store.cpp
     store_common.cpp
     text_versions.cpp
+    version_store.cpp
     secrets_store.cpp
     secrets_service.cpp
     cli.cpp)

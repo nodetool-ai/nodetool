@@ -14,6 +14,7 @@ if(NOT TARGET nodetool_daemon_client)
         src/client.cpp
         src/documents.cpp
         src/text_documents.cpp
+        src/document_versions.cpp
         src/rows.cpp
         src/model_call.cpp
         src/secrets.cpp)

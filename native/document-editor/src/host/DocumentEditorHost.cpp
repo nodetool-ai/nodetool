@@ -681,6 +681,7 @@ std::unique_ptr<DocumentBackend> DocumentEditorHost::makeBackend() const {
     options.rows = m_services.rows;
     options.session = m_services.session;
     options.versions = m_services.versions;
+    options.daemon = m_services.daemon;
     options.receiver = m_receiver;
     return makeDocumentKindBackend(std::move(options));
 }

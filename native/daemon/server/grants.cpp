@@ -85,6 +85,12 @@ constexpr std::array kRules{
     MethodRule{"documents.remove", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
     MethodRule{"documents.rename", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
     MethodRule{"documents.versions", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    // One version of a document (gap C4). A restore is a save, and a version holds the whole document.
+    MethodRule{"documents.version", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.createVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.renameVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.deleteVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.restoreVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
     // 7.2 Rows
     MethodRule{"rows.get", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.getMany", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
@@ -95,14 +101,14 @@ constexpr std::array kRules{
     MethodRule{"settings.update", UserScoped, GrantRule::SettingsWriteKeys, {}, ScopeRule::None},
     MethodRule{"settings.toolRules", UserScoped, GrantRule::SettingsRead, "tool_rules", ScopeRule::None},
     MethodRule{"settings.setToolRule", UserScoped, GrantRule::SettingsWrite, "tool_rules", ScopeRule::None},
+    MethodRule{"settings.get", UserScoped, GrantRule::SettingsReadKeys, {}, ScopeRule::None},
+    MethodRule{"settings.delete", UserScoped, GrantRule::SettingsDeleteKeys, {}, ScopeRule::None},
     // 7.4 Secrets
     MethodRule{"secrets.list", UserScoped, GrantRule::SecretsReadAny, {}, ScopeRule::None},
     MethodRule{"secrets.get", UserScoped, GrantRule::SecretsRead, {}, ScopeRule::None},
     MethodRule{"secrets.set", UserScoped, GrantRule::SecretsWrite, {}, ScopeRule::None},
     MethodRule{"secrets.remove", UserScoped, GrantRule::SecretsWrite, {}, ScopeRule::None},
     // 7.5 Assets
-    MethodRule{"settings.get", UserScoped, GrantRule::SettingsReadKeys, {}, ScopeRule::None},
-    MethodRule{"settings.delete", UserScoped, GrantRule::SettingsDeleteKeys, {}, ScopeRule::None},
     MethodRule{"assets.updateMetadata", ProjectScoped, GrantRule::AssetsWrite, "metadata", ScopeRule::OperationInput},
     MethodRule{"assets.stage", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
     MethodRule{"assets.import", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
@@ -351,12 +357,6 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
         }
         break;
     }
-    case GrantRule::SecretsReadAny:
-        granted = grants.readsAnySecret();
-        what = "secrets.read";
-        break;
-    case GrantRule::SecretsRead:
-        granted = grants.readsSecret(stringOf(params, "name"));
     case GrantRule::SettingsReadKeys:
     case GrantRule::SettingsDeleteKeys: {
         // As SettingsWriteKeys, over the array payload.keys. An empty array names no key the grants can cover.
@@ -373,6 +373,12 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
         }
         break;
     }
+    case GrantRule::SecretsReadAny:
+        granted = grants.readsAnySecret();
+        what = "secrets.read";
+        break;
+    case GrantRule::SecretsRead:
+        granted = grants.readsSecret(stringOf(params, "name"));
         what = "secrets.read on " + stringOf(params, "name");
         break;
     case GrantRule::SecretsWrite:

@@ -1,8 +1,14 @@
 // A Markdown field inside a `DocumentKind` document: Documents::load, save and
-// watch, and the version procedures of the server session.
+// watch, and the version procedures of the server session or, with no
+// server, the version methods of the daemon (documents.versions.v2).
 
 #include "host/BackendUtil.h"
 #include "host/DocumentBackend.h"
+
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+#include <nodetool/daemon/client.h>
+#include <nodetool/daemon/document_versions.h>
+#endif
 
 #include <QCryptographicHash>
 #include <QPointer>
@@ -26,6 +32,13 @@ using nodetool::documents::DocumentKind;
 using nodetool::documents::Revision;
 using nodetool::documents::SaveRequest;
 using nodetool::documents::SaveResult;
+
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+// The kinds whose versions the daemon serves. A script and a storyboard keep none.
+bool keepsVersions(DocumentKind kind) noexcept {
+    return kind != DocumentKind::Script && kind != DocumentKind::Storyboard;
+}
+#endif
 
 QString versionRouterFor(DocumentKind kind) {
     switch (kind) {
@@ -377,11 +390,30 @@ public:
     }
 
     void getVersion(int version, VersionDone done) override {
+        QPointer<DocumentKindBackend> self(this);
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+        if (daemonVersions()) {
+            m_tasks.track(nodetool::daemon::documentVersion(*m_options.daemon, m_options.kind, id(), version)
+                              .then(m_options.receiver, [self, done = std::move(done)](Result<Bytes> res) {
+                                  if (!self) {
+                                      return;
+                                  }
+                                  if (!res) {
+                                      done(false, {}, QString::fromStdString(res.error().message));
+                                      return;
+                                  }
+                                  // A version holds the document as a load answers it.
+                                  DocumentEnvelope envelope;
+                                  envelope.body = std::move(res).value();
+                                  done(true, decodeEnvelope(envelope, {}).document.markdown, {});
+                              }));
+            return;
+        }
+#endif
         if (!m_options.session) {
             done(false, {}, noVersions());
             return;
         }
-        QPointer<DocumentKindBackend> self(this);
         m_tasks.track(m_options.session->callTrpc("versions.get", versionInput(version), false, Priority::Interactive)
                           .then(m_options.receiver, [self, done = std::move(done)](Result<std::string> res) {
                               if (!self) {
@@ -400,22 +432,53 @@ public:
     }
 
     void createVersion(Done done) override {
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+        if (daemonVersions()) {
+            settle(nodetool::daemon::createDocumentVersion(*m_options.daemon, m_options.kind, id()), std::move(done));
+            return;
+        }
+#endif
         QJsonObject input = versionInputObject();
         input.insert(QStringLiteral("saveType"), QStringLiteral("checkpoint"));
         mutate("versions.create", input, std::move(done));
     }
 
     void renameVersion(int version, const QString &name, Done done) override {
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+        if (daemonVersions()) {
+            const QString trimmed = name.trimmed();
+            settle(nodetool::daemon::renameDocumentVersion(
+                       *m_options.daemon, m_options.kind, id(), version,
+                       trimmed.isEmpty() ? std::nullopt : std::optional<std::string>(trimmed.toStdString())),
+                   std::move(done));
+            return;
+        }
+#endif
         QJsonObject input = versionInputObject(version);
         input.insert(QStringLiteral("name"), name);
         mutate("versions.rename", input, std::move(done));
     }
 
     void deleteVersion(int version, Done done) override {
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+        if (daemonVersions()) {
+            settle(nodetool::daemon::deleteDocumentVersion(*m_options.daemon, m_options.kind, id(), version), std::move(done));
+            return;
+        }
+#endif
         mutate("versions.delete", versionInputObject(version), std::move(done));
     }
 
     void restoreVersion(int version, Done done) override {
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+        if (daemonVersions()) {
+            // A restore is a save of this editor, so its change event is an echo.
+            settle(nodetool::daemon::restoreDocumentVersion(*m_options.daemon, m_options.kind, id(), version,
+                                                            m_options.editingInstance.toStdString()),
+                   std::move(done));
+            return;
+        }
+#endif
         mutate("versions.restore", versionInputObject(version), std::move(done));
     }
 
@@ -423,6 +486,25 @@ private:
     std::string id() const { return m_options.documentId.toStdString(); }
 
     static QString noVersions() { return QStringLiteral("This document has no version history here."); }
+
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+    // With no server session: whether the daemon serves the version methods of this kind.
+    bool daemonVersions() const {
+        return !m_options.session && m_options.daemon && keepsVersions(m_options.kind) &&
+               m_options.daemon->supports(nodetool::daemon::kDocumentVersionsCapability);
+    }
+
+    // One version write of the daemon.
+    void settle(nodetool::Op<nodetool::daemon::Reply> op, Done done) {
+        QPointer<DocumentKindBackend> self(this);
+        m_tasks.track(std::move(op).then(m_options.receiver, [self, done = std::move(done)](Result<nodetool::daemon::Reply> res) {
+            if (!self) {
+                return;
+            }
+            done(res.has_value(), res ? QString{} : QString::fromStdString(res.error().message));
+        }));
+    }
+#endif
 
     QJsonObject versionInputObject(int version = 0) const {
         QJsonObject input;

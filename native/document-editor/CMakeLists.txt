@@ -239,7 +239,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         target_link_libraries(nodetool-document-editor-preview PRIVATE nodetool_document_editor_host)
         target_compile_definitions(nodetool-document-editor-preview PRIVATE NODETOOL_DOCUMENT_EDITOR_PREVIEW_HOST=1)
     endif()
-    # nodetool-daemon and its modules beside the preview, where its client looks for them (6.2).
+    # nodetool-daemon beside the preview, where its client looks for it (6.2).
     if(TARGET nodetool-daemon)
         set_target_properties(nodetool-daemon PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
         add_dependencies(nodetool-document-editor-preview nodetool-daemon)

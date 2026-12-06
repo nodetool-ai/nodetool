@@ -11,6 +11,7 @@
 
 #include <nodetool/daemon/client.h>
 #include <nodetool/daemon/text_documents.h>
+#include <nodetool/daemon/document_versions.h>
 #include <nodetool/qt/receiver.h>
 #endif
 
@@ -77,6 +78,7 @@ constexpr auto kMarkdownAssetId = "33333333333333333333333333333333";
 constexpr auto kProjectId = "44444444444444444444444444444444";
 constexpr auto kWorkspaceId = "55555555555555555555555555555555";
 constexpr auto kScriptId = "66666666666666666666666666666666";
+constexpr auto kTimelineId = "77777777777777777777777777777777";
 
 // Runs one statement with text parameters. Test thread only.
 bool execSql(sqlite3 *db, const char *sql, const std::vector<QByteArray> &values) {
@@ -805,6 +807,10 @@ private slots:
                             "INSERT INTO scripts (id, user_id, project_id, name, document, created_at, updated_at) "
                             "VALUES (?, '1', ?, 'Script.md', ?, ?, ?)",
                             {kScriptId, kProjectId, scriptDoc, seededAt, seededAt}));
+            QVERIFY(execSql(db,
+                            "INSERT INTO timeline_sequences (id, user_id, project_id, name, document, created_at, updated_at) "
+                            "VALUES (?, '1', ?, 'Cut', '{\"tracks\":[],\"clips\":[],\"markers\":[]}', ?, ?)",
+                            {kTimelineId, kProjectId, seededAt, seededAt}));
             sqlite3_close(db);
         }
 
@@ -1029,6 +1035,59 @@ private slots:
             QVERIFY(scriptRows.at(0).at(0).contains(QStringLiteral("One edited.")));
             controller.requestRestoreSnapshot(1);
             QTRY_COMPARE_WITH_TIMEOUT(versionFailedSpy.size(), 1, 20000);
+
+            // 9. A kind that keeps versions: the version actions go to the
+            // daemon (documents.versions.v2), and a restore is a save there.
+            QVERIFY(daemonHandle->supports(nodetool::daemon::kDocumentVersionsCapability));
+            const auto timelineVersions = [&]() {
+                return queryRows(dbPath, "SELECT version, save_type, COALESCE(name, ''), fps FROM timeline_sequence_versions "
+                                         "WHERE timeline_id = '77777777777777777777777777777777' ORDER BY version");
+            };
+            const auto timelineRow = [&]() {
+                return queryRows(dbPath, "SELECT fps, updated_at FROM timeline_sequences "
+                                         "WHERE id = '77777777777777777777777777777777'");
+            };
+            host.openDocument(QString::fromLatin1(kTimelineId), nodetool::documents::DocumentKind::Timeline);
+            QTRY_VERIFY_WITH_TIMEOUT(openedSpy.size() == openedBefore + 3 || !failedSpy.isEmpty(), 20000);
+            QVERIFY2(failedSpy.isEmpty(),
+                     failedSpy.isEmpty() ? "" : failedSpy.at(0).at(1).toString().toUtf8().constData());
+            int refreshed = static_cast<int>(refreshedSpy.size());
+            controller.requestManualSnapshot();
+            QTRY_VERIFY_WITH_TIMEOUT(refreshedSpy.size() > refreshed || versionFailedSpy.size() > 1, 20000);
+            QVERIFY2(versionFailedSpy.size() == 1, versionFailedSpy.last().at(0).toString().toUtf8().constData());
+            QCOMPARE(timelineVersions().size(), 1);
+            QCOMPARE(timelineVersions().at(0).at(1), QStringLiteral("manual"));
+            QCOMPARE(controller.snapshots()->rowCount(), 1);
+            refreshed = static_cast<int>(refreshedSpy.size());
+            controller.requestRenameSnapshot(1, QStringLiteral("  First cut "));
+            QTRY_VERIFY_WITH_TIMEOUT(refreshedSpy.size() > refreshed || versionFailedSpy.size() > 1, 20000);
+            QCOMPARE(timelineVersions().at(0).at(2), QStringLiteral("First cut"));
+            // Another writer changes the row. The restore keeps that revision and writes version 1.
+            {
+                sqlite3 *db = nullptr;
+                QCOMPARE(sqlite3_open(dbPath.string().c_str(), &db), SQLITE_OK);
+                QVERIFY(execSql(db, "UPDATE timeline_sequences SET fps = 12 WHERE id = ?", {kTimelineId}));
+                sqlite3_close(db);
+            }
+            const QString revisionBefore = timelineRow().at(0).at(1);
+            controller.requestRestoreSnapshot(1);
+            QTRY_VERIFY_WITH_TIMEOUT(openedSpy.size() == openedBefore + 4 || versionFailedSpy.size() > 1, 20000);
+            QVERIFY2(versionFailedSpy.size() == 1, versionFailedSpy.last().at(0).toString().toUtf8().constData());
+            QCOMPARE(timelineRow().at(0).at(0), QStringLiteral("30"));
+            QVERIFY(timelineRow().at(0).at(1) > revisionBefore);
+            QCOMPARE(timelineRow().at(0).at(1), controller.syncController()->revision());
+            auto kept = timelineVersions();
+            QCOMPARE(kept.size(), 2);
+            QCOMPARE(kept.at(1).at(1), QStringLiteral("restore"));
+            QCOMPARE(kept.at(1).at(2), QStringLiteral("Before restore to v1"));
+            QCOMPARE(kept.at(1).at(3), QStringLiteral("12"));
+            refreshed = static_cast<int>(refreshedSpy.size());
+            controller.requestDeleteSnapshot(1);
+            QTRY_VERIFY_WITH_TIMEOUT(refreshedSpy.size() > refreshed || versionFailedSpy.size() > 1, 20000);
+            kept = timelineVersions();
+            QCOMPARE(kept.size(), 1);
+            QCOMPARE(kept.at(0).at(0), QStringLiteral("2"));
+            QCOMPARE(versionFailedSpy.size(), 1);
             host.closeDocument();
         }
 
