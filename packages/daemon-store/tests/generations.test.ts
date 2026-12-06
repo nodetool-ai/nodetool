@@ -140,6 +140,19 @@ describe("generation leases", () => {
     expect(await get({ userId: OWNER, id: "missing" })).toBeNull();
   });
 
+  it("leaves the parameters column out of the read of a generation without them", async () => {
+    const get = required(store.getGeneration, "getGeneration");
+    const full = await get({ userId: OWNER, id, includeParameters: true });
+    const lean = await get({ userId: OWNER, id });
+    const [leanRead, fullRead] = [daemon.sent("rows.list").at(-1), daemon.sent("rows.list").at(-2)];
+    expect(fullRead?.params.columns).toBeUndefined();
+    expect(leanRead?.params.columns).toEqual(expect.any(Array));
+    expect(leanRead?.params.columns).not.toContain("parameters");
+    const { parameters, ...rest } = required(full, "generation");
+    expect(parameters).toEqual({ prompt: "a fox" });
+    expect(lean).toEqual(rest);
+  });
+
   it("claims a free lease once, and again only after it expires", async () => {
     const claim = required(store.claimGenerationLease, "claimGenerationLease");
     const first = await claim({ userId: OWNER, id, workerId: "w1", now: NOW, expiresAt: LATER });
@@ -367,10 +380,55 @@ describe("outputs and attachments", () => {
     expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-2", fence: fence() })).toEqual({ ok: false, error: "conflict" });
     const confirmed = await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", storageKey: "asset-1.png", fence: fence() });
     expect(confirmed.ok && confirmed.row).toMatchObject({ status: "ready", asset_id: "asset-1", pending_import: null, storage_key: "asset-1.png", error: null });
-    const replay = await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: { ...fence(), leaseVersion: 9 } });
+    const replay = await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: fence() });
     expect(replay.ok).toBe(true);
+    expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: { ...fence(), leaseVersion: 9 } })).toEqual({ ok: false, error: "conflict" });
     expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-3", fence: fence() })).toEqual({ ok: false, error: "conflict" });
     expect(await confirm({ userId: OWNER, id: "missing", assetId: "asset-1", fence: fence() })).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("refuses a replayed confirm of a ready output once the lease moved on", async () => {
+    const output = await record();
+    const confirm = required(store.confirmGenerationOutput, "confirmGenerationOutput");
+    expect((await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: fence() })).ok).toBe(true);
+    Object.assign(required(daemon.row("generation_attempt", attemptId), "attempt"), { lease_owner: "w2", lease_version: 2 });
+    expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: fence() })).toEqual({ ok: false, error: "conflict" });
+  });
+
+  it("keeps a pending import that a save wrote after the confirm read the output", async () => {
+    const output = await record();
+    const save = required(store.saveGenerationOutput, "saveGenerationOutput");
+    await save({ userId: OWNER, id: output.id, state: { status: "saving", pending_import: { handle: "h1", assetId: "asset-1" } }, fence: fence() });
+    const newer = { handle: "h2", assetId: "asset-1" };
+    daemon.beforeWrite = (method) => {
+      if (method !== "rows.batch") return;
+      daemon.beforeWrite = undefined;
+      Object.assign(required(daemon.row("generation_output", output.id), "row"), { pending_import: newer, updated_at: LATER });
+    };
+    const confirm = required(store.confirmGenerationOutput, "confirmGenerationOutput");
+    expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: fence() })).toEqual({ ok: false, error: "conflict" });
+    expect(daemon.row("generation_output", output.id)).toMatchObject({ status: "saving", pending_import: newer });
+  });
+
+  it("answers a confirm that lost a race to a confirm of the same asset as a replay", async () => {
+    const output = await record();
+    const racedBy = (id: string, assetId: string): void => {
+      daemon.beforeWrite = (method) => {
+        if (method !== "rows.batch") return;
+        daemon.beforeWrite = undefined;
+        Object.assign(required(daemon.row("generation_output", id), "row"), { status: "ready", asset_id: assetId, updated_at: LATER });
+      };
+    };
+    const confirm = required(store.confirmGenerationOutput, "confirmGenerationOutput");
+    racedBy(output.id, "asset-1");
+    expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: fence() })).toMatchObject({
+      ok: true,
+      row: { status: "ready", asset_id: "asset-1" }
+    });
+    const other = await record("images", 1);
+    racedBy(other.id, "asset-2");
+    expect(await confirm({ userId: OWNER, id: other.id, assetId: "asset-3", fence: fence() })).toEqual({ ok: false, error: "conflict" });
+    expect(daemon.row("generation_output", other.id)?.asset_id).toBe("asset-2");
   });
 
   it("refuses a confirm under a stale lease", async () => {

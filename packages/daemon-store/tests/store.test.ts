@@ -314,6 +314,30 @@ describe("assets from files and streams", () => {
     expect(await replay({ userId: OWNER, handle: "unknown" })).toEqual({ ok: false, error: "not_found" });
   });
 
+  it("replays the import of a staged handle with the placement and provenance of the first import", async () => {
+    const { daemon, store } = setup();
+    await daemon.call("assets.stage", { name: "r.png", contentType: "image/png" });
+    const replay = required(store.importStagedAsset, "importStagedAsset");
+    const answer = await replay({
+      userId: OWNER,
+      handle: "handle-1",
+      parentId: "folder-1",
+      metadata: { source: "fal" },
+      workflowId: "wf-1",
+      jobId: "job-1",
+      nodeId: "node-1"
+    });
+    expect(answer).toMatchObject({ ok: true, asset: { metadata: { source: "fal" } } });
+    // The daemon has no node column on an asset row, so `nodeId` stays out.
+    expect(daemon.sent("assets.import")[0]?.params).toEqual({
+      handle: "handle-1",
+      parentId: "folder-1",
+      metadata: { source: "fal" },
+      workflowId: "wf-1",
+      jobId: "job-1"
+    });
+  });
+
   it("reads the bytes of an asset with a local file", async () => {
     const daemon = seeded();
     const files = recordingFiles();
@@ -377,6 +401,33 @@ describe("timeline documents", () => {
       error: "conflict"
     });
     expect(await save({ userId: OWNER, id: "missing", baseUpdatedAt: "x", document: { ...document, markers: [] } })).toEqual({ ok: false, error: "not_found" });
+  });
+});
+
+describe("settings", () => {
+  it("reads a stored setting by its key, in the catalog or not", async () => {
+    const daemon = new FakeDaemon();
+    daemon.settings = [
+      { env_var: "FONT_PATH", value: "/fonts", description: "Fonts", is_secret: false },
+      { env_var: "OPENAI_API_KEY", value: null, description: "Key", is_secret: true }
+    ];
+    daemon.settingValues.set("FONT_PATH", "/fonts");
+    daemon.settingValues.set("APP_THEME", "dark");
+    daemon.settingValues.set("OPENAI_API_KEY", "sk-stored");
+    const store = createDaemonStore(daemon.call, OWNER);
+    const get = required(store.getSetting, "getSetting");
+    expect(await get({ userId: OWNER, key: "APP_THEME" })).toBe("dark");
+    expect(await get({ userId: OWNER, key: "FONT_PATH" })).toBe("/fonts");
+    expect(await get({ userId: OWNER, key: "OPENAI_API_KEY" })).toBeNull();
+    expect(await get({ userId: OWNER, key: "UNSET" })).toBeNull();
+    expect(daemon.sent("settings.get")[0]?.payload).toEqual({ keys: ["APP_THEME"] });
+
+    const list = required(store.listSettings, "listSettings");
+    expect(await list({ userId: OWNER, keys: ["APP_THEME", "FONT_PATH", "UNSET", "OPENAI_API_KEY"] })).toEqual([
+      { key: "APP_THEME", value: "dark", description: "", updated_at: null },
+      { key: "FONT_PATH", value: "/fonts", description: "", updated_at: null }
+    ]);
+    expect((await list({ userId: OWNER })).map((row) => row.key)).toEqual(["FONT_PATH", "OPENAI_API_KEY"]);
   });
 });
 

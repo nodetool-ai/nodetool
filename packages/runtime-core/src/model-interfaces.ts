@@ -443,6 +443,12 @@ export interface AssetFromStreamParams extends AssetSourceParams {
   onStaged?: (staged: StagedAssetImport) => Promise<void>;
 }
 
+/** The placement and provenance a replayed import of a staged handle repeats. */
+export type StagedAssetPlacement = Pick<
+  AssetSourceParams,
+  "parentId" | "metadata" | "workflowId" | "jobId" | "nodeId"
+>;
+
 /** The answer of a replayed import of a staged handle. */
 export type StagedAssetImportResult =
   | { ok: true; asset: AssetInfoEntry; replayed: boolean }
@@ -558,20 +564,23 @@ export interface AssetBytesEntry {
 
 export interface ProcessingContextModelInterfaces {
   /**
-   * Read a non-secret setting owned by the current user.
+   * Read a non-secret setting owned by the current user, in the settings
+   * catalog or not. An empty value answers null.
    *
-   * Daemon: `settings.list`, then the entry whose `env_var` is `key`. A secret
-   * entry answers null.
+   * Daemon: `settings.get` with the payload `{keys: [key]}`. A secret key of
+   * the catalog answers null.
    */
   getSetting?: (args: {
     userId: string;
     key: string;
   }) => Promise<string | null>;
   /**
-   * List non-secret settings owned by the current user.
+   * List non-secret settings owned by the current user. With `keys`, the
+   * named keys that have a value, in the catalog or not, with no description.
    *
-   * Daemon: `settings.list`, filtered to `keys`. The value of a secret entry
-   * is null.
+   * Daemon: with `keys`, `settings.get` with the payload `{keys}`. Without,
+   * `settings.list`, which holds only the catalog. The value of a secret
+   * entry is null.
    */
   listSettings?: (args: {
     userId: string;
@@ -1025,10 +1034,17 @@ export interface ProcessingContextModelInterfaces {
    * is `completed` or `cancelled` with output or provider work left. Of two
    * workers that race, one gets `conflict`.
    *
+   * The claim compares every column its check read, `lease_expires_at`
+   * included, so a renewal between the read and the write makes it a
+   * `conflict`: a renewal keeps `lease_version` and moves only
+   * `lease_expires_at`. A Drizzle store checks and writes in one conditional
+   * update.
+   *
    * Daemon: read the row, check the rule above, then `rows.patch {kind:
-   * "prediction", id, expect: {lease_owner, lease_version} as read, set:
-   * {lease_owner: workerId, lease_expires_at: expiresAt, lease_version: read
-   * + 1}}`.
+   * "prediction", id, expect: {lifecycle_owner, lease_owner,
+   * lease_expires_at, lease_version, status, output_status, provider_status}
+   * as read, set: {lease_owner: workerId, lease_expires_at: expiresAt,
+   * lease_version: read + 1}}`.
    */
   claimGenerationLease?: (args: {
     userId: string;
@@ -1113,10 +1129,13 @@ export interface ProcessingContextModelInterfaces {
    * `lease_version`. The claim applies when the lease is free or expired at
    * `now`. Of two workers that race, one gets `conflict`.
    *
+   * As with {@link claimGenerationLease}, a renewal between the read and the
+   * write makes the claim a `conflict`.
+   *
    * Daemon: read the row, check the lease, then `rows.patch {kind:
-   * "generation_attempt", id, expect: {lease_owner, lease_version} as read,
-   * set: {lease_owner: workerId, lease_expires_at: expiresAt, lease_version:
-   * read + 1, updated_at: now}}`.
+   * "generation_attempt", id, expect: {lease_owner, lease_expires_at,
+   * lease_version} as read, set: {lease_owner: workerId, lease_expires_at:
+   * expiresAt, lease_version: read + 1, updated_at: now}}`.
    */
   claimAttemptLease?: (args: {
     userId: string;
@@ -1246,14 +1265,22 @@ export interface ProcessingContextModelInterfaces {
    * Confirm the import of an output's media: set `asset_id`, mark it
    * `ready` and clear `pending_import`, in one write under the attempt lease.
    * `assetId` must be the asset id of the recorded `pending_import`, when one
-   * is recorded. A `ready` output with this asset answers as written, so a
-   * replayed confirm is harmless. A `ready` output with another asset is a
+   * is recorded. The write applies only while the output still has the
+   * status and the pending import the confirm read, so it cannot overwrite a
+   * newer pending import or a racing confirm. A `ready` output with this
+   * asset answers as written while `fence` still holds the attempt lease, so
+   * a replayed or racing confirm of the same asset is harmless and a stale
+   * worker gets `conflict`. A `ready` output with another asset is a
    * `conflict`.
    *
    * Daemon: read the output, check the rules above, then `rows.batch [check
-   * the attempt lease, patch {kind: "generation_output", id, expect: {status}
-   * as read, set: {status: "ready", asset_id, storage_key, error: null,
-   * pending_import: null, updated_at}}]`.
+   * the attempt lease, patch {kind: "generation_output", id, expect: {status,
+   * updated_at} as read, set: {status: "ready", asset_id, storage_key, error:
+   * null, pending_import: null, updated_at}}]`. `expect` cannot compare the
+   * JSON column `pending_import`, and every write of an output sets
+   * `updated_at`. A `ready` output answers `rows.batch [check the attempt
+   * lease, check {kind: "generation_output", id, expect: {status: "ready",
+   * asset_id}}]`.
    */
   confirmGenerationOutput?: (args: {
     userId: string;
@@ -1325,13 +1352,16 @@ export interface ProcessingContextModelInterfaces {
    * published and its staged file is gone: fetch, stage and record a new
    * handle.
    *
-   * Daemon: `assets.import {handle}`. A Drizzle store keeps no staged
-   * handles and always answers `not_found`.
+   * Pass the placement and provenance the first import passed, so the
+   * replayed asset lands in the same folder with the same origin.
+   *
+   * Daemon: `assets.import {handle, parentId, metadata, workflowId, jobId}`.
+   * The import has no node field, so `nodeId` stays out. A Drizzle store
+   * keeps no staged handles and always answers `not_found`.
    */
-  importStagedAsset?: (args: {
-    userId: string;
-    handle: string;
-  }) => Promise<StagedAssetImportResult>;
+  importStagedAsset?: (
+    args: { userId: string; handle: string } & StagedAssetPlacement
+  ) => Promise<StagedAssetImportResult>;
 
   // ── Timeline attachment (sidecar.md 3.4) ─────────────────────────────────
 
@@ -1354,8 +1384,8 @@ export interface ProcessingContextModelInterfaces {
    * change, so it merges the take into its draft.
    *
    * Daemon: `documents.save {kind: "timeline", id, mutationId, base:
-   * {updatedAt: baseUpdatedAt}}` with the document as payload. Its one
-   * `updated` event carries no ops.
+   * {updatedAt: baseUpdatedAt}}` with the payload `{document}`. The daemon
+   * takes no ops, so its one `updated` event carries none.
    */
   saveTimelineDocument?: (args: {
     userId: string;
@@ -1476,7 +1506,9 @@ export interface ProcessingContextModelInterfaces {
    * source video of an edit. Null when the asset is missing, not owned or has
    * no bytes.
    *
-   * Daemon: `assets.localPath {id}`, then a read of that file.
+   * Daemon: `rows.get {kind: "asset", id}` for the row, then a read of the
+   * asset's local file, which the host resolves: the daemon serves no file
+   * path of an asset.
    */
   readAssetBytes?: (args: {
     userId: string;

@@ -5,7 +5,8 @@
  * same cases.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Asset, ModelObserver, initTestDb } from "@nodetool-ai/models";
@@ -404,6 +405,270 @@ describe("generation records", () => {
   });
 });
 
+describe("fenced writes against their owner, lease and read", () => {
+  it("refuses another user's write with a valid lease and leaves the rows unchanged", async () => {
+    const accepted = await ifaces.acceptGeneration!({ userId: USER, input: input() });
+    const generationId = accepted.generation.id;
+    const now = new Date().toISOString();
+    const expiresAt = inHours(1);
+    const generationClaim = await ifaces.claimGenerationLease!({
+      userId: USER,
+      id: generationId,
+      workerId: "worker-a",
+      now,
+      expiresAt
+    });
+    if (!generationClaim.ok) throw new Error(generationClaim.error);
+    const attemptClaim = await ifaces.claimAttemptLease!({
+      userId: USER,
+      id: accepted.attempt.id,
+      workerId: "worker-a",
+      now,
+      expiresAt
+    });
+    if (!attemptClaim.ok) throw new Error(attemptClaim.error);
+    const lease = { workerId: "worker-a", leaseVersion: generationClaim.row.lease_version };
+    const fence: GenerationLeaseFence = {
+      attemptId: accepted.attempt.id,
+      workerId: "worker-a",
+      leaseVersion: attemptClaim.row.lease_version
+    };
+    const attemptLease = { workerId: fence.workerId, leaseVersion: fence.leaseVersion };
+    const output = await ifaces.recordGenerationOutput!({
+      userId: USER,
+      generationId,
+      attemptId: fence.attemptId,
+      outputKey: "images"
+    });
+    const attachment = await ifaces.trackGenerationAttachment!({
+      userId: USER,
+      generationId,
+      outputId: output.id,
+      targetType: "timeline_clip",
+      targetId: "clip-1"
+    });
+    const later = inHours(5);
+    const notFound = { ok: false, error: "not_found" };
+
+    const writes = [
+      ifaces.renewGenerationLease!({ userId: OTHER, id: generationId, ...lease, expiresAt: later }),
+      ifaces.bindGenerationRequest!({ userId: OTHER, id: generationId, ...lease, providerRequestId: "req-x" }),
+      ifaces.transitionGeneration!({ userId: OTHER, id: generationId, ...lease, set: { status: "failed" } }),
+      ifaces.renewAttemptLease!({ userId: OTHER, id: fence.attemptId, ...attemptLease, expiresAt: later }),
+      ifaces.bindAttemptRequest!({ userId: OTHER, id: fence.attemptId, ...attemptLease, providerRequestId: "req-x" }),
+      ifaces.transitionAttempt!({ userId: OTHER, id: fence.attemptId, ...attemptLease, set: { provider_status: "failed" } }),
+      ifaces.saveGenerationOutput!({ userId: OTHER, id: output.id, state: { status: "unavailable", error: "x" }, fence }),
+      ifaces.transitionGenerationAttachment!({ userId: OTHER, id: attachment.id, change: { status: "target_deleted" }, fence })
+    ];
+    for (const write of writes) {
+      expect(await write).toEqual(notFound);
+    }
+
+    expect(await ifaces.getGeneration!({ userId: USER, id: generationId })).toMatchObject({
+      status: accepted.generation.status,
+      lease_expires_at: expiresAt,
+      provider_request_id: null
+    });
+    expect(await ifaces.getGenerationAttempt!({ userId: USER, id: fence.attemptId })).toMatchObject({
+      provider_status: accepted.attempt.provider_status,
+      lease_expires_at: expiresAt,
+      provider_request_id: null
+    });
+    const [stored] = await ifaces.listGenerationOutputs!({ userId: USER, attemptId: fence.attemptId });
+    expect(stored).toMatchObject({ status: "pending", error: null });
+    expect(
+      (await ifaces.trackGenerationAttachment!({
+        userId: USER,
+        generationId,
+        outputId: output.id,
+        targetType: "timeline_clip",
+        targetId: "clip-1"
+      })).status
+    ).toBe("pending");
+  });
+
+  it("refuses a claim after the holder renewed the lease it read as expired", async () => {
+    const accepted = await ifaces.acceptGeneration!({ userId: USER, input: input() });
+    const read = new Date().toISOString();
+    // Worker A holds leases that expire at the moment worker B reads them.
+    for (const [claim, renew, id] of [
+      ["claimGenerationLease", "renewGenerationLease", accepted.generation.id],
+      ["claimAttemptLease", "renewAttemptLease", accepted.attempt.id]
+    ] as const) {
+      const held = await ifaces[claim]!({ userId: USER, id, workerId: "worker-a", now: read, expiresAt: read });
+      if (!held.ok) throw new Error(held.error);
+      expect(
+        await ifaces[renew]!({
+          userId: USER,
+          id,
+          workerId: "worker-a",
+          leaseVersion: held.row.lease_version,
+          expiresAt: inHours(1)
+        })
+      ).toEqual({ ok: true });
+      expect(
+        await ifaces[claim]!({ userId: USER, id, workerId: "worker-b", now: read, expiresAt: inHours(1) })
+      ).toEqual({ ok: false, error: "conflict" });
+    }
+    expect(await ifaces.getGeneration!({ userId: USER, id: accepted.generation.id })).toMatchObject({
+      lease_owner: "worker-a",
+      lease_version: 1
+    });
+    expect(await ifaces.getGenerationAttempt!({ userId: USER, id: accepted.attempt.id })).toMatchObject({
+      lease_owner: "worker-a",
+      lease_version: 1
+    });
+  });
+
+  it("lists another user's due attempt when the first user's attempts fill the limit", async () => {
+    for (const key of ["take-1", "take-2", "take-3"]) {
+      await ifaces.acceptGeneration!({ userId: USER, input: input({ idempotency_key: key }) });
+    }
+    const other = await ifaces.acceptGeneration!({
+      userId: OTHER,
+      input: input({ idempotency_key: "take-other" })
+    });
+    const due = await ifaces.listDueGenerationAttempts!({ userId: OTHER, now: inHours(1), limit: 1 });
+    expect(due.map((attempt) => [attempt.id, attempt.user_id])).toEqual([[other.attempt.id, OTHER]]);
+  });
+
+  it("confirms one of two racing confirms of different assets", async () => {
+    const { generationId, fence } = await claimedAttempt();
+    const output = await ifaces.recordGenerationOutput!({
+      userId: USER,
+      generationId,
+      attemptId: fence.attemptId,
+      outputKey: "images"
+    });
+    const results = await Promise.all(
+      ["asset-a", "asset-b"].map((assetId) =>
+        ifaces.confirmGenerationOutput!({ userId: USER, id: output.id, assetId, fence })
+      )
+    );
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toEqual([{ ok: false, error: "conflict" }]);
+    const winner = results.find((result) => result.ok);
+    const [stored] = await ifaces.listGenerationOutputs!({ userId: USER, attemptId: fence.attemptId });
+    expect(stored?.asset_id).toBe(winner?.ok ? winner.row.asset_id : "");
+  });
+
+  it("answers ok to both of two racing confirms of the same asset", async () => {
+    const { generationId, fence } = await claimedAttempt();
+    const output = await ifaces.recordGenerationOutput!({
+      userId: USER,
+      generationId,
+      attemptId: fence.attemptId,
+      outputKey: "images"
+    });
+    const results = await Promise.all(
+      [1, 2].map(() =>
+        ifaces.confirmGenerationOutput!({ userId: USER, id: output.id, assetId: "asset-a", fence })
+      )
+    );
+    expect(results).toMatchObject([
+      { ok: true, row: { status: "ready", asset_id: "asset-a" } },
+      { ok: true, row: { status: "ready", asset_id: "asset-a" } }
+    ]);
+  });
+
+  it("keeps a pending import that a save wrote after the confirm read the output", async () => {
+    const { generationId, fence } = await claimedAttempt();
+    const output = await ifaces.recordGenerationOutput!({
+      userId: USER,
+      generationId,
+      attemptId: fence.attemptId,
+      outputKey: "images"
+    });
+    const first = { handle: "stage-1", assetId: "asset-1" };
+    const newer = { handle: "stage-2", assetId: "asset-1" };
+    await ifaces.saveGenerationOutput!({
+      userId: USER,
+      id: output.id,
+      state: { status: "saving", pending_import: first },
+      fence
+    });
+    const [confirmed, saved] = await Promise.all([
+      ifaces.confirmGenerationOutput!({ userId: USER, id: output.id, assetId: "asset-1", fence }),
+      ifaces.saveGenerationOutput!({
+        userId: USER,
+        id: output.id,
+        state: { status: "saving", pending_import: newer },
+        fence
+      })
+    ]);
+    expect(saved.ok).toBe(true);
+    expect(confirmed).toEqual({ ok: false, error: "conflict" });
+    const [stored] = await ifaces.listGenerationOutputs!({ userId: USER, attemptId: fence.attemptId });
+    expect(stored).toMatchObject({ status: "saving", pending_import: newer });
+  });
+
+  it("refuses a replayed confirm from a worker whose lease moved on", async () => {
+    const { generationId, fence } = await claimedAttempt();
+    const output = await ifaces.recordGenerationOutput!({
+      userId: USER,
+      generationId,
+      attemptId: fence.attemptId,
+      outputKey: "images"
+    });
+    const confirm = { userId: USER, id: output.id, assetId: "asset-1" };
+    expect((await ifaces.confirmGenerationOutput!({ ...confirm, fence })).ok).toBe(true);
+    // The lease expires, and worker B claims the attempt.
+    await ifaces.renewAttemptLease!({
+      userId: USER,
+      id: fence.attemptId,
+      workerId: fence.workerId,
+      leaseVersion: fence.leaseVersion,
+      expiresAt: new Date(Date.now() - 1000).toISOString()
+    });
+    const taken = await ifaces.claimAttemptLease!({
+      userId: USER,
+      id: fence.attemptId,
+      workerId: "worker-b",
+      now: new Date().toISOString(),
+      expiresAt: inHours(1)
+    });
+    if (!taken.ok) throw new Error(taken.error);
+    expect(await ifaces.confirmGenerationOutput!({ ...confirm, fence })).toEqual({
+      ok: false,
+      error: "conflict"
+    });
+    expect(
+      (await ifaces.confirmGenerationOutput!({
+        ...confirm,
+        fence: { ...fence, workerId: "worker-b", leaseVersion: taken.row.lease_version }
+      })).ok
+    ).toBe(true);
+  });
+
+  it("refuses an output or attachment that names a row of another generation", async () => {
+    const first = await claimedAttempt("worker-a", "take-1");
+    const second = await claimedAttempt("worker-a", "take-2");
+    await expect(
+      ifaces.recordGenerationOutput!({
+        userId: USER,
+        generationId: first.generationId,
+        attemptId: second.fence.attemptId,
+        outputKey: "images"
+      })
+    ).rejects.toThrow("Output attempt does not belong to generation");
+    const output = await ifaces.recordGenerationOutput!({
+      userId: USER,
+      generationId: second.generationId,
+      attemptId: second.fence.attemptId,
+      outputKey: "images"
+    });
+    await expect(
+      ifaces.trackGenerationAttachment!({
+        userId: USER,
+        generationId: first.generationId,
+        outputId: output.id,
+        targetType: "timeline_clip",
+        targetId: "clip-1"
+      })
+    ).rejects.toThrow("Attachment output does not belong to generation");
+  });
+});
+
 describe("assets from a file or a stream", () => {
   let folders: ProjectFolderFixture;
   let scratch: string;
@@ -497,6 +762,63 @@ describe("assets from a file or a stream", () => {
       })
     ).rejects.toBeInstanceOf(UploadTooLargeError);
     expect(pulled).toBeLessThan(100);
+    expect(await Asset.getChildren(USER, USER, 100)).toEqual([]);
+  });
+
+  it("refuses a stream that yields text instead of bytes, and creates no asset", async () => {
+    const { project } = await projectWithFolder(USER, "Film");
+    vi.stubEnv("NODETOOL_MAX_UPLOAD_BYTES", "4");
+    async function* text(): AsyncGenerator<string> {
+      // A Node readable with an encoding yields strings, which have no byteLength.
+      yield "far more than four bytes";
+    }
+
+    await expect(
+      ifaces.createAssetFromStream!({
+        userId: USER,
+        projectId: project.id,
+        name: "take.txt",
+        contentType: "text/plain",
+        stream: text() as unknown as AsyncIterable<Uint8Array>
+      })
+    ).rejects.toThrow(TypeError);
+    expect(await Asset.getChildren(USER, USER, 100)).toEqual([]);
+  });
+
+  it("stops at an abort while the source waits on its next chunk, and removes its scratch folder", async () => {
+    const { project } = await projectWithFolder(USER, "Film");
+    const temp = await mkdtemp(join(scratch, "tmp-"));
+    vi.stubEnv("TMPDIR", temp);
+    let released = false;
+    let reads = 0;
+    const stream: AsyncIterable<Uint8Array> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          reads++ === 0
+            ? Promise.resolve({ done: false, value: new Uint8Array(2) })
+            : new Promise<IteratorResult<Uint8Array>>(() => undefined),
+        return: async () => {
+          released = true;
+          return { done: true, value: undefined };
+        }
+      })
+    };
+    const controller = new AbortController();
+    const saving = ifaces.createAssetFromStream!({
+      userId: USER,
+      projectId: project.id,
+      name: "take.bin",
+      contentType: "application/octet-stream",
+      stream,
+      signal: controller.signal
+    });
+    setTimeout(() => controller.abort(), 50);
+
+    await expect(
+      Promise.race([saving, sleep(3000).then(() => "still pending")])
+    ).rejects.toThrow(/abort/i);
+    expect(released).toBe(true);
+    expect(await readdir(temp)).toEqual([]);
     expect(await Asset.getChildren(USER, USER, 100)).toEqual([]);
   });
 });

@@ -410,13 +410,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    expiresAt: string
+    expiresAt: string,
+    ownerId?: string
   ): Promise<boolean> {
     return DurablePrediction.renewGenerationLease(
       id,
       workerId,
       version,
-      expiresAt
+      expiresAt,
+      ownerId
     );
   }
 
@@ -432,13 +434,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    providerRequestId: string
+    providerRequestId: string,
+    ownerId?: string
   ): Promise<boolean> {
     return DurablePrediction.bindProviderRequest(
       id,
       workerId,
       version,
-      providerRequestId
+      providerRequestId,
+      ownerId
     );
   }
 
@@ -456,13 +460,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    update: DurableGenerationTransition
+    update: DurableGenerationTransition,
+    ownerId?: string
   ): Promise<Prediction | null> {
     const transitioned = await DurablePrediction.transitionDurable(
       id,
       workerId,
       version,
-      update
+      update,
+      ownerId
     );
     return transitioned ? new Prediction(transitioned) : null;
   }

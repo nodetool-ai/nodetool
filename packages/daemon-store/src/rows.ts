@@ -49,8 +49,11 @@ export type BatchOp =
   | { op: "check"; kind: RowKind; id: string; expect: Row };
 
 export interface GenericRows {
-  /** The first row that the filters match, or null. */
-  first(kind: RowKind, where: Filter[]): Promise<Row | null>;
+  /**
+   * The first row that the filters match, or null. With `columns`, the row
+   * holds its id and those columns only.
+   */
+  first(kind: RowKind, where: Filter[], columns?: readonly string[]): Promise<Row | null>;
   /**
    * Pages through the rows in `order` and keeps the ones `visit` takes, until
    * `limit` rows are kept, `visit` stops or the rows end.
@@ -63,10 +66,18 @@ export interface GenericRows {
 }
 
 export function genericRows(call: DaemonCall): GenericRows {
-  const page = async (kind: RowKind, where: Filter[], order: OrderKey[], limit: number, cursor: string | null): Promise<{ rows: Row[]; next: string | null }> => {
+  const page = async (
+    kind: RowKind,
+    where: Filter[],
+    order: OrderKey[],
+    limit: number,
+    cursor: string | null,
+    columns?: readonly string[]
+  ): Promise<{ rows: Row[]; next: string | null }> => {
     const params: Row = { kind, where, limit };
     if (order.length > 0) params.order = order;
     if (cursor) params.cursor = cursor;
+    if (columns) params.columns = columns;
     const body = payloadRow(await call("rows.list", params));
     const rows = body && Array.isArray(body.rows) ? body.rows.filter(isRecord) : [];
     const next = body && typeof body.next === "string" && body.next ? body.next : null;
@@ -77,8 +88,8 @@ export function genericRows(call: DaemonCall): GenericRows {
     return row;
   };
   return {
-    async first(kind, where) {
-      return (await page(kind, where, [], 1, null)).rows[0] ?? null;
+    async first(kind, where, columns) {
+      return (await page(kind, where, [], 1, null, columns)).rows[0] ?? null;
     },
     async collect(kind, where, order, visit, limit = Number.POSITIVE_INFINITY) {
       const kept: Row[] = [];

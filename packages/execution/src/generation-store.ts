@@ -6,8 +6,9 @@
  * on the port, in `@nodetool-ai/runtime-core`.
  *
  * Ownership: a read, a lease claim and a write that holds no lease check the
- * user against the generation row. A write under a lease is scoped by that
- * lease, since only the worker whose claim passed the check holds it.
+ * user against the generation row. A write under a lease also names the user
+ * in its conditional update, so a call with another user's id and a valid
+ * lease changes nothing.
  */
 import {
   GenerationAttachment,
@@ -23,6 +24,7 @@ import type {
   GenerationOutputRecord,
   GenerationRecord,
   GenerationRecordCreate,
+  GenerationLeaseFence,
   ProcessingContextModelInterfaces,
   WriteRefusal
 } from "@nodetool-ai/runtime";
@@ -205,6 +207,23 @@ async function ownedAttachment(
     : null;
 }
 
+/**
+ * The answer to a confirm of a ready output: ok for the same asset while
+ * `fence` still holds the attempt lease, so a stale worker is fenced out.
+ */
+async function replayedConfirm(
+  output: GenerationOutput,
+  assetId: string,
+  fence: GenerationLeaseFence
+): Promise<{ ok: true; row: GenerationOutputRecord } | WriteRefusal> {
+  if (output.asset_id !== assetId) return refused("conflict");
+  const attempt = await GenerationAttempt.findById(fence.attemptId);
+  const held =
+    attempt?.lease_owner === fence.workerId &&
+    attempt.lease_version === fence.leaseVersion;
+  return held ? { ok: true, row: outputRecord(output) } : refused("conflict");
+}
+
 /** A failed conditional write: `conflict` when the user's row exists. */
 async function refusalFor(found: Promise<unknown>): Promise<WriteRefusal> {
   return refused((await found) ? "conflict" : "not_found");
@@ -248,7 +267,13 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
       leaseVersion,
       expiresAt
     }) =>
-      (await Prediction.renewGenerationLease(id, workerId, leaseVersion, expiresAt))
+      (await Prediction.renewGenerationLease(
+        id,
+        workerId,
+        leaseVersion,
+        expiresAt,
+        userId
+      ))
         ? { ok: true }
         : refusalFor(ownedGeneration(userId, id)),
     bindGenerationRequest: async ({
@@ -262,7 +287,8 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
         id,
         workerId,
         leaseVersion,
-        providerRequestId
+        providerRequestId,
+        userId
       ))
         ? { ok: true }
         : refusalFor(ownedGeneration(userId, id)),
@@ -271,7 +297,8 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
         id,
         workerId,
         leaseVersion,
-        set
+        set,
+        userId
       );
       return row
         ? { ok: true, row: generationRecord(row) }
@@ -300,7 +327,13 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
         : refused("conflict");
     },
     renewAttemptLease: async ({ userId, id, workerId, leaseVersion, expiresAt }) =>
-      (await GenerationAttempt.renewLease(id, workerId, leaseVersion, expiresAt))
+      (await GenerationAttempt.renewLease(
+        id,
+        workerId,
+        leaseVersion,
+        expiresAt,
+        userId
+      ))
         ? { ok: true }
         : refusalFor(ownedAttempt(userId, id)),
     bindAttemptRequest: async ({
@@ -314,7 +347,8 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
         id,
         workerId,
         leaseVersion,
-        providerRequestId
+        providerRequestId,
+        userId
       ))
         ? { ok: true }
         : refusalFor(ownedAttempt(userId, id)),
@@ -323,16 +357,18 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
         id,
         workerId,
         leaseVersion,
-        set
+        set,
+        userId
       );
       return row
         ? { ok: true, row: attemptRecord(row) }
         : refusalFor(ownedAttempt(userId, id));
     },
     listDueGenerationAttempts: async ({ userId, now, limit }) => {
-      const due = await GenerationAttempt.recoverable(now, limit);
-      // The due query reads attempts, which carry no owner. Each generation
-      // is read once, however many of its attempts are due.
+      // The query filters by owner before its limit, so one user's due
+      // attempts do not hide another's. Each generation is read once for its
+      // owner, however many of its attempts are due.
+      const due = await GenerationAttempt.recoverable(now, limit, userId ?? undefined);
       const owners = new Map<string, string | null>();
       const answer: DueGenerationAttempt[] = [];
       for (const attempt of due) {
@@ -377,7 +413,9 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
       return (await GenerationOutput.forAttempt(attemptId)).map(outputRecord);
     },
     saveGenerationOutput: async ({ userId, id, state, fence }) => {
-      const saved = await GenerationOutput.transition(id, state, fence);
+      const saved = await GenerationOutput.transition(id, state, fence, {
+        ownerId: userId
+      });
       return saved
         ? { ok: true, row: outputRecord(saved) }
         : refusalFor(ownedOutput(userId, id));
@@ -386,12 +424,7 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
       const current = await ownedOutput(userId, id);
       if (!current) return refused("not_found");
       if (current.attempt_id !== fence.attemptId) return refused("conflict");
-      if (current.status === "ready") {
-        // A replayed confirm of the same import changes nothing.
-        return current.asset_id === assetId
-          ? { ok: true, row: outputRecord(current) }
-          : refused("conflict");
-      }
+      if (current.status === "ready") return replayedConfirm(current, assetId, fence);
       if (current.pending_import && current.pending_import.assetId !== assetId) {
         return refused("conflict");
       }
@@ -404,10 +437,18 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
           pending_import: null,
           ...(storageKey !== undefined && { storage_key: storageKey })
         },
-        fence
+        fence,
+        {
+          ownerId: userId,
+          expect: { status: current.status, pendingImport: current.pending_import ?? null }
+        }
       );
-      return confirmed
-        ? { ok: true, row: outputRecord(confirmed) }
+      if (confirmed) return { ok: true, row: outputRecord(confirmed) };
+      // A racing confirm of the same asset is a replay.
+      const after = await ownedOutput(userId, id);
+      if (!after) return refused("not_found");
+      return after.status === "ready"
+        ? replayedConfirm(after, assetId, fence)
         : refused("conflict");
     },
     trackGenerationAttachment: async ({
@@ -431,7 +472,7 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
       return attachmentRecord(row);
     },
     transitionGenerationAttachment: async ({ userId, id, change, fence }) => {
-      const row = await GenerationAttachment.transition(id, change, fence);
+      const row = await GenerationAttachment.transition(id, change, fence, userId);
       return row
         ? { ok: true, row: attachmentRecord(row) }
         : refusalFor(ownedAttachment(userId, id));

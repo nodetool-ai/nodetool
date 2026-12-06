@@ -121,6 +121,10 @@ describe("the daemon store against nodetool-daemon", () => {
     expect(await bind({ userId: LOCAL_USER_ID, id, workerId: "w1", leaseVersion: 1, providerRequestId: "fal-req-2" })).toEqual({ ok: false, error: "conflict" });
     const read = await required(port.getGeneration, "getGeneration")({ userId: LOCAL_USER_ID, id, includeParameters: true });
     expect(read).toMatchObject({ provider_request_id: "fal-req-1", submission_status: "submitted", provider_status: "queued", parameters: { prompt: "a fox" } });
+    // The read without parameters asks the daemon for the other columns only.
+    const { parameters, ...lean } = required(read, "generation");
+    expect(parameters).toEqual({ prompt: "a fox" });
+    expect(await required(port.getGeneration, "getGeneration")({ userId: LOCAL_USER_ID, id })).toEqual(lean);
 
     const attemptId = first.attempt.id;
     const attempt = await required(port.claimAttemptLease, "claimAttemptLease")({ userId: LOCAL_USER_ID, id: attemptId, workerId: "w1", now: new Date().toISOString(), expiresAt: inMs(60_000) });
@@ -150,6 +154,53 @@ describe("the daemon store against nodetool-daemon", () => {
     ]);
     expect([left, right].filter((claim) => claim.ok)).toHaveLength(1);
     expect([left, right].filter((claim) => !claim.ok)).toEqual([{ ok: false, error: "conflict" }]);
+  });
+
+  it("refuses a claim after the holder renewed the lease the claimer read as expired", async () => {
+    const [holder, claimer] = [await store(), await store()];
+    const accepted = await required(holder.acceptGeneration, "acceptGeneration")({ userId: LOCAL_USER_ID, input: input("renewed") });
+    const read = new Date().toISOString();
+    for (const [claim, renew, id] of [
+      ["claimGenerationLease", "renewGenerationLease", accepted.generation.id],
+      ["claimAttemptLease", "renewAttemptLease", accepted.attempt.id]
+    ] as const) {
+      // The lease expires at the moment the claimer reads it.
+      const held = await required(holder[claim], claim)({ userId: LOCAL_USER_ID, id, workerId: "a", now: read, expiresAt: read });
+      if (!held.ok) throw new Error(held.error);
+      expect(await required(holder[renew], renew)({ userId: LOCAL_USER_ID, id, workerId: "a", leaseVersion: held.row.lease_version, expiresAt: inMs(60_000) })).toEqual({ ok: true });
+      expect(await required(claimer[claim], claim)({ userId: LOCAL_USER_ID, id, workerId: "b", now: read, expiresAt: inMs(60_000) })).toEqual({ ok: false, error: "conflict" });
+    }
+    expect(await required(holder.getGenerationAttempt, "getGenerationAttempt")({ userId: LOCAL_USER_ID, id: accepted.attempt.id })).toMatchObject({ lease_owner: "a", lease_version: 1 });
+  });
+
+  it("refuses an output or attachment that names a row of another generation", async () => {
+    const port = await store();
+    const accept = required(port.acceptGeneration, "acceptGeneration");
+    const [first, second] = [await accept({ userId: LOCAL_USER_ID, input: input("link-1") }), await accept({ userId: LOCAL_USER_ID, input: input("link-2") })];
+    const record = required(port.recordGenerationOutput, "recordGenerationOutput");
+    await expect(record({ userId: LOCAL_USER_ID, generationId: first.generation.id, attemptId: second.attempt.id, outputKey: "images" })).rejects.toThrow(
+      "Output attempt does not belong to generation"
+    );
+    const output = await record({ userId: LOCAL_USER_ID, generationId: second.generation.id, attemptId: second.attempt.id, outputKey: "images" });
+    await expect(
+      required(port.trackGenerationAttachment, "trackGenerationAttachment")({
+        userId: LOCAL_USER_ID,
+        generationId: first.generation.id,
+        outputId: output.id,
+        targetType: "timeline",
+        targetId: "tl"
+      })
+    ).rejects.toThrow("Attachment output does not belong to generation");
+  });
+
+  it("reads a stored setting outside the catalog by its key", async () => {
+    const client = await connect();
+    await daemonClientCall(client)("settings.update", {}, { settings: { LOOPBACK_SETTING: "on" } });
+    const port = daemonStoreOf(client, LOCAL_USER_ID);
+    expect(await required(port.getSetting, "getSetting")({ userId: LOCAL_USER_ID, key: "LOOPBACK_SETTING" })).toBe("on");
+    expect(await required(port.listSettings, "listSettings")({ userId: LOCAL_USER_ID, keys: ["LOOPBACK_SETTING", "LOOPBACK_UNSET"] })).toEqual([
+      { key: "LOOPBACK_SETTING", value: "on", description: "", updated_at: null }
+    ]);
   });
 
   it("lists a succeeded attempt whose check is due at exactly now", async () => {
@@ -222,6 +273,8 @@ describe("the daemon store against nodetool-daemon", () => {
     const confirmed = await confirm({ userId: LOCAL_USER_ID, id: output.id, assetId: asset.id, fence });
     expect(confirmed.ok && confirmed.row).toMatchObject({ status: "ready", asset_id: asset.id, pending_import: null });
     expect((await confirm({ userId: LOCAL_USER_ID, id: output.id, assetId: asset.id, fence })).ok).toBe(true);
+    // A worker whose lease moved on cannot confirm the ready output again.
+    expect(await confirm({ userId: LOCAL_USER_ID, id: output.id, assetId: asset.id, fence: { ...fence, leaseVersion: 2 } })).toEqual({ ok: false, error: "conflict" });
 
     // A recovery worker replays the import of the recorded handle.
     const replay = await required(port.importStagedAsset, "importStagedAsset")({ userId: LOCAL_USER_ID, handle: pending.handle });

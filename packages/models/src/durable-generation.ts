@@ -178,6 +178,34 @@ export interface GenerationAttemptLeaseFence {
   readonly leaseVersion: number;
 }
 
+/**
+ * The condition that the row of `generationColumn` belongs to `ownerId`, for
+ * a child row of a generation, which carries no owner. Undefined for no
+ * owner, which `and()` leaves out.
+ */
+function ownedGeneration(
+  generationColumn:
+    | typeof generationAttempts.generation_id
+    | typeof generationOutputs.generation_id
+    | typeof generationAttachments.generation_id,
+  ownerId: string | undefined
+) {
+  if (ownerId === undefined) return undefined;
+  return inArray(
+    generationColumn,
+    getPortableDb()
+      .select({ id: predictions.id })
+      .from(predictions)
+      .where(eq(predictions.user_id, ownerId))
+  );
+}
+
+/** The values an output write expects unchanged since its read. */
+export interface GenerationOutputExpect {
+  readonly status: string;
+  readonly pendingImport: { handle: string; assetId: string } | null;
+}
+
 export { deriveGenerationStatus } from "@nodetool-ai/protocol";
 
 export class DurableGenerationIdempotencyConflictError extends Error {
@@ -512,7 +540,8 @@ export class DurablePrediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    expiresAt: string
+    expiresAt: string,
+    ownerId?: string
   ): Promise<boolean> {
     const db = getPortableDb();
     const updated = await db
@@ -521,6 +550,7 @@ export class DurablePrediction extends DBModel {
       .where(
         and(
           eq(predictions.id, id),
+          ownerId === undefined ? undefined : eq(predictions.user_id, ownerId),
           eq(predictions.lifecycle_owner, "durable"),
           eq(predictions.lease_owner, workerId),
           eq(predictions.lease_version, version)
@@ -555,7 +585,8 @@ export class DurablePrediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    providerRequestId: string
+    providerRequestId: string,
+    ownerId?: string
   ): Promise<boolean> {
     const db = getPortableDb();
     const updated = await db
@@ -568,6 +599,7 @@ export class DurablePrediction extends DBModel {
       .where(
         and(
           eq(predictions.id, id),
+          ownerId === undefined ? undefined : eq(predictions.user_id, ownerId),
           eq(predictions.lifecycle_owner, "durable"),
           eq(predictions.lease_owner, workerId),
           eq(predictions.lease_version, version),
@@ -582,7 +614,8 @@ export class DurablePrediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    update: DurableGenerationTransition
+    update: DurableGenerationTransition,
+    ownerId?: string
   ): Promise<DurablePrediction | null> {
     const db = getPortableDb();
     const updated = await db
@@ -591,6 +624,7 @@ export class DurablePrediction extends DBModel {
       .where(
         and(
           eq(predictions.id, id),
+          ownerId === undefined ? undefined : eq(predictions.user_id, ownerId),
           eq(predictions.lifecycle_owner, "durable"),
           eq(predictions.lease_owner, workerId),
           eq(predictions.lease_version, version)
@@ -872,7 +906,8 @@ export class GenerationAttempt extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    providerRequestId: string
+    providerRequestId: string,
+    ownerId?: string
   ): Promise<boolean> {
     const db = getPortableDb();
     const updated = await db
@@ -886,6 +921,7 @@ export class GenerationAttempt extends DBModel {
       .where(
         and(
           eq(generationAttempts.id, id),
+          ownedGeneration(generationAttempts.generation_id, ownerId),
           eq(generationAttempts.lease_owner, workerId),
           eq(generationAttempts.lease_version, version),
           isNull(generationAttempts.provider_request_id)
@@ -1008,7 +1044,8 @@ export class GenerationAttempt extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    expiresAt: string
+    expiresAt: string,
+    ownerId?: string
   ): Promise<boolean> {
     const db = getPortableDb();
     const updated = await db
@@ -1020,6 +1057,7 @@ export class GenerationAttempt extends DBModel {
       .where(
         and(
           eq(generationAttempts.id, id),
+          ownedGeneration(generationAttempts.generation_id, ownerId),
           eq(generationAttempts.lease_owner, workerId),
           eq(generationAttempts.lease_version, version)
         )
@@ -1032,7 +1070,8 @@ export class GenerationAttempt extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    update: GenerationAttemptObservation
+    update: GenerationAttemptObservation,
+    ownerId?: string
   ): Promise<GenerationAttempt | null> {
     const db = getPortableDb();
     const updated = await db
@@ -1041,6 +1080,7 @@ export class GenerationAttempt extends DBModel {
       .where(
         and(
           eq(generationAttempts.id, id),
+          ownedGeneration(generationAttempts.generation_id, ownerId),
           eq(generationAttempts.lease_owner, workerId),
           eq(generationAttempts.lease_version, version)
         )
@@ -1049,9 +1089,14 @@ export class GenerationAttempt extends DBModel {
     return updated[0] ? new GenerationAttempt(updated[0]) : null;
   }
 
+  /**
+   * The attempts due for recovery at `now`. With `ownerId`, only the
+   * attempts of that user's generations, filtered before the limit.
+   */
   static async recoverable(
     now: string,
-    limit = 100
+    limit = 100,
+    ownerId?: string
   ): Promise<GenerationAttempt[]> {
     const db = getPortableDb();
     const rows = await db
@@ -1060,6 +1105,7 @@ export class GenerationAttempt extends DBModel {
       .where(
         and(
           eq(generationAttempts.provider, "fal_ai"),
+          ownedGeneration(generationAttempts.generation_id, ownerId),
           inArray(generationAttempts.submission_status, [
             "accepted",
             "submitting",
@@ -1433,13 +1479,32 @@ export class GenerationOutput extends DBModel {
     return new GenerationOutput(selected[0]);
   }
 
+  /**
+   * Write `saveState` under the attempt lease `fence`. `options.ownerId`
+   * limits the write to that user's output. `options.expect` limits it to an
+   * output whose status and pending import are still the ones the caller
+   * read.
+   */
   static async transition(
     id: string,
     saveState: GenerationOutputSaveState,
-    fence?: GenerationAttemptLeaseFence
+    fence?: GenerationAttemptLeaseFence,
+    options: { ownerId?: string; expect?: GenerationOutputExpect } = {}
   ): Promise<GenerationOutput | null> {
     const db = getPortableDb();
     const predicates = [eq(generationOutputs.id, id)];
+    const owned = ownedGeneration(generationOutputs.generation_id, options.ownerId);
+    if (owned) predicates.push(owned);
+    if (options.expect) {
+      const { status, pendingImport } = options.expect;
+      predicates.push(
+        eq(generationOutputs.status, status),
+        // The column holds JSON text: the same object writes the same text.
+        pendingImport === null
+          ? isNull(generationOutputs.pending_import)
+          : eq(generationOutputs.pending_import, pendingImport)
+      );
+    }
     // A committed asset is terminal for this output. A stale worker may
     // still finish after a lease handoff, but it must not regress ready data
     // to saving/retrying or overwrite its asset identity.
@@ -1577,10 +1642,13 @@ export class GenerationAttachment extends DBModel {
   static async transition(
     id: string,
     change: GenerationAttachmentTransition,
-    fence?: GenerationAttemptLeaseFence
+    fence?: GenerationAttemptLeaseFence,
+    ownerId?: string
   ): Promise<GenerationAttachment | null> {
     const db = getPortableDb();
     const predicates = [eq(generationAttachments.id, id)];
+    const owned = ownedGeneration(generationAttachments.generation_id, ownerId);
+    if (owned) predicates.push(owned);
     if (fence) {
       predicates.push(
         exists(

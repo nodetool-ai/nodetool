@@ -35,6 +35,7 @@ export { WEB_SEARCH_TOOL_NAME } from "guest-real:@nodetool-ai/runtime/providers/
 export {
   detectImageMime,
   extForImageMime,
+  IMAGE_MIME_TO_EXT,
   isSvgBytes,
   sniffImageMime,
   SVG_MIME

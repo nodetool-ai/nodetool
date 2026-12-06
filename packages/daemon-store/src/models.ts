@@ -173,7 +173,7 @@ type RowMethods = Pick<
   | "deleteStoryboard"
 >;
 
-export function rowMethods(call: DaemonCall, ownerId: string, newId: () => string): RowMethods {
+export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
   const row = async (kind: string, id: string | null | undefined): Promise<Row | null> => {
     if (!id) return null;
     const reply = await call("rows.get", { kind, id });
@@ -221,26 +221,38 @@ export function rowMethods(call: DaemonCall, ownerId: string, newId: () => strin
     return trusted<PersistedRecordLike[]>((await list(kind, scoped(kind, projectId, query))).rows);
   };
 
-  const listSettings: NonNullable<RowMethods["listSettings"]> = async ({ keys }) => {
-    const wanted = keys ? new Set(keys) : null;
-    const body = (await call("settings.list", {})).payload;
-    const settings = isRecord(body) && Array.isArray(body.settings) ? body.settings.filter(isRecord) : [];
-    return settings
-      .filter((entry) => !wanted || wanted.has(text(entry, "env_var")))
-      .map((entry): SettingRow => ({
+  /**
+   * The stored values of named keys, in the catalog or not. A secret key of
+   * the catalog and a key with no row answer null.
+   */
+  const settingValues = async (keys: readonly string[]): Promise<Map<string, string | null>> => {
+    const body = (await call("settings.get", {}, { keys })).payload;
+    const values = isRecord(body) && isRecord(body.settings) ? body.settings : {};
+    return new Map(keys.map((key) => [key, textOrNull(values, key) || null]));
+  };
+
+  return {
+    async getSetting({ key }) {
+      return (await settingValues([key])).get(key) ?? null;
+    },
+    async listSettings({ keys }) {
+      if (keys) {
+        // settings.list holds only the catalog, so a named key is read by
+        // settings.get. A key with no value is left out, as on a Drizzle host.
+        const values = await settingValues([...new Set(keys)]);
+        return [...values]
+          .filter((entry): entry is [string, string] => entry[1] !== null)
+          .map(([key, value]): SettingRow => ({ key, value, description: "", updated_at: null }));
+      }
+      const body = (await call("settings.list", {})).payload;
+      const settings = isRecord(body) && Array.isArray(body.settings) ? body.settings.filter(isRecord) : [];
+      return settings.map((entry): SettingRow => ({
         key: text(entry, "env_var"),
         value: entry.is_secret ? null : textOrNull(entry, "value"),
         description: text(entry, "description"),
         updated_at: textOrNull(entry, "updated_at")
       }));
-  };
-
-  return {
-    async getSetting({ key }) {
-      const found = (await listSettings({ userId: ownerId, keys: [key] }))[0];
-      return found?.value || null;
     },
-    listSettings,
     async getJob({ jobId }) {
       return trusted<PersistedRecordLike | null>(await row("job", jobId));
     },

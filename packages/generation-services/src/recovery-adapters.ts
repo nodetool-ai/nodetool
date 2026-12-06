@@ -168,11 +168,20 @@ export function createRecoveryOutputFinalizer(
         raw_result: descriptor.rawResult
       };
     }
+    // The folder and origin of the asset, the same on a first import and
+    // on a replay of its staged handle.
+    const placement = {
+      parentId: userId,
+      workflowId: generation.workflow_id,
+      jobId: generation.job_id,
+      nodeId: generation.node_id || null
+    };
     // A staged import of an earlier pass: publish that one again.
     if (output.pending_import && port.importStagedAsset) {
       const replay = await port.importStagedAsset({
         userId,
-        handle: output.pending_import.handle
+        handle: output.pending_import.handle,
+        ...placement
       });
       if (replay.ok) return readyState(replay.asset, input, sourceUrl);
     }
@@ -210,11 +219,9 @@ export function createRecoveryOutputFinalizer(
       id: stableId,
       userId,
       projectId: generation.project_id,
-      workflowId: generation.workflow_id,
-      nodeId: generation.node_id || null,
+      ...placement,
       name: `fal_${descriptor.outputKey}_${descriptor.outputIndex}`,
       contentType,
-      parentId: userId,
       stream: response.body as unknown as AsyncIterable<Uint8Array>,
       onStaged: async (staged) => {
         const recorded = await port.saveGenerationOutput({

@@ -39,7 +39,7 @@ export interface DaemonStoreOptions {
  * `convertDocumentToMarkdown` and `deleteAsset` have no daemon method yet.
  */
 export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freeze({
-  getSetting: "settings.list",
+  getSetting: "settings.get",
   listSettings: "settings.list",
   getJob: "rows.get",
   getHostJob: "rows.get",
@@ -181,7 +181,7 @@ export function createDaemonStore(
   const newId = options.newId ?? hexId;
   const now = options.now ?? (() => new Date());
   const methods: ProcessingContextModelInterfaces = {
-    ...rowMethods(call, ownerId, newId),
+    ...rowMethods(call, newId),
     ...generationMethods(genericRows(call), ownerId, newId, now),
     ...assetMethods(call, options.files, options.localPath),
     ...timelineMethods(call, newId),

@@ -10,7 +10,8 @@ import type {
   AssetInfoEntry,
   AssetSourceParams,
   ProcessingContextModelInterfaces,
-  StagedAssetImport
+  StagedAssetImport,
+  StagedAssetPlacement
 } from "@nodetool-ai/runtime-core";
 
 import { assetInfoOf } from "./models.js";
@@ -53,7 +54,7 @@ export function assetMethods(
     if (!staged.handle || !staged.path) throw new Error("assets.stage answered no handle and staging file");
     return staged;
   };
-  const publish = async (handle: string, args?: AssetSourceParams): Promise<{ asset: AssetInfoEntry; replayed: boolean }> => {
+  const publish = async (handle: string, args?: StagedAssetPlacement): Promise<{ asset: AssetInfoEntry; replayed: boolean }> => {
     // The daemon has no node column on an asset row, so `nodeId` stays out.
     const params = defined({
       handle,
@@ -69,9 +70,9 @@ export function assetMethods(
   };
 
   const methods: AssetMethods = {
-    async importStagedAsset({ handle }) {
+    async importStagedAsset({ handle, ...placement }) {
       try {
-        const published = await publish(handle);
+        const published = await publish(handle, placement);
         return { ok: true, asset: published.asset, replayed: published.replayed };
       } catch (error) {
         if (codeOf(error) === "not_found") return { ok: false, error: "not_found" };

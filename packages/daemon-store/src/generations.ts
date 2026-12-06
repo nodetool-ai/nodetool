@@ -14,7 +14,8 @@ import type {
   GenerationLeaseFence,
   GenerationOutputRecord,
   GenerationRecord,
-  ProcessingContextModelInterfaces
+  ProcessingContextModelInterfaces,
+  WriteRefusal
 } from "@nodetool-ai/runtime-core";
 
 import {
@@ -94,6 +95,54 @@ const GENERATION_CLAIM_COLUMNS = [
   "provider_status"
 ];
 const ATTEMPT_CLAIM_COLUMNS = ["lease_owner", "lease_expires_at", "lease_version"];
+/** The columns of a generation record without `parameters`, which can be large. */
+const GENERATION_COLUMNS = [
+  "user_id",
+  "provider",
+  "model",
+  "node_id",
+  "capability",
+  "workflow_id",
+  "project_id",
+  "document_id",
+  "surface",
+  "thread_id",
+  "tool_call_id",
+  "request_id",
+  "job_id",
+  "metadata",
+  "status",
+  "error",
+  "asset_ids",
+  "provider_request_id",
+  "idempotency_key",
+  "input_fingerprint",
+  "lifecycle_owner",
+  "submission_status",
+  "provider_status",
+  "output_status",
+  "attachment_status",
+  "accepted_at",
+  "lease_owner",
+  "lease_expires_at",
+  "lease_version",
+  "next_check_at",
+  "cancel_requested_at",
+  "created_at",
+  "completed_at",
+  "node_type",
+  "cost",
+  "currency",
+  "billing_unit",
+  "quantity",
+  "unit_price",
+  "duration",
+  "started_at",
+  "reconciled_at",
+  "reconcile_attempts",
+  "preset_ids",
+  "preset_warnings"
+];
 
 export function generationRecord(row: Row, includeParameters = false): GenerationRecord {
   const record: GenerationRecord = {
@@ -318,6 +367,23 @@ export function generationMethods(
     return held ? { ok: true as const, value: current } : refused("conflict");
   };
 
+  /**
+   * The answer to a confirm of a ready output: ok for the same asset while
+   * `fence` still holds the attempt lease, so a stale worker is fenced out.
+   */
+  const replayedConfirm = async (
+    id: string,
+    assetId: string,
+    fence: GenerationLeaseFence
+  ): Promise<{ ok: true; row: GenerationOutputRecord } | WriteRefusal> => {
+    const held = await refusable(() =>
+      rows.batch([leaseCheck(fence), { op: "check", kind: "generation_output", id, expect: { status: "ready", asset_id: assetId } }])
+    );
+    if (!held.ok) return refused("conflict");
+    const row = held.value[1];
+    return row ? { ok: true, row: outputRecord(row) } : refused("not_found");
+  };
+
   return {
     async acceptGeneration({ input }) {
       if (!input.idempotency_key || !input.input_fingerprint) {
@@ -404,7 +470,7 @@ export function generationMethods(
     },
 
     async getGeneration({ id, includeParameters }) {
-      const row = await byId("prediction", id);
+      const row = id ? await rows.first("prediction", [eq("id", id)], includeParameters ? undefined : GENERATION_COLUMNS) : null;
       return row ? generationRecord(row, includeParameters) : null;
     },
 
@@ -588,10 +654,7 @@ export function generationMethods(
       if (!output) return refused("not_found");
       if (text(output, "attempt_id") !== fence.attemptId) return refused("conflict");
       const status = text(output, "status");
-      if (status === "ready") {
-        // A replayed confirm of the same import changes nothing.
-        return textOrNull(output, "asset_id") === assetId ? { ok: true, row: outputRecord(output) } : refused("conflict");
-      }
+      if (status === "ready") return replayedConfirm(id, assetId, fence);
       const staged = recordOrNull(output, "pending_import");
       if (staged && text(staged, "assetId") !== assetId) return refused("conflict");
       const set = defined({
@@ -602,12 +665,21 @@ export function generationMethods(
         storage_key: storageKey,
         updated_at: nowIso()
       });
+      // `expect` cannot compare the JSON column pending_import. Each write of
+      // an output sets updated_at, so an unchanged updated_at stands for an
+      // unchanged pending import.
+      const expect = { status, updated_at: text(output, "updated_at") };
       const written = await refusable(() =>
-        rows.batch([leaseCheck(fence), { op: "patch", kind: "generation_output", id, expect: { status }, set }])
+        rows.batch([leaseCheck(fence), { op: "patch", kind: "generation_output", id, expect, set }])
       );
-      if (!written.ok) return written;
-      const row = written.value[1];
-      return row ? { ok: true, row: outputRecord(row) } : refused("not_found");
+      if (written.ok) {
+        const row = written.value[1];
+        return row ? { ok: true, row: outputRecord(row) } : refused("not_found");
+      }
+      if (written.error !== "conflict") return written;
+      // A racing confirm of the same asset is a replay.
+      const current = await byId("generation_output", id);
+      return current && text(current, "status") === "ready" ? replayedConfirm(id, assetId, fence) : written;
     },
 
     async trackGenerationAttachment({ generationId, outputId, targetType, targetId, selected }) {

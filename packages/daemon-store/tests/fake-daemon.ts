@@ -122,6 +122,8 @@ export class FakeDaemon {
   readonly secrets = new Map<string, string>();
   readonly staged = new Map<string, { assetId: string; name: string; contentType: string; asset?: Row }>();
   settings: Row[] = [];
+  /** The stored values `settings.get` reads by key, in the catalog or not. */
+  readonly settingValues = new Map<string, string>();
   /** Runs before each generic write, so a test can change a row between a read and a write. */
   beforeWrite?: (method: string, body: Row) => void;
   private saves = 0;
@@ -173,6 +175,13 @@ export class FakeDaemon {
       }
       case "settings.list":
         return { result: {}, payload: { settings: this.settings } };
+      case "settings.get": {
+        const keys = record(payload).keys;
+        if (!Array.isArray(keys)) throw refusal("validation", "settings.get takes keys");
+        const secret = (key: string): boolean => this.settings.some((entry) => entry.env_var === key && entry.is_secret === true);
+        const values = keys.map((key) => [str(key), secret(str(key)) ? null : (this.settingValues.get(str(key)) ?? null)]);
+        return { result: {}, payload: { settings: Object.fromEntries(values) } };
+      }
       default:
         return this.rowWrite(method, params, payload);
     }
@@ -223,7 +232,12 @@ export class FakeDaemon {
         return 0;
       });
     const start = typeof params.cursor === "string" && params.cursor ? Number(params.cursor) : 0;
-    const page = rows.slice(start, start + limit).map((row) => ({ ...row }));
+    const columns = params.columns ?? null;
+    if (columns !== null && !Array.isArray(columns)) throw refusal("validation", "columns must be an array");
+    // A row holds the id and the listed columns, or every column.
+    const project = (row: Row): Row =>
+      Array.isArray(columns) ? Object.fromEntries(Object.entries(row).filter(([column]) => column === "id" || columns.includes(column))) : { ...row };
+    const page = rows.slice(start, start + limit).map(project);
     const next = start + limit < rows.length ? String(start + limit) : null;
     return { rows: page, next };
   }

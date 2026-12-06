@@ -54,28 +54,65 @@ function assetInfo(asset: Asset): AssetInfoEntry {
   };
 }
 
+/** A promise that rejects with the reason of `signal` when it aborts. */
+function abortOf(signal: AbortSignal): { aborted: Promise<never>; stop: () => void } {
+  let stop = (): void => undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    const onAbort = (): void => reject(signal.reason);
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+    stop = () => signal.removeEventListener("abort", onAbort);
+  });
+  // The race below reads the rejection. No other reader is needed.
+  aborted.catch(() => undefined);
+  return { aborted, stop };
+}
+
 /**
  * Pass the chunks of `source` through, and stop with an
  * {@link UploadTooLargeError} once they pass the local upload limit, so an
- * oversized stream fills no disk past the limit.
+ * oversized stream fills no disk past the limit. A chunk that is not bytes,
+ * such as the text of a readable with an encoding, stops the stream with a
+ * TypeError. An abort of `signal` stops it at once, also while the source
+ * waits on its next chunk, and releases the source.
  */
 async function* boundedChunks(
   source: AsyncIterable<Uint8Array>,
-  name: string
+  name: string,
+  signal?: AbortSignal
 ): AsyncGenerator<Uint8Array> {
   const max = getMaxLocalUploadBytes();
+  const iterator = source[Symbol.asyncIterator]();
+  const abort = signal ? abortOf(signal) : null;
   let total = 0;
-  for await (const chunk of source) {
-    total += chunk.byteLength;
-    if (total > max) {
-      throw new UploadTooLargeError(
-        `Asset "${name}" exceeds maximum size: more than ${max} bytes ` +
-          `(set NODETOOL_MAX_UPLOAD_BYTES to raise the limit)`,
-        total,
-        max
-      );
+  try {
+    for (;;) {
+      const next = iterator.next();
+      const step = abort ? await Promise.race([next, abort.aborted]) : await next;
+      if (step.done) return;
+      const chunk: unknown = step.value;
+      if (!(chunk instanceof Uint8Array)) {
+        throw new TypeError(`Asset "${name}": a stream chunk is not bytes`);
+      }
+      total += chunk.byteLength;
+      if (total > max) {
+        throw new UploadTooLargeError(
+          `Asset "${name}" exceeds maximum size: more than ${max} bytes ` +
+            `(set NODETOOL_MAX_UPLOAD_BYTES to raise the limit)`,
+          total,
+          max
+        );
+      }
+      yield chunk;
     }
-    yield chunk;
+  } finally {
+    abort?.stop();
+    // A source that waits on a read may never answer `return`, so the
+    // release is not awaited.
+    void Promise.resolve(iterator.return?.()).catch(() => undefined);
   }
 }
 
@@ -123,7 +160,7 @@ export function generationModelInterfaces(): GenerationModelInterfaces {
       const dir = await mkdtemp(join(tmpdir(), "nodetool-asset-stream-"));
       try {
         const filePath = join(dir, "bytes");
-        const chunks = boundedChunks(args.stream, args.name);
+        const chunks = boundedChunks(args.stream, args.name, args.signal);
         const file = createWriteStream(filePath, { flags: "wx" });
         if (args.signal) await pipeline(chunks, file, { signal: args.signal });
         else await pipeline(chunks, file);
