@@ -15279,7 +15279,8 @@
       "voice": "Ääni",
       "selectModel": "Valitse TTS-malli",
       "selectModelDescription": "Valitse tekstistä puheeksi -malli",
-      "selectVoice": "Valitse ääni"
+      "selectVoice": "Valitse ääni",
+      "voiceIdHint": "Valitse ääni tai kirjoita mikä tahansa äänen tunnus"
     },
     "llama": {
       "loadErrorTitle": "Ollama-mallien lataaminen epäonnistui",

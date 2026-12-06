@@ -15279,7 +15279,8 @@
       "voice": "Stimme",
       "selectModel": "TTS-Modell auswählen",
       "selectModelDescription": "Text-to-Speech-Modell auswählen",
-      "selectVoice": "Stimme auswählen"
+      "selectVoice": "Stimme auswählen",
+      "voiceIdHint": "Stimme wählen oder eine beliebige Stimm-ID eingeben"
     },
     "llama": {
       "loadErrorTitle": "Ollama-Modelle konnten nicht geladen werden",

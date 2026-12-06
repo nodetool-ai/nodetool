@@ -15279,7 +15279,8 @@
       "voice": "声",
       "selectModel": "TTSモデルを選択してください",
       "selectModelDescription": "音声合成モデルの選択",
-      "selectVoice": "音声を選択"
+      "selectVoice": "音声を選択",
+      "voiceIdHint": "音声を選ぶか、任意の音声 ID を入力"
     },
     "llama": {
       "loadErrorTitle": "Ollama モデルをロードできませんでした",

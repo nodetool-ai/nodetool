@@ -15540,7 +15540,8 @@
       "voice": "Voix",
       "selectModel": "Sélectionnez le modèle TTS",
       "selectModelDescription": "Sélectionnez le modèle de synthèse vocale",
-      "selectVoice": "Sélectionnez la voix"
+      "selectVoice": "Sélectionnez la voix",
+      "voiceIdHint": "Choisissez une voix ou saisissez un ID de voix"
     },
     "llama": {
       "loadErrorTitle": "Impossible de charger les modèles Ollama",

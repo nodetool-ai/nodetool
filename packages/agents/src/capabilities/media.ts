@@ -1355,7 +1355,7 @@ const generateSpeech: CapabilityExport = {
     const outputFile = outputFileOf(params);
     const speechParams: EncodedSpeechParams = {
       text,
-      voice: params.voice,
+      voice: isNonBlankString(params.voice) ? params.voice : params.voice_id,
       speed: params.speed,
       ...(isNonBlankString(params.instructions) && {
         instructions: params.instructions.trim()

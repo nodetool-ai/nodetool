@@ -15279,7 +15279,8 @@
       "voice": "Stemme",
       "selectModel": "Velg TTS-modell",
       "selectModelDescription": "Velg tekst-til-tale-modell",
-      "selectVoice": "Velg stemme"
+      "selectVoice": "Velg stemme",
+      "voiceIdHint": "Velg en stemme eller skriv inn en stemme-ID"
     },
     "llama": {
       "loadErrorTitle": "Kunne ikke laste inn Ollama-modeller",

@@ -316,7 +316,15 @@ export const GENERATE_SPEECH_SCHEMA: JsonSchema = {
       description:
         "Optional workspace-relative path to also write the audio file (mp3/wav/pcm depending on provider)."
     },
-    voice: { type: "string" as const },
+    voice: {
+      type: "string" as const,
+      description:
+        "A preset voice name from the model's voice list, or any voice id the provider accepts (a cloned or voice-library voice)."
+    },
+    voice_id: {
+      type: "string" as const,
+      description: "Same as `voice`. Used when `voice` is not set."
+    },
     speed: {
       type: "number" as const,
       description: "Speech speed (e.g. 0.25–4.0)."

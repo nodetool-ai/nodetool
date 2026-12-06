@@ -79,6 +79,11 @@ import {
   uploadKieMedia
 } from "./kie-endpoint.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import {
+  buildManifestSpeechInput,
+  isElevenLabsModelId,
+  resellerVoiceList
+} from "./tts-voice.js";
 import { probeDurationSec } from "../media/probe.js";
 import { detectImageMime, extForImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
@@ -1032,7 +1037,16 @@ export class KieProvider extends BaseProvider {
   }
 
   override async getAvailableTTSModels(): Promise<TTSModel[]> {
-    return loadTTSModels(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, "kie");
+    return loadTTSModels(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, "kie").map(
+      (model) => {
+        const voices = resellerVoiceList(
+          model.id,
+          model.voices,
+          isElevenLabsModelId(model.id)
+        );
+        return voices ? { ...model, voices } : model;
+      }
+    );
   }
 
   /**
@@ -1387,9 +1401,14 @@ export class KieProvider extends BaseProvider {
     audioFormat?: string;
   }): Promise<EncodedAudioResult | null> {
     if (!args.text) throw new Error("text must not be empty");
-    const input: Record<string, unknown> = { text: args.text };
-    if (args.voice) input.voice = args.voice;
-    if (args.speed != null) input.speed = args.speed;
+    // KIE's ElevenLabs models take a preset name or any voice id in `voice`,
+    // whatever the manifest's list says.
+    const input = buildManifestSpeechInput(
+      args.model,
+      getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, args.model),
+      args,
+      { acceptsAnyVoiceId: isElevenLabsModelId(args.model) }
+    );
 
     log.debug("Kie textToSpeech", { model: args.model });
     const apiKey = this.requireApiKey();
