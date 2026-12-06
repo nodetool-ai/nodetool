@@ -214,6 +214,16 @@ set in `src/data/languagePages.ts` and pair with the home page.
   `tests/e2e/localized-detail-pages.spec.ts` fails when an English entry gains,
   loses or renames a shot, beat, step or slug, so translate the change in the
   same PR. Recipe step diagrams and example briefs stay in the run's English.
+- Blog posts translate as Markdown files in `content/blog/<locale>/<slug>.md`
+  with the English post's body layout (the `## FAQ` and `## Read next`
+  markers stay in English) and five front matter keys: `title`,
+  `description`, `headline`, `excerpt` and `source`, the English post's
+  `updated` (or `date`) the translation was made from. `npm run gen:blog`
+  fails when the English post is updated after `source`, or when the
+  translation's sections, links or FAQ count differ, so translate an English
+  post edit in the same PR or delete the translation. `components/BlogPostView.tsx`
+  renders both, and `i18n/blogLabels.ts` holds the fixed words.
+  `tests/e2e/localized-blog.spec.ts` checks the served pages.
 
 ## Page and Film Dates
 

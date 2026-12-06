@@ -2,6 +2,7 @@
 // Source: marketing/content/blog/*.md   Regenerate: npm run gen:blog
 
 import type { BlogPost } from "./blogEntries";
+import type { Locale } from "@/i18n/routes";
 
 export const generatedBlogPosts: BlogPost[] = [
   {
@@ -790,3 +791,391 @@ export const generatedBlogPosts: BlogPost[] = [
     ]
   }
 ];
+
+/** Translated posts per locale, from content/blog/<locale>/. */
+export const generatedBlogTranslations: Partial<Record<Locale, BlogPost[]>> = {
+  "zh": [
+    {
+      "route": "/zh/blog/best-ai-canvas-tools",
+      "title": "2026 年最佳 AI 画布工具：节点式图像与视频",
+      "description": "节点式图像与视频、团队协作、快速单图，该选哪款 AI 画布：NodeTool、ComfyUI、Figma Weave、Flora、Krea、Firefly、Leonardo。",
+      "priority": 0.6,
+      "changeFrequency": "monthly",
+      "indexable": true,
+      "slug": "best-ai-canvas-tools",
+      "headline": "2026 年最佳 AI 画布工具",
+      "excerpt": "七个面向 AI 图像和视频的可视化工作区，从谁来选模型、如何付费、作品存在哪里、渲染后还能编辑什么来比较。先给出节点式图像、节点式视频和团队画布的简短答案。",
+      "tag": "Roundup",
+      "date": "2026-10-08",
+      "updated": "2026-12-06",
+      "author": "The NodeTool team",
+      "accent": "blue",
+      "ogImage": "screen_canvas.png",
+      "bodyMd": "最适合你的 AI 画布取决于具体任务：NodeTool 适合在你自己的 API 密钥上搭建开源的、覆盖图像、视频、音频和文本的节点式流水线，ComfyUI 适合本地扩散模型图，Krea 适合实时生成单张图像，Figma Weave 和 Adobe Firefly Boards 适合托管的团队画布。AI 画布是一种可视化工作区，提示词、图像、模型和编辑都放在同一个界面上并相互连接，而不是一个聊天框。\n\n| 如果你需要 | 使用 |\n| :--- | :--- |\n| 用于图像生成的节点式画布 | ComfyUI（本地图）或 NodeTool（所有服务商，外加图层编辑） |\n| 用于视频生成的节点式画布 | NodeTool（故事板、逐镜头工作流、时间线） |\n| 团队协作画布 | Figma Weave 或 Adobe Firefly Boards（托管），NodeTool（自行托管或 Cloud） |\n| 一边画草图一边快速出一张图 | Krea 或 Leonardo 的 Realtime Canvas |\n| 以积分计费、打磨精良的托管画布 | Flora 或 Figma Weave |\n| 在一张图里同时处理图像、视频、音频和文本（多模态） | NodeTool |\n\n我们做的是 NodeTool，所以请带着这一点来阅读。下面每一条关于竞品的事实，都来自我们为每款产品维护的对比页面，例如 [ComfyUI 对比](/alternatives/comfyui)。如果别的工具更合适，我们会直说。\n\n## 简短答案\n\n### 图像生成最佳节点式 AI 画布\n\nComfyUI，适合在自己的 GPU 上精细控制本地扩散模型图。NodeTool，适合用你自己的密钥调用所有已连接服务商的图像模型、运行本地模型，并在带图层和蒙版的草图编辑器里收尾的图像流水线。两者都是开源的。如果一次只生成一张图，Krea 比这两者都快。\n\n### 视频生成最佳节点式 AI 画布\n\nNodeTool，适合不止一个镜头的视频。[故事板](/storyboards)保存镜头和一组可复用的角色，每个镜头通过一个工作流渲染，[多轨时间线](/ai-video-editor)负责剪辑，这些片段仍然与生成它们的工作流保持关联。ComfyUI 可以运行本地视频图，但故事板和时间线不在它的范围内。Flora 在按积分计费的托管画布上覆盖图像和视频。\n\n### 最佳协作式 AI 创意画布\n\n如果团队已经在使用 Figma 或 Adobe 的产品，选 Figma Weave 或 Adobe Firefly Boards，两者都是托管的。如果团队想要一个使用自己密钥的开源画布，选 NodeTool：在 Cloud 或你自己托管的服务器上，分享链接可以让队友查看或编辑工作流、故事板、脚本、时间线或草图，工作流还可以作为带运行按钮的迷你应用交给队友。\n\n## 七款工具一览\n\n| 工具 | 类别 | 定价 | 模型 | 源码 | 自行托管 | 本地模型 |\n| :--- | :--- | :--- | :--- | :--- | :---: | :---: |\n| NodeTool | 智能体优先的工作区 | 你的密钥，服务商定价 | 所有已连接的服务商 | AGPL-3.0 | ✅ | ✅ |\n| ComfyUI | 节点编辑器 | 本地免费，Comfy Cloud 托管 | 本地模型和合作伙伴模型 | 开源 | ✅ | ✅ |\n| Figma Weave | 创意画布 | AI 积分 | 精选列表 | 闭源 | ❌ | ❌ |\n| Flora | 创意画布 | 积分 | 精选列表 | 闭源 | ❌ | ❌ |\n| Krea | 实时工作室 | 订阅加积分 | 精选列表 | 闭源 | ❌ | ❌ |\n| Adobe Firefly Boards | 创意套件 | 套餐功能和生成额度 | Adobe 和合作伙伴模型 | 闭源 | ❌ | ❌ |\n| Leonardo | 创作平台 | 套餐额度，API 单独提供 | 托管列表，自定义训练 | 闭源 | ❌ | ❌ |\n\n比任何功能清单都更能区分这些工具的，是五个问题。谁来选模型？如何付费？作品存放在哪里？渲染之后还能编辑什么？能否用新的输入再次运行同一个任务？\n\n## NodeTool\n\n**最适合：** 在你自己的密钥上，跨图像、视频、音频和文本的可重复流水线。\n\nNodeTool 是一个基于 AGPL-3.0 的开源工作区。Studio 免费，可在 macOS、Windows 和 Linux 上运行。你连接 [fal](/providers/fal)、[Replicate](/providers/replicate)、[kie](/providers/kie)、OpenAI、Google 和 ElevenLabs 等服务商账号，每个节点都按标价直接调用服务商（[定价](/pricing)）。本地模型通过 Ollama、MLX 和 llama.cpp 运行。\n\n[节点画布](/node-based-workflows)只是项目中的多个编辑器之一，其他还有：带角色阵容的故事板、带图层和蒙版的草图编辑器、为台词配音的脚本编辑器，以及片段可以与生成它们的工作流保持关联的时间线。智能体可以搭建和编辑所有这些内容，并在图运行之前先验证它。完成的图可以通过 CLI、API 或 MCP 服务器再次运行，也可以作为迷你应用运行。\n\n**不足之处：** NodeTool 面向批量和工作流任务，而不是光标下的实时生成。这个画布舍弃了托管工具开箱即用的部分精致感，换来了深度，而且 Cloud 仍处于 alpha 阶段。\n\n## ComfyUI\n\n**最适合：** 对本地图像和视频生成图进行精细控制。\n\nComfyUI 是面向生成流水线的开源节点编辑器：采样器、VAE、ControlNet，以及围绕它们的数百个社区自定义节点。它以本地网页界面运行，Comfy Cloud 是托管选项。\n\n**不足之处：** 共享的图在另一台机器上可能需要匹配的模型和自定义节点，第三方自定义节点质量参差不齐，在不同版本之间还可能冲突。编辑、故事板和时间线不在它的范围内。参见 [ComfyUI 对比](/alternatives/comfyui)。\n\n## Figma Weave（前身为 Weavy）\n\n**最适合：** 已经在用 Figma、想要托管节点画布的团队。\n\nWeavy 在 Figma 2025 年 10 月收购之后更名为 Figma Weave。它是一个打磨精良的托管画布，提供精选的前沿模型列表，以 Figma Weave AI 积分计费，并有免费档。\n\n**不足之处：** 它是闭源的，只能在浏览器中使用，没有自行托管，没有桌面应用，也不支持本地模型。模型列表和积分定价都由 Figma 决定。参见 [Figma Weave 替代方案](/alternatives/figma-weave)。\n\n## Flora\n\n**最适合：** 快速、设计出色的图像和视频托管画布。\n\nFlora 的新手引导和画布都经过精心设计，通过精选的模型覆盖图像和视频。\n\n**不足之处：** 它是闭源的，按积分计量，作品存放在 Flora 的平台上。没有自行托管，也不支持本地模型。参见 [Flora 替代方案](/alternatives/flora)。\n\n## Krea\n\n**最适合：** 一边画草图一边实时生成图像。\n\n输入文字或画草图，图像随之实时成形，然后可以增强和放大。无需安装。如果要做的是快速、可交互的单张图像，Krea 很难被超越。\n\n**不足之处：** 它是托管的闭源产品，按订阅加积分计费，模型列表是精选的。编辑集中在增强和放大，而不是蒙版、局部重绘和图层。参见 [Krea 替代方案](/alternatives/krea)。\n\n## Adobe Firefly Boards\n\n**最适合：** 已经在使用 Adobe 创意产品的团队。\n\nFirefly 把图像、视频和音频生成与 Adobe 及合作伙伴的模型结合在一起，并提供用于协作构思的 Firefly Boards 和一个 AI 助手。它与 Adobe 编辑产品的衔接，是选择它的主要原因。\n\n**不足之处：** 它是托管套件，生成额度包含在套餐里。你无法自行托管，也不能使用自己的服务商账号。参见 [Adobe Firefly 替代方案](/alternatives/adobe-firefly)。\n\n## Leonardo\n\n**最适合：** 带实时画布和模型训练的托管创作平台。\n\nLeonardo 把图像和视频生成与编辑、放大、Realtime Canvas 和自定义模型训练结合在一起，提供个人、团队和 API 套餐。\n\n**不足之处：** 计费通过套餐额度进行，API 访问是单独的产品，而且平台只提供托管版本。参见 [Leonardo AI 替代方案](/alternatives/leonardo-ai)。\n\n## 各平台上模型的成本\n\n在按积分计费的画布上，一次渲染的价格就是厂商的积分价格。在 NodeTool 上，则是服务商的标价。例如，Ideogram v3 在 fal 上是每张图 $0.03，Kling O3 Pro 视频在 fal 上是每秒 $0.14。完整价格表见 [AI 图像生成成本](/blog/ai-image-generation-cost)和 [AI 视频生成成本](/blog/ai-video-generation-cost)，可以拿它们与你正在考虑的画布上同一模型的积分价格对比。\n\n托管画布生成单张图更快。同一个任务带着新输入反复出现时，节点式画布才真正划算，例如四十张产品图、每周一次的社交媒体批量内容，或每一集一支预告片。",
+      "faqs": [
+        {
+          "question": "什么是 AI 画布工具？",
+          "answer": "这是一种面向生成式 AI 的可视化工作区，提示词、图像、模型和编辑都放在一个界面上并相互连接，而不是在聊天中一条消息一条消息地进行。NodeTool 和 ComfyUI 这类节点式画布把各个步骤连接成可以再次运行的工作流。Flora 和 Krea 这类自由画布则侧重于排布和生成媒体。"
+        },
+        {
+          "question": "哪些 AI 画布工具是开源的？",
+          "answer": "NodeTool（AGPL-3.0）和 ComfyUI 是开源的，可以在你自己的机器上运行。Figma Weave、Flora、Krea、Adobe Firefly 和 Leonardo 是闭源的托管产品。"
+        },
+        {
+          "question": "有不使用积分的 AI 画布吗？",
+          "answer": "有。NodeTool 使用你自己的 API 密钥调用各个服务商，并原样转交服务商的标价，不加价。ComfyUI 在你自己的硬件上运行本地模型，每张图没有额外费用。大多数托管画布按积分或套餐额度计费。"
+        },
+        {
+          "question": "我可以在 AI 画布上使用本地模型吗？",
+          "answer": "在 NodeTool 和 ComfyUI 中可以。NodeTool 通过 Ollama、MLX 和 llama.cpp 运行本地语言模型和媒体模型，并且可以与托管服务商一起放在同一个画布上。这份列表中的托管画布不支持本地模型。"
+        },
+        {
+          "question": "最佳多模态创意画布是什么？",
+          "answer": "如果一张图里必须混合图像、视频、音频和文本，选 NodeTool，例如由语音模型配音的脚本、由视频模型渲染的镜头，以及在一条时间线上剪辑的音乐。Adobe Firefly 也覆盖图像、视频和音频生成，它是一个托管套件。"
+        },
+        {
+          "question": "Weavy 的最佳替代方案是什么？",
+          "answer": "Weavy 现在是 Figma Weave。如果你想要一个类似的节点画布，不用积分并且可以自行托管，NodeTool 是开源的，并使用你自己的密钥。如果你想对本地生成图拥有最大程度的控制，ComfyUI 是另一个开源选择。"
+        }
+      ],
+      "related": [
+        {
+          "label": "节点式 AI",
+          "href": "/node-based-ai",
+          "note": "节点画布如何工作，以及它为什么重要。"
+        },
+        {
+          "label": "NodeTool 对比 ComfyUI、n8n 和 Flowise",
+          "href": "/blog/nodetool-vs-comfyui-vs-n8n-vs-flowise",
+          "note": "工作流工具对比。"
+        },
+        {
+          "label": "2026 年最佳 AI 视频模型",
+          "href": "/blog/best-ai-video-models",
+          "note": "每个节点里该放哪个视频模型。"
+        },
+        {
+          "label": "Figma Weave 替代方案",
+          "href": "/alternatives/figma-weave",
+          "note": "完整的并排对比。"
+        }
+      ]
+    },
+    {
+      "route": "/zh/blog/best-ai-video-models",
+      "title": "2026 年最佳 AI 视频模型：Wan 3.0、Veo 3.1、Kling 4",
+      "description": "按用途挑选 Wan 3.0、Gemini Omni Flash、Veo 3.1、Kling 4.0 和 Seedance 2.5，每秒价格 $0.04 起。Sora 2 的 API 已于 9 月关闭。",
+      "priority": 0.6,
+      "changeFrequency": "monthly",
+      "indexable": true,
+      "slug": "best-ai-video-models",
+      "headline": "2026 年 12 月最佳 AI 视频模型，按用途排序",
+      "excerpt": "Wan 3.0 和 Gemini Omni Flash 领跑排行榜，Veo 3.1 擅长原生音频，Kling 4.0 和 Seedance 2.5 能做最长的参考图驱动镜头。Sora 2 已下线。八个模型、六种用途，以及各自按服务商价格计算的成本。",
+      "tag": "Roundup",
+      "date": "2026-09-02",
+      "updated": "2026-12-06",
+      "author": "The NodeTool team",
+      "accent": "rose",
+      "ogImage": "screen_storyboard.png",
+      "bodyMd": "2026 年 12 月最佳 AI 视频模型：综合画质选 Wan 3.0 和 Gemini Omni Flash，原生音频选 Veo 3.1，需要依据参考图保持角色一致的长镜头选 Kling 4.0 和 Seedance 2.5。Sora 2 已不再可选：OpenAI 于 2026 年 9 月 24 日关闭了 Sora API。\n\n| 用途 | 首选 | 备选 | 起价（USD/秒） |\n| :--- | :--- | :--- | ---: |\n| 排行榜画质最高 | Wan 3.0 | Gemini Omni Flash | 0.04 |\n| 片段自带原生音频 | Veo 3.1 | Gemini Omni Flash | 0.05 |\n| 长单镜头，最长 30 秒 | Kling 4.0 | Seedance 2.5 | 0.11 |\n| 依据参考图保持同一角色 | Seedance 2.5 | Kling 4.0 | 0.134 |\n| 低成本迭代 | MiniMax H3 | Wan 3.0 | 0.038 |\n| 控制动作（姿态、深度、局部重绘） | Wan 2.2 VACE | Kling 3.0 Motion Control | 0.08 |\n\n画质排名是 NodeTool 内置快照（2026 年 10 月 17 日）中 Artificial Analysis 视频排行榜的综合名次。Kling 4.0 和 Seedance 2.5 未出现在该快照的排名中。价格是 NodeTool 内置目录中的服务商标价：GenSpend 截至 2026 年 11 月 30 日（价格来自 genspend.io），以及 fal 自己的目录。下面每个模型都是 NodeTool 中的一个节点，使用你自己的服务商密钥调用。\n\n## Wan 3.0：排行榜榜首，价格表底部\n\n阿里巴巴的 [Wan 3.0](/models/wan) 在 Artificial Analysis 排行榜上，文生视频排名 31 个模型中的第 1，图生视频排名 76 个模型中的第 3。它的价格也是最低的之一：AtlasCloud 上每秒 $0.04，fal 上 $0.05。Wan 3.0 Prime 在 fal 上是 $0.05，在 AtlasCloud 上是 $0.061。\n\n片段时长 2 到 30 秒，可选生成音轨。参考生视频模式最多接受 10 张参考图、5 段参考视频和 5 段音频，因此也适合反复出场的角色。\n\n把 Wan 3.0 作为默认的文生视频模型，先用它跑一遍，再决定是否为更贵的模型付费。\n\n## Gemini Omni Flash：带声音的图生视频\n\nGoogle 的 Gemini Omni Flash 在图生视频中排名第 1，Gemini Omni Flash 1.1 在文生视频中排名第 7。它与画面同步生成音频，最多接受 10 张参考图。\n\n片段时长 3 到 10 秒。在 fal 上每秒 $0.13，Gemini Omni 1.1 Flash 在 Gemini API 上是 $0.10。\n\n当你想让一张静态图动起来、并且片段还需要声音时，选它。\n\n## Veo 3.1：声音必须和画面在一起\n\n[Veo 3](/models/veo-3) 让原生音频成为需要超越的功能：对白、环境声和音乐与画面同步生成。Veo 3.1 保留了这一点，并增加了首尾帧、参考生视频和延长模式。它在排行榜上的排名低于 Wan 3.0（文生视频第 18），所以选它是为了音频，而不是只为画面。\n\n片段时长为 4、6 或 8 秒。不同档位决定成本：Veo 3.1 Lite 在 fal、Gemini API 和 AtlasCloud 上每秒 $0.05。Veo 3.1 Fast 在 AtlasCloud 上是 $0.08。完整版 Veo 3.1 在 AtlasCloud 上是 $0.20，在 fal 和 Gemini API 上是 $0.40。用 Lite 迭代，再用完整版渲染选中的镜头。\n\n## Kling 4.0：由关键帧生成长的多镜头片段\n\n快手的 [Kling](/models/kling) 4.0 生成 3 到 30 秒的片段，并支持逐镜头提示词，因此一次生成可以包含多个镜头。它的图生视频模式接受起始帧、结束帧，以及两者之间最多 8 个关键帧。它的参考生视频模式接受最多 10 张图片和 7 个命名元素（你在提示词中引用的角色或物体）。\n\nKling 4.0 在 AtlasCloud 上每秒 $0.11，kie 上参考生视频是 $0.1425，fal 上是 $0.157。Kling 4 Flash 图生视频在 fal 上是 $0.094。较早的 Kling 3.0 Standard 在 AtlasCloud 上仍是 $0.071。\n\n当静态图或关键帧已经有了、任务是在它们之间运动时，选 Kling 4.0。[图生视频](/tasks/image-to-video)页面和[让静态图动起来](/templates/bring-a-still-to-life)模板就是围绕这一点构建的。\n\n## Seedance 2.5：30 秒镜头，角色不走样\n\n字节跳动的 Seedance 2.5 可以生成最长 30 秒、最高 720p 的单个镜头，并带同步音频。它的参考生视频模式最多接受 50 个图像、视频、音频和风格参考，比这里的任何其他模型都多。因此它是反复出场的角色或产品的首选。\n\nSeedance 2.5 在 AtlasCloud 上每秒 $0.134，在 kie 上是 $0.14。做草稿时，Seedance 2.0 Mini 在 AtlasCloud 上是 $0.045，Seedance 2.0 Fast 是 $0.072。\n\n[UGC 产品视频配方](/recipes/ugc-product-video)使用 Seedance 2.5，把创作者作为图 1，产品作为图 2。[Seedance 对比 Kling](/models/seedance-vs-kling) 用同一条提示词比较这两个系列。\n\n## MiniMax H3：最便宜的强力模型\n\nMiniMax H3 来自 [Hailuo](/models/hailuo) 的开发商，图生视频排名第 4，H3 Max 文生视频排名第 3。它在 AtlasCloud 上每秒 $0.038，在 kie 上 $0.04，是上述模型中每秒价格最低的。片段时长 5 到 15 秒，参考生视频最多接受 9 张图片。在 fal 上，H3 是 $0.13，H3 Max 是 $0.08，所以服务商的选择很重要。\n\n想把同一条提示词多跑几次、并排对比结果时，选 H3。\n\n## Wan 2.2 VACE：需要控制动作时\n\n上面的模型接收提示词，由模型决定动作。Wan 2.2 VACE 接收姿态、深度、局部重绘、外扩或重新取景输入，并按输入执行。14B 模型在 fal 上每秒 $0.08。Kling 3.0 Motion Control 在 kie 上是 $0.1135，可以把参考视频的动作复制到某个角色上。\n\nWan 2.2 也发布了开放权重，因此可以在 NodeTool 之外的自有 GPU 上运行。在 NodeTool 中，视频模型通过服务商 API 运行。\n\n## 也值得一试\n\n- **Grok Imagine Video 1.5**，来自 xAI：1 到 15 秒，图生视频排名第 8，在 fal 和 AtlasCloud 上每秒 $0.08。\n- **LTX-2.3**，来自 Lightricks：同步音频，另有延长、重拍和重新取景模式。fal 上每秒 $0.08，快速档 $0.06。\n- **Hailuo 2.3**：仍在提供服务，但 H3 在 AtlasCloud 上每秒更便宜，排名也更高。\n\n## 如何选择\n\n不要只选一次。把提示词接到其中两三个模型上，并排运行，让镜头本身来决定。在 NodeTool 中，上述每个模型都是接口相同的节点，所以把 Wan 换成 Kling 只需改一个节点。\n\n然后按顺序花钱：用胜出模型的低价档迭代，用它的完整档渲染选中的镜头，再在[时间线](/ai-video-editor)上剪辑片段。[分镜](/storyboards)把镜头和角色放在一起，所以一个效果不佳的镜头只需重新生成一次。[电影预告片模板](/templates/movie-trailer-generator)运行的就是这条流程，[成本文章](/blog/ai-video-generation-cost)给出了整张分镜板的算式。",
+      "faqs": [
+        {
+          "question": "2026 年 12 月最佳 AI 视频模型是哪个？",
+          "answer": "在 Artificial Analysis 排行榜上，Wan 3.0 文生视频排名第 1，Gemini Omni Flash 图生视频排名第 1。原生音频选 Veo 3.1，由参考图驱动的 30 秒镜头选 Kling 4.0 和 Seedance 2.5。"
+        },
+        {
+          "question": "Sora 2 还能用吗？",
+          "answer": "不能。OpenAI 于 2026 年 4 月 26 日停止了 Sora 应用，并于 2026 年 9 月 24 日停止了 Sora API。如果想要带音频的物理真实感，可以试试 Veo 3.1 或 Gemini Omni Flash。"
+        },
+        {
+          "question": "哪些 AI 视频模型能生成音频？",
+          "answer": "Veo 3.1、Gemini Omni Flash、Seedance 2.5 和 LTX-2.3 会与画面同步生成音轨。Wan 3.0 有可选音轨。其他模型的音频需要单独一步处理。"
+        },
+        {
+          "question": "哪个 AI 视频模型最适合图生视频？",
+          "answer": "Gemini Omni Flash、Wan 3.0 和 MiniMax H3 在图生视频中排名最高。当你有起始帧、结束帧和中间关键帧时，选 Kling 4.0。"
+        },
+        {
+          "question": "各个模型最长能生成多长的片段？",
+          "answer": "Kling 4.0、Seedance 2.5 和 Wan 3.0 最长 30 秒。MiniMax H3 和 Grok Imagine Video 1.5 最长 15 秒。Gemini Omni Flash 最长 10 秒，Veo 3.1 最长 8 秒。更长的作品由多个片段在时间线上剪辑而成。"
+        }
+      ],
+      "related": [
+        {
+          "label": "AI 视频生成要花多少钱？",
+          "href": "/blog/ai-video-generation-cost",
+          "note": "这份排名背后的每秒价格"
+        },
+        {
+          "label": "如何让 AI 角色保持一致",
+          "href": "/blog/consistent-ai-character",
+          "note": "用于静态图和视频的参考图"
+        },
+        {
+          "label": "文生视频",
+          "href": "/tasks/text-to-video",
+          "note": "这项任务的模型、模板和节点"
+        },
+        {
+          "label": "搭建电影预告片工作流",
+          "href": "/blog/build-a-movie-trailer-workflow",
+          "note": "依次使用这些模型的流程"
+        }
+      ]
+    },
+    {
+      "route": "/zh/blog/consistent-ai-character",
+      "title": "2026 年 AI 角色一致性：Seedream、Kling 4",
+      "description": "让同一张脸出现在每张图和每段视频里：参考图、固定描述语、用 Seedream 4.5 和 5.0 Edit 出静帧、用 Kling 4.0 或 Seedance 2.5 出视频。",
+      "priority": 0.6,
+      "changeFrequency": "monthly",
+      "indexable": true,
+      "slug": "consistent-ai-character",
+      "headline": "如何让 AI 角色在图像和视频中保持一致",
+      "excerpt": "角色一致来自两样只需固定一次、到处复用的东西：一张参考图，以及逐字粘贴进每条提示词的描述语。本文讲怎么做出这两样，以及哪些 Seedream、Kling、Seedance 和 Veo 模型支持它们。",
+      "tag": "Guide",
+      "date": "2026-10-08",
+      "updated": "2026-12-06",
+      "author": "The NodeTool team",
+      "accent": "rose",
+      "ogImage": "screen_storyboard.png",
+      "bodyMd": "要让 AI 角色保持一致，每次生成都向支持参考图的模型发送同一张参考图和同一句描述语。出静帧时，Seedream 4.5 Edit 以及 Seedream 5.0 Lite 和 Pro Edit 都最多接受 10 张参考图，每张 0.035 到 0.04 美元。出视频时，使用参考图生视频模型，例如 Kling 4.0、Seedance 2.5 或 Veo 3.1。\n\n| 任务 | 模型 | 参考图 | 美元 |\n| :--- | :--- | :--- | ---: |\n| 静帧，最便宜 | Seedream 5.0 Flash Edit (kie) | 最多 10 张图像 | 每张 0.016 |\n| 静帧，默认 | Seedream 5.0 Lite Edit (fal) | 最多 10 张图像 | 每张 0.035 |\n| 静帧，用一张照片生成角色 | Ideogram Character (fal) | 1 张角色图像 | 每张 0.05 |\n| 视频，最便宜 | Wan 3.0 Reference (AtlasCloud) | 最多 10 张图像 | 每秒 0.04 |\n| 视频，命名角色 | Kling 4.0 Reference (AtlasCloud) | 10 张图像，7 个元素 | 每秒 0.11 |\n| 视频，参考最多 | Seedance 2.5 Reference (AtlasCloud) | 最多 50 个参考 | 每秒 0.134 |\n\n价格为服务商的标价，来自 NodeTool 内置的目录（GenSpend，截至 2026 年 11 月 30 日，价格来自 genspend.io，另加 fal 和 kie 自己的目录）。NodeTool 把这一对内容存为一个**实体**：一个有名字的图像资产，带有一句会逐字粘贴进每条相关提示词的描述语，以及一张会随请求发给每个支持参考图的模型的参考图。下面的步骤会做出一个好用的实体，并把它带过静帧、[故事板](/storyboards)和视频。\n\n## 角色为什么会漂移\n\n文生图模型从没见过你的角色，而“三十来岁、留红色短发的女人”能匹配上百万张脸。三个习惯会让情况更糟：每个镜头用不同的措辞描述角色，把服装写进身份描述，导致换一套衣服脸也跟着变，以及直接从文字跳到视频，每段片段都会选出一个新演员。解决办法是不再描述角色，而是引用角色。\n\n## 第 1 步：制作参考图板\n\n参考图板是一张图像，在纯色背景上展示角色的多个角度。它比单张肖像给模型提供更多的脸部和身体信息。\n\n在 NodeTool 中打开 **Entities** 库，选择 **Add entity**。选 **Character**，填写名称和描述语，然后选择 **Generate with AI** 生成参考图。角色提供三种视图：**Full body**、**Portrait** 和 **Character sheet**。选 **Character sheet**，选一个图像模型，多生成几张，直到出现你想要的那张脸。\n\n接受之前，检查每个分格里是不是同一张脸，光线和背景是否中性，整个人物是否都在画面内。之后的每个镜头都会继承这张图。\n\n对于产品，对应的做法是用 **Prop** 实体，选 **Turnaround sheet** 视图。对于需要在六个镜头里保持同一条街的场景，使用 **Location** 实体和 **Location sheet**。\n\n## 第 2 步：写描述语\n\n描述语是 NodeTool 逐字粘贴进每条使用该实体的提示词的那一句话。每次生成都会在 `Consistency references:` 标题下看到它：\n\n```\nConsistency references:\n- Mara: a woman in her thirties, pale freckled skin, green eyes, short copper-red hair cut just below the ears, slim build, small silver hoop in the left ear\n```\n\n只写稳定的视觉特征：脸、皮肤、眼睛、头发、体型和永久性标记。服装、情绪和动作留给镜头提示词，而且一旦用上，就不要再改动这句话的措辞。\n\n## 第 3 步：用参考图生成静帧\n\n现在每条场景提示词只描述场景：“Mara 在雨水划过的夜间公交站，手里拿着纸咖啡杯，低头看向街道。”NodeTool 会加上描述语并发送参考图。\n\n支持静帧参考图的模型：\n\n| 模型 | 服务商 | 参考图 | 每张图美元 |\n| :--- | :--- | :--- | ---: |\n| Seedream 5.0 Flash Edit | kie | 最多 10 张图像 | 0.016 |\n| Seedream 5.0 Lite Edit | fal | 最多 10 张图像 | 0.035 |\n| Seedream 5.0 Pro Edit | AtlasCloud | 最多 10 张图像 | 0.036 |\n| Seedream 4.5 Edit | fal | 最多 10 张图像 | 0.04 |\n| FLUX Kontext Pro Multi | fal | 多张图像 | 0.04 |\n| Ideogram Character | fal | 1 张角色图像，外加蒙版 | 0.05 |\n| Nano Banana Pro Edit | fal | 多张图像 | 0.15 |\n| GPT Image 2 Edit | fal | 最多 16 张图像 | 服务商费率 |\n\n通用的 **Image To Image** 节点（`nodetool.image.ImageToImage`）可以运行其中任何一个，并把额外的图像作为参考图传入。在图中，**Apply Entities** 节点（`nodetool.creative.ApplyEntities`）接收你的提示词和实体，输出最终的 `prompt` 以及要接到图像节点上的 `reference_images`。在聊天或 Prompt 节点里，输入 `@` 并选择实体，它的描述语和参考图就会一起带上。\n\n### 哪些 Seedream 模型能保持角色一致？\n\n是编辑端点，而不是普通的文生图。Seedream 4、4.5 和 5.0（Flash、Lite 和 Pro）都有编辑或图生图节点，最多接受 10 张输入图像。把角色图板放在第一位，并在提示词里描述新场景。Seedream 5.0 Pro 面向区域精确编辑，只改一个元素而保留其余部分，例如在同一张脸上换一套新衣服。文生图端点不接受参考图，所以无法固定一张脸。各服务商的路线见 [Seedream 模型页](/models/seedream)。\n\n## 第 4 步：把角色放进故事板\n\n超过几张静帧时，使用[故事板](/storyboards)。在 **Board settings** 下，**Entities** 字段把一组演员固定到画板上。角色和道具会应用到提到它们的镜头，每个镜头的 **Edit** 视图可以选择包含或排除它们。每个关键帧都会得到演员的参考图，某个镜头里脸漂了，只需重新生成一次，不用重做整块画板。\n\n[Storyboard to Trailer 配方](/recipes/storyboard-to-trailer)展示了用一个角色、两个场景和一个道具选角的步骤。\n\n## 第 5 步：用参考图生视频做动画\n\n用图生视频为第 3 步的关键帧做动画，模型只拿到第一帧，所以一个转身又转回来的角色可能带着另一张脸回来。参考图生视频模型会用参考图约束整段片段。NodeTool 故事板片段有一个 `reference` 渲染模式，会把每个已应用实体的参考图传给模型。\n\n| 模型 | 服务商 | 参考图 | 每秒美元 |\n| :--- | :--- | :--- | ---: |\n| MiniMax H3 Reference | AtlasCloud | 最多 9 张图像 | 0.038 |\n| Wan 3.0 Reference | AtlasCloud | 最多 10 张图像 | 0.04 |\n| Kling 4.0 Reference | AtlasCloud | 10 张图像，7 个命名元素 | 0.11 |\n| Gemini Omni Flash Reference | fal | 最多 10 张图像，带音频 | 0.13 |\n| Seedance 2.5 Reference | AtlasCloud | 最多 50 个参考，带音频 | 0.134 |\n| Kling O3 Pro Reference | fal | 图像和元素 | 0.14 |\n| Veo 3.1 Reference | AtlasCloud | 多张图像，带音频 | 0.20 |\n\n通用的 **Reference To Video** 节点（`nodetool.video.ReferenceToVideo`）接收一个有序的图像和视频参考列表，并让你选择模型。顺序很重要：把角色放在第一位。Kling 4.0 还允许你命名最多 7 个元素，并在提示词中以 @Element1、@Element2 引用，这样同一镜头里的两个角色不会混淆。[UGC Product Video 配方](/recipes/ugc-product-video)使用 Seedance 2.5，把创作者作为图像 1，产品作为图像 2，[原生音频 UGC 推荐视频模板](/templates/generate-a-native-audio-ugc-testimonial)则用同一个节点加上一段语音。\n\n## 第 6 步：处理状态变化\n\n角色被雨淋湿、换上西装或老了十岁，对模型来说就是另一张参考图。为每个状态做一个单独的实体：“Mara, wet”，有自己的图板，描述语里加上“hair wet and flattened”。基础特征逐字保留，这样脸保持不变，只有变化的部分是新的。\n\n不要用文字描述衣服上的标志，那会诱使模型自己编一个。把标志放在参考图板上，或者把它做成道具实体。\n\n## 一个一致角色要花多少钱\n\n| 任务 | 方案 | 合计 |\n| :--- | :--- | ---: |\n| 参考图板 | 在 fal 上用 Nano Banana Pro 试 4 次 | $0.60 |\n| 12 张场景静帧 | 在 fal 上 12 × Seedream 5.0 Lite Edit，另加 4 次重试 | $0.56 |\n| 6 段 5 秒片段 | 在 AtlasCloud 上用 Kling 4.0 参考图生视频，共 30 秒 | $3.30 |\n| **合计** | | **$4.46** |\n\n参考图板是最便宜的一项，却决定后面的一切能否成功。把重试次数花在这里。",
+      "faqs": [
+        {
+          "question": "如何让同一个 AI 角色出现在多张图像中？",
+          "answer": "每次生成都给同一张参考图和同一句描述语。先生成一次角色图板，写一句稳定视觉特征的描述语，再使用支持参考图的图像模型，例如 Seedream 5.0 Lite Edit、Seedream 4.5 Edit 或 Nano Banana Pro Edit。在 NodeTool 中，把这一对保存为角色实体，两者就会自动应用。"
+        },
+        {
+          "question": "哪些 Seedream 工具能让角色在多张图像间保持一致？",
+          "answer": "Seedream 的编辑端点：Seedream 4 Edit、4.5 Edit，以及 5.0 Flash、Lite 和 Pro 的图生图。每个都最多接受 10 张参考图，所以角色图板会随每条场景提示词一起送入。Seedream 5.0 Lite Edit 在 fal 上每张 0.035 美元。"
+        },
+        {
+          "question": "什么是角色参考图板？",
+          "answer": "一张展示角色多个角度的图像，通常是正面、侧面和背面，背景为纯色。它比单张肖像给模型提供更多角色的脸部和身体信息。NodeTool 的实体库用 Character sheet 视图来生成它。"
+        },
+        {
+          "question": "哪个 AI 视频模型的角色一致性最好？",
+          "answer": "使用参考图生视频模型，而不是单纯的文生视频。Kling 4.0、Seedance 2.5、Wan 3.0、MiniMax H3 和 Veo 3.1 都有参考模式，用你提供的图像约束整段片段。Seedance 2.5 接受的参考最多（最多 50 个）。在 AtlasCloud 上，Kling 4.0 每秒 0.11 美元，Wan 3.0 每秒 0.04 美元。"
+        },
+        {
+          "question": "可以把真人用作角色吗？",
+          "answer": "只有在本人同意、且符合模型服务商条款的前提下才可以。基于参考图的模型能生成逼真的肖像，所以请取得书面许可，并在发布时标注生成的画面。"
+        }
+      ],
+      "related": [
+        {
+          "label": "Storyboard to Trailer 配方",
+          "href": "/recipes/storyboard-to-trailer",
+          "note": "选好角色和场景，然后渲染镜头。"
+        },
+        {
+          "label": "UGC Product Video 配方",
+          "href": "/recipes/ugc-product-video",
+          "note": "用创作者和产品做参考图生视频。"
+        },
+        {
+          "label": "图生视频",
+          "href": "/tasks/image-to-video",
+          "note": "所有能让静帧动起来的模型。"
+        },
+        {
+          "label": "2026 年最好的 AI 视频模型",
+          "href": "/blog/best-ai-video-models",
+          "note": "哪个视频模型适合哪种任务。"
+        }
+      ]
+    }
+  ],
+  "ja": [
+    {
+      "route": "/ja/blog/best-ai-canvas-tools",
+      "title": "AIキャンバスツールのおすすめ2026：ノードベースの画像・動画",
+      "description": "ノードベースの画像・動画、チーム作業、単発の高速生成に向くAIキャンバスを比較。NodeTool、ComfyUI、Figma Weave、Flora、Krea、Firefly、Leonardo。",
+      "priority": 0.6,
+      "changeFrequency": "monthly",
+      "indexable": true,
+      "slug": "best-ai-canvas-tools",
+      "headline": "2026年のAIキャンバスツールのおすすめ",
+      "excerpt": "AIの画像・動画向けビジュアルワークスペース7種を、モデルを誰が選ぶか、どう支払うか、作品がどこに残るか、レンダリング後に何を編集できるかで比較します。ノードベースの画像、ノードベースの動画、チーム向けキャンバスの短い答えを先に示します。",
+      "tag": "Roundup",
+      "date": "2026-10-08",
+      "updated": "2026-12-06",
+      "author": "The NodeTool team",
+      "accent": "blue",
+      "ogImage": "screen_canvas.png",
+      "bodyMd": "最適なAIキャンバスは用途で変わります。自分のAPIキーで画像、動画、音声、テキストにまたがるオープンソースのノードベースのパイプラインを組むならNodeTool、ローカルの拡散モデルのグラフならComfyUI、リアルタイムで1枚の画像を作るならKrea、ホスト型のチーム向けキャンバスならFigma WeaveかAdobe Firefly Boardsです。AIキャンバスとは、プロンプト、画像、モデル、編集が一つの面に並んでつながるビジュアルワークスペースのことで、チャットボックスとは異なります。\n\n| 必要なもの | 使うツール |\n| :--- | :--- |\n| 画像生成のためのノードベースのキャンバス | ComfyUI（ローカルのグラフ）またはNodeTool（すべてのプロバイダーに加え、レイヤー編集） |\n| 動画生成のためのノードベースのキャンバス | NodeTool（絵コンテ、ショットごとのワークフロー、タイムライン） |\n| チームで共同作業するキャンバス | Figma WeaveまたはAdobe Firefly Boards（ホスト型）、NodeTool（セルフホストまたはCloud） |\n| スケッチしながら1枚を素早く作る | KreaまたはLeonardoのRealtime Canvas |\n| クレジット課金の、完成度の高いホスト型キャンバス | FloraまたはFigma Weave |\n| 画像、動画、音声、テキストを一つのグラフで扱う（マルチモーダル） | NodeTool |\n\n私たちはNodeToolを作っているので、その点を踏まえてお読みください。以下の競合に関する事実はすべて、各製品について私たちが管理している比較ページに基づいています。たとえば[ComfyUIとの比較](/alternatives/comfyui)です。ほかのツールのほうが適している場合は、そう書きます。\n\n## 短い答え\n\n### 画像生成に向くノードベースのAIキャンバス\n\n自分のGPUでローカルの拡散モデルのグラフを細かく制御したいならComfyUIです。接続したすべてのプロバイダーの画像モデルを自分のキーで呼び出し、ローカルモデルを動かし、レイヤーとマスクのあるスケッチエディターで仕上げる画像パイプラインならNodeToolです。どちらもオープンソースです。1枚ずつ作るなら、どちらよりもKreaが速いです。\n\n### 動画生成に向くノードベースのAIキャンバス\n\nショットが複数ある動画ならNodeToolです。[絵コンテ](/storyboards)がショットと再利用できるキャストを持ち、各ショットはワークフローでレンダリングされ、[マルチトラックのタイムライン](/ai-video-editor)でクリップをつなぎます。クリップは作成したワークフローと結びついたままです。ComfyUIはローカルの動画グラフを実行できますが、絵コンテとタイムラインは対象外です。Floraはクレジット制のホスト型キャンバスで画像と動画を扱います。\n\n### 共同作業に向くAIクリエイティブキャンバス\n\nすでにFigmaやAdobeの製品を使っているチームには、Figma WeaveかAdobe Firefly Boardsが合います。どちらもホスト型です。自分のキーで使えるオープンソースのキャンバスがほしいチームにはNodeToolが合います。CloudまたはセルフホストのサーバーでNodeToolを使うと、共有リンクでチームメイトにワークフロー、絵コンテ、スクリプト、タイムライン、スケッチの閲覧権限や編集権限を渡せます。ワークフローは実行ボタン付きのミニアプリとして渡すこともできます。\n\n## 7つのツールの一覧\n\n| ツール | カテゴリー | 料金 | モデル | ソース | セルフホスト | ローカルモデル |\n| :--- | :--- | :--- | :--- | :--- | :---: | :---: |\n| NodeTool | エージェント優先のワークスペース | 自分のキー、プロバイダーの価格 | 接続したすべてのプロバイダー | AGPL-3.0 | ✅ | ✅ |\n| ComfyUI | ノードエディター | ローカルは無料、Comfy Cloudはホスト型 | ローカルモデルとパートナーのモデル | オープンソース | ✅ | ✅ |\n| Figma Weave | クリエイティブキャンバス | AIクレジット | 厳選したリスト | クローズド | ❌ | ❌ |\n| Flora | クリエイティブキャンバス | クレジット | 厳選したリスト | クローズド | ❌ | ❌ |\n| Krea | リアルタイムスタジオ | サブスクリプション＋クレジット | 厳選したリスト | クローズド | ❌ | ❌ |\n| Adobe Firefly Boards | クリエイティブスイート | プランの機能と生成の利用枠 | Adobeとパートナーのモデル | クローズド | ❌ | ❌ |\n| Leonardo | 制作プラットフォーム | プランの利用枠、APIは別契約 | ホスト型のリスト、カスタム学習 | クローズド | ❌ | ❌ |\n\n機能の一覧よりも、次の5つの問いのほうがこれらのツールをよく分けます。モデルを選ぶのは誰か。どう支払うか。作品はどこに残るか。レンダリング後に何を編集できるか。新しい入力で同じ作業をもう一度実行できるか。\n\n## NodeTool\n\n**向いている用途:** 自分のキーで、画像、動画、音声、テキストにまたがる繰り返し可能なパイプラインを組むこと。\n\nNodeToolはAGPL-3.0のオープンソースのワークスペースです。Studioは無料で、macOS、Windows、Linuxで動きます。[fal](/providers/fal)、[Replicate](/providers/replicate)、[kie](/providers/kie)、OpenAI、Google、ElevenLabsなどのプロバイダーアカウントを接続すると、すべてのノードがプロバイダーの定価でそのまま呼び出します（[料金](/pricing)）。ローカルモデルはOllama、MLX、llama.cppで動かします。\n\n[ノードキャンバス](/node-based-workflows)は、プロジェクト内にあるいくつかのエディターの一つです。ほかにも、キャストを持つ絵コンテ、レイヤーとマスクのあるスケッチエディター、セリフに声を付けるスクリプトエディター、クリップを作成元のワークフローと結びつけたままにできるタイムラインがあります。エージェントはこれらすべてを作成・編集し、実行前にグラフを検証します。完成したグラフは、CLI、API、MCPサーバーから、あるいはミニアプリとして再実行できます。\n\n**弱い点:** NodeToolはバッチ処理やワークフローの作業向けで、カーソルの下でのリアルタイム生成向けではありません。ホスト型ツールの初回の使いやすさの洗練度と引き換えに奥行きを取っており、Cloudはまだアルファ版です。\n\n## ComfyUI\n\n**向いている用途:** ローカルの画像・動画生成グラフを細かく制御すること。\n\nComfyUIは生成パイプライン向けのオープンソースのノードエディターで、サンプラー、VAE、ControlNet、そしてそれらを取り巻く数百のコミュニティ製カスタムノードを扱えます。ローカルのウェブインターフェースとして動き、ホスト型の選択肢はComfy Cloudです。\n\n**弱い点:** 共有したグラフは、別のマシンで同じモデルとカスタムノードがそろっていないと動かないことがあります。サードパーティ製のカスタムノードは品質にばらつきがあり、バージョン間で競合することもあります。編集、絵コンテ、タイムラインは対象外です。[ComfyUIとの比較](/alternatives/comfyui)を参照してください。\n\n## Figma Weave（旧Weavy）\n\n**向いている用途:** すでにFigmaを使っていて、ホスト型のノードキャンバスがほしいチーム。\n\nWeavyはFigmaによる2025年10月の買収を経てFigma Weaveになりました。完成度の高いホスト型キャンバスで、厳選した最先端モデルのリストを備え、Figma Weave AIクレジットで課金され、無料枠があります。\n\n**弱い点:** クローズドソースでブラウザー専用であり、セルフホスト、デスクトップアプリ、ローカルモデルはありません。モデルのリストもクレジットの料金もFigmaが変更できます。[Figma Weaveの代替](/alternatives/figma-weave)を参照してください。\n\n## Flora\n\n**向いている用途:** 画像と動画に使える、速くてデザインの良いホスト型キャンバス。\n\nFloraのオンボーディングとキャンバスは丁寧に設計されており、厳選したモデルで画像と動画を扱えます。\n\n**弱い点:** クローズドでクレジットによる従量課金であり、作品はFloraのプラットフォーム上に残ります。セルフホストもローカルモデルのサポートもありません。[Floraの代替](/alternatives/flora)を参照してください。\n\n## Krea\n\n**向いている用途:** スケッチしながらのリアルタイムの画像生成。\n\n文字を入力するかスケッチすると、画像がその場で出来上がり、そこからエンハンスやアップスケールができます。インストールは不要です。素早くインタラクティブに1枚を作るのが目的なら、Kreaに勝るものはなかなかありません。\n\n**弱い点:** ホスト型でクローズドであり、サブスクリプションとクレジットで課金され、モデルのリストは厳選されています。編集の中心はエンハンスとアップスケールで、マスク、インペイント、レイヤーではありません。[Kreaの代替](/alternatives/krea)を参照してください。\n\n## Adobe Firefly Boards\n\n**向いている用途:** すでにAdobeのクリエイティブ製品で作業しているチーム。\n\nFireflyは、画像、動画、音声の生成を、Adobeとパートナーのモデル、共同でアイデアを出すためのFirefly Boards、AIアシスタントとあわせて提供します。Adobeの編集製品とつながることが、これを選ぶ主な理由です。\n\n**弱い点:** ホスト型のスイートで、生成の利用枠はプランごとに決まっています。セルフホストはできず、自分のプロバイダーアカウントも持ち込めません。[Adobe Fireflyの代替](/alternatives/adobe-firefly)を参照してください。\n\n## Leonardo\n\n**向いている用途:** リアルタイムキャンバスとモデル学習を備えたホスト型の制作プラットフォーム。\n\nLeonardoは、画像と動画の生成に、編集、アップスケール、Realtime Canvas、カスタムモデルの学習を組み合わせており、個人向け、チーム向け、API向けのプランがあります。\n\n**弱い点:** 課金はプランの利用枠で行われ、APIは別の契約になっています。プラットフォームはホスト型のみです。[Leonardo AIの代替](/alternatives/leonardo-ai)を参照してください。\n\n## 各ツールでのモデルのコスト\n\nクレジット課金のキャンバスでは、1回のレンダリングの価格はベンダーのクレジット価格です。NodeToolではプロバイダーの定価です。たとえば、Ideogram v3はfalで1枚あたり$0.03、Kling O3 Proの動画はfalで1秒あたり$0.14です。価格表の全体は[AI画像生成のコスト](/blog/ai-image-generation-cost)と[AI動画生成のコスト](/blog/ai-video-generation-cost)にあります。検討中のキャンバスで同じモデルがいくらのクレジットになるかと見比べてください。\n\n1枚だけ作るなら、ホスト型のキャンバスのほうが速いです。ノードベースのキャンバスが効いてくるのは、同じ作業が新しい入力で何度も戻ってくるときです。たとえば、40点の商品画像、毎週のSNS用バッチ、エピソードごとの予告編です。",
+      "faqs": [
+        {
+          "question": "AIキャンバスツールとは何ですか？",
+          "answer": "生成AIのためのビジュアルワークスペースで、プロンプト、画像、モデル、編集が一つの面に並んで互いにつながります。チャットのように1メッセージずつ進めるのとは異なります。NodeToolやComfyUIのようなノードベースのキャンバスは、手順をつないで再実行できるワークフローにします。FloraやKreaのような自由配置のキャンバスは、メディアの配置と生成に重点を置いています。"
+        },
+        {
+          "question": "オープンソースのAIキャンバスツールはどれですか？",
+          "answer": "NodeTool（AGPL-3.0）とComfyUIはオープンソースで、自分のマシンで動かせます。Figma Weave、Flora、Krea、Adobe Firefly、Leonardoはクローズドなホスト型の製品です。"
+        },
+        {
+          "question": "クレジットを使わないAIキャンバスはありますか？",
+          "answer": "あります。NodeToolは自分のAPIキーで各プロバイダーを呼び出し、プロバイダーの定価を上乗せなしでそのまま渡します。ComfyUIは自分のハードウェアでローカルモデルを動かすので、1枚あたりのコストはかかりません。ホスト型のキャンバスの多くは、クレジットまたはプランの利用枠で課金します。"
+        },
+        {
+          "question": "AIキャンバスでローカルモデルは使えますか？",
+          "answer": "NodeToolとComfyUIでは使えます。NodeToolは、Ollama、MLX、llama.cppでローカルの言語モデルとメディアモデルを動かし、同じキャンバス上でホスト型のプロバイダーと併用できます。このリストにあるホスト型のキャンバスは、ローカルモデルに対応していません。"
+        },
+        {
+          "question": "マルチモーダルなクリエイティブキャンバスのおすすめは？",
+          "answer": "一つのグラフで画像、動画、音声、テキストを混ぜる必要があるならNodeToolです。たとえば、音声モデルで声を付けたスクリプト、動画モデルでレンダリングしたショット、一つのタイムラインでつないだ音楽といった使い方です。Adobe Fireflyも、ホスト型のスイートとして画像、動画、音声の生成を扱います。"
+        },
+        {
+          "question": "Weavyのおすすめの代替は？",
+          "answer": "Weavyは現在Figma Weaveです。クレジットなしでセルフホストもできる、似たノードキャンバスがほしいなら、オープンソースで自分のキーを使うNodeToolが合います。ローカルの生成グラフを最大限に制御したいなら、もう一つのオープンソースの選択肢がComfyUIです。"
+        }
+      ],
+      "related": [
+        {
+          "label": "ノードベースのAI",
+          "href": "/node-based-ai",
+          "note": "ノードキャンバスの仕組みと、それが重要な理由。"
+        },
+        {
+          "label": "NodeTool、ComfyUI、n8n、Flowiseの比較",
+          "href": "/blog/nodetool-vs-comfyui-vs-n8n-vs-flowise",
+          "note": "ワークフローツールの比較。"
+        },
+        {
+          "label": "2026年のAI動画モデルのおすすめ",
+          "href": "/blog/best-ai-video-models",
+          "note": "各ノードに入れる動画モデルの選び方。"
+        },
+        {
+          "label": "Figma Weaveの代替",
+          "href": "/alternatives/figma-weave",
+          "note": "完全な並べての比較。"
+        }
+      ]
+    },
+    {
+      "route": "/ja/blog/best-ai-video-models",
+      "title": "2026年のAI動画モデル比較：Wan 3.0、Veo 3.1、Kling 4",
+      "description": "Wan 3.0、Gemini Omni Flash、Veo 3.1、Kling 4.0、Seedance 2.5を用途別に選びます。1秒あたり$0.04から。Sora 2のAPIは9月に終了しました。",
+      "priority": 0.6,
+      "changeFrequency": "monthly",
+      "indexable": true,
+      "slug": "best-ai-video-models",
+      "headline": "2026年12月のAI動画モデル、用途別ランキング",
+      "excerpt": "Wan 3.0とGemini Omni Flashがリーダーボードの上位に立ち、Veo 3.1はネイティブ音声に強く、Kling 4.0とSeedance 2.5は参照画像で作る最長のショットを生成できます。Sora 2は終了しました。8つのモデル、6つの用途、そしてプロバイダー価格での費用をまとめます。",
+      "tag": "Roundup",
+      "date": "2026-09-02",
+      "updated": "2026-12-06",
+      "author": "The NodeTool team",
+      "accent": "rose",
+      "ogImage": "screen_storyboard.png",
+      "bodyMd": "2026年12月のAI動画モデルは、総合的な画質ならWan 3.0とGemini Omni Flash、ネイティブ音声ならVeo 3.1、参照画像からキャラクターを保つ長いショットならKling 4.0とSeedance 2.5です。Sora 2はもう選べません。OpenAIは2026年9月24日にSora APIを終了しました。\n\n| 用途 | 第一候補 | 次点 | 料金（USD/秒）から |\n| :--- | :--- | :--- | ---: |\n| リーダーボードで最高の画質 | Wan 3.0 | Gemini Omni Flash | 0.04 |\n| クリップにネイティブ音声を入れる | Veo 3.1 | Gemini Omni Flash | 0.05 |\n| 最長30秒の長い1カット | Kling 4.0 | Seedance 2.5 | 0.11 |\n| 参照画像から同じキャラクターを保つ | Seedance 2.5 | Kling 4.0 | 0.134 |\n| 安く試行を重ねる | MiniMax H3 | Wan 3.0 | 0.038 |\n| 動きを指定する（ポーズ、深度、インペイント） | Wan 2.2 VACE | Kling 3.0 Motion Control | 0.08 |\n\n画質の順位は、NodeToolに同梱しているスナップショット（2026年10月17日）のArtificial Analysis動画リーダーボードでの総合順位です。Kling 4.0とSeedance 2.5は、そのスナップショットでは順位がついていませんでした。価格は、NodeToolに同梱しているカタログのプロバイダー定価です。GenSpendは2026年11月30日時点（価格はgenspend.io経由）、それにfal自身のカタログです。以下のモデルはすべてNodeToolのノードで、自分のプロバイダーキーで呼び出します。\n\n## Wan 3.0：リーダーボードの頂点で、価格表では最下位近く\n\nAlibabaの[Wan 3.0](/models/wan)は、Artificial Analysisのリーダーボードでテキストから動画が31モデル中1位、画像から動画が76モデル中3位です。価格も最も安いグループに入ります。AtlasCloudで1秒あたり$0.04、falで$0.05です。Wan 3.0 Primeはfalで$0.05、AtlasCloudで$0.061です。\n\nクリップの長さは2〜30秒で、音声トラックを任意で生成できます。参照から動画のモードは、参照画像10枚、参照動画5本、音声5本まで受け付けるので、繰り返し登場するキャラクターにも使えます。\n\nWan 3.0をテキストから動画の標準モデルにして、高いモデルに払う前にまずこれを試してください。\n\n## Gemini Omni Flash：音付きの画像から動画\n\nGoogleのGemini Omni Flashは画像から動画で1位、Gemini Omni Flash 1.1はテキストから動画で7位です。映像と同期した音声を生成し、参照画像を10枚まで受け付けます。\n\nクリップの長さは3〜10秒です。falでは1秒あたり$0.13、Gemini Omni 1.1 FlashはGemini APIで$0.10です。\n\n静止画を動かし、クリップに音も必要なときに選びます。\n\n## Veo 3.1：音を映像と一体にしたいとき\n\n[Veo 3](/models/veo-3)は、ネイティブ音声を競争の基準にしました。セリフ、環境音、音楽が映像と同期して生成されます。Veo 3.1はそれを引き継ぎ、最初と最後のフレーム、参照から動画、延長のモードを加えています。リーダーボードの順位はWan 3.0より低く（テキストから動画で18位）、映像だけでなく音声のために選ぶモデルです。\n\nクリップは4秒、6秒、8秒です。費用はティアで決まります。Veo 3.1 Liteは、fal、Gemini API、AtlasCloudで1秒あたり$0.05です。Veo 3.1 FastはAtlasCloudで$0.08です。フル版のVeo 3.1はAtlasCloudで$0.20、falとGemini APIで$0.40です。Liteで試行を重ね、選んだものをフル版でレンダリングします。\n\n## Kling 4.0：キーフレームから作る、長いマルチショットのクリップ\n\nKuaishouの[Kling](/models/kling) 4.0は3〜30秒のクリップを作り、ショットごとのプロンプトを受け付けるので、1回の生成に複数のショットを入れられます。画像から動画のモードは、開始フレーム、終了フレーム、その間の最大8つのキーフレームを受け付けます。参照から動画のモードは、画像10枚と、名前を付けた要素7つ（プロンプトで指定するキャラクターや物）を受け付けます。\n\nKling 4.0はAtlasCloudで1秒あたり$0.11、kieの参照から動画で$0.1425、falで$0.157です。Kling 4 Flashの画像から動画はfalで$0.094です。以前のKling 3.0 StandardはAtlasCloudで今も$0.071です。\n\n静止画やキーフレームがすでにあり、その間を動かすのが仕事のときにKling 4.0を選びます。[画像から動画](/tasks/image-to-video)のページと[静止画を動かす](/templates/bring-a-still-to-life)テンプレートは、この使い方を中心に作られています。\n\n## Seedance 2.5：キャストを保つ30秒のテイク\n\nByteDanceのSeedance 2.5は、最長30秒、最大720pの1ショットを同期した音声付きで生成します。参照から動画のモードは、画像、動画、音声、スタイルの参照を最大50件まで受け付け、ここにあるどのモデルよりも多い数です。そのため、繰り返し登場するキャラクターや商品に向いています。\n\nSeedance 2.5はAtlasCloudで1秒あたり$0.134、kieで$0.14です。下書きには、Seedance 2.0 MiniがAtlasCloudで$0.045、Seedance 2.0 Fastが$0.072です。\n\n[UGC商品動画のレシピ](/recipes/ugc-product-video)は、クリエイターを画像1、商品を画像2としてSeedance 2.5を使います。[SeedanceとKlingの比較](/models/seedance-vs-kling)では、同じプロンプトで2つのファミリーを並べています。\n\n## MiniMax H3：安くて強力なモデル\n\nMiniMax H3は[Hailuo](/models/hailuo)の開発元によるモデルで、画像から動画で4位、H3 Maxはテキストから動画で3位です。AtlasCloudで1秒あたり$0.038、kieで$0.04と、上記のモデルのなかで1秒あたりの価格が最も低くなっています。クリップは5〜15秒で、参照から動画は画像を9枚まで受け付けます。falではH3が$0.13、H3 Maxが$0.08なので、プロバイダーによって差が出ます。\n\n同じプロンプトを何度も実行して、結果を並べて見たいときにH3を選びます。\n\n## Wan 2.2 VACE：動きを指定したいとき\n\n上のモデルはプロンプトを受け取り、動きはモデルが決めます。Wan 2.2 VACEは、ポーズ、深度、インペイント、アウトペイント、リフレームの入力を受け取り、それに従います。14Bモデルはfalで1秒あたり$0.08です。Kling 3.0 Motion Controlはkieで$0.1135で、参照動画の動きをキャラクターに写します。\n\nWan 2.2はオープンウェイトも公開されているので、NodeToolの外で自分のGPUで動かせます。NodeToolでは、動画モデルはプロバイダーAPI経由で動きます。\n\n## ほかに試す価値があるもの\n\n- **Grok Imagine Video 1.5**（xAI）：1〜15秒、画像から動画で8位、falとAtlasCloudで1秒あたり$0.08。\n- **LTX-2.3**（Lightricks）：同期した音声に加え、延長、リテイク、リフレームのモード。falで1秒あたり$0.08、高速ティアは$0.06。\n- **Hailuo 2.3**：まだ提供されていますが、AtlasCloudでは1秒あたりH3のほうが安く、順位も上です。\n\n## 選び方\n\n一度で決めないでください。プロンプトを2つか3つのモデルにつなぎ、並べて実行し、ショットに決めさせます。NodeToolでは、上のモデルはすべて同じインターフェースのノードなので、WanをKlingに替えるのはノード1つの変更です。\n\nそのあとは順番にお金を使います。勝ったモデルの安いティアで試行を重ね、選んだものをフルティアでレンダリングし、[タイムライン](/ai-video-editor)でクリップをつなぎます。[絵コンテ](/storyboards)はショットとキャストをまとめて保つので、出来の悪いショットは1回の再生成で直せます。[映画予告編テンプレート](/templates/movie-trailer-generator)がそのパイプラインを実行し、[費用の記事](/blog/ai-video-generation-cost)にボード全体の計算があります。",
+      "faqs": [
+        {
+          "question": "2026年12月で最高のAI動画モデルは何ですか？",
+          "answer": "Artificial Analysisのリーダーボードでは、テキストから動画でWan 3.0が1位、画像から動画でGemini Omni Flashが1位です。ネイティブ音声ならVeo 3.1、参照画像で動かす30秒のショットならKling 4.0とSeedance 2.5です。"
+        },
+        {
+          "question": "Sora 2はまだ使えますか？",
+          "answer": "いいえ。OpenAIは2026年4月26日にSoraアプリを、2026年9月24日にSora APIを終了しました。音声付きで物理的なリアリティがほしいなら、Veo 3.1かGemini Omni Flashを試してください。"
+        },
+        {
+          "question": "音声を生成するAI動画モデルはどれですか？",
+          "answer": "Veo 3.1、Gemini Omni Flash、Seedance 2.5、LTX-2.3は、映像と同期した音声トラックを生成します。Wan 3.0には任意の音声トラックがあります。そのほかのモデルでは、音声は別の工程です。"
+        },
+        {
+          "question": "画像から動画に最適なAI動画モデルはどれですか？",
+          "answer": "画像から動画では、Gemini Omni Flash、Wan 3.0、MiniMax H3の順位が高くなっています。開始フレーム、終了フレーム、その間のキーフレームがあるなら、Kling 4.0です。"
+        },
+        {
+          "question": "各モデルはどのくらいの長さのクリップを作れますか？",
+          "answer": "Kling 4.0、Seedance 2.5、Wan 3.0は最長30秒です。MiniMax H3とGrok Imagine Video 1.5は最長15秒です。Gemini Omni Flashは最長10秒、Veo 3.1は最長8秒です。それより長い作品は、複数のクリップをタイムラインでつないで作ります。"
+        }
+      ],
+      "related": [
+        {
+          "label": "AI動画生成の費用はいくらですか？",
+          "href": "/blog/ai-video-generation-cost",
+          "note": "このランキングの元になった1秒あたりの料金"
+        },
+        {
+          "label": "AIキャラクターの一貫性を保つ方法",
+          "href": "/blog/consistent-ai-character",
+          "note": "静止画と動画のための参照画像"
+        },
+        {
+          "label": "テキストから動画",
+          "href": "/tasks/text-to-video",
+          "note": "この用途向けのモデル、テンプレート、ノード"
+        },
+        {
+          "label": "映画予告編のワークフローを作る",
+          "href": "/blog/build-a-movie-trailer-workflow",
+          "note": "これらのモデルを順に使うパイプライン"
+        }
+      ]
+    },
+    {
+      "route": "/ja/blog/consistent-ai-character",
+      "title": "2026年のAIキャラクター一貫性：Seedream、Kling 4",
+      "description": "すべての画像とクリップで同じ顔を保つ方法。参照シート、固定の記述文、静止画はSeedream 4.5と5.0 Edit、動画はKling 4.0かSeedance 2.5を使います。",
+      "priority": 0.6,
+      "changeFrequency": "monthly",
+      "indexable": true,
+      "slug": "consistent-ai-character",
+      "headline": "AIキャラクターを画像と動画で一貫させる方法",
+      "excerpt": "キャラクターの一貫性は、一度だけ固定してどこでも使い回す二つのものから生まれます。参照画像と、すべてのプロンプトにそのまま貼る記述文です。この二つの作り方と、それを受け付けるSeedream、Kling、Seedance、Veoのモデルを紹介します。",
+      "tag": "Guide",
+      "date": "2026-10-08",
+      "updated": "2026-12-06",
+      "author": "The NodeTool team",
+      "accent": "rose",
+      "ogImage": "screen_storyboard.png",
+      "bodyMd": "AIキャラクターを一貫させるには、参照画像を受け付けるモデルに、毎回同じ参照画像と同じ一文の記述文を送ります。静止画では、Seedream 4.5 EditとSeedream 5.0 Lite・Pro Editがいずれも最大10枚の参照画像を受け付け、1枚あたり0.035〜0.04ドルです。動画では、Kling 4.0、Seedance 2.5、Veo 3.1などの参照画像から動画を作るモデルを使います。\n\n| 用途 | モデル | 参照 | USD |\n| :--- | :--- | :--- | ---: |\n| 静止画、最安 | Seedream 5.0 Flash Edit (kie) | 最大10枚 | 1枚あたり0.016 |\n| 静止画、標準 | Seedream 5.0 Lite Edit (fal) | 最大10枚 | 1枚あたり0.035 |\n| 静止画、1枚の写真からキャラクターを作る | Ideogram Character (fal) | キャラクター画像1枚 | 1枚あたり0.05 |\n| 動画、最安 | Wan 3.0 Reference (AtlasCloud) | 最大10枚 | 1秒あたり0.04 |\n| 動画、名前付きキャラクター | Kling 4.0 Reference (AtlasCloud) | 画像10枚、要素7個 | 1秒あたり0.11 |\n| 動画、参照数が最多 | Seedance 2.5 Reference (AtlasCloud) | 最大50件の参照 | 1秒あたり0.134 |\n\n価格はプロバイダーの定価で、NodeToolに同梱のカタログから取っています（GenSpend、2026年11月30日時点、価格はgenspend.io経由。fal自身とkie自身のカタログも含みます）。NodeToolはこの組を**エンティティ**として保存します。名前付きの画像アセットで、関連するすべてのプロンプトにそのまま貼られる記述文と、参照画像を受け付けるすべてのモデルに一緒に送られる参照画像を持ちます。以下の手順で良いエンティティを作り、静止画、[絵コンテ](/storyboards)、動画まで引き継ぎます。\n\n## キャラクターがぶれる理由\n\nテキストから画像を作るモデルはあなたのキャラクターを見たことがなく、「30代で短い赤毛の女性」という言葉は何百万もの顔に当てはまります。さらに悪化させる習慣が三つあります。ショットごとに違う言葉でキャラクターを説明すること、衣装をアイデンティティに含めてしまい、衣装を変えると顔まで変わること、そしてテキストからいきなり動画にすることです。この場合はクリップごとに新しい俳優が選ばれます。対処法は、キャラクターを説明するのをやめて、参照させることです。\n\n## ステップ1：参照シートを作る\n\n参照シートは、無地の背景の上にキャラクターを複数の角度から並べた1枚の画像です。1枚のポートレートよりも、顔と体の情報をモデルに多く渡せます。\n\nNodeToolで**Entities**ライブラリを開き、**Add entity**を選びます。**Character**を選び、名前と記述文を入れてから、参照画像のために**Generate with AI**を選びます。キャラクターには三つのビューがあります。**Full body**、**Portrait**、**Character sheet**です。**Character sheet**を選び、画像モデルを選んで、望む顔が出るまで何枚か生成します。\n\n採用する前に、すべてのパネルで同じ顔になっているか、照明と背景が中立か、全身が収まっているかを確認します。以降のすべてのショットがこの画像を引き継ぎます。\n\n製品の場合は、**Turnaround sheet**ビューを持つ**Prop**エンティティが相当します。六つのカットで同じ通りにしたい場所には、**Location sheet**を持つ**Location**エンティティを使います。\n\n## ステップ2：記述文を書く\n\n記述文は、そのエンティティを使うすべてのプロンプトにNodeToolがそのまま貼る一文です。どの生成でも`Consistency references:`という見出しの下に表示されます。\n\n```\nConsistency references:\n- Mara: a woman in her thirties, pale freckled skin, green eyes, short copper-red hair cut just below the ears, slim build, small silver hoop in the left ear\n```\n\n変わらない視覚的な特徴だけに絞ります。顔、肌、目、髪、体型、恒久的な目印です。衣装、気分、動作はショットのプロンプトに任せ、一度使った文は言い換えないでください。\n\n## ステップ3：参照画像つきで静止画を生成する\n\nこれで各シーンのプロンプトはシーンだけを説明すれば済みます。「雨に濡れた夜のバス停にいるMara。紙のコーヒーカップを持ち、通りの先を見下ろしている。」NodeToolが記述文を追加し、参照画像を送ります。\n\n静止画で参照画像を受け付けるモデルは次のとおりです。\n\n| モデル | プロバイダー | 参照 | 1枚あたりUSD |\n| :--- | :--- | :--- | ---: |\n| Seedream 5.0 Flash Edit | kie | 最大10枚 | 0.016 |\n| Seedream 5.0 Lite Edit | fal | 最大10枚 | 0.035 |\n| Seedream 5.0 Pro Edit | AtlasCloud | 最大10枚 | 0.036 |\n| Seedream 4.5 Edit | fal | 最大10枚 | 0.04 |\n| FLUX Kontext Pro Multi | fal | 複数枚 | 0.04 |\n| Ideogram Character | fal | キャラクター画像1枚とマスク | 0.05 |\n| Nano Banana Pro Edit | fal | 複数枚 | 0.15 |\n| GPT Image 2 Edit | fal | 最大16枚 | プロバイダーの料金 |\n\n汎用の**Image To Image**ノード（`nodetool.image.ImageToImage`）はこのどれでも実行でき、追加の画像を参照として渡します。グラフでは、**Apply Entities**ノード（`nodetool.creative.ApplyEntities`）がプロンプトとエンティティを受け取り、完成した`prompt`と、画像ノードにつなぐ`reference_images`を出力します。チャットやPromptノードでは、`@`を入力してエンティティを選ぶと、記述文と参照画像が一緒に付きます。\n\n### キャラクターを一貫させるSeedreamモデルはどれですか？\n\n素のテキストから画像ではなく、編集エンドポイントです。Seedream 4、4.5、5.0（Flash、Lite、Pro）には、最大10枚の入力画像を受け付ける編集ノードまたは画像から画像のノードがあります。キャラクターシートを最初に置き、新しいシーンをプロンプトで説明します。Seedream 5.0 Proは、一つの要素だけを変えて残りを保つ、領域を絞った編集向けに作られています。たとえば同じ顔に新しい衣装を着せる場合です。テキストから画像のエンドポイントは参照を受け付けないため、顔を保てません。各プロバイダー経由のルートは[Seedreamのモデルページ](/models/seedream)をご覧ください。\n\n## ステップ4：キャラクターを絵コンテに入れる\n\n静止画が数枚を超えるときは、[絵コンテ](/storyboards)を使います。**Board settings**の**Entities**欄で、キャストをボードに固定します。キャラクターと小道具は、それを指定したショットに適用され、各ショットの**Edit**ビューで含めるか外すかを選べます。すべてのキーフレームにキャストの参照が渡され、あるショットで顔がぶれても、やり直すのは1回の再生成で済み、ボードを作り直す必要はありません。\n\n[Storyboard to Trailerレシピ](/recipes/storyboard-to-trailer)では、キャラクター1人、場所2か所、小道具1つでキャスティングする手順を紹介しています。\n\n## ステップ5：参照画像から動画を作ってアニメーションにする\n\nステップ3のキーフレームを画像から動画でアニメーションにすると、モデルが受け取るのは最初のフレームだけです。そのため、振り向いてまた戻るキャラクターは、別の顔で戻ってくることがあります。参照画像から動画を作るモデルは、クリップ全体を参照画像で条件づけます。NodeToolの絵コンテのクリップには`reference`というレンダーモードがあり、適用されたすべてのエンティティの参照画像をモデルに渡します。\n\n| モデル | プロバイダー | 参照 | 1秒あたりUSD |\n| :--- | :--- | :--- | ---: |\n| MiniMax H3 Reference | AtlasCloud | 最大9枚 | 0.038 |\n| Wan 3.0 Reference | AtlasCloud | 最大10枚 | 0.04 |\n| Kling 4.0 Reference | AtlasCloud | 画像10枚、名前付き要素7個 | 0.11 |\n| Gemini Omni Flash Reference | fal | 最大10枚、音声つき | 0.13 |\n| Seedance 2.5 Reference | AtlasCloud | 最大50件の参照、音声つき | 0.134 |\n| Kling O3 Pro Reference | fal | 画像と要素 | 0.14 |\n| Veo 3.1 Reference | AtlasCloud | 複数枚、音声つき | 0.20 |\n\n汎用の**Reference To Video**ノード（`nodetool.video.ReferenceToVideo`）は、画像と動画の参照を順番に並べたリストを受け取り、モデルを選べます。順序が大切です。キャラクターを最初に置いてください。Kling 4.0では最大7個の要素に名前を付け、プロンプトで@Element1、@Element2のように参照できるため、1つのショットにいる2人のキャラクターを区別できます。[UGC Product Videoレシピ](/recipes/ugc-product-video)はSeedance 2.5を使い、クリエイターを画像1、製品を画像2にしています。[ネイティブ音声のUGC紹介テンプレート](/templates/generate-a-native-audio-ugc-testimonial)は、同じノードに音声を加えて実行します。\n\n## ステップ6：状態の変化に対応する\n\n雨でずぶ濡れになる、スーツに着替える、10歳年を取るといったキャラクターは、モデルにとっては別の参照です。状態ごとに別のエンティティを作ります。「Mara, wet」には専用のシートを用意し、記述文に「hair wet and flattened」を加えます。基本の特徴は一語一句そのまま残すので、顔は同じままで、変わる部分だけが新しくなります。\n\n服のロゴを言葉で説明するのは避けてください。モデルが勝手にロゴを作ってしまいます。ロゴは参照シートに入れるか、小道具エンティティにします。\n\n## 一貫したキャラクターの費用\n\n| 用途 | プラン | 合計 |\n| :--- | :--- | ---: |\n| 参照シート | falのNano Banana Proで4回試す | $0.60 |\n| シーンの静止画12枚 | falのSeedream 5.0 Lite Edit 12回に、やり直し4回を加える | $0.56 |\n| 5秒のクリップ6本 | AtlasCloudのKling 4.0で参照画像から動画を作る、合計30秒 | $3.30 |\n| **合計** | | **$4.46** |\n\n参照シートは最も安い項目であり、残りがうまくいくかどうかを決める項目です。やり直しの回数はここに使ってください。",
+      "faqs": [
+        {
+          "question": "同じAIキャラクターを複数の画像に登場させるにはどうすればいいですか？",
+          "answer": "すべての生成に同じ参照画像と同じ記述文を渡します。キャラクターシートを一度生成し、変わらない視覚的な特徴を一文で書き、Seedream 5.0 Lite Edit、Seedream 4.5 Edit、Nano Banana Pro Editなど、参照画像を受け付ける画像モデルを使います。NodeToolでは、この組をキャラクターエンティティとして保存すれば、両方が自動で適用されます。"
+        },
+        {
+          "question": "画像をまたいでキャラクターを一貫させるSeedreamのツールはどれですか？",
+          "answer": "Seedreamの編集エンドポイントです。Seedream 4 Edit、4.5 Edit、そして5.0のFlash、Lite、Proの画像から画像です。いずれも最大10枚の参照画像を受け付けるので、各シーンのプロンプトと一緒にキャラクターシートを渡します。Seedream 5.0 Lite Editはfalで1枚あたり0.035ドルです。"
+        },
+        {
+          "question": "キャラクターの参照シートとは何ですか？",
+          "answer": "キャラクターを複数の角度から写した1枚の画像で、通常は正面、横、背面を無地の背景に並べます。1枚のポートレートよりも、キャラクターの顔と体の情報をモデルに多く渡せます。NodeToolのエンティティライブラリでは、Character sheetビューで生成できます。"
+        },
+        {
+          "question": "キャラクターを最も一貫させやすいAI動画モデルはどれですか？",
+          "answer": "単なるテキストから動画ではなく、参照画像から動画を作るモデルを使います。Kling 4.0、Seedance 2.5、Wan 3.0、MiniMax H3、Veo 3.1には、あなたが渡した画像でクリップ全体を条件づける参照モードがあります。参照数が最も多いのはSeedance 2.5（最大50件）です。AtlasCloudでは、Kling 4.0が1秒あたり0.11ドル、Wan 3.0が1秒あたり0.04ドルです。"
+        },
+        {
+          "question": "実在の人物をキャラクターとして使えますか？",
+          "answer": "その人の同意があり、モデルプロバイダーの規約の範囲内である場合に限ります。参照画像で動くモデルは本物そっくりの肖像を作れるため、書面で許可を得て、公開する場所では生成した映像であることを明示してください。"
+        }
+      ],
+      "related": [
+        {
+          "label": "Storyboard to Trailerレシピ",
+          "href": "/recipes/storyboard-to-trailer",
+          "note": "キャラクターと場所をキャスティングして、ショットをレンダリングします。"
+        },
+        {
+          "label": "UGC Product Videoレシピ",
+          "href": "/recipes/ugc-product-video",
+          "note": "クリエイターと製品で、参照画像から動画を作ります。"
+        },
+        {
+          "label": "画像から動画",
+          "href": "/tasks/image-to-video",
+          "note": "静止画を動かせるすべてのモデルです。"
+        },
+        {
+          "label": "2026年のおすすめAI動画モデル",
+          "href": "/blog/best-ai-video-models",
+          "note": "用途ごとに合う動画モデルを紹介します。"
+        }
+      ]
+    }
+  ]
+};

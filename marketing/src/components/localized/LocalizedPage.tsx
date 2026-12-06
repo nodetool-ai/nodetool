@@ -82,7 +82,7 @@ type ResolvedLink = { href: string; label: string; external: boolean; english: b
  * it stays on the English page, marked with hrefLang and a suffix, as do the
  * English docs.
  */
-function resolveLink(locale: Locale, link: PageLink): ResolvedLink {
+export function resolveLink(locale: Locale, link: PageLink): ResolvedLink {
   const { href } = link;
   if (/^https?:\/\//.test(href)) {
     const english = new URL(href).hostname === "docs.nodetool.ai";
