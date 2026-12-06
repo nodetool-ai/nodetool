@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <string>
 #include <utility>
 
 namespace nodetool::daemon::server {
@@ -112,6 +114,20 @@ std::optional<Row> owned(sqlite3* db, const std::string& table, const std::strin
     return std::move(found.row);
 }
 
+std::string measured(const Call& call, const Json& answer, std::uint64_t reserve) {
+    std::string text = answer.dump();
+    if (text.size() + reserve > call.maxReplyBytes) {
+        throw store::refuse(ErrorCode::TooLarge, "the answer is above the payload limit, so nothing was written", {{"limit", call.maxReplyBytes}});
+    }
+    return text;
+}
+
+RowWriteOutcome answered(std::string payload) {
+    RowWriteOutcome outcome;
+    outcome.payload = std::move(payload);
+    return outcome;
+}
+
 } // namespace detail
 
 namespace {
@@ -149,12 +165,6 @@ struct Transaction {
     }
     savesql::Transaction inner;
 };
-
-RowWriteOutcome answer(const Json& row) {
-    RowWriteOutcome outcome;
-    outcome.payload = row.dump();
-    return outcome;
-}
 
 // ---- threads -----------------------------------------------------------------
 
@@ -217,8 +227,9 @@ RowWriteOutcome threadCreate(const Call& call) {
     }
     const Row row = insertThread(call, transport::randomHex32(), projectId, detail::textOrNull(input, "workflow_id"),
                                  member(input, "title").value_or(""), kind.value_or("chat"));
+    std::string reply = detail::measured(call, threadOf(row));
     transaction.commit();
-    return answer(threadOf(row));
+    return detail::answered(std::move(reply));
 }
 
 RowWriteOutcome threadUpdate(const Call& call) {
@@ -231,9 +242,9 @@ RowWriteOutcome threadUpdate(const Call& call) {
     detail::guardProject(call.db, call.userId, text(stored, "project_id"));
     detail::execute(call.db, "UPDATE nodetool_threads SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?",
                     {detail::text(call.input, "title", "chat.threads.update"), store::nextIsoAfter(text(stored, "updated_at")), id, call.userId});
-    const Row row = threadRow(call.db, id);
+    std::string reply = detail::measured(call, threadOf(threadRow(call.db, id)));
     transaction.commit();
-    return answer(threadOf(row));
+    return detail::answered(std::move(reply));
 }
 
 RowWriteOutcome threadRemove(const Call& call) {
@@ -246,8 +257,9 @@ RowWriteOutcome threadRemove(const Call& call) {
     detail::execute(call.db, "DELETE FROM nodetool_memories WHERE user_id = ? AND thread_id = ?", {call.userId, id});
     lifecycle::eraseRunTraces(call.db, "thread", id);
     detail::execute(call.db, "DELETE FROM nodetool_threads WHERE id = ? AND user_id = ?", {id, call.userId});
+    std::string reply = detail::measured(call, {{"ok", true}, {"id", id}, {"project_id", store::answeredProject(call.userId, text(stored, "project_id"))}});
     transaction.commit();
-    return answer({{"ok", true}, {"id", id}, {"project_id", store::answeredProject(call.userId, text(stored, "project_id"))}});
+    return detail::answered(std::move(reply));
 }
 
 // ---- messages ----------------------------------------------------------------
@@ -317,28 +329,29 @@ RowWriteOutcome messageCreate(const Call& call) {
                     {"tool_calls", jsonOrNull(input, "tool_calls")}, {"tool_call_id", detail::textOrNull(input, "tool_call_id")},
                     {"workflow_id", workflowId}, {"provider", detail::textOrNull(input, "provider")},
                     {"model", detail::textOrNull(input, "model")}, {"created_at", now}});
-    transaction.commit();
     // toMessageRow of the chat module, with the project a read answers.
-    return answer({{"type", "message"},
-                   {"id", id},
-                   {"user_id", call.userId},
-                   {"thread_id", text(thread, "id")},
-                   {"role", role},
-                   {"name", orNull(input, "name")},
-                   {"content", orNull(input, "content")},
-                   {"tool_calls", orNull(input, "tool_calls")},
-                   {"tool_call_id", orNull(input, "tool_call_id")},
-                   {"provider", orNull(input, "provider")},
-                   {"model", orNull(input, "model")},
-                   {"cost", nullptr},
-                   {"workflow_id", orNull(input, "workflow_id")},
-                   {"agent_execution_id", nullptr},
-                   {"execution_event_type", nullptr},
-                   {"workflow_target", nullptr},
-                   {"media_generation", nullptr},
-                   {"created_at", now},
-                   {"updated_at", now},
-                   {"project_id", store::answeredProject(call.userId, text(thread, "project_id"))}});
+    std::string reply = detail::measured(call, {{"type", "message"},
+                                                 {"id", id},
+                                                 {"user_id", call.userId},
+                                                 {"thread_id", text(thread, "id")},
+                                                 {"role", role},
+                                                 {"name", orNull(input, "name")},
+                                                 {"content", orNull(input, "content")},
+                                                 {"tool_calls", orNull(input, "tool_calls")},
+                                                 {"tool_call_id", orNull(input, "tool_call_id")},
+                                                 {"provider", orNull(input, "provider")},
+                                                 {"model", orNull(input, "model")},
+                                                 {"cost", nullptr},
+                                                 {"workflow_id", orNull(input, "workflow_id")},
+                                                 {"agent_execution_id", nullptr},
+                                                 {"execution_event_type", nullptr},
+                                                 {"workflow_target", nullptr},
+                                                 {"media_generation", nullptr},
+                                                 {"created_at", now},
+                                                 {"updated_at", now},
+                                                 {"project_id", store::answeredProject(call.userId, text(thread, "project_id"))}});
+    transaction.commit();
+    return detail::answered(std::move(reply));
 }
 
 // ---- workflows ---------------------------------------------------------------
@@ -357,6 +370,11 @@ Json workflowOf(sqlite3* db, const std::string& userId, const std::string& id) {
     }
     return out;
 }
+
+// The bytes a workflow answer gains after the commit of its create. The
+// project file write records file_path, a key whose stem has at most 100 code
+// points, and file_hash, a SHA-256 hex digest. Before the commit both are null.
+constexpr std::uint64_t kFileStateBytes = 2048;
 
 RowWriteOutcome fromLifecycle(LifecycleOutcome done) {
     RowWriteOutcome outcome;
@@ -398,7 +416,11 @@ RowWriteOutcome workflowCreate(const Call& call) {
     }
     const std::string id = transport::randomHex32();
     body["id"] = id;
-    RowWriteOutcome outcome = fromLifecycle(lifecycle::run(call.db, call.database, {true, call.userId, "workflow", body.dump()}));
+    // The answer is read after the commit. Its size is checked before it, with room for the file state.
+    const lifecycle::BeforeCommit measure = [&call](sqlite3* db, const std::string& made) {
+        (void)detail::measured(call, workflowOf(db, call.userId, made), kFileStateBytes);
+    };
+    RowWriteOutcome outcome = fromLifecycle(lifecycle::run(call.db, call.database, {true, call.userId, "workflow", body.dump()}, measure));
     if (!outcome.error) outcome.payload = workflowOf(call.db, call.userId, id).dump();
     return outcome;
 }
@@ -411,10 +433,9 @@ RowWriteOutcome workflowRemove(const Call& call) {
     detail::requireScope(call, projectId, "the workflow");
     Ordered body = Ordered{{"id", text(*row, "id")}};
     if (call.input.contains("scope")) body["scope"] = call.input["scope"];
+    std::string reply = detail::measured(call, {{"ok", true}, {"id", text(*row, "id")}, {"project_id", store::answeredProject(call.userId, projectId)}});
     RowWriteOutcome outcome = fromLifecycle(lifecycle::run(call.db, call.database, {false, call.userId, "workflow", body.dump()}));
-    if (!outcome.error) {
-        outcome.payload = Json{{"ok", true}, {"id", text(*row, "id")}, {"project_id", store::answeredProject(call.userId, projectId)}}.dump();
-    }
+    if (!outcome.error) outcome.payload = std::move(reply);
     return outcome;
 }
 
@@ -461,7 +482,7 @@ RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const Ro
         const store::Scope scope = store::Scope::of(Json::parse(input.dump()));
         // A scope that is not a list of project ids fails the schema of the input.
         if (!scope.valid) throw detail::invalidInput(method->procedure);
-        return method->run(Call{db, database, request.userId, input, scope});
+        return method->run(Call{db, database, request.userId, input, scope, request.maxReplyBytes});
     } catch (Refusal& refusal) {
         RowWriteOutcome outcome;
         outcome.error = std::move(refusal.error);

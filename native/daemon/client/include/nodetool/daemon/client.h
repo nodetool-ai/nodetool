@@ -107,7 +107,10 @@ public:
     // documents.save. It sends assets.import again once, with the same
     // handle: `not_found` on that repeat ends with Offline and the subject
     // "not_applied". Any other write ends with Offline and the subject
-    // "outcome_unknown" (4.10). Dropping the Op sends `cancel`.
+    // "outcome_unknown" (4.10). After a bad frame, a response header that
+    // does not parse or EOF inside a frame, a sent request ends with Internal
+    // and the subject "protocol" and is not sent again (4.2). Dropping the Op
+    // sends `cancel`.
     Op<Reply> call(std::string method, nlohmann::json params = nlohmann::json::object(), Bytes payload = {},
                    CallOptions options = {});
 

@@ -43,8 +43,13 @@ struct LifecycleOutcome {
 };
 
 namespace lifecycle {
-// Runs one operation on the write connection `db` of `database`. The thread that owns `db`.
-LifecycleOutcome run(sqlite3* db, const std::filesystem::path& database, const LifecycleRequest& request);
+// Runs inside the transaction of a create once the row of `id` is written or
+// found, before the commit. A store::Refusal it throws rolls the create back.
+using BeforeCommit = std::function<void(sqlite3* db, const std::string& id)>;
+// Runs one operation on the write connection `db` of `database`. The thread
+// that owns `db`. workflows.create measures its answer in `beforeCommit` (4.2).
+LifecycleOutcome run(sqlite3* db, const std::filesystem::path& database, const LifecycleRequest& request,
+                     const BeforeCommit& beforeCommit = {});
 // The id of the owner's Personal project. The row is made when it is missing (Project.ensurePersonal).
 std::string ensurePersonal(sqlite3* db, const std::string& userId);
 // The content of every run trace that names the row as a parent expires
@@ -61,6 +66,7 @@ public:
     LifecycleStore(std::filesystem::path database, std::unique_ptr<store::Worker> worker);
     LifecycleStore(const LifecycleStore&) = delete;
     LifecycleStore& operator=(const LifecycleStore&) = delete;
+    ~LifecycleStore() = default;
 
     // Runs the operation on the store's thread. `done` runs there, once.
     void submit(LifecycleRequest request, std::function<void(LifecycleOutcome)> done);

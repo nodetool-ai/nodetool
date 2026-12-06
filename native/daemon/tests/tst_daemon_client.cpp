@@ -2,7 +2,10 @@
 // client library. Run under ASan+UBSan and under TSan.
 #include "daemon_test.h"
 
+#include <array>
 #include <atomic>
+#include <deque>
+#include <functional>
 #include <future>
 
 #if !defined(_WIN32)
@@ -12,6 +15,290 @@
 using namespace dt;
 
 namespace {
+
+// One accepted connection of FakeDaemon. The server thread only.
+class FakeSession {
+public:
+    FakeSession(transport::Fd fd, std::shared_ptr<const std::atomic<bool>> stop) : m_fd(std::move(fd)), m_stop(std::move(stop)) {}
+
+    // The next frame. Nullopt at EOF (then closed() is true), at the stop or after `limit`.
+    std::optional<wire::Frame> read(milliseconds limit = milliseconds(15000)) {
+        const auto until = Clock::now() + limit;
+        while (m_frames.empty() && !m_closed && !m_stop->load() && Clock::now() < until) {
+            transport::PollItem item{m_fd.get(), transport::kPollIn, 0};
+            if (transport::pollStreams(std::span(&item, 1), 50) <= 0) continue;
+            std::array<std::byte, 65536> buffer{};
+            const std::ptrdiff_t n = transport::recvSome(m_fd.get(), buffer);
+            if (n == transport::kIoWouldBlock) continue;
+            if (n <= 0) {
+                m_closed = true;
+                break;
+            }
+            auto frames = m_decoder.feed(std::span(buffer.data(), static_cast<std::size_t>(n)));
+            require(frames.has_value(), "the client sent a bad frame");
+            for (auto& frame : frames.value()) m_frames.push_back(std::move(frame));
+        }
+        if (m_frames.empty()) return std::nullopt;
+        wire::Frame frame = std::move(m_frames.front());
+        m_frames.pop_front();
+        return frame;
+    }
+
+    void sendBytes(std::span<const std::byte> bytes) { require(transport::writeAll(m_fd.get(), bytes).has_value(), "the fake daemon cannot send"); }
+
+    static std::vector<std::byte> encode(wire::FrameType type, const Json& header) {
+        auto encoded = wire::encodeFrame({type, header, {}}, wire::FrameBounds::afterWelcome());
+        require(encoded.has_value(), "the fake daemon cannot encode a frame");
+        return std::move(encoded).value();
+    }
+
+    // Reads hello and answers a welcome for its database. `edit` changes the welcome first.
+    void welcome(const std::function<void(wire::Welcome&)>& edit = {}) {
+        const wire::Frame first = need(read(), "no hello");
+        require(first.type == wire::FrameType::Hello, "the first frame is hello");
+        const wire::Hello hello = okValue(wire::parseHello(first.header), "hello");
+        wire::Welcome answer;
+        answer.daemon = {"0.1.0", transport::selfPid(), hex32()};
+        answer.database = hello.database;
+        answer.dataDir = wire::pathUtf8(wire::pathFromUtf8(hello.database).parent_path());
+        answer.session = 1;
+        if (edit) edit(answer);
+        sendBytes(encode(wire::FrameType::Welcome, wire::toJson(answer)));
+        m_decoder.setBounds(wire::FrameBounds::afterWelcome(answer.limits.maxPayloadBytes));
+    }
+
+    // The next request. Its method joins `seen`.
+    wire::Request request() {
+        const wire::Frame frame = need(read(), "no request");
+        require(frame.type == wire::FrameType::Request, "the frame is a request");
+        wire::Request parsed = okValue(wire::parseRequest(frame.header), "request");
+        seen.push_back(parsed.method);
+        return parsed;
+    }
+
+    // Answers each request with an empty result until the client closes the stream.
+    void serveUntilClosed(milliseconds limit = milliseconds(20000)) {
+        const auto until = Clock::now() + limit;
+        while (!m_closed && Clock::now() < until) {
+            auto frame = read(std::chrono::duration_cast<milliseconds>(until - Clock::now()));
+            if (!frame || frame->type != wire::FrameType::Request) continue;
+            const wire::Request parsed = okValue(wire::parseRequest(frame->header), "request");
+            seen.push_back(parsed.method);
+            sendBytes(encode(wire::FrameType::Response, wire::toJson(wire::Response{parsed.id, Json::object(), std::nullopt})));
+        }
+        require(m_closed, "the client closed the connection");
+    }
+
+    // Waits for the client to close the stream.
+    void waitClosed(milliseconds limit = milliseconds(15000)) {
+        const auto until = Clock::now() + limit;
+        while (!m_closed && Clock::now() < until) (void)read(std::chrono::duration_cast<milliseconds>(until - Clock::now()));
+        require(m_closed, "the client closed the connection");
+    }
+
+    void close() noexcept { m_fd.reset(); }
+
+    std::vector<std::string> seen;  // the methods of the requests, in order
+
+private:
+    transport::Fd m_fd;
+    // The stop flag of the FakeDaemon, which the test thread sets.
+    std::shared_ptr<const std::atomic<bool>> m_stop;
+    wire::FrameDecoder m_decoder;
+    std::deque<wire::Frame> m_frames;
+    bool m_closed = false;
+};
+
+// What the scripts of a FakeDaemon saw. A value, handed over by the join.
+struct FakeOutcome {
+    std::vector<std::vector<std::string>> seen;  // the request methods of each connection
+    std::string failure;                         // empty: every script passed
+};
+
+// A scripted daemon for the client cases that the real daemon never produces:
+// a bad frame, a bad response header, EOF inside a frame, a welcome outside
+// the protocol range. It listens on the endpoint of `database` and runs one
+// script for each connection it accepts, in order. The test thread owns this
+// object. The server thread owns the listener and every stream, and its
+// result passes back through a future.
+class FakeDaemon {
+public:
+    using Script = std::function<void(FakeSession&)>;
+
+    FakeDaemon(const fs::path& database, std::vector<Script> scripts) {
+        const transport::Endpoint endpoint = okValue(transport::endpointFor(database), "endpoint");
+        transport::Fd listener = okValue(transport::listenEndpoint(endpoint), "listen");
+        std::packaged_task<Serve> task(&FakeDaemon::serve);
+        m_outcome = task.get_future();
+        m_thread = std::thread(std::move(task), endpoint, std::move(listener), std::move(scripts), m_stop);
+    }
+    FakeDaemon(const FakeDaemon&) = delete;
+    FakeDaemon& operator=(const FakeDaemon&) = delete;
+    ~FakeDaemon() {
+        m_stop->store(true);
+        if (m_thread.joinable()) m_thread.join();
+    }
+
+    // Waits for the scripts to end.
+    FakeOutcome finish() {
+        m_thread.join();
+        return m_outcome.get();
+    }
+
+private:
+    using Serve = FakeOutcome(const transport::Endpoint&, transport::Fd, std::vector<Script>, const std::shared_ptr<std::atomic<bool>>&);
+    static FakeOutcome serve(const transport::Endpoint& endpoint, transport::Fd listener, std::vector<Script> scripts,
+                             const std::shared_ptr<std::atomic<bool>>& stop) {
+        FakeOutcome outcome;
+        for (std::size_t i = 0; i < scripts.size() && outcome.failure.empty(); ++i) {
+            transport::Fd stream;
+            const auto until = Clock::now() + std::chrono::seconds(30);
+            while (!stream.valid() && !stop->load() && Clock::now() < until) {
+                transport::PollItem item{listener.get(), transport::kPollIn, 0};
+                if (transport::pollStreams(std::span(&item, 1), 50) > 0) stream = transport::acceptStream(listener.get());
+            }
+            if (!stream.valid()) {
+                outcome.failure = "connection " + std::to_string(i + 1) + " did not arrive";
+                break;
+            }
+            FakeSession session(std::move(stream), stop);
+            try {
+                scripts[i](session);
+            } catch (const std::exception& e) {
+                outcome.failure = "connection " + std::to_string(i + 1) + ": " + e.what();
+            }
+            outcome.seen.push_back(session.seen);
+        }
+        transport::removeEndpoint(endpoint);
+        return outcome;
+    }
+
+    // Shared with the server thread, which reads it until the join.
+    std::shared_ptr<std::atomic<bool>> m_stop = std::make_shared<std::atomic<bool>>(false);
+    std::future<FakeOutcome> m_outcome;
+    std::thread m_thread;
+};
+
+// Options for a client of a FakeDaemon: no daemon starts.
+ConnectOptions fakeOptions(const fs::path& database) {
+    auto o = options(database);
+    o.startOnDemand = false;
+    return o;
+}
+
+enum class Fault : std::uint8_t { BadFrame, BadHeader, Truncated };
+
+// 4.2: a bad frame, a response header that does not parse and EOF inside a
+// frame are violations of the daemon, not a lost connection. The sent request
+// fails with `protocol` and is not sent again. The request that waited for
+// credit goes out on the next connection.
+void protocolViolation() {
+    for (const auto& [fault, name] : {std::pair{Fault::BadFrame, "a bad frame"}, std::pair{Fault::BadHeader, "a bad response header"},
+                                      std::pair{Fault::Truncated, "EOF inside a frame"}}) {
+        const fs::path dir = freshDir("client-violation");
+        const fs::path database = dir / "nodetool.sqlite3";
+        std::promise<void> queued;
+        std::shared_future<void> go = queued.get_future().share();
+        FakeDaemon fake(database, {
+            [go, fault = fault](FakeSession& session) {
+                // One credit: the second request waits while the first is open.
+                session.welcome([](wire::Welcome& welcome) { welcome.limits.maxRequests = 1; });
+                const wire::Request sent = session.request();
+                require(go.wait_for(std::chrono::seconds(15)) == std::future_status::ready, "the test queued the second request");
+                const Json answer = wire::toJson(wire::Response{sent.id, Json::object(), std::nullopt});
+                if (fault == Fault::BadHeader) {
+                    session.sendBytes(FakeSession::encode(wire::FrameType::Response, {{"id", sent.id}, {"ok", "yes"}}));
+                    session.waitClosed();
+                    return;
+                }
+                std::vector<std::byte> frame = FakeSession::encode(wire::FrameType::Response, answer);
+                if (fault == Fault::BadFrame) {
+                    frame[5] = std::byte{1};  // flags must be 0
+                    session.sendBytes(frame);
+                    session.waitClosed();
+                    return;
+                }
+                session.sendBytes(std::span(frame).first(frame.size() / 2));
+                session.close();
+            },
+            [](FakeSession& session) {
+                session.welcome();
+                session.serveUntilClosed();
+            },
+        });
+        auto o = fakeOptions(database);
+        o.requestTimeout = milliseconds(8000);
+        auto client = okValue(Client::connect(o), "connect");
+        // Both are reads, which a lost connection would send again.
+        auto first = client->call("settings.list");
+        auto second = client->call("daemon.status");
+        require(waitFor([&] { const auto stats = client->stats(); return stats.openIds == 1 && stats.waiting == 1; }),
+                "one request is sent and one waits for credit");
+        queued.set_value();
+        const auto failed = std::move(first).wait();
+        require(!failed && failed.error().code == Errc::Internal && failed.error().subject == "protocol",
+                std::string("after ") + name + " the sent request fails with protocol: " + (failed ? std::string("ok") : describe(failed.error())));
+        const auto later = std::move(second).wait();
+        require(later.has_value(), std::string("after ") + name + " the waiting request goes out on the next connection: " +
+                                       (later ? std::string() : describe(later.error())));
+        close(client);
+        const FakeOutcome outcome = fake.finish();
+        require(outcome.failure.empty(), outcome.failure);
+        const std::vector<std::vector<std::string>> expected{{"settings.list"}, {"daemon.status"}};
+        require(outcome.seen == expected, std::string("after ") + name + " the failed request is not sent again");
+        fs::remove_all(dir);
+    }
+}
+
+// 4.3: the welcome's protocol is the highest version in both ranges. A
+// version that hello did not offer refuses the connection.
+void welcomeProtocolRange() {
+    for (const std::uint32_t version : {0U, wire::kWireVersion + 1}) {
+        const fs::path dir = freshDir("client-welcome-protocol");
+        const fs::path database = dir / "nodetool.sqlite3";
+        FakeDaemon fake(database, {[version](FakeSession& session) {
+            session.welcome([version](wire::Welcome& welcome) { welcome.protocol = version; });
+            session.waitClosed();
+        }});
+        auto refused = Client::connect(fakeOptions(database));
+        require(!refused && refused.error().code == Errc::Invalid && refused.error().subject == "welcome_protocol",
+                "a welcome with protocol " + std::to_string(version) + " is refused: " + (refused ? std::string("connected") : describe(refused.error())));
+        const FakeOutcome outcome = fake.finish();
+        require(outcome.failure.empty(), outcome.failure);
+        fs::remove_all(dir);
+    }
+}
+
+// 6.2: the wait for a draining daemon moves the start deadline by its length.
+// The late client's start time is shorter than the drain, and it still gets
+// the new daemon.
+void drainExtendsStartDeadline() {
+    const Fixture f = makeFixture("client-drain");
+    auto keeper = connect(f.database);
+    const std::string old = keeper->welcome().daemon.instanceId;
+    Raw holder = Raw::open(f.database);
+    Raw stopper = Raw::open(f.database);
+    close(keeper);
+    (void)holder.call("test.holdAfterCommit", {{"ms", 6000}});
+    const auto held = holder.request("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), timelineBody("drained"));
+    std::this_thread::sleep_for(milliseconds(300));
+    (void)stopper.call("daemon.stop");
+    require(waitFor([&] {
+                auto record = datastore::WriterLock::readHolder(f.dir);
+                return record && record.value().draining;
+            }),
+            "the holder record says draining");
+    auto o = options(f.database);
+    o.startTimeout = milliseconds(3000);
+    const auto started = Clock::now();
+    auto late = okValue(Client::connect(o), "a connect whose start time is shorter than the drain");
+    const auto waited = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
+    require(waited >= 3000, "the connect waited past its start time for the drain, " + std::to_string(waited) + " ms");
+    require(late->welcome().daemon.instanceId != old, "the late client gets a new daemon");
+    require(holder.response(held).ok(), "the held write answered");
+    close(late);
+    finish(f);
+}
 
 // A completion on the IO thread starts a second request and gets its answer.
 void callbackCallsClient() {
@@ -237,7 +524,9 @@ int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"callback-calls-client", callbackCallsClient}, {"shutdown-from-io-callback", shutdownFromIoCallback},
                                  {"last-reference-released-in-callback", lastReferenceReleasedInCallback}, {"deadlines", deadlines},
                                  {"last-client-leaves-during-write", lastClientLeavesDuringWrite}, {"many-threads", manyThreads},
-                                 {"row-write-not-repeated", rowWriteNotRepeated},
+                                 {"row-write-not-repeated", rowWriteNotRepeated}, {"protocol-violation", protocolViolation},
+                                 {"welcome-protocol-range", welcomeProtocolRange},
+                                 {"drain-extends-start-deadline", drainExtendsStartDeadline},
 #if !defined(_WIN32)
                                  {"runtime-folder-rules", runtimeFolderRules},
 #endif

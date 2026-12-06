@@ -164,6 +164,60 @@ void entities() {
     finish(f);
 }
 
+// A write whose answer is above the payload limit is refused with too_large
+// before its commit, so no refusal follows a stored write (4.2). The row input
+// travels in params, which the header bound of 1 MiB admits.
+void replyBound() {
+    const Fixture f = makeFixture("rows-write-bound");
+    auto client = connect(f.database, "1", {"--max-payload-bytes", "65536"});
+    Raw raw = Raw::open(f.database);
+    const std::string big(70000, 'x');
+    const auto tooLarge = [&](const std::string& method, const Json& params) {
+        const wire::Response reply = raw.response(raw.request(method, params));
+        const bool refusal = refusedWith(reply, wire::ErrorCode::TooLarge) && reply.error->data.value("limit", Json()) == 65536;
+        require(refusal, method + " with an answer above the limit is too_large: " + (reply.ok() ? std::string("ok") : reply.error->message));
+    };
+    const auto count = [&](const std::string& query) { return sqlText(f.database, "SELECT COUNT(*) FROM " + query); };
+
+    const std::string threads = count("nodetool_threads");
+    tooLarge("threads.create", {{"title", big}});
+    require(count("nodetool_threads") == threads, "the refused threads.create stores no thread");
+    const std::string threadId = rowOf(write(*client, "threads.create", {{"title", "Small"}})).at("id");
+    tooLarge("threads.update", {{"id", threadId}, {"title", big}});
+    require(sqlText(f.database, "SELECT title FROM nodetool_threads WHERE id = '" + threadId + "'") == "Small",
+            "the refused threads.update keeps the title");
+    tooLarge("messages.create", {{"thread_id", threadId}, {"role", "user"}, {"content", big}});
+    require(count("nodetool_messages WHERE thread_id = '" + threadId + "'") == "0", "the refused messages.create stores no message");
+
+    const Json graph = {{"nodes", Json::array()}, {"edges", Json::array()}};
+    tooLarge("workflows.create", {{"name", "Big"}, {"description", big}, {"graph", graph}});
+    require(count("nodetool_workflows WHERE name = 'Big'") == "0", "the refused workflows.create stores no workflow");
+    // The room kept for the file state still admits a small workflow under this limit.
+    (void)write(*client, "workflows.create", {{"name", "Small"}, {"graph", graph}});
+
+    const std::string assetId = f.users.at("1").at("assetId").get<std::string>();
+    const auto metadata = [&] { return sqlText(f.database, "SELECT metadata FROM nodetool_assets WHERE id = '" + assetId + "'"); };
+    const std::string plain = metadata();
+    tooLarge("entities.upsert", {{"kind", "prop"}, {"name", "Cube"}, {"descriptor", "d"}, {"imageAssetId", assetId}, {"description", big}});
+    require(metadata() == plain, "the refused entities.upsert keeps the asset's metadata");
+    (void)write(*client, "entities.upsert", {{"kind", "prop"}, {"name", "Cube"}, {"descriptor", "d"}, {"imageAssetId", assetId}});
+    const std::string marked = metadata();
+    tooLarge("entities.update", {{"id", assetId}, {"description", big}});
+    require(metadata() == marked, "the refused entities.update keeps the asset's metadata");
+
+    const fs::path location = f.work / "made";
+    fs::create_directories(location);
+    const std::string projectId =
+        rowOf(okValue(client->call("projects.create", {{"name", "Spot"}, {"location", location.string()}}).wait(), "projects.create")).at("id");
+    // A name above the limit of projects.update, stored outside the daemon, makes the answer large.
+    sql(f.database, "UPDATE projects SET name = '" + big + "' WHERE id = '" + projectId + "'");
+    const std::string kind = sqlText(f.database, "SELECT kind FROM projects WHERE id = '" + projectId + "'");
+    tooLarge("projects.update", {{"id", projectId}, {"patch", {{"kind", kind + "-changed"}}}});
+    require(sqlText(f.database, "SELECT kind FROM projects WHERE id = '" + projectId + "'") == kind, "the refused projects.update keeps the kind");
+    close(client);
+    finish(f);
+}
+
 // ---- the golden cases --------------------------------------------------------
 
 // The ids, the folder and the home of one seeded database.
@@ -576,6 +630,7 @@ int main(int argc, char** argv) try {
         {"threads-and-messages", threadsAndMessages},
         {"workflows", workflows},
         {"entities", entities},
+        {"reply-bound", replyBound},
         {"golden", golden},
         {"project-remove-without-foreign-keys", projectRemoveWithoutForeignKeys},
         {"projects", projects},

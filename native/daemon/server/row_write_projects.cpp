@@ -339,10 +339,9 @@ RowWriteOutcome projectUpdate(const Call& call) {
             {name.value_or(text(*stored, "name")), kind.value_or(text(*stored, "kind")), updatedAt, id, call.userId});
     Statement query(call.db, "SELECT * FROM projects WHERE id = ? AND user_id = ?");
     if (!query.text(id).text(call.userId).row()) throw store::refuse(ErrorCode::Internal, "the project row was not read");
-    const Json row = store::rowJson(query.all(), {});
+    std::string reply = measured(call, store::rowJson(query.all(), {}));
     transaction.commit();
-    RowWriteOutcome outcome;
-    outcome.payload = row.dump();
+    RowWriteOutcome outcome = answered(std::move(reply));
     outcome.events.push_back(eventOf(id, wire::Change::Updated, updatedAt, call.userId));
     return outcome;
 }

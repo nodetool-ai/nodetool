@@ -33,7 +33,17 @@ struct Call {
     // The input in the key order the caller sent, which a stored JSON column keeps.
     const Ordered& input;
     const store::Scope& scope;
+    // The payload limit of the session (4.2).
+    std::uint64_t maxReplyBytes;
 };
+
+// The answer of a write as its payload text. A write measures it before its
+// commit: an answer above the session's payload limit refuses the write with
+// too_large, so no refusal follows a stored write (4.2). `reserve` counts the
+// bytes the answer can gain after the commit.
+std::string measured(const Call& call, const Json& answer, std::uint64_t reserve = 0);
+// The outcome that answers `payload`, the text measured() returned.
+RowWriteOutcome answered(std::string payload);
 
 // The refusal of an input that the schema of `procedure` does not accept ("chat.threads.create").
 store::Refusal invalidInput(std::string_view procedure);

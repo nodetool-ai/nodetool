@@ -2016,6 +2016,8 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
 }
 
 int serve(ServeOptions options) {
+    // First: a descriptor that the starter did not mark FD_CLOEXEC is not the daemon's.
+    closeInheritedDescriptors(options.statusFd);
     transport::ignoreBrokenPipeSignal();
     const int statusFd = options.statusFd;
     const auto failed = [statusFd](const std::string& message, int exitCode = kExitStartFailed) {

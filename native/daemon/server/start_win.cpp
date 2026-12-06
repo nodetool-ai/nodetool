@@ -61,6 +61,9 @@ bool renameOver(HANDLE file, const fs::path& target) {
 
 } // namespace
 
+// The launcher passes no handle but the status pipe, which this process opens by name.
+void closeInheritedDescriptors(int /*keep*/) noexcept {}
+
 Result<int> openStatusChannel(const std::string& value) {
     const bool hex = value.size() == 32 && std::all_of(value.begin(), value.end(), [](char c) {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');

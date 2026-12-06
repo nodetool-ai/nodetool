@@ -363,7 +363,7 @@ std::optional<Row> ownRow(sqlite3* db, const KindInfo& kind, const std::string& 
 }
 
 LifecycleOutcome create(sqlite3* db, const fs::path& database, const KindInfo& kind, const LifecycleRequest& request, const Ordered& input,
-                        const Scope& scope) {
+                        const Scope& scope, const lifecycle::BeforeCommit& beforeCommit) {
     const std::string& userId = request.userId;
     Ordered body = input;
     body.erase("scope");
@@ -424,6 +424,7 @@ LifecycleOutcome create(sqlite3* db, const fs::path& database, const KindInfo& k
                 throw store::refuse(ErrorCode::Internal, refusal.error.message);
             }
         }
+        if (beforeCommit) beforeCommit(db, id);
         if (!transaction.commit()) throw store::refuse(ErrorCode::Internal, "the create did not commit");
     }
     // A project with no folder holds no file: the create passes and records nothing, as `saved` of the
@@ -583,7 +584,7 @@ namespace lifecycle {
 std::string ensurePersonal(sqlite3* db, const std::string& userId) { return server::ensurePersonal(db, userId); }
 void eraseRunTraces(sqlite3* db, const std::string& parentKind, const std::string& id) { server::eraseRunTraces(db, parentKind, id); }
 
-LifecycleOutcome run(sqlite3* db, const fs::path& database, const LifecycleRequest& request) {
+LifecycleOutcome run(sqlite3* db, const fs::path& database, const LifecycleRequest& request, const BeforeCommit& beforeCommit) {
     try {
         const KindInfo* kind = savekinds::findKind(request.kind);
         if (kind == nullptr || store::documentTable(request.kind).empty()) {
@@ -593,7 +594,8 @@ LifecycleOutcome run(sqlite3* db, const fs::path& database, const LifecycleReque
         if (!input.is_object()) throw store::refuse(ErrorCode::Validation, "the input is not a JSON object");
         const Scope scope = Scope::of(Json::parse(request.input.empty() ? "{}" : request.input, nullptr, false));
         if (!scope.valid) throw store::invalidScope();
-        return request.create ? create(db, database, *kind, request, input, scope) : remove(db, database, *kind, request, input, scope);
+        return request.create ? create(db, database, *kind, request, input, scope, beforeCommit)
+                              : remove(db, database, *kind, request, input, scope);
     } catch (Refusal& refusal) {
         LifecycleOutcome outcome;
         outcome.error = std::move(refusal.error);

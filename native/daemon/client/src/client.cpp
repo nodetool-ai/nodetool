@@ -406,7 +406,8 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
 
     static void run(std::shared_ptr<State> self, detail::Connected first);
     void adopt(const detail::Connected& session);
-    void dropConnection(const Error& reason);
+    // `violation`: the daemon broke the framing or sent a header that does not parse (4.2).
+    void dropConnection(const Error& reason, bool violation);
     void expire();
     void failAll(const Error& error);
     bool wantsConnection();
@@ -508,7 +509,11 @@ void Client::State::adopt(const detail::Connected& session) {
 }
 
 // The connection is gone: sort the in-flight requests by the classes of 4.10.
-void Client::State::dropConnection(const Error& reason) {
+// After a violation of the daemon (4.2) no sent request goes out again: the
+// client cannot tell which one the bad frame answered, and a repeat could meet
+// the same fault until its deadline. Each fails with Internal and the subject
+// "protocol". A request that was not sent yet goes out on the next connection.
+void Client::State::dropConnection(const Error& reason, bool violation) {
     std::vector<Pending> ended;
     {
         std::lock_guard lock(mutex);
@@ -519,12 +524,12 @@ void Client::State::dropConnection(const Error& reason) {
             auto it = pending.find(localId);
             if (it == pending.end()) continue;
             Pending& entry = it->second;
-            if (!entry.finished && (entry.repeat == Repeat::Read || entry.repeat == Repeat::Save)) {
+            if (!violation && !entry.finished && (entry.repeat == Repeat::Read || entry.repeat == Repeat::Save)) {
                 entry.wireId = 0;  // Sent again on the next connection.
                 continue;
             }
             // An import is sent again once, with the same handle: the daemon tells a repeat by the staged asset id.
-            if (!entry.finished && entry.repeat == Repeat::Import && !entry.resent) {
+            if (!violation && !entry.finished && entry.repeat == Repeat::Import && !entry.resent) {
                 entry.resent = true;
                 entry.wireId = 0;
                 continue;
@@ -549,10 +554,12 @@ void Client::State::dropConnection(const Error& reason) {
             filter.requested = false;
         }
     }
+    const Error outcome = violation
+        ? Error{Errc::Internal, "the NodeTool daemon broke the wire protocol: " + reason.message, "protocol", false}
+        : Error{Errc::Offline, "the connection to the NodeTool daemon was lost: " + reason.message, "outcome_unknown", false};
     for (auto& entry : ended) {
         if (entry.finished || entry.repeat == Repeat::Internal) continue;
-        entry.done.complete(Error{Errc::Offline, "the connection to the NodeTool daemon was lost: " + reason.message,
-                                  "outcome_unknown", false});
+        entry.done.complete(outcome);
     }
 }
 
@@ -612,10 +619,10 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
     auto backoff = kBackoffMin;
     std::array<std::byte, 65536> buffer{};
 
-    const auto disconnect = [&](const Error& reason) {
+    const auto disconnect = [&](const Error& reason, bool violation) {
         fd.reset();
         haveSocket = false;
-        self->dropConnection(reason);
+        self->dropConnection(reason, violation);
     };
 
     while (!self->stop.load()) {
@@ -668,7 +675,7 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
              {self->wakePipe.read.get(), transport::kPollIn, 0}}};
         const int ready = transport::pollStreams(fds, waitMs);
         if (ready < 0) {
-            disconnect(Error{Errc::Internal, "poll failed", {}});
+            disconnect(Error{Errc::Internal, "poll failed", {}}, false);
             continue;
         }
         if (ready <= 0) continue;
@@ -700,18 +707,27 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
         const std::ptrdiff_t n = transport::recvSome(fd.get(), buffer);
         if (n == transport::kIoWouldBlock) continue;
         if (n <= 0) {
-            disconnect(Error{Errc::Offline, "end of stream", {}});
+            // EOF inside a frame is a transport violation (4.2), not a loss.
+            if (const auto finished = decoder.finish(); n == 0 && !finished) {
+                disconnect(Error{Errc::Internal, "the daemon ended the stream inside a frame: " + finished.error().message, {}}, true);
+            } else {
+                disconnect(Error{Errc::Offline, "end of stream", {}}, false);
+            }
             continue;
         }
         auto frames = decoder.feed(std::span(buffer.data(), static_cast<std::size_t>(n)));
         if (!frames) {
-            disconnect(Error{Errc::Internal, "bad frame from the daemon: " + frames.error().message, {}});
+            disconnect(Error{Errc::Internal, "bad frame from the daemon: " + frames.error().message, {}}, true);
             continue;
         }
         for (auto& frame : frames.value()) {
             if (frame.type == wire::FrameType::Response) {
                 auto response = wire::parseResponse(frame.header);
-                if (!response) continue;
+                if (!response) {
+                    // The id of a bad response cannot be trusted, and it would hold its credit for ever.
+                    disconnect(Error{Errc::Internal, "bad response from the daemon: " + response.error().message, {}}, true);
+                    break;
+                }
                 std::optional<Pending> entry;
                 {
                     std::lock_guard lock(self->mutex);
@@ -748,7 +764,7 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                     if (bye.error.has_value()) why = bye.error->message;
                     else if (bye.reason.has_value()) why = *bye.reason;
                 }
-                disconnect(Error{Errc::Offline, why, {}});
+                disconnect(Error{Errc::Offline, why, {}}, false);
                 break;
             }
         }

@@ -30,8 +30,8 @@ struct RowWriteRequest {
     std::string userId;
     // The row input, with `scope` for a limited session.
     std::string input;
-    // The payload limit of the session (4.2). A generic row write whose answer
-    // is larger is refused before its commit.
+    // The payload limit of the session (4.2). A row write whose answer is
+    // larger is refused with too_large before its commit.
     std::uint64_t maxReplyBytes = wire::Limits{}.maxPayloadBytes;
 };
 
@@ -67,6 +67,7 @@ public:
     RowWriteStore(std::filesystem::path database, std::unique_ptr<store::Worker> worker);
     RowWriteStore(const RowWriteStore&) = delete;
     RowWriteStore& operator=(const RowWriteStore&) = delete;
+    ~RowWriteStore() = default;
 
     // Runs the write on the store's thread. `done` runs there, once.
     void submit(RowWriteRequest request, std::function<void(RowWriteOutcome)> done);

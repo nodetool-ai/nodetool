@@ -233,8 +233,10 @@ struct MarkerWrite {
     const Ordered& input;   // description, tags, voiceId and source, when present
 };
 
-// writeEntityMarker of document-services: the marker fields onto the metadata of the asset.
-Json writeMarker(const Call& call, Asset asset, const MarkerWrite& write) {
+// writeEntityMarker of document-services: the marker fields onto the metadata
+// of the asset. `answerOf` makes the answer from the entity. The answer is
+// measured before the save, so one above the payload limit changes no row.
+template<class AnswerOf> RowWriteOutcome writeMarker(const Call& call, Asset asset, const MarkerWrite& write, AnswerOf answerOf) {
     refuseSystem(asset);
     const Ordered* raw = markerOf(asset.metadata);
     // Unknown keys of a stored marker are kept.
@@ -269,10 +271,12 @@ Json writeMarker(const Call& call, Asset asset, const MarkerWrite& write) {
         }
         asset.projectId = write.projectId;
     }
-    saveAsset(call, asset);
+    // The entity of the asset as the save stores it.
     auto entity = entityOf(asset);
     if (!entity) throw store::refuse(ErrorCode::Internal, "Entity marker on asset " + asset.id + " was not readable");
-    return std::move(*entity);
+    std::string reply = measured(call, answerOf(std::move(*entity)));
+    saveAsset(call, asset);
+    return answered(std::move(reply));
 }
 
 // The checks of entityUpsertInput. `partial`: entityUpdateInput, where only `id` is required.
@@ -318,12 +322,6 @@ std::optional<Asset> upsertTarget(const Call& call, const std::optional<std::str
     return std::nullopt;
 }
 
-RowWriteOutcome answer(const Json& row) {
-    RowWriteOutcome outcome;
-    outcome.payload = row.dump();
-    return outcome;
-}
-
 } // namespace
 
 RowWriteOutcome entityUpsert(const Call& call) {
@@ -340,8 +338,8 @@ RowWriteOutcome entityUpsert(const Call& call) {
     auto existing = upsertTarget(call, projectId, kind, name);
     const bool created = !existing;
     const MarkerWrite write{projectId.value_or(""), kind, name, detail::text(input, "descriptor", kUpsert), picture.id, input};
-    Json entity = writeMarker(call, existing ? std::move(*existing) : picture, write);
-    return answer({{"entity", std::move(entity)}, {"created", created}});
+    return writeMarker(call, existing ? std::move(*existing) : picture, write,
+                       [created](Json entity) { return Json{{"entity", std::move(entity)}, {"created", created}}; });
 }
 
 RowWriteOutcome entityUpdate(const Call& call) {
@@ -371,7 +369,7 @@ RowWriteOutcome entityUpdate(const Call& call) {
                             member(input, "descriptor").value_or(existing->fields["descriptor"].get<std::string>()),
                             image,
                             input};
-    return answer(writeMarker(call, std::move(asset), write));
+    return writeMarker(call, std::move(asset), write, [](Json entity) { return entity; });
 }
 
 RowWriteOutcome entityRemove(const Call& call) {
@@ -381,8 +379,9 @@ RowWriteOutcome entityRemove(const Call& call) {
     refuseSystem(asset);
     // The marker goes. The image asset stays.
     asset.metadata.erase(kMarkerKey);
+    std::string reply = measured(call, {{"ok", true}, {"id", asset.id}, {"project_id", store::answeredProject(call.userId, asset.projectId)}});
     saveAsset(call, asset);
-    return answer({{"ok", true}, {"id", asset.id}, {"project_id", store::answeredProject(call.userId, asset.projectId)}});
+    return answered(std::move(reply));
 }
 
 } // namespace nodetool::daemon::server::rowwrites::detail

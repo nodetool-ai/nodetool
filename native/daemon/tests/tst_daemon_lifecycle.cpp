@@ -4,7 +4,12 @@
 
 #include "schema_check.h"
 
+#include <array>
 #include <atomic>
+
+#if !defined(_WIN32)
+#include <poll.h>
+#endif
 
 using namespace dt;
 
@@ -452,6 +457,80 @@ void helperKilledMidMigration() {
     fs::remove_all(dir);
 }
 
+#if defined(__linux__)
+constexpr bool kLinux = true;
+#else
+constexpr bool kLinux = false;
+#endif
+
+// A daemon that a Node sidecar starts inherits every descriptor that lacks
+// FD_CLOEXEC. serve closes each one above 2 except the status pipe, so a pipe
+// of the starter ends while the daemon runs. Linux only: the launchers of
+// macOS and Windows pass no descriptor but stdio and the status channel.
+void inheritedDescriptors() {
+#if defined(_WIN32)
+    std::cout << "SKIP inherited-descriptors: Linux only" << std::endl;
+#else
+    if constexpr (!kLinux) {
+        std::cout << "SKIP inherited-descriptors: Linux only, this platform's launchers pass only stdio and the status channel" << std::endl;
+    } else {
+        const Fixture f = makeFixture("life-inherited", 0);
+        // No O_CLOEXEC: the daemon inherits all four ends.
+        std::array<int, 2> leak{-1, -1};
+        std::array<int, 2> channel{-1, -1};
+        require(::pipe(leak.data()) == 0 && ::pipe(channel.data()) == 0, "pipe failed");
+        const std::vector<std::string> args{NODETOOL_DAEMON_BIN, "serve", "--database", f.database.string(), "--status",
+                                            std::to_string(channel[1])};
+        std::vector<char*> argv;
+        for (const auto& arg : args) argv.push_back(const_cast<char*>(arg.c_str()));  // NOLINT(cppcoreguidelines-pro-type-const-cast): execv signature
+        argv.push_back(nullptr);
+        const pid_t pid = ::fork();
+        require(pid >= 0, "fork failed");
+        if (pid == 0) {
+            const int devNull = ::open("/dev/null", O_RDWR);
+            if (devNull >= 0) {
+                (void)::dup2(devNull, 0);
+                (void)::dup2(devNull, 1);
+                (void)::dup2(devNull, 2);
+            }
+            ::execv(argv[0], argv.data());
+            ::_exit(127);
+        }
+        ::close(leak[1]);
+        ::close(channel[1]);
+        // The status line arrives on the descriptor the daemon keeps.
+        std::string line;
+        const auto until = Clock::now() + std::chrono::seconds(30);
+        while (line.find('\n') == std::string::npos && Clock::now() < until) {
+            pollfd entry{channel[0], POLLIN, 0};
+            if (::poll(&entry, 1, 100) <= 0) continue;
+            std::array<char, 256> buffer{};
+            const ssize_t n = ::read(channel[0], buffer.data(), buffer.size());
+            if (n <= 0) break;
+            line.append(buffer.data(), static_cast<std::size_t>(n));
+        }
+        // The read end of the other pipe ends only when no process holds its write end.
+        pollfd entry{leak[0], POLLIN, 0};
+        char byte = 0;
+        const bool ended = ::poll(&entry, 1, 5000) == 1 && ::read(leak[0], &byte, 1) == 0;
+        ::close(leak[0]);
+        ::close(channel[0]);
+        bool serves = false;
+        if (line.find("\"serving\"") != std::string::npos) {
+            auto client = connect(f.database);
+            serves = status(*client).is_object();
+            close(client);
+        }
+        finish(f);
+        int code = 0;
+        while (::waitpid(pid, &code, 0) < 0 && errno == EINTR) {}
+        require(line.find("\"serving\"") != std::string::npos, "the daemon reports serving on the status descriptor: " + line);
+        require(serves, "the daemon serves");
+        require(ended, "the daemon closed the descriptor it inherited");
+    }
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -464,7 +543,8 @@ int main(int argc, char** argv) try {
                                  {"node-held-lock", nodeHeldLock},
                                  {"helper-refuses-without-its-parents-lock", helperRefusesWithoutItsParentsLock},
                                  {"helper-failure-is-migration-failed", helperFailureIsMigrationFailed},
-                                 {"helper-killed-mid-migration", helperKilledMidMigration}});
+                                 {"helper-killed-mid-migration", helperKilledMidMigration},
+                                 {"inherited-descriptors", inheritedDescriptors}});
 } catch (...) {
     return EXIT_FAILURE;
 }
