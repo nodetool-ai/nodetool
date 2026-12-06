@@ -15,7 +15,7 @@ inline constexpr std::string_view kName = "documents";
 inline constexpr int kVersion = 6;
 inline constexpr int kHostApi = 1;
 
-inline constexpr std::array<std::string_view, 18> kProcedures = {
+inline constexpr std::array<std::string_view, 20> kProcedures = {
     "migrate",
     "save",
     "create",
@@ -23,6 +23,8 @@ inline constexpr std::array<std::string_view, 18> kProcedures = {
     "load",
     "settings.list",
     "settings.update",
+    "settings.get",
+    "settings.delete",
     "settings.toolRules",
     "settings.setToolRule",
     "threads.create",
@@ -72,6 +74,14 @@ template<class Instance> Op<Bytes> settingsList(Instance& instance, std::string 
 // call, write
 template<class Instance> Op<Bytes> settingsUpdate(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("settings.update", std::move(input), priority);
+}
+// call, read
+template<class Instance> Op<Bytes> settingsGet(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("settings.get", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> settingsDelete(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("settings.delete", std::move(input), priority);
 }
 // call, read
 template<class Instance> Op<Bytes> settingsToolRules(Instance& instance, std::string input, Priority priority = Priority::Default) {
