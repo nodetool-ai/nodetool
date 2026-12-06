@@ -216,6 +216,7 @@ QList<Command> buildAllowed() {
         out.last().background = true;
     }
     action("assist.removeFillers");
+    out.last().background = true;
     // Keyframes on the selected clip.
     action("addKeyframe", clipsAtTime);
     actions({"nextKeyframe", "prevKeyframe"}, clips);

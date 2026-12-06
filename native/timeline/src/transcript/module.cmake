@@ -1,5 +1,6 @@
 # CaptionCues is in native/timeline-player (nodetool_timeline_scene).
-nt_sources(core src/transcript/TranscriptDocument.h src/transcript/TranscriptDocument.cpp)
+nt_sources(core src/transcript/TranscriptDocument.h src/transcript/TranscriptDocument.cpp
+    src/transcript/SpeechEdges.h src/transcript/SpeechEdges.cpp)
 function(nt_transcript_tests)
     qt_add_executable(tst_transcript src/transcript/tst_transcript.cpp
         src/edit/targeting/TargetingEditRegistrations.cpp src/app/BuiltinEdits.cpp)
@@ -30,3 +31,7 @@ function(nt_transcript_oracle)
         "NT_CONFORMANCE_TESTS=${CMAKE_CURRENT_SOURCE_DIR}/scripts/conformance/suites/transcript.test.ts;NT_ASSIST_BINARY=$<TARGET_FILE:nt_assist_oracle>;NT_TARGETING_OPS=$<TARGET_FILE:targeting-ops>" TIMEOUT 300)
 endfunction()
 nt_tests(nt_transcript_oracle)
+function(nt_speechedges_tests)
+    nt_qt_test(tst_speechedges SOURCES src/transcript/tst_speechedges.cpp LIBS timeline_core Qt6::Test)
+endfunction()
+nt_tests(nt_speechedges_tests)

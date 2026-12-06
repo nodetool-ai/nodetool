@@ -315,19 +315,77 @@ EditResult deleteTranscriptRange(const schema::Root& root, const QJsonObject& pa
     return finish(root, deleteRange(*root, payload.value("startMs").toDouble(-1), payload.value("endMs").toDouble(-1)));
 }
 
-EditResult removeFillers(const schema::Root& root, const QJsonObject&) {
+namespace {
+bool isFiller(const schema::CaptionWord& word) {
     static const QSet<QString> fillers{"um", "umm", "uh", "uhh", "uhm", "erm", "er", "eh", "ah", "hmm", "mhm", "mm", "uh-huh", "mm-hmm"};
     static const QRegularExpression punctuation("[.,!?;:]+$");
+    auto normalized = word.wordOr().toLower();
+    normalized.remove(punctuation);
+    const auto kind = word.kindOr();
+    return kind == u"filler" || (kind.isEmpty() && fillers.contains(normalized.trimmed()));
+}
+
+// The finite, non-empty `ranges` of a payload, latest first.
+std::vector<std::pair<double, double>> payloadRanges(const QJsonArray& values) {
     std::vector<std::pair<double, double>> ranges;
-    for (const auto& box : root->clips) {
+    for (const auto& value : values) {
+        const auto range = value.toObject();
+        const double start = range.value("startMs").toDouble(-1), end = range.value("endMs").toDouble(-1);
+        if (std::isfinite(start) && std::isfinite(end) && start >= 0 && end > start) { ranges.emplace_back(start, end); }
+    }
+    return ranges;
+}
+}  // namespace
+
+std::vector<FillerRun> fillerRuns(const schema::Document& doc) {
+    std::vector<FillerRun> runs;
+    for (const auto& box : doc.clips) {
         const auto& clip = box.get();
-        if (!clip.caption()) { continue; }
-        for (const auto& word : clip.caption()->get().words) {
-            auto normalized = word.wordOr().toLower();
-            normalized.remove(punctuation);
-            const auto kind = word.kindOr();
-            if (kind == u"filler" || (kind.isEmpty() && fillers.contains(normalized.trimmed()))) {
-                ranges.emplace_back(clip.startMsOr() + word.startMsOr(), clip.startMsOr() + word.endMsOr());
+        const auto caption = clip.caption();
+        if (!caption) { continue; }
+        const double offset = clip.startMsOr(), length = clip.durationMsOr();
+        std::vector<const schema::CaptionWord*> words;
+        for (const auto& word : caption->get().words) {
+            // A word belongs to the clip when its midpoint lies in it (TranscriptDocument.h).
+            const double middle = (word.startMsOr() + word.endMsOr()) / 2;
+            if (word.endMsOr() > word.startMsOr() && middle >= 0 && middle <= length) { words.push_back(&word); }
+        }
+        std::stable_sort(words.begin(), words.end(), [](const auto* a, const auto* b) { return a->startMsOr() < b->startMsOr(); });
+        const auto spoken = [](const schema::CaptionWord& word) { return !isFiller(word) && word.kindOr() != u"pause"; };
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (!isFiller(*words[i])) { continue; }
+            std::size_t last = i;
+            while (last + 1 < words.size() && isFiller(*words[last + 1])) { ++last; }
+            FillerRun run;
+            run.clipId = clip.idOr();
+            run.clipSpan = {offset, offset + length};
+            run.removed = {offset + words[i]->startMsOr(), offset + words[last]->endMsOr()};
+            for (std::size_t k = i; k <= last; ++k) { run.text += (k > i ? QStringLiteral(" ") : QString()) + words[k]->wordOr(); }
+            for (std::size_t k = i; k-- > 0;) {
+                if (spoken(*words[k])) { run.before = transcript::Span{offset + words[k]->startMsOr(), offset + words[k]->endMsOr()}; break; }
+            }
+            for (std::size_t k = last + 1; k < words.size(); ++k) {
+                if (spoken(*words[k])) { run.after = transcript::Span{offset + words[k]->startMsOr(), offset + words[k]->endMsOr()}; break; }
+            }
+            runs.push_back(std::move(run));
+            i = last;
+        }
+    }
+    return runs;
+}
+
+EditResult removeFillers(const schema::Root& root, const QJsonObject& payload) {
+    std::vector<std::pair<double, double>> ranges;
+    if (payload.contains("ranges")) {
+        // Ranges measured against the audio (AudioRoles::removeFillers). Without them, the word times.
+        ranges = payloadRanges(payload.value("ranges").toArray());
+    } else {
+        for (const auto& box : root->clips) {
+            const auto& clip = box.get();
+            const auto caption = clip.caption();
+            if (!caption) { continue; }
+            for (const auto& word : caption->get().words) {
+                if (isFiller(word)) { ranges.emplace_back(clip.startMsOr() + word.startMsOr(), clip.startMsOr() + word.endMsOr()); }
             }
         }
     }

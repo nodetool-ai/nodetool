@@ -799,6 +799,11 @@ for line in sys.stdin:
         QVERIFY(!result.value("ok").toBool());
         QVERIFY(result.value("error").toString().contains("nothing to do"));
     }
+    void removeFillersWithoutFillersSaysWhy() {
+        const auto result = run("assist.removeFillers", {});
+        QVERIFY(!result.value("ok").toBool());
+        QVERIFY2(result.value("error").toString().contains("No filler words"), qPrintable(result.value("error").toString()));
+    }
     void rangeCommands() {
         const auto extract = run("extractRange", {{"inMs", 2000.0}, {"outMs", 4000.0}});
         QVERIFY2(extract.value("ok").toBool(), qPrintable(extract.value("error").toString()));
