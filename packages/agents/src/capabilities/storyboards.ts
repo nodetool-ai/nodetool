@@ -2,7 +2,7 @@ import {
   cameraPresetIdsSchema,
   normalizeCameraDirection
 } from "@nodetool-ai/protocol";
-import { compileMediaPresets, mediaPresetSettings } from "@nodetool-ai/presets";
+import { compileMediaPresets, mediaPresetSettings, presetIdsSchema } from "@nodetool-ai/presets";
 import { presetCatalog } from "./presets.js";
 import { finishStoryboard, layoutStoryboard, previewStoryboardDesign } from "./finish-storyboard.js";
 /**
@@ -1214,7 +1214,7 @@ const reviseStoryboardClip: CapabilityExport = {
 
     const { loadMediaRefBytes } = await import("@nodetool-ai/runtime");
     try {
-      const compiled = compileMediaPresets(params["preset_ids"], model.provider, model.model, "video_edit", instruction, presetCatalog());
+      const compiled = compileMediaPresets(presetIdsSchema.parse(params["preset_ids"]), model.provider, model.model, "video_edit", instruction, presetCatalog());
       const source = await loadMediaRefBytes(shot.clip, context);
       if (!source || source.length === 0) {
         return {

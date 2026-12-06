@@ -40,9 +40,20 @@ export type Preset = z.infer<typeof presetSchema>;
 export type PresetMode = z.infer<typeof presetModeSchema>;
 export type Fragment = z.infer<typeof fragmentSchema>;
 
+/** A fragment that is the whole clause, as opposed to a prefix, replace and suffix object. */
+export function isPlainFragment(fragment: Fragment): fragment is string {
+  return typeof fragment === "string";
+}
+
+type JsonSchemaNode = z.core.JSONSchema._JSONSchema | undefined;
+
+function isSchemaObject(node: JsonSchemaNode): node is z.core.JSONSchema.JSONSchema {
+  return typeof node === "object";
+}
+
 // JSON Schema cannot express a refinement on a record, so encode its required key.
 export const presetJsonSchema = z.toJSONSchema(presetSchema, { io: "input" });
 const promptProperties = presetJsonSchema.properties?.prompt;
-if (promptProperties && typeof promptProperties === "object") {
+if (isSchemaObject(promptProperties)) {
   promptProperties.required = ["default"];
 }
