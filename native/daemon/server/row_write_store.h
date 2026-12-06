@@ -51,6 +51,12 @@ struct RowWriteOutcome {
 
 namespace rowwrites {
 
+// The method of the daemon's own write that makes the owner's Personal project
+// when it is missing (Project.ensurePersonal). The daemon runs it before the
+// first project list of an owner, as projects.list of the server does. No
+// client can send it: no method rule names it.
+inline constexpr std::string_view kEnsurePersonal = "\x01personal";
+
 // True for a method this store runs.
 bool serves(std::string_view method) noexcept;
 // Runs one write on the write connection `db` of `database`. The thread that owns `db`.

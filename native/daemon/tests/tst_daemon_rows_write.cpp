@@ -566,6 +566,60 @@ void projects() {
     finish(f);
 }
 
+// A project list on a new data folder answers the owner's Personal project, as
+// projects.list of the server does (Project.ensurePersonal). No later list,
+// in this daemon or the next one, makes a second one.
+void personalProjectOnList() {
+    const fs::path dir = freshDir("rows-write-personal");
+    const fs::path database = dir / "nodetool.sqlite3";
+    const auto listProjects = [](Client& client) {
+        const Reply reply = okValue(client.call("rows.list", {{"kind", "project"}, {"query", Json::object()}}).wait(), "rows.list project");
+        return Json::parse(text(reply.payload));
+    };
+    std::string createdAt;
+    {
+        auto client = connect(database);
+        Watch watch;
+        watch.attach(*client, "project", "");
+        require(watch.waitCount(1), "the watcher got its first Resync");
+        const std::size_t before = watch.events->size();
+        require(sqlText(database, "SELECT count(*) FROM projects") == "0", "the new database has no project");
+
+        const Json first = listProjects(*client);
+        require(first.is_array() && first.size() == 1, "the first list answers one project: " + first.dump());
+        const Json& row = first[0];
+        require(row.at("id") == "personal:1" && row.at("user_id") == "1" && row.at("name") == "Personal" && row.at("kind") == "personal",
+                "the project is the Personal project of Project.ensurePersonal: " + row.dump());
+        require(row.at("archived_at").is_null() && row.at("deleted_at").is_null() && row.at("thread_id").is_null() &&
+                    row.at("workspace_id").is_null() && row.at("created_at").is_string() && row.at("created_at") == row.at("updated_at"),
+                "the row has the fields Project.insertNew writes: " + row.dump());
+        createdAt = row.at("created_at").get<std::string>();
+        require(watch.waitCount(before + 1), "the new row reached the change feed");
+        const auto& event = watch.events->back();
+        require(event.kind == "project" && event.id == "personal:1" && event.projectId == "personal:1" && event.change == wire::Change::Created &&
+                    event.writerInstance == client->instanceId(),
+                "the event names the Personal project and the listing instance: " + watch.dump());
+
+        require(listProjects(*client) == first, "a second list answers the same project");
+        require(watch.settle() == before + 1, "a second list gives no event: " + watch.dump());
+        watch.subscription = {};
+        close(client);
+    }
+    stopDaemon(database);
+    {
+        // The next daemon finds the row, and its first list makes no second one.
+        auto client = connect(database);
+        const Json again = listProjects(*client);
+        require(again.size() == 1 && again[0].at("id") == "personal:1" && again[0].at("created_at") == createdAt,
+                "the next daemon answers the same Personal project: " + again.dump());
+        close(client);
+    }
+    stopDaemon(database);
+    require(sqlText(database, "SELECT count(*) FROM projects WHERE user_id = '1'") == "1", "the owner has one project row");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 // The daemon writes, document-services reads under node.
 void interop() {
     const Fixture f = makeFixture("rows-write-interop");
@@ -634,6 +688,7 @@ int main(int argc, char** argv) try {
         {"golden", golden},
         {"project-remove-without-foreign-keys", projectRemoveWithoutForeignKeys},
         {"projects", projects},
+        {"personal-project-on-list", personalProjectOnList},
         {"interop", interop},
     });
 } catch (...) {

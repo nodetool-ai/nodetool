@@ -1,6 +1,7 @@
 #include "row_write_internal.h"
 
 #include "gap_files.h"
+#include "lifecycle_store.h"
 
 #include "nodetool/daemon/wire/paths.h"
 
@@ -8,6 +9,7 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <system_error>
 #include <utility>
@@ -16,7 +18,8 @@
 // Project.updateOwned and Project.deleteOwned of the models and of
 // deleteProjectForUser of project-services, for a local deployment with no
 // restore period: the row becomes a tombstone, the rows of the project go, and
-// the folder goes to the trash only when NodeTool made it.
+// the folder goes to the trash only when NodeTool made it. The daemon's own
+// kEnsurePersonal write is Project.ensurePersonal of the models.
 namespace nodetool::daemon::server::rowwrites::detail {
 namespace {
 
@@ -378,6 +381,24 @@ RowWriteOutcome projectRemove(const Call& call) {
     RowWriteOutcome outcome;
     outcome.result = Json{{"ok", true}, {"folder", folder}}.dump();
     outcome.events.push_back(eventOf(id, wire::Change::Deleted, {}, call.userId));
+    return outcome;
+}
+
+RowWriteOutcome projectEnsurePersonal(const Call& call) {
+    // The row Project.ensurePersonal resolves: the oldest personal project of the owner.
+    const auto personal = [&]() -> std::optional<Row> {
+        Statement query(call.db, "SELECT * FROM projects WHERE user_id = ? AND kind = 'personal' ORDER BY created_at LIMIT 1");
+        if (query.text(call.userId).row()) return query.all();
+        return std::nullopt;
+    };
+    Transaction transaction(call.db);
+    if (personal()) return {};
+    (void)lifecycle::ensurePersonal(call.db, call.userId);
+    const auto made = personal();
+    if (!made) throw store::refuse(ErrorCode::Internal, "Unable to resolve Personal project");
+    transaction.commit();
+    RowWriteOutcome outcome;
+    outcome.events.push_back(eventOf(text(*made, "id"), wire::Change::Created, text(*made, "updated_at"), call.userId));
     return outcome;
 }
 

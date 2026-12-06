@@ -446,7 +446,7 @@ struct Method {
     RowWriteOutcome (*run)(const Call&);
 };
 
-constexpr std::array<Method, 11> kMethods{{
+constexpr std::array<Method, 12> kMethods{{
     {"threads.create", "chat.threads.create", threadCreate},
     {"threads.update", "chat.threads.update", threadUpdate},
     {"threads.remove", "chat.threads.delete", threadRemove},
@@ -458,6 +458,7 @@ constexpr std::array<Method, 11> kMethods{{
     {"entities.remove", "rowsWrite.entities.delete", detail::entityRemove},
     {"projects.update", "projects.update", detail::projectUpdate},
     {"projects.remove", "projects.remove", detail::projectRemove},
+    {kEnsurePersonal, "Project.ensurePersonal", detail::projectEnsurePersonal},
 }};
 
 const Method* find(std::string_view method) noexcept {

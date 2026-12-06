@@ -79,5 +79,7 @@ RowWriteOutcome entityRemove(const Call& call);
 // row_write_projects.cpp
 RowWriteOutcome projectUpdate(const Call& call);
 RowWriteOutcome projectRemove(const Call& call);
+// kEnsurePersonal: the owner's Personal project. A row it makes gives one `created` event.
+RowWriteOutcome projectEnsurePersonal(const Call& call);
 
 } // namespace nodetool::daemon::server::rowwrites::detail

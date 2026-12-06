@@ -37,6 +37,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -97,6 +98,9 @@ constexpr std::string_view kTextVersionProcedure = "\x01text";
 constexpr std::string_view kVersionProcedure = "\x01version";
 // The procedure name of a settings.* request the C++ settings store runs (7.3).
 constexpr std::string_view kSettingsProcedure = "\x01settings";
+// The procedure name of a project list that first makes the owner's Personal
+// project on the C++ row write store, then reads (rowwrites::kEnsurePersonal).
+constexpr std::string_view kPersonalProcedure = "\x01personal";
 
 std::string_view saveKindOf(std::string_view kind) noexcept { return kind == "image_document" ? "sketch" : kind; }
 std::string_view wireKindOf(std::string_view kind) noexcept { return kind == "sketch" ? "image_document" : kind; }
@@ -342,6 +346,8 @@ private:
     void onLifecycleDone(LifecycleOutcome outcome);
     // rows.write.v1, projects.update and projects.remove (7.6).
     void onRowWriteDone(RowWriteOutcome outcome);
+    // The Personal project of a project list's owner exists: the list reads now.
+    void onPersonalDone(RowWriteOutcome outcome);
     // Runs a read as `userId` on the C++ read store and posts its body, or its
     // error, to this thread: done(Daemon&, std::optional<WireError>, std::string).
     template<class Done>
@@ -373,6 +379,8 @@ private:
     void pumpWrites();
     void startWrite();
     void pumpReads();
+    // Puts an accepted read in the read queue, with the cursor of now.
+    void queueRead(ReadJob job);
     void onReadDone(ReadJob job, std::optional<WireError> error, std::string text);
 
     void beginDrain(const std::string& reason);
@@ -424,6 +432,9 @@ private:
     std::vector<ReadJob> m_reads;
     std::uint64_t m_nextRead = 1;
     bool m_readBusy = false;
+    // The owners whose Personal project exists. No daemon write removes it, and
+    // the daemon is the only writer while it holds writer.lock.
+    std::set<std::string> m_personalReady;
 
     std::uint64_t m_afterCommitFailures = 0;
     std::deque<AfterCommitRecord> m_afterCommit;
@@ -1088,12 +1099,34 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
         input["scope"] = scope.toJson();
         job.input = input.dump();
     }
-    job.seq = m_nextRead++;
     job.connection = conn.id;
     job.requestId = request.id;
     job.priority = request.priority;
     job.method = method;
     job.userId = conn.hello.userId;
+    if (method == "rows.list" && job.kind == "project" && !m_personalReady.contains(job.userId)) {
+        // A project list also makes the owner's Personal project, as projects.list
+        // of the server does. The read connections are read-only, so the list
+        // takes the write token, and onPersonalDone queues its read.
+        WriteJob write;
+        write.connection = conn.id;
+        write.requestId = request.id;
+        write.key = "project:personal:" + job.userId;
+        write.priority = request.priority;
+        write.payloadOperation = true;
+        write.method = method;
+        write.procedure = std::string(kPersonalProcedure);
+        write.userId = job.userId;
+        write.input = std::move(job.input);
+        write.writerInstance = conn.hello.instance;
+        (void)m_scheduler.enqueue(std::move(write));
+        return;
+    }
+    queueRead(std::move(job));
+}
+
+void Daemon::queueRead(ReadJob job) {
+    job.seq = m_nextRead++;
     // The head is read before the read is dispatched, so the cursor is never ahead of the data (4.6).
     job.cursor = m_feed.cursor();
     m_reads.push_back(std::move(job));
@@ -1610,6 +1643,14 @@ void Daemon::startWrite() {
         m_secrets->startWrite(*m_running);
         return;
     }
+    if (m_running->procedure == kPersonalProcedure) {
+        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
+        RowWriteRequest request{std::string(rowwrites::kEnsurePersonal), m_running->userId, "{}", m_options.limits.maxPayloadBytes};
+        m_rowWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onPersonalDone(std::move(outcome)); });
+        });
+        return;
+    }
     if (m_running->procedure == kRowWriteProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
         RowWriteRequest request{m_running->method, m_running->userId, m_running->input, m_options.limits.maxPayloadBytes};
@@ -1684,6 +1725,40 @@ void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
         for (auto& event : outcome.events) {
             event.writerInstance = job.writerInstance;
             publish(event);
+        }
+    }
+    m_scheduler.settled();
+}
+
+// The Personal project write of a project list ended. Its event is published
+// before the read is queued, so the cursor of the list includes the new row.
+void Daemon::onPersonalDone(RowWriteOutcome outcome) {
+    if (!m_running) return;
+    const WriteJob job = std::move(*m_running);
+    m_running.reset();
+    if (outcome.error) {
+        refuse(job.connection, job.requestId, std::move(*outcome.error));
+    } else {
+        m_personalReady.insert(job.userId);
+        for (auto& event : outcome.events) {
+            event.writerInstance = job.writerInstance;
+            publish(event);
+        }
+        if (m_draining) {
+            // The drain refused the queued reads and runs no other read.
+            refuse(job.connection, job.requestId,
+                   WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", m_drainReason}}));
+        } else if (m_connections.contains(job.connection)) {
+            ReadJob read;
+            read.connection = job.connection;
+            read.requestId = job.requestId;
+            read.priority = job.priority;
+            read.method = job.method;
+            read.procedure = std::string(rowPrefix("project")) + ".list";
+            read.userId = job.userId;
+            read.input = job.input;
+            read.kind = "project";
+            queueRead(std::move(read));
         }
     }
     m_scheduler.settled();
