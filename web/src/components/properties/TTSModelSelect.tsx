@@ -17,6 +17,7 @@ import { useInStudio } from "../../studio/StudioContext";
 import { STUDIO_VOICES } from "../../studio/curatedModels";
 import { Autocomplete, SPACING, getSpacingPx } from "../ui_primitives";
 import { isString } from "../../utils/typePredicates";
+import { voiceForNewModel } from "../../utils/ttsVoice";
 
 interface TTSModelSelectProps {
   /** Only these providers' models are offered. */
@@ -27,24 +28,6 @@ interface TTSModelSelectProps {
   modelPacks?: ModelPack[];
   /** Names the voice control; a form with several of these tells them apart. */
   voiceLabel?: string;
-}
-
-/**
- * The voice to keep when the model changes. A voice the new model lists stays.
- * A typed voice id (one the old model did not list) stays too, so a voice id
- * seeded from a script's cast survives picking the model it belongs to.
- * Otherwise the new model's first preset, or nothing.
- */
-export function voiceForNewModel(
-  current: string,
-  currentPresets: readonly string[],
-  nextPresets: readonly string[]
-): string {
-  if (current) {
-    if (nextPresets.includes(current)) return current;
-    if (!currentPresets.includes(current)) return current;
-  }
-  return nextPresets[0] ?? "";
 }
 
 const TTSModelSelect: React.FC<TTSModelSelectProps> = ({

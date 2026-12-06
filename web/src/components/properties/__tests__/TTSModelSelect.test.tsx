@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import mockTheme from "../../../__mocks__/themeMock";
-import TTSModelSelect, { voiceForNewModel } from "../TTSModelSelect";
+import TTSModelSelect from "../TTSModelSelect";
+import { voiceForNewModel } from "../../../utils/ttsVoice";
 import type { TTSModelValue } from "../../../stores/ApiTypes";
 
 jest.mock("../../../lib/trpc", () => ({

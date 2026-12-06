@@ -115,7 +115,10 @@ export default function LipsyncStudio() {
     if (listed) {
       useMediaGenerationStore
         .getState()
-        .setAudioParams(audioModelPatch(listed, last?.voice ?? audio.voice));
+        .setAudioParams(
+          // A remembered voice belongs to this model, preset or typed id, so it stays.
+          audioModelPatch(listed, last?.voice ?? audio.voice, last?.voice ? [] : undefined)
+        );
     }
   }, [
     audio.model,

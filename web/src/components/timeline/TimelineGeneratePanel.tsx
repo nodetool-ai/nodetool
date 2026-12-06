@@ -18,7 +18,6 @@ import AudiotrackIcon from "@mui/icons-material/Audiotrack";
 import ModelChip from "../chat/composer/ModelChip";
 import { MUSIC_DURATIONS } from "../../stores/MediaGenerationStore";
 import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
 import MovieIcon from "@mui/icons-material/Movie";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
 import AspectRatioIcon from "@mui/icons-material/CropOriginal";
@@ -44,6 +43,7 @@ import {
 } from "../ui_primitives";
 import ModeSelectChip from "../chat/composer/ModeSelectChip";
 import OptionChip from "../chat/composer/OptionChip";
+import VoiceChip from "../chat/composer/VoiceChip";
 import { audioModelPatch } from "../chat/composer/modelSelection";
 import TTSModelMenuDialog from "../model_menu/TTSModelMenuDialog";
 import MediaControlChip from "../chat/composer/MediaControlChip";
@@ -134,10 +134,6 @@ export const TimelineGeneratePanel: React.FC<TimelineGeneratePanelProps> = memo(
         : undefined);
   const audioModelAnchorRef = useRef<HTMLButtonElement>(null);
   const [audioModelOpen, setAudioModelOpen] = useState(false);
-  const voiceOptions = (audio?.model.voices ?? []).map((id) => ({
-    id,
-    label: id
-  }));
   const [prompt, setPrompt] = useState("");
   const reportError = useAlertNotifier("error");
   const [busy, setBusy] = useState(false);
@@ -502,9 +498,12 @@ export const TimelineGeneratePanel: React.FC<TimelineGeneratePanelProps> = memo(
   );
 
   const handlePickAudioModel = useCallback((picked: TTSModel) => {
-    setAudioSelection(audioModelPatch(picked, ""));
+    // A typed voice id carries over to the picked model.
+    setAudioSelection(
+      audioModelPatch(picked, audio?.voice ?? "", audio?.model.voices ?? [])
+    );
     setAudioModelOpen(false);
-  }, []);
+  }, [audio?.voice, audio?.model.voices]);
   const openAudioModel = useCallback(() => setAudioModelOpen(true), []);
   const closeAudioModel = useCallback(() => setAudioModelOpen(false), []);
 
@@ -550,14 +549,11 @@ export const TimelineGeneratePanel: React.FC<TimelineGeneratePanelProps> = memo(
             onModelChange={handlePickAudioModel}
           />
         ))}
-      {!inStudio && audio && voiceOptions.length > 0 && (
-        <OptionChip
-          menu="option"
-          icon={<RecordVoiceOverIcon fontSize="small" />}
-          label={audio.voice || t("timeline.generate.voice")}
+      {!inStudio && audio && (
+        <VoiceChip
           header={t("timeline.generate.voice")}
           value={audio.voice}
-          options={voiceOptions}
+          voices={audio.model.voices}
           onChange={(voice) => setAudioSelection({ ...audio, voice })}
         />
       )}
