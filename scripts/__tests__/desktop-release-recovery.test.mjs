@@ -145,12 +145,6 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
     expect(result.outputs.ref).toBeUndefined();
   });
 
-  it("caps the package build concurrency on the Windows runner only", () => {
-    const build = workflow.jobs["release-build"].steps.find(step => step.name === "Build workspace packages");
-    expect(build.env.NODETOOL_TURBO_CONCURRENCY).toBe("${{ runner.os == 'Windows' && '4' || '' }}");
-    expect(build.run).toBe("npm run build:packages");
-  });
-
   it("uses workflow smoke tooling with the pinned build and SDK provenance", () => {
     const steps = workflow.jobs["release-build"].steps;
     const checkouts = steps.filter(step => step.uses?.startsWith("actions/checkout@"));

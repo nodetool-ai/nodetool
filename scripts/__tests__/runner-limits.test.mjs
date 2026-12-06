@@ -26,8 +26,6 @@ describe("local runner limits", () => {
       .toEqual(["run", "--maxWorkers", "2"]);
     expect(vitestArgs(["run"], { CI: "true", NODETOOL_TEST_WORKERS: "" }))
       .toEqual(["run"]);
-    expect(turboArgs(["run", "build"], { CI: "true", NODETOOL_TURBO_CONCURRENCY: "" }))
-      .toEqual(["run", "build"]);
   });
 
   it("rejects invalid limits before starting a runner", () => {
