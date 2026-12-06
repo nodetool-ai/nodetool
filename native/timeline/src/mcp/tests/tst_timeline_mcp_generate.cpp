@@ -50,13 +50,6 @@ constexpr const char* kProvider = "fal_ai";
 constexpr const char* kImageModel = "fal-ai/flux/schnell";
 constexpr const char* kVideoModel = "fal-ai/ltx-2-19b/text-to-video";
 constexpr const char* kEditModel = "fal-ai/ltx-2-19b/video-to-video";
-// The sidecar's refusal to save a text-to-media take: the daemon store has no createAsset
-// (packages/generation-services/src/handlers/media-run.ts, storeAsset).
-constexpr const char* kNoAssetSave = "The store cannot create assets";
-constexpr const char* kNoAssetSaveSkip =
-    "The provider sidecar cannot save a text-to-image take: its daemon store has no createAsset "
-    "(\"The store cannot create assets\"). The placement and its undo passed.";
-
 std::filesystem::path pathOf(const QString& folder) {
     const QByteArray u8 = folder.toUtf8();
     return std::filesystem::path(
@@ -322,6 +315,19 @@ class TimelineMcpGenerateTest : public QObject {
         return Json::parse(text, text + bytes.size(), nullptr, false);
     }
 
+    // A timeline saved in a new project, as a local project's timeline is: the generation takes
+    // its project, and so its asset folder, from the saved document.
+    QJsonObject savedTimeline() const {
+        const Json project = daemonWrite("projects.create",
+                                         QJsonObject{{"name", "Film"}, {"location", QDir(m_scratch.path()).filePath("projects")}});
+        const QString projectId = QString::fromStdString(project.value("id", ""));
+        const QJsonObject document = timelineDocument(newId());
+        const Json created =
+            daemonWrite("documents.create", QJsonObject{{"kind", "timeline"}, {"projectId", projectId}, {"body", document}});
+        if (projectId.isEmpty() || created.is_discarded() || created.is_null()) return {};
+        return document;
+    }
+
     QString sidecarLog() const {
         QFile log(nt::server::sidecarLogPath());
         return log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll().right(4000)) : QString();
@@ -429,7 +435,9 @@ private slots:
     void generatesImageOntoTrack() {
         if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
         Editor editor(m_cache.root());
-        QVERIFY(editor.load(timelineDocument(newId())));
+        const QJsonObject saved = savedTimeline();
+        QVERIFY2(!saved.isEmpty(), "the project or the timeline was not saved");
+        QVERIFY(editor.load(saved));
         const int undoBefore = editor.undoIndex();
         const qsizetype submitsBefore = m_fal->submits.size();
 
@@ -438,21 +446,6 @@ private slots:
                                         {"track_id", "track-v"}, {"start_ms", 2000}, {"duration_ms", 4000}});
         QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
         const Json& body = answer.body;
-        if (answer.isError && answer.text.contains(QLatin1String(kNoAssetSave))) {
-            // The generation ran and the save failed. The draft, its place and its undo still hold.
-            const QString draft = field(body, "clip_id");
-            QVERIFY(!field(body, "request_id").isEmpty());
-            QCOMPARE(field(body.value("target", Json::object()), "timeline_id"), editor.timelineId);
-            QCOMPARE(m_fal->submits.size(), submitsBefore + 1);
-            const nt::Clip* placed = editor.model.findClip(draft);
-            QVERIFY(placed);
-            QCOMPARE(placed->node.get().trackIdOr(), QStringLiteral("track-v"));
-            QCOMPARE(placed->node.get().startMsOr(), 2000.0);
-            QCOMPARE(editor.undoIndex(), undoBefore + 1);
-            editor.model.undoStack()->undo();
-            QVERIFY(!editor.model.findClip(draft));
-            QSKIP(kNoAssetSaveSkip);
-        }
         QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
         QCOMPARE(field(body, "status"), QStringLiteral("completed"));
         const QString generationId = field(body, "generation_id");
@@ -489,7 +482,9 @@ private slots:
     void backgroundAnswersAtOnce() {
         if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
         Editor editor(m_cache.root());
-        QVERIFY(editor.load(timelineDocument(newId())));
+        const QJsonObject saved = savedTimeline();
+        QVERIFY2(!saved.isEmpty(), "the project or the timeline was not saved");
+        QVERIFY(editor.load(saved));
         const int undoBefore = editor.undoIndex();
         m_fal->hold = true;
         const auto release = qScopeGuard([this] { m_fal->hold = false; });
@@ -520,9 +515,7 @@ private slots:
                 landed = take.value("status").toString() == QLatin1String("success");
             }
         }
-        // The sidecar cannot save a text-to-video take yet (kNoAssetSave). The answer, the purpose of this case, passed.
-        QVERIFY2(landed || editor.controller.error().contains(QLatin1String(kNoAssetSave)),
-                 qPrintable(editor.controller.error() + "\n" + sidecarLog()));
+        QVERIFY2(landed, qPrintable(editor.controller.error() + "\n" + sidecarLog()));
         QCOMPARE(editor.undoIndex(), undoBefore + 1);
     }
 
