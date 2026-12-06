@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const gamedev: LocalizedPageContent = {
   route: "/gamedev",
   name: "ゲーム開発",
-  title: "オープンソースのAIゲームエンジン | エージェントが作り、あなたが仕上げる · NodeTool",
+  title: "オープンソースのAIゲームエンジン（2D・3D） | NodeTool",
   description:
-    "AIエージェント向けのオープンソースの2D/3Dゲームエンジンです。Claude Codeまたは内蔵エージェントがゲームを作ってテストプレイし、あなたが編集してWeb向けに書き出せます。",
+    "AIエージェントのための2D・3Dゲームエンジン。Claude Codeや内蔵エージェントがゲームを作ってテストプレイし、あなたが編集してWeb向けに書き出せます。",
   hero: {
     kicker: "オープンソースのAIゲームエンジン",
     h1: "エージェントがゲームを作り、あなたが仕上げる。",

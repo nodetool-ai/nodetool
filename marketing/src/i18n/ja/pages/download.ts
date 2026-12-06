@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const download: LocalizedPageContent = {
   route: "/download",
   name: "ダウンロード",
-  title: "NodeTool Studioをダウンロード | macOS、Windows、Linux向けの無料オープンソース",
+  title: "NodeTool Studioをダウンロード（無料・Mac／Windows／Linux）",
   description:
-    "NodeTool Studioデスクトップアプリをダウンロードできます。無料のオープンソース（AGPL-3.0）で、macOS、Windows、Linuxに対応しています。プロジェクト、キー、ファイルはあなたのコンピューターに残ります。",
+    "NodeTool Studioは無料のオープンソース（AGPL-3.0）デスクトップアプリです。macOS、Windows、Linuxに対応し、プロジェクト、APIキー、ファイルは自分のPCに残ります。",
   hero: {
     kicker: "ダウンロード",
     h1: "NodeTool Studioをダウンロード。",

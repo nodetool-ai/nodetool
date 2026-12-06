@@ -8,9 +8,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const figmaWeave: LocalizedPageContent = {
   route: "/alternatives/figma-weave",
   name: "Figma Weaveとの比較",
-  title: "Figma Weaveの代替：オープンソースでセルフホスト可能 | NodeTool",
+  title: "Figma Weave（旧Weavy）の代替：オープンソース | NodeTool",
   description:
-    "オープンソースでセルフホストできる、Figma Weaveの代替を比較します。NodeToolは自分のAPIキーとローカルモデルを使え、ワークフローを自分で実行して所有できます。",
+    "Figma Weave（旧Weavy）とNodeToolを比較します。NodeToolはオープンソースでセルフホストでき、自分のAPIキーとローカルモデルでワークフローを実行して所有できます。",
   hero: {
     kicker: "Figma Weaveの代替",
     h1: "オープンソースのFigma Weave代替。自分のキーで。",

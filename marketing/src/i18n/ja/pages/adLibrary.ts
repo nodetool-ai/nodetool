@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const adLibrary: LocalizedPageContent = {
   route: "/ad-library",
   name: "動画広告テンプレート",
-  title: "動画広告テンプレート | 編集できるSNS向け短尺広告 · NodeTool",
+  title: "動画広告テンプレート：SNS向け縦型ショート広告 | NodeTool",
   description:
-    "SNS向けの短い広告に使える、編集可能な動画広告テンプレートです。各テンプレートはビートごとの長さ、構図、コピーの語数、必要な素材を定めています。NodeToolではミニアプリとして、あなたの画像、ロゴ、コピーから縦型の広告を作れます。",
+    "SNS向けの短い縦型広告を作れる、編集可能な動画広告テンプレート集。ビートごとの長さ、構図、コピーの語数、必要な素材が決まっていて、自分の画像、ロゴ、コピーで作れます。",
   hero: {
     kicker: "動画広告テンプレート",
     h1: "アイデアが明確なら、広告は作る価値がある。",
