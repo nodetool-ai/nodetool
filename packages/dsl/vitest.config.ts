@@ -16,6 +16,7 @@ export default defineConfig({
         __dirname,
         "../runtime/src/tracing-helpers.ts"
       ),
+      "@nodetool-ai/runtime/chat": resolve(__dirname, "../runtime/src/chat.ts"),
       "@nodetool-ai/runtime/context": resolve(
         __dirname,
         "../runtime/src/context.ts"
@@ -54,12 +55,17 @@ export default defineConfig({
         __dirname,
         "../node-sdk/src/code-body.ts"
       ),
+      "@nodetool-ai/node-sdk/code-analysis": resolve(
+        __dirname,
+        "../node-sdk/src/code-analysis.ts"
+      ),
       "@nodetool-ai/node-sdk": resolve(__dirname, "../node-sdk/src/index.ts"),
       "@nodetool-ai/base-nodes": resolve(__dirname, "../base-nodes/src/index.ts"),
       "@nodetool-ai/config/app-binary-runtime": resolve(
         __dirname,
         "../config/src/app-binary-runtime.ts"
       ),
+      "@nodetool-ai/config/paths": resolve(__dirname, "../config/src/paths.ts"),
       "@nodetool-ai/config": resolve(__dirname, "../config/src/index.ts"),
       "@nodetool-ai/elevenlabs-nodes": resolve(
         __dirname,
