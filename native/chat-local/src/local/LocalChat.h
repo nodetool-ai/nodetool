@@ -11,8 +11,8 @@ namespace nt::chat {
 // The chat backend of local mode: agent turns run through the Host provider
 // guest with no server. The keys, the tool rules, the threads and the messages
 // are those of `host`. `options` with no guest bundle takes
-// NODETOOL_PROVIDER_GUEST_BUNDLE from the environment, then the bundle of the
-// build. The threads and the messages go to the owner of the database: the
+// NODETOOL_PROVIDER_GUEST_BUNDLE from the environment, then provider-guest.js
+// in the package's `modules` folder, then the bundle of the build. The threads and the messages go to the owner of the database: the
 // datastore of this process, or nodetool-daemon through rows.write.v1 when the
 // daemon owns it. Returns null when `host` is remote, or when its daemon lacks
 // rows.write.v1.

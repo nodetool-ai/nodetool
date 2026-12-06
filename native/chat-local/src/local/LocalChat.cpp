@@ -4,7 +4,10 @@
 #include <nodetool/daemon/client.h>
 #endif
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 
 #include <filesystem>
 #include <utility>
@@ -31,6 +34,32 @@ nodetool::ModuleCall daemonChatWrite(const nodetool::app::AppHost& host) {
 #endif
 }
 
+std::filesystem::path toPath(const QString& path) {
+#if defined(_WIN32)
+    return std::filesystem::path(path.toStdWString());
+#else
+    return std::filesystem::path(QFile::encodeName(path).toStdString());
+#endif
+}
+
+// The provider guest: NODETOOL_PROVIDER_GUEST_BUNDLE, then provider-guest.js
+// in the `modules` folder beside the executable (Windows, Linux) or in
+// Contents/Resources/modules (macOS bundle), then the bundle of the build,
+// for the tests. The package copies the `modules` folder of the build, which
+// nodetool_chat_local_ship_guest fills.
+std::filesystem::path providerGuestBundle() {
+    const QString configured = qEnvironmentVariable("NODETOOL_PROVIDER_GUEST_BUNDLE");
+    if (!configured.isEmpty()) { return toPath(configured); }
+    if (QCoreApplication::instance()) {
+        const QDir appDir(QCoreApplication::applicationDirPath());
+        for (const auto* relative : {"modules/provider-guest.js", "../Resources/modules/provider-guest.js"}) {
+            const QString candidate = QDir::cleanPath(appDir.absoluteFilePath(QString::fromLatin1(relative)));
+            if (QFileInfo(candidate).isFile()) { return toPath(candidate); }
+        }
+    }
+    return std::filesystem::path(NODETOOL_PROVIDER_GUEST_BUNDLE);
+}
+
 }  // namespace
 
 std::unique_ptr<HostProviderChatBackend> openLocalChatBackend(const nodetool::app::AppHost& host,
@@ -46,11 +75,7 @@ std::unique_ptr<HostProviderChatBackend> openLocalChatBackend(const nodetool::ap
         write = datastore->writeCaller();
     }
     if (!write) { return nullptr; }
-    if (options.guestBundle.empty()) {
-        const QString configured = qEnvironmentVariable("NODETOOL_PROVIDER_GUEST_BUNDLE");
-        options.guestBundle = configured.isEmpty() ? std::filesystem::path(NODETOOL_PROVIDER_GUEST_BUNDLE)
-                                                   : std::filesystem::path(QFile::encodeName(configured).toStdString());
-    }
+    if (options.guestBundle.empty()) { options.guestBundle = providerGuestBundle(); }
     return std::make_unique<HostProviderChatBackend>(std::move(options), host.secrets(), host.settings(),
                                                      ChatStore{std::move(rows), std::move(write)});
 }

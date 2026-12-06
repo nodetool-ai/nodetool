@@ -59,6 +59,24 @@ else()
     target_compile_options(nodetool_chat_local PRIVATE -Wall -Wextra)
 endif()
 
+# Copies the provider guest to modules/provider-guest.js beside `target`. The
+# packages copy that `modules` folder, and openLocalChatBackend looks for the
+# guest there (Contents/Resources/modules in a macOS bundle). Call it after
+# nodetool_app_host_ship_daemon, which puts the other modules in that folder.
+function(nodetool_chat_local_ship_guest target)
+    get_target_property(_guest_dir ${target} RUNTIME_OUTPUT_DIRECTORY)
+    if(NOT _guest_dir)
+        get_target_property(_guest_dir ${target} BINARY_DIR)
+    endif()
+    get_target_property(_guest_bundle nodetool_providers NODETOOL_PROVIDER_GUEST_BUNDLE)
+    add_custom_target(${target}_provider_guest
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_guest_dir}/modules"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_guest_bundle}" "${_guest_dir}/modules/provider-guest.js"
+        VERBATIM)
+    add_dependencies(${target}_provider_guest provider_guest_bundle)
+    add_dependencies(${target} ${target}_provider_guest)
+endfunction()
+
 # A plain executable, not a bundle: the chat against an in-process backend.
 qt_add_executable(nodetool-chat-test src/test_app/main.cpp src/test_app/TestAppSettings.h
     src/test_app/TestAppHost.h src/test_app/TestAppHost.cpp)

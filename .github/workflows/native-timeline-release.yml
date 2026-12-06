@@ -153,6 +153,7 @@ jobs:
           # The daemon ships in Contents/Helpers. The service modules of the
           # in-process store ship in Contents/Resources/modules.
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/provider-guest.js"
           codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
           # nodetool-migrate ships beside the daemon, with migrate.bin in the modules folder.
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/migrate.bin"
@@ -188,6 +189,8 @@ jobs:
           # daemon prints its usage and exits with 2. A missing DLL ends it
           # with another status before that.
           test -s "$RUNNER_TEMP/release-extracted/modules/documents.bin"
+          # The provider guest of local chat.
+          test -s "$RUNNER_TEMP/release-extracted/modules/provider-guest.js"
           status=0
           "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
           [[ "$status" == 2 ]] || { echo "error: nodetool-daemon.exe exited with $status" >&2; exit 1; }

@@ -71,7 +71,9 @@ app ships the daemon beside its executable with
 `Contents/Helpers/`. The Windows package carries `nodetool-daemon.exe` beside
 the app. The `modules` folder of a package (`Contents/Resources/modules` on
 macOS) holds `migrate.bin`, and `documents.bin` and `reads.bin` for the
-in-process store, which an app uses while `NODETOOL_DAEMON` is not set.
+in-process store, which an app uses while `NODETOOL_DAEMON` is not set. It
+also holds `provider-guest.js`, the provider guest of local chat, which
+`nodetool_chat_local_ship_guest(<target>)` copies there.
 Database migrations stay TypeScript and never run in the daemon process: the
 daemon keeps `writer.lock` and starts `nodetool-migrate`
 (`native/datastore/migrate/`) as its child with

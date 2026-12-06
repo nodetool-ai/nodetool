@@ -133,6 +133,8 @@ migrate="$app/Contents/Helpers/nodetool-migrate"
 [[ -x "$migrate" ]] || fail+=("Contents/Helpers/nodetool-migrate is missing")
 codesign --verify --strict "$migrate" 2> /dev/null || fail+=("the signature of nodetool-migrate does not verify")
 [[ -s "$app/Contents/Resources/modules/migrate.bin" ]] || fail+=("Contents/Resources/modules has no migrate.bin")
+# The provider guest of local chat.
+[[ -s "$app/Contents/Resources/modules/provider-guest.js" ]] || fail+=("Contents/Resources/modules has no provider-guest.js")
 migrate_status=0
 "$migrate" > "$out/migrate-usage.txt" 2>&1 || migrate_status=$?
 [[ "$migrate_status" == 2 ]] || fail+=("nodetool-migrate exited with $migrate_status, not with its usage status 2")

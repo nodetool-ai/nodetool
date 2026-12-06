@@ -18,6 +18,9 @@ build=native/timeline/build-ci
 # 8). It sits beside the daemon and reads migrate.bin from `modules`.
 [[ -f "$build/nodetool-migrate.exe" && -s "$build/modules/migrate.bin" ]] ||
     { echo "error: the build has no nodetool-migrate.exe with its migrate.bin in $build" >&2; exit 1; }
+# The provider guest of local chat (nodetool_chat_local_ship_guest).
+[[ -s "$build/modules/provider-guest.js" ]] ||
+    { echo "error: the build has no provider guest in $build/modules" >&2; exit 1; }
 cp "$build/nodetool-daemon.exe" "$out/"
 cp "$build/nodetool-migrate.exe" "$out/"
 cp -R "$build/modules" "$out/modules"
