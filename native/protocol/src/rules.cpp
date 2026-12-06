@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace nodetool::protocol::rules {
@@ -45,6 +46,53 @@ std::string formatNum(double value) {
         return std::to_string(static_cast<std::int64_t>(value));
     }
     return nlohmann::json(value).dump();
+}
+
+// A JSON array, or nullptr for an absent or non-array field.
+const nlohmann::json* arrayField(const nlohmann::json& obj, std::string_view key) noexcept {
+    const auto* p = fieldPtr(obj, key);
+    return (p != nullptr && p->is_array()) ? p : nullptr;
+}
+
+// JS truthiness of a parsed JSON value. An absent field is undefined, so false.
+bool truthy(const nlohmann::json* p) noexcept {
+    if (p == nullptr || p->is_null()) return false;
+    if (const auto* b = p->get_ptr<const bool*>()) return *b;
+    if (const auto* s = p->get_ptr<const std::string*>()) return !s->empty();
+    if (p->is_number()) {
+        const double d = p->get<double>();
+        return d == d && d != 0.0;
+    }
+    return true;
+}
+
+// The `id`-like string fields of every array item, in order. A non-string reads as "".
+std::vector<std::string> stringsOf(const nlohmann::json* items, std::string_view key) {
+    std::vector<std::string> out;
+    if (items == nullptr) return out;
+    out.reserve(items->size());
+    for (const auto& item : *items) out.emplace_back(strField(item, key).value_or(""));
+    return out;
+}
+
+bool allUnique(const std::vector<std::string>& values) {
+    return std::unordered_set<std::string>(values.begin(), values.end()).size() == values.size();
+}
+
+void addCustomIssue(const RefinementContext& ctx, std::vector<PathSegment> path, std::string message) {
+    RawIssue issue;
+    issue.code = "custom";
+    issue.path = std::move(path);
+    issue.message = std::move(message);
+    ctx.addIssue(std::move(issue));
+}
+
+PathSegment at(std::size_t index) { return static_cast<std::int64_t>(index); }
+
+// True when `text` holds an ECMAScript line terminator, which `.` does not match.
+bool hasLineTerminator(std::string_view text) noexcept {
+    return text.find('\n') != std::string_view::npos || text.find('\r') != std::string_view::npos ||
+           text.find("\xE2\x80\xA8") != std::string_view::npos || text.find("\xE2\x80\xA9") != std::string_view::npos;
 }
 
 } // namespace
@@ -676,6 +724,265 @@ void screenplayReferences(const JsValue& value, const RefinementContext& ctx) {
                     ctx.addIssue(std::move(issue));
                 }
             }
+        }
+    }
+}
+
+// --- js-scripts.ts ---
+
+std::optional<std::string> unrecognizedTestFieldsMessage(const RawIssue& issue) {
+    if (issue.code != "unrecognized_keys") return std::nullopt;
+    std::string joined;
+    if (issue.keys.has_value()) {
+        for (std::size_t i = 0; i < issue.keys->size(); ++i) {
+            if (i > 0) joined += ", ";
+            joined += (*issue.keys)[i];
+        }
+    }
+    return "Unrecognized test field(s): " + joined +
+           ". Use expect for final outputs and expectedStreamed for ordered emitted values.";
+}
+
+// --- applications.ts ---
+
+void recipeManifestReferences(const JsValue& value, const RefinementContext& ctx) {
+    if (!value.has_value() || !value->is_object()) return;
+    const auto& manifest = *value;
+    const auto* inputs = arrayField(manifest, "inputs");
+    const auto inputIds = stringsOf(inputs, "id");
+    if (!allUnique(inputIds)) addCustomIssue(ctx, {std::string("inputs")}, "Recipe input ids must be unique.");
+    if (!allUnique(stringsOf(arrayField(manifest, "operations"), "id"))) {
+        addCustomIssue(ctx, {std::string("operations")}, "Recipe operation ids must be unique.");
+    }
+    if (!allUnique(stringsOf(arrayField(manifest, "outputs"), "id"))) {
+        addCustomIssue(ctx, {std::string("outputs")}, "Recipe output ids must be unique.");
+    }
+    const auto* preservation = arrayField(manifest, "preservationRules");
+    if (!allUnique(stringsOf(preservation, "inputId"))) {
+        addCustomIssue(ctx, {std::string("preservationRules")}, "Recipe preservation inputs must be unique.");
+    }
+    const std::unordered_set<std::string> knownInputs(inputIds.begin(), inputIds.end());
+    if (inputs != nullptr) {
+        for (std::size_t i = 0; i < inputs->size(); ++i) {
+            const auto& input = (*inputs)[i];
+            const auto* choices = arrayField(input, "choices");
+            if (choices == nullptr) continue;
+            if (strField(input, "kind") != std::optional<std::string_view>("text") || !allUnique(stringsOf(choices, "value"))) {
+                addCustomIssue(ctx, {std::string("inputs"), at(i), std::string("choices")},
+                               "Choices require a text input and unique values.");
+            }
+        }
+    }
+    const nlohmann::json* shots = nullptr;
+    if (const auto* strategy = fieldPtr(manifest, "creativeStrategy"); strategy != nullptr) {
+        shots = arrayField(*strategy, "shots");
+    }
+    if (!allUnique(stringsOf(shots, "id"))) {
+        addCustomIssue(ctx, {std::string("creativeStrategy"), std::string("shots")}, "Recipe shot ids must be unique.");
+    }
+    if (shots != nullptr) {
+        for (std::size_t i = 0; i < shots->size(); ++i) {
+            const auto* elements = arrayField((*shots)[i], "elements");
+            if (!allUnique(stringsOf(elements, "id"))) {
+                addCustomIssue(ctx, {std::string("creativeStrategy"), std::string("shots"), at(i), std::string("elements")},
+                               "Graphic element ids must be unique in a shot.");
+            }
+            if (elements == nullptr) continue;
+            for (std::size_t j = 0; j < elements->size(); ++j) {
+                const auto& element = (*elements)[j];
+                const std::vector<PathSegment> base = {std::string("creativeStrategy"), std::string("shots"), at(i),
+                                                       std::string("elements"), at(j)};
+                const auto kind = strField(element, "kind");
+                const auto* inputId = fieldPtr(element, "inputId");
+                if (inputId == nullptr) {
+                    const auto* style = fieldPtr(element, "style");
+                    const bool styled = style != nullptr && (truthy(fieldPtr(*style, "fill")) || truthy(fieldPtr(*style, "stroke")));
+                    if (kind != std::optional<std::string_view>("shape") || !styled) {
+                        auto path = base;
+                        path.emplace_back(std::string("inputId"));
+                        addCustomIssue(ctx, std::move(path), "Only a shape with a fill or stroke style may have no source input.");
+                    }
+                    continue;
+                }
+                if (!inputId->is_string() || !knownInputs.contains(inputId->get_ref<const std::string&>())) {
+                    auto path = base;
+                    path.emplace_back(std::string("inputId"));
+                    addCustomIssue(ctx, std::move(path), "Graphic source must reference a Recipe input.");
+                }
+                if (truthy(fieldPtr(element, "fallback")) && kind != std::optional<std::string_view>("asset")) {
+                    auto path = base;
+                    path.emplace_back(std::string("fallback"));
+                    addCustomIssue(ctx, std::move(path), "Only an asset element can fall back to a generated image.");
+                }
+            }
+        }
+    }
+    if (preservation != nullptr) {
+        for (std::size_t i = 0; i < preservation->size(); ++i) {
+            const auto inputId = strField((*preservation)[i], "inputId");
+            if (!inputId.has_value() || !knownInputs.contains(std::string(*inputId))) {
+                addCustomIssue(ctx, {std::string("preservationRules"), at(i), std::string("inputId")},
+                               "Preservation rule must reference a declared Recipe input.");
+            }
+        }
+    }
+}
+
+namespace {
+
+// True when `pred` holds for some value of the `mappings` object.
+template <typename Pred>
+bool anyMapping(const nlohmann::json* mappings, Pred pred) {
+    if (mappings == nullptr || !mappings->is_object()) return false;
+    for (const auto& [key, mapping] : mappings->items()) {
+        (void)key;
+        if (pred(mapping)) return true;
+    }
+    return false;
+}
+
+// The canonical `op:<operation>/out:<output>` binding, split as the TypeScript regex does.
+std::optional<std::pair<std::string, std::string>> splitOperationBinding(std::string_view binding) {
+    constexpr std::string_view kPrefix = "op:";
+    if (!binding.starts_with(kPrefix)) return std::nullopt;
+    const std::string_view rest = binding.substr(kPrefix.size());
+    const auto slash = rest.find('/');
+    if (slash == std::string_view::npos || slash == 0) return std::nullopt;
+    const std::string_view tail = rest.substr(slash);
+    constexpr std::string_view kOut = "/out:";
+    if (!tail.starts_with(kOut)) return std::nullopt;
+    const std::string_view output = tail.substr(kOut.size());
+    if (output.empty() || hasLineTerminator(output)) return std::nullopt;
+    return std::make_pair(std::string(rest.substr(0, slash)), std::string(output));
+}
+
+} // namespace
+
+void applicationRecipeReferences(const JsValue& value, const RefinementContext& ctx) {
+    if (!value.has_value() || !value->is_object()) return;
+    const auto& document = *value;
+    const auto* recipe = fieldPtr(document, "recipe");
+    if (!truthy(recipe)) return;
+    if (const auto version = numField(document, "schemaVersion"); version.has_value() && *version < 5) {
+        addCustomIssue(ctx, {std::string("schemaVersion")}, "Recipe Applications require schemaVersion 5 or newer.");
+    }
+    const auto* operations = arrayField(document, "operations");
+    const auto operationIdList = stringsOf(operations, "id");
+    const std::unordered_set<std::string> operationIds(operationIdList.begin(), operationIdList.end());
+    const auto* recipeOperations = arrayField(*recipe, "operations");
+    const auto bindingIds = stringsOf(recipeOperations, "bindingId");
+    for (std::size_t i = 0; i < bindingIds.size(); ++i) {
+        if (!operationIds.contains(bindingIds[i])) {
+            addCustomIssue(ctx, {std::string("recipe"), std::string("operations"), at(i), std::string("bindingId")},
+                           "Recipe operation must reference an Application operation.");
+        }
+    }
+    const auto* variables = arrayField(document, "variables");
+    const auto variableIdList = stringsOf(variables, "id");
+    const std::unordered_set<std::string> variableIds(variableIdList.begin(), variableIdList.end());
+    if (variableIds.size() != variableIdList.size()) {
+        addCustomIssue(ctx, {std::string("variables")}, "Recipe Application variable IDs must be unique.");
+    }
+    if (operationIds.size() != operationIdList.size()) {
+        addCustomIssue(ctx, {std::string("operations")}, "Recipe Application operation IDs must be unique.");
+    }
+    const std::unordered_set<std::string> boundIds(bindingIds.begin(), bindingIds.end());
+    std::vector<const nlohmann::json*> recipeBindings;
+    for (std::size_t i = 0; i < operationIdList.size(); ++i) {
+        if (boundIds.contains(operationIdList[i])) recipeBindings.push_back(&(*operations)[i]);
+    }
+    const auto readsVariable = [](const nlohmann::json& mapping, const std::string& id) {
+        return strField(mapping, "from") == std::optional<std::string_view>("variable") &&
+               strField(mapping, "variableId") == std::optional<std::string_view>(id);
+    };
+    if (const auto* inputs = arrayField(*recipe, "inputs"); inputs != nullptr) {
+        for (std::size_t i = 0; i < inputs->size(); ++i) {
+            const auto& input = (*inputs)[i];
+            const std::string id(strField(input, "id").value_or(""));
+            const std::string kind(strField(input, "kind").value_or(""));
+            std::optional<std::string> actualType;
+            if (variables != nullptr) {
+                for (std::size_t k = 0; k < variables->size(); ++k) {
+                    if (variableIdList[k] != id) continue;
+                    if (const auto* type = fieldPtr((*variables)[k], "type"); type != nullptr && type->is_object()) {
+                        if (const auto t = strField(*type, "type"); t.has_value()) actualType = std::string(*t);
+                    }
+                    break;
+                }
+            }
+            const std::string expectedType = (kind == "text" || kind == "color") ? "str"
+                                             : kind == "boolean"                  ? "bool"
+                                             : kind == "number"                   ? "float"
+                                                                                  : kind;
+            if (actualType.has_value() && !actualType->empty() && *actualType != expectedType &&
+                !(kind == "number" && *actualType == "int")) {
+                addCustomIssue(ctx, {std::string("recipe"), std::string("inputs"), at(i)},
+                               "Recipe input type is incompatible with its Application variable.");
+            }
+            if (!variableIds.contains(id)) {
+                addCustomIssue(ctx, {std::string("recipe"), std::string("inputs"), at(i), std::string("id")},
+                               "Recipe input must reference an Application variable with the same ID.");
+            }
+            if (truthy(fieldPtr(input, "required"))) {
+                bool reached = false;
+                for (const auto* operation : recipeBindings) {
+                    if (anyMapping(fieldPtr(*operation, "inputs"),
+                                   [&](const nlohmann::json& mapping) { return readsVariable(mapping, id); })) {
+                        reached = true;
+                        break;
+                    }
+                }
+                if (!reached) {
+                    addCustomIssue(ctx, {std::string("recipe"), std::string("inputs"), at(i)},
+                                   "Required Recipe input must reach an Application operation.");
+                }
+            }
+        }
+    }
+    const auto missingVariable = [&](const nlohmann::json& mapping, std::string_view field, std::string_view wanted) {
+        if (strField(mapping, field) != std::optional<std::string_view>(wanted)) return false;
+        return !variableIds.contains(std::string(strField(mapping, "variableId").value_or("")));
+    };
+    for (const auto* operation : recipeBindings) {
+        if (const auto* inputs = fieldPtr(*operation, "inputs"); inputs != nullptr && inputs->is_object()) {
+            for (const auto& [key, mapping] : inputs->items()) {
+                (void)key;
+                if (missingVariable(mapping, "from", "variable")) {
+                    addCustomIssue(ctx, {std::string("operations")}, "Recipe operation reads a missing Application variable.");
+                }
+            }
+        }
+        if (const auto* outputs = fieldPtr(*operation, "outputs"); outputs != nullptr && outputs->is_object()) {
+            for (const auto& [key, mapping] : outputs->items()) {
+                (void)key;
+                if (missingVariable(mapping, "to", "variable")) {
+                    addCustomIssue(ctx, {std::string("operations")}, "Recipe operation writes a missing Application variable.");
+                }
+            }
+        }
+    }
+    if (const auto* outputs = arrayField(*recipe, "outputs"); outputs != nullptr) {
+        for (std::size_t i = 0; i < outputs->size(); ++i) {
+            const auto& output = (*outputs)[i];
+            const auto explicitBinding = strField(output, "binding");
+            const std::string binding = explicitBinding.has_value()
+                                            ? std::string(*explicitBinding)
+                                            : "var:" + std::string(strField(output, "id").value_or(""));
+            if (binding.starts_with("var:") && variableIds.contains(binding.substr(4))) continue;
+            if (const auto split = splitOperationBinding(binding); split.has_value() && operations != nullptr) {
+                bool readable = false;
+                for (const auto& operation : *operations) {
+                    if (strField(operation, "id") != std::optional<std::string_view>(split->first)) continue;
+                    const auto* opOutputs = fieldPtr(operation, "outputs");
+                    if (opOutputs != nullptr && opOutputs->is_object() && opOutputs->contains(split->second)) {
+                        readable = true;
+                        break;
+                    }
+                }
+                if (readable) continue;
+            }
+            addCustomIssue(ctx, {std::string("recipe"), std::string("outputs"), at(i)},
+                           "Recipe output must resolve to a readable Application binding.");
         }
     }
 }

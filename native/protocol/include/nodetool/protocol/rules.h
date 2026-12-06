@@ -2,13 +2,14 @@
 
 #include <nodetool/protocol/validation.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace nodetool::protocol::rules {
 
-// C++20 mirrors of packages/protocol/src/schema-rules/{common,timeline,production,storyboards}.ts.
+// C++20 mirrors of packages/protocol/src/schema-rules/{common,timeline,production,storyboards,js-scripts,applications}.ts.
 // All functions are pure and thread-safe.
 
 // --- common.ts ---
@@ -46,5 +47,12 @@ void snapshotDurations(const JsValue& value, const RefinementContext& ctx);
 void shotGraphicsElements(const JsValue& value, const RefinementContext& ctx);
 JsValue cameraFromSentence(const JsValue& value);
 void screenplayReferences(const JsValue& value, const RefinementContext& ctx);
+
+// --- js-scripts.ts ---
+std::optional<std::string> unrecognizedTestFieldsMessage(const RawIssue& issue);
+
+// --- applications.ts ---
+void recipeManifestReferences(const JsValue& value, const RefinementContext& ctx);
+void applicationRecipeReferences(const JsValue& value, const RefinementContext& ctx);
 
 } // namespace nodetool::protocol::rules
