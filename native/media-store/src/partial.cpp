@@ -1200,13 +1200,15 @@ private:
 };
 
 void end(Partial::State& state, Error reason) {
-    state.stop.request_stop();
     std::vector<Completion<void>> pending;
     {
         std::lock_guard lock(state.mutex);
         state.fail(std::move(reason));
         pending.swap(state.waiters);
     }
+    // The reason is recorded first. The stop wakes a blocked reader, and a reader that
+    // woke before the reason was set returned Cancelled in place of the abort reason.
+    state.stop.request_stop();
     state.changed.notify_all();
     Error error = detail::cancelled();
     { std::lock_guard lock(state.mutex); if (state.error) error = *state.error; }
