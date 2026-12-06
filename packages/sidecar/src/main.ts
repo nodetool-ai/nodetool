@@ -72,7 +72,6 @@ export async function main(proc: ProcessLike, overrides: MainOverrides = {}): Pr
       config,
       connectDaemon: overrides.connectDaemon ?? (() => connectDaemon(config.dataDir)),
       redactor,
-      env: proc.env,
       exit: (status) => proc.exit(status),
       ...(overrides.link && { link: overrides.link })
     });

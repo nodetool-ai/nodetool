@@ -53,8 +53,6 @@ export interface SidecarOptions {
   ownerId?: string;
   /** The store port on a connected client. Default `sidecarStoreOf`. */
   storeOf?(client: DaemonLinkClient, ownerId: string): ProcessingContextModelInterfaces;
-  /** The environment of the process: PROJECTS_DIR names a parent of project folders. */
-  env?: Readonly<Record<string, string | undefined>>;
   /** Hides each secret the store answers in every later log line. */
   redactor?: Redactor;
   /** End the process. Called once the link has not served for 60 s. */
@@ -132,7 +130,7 @@ interface Connected {
  */
 export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
   const ownerId = options.ownerId ?? LOCAL_USER_ID;
-  const storeOf = options.storeOf ?? ((client, owner) => sidecarStoreOf(client, owner, { env: options.env ?? {} }));
+  const storeOf = options.storeOf ?? ((client, owner) => sidecarStoreOf(client, owner));
   let connected: Connected | null = null;
   let recoveryTimer: NodeJS.Timeout | undefined;
   let stopping: Promise<void> | null = null;

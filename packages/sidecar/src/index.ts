@@ -3,15 +3,6 @@
  * the tier 1 generation commands on the daemon store, served on loopback.
  * The program is `dist/sidecar.mjs`, built by `npm run bundle`.
  */
-export {
-  AssetFileRefused,
-  DEFAULT_PROJECTS_DIR,
-  PROJECT_MANIFEST,
-  assetFileResolver,
-  leavesFolder,
-  projectParents,
-  type AssetFileOptions
-} from "./asset-files.js";
 export { NEEDS_SERVER_MESSAGE, TIER1_COMMANDS, Tier1Commands, type Tier1CommandDeps } from "./commands.js";
 export {
   COMMAND_DEFAULTS,
@@ -29,4 +20,4 @@ export { HEALTH_BODY, hasToken, startHost, type HostOptions, type SidecarHost } 
 export { STOP_DEADLINE_MS, connectDaemon, main, type MainOverrides, type ProcessLike } from "./main.js";
 export { REDACTED, Redactor } from "./redact.js";
 export { SidecarSession, jsonSafe } from "./session.js";
-export { sidecarStoreOf, type SidecarStoreOptions } from "./store.js";
+export { sidecarStoreOf } from "./store.js";

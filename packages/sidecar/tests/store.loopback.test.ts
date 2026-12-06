@@ -77,15 +77,13 @@ describe("readAssetBytes of the sidecar store against nodetool-daemon", () => {
     const imported = bodyOf(await client.call("assets.import", { handle: staged.handle, source }));
     expect(imported).toMatchObject({ id: staged.assetId, project_id: projectId, workspace_path: "Imported/clip.mp4" });
 
-    // The project folder holds the file, the data folder does not. The store finds it through PROJECTS_DIR.
-    const store = sidecarStoreOf(client, LOCAL_USER_ID, { env: { PROJECTS_DIR: projectsDir }, home: dataDir });
+    // The project folder holds the file, the data folder does not. The daemon answers the path.
+    const store = sidecarStoreOf(client, LOCAL_USER_ID);
     const entry = await store.readAssetBytes?.({ userId: LOCAL_USER_ID, id: staged.assetId });
     expect(entry?.asset).toMatchObject({ id: staged.assetId, content_type: "video/mp4", workspace_path: "Imported/clip.mp4" });
     expect(Buffer.from(entry?.bytes ?? new Uint8Array()).equals(bytes)).toBe(true);
 
-    // With no parent that holds the project folder, the asset has no local file.
-    const blind = sidecarStoreOf(client, LOCAL_USER_ID, { env: {}, home: dataDir });
-    expect(await blind.readAssetBytes?.({ userId: LOCAL_USER_ID, id: staged.assetId })).toBeNull();
+    // An unknown asset has no local file: assets.localPath answers not_found.
     expect(await store.readAssetBytes?.({ userId: LOCAL_USER_ID, id: randomBytes(16).toString("hex") })).toBeNull();
   });
 });
