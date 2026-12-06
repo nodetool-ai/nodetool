@@ -42,6 +42,7 @@ nodetool::documents::DocumentGrants allDocumentGrants(const std::string& ownerId
         DocumentKind::Storyboard,
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
+        DocumentKind::NativeGame,
     };
     grants.writeDocuments = grants.readDocuments;
     return grants;

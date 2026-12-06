@@ -95,7 +95,7 @@ if(BUILD_TESTING)
     if(NOT MSVC)
         target_compile_options(tst_remote_media_store PRIVATE -Wall -Wextra)
     endif()
-    foreach(case IN ITEMS grants file file-alias file-missing grant-batch transient reprove shed disk-errors errors batch
+    foreach(case IN ITEMS grants file workspace-file file-alias file-missing grant-batch transient reprove shed disk-errors errors batch
         forwarded different forged replay project linked proxy symlink swapped truncated wrong-size failed dedup
         cancel shutdown request-stop-read wait shutdown-wait request-stop-wait refresh-background refresh variants
         signout retry progress net-closed net-watcher shared-lane refresh-single-worker metadata-size-cap

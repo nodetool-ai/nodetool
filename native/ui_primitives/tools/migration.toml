@@ -5434,7 +5434,7 @@ replacement = "Thin ApplicationWindow wrapper around EditorContent"
 [[file]]
 path = "native/game/qml/EditorContent.qml"
 category = "chrome"
-controls = ["Rectangle", "Dock.DockLayoutStore", "Dock.DockCanvas", "Dock.StablePanelHost", "GameToolbar", "GameNoticesBar", "GameStatusBar", "HierarchyPanel", "ViewportPanel", "InspectorPanel", "ScriptsPanel", "AssetsPanel", "ConsolePanel", "ProfilerPanel", "GameAssistantPanel", "CommandPaletteDialog", "ShortcutsDialog", "Ui.Toast", "Ui.Dialog", "Ui.Text", "Ui.EditorButton", "FileDialog", "Shortcut"]
+controls = ["Rectangle", "Dock.DockLayoutStore", "Dock.DockCanvas", "Dock.StablePanelHost", "GameToolbar", "GameNoticesBar", "GameStatusBar", "HierarchyPanel", "ViewportPanel", "InspectorPanel", "ScriptsPanel", "AssetsPanel", "ConsolePanel", "ProfilerPanel", "GameAssistantPanel", "Commands.CommandPaletteDialog", "Commands.ShortcutsDialog", "Ui.Toast", "Ui.Dialog", "Ui.Text", "Ui.EditorButton", "FileDialog", "Shortcut"]
 signals = []
 test_host = "game-editor-gesture-tests"
 test_scope = "interaction"
@@ -5554,11 +5554,21 @@ replacement = "Conditional NodeTool.MediaPlayer wrapper loaded by AssetsPanel wh
 [[file]]
 path = "native/game/qml/ConsolePanel.qml"
 category = "chrome"
-controls = ["Rectangle", "Ui.TextField", "Ui.EditorButton", "Ui.Separator", "ListView", "Ui.ScrollBar", "Ui.Icon", "Ui.Chip", "Ui.Text", "Ui.EmptyState"]
+controls = ["LogPanel"]
 signals = []
 test_host = "game-editor-gesture-tests"
 test_scope = "build/import"
-qml_callers = ["native/game/qml/Editor.qml"]
+qml_callers = ["native/game/qml/EditorContent.qml"]
+replacement = "NodeTool.LogPanel: LogPanel over EditorController.consoleLogModel"
+
+[[file]]
+path = "native/log-panel/qml/LogPanel.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.TextField", "Ui.EditorButton", "Ui.Separator", "ListView", "Ui.ScrollBar", "Ui.Icon", "Ui.Chip", "Ui.Text", "Ui.EmptyState"]
+signals = ["entryActivated"]
+test_host = "tst_log_panel_qml"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/ConsolePanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.TextField, Ui.EditorButton, Ui.Separator, Ui.ScrollBar, Ui.Icon, Ui.Chip, Ui.Text, Ui.EmptyState"
 
 [[file]]
@@ -5602,23 +5612,23 @@ qml_callers = ["native/game/qml/InspectorPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.ScrollArea, Ui.Text, Ui.TextField, Ui.NumberField, Ui.Separator"
 
 [[file]]
-path = "native/game/qml/CommandPaletteDialog.qml"
+path = "native/commands/qml/CommandPaletteDialog.qml"
 category = "chrome"
 controls = ["Ui.Dialog", "Ui.TextField", "ListView", "Ui.ScrollBar", "Ui.ListRow", "Ui.Text", "Ui.ShortcutHint", "Ui.EmptyState"]
 signals = ["commandTriggered"]
-test_host = "game-editor-gesture-tests"
-test_scope = "build/import"
-qml_callers = ["native/game/qml/Editor.qml"]
+test_host = "tst_command_dialogs_qml"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/EditorContent.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Dialog, Ui.TextField, Ui.ScrollBar, Ui.ListRow, Ui.Text, Ui.ShortcutHint, Ui.EmptyState"
 
 [[file]]
-path = "native/game/qml/ShortcutsDialog.qml"
+path = "native/commands/qml/ShortcutsDialog.qml"
 category = "chrome"
 controls = ["Ui.Dialog", "Ui.TextField", "Ui.EditorButton", "Ui.Banner", "ListView", "Ui.ScrollBar", "Ui.Chip", "Ui.Text", "Ui.ShortcutHint", "Ui.ToolbarIconButton", "Ui.Separator", "Ui.EmptyState"]
 signals = []
-test_host = "game-editor-gesture-tests"
-test_scope = "build/import"
-qml_callers = ["native/game/qml/Editor.qml"]
+test_host = "tst_command_dialogs_qml"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/EditorContent.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Dialog, Ui.TextField, Ui.EditorButton, Ui.Banner, Ui.ScrollBar, Ui.Chip, Ui.Text, Ui.ShortcutHint, Ui.ToolbarIconButton, Ui.Separator, Ui.EmptyState"
 
 [[file]]

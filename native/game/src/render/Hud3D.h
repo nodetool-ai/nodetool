@@ -3,12 +3,14 @@
 #include "assets/PreparedAssets.h"
 #include "core/Error.h"
 #include "core/RuntimeTypes.h"
+#include <QByteArray>
 #include <QImage>
 #include <QSize>
 #include <QString>
 #include <map>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace nodetool::game {
@@ -27,6 +29,18 @@ struct RenderFonts {
   RenderFonts &operator=(const RenderFonts &) = delete;
 };
 
+// The verified bytes of a document's HUD fonts, within the HUD font budget.
+// A value type: it crosses threads by move.
+struct HudFontBytes {
+  std::vector<std::pair<std::string, QByteArray>> fonts;
+};
+
+// Any thread. Reads and budgets the font assets of `manifest`.
+HudFontBytes readHudFonts3DTyped(PreparedAssets &assets,
+                                 std::span<const schema::NativeGameAsset> manifest);
+// GUI thread only: registers the fonts with QFontDatabase.
+std::shared_ptr<const RenderFonts> buildHudFonts3D(const HudFontBytes &bytes);
+// GUI thread only. readHudFonts3DTyped, then buildHudFonts3D.
 std::shared_ptr<const RenderFonts>
 prepareHudFonts3DTyped(PreparedAssets &assets,
                        std::span<const schema::NativeGameAsset> manifest);

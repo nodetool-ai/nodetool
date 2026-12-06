@@ -1,15 +1,17 @@
 #include "EditorController.h"
+#include "ConsoleTarget.h"
 #include "NativeGameComponents.h"
 #include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
+#include "editor/host/EditorFiles.h"
+#include "editor/host/FileGameStore.h"
+#include "editor/host/GameAssetStage.h"
 #include "core/PlayerInput.h"
 #include "core/VisualHierarchy3D.h"
 #include "player/QtPlayerInput.h"
 #include "scripts/ScriptHost.h"
 #include <QColor>
 #include <QCoreApplication>
-#include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -19,7 +21,6 @@
 #include <QQuaternion>
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QSaveFile>
 #include <QUuid>
 #include <QVector3D>
 #include <algorithm>
@@ -32,6 +33,15 @@
 #include <vector>
 
 namespace nodetool::game {
+
+namespace {
+void appendConsoleEntry(logpanel::LogModel &model, const QString &level, const QString &source,
+                        const QString &message, const QString &sceneId, const QString &entityId,
+                        const QString &entityName, qint64 tick) {
+  model.appendEntry(level, source, message, ConsoleTarget::encodeId(sceneId, entityId),
+                    ConsoleTarget::label(entityId, entityName), tick, entityName);
+}
+} // namespace
 namespace {
 using AuthoredEntity = std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity>;
 
@@ -910,76 +920,17 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 
 } // namespace
 
-EditorController::EditorController(QObject *parent) : QObject(parent) {
-  assetTimer_.setInterval(20);
-  connect(&assetTimer_, &QTimer::timeout, this, [this] {
-    if (!assetLoad_.valid() ||
-        assetLoad_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-      return;
-    }
-    auto loaded = assetLoad_.get();
-    if (loaded.key != assetKey_) {
-      launchAssets();
-      return;
-    }
-    models_ = std::move(loaded.models);
-    images_ = std::move(loaded.images);
-    try {
-      const auto *doc3d =
-          document_ ? std::get_if<schema::NativeGame3dDocument>(&document_->typed()) : nullptr;
-      if (loaded.error.isEmpty() && doc3d && !doc3d->assets.empty()) {
-        std::vector<AssetManifestEntry> manifestEntries;
-        manifestEntries.reserve(doc3d->assets.size());
-        for (const auto &asset : doc3d->assets) {
-          AssetManifestEntry entry;
-          entry.id = asset.id;
-          entry.kind = std::string(schema::toJsonString(asset.kind));
-          entry.path = asset.path;
-          entry.digest = asset.digest;
-          entry.size = static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
-          entry.dependencies = asset.dependencies;
-          if (asset.importSettings.has_value()) {
-            AssetImportSettings settings;
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxVertices) &&
-                asset.importSettings->maxVertices >= 0) {
-              settings.maxVertices = static_cast<std::size_t>(asset.importSettings->maxVertices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxIndices) &&
-                asset.importSettings->maxIndices >= 0) {
-              settings.maxIndices = static_cast<std::size_t>(asset.importSettings->maxIndices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
-                asset.importSettings->maxNodes >= 0) {
-              settings.maxNodes = static_cast<std::size_t>(asset.importSettings->maxNodes);
-            }
-            entry.importSettings = settings;
-          }
-          manifestEntries.push_back(std::move(entry));
-        }
-        PreparedAssets prepared(QFileInfo(path_).absolutePath().toStdString(),
-                                std::move(manifestEntries));
-        fonts_ = prepareHudFonts3DTyped(prepared, doc3d->assets);
-      } else {
-        fonts_ = std::make_shared<RenderFonts>();
-      }
-    } catch (const std::exception &error) {
-      loaded.error = QString::fromUtf8(error.what());
-    }
-    if (!loaded.error.isEmpty()) {
-      diagnostic_ = loaded.error;
-      emit diagnosticChanged();
-    }
-    if (viewport_) {
-      viewport_->setModels(models_);
-      viewport_->setImages(images_);
-      viewport_->setFonts(fonts_);
-    }
-    emit changed();
-  });
-  assetTimer_.start();
+EditorController::EditorController(QObject *parent)
+    : QObject(parent), store_(std::make_unique<FileGameStore>()),
+      stage_(std::make_unique<FileGameAssetStage>()) {
+  connectStore();
+  registerGameCommands(commandRegistry_);
+  setGameCommandContexts(commandRegistry_, false, false);
+  consoleLogModel_.setKnownSources({QStringLiteral("validation"), QStringLiteral("runtime"),
+                                    QStringLiteral("script"), QStringLiteral("diagnostic"),
+                                    QStringLiteral("editor"), QStringLiteral("build")});
+  consoleLogModel_.setFallbackSource(QStringLiteral("editor"));
+  consoleLogModel_.setPinnedSource(QStringLiteral("validation"));
   timer_.setInterval(16);
   connect(&timer_, &QTimer::timeout, this, [this] {
     if (viewport_) {
@@ -1023,70 +974,115 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
           return;
         }
         while (buffer->contains('\n')) {
+          // answerRpc disconnects a client whose answers back up. Drop the
+          // rest of its lines then, instead of running them unanswered.
+          if (socket->state() != QLocalSocket::ConnectedState) {
+            buffer->clear();
+            return;
+          }
           const auto end = buffer->indexOf('\n');
           const auto line = buffer->left(end);
           buffer->remove(0, end + 1);
-          Json response;
           Json request;
+          std::string id;
           try {
             request = Json::parse(line.toStdString());
             if (request.value("protocolVersion", 1) != 1) {
               throw Error("protocol_error", "Unsupported editor protocol version");
             }
-            const auto id = request.at("requestId").get<std::string>();
+            id = request.at("requestId").get<std::string>();
             if (id.empty() || id.size() > 128) {
               throw Error("validation_error", "Request ID required");
             }
-            if (requests_.contains(id)) {
-              const auto &cached = requests_.at(id);
-              if (cached.first != request) {
+            if (requests_.contains(id) || pendingRequests_.contains(id)) {
+              const auto &earlier = requests_.contains(id) ? requests_.at(id).first
+                                                           : pendingRequests_.at(id).request;
+              if (earlier != request) {
                 throw Error("conflict", "Request ID reused with different payload");
               }
-              socket->write(QByteArray::fromStdString(cached.second.dump()) + '\n');
+              if (requests_.contains(id)) {
+                socket->write(QByteArray::fromStdString(requests_.at(id).second.dump()) + '\n');
+              } else {
+                // The first request still waits for its save. Answer this one with it.
+                pendingRequests_.at(id).sockets.emplace_back(socket);
+              }
               continue;
             }
-            response = {{"requestId", request.value("requestId", std::string{})},
-                        {"status", "ok"},
-                        {"result", dispatch(request)}};
           } catch (const Error &e) {
-            response = {
-                {"requestId", request.value("requestId", std::string{})},
-                {"status", "error"},
-                {"error",
-                 {{"code", e.code}, {"message", e.what()}, {"currentRevision", revision()}}}};
+            answerRpc(socket, request,
+                      {{"requestId", request.is_object() ? request.value("requestId", std::string{})
+                                                         : std::string{}},
+                       {"status", "error"},
+                       {"error",
+                        {{"code", e.code}, {"message", e.what()}, {"currentRevision", revision()}}}});
+            continue;
           } catch (const std::exception &e) {
-            response = {{"status", "error"},
-                        {"error", {{"code", "validation_error"}, {"message", e.what()}}}};
+            answerRpc(socket, request,
+                      {{"status", "error"},
+                       {"error", {{"code", "validation_error"}, {"message", e.what()}}}});
+            continue;
           }
-          const auto bytes = QByteArray::fromStdString(response.dump()) + '\n';
-          if (request.is_object() && request.contains("requestId") &&
-              request["requestId"].is_string()) {
-            const auto id = request["requestId"].get<std::string>();
-            const auto size = request.dump().size() + response.dump().size();
-            while (!requestOrder_.empty() &&
-                   (requests_.size() >= 64 || requestBytes_ + size > 16 * 1024 * 1024)) {
-              const auto old = requestOrder_.front();
-              requestOrder_.pop_front();
-              requestBytes_ -=
-                  requests_[old].first.dump().size() + requests_[old].second.dump().size();
-              requests_.erase(old);
+          pendingRequests_[id] = PendingRpc{request, {QPointer<QLocalSocket>(socket)}};
+          QPointer<EditorController> self(this);
+          dispatch(request, [self, id, request](const Json *result, const Error *error) {
+            if (!self) {
+              return;
             }
-            if (size <= 16 * 1024 * 1024 && !requests_.contains(id)) {
-              requests_[id] = {request, response};
-              requestOrder_.push_back(id);
-              requestBytes_ += size;
+            Json response;
+            if (result) {
+              response = {{"requestId", id}, {"status", "ok"}, {"result", *result}};
+            } else {
+              response = {{"requestId", id},
+                          {"status", "error"},
+                          {"error",
+                           {{"code", error->code},
+                            {"message", error->what()},
+                            {"currentRevision", self->revision()}}}};
             }
-          }
-          if (socket->bytesToWrite() + bytes.size() > 8 * 1024 * 1024) {
-            socket->disconnectFromServer();
-            return;
-          }
-          socket->write(bytes);
+            auto node = self->pendingRequests_.extract(id);
+            if (node.empty()) {
+              return;
+            }
+            for (const auto &waiting : node.mapped().sockets) {
+              self->answerRpc(waiting.data(), request, response);
+            }
+          });
         }
       });
       connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
     }
   });
+}
+
+void EditorController::answerRpc(QLocalSocket *socket, const Json &request,
+                                 const Json &response) {
+  if (request.is_object() && request.contains("requestId") && request["requestId"].is_string()) {
+    const auto id = request["requestId"].get<std::string>();
+    const auto size = request.dump().size() + response.dump().size();
+    while (!requestOrder_.empty() &&
+           (requests_.size() >= 64 || requestBytes_ + size > 16 * 1024 * 1024)) {
+      const auto old = requestOrder_.front();
+      requestOrder_.pop_front();
+      requestBytes_ -= requests_[old].first.dump().size() + requests_[old].second.dump().size();
+      requests_.erase(old);
+    }
+    // While the first request with this ID waits, an answer to a reuse (a
+    // conflict) must not take the ID's cache slot from the first answer.
+    if (size <= 16 * 1024 * 1024 && !requests_.contains(id) && !pendingRequests_.contains(id)) {
+      requests_[id] = {request, response};
+      requestOrder_.push_back(id);
+      requestBytes_ += size;
+    }
+  }
+  if (!socket) {
+    return;
+  }
+  const auto bytes = QByteArray::fromStdString(response.dump()) + '\n';
+  if (socket->bytesToWrite() + bytes.size() > 8 * 1024 * 1024) {
+    socket->disconnectFromServer();
+    return;
+  }
+  socket->write(bytes);
 }
 
 EditorController::~EditorController() {
@@ -1097,12 +1093,7 @@ EditorController::~EditorController() {
     viewport_->setInputHandlerTyped({});
     viewport_->setInputEnabled(false);
   }
-  if (assetCancel_) {
-    assetCancel_->store(true);
-  }
-  if (assetLoad_.valid()) {
-    assetLoad_.wait();
-  }
+  // stage_ cancels a running asset load when it is destroyed.
 }
 
 void EditorController::halt() {
@@ -1117,7 +1108,7 @@ void EditorController::halt() {
     diagnostic_ = QString::fromStdString(playbackError_);
     if (lastLoggedPlaybackError_ != diagnostic_) {
       lastLoggedPlaybackError_ = diagnostic_;
-      consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"), diagnostic_,
+      appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"), diagnostic_,
                                    activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
     }
   }
@@ -1138,7 +1129,7 @@ void EditorController::resume() {
   playbackError_.clear();
   lastLoggedPlaybackError_.clear();
   lastProfilerSampleTime_.reset();
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   timer_.start();
   const bool docIs2D = is2D();
   const auto tickPeriodUs = std::chrono::microseconds(std::max<std::int64_t>(
@@ -1172,7 +1163,7 @@ void EditorController::resume() {
               self->diagnostic_ = error;
               if (self->lastLoggedPlaybackError_ != error) {
                 self->lastLoggedPlaybackError_ = error;
-                self->consoleLogModel_.appendEntry(
+                appendConsoleEntry(self->consoleLogModel_, 
                     QStringLiteral("error"), QStringLiteral("runtime"), error, self->activeSceneId_,
                     {}, {}, static_cast<qint64>(self->currentTick()));
               }
@@ -1180,7 +1171,7 @@ void EditorController::resume() {
                 self->viewport_->setInputEnabled(false);
               }
               self->timer_.stop();
-              self->commandRegistry_.setPlaying(self->playing());
+              setGameCommandContexts(self->commandRegistry_, self->is2D(), self->playing());
               emit self->diagnosticChanged();
               emit self->playbackChanged();
               emit self->changed();
@@ -1385,22 +1376,22 @@ std::unique_ptr<GameAssetThumbnailProvider> EditorController::createThumbnailPro
 
 void EditorController::syncValidationDiagnostics() {
   if (!document_) {
-    consoleLogModel_.clearValidationDiagnostics();
+    consoleLogModel_.clearPinnedDiagnostics();
     return;
   }
   try {
     (void)validateDocumentTyped(document_->typed());
-    consoleLogModel_.clearValidationDiagnostics();
+    consoleLogModel_.clearPinnedDiagnostics();
   } catch (const Error &err) {
-    ConsoleLogModel::ValidationDiagnostic diag;
+    logpanel::LogModel::PinnedDiagnostic diag;
     diag.message = QString::fromUtf8(err.what());
     diag.level = QStringLiteral("error");
-    consoleLogModel_.setValidationDiagnostics({std::move(diag)});
+    consoleLogModel_.setPinnedDiagnostics({std::move(diag)});
   } catch (const std::exception &err) {
-    ConsoleLogModel::ValidationDiagnostic diag;
+    logpanel::LogModel::PinnedDiagnostic diag;
     diag.message = QString::fromUtf8(err.what());
     diag.level = QStringLiteral("error");
-    consoleLogModel_.setValidationDiagnostics({std::move(diag)});
+    consoleLogModel_.setPinnedDiagnostics({std::move(diag)});
   }
 }
 
@@ -1550,7 +1541,7 @@ void EditorController::drainRuntimeLogsToConsole() {
         // Runtime-spawned entities may not exist in the authored document.
       }
     }
-    consoleLogModel_.appendEntry(entry.level, entry.source, entry.message, entry.sceneId,
+    appendConsoleEntry(consoleLogModel_, entry.level, entry.source, entry.message, entry.sceneId,
                                  entry.entityId, entry.entityName, entry.tick);
   }
 }
@@ -1603,14 +1594,12 @@ void EditorController::syncModels() {
   animationGraphModel_.sync(doc, resolvedScene, selected_,
                             mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
   scriptListModel_.sync(doc);
-  const QString docDir = path_.isEmpty() ? QString{} : QFileInfo(path_).absolutePath();
-  assetBrowserModel_.sync(doc, docDir);
+  assetBrowserModel_.sync(doc, stage_->root());
   {
     std::scoped_lock lock(thumbnailPathStore_->mutex);
     thumbnailPathStore_->paths = assetBrowserModel_.resolvedAssetPaths();
   }
-  commandRegistry_.setIs2D(is2D());
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   profilerSampleModel_.setTickRate(documentTickRate_);
   syncValidationDiagnostics();
   syncViewportOverlay();
@@ -1915,6 +1904,9 @@ QVariantMap EditorController::selection() const {
 }
 
 QString EditorController::saveState() const {
+  if (saving_) {
+    return QStringLiteral("Saving");
+  }
   return dirty_ ? QStringLiteral("Unsaved draft") : QStringLiteral("Saved");
 }
 
@@ -1925,11 +1917,14 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   document_ = std::move(candidate);
   ++documentGeneration_;
   path_ = std::move(path);
+  store_->setLocation(path_);
+  stage_->setLocation(path_);
   selected_.clear();
   selectedIds_.clear();
   activeSceneId_.clear();
   activeSceneId_ = QString::fromStdString(resolveActiveSceneId(document_->typed()));
   dirty_ = false;
+  staleBase_ = false;
   undoDepth_ = 0;
   redoDepth_ = 0;
   savedPlaySnapshot_.reset();
@@ -1970,108 +1965,364 @@ void EditorController::openDocument(Json doc, QString path) {
   openDocumentTyped(validateDocumentTyped(doc), std::move(path));
 }
 
-Json EditorController::read(const QString &path) {
-  QFile file(path);
-  if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024) {
-    throw Error("file_error", "Cannot read bounded game document");
+namespace {
+// Keeps the editor's diagnostic codes for store failures.
+Error storeFailure(const nodetool::Error &error) {
+  switch (error.code) {
+  case nodetool::Errc::Conflict:
+    return Error("conflict", error.message);
+  case nodetool::Errc::Invalid:
+    return Error("validation_error", error.message);
+  default:
+    return Error("file_error", error.message);
   }
-  return Json::parse(file.readAll().toStdString());
+}
+} // namespace
+
+void EditorController::useStorage(std::unique_ptr<GameStore> store,
+                                  std::unique_ptr<GameAssetStage> stage) {
+  if (store) {
+    store_ = std::move(store);
+    connectStore();
+  }
+  if (stage) {
+    stage_ = std::move(stage);
+  }
+  emit storageChanged();
 }
 
-void EditorController::write(const QString &path, const Json &value) {
-  QSaveFile file(path);
-  if (!file.open(QIODevice::WriteOnly)) {
-    throw Error("file_error", "Cannot write game document");
+QString EditorController::readOnlyNotice() const { return store_ ? store_->readOnlyReason() : QString(); }
+
+void EditorController::connectStore() {
+  connect(store_.get(), &GameStore::changed, this, &EditorController::onStoreChanged);
+  connect(store_.get(), &GameStore::removed, this, &EditorController::onStoreRemoved);
+}
+
+void EditorController::onStoreChanged(const QString &location, bool external) {
+  // A save in flight reports a conflict itself.
+  if (!external || location != path_ || saving_ || !document_) {
+    return;
   }
-  const auto bytes = QByteArray::fromStdString(value.dump(2));
-  if (file.write(bytes) != bytes.size() || !file.commit()) {
-    throw Error("file_error", "Atomic document save failed");
+  if (!dirty_) {
+    openDocumentFromStore(path_, false, {}, editGeneration_);
+    return;
   }
+  fail(Error("conflict", "The game changed in another editor. Saving now reports a conflict. "
+                         "Reload to see the other edit."));
+  emit diagnosticChanged();
+}
+
+void EditorController::onStoreRemoved(const QString &location) {
+  if (location != path_) {
+    return;
+  }
+  fail(Error("conflict", "The game was deleted. Saving is blocked."));
+  emit diagnosticChanged();
 }
 
 bool EditorController::open(const QString &path, bool recover) {
+  if (path.isEmpty()) {
+    return fail(Error("file_error", "Choose a game document to open"));
+  }
+  open(path, recover, {});
+  return true;
+}
+
+void EditorController::open(const QString &path, bool recover, std::function<void(bool)> done) {
+  openDocumentFromStore(path, recover, std::move(done), std::nullopt);
+}
+
+void EditorController::openDocumentFromStore(const QString &path, bool recover, std::function<void(bool)> done,
+                                             std::optional<quint64> editGuard) {
+  const auto request = ++openRequest_;
+  QPointer<EditorController> self(this);
+  store_->load(path, recover,
+               [self, request, editGuard, done = std::move(done)](nodetool::Result<GameStoreLoad> result) {
+                 if (!self) {
+                   return;
+                 }
+                 bool ok = false;
+                 if (request != self->openRequest_) {
+                   // A newer open replaced this one. Keep the store on the shown document.
+                   self->store_->setLocation(self->path_);
+                 } else if (result && editGuard && *editGuard != self->editGeneration_) {
+                   // The user edited while the reload ran. Keep the edit, block a silent overwrite.
+                   self->staleBase_ = true;
+                   self->fail(Error("conflict", "The game changed in another editor. Saving now reports a "
+                                                "conflict. Reload to see the other edit."));
+                   emit self->diagnosticChanged();
+                 } else if (!result) {
+                   self->fail(storeFailure(result.error()));
+                 } else {
+                   try {
+                     auto &loaded = result.value();
+                     self->openDocumentTyped(std::move(loaded.document), loaded.location);
+                     self->dirty_ = loaded.recovered;
+                     self->savedBase_ = std::move(loaded.base);
+                     if (loaded.draftConflict) {
+                       std::string message = "A draft of this game was written against an older "
+                                             "revision. It was not recovered.";
+                       if (!loaded.conflictDraft.isEmpty()) {
+                         message += " It was kept at " + loaded.conflictDraft.toStdString() +
+                                    ". Export it with the exportConflictDraft command.";
+                       }
+                       self->fail(Error("conflict", message));
+                       emit self->diagnosticChanged();
+                     }
+                     emit self->saveStateChanged();
+                     emit self->changed();
+                     ok = true;
+                   } catch (const std::exception &e) {
+                     self->store_->setLocation(self->path_);
+                     self->fail(e);
+                   }
+                 }
+                 emit self->openFinished(ok);
+                 if (done) {
+                   done(ok);
+                 }
+               });
+}
+
+bool EditorController::canStartSave(const QString &requested) {
   try {
-    auto authored = validateDocumentTyped(read(path));
-    const auto durable = authored;
-    const auto draftPath = path + ".draft.json";
-    bool recovered = false;
-    if (recover && QFile::exists(draftPath)) {
-      auto pending = validateDocumentTyped(read(draftPath));
-      if (documentIdOf(pending) == documentIdOf(authored) &&
-          documentRevisionOf(pending) >= documentRevisionOf(authored)) {
-        authored = std::move(pending);
-        recovered = true;
-      }
+    (void)typedDocument();
+    // A save that waits for a running one uses the path that save sets.
+    if (requested.isEmpty() && path_.isEmpty() && !saving_) {
+      throw Error("file_error", "Choose a save path");
     }
-    openDocumentTyped(std::move(authored), QFileInfo(path).absoluteFilePath());
-    dirty_ = recovered;
-    savedBase_ = durable;
-    emit saveStateChanged();
-    emit changed();
-    return true;
   } catch (const std::exception &e) {
     return fail(e);
   }
+  return true;
 }
 
 bool EditorController::save(const QString &requested) {
-  try {
-    const auto &current = typedDocument();
-    auto target = requested.isEmpty() ? path_ : QFileInfo(requested).absoluteFilePath();
-    if (target.isEmpty()) {
-      throw Error("file_error", "Choose a save path");
+  if (!canStartSave(requested)) {
+    return false;
+  }
+  save(requested, {});
+  return true;
+}
+
+void EditorController::save(const QString &requested, std::function<void(bool)> done) {
+  std::vector<std::function<void(bool)>> waiting;
+  if (done) {
+    waiting.push_back(std::move(done));
+  }
+  if (saving_) {
+    // The first save must land before the next one compares against its base.
+    if (!queuedSave_) {
+      queuedSave_.emplace();
     }
-    if (target == path_ && QFile::exists(target)) {
-      bool changedExternally = !savedBase_.has_value();
-      if (!changedExternally) {
-        try {
-          changedExternally = validateDocumentTyped(read(target)) != *savedBase_;
-        } catch (const Error &err) {
-          if (err.code == "file_error") {
-            throw;
-          }
-          changedExternally = true;
-        } catch (...) {
-          changedExternally = true;
-        }
-      }
-      if (changedExternally) {
-        throw Error("conflict", "Saved document changed externally. Reopen before saving.");
-      }
+    queuedSave_->path = requested;
+    for (auto &callback : waiting) {
+      queuedSave_->done.push_back(std::move(callback));
     }
-    write(target, schema::toJson(current));
-    savedBase_ = current;
-    path_ = target;
-    dirty_ = false;
-    QFile::remove(path_ + ".draft.json");
+    return;
+  }
+  startSave(requested, std::move(waiting));
+}
+
+void EditorController::startSave(const QString &requested,
+                                 std::vector<std::function<void(bool)>> done) {
+  const auto target = requested.isEmpty() ? path_ : QFileInfo(requested).absoluteFilePath();
+  if (!document_ || target.isEmpty()) {
+    fail(document_ ? Error("file_error", "Choose a save path")
+                   : Error("unavailable", "Open a game first"));
+    QPointer<EditorController> self(this);
+    QTimer::singleShot(0, this, [self, done = std::move(done)] {
+      if (!self) {
+        return;
+      }
+      emit self->saveFinished(false);
+      for (const auto &callback : done) {
+        callback(false);
+      }
+    });
+    return;
+  }
+  if (staleBase_ && target == path_) {
+    fail(Error("conflict", "The game changed on the server. Reload before saving."));
+    QPointer<EditorController> self(this);
+    QTimer::singleShot(0, this, [self, done = std::move(done)] {
+      if (!self) {
+        return;
+      }
+      emit self->saveFinished(false);
+      for (const auto &callback : done) {
+        callback(false);
+      }
+    });
+    return;
+  }
+  saving_ = true;
+  emit saveStateChanged();
+  const auto generation = documentGeneration_;
+  const schema::NativeGameDocument current = document_->typed();
+  QPointer<EditorController> self(this);
+  auto finished = [self, generation, current,
+                   done = std::move(done)](nodetool::Result<GameStoreSaved> result) mutable {
+    if (self) {
+      self->finishSave(result, generation, current, std::move(done));
+    }
+  };
+  if (target == path_) {
+    store_->save(current, savedBase_, std::move(finished));
+  } else {
+    store_->saveAs(target, current, std::move(finished));
+  }
+}
+
+void EditorController::finishSave(const nodetool::Result<GameStoreSaved> &result,
+                                  quint64 generation, const schema::NativeGameDocument &saved,
+                                  std::vector<std::function<void(bool)>> done) {
+  saving_ = false;
+  const bool ok = bool(result);
+  if (generation != documentGeneration_) {
+    // The editor shows another document now. Report a failure, change nothing else.
+    if (!ok) {
+      diagnostic_ = QStringLiteral("Saving the previous document failed: ") +
+                    QString::fromStdString(result.error().message);
+      emit diagnosticChanged();
+    }
+  } else if (ok) {
+    savedBase_ = saved;
+    path_ = result.value().location;
+    stage_->setLocation(path_);
+    // A Save As to another directory cancels a running load. Load against
+    // the new root.
+    prepareAssets();
+    // Edits made while the save ran stay unsaved.
+    dirty_ = document_ && document_->typed() != saved;
     diagnostic_.clear();
     syncModels();
-    emit saveStateChanged();
     emit diagnosticChanged();
     emit changed();
-    return true;
-  } catch (const std::exception &e) {
-    return fail(e);
+  } else {
+    fail(storeFailure(result.error()));
+    emit diagnosticChanged();
+  }
+  emit saveStateChanged();
+  emit saveFinished(ok);
+  for (const auto &callback : done) {
+    callback(ok);
+  }
+  if (queuedSave_ && !saving_) {
+    auto next = std::move(*queuedSave_);
+    queuedSave_.reset();
+    startSave(next.path, std::move(next.done));
+  }
+  if (closeWhenIdle_ && !saving_) {
+    closeWhenIdle_ = false;
+    emit idleForClose();
   }
 }
 
 void EditorController::draft() {
-  if (!path_.isEmpty() && document_) {
-    try {
-      write(path_ + ".draft.json", schema::toJson(document_->typed()));
-    } catch (const std::exception &e) {
-      diagnostic_ = QStringLiteral("Edit accepted, but draft recovery could not be written: ") +
-                    QString::fromUtf8(e.what());
-    }
+  if (path_.isEmpty() || !document_) {
+    return;
   }
+  QPointer<EditorController> self(this);
+  store_->writeDraft(document_->typed(), [self](nodetool::Result<void> result) {
+    if (!self || result || result.error().code == nodetool::Errc::Cancelled) {
+      return;
+    }
+    self->diagnostic_ = QStringLiteral("Edit accepted, but draft recovery could not be written: ") +
+                        QString::fromStdString(result.error().message);
+    emit self->diagnosticChanged();
+  });
 }
 
 bool EditorController::discardDraft() {
   if (path_.isEmpty()) {
     return false;
   }
-  QFile::remove(path_ + ".draft.json");
-  return open(path_, false);
+  discardDraft({});
+  return true;
+}
+
+bool EditorController::saveThenClose() {
+  if (!canStartSave(QString{})) {
+    return false;
+  }
+  // The callback belongs to this save, also when it waits behind another.
+  QPointer<EditorController> self(this);
+  save(QString{}, [self](bool ok) {
+    if (self) {
+      emit self->closeReady(ok);
+    }
+  });
+  return true;
+}
+
+bool EditorController::discardThenClose() {
+  QPointer<EditorController> self(this);
+  if (path_.isEmpty()) {
+    // No stored document and no draft: nothing to discard.
+    QTimer::singleShot(0, this, [self] {
+      if (self) {
+        emit self->closeReady(true);
+      }
+    });
+    return true;
+  }
+  discardDraft([self](bool ok) {
+    if (self) {
+      emit self->closeReady(ok);
+    }
+  });
+  return true;
+}
+
+void EditorController::requestCloseWhenIdle() {
+  if (!saving_ && !queuedSave_) {
+    emit idleForClose();
+    return;
+  }
+  closeWhenIdle_ = true;
+}
+
+void EditorController::discardDraft(std::function<void(bool)> done) {
+  QPointer<EditorController> self(this);
+  store_->discardDraft([self, done = std::move(done)](nodetool::Result<void> result) mutable {
+    if (!self) {
+      return;
+    }
+    if (!result || self->path_.isEmpty()) {
+      if (!result) {
+        self->fail(storeFailure(result.error()));
+      }
+      // Listeners that wait for the reopen learn that none follows.
+      emit self->openFinished(false);
+      if (done) {
+        done(false);
+      }
+      return;
+    }
+    self->open(self->path_, false, std::move(done));
+  });
+}
+
+bool EditorController::exportConflictDraft(const QString &path) {
+  exportConflictDraft(path, {});
+  return true;
+}
+
+void EditorController::exportConflictDraft(const QString &path, std::function<void(bool)> done) {
+  QPointer<EditorController> self(this);
+  store_->exportConflictDraft(path, [self, done = std::move(done)](nodetool::Result<void> result) {
+    if (!self) {
+      return;
+    }
+    if (!result) {
+      self->fail(storeFailure(result.error()));
+      emit self->diagnosticChanged();
+    }
+    if (done) {
+      done(bool(result));
+    }
+  });
 }
 
 void EditorController::selectScene(const QString &sceneId) {
@@ -3161,6 +3412,7 @@ void EditorController::commit(const Json &operations, std::uint64_t expected) {
     undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     redoDepth_ = 0;
     dirty_ = true;
+    ++editGeneration_;
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
@@ -3235,6 +3487,7 @@ void EditorController::commitTyped(const TypedOperations &operations, std::uint6
     undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     redoDepth_ = 0;
     dirty_ = true;
+    ++editGeneration_;
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
@@ -3723,6 +3976,7 @@ bool EditorController::undo() {
     }
     redoDepth_ = std::min<std::size_t>(redoDepth_ + 1, 64);
     dirty_ = true;
+    ++editGeneration_;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
@@ -3784,6 +4038,7 @@ bool EditorController::redo() {
     }
     undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     dirty_ = true;
+    ++editGeneration_;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
@@ -3954,7 +4209,7 @@ bool EditorController::start() {
       pendingRuntimeLogs_.clear();
     }
     diagnostic_ = "Play saves use temporary memory and are cleared when play restarts.";
-    commandRegistry_.setPlaying(true);
+    setGameCommandContexts(commandRegistry_, is2D(), true);
     publish();
     resume();
     syncViewportOverlay();
@@ -3975,7 +4230,7 @@ void EditorController::stop() {
   if (viewport_) {
     viewport_->setInputEnabled(false);
   }
-  commandRegistry_.setPlaying(false);
+  setGameCommandContexts(commandRegistry_, is2D(), false);
   publish();
   syncViewportOverlay();
   animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
@@ -4018,7 +4273,7 @@ bool EditorController::step() {
     return true;
   } catch (const std::exception &e) {
     timer_.stop();
-    consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+    appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
                                  QString::fromUtf8(e.what()), activeSceneId_, {}, {},
                                  static_cast<qint64>(currentTick()));
     return fail(e);
@@ -4045,7 +4300,7 @@ void EditorController::pause() {
   if (viewport_) {
     viewport_->setInputEnabled(false);
   }
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   publish();
   syncViewportOverlay();
   animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
@@ -4061,7 +4316,7 @@ bool EditorController::resumePlay() {
     return fail(Error("script_error", playbackError_));
   }
   resume();
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   publish();
   syncViewportOverlay();
   animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
@@ -4109,7 +4364,7 @@ bool EditorController::loadPlayState() {
     session_->restoreTyped(*savedPlaySnapshot_);
     playbackError_.clear();
     lastLoggedPlaybackError_.clear();
-    commandRegistry_.setPlaying(playing());
+    setGameCommandContexts(commandRegistry_, is2D(), playing());
     diagnostic_ = QStringLiteral("Play state restored to tick %1.")
                       .arg(static_cast<qulonglong>(savedPlaySnapshot_->tick));
     publish();
@@ -4574,24 +4829,7 @@ bool EditorController::externalPlayerAvailable() const {
 }
 
 QString EditorController::resolveExternalPlayerExecutable() const {
-  const QString appDir = QCoreApplication::applicationDirPath();
-  if (appDir.isEmpty()) {
-    return {};
-  }
-  const QDir base(appDir);
-  QStringList candidates;
-#ifdef Q_OS_WIN
-  candidates << base.filePath(QStringLiteral("game-player.exe"))
-             << base.filePath(QStringLiteral("game-player"));
-#elif defined(Q_OS_MACOS)
-  candidates << base.filePath(QStringLiteral("game-player"))
-             << base.filePath(QStringLiteral("game-player.app/Contents/MacOS/game-player"))
-             << base.filePath(QStringLiteral("../../../game-player"))
-             << base.filePath(
-                    QStringLiteral("../../../game-player.app/Contents/MacOS/game-player"));
-#else
-  candidates << base.filePath(QStringLiteral("game-player"));
-#endif
+  const QStringList candidates = externalPlayerCandidates(QCoreApplication::applicationDirPath());
   for (const auto &candidate : candidates) {
     const QFileInfo info(candidate);
     if (info.exists() && info.isFile() && info.isExecutable()) {
@@ -4606,12 +4844,14 @@ QString EditorController::prepareExternalPlayerDocument() {
   if (!document_) {
     throw Error("unavailable", "Open a game first");
   }
-  const QString dirPath = path_.isEmpty() ? QDir::tempPath() : QFileInfo(path_).absolutePath();
-  const QString shortId = QUuid::createUuid().toString(QUuid::Id128).left(12);
-  const QString tempPath =
-      QDir(dirPath).filePath(QStringLiteral(".nodetool-play-%1.json").arg(shortId));
-  write(tempPath, document());
-  return tempPath;
+  // The child resolves asset paths against the document's directory: the
+  // pinned generation's directory in host mode. It may not exist yet when no
+  // asset was staged.
+  auto written = writeExternalPlayerDocument(stage_->pinnedRoot(), QByteArray::fromStdString(document().dump(2)));
+  if (!written) {
+    throw Error("file_error", written.error().message);
+  }
+  return written.value();
 }
 
 void EditorController::cleanupExternalPlayers() {
@@ -4630,9 +4870,41 @@ void EditorController::cleanupExternalPlayers() {
       run.process->deleteLater();
     }
     if (!run.tempDocumentPath.isEmpty()) {
-      QFile::remove(run.tempDocumentPath);
+      removeFile(run.tempDocumentPath);
     }
   }
+}
+
+QProcessEnvironment EditorController::externalPlayerEnvironment(const QProcessEnvironment &parent) {
+  // The names of nodetool::app's defaultKnownSecretNames, the server token,
+  // and the key of the local secret store.
+  static const QStringList kSecretNames = {
+      QStringLiteral("NODETOOL_TOKEN"),      QStringLiteral("SECRETS_MASTER_KEY"),
+      QStringLiteral("OPENAI_API_KEY"),      QStringLiteral("ANTHROPIC_API_KEY"),
+      QStringLiteral("GEMINI_API_KEY"),      QStringLiteral("FAL_KEY"),
+      QStringLiteral("REPLICATE_API_TOKEN"), QStringLiteral("ELEVENLABS_API_KEY"),
+      QStringLiteral("HF_TOKEN"),            QStringLiteral("OPENROUTER_API_KEY"),
+      QStringLiteral("GROQ_API_KEY"),        QStringLiteral("DEEPSEEK_API_KEY"),
+      QStringLiteral("MISTRAL_API_KEY"),     QStringLiteral("XAI_API_KEY"),
+      QStringLiteral("KIE_API_KEY"),         QStringLiteral("HIGGSFIELD_API_KEY_ID"),
+      QStringLiteral("HIGGSFIELD_API_KEY_SECRET"), QStringLiteral("RUNPOD_API_KEY"),
+      QStringLiteral("CLAUDE_CODE_OAUTH_TOKEN"),
+  };
+  static const QStringList kSecretSuffixes = {
+      QStringLiteral("_API_KEY"), QStringLiteral("_API_TOKEN"), QStringLiteral("_SECRET"),
+      QStringLiteral("_KEY_ID"),  QStringLiteral("_KEY_SECRET"),
+  };
+  QProcessEnvironment child = parent;
+  for (const auto &name : parent.keys()) {
+    const QString upper = name.toUpper();
+    const bool secret = kSecretNames.contains(upper) ||
+                        std::any_of(kSecretSuffixes.begin(), kSecretSuffixes.end(),
+                                    [&upper](const QString &suffix) { return upper.endsWith(suffix); });
+    if (secret) {
+      child.remove(name);
+    }
+  }
+  return child;
 }
 
 bool EditorController::launchExternalPlayer() {
@@ -4651,11 +4923,10 @@ bool EditorController::launchExternalPlayer() {
     auto *process = new QProcess(this);
     process->setProgram(executable);
     process->setArguments({tempDocPath});
+    process->setProcessEnvironment(externalPlayerEnvironment(QProcessEnvironment::systemEnvironment()));
 
     auto cleanupRun = [this, procPtr = QPointer<QProcess>(process), tempDocPath]() {
-      if (!tempDocPath.isEmpty()) {
-        QFile::remove(tempDocPath);
-      }
+      removeFile(tempDocPath);
       std::erase_if(externalPlayers_,
                     [procPtr](const ExternalPlayerRun &run) { return run.process == procPtr; });
       if (procPtr) {
@@ -4675,7 +4946,7 @@ bool EditorController::launchExternalPlayer() {
                         : QStringLiteral("External player exited (%1): %2")
                               .arg(exitCode)
                               .arg(errOutput.left(240));
-                consoleLogModel_.appendEntry(QStringLiteral("warning"), QStringLiteral("runtime"),
+                appendConsoleEntry(consoleLogModel_, QStringLiteral("warning"), QStringLiteral("runtime"),
                                              msg, activeSceneId_, {}, {},
                                              static_cast<qint64>(currentTick()));
               }
@@ -4687,7 +4958,7 @@ bool EditorController::launchExternalPlayer() {
                 const QString msg =
                     QStringLiteral("External player failed: %1").arg(process->errorString());
                 diagnostic_ = msg;
-                consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+                appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
                                              msg, activeSceneId_, {}, {},
                                              static_cast<qint64>(currentTick()));
                 emit diagnosticChanged();
@@ -4698,6 +4969,7 @@ bool EditorController::launchExternalPlayer() {
     externalPlayers_.push_back(ExternalPlayerRun{
         .process = process,
         .tempDocumentPath = tempDocPath,
+        .assetPin = stage_->pin(),
     });
 
     process->start();
@@ -4706,13 +4978,13 @@ bool EditorController::launchExternalPlayer() {
       cleanupRun();
       throw Error("runtime", ("Failed to launch external player: " + err.toStdString()));
     }
-    consoleLogModel_.appendEntry(
+    appendConsoleEntry(consoleLogModel_, 
         QStringLiteral("info"), QStringLiteral("runtime"),
         QStringLiteral("Launched external player (%1)").arg(QFileInfo(executable).fileName()),
         activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
     return true;
   } catch (const std::exception &e) {
-    consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+    appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
                                  QString::fromUtf8(e.what()), activeSceneId_, {}, {},
                                  static_cast<qint64>(currentTick()));
     return fail(e);
@@ -4777,11 +5049,15 @@ void EditorController::attachViewport(GameViewport *viewport) {
   syncViewportOverlay();
 }
 
+int EditorController::loadedFontCount() const {
+  return fonts_ ? static_cast<int>(fonts_->families.size()) : 0;
+}
+
 void EditorController::prepareAssets() {
   if (!document_) {
     return;
   }
-  const auto key = computeAssetKey(path_, document_->typed());
+  const auto key = computeAssetKey(stage_->root(), document_->typed());
   if (key == assetKey_) {
     return;
   }
@@ -4792,92 +5068,106 @@ void EditorController::prepareAssets() {
     viewport_->setImages(images_);
     viewport_->setFonts(fonts_);
   }
-  if (assetCancel_) {
-    assetCancel_->store(true);
-  }
-  if (!assetLoad_.valid()) {
-    launchAssets();
-  }
+  launchAssets();
 }
+
+namespace {
+
+// Lane worker only. Decodes the assets of `doc` under `root`. A failure keeps
+// what loaded before it and reports the error.
+EditorController::AssetResult loadAssets(const schema::NativeGameDocument &doc,
+                                         const std::vector<AssetManifestEntry> &manifest,
+                                         const QString &root, const std::stop_token &stop) {
+  auto models = std::make_shared<RenderModels>();
+  auto images = std::make_shared<RenderImages>();
+  std::shared_ptr<const RenderFonts> fonts = std::make_shared<RenderFonts>();
+  HudFontBytes fontBytes;
+  QString error;
+  const auto cancelled = [stop] { return stop.stop_requested(); };
+  try {
+    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+      if (!doc3d->assets.empty()) {
+        PreparedAssets prepared(root.toStdString(), manifest);
+        *images = prepareImagesTyped(prepared, doc3d->assets);
+        for (const auto &asset : doc3d->assets) {
+          if (asset.kind == schema::NativeGameAssetKind::Model) {
+            (*models)[asset.id] = prepared.model(asset.id, cancelled);
+          }
+        }
+        // Fonts get their own byte budget, as they did before the stage.
+        // QFontDatabase is GUI-thread only, so applyAssets registers them.
+        PreparedAssets fontAssets(root.toStdString(), manifest);
+        fontBytes = readHudFonts3DTyped(fontAssets, doc3d->assets);
+      }
+    } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+      if (!doc2d->assets.empty()) {
+        PreparedAssets prepared(root.toStdString(), manifest);
+        *images = prepareImagesTyped(prepared, doc2d->assets);
+      }
+    }
+  } catch (const std::exception &e) {
+    error = QString::fromUtf8(e.what());
+  }
+  return {std::move(models), std::move(images), std::move(fonts), std::move(error),
+          std::move(fontBytes)};
+}
+
+} // namespace
 
 void EditorController::launchAssets() {
   if (!document_) {
     return;
   }
-  const auto doc = document_->typed();
-  const auto path = path_;
-  const auto key = assetKey_;
-  assetCancel_ = std::make_shared<std::atomic<bool>>(false);
-  auto cancelled = assetCancel_;
-  assetLoad_ = std::async(std::launch::async, [doc, path, key, cancelled] {
-    auto models = std::make_shared<RenderModels>();
-    auto images = std::make_shared<RenderImages>();
-    QString error;
+  auto manifest = assetManifestOf(document_->typed());
+  QPointer<EditorController> self(this);
+  stage_->load<AssetResult>(
+      manifest,
+      [doc = document_->typed(), manifest](const StagedAssets &staged,
+                                           std::stop_token stop) -> nodetool::Result<AssetResult> {
+        auto loaded = loadAssets(doc, manifest, staged.root, stop);
+        if (stop.stop_requested()) {
+          return nodetool::Error{nodetool::Errc::Cancelled, "asset load cancelled", {}};
+        }
+        return loaded;
+      },
+      [self](nodetool::Result<AssetResult> result) {
+        if (!self) {
+          return;
+        }
+        if (!result) {
+          self->applyAssets(
+              AssetResult{std::make_shared<RenderModels>(), std::make_shared<RenderImages>(),
+                          std::make_shared<RenderFonts>(),
+                          QString::fromStdString(result.error().message)});
+          return;
+        }
+        self->applyAssets(std::move(result.value()));
+      });
+}
+
+void EditorController::applyAssets(AssetResult loaded) {
+  models_ = std::move(loaded.models);
+  images_ = std::move(loaded.images);
+  fonts_ = std::move(loaded.fonts);
+  if (!loaded.fontBytes.fonts.empty()) {
     try {
-      const auto buildManifest = [](const auto &assetsList) {
-        std::vector<AssetManifestEntry> entries;
-        entries.reserve(assetsList.size());
-        for (const auto &asset : assetsList) {
-          AssetManifestEntry entry;
-          entry.id = asset.id;
-          entry.kind = std::string(schema::toJsonString(asset.kind));
-          entry.path = asset.path;
-          entry.digest = asset.digest;
-          entry.size = static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
-          entry.dependencies = asset.dependencies;
-          if (asset.importSettings.has_value()) {
-            AssetImportSettings settings;
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxVertices) &&
-                asset.importSettings->maxVertices >= 0) {
-              settings.maxVertices = static_cast<std::size_t>(asset.importSettings->maxVertices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxIndices) &&
-                asset.importSettings->maxIndices >= 0) {
-              settings.maxIndices = static_cast<std::size_t>(asset.importSettings->maxIndices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
-                asset.importSettings->maxNodes >= 0) {
-              settings.maxNodes = static_cast<std::size_t>(asset.importSettings->maxNodes);
-            }
-            entry.importSettings = settings;
-          }
-          entries.push_back(std::move(entry));
-        }
-        return entries;
-      };
-      if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
-        if (!doc3d->assets.empty()) {
-          if (path.isEmpty()) {
-            throw Error("asset_error", "Save the document before loading workspace assets");
-          }
-          PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
-                                  buildManifest(doc3d->assets));
-          *images = prepareImagesTyped(prepared, doc3d->assets);
-          for (const auto &asset : doc3d->assets) {
-            if (asset.kind == schema::NativeGameAssetKind::Model) {
-              (*models)[asset.id] =
-                  prepared.model(asset.id, [cancelled] { return cancelled->load(); });
-            }
-          }
-        }
-      } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
-        if (!doc2d->assets.empty()) {
-          if (path.isEmpty()) {
-            throw Error("asset_error", "Save the document before loading workspace assets");
-          }
-          PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
-                                  buildManifest(doc2d->assets));
-          *images = prepareImagesTyped(prepared, doc2d->assets);
-        }
-      }
+      fonts_ = buildHudFonts3D(loaded.fontBytes);
     } catch (const std::exception &e) {
-      error = QString::fromUtf8(e.what());
+      if (loaded.error.isEmpty()) {
+        loaded.error = QString::fromUtf8(e.what());
+      }
     }
-    return AssetResult{key, models, images, error};
-  });
+  }
+  if (!loaded.error.isEmpty()) {
+    diagnostic_ = loaded.error;
+    emit diagnosticChanged();
+  }
+  if (viewport_) {
+    viewport_->setModels(models_);
+    viewport_->setImages(images_);
+    viewport_->setFonts(fonts_);
+  }
+  emit changed();
 }
 
 schema::NativeFrame
@@ -5120,7 +5410,7 @@ bool EditorController::listen(const QString &name) {
 }
 
 std::span<const std::string_view> EditorController::supportedRpcOperations() noexcept {
-  static constexpr std::array<std::string_view, 14> kOperations = {
+  static constexpr std::array<std::string_view, 15> kOperations = {
       "hello",
       "inspect",
       "select",
@@ -5132,11 +5422,47 @@ std::span<const std::string_view> EditorController::supportedRpcOperations() noe
       "undo",
       "redo",
       "save",
+      "exportConflictDraft",
       "start",
       "step",
       "stop",
   };
   return kOperations;
+}
+
+void EditorController::dispatch(const Json &request, RpcDone done) {
+  QPointer<EditorController> self(this);
+  auto shared = std::make_shared<RpcDone>(std::move(done));
+  std::function<void(bool)> saved = [self, shared](bool ok) {
+    if (!self) {
+      return;
+    }
+    if (ok) {
+      const Json result{{"document", self->document()},
+                        {"revision", self->revision()},
+                        {"playing", self->playing()}};
+      (*shared)(&result, nullptr);
+    } else {
+      const Error error("file_error", self->diagnostic_.toStdString());
+      (*shared)(nullptr, &error);
+    }
+  };
+  rpcSaveDone_ = &saved;
+  try {
+    const Json result = dispatch(request);
+    const bool deferred = rpcSaveDone_ == nullptr;
+    rpcSaveDone_ = nullptr;
+    if (!deferred) {
+      (*shared)(&result, nullptr);
+    }
+  } catch (const Error &error) {
+    rpcSaveDone_ = nullptr;
+    (*shared)(nullptr, &error);
+  } catch (const std::exception &e) {
+    rpcSaveDone_ = nullptr;
+    const Error error("validation_error", e.what());
+    (*shared)(nullptr, &error);
+  }
 }
 
 Json EditorController::dispatch(const Json &request) {
@@ -5283,10 +5609,25 @@ Json EditorController::dispatch(const Json &request) {
     if (request.contains("expectedRevision") && !request.at("expectedRevision").is_null()) {
       ensureExpectedRevision(request, revision());
     }
-    const auto targetPath = optionalStringField(request, "path");
-    if (!save(targetPath.value_or(QString{}))) {
-      throw Error("file_error", diagnostic_.toStdString());
+    if (!rpcSaveDone_) {
+      throw Error("unavailable", "save answers on completion, call dispatch with a completion");
     }
+    const auto targetPath = optionalStringField(request, "path");
+    if (targetPath.value_or(QString{}).isEmpty() && path_.isEmpty() && !saving_) {
+      throw Error("file_error", "Choose a save path");
+    }
+    save(targetPath.value_or(QString{}), std::move(*rpcSaveDone_));
+    rpcSaveDone_ = nullptr;
+  } else if (op == "exportConflictDraft") {
+    if (!rpcSaveDone_) {
+      throw Error("unavailable", "exportConflictDraft answers on completion, call dispatch with a completion");
+    }
+    const auto targetPath = optionalStringField(request, "path");
+    if (targetPath.value_or(QString{}).isEmpty()) {
+      throw Error("validation_error", "path must be a non-empty string");
+    }
+    exportConflictDraft(*targetPath, std::move(*rpcSaveDone_));
+    rpcSaveDone_ = nullptr;
   } else if (op == "start") {
     if (!start()) {
       throw Error("script_error", diagnostic_.toStdString());
@@ -5931,6 +6272,13 @@ bool EditorController::moveBehaviorScript(const QString &entityId, int fromIndex
   }
 }
 
+void EditorController::jumpToConsoleTarget(const QString &targetId) {
+  const ConsoleTarget target = ConsoleTarget::decode(targetId);
+  if (!target.entityId.isEmpty()) {
+    jumpToEntity(target.sceneId, target.entityId);
+  }
+}
+
 void EditorController::jumpToEntity(const QString &sceneId, const QString &entityId) {
   if (!sceneId.isEmpty() && sceneId != activeSceneId_) {
     selectScene(sceneId);
@@ -6523,8 +6871,11 @@ bool EditorController::runScriptDiagnostic(int seconds) {
   emit scriptDiagnosticChanged();
   emit changed();
 
-  diagnosticThread_ = std::jthread([this, docCopy, totalTicks, seed, boundedSeconds,
-                                    runId](std::stop_token stop) {
+  // The result crosses back through the Receiver's mutex handoff, which TSan
+  // sees, instead of Qt's event queue lock, which it does not.
+  diagnosticThread_ = std::jthread([self = QPointer<EditorController>(this),
+                                    receiver = diagnosticReceiver_, docCopy, totalTicks, seed,
+                                    boundedSeconds, runId](std::stop_token stop) {
     const auto startTime = std::chrono::steady_clock::now();
     std::uint64_t completedTicks = 0;
     QString errorMsg;
@@ -6546,9 +6897,8 @@ bool EditorController::runScriptDiagnostic(int seconds) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTime)
             .count();
 
-    QMetaObject::invokeMethod(
-        this,
-        [self = QPointer<EditorController>(this), runId, completedTicks, totalTicks, boundedSeconds,
+    receiver->post(
+        [self, runId, completedTicks, totalTicks, boundedSeconds,
          elapsedMs, cancelled, errorMsg = std::move(errorMsg)] {
           if (!self || self->diagnosticRunId_ != runId) {
             return;
@@ -6560,7 +6910,7 @@ bool EditorController::runScriptDiagnostic(int seconds) {
                     .arg(static_cast<qulonglong>(completedTicks))
                     .arg(static_cast<qulonglong>(totalTicks))
                     .arg(elapsedMs, 0, 'f', 1);
-            self->consoleLogModel_.appendEntry(
+            appendConsoleEntry(self->consoleLogModel_, 
                 QStringLiteral("warning"), QStringLiteral("diagnostic"),
                 self->scriptDiagnosticSummary_, {}, {}, {}, static_cast<qint64>(completedTicks));
           } else if (!errorMsg.isEmpty()) {
@@ -6571,7 +6921,7 @@ bool EditorController::runScriptDiagnostic(int seconds) {
                     .arg(static_cast<qulonglong>(totalTicks))
                     .arg(elapsedMs, 0, 'f', 1)
                     .arg(errorMsg);
-            self->consoleLogModel_.appendEntry(
+            appendConsoleEntry(self->consoleLogModel_, 
                 QStringLiteral("error"), QStringLiteral("diagnostic"),
                 self->scriptDiagnosticSummary_, {}, {}, {}, static_cast<qint64>(completedTicks));
           } else {
@@ -6580,14 +6930,13 @@ bool EditorController::runScriptDiagnostic(int seconds) {
                     .arg(static_cast<qulonglong>(completedTicks))
                     .arg(boundedSeconds)
                     .arg(elapsedMs, 0, 'f', 1);
-            self->consoleLogModel_.appendEntry(QStringLiteral("log"), QStringLiteral("diagnostic"),
+            appendConsoleEntry(self->consoleLogModel_, QStringLiteral("log"), QStringLiteral("diagnostic"),
                                                self->scriptDiagnosticSummary_, {}, {}, {},
                                                static_cast<qint64>(completedTicks));
           }
           emit self->scriptDiagnosticChanged();
           emit self->changed();
-        },
-        Qt::QueuedConnection);
+        });
   });
   return true;
 }

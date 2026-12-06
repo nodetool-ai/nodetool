@@ -1,5 +1,5 @@
 #include "ui/CanvasOverlay.h"
-#include "ui/CommandScore.h"
+#include "CommandScore.h"
 #include "EditorWindow.h"
 #include "EntryMenu.h"
 #include "document/ChildPorts.h"
@@ -359,10 +359,10 @@ private:
             QHash<QString, std::vector<Scored>> bySection;
             for (std::size_t i = 0; i < entries_.size(); ++i) {
                 const auto &entry = entries_[i];
-                const double labelScore = command_menu::commandScore(entry.label, trimmed);
+                const double labelScore = commands::commandScore(entry.label, trimmed);
                 QStringList keywords = entry.keywords;
                 keywords.append(entry.section);
-                const double combinedScore = command_menu::commandScore(entry.label, trimmed, keywords);
+                const double combinedScore = commands::commandScore(entry.label, trimmed, keywords);
                 const double score = std::max(labelScore, combinedScore * 0.99);
                 if (score > 0.0) {
                     bySection[entry.section].push_back({i, score});

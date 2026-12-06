@@ -80,7 +80,7 @@ Each part is its own CMake library (D26):
 | `node-editor` | Runs, Files (catalog), Rows, Documents, Secrets, Settings, Media | `documents`, `library`, `settings` | M11, M12, M15, M16 |
 | `model-picker` | Providers, Files (catalog), Secrets | `providers` | M12, M16 |
 | `files` | Files, Rows, Media | `library` | M11, M16 |
-| `game` | Media, Documents | `documents` (`nativeGames`) | M7, S10 |
+| `game` | Media, Documents, Secrets | `documents` (`nativeGames`) | S10 server-side items |
 | `script`, `storyboard` | Documents, Rows | `documents` | Documents via timeline Host, Rows in M11 |
 
 ## Rules

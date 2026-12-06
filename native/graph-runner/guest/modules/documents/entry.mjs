@@ -12,7 +12,7 @@ import { settings } from "@nodetool-ai/document-services/settings-module";
 import { chat } from "@nodetool-ai/document-services/chat-module";
 import { rowsWrite } from "@nodetool-ai/document-services/rows-write-module";
 import * as reads from "@nodetool-ai/document-services/reads";
-import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models/documents";
+import { AmbiguousGameIdError, LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, findNativeGameRow, initWritableDb, isNativeGameRow, readNativeGameSource } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
 import Database from "better-sqlite3";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime/workspace";
@@ -72,12 +72,40 @@ setProjectFolderResolver(async (projectId, userId) => {
   return { ok: true, projectId: project.id, workspace: makeWorkspace(row.path) };
 });
 
+// The folder of a native game's workspace, limited to the granted folders.
+async function nativeGameWorkspace(game) {
+  const row = await WorkspaceRow.find(game.user_id, game.workspace_id);
+  if (!row || row.isVirtual() || !granted(row.path)) return null;
+  return makeWorkspace(row.path);
+}
+
+// A native game loads as its document, the body nativeGames.get answers. An
+// ambiguous 12-character prefix is refused, as documents.save and the
+// nativeGames router refuse it.
+async function findGameRow(userId, id) {
+  try {
+    return await findNativeGameRow(userId, id);
+  } catch (error) {
+    if (error instanceof AmbiguousGameIdError) throw invalid("Native game ID prefix is ambiguous");
+    throw error;
+  }
+}
+
+async function getNativeGame(userId, id) {
+  const row = await findGameRow(userId, id);
+  if (!row || !isNativeGameRow(row)) return null;
+  const workspace = await nativeGameWorkspace(row);
+  if (!workspace) throw Object.assign(new Error("Native game workspace not granted"), { status: 403 });
+  return readNativeGameSource(row, workspace);
+}
+
 const DOCUMENT_READS = {
   workflow: reads.getWorkflow,
   script: reads.getScript,
   storyboard: reads.getStoryboard,
   image_document: reads.getImageDocument,
-  timeline: reads.getTimeline
+  timeline: reads.getTimeline,
+  native_game: getNativeGame
 };
 
 const passthrough = { parse: (value) => value };
@@ -224,6 +252,8 @@ const writeInstance = defineModule({
 // commit and runs phase 3 before the next call (H:7.4).
 const host = {
   answerAtCommit: true,
+  // The Host validated the document before the save (game-editor-migration.md D4).
+  nativeGameWorkspace,
   folderLockOps: createQuickJsFolderLockOps(),
   // The settings module: no cloud profile, no env fallback, no DB secrets or secret cache in the guest.
   cloud: false,

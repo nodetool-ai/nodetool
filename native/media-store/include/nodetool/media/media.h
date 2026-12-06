@@ -79,6 +79,19 @@ struct OpenedFile {
 Result<OpenedFile> openFile(const std::filesystem::path& path, std::stop_token stop = {});
 bool pathInsideRoot(const std::filesystem::path& path, const std::filesystem::path& root);
 std::optional<Error> checkMediaGrant(const MediaGrants& grants, const MediaRef& ref, bool canonicalizeFile = true);
+
+// A native game asset in a server workspace, named by a File ref with the id
+// workspace://<workspaceId>/games/<gameId>/assets/<sha256>[.ext]. Both ids are 32
+// lowercase hex characters. The digest names the content: it is the revision, and the
+// remote store refuses downloaded bytes that do not hash to it. A grant needs a project.
+struct WorkspaceFile {
+    std::string workspaceId;
+    std::string path;
+    std::string digest;
+};
+inline constexpr std::string_view kWorkspaceScheme = "workspace://";
+bool isWorkspaceRef(const MediaRef& ref) noexcept;
+Result<WorkspaceFile> parseWorkspaceRef(const MediaRef& ref);
 } // namespace detail
 
 // One owning thread per lease. Clones and readers independently pin the open descriptor.

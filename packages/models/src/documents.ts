@@ -318,3 +318,15 @@ export { WorkflowVersion } from "./workflow-version.js";
 
 export { Workspace } from "./workspace.js";
 export type { WorkspaceOrigin } from "./workspace.js";
+
+export {
+  AmbiguousGameIdError,
+  commitNativeGameSource,
+  findNativeGameRow,
+  isNativeGameRow,
+  nativeGameSourceDigest,
+  nativeGameSourcePath,
+  readNativeGameSource,
+  writeNativeGameSource
+} from "./native-game-source.js";
+export type { NativeGameRow, NativeGameSourceWorkspace } from "./native-game-source.js";

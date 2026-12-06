@@ -3,10 +3,10 @@
 #include "AddableComponentModel.h"
 #include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
-#include "ConsoleLogModel.h"
+#include "ConsoleTarget.h"
 #include "EditorController.h"
 #include "EntityTreeModel.h"
-#include "GameCommandRegistry.h"
+#include "GameCommands.h"
 #include "InspectorModel.h"
 #include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
@@ -683,7 +683,7 @@ QVariantList GameChatHost::tools() {
 
       makeTool(
           QStringLiteral("ui_game_list_commands"),
-          QStringLiteral("List registered GameCommandRegistry commands available to ui_game_run_command."),
+          QStringLiteral("List registered game editor commands available to ui_game_run_command."),
           {{QStringLiteral("filter"), prop(QStringLiteral("string"))},
            {QStringLiteral("enabled_only"), prop(QStringLiteral("boolean"))}},
           {}),
@@ -697,7 +697,7 @@ QVariantList GameChatHost::tools() {
       makeTool(
           QStringLiteral("ui_game_shortcuts"),
           QStringLiteral(
-              "List, rebind, conflict-check, or reset keyboard shortcuts in GameCommandRegistry."),
+              "List, rebind, conflict-check, or reset keyboard shortcuts in the game command registry."),
           {{QStringLiteral("action"),
             enumProp({QStringLiteral("list"), QStringLiteral("set"), QStringLiteral("reset"),
                       QStringLiteral("reset_all"), QStringLiteral("find_conflict")})},
@@ -1002,23 +1002,25 @@ QVariantMap GameChatHost::serializeConsole(int limit, bool includeValidation) co
   const int cap = std::clamp(limit, 1, kMaxConsoleRead);
   for (int i = 0; i < rows && entries.size() < cap; ++i) {
     const QModelIndex idx = model->index(i, 0);
-    const bool isVal = model->data(idx, ConsoleLogModel::IsValidationRole).toBool();
+    const bool isVal = model->data(idx, logpanel::LogModel::IsValidationRole).toBool();
     if (!includeValidation && isVal) {
       continue;
     }
+    const ConsoleTarget target =
+        ConsoleTarget::decode(model->data(idx, logpanel::LogModel::TargetIdRole).toString());
     entries.append(QVariantMap{
-        {QStringLiteral("entryId"), model->data(idx, ConsoleLogModel::EntryIdRole).toInt()},
-        {QStringLiteral("level"), model->data(idx, ConsoleLogModel::LevelRole).toString()},
-        {QStringLiteral("source"), model->data(idx, ConsoleLogModel::SourceRole).toString()},
-        {QStringLiteral("message"), model->data(idx, ConsoleLogModel::MessageRole).toString()},
-        {QStringLiteral("sceneId"), model->data(idx, ConsoleLogModel::SceneIdRole).toString()},
-        {QStringLiteral("entityId"), model->data(idx, ConsoleLogModel::EntityIdRole).toString()},
+        {QStringLiteral("entryId"), model->data(idx, logpanel::LogModel::EntryIdRole).toInt()},
+        {QStringLiteral("level"), model->data(idx, logpanel::LogModel::LevelRole).toString()},
+        {QStringLiteral("source"), model->data(idx, logpanel::LogModel::SourceRole).toString()},
+        {QStringLiteral("message"), model->data(idx, logpanel::LogModel::MessageRole).toString()},
+        {QStringLiteral("sceneId"), target.sceneId},
+        {QStringLiteral("entityId"), target.entityId},
         {QStringLiteral("entityName"),
-         model->data(idx, ConsoleLogModel::EntityNameRole).toString()},
+         model->data(idx, logpanel::LogModel::TargetNameRole).toString()},
         {QStringLiteral("firstTick"),
-         model->data(idx, ConsoleLogModel::FirstTickRole).toLongLong()},
-        {QStringLiteral("lastTick"), model->data(idx, ConsoleLogModel::LastTickRole).toLongLong()},
-        {QStringLiteral("repeatCount"), model->data(idx, ConsoleLogModel::RepeatCountRole).toInt()},
+         model->data(idx, logpanel::LogModel::FirstSequenceRole).toLongLong()},
+        {QStringLiteral("lastTick"), model->data(idx, logpanel::LogModel::LastSequenceRole).toLongLong()},
+        {QStringLiteral("repeatCount"), model->data(idx, logpanel::LogModel::RepeatCountRole).toInt()},
         {QStringLiteral("isValidation"), isVal},
     });
   }
@@ -1123,34 +1125,57 @@ QVariantMap GameChatHost::serializeLayoutState() const {
 
 QVariantList GameChatHost::serializeCommands(const QString &filter, bool enabledOnly) const {
   auto *reg = controller_.commandRegistry();
+  // Agents get a substring match in table order, so results stay predictable.
+  // The palette keeps its fuzzy ranking.
   const QString prevFilter = reg->filterText();
-  reg->setFilterText(filter);
+  reg->setFilterText({});
+  const QString query = filter.trimmed();
   QVariantList out;
   const int rows = reg->rowCount();
   out.reserve(rows);
   for (int i = 0; i < rows; ++i) {
     const QModelIndex idx = reg->index(i, 0);
-    const bool enabled = reg->data(idx, GameCommandRegistry::EnabledRole).toBool();
+    const bool enabled = reg->data(idx, commands::CommandRegistry::EnabledRole).toBool();
     if (enabledOnly && !enabled) {
       continue;
     }
+    if (!query.isEmpty()) {
+      const bool matches = std::ranges::any_of(
+          std::initializer_list<int>{commands::CommandRegistry::LabelRole,
+                                     commands::CommandRegistry::CategoryRole,
+                                     commands::CommandRegistry::CommandIdRole,
+                                     commands::CommandRegistry::ShortcutRole,
+                                     commands::CommandRegistry::ShortcutDisplayRole},
+          [&](int role) {
+            return reg->data(idx, role).toString().contains(query, Qt::CaseInsensitive);
+          });
+      if (!matches) {
+        continue;
+      }
+    }
     out.append(QVariantMap{
         {QStringLiteral("commandId"),
-         reg->data(idx, GameCommandRegistry::CommandIdRole).toString()},
-        {QStringLiteral("label"), reg->data(idx, GameCommandRegistry::LabelRole).toString()},
-        {QStringLiteral("category"), reg->data(idx, GameCommandRegistry::CategoryRole).toString()},
-        {QStringLiteral("scope"), reg->data(idx, GameCommandRegistry::ScopeRole).toString()},
-        {QStringLiteral("shortcut"), reg->data(idx, GameCommandRegistry::ShortcutRole).toString()},
+         reg->data(idx, commands::CommandRegistry::CommandIdRole).toString()},
+        {QStringLiteral("label"), reg->data(idx, commands::CommandRegistry::LabelRole).toString()},
+        {QStringLiteral("category"), reg->data(idx, commands::CommandRegistry::CategoryRole).toString()},
+        {QStringLiteral("scope"), reg->data(idx, commands::CommandRegistry::ScopeRole).toString()},
+        {QStringLiteral("shortcut"), reg->data(idx, commands::CommandRegistry::ShortcutRole).toString()},
         {QStringLiteral("shortcutDisplay"),
-         reg->data(idx, GameCommandRegistry::ShortcutDisplayRole).toString()},
+         reg->data(idx, commands::CommandRegistry::ShortcutDisplayRole).toString()},
         {QStringLiteral("defaultShortcut"),
-         reg->data(idx, GameCommandRegistry::DefaultShortcutRole).toString()},
+         reg->data(idx, commands::CommandRegistry::DefaultShortcutRole).toString()},
         {QStringLiteral("isCustomized"),
-         reg->data(idx, GameCommandRegistry::IsCustomizedRole).toBool()},
+         reg->data(idx, commands::CommandRegistry::IsCustomizedRole).toBool()},
         {QStringLiteral("whilePlaying"),
-         reg->data(idx, GameCommandRegistry::WhilePlayingRole).toBool()},
-        {QStringLiteral("supports2D"), reg->data(idx, GameCommandRegistry::Supports2DRole).toBool()},
-        {QStringLiteral("supports3D"), reg->data(idx, GameCommandRegistry::Supports3DRole).toBool()},
+         !reg->data(idx, commands::CommandRegistry::WhenNotRole)
+              .toStringList()
+              .contains(QString::fromLatin1(kGameContextPlaying))},
+        {QStringLiteral("supports2D"), !reg->data(idx, commands::CommandRegistry::WhenRole)
+                                            .toStringList()
+                                            .contains(QString::fromLatin1(kGameContext3D))},
+        {QStringLiteral("supports3D"), !reg->data(idx, commands::CommandRegistry::WhenNotRole)
+                                            .toStringList()
+                                            .contains(QString::fromLatin1(kGameContext3D))},
         {QStringLiteral("enabled"), enabled},
     });
   }
@@ -1176,7 +1201,7 @@ QVariantMap GameChatHost::execute(const QString &name, const QVariantMap &args,
     return execGetDocument(args);
   }
   if (name == QStringLiteral("ui_game_document_io")) {
-    return execDocumentIo(args);
+    return execDocumentIo(args, callId);
   }
   if (name == QStringLiteral("ui_game_history")) {
     return execHistory(args);
@@ -1242,7 +1267,7 @@ QVariantMap GameChatHost::execute(const QString &name, const QVariantMap &args,
     return execListCommands(args);
   }
   if (name == QStringLiteral("ui_game_run_command")) {
-    return execRunCommand(args);
+    return execRunCommand(args, callId);
   }
   if (name == QStringLiteral("ui_game_shortcuts")) {
     return execShortcuts(args);
@@ -1396,53 +1421,98 @@ QVariantMap GameChatHost::execGetDocument(const QVariantMap &args) {
   return failure(QStringLiteral("Unknown view '%1'. Expected outline, scene, or full.").arg(view));
 }
 
-QVariantMap GameChatHost::execDocumentIo(const QVariantMap &args) {
+QVariantMap GameChatHost::execDocumentIo(const QVariantMap &args, const QString &callId) {
   const QString action = args.value(QStringLiteral("action")).toString().trimmed();
+  if (action != QStringLiteral("save") && action != QStringLiteral("discard_draft") &&
+      action != QStringLiteral("open")) {
+    return failure(QStringLiteral("Unknown document_io action: %1").arg(action));
+  }
+  // The store completes these later (game-editor-migration D9). The result
+  // arrives through toolCompleted, so a call ID is required.
+  if (callId.isEmpty()) {
+    return failure(QStringLiteral("document_io '%1' needs a call ID to report completion.")
+                       .arg(action));
+  }
+  QPointer<GameChatHost> self(this);
+  const auto complete = [self, callId](const QVariantMap &result) {
+    if (!self) {
+      return;
+    }
+    const QString err = result.value(QStringLiteral("ok")).toBool()
+                            ? QString()
+                            : result.value(QStringLiteral("error")).toString();
+    emit self->toolCompleted(callId, result, err);
+  };
+  const auto failed = [self](const QString &fallback) {
+    const QString diagnostic = self ? self->controller_.diagnostic() : QString();
+    return failure(diagnostic.isEmpty() ? fallback : diagnostic);
+  };
   if (action == QStringLiteral("save")) {
     if (!controller_.hasDocument()) {
       return failure(QStringLiteral("No game document is open to save."));
     }
     const QString targetPath = args.value(QStringLiteral("path")).toString().trimmed();
-    if (!controller_.save(targetPath)) {
-      return failure(controller_.diagnostic().isEmpty()
-                         ? QStringLiteral("Failed to save document.")
-                         : controller_.diagnostic());
+    if (targetPath.isEmpty() && controller_.path().isEmpty()) {
+      return failure(QStringLiteral("Choose a save path"));
     }
-    QVariantMap out = mutationMeta();
-    out.insert(QStringLiteral("ok"), true);
-    out.insert(QStringLiteral("path"), controller_.path());
-    out.insert(QStringLiteral("saveState"), controller_.saveState());
-    return out;
+    controller_.save(targetPath, [self, complete, failed](bool ok) {
+      if (!self) {
+        return;
+      }
+      if (!ok) {
+        complete(failed(QStringLiteral("Failed to save document.")));
+        return;
+      }
+      QVariantMap out = self->mutationMeta();
+      out.insert(QStringLiteral("ok"), true);
+      out.insert(QStringLiteral("path"), self->controller_.path());
+      out.insert(QStringLiteral("saveState"), self->controller_.saveState());
+      complete(out);
+    });
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("deferred"), true}};
   }
   if (action == QStringLiteral("discard_draft")) {
-    const bool discarded = controller_.discardDraft();
-    QVariantMap out = mutationMeta();
-    out.insert(QStringLiteral("ok"), true);
-    out.insert(QStringLiteral("discarded"), discarded);
-    return out;
+    if (controller_.path().isEmpty()) {
+      QVariantMap out = mutationMeta();
+      out.insert(QStringLiteral("ok"), true);
+      out.insert(QStringLiteral("discarded"), false);
+      return out;
+    }
+    controller_.discardDraft([self, complete](bool ok) {
+      if (!self) {
+        return;
+      }
+      QVariantMap out = self->mutationMeta();
+      out.insert(QStringLiteral("ok"), true);
+      out.insert(QStringLiteral("discarded"), ok);
+      complete(out);
+    });
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("deferred"), true}};
   }
-  if (action == QStringLiteral("open")) {
-    const QString path = args.value(QStringLiteral("path")).toString().trimmed();
-    if (path.isEmpty()) {
-      return failure(QStringLiteral("path is required for action='open'."));
+  const QString path = args.value(QStringLiteral("path")).toString().trimmed();
+  if (path.isEmpty()) {
+    return failure(QStringLiteral("path is required for action='open'."));
+  }
+  const bool recover = args.contains(QStringLiteral("recover"))
+                           ? args.value(QStringLiteral("recover")).toBool()
+                           : true;
+  controller_.open(path, recover, [self, complete, failed, path](bool ok) {
+    if (!self) {
+      return;
     }
-    const bool recover = args.contains(QStringLiteral("recover"))
-                             ? args.value(QStringLiteral("recover")).toBool()
-                             : true;
-    if (!controller_.open(path, recover)) {
-      return failure(controller_.diagnostic().isEmpty()
-                         ? QStringLiteral("Failed to open document: %1").arg(path)
-                         : controller_.diagnostic());
+    if (!ok) {
+      complete(failed(QStringLiteral("Failed to open document: %1").arg(path)));
+      return;
     }
-    QVariantMap out = mutationMeta();
+    QVariantMap out = self->mutationMeta();
     out.insert(QStringLiteral("ok"), true);
-    out.insert(QStringLiteral("path"), controller_.path());
-    out.insert(QStringLiteral("title"), controller_.documentTitle());
+    out.insert(QStringLiteral("path"), self->controller_.path());
+    out.insert(QStringLiteral("title"), self->controller_.documentTitle());
     out.insert(QStringLiteral("dimension"),
-               controller_.is2D() ? QStringLiteral("2d") : QStringLiteral("3d"));
-    return out;
-  }
-  return failure(QStringLiteral("Unknown document_io action: %1").arg(action));
+               self->controller_.is2D() ? QStringLiteral("2d") : QStringLiteral("3d"));
+    complete(out);
+  });
+  return {{QStringLiteral("ok"), true}, {QStringLiteral("deferred"), true}};
 }
 
 QVariantMap GameChatHost::execHistory(const QVariantMap &args) {
@@ -3204,9 +3274,12 @@ QVariantMap GameChatHost::execConsole(const QVariantMap &args) {
     const qint64 tick = args.contains(QStringLiteral("tick"))
                             ? args.value(QStringLiteral("tick")).toLongLong()
                             : -1;
-    model->appendEntry(level, source, message, args.value(QStringLiteral("scene_id")).toString(),
-                       args.value(QStringLiteral("entity_id")).toString(),
-                       args.value(QStringLiteral("entity_name")).toString(), tick);
+    const QString entityId = args.value(QStringLiteral("entity_id")).toString();
+    const QString entityName = args.value(QStringLiteral("entity_name")).toString();
+    model->appendEntry(
+        level, source, message,
+        ConsoleTarget::encodeId(args.value(QStringLiteral("scene_id")).toString(), entityId),
+        ConsoleTarget::label(entityId, entityName), tick, entityName);
     QVariantMap out = serializeConsole(20, true);
     out.insert(QStringLiteral("ok"), true);
     return out;
@@ -3421,7 +3494,7 @@ QVariantMap GameChatHost::execListCommands(const QVariantMap &args) {
   };
 }
 
-QVariantMap GameChatHost::execRunCommand(const QVariantMap &args) {
+QVariantMap GameChatHost::execRunCommand(const QVariantMap &args, const QString &callId) {
   const QString commandId = args.value(QStringLiteral("command_id")).toString().trimmed();
   if (commandId.isEmpty()) {
     return failure(QStringLiteral("command_id is required."));
@@ -3436,6 +3509,12 @@ QVariantMap GameChatHost::execRunCommand(const QVariantMap &args) {
   if (!exists) {
     return failure(QStringLiteral("Command is not available in the current editor mode: %1")
                        .arg(commandId));
+  }
+
+  // editor.save answers when the write lands (game-editor-migration D9),
+  // also through the shell's command.
+  if (commandId == QStringLiteral("editor.save")) {
+    return execDocumentIo({{QStringLiteral("action"), QStringLiteral("save")}}, callId);
   }
 
   if (QObject *shell = controller_.shellRoot()) {

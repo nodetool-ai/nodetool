@@ -81,7 +81,12 @@ FetchContent_Declare(sqlite_vec
   URL_HASH SHA256=3acd67cb4aff080c7050926fd3cf8227905fe5b7ee3829d8ee5024ab1283cf61
   EXCLUDE_FROM_ALL)
 
-FetchContent_MakeAvailable(quickjs nlohmann_json sqlite_amalgamation sqlite_vec)
+# A parent project that already declared the JSON library shares its target.
+if(TARGET nlohmann_json::nlohmann_json)
+  FetchContent_MakeAvailable(quickjs sqlite_amalgamation sqlite_vec)
+else()
+  FetchContent_MakeAvailable(quickjs nlohmann_json sqlite_amalgamation sqlite_vec)
+endif()
 # QuickJS-ng casts js_realloc to DynBufReallocFunc*. The cast is safe on every
 # supported ABI, but Clang's -fsanitize=function aborts on the call. The check
 # stays on for the project's own code.

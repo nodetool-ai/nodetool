@@ -1,0 +1,13 @@
+# fontconfig keeps its configuration and font set for the process lifetime
+# and frees them only in FcFini, which Qt never calls. The pattern matches
+# frames inside fontconfig only, so editor allocations stay checked.
+leak:libfontconfig.so
+# Qt keeps process-lifetime singletons that it does not free at exit. Each
+# pattern names the function that creates one singleton, so an editor leak
+# under ordinary Qt frames (slot dispatch, event delivery) stays reported.
+# The font database.
+leak:QFontDatabasePrivate::instance
+# The QPA platform plugin.
+leak:QGuiApplicationPrivate::createPlatformIntegration
+# The QML type registry.
+leak:QQmlPrivate::qmlregister

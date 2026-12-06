@@ -18,6 +18,11 @@ Rectangle {
     }
     property bool selected: false
     property bool externalDrag: false
+    // A host without a pictureless-name convention shows the name at rest too.
+    property bool captionAtRest: false
+    // A host with no asset drop target or actions menu turns these off.
+    property bool dragEnabled: true
+    property bool actionsEnabled: true
     function cancelDrag() { dragPoint.Drag.cancel() }
     signal selectedByUser()
     signal previewRequested()
@@ -29,7 +34,7 @@ Rectangle {
     readonly property bool showCaption: hover.hovered || activeFocus
     // A tile without a picture names itself at rest, so folders and audio stay identifiable.
     readonly property bool hasPicture: poster !== "" && posterImage.status !== Image.Error
-    readonly property bool captionVisible: showCaption || !hasPicture
+    readonly property bool captionVisible: showCaption || !hasPicture || captionAtRest
     readonly property bool timed: !isFolder && (mediaType === "video" || mediaType === "audio")
     readonly property string typeIcon: isFolder ? "folderOutlined" : mediaType === "audio" ? "audiotrack" : mediaType === "video" ? "videocam" : mediaType === "image" ? "image" : "layers"
     readonly property string durationText: {
@@ -65,7 +70,7 @@ Rectangle {
     Accessible.name: asset.name || "Asset"
     Keys.onSpacePressed: { selectedByUser(); if (!isFolder) previewRequested() }
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier)) {
+        if (actionsEnabled && (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && event.modifiers === Qt.ShiftModifier))) {
             actionsRequested()
             event.accepted = true
         }
@@ -319,13 +324,13 @@ Rectangle {
         // node editor catalog does.
         DragHandler {
             objectName: "assetExternalDrag"
-            enabled: tile.externalDrag && !tile.isFolder && !!tile.browser.dragAsset
+            enabled: tile.dragEnabled && tile.externalDrag && !tile.isFolder && !!tile.browser.dragAsset
             target: null
             onActiveChanged: if (active) tile.browser.dragAsset(tile.asset)
         }
         objectName: "assetDragPointer"
         anchors.fill: parent
-        drag.target: tile.isFolder || tile.externalDrag ? null : dragPoint
+        drag.target: tile.isFolder || tile.externalDrag || !tile.dragEnabled ? null : dragPoint
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: tile.dragging ? (tile.dropAllowed ? (tile.dragAction === Qt.MoveAction ? Qt.DragMoveCursor : Qt.DragCopyCursor) : Qt.ForbiddenCursor) : Qt.OpenHandCursor
         onDoubleClicked: { if (tile.isFolder) tile.openFolder(); else tile.previewRequested() }
@@ -334,7 +339,7 @@ Rectangle {
             // Source opens at the hovered time, so the cue goes in before the selection reaches it.
             if (event.button === Qt.LeftButton && tile.scrubbing && tile.scrub) tile.scrub.cue(tile.asset)
             tile.selectedByUser()
-            if (event.button === Qt.RightButton) tile.actionsRequested()
+            if (event.button === Qt.RightButton && tile.actionsEnabled) tile.actionsRequested()
             dragPoint.x = event.x
             dragPoint.y = event.y
         }

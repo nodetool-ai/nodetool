@@ -5,6 +5,34 @@ on:
   pull_request:
     paths:
       - "native/game/**"
+      - "native/commands/**"
+      - "native/log-panel/**"
+      # Every directory native/game/cmake/Editor.cmake builds into the editor.
+      - "native/ui_primitives/**"
+      - "native/dock/**"
+      - "native/media/**"
+      - "native/code-editor/**"
+      - "native/core/**"
+      - "native/media-player/**"
+      - "native/chat/**"
+      - "native/model-picker/**"
+      - "native/net/**"
+      - "native/qt-bridge/**"
+      - "native/providers/**"
+      - "native/secrets/**"
+      - "native/settings/**"
+      - "native/documents/**"
+      # Transitive add_subdirectory closure of the chat panel and documents.
+      - "native/media-store/**"
+      - "native/graph-runner/**"
+      - "native/jobs/**"
+      - "native/kernels/**"
+      - "native/realtime/**"
+      - "native/audio-io/**"
+      - "native/account/**"
+      - "native/server-session/**"
+      - "native/protocol/**"
+      - "native/datastore/**"
       - "packages/game-runtime/src/native*"
       - "packages/game-runtime/scripts/*native*"
       - "packages/game-runtime/tests/native*"
@@ -216,3 +244,76 @@ jobs:
           QT_RHI_DEBUG_LAYER: "1"
           QSG_RHI_DEBUG_LAYER: "1"
         run: node scripts/check-native-game-gpu-validation.mjs native/game/build-player
+
+  editor-sanitizers:
+    name: Editor sanitizers (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: asan-ubsan
+            cmake_flags: -DGAME_SANITIZERS=ON
+            env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/game/tools/lsan.supp
+          - sanitizer: tsan
+            cmake_flags: >-
+              "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
+              -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+              -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
+            env_options: TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/game/tools/tsan.supp
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools and Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libvulkan-dev mesa-vulkan-drivers \
+            libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1
+          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
+          echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+      - name: Build editor test targets
+        run: |
+          cmake -S native/game -B native/game/build-san -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DGAME_BUILD_EDITOR=ON \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
+            ${{ matrix.cmake_flags }}
+          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests game-store-tests game-asset-stage-tests game-player
+      - name: Run editor tests under the sanitizer
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export ${{ matrix.env_options }}
+          ctest --test-dir native/game/build-san --output-on-failure --no-tests=error -R '^native-game-(editor|chat-host|store|asset-stage)$'
+
+  editor-libraries:
+    name: Editor libraries (commands, log panel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [commands, log-panel]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools and Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libgl1-mesa-dev libxkbcommon-dev \
+            libfontconfig1-dev libegl1
+          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/qt"
+          echo "NODETOOL_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+      - name: Configure and build ${{ matrix.library }}
+        run: |
+          cmake -S native/${{ matrix.library }} -B native/${{ matrix.library }}/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_QT_PREFIX"
+          cmake --build native/${{ matrix.library }}/build --parallel 4
+      - name: Run ${{ matrix.library }} tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ctest --test-dir native/${{ matrix.library }}/build --output-on-failure --no-tests=error

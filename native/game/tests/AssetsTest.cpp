@@ -102,6 +102,36 @@ void putFloat(std::vector<std::uint8_t> &out, float value) {
     out.push_back(static_cast<std::uint8_t>(bits >> (i * 8)));
   }
 }
+// A missing file or root is an asset error, never a std::filesystem_error.
+// The editor test binary links Jolt, whose -fno-rtti objects give it a
+// private std::exception typeinfo, so a libc++ exception escapes every
+// catch (const std::exception &) there.
+template <class Fn> std::string assetErrorOf(Fn fn) {
+  try {
+    fn();
+  } catch (const std::filesystem::filesystem_error &e) {
+    throw std::runtime_error(std::string("filesystem_error escaped: ") + e.what());
+  } catch (const std::exception &e) {
+    return e.what();
+  }
+  throw std::runtime_error("expected an asset error");
+}
+void missingFilesAreAssetErrors() {
+  Directory dir;
+  const std::vector<std::uint8_t> bytes{'x'};
+  PreparedAssets prepared(dir.path, {entry("model", "missing.gltf", bytes)});
+  auto message = assetErrorOf([&] { prepared.model("model"); });
+  check(message.rfind("Asset: ", 0) == 0, "missing file is an asset error");
+  check(message.find("missing.gltf") != std::string::npos, "missing file names the path");
+  message = assetErrorOf([&] { prepared.bytes("model"); });
+  check(message.find("missing.gltf") != std::string::npos, "missing bytes name the path");
+  message = assetErrorOf([&] { PreparedAssets(dir.path / "absent", {}); });
+  check(message.rfind("Asset: ", 0) == 0, "missing root is an asset error");
+  std::filesystem::create_directory(dir.path / "folder.gltf");
+  PreparedAssets folder(dir.path, {entry("model", "folder.gltf", bytes)});
+  message = assetErrorOf([&] { folder.model("model"); });
+  check(message.rfind("Asset: ", 0) == 0, "a directory is an asset error");
+}
 void materialChannels() {
   Directory directory;
   const auto prepare = [&](AssetJson json, const std::vector<std::uint8_t> &bytes) {
@@ -205,6 +235,7 @@ int main(int argc, char **argv) {
       return 0;
     }
     materialChannels();
+    missingFilesAreAssetErrors();
     check(
         assetDigest({'a', 'b', 'c'}) ==
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",

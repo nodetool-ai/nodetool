@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 #include <map>
 #include <string>
 #include <vector>
@@ -20,6 +21,8 @@ class AssetBrowserModel final : public QAbstractListModel {
   Q_PROPERTY(int prefabsCount READ prefabsCount NOTIFY countsChanged)
   Q_PROPERTY(int scenesCount READ scenesCount NOTIFY countsChanged)
   Q_PROPERTY(int count READ count NOTIFY countChanged)
+  // Increments on every row change, for bindings that read through get().
+  Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
 
 public:
   enum Roles {
@@ -35,6 +38,8 @@ public:
     UsedByIdsRole,
     UsedBySummaryRole,
     RowTabRole,
+    // The row as a NodeTool.Media asset map (id, name, content_type, thumb_url, get_url, kind).
+    AssetRole,
   };
   Q_ENUM(Roles)
 
@@ -57,6 +62,10 @@ public:
   int prefabsCount() const noexcept { return prefabsCount_; }
   int scenesCount() const noexcept { return scenesCount_; }
   Q_INVOKABLE int count() const noexcept { return static_cast<int>(rows_.size()); }
+  int revision() const noexcept { return revision_; }
+  // NodeTool.Media AssetGrid reads rows by item id.
+  Q_INVOKABLE QVariantMap get(const QString &itemId) const;
+  Q_INVOKABLE int indexOf(const QString &itemId) const;
 
   void sync(const schema::NativeGameDocument &doc, const QString &documentDirPath = {});
   void sync(const schema::NativeGameDocument *doc, const QString &documentDirPath = {});
@@ -69,6 +78,7 @@ signals:
   void filterChanged();
   void countsChanged();
   void countChanged();
+  void revisionChanged();
 
 private:
   struct Row {
@@ -102,6 +112,7 @@ private:
   std::vector<Row> allScenes_;
   std::map<std::string, std::string> resolvedAssetPaths_;
   std::vector<Row> rows_;
+  int revision_ = 0;
 };
 
 } // namespace nodetool::game

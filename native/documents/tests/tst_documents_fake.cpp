@@ -37,6 +37,7 @@ std::string text(const Bytes& b) {
 
 constexpr std::string_view kA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 constexpr std::string_view kB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+constexpr std::string_view kC = "cccccccccccccccccccccccccccccccc";
 
 struct SampleDoc {
     std::string payload;
@@ -132,6 +133,43 @@ void replay() {
     auto next = f.save(kB, again.value().revision.updatedAt, "{\"b\":1}");
     require(next && !next.value().replayed && next.value().revision.updatedAt == "r2",
             "the next edit commits on the returned base");
+}
+
+// A native game revision is its integer document revision as a decimal string (R3).
+void nativeGame() {
+    auto rows = std::make_shared<fake::DocumentServer>();
+    DocumentGrants grants;
+    grants.ownerId = "u1";
+    grants.readDocuments = grants.writeDocuments = {DocumentKind::NativeGame};
+    auto docs = fake::make({std::make_shared<Lane>(2), "test", rows}, grants);
+    rows->put(DocumentKind::NativeGame, "g", "{\"revision\":0,\"workspaceId\":\"w0\"}", "p0");
+    auto loaded = docs->load(DocumentKind::NativeGame, "g").wait();
+    require(loaded && loaded.value().revision.updatedAt == "0", "a native game loads at revision 0");
+    require(loaded.value().workspaceId == "w0", "a native game load carries its workspace");
+    require(text(loaded.value().body) == "{\"revision\":0}", "the body is the document without the workspace");
+    // The candidate carries the revision it writes, as on the local and server backends.
+    const auto save = [&](std::string_view mutation, const std::string& base, int revision) {
+        const auto body = "{\"document\":{\"revision\":" + std::to_string(revision) + "}}";
+        return docs->save({DocumentKind::NativeGame, "g", std::string(mutation), {base, 0}, bytes(body), {}}).wait();
+    };
+    rows->loseNextReply(Errc::Timeout);
+    auto lost = save(kA, "0", 1);
+    require(!lost && lost.error().code == Errc::Timeout, "the reply is lost");
+    auto again = save(kA, "0", 1);
+    require(again && again.value().replayed && again.value().revision.updatedAt == "1", "the retry replays revision 1");
+    require(again.value().projectId == "p0", "the replay names the project");
+    require(rows->writes(DocumentKind::NativeGame, "g") == 1, "the retry writes nothing");
+    require(rows->body(DocumentKind::NativeGame, "g") == "{\"revision\":1}", "the row stores the candidate, not the save input");
+    auto stale = save(kB, "0", 2);
+    require(!stale && stale.error().code == Errc::Conflict && stale.error().subject == "1", "a stale base conflicts at 1");
+    // A candidate several edits ahead keeps its own revision.
+    auto next = save(kB, "1", 4);
+    require(next && !next.value().replayed && next.value().revision.updatedAt == "4", "the save keeps candidate revision 4");
+    auto flat = save(kC, "4", 4);
+    require(!flat && flat.error().code == Errc::Invalid, "a candidate that does not advance is invalid");
+    require(documentKindName(DocumentKind::NativeGame) == "native_game" && saveKindName(DocumentKind::NativeGame) == "nativegame" &&
+                trpcRouterName(DocumentKind::NativeGame) == "nativeGames", "native game wire names");
+    (void)docs->shutdown(std::chrono::steady_clock::now() + 1s);
 }
 
 void conflict() {
@@ -230,6 +268,7 @@ int main(int argc, char** argv) {
         const std::string_view name = argc > 1 ? argv[1] : "";
         if (name == "replay") replay();
         else if (name == "conflict") conflict();
+        else if (name == "native_game") nativeGame();
         else if (name == "invalid") invalid();
         else if (name == "shutdown") shutdownDuringSave();
         else if (name == "crud") crud();

@@ -5,6 +5,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 import NodeTool.Game 1.0
+import NodeTool.Commands as Commands
 import NodeTool.Dock as Dock
 import NodeTool.UiPrimitives as Ui
 
@@ -14,6 +15,7 @@ Item {
 
     required property EditorController editor
     property bool closingConfirmed: false
+    property bool saveFeedback: false
     property string conflictMessage: ""
     property string lastExportedProfileJson: ""
 
@@ -37,8 +39,36 @@ Item {
     }
 
     function saveWithFeedback(): void {
-        if (root.editor.save()) {
-            toast.show(qsTr("Saved"))
+        root.saveFeedback = root.editor.save()
+    }
+
+    function closeWindowNow(): void {
+        root.closingConfirmed = true
+        if (root.Window.window) {
+            root.Window.window.close()
+        }
+    }
+
+    Connections {
+        target: root.editor
+        function onSaveFinished(ok: bool): void {
+            if (root.saveFeedback && ok) {
+                toast.show(qsTr("Saved"))
+            }
+            root.saveFeedback = false
+        }
+        // The close dialog's own save or discard finished.
+        function onCloseReady(ok: bool): void {
+            if (ok) {
+                root.closeWindowNow()
+            }
+        }
+        // A close waited for a running save. Try again: a dirty document
+        // opens the dialog, a clean one closes.
+        function onIdleForClose(): void {
+            if (root.Window.window) {
+                root.Window.window.close()
+            }
         }
     }
 
@@ -533,15 +563,15 @@ Item {
         z: Ui.Metrics.layerOverlay
     }
 
-    CommandPaletteDialog {
+    Commands.CommandPaletteDialog {
         id: commandPaletteDialog
-        editor: root.editor
+        registry: root.editor.commandRegistry
         onCommandTriggered: commandId => root.executeCommand(commandId)
     }
 
-    ShortcutsDialog {
+    Commands.ShortcutsDialog {
         id: shortcutsDialog
-        editor: root.editor
+        registry: root.editor.commandRegistry
     }
 
     Ui.Dialog {
@@ -575,12 +605,9 @@ Item {
                     text: qsTr("Discard")
                     variant: Ui.EditorButton.Destructive
                     onClicked: {
-                        root.editor.discardDraft()
-                        root.closingConfirmed = true
                         closeDialog.close()
-                        if (root.Window.window) {
-                            root.Window.window.close()
-                        }
+                        // The window closes once the draft is gone and the saved file is shown.
+                        root.editor.discardThenClose()
                     }
                 }
 
@@ -589,12 +616,8 @@ Item {
                     text: qsTr("Save")
                     variant: Ui.EditorButton.Primary
                     onClicked: {
-                        if (root.editor.save()) {
-                            root.closingConfirmed = true
+                        if (root.editor.saveThenClose()) {
                             closeDialog.close()
-                            if (root.Window.window) {
-                                root.Window.window.close()
-                            }
                         }
                     }
                 }

@@ -353,6 +353,9 @@ std::function<void(Priority, std::function<void()>)> filePost(const std::shared_
 struct Representation {
     cache::Key key;
     std::string url;
+    // The SHA-256 the whole file must have, or empty. A workspace game asset is
+    // named by its digest, so its bytes are checked before the cache keeps them.
+    std::string sha256;
     fs::path localPath;
     std::optional<double> modifiedAt;
     std::string cacheKey;
@@ -657,7 +660,7 @@ struct State : std::enable_shared_from_this<State> {
         }
         if (hit) { done(std::move(*hit)); return; }
         if (!start) return;
-        if (ref.kind == MediaRef::Kind::File) { lookup(ref, priority); return; }
+        if (ref.kind == MediaRef::Kind::File && !detail::isWorkspaceRef(ref)) { lookup(ref, priority); return; }
         auto self = shared_from_this();
         prove([self, ref = std::move(ref), priority] { self->lookup(ref, priority); });
     }
@@ -677,6 +680,19 @@ struct State : std::enable_shared_from_this<State> {
 
     void lookup(MediaRef ref, Priority priority) {
         auto self = shared_from_this();
+        if (detail::isWorkspaceRef(ref)) {
+            auto file = detail::parseWorkspaceRef(ref);
+            if (!file) { save(ref, file.error()); return; }
+            // The digest in the path names the content, so it is the revision. The
+            // download route serves whole files without validators.
+            Resolved value;
+            value.original.key = {ref.id, MediaVariant::Original, file.value().digest, {}, {}};
+            value.original.url = resolveUrl(base.raw, "/api/workspaces/" + percentEncode(file.value().workspaceId) +
+                                                          "/download/" + percentEncode(file.value().path, "/"));
+            value.original.sha256 = file.value().digest;
+            save(ref, value);
+            return;
+        }
         if (ref.kind == MediaRef::Kind::File) {
             std::error_code error;
             const auto canonical = fs::canonical(ref.id, error);
@@ -846,7 +862,7 @@ struct State : std::enable_shared_from_this<State> {
         auto self = shared_from_this();
         // Acknowledgements and response completion independently retain transfer progress.
         // Work lane only, serialized by Net acknowledgements between continuations.
-        struct TransferProgress { std::uint64_t received = 0; std::string key; std::optional<std::uint64_t> size; };
+        struct TransferProgress { std::uint64_t received = 0; std::string key; std::optional<std::uint64_t> size; cache::Sha256 hash; };
         auto progress = std::make_shared<TransferProgress>();
         progress->key = representation.cacheKey;
         progress->size = representation.key.size;
@@ -857,6 +873,7 @@ struct State : std::enable_shared_from_this<State> {
                 if (self->expired()) { auto error = Error{Errc::SignedOut, "account signed out", progress->key}; writer->fail(error); fire(acknowledge, Result<void>(error)); return; }
                 auto result = writer->append(bytes.view());
                 if (result) {
+                    progress->hash.update(bytes.view());
                     progress->received += bytes.size();
                     self->progress(progress->key, progress->received, progress->size.value_or(progress->received));
                 }
@@ -904,6 +921,13 @@ struct State : std::enable_shared_from_this<State> {
                 if (lengthText.empty() && !representation.key.size && !response.value().framed) {
                     writer->fail(Error{Errc::Corrupt, "download length unknown", representation.key.asset});
                     return;
+                }
+                if (!representation.sha256.empty()) {
+                    const auto digest = progress->hash.finish();
+                    if (cache::digestHex(digest) != representation.sha256) {
+                        writer->fail(Error{Errc::Corrupt, "download digest mismatch", representation.key.asset});
+                        return;
+                    }
                 }
                 if (auto result = writer->publish(); !result) { writer->fail(result.error()); return; }
             });
@@ -987,7 +1011,8 @@ struct State : std::enable_shared_from_this<State> {
                 if (ref.kind == MediaRef::Kind::File) { done.complete(opened ? Error{Errc::Conflict, "file changed at open", ref.id} : opened.error()); return; }
             }
             // Playback reads ranges as it needs them. Export and thumbnails read whole files.
-            bool ranged = request.use == MediaUse::Picture || request.use == MediaUse::Audio;
+            // A file checked against its digest is read whole.
+            bool ranged = (request.use == MediaUse::Picture || request.use == MediaUse::Audio) && representation.sha256.empty();
             if (ranged) { std::lock_guard lock(self->mutex); ranged = !self->sequentialOrigins.contains(net::originOf(representation.url)); }
             if (ranged) {
                 auto lease = self->cache.acquireRanged(representation.key, self->rangeSource(ref, representation));

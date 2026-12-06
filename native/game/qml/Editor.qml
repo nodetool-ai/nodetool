@@ -21,6 +21,12 @@ ApplicationWindow {
         + " — " + editor.saveState
 
     onClosing: closeEvent => {
+        // A running save must land before the process exits, also a clean Save As.
+        if (root.editor.saving) {
+            closeEvent.accepted = false
+            root.editor.requestCloseWhenIdle()
+            return
+        }
         if (root.editor.dirty && !root.closingConfirmed) {
             closeEvent.accepted = false
             content.openCloseDialog()
