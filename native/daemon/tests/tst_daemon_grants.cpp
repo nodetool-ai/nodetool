@@ -304,6 +304,39 @@ Json appData() {
             {"secrets", {{"read", {"FAL_API_KEY"}}}}};
 }
 
+// Q25: a mini session saves and renames a JS script and an application with documents.write on the kind.
+void scriptAndApplicationKinds() {
+    const Grounds g = makeGrounds("grants-new-kinds");
+    auto keeper = connect(g.database);
+    Json data = appData();
+    data["documents"] = {{"read", Json::array()}, {"write", {"jsscript", "application"}}};
+    Raw granted = mini(g, writeManifest(g, "kinds", data), g.project(g.a));
+    Raw other = mini(g, writeManifest(g, "app", appData()), g.project(g.a));
+    for (const char* kind : {"jsscript", "application"}) {
+        const std::string name(kind);
+        const auto params = [&](const Json& side) {
+            Json out = saveParams(side.at(name).at("id").get<std::string>(), side.at(name).at("updatedAt").get<std::string>(), hex32());
+            out["kind"] = name;
+            return out;
+        };
+        const std::string body = Json{{"name", "Saved " + name}}.dump();
+        const auto refused = ask(other, "documents.save", params(g.a), body);
+        require(denied(refused), name + ": a save without documents.write on the kind is denied: " + why(refused));
+        const auto outside = ask(granted, "documents.save", params(g.b), body);
+        require(denied(outside), name + ": a save in another project is denied: " + why(outside));
+        const auto saved = ask(granted, "documents.save", params(g.a), body);
+        require(saved.ok() && saved.result.at("projectId") == g.project(g.a), name + ": a save with the grant: " + why(saved));
+        const auto renamed = ask(granted, "documents.rename", {{"kind", name}, {"id", g.a.at(name).at("id")}, {"name", "Renamed " + name}});
+        require(renamed.ok(), name + ": a rename with the grant: " + why(renamed));
+        const std::string table = name == "jsscript" ? "js_scripts" : "applications";
+        require(sqlText(g.database, "SELECT name FROM " + table + " WHERE id = '" + g.a.at(name).at("id").get<std::string>() + "'") == "Renamed " + name &&
+                sqlText(g.database, "SELECT name FROM " + table + " WHERE id = '" + g.b.at(name).at("id").get<std::string>() + "'") != "Saved " + name,
+                name + ": only the row in scope changed");
+    }
+    close(keeper);
+    stopDaemon(g.database);
+}
+
 Json eventOf(const std::string& kind, const std::string& id, const std::string& project) {
     wire::ChangeEvent event;
     event.kind = kind;
@@ -752,7 +785,7 @@ void manifestSwapWhileKeyLoads() {
 
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"audit", audit}, {"grant-rows", grantRows}, {"manifest-errors", manifestErrors}, {"identity", identity},
-                                 {"kinds-and-user-scope", kindsAndUserScope}, {"project-scope", projectScope}, {"lifecycle-scope", lifecycleScope}, {"messages", messages}, {"row-writes", rowWrites},
+                                 {"kinds-and-user-scope", kindsAndUserScope}, {"script-and-application-kinds", scriptAndApplicationKinds}, {"project-scope", projectScope}, {"lifecycle-scope", lifecycleScope}, {"messages", messages}, {"row-writes", rowWrites},
                                  {"project-change", projectChange}, {"manifest-swap", manifestSwap},
                                  {"manifest-swap-while-key-loads", manifestSwapWhileKeyLoads}});
 } catch (...) {

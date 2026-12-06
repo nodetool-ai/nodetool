@@ -1,5 +1,7 @@
 #include "gap_files.h"
 
+#include "nodetool/daemon/transport.h"
+
 #if !defined(_WIN32)
 
 #include <cerrno>
@@ -123,12 +125,20 @@ bool fillFrom(const fs::path& source, const fs::path& staging) {
 }
 
 bool writeFileAtomic(const fs::path& path, const std::string& text) {
-    const fs::path temp = path.string() + ".tmp";
+    // A new file under a name nobody can predict: a link at the name is never
+    // followed, and the rename replaces a link at `path` itself.
+    const fs::path temp = path.string() + "." + transport::randomHex32() + ".tmp";
     {
-        const File file(::open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644));
-        if (!file.valid() || !writeAll(file.get(), text.data(), text.size()) || ::fsync(file.get()) != 0) return false;
+        const File file(::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644));
+        if (!file.valid()) return false;
+        if (!writeAll(file.get(), text.data(), text.size()) || ::fsync(file.get()) != 0) {
+            (void)::unlink(temp.c_str());
+            return false;
+        }
     }
-    return ::rename(temp.c_str(), path.c_str()) == 0;
+    if (::rename(temp.c_str(), path.c_str()) == 0) return true;
+    (void)::unlink(temp.c_str());
+    return false;
 }
 
 Renamed renameExclusive(const fs::path& from, const fs::path& to) {

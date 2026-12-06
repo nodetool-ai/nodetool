@@ -725,6 +725,8 @@ std::string_view tableOf(std::string_view kind) noexcept {
     if (kind == "storyboard") return "storyboards";
     if (kind == "image_document") return "image_documents";
     if (kind == "timeline") return "timeline_sequences";
+    if (kind == "jsscript") return "js_scripts";
+    if (kind == "application") return "applications";
     return {};
 }
 

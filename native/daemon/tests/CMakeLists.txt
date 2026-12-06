@@ -60,6 +60,28 @@ target_compile_definitions(tst_daemon_gaps PRIVATE
     NODETOOL_DAEMON_GAPS_ORACLE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/gaps-oracle.mjs"
     NODETOOL_DAEMON_REPO_ROOT="${CMAKE_CURRENT_LIST_DIR}/../../..")
 
+# Q25: the C++ save. The golden file comes from document-services, and the
+# interop script runs document-services on a folder the daemon wrote.
+daemon_test(native_save nodetool_protocol)
+target_compile_definitions(tst_daemon_native_save PRIVATE
+    NODETOOL_NATIVE_STORE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-native-store-fixtures.mjs"
+    NODETOOL_NATIVE_STORE_SAVES="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/saves.json"
+    NODETOOL_NATIVE_STORE_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
+
+# Q25: the C++ reads and the C++ create and remove, on the same golden folder and scripts.
+daemon_test(native_reads nodetool_protocol)
+target_compile_definitions(tst_daemon_native_reads PRIVATE
+    NODETOOL_NATIVE_STORE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-native-store-fixtures.mjs"
+    NODETOOL_NATIVE_STORE_READS="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/reads-lifecycle.json"
+    NODETOOL_NATIVE_STORE_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
+
+# Q25: the sketch project file, an OpenRaster zip. The interop script runs
+# sketch-file.ts of project-services on a file the daemon wrote, and back.
+daemon_test(sketch_file nodetool_protocol)
+target_compile_definitions(tst_daemon_sketch_file PRIVATE
+    NODETOOL_NATIVE_STORE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-native-store-fixtures.mjs"
+    NODETOOL_SKETCH_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
+
 # tst_daemon_two_editors, the S1 acceptance test, runs the real editor
 # executables, which this project does not build. Each cache entry names one.
 # The default is the editor in its own build folder, when that exists at

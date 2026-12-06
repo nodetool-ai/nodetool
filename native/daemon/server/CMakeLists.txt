@@ -16,7 +16,14 @@ add_library(nodetool_daemon_server STATIC
     daemon.cpp
     gap_store.cpp
     grants.cpp
+    lifecycle_store.cpp
+    read_store.cpp
     rows_write.cpp
+    save_files.cpp
+    save_json.cpp
+    save_kinds.cpp
+    save_store.cpp
+    store_common.cpp
     secrets_store.cpp
     secrets_service.cpp
     cli.cpp)
@@ -25,7 +32,16 @@ target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)
 # nodetool_graph_runner: gr::FolderRoots of nodetool/module_runtime.h.
 target_link_libraries(nodetool_daemon_server
     PUBLIC nodetool_daemon_wire nodetool_daemon_client nodetool_datastore nodetool_graph_runner
-    PRIVATE gr_sqlite nodetool_secret_crypto Threads::Threads)
+    PRIVATE gr_sqlite nodetool_secret_crypto nodetool_protocol Threads::Threads)
+# The sketch project file (sketch_file.h). libvips decodes the layer images,
+# rasterizes an SVG and encodes the PNG, and zlib packs the zip. The graph
+# runner links both already. gr_host_image has the one libvips start of the
+# process (host/image_vips.h).
+target_sources(nodetool_daemon_server PRIVATE sketch_file.cpp sketch_render.cpp sketch_zip.cpp)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(NODETOOL_DAEMON_VIPS REQUIRED IMPORTED_TARGET vips>=8.18.7)
+find_package(ZLIB REQUIRED)
+target_link_libraries(nodetool_daemon_server PRIVATE gr_host_image PkgConfig::NODETOOL_DAEMON_VIPS ZLIB::ZLIB)
 if(NODETOOL_DAEMON_TEST_HOOKS)
     target_compile_definitions(nodetool_daemon_server PUBLIC NODETOOL_DAEMON_TEST_HOOKS=1)
 endif()

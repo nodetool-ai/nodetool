@@ -35,7 +35,7 @@ semantic checks. Both sides use one schema source,
 
 | | Rule | Reason |
 |---|---|---|
-| D1 | A save or remove deletes the document's `document_refs` sets. | A Node server can open the same folder (Q2). With no set, Node walks the stored content (`refs.ts` `storedFiles`), which is correct. A stale set would mislead storage accounting and `documentsWithFile`. |
+| D1 | A save or remove deletes the document's current `document_refs` sets (`version_id = ''`). | A Node server can open the same folder (Q2). With no set, Node walks the stored content (`refs.ts` `storedFiles`), which is correct. A stale set would mislead storage accounting and `documentsWithFile`. |
 | D2 | Rows are filtered by `user_id = <daemon owner>`. | One `WHERE` clause. A synced or imported folder can hold rows of other users, and `personal:<user_id>` needs the id. |
 | D3 | A save from a new `editingInstance` keeps the stored revision of `workflow` and `timeline` (`revisionToKeep`). | The timeline, the document editor, agents and the graph runner write through one daemon at the same time. The kept revision recovers the losing client's work. |
 | D4 | Semantic checks the generator can express become Zod refinements. | Agents and the graph runner write straight to the daemon and have no app layer. |
@@ -101,6 +101,20 @@ run again, and a failure is logged and reported without failing the save.
    inside the host-authorized folders. A moved workflow removes `leftFile`.
 2. Publish the change event `{updatedAt, writerInstance?, schemaVersion?}`.
 3. Prune old autosave versions and old `document_mutations` rows.
+
+### Project files
+
+All 7 kinds have a project file, written as `document-file-sync.ts` writes it.
+
+- A project with no folder gets no file and records nothing, as on the server.
+- A valid file that changed outside the app is kept as the version "File edit
+  replaced by a save", then the save replaces it. A file that does not parse
+  or fails the structure check stays, and the row gets `file_error`.
+- A sketch is an OpenRaster zip (`sketch-file.ts`). The daemon writes and reads
+  it with libvips and zlib. The entries, `stack.xml`, `nodetool/sketch.json` and
+  the layer rasters match Node byte for byte. The merged image, the thumbnail
+  and the composites of transformed or vector layers can differ on edge
+  pixels, so tests compare the document text, not the file bytes.
 
 ## Reads, lifecycle and folders
 

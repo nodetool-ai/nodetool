@@ -15,7 +15,7 @@ using Json = nlohmann::json;
 using wire::ErrorCode;
 using wire::WireError;
 
-constexpr std::array<std::string_view, 5> kDocumentKinds{"workflow", "script", "storyboard", "image_document", "timeline"};
+constexpr std::array<std::string_view, 7> kDocumentKinds{"workflow", "script", "storyboard", "image_document", "timeline", "jsscript", "application"};
 // The row kinds of rows::Kind that are not document kinds (5.1).
 constexpr std::array<std::string_view, 7> kRowKinds{"asset", "job", "thread", "message", "entity", "project", "setting"};
 constexpr std::array<std::string_view, 5> kWriteRowKinds{"project", "thread", "message", "workflow", "entity"};
