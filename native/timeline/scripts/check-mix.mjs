@@ -13,7 +13,8 @@
 //   - the source rate: `sourceRate`;
 //   - the gain chain of preview/AudioGraph.ts: clip volumeDb, then the
 //     track fader and StereoPannerNode for audio and midi tracks only, then
-//     master.volumeDb (`dbToGain`, copied below).
+//     master.volumeDb (`dbToGain`, copied below). The native master limiter
+//     is turned off in every variant because the web chain has none.
 // `mediaPath` stands in for `currentAssetId`, as in the native model.
 //
 // Each fixture runs as is and in variants: a soloed track, a muted track,
@@ -176,6 +177,8 @@ const baseDir = path.dirname(fixture);
 for (const v of variants(base)) {
   // Variants keep media paths relative to the original fixture.
   const doc = structuredClone(v.doc);
+  // The reference follows the web gain chain, which has no master limiter.
+  doc.master = { ...(doc.master ?? { effects: [] }), limiter: false };
   for (const c of doc.clips) {
     if (c.mediaPath) c.mediaPath = path.resolve(baseDir, c.mediaPath);
     if (c.audioPath) c.audioPath = path.resolve(baseDir, c.audioPath);
@@ -221,6 +224,9 @@ for (const v of variants(base)) {
     maxError,
     nonFinite,
     worstFrame: worstAt >= 0 ? Math.floor(worstAt / 2) : null,
+    worstChannel: worstAt >= 0 ? (worstAt % 2 ? "R" : "L") : null,
+    worstNative: worstAt >= 0 ? native[worstAt] : null,
+    worstReference: worstAt >= 0 ? ref[worstAt] : null,
     rms: Math.sqrt(energy / ref.length)
   });
 }
@@ -229,7 +235,11 @@ const pass = results.length > 0 && results.every((r) => r.pass) && compared > 0;
 const summary = { pass, tolerance: TOLERANCE, fixtures: args.fixtures.map((f) => path.relative(root, f)), compared, results };
 if (args.json) console.log(JSON.stringify(summary));
 else {
-  for (const r of results) console.log(`${r.pass ? "ok  " : "FAIL"} ${r.fixture ?? ""} ${r.variant}: max error ${r.maxError ?? r.reason}${r.nonFinite ? `, ${r.nonFinite} non-finite samples` : ""}, voices ${r.voices?.join(",")}`);
+  for (const r of results) {
+    const worst = r.worstFrame === null || r.worstFrame === undefined ? "" :
+      ` at frame ${r.worstFrame} ${r.worstChannel} (native ${r.worstNative}, reference ${r.worstReference})`;
+    console.log(`${r.pass ? "ok  " : "FAIL"} ${r.fixture ?? ""} ${r.variant}: max error ${r.maxError ?? r.reason}${worst}${r.nonFinite ? `, ${r.nonFinite} non-finite samples` : ""}, voices ${r.voices?.join(",")}`);
+  }
   console.log(pass ? "mix matches the reference" : "mix differs from the reference");
 }
 process.exit(pass ? 0 : 1);

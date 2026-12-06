@@ -79,7 +79,7 @@ let compared=0,passed=true;
 for(const test of cases) {
  const doc={name:test.name,fps:30,width:64,height:64,durationMs:1100,
  tracks:[{id:'track',name:'Audio',type:test.trackType??'audio',index:0,visible:true,locked:false,effects:test.effects??[],automation:test.lanes}],
- clips:[{id:'clip',trackId:'track',mediaType:test.trackType==='video'?'video':'audio',status:'generated',startMs:0,durationMs:1000,inPointMs:0,currentAssetId:'source',mediaPath}],master:{volumeDb:0}};
+ clips:[{id:'clip',trackId:'track',mediaType:test.trackType==='video'?'video':'audio',status:'generated',startMs:0,durationMs:1000,inPointMs:0,currentAssetId:'source',mediaPath}],master:{volumeDb:0,limiter:false}}; // the web render has no master limiter
  const ref=await renderTimelineAudio({...doc,sampleRate:rate,resolveUrl:async()=>'p2:source'});
  if(!ref)throw Error('Empty web render');
  const actualWeb=interleaved(ref);
