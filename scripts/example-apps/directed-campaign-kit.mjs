@@ -1101,6 +1101,8 @@ const AUTOFILL_CAMPAIGN_SCRIPT = {
 
 export const DIRECTED_CAMPAIGN_KIT_APP = {
   slug: "directed-campaign-kit",
+  // Its authored layout switches on `phase`, not on steps, so it is not a chat app yet.
+  presentation: "page",
   name: "Directed Campaign Kit",
   emoji: "🎯",
   showEmoji: false,

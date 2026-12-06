@@ -27,6 +27,9 @@
 //              before Next. Use it when sections run in order.
 //   layout     "tabs" puts each section on its own tab (at most three), for
 //              sections that are alternatives rather than steps.
+//   presentation "chat" (the default) runs the app as a conversation with the
+//              app agent, one card per step, and needs `steps: true`. "page"
+//              keeps the page layout for an app not yet split into steps.
 //
 // Model pickers for the graph's own model nodes are generated per section and
 // placed above its first run button. Two or more fold into a closed "Models"
@@ -265,7 +268,7 @@ export const EXAMPLE_APPS = [
   // ── 1 ──────────────────────────────────────────────────────────────────────
   {
     slug: "photo-studio",
-    layout: "tabs",
+    steps: true,
     name: "Photo Studio",
     emoji: "📸",
     featured: true,
@@ -735,6 +738,7 @@ export const EXAMPLE_APPS = [
   // ── 10 ─────────────────────────────────────────────────────────────────────
   {
     slug: "model-arena",
+    steps: true,
     name: "Model Arena",
     emoji: "⚖️",
     tagline: "Three models answer one brief. A fourth judges them blind.",
@@ -776,6 +780,7 @@ export const EXAMPLE_APPS = [
   // choices, one result — the shape of a Runway-style app rather than a studio.
   {
     slug: "vary-image",
+    steps: true,
     name: "Vary Image",
     emoji: "🪄",
     featured: true,
