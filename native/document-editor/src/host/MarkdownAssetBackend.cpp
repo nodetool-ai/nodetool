@@ -41,7 +41,7 @@ using Json = nlohmann::json;
 using nodetool::daemon::Reply;
 
 // The asset metadata key where the web editor caches block ids between
-// sessions (R20, web/src/hooks/document/useMarkdownDocumentSync.ts).
+// sessions (R20, useMarkdownDocumentSync of the web app).
 constexpr const char *kDocumentBlocksKey = "document_blocks";
 // A Markdown file above this size is refused, not loaded into the editor.
 constexpr std::uint64_t kMaxTextBytes = 64ULL * 1024 * 1024;
