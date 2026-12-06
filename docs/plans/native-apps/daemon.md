@@ -1173,6 +1173,8 @@ are `{}`.
 | `settings.update` | `{settings: {key: value}}` | `{message}` | `settings.write` on every key | C++ `SettingsStore` | `settings.update` |
 | `settings.toolRules` | `{}` | `{alwaysAllow: string[]}` | `settings.read` on `tool_rules` | C++ `SettingsStore` | `settings.toolPermissions.list` |
 | `settings.setToolRule` | `{name, rule}` | `{alwaysAllow: string[]}` | `settings.write` on `tool_rules` | C++ `SettingsStore` | `settings.toolPermissions.set` |
+| `settings.get` | `{keys: string[]}` | `{settings: {key: value}}` | `settings.read` on every key | C++ `SettingsStore` | None. `settings.get` of `settings-module.ts` is the oracle |
+| `settings.delete` | `{keys: string[]}` | `{message}` | `settings.write` on every key | C++ `SettingsStore` | None. `settings.delete` of `settings-module.ts` is the oracle |
 
 `ModuleSettings` sends its input as one JSON string and parses the returned
 bytes as JSON for the first four calls (`native/settings/src/settings.cpp:61-116`).
@@ -1200,9 +1202,17 @@ the host the guest gave it: no cloud profile and no environment fallback.
   `setting` event for each key, in byte order.
 - `settings.setToolRule` writes the rules row
   `tool_permissions.always_allow` only when the rule changes. It always
-| `settings.get` | `{keys: string[]}` | `{settings: {key: value}}` | `settings.read` on every key | C++ `SettingsStore` | None. `settings.get` of `settings-module.ts` is the oracle |
-| `settings.delete` | `{keys: string[]}` | `{message}` | `settings.write` on every key | C++ `SettingsStore` | None. `settings.delete` of `settings-module.ts` is the oracle |
   publishes one `setting` event for that row.
+- `settings.get` answers the stored value of each named key, catalog or not,
+  so an app reads back the `app.<id>.*` keys it wrote (5.2). A key with no row
+  answers `null`. A secret key of the catalog answers `null` even when a row
+  holds it (D6). The keys of the answer are in the order of
+  `Object.fromEntries`: array indexes first, then the first position of each
+  name.
+- `settings.delete` deletes the rows of the named keys in one transaction. A
+  key with no row is no error. It publishes one `deleted` `setting` event for
+  each distinct key, in byte order.
+- `settings.list` stays catalog-only, as `settings-module.ts` lists.
 - A write that names a host-configured key answers `unauthorized` with
   `{key}` and writes nothing (4.5). The host keys are empty on a single-user
   install.
@@ -1229,16 +1239,6 @@ when the file or the catalog header differs from the TypeScript module.
 | `secrets.remove` | `{name}` | `{}` | `not_found` when no row exists | `secrets.write` | Delete the row | `settings.secrets.delete` (`settings.ts:197-205`) |
 
 The rules of `set` and `remove` are the ones the interface and the router
-- `settings.get` answers the stored value of each named key, catalog or not,
-  so an app reads back the `app.<id>.*` keys it wrote (5.2). A key with no row
-  answers `null`. A secret key of the catalog answers `null` even when a row
-  holds it (D6). The keys of the answer are in the order of
-  `Object.fromEntries`: array indexes first, then the first position of each
-  name.
-- `settings.delete` deletes the rows of the named keys in one transaction. A
-  key with no row is no error. It publishes one `deleted` `setting` event for
-  each distinct key, in byte order.
-- `settings.list` stays catalog-only, as `settings-module.ts` lists.
 already state (`native/secrets/include/nodetool/secrets/secrets.h:35-38`,
 `settings.ts:181-188`, `:201-204`). No key is host-configured in the daemon:
 Node's `refusedHostSettingKeys` (`packages/models/src/host-settings.ts:48`) is
