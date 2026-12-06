@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -29,18 +31,18 @@ using enum ColumnType;
 // a migrated table does not have would fail every statement of its kind.
 
 constexpr std::array kPredictionColumns{
-    Column{.name = "id", .notNull = true, .fixed = true},
+    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
     Column{.name = "user_id", .notNull = true, .fixed = true},
     Column{.name = "node_id", .notNull = true, .fallback = ""},
     Column{.name = "node_type", .notNull = true, .fallback = ""},
     Column{.name = "provider", .notNull = true, .fallback = ""},
     Column{.name = "model", .notNull = true, .fallback = ""},
     Column{.name = "workflow_id"},
-    Column{.name = "project_id", .fixed = true},
+    Column{.name = "project_id", .fixed = true, .shortText = true},
     Column{.name = "document_id"},
     Column{.name = "error"},
     Column{.name = "logs"},
-    Column{.name = "status", .notNull = true, .fallback = "pending"},
+    Column{.name = "status", .notNull = true, .fallback = "pending", .shortText = true},
     Column{.name = "cost", .type = Real},
     Column{.name = "input_tokens", .type = Integer},
     Column{.name = "output_tokens", .type = Integer},
@@ -59,25 +61,25 @@ constexpr std::array kPredictionColumns{
     Column{.name = "request_id"},
     Column{.name = "idempotency_key"},
     Column{.name = "input_fingerprint"},
-    Column{.name = "lifecycle_owner", .notNull = true, .fallback = "legacy"},
-    Column{.name = "submission_status", .notNull = true, .fallback = "accepted"},
-    Column{.name = "provider_status", .notNull = true, .fallback = "unknown"},
-    Column{.name = "output_status", .notNull = true, .fallback = "pending"},
-    Column{.name = "attachment_status", .notNull = true, .fallback = "pending"},
-    Column{.name = "accepted_at"},
+    Column{.name = "lifecycle_owner", .notNull = true, .fallback = "legacy", .shortText = true},
+    Column{.name = "submission_status", .notNull = true, .fallback = "accepted", .shortText = true},
+    Column{.name = "provider_status", .notNull = true, .fallback = "unknown", .shortText = true},
+    Column{.name = "output_status", .notNull = true, .fallback = "pending", .shortText = true},
+    Column{.name = "attachment_status", .notNull = true, .fallback = "pending", .shortText = true},
+    Column{.name = "accepted_at", .shortText = true},
     Column{.name = "lease_owner"},
-    Column{.name = "lease_expires_at"},
+    Column{.name = "lease_expires_at", .shortText = true},
     Column{.name = "lease_version", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "next_check_at"},
+    Column{.name = "next_check_at", .shortText = true},
     Column{.name = "attempt_count", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "cancel_requested_at"},
+    Column{.name = "cancel_requested_at", .shortText = true},
     Column{.name = "job_id"},
     Column{.name = "asset_ids", .type = JsonText},
-    Column{.name = "reconciled_at"},
+    Column{.name = "reconciled_at", .shortText = true},
     Column{.name = "reconcile_attempts", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "created_at"},
-    Column{.name = "started_at"},
-    Column{.name = "completed_at"},
+    Column{.name = "created_at", .shortText = true},
+    Column{.name = "started_at", .shortText = true},
+    Column{.name = "completed_at", .shortText = true},
     Column{.name = "duration", .type = Real},
     Column{.name = "hardware"},
     Column{.name = "input_size", .type = Integer},
@@ -90,8 +92,8 @@ constexpr std::array kPredictionColumns{
 };
 
 constexpr std::array kAttemptColumns{
-    Column{.name = "id", .notNull = true, .fixed = true},
-    Column{.name = "generation_id", .notNull = true, .fixed = true},
+    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
+    Column{.name = "generation_id", .notNull = true, .fixed = true, .shortText = true},
     Column{.name = "attempt_number", .type = Integer, .notNull = true, .fallback = "1"},
     Column{.name = "provider", .notNull = true},
     Column{.name = "provider_account_ref"},
@@ -104,50 +106,50 @@ constexpr std::array kAttemptColumns{
     Column{.name = "decoder_version"},
     Column{.name = "input_fingerprint"},
     Column{.name = "submission_idempotency_key"},
-    Column{.name = "submission_status", .notNull = true, .fallback = "accepted"},
-    Column{.name = "provider_status", .notNull = true, .fallback = "unknown"},
+    Column{.name = "submission_status", .notNull = true, .fallback = "accepted", .shortText = true},
+    Column{.name = "provider_status", .notNull = true, .fallback = "unknown", .shortText = true},
     Column{.name = "request_payload", .type = JsonText},
     Column{.name = "raw_result_ref"},
     Column{.name = "lease_owner"},
-    Column{.name = "lease_expires_at"},
+    Column{.name = "lease_expires_at", .shortText = true},
     Column{.name = "lease_version", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "next_check_at"},
+    Column{.name = "next_check_at", .shortText = true},
     Column{.name = "check_attempts", .type = Integer, .notNull = true, .fallback = "0"},
     Column{.name = "last_error"},
-    Column{.name = "cancel_requested_at"},
-    Column{.name = "created_at", .notNull = true},
-    Column{.name = "updated_at", .notNull = true},
+    Column{.name = "cancel_requested_at", .shortText = true},
+    Column{.name = "created_at", .notNull = true, .shortText = true},
+    Column{.name = "updated_at", .notNull = true, .shortText = true},
 };
 
 constexpr std::array kOutputColumns{
-    Column{.name = "id", .notNull = true, .fixed = true},
-    Column{.name = "generation_id", .notNull = true, .fixed = true},
-    Column{.name = "attempt_id", .notNull = true, .fixed = true},
-    Column{.name = "output_key", .notNull = true},
+    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
+    Column{.name = "generation_id", .notNull = true, .fixed = true, .shortText = true},
+    Column{.name = "attempt_id", .notNull = true, .fixed = true, .shortText = true},
+    Column{.name = "output_key", .notNull = true, .shortText = true},
     Column{.name = "output_index", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "output_type", .notNull = true, .fallback = "media"},
+    Column{.name = "output_type", .notNull = true, .fallback = "media", .shortText = true},
     Column{.name = "provider_ref"},
     Column{.name = "raw_result", .type = JsonText},
     Column{.name = "storage_key"},
-    Column{.name = "asset_id"},
+    Column{.name = "asset_id", .shortText = true},
     Column{.name = "pending_import", .type = JsonText},
-    Column{.name = "status", .notNull = true, .fallback = "pending"},
+    Column{.name = "status", .notNull = true, .fallback = "pending", .shortText = true},
     Column{.name = "error"},
-    Column{.name = "created_at", .notNull = true},
-    Column{.name = "updated_at", .notNull = true},
+    Column{.name = "created_at", .notNull = true, .shortText = true},
+    Column{.name = "updated_at", .notNull = true, .shortText = true},
 };
 
 constexpr std::array kAttachmentColumns{
-    Column{.name = "id", .notNull = true, .fixed = true},
-    Column{.name = "generation_id", .notNull = true, .fixed = true},
-    Column{.name = "output_id", .notNull = true, .fixed = true},
-    Column{.name = "target_type", .notNull = true},
+    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
+    Column{.name = "generation_id", .notNull = true, .fixed = true, .shortText = true},
+    Column{.name = "output_id", .notNull = true, .fixed = true, .shortText = true},
+    Column{.name = "target_type", .notNull = true, .shortText = true},
     Column{.name = "target_id", .notNull = true},
-    Column{.name = "status", .notNull = true, .fallback = "pending"},
+    Column{.name = "status", .notNull = true, .fallback = "pending", .shortText = true},
     Column{.name = "selected", .type = Boolean, .notNull = true, .fallback = "0"},
     Column{.name = "error"},
-    Column{.name = "created_at", .notNull = true},
-    Column{.name = "updated_at", .notNull = true},
+    Column{.name = "created_at", .notNull = true, .shortText = true},
+    Column{.name = "updated_at", .notNull = true, .shortText = true},
 };
 
 constexpr std::array kDescriptors{
@@ -163,7 +165,29 @@ constexpr std::size_t kMaxFilters = 32;
 constexpr std::size_t kMaxInValues = 1000;
 constexpr std::int64_t kDefaultLimit = 50;
 constexpr std::int64_t kMaxLimit = 1000;
-constexpr std::size_t kMaxCursorBytes = 8192;
+// The longest value of a short text column, in bytes.
+constexpr std::size_t kMaxShortText = 256;
+constexpr std::size_t kMaxCursorBytes = std::size_t{32} * 1024U;
+
+// A short text column or a number column: the ones `order` takes.
+constexpr bool orderable(const Column& column) noexcept {
+    return column.shortText || column.type == Integer || column.type == Real || column.type == Boolean;
+}
+
+// The longest cursor of `d` over rows that the daemon wrote: the value of each
+// orderable column once, then the id. A short text takes at most 6 bytes for
+// each byte (\u001f), and a number at most 24 (-1.7976931348623157e+308).
+constexpr std::size_t cursorBound(const Descriptor& d) noexcept {
+    constexpr std::size_t text = 2 + (6 * kMaxShortText);
+    constexpr std::size_t number = 24;
+    std::size_t bytes = 2 + text;
+    for (const Column& column : d.columns) {
+        if (orderable(column)) bytes += 1 + (column.shortText ? text : number);
+    }
+    return bytes;
+}
+static_assert(std::ranges::all_of(kDescriptors, [](const Descriptor& d) { return cursorBound(d) <= kMaxCursorBytes; }),
+              "a cursor over rows that the daemon wrote fits kMaxCursorBytes");
 
 // ---- values ----------------------------------------------------------------
 
@@ -172,6 +196,12 @@ Refusal invalid(std::string message, Json data = nullptr) { return store::refuse
 const Column* columnOf(const Descriptor& d, std::string_view name) noexcept {
     const auto it = std::find_if(d.columns.begin(), d.columns.end(), [name](const Column& column) { return column.name == name; });
     return it == d.columns.end() ? nullptr : &*it;
+}
+
+// The index of the column `name`, which `d` declares.
+std::size_t indexOf(const Descriptor& d, std::string_view name) noexcept {
+    const auto it = std::find_if(d.columns.begin(), d.columns.end(), [name](const Column& column) { return column.name == name; });
+    return static_cast<std::size_t>(std::distance(d.columns.begin(), it));
 }
 
 std::string_view typeName(ColumnType type) noexcept {
@@ -215,6 +245,15 @@ Cell checkedCell(const Column& column, const Ordered& value, std::string_view wh
         throw invalid(std::string(where) + "." + std::string(column.name) + " cannot be null");
     }
     return std::move(*cell);
+}
+
+// The checked cell that a write stores in `column`. A short text column takes at most kMaxShortText bytes.
+Cell storedCell(const Column& column, const Ordered& value, std::string_view where, bool allowNull) {
+    Cell cell = checkedCell(column, value, where, allowNull);
+    if (const auto* text = std::get_if<std::string>(&cell); text != nullptr && column.shortText && text->size() > kMaxShortText) {
+        throw invalid(std::string(where) + "." + std::string(column.name) + " must be at most " + std::to_string(kMaxShortText) + " bytes");
+    }
+    return cell;
 }
 
 Cell fallbackCell(const Column& column) {
@@ -286,9 +325,16 @@ struct Fragment {
     }
 };
 
-std::string selectList(const Descriptor& d) {
+// A mark for each column of a descriptor, in its order. Empty: every column.
+using Columns = std::vector<bool>;
+
+bool keeps(const Columns& keep, std::size_t index) noexcept { return keep.empty() || keep[index]; }
+
+std::string selectList(const Descriptor& d, const Columns& keep = {}) {
     std::string out;
-    for (const Column& column : d.columns) out += (out.empty() ? "t." : ", t.") + std::string(column.name) + " AS " + std::string(column.name);
+    for (std::size_t i = 0; i < d.columns.size(); ++i) {
+        if (keeps(keep, i)) out += (out.empty() ? "t." : ", t.") + std::string(d.columns[i].name) + " AS " + std::string(d.columns[i].name);
+    }
     return out;
 }
 
@@ -358,15 +404,24 @@ std::optional<Loaded> load(sqlite3* db, const Descriptor& d, const std::string& 
     return loaded;
 }
 
-Json rowJson(const Descriptor& d, const Row& row) {
+Json rowJson(const Descriptor& d, const Row& row, const Columns& keep = {}) {
     Json out = Json::object();
-    for (const Column& column : d.columns) out[std::string(column.name)] = valueOf(column, savesql::cellOf(row, column.name));
+    for (std::size_t i = 0; i < d.columns.size(); ++i) {
+        const Column& column = d.columns[i];
+        if (keeps(keep, i)) out[std::string(column.name)] = valueOf(column, savesql::cellOf(row, column.name));
+    }
     return out;
 }
 
 void requireScope(const store::Scope& scope, const std::string& userId, const std::string& projectId, std::string_view what) {
     if (scope.covers(userId, projectId)) return;
     throw store::refuse(ErrorCode::GrantDenied, std::string(what) + " is in a project outside the granted scope");
+}
+
+// True when `id` names a row of `d` that `userId` owns, with intact links and inside the scope.
+bool canSee(sqlite3* db, const Descriptor& d, const std::string& userId, const store::Scope& scope, const std::string& id) {
+    const auto loaded = load(db, d, userId, id);
+    return loaded && scope.covers(userId, loaded->projectId);
 }
 
 // The row the caller may change or check: owned, linked and inside the scope.
@@ -420,6 +475,29 @@ using FindExisting = std::function<std::optional<std::string>(const std::vector<
     throw store::refuse(ErrorCode::Internal, std::string(what) + " failed: " + message);
 }
 
+// The FindExisting of a write to `d`. `stored` gives the value that the write
+// tried to store in a column. The patched row `self` never holds the values,
+// and a row that the caller cannot see stays hidden. A failed statement
+// leaves the transaction open, so the read runs in it.
+FindExisting holderOf(const Call& call, const Descriptor& d, std::function<Cell(std::string_view)> stored, std::string self = {}) {
+    return [&call, &d, stored = std::move(stored), self = std::move(self)](const std::vector<std::string>& columns) -> std::optional<std::string> {
+        if (columns.empty()) return std::nullopt;
+        std::string condition = "id IS NOT ?";
+        std::vector<Cell> values{Cell(self)};
+        for (const std::string& name : columns) {
+            if (columnOf(d, name) == nullptr) return std::nullopt;
+            condition += " AND " + name + " IS ?";
+            values.push_back(stored(name));
+        }
+        const auto rows = query(call.db, "SELECT id FROM " + std::string(d.table) + " WHERE " + condition + " LIMIT 1", values,
+                                "the read of the " + std::string(d.kind) + " that holds the index");
+        if (rows.empty()) return std::nullopt;
+        std::string found = savesql::textOf(rows.front(), "id");
+        if (!canSee(call.db, d, call.userId, call.scope, found)) return std::nullopt;
+        return found;
+    };
+}
+
 // The project of a new prediction: loose, the Personal project of the owner, or a live project of the owner.
 void requireProject(sqlite3* db, const std::string& userId, const std::string& projectId) {
     if (store::isLoose(projectId) || projectId == "personal:" + userId) return;
@@ -445,7 +523,7 @@ Json put(const Call& call, const Ordered& op, std::string_view where) {
     std::vector<std::pair<const Column*, Cell>> cells;
     for (const Column& column : d.columns) {
         Cell cell = nullptr;
-        if (const auto it = row->find(column.name); it != row->end()) cell = checkedCell(column, *it, rowWhere, true);
+        if (const auto it = row->find(column.name); it != row->end()) cell = storedCell(column, *it, rowWhere, true);
         else if (column.fallback) cell = fallbackCell(column);
         // The owner of a prediction is the session's user.
         if (!d.child && column.name == "user_id") {
@@ -483,12 +561,17 @@ Json put(const Call& call, const Ordered& op, std::string_view where) {
         }
     }
 
+    bool exists = false;
     {
         Statement taken(call.db, "SELECT 1 FROM " + std::string(d.table) + " WHERE id = ?");
-        if (taken.text(id).row()) {
-            throw store::refuse(ErrorCode::Conflict, std::string(d.kind) + " " + id + " exists", {{"id", id}, {"current", {{"id", id}}}});
-        }
-        store::requireOk(call.db, taken, "the read of the " + std::string(d.kind));
+        exists = taken.text(id).row();
+        if (!exists) store::requireOk(call.db, taken, "the read of the " + std::string(d.kind));
+    }
+    if (exists) {
+        // `current` confirms the row only to a caller who can see it.
+        Json data = {{"id", id}};
+        if (canSee(call.db, d, call.userId, call.scope, id)) data["current"] = {{"id", id}};
+        throw store::refuse(ErrorCode::Conflict, std::string(d.kind) + " " + id + " exists", std::move(data));
     }
     std::string names;
     std::string marks;
@@ -498,29 +581,7 @@ Json put(const Call& call, const Ordered& op, std::string_view where) {
     }
     Statement insert(call.db, "INSERT INTO " + std::string(d.table) + " (" + names + ") VALUES (" + marks + ")");
     for (const auto& [column, cell] : cells) insert.cell(cell);
-    // The row that holds the values of the index, when the caller may see it.
-    // A failed insert leaves the transaction open, so the read runs in it.
-    const FindExisting existing = [&](const std::vector<std::string>& columns) -> std::optional<std::string> {
-        std::string condition;
-        std::vector<Cell> values;
-        for (const std::string& name : columns) {
-            if (columnOf(d, name) == nullptr) return std::nullopt;
-            condition += (condition.empty() ? "" : " AND ") + name + " IS ?";
-            values.push_back(cellNamed(name));
-        }
-        if (condition.empty()) return std::nullopt;
-        const auto rows = query(call.db, "SELECT id FROM " + std::string(d.table) + " WHERE " + condition + " LIMIT 1", values,
-                                "the read of the " + std::string(d.kind) + " that holds the index");
-        if (rows.empty()) return std::nullopt;
-        const std::string found = savesql::textOf(rows.front(), "id");
-        try {
-            (void)visible(call.db, d, call.userId, call.scope, found);
-        } catch (const Refusal&) {
-            return std::nullopt; // another owner's row, or one outside the scope: its id stays hidden
-        }
-        return found;
-    };
-    if (!insert.done()) refuseStatement(call.db, "the " + std::string(d.kind) + " insert", existing);
+    if (!insert.done()) refuseStatement(call.db, "the " + std::string(d.kind) + " insert", holderOf(call, d, cellNamed));
     return rowJson(d, visible(call.db, d, call.userId, call.scope, id).row);
 }
 
@@ -551,7 +612,7 @@ Json patch(const Call& call, const Ordered& op, std::string_view where, bool che
             const Column* column = columnOf(d, item.key());
             if (column == nullptr) throw invalid(std::string(where) + ".set names an unknown column " + item.key(), {{"unknownFields", Json::array({item.key()})}});
             if (column->fixed) throw invalid(std::string(where) + ".set cannot change " + item.key());
-            changes.emplace_back(column, checkedCell(*column, item.value(), std::string(where) + ".set", !column->notNull));
+            changes.emplace_back(column, storedCell(*column, item.value(), std::string(where) + ".set", !column->notNull));
         }
     }
 
@@ -570,7 +631,14 @@ Json patch(const Call& call, const Ordered& op, std::string_view where, bool che
     Statement update(call.db, "UPDATE " + std::string(d.table) + " SET " + assignments + " WHERE id = ?");
     for (const auto& [column, cell] : changes) update.cell(cell);
     update.text(savesql::textOf(loaded.row, "id"));
-    if (!update.done()) refuseStatement(call.db, "the " + std::string(d.kind) + " update");
+    // The value of a column after the patch: the one of `set`, or the stored one.
+    const auto after = [&](std::string_view name) -> Cell {
+        const auto change = std::find_if(changes.begin(), changes.end(), [name](const auto& entry) { return entry.first->name == name; });
+        return change != changes.end() ? change->second : savesql::cellOf(loaded.row, name);
+    };
+    if (!update.done()) {
+        refuseStatement(call.db, "the " + std::string(d.kind) + " update", holderOf(call, d, after, savesql::textOf(loaded.row, "id")));
+    }
     return rowJson(d, visible(call.db, d, call.userId, call.scope, id).row);
 }
 
@@ -638,18 +706,28 @@ Fragment afterCursor(const std::vector<SortKey>& keys, std::size_t index) {
     return out;
 }
 
-// The stored value of a cursor key: its JSON form is the form a cell takes.
-std::optional<Cell> cursorCell(const Column& column, const Json& value) {
-    if (value.is_null()) return Cell(nullptr);
-    if (value.is_string() && column.type != Integer && column.type != Real && column.type != Boolean) return Cell(value.get<std::string>());
-    if (value.is_number_integer() && column.type != Text) return Cell(value.get<std::int64_t>());
-    if (value.is_number_float() && column.type == Real) return Cell(value.get<double>());
-    return std::nullopt;
+// The JSON form of a stored order value in a cursor. A column can hold a value
+// of any storage class that another writer stored, so the form follows the cell.
+Json cursorValue(const Column& column, const Cell& cell) {
+    if (const auto* real = std::get_if<double>(&cell)) {
+        // JSON has no infinity: the cursor would read it back as null.
+        if (!std::isfinite(*real)) throw store::refuse(ErrorCode::Corrupt, "the stored " + std::string(column.name) + " is not a finite number");
+        return *real;
+    }
+    return store::cellJson(cell);
 }
 
-Json cursorValue(const Cell& cell) {
-    if (const auto* real = std::get_if<double>(&cell)) return *real;
-    return store::cellJson(cell);
+// The cell of a cursor value: each form that cursorValue writes. Nullopt: no such form.
+std::optional<Cell> cursorCell(const Json& value) {
+    if (value.is_null()) return Cell(nullptr);
+    if (value.is_string()) return Cell(value.get<std::string>());
+    // An unsigned value above the int64 range would wrap into it.
+    if (value.is_number_unsigned() && value.get<std::uint64_t>() > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        return std::nullopt;
+    }
+    if (value.is_number_integer()) return Cell(value.get<std::int64_t>());
+    if (value.is_number_float()) return Cell(value.get<double>());
+    return std::nullopt;
 }
 
 const Column& filterable(const Descriptor& d, const Json& object, std::string_view where) {
@@ -679,7 +757,7 @@ const Descriptor* descriptor(std::string_view kind) noexcept {
 
 bool serves(std::string_view method) noexcept { return method == "rows.put" || method == "rows.patch" || method == "rows.batch"; }
 
-RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input) {
+RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input, std::uint64_t maxReplyBytes) {
     RowWriteOutcome outcome;
     try {
         const Ordered body = input.empty() ? Ordered::object() : Ordered::parse(input, nullptr, false);
@@ -697,8 +775,14 @@ RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view m
         else if (method == "rows.patch") answer = patch(call, body, "row input", false);
         else if (method == "rows.batch") answer = batch(call, body);
         else throw store::refuse(ErrorCode::Unsupported, std::string(method) + " is not a generic row operation");
+        // The answer is measured before the commit, so no refusal follows a stored write.
+        std::string reply = answer.dump();
+        if (reply.size() > maxReplyBytes) {
+            throw store::refuse(ErrorCode::TooLarge, "the answer of " + std::string(method) + " is above the payload limit, so nothing was written",
+                                {{"limit", maxReplyBytes}});
+        }
         if (!transaction.commit()) throw store::refuse(ErrorCode::Internal, "the write did not commit");
-        outcome.payload = answer.dump();
+        outcome.payload = std::move(reply);
     } catch (Refusal& refusal) {
         outcome.error = std::move(refusal.error);
     } catch (const nlohmann::json::exception& error) {
@@ -713,7 +797,23 @@ Json list(sqlite3* db, const std::string& userId, const Json& input, const store
     if (found == nullptr) throw invalid("rows.list has no descriptor for " + kind);
     const Descriptor& d = *found;
     for (const char* legacy : {"query", "projectId"}) {
-        if (input.contains(legacy)) throw invalid("rows.list of " + kind + " takes where, order, limit and cursor, not " + legacy);
+        if (input.contains(legacy)) throw invalid("rows.list of " + kind + " takes where, order, limit, cursor and columns, not " + legacy);
+    }
+
+    // The columns of each answered row: the ones `columns` names and the id. Absent or null: every column.
+    Columns answered;
+    if (const auto it = input.find("columns"); it != input.end() && !it->is_null()) {
+        if (!it->is_array() || it->size() > d.columns.size()) {
+            throw invalid("columns must be an array of at most " + std::to_string(d.columns.size()) + " column names");
+        }
+        answered.assign(d.columns.size(), false);
+        answered[indexOf(d, "id")] = true;
+        Json unknown = Json::array();
+        for (const Json& name : *it) {
+            if (name.is_string() && columnOf(d, name.get<std::string>()) != nullptr) answered[indexOf(d, name.get<std::string>())] = true;
+            else unknown.push_back(name.is_string() ? name : Json(name.dump()));
+        }
+        if (!unknown.empty()) throw invalid("columns names columns that " + kind + " does not declare", {{"unknownFields", std::move(unknown)}});
     }
 
     Fragment where = ownedCondition(d, userId);
@@ -758,18 +858,30 @@ Json list(sqlite3* db, const std::string& userId, const Json& input, const store
     // The declared columns of the order, then the row id as the final tie-breaker.
     const Json order = listMember(input, "order");
     if (!order.is_array() || order.size() > kMaxFilters) throw invalid("order must be an array of at most " + std::to_string(kMaxFilters) + " keys");
+    // Each orderable column at most once, so every cursor stays inside cursorBound.
     std::vector<const Column*> columns;
     std::vector<SortKey> keys;
     for (std::size_t i = 0; i < order.size(); ++i) {
         const std::string at = "order[" + std::to_string(i) + "]";
         const Column& column = filterable(d, order[i], at);
-        const std::string direction = store::stringOf(order[i], "direction");
-        if (!direction.empty() && direction != "asc" && direction != "desc") throw invalid(at + ".direction must be asc or desc");
+        if (!orderable(column)) throw invalid(at + ".column " + std::string(column.name) + " holds free text, which cannot order a list");
+        if (std::find(columns.begin(), columns.end(), &column) != columns.end()) {
+            throw invalid(at + ".column " + std::string(column.name) + " is in the order twice");
+        }
+        // Absent or null: ascending.
+        const auto direction = order[i].find("direction");
+        const bool given = direction != order[i].end() && !direction->is_null();
+        if (given && *direction != "asc" && *direction != "desc") throw invalid(at + ".direction must be asc or desc");
         columns.push_back(&column);
-        keys.push_back({"t." + std::string(column.name), direction == "desc", nullptr});
+        keys.push_back({"t." + std::string(column.name), given && *direction == "desc", nullptr});
     }
     columns.push_back(columnOf(d, "id"));
     keys.push_back({"t.id", !keys.empty() && keys.back().descending, nullptr});
+    // The read takes the answered columns and the ones of the cursor.
+    Columns read = answered;
+    if (!read.empty()) {
+        for (const Column* column : columns) read[indexOf(d, column->name)] = true;
+    }
 
     std::int64_t limit = kDefaultLimit;
     if (const auto it = input.find("limit"); it != input.end() && !it->is_null()) {
@@ -785,7 +897,7 @@ Json list(sqlite3* db, const std::string& userId, const Json& input, const store
                                 : Json();
         if (!values.is_array() || values.size() != keys.size()) throw invalid("cursor does not belong to this order");
         for (std::size_t i = 0; i < keys.size(); ++i) {
-            auto cell = cursorCell(*columns[i], values[i]);
+            auto cell = cursorCell(values[i]);
             if (!cell || (i + 1 == keys.size() && isNull(*cell))) throw invalid("cursor does not belong to this order");
             keys[i].after = std::move(*cell);
         }
@@ -795,17 +907,21 @@ Json list(sqlite3* db, const std::string& userId, const Json& input, const store
 
     std::string orderBy;
     for (const SortKey& key : keys) orderBy += (orderBy.empty() ? "" : ", ") + key.expression + (key.descending ? " DESC" : " ASC");
-    auto rows = query(db, "SELECT " + selectList(d) + fromOf(d) + " WHERE " + where.sql + " ORDER BY " + orderBy + " LIMIT " + std::to_string(limit + 1),
+    auto rows = query(db, "SELECT " + selectList(d, read) + fromOf(d) + " WHERE " + where.sql + " ORDER BY " + orderBy + " LIMIT " + std::to_string(limit + 1),
                       where.values, "the list of " + kind);
     Json next = nullptr;
     if (static_cast<std::int64_t>(rows.size()) > limit) {
         rows.pop_back();
         Json values = Json::array();
-        for (const Column* column : columns) values.push_back(cursorValue(savesql::cellOf(rows.back(), column->name)));
-        next = values.dump();
+        for (const Column* column : columns) values.push_back(cursorValue(*column, savesql::cellOf(rows.back(), column->name)));
+        std::string cursor = values.dump();
+        // Rows that the daemon wrote stay inside cursorBound. A longer value came
+        // from another writer: the daemon issues no cursor that it refuses to read.
+        if (cursor.size() > kMaxCursorBytes) throw store::refuse(ErrorCode::Corrupt, "a stored value of the order is longer than a cursor holds");
+        next = std::move(cursor);
     }
     Json out = Json::array();
-    for (const Row& row : rows) out.push_back(rowJson(d, row));
+    for (const Row& row : rows) out.push_back(rowJson(d, row, answered));
     return {{"rows", std::move(out)}, {"next", std::move(next)}};
 }
 

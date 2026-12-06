@@ -452,7 +452,7 @@ bool serves(std::string_view method) noexcept { return find(method) != nullptr; 
 
 RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const RowWriteRequest& request) {
     // rows.put, rows.patch and rows.batch run on this connection too (gap C14).
-    if (rowgeneric::serves(request.method)) return rowgeneric::write(db, request.userId, request.method, request.input);
+    if (rowgeneric::serves(request.method)) return rowgeneric::write(db, request.userId, request.method, request.input, request.maxReplyBytes);
     try {
         const Method* method = find(request.method);
         if (method == nullptr) throw store::refuse(ErrorCode::Unsupported, request.method + " is not a row write");

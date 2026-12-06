@@ -7,6 +7,7 @@
 #include "nodetool/daemon/wire/messages.h"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -29,6 +30,9 @@ struct RowWriteRequest {
     std::string userId;
     // The row input, with `scope` for a limited session.
     std::string input;
+    // The payload limit of the session (4.2). A generic row write whose answer
+    // is larger is refused before its commit.
+    std::uint64_t maxReplyBytes = wire::Limits{}.maxPayloadBytes;
 };
 
 // What the write ended with. A value, built on the store's thread and read on the IO thread.

@@ -1049,7 +1049,7 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
         job.procedure = method == "documents.versions" ? "versions.list" : "documents.load";
         job.input = Json{{"kind", job.kind}, {"id", id}}.dump();
     } else if (method == "rows.list" && rowgeneric::descriptor(job.kind) != nullptr) {
-        // The read store checks kind, where, order, limit and cursor (gap C14).
+        // The read store checks kind, where, order, limit, cursor and columns (gap C14).
         job.procedure = std::string(rowgeneric::kListProcedure);
         Json input = params;
         // The scope is the session's, added below. A `scope` the caller sent is no grant.
@@ -1069,8 +1069,8 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
             job.procedure = std::string(prefix) + ".getMany";
             job.input = Json{{"ids", *ids}}.dump();
         } else if (method == "rows.list") {
-            if (params.contains("where") || params.contains("order")) {
-                return refuseWith(ErrorCode::Validation, "where and order need a kind of rows.generic.v1, not " + job.kind);
+            if (params.contains("where") || params.contains("order") || params.contains("columns")) {
+                return refuseWith(ErrorCode::Validation, "where, order and columns need a kind of rows.generic.v1, not " + job.kind);
             }
             const auto query = params.find("query");
             job.procedure = std::string(prefix) + ".list";
@@ -1609,7 +1609,8 @@ void Daemon::startWrite() {
     }
     if (m_running->procedure == kRowWriteProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        m_rowWrites->submit(RowWriteRequest{m_running->method, m_running->userId, m_running->input}, [mailbox = m_mailbox](RowWriteOutcome outcome) {
+        RowWriteRequest request{m_running->method, m_running->userId, m_running->input, m_options.limits.maxPayloadBytes};
+        m_rowWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
         });
         return;

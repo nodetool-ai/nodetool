@@ -243,6 +243,23 @@ void patchRows() {
         require(conflictData(rawCall(raw, "rows.patch", {{"kind", "prediction"}, {"id", g.id}, {"expect", {{"status", nullptr}}}, {"set", {{"error", "x"}}}}))
                         .value("current", Json()) == Json{{"status", "completed"}},
                 "an expect of null on a NOT NULL column is a conflict");
+
+        // A patch that a unique index refuses names the row that holds the values, as a put does.
+        Json keyed = predictionRow();
+        keyed["idempotency_key"] = "patch-key";
+        require(raw.response(raw.request("rows.put", {{"kind", "prediction"}, {"row", keyed}})).ok(), "a put with an idempotency key");
+        const Json plain = predictionRow();
+        require(raw.response(raw.request("rows.put", {{"kind", "prediction"}, {"row", plain}})).ok(), "a put without an idempotency key");
+        const Json taken = {{"kind", "prediction"}, {"id", plain.at("id")}, {"set", {{"idempotency_key", "patch-key"}}}};
+        const Json patched = conflictData(rawCall(raw, "rows.patch", taken));
+        require(patched.is_object() && patched.value("unique", Json()) == Json{"user_id", "idempotency_key"} &&
+                    patched.value("current", Json()) == Json{{"id", keyed.at("id")}},
+                "a patch to a taken idempotency key names the prediction that holds it: " + patched.dump());
+        Json op = taken;
+        op["op"] = "patch";
+        const Json batched = conflictData(rawCall(raw, "rows.batch", {{"ops", Json::array({op})}}));
+        require(batched.is_object() && batched.value("index", Json()) == 0 && batched.value("current", Json()) == Json{{"id", keyed.at("id")}},
+                "a batch patch to a taken idempotency key names its index and the holder: " + batched.dump());
     }
     require(sqlText(f.database, "SELECT status FROM nodetool_predictions WHERE id = '" + g.id + "'") == "completed", "a failed patch changes nothing");
 
@@ -411,6 +428,15 @@ void owner() {
     require(refused(ask(*other, "rows.batch", {{"ops", {{{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt}, {"expect", {{"lease_version", 0}}}}}}}),
                     Errc::NotFound),
             "another user cannot check an attempt");
+    {
+        // A put of another user's id is a conflict that does not confirm the row.
+        Raw raw = Raw::open(f.database, "2");
+        Json taken = predictionRow();
+        taken["id"] = g.id;
+        const Json data = conflictData(rawCall(raw, "rows.put", {{"kind", "prediction"}, {"row", taken}}));
+        require(data.is_object() && data.value("id", Json()) == g.id && !data.contains("current"),
+                "the conflict of another user's id names no current row: " + data.dump());
+    }
     for (const char* kind : {"prediction", "generation_attempt", "generation_output"}) {
         require(okRow(list(*other, {{"kind", kind}}), std::string("list ") + kind).at("rows").empty(), std::string("another user lists no ") + kind);
         require(okRow(list(*client, {{"kind", kind}}), std::string("list ") + kind).at("rows").size() == 1, std::string("the owner lists the ") + kind);
@@ -432,7 +458,7 @@ void scope() {
     require(db != nullptr, "open the database: " + error);
     const auto write = [&](const std::string& method, Json body, const Json& projects) {
         if (!projects.is_null()) body["scope"] = {{"projects", projects}};
-        return server::rowgeneric::write(db.get(), "1", method, body.dump());
+        return server::rowgeneric::write(db.get(), "1", method, body.dump(), wire::Limits{}.maxPayloadBytes);
     };
     const auto deniedCode = [](const server::RowWriteOutcome& outcome) { return outcome.error ? outcome.error->code : wire::ErrorCode::Internal; };
     const Json elsewhere = Json::array({"P-elsewhere"});
@@ -612,6 +638,174 @@ void filteredPages() {
     finish(f);
 }
 
+// The refusal code of a raw answer, or "ok".
+std::string codeOf(const wire::Response& reply) { return reply.error ? std::string(wire::toString(reply.error->code)) + ": " + reply.error->message : "ok"; }
+
+// A write whose answer would be above the payload limit is refused before its commit, so no refusal follows a stored write.
+void replyBound() {
+    const Fixture f = makeFixture("rows-generic-bound", 1);
+    auto client = connect(f.database, "1", {"--max-payload-bytes", "65536"});
+    const Generation a = makeGeneration(*client);
+    const Generation b = makeGeneration(*client);
+    for (const std::string& id : {a.id, b.id}) (void)okRow(patch(*client, "prediction", id, nullptr, {{"logs", std::string(40000, 'l')}}), "store 40 kB of logs");
+    const auto column = [&](const std::string& id, const std::string& expression) {
+        return sqlText(f.database, "SELECT " + expression + " FROM nodetool_predictions WHERE id = '" + id + "'");
+    };
+    const auto tooLarge = [](const wire::Response& reply) {
+        return reply.error && reply.error->code == wire::ErrorCode::TooLarge && reply.error->data.value("limit", Json()) == 65536;
+    };
+    const Json done = {{"status", "completed"}};
+    {
+        Raw raw = Raw::open(f.database);
+        const wire::Response batch = rawCall(raw, "rows.batch", {{"ops", {{{"op", "patch"}, {"kind", "prediction"}, {"id", a.id}, {"set", done}},
+                                                                          {{"op", "patch"}, {"kind", "prediction"}, {"id", b.id}, {"set", done}}}}});
+        require(tooLarge(batch), "a batch whose rows pass the payload limit is too_large: " + codeOf(batch));
+        require(column(a.id, "status") == "running" && column(b.id, "status") == "running", "the refused batch changes no row");
+        const wire::Response grown = rawCall(raw, "rows.patch", {{"kind", "prediction"}, {"id", a.id}, {"set", {{"error", std::string(30000, 'e')}}}});
+        require(tooLarge(grown), "a patch whose row passes the payload limit is too_large: " + codeOf(grown));
+        require(column(a.id, "error IS NULL") == "1", "the refused patch changes no row");
+        const wire::Response fits = rawCall(raw, "rows.patch", {{"kind", "prediction"}, {"id", a.id}, {"set", done}});
+        require(fits.ok() && column(a.id, "status") == "completed", "a patch whose row fits the limit is stored: " + codeOf(fits));
+    }
+    close(client);
+    finish(f);
+}
+
+// The first page of `params` with limit 1, then the page that its cursor names.
+Result<Reply> secondPage(Client& client, Json params) {
+    params["limit"] = 1;
+    const Reply first = okValue(list(client, params), "the first page");
+    require(first.result.at("hasMore").get<bool>(), "the first page has more: " + first.result.dump());
+    params["cursor"] = first.result.at("nextCursor");
+    return list(client, params);
+}
+
+// `order` takes only columns with bounded values, so every cursor that rows.list issues fits the bound of the next page.
+void boundedOrder() {
+    const Fixture f = makeFixture("rows-generic-order", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+    const Generation other = makeGeneration(*client);
+
+    // A free text column such as logs can hold a value above any cursor bound.
+    for (const std::string& id : {g.id, other.id}) (void)okRow(patch(*client, "prediction", id, nullptr, {{"logs", std::string(9000, 'l')}}), "store 9 kB of logs");
+    for (const char* column : {"logs", "error"}) {
+        require(refused(list(*client, {{"kind", "prediction"}, {"order", {{{"column", column}}}}}), Errc::Invalid),
+                std::string("order by the free text column ") + column + " is refused");
+    }
+    require(refused(list(*client, {{"kind", "prediction"}, {"order", {{{"column", "created_at"}}, {{"column", "created_at"}, {"direction", "desc"}}}}}),
+                    Errc::Invalid),
+            "an order that names a column twice is refused");
+    // An orderable text column takes short values only.
+    Json longStatus = predictionRow();
+    longStatus["status"] = std::string(300, 's');
+    require(refused(put(*client, "prediction", longStatus), Errc::Invalid), "a put of a 300-byte status is refused");
+    require(refused(patch(*client, "prediction", g.id, nullptr, {{"created_at", std::string(300, '2')}}), Errc::Invalid),
+            "a patch of a 300-byte created_at is refused");
+    const Reply byTime = okValue(secondPage(*client, {{"kind", "prediction"}, {"order", {{{"column", "created_at"}, {"direction", "desc"}}}}}),
+                                 "order by created_at");
+    require(rowOf(byTime).at("rows").size() == 1, "the cursor of a short column decodes");
+    // A stored value longer than the daemon writes: the daemon issues no cursor that it cannot read.
+    sql(f.database, "UPDATE nodetool_predictions SET created_at = '" + std::string(40000, '2') + "'");
+    const auto longStored = list(*client, {{"kind", "prediction"}, {"order", {{{"column", "created_at"}}}}, {"limit", 1}});
+    require(refused(longStored, Errc::Corrupt), "a cursor above the bound is not issued: " + describeReply(longStored));
+    close(client);
+    finish(f);
+}
+
+// A value that another writer stored with another storage class still pages: the cursor decodes what it encodes.
+void foreignValues() {
+    const Fixture f = makeFixture("rows-generic-foreign", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+    (void)makeGeneration(*client);
+    for (std::size_t i = 0; i < 2; ++i) {
+        sql(f.database, "INSERT INTO nodetool_generation_attachments (id, generation_id, output_id, target_type, target_id, status, selected, "
+                        "created_at, updated_at) VALUES ('" + hex32() + "', '" + g.id + "', '" + g.output + "', 'timeline_clip', 'c" + std::to_string(i) +
+                            "', 'pending', 0.5, '" + kCreated + "', '" + kCreated + "')");
+    }
+    const auto realInBoolean = secondPage(*client, {{"kind", "generation_attachment"}, {"order", {{{"column", "selected"}}}}});
+    require(realInBoolean.has_value(), "the cursor of a REAL in a Boolean column decodes: " + describeReply(realInBoolean));
+    sql(f.database, "UPDATE nodetool_generation_outputs SET output_index = 'first' WHERE id = '" + g.output + "'");
+    const auto textInInteger = secondPage(*client, {{"kind", "generation_output"}, {"order", {{{"column", "output_index"}, {"direction", "desc"}}}}});
+    require(textInInteger.has_value(), "the cursor of a TEXT in an Integer column decodes: " + describeReply(textInInteger));
+    close(client);
+    finish(f);
+}
+
+// A cursor value outside the int64 range is not wrapped into it.
+void cursorRange() {
+    const Fixture f = makeFixture("rows-generic-range", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+    const Json order = {{{"column", "output_index"}}};
+    require(okValue(list(*client, {{"kind", "generation_output"}, {"order", order}, {"cursor", "[-1, \"" + g.output + "\"]"}}), "a cursor in range")
+                    .result.is_object(),
+            "a cursor value in the int64 range is read");
+    require(refused(list(*client, {{"kind", "generation_output"}, {"order", order}, {"cursor", "[18446744073709551615, \"" + g.output + "\"]"}}),
+                    Errc::Invalid),
+            "a cursor value above the int64 range is refused");
+    close(client);
+    finish(f);
+}
+
+// An order direction is asc, desc, absent or null.
+void orderDirection() {
+    const Fixture f = makeFixture("rows-generic-direction", 1);
+    auto client = connect(f.database);
+    (void)makeGeneration(*client);
+    for (const Json& direction : {Json(true), Json(-1), Json("")}) {
+        require(refused(list(*client, {{"kind", "generation_output"}, {"order", {{{"column", "output_index"}, {"direction", direction}}}}}), Errc::Invalid),
+                "an order direction of " + direction.dump() + " is refused");
+    }
+    require(okValue(list(*client, {{"kind", "generation_output"}, {"order", {{{"column", "output_index"}, {"direction", nullptr}}}}}), "a null direction")
+                    .result.is_object(),
+            "a null direction is ascending");
+    close(client);
+    finish(f);
+}
+
+// `columns` answers the named columns and the id, so a list need not move a large JSON column.
+void listColumns() {
+    const Fixture f = makeFixture("rows-generic-columns", 1);
+    auto client = connect(f.database, "1", {"--max-payload-bytes", "65536"});
+    std::set<std::string> stored;
+    for (int i = 0; i < 2; ++i) {
+        Json row = predictionRow();
+        row["parameters"] = {{"prompt", std::string(40000, 'p')}};
+        row["created_at"] = "2026-12-06T10:00:0" + std::to_string(i) + ".000Z";
+        stored.insert(okRow(put(*client, "prediction", row), "put a prediction with 40 kB of parameters").at("id").get<std::string>());
+    }
+    require(refused(list(*client, {{"kind", "prediction"}}), Errc::Invalid), "a list of every column passes the payload limit");
+
+    // Pages in created_at order with the order column outside `columns`.
+    std::set<std::string> got;
+    Json params = {{"kind", "prediction"}, {"columns", {"status"}}, {"order", {{{"column", "created_at"}, {"direction", "desc"}}}}, {"limit", 1}};
+    for (int page = 0; page < 3; ++page) {
+        const Reply reply = okValue(list(*client, params), "list status only");
+        const Json body = rowOf(reply);
+        for (const auto& row : body.at("rows")) {
+            std::set<std::string> keys;
+            for (const auto& item : row.items()) keys.insert(item.key());
+            require(keys == std::set<std::string>{"id", "status"} && row.at("status") == "running", "a row holds the named columns and the id: " + row.dump());
+            got.insert(row.at("id").get<std::string>());
+        }
+        if (!reply.result.at("hasMore").get<bool>()) break;
+        params["cursor"] = reply.result.at("nextCursor");
+    }
+    require(got == stored, "the pages hold every prediction");
+    const Json idsOnly = okRow(list(*client, {{"kind", "prediction"}, {"columns", Json::array()}}), "list ids only").at("rows");
+    require(idsOnly.size() == 2 && std::all_of(idsOnly.begin(), idsOnly.end(), [](const Json& row) { return row.size() == 1 && row.contains("id"); }),
+            "an empty columns answers the id: " + idsOnly.dump());
+    const auto unknown = list(*client, {{"kind", "prediction"}, {"columns", {"status", "colour"}}});
+    require(refused(unknown, Errc::Invalid) && unknown.error().unknownFields == std::vector<std::string>{"colour"},
+            "an undeclared column is refused and named: " + describeReply(unknown));
+    require(refused(list(*client, {{"kind", "prediction"}, {"columns", "status"}}), Errc::Invalid), "columns that is no array is refused");
+    require(refused(list(*client, {{"kind", "asset"}, {"columns", {"id"}}}), Errc::Invalid), "columns of another kind is refused");
+    close(client);
+    finish(f);
+}
+
 // A client of rows.read.v1 pages through a project as before.
 void legacyPages() {
     const Fixture f = makeFixture("rows-generic-legacy", 1);
@@ -658,6 +852,12 @@ int main(int argc, char** argv) try {
                      {"owner", owner},
                      {"scope", scope},
                      {"filtered-pages", filteredPages},
+                     {"reply-bound", replyBound},
+                     {"bounded-order", boundedOrder},
+                     {"foreign-values", foreignValues},
+                     {"cursor-range", cursorRange},
+                     {"order-direction", orderDirection},
+                     {"list-columns", listColumns},
                      {"legacy-pages", legacyPages}});
 } catch (...) {
     return EXIT_FAILURE;

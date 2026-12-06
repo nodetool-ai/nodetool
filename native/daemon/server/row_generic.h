@@ -38,6 +38,10 @@ struct Column {
     std::optional<std::string_view> fallback = std::nullopt;
     // The id, the owner, the project or a parent link. A patch cannot change it.
     bool fixed = false;
+    // A short text: an id, a timestamp, a status or a type name. A write refuses
+    // a longer value than the daemon allows. `order` takes a short text column
+    // or a number column, so every cursor of a page stays inside its bound.
+    bool shortText = false;
 };
 
 // One row kind over one table of the server.
@@ -64,11 +68,14 @@ inline constexpr std::string_view kListProcedure = "generic.list";
 
 // Runs rows.put, rows.patch or rows.batch in one write transaction on the
 // write connection `db`. `input` is the JSON body, with `scope` for a limited
-// session (5.4). The answered row, or `{rows}` of a batch, is the payload.
-RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input);
+// session (5.4). The answered row, or `{rows}` of a batch, is the payload. An
+// answer above `maxReplyBytes`, the payload limit of the session, is
+// `too_large` before the commit, so the write changes no row.
+RowWriteOutcome write(sqlite3* db, const std::string& userId, std::string_view method, const std::string& input, std::uint64_t maxReplyBytes);
 
 // One page of rows.list for a descriptor-backed kind: `{rows, next}`. `input`
-// holds kind, where, order, limit and cursor. Throws store::Refusal.
+// holds kind, where, order, limit, cursor and columns. With `columns`, each
+// row holds those columns and the id. Throws store::Refusal.
 store::Json list(sqlite3* db, const std::string& userId, const store::Json& input, const store::Scope& scope);
 
 } // namespace nodetool::daemon::server::rowgeneric
