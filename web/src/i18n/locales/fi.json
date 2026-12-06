@@ -6419,13 +6419,11 @@
       "documents": {
         "title": "Dokumentit",
         "regionLabel": "Nykyisen projektin dokumentit",
-        "countSubtitle_one": "1 dokumentti · uusin ensin",
-        "countSubtitle_other": "{{count}} dokumenttia · uusin ensin",
         "loadFailureSummary": "Projektin dokumenttien lataus epäonnistui",
         "emptyTitle": "Tässä projektissa ei ole vielä dokumentteja",
-        "previousPage": "Edellinen",
-        "nextPage": "Seuraava",
-        "pagination": "{{start}}–{{end}} / {{total}}"
+        "recentTitle": "Viimeisimmät: {{project}}",
+        "recentSubtitle": "Dokumentit ja keskustelut, uusimmat ensin",
+        "allInFiles": "Kaikki projektin tiedostoissa"
       },
       "newProject": {
         "title": "Uusi projekti",
@@ -6514,8 +6512,7 @@
           },
           "game": {
             "title": "Peli",
-            "description": "Ideasta pelattavaan peliin, suunnitelma tarkistetaan ensin.",
-            "description3d": "Aloita pelattavasta 3D-tutkimusnäkymästä sisäänrakennetussa moottorissa."
+            "description": "Ideasta pelattavaan peliin, suunnitelma tarkistetaan ensin."
           },
           "app": {
             "title": "Sovellus",
@@ -6564,9 +6561,6 @@
         "moreStarters_other": "{{count}} lisää",
         "pickSkillOrDescribe": "Valitse taito, josta aloittaa, tai kuvaile vain, mitä haluat.",
         "guidedFlowsRegion": "Aloita ohjatulla kululla",
-        "gameDimension": "Pelin tyyppi",
-        "game2d": "2D-peli",
-        "game3d": "3D-tutkimus",
         "newProject": "Uusi projekti",
         "newProjectHint": "Aloita tämä uudessa projektissa, joka nimetään kehotteesi mukaan",
         "newProjectError": "Projektia ei voitu luoda: {{error}}",
@@ -6574,7 +6568,6 @@
         "blankDocumentHint": "Dokumentti, luonnos, aikajana tai työnkulku tyhjältä sivulta",
         "blankDocumentDescription": "— avautuu irralliseksi välilehdeksi, minkään projektin ulkopuolelle",
         "browseExamples": "Selaa esimerkkejä",
-        "tutorials": "Opetusohjelmat",
         "entitiesDialogTitle": "Tämän projektin referenssit",
         "blankStoryboard": "Tyhjä kuvakäsikirjoitus",
         "renderedExampleShots_one": "{{count}} otos, jo renderöity",
@@ -6637,42 +6630,14 @@
           }
         },
         "allTypes": {
-          "title": "Lisää luontityyppejä",
-          "description": "Valmiit esimerkit, tyhjät dokumentit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
+          "title": "Lisää tapoja aloittaa",
+          "description": "Valmiit esimerkit, tyhjät dokumentit, 3D, pelit, käsikirjoitukset, ääneen luku, taidot ja studiot"
         },
         "recentProjects": {
           "heading": "Viimeisimmät projektit",
           "viewAll": "Näytä kaikki projektit",
           "edited": "Muokattu {{time}}",
           "continue": "Jatka: {{name}}"
-        },
-        "exploreExamples": {
-          "heading": "Tutustu esimerkkeihin",
-          "intro": "Hae inspiraatiota ja aloita valmiista esimerkistä.",
-          "viewAll": "Näytä kaikki esimerkit",
-          "images": {
-            "title": "Kuvagalleria",
-            "description": "Luonnoksia, taidetta ja kuvituksia"
-          },
-          "videos": {
-            "title": "Videoesimerkit",
-            "description": "Trailereita, mainoksia ja editointeja"
-          },
-          "apps": {
-            "title": "Sovellusesimerkit",
-            "description": "Verkkosovelluksia ja työkaluja"
-          },
-          "workflows": {
-            "title": "Työnkulkuesimerkit",
-            "description": "Monivaiheisia automaatioita"
-          }
-        },
-        "goals": {
-          "label": "Mitä aloitetaan",
-          "chat": "Chat",
-          "image": "Kuva",
-          "video": "Video",
-          "audio": "Ääni"
         },
         "attachedFileActions": {
           "label": "Aloita tiedostoistasi",
@@ -6685,27 +6650,12 @@
           "askPrompt": "Katso liitetyt tiedostot ja ehdota, mitä voisin tehdä niistä."
         },
         "entitiesHint": "Hahmot, paikat, tyylit ja rekvisiitta, joita käytät uudelleen, jotta ne näyttävät samoilta jokaisessa kuvassa ja videossa.",
-        "goalHints": {
-          "chat": "Kysy kysymys tai mieti ideaa. Vastaus näkyy keskusteluna.",
-          "image": "Kuvaile kuva. Lähetä avaa kuvatyökalun tekstisi kanssa.",
-          "video": "Kuvaile lyhyt leike. Lähetä avaa videotyökalun tekstisi kanssa.",
-          "audio": "Kirjoita kuultava teksti. Lähetä avaa puhetyökalun, joka lukee sen ääneen."
-        },
-        "showAllWays": "Näytä kaikki aloitustavat",
         "showAllWaysHint": "Studiot, taidot, valmiit esimerkit, projektisi ja tyhjät dokumentit",
-        "showAllWaysHintFirstRun": "Studiot, taidot, valmiit esimerkit ja projektisi",
-        "showAllWaysHintReturning": "Studiot, taidot ja valmiit esimerkit",
-        "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan.",
         "community": {
           "label": "Yhteisö",
           "lead": "NodeTool on avointa lähdekoodia.",
           "star": "Anna tähti GitHubissa",
           "discord": "Liity Discordiin"
-        },
-        "goalPlaceholders": {
-          "image": "Kuvaile haluamasi kuva",
-          "video": "Kuvaile haluamasi video",
-          "audio": "Kirjoita ääneen luettava teksti"
         }
       }
     }
@@ -6865,9 +6815,6 @@
     "recentChats": {
       "newChat": "Uusi keskustelu",
       "active": "Aktiivinen {{time}}",
-      "sectionLabel": "Viimeisimmät keskustelut",
-      "heading": "Viimeisimmät keskustelut",
-      "allChats": "Kaikki keskustelut",
       "justNow": "juuri nyt"
     },
     "startExamples": {
@@ -13852,11 +13799,11 @@
           "permissionMode": "Lupatila",
           "activeModeTitle": "Lupa: {{mode}} — {{description}}",
           "modes": {
-            "plan": "Suunnitelma",
+            "plan": "Vain suunnitelma",
             "planDescription": "Selvitä ja ehdota suunnitelma. Mitään ei suoriteta.",
-            "default": "Oletus",
+            "default": "Kysyy ensin",
             "defaultDescription": "Lukutoiminnot suoritetaan. Toiminnoista kysytään ensin.",
-            "auto": "Auto",
+            "auto": "Toimii itsenäisesti",
             "autoDescription": "Rutiinityö suoritetaan valvomatta. Poistavasta, julkaisevasta tai kuluja aiheuttavasta vaiheesta kysytään kerran."
           }
         }
@@ -20215,7 +20162,8 @@
       "title": "Mitään ei ole vielä luotu",
       "description": "Kirjoita kehote yllä ja paina Generoi. Kuvasi, videosi ja äänesi näkyvät täällä, uusimmat ensin.",
       "action": "Kirjoita kehote",
-      "sessionTitle": "Tällä välilehdellä ei ole vielä mitään"
+      "sessionTitle": "Tällä välilehdellä ei ole vielä mitään",
+      "descriptionReady": "Paina Luo tehdäksesi ensimmäisen oton. Kuvasi, videosi ja äänesi näkyvät tässä, uusimmat ensin."
     },
     "item": {
       "open": "Avaa {{title}}",
@@ -20659,11 +20607,7 @@
     "heading": "Tee jotain alle minuutissa",
     "subline": "Kaikki on valmiiksi täytetty. Kokeile yhtä ja muuta se sitten omaksi ideaksesi.",
     "firstTask": {
-      "label": "Ensimmäinen kehotteesi",
       "prompt": "Anna kolme ideaa 30 sekunnin videoon ketusta ensilumessa, yksi rivi kustakin.",
-      "hint": "Vastaa sekunneissa ilmaisella oletusmallilla.",
-      "action": "Lähetä",
-      "hintConnect": "Tarvitsee tekoälymallin. Yhdistät sen seuraavassa vaiheessa.",
       "actionConnect": "Yhdistä malli ja lähetä"
     },
     "game": {

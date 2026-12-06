@@ -6419,13 +6419,11 @@
       "documents": {
         "title": "ドキュメント",
         "regionLabel": "現在のプロジェクトのドキュメント",
-        "countSubtitle_one": "1 つのドキュメント · 最新のものから順",
-        "countSubtitle_other": "{{count}} ドキュメント · 最新のものから順",
         "loadFailureSummary": "プロジェクトドキュメントのロードに失敗しました",
         "emptyTitle": "このプロジェクトにはまだドキュメントがありません",
-        "previousPage": "前へ",
-        "nextPage": "次へ",
-        "pagination": "{{start}}–{{end}}/{{total}}"
+        "recentTitle": "{{project}} の最近の項目",
+        "recentSubtitle": "ドキュメントとチャット、新しい順",
+        "allInFiles": "すべてプロジェクトファイルで表示"
       },
       "newProject": {
         "title": "新しいプロジェクト",
@@ -6514,8 +6512,7 @@
           },
           "game": {
             "title": "ゲーム",
-            "description": "アイデアから実際にプレイできるゲームに至るまで、最初にデザインを見直します。",
-            "description3d": "内蔵エンジンで再生可能な 3D 探索シーンから始めます。"
+            "description": "アイデアから実際にプレイできるゲームに至るまで、最初にデザインを見直します。"
           },
           "app": {
             "title": "アプリ",
@@ -6564,9 +6561,6 @@
         "moreStarters_other": "{{count}} 詳細",
         "pickSkillOrDescribe": "開始するスキルを選択するか、必要なスキルを単に説明してください。",
         "guidedFlowsRegion": "ガイド付きフローから始める",
-        "gameDimension": "ゲームの種類",
-        "game2d": "2Dゲーム",
-        "game3d": "3D探索",
         "newProject": "新しいプロジェクト",
         "newProjectHint": "プロンプトにちなんで名前を付けた新しいプロジェクトでこれを開始します",
         "newProjectError": "プロジェクトを作成できませんでした: {{error}}",
@@ -6574,7 +6568,6 @@
         "blankDocumentHint": "空のページから文書、スケッチ、タイムライン、ワークフローを作成",
         "blankDocumentDescription": "— プロジェクトの外部で、緩いタブとして開きます",
         "browseExamples": "例を参照する",
-        "tutorials": "チュートリアル",
         "entitiesDialogTitle": "このプロジェクトのリファレンス",
         "blankStoryboard": "空の絵コンテ",
         "renderedExampleShots_one": "{{count}} ショット、すでにレンダリング済み",
@@ -6637,42 +6630,14 @@
           }
         },
         "allTypes": {
-          "title": "その他の作成タイプ",
-          "description": "既成のサンプル、空のドキュメント、3D、ゲーム、スクリプト、読み上げなど"
+          "title": "ほかの始め方",
+          "description": "すぐ使えるサンプル、空のドキュメント、3D、ゲーム、スクリプト、読み上げ、スキル、スタジオ"
         },
         "recentProjects": {
           "heading": "最近のプロジェクト",
           "viewAll": "すべてのプロジェクトを見る",
           "edited": "{{time}} を編集しました",
           "continue": "{{name}} を続ける"
-        },
-        "exploreExamples": {
-          "heading": "例を調べる",
-          "intro": "インスピレーションを得て、既製の例から始めてください。",
-          "viewAll": "すべての例を表示",
-          "images": {
-            "title": "画像ギャラリー",
-            "description": "スケッチ、アート、イラスト"
-          },
-          "videos": {
-            "title": "ビデオの例",
-            "description": "予告編、広告、編集"
-          },
-          "apps": {
-            "title": "アプリの例",
-            "description": "Web アプリとツール"
-          },
-          "workflows": {
-            "title": "ワークフローの例",
-            "description": "自動化、マルチステップ"
-          }
-        },
-        "goals": {
-          "label": "始めるもの",
-          "chat": "チャット",
-          "image": "画像",
-          "video": "動画",
-          "audio": "音声"
         },
         "attachedFileActions": {
           "label": "ファイルから始める",
@@ -6685,27 +6650,12 @@
           "askPrompt": "添付したファイルを見て、何が作れるか提案して。"
         },
         "entitiesHint": "繰り返し使うキャラクター、場所、スタイル、小道具。どの画像や動画でも同じ見た目に保てます。",
-        "goalHints": {
-          "chat": "質問したり、アイデアを相談したりできます。回答はチャットに表示されます。",
-          "image": "画像を説明してください。送信すると、入力した文で画像作成が開きます。",
-          "video": "短いクリップを説明してください。送信すると、入力した文で動画作成が開きます。",
-          "audio": "読み上げたい文を入力してください。送信すると音声作成が開き、読み上げます。"
-        },
-        "showAllWays": "すべての始め方を表示",
         "showAllWaysHint": "スタジオ、スキル、すぐ使える例、プロジェクト、空のドキュメント",
-        "showAllWaysHintFirstRun": "スタジオ、スキル、すぐ使える例、プロジェクト",
-        "showAllWaysHintReturning": "スタジオ、スキル、すぐ使える例",
-        "needHelp": "NodeTool は初めてですか？チュートリアルを見るか、そのまま動く例を開いてください。",
         "community": {
           "label": "コミュニティ",
           "lead": "NodeTool はオープンソースです。",
           "star": "GitHub でスターを付ける",
           "discord": "Discord に参加"
-        },
-        "goalPlaceholders": {
-          "image": "作りたい画像を説明してください",
-          "video": "作りたい動画を説明してください",
-          "audio": "読み上げる文章を入力してください"
         }
       }
     }
@@ -6865,9 +6815,6 @@
     "recentChats": {
       "newChat": "新しいチャット",
       "active": "アクティブ {{time}}",
-      "sectionLabel": "最近のチャット",
-      "heading": "最近のチャット",
-      "allChats": "すべてのチャット",
       "justNow": "たった今"
     },
     "startExamples": {
@@ -13852,11 +13799,11 @@
           "permissionMode": "許可モード",
           "activeModeTitle": "権限: {{mode}} — {{description}}",
           "modes": {
-            "plan": "計画",
+            "plan": "計画のみ",
             "planDescription": "調査してプランを提案します。何も実行されません。",
-            "default": "デフォルト",
+            "default": "先に確認",
             "defaultDescription": "読み取りが実行されます。まず行動が問われます。",
-            "auto": "自動",
+            "auto": "自動で実行",
             "autoDescription": "日常業務は無人で行われます。削除、公開、または消費を行うステップは 1 回だけ要求します。"
           }
         }
@@ -20215,7 +20162,8 @@
       "title": "まだ何も作成されていません",
       "description": "上にプロンプトを書いて「生成」を押してください。画像、動画、音声が新しい順にここに表示されます。",
       "action": "プロンプトを書く",
-      "sessionTitle": "このタブにはまだ何もありません"
+      "sessionTitle": "このタブにはまだ何もありません",
+      "descriptionReady": "「生成」を押して最初のテイクを作成します。画像、動画、音声は新しい順にここに表示されます。"
     },
     "item": {
       "open": "{{title}} を開く",
@@ -20659,11 +20607,7 @@
     "heading": "1分以内に何かを作る",
     "subline": "どれも入力済みです。試してから、自分のアイデアに変えてください。",
     "firstTask": {
-      "label": "最初のプロンプト",
       "prompt": "初雪の中のキツネを題材にした30秒動画のアイデアを3つ、それぞれ1行で教えて。",
-      "hint": "無料のデフォルトモデルで数秒で返答します。",
-      "action": "送信",
-      "hintConnect": "AIモデルが必要です。次のステップで接続します。",
       "actionConnect": "モデルを接続して送信"
     },
     "game": {

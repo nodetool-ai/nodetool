@@ -70,7 +70,7 @@ export const ANALYTICS_EVENTS = {
   },
   /**
    * The first output this browser saw: a chat reply, a finished workflow run,
-   * a screenplay or a game design. Sent once per browser. The duration is
+   * a screenplay, a game design or a Create tab take. Sent once per browser. The duration is
    * measured from the page load that produced it.
    */
   first_result: {

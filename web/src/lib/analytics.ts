@@ -357,7 +357,7 @@ export const noteShareLinkCreated = (
 
 /**
  * The person saw their first output: a chat reply, a finished run, a
- * screenplay or a game design. Marks it in the onboarding store, which retires
+ * screenplay, a game design or a Create tab take. Marks it in the onboarding store, which retires
  * the first-run starters, and records `first_result` once per browser.
  */
 export const recordFirstResult = (feature: Feature): void => {
