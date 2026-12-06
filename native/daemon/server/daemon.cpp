@@ -7,6 +7,7 @@
 #include "read_store.h"
 #include "save_store.h"
 #include "grants.h"
+#include "row_generic.h"
 #include "row_write_store.h"
 #include "rows_write.h"
 #include "scheduler.h"
@@ -250,6 +251,8 @@ public:
         // The C++ row write store serves rows.write.v1, with no lane (Q24).
         m_rowWrites = std::move(parts.rowWrites);
         m_capabilities.emplace_back(wire::capability::kRowsWrite);
+        // The row write store also runs the generic row writes, and the read store their lists (gap C14).
+        m_capabilities.emplace_back(wire::capability::kRowsGeneric);
     }
 
     int run();
@@ -318,6 +321,8 @@ private:
     void acceptSave(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void acceptRead(Connection& conn, const wire::Request& request);
     void acceptRowWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
+    // rows.put, rows.patch and rows.batch (7.2, gap C14).
+    void acceptGenericWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     // The gap operations of S5 (7.1, 7.5, 7.6).
     void acceptLifecycle(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void acceptGap(Connection& conn, const wire::Request& request);
@@ -799,13 +804,15 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         }
     }
     const bool takesPayload = method == "documents.save" || method.starts_with("settings.") || isRowWriteMethod(method) ||
-                              method == "documents.create" || textversions::takesPayload(method);
+                              rowgeneric::serves(method) || method == "documents.create" || textversions::takesPayload(method);
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
         return;
     }
     if (method == "documents.save") {
         acceptSave(conn, request, std::move(payload));
+    } else if (rowgeneric::serves(method)) {
+        acceptGenericWrite(conn, request, std::move(payload));
     } else if (method == "documents.load" || method == "documents.versions" || method.starts_with("rows.")) {
         acceptRead(conn, request);
     } else if (settingsstore::serves(method)) {
@@ -997,6 +1004,36 @@ void Daemon::acceptRowWrite(Connection& conn, const wire::Request& request, std:
     (void)m_scheduler.enqueue(std::move(job));
 }
 
+// rows.put, rows.patch and rows.batch (7.2, gap C14). The body is the payload,
+// or `params` when the request has no payload. They run on the row write
+// store's connection under the one key `generic`, so they keep the order in
+// which they arrived. The answered row, or `{rows}` of a batch, is the payload.
+void Daemon::acceptGenericWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
+    // The store reads the body with its key order, which a JSON column keeps.
+    nlohmann::ordered_json body = payload.empty() ? nlohmann::ordered_json::parse(request.params.dump())
+                                                  : nlohmann::ordered_json::parse(textOf(payload), nullptr, false);
+    if (!body.is_object()) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "the input of " + request.method + " is not a JSON object"));
+        return;
+    }
+    // The store checks the project of every row it writes or checks (5.4). A
+    // scope the caller sent is replaced, so a request never widens its session.
+    body.erase("scope");
+    if (const Scope scope = scopeOf(conn); !scope.all) body["scope"] = nlohmann::ordered_json::parse(scope.toJson().dump());
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = "generic";
+    job.priority = request.priority;
+    job.payloadOperation = true;
+    job.method = request.method;
+    job.procedure = std::string(kRowWriteProcedure);
+    job.userId = conn.hello.userId;
+    job.input = body.dump();
+    job.writerInstance = conn.hello.instance;
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
 void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
     const Json& params = request.params;
     const std::string& method = request.method;
@@ -1011,6 +1048,13 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
         if (id.empty()) return refuseWith(ErrorCode::Validation, method + " needs an id");
         job.procedure = method == "documents.versions" ? "versions.list" : "documents.load";
         job.input = Json{{"kind", job.kind}, {"id", id}}.dump();
+    } else if (method == "rows.list" && rowgeneric::descriptor(job.kind) != nullptr) {
+        // The read store checks kind, where, order, limit and cursor (gap C14).
+        job.procedure = std::string(rowgeneric::kListProcedure);
+        Json input = params;
+        // The scope is the session's, added below. A `scope` the caller sent is no grant.
+        input.erase("scope");
+        job.input = input.dump();
     } else {
         if (!isRowKind(job.kind)) return refuseWith(ErrorCode::Validation, "unknown row kind " + job.kind);
         const std::string_view prefix = rowPrefix(job.kind);
@@ -1025,6 +1069,9 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
             job.procedure = std::string(prefix) + ".getMany";
             job.input = Json{{"ids", *ids}}.dump();
         } else if (method == "rows.list") {
+            if (params.contains("where") || params.contains("order")) {
+                return refuseWith(ErrorCode::Validation, "where and order need a kind of rows.generic.v1, not " + job.kind);
+            }
             const auto query = params.find("query");
             job.procedure = std::string(prefix) + ".list";
             job.input = Json{{"query", query != params.end() && query->is_object() ? *query : Json::object()}}.dump();

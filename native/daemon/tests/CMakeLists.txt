@@ -63,6 +63,8 @@ daemon_test(rows_write)
 target_compile_definitions(tst_daemon_rows_write PRIVATE
     NODETOOL_ROW_WRITES_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-row-writes-fixtures.mjs"
     NODETOOL_ROW_WRITES_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/row-writes.json")
+# rows.generic.v1: the generic row operations over the generation tables (sidecar.md 4.2, gap C14).
+daemon_test(rows_generic)
 # S3: secrets.v1. The parity script runs the real security-core and models packages.
 daemon_test(secrets nodetool_secret_crypto)
 target_compile_definitions(tst_daemon_secrets PRIVATE

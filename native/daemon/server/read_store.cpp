@@ -1,5 +1,7 @@
 #include "read_store.h"
 
+#include "row_generic.h"
+
 #include "nodetool/daemon/wire/paths.h"
 
 #include <nodetool/protocol/generated/application_validators.h>
@@ -1103,6 +1105,7 @@ Json dispatch(sqlite3* db, const ReadRequest& request) {
     const std::string& procedure = request.procedure;
     if (procedure == "workspaces.folders") return {{"folders", store::workspaceFolders(db, request.userId)}};
     if (procedure == "versions.list") return versions(db, request.userId, input, scope);
+    if (procedure == rowgeneric::kListProcedure) return rowgeneric::list(db, request.userId, input, scope);
     if (procedure == "documents.load") {
         const std::string type = store::stringOf(input, "kind");
         const Kind* kind = documentKind(type);
@@ -1189,7 +1192,10 @@ Result<std::unique_ptr<ReadStore>> ReadStore::open(const std::filesystem::path& 
 ReadStore::ReadStore(std::vector<std::unique_ptr<store::Worker>> workers) : m_workers(std::move(workers)) {}
 
 bool ReadStore::serves(std::string_view procedure) {
-    if (procedure == "documents.load" || procedure == "versions.list" || procedure == "workspaces.folders") return true;
+    if (procedure == "documents.load" || procedure == "versions.list" || procedure == "workspaces.folders" ||
+        procedure == rowgeneric::kListProcedure) {
+        return true;
+    }
     const std::size_t dot = procedure.find('.');
     if (dot == std::string_view::npos || kindOf(procedure.substr(0, dot)) == nullptr) return false;
     const std::string_view verb = procedure.substr(dot + 1);

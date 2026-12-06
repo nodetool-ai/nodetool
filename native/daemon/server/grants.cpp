@@ -96,6 +96,10 @@ constexpr std::array kRules{
     MethodRule{"rows.getMany", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.list", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.loadDocument", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    // The generic row writes of gap C14. No manifest names their kinds yet (sidecar.md Q2).
+    MethodRule{"rows.put", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    MethodRule{"rows.patch", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    MethodRule{"rows.batch", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // 7.3 Settings
     MethodRule{"settings.list", UserScoped, GrantRule::SettingsReadAny, {}, ScopeRule::None},
     MethodRule{"settings.update", UserScoped, GrantRule::SettingsWriteKeys, {}, ScopeRule::None},

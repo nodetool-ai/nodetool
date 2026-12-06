@@ -1,0 +1,664 @@
+// tst_daemon_rows_generic (sidecar.md 4.2, gap C14): rows.put, rows.patch,
+// rows.batch and the `where` and `order` of rows.list over the four
+// generation kinds, against the real nodetool-daemon. The scope case runs the
+// store on a connection of its own with a limited scope, which a trusted
+// session never has. Run under ASan+UBSan and TSan.
+#include "daemon_test.h"
+
+#include "row_generic.h"
+#include "store_common.h"
+
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace dt;
+
+namespace {
+
+namespace server = nodetool::daemon::server;
+
+constexpr const char* kCreated = "2026-12-06T10:00:00.000Z";
+
+Result<Reply> ask(Client& client, const std::string& method, const Json& params) { return client.call(method, params).wait(); }
+Result<Reply> put(Client& client, const std::string& kind, const Json& row) { return ask(client, "rows.put", {{"kind", kind}, {"row", row}}); }
+Result<Reply> patch(Client& client, const std::string& kind, const std::string& id, const Json& expect, const Json& set) {
+    Json params = {{"kind", kind}, {"id", id}, {"set", set}};
+    if (!expect.is_null()) params["expect"] = expect;
+    return ask(client, "rows.patch", params);
+}
+Result<Reply> list(Client& client, const Json& params) { return ask(client, "rows.list", params); }
+
+Json rowOf(const Reply& reply) { return Json::parse(text(reply.payload)); }
+Json okRow(Result<Reply> reply, const std::string& what) { return rowOf(okValue(std::move(reply), what)); }
+bool refused(const Result<Reply>& reply, Errc code) { return !reply && reply.error().code == code; }
+std::string describeReply(const Result<Reply>& reply) { return reply ? text(reply.value().payload) : describe(reply.error()); }
+
+Json predictionRow(const std::string& projectId = {}) {
+    Json row = {{"id", hex32()},          {"provider", "fal_ai"}, {"model", "fal-ai/video-edit"}, {"lifecycle_owner", "durable"},
+                {"status", "running"},    {"created_at", kCreated}, {"parameters", {{"prompt", "a clip"}}}};
+    if (!projectId.empty()) row["project_id"] = projectId;
+    return row;
+}
+Json attemptRow(const std::string& generation, int number = 1) {
+    return {{"id", hex32()},         {"generation_id", generation}, {"attempt_number", number}, {"provider", "fal_ai"},
+            {"created_at", kCreated}, {"updated_at", kCreated},     {"request_payload", {{"video_url", "https://example.com/a.mp4"}}}};
+}
+Json outputRow(const std::string& generation, const std::string& attempt, int index = 0) {
+    return {{"id", hex32()},        {"generation_id", generation}, {"attempt_id", attempt}, {"output_key", "video"},
+            {"output_index", index}, {"created_at", kCreated},      {"updated_at", kCreated}};
+}
+Json attachmentRow(const std::string& generation, const std::string& output) {
+    return {{"id", hex32()},           {"generation_id", generation}, {"output_id", output}, {"target_type", "timeline_clip"},
+            {"target_id", "clip-1"},   {"selected", true},            {"created_at", kCreated}, {"updated_at", kCreated}};
+}
+
+// One generation with one attempt and one output.
+struct Generation {
+    std::string id;
+    std::string attempt;
+    std::string output;
+};
+Generation makeGeneration(Client& client, const std::string& projectId = {}) {
+    Generation g;
+    g.id = okRow(put(client, "prediction", predictionRow(projectId)), "put prediction").at("id").get<std::string>();
+    g.attempt = okRow(put(client, "generation_attempt", attemptRow(g.id)), "put attempt").at("id").get<std::string>();
+    g.output = okRow(put(client, "generation_output", outputRow(g.id, g.attempt)), "put output").at("id").get<std::string>();
+    return g;
+}
+
+// The refusal of one request with its data, which the client library does not keep for a conflict.
+wire::Response rawCall(Raw& raw, const std::string& method, const Json& params) { return raw.response(raw.request(method, params)); }
+// The data of a `conflict` refusal. Null for any other answer.
+Json conflictData(const wire::Response& reply) {
+    return reply.error && reply.error->code == wire::ErrorCode::Conflict ? reply.error->data : Json();
+}
+
+std::string count(const fs::path& database, const std::string& table, const std::string& id) {
+    return sqlText(database, "SELECT COUNT(*) FROM " + table + " WHERE id = '" + id + "'");
+}
+
+// ---- cases -----------------------------------------------------------------
+
+void capability() {
+    const Fixture f = makeFixture("rows-generic-cap", 1);
+    auto o = options(f.database);
+    o.want = {std::string(wire::capability::kRowsGeneric)};
+    auto client = okValue(Client::connect(o), "connect with want rows.generic.v1");
+    require(client->supports(wire::capability::kRowsGeneric) && client->supports(wire::capability::kRowsRead),
+            "the daemon advertises rows.generic.v1 beside rows.read.v1");
+    {
+        Raw raw = Raw::open(f.database);
+        const auto& caps = raw.welcome.capabilities;
+        require(std::find(caps.begin(), caps.end(), "rows.generic.v1") != caps.end(), "welcome lists rows.generic.v1");
+    }
+    close(client);
+    finish(f);
+}
+
+void putRows() {
+    const Fixture f = makeFixture("rows-generic-put", 1);
+    const std::string project = f.users.at("1").at("projectId").get<std::string>();
+    auto client = connect(f.database);
+
+    const Json source = predictionRow(project);
+    const Json prediction = okRow(put(*client, "prediction", source), "put prediction");
+    const std::string generation = prediction.at("id").get<std::string>();
+    require(prediction.at("user_id") == "1" && prediction.at("project_id") == project && prediction.at("node_id") == "" &&
+                prediction.at("attachment_status") == "pending" && prediction.at("lease_version") == 0 && prediction.at("asset_ids").is_null() &&
+                prediction.at("parameters") == Json{{"prompt", "a clip"}},
+            "rows.put answers the stored row with the Drizzle defaults: " + prediction.dump());
+    require(sqlText(f.database, "SELECT parameters FROM nodetool_predictions WHERE id = '" + generation + "'") == R"({"prompt":"a clip"})",
+            "a JSON column stores its JSON text");
+    require(sqlText(f.database, "SELECT node_id || '|' || status FROM nodetool_predictions WHERE id = '" + generation + "'") == "|running",
+            "an absent column with a Drizzle default stores the default");
+
+    // An existing id is a conflict that names the id.
+    require(refused(put(*client, "prediction", source), Errc::Conflict), "a second put of one id is a conflict");
+    {
+        Raw raw = Raw::open(f.database);
+        const Json existing = conflictData(rawCall(raw, "rows.put", {{"kind", "prediction"}, {"row", source}}));
+        require(existing.is_object() && existing.value("id", Json()) == generation && existing.value("current", Json()) == Json{{"id", generation}},
+                "the conflict of an existing id names it: " + existing.dump());
+        // A unique index other than the id is a conflict that names its columns and the row that holds the values (accept once).
+        Json keyed = predictionRow(project);
+        keyed["idempotency_key"] = "edit-1";
+        require(raw.response(raw.request("rows.put", {{"kind", "prediction"}, {"row", keyed}})).ok(), "a put with an idempotency key");
+        const std::string first = keyed.at("id").get<std::string>();
+        keyed["id"] = hex32();
+        const Json twice = conflictData(rawCall(raw, "rows.put", {{"kind", "prediction"}, {"row", keyed}}));
+        const Json unique = twice.is_object() ? twice.value("unique", Json()) : Json();
+        require(unique == Json{"user_id", "idempotency_key"} && twice.value("current", Json()) == Json{{"id", first}},
+                "a repeated idempotency key is a conflict that names the accepted prediction: " + twice.dump());
+        require(count(f.database, "nodetool_predictions", keyed.at("id").get<std::string>()) == "0", "the refused prediction is not stored");
+    }
+
+    const Json attempt = okRow(put(*client, "generation_attempt", attemptRow(generation)), "put attempt");
+    require(attempt.at("submission_status") == "accepted" && attempt.at("request_payload").at("video_url") == "https://example.com/a.mp4",
+            "an attempt answers its defaults and its JSON column: " + attempt.dump());
+    // The body may be the payload, whose key order a JSON column keeps.
+    const std::string attemptId = attempt.at("id").get<std::string>();
+    const std::string outputId = hex32();
+    const std::string asset = hex32();
+    const std::string body = R"({"kind":"generation_output","row":{"id":")" + outputId + R"(","generation_id":")" + generation +
+                             R"(","attempt_id":")" + attemptId + R"(","output_key":"video","created_at":")" + kCreated + R"(","updated_at":")" +
+                             kCreated + R"(","status":"saving","pending_import":{"handle":"h1","assetId":")" + asset + R"("}}})";
+    const Json output = rowOf(okValue(client->call("rows.put", Json::object(), bytes(body)).wait(), "put output by payload"));
+    require(output.at("pending_import") == Json{{"handle", "h1"}, {"assetId", asset}} && output.at("output_index") == 0 &&
+                output.at("output_type") == "media",
+            "an output answers pending_import as JSON: " + output.dump());
+    require(sqlText(f.database, "SELECT pending_import FROM nodetool_generation_outputs WHERE id = '" + outputId + "'") ==
+                R"({"handle":"h1","assetId":")" + asset + R"("})",
+            "pending_import keeps the key order of the payload");
+    const Json attachmentSource = attachmentRow(generation, outputId);
+    const Json attachment = okRow(put(*client, "generation_attachment", attachmentSource), "put attachment");
+    require(attachment.at("selected") == true && attachment.at("status") == "pending", "a Boolean column travels as true: " + attachment.dump());
+    {
+        // The identity index of an output (record once) and of an attachment (track once).
+        Raw raw = Raw::open(f.database);
+        Json again = outputRow(generation, attemptId, 0);
+        const Json output = conflictData(rawCall(raw, "rows.put", {{"kind", "generation_output"}, {"row", again}}));
+        require(output.is_object() && output.value("unique", Json()) == Json{"generation_id", "attempt_id", "output_key", "output_index"} &&
+                    output.value("current", Json()) == Json{{"id", outputId}},
+                "a second output of one identity is a conflict that names the recorded output: " + output.dump());
+        Json tracked = attachmentSource;
+        tracked["id"] = hex32();
+        const Json attached = conflictData(rawCall(raw, "rows.put", {{"kind", "generation_attachment"}, {"row", tracked}}));
+        require(attached.is_object() && attached.value("current", Json()) == Json{{"id", attachment.at("id")}},
+                "a second attachment of one target is a conflict that names the tracked attachment: " + attached.dump());
+        // In a batch the conflict also names its operation.
+        again["id"] = hex32();
+        const Json batched = conflictData(rawCall(raw, "rows.batch", {{"ops", {{{"op", "put"}, {"kind", "generation_output"}, {"row", again}}}}}));
+        require(batched.is_object() && batched.value("index", Json()) == 0 && batched.value("current", Json()) == Json{{"id", outputId}},
+                "a batch put of a taken identity names its index and the recorded output: " + batched.dump());
+    }
+    require(sqlText(f.database, "SELECT selected FROM nodetool_generation_attachments WHERE id = '" + attachment.at("id").get<std::string>() + "'") == "1",
+            "a Boolean column stores 1");
+
+    // The validator of each descriptor.
+    Json unknown = attemptRow(generation);
+    unknown["colour"] = "red";
+    const auto unknownReply = put(*client, "generation_attempt", unknown);
+    require(refused(unknownReply, Errc::Invalid) && unknownReply.error().unknownFields == std::vector<std::string>{"colour"},
+            "an undeclared column is refused and named: " + describeReply(unknownReply));
+    Json noProvider = attemptRow(generation, 2);
+    noProvider.erase("provider");
+    require(refused(put(*client, "generation_attempt", noProvider), Errc::Invalid), "a required column without a default is refused");
+    Json badType = attemptRow(generation, 3);
+    badType["lease_version"] = "one";
+    require(refused(put(*client, "generation_attempt", badType), Errc::Invalid), "a value of the wrong type is refused");
+    Json nullRequired = attemptRow(generation, 4);
+    nullRequired["submission_status"] = nullptr;
+    require(refused(put(*client, "generation_attempt", nullRequired), Errc::Invalid), "null in a NOT NULL column is refused");
+    Json shortId = predictionRow();
+    shortId["id"] = "abc";
+    require(refused(put(*client, "prediction", shortId), Errc::Invalid), "an id that is not 32 hex characters is refused");
+    require(refused(put(*client, "settings", predictionRow()), Errc::Invalid), "a kind with no descriptor is refused");
+    require(refused(put(*client, "prediction", predictionRow(hex32())), Errc::NotFound), "a prediction in a missing project is refused");
+    Json foreign = predictionRow();
+    foreign["user_id"] = "2";
+    require(refused(put(*client, "prediction", foreign), Errc::NotGranted), "a prediction of another user is refused");
+    require(refused(ask(*client, "rows.put", {{"kind", "prediction"}, {"row", "x"}}), Errc::Invalid), "a row that is no object is refused");
+    close(client);
+    finish(f);
+}
+
+void patchRows() {
+    const Fixture f = makeFixture("rows-generic-patch", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+
+    const Json done = okRow(patch(*client, "prediction", g.id, {{"status", "running"}}, {{"status", "completed"}, {"cost", 0.25}}), "patch with expect");
+    require(done.at("status") == "completed" && done.at("cost") == 0.25, "rows.patch answers the changed row: " + done.dump());
+    require(refused(patch(*client, "prediction", g.id, {{"status", "running"}}, {{"status", "failed"}}), Errc::Conflict),
+            "a patch whose expect fails is a conflict");
+    {
+        Raw raw = Raw::open(f.database);
+        const Json data = conflictData(rawCall(
+            raw, "rows.patch", {{"kind", "prediction"}, {"id", g.id}, {"expect", {{"status", "running"}, {"lease_version", 0}}}, {"set", {{"status", "failed"}}}}));
+        require(data.is_object() && data.value("current", Json()) == Json{{"status", "completed"}, {"lease_version", 0}},
+                "the conflict names the current value of every expect column: " + data.dump());
+
+        // An expect of null means IS NULL: the bind of a provider request runs once.
+        const Json bind = {{"kind", "generation_attempt"},
+                           {"id", g.attempt},
+                           {"expect", {{"provider_request_id", nullptr}}},
+                           {"set", {{"provider_request_id", "req-1"}, {"submission_status", "submitted"}}}};
+        require(raw.response(raw.request("rows.patch", bind)).ok(), "an expect of null matches a null column");
+        const Json bound = conflictData(rawCall(raw, "rows.patch", bind));
+        require(bound.is_object() && bound.value("current", Json()) == Json{{"provider_request_id", "req-1"}},
+                "an expect of null does not match a set column: " + bound.dump());
+        const Json checked = conflictData(rawCall(
+            raw, "rows.batch", {{"ops", {{{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt}, {"expect", {{"provider_request_id", nullptr}}}}}}}));
+        require(checked.is_object() && checked.value("index", Json()) == 0 && checked.value("current", Json()) == Json{{"provider_request_id", "req-1"}},
+                "a check with an expect of null fails on a set column: " + checked.dump());
+        require(raw.response(raw.request("rows.batch", {{"ops", {{{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt},
+                                                                   {"expect", {{"lease_owner", nullptr}, {"provider_request_id", "req-1"}}}}}}}))
+                    .ok(),
+                "a check with an expect of null passes on a null column");
+        require(conflictData(rawCall(raw, "rows.patch", {{"kind", "prediction"}, {"id", g.id}, {"expect", {{"status", nullptr}}}, {"set", {{"error", "x"}}}}))
+                        .value("current", Json()) == Json{{"status", "completed"}},
+                "an expect of null on a NOT NULL column is a conflict");
+    }
+    require(sqlText(f.database, "SELECT status FROM nodetool_predictions WHERE id = '" + g.id + "'") == "completed", "a failed patch changes nothing");
+
+    (void)okRow(patch(*client, "prediction", g.id, nullptr, {{"error", "late"}}), "a patch without expect");
+    (void)okRow(patch(*client, "prediction", g.id, {{"error", "late"}}, {{"error", nullptr}}), "a nullable column takes null");
+    require(okRow(patch(*client, "generation_output", g.output, {{"asset_id", nullptr}}, {{"raw_result", {{"url", "https://example.com/b.mp4"}}}}),
+                  "patch a JSON column")
+                    .at("raw_result")
+                    .at("url") == "https://example.com/b.mp4",
+            "a JSON column patches as a value");
+    for (const auto& [kind, id, column] : {std::tuple{"prediction", g.id, "user_id"}, std::tuple{"prediction", g.id, "project_id"},
+                                           std::tuple{"generation_output", g.output, "attempt_id"}, std::tuple{"generation_attempt", g.attempt, "id"}}) {
+        require(refused(patch(*client, kind, id, nullptr, {{column, hex32()}}), Errc::Invalid), std::string("a patch cannot change ") + column);
+    }
+    require(refused(patch(*client, "prediction", g.id, nullptr, {{"status", nullptr}}), Errc::Invalid), "null in a NOT NULL column is refused");
+    require(refused(patch(*client, "prediction", g.id, nullptr, Json::object()), Errc::Invalid), "an empty set is refused");
+    require(refused(patch(*client, "prediction", g.id, {{"parameters", nullptr}}, {{"status", "x"}}), Errc::Invalid),
+            "an expect on a JSON column is refused");
+    require(refused(patch(*client, "prediction", hex32(), nullptr, {{"status", "x"}}), Errc::NotFound), "a patch of a missing row is not_found");
+    const std::string attachment = okRow(put(*client, "generation_attachment", attachmentRow(g.id, g.output)), "put attachment").at("id");
+    require(okRow(patch(*client, "generation_attachment", attachment, {{"selected", true}}, {{"selected", false}}), "patch a Boolean").at("selected") == false,
+            "an expect and a set of a Boolean column");
+    close(client);
+    finish(f);
+}
+
+// Two workers claim one lease with the same expect. One wins, one gets conflict.
+void leaseRace() {
+    const Fixture f = makeFixture("rows-generic-lease", 1);
+    auto a = connect(f.database);
+    auto b = connect(f.database);
+    const Generation g = makeGeneration(*a);
+    const auto claim = [](Client& client, const std::string& attempt, const std::string& worker) {
+        return client.call("rows.patch", {{"kind", "generation_attempt"},
+                                          {"id", attempt},
+                                          {"expect", {{"lease_owner", nullptr}, {"lease_version", 0}}},
+                                          {"set", {{"lease_owner", worker}, {"lease_version", 1}, {"lease_expires_at", "2026-12-06T10:05:00.000Z"}}}});
+    };
+    for (int round = 0; round < 8; ++round) {
+        const std::string attempt = okRow(put(*a, "generation_attempt", attemptRow(g.id, round + 2)), "put attempt").at("id");
+        auto first = claim(*a, attempt, "worker-a");
+        auto second = claim(*b, attempt, "worker-b");
+        const auto ra = std::move(first).wait();
+        const auto rb = std::move(second).wait();
+        require(ra.has_value() != rb.has_value(), "exactly one claim wins: " + describeReply(ra) + " / " + describeReply(rb));
+        const auto& lost = ra ? rb : ra;
+        require(lost.error().code == Errc::Conflict, "the other claim is a conflict: " + describe(lost.error()));
+        const std::string winner = ra ? "worker-a" : "worker-b";
+        require(rowOf(ra ? ra.value() : rb.value()).at("lease_owner") == winner, "the winner gets the claimed row");
+        require(sqlText(f.database, "SELECT lease_owner || ':' || lease_version FROM nodetool_generation_attempts WHERE id = '" + attempt + "'") ==
+                    winner + ":1",
+                "the stored lease is the winner's");
+    }
+    close(b);
+    close(a);
+    finish(f);
+}
+
+void batchRows() {
+    const Fixture f = makeFixture("rows-generic-batch", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+    (void)okRow(patch(*client, "generation_attempt", g.attempt, nullptr, {{"lease_owner", "w1"}, {"lease_version", 1}}), "claim");
+    const Json lease = {{"lease_owner", "w1"}, {"lease_version", 1}};
+
+    // A lease-checked batch: the check, a new output, the first output ready, an attachment.
+    const Json second = outputRow(g.id, g.attempt, 1);
+    const Json done = okRow(ask(*client, "rows.batch",
+                                {{"ops", {{{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt}, {"expect", lease}},
+                                          {{"op", "put"}, {"kind", "generation_output"}, {"row", second}},
+                                          {{"op", "patch"}, {"kind", "generation_output"}, {"id", g.output}, {"expect", {{"status", "pending"}}},
+                                           {"set", {{"status", "ready"}, {"asset_id", "a1"}}}},
+                                          {{"op", "put"}, {"kind", "generation_attachment"}, {"row", attachmentRow(g.id, second.at("id").get<std::string>())}}}}}),
+                            "a batch");
+    require(done.at("rows").size() == 4 && done.at("rows")[0].at("lease_owner") == "w1" && done.at("rows")[2].at("status") == "ready",
+            "rows.batch answers a row for each operation: " + done.dump());
+
+    // A failed check rolls back the writes before it, and the refusal names the operation.
+    const Json third = outputRow(g.id, g.attempt, 2);
+    {
+        Raw raw = Raw::open(f.database);
+        const Json data = conflictData(rawCall(raw, "rows.batch",
+                                               {{"ops", {{{"op", "put"}, {"kind", "generation_output"}, {"row", third}},
+                                                         {{"op", "patch"}, {"kind", "generation_output"}, {"id", g.output}, {"set", {{"status", "failed"}}}},
+                                                         {{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt},
+                                                          {"expect", {{"lease_owner", "w1"}, {"lease_version", 0}}}}}}}));
+        require(data.is_object() && data.value("index", Json()) == 2 && data.value("current", Json()) == Json{{"lease_owner", "w1"}, {"lease_version", 1}},
+                "a failed check names its index and the current lease: " + data.dump());
+    }
+    require(count(f.database, "nodetool_generation_outputs", third.at("id").get<std::string>()) == "0", "the put before the failed check is rolled back");
+    require(sqlText(f.database, "SELECT status FROM nodetool_generation_outputs WHERE id = '" + g.output + "'") == "ready",
+            "the patch before the failed check is rolled back");
+
+    // A failed write in the middle rolls back the batch too.
+    const Json fourth = outputRow(g.id, g.attempt, 3);
+    require(refused(ask(*client, "rows.batch",
+                        {{"ops", {{{"op", "put"}, {"kind", "generation_output"}, {"row", fourth}},
+                                  {{"op", "put"}, {"kind", "generation_output"}, {"row", second}},
+                                  {{"op", "patch"}, {"kind", "generation_output"}, {"id", g.output}, {"set", {{"status", "failed"}}}}}}}),
+                    Errc::Conflict),
+            "a put of an existing id fails the batch");
+    require(count(f.database, "nodetool_generation_outputs", fourth.at("id").get<std::string>()) == "0", "the put before the failed put is rolled back");
+
+    // A batch of checks only reads.
+    require(okRow(ask(*client, "rows.batch", {{"ops", {{{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt}, {"expect", lease}}}}}),
+                  "a read-only batch")
+                    .at("rows")
+                    .size() == 1,
+            "a batch of one check answers the row");
+    require(refused(ask(*client, "rows.batch", {{"ops", {{{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt}, {"set", lease}}}}}),
+                    Errc::Invalid),
+            "a check takes no set");
+    require(refused(ask(*client, "rows.batch", {{"ops", {{{"op", "remove"}, {"kind", "prediction"}, {"id", g.id}}}}}), Errc::Invalid),
+            "an unknown operation is refused");
+    require(refused(ask(*client, "rows.batch", {{"ops", Json::array()}}), Errc::Invalid), "an empty batch is refused");
+    close(client);
+    finish(f);
+}
+
+// An output, an attempt and an attachment belong to one generation, on writes and on reads.
+void parentLinks() {
+    const Fixture f = makeFixture("rows-generic-links", 1);
+    auto client = connect(f.database);
+    const Generation one = makeGeneration(*client);
+    const Generation two = makeGeneration(*client);
+
+    require(refused(put(*client, "generation_output", outputRow(one.id, two.attempt)), Errc::Invalid),
+            "an output with the attempt of another generation is refused");
+    require(refused(put(*client, "generation_output", outputRow(one.id, hex32())), Errc::Invalid), "an output with a missing attempt is refused");
+    require(refused(put(*client, "generation_attachment", attachmentRow(one.id, two.output)), Errc::Invalid),
+            "an attachment with the output of another generation is refused");
+    require(refused(put(*client, "generation_attempt", attemptRow(hex32())), Errc::NotFound), "an attempt of a missing generation is not_found");
+
+    // Rows that another writer stored with broken links stay hidden.
+    const std::string broken = hex32();
+    sql(f.database, "INSERT INTO nodetool_generation_outputs (id, generation_id, attempt_id, output_key, output_index, output_type, status, "
+                    "created_at, updated_at) VALUES ('" + broken + "', '" + one.id + "', '" + two.attempt + "', 'video', 7, 'media', 'pending', '" +
+                        kCreated + "', '" + kCreated + "')");
+    const std::string orphan = hex32();
+    sql(f.database, "INSERT INTO nodetool_generation_attachments (id, generation_id, output_id, target_type, target_id, status, selected, "
+                    "created_at, updated_at) VALUES ('" + orphan + "', '" + one.id + "', '" + broken + "', 'timeline_clip', 'c', 'pending', 0, '" +
+                        kCreated + "', '" + kCreated + "')");
+    const Json outputs = okRow(list(*client, {{"kind", "generation_output"}, {"where", {{{"column", "generation_id"}, {"op", "="}, {"value", one.id}}}}}),
+                               "list outputs");
+    require(outputs.at("rows").size() == 1 && outputs.at("rows")[0].at("id") == one.output, "a list hides an output with broken links: " + outputs.dump());
+    require(okRow(list(*client, {{"kind", "generation_attachment"}}), "list attachments").at("rows").empty(),
+            "a list hides an attachment whose output has broken links");
+    require(refused(patch(*client, "generation_output", broken, nullptr, {{"status", "ready"}}), Errc::NotFound), "a patch of a broken output is not_found");
+    require(refused(put(*client, "generation_attachment", attachmentRow(one.id, broken)), Errc::Invalid),
+            "an attachment of a broken output is refused");
+    close(client);
+    finish(f);
+}
+
+// Rows belong to the owner of the daemon's session (D2).
+void owner() {
+    const Fixture f = makeFixture("rows-generic-owner", 2);
+    auto client = connect(f.database);
+    auto other = connect(f.database, "2");
+    const Generation g = makeGeneration(*client, f.users.at("1").at("projectId").get<std::string>());
+
+    require(refused(patch(*other, "prediction", g.id, nullptr, {{"status", "failed"}}), Errc::NotFound), "another user cannot patch the prediction");
+    require(refused(patch(*other, "generation_output", g.output, nullptr, {{"status", "failed"}}), Errc::NotFound),
+            "another user cannot patch an output");
+    require(refused(put(*other, "generation_attempt", attemptRow(g.id, 2)), Errc::NotFound), "another user cannot add an attempt");
+    require(refused(ask(*other, "rows.batch", {{"ops", {{{"op", "check"}, {"kind", "generation_attempt"}, {"id", g.attempt}, {"expect", {{"lease_version", 0}}}}}}}),
+                    Errc::NotFound),
+            "another user cannot check an attempt");
+    for (const char* kind : {"prediction", "generation_attempt", "generation_output"}) {
+        require(okRow(list(*other, {{"kind", kind}}), std::string("list ") + kind).at("rows").empty(), std::string("another user lists no ") + kind);
+        require(okRow(list(*client, {{"kind", kind}}), std::string("list ") + kind).at("rows").size() == 1, std::string("the owner lists the ") + kind);
+    }
+    // The other user's own generation stays apart.
+    (void)makeGeneration(*other);
+    require(okRow(list(*client, {{"kind", "prediction"}}), "list predictions").at("rows").size() == 1, "the owner lists its prediction only");
+    close(other);
+    close(client);
+    finish(f);
+}
+
+// A limited scope (5.4) on the store's own connection: a trusted session has every project.
+void scope() {
+    const Fixture f = makeFixture("rows-generic-scope", 1);
+    const std::string project = f.users.at("1").at("projectId").get<std::string>();
+    std::string error;
+    const server::store::Db db = server::store::openDb(f.database, false, &error);
+    require(db != nullptr, "open the database: " + error);
+    const auto write = [&](const std::string& method, Json body, const Json& projects) {
+        if (!projects.is_null()) body["scope"] = {{"projects", projects}};
+        return server::rowgeneric::write(db.get(), "1", method, body.dump());
+    };
+    const auto deniedCode = [](const server::RowWriteOutcome& outcome) { return outcome.error ? outcome.error->code : wire::ErrorCode::Internal; };
+    const Json elsewhere = Json::array({"P-elsewhere"});
+    const Json inProject = Json::array({project});
+    const Json personal = Json::array({"personal:1"});
+
+    const Json placed = predictionRow(project);
+    require(deniedCode(write("rows.put", {{"kind", "prediction"}, {"row", placed}}, elsewhere)) == wire::ErrorCode::GrantDenied,
+            "a prediction outside the scope is refused");
+    require(!write("rows.put", {{"kind", "prediction"}, {"row", placed}}, inProject).error, "a prediction in the scope is stored");
+    const Json loose = predictionRow();
+    require(deniedCode(write("rows.put", {{"kind", "prediction"}, {"row", loose}}, inProject)) == wire::ErrorCode::GrantDenied,
+            "a loose prediction is in the Personal project, outside a project scope");
+    require(!write("rows.put", {{"kind", "prediction"}, {"row", loose}}, personal).error, "a loose prediction under the Personal scope");
+
+    const std::string placedId = placed.at("id");
+    const std::string looseId = loose.at("id");
+    const Json attempt = attemptRow(placedId);
+    require(deniedCode(write("rows.put", {{"kind", "generation_attempt"}, {"row", attempt}}, elsewhere)) == wire::ErrorCode::GrantDenied,
+            "a child inherits the scope of its prediction");
+    require(!write("rows.put", {{"kind", "generation_attempt"}, {"row", attempt}}, inProject).error, "a child in the scope is stored");
+    require(!write("rows.put", {{"kind", "generation_attempt"}, {"row", attemptRow(looseId)}}, nullptr).error, "a child with every project");
+    require(deniedCode(write("rows.patch", {{"kind", "generation_attempt"}, {"id", attempt.at("id")}, {"set", {{"lease_version", 1}}}}, personal)) ==
+                wire::ErrorCode::GrantDenied,
+            "a patch outside the scope is refused");
+    require(deniedCode(write("rows.batch", {{"ops", {{{"op", "check"}, {"kind", "prediction"}, {"id", placedId}, {"expect", {{"status", "running"}}}}}}},
+                             personal)) == wire::ErrorCode::GrantDenied,
+            "a check outside the scope is refused");
+    require(!write("rows.patch", {{"kind", "generation_attempt"}, {"id", attempt.at("id")}, {"set", {{"lease_version", 1}}}}, inProject).error,
+            "a patch in the scope");
+
+    const auto ids = [&](const std::string& kind, const Json& projects) {
+        Json input = {{"kind", kind}};
+        if (!projects.is_null()) input["scope"] = {{"projects", projects}};
+        std::set<std::string> out;
+        const server::store::Scope limited = server::store::Scope::of(input);
+        const Json page = server::rowgeneric::list(db.get(), "1", input, limited);
+        for (const auto& row : page.at("rows")) out.insert(row.at("id").get<std::string>());
+        return out;
+    };
+    require(ids("prediction", inProject) == std::set<std::string>{placedId}, "a list holds the rows of the scope");
+    require(ids("prediction", personal) == std::set<std::string>{looseId}, "a loose prediction lists under the Personal scope");
+    require(ids("prediction", nullptr).size() == 2, "a list with every project holds both");
+    require(ids("generation_attempt", inProject) == std::set<std::string>{attempt.at("id").get<std::string>()}, "a child lists by its prediction's project");
+    require(ids("generation_attempt", Json::array()).empty(), "an empty scope lists nothing");
+    finish(f);
+}
+
+// Filtered, ordered pages with equal sort values and nulls, against the order computed here.
+void filteredPages() {
+    const Fixture f = makeFixture("rows-generic-pages", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+    const Generation other = makeGeneration(*client);
+    const std::array<const char*, 3> times{"2026-12-06T10:00:01.000Z", "2026-12-06T10:00:02.000Z", "2026-12-06T10:00:02.000Z"};
+    const std::array<const char*, 3> statuses{"ready", "pending", "failed"};
+    Json ops = Json::array();
+    std::vector<Json> rows;
+    for (int i = 1; i <= 11; ++i) {
+        Json row = outputRow(g.id, g.attempt, i);
+        row["updated_at"] = times.at(static_cast<std::size_t>(i % 3));
+        row["status"] = statuses.at(static_cast<std::size_t>(i % 3));
+        row["asset_id"] = i % 4 == 0 ? Json(nullptr) : Json("asset-" + std::to_string(i % 2));
+        rows.push_back(row);
+        ops.push_back({{"op", "put"}, {"kind", "generation_output"}, {"row", row}});
+    }
+    (void)okRow(ask(*client, "rows.batch", {{"ops", ops}}), "put outputs in one batch");
+    rows.push_back(okRow(ask(*client, "rows.list", {{"kind", "generation_output"}, {"where", {{{"column", "id"}, {"op", "="}, {"value", g.output}}}}}),
+                         "read the first output")
+                       .at("rows")[0]);
+
+    // Pages through rows.list, following nextCursor until hasMore is false.
+    const auto pages = [&](Json params, std::size_t limit) {
+        std::vector<std::string> out;
+        Json cursor = nullptr;
+        for (int page = 0; page < 100; ++page) {
+            params["limit"] = limit;
+            if (!cursor.is_null()) params["cursor"] = cursor;
+            const Reply reply = okValue(list(*client, params), "list page");
+            const Json body = rowOf(reply);
+            require(body.at("rows").size() <= limit, "a page holds at most limit rows");
+            for (const auto& row : body.at("rows")) out.push_back(row.at("id").get<std::string>());
+            const bool more = reply.result.at("hasMore").get<bool>();
+            require(more == !body.at("next").is_null() && (!more || reply.result.at("nextCursor") == body.at("next")),
+                    "nextCursor and hasMore follow the page: " + reply.result.dump());
+            if (!more) return out;
+            cursor = reply.result.at("nextCursor");
+        }
+        throw std::runtime_error("the pages did not end");
+    };
+    // The expected order: `keys` with directions, then the id in the direction of the last key.
+    const auto expected = [&](const std::function<bool(const Json&)>& keep, const std::vector<std::pair<std::string, bool>>& keys) {
+        std::vector<Json> kept;
+        std::copy_if(rows.begin(), rows.end(), std::back_inserter(kept), keep);
+        const bool idDescending = !keys.empty() && keys.back().second;
+        // SQLite sorts null first in ascending order, so null is the lowest value.
+        const auto less = [](const Json& a, const Json& b) { return a.is_null() ? !b.is_null() : (!b.is_null() && a < b); };
+        std::sort(kept.begin(), kept.end(), [&](const Json& a, const Json& b) {
+            for (const auto& [column, descending] : keys) {
+                const Json& x = a.at(column);
+                const Json& y = b.at(column);
+                if (x == y) continue;
+                return descending ? less(y, x) : less(x, y);
+            }
+            return idDescending ? a.at("id") > b.at("id") : a.at("id") < b.at("id");
+        });
+        std::vector<std::string> out;
+        for (const auto& row : kept) out.push_back(row.at("id").get<std::string>());
+        return out;
+    };
+    const Json ofGeneration = {{"column", "generation_id"}, {"op", "="}, {"value", g.id}};
+
+    const auto byTime = pages({{"kind", "generation_output"},
+                               {"where", {ofGeneration, {{"column", "status"}, {"op", "in"}, {"value", {"ready", "pending"}}}}},
+                               {"order", {{{"column", "updated_at"}, {"direction", "desc"}}}}},
+                              2);
+    const auto wantTime = expected([](const Json& row) { return row.at("status") == "ready" || row.at("status") == "pending"; }, {{"updated_at", true}});
+    require(byTime == wantTime && byTime.size() == 8, "pages in updated_at order with equal values: " + Json(byTime).dump() + " vs " + Json(wantTime).dump());
+
+    for (const bool descending : {false, true}) {
+        const auto got = pages({{"kind", "generation_output"},
+                                {"where", {ofGeneration}},
+                                {"order", {{{"column", "asset_id"}, {"direction", descending ? "desc" : "asc"}}, {{"column", "updated_at"}}}}},
+                               // Three nulls: a page of 2 ends inside them in both directions.
+                               2);
+        const auto want = expected([](const Json&) { return true; }, {{"asset_id", descending}, {"updated_at", false}});
+        require(got == want && got.size() == 12, std::string("pages over a column with nulls, ") + (descending ? "desc" : "asc") + ": " + Json(got).dump() +
+                                                       " vs " + Json(want).dump());
+    }
+    const auto byId = pages({{"kind", "generation_output"}, {"where", {ofGeneration}}}, 5);
+    require(byId == expected([](const Json&) { return true; }, {}), "with no order the pages follow the id");
+
+    const auto ids = [&](const Json& where) {
+        std::set<std::string> out;
+        const Json page = okRow(list(*client, {{"kind", "generation_output"}, {"where", where}}), "list");
+        for (const auto& row : page.at("rows")) out.insert(row.at("id").get<std::string>());
+        return out;
+    };
+    const auto idsOf = [&](const std::function<bool(const Json&)>& keep) {
+        std::set<std::string> out;
+        for (const auto& row : rows) {
+            if (keep(row)) out.insert(row.at("id").get<std::string>());
+        }
+        return out;
+    };
+    require(ids({ofGeneration, {{"column", "output_index"}, {"op", "<"}, {"value", 3}}}) ==
+                idsOf([](const Json& row) { return row.at("output_index").get<int>() < 3; }),
+            "the < operator");
+    require(ids({ofGeneration, {{"column", "updated_at"}, {"op", ">"}, {"value", "2026-12-06T10:00:01.500Z"}}}) ==
+                idsOf([](const Json& row) { return row.at("updated_at") > "2026-12-06T10:00:01.500Z"; }),
+            "the > operator");
+    require(ids({ofGeneration, {{"column", "asset_id"}, {"op", "is null"}}}) == idsOf([](const Json& row) { return row.at("asset_id").is_null(); }),
+            "the is null operator");
+    require(ids({{{"column", "status"}, {"op", "in"}, {"value", Json::array()}}}).empty(), "an empty in matches nothing");
+    require(ids({{{"column", "generation_id"}, {"op", "="}, {"value", other.id}}}) == std::set<std::string>{other.output}, "the = operator");
+    const std::string attachment = okRow(put(*client, "generation_attachment", attachmentRow(g.id, g.output)), "put attachment").at("id");
+    const Json selected = okRow(list(*client, {{"kind", "generation_attachment"}, {"where", {{{"column", "selected"}, {"op", "="}, {"value", true}}}}}),
+                                "list selected");
+    require(selected.at("rows").size() == 1 && selected.at("rows")[0].at("id") == attachment, "a Boolean filter");
+
+    // The request checks.
+    for (const Json& bad : {Json{{"kind", "generation_output"}, {"where", {{{"column", "raw_result"}, {"op", "is null"}}}}},
+                            Json{{"kind", "generation_output"}, {"where", {{{"column", "colour"}, {"op", "="}, {"value", "x"}}}}},
+                            Json{{"kind", "generation_output"}, {"where", {{{"column", "status"}, {"op", "like"}, {"value", "x"}}}}},
+                            Json{{"kind", "generation_output"}, {"where", {{{"column", "status"}, {"op", "="}, {"value", nullptr}}}}},
+                            Json{{"kind", "generation_output"}, {"where", {{{"column", "output_index"}, {"op", "="}, {"value", "3"}}}}},
+                            Json{{"kind", "generation_output"}, {"order", {{{"column", "updated_at"}, {"direction", "up"}}}}},
+                            Json{{"kind", "generation_output"}, {"limit", 0}},
+                            Json{{"kind", "generation_output"}, {"cursor", "not a cursor"}},
+                            Json{{"kind", "generation_output"}, {"cursor", R"(["x"])"}, {"order", {{{"column", "updated_at"}}}}},
+                            Json{{"kind", "generation_output"}, {"query", Json::object()}},
+                            Json{{"kind", "asset"}, {"where", Json::array()}},
+                            Json{{"kind", "timeline"}, {"order", {{{"column", "name"}}}}}}) {
+        require(refused(list(*client, bad), Errc::Invalid), "refused: " + bad.dump());
+    }
+    close(client);
+    finish(f);
+}
+
+// A client of rows.read.v1 pages through a project as before.
+void legacyPages() {
+    const Fixture f = makeFixture("rows-generic-legacy", 1);
+    const std::string project = f.users.at("1").at("projectId").get<std::string>();
+    for (int i = 0; i < 6; ++i) {
+        // Two pairs share a created_at, so the id breaks the tie.
+        const std::string created = "2026-12-0" + std::to_string(1 + i / 2) + "T08:00:00.000Z";
+        sql(f.database, "INSERT INTO nodetool_assets (id, type, user_id, parent_id, name, content_type, created_at, updated_at, project_id, favorite) "
+                        "VALUES ('" + hex32() + "', 'image', '1', NULL, 'a" + std::to_string(i) + ".png', 'image/png', '" + created + "', '" + created +
+                            "', '" + project + "', 0)");
+    }
+    const std::string want = sqlText(f.database, "SELECT group_concat(id, ',') FROM (SELECT id FROM nodetool_assets WHERE user_id = '1' AND project_id = '" +
+                                                     project + "' ORDER BY created_at DESC, id DESC)");
+    auto client = connect(f.database);
+    std::string got;
+    std::string cursor;
+    for (int page = 0; page < 20; ++page) {
+        Json query = {{"project_id", project}, {"page_size", 2}};
+        if (!cursor.empty()) query["cursor"] = cursor;
+        const Reply reply = okValue(list(*client, {{"kind", "asset"}, {"query", query}}), "rows.list asset");
+        const Json body = rowOf(reply);
+        for (const auto& asset : body.at("assets")) got += (got.empty() ? "" : ",") + asset.at("id").get<std::string>();
+        const bool more = reply.result.at("hasMore").get<bool>();
+        require(more == body.at("next").is_string() && (!more || reply.result.at("nextCursor") == body.at("next")),
+                "a legacy page carries next, nextCursor and hasMore: " + reply.result.dump());
+        if (!more) break;
+        cursor = reply.result.at("nextCursor").get<std::string>();
+    }
+    require(got == want && std::count(want.begin(), want.end(), ',') == 6, "a legacy list pages through the project: " + got + " vs " + want);
+    close(client);
+    finish(f);
+}
+
+} // namespace
+
+int main(int argc, char** argv) try {
+    return runTests(argc, argv,
+                    {{"capability", capability},
+                     {"put", putRows},
+                     {"patch", patchRows},
+                     {"lease-race", leaseRace},
+                     {"batch", batchRows},
+                     {"parent-links", parentLinks},
+                     {"owner", owner},
+                     {"scope", scope},
+                     {"filtered-pages", filteredPages},
+                     {"legacy-pages", legacyPages}});
+} catch (...) {
+    return EXIT_FAILURE;
+}

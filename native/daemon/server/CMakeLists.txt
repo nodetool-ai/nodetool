@@ -19,6 +19,7 @@ add_library(nodetool_daemon_server STATIC
     grants.cpp
     lifecycle_store.cpp
     read_store.cpp
+    row_generic.cpp
     row_write_entities.cpp
     row_write_projects.cpp
     row_write_store.cpp

@@ -1,6 +1,7 @@
 #include "row_write_store.h"
 
 #include "lifecycle_store.h"
+#include "row_generic.h"
 #include "row_write_internal.h"
 
 #include "nodetool/daemon/transport.h"
@@ -450,6 +451,8 @@ const Method* find(std::string_view method) noexcept {
 bool serves(std::string_view method) noexcept { return find(method) != nullptr; }
 
 RowWriteOutcome run(sqlite3* db, const std::filesystem::path& database, const RowWriteRequest& request) {
+    // rows.put, rows.patch and rows.batch run on this connection too (gap C14).
+    if (rowgeneric::serves(request.method)) return rowgeneric::write(db, request.userId, request.method, request.input);
     try {
         const Method* method = find(request.method);
         if (method == nullptr) throw store::refuse(ErrorCode::Unsupported, request.method + " is not a row write");

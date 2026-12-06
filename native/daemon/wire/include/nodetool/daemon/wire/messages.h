@@ -31,6 +31,8 @@ inline constexpr std::string_view kProjectsWrite = "projects.write.v1";
 inline constexpr std::string_view kAssetsWrite = "assets.write.v1";
 inline constexpr std::string_view kAssetsText = "assets.text.v1";
 inline constexpr std::string_view kRowsWrite = "rows.write.v1";
+// rows.put, rows.patch, rows.batch, and where and order of rows.list (7.2, gap C14).
+inline constexpr std::string_view kRowsGeneric = "rows.generic.v1";
 } // namespace capability
 
 struct ProtocolRange {
