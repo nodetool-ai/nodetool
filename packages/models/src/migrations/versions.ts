@@ -1182,6 +1182,9 @@ const SEARCH_IMAGE_EMBEDDING_COLUMNS: ReadonlyArray<readonly [string, string]> =
   ["image_embed_error", "TEXT"]
 ];
 
+const GENERATION_OUTPUT_PENDING_IMPORT_DDL =
+  "ALTER TABLE nodetool_generation_outputs ADD COLUMN pending_import TEXT";
+
 export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OUTBOX_DDL,...ERROR_TRACES_DDL,...BUG_REPORTS_DDL,...APP_INSTANCES_DDL,...APP_RUN_SQLITE_DDL,...RUN_TRACES_DDL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ...ANALYTICS_DDL, ...DOCUMENT_SHARING_DDL,
   "ALTER TABLE nodetool_predictions ADD COLUMN preset_ids TEXT",
   "ALTER TABLE nodetool_predictions ADD COLUMN preset_warnings TEXT",
@@ -1239,7 +1242,8 @@ export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OU
     ([name, type]) => `ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`
   ),
   ...SHARE_ROLE_LIMITS_DDL,
-  ...DOCUMENT_MUTATIONS_DDL
+  ...DOCUMENT_MUTATIONS_DDL,
+  GENERATION_OUTPUT_PENDING_IMPORT_DDL
 ];
 
 export const migrations: MigrationDef[] = [
@@ -6129,6 +6133,24 @@ export const migrations: MigrationDef[] = [
     },
     async down() {
       // Additive baseline repair has no destructive inverse.
+    }
+  },
+  // The staged daemon import of a generation output: {handle, assetId} is
+  // stored before assets.import, so recovery replays the same handle
+  // (sidecar.md 4.4).
+  {
+    version: "20261211_000001",
+    name: "add_generation_output_pending_import",
+    createsTables: [],
+    modifiesTables: ["nodetool_generation_outputs"],
+    async up(db) {
+      if (!(await db.tableExists("nodetool_generation_outputs"))) return;
+      if (!(await db.columnExists("nodetool_generation_outputs", "pending_import"))) {
+        await db.execute(GENERATION_OUTPUT_PENDING_IMPORT_DDL);
+      }
+    },
+    async down() {
+      // The column stays: dropping it would lose a staged import.
     }
   }
 ];

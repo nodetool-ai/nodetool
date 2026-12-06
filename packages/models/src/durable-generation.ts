@@ -1395,6 +1395,7 @@ export class GenerationOutput extends DBModel {
   declare raw_result: Record<string, unknown> | null;
   declare storage_key: string | null;
   declare asset_id: string | null;
+  declare pending_import: { handle: string; assetId: string } | null;
   declare status: string;
   declare error: string | null;
   declare created_at: string;
@@ -1403,6 +1404,7 @@ export class GenerationOutput extends DBModel {
   constructor(data: Record<string, unknown>) {
     super(data);
     this.id ??= createTimeOrderedUuid();
+    this.pending_import ??= null;
     this.output_index ??= 0;
     this.output_type ??= "media";
     this.status ??= "pending";

@@ -132,7 +132,7 @@ describe("initMigratedDb", () => {
 
     // Step 2: Run full migration — 20261210_000001 must repair the DB idempotently.
     const applied = await migrateSqliteDb(dbPath);
-    expect(applied).toEqual(["20261210_000001"]);
+    expect(applied).toEqual(["20261210_000001", "20261211_000001"]);
 
     const check = new Database(dbPath, { readonly: true });
     try {

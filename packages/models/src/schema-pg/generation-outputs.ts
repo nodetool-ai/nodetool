@@ -26,6 +26,9 @@ export const generationOutputs = pgTable(
     raw_result: jsonText<Record<string, unknown>>()("raw_result"),
     storage_key: text("storage_key"),
     asset_id: text("asset_id"),
+    // {handle, assetId} of a daemon import that is staged and not yet
+    // confirmed (sidecar.md 4.4). Null for a Drizzle import.
+    pending_import: jsonText<{ handle: string; assetId: string }>()("pending_import"),
     status: text("status").notNull().default("pending"),
     error: text("error"),
     created_at: text("created_at").notNull(),
