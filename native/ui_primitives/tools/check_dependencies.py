@@ -160,6 +160,9 @@ def module_policy(module):
                 '../datastore', '../media-store', '../documents', '../rows', '../chat',
                 # The standalone preview app hosts the shared project files panel.
                 '../files',
+                # The host opens its data through the daemon client in daemon
+                # mode, and the daemon build needs the settings library.
+                '../settings', '../daemon',
             },
             'qml_imports': {
                 'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor', 'NodeTool.Files',
@@ -176,6 +179,7 @@ def module_policy(module):
                 'nodetool_rows', 'nodetool_rows_local', 'nodetool_rows_server',
                 'gr_sqlite',
                 'nodetool_files', 'nodetool_filesplugin',
+                'nodetool_settings', 'nodetool_daemon_client',
             },
             'qt': {'Network', 'WebSockets'},
             'forbidden': FORBIDDEN_DOCUMENT_EDITOR,
