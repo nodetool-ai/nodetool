@@ -151,6 +151,81 @@ lic=$LIC
         self.assertIn("no SHA-256 for node-v24.22.1.tar.xz", ran.stderr)
 
 
+class SeveralKegsTest(unittest.TestCase):
+    """Two kegs ship libomp.dylib: the keg of the bundled copy wins by bytes or
+    by Mach-O UUID, and only a single match decides."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.bundle = self.root / "Timeline.app"
+        (self.bundle / "Contents/Frameworks").mkdir(parents=True)
+        (self.bundle / "Contents/Resources/licenses").mkdir(parents=True)
+        for formula in ("libomp", "llvm"):
+            keg = self.root / "brew/Cellar" / formula / "1.0"
+            (keg / "lib").mkdir(parents=True)
+            (keg / "LICENSE").write_text("licence text of the keg " * 20)
+            (keg / "sbom.spdx.json").write_text(json.dumps({"packages": [{
+                "name": formula, "versionInfo": "1.0", "downloadLocation": f"https://example.test/{formula}.tar.xz",
+                "checksums": [{"algorithm": "SHA256", "checksumValue": "d" * 64}]}]}))
+            (self.root / "brew/opt").mkdir(parents=True, exist_ok=True)
+            (self.root / "brew/opt" / formula).symlink_to(keg)
+
+    def keg_lib(self, formula, tail):
+        path = self.root / "brew/Cellar" / formula / "1.0/lib/libomp.dylib"
+        path.write_bytes(b"\xcf\xfa\xed\xfe" + tail)
+
+    def bundled(self, tail):
+        (self.bundle / "Contents/Frameworks/libomp.dylib").write_bytes(b"\xcf\xfa\xed\xfe" + tail)
+
+    def notices(self):
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            result = macho.notices([str(self.bundle), "--brew-prefix", str(self.root / "brew")])
+        return result, errors.getvalue()
+
+    def components(self):
+        data = json.loads((self.bundle / "Contents/Resources/source/components.json").read_text())
+        return sorted(data["components"])
+
+    def test_the_keg_with_the_same_bytes_wins(self):
+        self.keg_lib("libomp", b"one")
+        self.keg_lib("llvm", b"two")
+        self.bundled(b"two")
+        result, errors = self.notices()
+        self.assertEqual((result, errors), (0, ""))
+        self.assertEqual(self.components(), ["llvm"])
+
+    def test_the_keg_with_the_same_uuid_wins_when_the_bytes_changed(self):
+        self.keg_lib("libomp", b"one")
+        self.keg_lib("llvm", b"two")
+        self.bundled(b"stripped and re-signed")
+        ids = {os.path.realpath(self.root / "brew/Cellar/libomp/1.0/lib/libomp.dylib"): frozenset({"A"}),
+               os.path.realpath(self.root / "brew/Cellar/llvm/1.0/lib/libomp.dylib"): frozenset({"B"}),
+               os.path.realpath(self.bundle / "Contents/Frameworks/libomp.dylib"): frozenset({"B"})}
+        with patch.object(macho, "uuids", lambda path: ids.get(os.path.realpath(path), frozenset())):
+            result, errors = self.notices()
+        self.assertEqual((result, errors), (0, ""))
+        self.assertEqual(self.components(), ["llvm"])
+
+    def test_no_match_stays_ambiguous(self):
+        self.keg_lib("libomp", b"one")
+        self.keg_lib("llvm", b"two")
+        self.bundled(b"three")
+        result, errors = self.notices()
+        self.assertEqual(result, 1)
+        self.assertIn("several origins", errors)
+
+    def test_identical_kegs_stay_ambiguous(self):
+        self.keg_lib("libomp", b"same")
+        self.keg_lib("llvm", b"same")
+        self.bundled(b"same")
+        result, errors = self.notices()
+        self.assertEqual(result, 1)
+        self.assertIn("several origins", errors)
+
+
 class QtPackagingSelectionTest(unittest.TestCase):
     def test_rewrite_preserves_spaces_in_library_paths(self):
         with tempfile.TemporaryDirectory() as directory:

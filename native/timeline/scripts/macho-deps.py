@@ -312,6 +312,33 @@ def keg_record(keg, formula, version):
     return rec
 
 
+def uuids(path):
+    """The LC_UUID values of a Mach-O file, one per slice (empty for a framework
+    directory or a file without any)."""
+    if not os.path.isfile(path):
+        return frozenset()
+    out = subprocess.run(["otool", "-l", path], capture_output=True, text=True).stdout
+    return frozenset(re.findall(r"^\s+uuid ([0-9A-F-]{36})\s*$", out, re.M))
+
+
+def same_build_kegs(copied, origins, cellar):
+    """The single (formula, version) keg whose file in ORIGINS is the build that
+    COPIED came from, or None when none or several match."""
+    if not os.path.isfile(copied):
+        return None
+    digest, ids = sha256_file(copied), uuids(copied)
+    for same_build in (lambda real: sha256_file(real) == digest,
+                       lambda real: bool(ids) and uuids(real) == ids):
+        found = set()
+        for real in origins:
+            m = re.match(re.escape(cellar) + r"/([^/]+)/([^/]+)/", real)
+            if m and os.path.isfile(real) and same_build(real):
+                found.add((m.group(1), m.group(2)))
+        if len(found) == 1:
+            return found
+    return None
+
+
 def notices(argv):
     ap = argparse.ArgumentParser(prog="macho-deps.py notices")
     ap.add_argument("bundle")
@@ -360,6 +387,13 @@ def notices(argv):
             m = re.match(re.escape(cellar) + r"/([^/]+)/([^/]+)/", real)
             if m:
                 kegs.add((m.group(1), m.group(2)))
+        if len(kegs) > 1:
+            # Several kegs ship a file of this name (libomp: libomp and llvm).
+            # The copy in the bundle came from the keg whose file is the same
+            # build: the same bytes, or the same Mach-O UUIDs when deployment
+            # stripped, re-signed or re-linked the copy. Exactly one keg must
+            # match, else the unit stays ambiguous.
+            kegs = same_build_kegs(os.path.join(bundle, unit), origins, cellar) or kegs
         if len(kegs) != 1:
             problems.append({"unit": unit, "reason": "no Homebrew origin" if not kegs else f"several origins: {sorted(kegs)}"})
             continue

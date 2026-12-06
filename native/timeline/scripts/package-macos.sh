@@ -22,10 +22,19 @@ scripts/build-ffmpeg-lgpl.sh
 ffmpeg="$PWD/build-ffmpeg-lgpl/install"
 mkdir -p "$build"
 
+# The graph runner links the ICU that Qt links, so the bundle holds one ICU.
+# Homebrew's default icu4c can be newer than the one its Qt was built with,
+# and macdeployqt does not copy the data library of a second ICU.
+icu=()
+qt_icu=$({ otool -L "$qt/lib/QtCore.framework/QtCore" 2>/dev/null || true; } | awk '/libicuuc\./ { print $1; exit }')
+if [[ -n "$qt_icu" ]]; then
+    icu=(-U 'ICU_*' -DICU_ROOT="$(dirname "$(dirname "$qt_icu")")")
+fi
+
 # Prefer the LGPL FFmpeg while retaining the development files of its codecs.
 PKG_CONFIG_PATH="$ffmpeg/lib/pkgconfig" \
     cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" -DNT_MACOS_BUNDLE=ON \
-    > "$build/package-configure.log"
+    ${icu[@]+"${icu[@]}"} > "$build/package-configure.log"
 # Few jobs at low priority: the machine is shared (NT_JOBS overrides).
 nice -n 10 cmake --build "$build" -j "${NT_JOBS:-3}" --target nodetool-timeline nodetool_sidecar_bundle > "$build/package-build.log"
 
@@ -49,12 +58,18 @@ app=$(cd "$app" && pwd -P)
     { echo "error: the build has no service modules of the in-process store in $build/modules" >&2; exit 1; }
 [[ -x "$build/nodetool-migrate" && -s "$build/modules/migrate.bin" ]] ||
     { echo "error: the build has no nodetool-migrate with its migrate.bin in $build" >&2; exit 1; }
+# nodetool-mcp-relay, the stdio MCP server an agent client starts
+# (nodetool_mcp_ship_relay). It sits beside the daemon, so a client config
+# names one stable path.
+[[ -x "$build/nodetool-mcp-relay" ]] ||
+    { echo "error: the build has no nodetool-mcp-relay in $build" >&2; exit 1; }
 # The provider sidecar of local chat (nodetool_chat_local_ship_sidecar).
 [[ -s "$build/modules/provider-sidecar.mjs" ]] ||
     { echo "error: the build has no provider sidecar in $build/modules" >&2; exit 1; }
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$build/nodetool-daemon" "$app/Contents/Helpers/nodetool-daemon"
 cp "$build/nodetool-migrate" "$app/Contents/Helpers/nodetool-migrate"
+cp "$build/nodetool-mcp-relay" "$app/Contents/Helpers/nodetool-mcp-relay"
 rm -rf "$app/Contents/Resources/modules"
 cp -R "$build/modules" "$app/Contents/Resources/modules"
 # The provider sidecar of local timelines (BundledServer.h): backend/sidecar.mjs
@@ -131,6 +146,43 @@ node_sha=$(curl -fsSL --retry 3 "https://nodejs.org/dist/v$node_version/SHASUMS2
 [[ $node_sha =~ ^[0-9a-f]{64}$ ]] || { echo "error: no SHA-256 for $node_tar in the Node.js $node_version checksums" >&2; exit 1; }
 node_local="{\"name\":\"Node.js\",\"match\":\"^node\$\",\"version\":\"$node_version\",\"licenses\":[\"Node.js-LICENSE.txt\"],\"source\":{\"url\":\"$node_source\",\"sha256\":\"$node_sha\"}}"
 for f in "$lic"/*.txt; do [[ -s "$f" ]] || { echo "error: empty licence $f" >&2; exit 1; }; done
+# Wasmtime comes from FetchContent, not from a keg. The archive URL and the
+# SHA-256 are the ones native/graph-runner/cmake/host-wasm.cmake pins for this
+# machine; the Apache-2.0 text is the LICENSE in the fetched archive.
+case "$(uname -m)" in
+    arm64) wasmtime_platform=aarch64-macos ;;
+    x86_64) wasmtime_platform=x86_64-macos ;;
+    *) echo "error: no Wasmtime platform for $(uname -m)" >&2; exit 1 ;;
+esac
+wasmtime_cmake=../graph-runner/cmake/host-wasm.cmake
+wasmtime_version=$(sed -nE 's|.*/download/v([0-9.]+)/wasmtime-v.*|\1|p' "$wasmtime_cmake" | head -1)
+wasmtime_sha=$(awk -v p="$wasmtime_platform" '$0 ~ "gr_wasmtime_platform " p "[)]" { getline; gsub(/[)]/, "", $2); print $2; exit }' "$wasmtime_cmake")
+[[ $wasmtime_version =~ ^[0-9.]+$ && $wasmtime_sha =~ ^[0-9a-f]{64}$ ]] || { echo "error: no Wasmtime version or SHA-256 for $wasmtime_platform in $wasmtime_cmake" >&2; exit 1; }
+wasmtime_url="https://github.com/bytecodealliance/wasmtime/releases/download/v$wasmtime_version/wasmtime-v$wasmtime_version-$wasmtime_platform-c-api.tar.xz"
+cp "$build/_deps/gr_wasmtime-src/LICENSE" "$lic/Wasmtime-Apache-2.0.txt"
+wasmtime_local="{\"name\":\"Wasmtime\",\"match\":\"^libwasmtime[.]\",\"version\":\"$wasmtime_version\",\"licenses\":[\"Wasmtime-Apache-2.0.txt\"],\"source\":{\"url\":\"$wasmtime_url\",\"sha256\":\"$wasmtime_sha\"}}"
+# The cfitsio and leptonica kegs ship no licence text. Each text comes from the
+# source archive the keg's own install record names, after the archive matches
+# the SHA-256 in that record (the same record macho-deps.py reads).
+keg_licence() { # formula, member of the archive, output file
+    local keg url sha archive
+    keg=$(compgen -G "$(brew --prefix)/Cellar/$1/*/" | head -1)
+    read -r url sha < <(python3 - "$keg/sbom.spdx.json" "$1" <<'PYTHON'
+import json, sys
+path, formula = sys.argv[1:]
+pkg = next(p for p in json.load(open(path))["packages"] if p["name"] == formula)
+print(pkg["downloadLocation"], next(c["checksumValue"] for c in pkg["checksums"] if c["algorithm"] == "SHA256"))
+PYTHON
+)
+    [[ $url =~ ^https://.*[.]tar[.]gz$ && $sha =~ ^[0-9a-f]{64}$ ]] || { echo "error: the $1 keg record names no source archive" >&2; exit 1; }
+    archive="$build/keg-source-$1.tar.gz"
+    curl -fsSL --retry 3 "$url" -o "$archive"
+    [[ $(shasum -a 256 "$archive" | cut -d' ' -f1) == "$sha" ]] || { echo "error: $url does not match the SHA-256 in the $1 keg record" >&2; exit 1; }
+    tar -xzOf "$archive" "$(tar -tzf "$archive" | head -1 | cut -d/ -f1)/$2" > "$3"
+    [[ -s $3 ]] || { echo "error: no licence $2 in $url" >&2; exit 1; }
+}
+keg_licence cfitsio licenses/License.txt "$lic/cfitsio-licence.txt"
+keg_licence leptonica leptonica-license.txt "$lic/leptonica-licence.txt"
 # The corresponding source of the LGPL libraries. FFmpeg: the exact source
 # tarball and configure line, in the bundle. Qt comes from the selected SDK
 # or Homebrew. Other copied libraries (OpenSSL, GLib, PCRE2, ICU, FreeType...)
@@ -165,9 +217,10 @@ PYTHON
     qt_notice=(--qt-sdk "$qt_sdk")
 fi
 python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${qt_notice[@]+"${qt_notice[@]}"} \
-    --local "$node_local" \
+    --local "$node_local" --local "$wasmtime_local" \
     --local "{\"name\":\"FFmpeg\",\"match\":\"^lib(avcodec|avformat|avutil|avfilter|swscale|swresample)[.]\",\"version\":\"$ffmpeg_version\",\"licenses\":[\"FFmpeg-LGPL-2.1.txt\"],\"source\":{\"file\":\"$ffmpeg_tar\"}}" \
-    --default-licence "qt=Qt-LGPL-3.0.txt,Qt-GPL-3.0.txt" > "$build/package-notices.txt"
+    --default-licence "qt=Qt-LGPL-3.0.txt,Qt-GPL-3.0.txt" \
+    --default-licence "cfitsio=cfitsio-licence.txt" --default-licence "leptonica=leptonica-licence.txt" > "$build/package-notices.txt"
 {
     echo "NodeTool Timeline $(git rev-parse --short HEAD 2> /dev/null || echo unknown): corresponding source and build information"
     echo
@@ -193,6 +246,9 @@ python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${
     echo "    sha256 $node_sha"
     echo
     echo "miniaudio 0.11.22 (public domain or MIT No Attribution, licenses/miniaudio.txt), compiled in."
+    echo "Wasmtime $wasmtime_version (Apache 2.0, licenses/Wasmtime-Apache-2.0.txt), Contents/Frameworks/libwasmtime.dylib."
+    echo "  source: $wasmtime_url"
+    echo "    sha256 $wasmtime_sha"
     echo "Yoga 3.2.1 (MIT), compiled in (licenses/Yoga-MIT.txt)."
     echo "FilmCraft (MIT), algorithms ported to this editor (licenses/FilmCraft-MIT.txt)."
     echo "Inter and JetBrains Mono (SIL Open Font License 1.1), embedded."

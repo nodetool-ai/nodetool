@@ -83,8 +83,9 @@ codesign --verify --deep --strict "$app"
 # The loop above signs Contents/Helpers/nodetool-daemon with the entitlements,
 # as a file with execute permission. Verify it by path: a daemon that keeps
 # the ad-hoc signature of the build fails notarization.
-# The same holds for nodetool-migrate, which the daemon starts as a child.
-for helper in nodetool-daemon nodetool-migrate; do
+# The same holds for nodetool-migrate, which the daemon starts as a child,
+# and for nodetool-mcp-relay, which an agent client starts.
+for helper in nodetool-daemon nodetool-migrate nodetool-mcp-relay; do
     if [[ -e "$app/Contents/Helpers/$helper" ]]; then
         codesign --verify --strict "$app/Contents/Helpers/$helper"
         codesign -dvv "$app/Contents/Helpers/$helper" 2>&1 | grep -q "^Authority=" ||
