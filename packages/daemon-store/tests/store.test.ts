@@ -460,6 +460,68 @@ describe("assets from files and streams", () => {
       })
     ).rejects.toThrow("lease lost");
     expect(daemon.sent("assets.import")).toHaveLength(0);
+    // G1: the staging file leaves at once, not at the close of the connection.
+    expect(daemon.sent("assets.discard").map((entry) => entry.params)).toEqual([{ handle: "handle-1" }]);
+    expect(daemon.staged.has("handle-1")).toBe(false);
+  });
+
+  it("discards the staging file of a stream that fails or is aborted, and of a copy that fails", async () => {
+    const daemon = new FakeDaemon();
+    const files: DaemonStoreFiles = {
+      ...recordingFiles(),
+      async copyFile() {
+        throw new Error("disk full");
+      },
+      async writeStream(_target, stream, signal) {
+        for await (const chunk of stream) {
+          if (chunk.byteLength === 0) throw new Error("stream broke");
+          signal?.throwIfAborted();
+        }
+      }
+    };
+    const store = createDaemonStore(daemon.call, OWNER, { files });
+    const fromStream = required(store.createAssetFromStream, "createAssetFromStream");
+    async function* broken(): AsyncGenerator<Uint8Array> {
+      yield new Uint8Array(0);
+    }
+    await expect(fromStream({ userId: OWNER, stream: broken(), name: "a.png", contentType: "image/png" })).rejects.toThrow("stream broke");
+    const abort = new AbortController();
+    async function* aborted(): AsyncGenerator<Uint8Array> {
+      abort.abort(new Error("stopped"));
+      yield new Uint8Array(1);
+    }
+    await expect(fromStream({ userId: OWNER, stream: aborted(), name: "b.png", contentType: "image/png", signal: abort.signal })).rejects.toThrow(
+      "stopped"
+    );
+    await expect(
+      required(store.createAssetFromFile, "createAssetFromFile")({ userId: OWNER, filePath: "/tmp/c.png", name: "c.png", contentType: "image/png" })
+    ).rejects.toThrow("disk full");
+    expect(daemon.sent("assets.discard").map((entry) => entry.params)).toEqual([{ handle: "handle-1" }, { handle: "handle-2" }, { handle: "handle-3" }]);
+    expect(daemon.staged.size).toBe(0);
+    expect(daemon.sent("assets.import")).toHaveLength(0);
+  });
+
+  it("keeps the error of the stream when the discard fails", async () => {
+    const daemon = new FakeDaemon();
+    const call: typeof daemon.call = async (method, params, payload) => {
+      if (method === "assets.discard") throw new Error("daemon gone");
+      return daemon.call(method, params, payload);
+    };
+    const store = createDaemonStore(call, OWNER, { files: recordingFiles() });
+    async function* bytes(): AsyncGenerator<Uint8Array> {
+      yield new Uint8Array(1);
+    }
+    await expect(
+      required(store.createAssetFromStream, "createAssetFromStream")({
+        userId: OWNER,
+        stream: bytes(),
+        name: "x.png",
+        contentType: "image/png",
+        onStaged: async () => {
+          throw new Error("lease lost");
+        }
+      })
+    ).rejects.toThrow("lease lost");
   });
 
   it("replays the import of a staged handle", async () => {
@@ -507,6 +569,19 @@ describe("assets from files and streams", () => {
     });
     expect(await read({ userId: OWNER, id: "f1" })).toBeNull();
     expect(await read({ userId: OWNER, id: "missing" })).toBeNull();
+  });
+
+  it("asks the daemon for the file of an asset when the host names no resolver (G5)", async () => {
+    const daemon = seeded();
+    daemon.localPaths.set("a1", "/project/Imported/a.png");
+    const files = recordingFiles();
+    const store = createDaemonStore(daemon.call, OWNER, { files });
+    const read = required(store.readAssetBytes, "readAssetBytes");
+    expect(await read({ userId: OWNER, id: "a1" })).toMatchObject({ asset: { id: "a1" }, bytes: new Uint8Array([1, 2, 3]) });
+    expect(daemon.sent("assets.localPath").map((entry) => entry.params)).toEqual([{ id: "a1" }]);
+    expect(files.log).toEqual(["read /project/Imported/a.png"]);
+    // An asset with no file on this machine has no bytes.
+    expect(await read({ userId: OWNER, id: "f1" })).toBeNull();
   });
 });
 
@@ -559,6 +634,20 @@ describe("timeline documents", () => {
       error: "conflict"
     });
     expect(await save({ userId: OWNER, id: "missing", baseUpdatedAt: "x", document: { ...document, markers: [] } })).toEqual({ ok: false, error: "not_found" });
+  });
+
+  it("sends the ops of a save, which the daemon puts in its updated event", async () => {
+    const daemon = new FakeDaemon();
+    daemon.documents.set("timeline:tl", { ...stored });
+    const store = createDaemonStore(daemon.call, OWNER, { newId: () => "f".repeat(32) });
+    const save = required(store.saveTimelineDocument, "saveTimelineDocument");
+    const document = { tracks: [], clips: [], markers: [] };
+    const ops = [{ tool: "add_clip", input: { trackId: "t1", startMs: 0 } }];
+    expect(await save({ userId: OWNER, id: "tl", baseUpdatedAt: "2026-01-02T00:00:00.000Z", document, ops })).toMatchObject({ ok: true });
+    expect(daemon.sent("documents.save")[0]?.payload).toEqual({ document, ops });
+    // No ops, or an empty list, sends none.
+    await save({ userId: OWNER, id: "tl", baseUpdatedAt: "2026-01-01T00:00:01.000Z", document, ops: [] });
+    expect(daemon.sent("documents.save")[1]?.payload).toEqual({ document });
   });
 });
 

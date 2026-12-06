@@ -91,6 +91,33 @@ void facades() {
     request.body = bytes(timelineBody("facade"));
     const auto saved = okValue(docs->save(std::move(request)).wait(), "Documents::save");
     require(!saved.replayed && saved.revision.updatedAt != f.updatedAt(), "save result");
+    // The last revision of the timeline, which Rows::get reads below.
+    std::string lastUpdatedAt = saved.revision.updatedAt;
+    {
+        // G2: the ops of a timeline save reach a watcher of the facade as their JSON text.
+        auto receiver = std::make_shared<QueueReceiver>();
+        auto events = std::make_shared<std::vector<documents::DocumentEvent>>();
+        auto subscription = docs->watch(documents::DocumentKind::Timeline, f.timeline(), receiver,
+                                        [events](const documents::DocumentEvent& event) { events->push_back(event); });
+        Json withOps = Json::parse(timelineBody("facade ops"));
+        withOps["ops"] = Json::array({{{"tool", "add_marker"}, {"input", {{"timeMs", 0}}}}});
+        documents::SaveRequest opsSave;
+        opsSave.kind = documents::DocumentKind::Timeline;
+        opsSave.id = f.timeline();
+        opsSave.base = saved.revision;
+        opsSave.mutationId = hex32();
+        opsSave.body = bytes(withOps.dump());
+        const auto opsSaved = okValue(docs->save(std::move(opsSave)).wait(), "Documents::save with ops");
+        const auto ofSave = [&]() -> const documents::DocumentEvent* {
+            for (const auto& event : *events) {
+                if (event.revision.updatedAt == opsSaved.revision.updatedAt) return &event;
+            }
+            return nullptr;
+        };
+        require(waitFor([&] { receiver->drain(); return ofSave() != nullptr; }), "the event of the save with ops arrives");
+        require(!ofSave()->ops.empty() && Json::parse(text(ofSave()->ops)) == withOps.at("ops"), "the event carries the ops");
+        lastUpdatedAt = opsSaved.revision.updatedAt;
+    }
     auto denied = docs->load(documents::DocumentKind::Workflow, "x", Priority::Default).wait();
     require(!denied && denied.error().code == Errc::NotGranted, "kind without a grant");
     // documents.lifecycle.v1 (S5): create and remove through the facade.
@@ -157,7 +184,7 @@ void facades() {
     rowGrants.readDocuments = {rows::DocumentKind::Timeline};
     auto table = openRows(client, rowGrants);
     const auto row = okValue(table->get(rows::Kind::Timeline, f.timeline(), Priority::Default).wait(), "Rows::get");
-    require(text(row).find(saved.revision.updatedAt) != std::string::npos, "Rows::get sees the save");
+    require(text(row).find(lastUpdatedAt) != std::string::npos, "Rows::get sees the save");
     const auto page = okValue(table->listPage(rows::Kind::Timeline, {}, Priority::Default).wait(), "Rows::listPage");
     require(text(page.body).find(f.timeline()) != std::string::npos, "Rows::listPage body");
     const auto document = okValue(table->loadDocument(rows::DocumentKind::Timeline, f.timeline(), Priority::Default).wait(), "Rows::loadDocument");

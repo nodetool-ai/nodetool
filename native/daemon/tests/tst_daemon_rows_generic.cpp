@@ -286,6 +286,77 @@ void patchRows() {
     finish(f);
 }
 
+// row_version counts the daemon's writes of a row (contract B): a put stores 0
+// and each patch adds 1, so an expect on it fences a read against any later
+// write, also one that leaves every other expected column and updated_at as
+// they were.
+void rowVersion() {
+    const Fixture f = makeFixture("rows-generic-row-version", 1);
+    auto client = connect(f.database);
+    const Generation g = makeGeneration(*client);
+    const std::string table = "nodetool_generation_outputs";
+    const auto stored = [&](const std::string& id) {
+        return sqlText(f.database, "SELECT row_version FROM " + table + " WHERE id = '" + id + "'");
+    };
+    require(okRow(ask(*client, "rows.list", {{"kind", "generation_output"}, {"where", {{{"column", "id"}, {"op", "="}, {"value", g.output}}}}}),
+                  "list the output")
+                    .at("rows")
+                    .at(0)
+                    .at("row_version") == 0,
+            "a put stores row_version 0");
+
+    // Two writes in one millisecond: the same updated_at and status, another pending import.
+    const Json staged = {{"status", "saving"}, {"pending_import", {{"handle", "h1"}, {"assetId", hex32()}}}, {"updated_at", kCreated}};
+    const Json first = okRow(patch(*client, "generation_output", g.output, {{"row_version", 0}}, staged), "the first write");
+    require(first.at("row_version") == 1 && stored(g.output) == "1", "a patch adds 1: " + first.dump());
+    Json restaged = staged;
+    restaged["pending_import"] = {{"handle", "h2"}, {"assetId", hex32()}};
+    require(okRow(patch(*client, "generation_output", g.output, {{"status", "saving"}, {"updated_at", kCreated}}, restaged), "the second write")
+                    .at("row_version") == 2,
+            "a second patch in the same millisecond adds 1 again");
+    {
+        Raw raw = Raw::open(f.database);
+        // The confirm of the first read: status and updated_at still match, row_version does not.
+        const Json data = conflictData(rawCall(raw, "rows.patch", {{"kind", "generation_output"},
+                                                                    {"id", g.output},
+                                                                    {"expect", {{"status", "saving"}, {"row_version", 1}}},
+                                                                    {"set", {{"status", "ready"}, {"pending_import", nullptr}}}}));
+        require(data.is_object() && data.value("current", Json()) == Json{{"status", "saving"}, {"row_version", 2}},
+                "an expect on an old row_version is a conflict that names the current one: " + data.dump());
+    }
+    require(stored(g.output) == "2", "the refused write leaves row_version");
+
+    // A batch adds 1 for each patch of the row. A check adds nothing.
+    const Json batched = okRow(ask(*client, "rows.batch",
+                                   {{"ops", {{{"op", "check"}, {"kind", "generation_output"}, {"id", g.output}, {"expect", {{"row_version", 2}}}},
+                                             {{"op", "patch"}, {"kind", "generation_output"}, {"id", g.output}, {"set", {{"error", "a"}}}},
+                                             {{"op", "patch"}, {"kind", "generation_output"}, {"id", g.output}, {"set", {{"error", nullptr}}}},
+                                             {{"op", "check"}, {"kind", "generation_output"}, {"id", g.output}, {"expect", {{"row_version", 4}}}}}}}),
+                               "a batch of two patches");
+    require(batched.at("rows").at(0).at("row_version") == 2 && batched.at("rows").at(2).at("row_version") == 4 && stored(g.output) == "4",
+            "each patch of a batch adds 1: " + batched.dump());
+
+    // The daemon keeps the count: a put or a set that names it is refused.
+    require(refused(patch(*client, "generation_output", g.output, nullptr, {{"row_version", 9}}), Errc::Invalid), "a set of row_version is refused");
+    Json counted = predictionRow();
+    counted["row_version"] = 5;
+    require(refused(put(*client, "prediction", counted), Errc::Invalid), "a put of row_version is refused");
+    require(stored(g.output) == "4", "a refused set leaves row_version");
+    // Each kind counts: the prediction, the attempt and an attachment.
+    for (const auto& [kind, id, rowTable] : {std::tuple{std::string("prediction"), g.id, std::string("nodetool_predictions")},
+                                            std::tuple{std::string("generation_attempt"), g.attempt, std::string("nodetool_generation_attempts")}}) {
+        require(okRow(patch(*client, kind, id, {{"row_version", 0}}, {{"next_check_at", kCreated}}), "patch " + kind).at("row_version") == 1,
+                kind + " counts its writes");
+        require(sqlText(f.database, "SELECT row_version FROM " + rowTable + " WHERE id = '" + id + "'") == "1", kind + " stores the count");
+    }
+    const std::string attachment = okRow(put(*client, "generation_attachment", attachmentRow(g.id, g.output)), "put attachment").at("id");
+    require(okRow(patch(*client, "generation_attachment", attachment, {{"row_version", 0}}, {{"status", "ready"}}), "patch attachment")
+                    .at("row_version") == 1,
+            "an attachment counts its writes");
+    close(client);
+    finish(f);
+}
+
 // Two workers claim one lease with the same expect. One wins, one gets conflict.
 void leaseRace() {
     const Fixture f = makeFixture("rows-generic-lease", 1);
@@ -846,6 +917,7 @@ int main(int argc, char** argv) try {
                     {{"capability", capability},
                      {"put", putRows},
                      {"patch", patchRows},
+                     {"row-version", rowVersion},
                      {"lease-race", leaseRace},
                      {"batch", batchRows},
                      {"parent-links", parentLinks},

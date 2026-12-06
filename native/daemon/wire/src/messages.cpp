@@ -83,6 +83,10 @@ ChangeEvent readChangeEvent(const json& j) {
     }
     if (const json* w = find(j, "writerInstance"); w && !w->is_null()) e.writerInstance = str(*w, "event.writerInstance");
     if (const json* o = find(j, "ownerId"); o && !o->is_null()) e.ownerId = str(*o, "event.ownerId");
+    if (const json* ops = find(j, "ops"); ops && !ops->is_null()) {
+        if (!ops->is_array()) fail("event.ops", "must be a list");
+        e.ops = *ops;
+    }
     return e;
 }
 
@@ -207,9 +211,11 @@ json toJson(const ChangeEvent& v) {
         revision = {{"updatedAt", v.revision->updatedAt}, {"schemaVersion", nullptr}};
         if (v.revision->schemaVersion) revision["schemaVersion"] = *v.revision->schemaVersion;
     }
-    return {{"kind", v.kind}, {"id", v.id}, {"projectId", v.projectId ? json(*v.projectId) : json(nullptr)},
-            {"change", toString(v.change)}, {"revision", std::move(revision)},
-            {"writerInstance", v.writerInstance}, {"ownerId", v.ownerId}};
+    json out = {{"kind", v.kind}, {"id", v.id}, {"projectId", v.projectId ? json(*v.projectId) : json(nullptr)},
+                {"change", toString(v.change)}, {"revision", std::move(revision)},
+                {"writerInstance", v.writerInstance}, {"ownerId", v.ownerId}};
+    if (v.ops) out["ops"] = *v.ops;
+    return out;
 }
 
 json toJson(const EventFrame& v) {

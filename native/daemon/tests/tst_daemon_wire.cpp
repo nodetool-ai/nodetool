@@ -379,6 +379,19 @@ void messages() {
         "writerInstance":"77aa77aa77aa77aa77aa77aa77aa77aa","ownerId":"1"}})");
     auto event = parseEventFrame(eventJson);
     require(event.has_value() && event.value().event && toJson(event.value()) == eventJson, "event of 4.11 round trip");
+    // G2: the ops of a timeline save travel in its event. An event with no ops has no `ops` key.
+    auto withOps = eventJson;
+    withOps["event"]["ops"] = json::array({{{"tool", "add_clip"}, {"input", {{"trackId", "t1"}, {"startMs", 0}}}}});
+    auto opsEvent = parseEventFrame(withOps);
+    require(opsEvent.has_value(), "an event with ops parses");
+    const std::optional<ChangeEvent>& parsedOps = opsEvent.value().event;
+    require(parsedOps.has_value() && parsedOps->ops == withOps["event"]["ops"] && toJson(opsEvent.value()) == withOps,
+            "event with ops round trip");
+    const std::optional<ChangeEvent>& parsedPlain = event.value().event;
+    require(parsedPlain.has_value() && !parsedPlain->ops && !toJson(event.value()).at("event").contains("ops"), "an event without ops has none");
+    auto badOps = eventJson;
+    badOps["event"]["ops"] = "add_clip";
+    require(!parseEventFrame(badOps).has_value(), "ops that are no list are refused");
     auto mark = parseEventFrame(json{{"sub", 1}, {"seq", 45}, {"prev", 40}, {"event", nullptr}});
     require(mark.has_value() && !mark.value().event, "mark frame");
 

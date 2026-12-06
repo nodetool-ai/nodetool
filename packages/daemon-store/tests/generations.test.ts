@@ -403,7 +403,26 @@ describe("outputs and attachments", () => {
     daemon.beforeWrite = (method) => {
       if (method !== "rows.batch") return;
       daemon.beforeWrite = undefined;
-      Object.assign(required(daemon.row("generation_output", output.id), "row"), { pending_import: newer, updated_at: LATER });
+      // The daemon's patch of a save adds 1 to row_version.
+      const row = required(daemon.row("generation_output", output.id), "row");
+      Object.assign(row, { pending_import: newer, updated_at: LATER, row_version: Number(row.row_version) + 1 });
+    };
+    const confirm = required(store.confirmGenerationOutput, "confirmGenerationOutput");
+    expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: fence() })).toEqual({ ok: false, error: "conflict" });
+    expect(daemon.row("generation_output", output.id)).toMatchObject({ status: "saving", pending_import: newer });
+  });
+
+  it("keeps a pending import that a save wrote in the same millisecond after the confirm read the output", async () => {
+    const output = await record();
+    const save = required(store.saveGenerationOutput, "saveGenerationOutput");
+    await save({ userId: OWNER, id: output.id, state: { status: "saving", pending_import: { handle: "h1", assetId: "asset-1" } }, fence: fence() });
+    const newer = { handle: "h2", assetId: "asset-1" };
+    daemon.beforeWrite = (method) => {
+      if (method !== "rows.batch") return;
+      daemon.beforeWrite = undefined;
+      // The daemon's patch of a save: updated_at stays NOW, row_version adds 1.
+      const row = required(daemon.row("generation_output", output.id), "row");
+      Object.assign(row, { pending_import: newer, updated_at: NOW, row_version: Number(row.row_version) + 1 });
     };
     const confirm = required(store.confirmGenerationOutput, "confirmGenerationOutput");
     expect(await confirm({ userId: OWNER, id: output.id, assetId: "asset-1", fence: fence() })).toEqual({ ok: false, error: "conflict" });

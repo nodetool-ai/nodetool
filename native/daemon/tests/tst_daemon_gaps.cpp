@@ -298,6 +298,97 @@ void sweepOnClose() {
     finish(f);
 }
 
+// G1, assets.discard: the staging file and the journal entry of a handle that
+// reached no import leave. A handle whose import committed is a conflict, and
+// an unknown handle or one of another user is not_found.
+void discard() {
+    const Fixture f = makeFixture("gaps-discard");
+    auto client = connect(f.database);
+    auto other = connect(f.database, "2");
+    require(client->supports("assets.discard.v1"), "assets.discard.v1");
+    const Json staged = stage(*client, f, "Dropped.txt", "never imported");
+    const std::string handle = staged.at("handle");
+    require(fs::exists(staged.at("path").get<std::string>()) && !stagingEmpty(f), "the staging file exists");
+    const auto foreign = other->call("assets.discard", {{"handle", handle}}).wait();
+    require(!foreign && foreign.error().code == Errc::NotFound, "the handle of another user is not_found");
+    require(!stagingEmpty(f), "a refused discard leaves the staging file");
+
+    const auto dropped = okValue(client->call("assets.discard", {{"handle", handle}}).wait(), "assets.discard");
+    require(dropped.result == Json::object() && dropped.payload.empty(), "a discard answers {}: " + dropped.result.dump());
+    require(stagingEmpty(f), "no staging file and no journal entry stay");
+    require(rowCount(f, handle) == "0" && !fs::exists(imported(f, "Dropped.txt")), "no row and no file");
+    const auto twice = client->call("assets.discard", {{"handle", handle}}).wait();
+    require(!twice && twice.error().code == Errc::NotFound, "a discarded handle is not_found");
+    const auto late = client->call("assets.import", {{"handle", handle}}).wait();
+    require(!late && late.error().code == Errc::NotFound, "a discarded handle has no import");
+
+    const Json kept = stage(*client, f, "Kept.txt", "imported");
+    (void)okValue(client->call("assets.import", {{"handle", kept.at("handle")}}).wait(), "import");
+    const auto afterImport = client->call("assets.discard", {{"handle", kept.at("handle")}}).wait();
+    require(!afterImport && afterImport.error().code == Errc::Conflict, "an imported handle is a conflict");
+    require(readFile(imported(f, "Kept.txt")) == "imported" && rowCount(f, kept.at("handle")) == "1", "the import stays");
+    const auto unknown = client->call("assets.discard", {{"handle", hex32()}}).wait();
+    require(!unknown && unknown.error().code == Errc::NotFound, "an unknown handle is not_found");
+    const auto empty = client->call("assets.discard", Json::object()).wait();
+    require(!empty && empty.error().code == Errc::Invalid, "a discard without a handle is refused");
+    close(other);
+    close(client);
+    finish(f);
+}
+
+// G5, assets.localPath: the absolute path of the file of an owned asset. A
+// project asset's file is a regular file inside its project folder. An old
+// server asset with no workspace path is stored by id under <data folder>/assets.
+void localPath() {
+    const Fixture f = makeFixture("gaps-local-path");
+    const std::string pixel = f.users.at("1").at("assetId");
+    const std::string legacy = f.users.at("2").at("assetId");
+    // User 2's asset is an old server asset: no workspace path.
+    sql(f.database, "UPDATE nodetool_assets SET workspace_path = NULL WHERE id = '" + legacy + "'");
+    auto client = connect(f.database);
+    auto other = connect(f.database, "2");
+    require(client->supports("assets.localPath.v1"), "assets.localPath.v1");
+    const auto pathOf = [](Client& c, const std::string& id) { return c.call("assets.localPath", {{"id", id}}).wait(); };
+    const auto notFound = [](const Result<Reply>& reply) { return !reply && reply.error().code == Errc::NotFound; };
+
+    require(notFound(pathOf(*client, pixel)), "a row whose file is missing is not_found");
+    writeFile(f.folder() / "pixel.png", "png");
+    const auto found = okValue(pathOf(*client, pixel), "assets.localPath");
+    require(found.result.at("path") == fs::canonical(f.folder() / "pixel.png").string(), "the path of the file: " + found.result.dump());
+    require(notFound(pathOf(*other, pixel)), "the asset of another user is not_found");
+    require(notFound(pathOf(*client, hex32())), "an unknown asset is not_found");
+    const auto empty = client->call("assets.localPath", Json::object()).wait();
+    require(!empty && empty.error().code == Errc::Invalid, "a call without an id is refused");
+
+    // An imported file.
+    const Json staged = stage(*client, f, "Clip.txt", "clip");
+    (void)okValue(client->call("assets.import", {{"handle", staged.at("handle")}}).wait(), "import");
+    require(okValue(pathOf(*client, staged.at("handle")), "imported").result.at("path") == fs::canonical(imported(f, "Clip.txt")).string(),
+            "the path of an imported file");
+
+#if !defined(_WIN32)
+    // A link is another file, also one that points into the folder.
+    const fs::path outside = f.work / "outside.png";
+    writeFile(outside, "outside");
+    fs::remove(f.folder() / "pixel.png");
+    fs::create_symlink(outside, f.folder() / "pixel.png");
+    require(notFound(pathOf(*client, pixel)), "a link to a file outside the folder is not_found");
+#endif
+
+    // The old server layout: the owner key first, then the flat key.
+    const fs::path assets = f.dir / "assets";
+    fs::create_directories(assets / "2");
+    require(notFound(pathOf(*other, legacy)), "an old asset with no stored file is not_found");
+    writeFile(assets / (legacy + ".png"), "flat");
+    require(okValue(pathOf(*other, legacy), "flat key").result.at("path") == fs::canonical(assets / (legacy + ".png")).string(), "the flat key");
+    writeFile(assets / "2" / (legacy + ".png"), "owner");
+    require(okValue(pathOf(*other, legacy), "owner key").result.at("path") == fs::canonical(assets / "2" / (legacy + ".png")).string(),
+            "the owner key comes first");
+    close(other);
+    close(client);
+    finish(f);
+}
+
 // 4.10: a write of the Write class that the daemon did not answer ends with outcome_unknown.
 void outcomeUnknown() {
     const Fixture f = makeFixture("gaps-unknown");
@@ -520,6 +611,8 @@ int main(int argc, char** argv) try {
                      {"copyFailsWhenTheWriteFails", copyFailsWhenTheWriteFails},
 #endif
                      {"sweepOnClose", sweepOnClose},
+                     {"discard", discard},
+                     {"localPath", localPath},
                      {"outcomeUnknown", outcomeUnknown},
                      {"replaceBytes", replaceBytes},
                      {"lifecycle", lifecycle},

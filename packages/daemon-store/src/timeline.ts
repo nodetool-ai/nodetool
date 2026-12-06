@@ -44,14 +44,12 @@ export function timelineMethods(call: DaemonCall, newId: () => string): Timeline
         document: documentOf(sequence)
       };
     },
-    async saveTimelineDocument({ id, baseUpdatedAt, document }) {
-      // The one `updated` event of documents.save carries no ops, so `ops` stay here.
+    async saveTimelineDocument({ id, baseUpdatedAt, document, ops }) {
+      // The one `updated` event of documents.save carries the ops, so an open
+      // editor merges the take into its draft (documents.ops.v1, G2).
+      const body = ops && ops.length > 0 ? { document, ops: [...ops] } : { document };
       try {
-        const reply = await call(
-          "documents.save",
-          { kind: "timeline", id, mutationId: newId(), base: { updatedAt: baseUpdatedAt } },
-          { document }
-        );
+        const reply = await call("documents.save", { kind: "timeline", id, mutationId: newId(), base: { updatedAt: baseUpdatedAt } }, body);
         const revision = resultOf(reply).revision;
         const updatedAt = isRecord(revision) && typeof revision.updatedAt === "string" ? revision.updatedAt : "";
         return { ok: true, updatedAt };

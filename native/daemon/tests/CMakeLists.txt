@@ -65,6 +65,11 @@ target_compile_definitions(tst_daemon_rows_write PRIVATE
     NODETOOL_ROW_WRITES_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/row-writes.json")
 # rows.generic.v1: the generic row operations over the generation tables (sidecar.md 4.2, gap C14).
 daemon_test(rows_generic)
+# The row descriptors of rows.generic.v1 are generated from the Drizzle schema
+# of the generation tables: a header that differs from it fails.
+add_test(NAME daemon_row_descriptors
+    COMMAND "${NODETOOL_DATASTORE_NODE}" "${CMAKE_CURRENT_LIST_DIR}/../../../scripts/generate-daemon-rows.mjs" --check
+    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/../../..")
 # S3: secrets.v1. The parity script runs the real security-core and models packages.
 daemon_test(secrets nodetool_secret_crypto)
 target_compile_definitions(tst_daemon_secrets PRIVATE

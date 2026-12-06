@@ -665,10 +665,11 @@ export function generationMethods(
         storage_key: storageKey,
         updated_at: nowIso()
       });
-      // `expect` cannot compare the JSON column pending_import. Each write of
-      // an output sets updated_at, so an unchanged updated_at stands for an
-      // unchanged pending import.
-      const expect = { status, updated_at: text(output, "updated_at") };
+      // `expect` cannot compare the JSON column pending_import. Each daemon
+      // write of the output adds 1 to row_version, so an unchanged
+      // row_version stands for an unchanged pending import, also after a
+      // write in the same millisecond.
+      const expect = { status, row_version: integer(output, "row_version") };
       const written = await refusable(() =>
         rows.batch([leaseCheck(fence), { op: "patch", kind: "generation_output", id, expect, set }])
       );

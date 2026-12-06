@@ -27,9 +27,15 @@ inline constexpr std::string_view kSettings = "settings.v1";
 inline constexpr std::string_view kChanges = "changes.v1";
 inline constexpr std::string_view kSecrets = "secrets.v1";
 inline constexpr std::string_view kDocumentsLifecycle = "documents.lifecycle.v1";
+// The one `updated` event of a timeline save carries the ops of the save (G2).
+inline constexpr std::string_view kDocumentsOps = "documents.ops.v1";
 inline constexpr std::string_view kProjectsWrite = "projects.write.v1";
 inline constexpr std::string_view kAssetsWrite = "assets.write.v1";
 inline constexpr std::string_view kAssetsText = "assets.text.v1";
+// assets.discard: the staging file of a handle that reached no import leaves (G1).
+inline constexpr std::string_view kAssetsDiscard = "assets.discard.v1";
+// assets.localPath: the absolute path of the file of an owned asset, for a trusted host (G5).
+inline constexpr std::string_view kAssetsLocalPath = "assets.localPath.v1";
 inline constexpr std::string_view kRowsWrite = "rows.write.v1";
 // rows.put, rows.patch, rows.batch, and where and order of rows.list (7.2, gap C14).
 inline constexpr std::string_view kRowsGeneric = "rows.generic.v1";
@@ -170,6 +176,9 @@ struct ChangeEvent {
     std::optional<Revision> revision;
     std::string writerInstance;
     std::string ownerId;
+    // The ops of the write, a list of {tool, input}, when the writer sent
+    // them (G2). Absent: the change replaces the whole document.
+    std::optional<nlohmann::json> ops;
 };
 
 // event == nullopt is a mark: no change, it moves the applied cursor to seq.

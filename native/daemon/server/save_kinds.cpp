@@ -280,6 +280,28 @@ Ordered numberOf(const Cell& cell) {
     return nullptr;
 }
 
+// The JSON text of the ops an event carries at most. Larger ops travel as
+// none, so the event stays far below the frame header limit, and an open
+// editor then takes the change as a whole document.
+constexpr std::size_t kMaxEventOpsBytes = std::size_t{256} * 1024U;
+
+// The ops of a timeline save (G2): a list of {tool, input}, as
+// DocumentChangeOp of runtime-core. Null or an empty list is none.
+std::variant<std::optional<Json>, Refusal> opsOf(const Json& ops) {
+    if (ops.is_null()) return std::optional<Json>();
+    if (!ops.is_array()) return invalid("ops must be a list");
+    for (const Json& op : ops) {
+        const auto tool = op.is_object() ? op.find("tool") : op.end();
+        const auto input = op.is_object() ? op.find("input") : op.end();
+        if (!op.is_object() || tool == op.end() || !tool->is_string() || tool->get_ref<const std::string&>().empty() ||
+            input == op.end() || !input->is_object()) {
+            return invalid("each op must have a tool name and an input object");
+        }
+    }
+    if (ops.empty() || ops.dump().size() > kMaxEventOpsBytes) return std::optional<Json>();
+    return std::optional<Json>(ops);
+}
+
 } // namespace
 
 const KindInfo* findKind(std::string_view name) noexcept {
@@ -319,6 +341,13 @@ std::variant<Body, Refusal> checkBody(const KindInfo& kind, const SaveIds& ids, 
         if (!atGraph.empty()) return invalidInput(atGraph);
         body.data = std::move(input);
         return body;
+    }
+    // The ops of a timeline save go to its event, not to the row (G2).
+    if (const auto ops = input.find("ops"); kind.kind == Kind::Timeline && ops != input.end()) {
+        auto checkedOps = opsOf(*ops);
+        if (auto* refusal = std::get_if<Refusal>(&checkedOps)) return std::move(*refusal);
+        body.ops = std::move(std::get<std::optional<Json>>(checkedOps));
+        input.erase(ops);
     }
     // The identity fields belong to the schema, so the caller cannot send others.
     input["id"] = ids.id;

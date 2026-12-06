@@ -267,6 +267,9 @@ describe("the daemon store against nodetool-daemon", () => {
     expect(asset.id).toBe(pending.assetId);
     expect(asset.workspace_path).toBeTruthy();
     expect(await readFile(join(projectFolder, String(asset.workspace_path)))).toEqual(Buffer.from(bytes));
+    // G5: the store reads the file through assets.localPath of the daemon.
+    const read = await required(port.readAssetBytes, "readAssetBytes")({ userId: LOCAL_USER_ID, id: asset.id });
+    expect(read && Buffer.from(read.bytes)).toEqual(Buffer.from(bytes));
 
     const confirm = required(port.confirmGenerationOutput, "confirmGenerationOutput");
     expect(await confirm({ userId: LOCAL_USER_ID, id: output.id, assetId: "someone-else", fence })).toEqual({ ok: false, error: "conflict" });

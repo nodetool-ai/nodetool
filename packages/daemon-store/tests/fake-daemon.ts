@@ -2,9 +2,9 @@
  * An in-memory daemon for the unit tests. It answers the requests of the
  * store with the rules of the real daemon that the store depends on. The
  * generic rows of the four generation kinds have owner, link and unique
- * checks, `expect` and atomic batches. Documents save by compare and set.
- * Staged imports, stored secrets and settings are also served. It records
- * every call.
+ * checks, `expect`, the `row_version` write count and atomic batches.
+ * Documents save by compare and set. Staged imports, the files of assets,
+ * stored secrets and settings are also served. It records every call.
  */
 import type { DaemonCall, DaemonReply } from "../src/index.js";
 
@@ -39,17 +39,19 @@ const FALLBACKS: Record<Kind, Row> = {
     attachment_status: "pending",
     lease_version: 0,
     attempt_count: 0,
-    reconcile_attempts: 0
+    reconcile_attempts: 0,
+    row_version: 0
   },
   generation_attempt: {
     attempt_number: 1,
     submission_status: "accepted",
     provider_status: "unknown",
     lease_version: 0,
-    check_attempts: 0
+    check_attempts: 0,
+    row_version: 0
   },
-  generation_output: { output_index: 0, output_type: "media", status: "pending" },
-  generation_attachment: { status: "pending", selected: false }
+  generation_output: { output_index: 0, output_type: "media", status: "pending", row_version: 0 },
+  generation_attachment: { status: "pending", selected: false, row_version: 0 }
 };
 
 const UNIQUE: Record<Kind, string[][]> = {
@@ -121,6 +123,8 @@ export class FakeDaemon {
   readonly documents = new Map<string, Row>();
   readonly secrets = new Map<string, string>();
   readonly staged = new Map<string, { assetId: string; name: string; contentType: string; asset?: Row }>();
+  /** The files of assets.localPath, by asset id. */
+  readonly localPaths = new Map<string, string>();
   settings: Row[] = [];
   /** The stored values `settings.get` reads by key, in the catalog or not. */
   readonly settingValues = new Map<string, string>();
@@ -168,6 +172,13 @@ export class FakeDaemon {
         return this.stage(params);
       case "assets.import":
         return this.import(params);
+      case "assets.discard":
+        return this.discard(params);
+      case "assets.localPath": {
+        const path = this.localPaths.get(str(params.id));
+        if (path === undefined) throw refusal("not_found");
+        return { result: { path } };
+      }
       case "secrets.get": {
         const value = this.secrets.get(str(params.name));
         if (value === undefined) throw refusal("not_found");
@@ -253,6 +264,7 @@ export class FakeDaemon {
   private put(op: Row): Row {
     const kind = op.kind;
     if (!isKind(kind)) throw refusal("validation", "kind");
+    if ("row_version" in record(op.row)) throw refusal("validation", "row_version is kept by the daemon");
     const row: Row = { ...FALLBACKS[kind], ...record(op.row) };
     const id = str(row.id);
     if (!id) throw refusal("validation", "id");
@@ -287,10 +299,12 @@ export class FakeDaemon {
     const set = record(op.set);
     if (check && Object.keys(expect).length === 0) throw refusal("validation", "a check needs an expect");
     if (!check && Object.keys(set).length === 0) throw refusal("validation", ".set must be an object with at least one column");
+    if ("row_version" in set) throw refusal("validation", ".set cannot change row_version, which the daemon keeps");
     for (const [column, value] of Object.entries(expect)) {
       if ((row[column] ?? null) !== value) throw refusal("conflict", `${kind} ${str(op.id)} does not hold the expected values`);
     }
-    if (!check) Object.assign(row, set);
+    // Each patch adds 1 to the write count of the row (contract B).
+    if (!check) Object.assign(row, set, { row_version: Number(row.row_version ?? 0) + 1 });
     return { ...row };
   }
 
@@ -335,6 +349,14 @@ export class FakeDaemon {
     const assetId = `asset${String(this.stages).padStart(27, "0")}`;
     this.staged.set(handle, { assetId, name: str(params.name), contentType: str(params.contentType) });
     return { result: { handle, assetId, path: `/staging/${handle}` } };
+  }
+
+  private discard(params: Row): DaemonReply {
+    const staged = this.staged.get(str(params.handle));
+    if (!staged) throw refusal("not_found");
+    if (staged.asset) throw refusal("conflict");
+    this.staged.delete(str(params.handle));
+    return { result: {} };
   }
 
   private import(params: Row): DaemonReply {

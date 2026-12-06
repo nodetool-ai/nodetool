@@ -354,7 +354,8 @@ Committed commitSave(sqlite3* db, const KindInfo& kind, const SaveRequest& reque
 }
 
 // Phase 3: from the written row. It can run again, and a failure is reported without failing the save.
-void afterCommit(sqlite3* db, const saves::Context& context, const KindInfo& kind, const SaveRequest& request, Committed& committed) {
+void afterCommit(sqlite3* db, const saves::Context& context, const KindInfo& kind, const SaveRequest& request, Committed& committed,
+                 const std::optional<Json>& ops) {
     SaveOutcome& outcome = committed.outcome;
     savefiles::FileContext files{db, context.database, request.userId, context.roots, {}};
     files.keepEdit = [db](const KindInfo& edited, const Row& row) { return keepFileEdit(db, edited, row); };
@@ -377,6 +378,8 @@ void afterCommit(sqlite3* db, const saves::Context& context, const KindInfo& kin
         event.change = wire::Change::Updated;
         event.revision = wire::Revision{outcome.updatedAt, outcome.schemaVersion != 0 ? std::optional<std::int64_t>(outcome.schemaVersion) : std::nullopt};
         event.ownerId = request.userId;
+        // A replay sends the event of its revision again, and an editor merged its ops with the first one.
+        if (!outcome.replayed) event.ops = ops;
         outcome.events.push_back(std::move(event));
     }
     prune(db, kind, request.id, committed.workflowAutosaves, outcome.afterCommit);
@@ -392,10 +395,11 @@ SaveOutcome saves::run(sqlite3* db, const Context& context, const SaveRequest& r
     auto checked = savekinds::checkBody(*kind, {request.id, request.baseUpdatedAt, request.mutationId, request.editingInstance}, request.payload);
     if (auto* refusal = std::get_if<savekinds::Refusal>(&checked)) return refused(std::move(refusal->error));
 
-    Committed committed = commitSave(db, *kind, request, std::get<savekinds::Body>(checked));
+    const savekinds::Body& body = std::get<savekinds::Body>(checked);
+    Committed committed = commitSave(db, *kind, request, body);
     if (committed.outcome.error) return std::move(committed.outcome);
     if (context.afterCommit) context.afterCommit(request);
-    afterCommit(db, context, *kind, request, committed);
+    afterCommit(db, context, *kind, request, committed, body.ops);
     return std::move(committed.outcome);
 }
 

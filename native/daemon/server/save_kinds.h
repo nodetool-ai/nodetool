@@ -76,6 +76,8 @@ struct SaveIds {
 struct Body {
     Json data;     // as the validator normalized it. A workflow body is as sent.
     Ordered sent;  // as sent, for the key order of a stored document
+    // The ops of a timeline save, which its `updated` event carries (G2). Not stored.
+    std::optional<Json> ops;
 };
 
 // Phase 1, step 1: the structural check of `nodetool_protocol`. A failure in

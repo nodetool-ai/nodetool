@@ -564,6 +564,61 @@ Ordered withFingerprint(const Ordered& metadata, const FileFacts& facts, const s
     return out;
 }
 
+// ---- the file of an asset (G5) ---------------------------------------------
+
+// A stored workspace path as a path under `folder`. Nullopt: it is absolute,
+// has a `.` or `..` part, a backslash or a NUL, and so leaves the folder.
+std::optional<fs::path> pathUnder(const fs::path& folder, const std::string& stored) {
+    if (stored.empty() || stored.front() == '/' || stored.find('\\') != std::string::npos || stored.find('\0') != std::string::npos) {
+        return std::nullopt;
+    }
+    fs::path out = folder;
+    std::size_t start = 0;
+    while (start <= stored.size()) {
+        const std::size_t slash = std::min(stored.find('/', start), stored.size());
+        const std::string part = stored.substr(start, slash - start);
+        if (part.empty() || part == "." || part == "..") return std::nullopt;
+        out /= wire::pathFromUtf8(part);
+        start = slash + 1;
+    }
+    return out;
+}
+
+// `path` with every link resolved, while it is a regular file that is no link
+// itself and stays inside `folder`. Nullopt: no such file, or it leaves.
+std::optional<fs::path> fileInside(const fs::path& folder, const fs::path& path) {
+    std::error_code ec;
+    const fs::file_status status = fs::symlink_status(path, ec);
+    if (ec || !fs::is_regular_file(status)) return std::nullopt;
+    const fs::path root = fs::canonical(folder, ec);
+    if (ec) return std::nullopt;
+    fs::path real = fs::canonical(path, ec);
+    if (ec) return std::nullopt;
+    const fs::path relative = real.lexically_relative(root);
+    if (relative.empty() || *relative.begin() == "..") return std::nullopt;
+    return real;
+}
+
+// The stored files of an old server asset, as assetFileNameCandidates of
+// packages/protocol and assetKeyCandidates of packages/storage name them:
+// the owner key, then the flat key, for each file name.
+std::vector<fs::path> legacyFiles(const fs::path& assets, const std::string& userId, const std::string& id, const std::string& contentType) {
+    const auto plain = [](const std::string& part) {
+        return !part.empty() && part != "." && part != ".." && part.find_first_of(std::string("/\\\0", 3)) == std::string::npos;
+    };
+    std::vector<fs::path> out;
+    if (!plain(id)) return out;
+    std::vector<std::string> names{id + "." + fileExtension(contentType)};
+    const std::string_view extension = extensionOfType(contentType);
+    // Models, fonts and Markdown were stored as `.bin` before their types had an extension.
+    if (extension == "glb" || extension == "gltf" || extension == "ttf" || extension == "otf" || extension == "md") names.push_back(id + ".bin");
+    for (const std::string& name : names) {
+        if (plain(userId)) out.push_back(assets / wire::pathFromUtf8(userId) / wire::pathFromUtf8(name));
+        out.push_back(assets / wire::pathFromUtf8(name));
+    }
+    return out;
+}
+
 // ---- the handoff journal (4.8) ---------------------------------------------
 
 // One staged file. Worker thread only. `journal` is its entry on disk.
@@ -674,6 +729,8 @@ struct GapStore::Shared {
     // Worker thread only from here.
     Db db;
     std::string instanceId;
+    // <data folder>/assets: the files of old server assets, stored by id.
+    fs::path assetsDir;
     std::map<std::string, Handle> handles;
     bool refuseRename = false;
     ImportCrash crashAt = ImportCrash::None;
@@ -695,6 +752,8 @@ struct GapStore::Shared {
     GapOutcome updateMetadata(const GapRequest& request);
     GapOutcome stage(const GapRequest& request);
     GapOutcome importAsset(const GapRequest& request);
+    GapOutcome discard(const GapRequest& request);
+    GapOutcome localPath(const GapRequest& request) const;
     GapOutcome replaceBytes(const GapRequest& request);
     GapOutcome assignDocument(const GapRequest& request);
     GapOutcome createProject(const GapRequest& request);
@@ -736,6 +795,8 @@ GapOutcome GapStore::Shared::run(const GapRequest& request) {
     if (request.method == "assets.updateMetadata") return updateMetadata(request);
     if (request.method == "assets.stage") return stage(request);
     if (request.method == "assets.import") return importAsset(request);
+    if (request.method == "assets.discard") return discard(request);
+    if (request.method == "assets.localPath") return localPath(request);
     if (request.method == "assets.replaceBytes") return replaceBytes(request);
     if (request.method == "projects.assignDocument") return assignDocument(request);
     if (request.method == "projects.create") return createProject(request);
@@ -995,6 +1056,58 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     return out;
 }
 
+// assets.discard (G1): the staging file and the journal entry of a handle
+// that reached no import leave. The handle is the staged asset id, so a
+// handle whose import committed names a row: that is a conflict.
+GapOutcome GapStore::Shared::discard(const GapRequest& request) {
+    const Json& params = request.params;
+    const std::string id = stringOf(params, "handle");
+    if (id.empty()) return failed(refuse(ErrorCode::Validation, "assets.discard needs a handle"));
+    const auto found = handles.find(id);
+    if (found != handles.end() && found->second.userId == request.userId) {
+        if (!Limit::of(params).covers(request.userId, found->second.projectId)) return failed(outsideScope("Project " + found->second.projectId));
+        dropHandleFiles(found->second.journal, found->second.staging);
+        handles.erase(found);
+        return {};
+    }
+    if (const auto row = findAsset(db.get(), request.userId, id)) {
+        if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
+        return failed(refuse(ErrorCode::Conflict, "the handle reached an import", {{"handle", id}, {"assetId", id}}));
+    }
+    return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", id}}));
+}
+
+// assets.localPath (G5): the absolute path of the file of an owned asset, for
+// a trusted host that reads the file itself. The file of a project asset is a
+// regular file inside its project folder. An asset with no workspace path is
+// an old server asset, stored by id under <data folder>/assets. An external
+// file is outside every folder the daemon checks, so it has no path here.
+GapOutcome GapStore::Shared::localPath(const GapRequest& request) const {
+    const Json& params = request.params;
+    const std::string id = stringOf(params, "id");
+    if (id.empty()) return failed(refuse(ErrorCode::Validation, "assets.localPath needs an id"));
+    const auto row = findAsset(db.get(), request.userId, id);
+    if (!row) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
+    if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
+    std::optional<fs::path> path;
+    if (row->externalPath && !row->externalPath->empty()) {
+        // No path: see above.
+    } else if (row->workspacePath && !row->workspacePath->empty()) {
+        if (const auto folder = folderOf(db.get(), request.userId, row->projectId)) {
+            if (const auto stored = pathUnder(folder->folder, *row->workspacePath)) path = fileInside(folder->folder, *stored);
+        }
+    } else {
+        for (const fs::path& candidate : legacyFiles(assetsDir, request.userId, id, row->contentType)) {
+            path = fileInside(assetsDir, candidate);
+            if (path) break;
+        }
+    }
+    if (!path) return failed(refuse(ErrorCode::NotFound, "The file of " + row->name + " cannot be reached on this machine", {{"id", id}}));
+    GapOutcome out;
+    out.result = {{"path", wire::pathUtf8(*path)}};
+    return out;
+}
+
 // assets.replaceBytes: the staged bytes replace the file of an asset in its project folder.
 GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     const Json& params = request.params;
@@ -1251,6 +1364,7 @@ Result<std::unique_ptr<GapStore>> GapStore::open(Options options) {
     auto shared = std::make_shared<Shared>();
     shared->db = std::move(db);
     shared->instanceId = std::move(options.instanceId);
+    shared->assetsDir = options.database.parent_path() / "assets";
     // Owned by the GapStore, which joins it in shutdown().
     std::jthread worker([shared] {
         while (true) {
@@ -1279,14 +1393,15 @@ GapStore::~GapStore() { (void)shutdown(std::chrono::steady_clock::now() + std::c
 
 bool GapStore::serves(std::string_view method) noexcept {
     return method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" ||
-           method == "assets.replaceBytes" || method == "projects.assignDocument" || method == "projects.create" ||
-           method == "documents.rename";
+           method == "assets.discard" || method == "assets.localPath" || method == "assets.replaceBytes" ||
+           method == "projects.assignDocument" || method == "projects.create" || method == "documents.rename";
 }
 
 std::string GapStore::keyOf(std::string_view method, const nlohmann::json& params) {
     if (method == "documents.rename") return stringOf(params, "kind") + ":" + stringOf(params, "id");
-    if (method == "assets.updateMetadata" || method == "assets.replaceBytes") return "asset:" + stringOf(params, "id");
-    if (method == "assets.import") return "asset:" + stringOf(params, "handle");
+    if (method == "assets.updateMetadata" || method == "assets.replaceBytes" || method == "assets.localPath") return "asset:" + stringOf(params, "id");
+    // A discard runs under the key of the import of its handle, so the two are ordered.
+    if (method == "assets.import" || method == "assets.discard") return "asset:" + stringOf(params, "handle");
     if (method == "projects.assignDocument") return "asset:" + stringOf(params, "ref");
     if (method == "projects.create") return "project:" + stringOf(params, "id");
     return "asset:stage";

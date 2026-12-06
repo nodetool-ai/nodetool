@@ -233,6 +233,7 @@ public:
         if (m_versions) m_capabilities.emplace_back(wire::capability::kDocumentsVersionsWrite);
         // The C++ save and read stores serve these, with no lane (Q25).
         m_capabilities.emplace_back(wire::capability::kDocumentsCore);
+        m_capabilities.emplace_back(wire::capability::kDocumentsOps);
         m_capabilities.emplace_back(wire::capability::kDocumentsVersions);
         m_capabilities.emplace_back(wire::capability::kRowsRead);
         // The C++ settings store serves settings.v1, with no lane (Q24).
@@ -243,6 +244,8 @@ public:
         m_save = std::move(parts.save);
         if (m_gap) {
             m_capabilities.emplace_back(wire::capability::kAssetsWrite);
+            m_capabilities.emplace_back(wire::capability::kAssetsDiscard);
+            m_capabilities.emplace_back(wire::capability::kAssetsLocalPath);
             m_capabilities.emplace_back(wire::capability::kProjectsWrite);
             // documents.rename runs on this store and the C++ save store. Create and remove run on the C++ lifecycle store.
             m_capabilities.emplace_back(wire::capability::kDocumentsLifecycle);

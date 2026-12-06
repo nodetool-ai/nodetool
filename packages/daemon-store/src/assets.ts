@@ -1,8 +1,9 @@
 /**
  * Assets whose bytes come from a file or a stream (sidecar.md 3.4, 4.4):
  * `assets.stage` answers a staging file, the bytes go into it, and
- * `assets.import` publishes it under the staged asset id. The daemon opens no
- * file of the caller, so the bytes reach the staging file through
+ * `assets.import` publishes it under the staged asset id, or `assets.discard`
+ * removes it when its bytes or their record fail. The daemon opens no file of
+ * the caller, so the bytes reach the staging file through
  * {@link DaemonStoreFiles}, which only a host with a file system supplies.
  */
 import { isRecord } from "@nodetool-ai/protocol";
@@ -30,6 +31,24 @@ export interface DaemonStoreFiles {
 /** The answer of `assets.stage`: the handle, the asset id it reserves and the staging file. */
 interface Staged extends StagedAssetImport {
   path: string;
+}
+
+/**
+ * The local file of an owned asset through `assets.localPath` of the daemon
+ * (assets.localPath.v1, G5): the absolute path of a regular file inside the
+ * asset's project folder, or of an old server asset under the data folder.
+ * Null when the asset is unknown, foreign or has no file on this machine.
+ */
+export function daemonLocalPath(call: DaemonCall): (assetId: string) => Promise<string | null> {
+  return async (assetId) => {
+    try {
+      const path = text(resultOf(await call("assets.localPath", { id: assetId })), "path");
+      return path || null;
+    } catch (error) {
+      if (codeOf(error) === "not_found") return null;
+      throw error;
+    }
+  };
 }
 
 function assetEntry(row: Row): AssetInfoEntry {
@@ -69,6 +88,25 @@ export function assetMethods(
     return { asset: assetEntry(row), replayed: resultOf(reply).replayed === true };
   };
 
+  /**
+   * Runs `fill`, which writes the staging file of `handle`. When it throws,
+   * `assets.discard` removes the staging file at once (G1) and the error goes
+   * on. A failed discard is left to the daemon, which removes the file of the
+   * handle when the connection closes (4.8).
+   */
+  const discardOnThrow = async (handle: string, fill: () => Promise<void>): Promise<void> => {
+    try {
+      await fill();
+    } catch (error) {
+      try {
+        await call("assets.discard", { handle });
+      } catch {
+        // The sweep at the close of the connection removes the file.
+      }
+      throw error;
+    }
+  };
+
   const methods: AssetMethods = {
     async importStagedAsset({ handle, ...placement }) {
       try {
@@ -93,7 +131,7 @@ export function assetMethods(
       const existing = await replayed(args.id);
       if (existing) return existing;
       const staged = await stage(args);
-      await files.copyFile(args.filePath, staged.path);
+      await discardOnThrow(staged.handle, () => files.copyFile(args.filePath, staged.path));
       return (await publish(staged.handle, args)).asset;
     };
     methods.createAssetFromStream = async (args) => {
@@ -104,11 +142,13 @@ export function assetMethods(
         return existing;
       }
       const staged = await stage(args);
-      await files.writeStream(staged.path, args.stream, args.signal);
-      args.signal?.throwIfAborted();
-      // The caller records the staged import under its lease before the
-      // import publishes it. When it throws, nothing is published.
-      await args.onStaged?.({ handle: staged.handle, assetId: staged.assetId });
+      await discardOnThrow(staged.handle, async () => {
+        await files.writeStream(staged.path, args.stream, args.signal);
+        args.signal?.throwIfAborted();
+        // The caller records the staged import under its lease before the
+        // import publishes it. When it throws, nothing is published.
+        await args.onStaged?.({ handle: staged.handle, assetId: staged.assetId });
+      });
       return (await publish(staged.handle, args)).asset;
     };
   }

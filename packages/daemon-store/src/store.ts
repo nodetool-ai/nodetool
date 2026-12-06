@@ -6,7 +6,7 @@
  */
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core";
 
-import { assetMethods, type DaemonStoreFiles } from "./assets.js";
+import { assetMethods, daemonLocalPath, type DaemonStoreFiles } from "./assets.js";
 import { chatMethods } from "./chat.js";
 import { generationMethods } from "./generations.js";
 import { rowMethods } from "./models.js";
@@ -24,7 +24,10 @@ export interface DaemonStoreOptions {
    * graph-runner guest writes no file outside its grants.
    */
   files?: DaemonStoreFiles;
-  /** The local file of an owned asset, for `readAssetBytes`. Null when it has none. */
+  /**
+   * The local file of an owned asset, for `readAssetBytes`. Null when it has
+   * none. By default the daemon answers it through `assets.localPath`.
+   */
   localPath?: (assetId: string) => Promise<string | null>;
   /** A fresh id for a row or a mutation. 32 lowercase hexadecimal characters by default. */
   newId?: () => string;
@@ -192,7 +195,7 @@ export function createDaemonStore(
   const methods: ProcessingContextModelInterfaces = {
     ...rowMethods(call, newId),
     ...generationMethods(genericRows(call), ownerId, newId, now),
-    ...assetMethods(call, options.files, options.localPath),
+    ...assetMethods(call, options.files, options.localPath ?? daemonLocalPath(call)),
     ...timelineMethods(call, newId),
     ...chatMethods(call, ownerId),
     async getSecret({ key }) {

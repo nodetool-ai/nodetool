@@ -1,5 +1,6 @@
 #include "row_generic.h"
 
+#include "row_descriptors.generated.h"
 #include "save_json.h"
 #include "save_sql.h"
 
@@ -27,137 +28,10 @@ using wire::ErrorCode;
 using enum ColumnType;
 
 // ---- descriptors -----------------------------------------------------------
-// The columns of each table in the order of its Drizzle schema. A column that
-// a migrated table does not have would fail every statement of its kind.
-
-constexpr std::array kPredictionColumns{
-    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "user_id", .notNull = true, .fixed = true},
-    Column{.name = "node_id", .notNull = true, .fallback = ""},
-    Column{.name = "node_type", .notNull = true, .fallback = ""},
-    Column{.name = "provider", .notNull = true, .fallback = ""},
-    Column{.name = "model", .notNull = true, .fallback = ""},
-    Column{.name = "workflow_id"},
-    Column{.name = "project_id", .fixed = true, .shortText = true},
-    Column{.name = "document_id"},
-    Column{.name = "error"},
-    Column{.name = "logs"},
-    Column{.name = "status", .notNull = true, .fallback = "pending", .shortText = true},
-    Column{.name = "cost", .type = Real},
-    Column{.name = "input_tokens", .type = Integer},
-    Column{.name = "output_tokens", .type = Integer},
-    Column{.name = "total_tokens", .type = Integer},
-    Column{.name = "cached_tokens", .type = Integer},
-    Column{.name = "reasoning_tokens", .type = Integer},
-    Column{.name = "billing_unit"},
-    Column{.name = "quantity", .type = Real},
-    Column{.name = "unit_price", .type = Real},
-    Column{.name = "currency"},
-    Column{.name = "provider_request_id"},
-    Column{.name = "capability"},
-    Column{.name = "surface"},
-    Column{.name = "thread_id"},
-    Column{.name = "tool_call_id"},
-    Column{.name = "request_id"},
-    Column{.name = "idempotency_key"},
-    Column{.name = "input_fingerprint"},
-    Column{.name = "lifecycle_owner", .notNull = true, .fallback = "legacy", .shortText = true},
-    Column{.name = "submission_status", .notNull = true, .fallback = "accepted", .shortText = true},
-    Column{.name = "provider_status", .notNull = true, .fallback = "unknown", .shortText = true},
-    Column{.name = "output_status", .notNull = true, .fallback = "pending", .shortText = true},
-    Column{.name = "attachment_status", .notNull = true, .fallback = "pending", .shortText = true},
-    Column{.name = "accepted_at", .shortText = true},
-    Column{.name = "lease_owner"},
-    Column{.name = "lease_expires_at", .shortText = true},
-    Column{.name = "lease_version", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "next_check_at", .shortText = true},
-    Column{.name = "attempt_count", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "cancel_requested_at", .shortText = true},
-    Column{.name = "job_id"},
-    Column{.name = "asset_ids", .type = JsonText},
-    Column{.name = "reconciled_at", .shortText = true},
-    Column{.name = "reconcile_attempts", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "created_at", .shortText = true},
-    Column{.name = "started_at", .shortText = true},
-    Column{.name = "completed_at", .shortText = true},
-    Column{.name = "duration", .type = Real},
-    Column{.name = "hardware"},
-    Column{.name = "input_size", .type = Integer},
-    Column{.name = "output_size", .type = Integer},
-    Column{.name = "preset_ids", .type = JsonText},
-    Column{.name = "preset_warnings", .type = JsonText},
-    Column{.name = "parameters", .type = JsonText},
-    Column{.name = "metadata", .type = JsonText},
-    Column{.name = "key_source"},
-};
-
-constexpr std::array kAttemptColumns{
-    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "generation_id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "attempt_number", .type = Integer, .notNull = true, .fallback = "1"},
-    Column{.name = "provider", .notNull = true},
-    Column{.name = "provider_account_ref"},
-    Column{.name = "provider_request_id"},
-    Column{.name = "gateway_request_id"},
-    Column{.name = "provider_execution_id"},
-    Column{.name = "endpoint"},
-    Column{.name = "callback_token_hash"},
-    Column{.name = "callback_token_ciphertext"},
-    Column{.name = "decoder_version"},
-    Column{.name = "input_fingerprint"},
-    Column{.name = "submission_idempotency_key"},
-    Column{.name = "submission_status", .notNull = true, .fallback = "accepted", .shortText = true},
-    Column{.name = "provider_status", .notNull = true, .fallback = "unknown", .shortText = true},
-    Column{.name = "request_payload", .type = JsonText},
-    Column{.name = "raw_result_ref"},
-    Column{.name = "lease_owner"},
-    Column{.name = "lease_expires_at", .shortText = true},
-    Column{.name = "lease_version", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "next_check_at", .shortText = true},
-    Column{.name = "check_attempts", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "last_error"},
-    Column{.name = "cancel_requested_at", .shortText = true},
-    Column{.name = "created_at", .notNull = true, .shortText = true},
-    Column{.name = "updated_at", .notNull = true, .shortText = true},
-};
-
-constexpr std::array kOutputColumns{
-    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "generation_id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "attempt_id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "output_key", .notNull = true, .shortText = true},
-    Column{.name = "output_index", .type = Integer, .notNull = true, .fallback = "0"},
-    Column{.name = "output_type", .notNull = true, .fallback = "media", .shortText = true},
-    Column{.name = "provider_ref"},
-    Column{.name = "raw_result", .type = JsonText},
-    Column{.name = "storage_key"},
-    Column{.name = "asset_id", .shortText = true},
-    Column{.name = "pending_import", .type = JsonText},
-    Column{.name = "status", .notNull = true, .fallback = "pending", .shortText = true},
-    Column{.name = "error"},
-    Column{.name = "created_at", .notNull = true, .shortText = true},
-    Column{.name = "updated_at", .notNull = true, .shortText = true},
-};
-
-constexpr std::array kAttachmentColumns{
-    Column{.name = "id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "generation_id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "output_id", .notNull = true, .fixed = true, .shortText = true},
-    Column{.name = "target_type", .notNull = true, .shortText = true},
-    Column{.name = "target_id", .notNull = true},
-    Column{.name = "status", .notNull = true, .fallback = "pending", .shortText = true},
-    Column{.name = "selected", .type = Boolean, .notNull = true, .fallback = "0"},
-    Column{.name = "error"},
-    Column{.name = "created_at", .notNull = true, .shortText = true},
-    Column{.name = "updated_at", .notNull = true, .shortText = true},
-};
-
-constexpr std::array kDescriptors{
-    Descriptor{"prediction", "nodetool_predictions", kPredictionColumns, false, {}, {}},
-    Descriptor{"generation_attempt", "nodetool_generation_attempts", kAttemptColumns, true, {}, {}},
-    Descriptor{"generation_output", "nodetool_generation_outputs", kOutputColumns, true, "attempt_id", "generation_attempt"},
-    Descriptor{"generation_attachment", "nodetool_generation_attachments", kAttachmentColumns, true, "output_id", "generation_output"},
-};
+// Generated from the Drizzle schema by scripts/generate-daemon-rows.mjs. A
+// column that a migrated table does not have would fail every statement of
+// its kind.
+using generated::kDescriptors;
 
 // The bounds of one request.
 constexpr std::size_t kMaxOps = 256;
@@ -168,6 +42,9 @@ constexpr std::int64_t kMaxLimit = 1000;
 // The longest value of a short text column, in bytes.
 constexpr std::size_t kMaxShortText = 256;
 constexpr std::size_t kMaxCursorBytes = std::size_t{32} * 1024U;
+// The write count of a row (contract B): a put stores 0 and each patch adds 1.
+// The daemon keeps it, so a put or a set that names it is refused.
+constexpr std::string_view kRowVersion = "row_version";
 
 // A short text column or a number column: the ones `order` takes.
 constexpr bool orderable(const Column& column) noexcept {
@@ -518,6 +395,7 @@ Json put(const Call& call, const Ordered& op, std::string_view where) {
         if (columnOf(d, item.key()) == nullptr) unknown.push_back(item.key());
     }
     if (!unknown.empty()) throw invalid(std::string(where) + ".row has columns that " + std::string(d.kind) + " does not declare", {{"unknownFields", unknown}});
+    if (row->contains(kRowVersion)) throw invalid(std::string(where) + ".row." + std::string(kRowVersion) + " is kept by the daemon");
 
     const std::string rowWhere = std::string(where) + ".row";
     std::vector<std::pair<const Column*, Cell>> cells;
@@ -612,6 +490,7 @@ Json patch(const Call& call, const Ordered& op, std::string_view where, bool che
             const Column* column = columnOf(d, item.key());
             if (column == nullptr) throw invalid(std::string(where) + ".set names an unknown column " + item.key(), {{"unknownFields", Json::array({item.key()})}});
             if (column->fixed) throw invalid(std::string(where) + ".set cannot change " + item.key());
+            if (column->name == kRowVersion) throw invalid(std::string(where) + ".set cannot change " + item.key() + ", which the daemon keeps");
             changes.emplace_back(column, storedCell(*column, item.value(), std::string(where) + ".set", !column->notNull));
         }
     }
@@ -628,6 +507,7 @@ Json patch(const Call& call, const Ordered& op, std::string_view where, bool che
 
     std::string assignments;
     for (const auto& [column, cell] : changes) assignments += (assignments.empty() ? "" : ", ") + std::string(column->name) + " = ?";
+    if (columnOf(d, kRowVersion) != nullptr) assignments += ", " + std::string(kRowVersion) + " = " + std::string(kRowVersion) + " + 1";
     Statement update(call.db, "UPDATE " + std::string(d.table) + " SET " + assignments + " WHERE id = ?");
     for (const auto& [column, cell] : changes) update.cell(cell);
     update.text(savesql::textOf(loaded.row, "id"));

@@ -117,6 +117,10 @@ constexpr std::array kRules{
     MethodRule{"assets.stage", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
     MethodRule{"assets.import", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
     MethodRule{"assets.replaceBytes", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    // The end of a handle that reached no import (G1): whoever may stage may discard.
+    MethodRule{"assets.discard", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
+    // The path of the file of an asset (G5). A path is for a host that reads the file itself.
+    MethodRule{"assets.localPath", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // 7.8 Markdown documents and their versions. A version holds the whole text, so every write of one needs `bytes`.
     MethodRule{"assets.writeText", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     MethodRule{"assets.textVersions", ProjectScoped, GrantRule::RowsRead, "asset", ScopeRule::OperationInput},

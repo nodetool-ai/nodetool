@@ -98,6 +98,7 @@ public:
                     out.revision.schemaVersion = static_cast<int>(event.revision->schemaVersion.value_or(0));
                 }
                 out.writerInstance = event.writerInstance;
+                if (event.ops) out.ops = detail::bytesOf(event.ops->dump());
                 fn(out);
             });
     }
