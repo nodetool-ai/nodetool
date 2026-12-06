@@ -15279,7 +15279,8 @@
       "voice": "Röst",
       "selectModel": "Välj TTS-modell",
       "selectModelDescription": "Välj text-till-tal-modell",
-      "selectVoice": "Välj röst"
+      "selectVoice": "Välj röst",
+      "voiceIdHint": "Välj en röst eller skriv valfritt röst-ID"
     },
     "llama": {
       "loadErrorTitle": "Kunde inte ladda Ollama-modeller",

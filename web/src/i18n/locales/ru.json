@@ -15801,7 +15801,8 @@
       "voice": "Голос",
       "selectModel": "Выберите модель TTS",
       "selectModelDescription": "Выберите модель синтеза речи",
-      "selectVoice": "Выберите голос"
+      "selectVoice": "Выберите голос",
+      "voiceIdHint": "Выберите голос или введите любой ID голоса"
     },
     "llama": {
       "loadErrorTitle": "Не удалось загрузить модели Ollama",

@@ -271,6 +271,27 @@ describe("AtlasCloudProvider — audio predictions", () => {
     expect(result?.data).toEqual(Uint8Array.from([1, 2, 3]));
   });
 
+  it("sends the ElevenLabs id for a NodeTool voice name and lists voices", async () => {
+    const capture: NonNullable<MockFetchOptions["capture"]> = {};
+    mockAtlasFetch({ capture });
+    const provider = new AtlasCloudProvider({ ATLASCLOUD_API_KEY: "k" });
+    await provider.textToSpeechEncoded({
+      model: "elevenlabs/v3/text-to-speech",
+      text: "Hello",
+      voice: "Elara"
+    });
+    expect(capture.submitBody).toMatchObject({ voice: "WQP7cQUF5aAS6Axh5yaa" });
+
+    const models = await provider.getAvailableTTSModels();
+    const byId = new Map(models.map((m) => [m.id, m]));
+    expect(byId.get("elevenlabs/v3/text-to-speech")?.voices).toContain("Elara");
+    expect(byId.get("minimax/speech-2.6-hd")?.voices).toContain(
+      "English_expressive_narrator"
+    );
+    expect(byId.get("xai/tts-v1")?.voices).toEqual(["eve", "ara", "rex", "sal", "leo"]);
+    expect(byId.get("bytedance/seed-audio-1.0")?.voices).toBeUndefined();
+  });
+
   it("sends Suno custom lyrics through prompt mode", async () => {
     const capture: NonNullable<MockFetchOptions["capture"]> = {};
     mockAtlasFetch({ capture });

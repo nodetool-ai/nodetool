@@ -15279,7 +15279,8 @@
       "voice": "Stem",
       "selectModel": "Selecteer TTS-model",
       "selectModelDescription": "Selecteer een tekst-naar-spraakmodel",
-      "selectVoice": "Selecteer stem"
+      "selectVoice": "Selecteer stem",
+      "voiceIdHint": "Kies een stem of typ een stem-ID"
     },
     "llama": {
       "loadErrorTitle": "Kan Ollama-modellen niet laden",
