@@ -76,6 +76,14 @@ jobs:
           mkdir -p release-assets
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
       - uses: ./.github/actions/setup-native-timeline
+      - name: Install dependencies and build the packages
+        # Before every CMake build: the daemon's service modules, migrate.bin
+        # and the provider guest are bundled by CMake from packages/*/dist
+        # with esbuild from node_modules. The package with server bundles the
+        # backend from the same built packages and their native modules.
+        run: |
+          npm ci
+          npm run build:packages
       # Release packaging builds only the app once per platform. The full test
       # suite belongs to native-timeline.yml, to bound runtime and runner disk use.
       - name: Build app (Windows and Linux)
@@ -84,10 +92,6 @@ jobs:
           cmake -S native/timeline -B native/timeline/build-ci -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
           bash .github/scripts/disk-usage.sh cmake --build native/timeline/build-ci --target nodetool-timeline --parallel 3
-      - name: Install backend dependencies
-        # The package with server bundles the backend, which needs the
-        # workspace packages and their native modules.
-        run: npm ci
       - name: Install Apple certificate
         if: runner.os == 'macOS'
         env:
