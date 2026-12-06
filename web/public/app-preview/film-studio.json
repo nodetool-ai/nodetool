@@ -688,6 +688,7 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "produce",

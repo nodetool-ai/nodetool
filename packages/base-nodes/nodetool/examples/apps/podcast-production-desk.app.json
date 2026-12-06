@@ -519,6 +519,7 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "clean",

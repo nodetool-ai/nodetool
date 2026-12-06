@@ -903,6 +903,16 @@ function buildApp(app, templates) {
   if (tabbed && app.sections.length > 3) {
     fail(`${app.name}: the Tabs widget holds at most three sections`);
   }
+  // Every example runs as a conversation with the app agent, which shows each
+  // step as a card (packages/app-runtime/src/chat-app.ts). The chat layout
+  // reads its steps from the Stepper, so a chat app must be stepped.
+  const presentation = app.presentation ?? "chat";
+  if (presentation !== "chat" && presentation !== "page") {
+    fail(`${app.name}: presentation is "chat" or "page"`);
+  }
+  if (presentation === "chat" && !stepped) {
+    fail(`${app.name}: a chat app needs steps: true, or presentation: "page"`);
+  }
   const sectionKeys = stepped ? app.sections.map((section) => section.key) : [];
   if (stepped) {
     if (!declaredVariables.has("step")) {
@@ -1162,6 +1172,7 @@ function buildApp(app, templates) {
     // name, and the runtime renders a root title as a heading of its own — so
     // setting both printed the name twice on every example.
     ui: { root: { props: {} }, content, zones: {} },
+    ...(presentation === "chat" ? { presentation: "chat" } : {}),
     operations: documentOperations,
     resources: [],
     variables: (app.variables ?? []).map((variable) => ({
