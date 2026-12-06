@@ -37,6 +37,7 @@ import { UnsupportedTimeline } from "./UnsupportedTimeline";
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { noteEditorModeSet } from "../../lib/analytics";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useStore } from "zustand";
@@ -151,7 +152,7 @@ import {
   TimelineSimpleModeContext,
   useTimelineEditorMode
 } from "../../stores/timeline/TimelineEditorMode";
-import { TimelineFormatChips, TimelineModeSwitch } from "./TimelineModeControls";
+import { TimelineModeSwitch } from "./TimelineModeControls";
 import { useTimelineDockLayoutStore } from "../../stores/timeline/useTimelineDockLayoutStore";
 import { TIMELINE_SIDE_PANEL_IDS, type TimelinePanelId } from "../../stores/timeline/TimelineDockLayout";
 import { DockCanvas, type DockMaximizeController } from "../dock/DockCanvas";
@@ -632,7 +633,14 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const navigate = useNavigate();
   const theme = useTheme();
   const isMobile = useTimelineIsMobile();
-  const { mode: editorMode, setMode: setEditorMode } = useTimelineEditorMode();
+  const { mode: editorMode, setMode: storeEditorMode } = useTimelineEditorMode();
+  const setEditorMode = useCallback(
+    (mode: typeof editorMode) => {
+      if (mode !== editorMode) noteEditorModeSet("timeline", mode);
+      storeEditorMode(mode);
+    },
+    [editorMode, storeEditorMode]
+  );
   const simpleMode = editorMode === "simple";
   /** Phones and Simple mode stack the preview over the tracks, with no dock. */
   const stacked = isMobile || simpleMode;
@@ -1205,18 +1213,17 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     allowInInputs: true
   });
 
-  // A phone's bar has no room for the switch, so the ⋮ menu carries the mode.
-  const modeControls = isMobile ? undefined : (
-    <>
-      {simpleMode && !sequenceUnavailable && (
-        <TimelineFormatChips onOpenSettings={handleOpenSettings} />
-      )}
+  // A bar shows one mode control. In a workspace tab that is View/Edit, so
+  // Simple / Expert sits in the ⋮ menu, as it does on phones. The Studio page
+  // has no View/Edit and keeps the switch.
+  const modeControls =
+    isMobile || tab ? undefined : (
       <TimelineModeSwitch mode={editorMode} onChange={setEditorMode} />
-    </>
-  );
+    );
 
-  // Simple mode keeps the title, undo, the save state and Export. The rest
-  // of the bar (workspaces, panel toggles, the ⋮ menu) is Expert mode's.
+  // Simple mode keeps undo, the save state, the assistant, Export and a short
+  // ⋮ menu (the mode and Project settings). Workspaces, panel toggles and the
+  // other exports are Expert mode's.
   const documentBar = simpleMode ? (
     <TimelineDocumentBar
       tab={tab}
@@ -1233,6 +1240,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       assistantVisible={simpleAssistantOpen}
       onExportVideo={sequenceUnavailable ? undefined : handleExportVideo}
       isExporting={isExporting}
+      onOpenSettings={sequenceUnavailable ? undefined : handleOpenSettings}
     />
   ) : (
     <TimelineDocumentBar

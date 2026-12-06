@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Leverandørene dine tilbyr ikke stemmen du valgte. Velg en annen, eller slå av Voiceover."
         },
         "errors": {
-          "clipsDidNotStart": "Klippene dine startet ikke",
-          "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell."
+          "clipsDidNotStart": "Klippene dine startet ikke"
         },
         "fields": {
           "aspectRatio": "Sideforhold",
@@ -6420,13 +6419,11 @@
       "documents": {
         "title": "Dokumenter",
         "regionLabel": "Aktuelle prosjektdokumenter",
-        "countSubtitle_one": "1 dokument · siste først",
-        "countSubtitle_other": "{{count}} dokumenter · nyeste først",
         "loadFailureSummary": "Prosjektdokumenter kunne ikke lastes inn",
         "emptyTitle": "Ingen dokumenter i dette prosjektet ennå",
-        "previousPage": "Forrige",
-        "nextPage": "Neste",
-        "pagination": "{{start}}–{{end}} av {{total}}"
+        "recentTitle": "Nylig i {{project}}",
+        "recentSubtitle": "Dokumenter og chatter, nyeste først",
+        "allInFiles": "Alt i Prosjektfiler"
       },
       "newProject": {
         "title": "Nytt prosjekt",
@@ -6515,8 +6512,7 @@
           },
           "game": {
             "title": "Spill",
-            "description": "Fra en idé til et spillbart spill, med designet gjennomgått først.",
-            "description3d": "Start med en spillbar 3D-utforskningsscene i den innebygde motoren."
+            "description": "Fra en idé til et spillbart spill, med designet gjennomgått først."
           },
           "app": {
             "title": "App",
@@ -6565,9 +6561,6 @@
         "moreStarters_other": "{{count}} mer",
         "pickSkillOrDescribe": "Velg en ferdighet å starte fra, eller beskriv bare hva du ønsker.",
         "guidedFlowsRegion": "Start med en guidet flyt",
-        "gameDimension": "Spilltype",
-        "game2d": "2D-spill",
-        "game3d": "3D-utforskning",
         "newProject": "Nytt prosjekt",
         "newProjectHint": "Start dette i et nytt prosjekt, oppkalt etter ledeteksten",
         "newProjectError": "Kunne ikke opprette prosjektet: {{error}}",
@@ -6575,7 +6568,6 @@
         "blankDocumentHint": "Et dokument, en skisse, en tidslinje eller en arbeidsflyt, fra en tom side",
         "blankDocumentDescription": "— åpnes som en løs flik, utenfor ethvert prosjekt",
         "browseExamples": "Bla gjennom eksempler",
-        "tutorials": "Veiledninger",
         "entitiesDialogTitle": "Referanser for dette prosjektet",
         "blankStoryboard": "Blank storyboard",
         "renderedExampleShots_one": "{{count}} skudd, allerede gjengitt",
@@ -6638,42 +6630,14 @@
           }
         },
         "allTypes": {
-          "title": "Flere opprettingstyper",
-          "description": "Ferdige eksempler, tomme dokumenter, 3D, spill, manus, høytlesning og mer"
+          "title": "Flere måter å starte på",
+          "description": "Ferdige eksempler, tomme dokumenter, 3D, spill, manus, opplesning, ferdigheter og studioer"
         },
         "recentProjects": {
           "heading": "Nylige prosjekter",
           "viewAll": "Se alle prosjekter",
           "edited": "Redigert {{time}}",
           "continue": "Fortsett {{name}}"
-        },
-        "exploreExamples": {
-          "heading": "Utforsk eksempler",
-          "intro": "La deg inspirere og ta utgangspunkt i et ferdig eksempel.",
-          "viewAll": "Se alle eksempler",
-          "images": {
-            "title": "Bildegalleri",
-            "description": "Skisser, kunst og illustrasjoner"
-          },
-          "videos": {
-            "title": "Video eksempler",
-            "description": "Trailere, annonser og redigeringer"
-          },
-          "apps": {
-            "title": "Appeksempler",
-            "description": "Nettapper og verktøy"
-          },
-          "workflows": {
-            "title": "Eksempler på arbeidsflyt",
-            "description": "Automatiseringer, flertrinn"
-          }
-        },
-        "goals": {
-          "label": "Hva som startes",
-          "chat": "Chat",
-          "image": "Bilde",
-          "video": "Video",
-          "audio": "Lyd"
         },
         "attachedFileActions": {
           "label": "Start med filene dine",
@@ -6686,27 +6650,12 @@
           "askPrompt": "Se på de vedlagte filene og foreslå hva jeg kan lage av dem."
         },
         "entitiesHint": "Figurer, steder, stiler og rekvisitter du gjenbruker, slik at de ser like ut i hvert bilde og hver video.",
-        "goalHints": {
-          "chat": "Still et spørsmål eller tenk høyt om en idé. Svaret vises som en chat.",
-          "image": "Beskriv et bilde. Send åpner bildeskaperen med teksten din.",
-          "video": "Beskriv et kort klipp. Send åpner videoskaperen med teksten din.",
-          "audio": "Skriv teksten du vil høre. Send åpner stemmeskaperen som leser den høyt."
-        },
-        "showAllWays": "Vis alle måter å starte på",
         "showAllWaysHint": "Studioer, ferdigheter, ferdige eksempler, prosjektene dine og tomme dokumenter",
-        "showAllWaysHintFirstRun": "Studioer, ferdigheter, ferdige eksempler og prosjektene dine",
-        "showAllWaysHintReturning": "Studioer, ferdigheter og ferdige eksempler",
-        "needHelp": "Ny i NodeTool? Se en veiledning, eller åpne et eksempel som kjører som det er.",
         "community": {
           "label": "Fellesskap",
           "lead": "NodeTool er åpen kildekode.",
           "star": "Gi en stjerne på GitHub",
           "discord": "Bli med på Discord"
-        },
-        "goalPlaceholders": {
-          "image": "Beskriv bildet du vil ha",
-          "video": "Beskriv klippet du vil ha",
-          "audio": "Skriv teksten som skal leses høyt"
         }
       }
     }
@@ -6804,8 +6753,6 @@
         "loadFailed": "Kunne ikke laste inn prosjekter",
         "noMatchingProjects": "Ingen samsvarende prosjekter",
         "tryDifferentSearch": "Prøv et annet søkeord.",
-        "startProject": "Start et prosjekt",
-        "startProjectDescription": "Si hva du vil ha laget, og en agent bygger dokumentene sine",
         "imported": "Importert {{name}}",
         "importedWithProblems": "Importert {{name}} med {{count}} manglende eller skadede filer.",
         "importedWithProblems_one": "Importert {{name}} med {{count}} fil mangler eller er skadet.",
@@ -6855,6 +6802,7 @@
         "noChats": "Ingen chatter ennå",
         "noMatchingChats": "Ingen samsvarende chatter",
         "allChats": "Alle chatter",
+        "allProjects": "Alle prosjekter",
         "untitledChat": "Chat uten tittel",
         "searchShort": "Søk"
       },
@@ -6867,9 +6815,6 @@
     "recentChats": {
       "newChat": "Ny chat",
       "active": "Aktiv {{time}}",
-      "sectionLabel": "Nylige chatter",
-      "heading": "Nylige chatter",
-      "allChats": "Alle chatter",
       "justNow": "akkurat nå"
     },
     "startExamples": {
@@ -7863,7 +7808,6 @@
       "languageDescription": "Hva skriptet er skrevet i. Endre det, og skriv deretter om på Format-trinnet for å bruke det.",
       "loadError": "Talelisten kunne ikke lastes inn. {{error}}",
       "noLinesToSample": "Denne høyttaleren har ingen linjer ennå, så det er ingenting å prøve.",
-      "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell.",
       "noVoiceChosen": "Ingen stemme valgt",
       "normal": "Normal",
       "pace": "Tempo",
@@ -8693,9 +8637,7 @@
         "zoomToPercent": "Zoom til {{percent}}",
         "toggleInspector": "Slå på inspektør",
         "toggleWorkflowSettings": "Bytt arbeidsflytinnstillinger",
-        "toggleConversation": "Bytt samtale",
-        "toggleAssets": "Slå av aktiva",
-        "toggleWorkflowsPanel": "Slå panelet for arbeidsflyt av/på"
+        "toggleConversation": "Bytt samtale"
       },
       "accessibility": {
         "importWorkflowFile": "Importer arbeidsflytfil",
@@ -11748,7 +11690,8 @@
         "redo": "Gjenta",
         "redoNamed": "Gjenta {{label}}",
         "renderBlender": "Render med blender",
-        "hideBlenderRender": "Skjul blendergjengivelse"
+        "hideBlenderRender": "Skjul blendergjengivelse",
+        "render": "Render"
       },
       "tools": {
         "move": "Flytt",
@@ -11822,7 +11765,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Endre størrelsen på blendergjengivelsespanelet",
-      "blenderDescription": "Gjengi scenen med Blender i full kvalitet"
+      "blenderDescription": "Gjengi scenen med Blender i full kvalitet",
+      "exportDialog": {
+        "title": "Eksporter 3D-modell",
+        "what": "Hva som skal eksporteres",
+        "scene": "Hele scenen",
+        "selection": "Bare utvalget",
+        "format": "Format",
+        "open": "Eksporter…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -13857,11 +13808,11 @@
           "permissionMode": "Tillatelsesmodus",
           "activeModeTitle": "Tillatelse: {{mode}} — {{description}}",
           "modes": {
-            "plan": "Planlegg",
+            "plan": "Bare plan",
             "planDescription": "Undersøk og foreslå en plan. Ingenting renner.",
-            "default": "Standard",
+            "default": "Spør først",
             "defaultDescription": "Leser løp. Handlinger spør først.",
-            "auto": "Auto",
+            "auto": "Kjører selv",
             "autoDescription": "Rutinearbeid foregår uten tilsyn. Et trinn som sletter, publiserer eller bruker spør én gang."
           }
         }
@@ -14332,7 +14283,11 @@
       "clickForZoomPresets": "Klikk for forhåndsinnstillinger for zoom",
       "fitSelection": "Tilpass utvalg",
       "hidePortLabels": "Skjul portetiketter",
-      "showPortLabels": "Vis portetiketter"
+      "showPortLabels": "Vis portetiketter",
+      "zoomIn": "Zoom inn",
+      "zoomOut": "Zoom ut",
+      "fitView": "Tilpass skjermen",
+      "zoomPresets": "Zoomnivåer"
     },
     "customEdge": {
       "items": "gjenstander",
@@ -14429,7 +14384,6 @@
     "more": {
       "title": "Mer",
       "description": "Søk og åpne flere paneler.",
-      "search": "Søk i alle paneler",
       "group": {
         "workflow-tools": "Arbeidsflytverktøy",
         "agent-tools": "Agentverktøy"
@@ -15066,7 +15020,7 @@
       "left": "venstre",
       "top": "Topp",
       "bottom": "Nederst",
-      "view": "Visning",
+      "view": "Kamera",
       "cameraViews": "Kamerautsikt",
       "frameAll": "Ramme inn alle",
       "frameAllObjects": "Ram inn alle objekter",
@@ -16988,8 +16942,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Søknad",
-      "noPanelsFound": "Ingen paneler funnet",
-      "noPanelsMatchSearch": "Ingen paneler samsvarer med søket ditt.",
       "closePanel": "Lukk panelet",
       "openLeftPanel": "Åpne venstre panel",
       "inspector": "Inspektør",
@@ -19145,7 +19097,10 @@
       "rename": "Dokumentnavn",
       "renameHint": "Dobbeltklikk for å gi nytt navn",
       "moreActions": "Flere handlinger",
-      "copyContents": "Kopier innholdet"
+      "copyContents": "Kopier innholdet",
+      "assistant": "Assistent",
+      "showAssistant": "Vis assistent",
+      "hideAssistant": "Skjul assistent"
     }
   },
   "i18n-next105": {
@@ -19366,7 +19321,12 @@
       "loading": "Ser opp stemmene leverandørene dine tilbyr …"
     },
     "appBuilder": {
-      "appData": "Appdata"
+      "appData": "Appdata",
+      "previewWidth": {
+        "phone": "Telefonbredde",
+        "tablet": "Nettbrettbredde",
+        "fit": "Tilpass vinduet"
+      }
     }
   },
   "i18n-next116": {
@@ -20223,7 +20183,8 @@
       "title": "Ingenting er opprettet ennå",
       "description": "Skriv en prompt over og trykk Generer. Bildene, videoene og lydene dine vises her, nyeste først.",
       "action": "Skriv en melding",
-      "sessionTitle": "Ingenting i denne fanen ennå"
+      "sessionTitle": "Ingenting i denne fanen ennå",
+      "descriptionReady": "Trykk Generer for å lage ditt første opptak. Bildene, videoene og lyden din vises her, nyeste først."
     },
     "item": {
       "open": "Åpne {{title}}",
@@ -20667,11 +20628,7 @@
     "heading": "Lag noe på under ett minutt",
     "subline": "Alt er fylt ut på forhånd. Prøv ett, og endre det så til din egen idé.",
     "firstTask": {
-      "label": "Din første prompt",
       "prompt": "Gi meg tre ideer til en 30-sekunders video om en rev i den første snøen, én linje hver.",
-      "hint": "Svarer på sekunder med den gratis standardmodellen.",
-      "action": "Send",
-      "hintConnect": "Trenger en KI-modell. Du kobler til en i neste trinn.",
       "actionConnect": "Koble til en modell og send"
     },
     "game": {
@@ -21482,10 +21439,11 @@
     "bar": {
       "snapshot": "Øyeblikksbilde",
       "snapshotTooltip": "Lagre et øyeblikksbilde av det gjeldende dokumentet",
-      "snapshotSaved": "Øyeblikksbilde lagret",
+      "snapshotSaved": "Versjon lagret",
       "openSnapshots": "Åpne øyeblikksbilder",
-      "closeSnapshots": "Lukk øyeblikksbilder",
-      "saveAs": "Lagre som"
+      "closeSnapshots": "Lukk versjonslogg",
+      "saveAs": "Lagre som",
+      "export": "Eksporter…"
     },
     "proposal": {
       "title": "Endringer foreslått av assistenten",

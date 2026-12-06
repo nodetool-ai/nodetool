@@ -14,6 +14,7 @@ const documentPage = jest.fn(
       type: "storyboard",
       ref: `${input.id}-board-${index + 1}`,
       name: `${input.id} board${documentCount > 1 ? ` ${index + 1}` : ""}`,
+      updatedAt: `2026-12-0${Math.max(1, 5 - index)}T10:00:00Z`,
       thumbnails: [],
       preview: null
     }));
@@ -29,7 +30,11 @@ const documentPage = jest.fn(
     };
   }
 );
-const prefetch = jest.fn();
+let threads: Record<string, unknown>[] = [];
+const threadList = jest.fn((input: { project_id: string; limit: number }) => ({
+  data: { threads: threads.slice(0, input.limit), next: null }
+}));
+const handleViewChange = jest.fn();
 const renameDocument = jest.fn();
 
 jest.mock("../../../hooks/useRenameDocument", () => ({
@@ -49,14 +54,29 @@ jest.mock("../../../stores/WorkspaceTabsStore", () => ({
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
-    useUtils: () => ({ projects: { documentPage: { prefetch } } }),
     projects: {
       documentPage: {
         useQuery: (input: { id: string; offset: number; limit: number }) =>
           documentPage(input)
       }
+    },
+    threads: {
+      list: {
+        useQuery: (input: { project_id: string; limit: number }) => threadList(input)
+      }
     }
   }
+}));
+
+jest.mock("../../../hooks/useProjects", () => ({
+  useProjectSummaries: () => ({
+    data: [{ project: { id: "p1", name: "Launch film" } }]
+  })
+}));
+
+jest.mock("../../../stores/PanelStore", () => ({
+  usePanelStore: <T,>(selector: (state: { handleViewChange: jest.Mock }) => T) =>
+    selector({ handleViewChange })
 }));
 
 jest.mock("../ProjectDocumentCard", () => ({
@@ -87,10 +107,6 @@ jest.mock("../ProjectDocumentCard", () => ({
   )
 }));
 
-jest.mock("../ProjectSelector", () => ({
-  __esModule: true,
-  default: () => <button type="button">Switch project</button>
-}));
 
 import CurrentProjectDocuments from "../CurrentProjectDocuments";
 
@@ -107,12 +123,14 @@ beforeEach(() => {
   personalProjectId = "personal";
   documentCount = 1;
   extraDocuments = [];
+  threads = [];
 });
 
-it("shows and opens documents from the active project", async () => {
+it("shows and opens documents from the active project, under its name, with no project picker", async () => {
   renderDocuments();
   expect(documentPage).toHaveBeenCalledWith({ id: "p1", offset: 0, limit: 4 });
-  expect(screen.getByRole("button", { name: "Switch project" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Recent in Launch film" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Switch project|Personal/ })).toBeNull();
   const document = screen.getByRole("button", { name: "p1 board" });
   expect(document).toHaveAttribute("data-compact", "true");
   await userEvent.click(document);
@@ -136,94 +154,52 @@ it("renames a card's document by type and id", async () => {
 it("uses the personal project when no project is selected", () => {
   activeProjectId = null;
   renderDocuments();
-  expect(documentPage).toHaveBeenCalledWith({
-    id: "personal",
-    offset: 0,
-    limit: 4
-  });
-  expect(
-    screen.getByRole("button", { name: "personal board" })
-  ).toBeInTheDocument();
+  expect(documentPage).toHaveBeenCalledWith({ id: "personal", offset: 0, limit: 4 });
+  expect(threadList).toHaveBeenCalledWith({ project_id: "personal", limit: 4 });
+  expect(screen.getByRole("button", { name: "personal board" })).toBeInTheDocument();
 });
 
-it("shows four documents per page and resets to the first page for another project", async () => {
-  documentCount = 9;
-  const { rerender } = renderDocuments();
-  expect(screen.getAllByRole("button", { name: /p1 board/ })).toHaveLength(4);
-  expect(screen.getByText("1–4 of 9")).toBeInTheDocument();
-  // The next page is fetched ahead, so Next does not wait on the server.
-  expect(prefetch).toHaveBeenCalledWith(
-    { id: "p1", offset: 4, limit: 4 },
-    expect.anything()
-  );
-  await userEvent.click(screen.getByRole("button", { name: "Next" }));
-  expect(
-    screen.getByRole("button", { name: "p1 board 5" })
-  ).toBeInTheDocument();
-  expect(screen.getByText("5–8 of 9")).toBeInTheDocument();
-  expect(documentPage).toHaveBeenLastCalledWith({
-    id: "p1",
-    offset: 4,
-    limit: 4
-  });
-  activeProjectId = "p2";
-  rerender(
-    <ThemeProvider theme={mockTheme}>
-      <CurrentProjectDocuments />
-    </ThemeProvider>
-  );
-  expect(
-    screen.getByRole("button", { name: "p2 board 1" })
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "p2 board 5" })
-  ).not.toBeInTheDocument();
-  expect(screen.getByText("1–4 of 9")).toBeInTheDocument();
-});
-
-it("steps back to the last page when documents disappear", async () => {
-  documentCount = 9;
-  const { rerender } = renderDocuments();
-  await userEvent.click(screen.getByRole("button", { name: "Next" }));
-  await userEvent.click(screen.getByRole("button", { name: "Next" }));
-  expect(screen.getByText("9–9 of 9")).toBeInTheDocument();
-  documentCount = 5;
-  rerender(
-    <ThemeProvider theme={mockTheme}>
-      <CurrentProjectDocuments />
-    </ThemeProvider>
-  );
-  expect(
-    await screen.findByRole("button", { name: "p1 board 5" })
-  ).toBeInTheDocument();
-  expect(screen.getByText("5–5 of 5")).toBeInTheDocument();
-});
-
-it("says the documents are ordered most recent first", () => {
-  documentCount = 9;
+it("merges documents and chats newest first, four cards, with no pager (Home F4)", async () => {
+  documentCount = 4;
+  threads = [
+    { id: "t1", title: "Launch plan", kind: "chat", project_id: "p1", updated_at: "2026-12-06T09:00:00Z" },
+    { id: "t2", title: "Old chat", kind: "chat", project_id: "p1", updated_at: "2026-11-01T09:00:00Z" }
+  ];
   renderDocuments();
-  expect(
-    screen.getByText("9 documents · most recent first")
-  ).toBeInTheDocument();
+  const cards = screen.getAllByRole("button", { name: /p1 board|Launch plan|Old chat/ });
+  expect(cards.map((card) => card.getAttribute("aria-label") ?? card.textContent)).toEqual([
+    "Launch plan",
+    "p1 board 1",
+    "p1 board 2",
+    "p1 board 3"
+  ]);
+  expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+  expect(screen.getByText("Documents and chats, most recent first")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Launch plan" }));
+  expect(openTab).toHaveBeenCalledWith(
+    expect.objectContaining({ type: "chat", ref: "t1", projectId: "p1" })
+  );
 });
 
-it("lists a saved text file, counts it, and opens it in its text tab (study-7-I5)", async () => {
+it("opens Project files for the full list", async () => {
+  renderDocuments();
+  await userEvent.click(screen.getByRole("button", { name: /All in Project files/ }));
+  expect(handleViewChange).toHaveBeenCalledWith("files");
+});
+
+it("lists a saved text file and opens it in its text tab (study-7-I5)", async () => {
   extraDocuments = [
     {
       type: "text",
       ref: "text-1",
       name: "Notes.md",
+      updatedAt: "2026-12-06T10:00:00Z",
       thumbnails: [],
       preview: null
     }
   ];
   renderDocuments();
-  expect(
-    screen.queryByText("No documents in this project yet")
-  ).not.toBeInTheDocument();
-  expect(
-    screen.getByText("2 documents · most recent first")
-  ).toBeInTheDocument();
+  expect(screen.queryByText("No documents in this project yet")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Notes.md" }));
   expect(openTab).toHaveBeenCalledWith({
     type: "text",

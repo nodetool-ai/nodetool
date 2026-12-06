@@ -26,6 +26,11 @@ export interface KernelInOut {
  */
 export type KernelArg = KernelInput | KernelOutput | KernelInOut | number | null;
 
+/** Narrows a kernel argument to a scalar. */
+export function isScalarArg(arg: KernelArg): arg is number {
+  return typeof arg === "number";
+}
+
 /** A host that runs a kernel of `kernels.h` by name. */
 export interface KernelBackend {
   /** Which host this is, for logs and benches. */

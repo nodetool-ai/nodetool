@@ -125,6 +125,10 @@ import {
   sandboxPackagesForChat,
   surfaceServerTools,
   EXECUTE_CODE_TOOL_NAME,
+  ContextEditor,
+  EDIT_CONTEXT_INPUT_SCHEMA,
+  EDIT_CONTEXT_TOOL_DESCRIPTION,
+  EDIT_CONTEXT_TOOL_NAME,
   type ChatCodeActSession,
   type ChatCodeActToolCall
 } from "@nodetool-ai/agents";
@@ -1417,7 +1421,8 @@ export class ChatTurnHandler {
    */
   private async requestToolApproval(
     threadId: string,
-    request: ApprovalRequest
+    request: ApprovalRequest,
+    alwaysAsk: boolean
   ): Promise<ApprovalDecision> {
     const approvalId = `appr_${randomUUID()}`;
     await this.session.send({
@@ -1428,7 +1433,12 @@ export class ChatTurnHandler {
       category: request.category,
       message: request.message,
       description: request.description ?? "",
-      args: request.args
+      args: request.args,
+      // A card Auto would still ask: switching to Auto must not answer it.
+      asks_in_auto: alwaysAsk || request.asksInAuto === true,
+      // An Always allow answer is not saved for this call, so the card
+      // should not offer it.
+      always_ask: alwaysAsk
     });
     try {
       // No timeout — the user may take a while; `stop` cancels this thread.
@@ -2241,12 +2251,10 @@ export class ChatTurnHandler {
       requestApproval: async (
         request: ApprovalRequest
       ): Promise<ApprovalDecision> => {
-        const decision = await this.requestToolApproval(threadId, request);
         const spec = capabilitySpec(request.toolName);
-        if (
-          decision === "allow_always" &&
-          !(spec && capabilityAlwaysAsks(spec, request.args))
-        ) {
+        const alwaysAsk = spec !== undefined && capabilityAlwaysAsks(spec, request.args);
+        const decision = await this.requestToolApproval(threadId, request, alwaysAsk);
+        if (decision === "allow_always" && !alwaysAsk) {
           const ruleKey = request.ruleKey ?? request.toolName;
           alwaysAllow.add(ruleKey);
           await this.saveAlwaysAllow(userId, ruleKey);
@@ -2722,12 +2730,18 @@ export class ChatTurnHandler {
           allSchemas.map((schema) => schema.name)
         ),
         turnNamespace: focusNamespace(uiContext),
+        contextEditing: true,
         context: ctx,
         signal,
         clock: codeactClock,
         capabilityRun: this.chatCapabilityRun ?? undefined
       });
       providerToolSchemas.push(codeactSession.providerTool);
+      providerToolSchemas.push({
+        name: EDIT_CONTEXT_TOOL_NAME,
+        description: EDIT_CONTEXT_TOOL_DESCRIPTION,
+        inputSchema: EDIT_CONTEXT_INPUT_SCHEMA
+      });
       providerToolSchemas.push(...directSchemas);
       // `view_image` stays a direct provider tool: it is the one channel that
       // puts pixels into the model's context, and pixels cannot ride the
@@ -3020,6 +3034,9 @@ export class ChatTurnHandler {
     // `view_image` is offered in codeact mode) keeps the normal path.
     codeactExecuteToolRef = executeTool;
     const session = codeactSession;
+    // The model's edits to its own context (`edit_context`), applied before
+    // each request, and the meter line on every tool result.
+    const contextEditor = session ? new ContextEditor({ provider }) : null;
     const beltToolNames = new Set(allSchemas.map((s) => s.name));
     const effectiveExecuteTool = async (
       rawCall: ProviderToolCall
@@ -3032,6 +3049,9 @@ export class ChatTurnHandler {
       if (!session) return executeTool(toolCall);
       if (name === EXECUTE_CODE_TOOL_NAME) {
         return session.executeAction(toolCall.args);
+      }
+      if (contextEditor && name === EDIT_CONTEXT_TOOL_NAME) {
+        return contextEditor.queue(toolCall.args);
       }
       // A belt tool named directly still runs: the router is the same gate the
       // sandbox bridge goes through, so answering the call is strictly better
@@ -3415,7 +3435,12 @@ export class ChatTurnHandler {
         threadId,
         providerSession: capturedSession,
         loadFullHistory: loadFullHistory ?? undefined,
-        executeTool: useTools ? watchedExecuteTool : undefined,
+        executeTool: useTools
+          ? contextEditor
+            ? async (call: ProviderToolCall) =>
+                contextEditor.stamp(await watchedExecuteTool(call), call.id)
+            : watchedExecuteTool
+          : undefined,
         maxIterations: MAX_TOOL_ROUNDS,
         turnBudget,
         effort: reasoningEffort,
@@ -3423,6 +3448,9 @@ export class ChatTurnHandler {
         workspaceDir: chatWorkspace?.localDir ?? undefined,
         skills: skillsForProvider,
         resolveMedia: mediaResolverFor(ctx),
+        rewriteMessages: contextEditor
+          ? (messages) => contextEditor.rewrite(messages)
+          : undefined,
         signal: turnSignal
       })) {
         // A newer turn has taken over. Stop driving the client, but do NOT

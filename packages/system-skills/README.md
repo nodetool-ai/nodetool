@@ -172,6 +172,31 @@ into their `ops` fields, and the WebSocket commands. Free prose in a spec does
 not count, so a stale name that a spec merely mentions still fails. A call that is neither is exempted by name in
 `NOT_A_BACKEND_CALL`, with the reason it is not a rename waiting to happen.
 
+## Filmmaking craft
+
+The `film-*` skills hold filmmaking judgment that no model line owns: why and
+when a technique is used. They never name a model or a provider. Each ends in a
+shot spec written to the storyboard's `camera`, `action`, `motion` and `notes`
+fields, with a camera preset id or a blockout move where one exists, and the
+execution skills above turn that spec into a render. A technique is written as
+a card: purpose, how it reads, parameters, when to use and avoid it, the spec,
+and the check on the render. The plan for the rest of the set, its sources and
+their licences is in
+[docs/plans/filmmaking-knowledge-skills.md](../../docs/plans/filmmaking-knowledge-skills.md).
+
+| Skill | Answers |
+| :--- | :--- |
+| `film-language` | The order of shot decisions, where each lands on a shot, critique against intent, and the index of the set |
+| `film-shot-size-angle` | Shot sizes, relationship shots and angles, and what each says |
+| `film-camera-movement` | Whether to move, which move, and the preset, free-text or blockout path for it |
+| `film-lenses-depth` | Focal length, perspective, depth of field, focus pulls, lens character |
+| `film-composition` | Placement, headroom, lead room, balance, depth planes, aspect ratio |
+| `film-blocking-coverage` | Staging, the 180-degree line, eyelines, screen direction, coverage plans, continuity |
+| `film-directing-actors` | Playable behaviour instead of emotions, beats, reactions, stillness, performance review |
+
+None is featured. The catalog's closing line names `film-language`, and
+`short-film` points at it.
+
 ## How the set routes
 
 One job crosses the whole set in a fixed order, and each skill hands off at

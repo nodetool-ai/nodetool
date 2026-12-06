@@ -222,6 +222,8 @@ private:
     bool reconciling = false;
     // An earlier page is on its way; scrolling to the top asks only once.
     bool loadingEarlier = false;
+    // A messages.switchVersion call has not answered yet.
+    bool switchingVersion = false;
     bool reloadHistory = false;
     bool uncertainReplay = false;
     QJsonArray bufferedEvents;
@@ -242,9 +244,9 @@ private:
   // The composer checks a send makes before anything leaves: a usable model
   // for the mode, or the way to one. False after reporting the problem.
   bool modelReady(bool media);
-  // Sends `content` as the selected thread's next user turn with the
+  // Sends `content` as `threadId`'s next user turn with the
   // composer's model, mode and host context. False when nothing was sent.
-  bool dispatch(const QJsonArray &content);
+  bool dispatch(const QJsonArray &content, const QString &threadId);
   void fail(const QString &);
   // Tells the server the selected thread's project, "default" when none.
   void syncOpenProject();

@@ -1,6 +1,6 @@
 /**
  * Starting a project: what Start creates, what the agent is handed, and which
- * ways to start Home shows before and after "Show all ways to start".
+ * ways to start Home shows before and after opening "More ways to start".
  */
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -28,10 +28,6 @@ jest.mock("../RecentProjects", () => ({
 jest.mock("../../onboarding/LocalAgentsCard", () => ({
   __esModule: true,
   default: () => <div data-testid="local-agents-card" />
-}));
-jest.mock("../RecentChats", () => ({
-  __esModule: true,
-  default: () => <div data-testid="recent-chats" />
 }));
 
 jest.mock("../../portal/DashboardTemplates", () => ({
@@ -581,14 +577,13 @@ const flowCardName = (title: string): RegExp =>
   new RegExp(`^(Create )?${title} `, "i");
 
 /**
- * Renders Home. Most tests drive what sits behind "Show all ways to start"
- * (skill chips, Studios, examples), so the fold opens unless `unfold` is
- * false; the fold has its own tests.
+ * Renders Home. Most tests drive what sits behind "More ways to start"
+ * (the other creation types, skill chips and Studios), so the fold opens
+ * unless `expandFormats` is false; the fold has its own tests.
  */
 const renderSurface = (
   initialFlowTab: FlowTab | null = null,
-  expandFormats = true,
-  unfold = true
+  expandFormats = true
 ) => {
   const client = new QueryClient();
   let activateFlowTab: (tab: FlowTab) => void = () => {};
@@ -617,13 +612,9 @@ const renderSurface = (
       )
     }
   );
-  const moreFormats = screen.queryByRole("button", { name: /^More creation types/ });
+  const moreFormats = screen.queryByRole("button", { name: /^More ways to start/ });
   if (expandFormats && moreFormats) {
     fireEvent.click(moreFormats);
-  }
-  const showAllWays = screen.queryByRole("button", { name: "Show all ways to start" });
-  if (unfold && showAllWays) {
-    fireEvent.click(showAllWays);
   }
   return {
     ...view,
@@ -1228,23 +1219,11 @@ describe("NewProjectSurface", () => {
     expect(text).toBe("A spot for our desk lamp");
   });
 
-  it("opens the prompt in a Create tab when a media goal is picked", async () => {
+  it("has no mode chips: the box is the chat, and cards open Create (Home F2)", () => {
     renderSurface();
-    const goals = screen.getByRole("group", { name: "What to start" });
-    expect(within(goals).getByRole("button", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
-    await userEvent.type(
-      screen.getByPlaceholderText(/Describe what you want to create/),
-      "A desk lamp at dusk"
-    );
-    await userEvent.click(within(goals).getByRole("button", { name: "Video" }));
-    await userEvent.click(screen.getByRole("button", { name: "Open in Create" }));
-
-    await waitFor(() => expect(openCreateSession).toHaveBeenCalled());
-    expect(openCreateSession).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ mode: "video", prompt: "A desk lamp at dusk" })
-    );
-    expect(createNewThread).not.toHaveBeenCalled();
+    expect(screen.queryByRole("group", { name: "What to start" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open in Create" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to chat" })).toBeInTheDocument();
   });
 
   // Study 25 C1: "+ New" lists the same blank documents, so Home has no grid.
@@ -1383,14 +1362,19 @@ describe("NewProjectSurface", () => {
 
   // Plan A6/A7: before a first result, the starters take the checklist's
   // place, and the guided first task starts a chat with its filled-in prompt.
-  it("starts the guided first task as a chat before the first result", async () => {
+  it("opens a first run with the first task in the one prompt box (Home F3)", async () => {
     useOnboardingStore.setState({ firstResult: false });
     renderSurface();
     const starters = screen.getByRole("region", { name: "Start with a result" });
+    expect(within(starters).queryByRole("button", { name: "Send it" })).toBeNull();
     expect(
       screen.queryByRole("region", { name: "Getting started checklist" })
     ).not.toBeInTheDocument();
-    await userEvent.click(within(starters).getByRole("button", { name: "Send it" }));
+    const box = screen.getByRole("textbox", { name: "Chat prompt" });
+    await waitFor(() =>
+      expect((box as HTMLTextAreaElement).value).toMatch(/three ideas for a 30-second video/)
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
     await waitFor(() => expect(peekChatTurn("chat-1")).not.toBeNull());
     const staged = peekChatTurn("chat-1");
     const text = staged?.[0].type === "text" ? staged[0].text : "";
@@ -1404,7 +1388,7 @@ describe("NewProjectSurface", () => {
   it("folds the secondary ways to start until the first result", async () => {
     useOnboardingStore.setState({ firstResult: false });
     mockNoEntities = true;
-    renderSurface(null, true, false);
+    renderSurface(null, false);
     expect(screen.queryByRole("group", { name: "Start from a skill" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Studios" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("current-project-documents")).not.toBeInTheDocument();
@@ -1412,45 +1396,25 @@ describe("NewProjectSurface", () => {
     expect(screen.queryByRole("button", { name: /^References · none/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New project" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Workflow$/ })).not.toBeInTheDocument();
-    // Help stays in view: what the picked kind does, and where to learn.
-    expect(
-      screen.getByText("Ask a question or talk through an idea. The answer appears as a chat.")
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Tutorials" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show all ways to start" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Create image / })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Image" }));
-    expect(
-      // The chip's tooltip repeats the line while the pointer rests on it.
-      screen.getByText("Describe a picture. Send opens the image maker with your words filled in.", {
-        selector: "[aria-live='polite']"
-      })
-    ).toBeInTheDocument();
-    // Study 26: the picked mode shows in the box people type in.
-    expect(screen.getByLabelText("Chat prompt")).toHaveAttribute(
-      "placeholder",
-      "Describe the picture you want"
-    );
-    expect(screen.getByLabelText("Chat prompt")).toHaveFocus();
-
-    await userEvent.click(screen.getByRole("button", { name: "Show all ways to start" }));
+    // One fold holds the other creation types, the skills and the Studios.
+    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
     expect(screen.getByRole("group", { name: "Start from a skill" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Studios" })).toBeInTheDocument();
-    expect(screen.getByTestId("current-project-documents")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^References · none/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
   });
 
   // Study 25 C4: the coding-agent card pushed the prompt to the fold on a
   // first run, so it waits for the first result.
   it("shows the coding-agent card only after the first result", () => {
     useOnboardingStore.setState({ firstResult: false });
-    const { unmount } = renderSurface(null, true, false);
+    const { unmount } = renderSurface(null, true);
     expect(screen.queryByTestId("local-agents-card")).not.toBeInTheDocument();
     unmount();
 
     useOnboardingStore.setState({ firstResult: true });
-    renderSurface(null, true, false);
+    renderSurface(null, true);
     expect(screen.getByTestId("local-agents-card")).toBeInTheDocument();
   });
 
@@ -1460,9 +1424,9 @@ describe("NewProjectSurface", () => {
   it.each([
     ["with the checklist open", false],
     ["once onboarding is done", true]
-  ])("folds returning Home's other starts, %s", async (_state, dismissed) => {
+  ])("keeps returning Home's recent work in view and the other starts in one fold, %s", async (_state, dismissed) => {
     useOnboardingStore.setState({ firstResult: true, dismissed });
-    renderSurface(null, false, false);
+    renderSurface(null, false);
 
     expect(screen.getByPlaceholderText(/Describe what you want to create/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Attach/ })).toBeInTheDocument();
@@ -1470,22 +1434,18 @@ describe("NewProjectSurface", () => {
     expect(screen.getByRole("button", { name: /^Model · / })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Create image / })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^More creation types/ })).toBeInTheDocument();
     expect(screen.getByTestId("recent-projects")).toBeInTheDocument();
     expect(screen.getByTestId("current-project-documents")).toBeInTheDocument();
-    expect(screen.getByTestId("recent-chats")).toBeInTheDocument();
 
     expect(screen.queryByRole("group", { name: "Start from a skill" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Studios" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Explore examples" })).not.toBeInTheDocument();
-    expect(screen.getByText("Studios, skills and ready-made examples")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show all ways to start" })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Show all ways to start" }));
+    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
     expect(screen.getByRole("group", { name: "Start from a skill" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Studios" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Explore examples" })).toBeInTheDocument();
-    // One fold: the control is gone once open, and recent work is not doubled.
-    expect(screen.queryByRole("button", { name: "Show all ways to start" })).not.toBeInTheDocument();
+    // Examples are the "Ready-made examples" card in the fold and the rail.
+    expect(screen.queryByRole("region", { name: "Explore examples" })).not.toBeInTheDocument();
     expect(screen.getAllByTestId("recent-projects")).toHaveLength(1);
     expect(screen.getAllByTestId("current-project-documents")).toHaveLength(1);
   });
@@ -1513,30 +1473,12 @@ describe("NewProjectSurface", () => {
 
   // Study 25 C2: examples are reached from the "Ready-made examples" card
   // and the rail, so the footer keeps only Tutorials.
-  it("opens tutorials from the footer, which has no examples link", async () => {
+  it("has no footer: Tutorials and Help live in More (Home F8)", () => {
     useOnboardingStore.setState({ dismissed: true });
     renderSurface();
+    expect(screen.queryByRole("button", { name: "Tutorials" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Browse examples" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Tutorials" }));
-    expect(openPageTab).toHaveBeenCalledWith("tutorials");
-  });
-
-  it("opens the Examples page on the kind a card names", async () => {
-    const user = userEvent.setup();
-    renderSurface();
-
-    const examples = screen.getByRole("group", { name: "Explore examples" });
-    for (const [name, tab] of [
-      [/^Image gallery/, "sketches"],
-      [/^Video examples/, "timelines"],
-      [/^App examples/, "apps"],
-      [/^Workflow examples/, "workflows"]
-    ] as const) {
-      await user.click(within(examples).getByRole("button", { name }));
-      expect(openExamplesTab).toHaveBeenLastCalledWith(tab);
-    }
-    await user.click(screen.getByRole("button", { name: "View all examples" }));
-    expect(openExamplesTab).toHaveBeenLastCalledWith(undefined);
+    expect(screen.queryByRole("button", { name: "Star on GitHub" })).not.toBeInTheDocument();
   });
 
   it("parks a start on provider onboarding and resumes once connected", async () => {
@@ -1546,7 +1488,7 @@ describe("NewProjectSurface", () => {
       screen.getByPlaceholderText(/Describe what you want to create/),
       "A spot for our desk lamp"
     );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
+    await userEvent.click(screen.getByRole("button", { name: "Connect a model and send" }));
 
     expect(createNewThread).not.toHaveBeenCalled();
     expect(useProviderOnboardingStore.getState().open).toBe(true);
@@ -1566,7 +1508,7 @@ describe("NewProjectSurface", () => {
       screen.getByPlaceholderText(/Describe what you want to create/),
       "A spot for our desk lamp"
     );
-    await userEvent.click(screen.getByRole("button", { name: "Send to chat" }));
+    await userEvent.click(screen.getByRole("button", { name: "Connect a model and send" }));
     expect(useProviderOnboardingStore.getState().open).toBe(true);
 
     hasConfiguredProvider = true;
@@ -1627,16 +1569,12 @@ describe("NewProjectSurface", () => {
 
   // Recent projects and examples follow the creation cards, as in the start
   // page mockup; the open project's own documents come after them.
-  it("puts the project's documents after the cards and examples", () => {
+  it("puts the project's recent work after the cards", () => {
     renderSurface();
     const flows = document.getElementById("guided-flows") as HTMLElement;
-    const examples = screen.getByRole("region", { name: "Explore examples" });
     const docs = screen.getByTestId("current-project-documents");
     expect(
-      flows.compareDocumentPosition(examples) & 4 /* DOCUMENT_POSITION_FOLLOWING */
-    ).toBeTruthy();
-    expect(
-      examples.compareDocumentPosition(docs) & 4 /* DOCUMENT_POSITION_FOLLOWING */
+      flows.compareDocumentPosition(docs) & 4 /* DOCUMENT_POSITION_FOLLOWING */
     ).toBeTruthy();
   });
 
@@ -1840,7 +1778,7 @@ describe("NewProjectSurface", () => {
       { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> }
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /^More creation types/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
     await userEvent.click(screen.getByRole("button", { name: /^Create storyboard Plan scenes/ }));
 
     await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({ type: "guided-flow", setupTarget: expect.objectContaining({ kind: "storyboard" }) })));
@@ -2168,7 +2106,7 @@ describe("NewProjectSurface", () => {
     const user = userEvent.setup();
     renderSurface(null, false);
     const more = screen.getByRole("button", {
-      name: /^More creation types .*games/
+      name: /^More ways to start .*games/
     });
     expect(more).toHaveAttribute("aria-expanded", "false");
 
@@ -2781,22 +2719,21 @@ it("leads with five creation types and reveals the others on request", async () 
       ).toBeInTheDocument();
     }
     expect(within(cards).queryByRole("button", { name: /^Read aloud/ })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /^More creation types/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^More ways to start/ }));
     for (const title of ["Script", "Read aloud", "Game", "Reference", "3D model"]) {
       expect(
         within(cards).getByRole("button", { name: new RegExp(`^${title} `) })
       ).toBeInTheDocument();
     }
-    await userEvent.click(screen.getByRole("combobox", { name: "Game type" }));
-    await userEvent.click(screen.getByRole("option", { name: "3D exploration" }));
-    expect(within(cards).getByRole("button", { name: /Game Start with a playable 3D exploration scene/ })).toBeInTheDocument();
+    // A blank 3D game is the Game flow's own first-step alternative.
+    expect(screen.queryByRole("combobox", { name: "Game type" })).not.toBeInTheDocument();
   });
 
   // UX research study 13: people who wanted something ready-made unfolded the
   // creation types first, and the examples were not among them.
   it("names the examples on the creation types bar and opens them from it", async () => {
     renderSurface(null, false);
-    const bar = screen.getByRole("button", { name: /^More creation types/ });
+    const bar = screen.getByRole("button", { name: /^More ways to start/ });
     expect(bar).toHaveTextContent("Ready-made examples");
     await userEvent.click(bar);
     const cards = screen.getByRole("group", { name: "Start with a guided flow" });
@@ -2814,7 +2751,7 @@ it("leads with five creation types and reveals the others on request", async () 
   it("names blank documents on the creation types bar and opens the + New menu from it", async () => {
     useNewTabMenuStore.getState().setOpen(false);
     renderSurface(null, false);
-    const bar = screen.getByRole("button", { name: /^More creation types/ });
+    const bar = screen.getByRole("button", { name: /^More ways to start/ });
     expect(bar).toHaveTextContent("blank documents");
     await userEvent.click(bar);
     const cards = screen.getByRole("group", { name: "Start with a guided flow" });

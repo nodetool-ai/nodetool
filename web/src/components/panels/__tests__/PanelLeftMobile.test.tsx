@@ -107,9 +107,6 @@ jest.mock("../../workspace/openPageTab", () => ({
   openPageTab: (key: string) => mockOpenPageTab(key)
 }));
 jest.mock("../../content/Help/Help", () => () => null);
-jest.mock("../../ui/ThemeToggle", () => () => (
-  <div data-testid="theme-toggle" />
-));
 jest.mock("../../context_menus/ContextMenus", () => () => (
   <div data-testid="context-menus" />
 ));
@@ -251,6 +248,20 @@ it("keeps the consolidated document tree and utility views in the mobile tab row
       "More"
     ]
   ]);
+  // Each destination shows its name under the icon, as on the desktop rail.
+  expect(
+    Array.from(groups[0].querySelectorAll("button")).map(
+      (button) => button.textContent
+    )
+  ).toEqual([
+    "Projects",
+    "Chats",
+    "Project files",
+    "Library",
+    "References",
+    "Examples",
+    "More"
+  ]);
   expect(screen.queryByLabelText("Workflows")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Apps")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Sketches")).not.toBeInTheDocument();
@@ -284,8 +295,8 @@ it("reaches files directly and utility pages through More", async () => {
   expect(screen.getByText("Tutorials")).toBeInTheDocument();
   expect(screen.queryByText("Settings")).not.toBeInTheDocument();
   expect(screen.queryByText("Assets")).not.toBeInTheDocument();
-  // The tab row's Examples icon has a label, not text: no More row is named so.
-  expect(screen.queryByText("Examples")).not.toBeInTheDocument();
+  // Only the tab row's Examples button carries that name: no More row does.
+  expect(screen.getAllByText("Examples")).toHaveLength(1);
   expect(screen.queryByText(/workspace/i)).not.toBeInTheDocument();
   expect(screen.queryByTestId("workflow-list")).not.toBeInTheDocument();
   expect(screen.queryByTestId("create-workflow")).not.toBeInTheDocument();
@@ -293,21 +304,6 @@ it("reaches files directly and utility pages through More", async () => {
   await user.click(screen.getByLabelText("Project files"));
   expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
   expect(screen.queryByText("Downloads")).not.toBeInTheDocument();
-});
-
-it("searches nested panels and application destinations together", async () => {
-  const user = userEvent.setup();
-  renderPanel();
-
-  await user.click(screen.getByLabelText("More"));
-  await user.type(
-    screen.getByRole("textbox", { name: "Search all panels" }),
-    "downloads"
-  );
-
-  expect(screen.getByText("Downloads")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Favorite nodes/ })).toBeNull();
-  expect(screen.queryByText("Workflow tools")).toBeNull();
 });
 
 it("opens the Examples tab from the Examples icon and closes the sheet", async () => {

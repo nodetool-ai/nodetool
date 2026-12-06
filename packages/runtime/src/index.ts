@@ -491,6 +491,7 @@ export {
   PERMISSION_GATE_CONTEXT_KEY,
   decidePermission,
   grantsStandingApproval,
+  recordStandingApproval,
   headlessDenialReason,
   headlessGate,
   isApprovingDecision,

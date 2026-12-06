@@ -36,6 +36,8 @@ import {
   type AnalyticsEvent,
   type AnalyticsPlatform,
   type AnalyticsStore,
+  type ModeDocumentKind,
+  type EditorMode,
   type ConsentSurface,
   type ExecutionMode,
   type ExportFormat,
@@ -344,6 +346,17 @@ export const noteCutExported = (
   });
 };
 
+/** The person switched a document between its Simple and Expert editor. */
+export const noteEditorModeSet = (
+  documentKind: ModeDocumentKind,
+  mode: EditorMode
+): void => {
+  trackProductEvent({
+    event: "editor_mode_set",
+    properties: { documentKind, mode, viewport: currentViewport() }
+  });
+};
+
 /** The owner made a share link for a document of this kind. */
 export const noteShareLinkCreated = (
   documentKind: SharedDocumentKind,
@@ -357,7 +370,7 @@ export const noteShareLinkCreated = (
 
 /**
  * The person saw their first output: a chat reply, a finished run, a
- * screenplay or a game design. Marks it in the onboarding store, which retires
+ * screenplay, a game design or a Create tab take. Marks it in the onboarding store, which retires
  * the first-run starters, and records `first_result` once per browser.
  */
 export const recordFirstResult = (feature: Feature): void => {

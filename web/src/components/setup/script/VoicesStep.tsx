@@ -153,8 +153,6 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
   // Each press of `Hear` remounts the player with autoplay, so a sample that
   // is already cached plays again instead of the press doing nothing.
   const [playRequest, setPlayRequest] = useState(0);
-  // A model with no preset voices hands back no voice to bind.
-  const [noPresetVoice, setNoPresetVoice] = useState(false);
   const bound = speaker.voice;
   const ttsDefault = useModelPreferencesStore((s) => s.defaults["tts_model"]);
   // A speaker with no voice yet starts on the Settings speech model, so a
@@ -176,9 +174,10 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
     }
   }, [readOnly, bound, ttsDefault, voices, scriptId, speaker.id]);
   // A bound voice the list does not carry (still loading, or a provider that
-  // dropped it) is still the speaker's voice, so it stays playable.
+  // dropped it) is still the speaker's voice, so it stays playable. A model
+  // with no preset voices binds an empty voice and reads in its own.
   const selectedVoice = useMemo<SetupVoice | undefined>(() => {
-    if (!bound?.voice) {
+    if (!bound?.model) {
       return undefined;
     }
     return (
@@ -189,7 +188,7 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
           voice.provider === bound.provider
       ) ?? {
         id: `${bound.provider}:${bound.model}:${bound.voice}`,
-        label: bound.voice,
+        label: bound.voice || bound.model,
         modelLabel: bound.model,
         provider: bound.provider,
         model: bound.model,
@@ -219,15 +218,12 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
       if (readOnly) {
         return;
       }
-      if (!value.selected_voice) {
-        setNoPresetVoice(true);
-        return;
-      }
-      setNoPresetVoice(false);
+      // Any speech model reads a line. One with no preset voices hands back
+      // an empty voice, and the provider uses its own.
       getScriptAgentHandler(scriptId).setSpeakerVoice(speaker.id, {
         provider: value.provider,
         model: value.id,
-        voice: value.selected_voice
+        voice: value.selected_voice ?? ""
       });
     },
     [readOnly, scriptId, speaker.id]
@@ -319,9 +315,6 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
           <FormField
             label={t("pass3_9.voices.ttsModelFor", { name: speaker.name })}
             helperText={paceNote ?? undefined}
-            error={
-              noPresetVoice ? t("pass3_9.voices.noPresetVoices") : undefined
-            }
           >
             <TTSModelSelect
               value={modelValue}

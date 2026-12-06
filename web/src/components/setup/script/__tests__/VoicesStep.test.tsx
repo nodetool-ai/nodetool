@@ -331,7 +331,7 @@ describe("VoicesStep", () => {
     expect(rpcRequest).toHaveBeenCalledTimes(1);
   });
 
-  it("says when a picked model has no preset voices (F9)", async () => {
+  it("binds a model with no preset voices, which reads in its own voice", async () => {
     const user = userEvent.setup();
     renderStep();
 
@@ -339,17 +339,33 @@ describe("VoicesStep", () => {
       screen.getByRole("button", { name: "Custom TTS for Voice for Host" })
     );
 
-    expect(setSpeakerVoice).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("This model has no preset voices. Pick another model.")
-    ).toBeInTheDocument();
+    expect(setSpeakerVoice).toHaveBeenCalledWith("spk_host", {
+      provider: "fal",
+      model: "custom-tts",
+      voice: ""
+    });
+  });
+
+  it("samples a model with no preset voices without sending a voice", async () => {
+    const user = userEvent.setup();
+    useScriptStore.getState().updateSpeaker(SCRIPT_ID, "spk_host", {
+      voice: { provider: "fal", model: "custom-tts", voice: "" }
+    });
+    rpcRequest.mockResolvedValue({ asset_ids: ["a-custom"] });
+    renderStep();
 
     await user.click(
-      screen.getByRole("button", { name: "Eleven v3 for Voice for Host" })
+      screen.getByRole("button", { name: /^Hear custom-tts/ })
     );
-    expect(
-      screen.queryByText("This model has no preset voices. Pick another model.")
-    ).not.toBeInTheDocument();
+
+    expect(rpcRequest).toHaveBeenCalledWith(
+      "generate_media",
+      expect.objectContaining({
+        provider: "fal",
+        model: "custom-tts",
+        voice: undefined
+      })
+    );
   });
 
   it("changes nothing and pays for no sample in a view-mode tab (F14)", () => {

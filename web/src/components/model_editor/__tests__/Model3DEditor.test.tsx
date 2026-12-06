@@ -148,18 +148,18 @@ describe("Model3DEditor", () => {
     }
   );
 
-  it("downloads the scene from the Export menu without saving the asset", async () => {
+  it("downloads the scene from the Export dialog without saving the asset", async () => {
     const { onSave, getByRole, findByRole } = renderEditor({ name: "chair.glb" });
     await waitFor(() => expect(getByRole("button", { name: "Save" })).toBeEnabled());
 
-    // The tooltip text names the button: MUI's Tooltip sets it as aria-label.
-    fireEvent.click(getByRole("button", { name: /Download the scene/ }));
-    expect(await findByRole("menuitem", { name: /Selection as OBJ/ })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    );
+    fireEvent.click(getByRole("button", { name: "Export…" }));
+    await findByRole("dialog");
+    // Nothing is selected, so only the whole scene can be exported.
+    expect(getByRole("radio", { name: /Selection only/ })).toBeDisabled();
+    expect(getByRole("radio", { name: /Whole scene/ })).toBeChecked();
+    expect(getByRole("radio", { name: /^GLB/ })).toBeChecked();
     await act(async () => {
-      fireEvent.click(getByRole("menuitem", { name: /Scene as GLB/ }));
+      fireEvent.click(getByRole("button", { name: "Export" }));
     });
 
     await waitFor(() => expect(saveBlobAsFile).toHaveBeenCalledWith(expect.any(Blob), "chair.glb"));

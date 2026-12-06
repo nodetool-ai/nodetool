@@ -36,7 +36,7 @@ Each chat message is a request to the agent. It plans the steps, picks models, b
 1. **Build a workflow from a prompt.** Open Chat, pick a model, and describe the workflow. The agent checks its plan against the available nodes, saves the workflow, and runs it.
 2. **Edit the open document.** Ask for the change: "add an upscale step" or "put the narration on a new audio track."
 3. **Run a saved workflow.** Select it in the chat or ask for it by name.
-4. **Set permissions per thread.** *Plan* gives a proposal and runs nothing, *Default* asks before actions, and *Auto* runs routine work unattended but asks once before an action it labels high risk, such as deleting, publishing, or spending. See [permission modes](global-chat.md#permission-modes).
+4. **Set permissions per thread.** *Plan only* gives a proposal and runs nothing, *Asks first* asks before actions, and *Runs on its own* runs routine work unattended but asks once before an action it labels high risk, such as deleting, publishing, or spending. See [permission modes](global-chat.md#permission-modes).
 5. **Run the agent from a terminal or backend.** Use the [Agent CLI](agent-cli.md) for scripts or the [Chat API](chat-api.md) for a backend service.
 
 See the [Cookbook](cookbook.md) and the [Deployment Guide](deployment.md).

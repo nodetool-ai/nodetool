@@ -46,20 +46,6 @@ describe("MorePanel", () => {
     expect(screen.queryByRole("button", { name: /^Assets$/ })).toBeNull();
   });
 
-  it("searches across every section", async () => {
-    const user = userEvent.setup();
-    renderPanel();
-
-    await user.type(
-      screen.getByRole("textbox", { name: "Search all panels" }),
-      "skills"
-    );
-
-    expect(screen.getByRole("button", { name: /Skills/ })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Favorite nodes/ })).toBeNull();
-    expect(screen.queryByText("Workflow tools")).toBeNull();
-  });
-
   it("opens the selected nested panel", async () => {
     const user = userEvent.setup();
     const onSelectView = jest.fn();

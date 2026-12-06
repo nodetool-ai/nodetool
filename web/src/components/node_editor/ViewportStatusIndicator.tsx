@@ -24,6 +24,8 @@ import FilterCenterFocusIcon from "@mui/icons-material/FilterCenterFocus";
 import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import RemoveIcon from "@mui/icons-material/Remove";
+import MapIcon from "@mui/icons-material/Map";
+import { useMiniMapStore } from "../../stores/MiniMapStore";
 import { getShortcutTooltip } from "../../config/shortcuts";
 
 interface ViewportStatusIndicatorProps {
@@ -54,6 +56,8 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
 }) => {
   const { t } = useTranslation();
   const theme = useTheme();
+  const miniMapVisible = useMiniMapStore((s) => s.visible);
+  const toggleMiniMap = useMiniMapStore((s) => s.toggleVisible);
   const currentPreset = useStore((s) => findZoomPreset(s.transform[2]));
   const { zoomTo, fitView, getNodes, getZoom } = useReactFlow();
   const [zoomMenuAnchor, setZoomMenuAnchor] = useState<HTMLElement | null>(
@@ -181,6 +185,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
           tooltip={getShortcutTooltip("zoomOut")}
           tooltipPlacement="top"
           onClick={handleZoomOut}
+          ariaLabel={t("i18n-next32.viewportStatus.zoomOut")}
           size="small"
           sx={zoomButtonSx}
         />
@@ -199,6 +204,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
           <Text
             component="button"
             onClick={handleOpenZoomMenu}
+            aria-label={t("i18n-next32.viewportStatus.zoomPresets")}
             sx={zoomLabelSx}
           >
             <ZoomPercentage />
@@ -210,6 +216,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
           tooltip={getShortcutTooltip("zoomIn")}
           tooltipPlacement="top"
           onClick={handleZoomIn}
+          ariaLabel={t("i18n-next32.viewportStatus.zoomIn")}
           size="small"
           sx={zoomButtonSx}
         />
@@ -228,6 +235,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
           tooltip={getShortcutTooltip("fitView")}
           tooltipPlacement="top"
           onClick={handleFitView}
+          ariaLabel={t("i18n-next32.viewportStatus.fitView")}
           size="small"
           sx={zoomButtonSx}
         />
@@ -237,8 +245,22 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
           tooltip={t("i18n-next32.viewportStatus.fitSelection")}
           tooltipPlacement="top"
           onClick={handleFitSelection}
+          ariaLabel={t("i18n-next32.viewportStatus.fitSelection")}
           size="small"
           sx={zoomButtonSx}
+        />
+
+        <ToolbarIconButton
+          icon={<MapIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          tooltip={t("i18n-cont-panels-12.toolbar.miniMap")}
+          tooltipPlacement="top"
+          onClick={toggleMiniMap}
+          ariaLabel={t("i18n-cont-panels-12.toolbar.miniMap")}
+          aria-pressed={miniMapVisible}
+          active={miniMapVisible}
+          size="small"
+          sx={zoomButtonSx}
+          data-testid="viewport-minimap-toggle"
         />
 
         {onTogglePortLabels ? (

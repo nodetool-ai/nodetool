@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "आपके प्रदाता द्वारा चुनी गई आवाज की पेशकश नहीं करते हैं। दूसरे को चुनें, या वॉयसओवर को बंद करें।"
         },
         "errors": {
-          "clipsDidNotStart": "आपकी क्लिप शुरू नहीं हुई",
-          "noPresetVoices": "इस मॉडल में कोई पूर्व निर्धारित आवाज़ नहीं है। एक और मॉडल चुनें।"
+          "clipsDidNotStart": "आपकी क्लिप शुरू नहीं हुई"
         },
         "fields": {
           "aspectRatio": "Aspect अनुपात",
@@ -6420,13 +6419,11 @@
       "documents": {
         "title": "दस्तावेज़",
         "regionLabel": "वर्तमान परियोजना दस्तावेज",
-        "countSubtitle_one": "1 दस्तावेज़ · हाल के पहले",
-        "countSubtitle_other": "{{count}} हाल के पोस्ट",
         "loadFailureSummary": "परियोजना दस्तावेज लोड करने में विफल",
         "emptyTitle": "इस परियोजना में अभी तक कोई दस्तावेज नहीं है",
-        "previousPage": "पिछला",
-        "nextPage": "अगला",
-        "pagination": "{{start}}–{{end}} of {{total}}"
+        "recentTitle": "{{project}} में हाल का",
+        "recentSubtitle": "दस्तावेज़ और चैट, सबसे नए पहले",
+        "allInFiles": "सब प्रोजेक्ट फ़ाइलों में"
       },
       "newProject": {
         "title": "नई परियोजना",
@@ -6515,8 +6512,7 @@
           },
           "game": {
             "title": "खेल",
-            "description": "एक विचार से लेकर एक खेल खेलने योग्य तक, डिजाइन के साथ पहले की समीक्षा की गई।",
-            "description3d": "अंतर्निहित इंजन में एक प्लेएबल 3D अन्वेषण दृश्य के साथ शुरू करें।"
+            "description": "एक विचार से लेकर एक खेल खेलने योग्य तक, डिजाइन के साथ पहले की समीक्षा की गई।"
           },
           "app": {
             "title": "ऐप",
@@ -6565,9 +6561,6 @@
         "moreStarters_other": "{{count}} अधिक",
         "pickSkillOrDescribe": "शुरू करने के लिए एक कौशल चुनें, या सिर्फ वही वर्णन करें जो आप चाहते हैं।",
         "guidedFlowsRegion": "एक निर्देशित प्रवाह के साथ शुरू",
-        "gameDimension": "खेल का प्रकार",
-        "game2d": "2D खेल",
-        "game3d": "3D अन्वेषण",
         "newProject": "नई परियोजना",
         "newProjectHint": "इसे एक नई परियोजना में शुरू करें, जिसका नाम आपके प्रॉम्प्ट के नाम पर रखा गया है",
         "newProjectError": "परियोजना का निर्माण नहीं कर सका: {{error}}",
@@ -6575,7 +6568,6 @@
         "blankDocumentHint": "खाली पेज से दस्तावेज़, स्केच, टाइमलाइन या वर्कफ़्लो",
         "blankDocumentDescription": "- किसी भी परियोजना के बाहर एक ढीला टैब के रूप में खुलता है",
         "browseExamples": "उदाहरण ब्राउज़ करें",
-        "tutorials": "ट्यूटोरियल",
         "entitiesDialogTitle": "इस प्रोजेक्ट के संदर्भ",
         "blankStoryboard": "रिक्त स्टोरीबोर्ड",
         "renderedExampleShots_one": "{{count}} शॉट, पहले से ही प्रस्तुत",
@@ -6638,42 +6630,14 @@
           }
         },
         "allTypes": {
-          "title": "और निर्माण प्रकार",
-          "description": "रेडी-निर्मित उदाहरण, खाली दस्तावेज़, 3 डी, गेम, स्क्रिप्ट, पढ़ें aloud and more"
+          "title": "शुरू करने के और तरीके",
+          "description": "तैयार उदाहरण, खाली दस्तावेज़, 3D, गेम, स्क्रिप्ट, पढ़कर सुनाना, स्किल और स्टूडियो"
         },
         "recentProjects": {
           "heading": "हाल ही में परियोजनाओं",
           "viewAll": "सभी परियोजनाओं को देखें",
           "edited": "संपादित {{time}}",
           "continue": "{{name}} जारी रखें"
-        },
-        "exploreExamples": {
-          "heading": "उदाहरणों का अन्वेषण करें",
-          "intro": "एक तैयार उदाहरण से प्रेरित और शुरू हो जाओ।",
-          "viewAll": "सभी उदाहरण देखें",
-          "images": {
-            "title": "चित्रशाला",
-            "description": "स्केच, कला और चित्रण"
-          },
-          "videos": {
-            "title": "वीडियो उदाहरण",
-            "description": "ट्रेलर, विज्ञापन और संपादन"
-          },
-          "apps": {
-            "title": "अनुप्रयोग उदाहरण",
-            "description": "वेब अनुप्रयोग और उपकरण"
-          },
-          "workflows": {
-            "title": "वर्कफ़्लो उदाहरण",
-            "description": "स्वचालन, बहु-चरण"
-          }
-        },
-        "goals": {
-          "label": "क्या शुरू करें",
-          "chat": "चैट",
-          "image": "छवि",
-          "video": "वीडियो",
-          "audio": "ऑडियो"
         },
         "attachedFileActions": {
           "label": "अपनी फ़ाइलों से शुरू करें",
@@ -6686,27 +6650,12 @@
           "askPrompt": "संलग्न फ़ाइलें देखो और सुझाओ कि इनसे क्या बनाया जा सकता है।"
         },
         "entitiesHint": "पात्र, जगहें, शैलियाँ और प्रॉप्स जिन्हें आप दोबारा इस्तेमाल करते हैं, ताकि वे हर तस्वीर और वीडियो में एक जैसे दिखें।",
-        "goalHints": {
-          "chat": "कोई सवाल पूछें या किसी विचार पर बात करें। जवाब चैट में दिखता है।",
-          "image": "एक तस्वीर का वर्णन करें। भेजें दबाने पर आपके शब्दों के साथ इमेज मेकर खुलता है।",
-          "video": "एक छोटी क्लिप का वर्णन करें। भेजें दबाने पर आपके शब्दों के साथ वीडियो मेकर खुलता है।",
-          "audio": "सुनने के लिए शब्द लिखें। भेजें दबाने पर वॉइस मेकर उन्हें पढ़कर सुनाता है।"
-        },
-        "showAllWays": "शुरू करने के सभी तरीके दिखाएँ",
         "showAllWaysHint": "स्टूडियो, स्किल, तैयार उदाहरण, आपके प्रोजेक्ट और खाली दस्तावेज़",
-        "showAllWaysHintFirstRun": "स्टूडियो, स्किल, तैयार उदाहरण और आपके प्रोजेक्ट",
-        "showAllWaysHintReturning": "स्टूडियो, स्किल और तैयार उदाहरण",
-        "needHelp": "NodeTool में नए हैं? एक ट्यूटोरियल देखें, या ऐसा उदाहरण खोलें जो जैसा है वैसा चलता है।",
         "community": {
           "label": "समुदाय",
           "lead": "NodeTool ओपन सोर्स है।",
           "star": "GitHub पर स्टार दें",
           "discord": "Discord से जुड़ें"
-        },
-        "goalPlaceholders": {
-          "image": "वह तस्वीर बताएं जो आप चाहते हैं",
-          "video": "वह क्लिप बताएं जो आप चाहते हैं",
-          "audio": "ज़ोर से पढ़ने के लिए शब्द लिखें"
         }
       }
     }
@@ -6804,8 +6753,6 @@
         "loadFailed": "परियोजनाओं को लोड नहीं कर सकता",
         "noMatchingProjects": "कोई मेलिंग प्रोजेक्ट नहीं",
         "tryDifferentSearch": "विभिन्न खोज शब्द आज़माएं।",
-        "startProject": "परियोजना शुरू",
-        "startProjectDescription": "क्या आप चाहते हैं, और एक एजेंट अपने दस्तावेज़ बनाता है",
         "imported": "आयातित {{name}}",
         "importedWithProblems": "आयातित {{name}} साथ {{count}} लापता या क्षतिग्रस्त फ़ाइलों।",
         "importedWithProblems_one": "आयातित {{name}} साथ {{count}} फ़ाइल लापता या क्षतिग्रस्त हो गई।",
@@ -6855,6 +6802,7 @@
         "noChats": "अभी कोई चैट नहीं",
         "noMatchingChats": "कोई मेल खाती चैट नहीं",
         "allChats": "सभी चैट",
+        "allProjects": "सभी परियोजनाएं",
         "untitledChat": "बिना शीर्षक की चैट",
         "searchShort": "खोजें"
       },
@@ -6867,9 +6815,6 @@
     "recentChats": {
       "newChat": "नया चैट",
       "active": "सक्रिय {{time}}",
-      "sectionLabel": "हाल के चैट",
-      "heading": "हाल के चैट",
-      "allChats": "सभी चैट",
       "justNow": "अभी"
     },
     "startExamples": {
@@ -7863,7 +7808,6 @@
       "languageDescription": "क्या लिखा जाता है? इसे बदलें, फिर इसे लागू करने के लिए प्रारूप चरण पर फिर से लिखना।",
       "loadError": "आवाज सूची लोड नहीं किया जा सकता है। {{error}}",
       "noLinesToSample": "इस स्पीकर में अभी तक कोई रेखा नहीं है, इसलिए नमूना करने के लिए कुछ भी नहीं है।",
-      "noPresetVoices": "इस मॉडल में कोई पूर्व निर्धारित आवाज़ नहीं है। एक और मॉडल चुनें।",
       "noVoiceChosen": "कोई आवाज नहीं चुनी",
       "normal": "सामान्य",
       "pace": "पेस",
@@ -8693,9 +8637,7 @@
         "zoomToPercent": "ज़ूम करने के लिए {{percent}}",
         "toggleInspector": "Toggle निरीक्षक",
         "toggleWorkflowSettings": "Toggle workflow सेटिंग्स",
-        "toggleConversation": "Toggle बातचीत",
-        "toggleAssets": "Toggle संपत्ति",
-        "toggleWorkflowsPanel": "Toggle workflows पैनल"
+        "toggleConversation": "Toggle बातचीत"
       },
       "accessibility": {
         "importWorkflowFile": "वर्कफ़्लो फ़ाइल आयात करें",
@@ -11748,7 +11690,8 @@
         "redo": "रेडो",
         "redoNamed": "रेडो {{label}}",
         "renderBlender": "ब्लेंडर के साथ रेंडर",
-        "hideBlenderRender": "Hide Blender render"
+        "hideBlenderRender": "Hide Blender render",
+        "render": "रेंडर करें"
       },
       "tools": {
         "move": "ले जाना",
@@ -11822,7 +11765,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "आकार ब्लेंडर प्रतिपादन पैनल",
-      "blenderDescription": "पूर्ण गुणवत्ता पर ब्लेंडर के साथ दृश्य प्रस्तुत करें"
+      "blenderDescription": "पूर्ण गुणवत्ता पर ब्लेंडर के साथ दृश्य प्रस्तुत करें",
+      "exportDialog": {
+        "title": "3D मॉडल निर्यात करें",
+        "what": "क्या निर्यात करें",
+        "scene": "पूरा दृश्य",
+        "selection": "केवल चयन",
+        "format": "फ़ॉर्मेट",
+        "open": "निर्यात करें…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} (a){{type}}(a)",
@@ -13857,11 +13808,11 @@
           "permissionMode": "अनुमति मोड",
           "activeModeTitle": "अनुमति: {{mode}} — {{description}}",
           "modes": {
-            "plan": "योजना",
+            "plan": "सिर्फ़ योजना",
             "planDescription": "निवेश और योजना का प्रस्ताव। कुछ भी नहीं चलता।",
-            "default": "डिफ़ॉल्ट",
+            "default": "पहले पूछता है",
             "defaultDescription": "पढ़ना जारी रखें। कार्रवाई पहले पूछती है।",
-            "auto": "ऑटो",
+            "auto": "अपने-आप चलता है",
             "autoDescription": "नियमित काम बिना सोचे ही चलता है। एक ऐसा कदम जो एक बार पूछता है, उसे हटा देता है, प्रकाशित करता है या खर्च करता है।"
           }
         }
@@ -14332,7 +14283,11 @@
       "clickForZoomPresets": "ज़ूम प्रीसेट के लिए क्लिक करें",
       "fitSelection": "फिट चयन",
       "hidePortLabels": "पोर्ट लेबल छुपाएं",
-      "showPortLabels": "पोर्ट लेबल दिखाएं"
+      "showPortLabels": "पोर्ट लेबल दिखाएं",
+      "zoomIn": "ज़ूम इन",
+      "zoomOut": "ज़ूम आउट",
+      "fitView": "स्क्रीन में फ़िट करें",
+      "zoomPresets": "ज़ूम स्तर"
     },
     "customEdge": {
       "items": "आइटम",
@@ -14429,7 +14384,6 @@
     "more": {
       "title": "अधिक",
       "description": "अतिरिक्त पैनलों को खोजें और खोलें।",
-      "search": "सभी पैनल खोजें",
       "group": {
         "workflow-tools": "वर्कफ़्लो उपकरण",
         "agent-tools": "एजेंट उपकरण"
@@ -15066,7 +15020,7 @@
       "left": "लेफ्ट",
       "top": "शीर्ष",
       "bottom": "नीचे",
-      "view": "देखें",
+      "view": "कैमरा",
       "cameraViews": "कैमरा दृष्टिकोण",
       "frameAll": "सभी फ्रेम",
       "frameAllObjects": "सभी वस्तुओं को फ्रेम करें",
@@ -16988,8 +16942,6 @@
   "i18n-next58": {
     "panels": {
       "application": "आवेदन",
-      "noPanelsFound": "कोई पैनल नहीं मिला",
-      "noPanelsMatchSearch": "कोई पैनल आपकी खोज से मेल नहीं खाते।",
       "closePanel": "बंद पैनल",
       "openLeftPanel": "खुला बाएं पैनल",
       "inspector": "इंस्पेक्टर",
@@ -19145,7 +19097,10 @@
       "rename": "दस्तावेज़ का नाम",
       "renameHint": "नाम बदलने के लिए डबल क्लिक करें",
       "moreActions": "अधिक क्रियाएँ",
-      "copyContents": "सामग्री कॉपी करें"
+      "copyContents": "सामग्री कॉपी करें",
+      "assistant": "सहायक",
+      "showAssistant": "सहायक दिखाएँ",
+      "hideAssistant": "सहायक छिपाएँ"
     }
   },
   "i18n-next105": {
@@ -19366,7 +19321,12 @@
       "loading": "अपने प्रदाता की आवाज़ को देखते हुए..."
     },
     "appBuilder": {
-      "appData": "ऐप डेटा"
+      "appData": "ऐप डेटा",
+      "previewWidth": {
+        "phone": "फ़ोन चौड़ाई",
+        "tablet": "टैबलेट चौड़ाई",
+        "fit": "विंडो में फ़िट करें"
+      }
     }
   },
   "i18n-next116": {
@@ -20223,7 +20183,8 @@
       "title": "अभी तक कुछ नहीं बनाया",
       "description": "ऊपर प्रॉम्प्ट लिखें और जेनरेट दबाएँ। आपकी इमेज, वीडियो और ऑडियो यहाँ दिखते हैं, सबसे नए पहले।",
       "action": "एक त्वरित संदेश",
-      "sessionTitle": "इस टैब में अभी कुछ नहीं है"
+      "sessionTitle": "इस टैब में अभी कुछ नहीं है",
+      "descriptionReady": "अपना पहला टेक बनाने के लिए Generate दबाएँ। आपकी इमेज, वीडियो और ऑडियो यहाँ दिखते हैं, सबसे नए पहले।"
     },
     "item": {
       "open": "खोलें {{title}}",
@@ -20667,11 +20628,7 @@
     "heading": "एक मिनट से कम में कुछ बनाएँ",
     "subline": "हर एक पहले से भरा हुआ है। एक आज़माएँ, फिर उसे अपने विचार के अनुसार बदलें।",
     "firstTask": {
-      "label": "आपका पहला प्रॉम्प्ट",
       "prompt": "पहली बर्फ़ में एक लोमड़ी पर 30 सेकंड के वीडियो के तीन आइडिया दो, हर एक एक पंक्ति में।",
-      "hint": "मुफ़्त डिफ़ॉल्ट मॉडल पर कुछ सेकंड में जवाब देता है।",
-      "action": "भेजें",
-      "hintConnect": "इसके लिए एक AI मॉडल चाहिए। आप उसे अगले चरण में जोड़ते हैं।",
       "actionConnect": "मॉडल जोड़ें और भेजें"
     },
     "game": {
@@ -21482,10 +21439,11 @@
     "bar": {
       "snapshot": "स्नैपशॉट",
       "snapshotTooltip": "मौजूदा दस्तावेज़ का स्नैपशॉट सहेजें",
-      "snapshotSaved": "स्नैपशॉट सहेजा गया",
+      "snapshotSaved": "संस्करण सहेजा गया",
       "openSnapshots": "स्नैपशॉट खोलें",
-      "closeSnapshots": "स्नैपशॉट बंद करें",
-      "saveAs": "इस रूप में सहेजें"
+      "closeSnapshots": "संस्करण इतिहास बंद करें",
+      "saveAs": "इस रूप में सहेजें",
+      "export": "निर्यात करें…"
     },
     "proposal": {
       "title": "सहायक के सुझाए बदलाव",

@@ -41,21 +41,21 @@ describe("PermissionSelector", () => {
 
     renderSelector();
 
-    expect(screen.getByRole("button", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Plan only" })).toBeInTheDocument();
   });
 
   it("lists the three modes and checks the active one", async () => {
     const user = userEvent.setup();
     renderSelector();
 
-    await user.click(screen.getByRole("button", { name: "Default" }));
+    await user.click(screen.getByRole("button", { name: "Asks first" }));
 
     const items = await screen.findAllByRole("menuitemradio");
     expect(items).toHaveLength(3);
     expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining("Plan"),
-      expect.stringContaining("Default"),
-      expect.stringContaining("Auto")
+      expect.stringContaining("Plan only"),
+      expect.stringContaining("Asks first"),
+      expect.stringContaining("Runs on its own")
     ]);
     expect(items[0]).toHaveAttribute("aria-checked", "false");
     expect(items[1]).toHaveAttribute("aria-checked", "true");
@@ -66,8 +66,8 @@ describe("PermissionSelector", () => {
     const user = userEvent.setup();
     renderSelector();
 
-    await user.click(screen.getByRole("button", { name: "Default" }));
-    await user.click(await screen.findByRole("menuitemradio", { name: /Auto/ }));
+    await user.click(screen.getByRole("button", { name: "Asks first" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /Runs on its own/ }));
 
     expect(useGlobalChatStore.getState().getPermissionMode(THREAD_ID)).toBe(
       "auto"
@@ -80,9 +80,9 @@ describe("PermissionSelector", () => {
   it("drops the label when compact but keeps an accessible name", () => {
     renderSelector({ compact: true });
 
-    expect(screen.queryByText("Default")).not.toBeInTheDocument();
+    expect(screen.queryByText("Asks first")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /^Permission: Default/ })
+      screen.getByRole("button", { name: /^Permission: Asks first/ })
     ).toBeInTheDocument();
   });
 });

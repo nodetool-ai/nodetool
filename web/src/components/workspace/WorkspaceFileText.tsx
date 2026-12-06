@@ -43,6 +43,7 @@ import {
   explicitSaveStatus,
   useMonacoHistory
 } from "./documentBarParts";
+import { useDebouncedAutosave } from "./useDebouncedAutosave";
 
 interface WorkspaceFileTextProps {
   workspaceId: string;
@@ -81,7 +82,9 @@ const styles = (theme: Theme) =>
  * `workspace.readFile`, renders it per kind in view mode (markdown rendered,
  * CSV/TSV as a table, everything else in read-only Monaco) and edits it in
  * Monaco in edit mode, saving through `workspace.writeFile` on Cmd/Ctrl+S or
- * the document bar's Save. Copy sits in the bar's ⋮ menu.
+ * the document bar's Save. CSV/TSV files save themselves a moment after
+ * typing stops instead, like the other table and picture editors, and show
+ * only the save status. Copy sits in the bar's ⋮ menu.
  *
  * A file the backend truncated is read-only: saving would write the prefix
  * back over the whole file.
@@ -143,6 +146,9 @@ const WorkspaceFileText = ({
     setSavedContent(null);
   }, [workspaceId, path]);
 
+  // Tables save as you type (the status dot says so), so a toast per
+  // autosave would be noise.
+  const autosave = kind === "csv";
   const saveMutation = useMutation({
     mutationFn: (text: string) =>
       trpcClient.workspace.writeFile.mutate({
@@ -155,12 +161,14 @@ const WorkspaceFileText = ({
       queryClient.setQueryData(queryKey, (previous) =>
         previous ? { ...previous, content: text } : previous
       );
-      addNotification({
-        type: "success",
-        alert: true,
-        content: `Saved ${name}`,
-        dismissable: false
-      });
+      if (!autosave) {
+        addNotification({
+          type: "success",
+          alert: true,
+          content: `Saved ${name}`,
+          dismissable: false
+        });
+      }
     },
     onError: (saveError: Error) => {
       addNotification({
@@ -182,6 +190,15 @@ const WorkspaceFileText = ({
     }
     saveMutation.mutate(content);
   }, [content, savedContent, isSaving, truncated, saveMutation]);
+
+  useDebouncedAutosave({
+    value: content,
+    enabled: autosave && mode === "edit" && content !== null && !truncated,
+    dirty: isDirty,
+    saving: isSaving,
+    failed: saveMutation.isError,
+    save: handleSave
+  });
 
   const body = () => {
     if (error) {
@@ -262,7 +279,7 @@ const WorkspaceFileText = ({
       ) : undefined,
     actions: (
       <>
-        {editing && !truncated && (
+        {editing && !truncated && !autosave && (
           <DocumentSaveButton
             onSave={handleSave}
             saving={isSaving}

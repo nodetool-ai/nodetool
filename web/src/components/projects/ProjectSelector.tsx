@@ -40,6 +40,7 @@ import {
 } from "../ui_primitives";
 import {
   LOOSE_PROJECT_ID,
+  PROJECT_LIST_REF,
   useWorkspaceTabsStore,
   type WorkspaceTabType
 } from "../../stores/WorkspaceTabsStore";
@@ -268,8 +269,10 @@ const ProjectSelector = ({
     activeProjectId && activeProjectId !== LOOSE_PROJECT_ID
       ? activeProjectId
       : resolvedPersonalId;
-  // The home page beside the inline picker already lists the documents.
-  const showDocuments = !inline && Boolean(documentsProjectId);
+  // The home page beside the inline picker already lists the documents, and
+  // on a phone the document sheet below the header lists them with the
+  // project home, so the phone menu switches projects only.
+  const showDocuments = !inline && !mobile && Boolean(documentsProjectId);
   const documentsQuery = trpc.projects.documents.useQuery(
     { id: documentsProjectId ?? "" },
     { enabled: open && showDocuments, staleTime: 15_000 }
@@ -381,6 +384,17 @@ const ProjectSelector = ({
     setNewProjectOpen(true);
   }, [close]);
   const closeNewProject = useCallback(() => setNewProjectOpen(false), []);
+
+  // The rail has no Projects icon: the full projects page opens from here.
+  const openAllProjects = useCallback(() => {
+    close();
+    openTab({
+      type: "project-list",
+      ref: PROJECT_LIST_REF,
+      mode: "view",
+      title: t("pass3_34.projects.rail.projects")
+    });
+  }, [close, openTab, t]);
 
   const openProjectHome = useCallback(() => {
     close();
@@ -583,6 +597,13 @@ const ProjectSelector = ({
             ? t("pass3_34.projects.selector.noMatchingProjects")
             : t("pass3_34.projects.selector.noNamedProjects")}
         </Caption>
+      )}
+      {!inline && (
+        <MenuItemPrimitive
+          label={t("pass3_34.projects.selector.allProjects")}
+          icon={<ArrowForwardIcon />}
+          onClick={openAllProjects}
+        />
       )}
     </MenuList>
   );

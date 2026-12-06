@@ -4159,8 +4159,7 @@
           "voiceUnavailable": "Tus proveedores no ofrecen la voz que elegiste. Elija otro o desactive la voz en off."
         },
         "errors": {
-          "clipsDidNotStart": "Tus clips no comenzaron",
-          "noPresetVoices": "Este modelo no tiene voces preestablecidas. Elige otro modelo."
+          "clipsDidNotStart": "Tus clips no comenzaron"
         },
         "fields": {
           "aspectRatio": "relación de aspecto",
@@ -6497,14 +6496,11 @@
       "documents": {
         "title": "Documentos",
         "regionLabel": "Documentos actuales del proyecto.",
-        "countSubtitle_one": "1 documento · el más reciente primero",
-        "countSubtitle_other": "{{count}} documentos · más reciente primero",
         "loadFailureSummary": "Los documentos del proyecto no se pudieron cargar",
         "emptyTitle": "Aún no hay documentos en este proyecto.",
-        "previousPage": "Anterior",
-        "nextPage": "Siguiente",
-        "pagination": "{{start}}–{{end}} de {{total}}",
-        "countSubtitle_many": "{{count}} documentos · más reciente primero"
+        "recentTitle": "Reciente en {{project}}",
+        "recentSubtitle": "Documentos y chats, primero los más recientes",
+        "allInFiles": "Todo en Archivos del proyecto"
       },
       "newProject": {
         "title": "Nuevo proyecto",
@@ -6593,8 +6589,7 @@
           },
           "game": {
             "title": "juego",
-            "description": "De una idea a un juego jugable, revisando primero el diseño.",
-            "description3d": "Comience con una escena de exploración 3D jugable en el motor integrado."
+            "description": "De una idea a un juego jugable, revisando primero el diseño."
           },
           "app": {
             "title": "Aplicación",
@@ -6645,9 +6640,6 @@
         "moreStarters_other": "{{count}} más",
         "pickSkillOrDescribe": "Elija una habilidad para comenzar o simplemente describa lo que desea.",
         "guidedFlowsRegion": "Comience con un flujo guiado",
-        "gameDimension": "Tipo de juego",
-        "game2d": "juego 2D",
-        "game3d": "exploración 3D",
         "newProject": "Nuevo proyecto",
         "newProjectHint": "Comience esto en un nuevo proyecto, llamado según su mensaje",
         "newProjectError": "No se pudo crear el proyecto: {{error}}",
@@ -6655,7 +6647,6 @@
         "blankDocumentHint": "Un documento, boceto, línea de tiempo o flujo de trabajo, desde una página en blanco",
         "blankDocumentDescription": "— se abre como una pestaña suelta, fuera de cualquier proyecto",
         "browseExamples": "Explorar ejemplos",
-        "tutorials": "Tutoriales",
         "entitiesDialogTitle": "Referencias de este proyecto",
         "blankStoryboard": "Guión gráfico en blanco",
         "renderedExampleShots_one": "{{count}} toma, ya renderizada",
@@ -6718,8 +6709,8 @@
           }
         },
         "allTypes": {
-          "title": "Más tipos de creación",
-          "description": "Ejemplos listos para usar, documentos en blanco, 3D, juegos, guiones, lectura en voz alta y más"
+          "title": "Más formas de empezar",
+          "description": "Ejemplos listos, documentos en blanco, 3D, juegos, guiones, leer en voz alta, habilidades y estudios"
         },
         "recentProjects": {
           "heading": "Proyectos recientes",
@@ -6727,39 +6718,11 @@
           "edited": "Editado {{time}}",
           "continue": "Continuar {{name}}"
         },
-        "exploreExamples": {
-          "heading": "Explorar ejemplos",
-          "intro": "Inspírate y comienza con un ejemplo ya preparado.",
-          "viewAll": "Ver todos los ejemplos",
-          "images": {
-            "title": "Galería de imágenes",
-            "description": "Bocetos, arte e ilustraciones."
-          },
-          "videos": {
-            "title": "Ejemplos de vídeos",
-            "description": "Avances, anuncios y ediciones."
-          },
-          "apps": {
-            "title": "Ejemplos de aplicaciones",
-            "description": "Aplicaciones y herramientas web"
-          },
-          "workflows": {
-            "title": "Ejemplos de flujo de trabajo",
-            "description": "Automatizaciones multipaso."
-          }
-        },
         "attachedFileCount_many": "{{count}} archivos adjuntos",
         "entityCount_many": "{{count}} referencias",
         "attachedFileCountShort_many": "Archivos · {{count}}",
         "moreStarters_many": "{{count}} más",
         "renderedExampleShots_many": "{{count}} tomas, ya renderizadas",
-        "goals": {
-          "label": "Qué empezar",
-          "chat": "Chat",
-          "image": "Imagen",
-          "video": "Vídeo",
-          "audio": "Audio"
-        },
         "attachedFileActions": {
           "label": "Empezar con tus archivos",
           "hint": "Archivos adjuntos. Describe qué quieres crear o empieza a partir de ellos:",
@@ -6771,27 +6734,12 @@
           "askPrompt": "Revisa los archivos adjuntos y sugiere qué podría crear con ellos."
         },
         "entitiesHint": "Personajes, lugares, estilos y objetos que reutilizas para que se vean igual en cada imagen y vídeo.",
-        "goalHints": {
-          "chat": "Haz una pregunta o desarrolla una idea. La respuesta aparece como un chat.",
-          "image": "Describe una imagen. Enviar abre el creador de imágenes con tu texto.",
-          "video": "Describe un clip corto. Enviar abre el creador de vídeos con tu texto.",
-          "audio": "Escribe el texto que quieres oír. Enviar abre el creador de voz para leerlo en voz alta."
-        },
-        "showAllWays": "Mostrar todas las formas de empezar",
         "showAllWaysHint": "Estudios, habilidades, ejemplos listos, tus proyectos y documentos en blanco",
-        "showAllWaysHintFirstRun": "Estudios, habilidades, ejemplos listos y tus proyectos",
-        "showAllWaysHintReturning": "Estudios, habilidades y ejemplos listos",
-        "needHelp": "¿Nuevo en NodeTool? Mira un tutorial o abre un ejemplo que funciona tal cual.",
         "community": {
           "label": "Comunidad",
           "lead": "NodeTool es de código abierto.",
           "star": "Dar una estrella en GitHub",
           "discord": "Unirse al Discord"
-        },
-        "goalPlaceholders": {
-          "image": "Describe la imagen que quieres",
-          "video": "Describe el clip que quieres",
-          "audio": "Escribe el texto que se leerá en voz alta"
         }
       }
     }
@@ -6898,8 +6846,6 @@
         "loadFailed": "No se pudieron cargar proyectos",
         "noMatchingProjects": "No hay proyectos coincidentes",
         "tryDifferentSearch": "Pruebe con un término de búsqueda diferente.",
-        "startProject": "iniciar un proyecto",
-        "startProjectDescription": "Diga lo que quiere que se haga y un agente redactará sus documentos.",
         "imported": "Importado {{name}}",
         "importedWithProblems": "Se importó {{name}} con {{count}} archivos faltantes o dañados.",
         "importedWithProblems_one": "Importado {{name}} con el archivo {{count}} faltante o dañado.",
@@ -6950,6 +6896,7 @@
         "noChats": "Aún no hay chats",
         "noMatchingChats": "No hay chats que coincidan",
         "allChats": "Todos los chats",
+        "allProjects": "Todos los proyectos",
         "untitledChat": "Chat sin título",
         "searchShort": "Buscar"
       },
@@ -6962,9 +6909,6 @@
     "recentChats": {
       "newChat": "Nuevo chat",
       "active": "Activo {{time}}",
-      "sectionLabel": "Chats recientes",
-      "heading": "Chats recientes",
-      "allChats": "Todos los chats",
       "justNow": "justo ahora"
     },
     "startExamples": {
@@ -7970,7 +7914,6 @@
       "languageDescription": "En qué está escrito el script. Cámbielo y luego vuelva a escribir en el paso Formato para aplicarlo.",
       "loadError": "No se pudo cargar la lista de voces. {{error}}",
       "noLinesToSample": "Este orador aún no tiene líneas, por lo que no hay nada que probar.",
-      "noPresetVoices": "Este modelo no tiene voces preestablecidas. Elige otro modelo.",
       "noVoiceChosen": "Ninguna voz elegida",
       "normal": "normales",
       "pace": "ritmo",
@@ -8820,9 +8763,7 @@
         "zoomToPercent": "Ampliar a {{percent}}",
         "toggleInspector": "Alternar inspector",
         "toggleWorkflowSettings": "Alternar configuración de flujo de trabajo",
-        "toggleConversation": "Alternar conversación",
-        "toggleAssets": "Alternar activos",
-        "toggleWorkflowsPanel": "Alternar panel de flujos de trabajo"
+        "toggleConversation": "Alternar conversación"
       },
       "accessibility": {
         "importWorkflowFile": "Importar archivo de flujo de trabajo",
@@ -11921,7 +11862,8 @@
         "redo": "Rehacer",
         "redoNamed": "Rehacer {{label}}",
         "renderBlender": "Renderizar con Blender",
-        "hideBlenderRender": "Ocultar renderizado de Blender"
+        "hideBlenderRender": "Ocultar renderizado de Blender",
+        "render": "Renderizar"
       },
       "tools": {
         "move": "Mover",
@@ -11996,7 +11938,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Cambiar el tamaño del panel de renderizado de Blender",
-      "blenderDescription": "Renderiza la escena con Blender a máxima calidad"
+      "blenderDescription": "Renderiza la escena con Blender a máxima calidad",
+      "exportDialog": {
+        "title": "Exportar modelo 3D",
+        "what": "Qué exportar",
+        "scene": "Escena completa",
+        "selection": "Solo la selección",
+        "format": "Formato",
+        "open": "Exportar…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14072,11 +14022,11 @@
           "permissionMode": "Modo de permiso",
           "activeModeTitle": "Permiso: {{mode}} — {{description}}",
           "modes": {
-            "plan": "Planificar",
+            "plan": "Solo planificar",
             "planDescription": "Investigar y proponer un plan. Nada corre.",
-            "default": "Predeterminado",
+            "default": "Pregunta antes",
             "defaultDescription": "Lee correr. Las acciones preguntan primero.",
-            "auto": "Automático",
+            "auto": "Funciona solo",
             "autoDescription": "El trabajo rutinario se realiza sin supervisión. Un paso que elimina, publica o gasta solicitudes una vez."
           }
         }
@@ -14572,7 +14522,11 @@
       "clickForZoomPresets": "Haga clic para ver ajustes preestablecidos de zoom",
       "fitSelection": "Selección de ajuste",
       "hidePortLabels": "Ocultar etiquetas de puertos",
-      "showPortLabels": "Mostrar etiquetas de puerto"
+      "showPortLabels": "Mostrar etiquetas de puerto",
+      "zoomIn": "Acercar",
+      "zoomOut": "Alejar",
+      "fitView": "Ajustar a la pantalla",
+      "zoomPresets": "Niveles de zoom"
     },
     "customEdge": {
       "items": "artículos",
@@ -14672,7 +14626,6 @@
     "more": {
       "title": "Más",
       "description": "Busque y abra paneles adicionales.",
-      "search": "Buscar en todos los paneles",
       "group": {
         "workflow-tools": "Herramientas de flujo de trabajo",
         "agent-tools": "Herramientas del agente"
@@ -15321,7 +15274,7 @@
       "left": "Izquierda",
       "top": "Arriba",
       "bottom": "Abajo",
-      "view": "Ver",
+      "view": "Cámara",
       "cameraViews": "Vistas de cámara",
       "frameAll": "enmarcar todo",
       "frameAllObjects": "Enmarcar todos los objetos",
@@ -17277,8 +17230,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Solicitud",
-      "noPanelsFound": "No se encontraron paneles",
-      "noPanelsMatchSearch": "Ningún panel coincide con su búsqueda.",
       "closePanel": "Cerrar panel",
       "openLeftPanel": "Abrir panel izquierdo",
       "inspector": "inspectora",
@@ -19454,7 +19405,10 @@
       "rename": "Nombre del documento",
       "renameHint": "Haga doble clic para cambiar el nombre",
       "moreActions": "Más acciones",
-      "copyContents": "Copiar contenidos"
+      "copyContents": "Copiar contenidos",
+      "assistant": "Asistente",
+      "showAssistant": "Mostrar asistente",
+      "hideAssistant": "Ocultar asistente"
     }
   },
   "i18n-next105": {
@@ -19677,7 +19631,12 @@
       "loading": "Buscando las voces que ofrecen sus proveedores..."
     },
     "appBuilder": {
-      "appData": "Datos de la aplicación"
+      "appData": "Datos de la aplicación",
+      "previewWidth": {
+        "phone": "Ancho de teléfono",
+        "tablet": "Ancho de tableta",
+        "fit": "Ajustar a la ventana"
+      }
     }
   },
   "i18n-next116": {
@@ -20534,7 +20493,8 @@
       "title": "Nada creado todavía",
       "description": "Escribe un prompt arriba y pulsa Generar. Tus imágenes, vídeos y audios aparecen aquí, los más recientes primero.",
       "action": "Escribe un mensaje",
-      "sessionTitle": "Todavía no hay nada en esta pestaña"
+      "sessionTitle": "Todavía no hay nada en esta pestaña",
+      "descriptionReady": "Pulsa Generar para crear tu primera toma. Tus imágenes, vídeos y audios aparecen aquí, primero los más recientes."
     },
     "item": {
       "open": "Abrir {{title}}",
@@ -20979,11 +20939,7 @@
     "heading": "Crea algo en menos de un minuto",
     "subline": "Todo viene ya rellenado. Prueba uno y luego cámbialo por tu propia idea.",
     "firstTask": {
-      "label": "Tu primer prompt",
       "prompt": "Dame tres ideas para un vídeo de 30 segundos sobre un zorro en la primera nevada, una línea cada una.",
-      "hint": "Responde en segundos con el modelo gratuito predeterminado.",
-      "action": "Enviar",
-      "hintConnect": "Necesita un modelo de IA. Lo conectas en el siguiente paso.",
       "actionConnect": "Conectar un modelo y enviar"
     },
     "game": {
@@ -21799,10 +21755,11 @@
     "bar": {
       "snapshot": "Instantánea",
       "snapshotTooltip": "Guardar una instantánea del documento actual",
-      "snapshotSaved": "Instantánea guardada",
+      "snapshotSaved": "Versión guardada",
       "openSnapshots": "Abrir instantáneas",
-      "closeSnapshots": "Cerrar instantáneas",
-      "saveAs": "Guardar como"
+      "closeSnapshots": "Cerrar historial de versiones",
+      "saveAs": "Guardar como",
+      "export": "Exportar…"
     },
     "proposal": {
       "title": "Cambios propuestos por el asistente",

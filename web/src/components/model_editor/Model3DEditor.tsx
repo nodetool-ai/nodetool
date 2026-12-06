@@ -54,6 +54,7 @@ import {
   Box,
   ConfirmDialog,
   EditorButton,
+  EditorMenu,
   EmptyState,
   FlexColumn,
   FlexRow,
@@ -74,7 +75,8 @@ import {
   SPACING,
   StatusDot,
   Z_INDEX,
-  getSpacingPx
+  getSpacingPx,
+  AssistantToggle
 } from "../ui_primitives";
 import type { DocumentBarRender } from "../ui_primitives";
 import {
@@ -138,6 +140,7 @@ import {
 } from "./objectFactory";
 import { exportSceneToGlb, exportSceneToGltf } from "./exportGltf";
 import { EXPORT_FORMATS, exportFileName, exportModel, type ExportFormat } from "./exportModel";
+import ModelExportDialog from "./ModelExportDialog";
 import { saveBlobAsFile } from "../../utils/downloadResponse";
 import {
   bindTracksToUuids,
@@ -570,6 +573,8 @@ const Model3DEditor = ({
   const [cameraRequest, setCameraRequest] = useState<CameraRequest | null>(null);
   const [showAssistant, setShowAssistant] = useState<boolean>(readAssistantOpen);
   const [showAiRender, setShowAiRender] = useState<boolean>(readAiRenderOpen);
+  const [renderAnchor, setRenderAnchor] = useState<HTMLElement | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
   const [shot, setShot] = useState<ShotSettings>(readShot);
   const [showBlenderRender, setShowBlenderRender] = useState<boolean>(readBlenderRenderOpen);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
@@ -1622,49 +1627,52 @@ const Model3DEditor = ({
       redoTooltip={withShortcut(redoLabel ? t("i18n-cont-model-editor-11.modelEditor.actions.redoNamed", { label: redoLabel }) : t("i18n-cont-model-editor-11.modelEditor.actions.redo"), "redo")}
     />
   );
+  // One Render control: AI and Blender are two ways to make a picture of
+  // the view, so they share a button and a short menu.
+  const renderOpen = showAiRender || showBlenderRender;
   const panelToggles = (
     <>
       <ToolbarIconButton
         icon={<PhotoCameraOutlinedIcon fontSize="small" />}
-        tooltip={t(showAiRender ? "i18n-cont-model-editor-11.modelEditor.actions.hideAiRender" : "i18n-cont-model-editor-11.modelEditor.actions.renderAi")}
-        onClick={toggleAiRender}
-        active={showAiRender}
+        tooltip={t("i18n-cont-model-editor-11.modelEditor.actions.render")}
+        onClick={(event) => setRenderAnchor(event.currentTarget)}
+        active={renderOpen}
         size="small"
-        ariaLabel={t("i18n-cont-model-editor-11.modelEditor.actions.renderAi")}
+        aria-haspopup="menu"
+        aria-expanded={!!renderAnchor}
+        ariaLabel={t("i18n-cont-model-editor-11.modelEditor.actions.render")}
       />
-      <ToolbarIconButton
-        icon={<CameraEnhanceOutlinedIcon fontSize="small" />}
-        tooltip={t(showBlenderRender ? "i18n-cont-model-editor-11.modelEditor.actions.hideBlenderRender" : "i18n-cont-model-editor-11.modelEditor.actions.renderBlender")}
-        onClick={toggleBlenderRender}
-        active={showBlenderRender}
-        size="small"
-        ariaLabel={t("i18n-cont-model-editor-11.modelEditor.actions.renderBlender")}
-      />
-      <ToolbarIconButton
-        icon={<AutoAwesomeIcon fontSize="small" />}
-        tooltip={t(showAssistant ? "i18n-cont-model-editor-11.modelEditor.actions.hideAssistant" : "i18n-cont-model-editor-11.modelEditor.actions.showAssistant")}
-        onClick={toggleAssistant}
-        active={showAssistant}
+      <EditorMenu
+        anchorEl={renderAnchor}
+        open={!!renderAnchor}
+        onClose={() => setRenderAnchor(null)}
+      >
+        <MenuItemPrimitive
+          checkable="checkbox"
+          checked={showAiRender}
+          label={t("i18n-cont-model-editor-11.modelEditor.actions.renderAi")}
+          onClick={() => {
+            setRenderAnchor(null);
+            toggleAiRender();
+          }}
+        />
+        <MenuItemPrimitive
+          checkable="checkbox"
+          checked={showBlenderRender}
+          label={t("i18n-cont-model-editor-11.modelEditor.actions.renderBlender")}
+          onClick={() => {
+            setRenderAnchor(null);
+            toggleBlenderRender();
+          }}
+        />
+      </EditorMenu>
+      <AssistantToggle
+        open={showAssistant}
+        onToggle={toggleAssistant}
         size="small"
       />
     </>
   );
-  const exportItems = (close: () => void) =>
-    [false, true].flatMap((onlySelection) =>
-      EXPORT_FORMATS.map((info, index) => (
-        <MenuItemPrimitive
-          key={`${onlySelection ? "selection" : "scene"}-${info.format}`}
-          label={t(onlySelection ? "i18n-cont-model-editor-11.modelEditor.actions.exportSelectionAs" : "i18n-cont-model-editor-11.modelEditor.actions.exportSceneAs", { format: info.label })}
-          secondary={info.detail}
-          dividerBefore={onlySelection && index === 0}
-          disabled={isExporting || !canSave || (onlySelection && !selectedObject)}
-          onClick={() => {
-            void handleExport(info.format, onlySelection);
-            close();
-          }}
-        />
-      ))
-    );
 
   const bar = documentBar?.({
     status: (
@@ -1688,12 +1696,20 @@ const Model3DEditor = ({
         />
         <DocumentMoreMenu
           items={(close) => [
-            ...exportItems(close),
+            <MenuItemPrimitive
+              key="export"
+              label={t("i18n-cont-model-editor-11.modelEditor.exportDialog.open")}
+              icon={<FileDownloadOutlinedIcon fontSize="small" />}
+              disabled={isExporting || !canSave}
+              onClick={() => {
+                close();
+                setExportOpen(true);
+              }}
+            />,
             <MenuItemPrimitive
               key="transform"
               label={t("transformWithWorkflow.open")}
               icon={<AutoFixHighOutlinedIcon fontSize="small" />}
-              dividerBefore
               disabled={isExporting || !canSave}
               onClick={() => {
                 close();
@@ -1724,6 +1740,13 @@ const Model3DEditor = ({
       fullHeight
     >
       {bar}
+      <ModelExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        hasSelection={!!selectedObject}
+        exporting={isExporting}
+        onExport={(format, onlySelection) => void handleExport(format, onlySelection)}
+      />
       <Toolbar className="editor-toolbar" sx={{ flexWrap: "wrap" }}>
         {!documentBar && (
           <>
@@ -1863,13 +1886,15 @@ const Model3DEditor = ({
               size="small"
               ariaLabel={t("transformWithWorkflow.open")}
             />
-            <MenuButton
-              label={t("i18n-cont-model-editor-11.modelEditor.actions.export")}
-              icon={<FileDownloadOutlinedIcon />}
+            <EditorButton
+              density="compact"
+              startIcon={<FileDownloadOutlinedIcon />}
               tooltip={t("i18n-cont-model-editor-11.modelEditor.actions.exportTooltip")}
+              disabled={isExporting || !canSave}
+              onClick={() => setExportOpen(true)}
             >
-              {exportItems}
-            </MenuButton>
+              {t("i18n-cont-model-editor-11.modelEditor.exportDialog.open")}
+            </EditorButton>
             <Tooltip title={withShortcut(t(isDirty ? "i18n-cont-model-editor-11.modelEditor.actions.saveChanges" : "i18n-cont-model-editor-11.modelEditor.actions.noUnsavedChanges"), "save")}>
               <span>
                 <EditorButton

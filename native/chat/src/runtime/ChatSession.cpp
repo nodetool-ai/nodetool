@@ -755,7 +755,7 @@ void ChatSession::send() {
                                                                           : item["contentType"].toString();
         content.append(composer::assetContent(item["assetId"].toString(), item["name"].toString(), contentType));
   }
-  if (!dispatch(content)) {
+  if (!dispatch(content, m_selected)) {
     return;
   }
     s.lastPrompt = s.draft;
@@ -764,22 +764,22 @@ void ChatSession::send() {
   s.attachments.clear();
   emit stateChanged();
 }
-bool ChatSession::dispatch(const QJsonArray &content) {
+bool ChatSession::dispatch(const QJsonArray &content, const QString &threadId) {
   const bool media = composer::isMediaMode(m_mediaMode);
-  auto &s = state(m_selected);
+  auto &s = state(threadId);
   const auto id = QUuid::createUuid().toString(QUuid::Id128);
   QJsonObject message{
       {"id", id},
       {"type", "message"},
       {"role", "user"},
-      {"thread_id", m_selected},
+      {"thread_id", threadId},
       {"content", content},
       {"name", ""},
       {"ui_context", QJsonValue::Null},
       {"media_generation", QJsonValue::Null},
       {"project_id",
-       m_threads.get(m_selected)["project_id"].toString("default")},
-      {"permission_mode", permissionModeFor(m_selected)}};
+       m_threads.get(threadId)["project_id"].toString("default")},
+      {"permission_mode", permissionModeFor(threadId)}};
     // CanvasMediaComposer.tsx and GlobalChatStore.ts trySendMessage: a media turn
     // runs on the mode's model and carries no reasoning level.
     const auto provider = media ? m_mediaCatalog.selectedProvider() : m_provider;
@@ -810,9 +810,9 @@ bool ChatSession::dispatch(const QJsonArray &content) {
   s.status = "loading";
   m_error.clear();
   s.error.clear();
-  m_threads.setStatus(m_selected, s.status);
+  m_threads.setStatus(threadId, s.status);
   emit stateChanged();
-  emit promptSent(m_selected);
+  emit promptSent(threadId);
   return true;
 }
 void ChatSession::resendFrom(const QString &messageId, const QString &text) {
@@ -871,6 +871,9 @@ void ChatSession::resendFrom(const QString &messageId, const QString &text) {
         m_threads.setStatus(threadId, thread.status);
         if (!error.isEmpty()) {
           fail("Could not rewind the conversation: " + error);
+          // GlobalChatStore.ts rewindThread: the message may sit in an earlier
+          // version another client switched to, so show the live history.
+          loadHistory(threadId, false);
           return;
         }
         // The rewound turns leave the view; the server keeps them as a version.
@@ -886,11 +889,9 @@ void ChatSession::resendFrom(const QString &messageId, const QString &text) {
           }
         }
         importHistory(threadId, kept);
-        if (threadId != m_selected) {
-          emit stateChanged();
-          return;
-        }
-        dispatch(content);
+        // The rewind already took the turns out, so the prompt goes to its own
+        // thread even when the user has opened another one meanwhile.
+        dispatch(content, threadId);
       });
 }
 void ChatSession::retryLatest() {
@@ -944,8 +945,8 @@ void ChatSession::selectVersion(const QString &messageId, int index) {
   }
   const auto threadId = m_selected;
   auto &s = state(threadId);
-  if (s.reconciling || s.status == "loading" || s.status == "streaming" ||
-      s.status == "stopping") {
+  if (s.reconciling || s.switchingVersion || s.status == "loading" ||
+      s.status == "streaming" || s.status == "stopping") {
     return;
   }
   for (const auto &value : s.forks) {
@@ -957,12 +958,16 @@ void ChatSession::selectVersion(const QString &messageId, int index) {
     if (index < 1 || index > versions.size() || versions[index - 1].isNull()) {
       return;
     }
+    // useThreadVersions isPending: a second click before the answer would
+    // ask for a version the first switch already made live.
+    s.switchingVersion = true;
     m_client.call(
         "messages.switchVersion",
         {{"thread_id", threadId}, {"after", fork["after"].toString()}, {"branch_id", versions[index - 1].toString()}},
         true,
         // native-rules #12: async callback captures raw this, not a QPointer
         [this, threadId](QJsonValue, QString error) {
+          state(threadId).switchingVersion = false;
           if (!error.isEmpty()) {
             fail("Could not switch versions: " + error);
             return;
@@ -1078,7 +1083,8 @@ void ChatSession::answerAction(const QString &id, const QJsonObject &response, c
 }
 void ChatSession::allowActionAlways(const QString &id) {
   const auto action = m_actions.value(id);
-  if (action["type"] != "tool_approval_request" || !m_client.ready()) { return; }
+  // always_ask: the server would not save the rule, so there is nothing to offer.
+  if (action["type"] != "tool_approval_request" || action["always_ask"].toBool() || !m_client.ready()) { return; }
   answerAction(id, {{"type", "tool_approval_response"}, {"approval_id", id}, {"decision", "allow_always"}},
                "always allowed");
 }
@@ -1547,7 +1553,10 @@ void ChatSession::setPermissionMode(const QString &mode) {
             const auto ids = m_actions.keys();
             for (const auto &id : ids) {
                 const auto action = m_actions.value(id);
-                if (action["thread_id"].toString() == m_selected && action["type"].toString() == "tool_approval_request") {
+                // A prompt that asks even in Auto (asks_in_auto, always_ask)
+                // stays for the user to answer.
+                if (action["thread_id"].toString() == m_selected && action["type"].toString() == "tool_approval_request" &&
+                    !action["asks_in_auto"].toBool() && !action["always_ask"].toBool()) {
                     respondToAction(id, true);
                 }
             }

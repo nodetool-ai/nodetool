@@ -24,7 +24,10 @@ import {
 
 /** A model a configured provider reports, as the fallback picker selects it. */
 export interface ReportedOption {
-  /** What the picker selects on: the model id, or the voice id for a voice. */
+  /**
+   * What the picker selects on: the model id, or the voice id for a voice
+   * (empty for a speech model with no preset voices).
+   */
   id: string;
   /** The model behind the option — the same as {@link id} except for a voice. */
   modelId: string;
@@ -55,6 +58,19 @@ export const isAvailable = (
   availability: CuratedAvailability,
   id: string
 ): boolean => availability.ids === null || availability.ids.has(id);
+
+/**
+ * Whether a picked voice can be read. A model with no preset voices binds an
+ * empty voice, so it is judged by its model instead.
+ */
+export const isVoiceAvailable = (
+  availability: CuratedAvailability,
+  choice: { model: string; voice: string }
+): boolean =>
+  choice.voice
+    ? isAvailable(availability, choice.voice)
+    : availability.ids === null ||
+      availability.reported.some((option) => option.modelId === choice.model);
 
 /** The clip models a configured provider reports for `text_to_video`. */
 export function useClipModelAvailability(): CuratedAvailability {
@@ -116,14 +132,23 @@ export function useVoiceAvailability(): CuratedAvailability {
     () =>
       isLoading || error
         ? []
-        : models.flatMap((model) =>
-            (model.voices ?? []).map((voice) => ({
+        : models.flatMap((model) => {
+            const name = model.name || model.id;
+            const provider = model.provider ?? "";
+            // A model with no preset voices reads in its own voice, so it is
+            // one option with an empty voice id.
+            if (!model.voices?.length) {
+              return [
+                { id: "", modelId: model.id, provider, label: `${name} (${provider})` }
+              ];
+            }
+            return model.voices.map((voice) => ({
               id: voice,
               modelId: model.id,
-              provider: model.provider ?? "",
-              label: `${voice} — ${model.name || model.id} (${model.provider ?? ""})`
-            }))
-          ),
+              provider,
+              label: `${voice} — ${name} (${provider})`
+            }));
+          }),
     [error, isLoading, models]
   );
 

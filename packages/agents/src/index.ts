@@ -90,6 +90,7 @@ export {
   headlessDenialReason,
   APPROVAL_DECISIONS,
   grantsStandingApproval,
+  recordStandingApproval,
   isPreapproved
 } from "./tools/tool-permissions.js";
 export { gateLegacyTools, capabilityRunForLegacyTool, capabilityRunForTools } from "./capabilities/legacy-tools.js";
@@ -373,6 +374,16 @@ export {
 } from "./codeact/codeact-executor.js";
 export type { CodeActExecutorOptions } from "./codeact/codeact-executor.js";
 export { buildCodeActSystemPrompt } from "./codeact/prompt.js";
+export {
+  ContextEditor,
+  EDIT_CONTEXT_INPUT_SCHEMA,
+  EDIT_CONTEXT_TOOL_DESCRIPTION,
+  EDIT_CONTEXT_TOOL_NAME,
+  actionTimeoutMs,
+  contextControlPromptSection,
+  formatMeterLine
+} from "./codeact/context-control.js";
+export type { MeterSnapshot } from "./codeact/context-control.js";
 export {
   MCP_GUEST_CONTRACT,
   MCP_LOCAL_WORKFLOW_SECTION,

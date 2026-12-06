@@ -516,6 +516,9 @@ boxShadow: SHADOW(theme).panelRight // right panel's left edge
 ```
 
 Use `SHADOW` instead of a literal such as `boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)"`.
+For a geometry no tier fits, take the color from `shadowColor(theme, alpha)`,
+which scales with the light scheme like the tiers. Never use a `c_scrim*` color
+as a shadow.
 Focus and selection rings and `inset` shadows are borders, not elevation, and stay
 outside this scale.
 

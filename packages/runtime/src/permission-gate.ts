@@ -71,6 +71,27 @@ export function grantsStandingApproval(decision: ApprovalDecision): boolean {
 }
 
 /**
+ * Record a standing answer on the gate after the call it answered was let
+ * through. "Allow for this chat" goes into `sessionAllow`. "Always allow"
+ * goes there only on a host without saved rules: a host that passes
+ * `alwaysAllow` saves the rule itself and reloads the set every turn, so a
+ * rule the user later sets back to Ask stops applying on the next message.
+ * Copying it into `sessionAllow`, which lives as long as the chat, would keep
+ * it in force in that chat until a reload.
+ */
+export function recordStandingApproval(
+  gate: Pick<PermissionGateOptions, "sessionAllow" | "alwaysAllow">,
+  ruleKey: string,
+  decision: ApprovalDecision
+): void {
+  if (decision === "allow_for_chat") {
+    gate.sessionAllow.add(ruleKey);
+  } else if (decision === "allow_always" && gate.alwaysAllow === undefined) {
+    gate.sessionAllow.add(ruleKey);
+  }
+}
+
+/**
  * The matrix: `read` always runs; in `auto` everything runs; in `plan`
  * anything actionable is blocked; in `default` actionable calls ask.
  */
@@ -110,6 +131,13 @@ export interface ApprovalRequest {
    * forever does not approve every actor.
    */
   ruleKey?: string;
+  /**
+   * This prompt asks even in `auto` mode: an escalation (a high-risk code
+   * action, an Apify actor, a model download) or a capability that always
+   * asks. A client that answers its open prompts when the user switches to
+   * Auto must leave this one for the user.
+   */
+  asksInAuto?: boolean;
 }
 
 export type RequestApproval = (
@@ -208,7 +236,14 @@ export function isPreapproved(
   gate: Pick<PermissionGateOptions, "sessionAllow" | "alwaysAllow">,
   ruleKey: string
 ): boolean {
-  return gate.sessionAllow.has(ruleKey) || gate.alwaysAllow?.has(ruleKey) === true;
+  if (gate.sessionAllow.has(ruleKey) || gate.alwaysAllow?.has(ruleKey) === true) {
+    return true;
+  }
+  // A saved rule for the tool itself covers every target of a narrowed key
+  // (`invoke_node` covers `invoke_node:<type>`). The Settings page lists and
+  // saves tool names, so without this its Always allow would never match.
+  const separator = ruleKey.indexOf(":");
+  return separator > 0 && gate.alwaysAllow?.has(ruleKey.slice(0, separator)) === true;
 }
 
 /**

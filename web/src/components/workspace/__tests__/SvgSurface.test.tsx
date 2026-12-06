@@ -127,21 +127,25 @@ describe("SvgSurface", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("saves the edited markup back to the asset", async () => {
+  it("saves the edited markup a moment after typing stops", async () => {
     renderSurface("edit");
     const source = await screen.findByTestId("monaco");
 
     await userEvent.clear(source);
     await userEvent.paste("<svg><circle r=\"2\"/></svg>");
-    await userEvent.click(screen.getByRole("button", { name: /save/i }));
+    // No Save button: the edit saves itself.
+    expect(screen.queryByRole("button", { name: /^save$/i })).toBeNull();
 
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith({
-        id: "svg-1",
-        data: "<svg><circle r=\"2\"/></svg>",
-        content_type: "image/svg+xml"
-      })
+    await waitFor(
+      () =>
+        expect(update).toHaveBeenCalledWith({
+          id: "svg-1",
+          data: "<svg><circle r=\"2\"/></svg>",
+          content_type: "image/svg+xml"
+        }),
+      { timeout: 3000 }
     );
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it("shows the save state and history in the document bar", async () => {
@@ -156,7 +160,7 @@ describe("SvgSurface", () => {
     expect(
       screen.getByRole("button", { name: /undo/i })
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /save/i })).toBeEnabled();
+    await waitFor(() => expect(bar).toHaveTextContent("Saved"), { timeout: 3000 });
   });
 
   it("docks the assistant beside the editor in edit mode", async () => {

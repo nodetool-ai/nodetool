@@ -1,24 +1,14 @@
 /**
- * View-only zoom and paper theme controls for the document editor
+ * View-only zoom and paper theme for the document editor
  * (document editor PRD R30). Adjusts reading scale and white/gray paper
  * contrast without modifying the stored Markdown file.
  */
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
-import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
+import React, { useCallback, useEffect, useState } from "react";
+import type { TFunction } from "i18next";
 import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
 import RemoveIcon from "@mui/icons-material/Remove";
 
-import {
-  Caption,
-  EditorButton,
-  EditorMenu,
-  MenuItemPrimitive,
-  ToolbarDivider,
-  ToolbarGroup,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { MenuItemPrimitive } from "../ui_primitives";
 
 export type DocumentPaperTheme = "theme" | "white" | "gray";
 
@@ -156,110 +146,80 @@ export function useDocumentDisplayPreferences(): DocumentDisplayPreferences {
   };
 }
 
-export interface DocumentDisplayControlsProps {
+export interface DocumentDisplayMenuItemsOptions {
   zoom: number;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetZoom: () => void;
   paperTheme: DocumentPaperTheme;
   onPaperThemeChange: (paperTheme: DocumentPaperTheme) => void;
+  /** Closes the menu the items sit in. */
+  close: () => void;
+  t: TFunction;
 }
 
-export const DocumentDisplayControls = ({
+/**
+ * Zoom and paper theme as rows of the document bar's ⋮ menu. They change how
+ * the page reads, not the document, so they stay out of the bar itself.
+ * Zoom rows keep the menu open so the reader can step several times.
+ */
+export const documentDisplayMenuItems = ({
   zoom,
   onZoomIn,
   onZoomOut,
   onResetZoom,
   paperTheme,
-  onPaperThemeChange
-}: DocumentDisplayControlsProps) => {
-  const { t } = useTranslation();
-  const theme = useTheme();
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  onPaperThemeChange,
+  close,
+  t
+}: DocumentDisplayMenuItemsOptions): React.ReactNode[] => {
   const percent = Math.round(zoom * 100);
-
   const pickPaperTheme = (next: DocumentPaperTheme) => {
-    setMenuAnchor(null);
+    close();
     onPaperThemeChange(next);
   };
-
-  return (
-    <ToolbarGroup
-      role="group"
-      aria-label={t("documentEditor.display.controlsLabel", "Document display")}
-    >
-      <ToolbarIconButton
-        icon={<RemoveIcon fontSize="small" />}
-        tooltip={t("documentEditor.display.zoomOut", "Zoom out")}
-        disabled={zoom <= DOCUMENT_ZOOM_MIN}
-        onClick={onZoomOut}
-      />
-      <EditorButton
-        variant="text"
-        density="compact"
-        tooltip={t("documentEditor.display.resetZoom", "Reset zoom to 100%")}
-        aria-label={t("documentEditor.display.resetZoomAria", {
-          percent,
-          defaultValue: "Zoom {{percent}}%, reset to 100%"
-        })}
-        onClick={onResetZoom}
-        sx={{ minWidth: 48 }}
-      >
-        <Caption
-          size="small"
-          sx={{
-            fontFamily: "var(--fontFamily2)",
-            color: theme.vars.palette.text.primary
-          }}
-        >
-          {percent}%
-        </Caption>
-      </EditorButton>
-      <ToolbarIconButton
-        icon={<AddOutlinedIcon fontSize="small" />}
-        tooltip={t("documentEditor.display.zoomIn", "Zoom in")}
-        disabled={zoom >= DOCUMENT_ZOOM_MAX}
-        onClick={onZoomIn}
-      />
-      <ToolbarDivider />
-      <ToolbarIconButton
-        icon={<PaletteOutlinedIcon fontSize="small" />}
-        tooltip={t("documentEditor.display.paperTheme", "Paper theme")}
-        aria-haspopup="menu"
-        aria-expanded={menuAnchor !== null}
-        active={paperTheme !== "theme" || menuAnchor !== null}
-        onClick={(event: MouseEvent<HTMLElement>) =>
-          setMenuAnchor(event.currentTarget)
-        }
-      />
-      <EditorMenu
-        anchorEl={menuAnchor}
-        open={menuAnchor !== null}
-        onClose={() => setMenuAnchor(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
-      >
-        <MenuItemPrimitive
-          checkable="radio"
-          checked={paperTheme === "theme"}
-          label={t("documentEditor.display.themeApp", "App theme")}
-          onClick={() => pickPaperTheme("theme")}
-        />
-        <MenuItemPrimitive
-          checkable="radio"
-          checked={paperTheme === "white"}
-          label={t("documentEditor.display.themeWhite", "White paper")}
-          onClick={() => pickPaperTheme("white")}
-        />
-        <MenuItemPrimitive
-          checkable="radio"
-          checked={paperTheme === "gray"}
-          label={t("documentEditor.display.themeGray", "Gray paper")}
-          onClick={() => pickPaperTheme("gray")}
-        />
-      </EditorMenu>
-    </ToolbarGroup>
-  );
+  return [
+    <MenuItemPrimitive
+      key="zoom-in"
+      icon={<AddOutlinedIcon fontSize="small" />}
+      label={t("documentEditor.display.zoomIn", "Zoom in")}
+      disabled={zoom >= DOCUMENT_ZOOM_MAX}
+      onClick={onZoomIn}
+    />,
+    <MenuItemPrimitive
+      key="zoom-out"
+      icon={<RemoveIcon fontSize="small" />}
+      label={t("documentEditor.display.zoomOut", "Zoom out")}
+      disabled={zoom <= DOCUMENT_ZOOM_MIN}
+      onClick={onZoomOut}
+    />,
+    <MenuItemPrimitive
+      key="zoom-reset"
+      label={t("documentEditor.display.resetZoom", "Reset zoom to 100%")}
+      disabled={percent === 100}
+      dividerAfter
+      onClick={onResetZoom}
+    />,
+    <MenuItemPrimitive
+      key="paper-theme"
+      checkable="radio"
+      checked={paperTheme === "theme"}
+      label={t("documentEditor.display.themeApp", "App theme")}
+      onClick={() => pickPaperTheme("theme")}
+    />,
+    <MenuItemPrimitive
+      key="paper-white"
+      checkable="radio"
+      checked={paperTheme === "white"}
+      label={t("documentEditor.display.themeWhite", "White paper")}
+      onClick={() => pickPaperTheme("white")}
+    />,
+    <MenuItemPrimitive
+      key="paper-gray"
+      checkable="radio"
+      checked={paperTheme === "gray"}
+      label={t("documentEditor.display.themeGray", "Gray paper")}
+      onClick={() => pickPaperTheme("gray")}
+    />
+  ];
 };
-
-export default DocumentDisplayControls;

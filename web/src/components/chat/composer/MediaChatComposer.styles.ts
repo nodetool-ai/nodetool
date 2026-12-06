@@ -1,6 +1,6 @@
 import { css } from "@emotion/react";
 import type { Theme } from "@mui/material/styles";
-import { MOTION, BORDER_RADIUS, dropZoneOverStyle } from "../../ui_primitives";
+import { MOTION, BORDER_RADIUS, dropZoneOverStyle, shadowColor } from "../../ui_primitives";
 
 /**
  * Slick media-generation composer styles — a rounded glass surface with a
@@ -27,11 +27,11 @@ export const createMediaComposerStyles = (theme: Theme) =>
       background: theme.vars.palette.background.paper,
       backdropFilter: "blur(16px)",
       border: `1px solid ${theme.vars.palette.grey[600]}`,
-      boxShadow: `0 1px 2px ${theme.vars.palette.c_scrim_soft}, 0 8px 24px ${theme.vars.palette.c_scrim_soft}`,
+      boxShadow: `0 1px 2px ${shadowColor(theme, 0.3)}, 0 8px 24px ${shadowColor(theme, 0.3)}`,
       [theme.getColorSchemeSelector("dark")]: {
         background: theme.vars.palette.background.default,
         border: `1px solid ${theme.vars.palette.divider}`,
-        boxShadow: `0 10px 40px ${theme.vars.palette.c_scrim}`
+        boxShadow: `0 10px 40px ${shadowColor(theme, 0.6)}`
       },
       display: "flex",
       flexDirection: "column",
@@ -41,10 +41,10 @@ export const createMediaComposerStyles = (theme: Theme) =>
       // carries the accent color.
       "&:focus-within": {
         borderColor: theme.vars.palette.grey[500],
-        boxShadow: `0 0 0 3px ${theme.vars.palette.c_overlay_strong}, 0 8px 24px ${theme.vars.palette.c_scrim_soft}`,
+        boxShadow: `0 0 0 3px ${theme.vars.palette.c_overlay_strong}, 0 8px 24px ${shadowColor(theme, 0.3)}`,
         [theme.getColorSchemeSelector("dark")]: {
           borderColor: theme.vars.palette.grey[600],
-          boxShadow: `0 0 0 3px ${theme.vars.palette.c_overlay}, 0 10px 40px ${theme.vars.palette.c_scrim}`
+          boxShadow: `0 0 0 3px ${theme.vars.palette.c_overlay}, 0 10px 40px ${shadowColor(theme, 0.6)}`
         }
       },
       // The shared drag-over look of every drop target (DropZone).
