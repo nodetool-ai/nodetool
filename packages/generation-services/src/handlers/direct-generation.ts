@@ -1002,10 +1002,13 @@ export class DirectGenerationService {
         selected: false
       });
     // With no project named, the take lands in the timeline's project folder.
+    // The same holds for a take that targets a draft clip (timeline_context):
+    // the daemon store has no folder to write to without the project.
+    const timelineId = clipEdit?.sequenceId ?? req.timelineContext?.sequenceId;
     const projectId =
       req.projectId ??
-      (clipEdit
-        ? ((await store.loadTimelineDocument?.({ userId, id: clipEdit.sequenceId }))?.projectId ?? null)
+      (timelineId
+        ? ((await store.loadTimelineDocument?.({ userId, id: timelineId }))?.projectId ?? null)
         : null);
     const createRun = this.host.createRun ?? createGenerationRun;
     const { generate, seamAssetId, storeAsset, discardAsset } = createRun({
