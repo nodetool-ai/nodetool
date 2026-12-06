@@ -992,6 +992,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
         {"resolving", m_generator->property("resolving").toBool()},
         {"ready", m_generator->property("ready").toBool()},
         {"error", m_generator->property("error").toString()},
+        {"requestId", m_generator->property("requestId").toString()},
         {"candidates", QJsonArray::fromVariantList(
                            m_generator->property("candidates").toList())}};
   };

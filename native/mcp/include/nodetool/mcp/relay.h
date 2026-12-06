@@ -1,0 +1,62 @@
+#pragma once
+
+#include "nodetool/mcp/commands.h"
+#include "nodetool/mcp/local.h"
+#include "nodetool/mcp/server.h"
+
+#include <filesystem>
+#include <string>
+
+// The stdio side of an app's MCP server, run by the nodetool-mcp-relay
+// helper. An MCP client starts the relay as a stdio server. The relay answers
+// initialize, ping, tools/list and the resources itself from a local
+// provider. It passes each tools/call to one running app process, chosen from
+// the app records by the call's optional `project` argument or the focus,
+// over that process's endpoint. While no app runs, the local provider answers
+// the call. Qt-free.
+namespace nodetool::mcp {
+
+// The relay's own answers: the tools cache an app wrote, else execute_code
+// alone, and for each call an error result that says what to open. Relay
+// thread only.
+class CachedTools : public ToolProvider {
+public:
+    // `unavailable`: when not empty, the text of each call's error, such as
+    // a folder the relay cannot read.
+    CachedTools(std::filesystem::path dir, std::string app, CodeSurface surface, std::string unavailable = {});
+    void listTools(ToolsDone done) override;
+    void callTool(const std::string& name, Json arguments, CallDone done) override;
+    Json resources() const override;
+    Json readResource(const std::string& uri) const override;
+
+private:
+    std::filesystem::path m_dir;
+    std::string m_app;
+    CodeSurface m_surface;
+    std::string m_unavailable;
+};
+
+// Immutable after runRelay starts.
+struct RelayOptions {
+    // The private folder of the app records. Empty: no app can be found.
+    std::filesystem::path dir;
+    // The app records' name, such as "timeline", and its title for messages.
+    std::string app;
+    std::string appTitle;
+    ServerInfo info;
+    // Lists the tools and the resources, and answers a call while no app
+    // runs. Borrowed: it outlives runRelay. Never null.
+    ToolProvider* local = nullptr;
+    // C runtime file descriptors of the client's messages and of the answers.
+    int input = 0;
+    int output = 1;
+};
+
+// Runs until the input ends, then returns 0. Returns 1 when the answers
+// cannot be written or the wait fails.
+//
+// Runs on the calling thread, with one more thread that reads the input and
+// hands each line over through a queue and a wake pipe.
+int runRelay(const RelayOptions& options);
+
+}  // namespace nodetool::mcp

@@ -86,8 +86,13 @@ Controls.Control {
     property QtObject cloudSaver: typeof nativeCloudSaver !== "undefined" ? nativeCloudSaver : null
     property var chatSession: typeof nativeChatSession !== "undefined" ? nativeChatSession : null
     property var chatHost: typeof nativeChatHost !== "undefined" ? nativeChatHost : null
-    readonly property bool chatInitiallyOpen: typeof nativeChatInitiallyOpen !== "undefined" && nativeChatInitiallyOpen
-    readonly property bool chatOpen: chatSession !== null && dockCanvas.visiblePanels.indexOf("assistant") >= 0
+    // main sets nativeChatAvailable to false while agents edit through the
+    // app's MCP server: the Assistant panel then stays out of the layout.
+    readonly property bool chatAvailable: typeof nativeChatAvailable === "undefined" || nativeChatAvailable
+    readonly property bool chatInitiallyOpen: chatAvailable && typeof nativeChatInitiallyOpen !== "undefined" && nativeChatInitiallyOpen
+    readonly property bool chatOpen: chatAvailable && chatSession !== null && dockCanvas.visiblePanels.indexOf("assistant") >= 0
+    // The app's MCP server (TimelineMcpHost), or null. Its notice shows while an agent call runs.
+    property QtObject mcpHost: typeof nativeMcpHost !== "undefined" ? nativeMcpHost : null
     readonly property alias dockStore: layoutStore
     readonly property alias dockCanvas: dockCanvas
     // The folder of the open server timeline's project and the timeline's
@@ -119,6 +124,7 @@ Controls.Control {
                         {id: "tracks", title: "Timeline", icon: dockPanelIcons.tracks, defaultRegion: "bottom"}]
         for (const slot of ["left", "right", "bottom"]) {
             for (const panel of PanelRegistry.forSlot(slot)) {
+                if (panel.id === "assistant" && !root.chatAvailable) continue
                 panels.push({id: panel.id, title: panel.title || panel.id, icon: dockPanelIcons[panel.id] || "",
                     defaultRegion: panel.id === "source" ? "viewport" : slot})
             }
@@ -322,6 +328,18 @@ Controls.Control {
             message: root.clock.audioOverloadNotice
             actionText: qsTr("Dismiss")
             onActionTriggered: root.clock.clearAudioOverloadNotice()
+        }
+        Ui.Banner {
+            objectName: "agentEditingBanner"
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            Layout.bottomMargin: visible ? Ui.Metrics.xs : 0
+            visible: !!root.mcpHost && root.mcpHost.callRunning
+            status: Ui.Status.Info
+            message: qsTr("An agent is editing")
+            actionText: qsTr("Stop")
+            onActionTriggered: root.mcpHost.stop()
         }
         DockCanvas {
             id: dockCanvas

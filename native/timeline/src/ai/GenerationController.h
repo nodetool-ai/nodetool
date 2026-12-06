@@ -36,6 +36,8 @@ class GenerationController : public nt::assets::TimelineMediaConsumer {
     Q_PROPERTY(QString workflowCostLabel READ workflowCostLabel NOTIFY workflowInputsChanged)
     Q_PROPERTY(QString workflowCostDetail READ workflowCostDetail NOTIFY workflowInputsChanged)
     Q_PROPERTY(QVariantList candidates READ candidates NOTIFY candidatesChanged)
+    // The RPC request id of the current or last job, which names its generation record.
+    Q_PROPERTY(QString requestId READ requestId NOTIFY changed)
     Q_PROPERTY(TimelineModel* previewTimeline READ previewTimeline CONSTANT)
     Q_PROPERTY(PlaybackClock* previewClock READ previewClock CONSTANT)
     Q_PROPERTY(QString previewAudioMode READ previewAudioMode WRITE setPreviewAudioMode)
@@ -55,6 +57,7 @@ public:
     QString error() const { return m_error; }
     QString state() const { return m_state; }
     QVariantList candidates() const;
+    QString requestId() const { return m_job.value("requestId").toString(); }
     QVariantList workflowInputs() const;
     QString workflowInputClipId() const { return m_workflowInputClipId; }
     bool workflowInputsLoading() const { return m_workflowInputsLoading; }

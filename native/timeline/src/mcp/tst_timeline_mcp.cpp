@@ -1,0 +1,327 @@
+// The timeline's MCP server end to end: an MCP client speaks to the built
+// nodetool-mcp-relay over its stdio, the relay reaches TimelineMcpHost in this
+// process over its endpoint, and the host runs the guest's commands on a real
+// TimelineChatHost. The test thread is the UI thread: each wait runs its
+// event loop, so the host answers meanwhile.
+#include "mcp/TimelineMcpHost.h"
+
+#include "aiassist/AgentBridge.h"
+#include "aiassist/AssistantCommands.h"
+#include "chat/TimelineChatHost.h"
+#include "model/TimelineModel.h"
+#include "playback/PlaybackClock.h"
+
+#include "nodetool/mcp/local.h"
+
+#include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QUndoCommand>
+#include <QUndoStack>
+#include <QUuid>
+#include <QtTest>
+
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace {
+
+const QString kBusy = QStringLiteral("Another agent call is running in NodeTool Timeline; retry in a few seconds.");
+
+// An MCP client over the relay's stdio. Test thread only.
+class RelayClient {
+public:
+    explicit RelayClient(const QString& app) {
+        m_process.setProgram(QStringLiteral(NT_MCP_RELAY));
+        m_process.setArguments({QStringLiteral("--app"), app, QStringLiteral("--title"), QStringLiteral("NodeTool Timeline")});
+        m_process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        m_process.start();
+    }
+    ~RelayClient() {
+        m_process.closeWriteChannel();
+        if (!m_process.waitForFinished(5000)) {
+            m_process.kill();
+            m_process.waitForFinished(2000);
+        }
+    }
+    RelayClient(const RelayClient&) = delete;
+    RelayClient& operator=(const RelayClient&) = delete;
+    RelayClient(RelayClient&&) = delete;
+    RelayClient& operator=(RelayClient&&) = delete;
+
+    bool start() {
+        if (!m_process.waitForStarted(5000)) return false;
+        const QJsonObject init = call(1000, QStringLiteral("initialize"), {{"protocolVersion", "2025-06-18"}});
+        m_process.write(R"({"jsonrpc":"2.0","method":"notifications/initialized"})" "\n");
+        return init.contains(QStringLiteral("result"));
+    }
+    void send(int id, const QString& method, const QJsonObject& params = {}) {
+        const QJsonObject message{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}};
+        m_process.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+    }
+    void sendCode(int id, const QString& code) {
+        send(id, QStringLiteral("tools/call"), {{"name", "execute_code"}, {"arguments", QJsonObject{{"code", code}}}});
+    }
+    // The answer to `id`, or an empty object after the timeout.
+    QJsonObject await(int id, int timeoutMs = 20000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < timeoutMs) {
+            if (auto found = take(id)) return *found;
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            m_process.waitForReadyRead(5);
+        }
+        return {};
+    }
+    QJsonObject call(int id, const QString& method, const QJsonObject& params = {}) {
+        send(id, method, params);
+        return await(id);
+    }
+    QJsonObject code(int id, const QString& text) {
+        sendCode(id, text);
+        return await(id);
+    }
+
+private:
+    std::optional<QJsonObject> take(int id) {
+        m_buffer += m_process.readAllStandardOutput();
+        for (qsizetype end = m_buffer.indexOf('\n'); end >= 0; end = m_buffer.indexOf('\n')) {
+            const auto document = QJsonDocument::fromJson(m_buffer.left(end));
+            m_buffer.remove(0, end + 1);
+            if (document.isObject() && document.object().contains(QStringLiteral("id"))) m_answers.append(document.object());
+        }
+        for (qsizetype i = 0; i < m_answers.size(); ++i) {
+            if (m_answers[i].value(QStringLiteral("id")).toInt() == id) return m_answers.takeAt(i);
+        }
+        return std::nullopt;
+    }
+
+    QProcess m_process;
+    QByteArray m_buffer;
+    QList<QJsonObject> m_answers;
+};
+
+QJsonArray content(const QJsonObject& answer) { return answer.value("result").toObject().value("content").toArray(); }
+QString text(const QJsonObject& answer) { return content(answer).at(0).toObject().value("text").toString(); }
+bool isError(const QJsonObject& answer) { return answer.value("result").toObject().value("isError").toBool(); }
+// The last block of every execute_code result: {target, edits}.
+QJsonObject targetBlock(const QJsonObject& answer) {
+    const auto blocks = content(answer);
+    return QJsonDocument::fromJson(blocks.at(blocks.size() - 1).toObject().value("text").toString().toUtf8()).object();
+}
+
+// One timeline window: its model, its chat host and the MCP host. The
+// dispatch runs the chat host's tools, and holds the reply of capture_frame
+// as a command that answers later. Test thread only.
+class Window {
+public:
+    explicit Window(const QString& app) : chatHost(model, clock) {
+        model.setTimeline(nt::Timeline{});
+        nodetool::mcp::CodeLimits limits;
+        limits.deadline = 3s;
+        limits.stopGrace = 300ms;
+        host = std::make_unique<nt::mcp::TimelineMcpHost>(
+            app, model,
+            [this](const QString& tool, const QVariantMap& args, std::function<void(QVariantMap)> reply) {
+                if (tool == QStringLiteral("ui_timeline_capture_frame")) {
+                    held.push_back(std::move(reply));
+                    return;
+                }
+                reply(chatHost.execute(tool, args));
+            },
+            [] { return nt::mcp::TimelineMcpHost::ProjectInfo{QStringLiteral("p-test"), QStringLiteral("Test Project")}; },
+            nt::mcp::TimelineMcpStore::Services{}, limits);
+    }
+    QString timelineId() const { return chatHost.context().value(QStringLiteral("timeline_id")).toString(); }
+
+    TimelineModel model;
+    PlaybackClock clock;
+    nt::chat::TimelineChatHost chatHost;
+    std::vector<std::function<void(QVariantMap)>> held;
+    // Declared last: destroyed first, while the model it borrows lives.
+    std::unique_ptr<nt::mcp::TimelineMcpHost> host;
+};
+
+}  // namespace
+
+class TestTimelineMcp : public QObject {
+    Q_OBJECT
+    QString m_app;
+
+private slots:
+    void initTestCase() {
+        m_app = QStringLiteral("tst-timeline-mcp-") + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        QVERIFY2(QFileInfo(QStringLiteral(NT_MCP_RELAY)).isExecutable(), NT_MCP_RELAY);
+    }
+    void cleanupTestCase() {
+        if (auto folder = nodetool::mcp::privateFolder(false)) {
+            std::error_code error;
+            std::filesystem::remove(folder.value() / (m_app.toStdString() + ".tools.json"), error);
+        }
+    }
+
+    void catalogHasNoPaidCommand() {
+        // The lists the catalog starts from hold the paid commands.
+        QStringList offered;
+        for (const auto& tool : nt::aiassist::assistantTools()) offered.append(tool.toObject().value("name").toString());
+        for (const auto& tool : nt::aiassist::AssistantCommands::tools()) offered.append(tool.toMap().value("name").toString());
+        QVERIFY(offered.contains("ui_timeline_generate_clip"));
+        QVERIFY(offered.contains("ui_timeline_music_generate"));
+        const auto catalog = nt::mcp::TimelineMcpHost::buildCatalog();
+        for (const auto& command : catalog.commands()) {
+            QVERIFY2(!nt::mcp::TimelineMcpHost::paidTools().contains(QString::fromStdString(command.tool)), command.tool.c_str());
+            QVERIFY2(!command.hints.openWorld, command.tool.c_str());
+            QVERIFY2(command.object != "timeline" || command.classified, command.tool.c_str());
+        }
+        QVERIFY(!catalog.anyOpenWorld());
+        const auto* state = catalog.find("timeline", "get_state");
+        QVERIFY(state != nullptr && state->hints.readOnly);
+        QVERIFY(!state->parameters.at("properties").contains("timeline_id"));
+        const auto* marker = catalog.find("timeline", "add_marker");
+        QVERIFY(marker != nullptr && !marker->hints.readOnly);
+        QVERIFY(catalog.find("timeline", "run_command") != nullptr);
+    }
+
+    void relayListsTheToolsAndTheRecordNamesTheTimeline() {
+        Window window(m_app);
+        QVERIFY(window.host->listening());
+        const auto folder = nodetool::mcp::privateFolder(false);
+        QVERIFY(static_cast<bool>(folder));
+        const auto apps = nodetool::mcp::listApps(folder.value(), m_app.toStdString());
+        QCOMPARE(apps.size(), std::size_t{1});
+        QCOMPARE(QString::fromStdString(apps.front().info.at("timeline_ids").at(0).get<std::string>()), window.timelineId());
+        QCOMPARE(QString::fromStdString(apps.front().info.at("project_name").get<std::string>()), QStringLiteral("Test Project"));
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        const auto tools = client.call(2, "tools/list").value("result").toObject().value("tools").toArray();
+        QVERIFY(!tools.isEmpty());
+        const auto code = tools.at(0).toObject();
+        QCOMPARE(code.value("name").toString(), QStringLiteral("execute_code"));
+        QCOMPARE(code.value("annotations").toObject().value("openWorldHint").toBool(true), false);
+    }
+
+    void oneUndoRevertsTheWholeScript() {
+        Window window(m_app);
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        auto* stack = window.model.undoStack();
+        const int before = stack->count();
+        const auto answer = client.code(2, "const state = await timeline.get_state();\n"
+                                           "await timeline.add_marker({ timeMs: 100, label: 'a' });\n"
+                                           "await timeline.add_marker({ timeMs: 200, label: 'b' });\n"
+                                           "return { before: (state.markers || []).length, id: state.timeline_id };");
+        QVERIFY2(!answer.isEmpty() && !isError(answer), qPrintable(QJsonDocument(answer).toJson()));
+        const auto returned = QJsonDocument::fromJson(text(answer).toUtf8()).object();
+        QCOMPARE(returned.value("before").toInt(-1), 0);
+        QCOMPARE(returned.value("id").toString(), window.timelineId());
+        QCOMPARE(targetBlock(answer).value("edits").toInt(), 2);
+        QCOMPARE(targetBlock(answer).value("target").toObject().value("timeline_id").toString(), window.timelineId());
+        QCOMPARE(window.model.markers().size(), 2);
+        QVERIFY(!window.host->callRunning());
+        // One plain entry, not a macro.
+        QCOMPARE(stack->count(), before + 1);
+        QCOMPARE(stack->command(stack->index() - 1)->childCount(), 0);
+        stack->undo();
+        QCOMPARE(window.model.markers().size(), 0);
+        stack->redo();
+        QCOMPARE(window.model.markers().size(), 2);
+        // A call that edits nothing leaves no undo entry.
+        const auto read = client.code(3, "return (await timeline.get_state()).markers.length;");
+        QCOMPARE(text(read), QStringLiteral("2"));
+        QCOMPARE(stack->count(), before + 1);
+        // Undo inside the script would undo the script itself.
+        const auto undo = client.code(4, "return await timeline.run_command({ command: 'undo' });");
+        QVERIFY(isError(undo));
+        QVERIFY2(text(undo).contains("one undo step"), qPrintable(text(undo)));
+    }
+
+    void theDeadlineStopsTheCodeAndClosesTheMacro() {
+        Window window(m_app);
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        auto* stack = window.model.undoStack();
+        const auto answer = client.code(2, "await timeline.add_marker({ timeMs: 9 });\nwhile (true) {}");
+        QVERIFY(isError(answer));
+        QVERIFY2(text(answer).contains("ran past the limit") && text(answer).contains("1 edit landed"), qPrintable(text(answer)));
+        QVERIFY(!window.host->callRunning());
+        QCOMPARE(window.model.markers().size(), 1);
+        QVERIFY(stack->canUndo());
+        stack->undo();
+        QCOMPARE(window.model.markers().size(), 0);
+        // The runner takes the next call.
+        QCOMPARE(text(client.code(3, "return 'next';")), QStringLiteral("\"next\""));
+    }
+
+    void aThrownErrorIsAnErrorResult() {
+        Window window(m_app);
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        const auto answer = client.code(2, "throw new Error('the guest gave up');");
+        QVERIFY(isError(answer));
+        QVERIFY2(text(answer).contains("the guest gave up"), qPrintable(text(answer)));
+        QVERIFY(!window.host->callRunning());
+    }
+
+    void stopEndsTheWaitOnADeferredCommand() {
+        Window window(m_app);
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        auto* stack = window.model.undoStack();
+        client.sendCode(2, "await timeline.add_marker({ timeMs: 7 });\nawait timeline.capture_frame({ atMs: 0 });\nreturn 'never';");
+        QTRY_VERIFY_WITH_TIMEOUT(!window.held.empty(), 20000);
+        QVERIFY(window.host->callRunning());
+        QCOMPARE(window.model.markers().size(), 1);
+        // User undo is blocked while the call runs.
+        QVERIFY(!stack->canUndo());
+        stack->undo();
+        QCOMPARE(window.model.markers().size(), 1);
+        window.host->stop();
+        const auto answer = client.await(2);
+        QVERIFY(isError(answer));
+        QVERIFY2(text(answer).contains("The user pressed Stop in NodeTool Timeline") && text(answer).contains("1 edit landed"),
+                 qPrintable(text(answer)));
+        QVERIFY(!window.host->callRunning());
+        stack->undo();
+        QCOMPARE(window.model.markers().size(), 0);
+        // A reply after the stop changes nothing.
+        window.held.front()({{"ok", true}});
+        QCOMPARE(text(client.code(3, "return 1;")), QStringLiteral("1"));
+    }
+
+    void aSecondCallIsBusy() {
+        Window window(m_app);
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        client.sendCode(2, "await timeline.capture_frame({ atMs: 0 });\nreturn 'first';");
+        QTRY_VERIFY_WITH_TIMEOUT(!window.held.empty(), 20000);
+        const auto second = client.code(3, "return 'second';");
+        QVERIFY(isError(second));
+        QCOMPARE(text(second), kBusy);
+        window.held.front()({{"ok", true}, {"frames", QVariantList{}}});
+        const auto first = client.await(2);
+        QVERIFY(!isError(first));
+        QCOMPARE(text(first), QStringLiteral("\"first\""));
+    }
+
+    void aTimelineThatIsNotOpenIsRefused() {
+        Window window(m_app);
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        const auto answer = client.call(
+            2, "tools/call", {{"name", "execute_code"}, {"arguments", QJsonObject{{"code", "return 1;"}, {"timeline_id", "0123456789ab"}}}});
+        QVERIFY(isError(answer));
+        QVERIFY2(text(answer).contains("is not open"), qPrintable(text(answer)));
+        QVERIFY(!window.host->callRunning());
+    }
+};
+
+QTEST_MAIN(TestTimelineMcp)
+#include "tst_timeline_mcp.moc"

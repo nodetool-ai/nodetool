@@ -66,6 +66,9 @@
 #include "aiassist/AssistantSession.h"
 #include "local/LocalChat.h"
 #include "chat/TimelineChatHost.h"
+#include "mcp/TimelineMcpHost.h"
+#include "mcp/TimelineMcpRoutes.h"
+#include "server/projectfolder/ProjectFolderState.h"
 #include "account/CloudTimelineSaver.h"
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/qt/AccountServers.h"
@@ -98,6 +101,7 @@ extern "C" {
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlDebuggingEnabler>
 #include <QQmlContext>
@@ -1397,6 +1401,12 @@ int main(int argc, char** argv) {
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatHost"), &chatHost);
     view.rootContext()->setContextProperty(QStringLiteral("nativeAssistantTools"), &assistantTools);
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatInitiallyOpen"), parser.isSet(chatOpt));
+    // Agents edit through the app's MCP server, so the Assistant panel stays
+    // hidden unless --chat asks for it. The chat objects above stay.
+    view.rootContext()->setContextProperty(QStringLiteral("nativeChatAvailable"), parser.isSet(chatOpt));
+    // Set below once the editor exists. Declared now, so setting it later
+    // updates only the bindings that read it.
+    view.rootContext()->setContextProperty(QStringLiteral("nativeMcpHost"), QVariant::fromValue<QObject*>(nullptr));
     view.rootContext()->setContextProperty(QStringLiteral("nativeSession"), &session);
     view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
     QObject::connect(&session, &nt::server::TimelineSession::autosaveChanged, &view, [&view, &session] {
@@ -1418,6 +1428,33 @@ int main(int argc, char** argv) {
         return 1;
     }
     assistantCommands.setEditor(view.rootObject());
+    // The MCP server: agents run the editor's commands through
+    // nodetool-mcp-relay. Declared after the chat objects it routes to, so it
+    // is destroyed first. Measured and teardown runs serve no agent.
+    nt::mcp::TimelineMcpRoutes mcpRoutes(assistantCommands, chatHost, assistantTools, clock);
+    std::unique_ptr<nt::mcp::TimelineMcpHost> mcpHost;
+    if (!bench && !parser.isSet(teardownOpt)) {
+        const QPointer folder = view.rootObject()->property("projectFolder").value<ProjectFolderState*>();
+        const auto projectInfo = [&model, folder] {
+            nt::mcp::TimelineMcpHost::ProjectInfo info{model.projectId(), {}};
+            if (folder && !folder->projectId().isEmpty()) {
+                info = {folder->projectId(), folder->projectName()};
+            }
+            return info;
+        };
+        nt::mcp::TimelineMcpStore::Services mcpServices{
+            .host = [] { return nt::server::activeTimelineHost(); },
+            .captureFrame = [&mcpRoutes](double atMs, std::function<void(nodetool::mcp::Json)> done) {
+                mcpRoutes.captureFrame(atMs, std::move(done));
+            },
+        };
+        mcpHost = std::make_unique<nt::mcp::TimelineMcpHost>(QStringLiteral("timeline"), model, mcpRoutes.dispatch(), projectInfo,
+                                                             std::move(mcpServices));
+        if (folder) {
+            QObject::connect(folder.get(), &ProjectFolderState::changed, mcpHost.get(), &nt::mcp::TimelineMcpHost::refreshPresence);
+        }
+        view.rootContext()->setContextProperty(QStringLiteral("nativeMcpHost"), mcpHost.get());
+    }
     view.resize(winW, winH);
     if (background) {
         view.setFlags(view.flags() | Qt::WindowDoesNotAcceptFocus);
