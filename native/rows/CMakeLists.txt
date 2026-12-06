@@ -23,27 +23,31 @@ if(NOT TARGET nodetool_protocol_rows)
 endif()
 find_package(Threads REQUIRED)
 
-# Core abstract Rows interface, domain types, and typed row decoders. Qt-free, QuickJS-free, network-free.
-add_library(nodetool_rows STATIC
-    src/rows.cpp
-    src/typed.cpp)
-target_include_directories(nodetool_rows PUBLIC include)
-target_compile_features(nodetool_rows PUBLIC cxx_std_20)
-target_link_libraries(nodetool_rows PUBLIC nodetool_core nodetool_protocol_rows nodetool_protocol_workflows)
-if(NOT MSVC)
-    target_compile_options(nodetool_rows PRIVATE -Wall -Wextra)
-endif()
+# A project that already added rows with one backend may add it again for
+# the other one: the shared targets are created once.
+if(NOT TARGET nodetool_rows)
+    # Core abstract Rows interface, domain types, and typed row decoders. Qt-free, QuickJS-free, network-free.
+    add_library(nodetool_rows STATIC
+        src/rows.cpp
+        src/typed.cpp)
+    target_include_directories(nodetool_rows PUBLIC include)
+    target_compile_features(nodetool_rows PUBLIC cxx_std_20)
+    target_link_libraries(nodetool_rows PUBLIC nodetool_core nodetool_protocol_rows nodetool_protocol_workflows)
+    if(NOT MSVC)
+        target_compile_options(nodetool_rows PRIVATE -Wall -Wextra)
+    endif()
 
-# Fake scripted implementation. Qt-free, QuickJS-free, JSON-free.
-add_library(nodetool_rows_fake STATIC src/fake.cpp)
-target_include_directories(nodetool_rows_fake PUBLIC include)
-target_link_libraries(nodetool_rows_fake PUBLIC nodetool_rows)
-if(NOT MSVC)
-    target_compile_options(nodetool_rows_fake PRIVATE -Wall -Wextra)
+    # Fake scripted implementation. Qt-free, QuickJS-free, JSON-free.
+    add_library(nodetool_rows_fake STATIC src/fake.cpp)
+    target_include_directories(nodetool_rows_fake PUBLIC include)
+    target_link_libraries(nodetool_rows_fake PUBLIC nodetool_rows)
+    if(NOT MSVC)
+        target_compile_options(nodetool_rows_fake PRIVATE -Wall -Wextra)
+    endif()
 endif()
 
 # Local QuickJS guest implementation via nodetool_datastore. Qt-free.
-if(NODETOOL_ROWS_BUILD_LOCAL)
+if(NODETOOL_ROWS_BUILD_LOCAL AND NOT TARGET nodetool_rows_local)
     if(NOT TARGET nodetool_datastore)
         set(_rows_saved_build_testing "${BUILD_TESTING}")
         set(BUILD_TESTING OFF)
@@ -90,7 +94,7 @@ if(NODETOOL_ROWS_BUILD_LOCAL)
 endif()
 
 # Server tRPC implementation backed by nodetool_server_session and nlohmann::json. Qt-free.
-if(NODETOOL_ROWS_BUILD_SERVER)
+if(NODETOOL_ROWS_BUILD_SERVER AND NOT TARGET nodetool_rows_server)
     if(NOT TARGET nodetool_server_session)
         set(_rows_saved_build_testing "${BUILD_TESTING}")
         set(BUILD_TESTING OFF)
