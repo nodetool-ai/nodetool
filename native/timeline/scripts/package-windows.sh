@@ -4,12 +4,16 @@ set -euo pipefail
 out=native/timeline/build-ci/package-windows
 rm -rf "$out" && mkdir -p "$out"
 cp native/timeline/build-ci/nodetool-timeline.exe "$out/"
-# The daemon that owns the local database, and its service modules
-# (docs/plans/native-apps/daemon.md 6.2). The client looks beside the app, and
-# the daemon reads its modules from the `modules` folder beside itself.
+# The daemon that owns the local database
+# (docs/plans/native-apps/daemon.md 6.2), which the client looks for beside
+# the app, and the service modules documents.bin and reads.bin of the
+# in-process store, which the app reads from `modules` while NODETOOL_DAEMON
+# is not set. The daemon reads neither module.
 build=native/timeline/build-ci
-[[ -f "$build/nodetool-daemon.exe" && -s "$build/modules/documents.bin" ]] ||
-    { echo "error: the build has no nodetool-daemon.exe with its modules in $build" >&2; exit 1; }
+[[ -f "$build/nodetool-daemon.exe" ]] ||
+    { echo "error: the build has no nodetool-daemon.exe in $build" >&2; exit 1; }
+[[ -s "$build/modules/documents.bin" && -s "$build/modules/reads.bin" ]] ||
+    { echo "error: the build has no service modules of the in-process store in $build/modules" >&2; exit 1; }
 # nodetool-migrate.exe runs the database migrations for the daemon (section
 # 8). It sits beside the daemon and reads migrate.bin from `modules`.
 [[ -f "$build/nodetool-migrate.exe" && -s "$build/modules/migrate.bin" ]] ||

@@ -190,7 +190,6 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         qunsetenv("NODETOOL_DAEMON_PATH");
-        qunsetenv("NODETOOL_MODULE_DIR");
         qputenv("NODETOOL_DAEMON", "1");
         const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); });
         const std::filesystem::path dataDir = std::filesystem::canonical(toFsPath(dir.path()));

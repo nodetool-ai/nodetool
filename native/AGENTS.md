@@ -57,13 +57,21 @@ buffered HTTP `Transport`, and WebSocket `ChangeFeed` over `nodetool_net`).
 `native/daemon/` holds the document daemon of the
 [daemon plan](../docs/plans/native-apps/daemon.md): the Qt-free
 `nodetool_daemon_client` library, the `nodetool-daemon` executable that owns
-`writer.lock` and the service modules, and the `tst_daemon_*` suites.
+`writer.lock` and serves every method from a C++ store, and the
+`tst_daemon_*` suites. The daemon links no QuickJS, no `nodetool_datastore`
+and no `nodetool_graph_runner`, and loads no service module: do not add one of
+them to `nodetool_daemon_server`. From the graph runner it takes
+`gr_sqlite` and the libvips adapter `gr_host_image` alone, through
+`graph-runner/cmake/base-libs.cmake`, so a build of `native/daemon`
+configures no kernel, GPU, media, ICU or Wasmtime dependency.
 `AppHost::openLocal` and the document editor host use it when
 `LocalOwner` resolves to `Daemon`, which `NODETOOL_DAEMON=1` selects. A host
 app ships the daemon beside its executable with
 `nodetool_app_host_ship_daemon(<target>)`, and a macOS bundle carries it in
-`Contents/Helpers/` with the modules in `Contents/Resources/modules`. The
-Windows package carries `nodetool-daemon.exe` and `modules` beside the app.
+`Contents/Helpers/`. The Windows package carries `nodetool-daemon.exe` beside
+the app. The `modules` folder of a package (`Contents/Resources/modules` on
+macOS) holds `migrate.bin`, and `documents.bin` and `reads.bin` for the
+in-process store, which an app uses while `NODETOOL_DAEMON` is not set.
 Database migrations stay TypeScript and never run in the daemon process: the
 daemon keeps `writer.lock` and starts `nodetool-migrate`
 (`native/datastore/migrate/`) as its child with
@@ -71,7 +79,10 @@ daemon keeps `writer.lock` and starts `nodetool-migrate`
 again. A failed, hung or killed helper is `migration_failed`, with no other
 path. The helper ships beside the daemon, and `migrate.bin` ships in the
 modules folder. `nodetool_writer_lock` is `WriterLock` alone, for a program
-that must not link the graph runner.
+that must not link the graph runner, such as the daemon.
+`nodetool::FolderRoots` (`core/include/nodetool/core/folder_roots.h`) is the
+replaceable folder set of the daemon's file writes. The graph runner names it
+`gr::FolderRoots`.
 The transport and the detached start have one interface with a file for each
 platform (`transport_posix.cpp` and `transport_win.cpp`, `launch_*.cpp`,
 `server/start_*.cpp`). Shared code calls `transport::pollStreams`, `sendSome`

@@ -115,11 +115,13 @@ signature=$(echo "$sig" | awk -F= '/^Signature=/{print $2}')
 team=$(echo "$sig" | awk -F= '/^TeamIdentifier=/{print $2}')
 [[ "$signature" == "adhoc" && ( -z "$team" || "$team" == "not set" ) ]] || fail+=("the bundle is identity-signed")
 codesign --verify --deep --strict "$app" 2> /dev/null || fail+=("the ad-hoc signature does not verify")
-# The daemon and its service modules (daemon.md 6.2). --deep does not reach
-# Contents/Helpers on every macOS version, so the daemon is verified by path.
+# The daemon (daemon.md 6.2). --deep does not reach Contents/Helpers on every
+# macOS version, so the daemon is verified by path.
 daemon="$app/Contents/Helpers/nodetool-daemon"
 [[ -x "$daemon" ]] || fail+=("Contents/Helpers/nodetool-daemon is missing")
 codesign --verify --strict "$daemon" 2> /dev/null || fail+=("the signature of the daemon does not verify")
+# The service modules of the in-process store, which the app uses while
+# NODETOOL_DAEMON is not set. The daemon reads neither.
 for module in documents reads; do
     [[ -s "$app/Contents/Resources/modules/$module.bin" && -s "$app/Contents/Resources/modules/$module.manifest.json" ]] ||
         fail+=("Contents/Resources/modules has no $module module")

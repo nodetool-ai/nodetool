@@ -20,8 +20,8 @@
 #include "nodetool/daemon/wire/errors.h"
 #include "nodetool/daemon/wire/frame.h"
 
-#include <nodetool/datastore/datastore.h>
-#include <nodetool/module_runtime.h>
+#include <nodetool/core/folder_roots.h>
+#include <nodetool/datastore/writer_lock.h>
 
 #include <sqlite3.h>
 
@@ -58,10 +58,10 @@ using wire::WireError;
 
 class Daemon;
 
-// The handoff from the lane workers to the IO thread (11.1): a mutex-guarded
+// The handoff from the store workers to the IO thread (11.1): a mutex-guarded
 // queue plus a wake-up. A reply names a connection by id, never by pointer.
 // Thread-safe: `mutex` guards `items`. Shared by the IO thread and the
-// completions of lane operations, which can outlive the loop.
+// completions of store operations, which can outlive the loop.
 struct Mailbox {
     std::mutex mutex;
     std::vector<std::function<void(Daemon&)>> items;  // guarded by mutex
@@ -81,7 +81,7 @@ struct Mailbox {
     }
 };
 
-// WriteJob::procedure of a job the C++ store runs. No lane procedure has this name.
+// WriteJob::procedure of a job the C++ gap store runs. No read procedure has this name.
 constexpr std::string_view kGapProcedure = "\x01gap";
 // WriteJob::procedure of a documents.save the C++ save store runs (Q25).
 constexpr std::string_view kSaveProcedure = "\x01save";
@@ -172,14 +172,12 @@ struct Parts {
     transport::Endpoint endpoint;
     std::string instanceId;
     std::string schemaVersion;
-    // Shared with the lanes, which borrow it until their workers have ended (6.2).
-    std::shared_ptr<datastore::WriterLock> lock;
-    // Shared with LocalDocuments-style closures of the datastore.
-    std::shared_ptr<datastore::Datastore> store;
-    // Shared with the write lane's worker and the C++ save and text version stores,
-    // which read it at every file operation (D13).
-    std::shared_ptr<gr::FolderRoots> roots;
-    // Shared with the completions of lane operations.
+    // Owned by the daemon, which releases it in the last step of the exit (6.3).
+    std::unique_ptr<datastore::WriterLock> lock;
+    // Shared with the C++ save and text version stores, which read it at every
+    // file operation on their worker threads (D13).
+    std::shared_ptr<FolderRoots> roots;
+    // Shared with the completions of store operations.
     std::shared_ptr<Mailbox> mailbox;
     transport::Fd listener;
     // The C++ store of secrets.v1 (11.1). The daemon's SecretsService owns it.
@@ -213,12 +211,12 @@ struct Outbound {
 };
 
 // The daemon's IO thread state (11.1). IO thread only: every member is touched
-// by the thread that runs run(). Lane workers reach it only through Mailbox.
+// by the thread that runs run(). Store workers reach it only through Mailbox.
 class Daemon {
 public:
     Daemon(Parts parts, Log& log)
         : m_options(std::move(parts.options)), m_endpoint(std::move(parts.endpoint)), m_instanceId(std::move(parts.instanceId)),
-          m_schemaVersion(std::move(parts.schemaVersion)), m_lock(std::move(parts.lock)), m_store(std::move(parts.store)),
+          m_schemaVersion(std::move(parts.schemaVersion)), m_lock(std::move(parts.lock)),
           m_roots(std::move(parts.roots)), m_mailbox(std::move(parts.mailbox)), m_listener(std::move(parts.listener)), m_log(log),
           m_feed(m_instanceId) {
         m_readStore = std::move(parts.reads);
@@ -368,15 +366,15 @@ private:
     const transport::Endpoint m_endpoint;
     const std::string m_instanceId;
     const std::string m_schemaVersion;
-    std::shared_ptr<datastore::WriterLock> m_lock;
-    std::shared_ptr<datastore::Datastore> m_store;
-    const std::shared_ptr<gr::FolderRoots> m_roots;
+    // Owned here. Released in the last step of finish().
+    std::unique_ptr<datastore::WriterLock> m_lock;
+    const std::shared_ptr<FolderRoots> m_roots;
     const std::shared_ptr<Mailbox> m_mailbox;
     // IO thread only. Its worker reaches this object only through Mailbox.
     std::unique_ptr<GapStore> m_gap;
     // The C++ save store (Q25). Owned here, shut down in finish() before the lock is released.
     std::unique_ptr<SaveStore> m_save;
-    // Owned here. Ended in finish(), before the lanes and the checkpoint.
+    // Owned here. Ended in finish(), before the checkpoint.
     std::unique_ptr<ReadStore> m_readStore;
     std::unique_ptr<LifecycleStore> m_lifecycle;
     // Owned here. Ended in finish() with the other C++ stores.
@@ -1082,8 +1080,8 @@ void Daemon::acceptLifecycle(Connection& conn, const wire::Request& request, std
     (void)m_scheduler.enqueue(std::move(job));
 }
 
-// The methods of the C++ store. They run under the scheduler, so the store
-// and the write lane never write at once (D11, D12).
+// The methods of the C++ gap store. They run under the scheduler, so no two
+// stores write at once (D11, D12).
 void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
     const std::string& method = request.method;
     const std::string renameKind = stringOf(request.params, "kind");
@@ -1360,7 +1358,7 @@ void Daemon::pumpWrites() {
     releaseRunning();
 }
 
-// Hands the job that holds the token to its backend: the C++ store, or the write lane.
+// Hands the job that holds the token to its backend, one of the C++ stores.
 void Daemon::releaseRunning() {
     if (!m_running) return;
     if (m_gap && m_running->procedure == kGapProcedure) {
@@ -1833,12 +1831,6 @@ int Daemon::finish(bool writeSettled) {
         ::_exit(kExitDrainTimedOut);
     }
     m_rowWrites.reset();
-    // 6. Shut the write lane down. Complete means its worker is joined.
-    if (m_store->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
-        m_log.line("error", "a lane did not stop before the exit deadline");
-        ::_exit(kExitDrainTimedOut);
-    }
-    m_store.reset();
     checkpointWal(m_endpoint.database);
     // 9. Release writer.lock, after every SQLite handle is closed and every worker has ended.
     m_log.line("info", "exit");
@@ -1873,10 +1865,6 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
         }
         if (flag == "--migrate-helper") {
             options.migrateHelper = wire::pathFromUtf8(value);
-            continue;
-        }
-        if (flag == "--module-dir") {
-            options.moduleDir = wire::pathFromUtf8(value);
             continue;
         }
         const auto number = parseNumber(value);
@@ -1933,28 +1921,14 @@ int serve(ServeOptions options) {
         sendLaunchResult(statusFd, launchResultForHolder(*holder, endpoint.value()));
         return kExitNotOwner;
     }
-    // 2. One lock object until the last step of the exit. Shared with the
-    // backends, which borrow it.
-    auto lock = std::make_shared<datastore::WriterLock>(std::get<datastore::WriterLock>(std::move(acquired).value()));
+    // 2. One lock object until the last step of the exit. The daemon alone owns
+    // it: no backend takes or borrows the lock.
+    auto lock = std::make_unique<datastore::WriterLock>(std::get<datastore::WriterLock>(std::move(acquired).value()));
 
     Log log(endpoint.value().dbDir);
-    const fs::path moduleDir = options.moduleDir.empty() ? findModuleDir() : options.moduleDir;
-    if (moduleDir.empty()) {
-        lock->release();
-        return failed("the service modules were not found: set NODETOOL_MODULE_DIR");
-    }
 
-    // Shared with the write lane's worker and the C++ save and text version stores.
-    auto roots = std::make_shared<gr::FolderRoots>();
-    datastore::DatastoreOptions storeOptions;
-    storeOptions.database = endpoint.value().database;
-    // The datastore opens only its write lane, for rows.write.v1. The C++ read store serves every read (Q25).
-    storeOptions.writeModuleDir = moduleDir;
-    // The module needs one fixed folder grant to load: the data folder (D13).
-    storeOptions.projectFolders = {endpoint.value().dbDir};
-    storeOptions.instanceId = instanceId;
-    storeOptions.appName = std::string(wire::kDaemonLockAppName);
-    storeOptions.dynamicFolders = roots;
+    // Shared with the C++ save and text version stores.
+    auto roots = std::make_shared<FolderRoots>();
 
     // 3. Check the schema under the lock (D10). Behind: nodetool-migrate runs the
     // migration as a child while this process keeps the lock, then the check
@@ -1988,19 +1962,10 @@ int serve(ServeOptions options) {
         return kExitStartFailed;
     }
 
-    // 5. Start the backends with the held lock.
-    auto opened = datastore::Datastore::open(storeOptions, lock);
-    if (!opened) {
-        lock->release();
-        return failed("cannot open the datastore: " + opened.error().message);
-    }
-    auto store = std::move(opened).value();
-    const auto stopStore = [&store, &lock] {
-        if (store->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) ::_exit(kExitStartFailed);
-        store.reset();
-        lock->release();
-    };
-    // Shared with the completions of lane operations.
+    // 5. Start the backends under the held lock: the C++ stores, each on its own connection.
+    // A failed start closes the stores that are open, then releases the lock.
+    const auto stopStore = [&lock] { lock->release(); };
+    // Shared with the completions of store operations.
     auto mailbox = std::make_shared<Mailbox>();
     auto pipe = transport::makeWakePipe();
     if (!pipe) {
@@ -2115,7 +2080,7 @@ int serve(ServeOptions options) {
     log.line("info", "serving " + wire::pathUtf8(endpoint.value().database) + " at " + wire::pathUtf8(endpoint.value().socket) + " as " + instanceId);
     sendLaunchResult(statusFd, {{"result", "serving"}, {"instanceId", instanceId}, {"pid", record.pid}});
 
-    Parts parts{std::move(options), std::move(endpoint).value(), instanceId, schema.newestKnown, std::move(lock), std::move(store),
+    Parts parts{std::move(options), std::move(endpoint).value(), instanceId, schema.newestKnown, std::move(lock),
                 std::move(roots), std::move(mailbox), std::move(listener).value()};
     parts.gap = std::move(gap).value();
     parts.save = std::move(save).value();

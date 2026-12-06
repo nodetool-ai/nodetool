@@ -6,7 +6,7 @@
 #include "nodetool/core/result.h"
 #include "nodetool/daemon/wire/errors.h"
 #include "nodetool/daemon/wire/messages.h"
-#include "nodetool/module_runtime.h"
+#include "nodetool/core/folder_roots.h"
 
 #include <chrono>
 #include <cstdint>
@@ -74,7 +74,7 @@ public:
     struct Options {
         std::filesystem::path database;
         // The folders the host authorized (D13). Shared with the daemon, which replaces the set.
-        std::shared_ptr<gr::FolderRoots> roots;
+        std::shared_ptr<FolderRoots> roots;
     };
     static Result<std::unique_ptr<SaveStore>> open(Options options);
     ~SaveStore();

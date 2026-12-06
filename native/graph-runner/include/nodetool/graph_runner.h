@@ -23,10 +23,15 @@ namespace nodetool::jobs {
 class AdmissionLedger;
 }  // namespace nodetool::jobs
 
+namespace nodetool {
+// nodetool/core/folder_roots.h: a folder set the embedder replaces at run time.
+class FolderRoots;
+}  // namespace nodetool
+
 namespace gr {
 
-// nodetool/module_runtime.h: a folder set the embedder replaces at run time.
-class FolderRoots;
+// The alias of nodetool/module_runtime.h.
+using FolderRoots = nodetool::FolderRoots;
 
 // The GPU the WebGPU image nodes run their shader modules on
 // (src/host/gpu.cpp, through wgpu-native). Without it, or in a build with

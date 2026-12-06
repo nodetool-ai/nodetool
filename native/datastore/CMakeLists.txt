@@ -15,25 +15,44 @@ if(NOT TARGET nodetool_core)
     add_subdirectory(../core core EXCLUDE_FROM_ALL)
     set(BUILD_TESTING "${_datastore_saved_build_testing}")
 endif()
-if(NOT TARGET nodetool_graph_runner)
-    set(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP OFF CACHE BOOL "" FORCE)
-    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../graph-runner
-        ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
+# OFF builds WriterLock, nodetool-migrate and migrate.bin alone, for a program
+# that links no Datastore, such as the daemon. The graph runner is then not
+# configured: only its QuickJS, SQLite and image libraries are
+# (graph-runner/cmake/base-libs.cmake).
+option(NODETOOL_DATASTORE_BUILD_STORE "Build nodetool_datastore, its service module bundles and its tests" ON)
+if(NODETOOL_DATASTORE_BUILD_STORE)
+    if(NOT TARGET nodetool_graph_runner)
+        set(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP OFF CACHE BOOL "" FORCE)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../graph-runner
+            ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
+    endif()
+else()
+    include(${CMAKE_CURRENT_LIST_DIR}/../graph-runner/cmake/base-libs.cmake)
+    # nodetool-migrate compiles the graph runner's sqlite capability, which
+    # includes the job core's headers.
+    if(NOT TARGET nodetool_jobs)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../jobs ${CMAKE_CURRENT_BINARY_DIR}/jobs EXCLUDE_FROM_ALL)
+    endif()
 endif()
 find_package(Threads REQUIRED)
 
-# Shared local SQLite datastore foundation: WriterLock, ChangeBus, WriteLane, ReadLane, schema guard.
-# Qt-free, network-free.
-if(NOT TARGET nodetool_datastore)
-    # WriterLock alone, with no SQLite and no JavaScript engine, for a program
-    # that needs only the lock and its holder record, such as nodetool-migrate.
+# WriterLock alone, with no SQLite and no JavaScript engine, for a program
+# that needs only the lock and its holder record, such as nodetool-migrate
+# and the daemon.
+if(NOT TARGET nodetool_writer_lock)
     add_library(nodetool_writer_lock STATIC src/writer_lock.cpp)
     target_include_directories(nodetool_writer_lock PUBLIC include)
     target_compile_features(nodetool_writer_lock PUBLIC cxx_std_20)
     target_link_libraries(nodetool_writer_lock
         PUBLIC nodetool_core
         PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
-
+    if(NOT MSVC)
+        target_compile_options(nodetool_writer_lock PRIVATE -Wall -Wextra)
+    endif()
+endif()
+# Shared local SQLite datastore foundation: WriterLock, ChangeBus, WriteLane, ReadLane, schema guard.
+# Qt-free, network-free.
+if(NODETOOL_DATASTORE_BUILD_STORE AND NOT TARGET nodetool_datastore)
     add_library(nodetool_datastore STATIC
         src/change_bus.cpp
         src/datastore.cpp)
@@ -43,7 +62,6 @@ if(NOT TARGET nodetool_datastore)
         PUBLIC nodetool_core nodetool_writer_lock
         PRIVATE nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
     if(NOT MSVC)
-        target_compile_options(nodetool_writer_lock PRIVATE -Wall -Wextra)
         target_compile_options(nodetool_datastore PRIVATE -Wall -Wextra)
     endif()
 endif()
@@ -80,15 +98,15 @@ if(NOT TARGET nodetool-migrate)
 endif()
 
 # The service module bundles (documents.bin, reads.bin and their manifests),
-# for the tests here and for a host that ships them, such as the daemon. The
+# for the tests here and for a host that ships them for the in-process store. The
 # targets are not part of `all`: a consumer adds a dependency on
 # datastore_write_module_bundle and datastore_read_module_bundle and reads the
 # files from NODETOOL_DATASTORE_MODULE_DIR.
 find_program(NODETOOL_DATASTORE_NODE node)
-if(BUILD_TESTING AND NOT NODETOOL_DATASTORE_NODE)
+if(BUILD_TESTING AND NODETOOL_DATASTORE_BUILD_STORE AND NOT NODETOOL_DATASTORE_NODE)
     message(FATAL_ERROR "node is required to build the service modules for the datastore tests")
 endif()
-if(NODETOOL_DATASTORE_NODE AND NOT TARGET datastore_write_module_bundle)
+if(NODETOOL_DATASTORE_BUILD_STORE AND NODETOOL_DATASTORE_NODE AND NOT TARGET datastore_write_module_bundle)
     set(NODETOOL_DATASTORE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules"
         CACHE INTERNAL "Directory of the built service module bundles")
 
@@ -174,7 +192,7 @@ if(NODETOOL_DATASTORE_NODE AND NOT TARGET datastore_migrate_bundle)
     add_custom_target(datastore_migrate_bundle DEPENDS "${NODETOOL_DATASTORE_MIGRATE_DIR}/migrate.bin")
 endif()
 
-if(BUILD_TESTING AND NOT TARGET tst_datastore)
+if(BUILD_TESTING AND NODETOOL_DATASTORE_BUILD_STORE AND NOT TARGET tst_datastore)
     add_executable(tst_datastore tests/tst_datastore.cpp)
     add_dependencies(tst_datastore datastore_write_module_bundle datastore_read_module_bundle)
     target_compile_definitions(tst_datastore PRIVATE

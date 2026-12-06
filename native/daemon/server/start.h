@@ -54,10 +54,6 @@ Result<wire::DaemonRecord> readDaemonRecord(const std::filesystem::path& dbDir);
 // Step 2 of the exit (6.3).
 void removeDaemonRecord(const std::filesystem::path& dbDir) noexcept;
 
-// The service modules: NODETOOL_MODULE_DIR, then ../Resources/modules on
-// macOS, then `modules` beside the executable. No Qt call.
-std::filesystem::path findModuleDir();
-
 // <dbDir>/logs/daemon.log, rotated at 10 MiB with two files kept. IO thread only.
 class Log {
 public:

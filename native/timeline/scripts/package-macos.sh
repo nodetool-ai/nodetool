@@ -33,15 +33,20 @@ app="$build/NodeTool Timeline.app"
 rm -rf "$app"
 cp -R "$build/nodetool-timeline.app" "$app"
 app=$(cd "$app" && pwd -P)
-# The daemon that owns the local database, and its service modules
-# (docs/plans/native-apps/daemon.md 6.2). The build puts both beside the
-# bundle. The client looks in Contents/Helpers, and the daemon reads its
-# modules from Contents/Resources/modules. Not in Contents/MacOS: the modules
-# are data, and sign-macos.sh refuses data there.
+# The daemon that owns the local database
+# (docs/plans/native-apps/daemon.md 6.2), and the service modules
+# documents.bin and reads.bin of the in-process store, which the app uses
+# while NODETOOL_DAEMON is not set. The daemon reads neither module. The build
+# puts all of them beside the bundle. The client looks for the daemon in
+# Contents/Helpers, and the app for the modules in Contents/Resources/modules.
+# Not in Contents/MacOS: the modules are data, and sign-macos.sh refuses data
+# there.
 # nodetool-migrate runs the database migrations for the daemon (section 8). It
 # sits beside the daemon, and reads migrate.bin from the same modules folder.
-[[ -x "$build/nodetool-daemon" && -s "$build/modules/documents.bin" ]] ||
-    { echo "error: the build has no nodetool-daemon with its modules in $build" >&2; exit 1; }
+[[ -x "$build/nodetool-daemon" ]] ||
+    { echo "error: the build has no nodetool-daemon in $build" >&2; exit 1; }
+[[ -s "$build/modules/documents.bin" && -s "$build/modules/reads.bin" ]] ||
+    { echo "error: the build has no service modules of the in-process store in $build/modules" >&2; exit 1; }
 [[ -x "$build/nodetool-migrate" && -s "$build/modules/migrate.bin" ]] ||
     { echo "error: the build has no nodetool-migrate with its migrate.bin in $build" >&2; exit 1; }
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"

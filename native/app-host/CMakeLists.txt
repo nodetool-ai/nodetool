@@ -58,10 +58,13 @@ if(NOT MSVC)
     target_compile_options(nodetool_app_host PRIVATE -Wall -Wextra)
 endif()
 
-# Builds nodetool-daemon with `target` and puts it, with its `modules` folder
-# and the nodetool-migrate helper, beside that executable, where the client
+# Builds nodetool-daemon with `target` and puts it, with the nodetool-migrate
+# helper and migrate.bin in `modules`, beside that executable, where the client
 # looks for the daemon (daemon.md 6.2) and the daemon for its helper (section 8).
-# The macOS package copies all three into the bundle (native/timeline/scripts/package-macos.sh).
+# The same `modules` folder gets documents.bin and reads.bin, which the daemon
+# does not read: they are the service modules of the in-process store, which
+# openLocal uses while LocalOwner::Auto resolves to InProcess.
+# The macOS package copies all of it into the bundle (native/timeline/scripts/package-macos.sh).
 function(nodetool_app_host_ship_daemon target)
     if(NOT TARGET nodetool-daemon)
         return()
@@ -77,10 +80,23 @@ function(nodetool_app_host_ship_daemon target)
         if(TARGET nodetool-migrate)
             set_target_properties(nodetool-migrate PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_ship_dir}")
         endif()
+        if(TARGET datastore_write_module_bundle AND TARGET datastore_read_module_bundle)
+            add_custom_target(nodetool_app_host_service_modules
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${_ship_dir}/modules"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${NODETOOL_DATASTORE_MODULE_DIR}/documents.bin" "${NODETOOL_DATASTORE_MODULE_DIR}/documents.manifest.json"
+                        "${NODETOOL_DATASTORE_MODULE_DIR}/reads.bin" "${NODETOOL_DATASTORE_MODULE_DIR}/reads.manifest.json"
+                        "${_ship_dir}/modules"
+                VERBATIM)
+            add_dependencies(nodetool_app_host_service_modules datastore_write_module_bundle datastore_read_module_bundle)
+        endif()
     elseif(NOT _shipped STREQUAL _ship_dir)
         message(FATAL_ERROR "nodetool-daemon already ships in ${_shipped}, not in ${_ship_dir}")
     endif()
     add_dependencies(${target} nodetool-daemon)
+    if(TARGET nodetool_app_host_service_modules)
+        add_dependencies(${target} nodetool_app_host_service_modules)
+    endif()
 endfunction()
 
 if(BUILD_TESTING)

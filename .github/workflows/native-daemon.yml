@@ -5,9 +5,16 @@
 # under AddressSanitizer. The Windows legs also run tst_daemon_pipe_win, the
 # named pipe suite of step S2 (docs/plans/native-apps/daemon.md, section 12).
 #
-# The tests need the service module bundles that the datastore project builds
-# from the TypeScript packages' dist, so a `ts-dist` job builds the packages
-# once and every leg downloads the artifact.
+# The daemon links no JavaScript engine and no graph runner. Its configure
+# step reaches native/graph-runner only for cmake/base-libs.cmake: SQLite, the
+# libvips image adapter of the sketch file, and QuickJS for nodetool-migrate,
+# the child process that runs the migrations. No leg needs FFmpeg, ICU,
+# Tesseract, Wasmtime or wgpu-native.
+#
+# The tests need migrate.bin, which the datastore project builds from the dist
+# of packages/models, and their Node fixtures and oracles import the dist of
+# the TypeScript packages. A `ts-dist` job builds the packages once and every
+# leg downloads the artifact.
 #
 # tst_daemon_two_editors runs the real editor executables, which this project
 # does not build. It is registered only when NODETOOL_DAEMON_TIMELINE_BIN and
@@ -65,8 +72,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # The pinned libraries of native/graph-runner, which the daemon links for its
-  # service modules. The values match native-graph-runner.yml.
+  # The pinned libvips and libwebp of the image adapter, which the daemon links
+  # for the sketch file. The graph-runner-deps action reads all six values,
+  # which match native-graph-runner.yml.
   VIPS_VERSION: "8.18.7"
   VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
   WEBP_VERSION: "1.6.0"
@@ -197,7 +205,7 @@ jobs:
             echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/tsan.supp"
           } >> "$GITHUB_ENV"
 
-      # The module bundles import the @nodetool-ai packages through their dist.
+      # migrate.bin and the Node fixtures import the @nodetool-ai packages through their dist.
       - name: Install dependencies
         uses: ./.github/actions/setup-build
         with:
@@ -213,13 +221,13 @@ jobs:
           name: daemon-packages-dist
           path: packages
 
-      # libvips, libwebp and Tesseract at the versions native/graph-runner
-      # pins. The action builds them on Linux only.
+      # libvips and libwebp at the versions native/graph-runner pins. The action
+      # builds them on Linux only, with Tesseract, which the daemon does not use.
       - name: Pinned graph runner dependencies
         if: runner.os == 'Linux'
         uses: ./.github/actions/graph-runner-deps
 
-      # native/jobs uses std::stop_token, which the SDK of Xcode 16.4 lacks.
+      # native/core and native/jobs use std::stop_token, which the SDK of Xcode 16.4 lacks.
       - name: Select the newest Xcode (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -231,13 +239,15 @@ jobs:
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: | # zizmor: ignore[github-env]
-          # graph-runner needs FFmpeg's pkg-config files and ICU. ICU is keg-only.
-          brew install ninja pkgconf ccache ffmpeg icu4c vips webp tesseract
-          echo "ICU_ROOT=$(brew --prefix icu4c)" >> "$GITHUB_ENV"
+          # libvips and libwebp for the image adapter of the sketch file.
+          brew install ninja pkgconf ccache vips webp
+          # vips-cpp.pc requires libarchive, which is keg-only. Without its .pc file
+          # pkg-config returns no cflags for vips-cpp, and <vips/vips8> is not found.
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
 
-      # MSVC, and vcpkg's libvips, libwebp and Tesseract with FFmpeg for
-      # native/graph-runner. The action also fetches Qt, which this project
-      # does not use, so that both Windows workflows share one vcpkg cache.
+      # MSVC, and vcpkg's libvips and libwebp. The action also fetches Qt,
+      # FFmpeg, Tesseract and Wasmtime, which this project does not use, so
+      # that both Windows workflows share one vcpkg cache.
       - name: Install dependencies (Windows)
         if: runner.os == 'Windows'
         uses: ./.github/actions/setup-native-timeline

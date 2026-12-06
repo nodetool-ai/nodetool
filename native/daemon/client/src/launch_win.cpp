@@ -136,10 +136,10 @@ struct ComApartment {
     ~ComApartment() { CoUninitialize(); }
 };
 
-// The variables the daemon reads from its environment (start.cpp,
-// secrets_service.cpp, gap_store.cpp). The WMI service gives the process the
+// The variables the daemon reads from its environment
+// (secrets_service.cpp, gap_store.cpp). The WMI service gives the process the
 // user's default environment, not the launcher's, so these go with the start.
-constexpr std::array<const wchar_t*, 3> kDaemonVariables{L"NODETOOL_MODULE_DIR", L"SECRETS_MASTER_KEY", L"PROJECTS_DIR"};
+constexpr std::array<const wchar_t*, 2> kDaemonVariables{L"SECRETS_MASTER_KEY", L"PROJECTS_DIR"};
 
 // "NAME=value" for each of kDaemonVariables this process has.
 std::vector<std::wstring> daemonEnvironment() {

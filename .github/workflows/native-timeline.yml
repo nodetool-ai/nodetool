@@ -189,7 +189,7 @@ jobs:
   ts-dist:
     name: TypeScript package dist
     needs: changes
-    # Every run needs it: the build bundles the daemon modules from the dist.
+    # Every run needs it: the build bundles the service modules and migrate.bin from the dist.
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -281,8 +281,8 @@ jobs:
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
 
-      # The build bundles the daemon modules (native/graph-runner/guest/modules),
-      # which import the @nodetool-ai packages through their dist.
+      # The build bundles the service modules (native/graph-runner/guest/modules)
+      # and migrate.bin, which import the @nodetool-ai packages through their dist.
       - name: Download TypeScript package dist
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -678,8 +678,8 @@ jobs:
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
 
-      # The build bundles the daemon modules (native/graph-runner/guest/modules),
-      # which import the @nodetool-ai packages through their dist.
+      # The build bundles the service modules (native/graph-runner/guest/modules)
+      # and migrate.bin, which import the @nodetool-ai packages through their dist.
       - name: Download TypeScript package dist
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

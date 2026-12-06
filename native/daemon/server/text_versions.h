@@ -6,7 +6,7 @@
 #include "nodetool/core/result.h"
 #include "nodetool/daemon/wire/errors.h"
 #include "nodetool/daemon/wire/messages.h"
-#include "nodetool/module_runtime.h"
+#include "nodetool/core/folder_roots.h"
 
 #include <nlohmann/json.hpp>
 
@@ -96,7 +96,7 @@ public:
     struct Options {
         std::filesystem::path database;
         // Shared with the daemon, which replaces the set (D13).
-        std::shared_ptr<gr::FolderRoots> roots;
+        std::shared_ptr<FolderRoots> roots;
     };
     static Result<std::unique_ptr<TextVersionStore>> open(Options options);
     TextVersionStore(Options options, std::unique_ptr<store::Worker> worker);

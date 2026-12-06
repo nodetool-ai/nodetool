@@ -21,6 +21,7 @@ All public symbols live in `namespace nodetool` (internal helpers in `namespace 
 |---|---|
 | `nodetool/core/result.h` | `Errc`, `Error`, `Result<T>`, `Result<void>`, `Bytes`, `Priority`, `ThreadRole`, `setThreadRole`, `Receiver`, `Task`, `Subscription`, `Op<T>`, `Completion<T>`. |
 | `nodetool/core/lane.h` | `ShutdownStatus`, `Lane` priority worker pool. |
+| `nodetool/core/folder_roots.h` | `FolderRoots`, a header-only set of project folders that an embedder replaces while its readers run. The graph runner names it `gr::FolderRoots`. |
 | `nodetool/core/detail/thread_role.h` | Declares `detail::threadRole()` for internal guards and tests. |
 | `nodetool/core/detail/tsan.h` | `NT_TSAN_RELEASE(addr)` and `NT_TSAN_ACQUIRE(addr)` macros for happens-before edges across uninstrumented Qt queues. |
 

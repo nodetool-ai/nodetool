@@ -16,10 +16,13 @@
 #include <string_view>
 #include <vector>
 
-namespace gr {
-// nodetool/module_runtime.h (nodetool_graph_runner): a folder set the embedder
-// replaces at run time.
+namespace nodetool {
+// nodetool/core/folder_roots.h: a folder set the embedder replaces at run time.
 class FolderRoots;
+} // namespace nodetool
+namespace gr {
+// The alias of nodetool/module_runtime.h (nodetool_graph_runner).
+using FolderRoots = nodetool::FolderRoots;
 } // namespace gr
 
 namespace nodetool::datastore {

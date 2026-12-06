@@ -629,8 +629,11 @@ runs (F11).
 | Settings reads | `settings.list` and `settings.toolRules` take the token as jobs with the key `setting` and produce no event. The C++ settings store runs them on its read-write connection (7.3). `documents.load` and every other read run on the C++ read store and its read-only connections (Q25). The daemon opens no read lane. The golden fixtures of the native store check the reply envelope. |
 | Stamp | The IO thread sets `writerInstance` on W's events (4.6). |
 
-A lane write settles in this order. `WriteLane::callSettled` is the new lane
-call that carries it:
+A lane write settled in this order while the daemon had the lane backend.
+The daemon has no lane now: a C++ store runs steps 2 to 4 on its worker thread
+and posts one outcome with the result, the events and the phase 3 reports to
+the IO thread. `WriteLane::callSettled` stays in `nodetool_datastore` for
+in-process callers:
 
 | Step | Thread | What happens |
 |---|---|---|
@@ -965,10 +968,12 @@ Client, in `daemon::Client::connect`:
    `startTimeoutMs` (10 s) or five launches, whichever comes first. A
    `lost_race` against a draining holder counts toward neither limit.
 
-The daemon finds its module bytecode relative to its own executable, with no
-Qt call: `NODETOOL_MODULE_DIR`, then `../Resources/modules` on macOS, then
-`modules` beside the binary. `discoverModuleDir` needs
-`QCoreApplication` (`app_host.cpp:203-222`) and is not used.
+The daemon loads no module bytecode and looks for none. It has no
+`--module-dir` flag and reads no `NODETOOL_MODULE_DIR`. The one file it finds
+relative to its own executable is the `nodetool-migrate` helper (8).
+`documents.bin` and `reads.bin` belong to the in-process store of
+`AppHost::openLocal`, which finds them with `discoverModuleDir`
+(`app_host.cpp`).
 
 The exit status of a detached daemon does not reach the launcher after a
 double fork, so the result travels on the status channel: one JSON line, then
@@ -995,32 +1000,20 @@ Daemon:
 3. Check the schema under the lock (8). When the database is behind, run the
    migration with the held lock, then check again.
 4. Run the recovery passes: the import journal (4.8).
-5. Start the backends with the held lock: the lanes, and from S3 the C++
-   store.
+5. Start the backends under the held lock: the C++ stores, each on its own
+   SQLite connection. No backend takes or borrows the lock.
 6. Remove a leftover socket file. Only the lock holder does this.
 7. Listen on the endpoint.
 8. Write `daemon.json` and send `serving` on the status channel.
 9. Start the idle timer.
 
-Step 3 and step 5 need a lock handoff that the datastore does not have.
-`Datastore::open` acquires the lock itself (`datastore.cpp:1061`), and
-`Datastore::migrateDatabase` acquires and releases it (`datastore.cpp:1127`,
-`:1141`). Called in sequence they free the folder between the steps, and
-another process can migrate the database after the check. S1 adds two
-overloads that take a `std::shared_ptr<WriterLock>`:
-`Datastore::open(options, lock)` and `Datastore::migrateDatabase(options, lock)`.
-The migrate lane borrows the lock and returns it when its worker has ended.
-The existing overloads stay for in-process mode.
+The daemon acquires the lock once and owns it as one `WriterLock` object
+(`nodetool_writer_lock`). It links no `Datastore`, so the lock overloads
+`Datastore::open(options, lock)` and `Datastore::migrateDatabase(options, lock)`
+that S1 added have no caller in the daemon. They stay for in-process mode and
+`tst_datastore`.
 
-The borrowed lock is safe only when the migrate worker has ended. Today
-`migrateDatabase` ignores the status of `lane->shutdown`
-(`datastore.cpp:1138-1143`), and a lane that passes its deadline detaches its
-worker with SQLite open (`datastore.cpp:778-783`). The new overload returns
-`migration_failed` when that shutdown does not report `Complete`. The daemon then
-sends the launch result and ends the process without a release, so the OS
-frees the lock only when the worker is gone with it.
-
-The migration of step 3 no longer runs on a lane. The daemon starts
+The migration of step 3 runs in a child process. The daemon starts
 `nodetool-migrate` under the held lock and waits for its exit (8). The child
 has ended, or was killed and reaped, when the wait returns, so the daemon
 releases the lock on every failure path.
@@ -1054,7 +1047,7 @@ run on one thread, so the decision cannot race an accept:
 4. Wait until the job that holds the token has settled (D12), with no cancel
    request, for up to 60 s. A save's phase 3 is inside this wait.
 5. Close every connection in two stages (11.1).
-6. Shut the write lane down, and the threads of the C++ stores (11.1). Each
+6. Shut the threads of the C++ stores down (11.1). Each
    shutdown must report `Complete`, which means its worker is joined. A read that
    still runs is interrupted. Only then checkpoint the WAL and close SQLite.
 7. Keep every buffer, the worker state and the lock object alive until the
@@ -1065,9 +1058,8 @@ run on one thread, so the decision cannot race an accept:
 9. Release `writer.lock`. Exit 0.
 
 Step 1 also sets `draining` in the holder record (D2), so a contender waits
-without a launch (6.2). Step 4 is not `WriteLane::shutdown`. That call
-requests cancellation and can return at its deadline with the worker detached
-(`datastore.cpp:766-783`, and `:1008-1011` for the read lane).
+without a launch (6.2). Step 4 requests no cancellation: the running job
+settles on its own.
 
 The 30 s also cover an app that starts another app and exits.
 
@@ -1110,9 +1102,10 @@ daemon.
 
 Every method can answer `grant_denied`, `validation`, `unsupported`,
 `shutting_down`, `cancelled`, `busy` and `internal`. The tables list the
-others. "Lane" is a procedure of the existing QuickJS modules. "None" means no
-local backend exists and the daemon's C++ store adds it (D11). "C++" names the
-store of the daemon that serves the method with no lane fallback (Q24, Q25).
+others. "C++" names the store of the daemon that serves the method. Every
+method has that one backend (Q24, Q25): the daemon links no QuickJS, no
+`Datastore` and no graph runner, and no method reaches a QuickJS module.
+"None" means the daemon has no backend for the method yet (D11).
 
 Server procedures marked `?` are unverified names.
 
@@ -1447,12 +1440,15 @@ make a local save differ from a server save, which is the defect
 ### 9.2 What ships first
 
 **D11. The daemon ships first on the existing lanes and moves to a C++ store
-one method at a time.** The daemon routes each method through a table to one
-of two backends:
+one method at a time.** The move is complete: every method runs on a C++ store,
+the lane backend is removed, and `nodetool-daemon` links neither
+`nodetool_datastore` nor `nodetool_graph_runner`. The rest of this decision
+records the order of the move. The daemon routed each method through a table
+to one of two backends:
 
 | Backend | Content | Life |
 |---|---|---|
-| Lane backend | `Datastore`, `LocalDocuments`, `LocalRows`, `settings::module`, as `openLocal` composes them today | S1 to S9 |
+| Lane backend | `Datastore`, `LocalDocuments`, `LocalRows`, `settings::module`, as `openLocal` composes them today | S1 to S9. Removed. |
 | C++ store | SQL in C++ on one write connection and a pool of read connections | S3 onward, `nodetool_secrets` first |
 
 Both backends write under the one scheduler of D12, so the lane's connection
@@ -1479,14 +1475,14 @@ that the capabilities read at every operation.
 
 | Part | Rule |
 |---|---|
-| `gr::FolderRoots` | New class in `native/graph-runner/include/nodetool/module_runtime.h`. It holds an immutable list of folders and a generation number behind one mutex. `replace(folders)` swaps the list and raises the generation. `snapshot()` returns the list and the generation. Both are safe from any thread. |
+| `gr::FolderRoots` | The class `nodetool::FolderRoots` in `native/core/include/nodetool/core/folder_roots.h`, which has no engine type. `native/graph-runner/include/nodetool/module_runtime.h` names it `gr::FolderRoots`, and the daemon includes the core header alone. It holds an immutable list of folders and a generation number behind one mutex. `replace(folders)` swaps the list and raises the generation. `snapshot()` returns the list and the generation. Both are safe from any thread. |
 | Wiring | `ModuleGrants` gains `std::shared_ptr<FolderRoots> dynamicFolders`. `ModuleRuntime::load` passes it into `HostOptions` beside the fixed `writeRoots` (`module_runtime.cpp:285-291`). `WriteLaneOptions` and `DatastoreOptions` carry it from the daemon. In-process mode leaves it null and behaves as today. |
 | Consult | `files.cpp` and `folders.cpp` reach their roots through one accessor each, in place of the list they build at install (`files.cpp:970-975`, `folders.cpp:101-104`). The accessor runs on the lane worker. It compares the generation, and on a change it builds the canonical roots again from the fixed roots plus the snapshot and applies the reserved-folder rules again. `confine` and `confineEntry` do not change (`paths.cpp:352-393`). They receive the current roots, so every operation is still confined to an authorized folder, and `.nodetool/` stays reserved. |
 | Who writes the set | The daemon's IO thread, and no other thread. The guest has no host function that changes it, so guest code cannot widen its own roots. |
 | Source | The workspace rows of the write's owner. The read procedure `workspaces.folders` returns the path of each row that is not virtual. It runs on the C++ read store, which has read-only connections and no file capability (Q25). |
 | Refresh | Before the scheduler releases a write that can touch a project file, it calls `workspaces.folders` and then `replace`. The write is released when the set is in place (D12, step 1). In S1 that is `documents.save`. From S5 it includes `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` and the project writes. A project folder that a second editor opens is in the set at its first save, because the row exists by then. A row that is gone leaves the set at the next write. |
 | Guest change | `__host.grants.folderSource` is `"rows"` when `dynamicFolders` is set. The resolver then skips its `granted(path)` test (`entry.mjs:31`, `:43`), and the C++ confinement is the one check. In-process mode keeps the list. |
-| Fixed root | The module still needs one folder grant to load (`module_runtime.cpp:256-258`). The daemon passes the data folder, as `AppHost` does for an empty list (`app_host.cpp:547-550`). |
+| Fixed root | A module needs one folder grant to load (`module_runtime.cpp:256-258`). The daemon loads no module and passes no fixed root: its C++ stores that write files confine every file operation to the snapshot alone. |
 | Mini sessions | The manifest's `projects` scope limits which project a session writes (5.4). The folder follows the project. |
 | File failures | A folder outside the set fails with `EACCES` in phase 3. That failure, and every other phase 3 failure, reaches the save response and `daemon.status` (D12). The save still answers success, as on the server. |
 
@@ -1559,8 +1555,7 @@ Per `native/AGENTS.md` rules 9 to 16. Both libraries are Qt-free.
 | Thread | Owns | Touches |
 |---|---|---|
 | IO thread | Listener, every `Connection` (`unique_ptr` in a map), sessions, subscriptions, the event ring, the write scheduler (D12), the byte budgets, the idle timer | Sockets and pipes, frame parse, dispatch, grant checks |
-| Lane worker | The `WriteLane` owns one worker and its QuickJS runtime, for `settings.*`. The worker also runs the `files` and `folders` capabilities and their root cache (D13). The daemon opens no `ReadLane` (Q25). | One job at a time |
-| Write thread (S3) | The SQLite write connection of the C++ store. The scheduler lets this thread or the write lane's worker write, never both. | One write at a time |
+| Write thread (S3) | The SQLite write connection of a C++ store. Each store has one. The scheduler lets one of these threads write at a time. The daemon has no lane worker and no QuickJS runtime. | One write at a time |
 | Read threads (S3, 2 to 4) | One read-only SQLite connection each, WAL mode | Reads, including `nodetool_secrets` |
 | Key loader (S3) | The master key, until it hands it over | One blocking OS store call at the first secret operation (D9) |
 
@@ -1579,8 +1574,8 @@ its threads as `std::jthread` members and their job queues.
 | `Session` and its `shared_ptr<const GrantSet>` | `Connection` | With the connection. The grant set is shared because a request that runs keeps the set it started with after a manifest swap. |
 | Request job | The scheduler, then one backend queue, by value | After its reply is posted |
 | Socket and pipe handles | RAII `Endpoint`, created at the call site (rule 6) | Destructor |
-| `gr::FolderRoots` | One `shared_ptr` that the daemon creates. The IO thread calls `replace`. The write lane's worker calls `snapshot`. The object's own mutex guards both (D13). | With the datastore |
-| `WriterLock` | One `shared_ptr`, acquired in start step 1 and passed to the migration and the backends (6.2) | Last, after every SQLite handle is closed and every worker has ended (`datastore.h:55-57`, 6.3) |
+| `FolderRoots` | One `shared_ptr` that the daemon creates and shares with its C++ stores that write files. The IO thread calls `replace`. The worker thread of each such store calls `snapshot`. The object's own mutex guards both (D13). | With the last of the daemon and those stores |
+| `WriterLock` | One `unique_ptr` of the daemon, acquired in start step 1. No backend holds it, and the migration helper only reads its holder record (6.2, 8). IO thread only. | Last, after every SQLite handle is closed and every worker has ended (6.3) |
 
 Handoffs: IO to backend through the scheduler. Backend to IO through a
 mutex-guarded reply queue plus a wake-up (pipe on POSIX, completion port post
@@ -1686,7 +1681,7 @@ The two-window case of one process is in `tst_daemon_feed`.
 | S7. Graph runner through the daemon | `rows.write.v1`, entity methods, `modelCall`, `models-daemon.mjs`, `__host.assets.localPath`, `--data-dir` on the standalone runner | `native/daemon/**`, `native/graph-runner/include/nodetool/graph_runner.h` (`HostOptions`), `native/graph-runner/guest/host/context.mjs`, new `models-daemon.mjs`, `native/graph-runner/src/main.cpp`, the app code that builds `HostOptions` | The guest model tests against a daemon fixture, embedded and standalone. A workflow run that saves a timeline gets `conflict` on a stale base. A run under a mini session is denied a kind outside its grants. `--models-db` on a served database is refused. An asset node reads bytes through the media service. |
 | S6. Daemon by default | `Auto` means daemon. The `retire` frame with its version test and the upgrade handoff (6.5). Shared data folder (Q2). Resolves the second review's G8. | `app_host.cpp` (default), `native/timeline/src/app/startup/LocalDatastoreStartup.cpp:69`, `native/daemon/**` | Version skew: an old client with a new daemon, and the reverse. `retire` before `hello` from a client with no common protocol version. A `retire` whose `successorVersion` is not newer leaves the daemon running. Retire with a 15 s write in flight: no client starts a daemon before the lock is free, the upgrading client uses none of its five launches, and the new binary serves next. A third client starts no daemon during the 5 s wait. `tst_daemon_two_editors` with no environment variable set. |
 | S8. Port reads, settings and saves | The C++ store serves `rows.*`, `settings.*`, then `documents.save` per kind | `native/daemon/**` | The oracle of 9.3 per method and per kind. The 5 MB timeline save against the targets of `architecture-review.md`, track F. |
-| S9. No JavaScript in the daemon | Remove the lane backend. Add `nodetool-migrate` in the parent-locked mode of section 8, and add it to both packages. | `native/daemon/**`, the packaging scripts. `native/datastore` stays for the migrator and for in-process tests. | The daemon binary links no QuickJS symbol, checked with `nm` in CI. A fresh folder is migrated by the helper while the daemon holds the lock, on macOS, Linux and Windows. The helper refuses to run when the holder record does not name its parent. The installed-app smoke test on a fresh folder. |
+| S9. No JavaScript in the daemon | Done but for the CI check. Remove the lane backend. Add `nodetool-migrate` in the parent-locked mode of section 8, and add it to both packages. | `native/daemon/**`, the packaging scripts. `native/datastore` stays for the migrator and for in-process tests. | The daemon binary links no QuickJS symbol, checked with `nm` in CI. A fresh folder is migrated by the helper while the daemon holds the lock, on macOS, Linux and Windows. The helper refuses to run when the holder record does not name its parent. The installed-app smoke test on a fresh folder. |
 | S10. Remove the old paths | Port the project-folder transfer to daemon methods (7.6). Then delete `openModelRepository`, the timeline's in-process local mode default, `LocalOwner::InProcess` outside tests, and the timeline's bundled Node server (`BundledServer`, `scripts/stage-server.sh` packaging). | `native/graph-runner/guest/host/models.mjs`, `models-documents.mjs`, `app_host.cpp`, `native/timeline/src/server/BundledServer.{h,cpp}` and its callers, `native/timeline/src/server/projectfolder/ProjectFolderState.cpp`, `native/timeline/scripts/package-*-with-server.sh`, `.github/workflows/native-timeline-release.yml` (`:129`, `:162` call the `with-server` scripts) | Existing suites. A project-folder transfer with no Node process. The release archive contains no Node server, asserted on the unpacked package. The installed-app smoke test. |
 
 S1 files. New: `native/daemon/**` and a generator script for the migration
@@ -1704,7 +1699,7 @@ list header. Changed:
 | App host | `native/app-host/src/app_host.cpp`, `native/app-host/include/nodetool/app_host/app_host.h`, `native/app-host/CMakeLists.txt`, `native/app-host/tests/tst_app_host.cpp` | `openLocal` branch, `LocalOwner`. |
 | Timeline | `native/timeline/src/app/startup/LocalDatastoreStartup.{h,cpp}`, `native/timeline/src/main.cpp`, `native/timeline/src/server/SaveCli.{h,cpp}` | Section 3. |
 | Document editor | `native/document-editor/src/host/DocumentEditorHost.{h,cpp}`, `native/document-editor/preview/main.cpp`, `native/document-editor/CMakeLists.txt` | Section 3. |
-| Package | `native/timeline/scripts/package-macos.sh`, `package-macos-with-server.sh`, `check-package-macos.sh`, `sign-macos.sh`, `.github/workflows/native-timeline-release.yml` | The daemon in `Contents/Helpers/` and the modules in `Contents/Resources/modules`. The release builds with the `with-server` script (`native-timeline-release.yml:129-140`). That the signing loop at `sign-macos.sh:68-77` covers `Contents/Helpers/` is unverified, and the smoke test runs `codesign --verify` on the daemon. |
+| Package | `native/timeline/scripts/package-macos.sh`, `package-macos-with-server.sh`, `check-package-macos.sh`, `sign-macos.sh`, `.github/workflows/native-timeline-release.yml` | The daemon in `Contents/Helpers/`. `Contents/Resources/modules` holds `migrate.bin` for the helper, and `documents.bin` and `reads.bin` for the in-process store until S6. The daemon reads no module. The release builds with the `with-server` script (`native-timeline-release.yml:129-140`). That the signing loop at `sign-macos.sh:68-77` covers `Contents/Helpers/` is unverified, and the smoke test runs `codesign --verify` on the daemon. |
 | Build and rules | `scripts/test-affected-native.mjs`, `.github/workflows/native-timeline.yml`, `native/AGENTS.md` | The new project and its tests. |
 
 S1 tests:
@@ -1723,7 +1718,7 @@ S1 tests:
 | `tst_daemon_crash` | Kill the daemon before COMMIT and after it through the fault hook (9.3), then retry with the same `mutationId`. A lost reply with client B's write between A's two deliveries, for a save and for a setting. A crash after COMMIT whose client never returns leaves the state 6.4 names, and a replay repairs it. |
 | `tst_daemon_client` | A callback that calls the client, `shutdown` from an IO-thread callback, the last reference released inside an IO-thread callback, deadlines, the last client leaves during a write, all under the rule 15 sanitizers. |
 | `tst_app_host` | `localOpenServesAllServices` (`:75`) and `writerLockContentionFailsFast` (`:106`) split by mode. In process they keep their assertions. In daemon mode `holdsWriterLock()` is false, the second open succeeds, both hosts reach one daemon instance, and the lock is free after the idle exit. |
-| Installed-app smoke test | Two processes of the packaged macOS app share one folder with no development path set. The daemon finds its modules from its own location and passes `codesign --verify`. |
+| Installed-app smoke test | Two processes of the packaged macOS app share one folder with no development path set. The daemon finds `nodetool-migrate` from its own location and passes `codesign --verify`. |
 
 S1 resolves the second review's G1 to G7, G12, G14, the client part of G13 and
 the stamp, discovery, signing and fault-hook parts of G16.
@@ -1751,7 +1746,7 @@ the stamp, discovery, signing and fault-hook parts of G16.
 | Q19. The save response and `daemon.status` | `documents.save` answers `{revision, projectId, replayed, afterCommit: [{step, message}]}`. `daemon.status` adds `afterCommitFailures`, the last 16 `afterCommit` records, `foldersReads`, `foldersReadMs`, `queuedBytes` and `maxQueuedBytes`. |
 | Q20. A holder with no readable record | The daemon acquires again every 100 ms for up to 2 s. Such a holder wrote no record yet or left between the two steps of the acquire, so it names no owner. After 2 s the launch result is `busy`. |
 | Q21. The end of a drain | Step 4 of 6.3 also waits for a read that runs on the C++ read store, so its client gets the answer. In step 5 a connection keeps its time while it takes bytes: the daemon closes it after 500 ms with no progress, and after 10 s in all. |
-| Q22. Limits of `serve` | `serve` takes `--idle-timeout-ms`, `--max-payload-bytes`, `--max-requests`, `--max-inbound-bytes`, `--max-outbound-bytes`, `--event-queue`, `--global-cap-bytes`, `--global-resume-bytes`, `--global-small-bytes`, `--stall-timeout-ms`, `--write-wait-ms`, `--module-dir`, `--migrate-helper` and `--migrate-timeout-ms`. The defaults are the values of 4.7 and 6.3. The suites use the flags to reach the limits with small data. |
+| Q22. Limits of `serve` | `serve` takes `--idle-timeout-ms`, `--max-payload-bytes`, `--max-requests`, `--max-inbound-bytes`, `--max-outbound-bytes`, `--event-queue`, `--global-cap-bytes`, `--global-resume-bytes`, `--global-small-bytes`, `--stall-timeout-ms`, `--write-wait-ms`, `--migrate-helper` and `--migrate-timeout-ms`. `--module-dir` is removed with the lane backend: the daemon loads no module. The defaults are the values of 4.7 and 6.3. The suites use the flags to reach the limits with small data. |
 | Q23. A winner that starts slowly | A `lost_race` that names the same live instance as the `lost_race` before it does not count as one of the five launches. A daemon that migrates holds the lock and does not listen yet, so only `startTimeout` bounds the wait for one instance. |
 
 | Q7. One master key for the daemon and a Node server on macOS | The daemon reads Node's keytar item in the login keychain (option B). The first read asks for a one-time "Always Allow". In a headless session with no answer, the daemon reports `unavailable` for `secrets.*` and does not create a second key. `SECRETS_MASTER_KEY` still overrides both. |
