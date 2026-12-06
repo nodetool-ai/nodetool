@@ -5,6 +5,10 @@
 #include <atomic>
 #include <future>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 using namespace dt;
 
 namespace {
@@ -158,12 +162,86 @@ void manyThreads() {
     finish(f);
 }
 
+// 4.10: a row write that the daemon did not answer ends with outcome_unknown.
+// It is not sent again: a second rows.put of the committed id would answer conflict.
+void rowWriteNotRepeated() {
+    const Fixture f = makeFixture("client-row-write", 0);
+    auto client = connect(f.database);
+    const std::string id = hex32();
+    const Json row = {{"id", id},          {"provider", "fal_ai"}, {"model", "fal-ai/video-edit"}, {"lifecycle_owner", "durable"},
+                      {"status", "running"}, {"created_at", "2026-12-06T10:00:00.000Z"}, {"parameters", {{"prompt", "a clip"}}}};
+    (void)okValue(client->call("test.dropNextReply", {{"method", "rows.put"}}).wait(), "hook");
+    const auto lost = client->call("rows.put", {{"kind", "prediction"}, {"row", row}}).wait();
+    require(!lost && lost.error().code == Errc::Offline && lost.error().subject == "outcome_unknown",
+            "a lost rows.put ends with outcome_unknown: " + (lost ? std::string("ok") : describe(lost.error())));
+    require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_predictions WHERE id = '" + id + "'") == "1", "the first delivery committed once");
+    // A read after a lost connection is still sent again.
+    (void)okValue(client->call("test.dropNextReply", {{"method", "rows.list"}}).wait(), "hook");
+    const Reply read = okValue(client->call("rows.list", {{"kind", "prediction"}}).wait(), "a lost rows.list is sent again");
+    const Json rows = Json::parse(text(read.payload)).at("rows");
+    require(rows.size() == 1 && rows.at(0).at("id") == id, "the repeated read answers the row: " + rows.dump());
+    require(client->stats().connects == 3, "the client connected again after each lost reply");
+    close(client);
+    finish(f);
+}
+
+#if !defined(_WIN32)
+// F1 of the T1 review: no other user may rename or replace <rt> or a folder
+// above it, up to the first folder of root.
+void runtimeFolderRules() {
+    // Under /tmp, a folder of root, so the folders above the test's own decide nothing.
+    const fs::path base = fs::path("/tmp") / ("nt-daemon-client-runtime-" + std::to_string(transport::selfPid()));
+    fs::remove_all(base);
+    fs::create_directory(base);
+    const auto layout = [](const fs::path& rt, fs::perms mode) {
+        fs::create_directories(rt / "nodetool-daemon");
+        fs::permissions(rt / "nodetool-daemon", fs::perms::owner_all);
+        fs::permissions(rt, mode);
+        return rt / "nodetool-daemon";
+    };
+    const auto refused = [](const fs::path& dir, const std::string& part) {
+        const auto checked = transport::checkEndpointDir(dir, false);
+        return !checked && checked.error().code == Errc::Unauthorized && checked.error().subject == "endpoint_dir" &&
+               checked.error().message.find(part) != std::string::npos;
+    };
+    fs::permissions(base, fs::perms::owner_all);
+    require(transport::checkEndpointDir(layout(base / "good", fs::perms::owner_all), false).has_value(), "a 0700 runtime folder of this user");
+    require(refused(layout(base / "open", fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec | fs::perms::others_read |
+                                              fs::perms::others_exec),
+                    "mode 0700"),
+            "a runtime folder with mode 0755 is refused");
+    fs::create_directory(base / "shared");
+    const fs::path inShared = layout(base / "shared" / "rt", fs::perms::owner_all);
+    fs::permissions(base / "shared", fs::perms::all);
+    require(refused(inShared, "writable by other users"), "a parent of the runtime folder that others can write is refused");
+    fs::create_directory_symlink(base / "good", base / "link");
+    require(refused(base / "link" / "nodetool-daemon", "symlink"), "a runtime folder that is a symlink is refused");
+    // The daemon creates a missing runtime folder with mode 0700, as the /tmp/nodetool-<uid> fallback needs.
+    const fs::path fresh = base / "fresh" / "nodetool-daemon";
+    fs::create_directory(base / "fresh-parent");
+    fs::permissions(base / "fresh-parent", fs::perms::owner_all);
+    const fs::path nested = base / "fresh-parent" / "rt" / "nodetool-daemon";
+    require(transport::checkEndpointDir(nested, true).has_value(), "create makes the runtime and endpoint folders");
+    struct stat st {};
+    require(::stat((base / "fresh-parent" / "rt").c_str(), &st) == 0 && (st.st_mode & 0777U) == 0700U, "the new runtime folder has mode 0700");
+    require(!transport::checkEndpointDir(fresh, false) && transport::checkEndpointDir(fresh, false).error().code == Errc::NotFound,
+            "a missing runtime folder means that no daemon listens");
+    fs::permissions(base / "shared", fs::perms::owner_all);
+    fs::remove_all(base);
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"callback-calls-client", callbackCallsClient}, {"shutdown-from-io-callback", shutdownFromIoCallback},
                                  {"last-reference-released-in-callback", lastReferenceReleasedInCallback}, {"deadlines", deadlines},
-                                 {"last-client-leaves-during-write", lastClientLeavesDuringWrite}, {"many-threads", manyThreads}});
+                                 {"last-client-leaves-during-write", lastClientLeavesDuringWrite}, {"many-threads", manyThreads},
+                                 {"row-write-not-repeated", rowWriteNotRepeated},
+#if !defined(_WIN32)
+                                 {"runtime-folder-rules", runtimeFolderRules},
+#endif
+                                });
 } catch (...) {
     return EXIT_FAILURE;
 }

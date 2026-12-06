@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { endpointFor, endpointKey, namesDatabase, runtimeDir, sameFileName, socketPath } from "../src/endpoint.js";
+import { DaemonError } from "../src/errors.js";
+import { checkEndpointDir, endpointFor, endpointKey, namesDatabase, runtimeDir, sameFileName, socketPath } from "../src/endpoint.js";
 
 const made: string[] = [];
 
@@ -59,5 +60,39 @@ describe("endpoint", () => {
     if (endpoint.caseRule === "fold") {
       expect(await namesDatabase(endpoint, join(dataDir, "Nodetool.sqlite3"))).toBe(true);
     }
+  });
+
+  // F1 of the T1 review: Node has no peer uid check, so the folders above the
+  // socket must be ones that no other user can rename or replace.
+  it.runIf(process.platform !== "win32")("refuses a runtime folder that another user could replace", async () => {
+    // Under /tmp, a folder of root, so the folders above the test's own decide nothing.
+    const base = await mkdtemp("/tmp/daemon-client-rt-");
+    made.push(base);
+    async function layout(rt: string, rtMode: number): Promise<string> {
+      await mkdir(join(rt, "nodetool-daemon"), { recursive: true });
+      await chmod(join(rt, "nodetool-daemon"), 0o700);
+      await chmod(rt, rtMode);
+      return join(rt, "nodetool-daemon");
+    }
+    async function refusal(dir: string): Promise<string> {
+      try {
+        await checkEndpointDir(dir);
+      } catch (error) {
+        expect(error).toBeInstanceOf(DaemonError);
+        expect((error as DaemonError).code).toBe("endpoint_dir");
+        return (error as DaemonError).message;
+      }
+      throw new Error(`${dir} was accepted`);
+    }
+
+    await expect(checkEndpointDir(await layout(join(base, "good"), 0o700))).resolves.toBeUndefined();
+    expect(await refusal(await layout(join(base, "open"), 0o755))).toMatch(/mode 0700/);
+    // A parent of <rt> that others can write lets them rename <rt> away.
+    await mkdir(join(base, "shared"));
+    const inShared = await layout(join(base, "shared", "rt"), 0o700);
+    await chmod(join(base, "shared"), 0o777);
+    expect(await refusal(inShared)).toMatch(/writable by other users/);
+    await symlink(join(base, "good"), join(base, "link"));
+    expect(await refusal(join(base, "link", "nodetool-daemon"))).toMatch(/symlink/);
   });
 });

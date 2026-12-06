@@ -161,10 +161,68 @@ export async function namesDatabase(endpoint: Endpoint, path: string): Promise<b
 }
 
 /**
- * <rt>/nodetool-daemon is a real folder of this user with mode 0700. A
- * missing folder means that no daemon listens.
+ * <rt> is a real folder of this user with mode 0700, and no other user can
+ * rename or replace a folder above it: each one up to the first folder of
+ * root is a real folder of this user that only this user can write. Node has
+ * no getpeereid or SO_PEERCRED, so these folders, and not the peer uid,
+ * protect the socket path between the checks and the connect.
+ */
+export async function checkRuntimeDir(runtime: string): Promise<void> {
+  const uid = process.getuid?.();
+  let info;
+  try {
+    info = await lstat(runtime);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new DaemonError(NOT_LISTENING, `no runtime folder ${runtime}`);
+    }
+    throw new DaemonError(ClientErrorCode.offline, `cannot stat ${runtime}: ${(error as Error).message}`);
+  }
+  if (info.isSymbolicLink()) {
+    throw new DaemonError(ClientErrorCode.endpointDir, `${runtime} is a symlink`);
+  }
+  if (!info.isDirectory()) {
+    throw new DaemonError(ClientErrorCode.endpointDir, `${runtime} is not a folder`);
+  }
+  if (info.uid !== uid) {
+    throw new DaemonError(ClientErrorCode.endpointDir, `${runtime} has another owner`);
+  }
+  if ((info.mode & 0o777) !== 0o700) {
+    throw new DaemonError(ClientErrorCode.endpointDir, `${runtime} does not have mode 0700`);
+  }
+  for (let parent = dirname(runtime); ; parent = dirname(parent)) {
+    let above;
+    try {
+      above = await lstat(parent);
+    } catch (error) {
+      throw new DaemonError(ClientErrorCode.endpointDir, `cannot stat ${parent}: ${(error as Error).message}`);
+    }
+    // A folder of root is a system folder: the walk ends there.
+    if (above.uid === 0) {
+      return;
+    }
+    if (above.isSymbolicLink() || !above.isDirectory()) {
+      throw new DaemonError(ClientErrorCode.endpointDir, `${parent} is not a real folder`);
+    }
+    if (above.uid !== uid) {
+      throw new DaemonError(ClientErrorCode.endpointDir, `${parent} has another owner`);
+    }
+    if ((above.mode & 0o022) !== 0) {
+      throw new DaemonError(ClientErrorCode.endpointDir, `${parent} is writable by other users`);
+    }
+    if (dirname(parent) === parent) {
+      return;
+    }
+  }
+}
+
+/**
+ * <rt>/nodetool-daemon is a real folder of this user with mode 0700, in a
+ * runtime folder that {@link checkRuntimeDir} accepts. A missing folder means
+ * that no daemon listens.
  */
 export async function checkEndpointDir(dir: string): Promise<void> {
+  await checkRuntimeDir(dirname(dir));
   let info;
   try {
     info = await lstat(dir);
@@ -190,8 +248,10 @@ export async function checkEndpointDir(dir: string): Promise<void> {
 
 /**
  * The owner check of a socket file. Node has no getpeereid or SO_PEERCRED,
- * so the client checks the owner of the socket file in the 0700 folder of
- * this user in place of the peer uid.
+ * so the client checks the owner of the socket file in place of the peer
+ * uid. This holds only because {@link checkEndpointDir} accepted every folder
+ * above the socket: no other user can swap a folder between the checks and
+ * the connect.
  */
 export async function checkSocketOwner(socket: string): Promise<void> {
   let info;

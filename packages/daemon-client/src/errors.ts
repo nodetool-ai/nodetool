@@ -40,7 +40,7 @@ export const ClientErrorCode = {
   daemonNotFound: "daemon_not_found",
   /** `start: false`, and no daemon listens. */
   noDaemon: "no_daemon",
-  /** The endpoint folder is a symlink, has another owner or another mode. */
+  /** The runtime or endpoint folder, or a folder above them, could be replaced by another user. */
   endpointDir: "endpoint_dir",
   /** The connection was lost. Details: `{subject: "outcome_unknown" | "not_applied"}`. */
   offline: "offline",
@@ -64,3 +64,5 @@ export type ClientErrorCode = (typeof ClientErrorCode)[keyof typeof ClientErrorC
 
 /** Internal: nothing listens at the endpoint. Discovery starts a daemon. */
 export const NOT_LISTENING = "not_listening";
+/** Internal: a daemon listens and its listen backlog is full (EAGAIN on Linux). Discovery connects again. */
+export const BACKLOG_FULL = "backlog_full";

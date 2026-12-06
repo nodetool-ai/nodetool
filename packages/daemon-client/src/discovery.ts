@@ -12,15 +12,17 @@ import {
   readLockHolder,
   type Endpoint
 } from "./endpoint.js";
-import { ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
+import { BACKLOG_FULL, ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 import { boundsAfterWelcome, boundsBeforeWelcome, encodeFrame, FrameDecoder, FrameType, type Frame } from "./frame.js";
-import { daemonBinary, launchDaemon, processGone } from "./launch.js";
+import { daemonBinary, launchDaemon, processGone, stopped } from "./launch.js";
 import { helloHeader, limitsProblem, parseGoodbye, parseWelcome, type Hello, type Welcome, type WireError } from "./messages.js";
 
 const HANDSHAKE_TIMEOUT_MS = 5_000;
 const LOST_RACE_WINDOW_MS = 2_000;
 // The write wait of 6.3 is 60 s. A contender waits for the drain a little longer.
 const DRAIN_WAIT_MS = 75_000;
+// The wait before the next connect when the daemon's listen backlog is full.
+const BACKLOG_WAIT_MS = 20;
 
 /** One established session. The socket is paused, and `decoder` holds the bytes read after welcome. */
 export interface Connected {
@@ -38,6 +40,8 @@ export interface DiscoveryInput {
   daemonArgs: readonly string[];
   startTimeoutMs: number;
   maxLaunches: number;
+  /** close() of the client: discovery stops, starts no daemon and rejects with `closed`. */
+  signal?: AbortSignal;
 }
 
 /** Whether a failed handshake means that no daemon serves: discovery then starts one. */
@@ -74,6 +78,9 @@ function connectSocket(path: string): Promise<Socket> {
       socket.destroy();
       if (error.code === "ENOENT" || error.code === "ECONNREFUSED") {
         rejectPromise(new DaemonError(NOT_LISTENING, `no daemon listens at ${path}`));
+      } else if (error.code === "EAGAIN") {
+        // Node connects without blocking, so Linux answers a full listen backlog with EAGAIN.
+        rejectPromise(new DaemonError(BACKLOG_FULL, `the daemon at ${path} has a full listen backlog`, undefined, true));
       } else {
         rejectPromise(new DaemonError(ClientErrorCode.offline, `connect ${path}: ${error.message}`));
       }
@@ -81,14 +88,26 @@ function connectSocket(path: string): Promise<Socket> {
   });
 }
 
+// Sleeps, and rejects with `closed` when `signal` aborts.
+async function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  try {
+    await sleep(ms, undefined, { signal });
+  } catch {
+    throw stopped();
+  }
+}
+
 // The first frame after hello, or an error. Leaves the socket paused.
-function readFirstFrame(socket: Socket, decoder: FrameDecoder): Promise<Frame[]> {
+function readFirstFrame(socket: Socket, decoder: FrameDecoder, signal: AbortSignal | undefined): Promise<Frame[]> {
   return new Promise((resolvePromise, rejectPromise) => {
     const closedEarly = (): void =>
       done(new DaemonError(ClientErrorCode.offline, "the daemon closed the connection before welcome", undefined, true));
+    const onAbort = (): void => done(stopped());
     const timer = setTimeout(closedEarly, HANDSHAKE_TIMEOUT_MS);
+    signal?.addEventListener("abort", onAbort, { once: true });
     function done(outcome: Frame[] | DaemonError): void {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       socket.pause();
       socket.removeListener("data", onData);
       socket.removeListener("close", closedEarly);
@@ -118,14 +137,14 @@ function readFirstFrame(socket: Socket, decoder: FrameDecoder): Promise<Frame[]>
 }
 
 /** Step 2 alone: connect, send hello, read welcome. `not_listening`: nothing listens. */
-export async function handshake(endpoint: Endpoint, hello: Hello): Promise<Connected> {
+export async function handshake(endpoint: Endpoint, hello: Hello, signal?: AbortSignal): Promise<Connected> {
   await checkEndpointDir(endpoint.socketDir);
   const socket = await connectSocket(endpoint.socket);
   try {
     await checkSocketOwner(endpoint.socket);
     const decoder = new FrameDecoder(boundsBeforeWelcome());
     socket.write(encodeFrame({ type: FrameType.hello, header: helloHeader(hello), payload: new Uint8Array() }, boundsBeforeWelcome()));
-    const frames = await readFirstFrame(socket, decoder);
+    const frames = await readFirstFrame(socket, decoder, signal);
     const first = frames[0];
     if (first.type === FrameType.goodbye) {
       let goodbye;
@@ -165,7 +184,7 @@ export async function handshake(endpoint: Endpoint, hello: Hello): Promise<Conne
 
 async function attempt(input: DiscoveryInput): Promise<Connected | DaemonError> {
   try {
-    return await handshake(input.endpoint, input.hello);
+    return await handshake(input.endpoint, input.hello, input.signal);
   } catch (error) {
     if (error instanceof DaemonError) {
       return error;
@@ -179,16 +198,32 @@ function text(result: Record<string, unknown>, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
-/** Steps 1 to 5 of 6.2, with the start deadline and the launch limit of discovery.cpp. */
+/**
+ * Steps 1 to 5 of 6.2, with the start deadline and the launch limit of
+ * discovery.cpp. Deadlines use performance.now(), which a change of the wall
+ * clock does not move.
+ */
 export async function discover(input: DiscoveryInput): Promise<Connected> {
-  const deadline = Date.now() + input.startTimeoutMs;
+  const signal = input.signal;
+  const deadline = performance.now() + input.startTimeoutMs;
   let launches = 0;
   let lastWinner = "";
   let last = new DaemonError(ClientErrorCode.noDaemon, `no NodeTool daemon serves ${input.endpoint.database}`, undefined, true);
   for (;;) {
+    if (signal?.aborted) {
+      throw stopped();
+    }
     const session = await attempt(input);
     if (!(session instanceof DaemonError)) {
       return session;
+    }
+    // A daemon listens and cannot take the connection yet: connect again, and start none.
+    if (session.code === BACKLOG_FULL) {
+      if (performance.now() >= deadline) {
+        throw new DaemonError(ClientErrorCode.offline, session.message, undefined, true);
+      }
+      await pause(BACKLOG_WAIT_MS, signal);
+      continue;
     }
     // Nothing listens, or EOF before welcome: start a daemon. Anything else is the answer.
     if (!startsDaemon(session)) {
@@ -197,7 +232,7 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     if (!input.start) {
       throw last;
     }
-    if (launches >= input.maxLaunches || Date.now() >= deadline) {
+    if (launches >= input.maxLaunches || performance.now() >= deadline) {
       throw new DaemonError(ClientErrorCode.startFailed, `the NodeTool daemon did not start: ${last.message}`, undefined, true);
     }
     const binary = daemonBinary(input.daemonPath);
@@ -207,7 +242,7 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     launches += 1;
     let result: Record<string, unknown> | null;
     try {
-      result = await launchDaemon(binary, input.endpoint.database, input.daemonArgs, deadline);
+      result = await launchDaemon(binary, input.endpoint.database, input.daemonArgs, deadline, signal);
     } catch (error) {
       if (!(error instanceof DaemonError) || error.code !== ClientErrorCode.startFailed) {
         throw error;
@@ -234,16 +269,16 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
         lastWinner = winner;
         // Another daemon won. Connect to it for 2 s, then launch again.
         let step = 25;
-        const until = Date.now() + LOST_RACE_WINDOW_MS;
-        while (Date.now() < until) {
+        const until = performance.now() + LOST_RACE_WINDOW_MS;
+        while (performance.now() < until) {
           const raced = await attempt(input);
           if (!(raced instanceof DaemonError)) {
             return raced;
           }
-          if (!startsDaemon(raced)) {
+          if (!startsDaemon(raced) && raced.code !== BACKLOG_FULL) {
             throw raced;
           }
-          await sleep(step);
+          await pause(step, signal);
           step = Math.min(step * 2, 200);
         }
         last = new DaemonError(ClientErrorCode.startFailed, "another daemon holds the folder and does not answer", { subject: "lost_race" }, true);
@@ -254,13 +289,13 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
       // its record changes or its process has ended.
       launches -= 1;
       const holderId = text(result, "instanceId");
-      const until = Date.now() + DRAIN_WAIT_MS;
-      while (Date.now() < until) {
+      const until = performance.now() + DRAIN_WAIT_MS;
+      while (performance.now() < until) {
         const holder = await readLockHolder(input.endpoint.dbDir);
         if (holder.pid <= 0 || holder.instanceId !== holderId || processGone(holder.pid)) {
           break;
         }
-        await sleep(200);
+        await pause(200, signal);
       }
       continue;
     }

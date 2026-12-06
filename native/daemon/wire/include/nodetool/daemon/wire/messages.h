@@ -91,7 +91,8 @@ struct Welcome {
     std::string database;
     std::string dataDir;
     std::uint64_t session = 0;
-    std::string schemaVersion;
+    // Null before the first migration is recorded (Q11).
+    std::optional<std::string> schemaVersion;
     std::vector<std::string> capabilities;
     nlohmann::json grants = nlohmann::json::object();
     Limits limits;

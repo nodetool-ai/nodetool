@@ -35,12 +35,15 @@ constexpr auto kBackoffMax = std::chrono::milliseconds(2000);
 // How the client treats an in-flight request when the connection is lost (4.10).
 enum class Repeat : std::uint8_t { Read, Save, Import, Write, Internal };
 
+// Only the named reads are sent again. rows.put, rows.patch and rows.batch,
+// and any method this list does not name, complete with outcome_unknown.
 Repeat repeatOf(std::string_view method) {
     if (method == "documents.save") return Repeat::Save;
     if (method == "assets.import") return Repeat::Import;
     if (method == "documents.load" || method == "documents.versions" || method == "documents.version" || method == "settings.list" ||
         method == "settings.get" || method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
-        method == "secrets.get" || method == "assets.textVersions" || method == "assets.textVersion" || method.starts_with("rows.")) {
+        method == "secrets.get" || method == "assets.textVersions" || method == "assets.textVersion" || method == "rows.get" ||
+        method == "rows.getMany" || method == "rows.list" || method == "rows.loadDocument") {
         return Repeat::Read;
     }
     return Repeat::Write;

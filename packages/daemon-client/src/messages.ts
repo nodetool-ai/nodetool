@@ -2,6 +2,8 @@
 // reads, the TypeScript twin of native/daemon/wire/src/messages.cpp. A parse
 // function throws a WireShapeError for a header of the wrong shape.
 
+import { MAX_PAYLOAD_BYTES_LIMIT } from "./frame.js";
+
 export const WIRE_VERSION = 1;
 
 export interface ProtocolRange {
@@ -158,8 +160,14 @@ export function negotiate(a: ProtocolRange, b: ProtocolRange): number | null {
   return lo > hi ? null : hi;
 }
 
-/** maxInboundBytes is never below maxPayloadBytes (4.7). Null: the limits are valid. */
+/**
+ * maxPayloadBytes fits the u32 frame bound, and maxInboundBytes is never below
+ * it (4.7), as validate(Limits) of messages.cpp. Null: the limits are valid.
+ */
 export function limitsProblem(limits: Limits): string | null {
+  if (limits.maxPayloadBytes > MAX_PAYLOAD_BYTES_LIMIT) {
+    return "limits.maxPayloadBytes is above the u32 frame bound";
+  }
   if (limits.maxInboundBytes < limits.maxPayloadBytes) {
     return "limits.maxInboundBytes is below limits.maxPayloadBytes";
   }

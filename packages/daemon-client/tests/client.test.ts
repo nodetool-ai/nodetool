@@ -1,12 +1,13 @@
+import { readFileSync } from "node:fs";
 import { chmod, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DaemonClient, DaemonError, type ConnectOptions } from "../src/index.js";
-import { FrameType } from "../src/frame.js";
-import { makeDataDir, startFakeDaemon, type FakeDaemon, type FakeOptions } from "./fake-daemon.js";
+import { DaemonClient, DaemonError, type ConnectOptions, type Priority } from "../src/index.js";
+import { FrameType, MAX_PAYLOAD_BYTES_LIMIT } from "../src/frame.js";
+import { makeDataDir, startFakeDaemon, type FakeDaemon, type FakeOptions, type FakeRequest } from "./fake-daemon.js";
 
 const fakes: FakeDaemon[] = [];
 const clients: DaemonClient[] = [];
@@ -41,12 +42,21 @@ async function failure(promise: Promise<unknown>): Promise<DaemonError> {
 }
 
 async function until(check: () => boolean, ms = 2000): Promise<void> {
-  const end = Date.now() + ms;
+  const end = performance.now() + ms;
   while (!check()) {
-    if (Date.now() > end) {
+    if (performance.now() > end) {
       throw new Error("condition not reached");
     }
     await sleep(5);
+  }
+}
+
+// The lines of a file that a fake daemon binary appends to. Zero when it does not exist yet.
+function lineCount(path: string): number {
+  try {
+    return readFileSync(path, "utf8").trim().split("\n").filter(Boolean).length;
+  } catch {
+    return 0;
   }
 }
 
@@ -123,6 +133,52 @@ describe("DaemonClient against a fake daemon", () => {
     const client = await connect(await fake());
     expect((await failure(client.call("x", [1, 2]))).code).toBe("validation");
     expect((await failure(client.call("x", { name: "\ud800" }))).code).toBe("validation");
+  });
+
+  it("refuses a priority other than 0, 1 or 2 and a payload that is not a Uint8Array", async () => {
+    const daemon = await fake();
+    const client = await connect(daemon);
+    expect((await failure(client.call("x", {}, undefined, { priority: 3 as Priority }))).code).toBe("validation");
+    expect((await failure(client.call("x", {}, undefined, { priority: "1" as unknown as Priority }))).code).toBe("validation");
+    expect((await failure(client.call("x", {}, "abc" as unknown as Uint8Array))).code).toBe("validation");
+    expect((await failure(client.call("x", {}, { length: 3 } as unknown as Uint8Array))).code).toBe("validation");
+    expect(daemon.frames()).toHaveLength(0);
+    // The connection still serves: no bad frame reached the daemon.
+    const reply = await client.call("ok", {}, Buffer.from("abc"), { priority: 0 });
+    expect(reply.result).toEqual({ echo: "ok" });
+    expect(daemon.frames()[0].header).toMatchObject({ id: 1, priority: 0 });
+  });
+
+  it("uses the default deadline for timeoutMs 0, as the C++ client does", async () => {
+    const daemon = await fake({ onRequest: (request, connection) => setTimeout(() => connection.respond(request.id, "late"), 50) });
+    const client = await connect(daemon);
+    expect((await client.call("slow", {}, undefined, { timeoutMs: 0 })).result).toBe("late");
+    expect((await client.call("slow", {}, undefined, { timeoutMs: -1 })).result).toBe("late");
+  });
+
+  it("sends the payload bytes of the call when the caller reuses its buffer", async () => {
+    const seen: FakeRequest[] = [];
+    const daemon = await fake({ limits: { maxRequests: 1 }, onRequest: (request) => seen.push(request) });
+    const client = await connect(daemon);
+    const first = client.call("one");
+    const buffer = new Uint8Array([1, 2, 3]);
+    // The second call waits for request credit, so it is sent after the buffer changed.
+    const second = client.call("two", {}, buffer);
+    buffer.fill(9);
+    await until(() => seen.length === 1);
+    daemon.connections[0].respond(1, "a");
+    await until(() => seen.length === 2);
+    expect([...seen[1].payload]).toEqual([1, 2, 3]);
+    daemon.connections[0].respond(2, "b");
+    expect((await first).result).toBe("a");
+    expect((await second).result).toBe("b");
+  });
+
+  it("refuses a welcome whose maxPayloadBytes is above the u32 frame bound", async () => {
+    const daemon = await fake({ limits: { maxPayloadBytes: MAX_PAYLOAD_BYTES_LIMIT + 1, maxInboundBytes: 2 ** 33 } });
+    const error = await failure(connect(daemon));
+    expect(error.code).toBe("protocol");
+    expect(error.message).toMatch(/maxPayloadBytes/);
   });
 
   it("holds requests above the request credit until a response frees one", async () => {
@@ -240,6 +296,37 @@ describe("DaemonClient start on demand", () => {
     expect(error.code).toBe("start_failed");
     const { readFile } = await import("node:fs/promises");
     expect((await readFile(join(dataDir, "..", "launches"), "utf8")).trim().split("\n")).toHaveLength(5);
+  });
+
+  it("keeps the start deadline on a monotonic clock when the wall clock jumps", async () => {
+    const { dataDir, binary } = await fakeBinary(`echo "$$" >> "$(dirname "$0")/launches"`);
+    const wall = Date.now.bind(Date);
+    let jumps = 0;
+    // Each reading of the wall clock is one hour later than the one before.
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => wall() + 3_600_000 * jumps++);
+    try {
+      const error = await failure(DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, daemonPath: binary }));
+      expect(error.code).toBe("start_failed");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lineCount(join(dataDir, "..", "launches"))).toBe(5);
+  });
+
+  it("starts no daemon after close() while a reconnect runs", async () => {
+    const { binary } = await fakeBinary(`echo "$$" >> "$(dirname "$0")/launches"\nsleep 0.2`);
+    const launches = join(dirname(binary), "launches");
+    // The fake goes away at the first request, so the client's reconnect finds no daemon and starts one.
+    const daemon: FakeDaemon = await startFakeDaemon({ onRequest: () => void daemon.close() });
+    const client = await DaemonClient.connect({ dataDir: daemon.dataDir, identity: { kind: "trusted", name: "sidecar" }, daemonPath: binary });
+    clients.push(client);
+    const read = client.call("rows.get", { kind: "workflow", id: "x" });
+    await until(() => lineCount(launches) >= 1, 5000);
+    await client.close();
+    expect((await failure(read)).code).toBe("closed");
+    const atClose = lineCount(launches);
+    await sleep(1500);
+    expect(lineCount(launches)).toBe(atClose);
   });
 
   it("answers daemon_not_found for a binary that does not exist", async () => {

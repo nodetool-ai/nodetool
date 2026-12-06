@@ -90,9 +90,12 @@ Result<Endpoint> endpointFor(const std::filesystem::path& database);
 // Whether `path` names the database of `endpoint` by the test of 4.1.
 bool namesDatabase(const Endpoint& endpoint, const std::filesystem::path& path);
 
-// <rt>/nodetool-daemon is a real folder of this user with mode 0700. `create`
-// makes it when it is missing. Refuses a symlink, another owner and another
-// mode. Windows has no such folder and answers success.
+// <rt>/nodetool-daemon and <rt> are real folders of this user with mode 0700,
+// and each folder above <rt> up to the first folder of root is a real folder
+// of this user that only this user can write. `create` makes a missing <rt>
+// and <rt>/nodetool-daemon. Refuses a symlink, another owner and another mode
+// with the subject `endpoint_dir`. Windows has no such folder and answers
+// success.
 Result<void> checkEndpointDir(const std::filesystem::path& dir, bool create);
 
 // Connects and checks the peer: its uid on POSIX, the owner SID of the pipe

@@ -43,7 +43,7 @@ export interface ConnectOptions {
 
 export interface CallOptions {
   signal?: AbortSignal;
-  /** The client deadline (4.7). Default 30 s, and 60 s for documents.save and assets.import. */
+  /** The client deadline (4.7). Default, also for 0 or less: 30 s, and 60 s for documents.save and assets.import. */
   timeoutMs?: number;
   /** 0 interactive, 1 default, 2 background. */
   priority?: Priority;
@@ -67,6 +67,8 @@ const BACKOFF_MAX_MS = 2_000;
 // After `goodbye {reason: "upgrade"}` the client starts no daemon for 5 s (6.5).
 const UPGRADE_WINDOW_MS = 5_000;
 const CLOSE_WAIT_MS = 2_000;
+// The longest delay setTimeout keeps. A longer one fires at once.
+const MAX_TIMER_MS = 2_147_483_647;
 
 // How the client treats an in-flight request when the connection is lost (4.10).
 type Repeat = "read" | "save" | "import" | "write";
@@ -82,12 +84,16 @@ const READ_METHODS = new Set([
   "secrets.list",
   "secrets.get",
   "assets.textVersions",
-  "assets.textVersion"
+  "assets.textVersion",
+  "rows.get",
+  "rows.getMany",
+  "rows.list",
+  "rows.loadDocument"
 ]);
 
-// The repeat classes of client.cpp. A row write in the rows.* namespace is not a read.
-const ROW_WRITES = new Set(["rows.put", "rows.patch", "rows.batch"]);
-
+// The repeat classes of client.cpp. Only the named reads are sent again:
+// rows.put, rows.patch and rows.batch, and any method the list does not name,
+// complete with outcome_unknown.
 function repeatOf(method: string): Repeat {
   if (method === "documents.save") {
     return "save";
@@ -95,10 +101,7 @@ function repeatOf(method: string): Repeat {
   if (method === "assets.import") {
     return "import";
   }
-  if (READ_METHODS.has(method) || (method.startsWith("rows.") && !ROW_WRITES.has(method))) {
-    return "read";
-  }
-  return "write";
+  return READ_METHODS.has(method) ? "read" : "write";
 }
 
 interface Pending {
@@ -142,6 +145,8 @@ export class DaemonClient {
   private closePromise: Promise<void> | null = null;
   private reconnecting = false;
   private reconnectTimer: NodeJS.Timeout | undefined;
+  // Aborted by close(): stops a discovery that runs, so no daemon starts after close().
+  private readonly stop = new AbortController();
   private backoffMs = BACKOFF_MIN_MS;
   private upgradeUntil = 0;
 
@@ -216,7 +221,8 @@ export class DaemonClient {
    * again, and assets.import once more with the same handle. Any other write
    * rejects with `offline` and `{subject: "outcome_unknown"}` (4.10). An
    * aborted signal rejects with `cancelled` and sends `cancel`: a request
-   * that already runs still completes in the daemon.
+   * that already runs still completes in the daemon. The client copies
+   * `payload` at the call, so the caller can reuse its buffer.
    */
   call(method: string, params: unknown = {}, payload?: Uint8Array, options: CallOptions = {}): Promise<CallResult> {
     if (this.closed) {
@@ -234,6 +240,15 @@ export class DaemonClient {
     } catch (error) {
       return Promise.reject(new DaemonError(ClientErrorCode.validation, `the params are not a JSON object: ${(error as Error).message}`));
     }
+    // A bad priority would make a header that is not JSON, and a payload that
+    // is not bytes a wrong frame length: the daemon would end the connection.
+    const priority = options.priority ?? 1;
+    if (priority !== 0 && priority !== 1 && priority !== 2) {
+      return Promise.reject(new DaemonError(ClientErrorCode.validation, "the priority must be 0, 1 or 2"));
+    }
+    if (payload !== undefined && !(payload instanceof Uint8Array)) {
+      return Promise.reject(new DaemonError(ClientErrorCode.validation, "the payload must be a Uint8Array"));
+    }
     const body = payload ?? new Uint8Array();
     const limit = this.welcomeValue.limits.maxPayloadBytes;
     if (body.length > limit) {
@@ -247,8 +262,10 @@ export class DaemonClient {
         localId,
         method,
         paramsText,
-        payload: body,
-        priority: options.priority ?? 1,
+        // A request can wait for credit or be sent again after a reconnect.
+        // Not slice(): Buffer.prototype.slice returns a view.
+        payload: new Uint8Array(body),
+        priority,
         repeat: repeatOf(method),
         wireId: 0,
         finished: false,
@@ -258,7 +275,14 @@ export class DaemonClient {
         resolve,
         reject
       };
-      const timeout = options.timeoutMs ?? (method === "documents.save" || method === "assets.import" ? SAVE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+      const requested = options.timeoutMs ?? 0;
+      // 0 or less is the default, as in client.cpp.
+      const timeout =
+        requested > 0
+          ? Math.min(requested, MAX_TIMER_MS)
+          : method === "documents.save" || method === "assets.import"
+            ? SAVE_TIMEOUT_MS
+            : REQUEST_TIMEOUT_MS;
       entry.timer = setTimeout(() => this.end(localId, new DaemonError(ClientErrorCode.timeout, "the daemon did not answer in time")), timeout);
       const signal = options.signal;
       if (signal) {
@@ -286,6 +310,7 @@ export class DaemonClient {
     }
     this.closed = true;
     clearTimeout(this.reconnectTimer);
+    this.stop.abort();
     const error = new DaemonError(ClientErrorCode.closed, "the daemon client is closed");
     for (const entry of this.pending.values()) {
       if (!entry.finished) {
@@ -354,7 +379,7 @@ export class DaemonClient {
           const goodbye = parseGoodbye(frame.header);
           why = goodbye.error?.message ?? goodbye.reason ?? why;
           if (goodbye.reason === "upgrade") {
-            this.upgradeUntil = Date.now() + UPGRADE_WINDOW_MS;
+            this.upgradeUntil = performance.now() + UPGRADE_WINDOW_MS;
           }
         } catch {
           // A goodbye of the wrong shape still ends the connection.
@@ -453,7 +478,11 @@ export class DaemonClient {
       return;
     }
     try {
-      const session = await discover({ ...this.input, start: this.input.start && Date.now() >= this.upgradeUntil });
+      const session = await discover({
+        ...this.input,
+        start: this.input.start && performance.now() >= this.upgradeUntil,
+        signal: this.stop.signal
+      });
       this.reconnecting = false;
       if (this.closed) {
         session.socket.destroy();

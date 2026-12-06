@@ -2,6 +2,14 @@
 // of native/daemon/client/src/launch_posix.cpp. Node cannot fork twice, so the
 // daemon is a child in its own session (setsid) that this process does not
 // wait for. Its status pipe is file descriptor 3.
+//
+// Descriptors: stdin, stdout and stderr of the daemon are /dev/null. On macOS
+// libuv starts the child with posix_spawn and POSIX_SPAWN_CLOEXEC_DEFAULT, so
+// the daemon gets file descriptors 0 to 3 and no other. On Linux libuv forks,
+// and the child keeps every descriptor without FD_CLOEXEC. Node and libuv
+// open each descriptor of their own with O_CLOEXEC, so only a descriptor that
+// this process inherited without FD_CLOEXEC from its parent reaches the
+// daemon. The host that starts a sidecar must not pass it such a descriptor.
 
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -18,7 +26,9 @@ export type LaunchResult = Record<string, unknown>;
 /**
  * The binary to start: the given path, then NODETOOL_DAEMON_PATH, then
  * `nodetool-daemon` beside this process's executable, then
- * ../Helpers/nodetool-daemon of a macOS bundle. Null: none exists.
+ * ../Helpers/nodetool-daemon of a macOS bundle. Null: none exists. In a
+ * sidecar the executable is the Node runtime, not the app, so the sidecar
+ * must pass `daemonPath` or set NODETOOL_DAEMON_PATH.
  */
 export function daemonBinary(daemonPath?: string): string | null {
   if (daemonPath) {
@@ -56,11 +66,22 @@ export function parseLaunchLine(text: string): LaunchResult | null {
 /**
  * Starts `binary serve --database <database> --status 3 <extra>` detached and
  * reads one launch result. Null: the channel closed with no line, so the
- * daemon died. Rejects with `start_failed` at `deadline` (a Date.now() value)
- * and with `daemon_not_found` when the binary cannot be started.
+ * daemon died. Rejects with `start_failed` at `deadline` (a performance.now()
+ * value), with `daemon_not_found` when the binary cannot be started, and with
+ * `closed` when `signal` aborts. A daemon that started still runs then.
  */
-export function launchDaemon(binary: string, database: string, extra: readonly string[], deadline: number): Promise<LaunchResult | null> {
+export function launchDaemon(
+  binary: string,
+  database: string,
+  extra: readonly string[],
+  deadline: number,
+  signal?: AbortSignal
+): Promise<LaunchResult | null> {
   return new Promise((resolvePromise, rejectPromise) => {
+    if (signal?.aborted) {
+      rejectPromise(stopped());
+      return;
+    }
     if (!existsSync(binary)) {
       rejectPromise(new DaemonError(ClientErrorCode.daemonNotFound, `the nodetool-daemon executable ${binary} does not exist`));
       return;
@@ -74,8 +95,10 @@ export function launchDaemon(binary: string, database: string, extra: readonly s
     const channel = child.stdio[3] as Readable | null;
     const timer = setTimeout(
       () => finish(new DaemonError(ClientErrorCode.startFailed, "the daemon did not report its start in time", { subject: "start_timeout" }, true)),
-      Math.max(0, deadline - Date.now())
+      Math.max(0, deadline - performance.now())
     );
+    const onAbort = (): void => finish(stopped());
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     function finish(outcome: LaunchResult | null | DaemonError): void {
       if (settled) {
@@ -83,6 +106,7 @@ export function launchDaemon(binary: string, database: string, extra: readonly s
       }
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       channel?.destroy();
       // The daemon outlives this process. It is not waited for.
       child.unref();
@@ -121,6 +145,11 @@ export function launchDaemon(binary: string, database: string, extra: readonly s
     channel.once("close", closed);
     channel.once("error", closed);
   });
+}
+
+/** The error of a discovery that the client's close() stopped. */
+export function stopped(): DaemonError {
+  return new DaemonError(ClientErrorCode.closed, "the daemon client is closed");
 }
 
 /** True when no process has this id. A process of another user counts as present. */

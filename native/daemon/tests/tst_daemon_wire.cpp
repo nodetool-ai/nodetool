@@ -326,6 +326,14 @@ void messages() {
         "idleTimeoutMs":30000})");
     auto welcome = parseWelcome(welcomeJson);
     require(welcome.has_value() && toJson(welcome.value()) == welcomeJson, "welcome of 4.11 round trip");
+    // Q11: schemaVersion is null before the first migration is recorded.
+    auto nullSchema = welcomeJson;
+    nullSchema["schemaVersion"] = nullptr;
+    auto beforeMigration = parseWelcome(nullSchema);
+    require(beforeMigration.has_value() && toJson(beforeMigration.value()) == nullSchema, "a welcome with a null schemaVersion round trip");
+    auto numberSchema = welcomeJson;
+    numberSchema["schemaVersion"] = 7;
+    require(!parseWelcome(numberSchema).has_value(), "a schemaVersion that is a number is refused");
     require(validate(welcome.value().limits).has_value(), "default limits are valid");
     Limits small;
     small.maxInboundBytes = small.maxPayloadBytes - 1;

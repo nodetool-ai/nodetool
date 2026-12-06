@@ -151,7 +151,7 @@ json toJson(const Welcome& v) {
         {"database", v.database},
         {"dataDir", v.dataDir},
         {"session", v.session},
-        {"schemaVersion", v.schemaVersion},
+        {"schemaVersion", v.schemaVersion ? json(*v.schemaVersion) : json(nullptr)},
         {"capabilities", v.capabilities},
         {"grants", v.grants},
         {"limits", toJson(v.limits)},
@@ -262,7 +262,7 @@ Result<Welcome> parseWelcome(const json& h) {
         v.database = str(require(h, "database"), "database");
         v.dataDir = str(require(h, "dataDir"), "dataDir");
         v.session = u64(require(h, "session"), "session");
-        v.schemaVersion = str(require(h, "schemaVersion"), "schemaVersion");
+        if (const json& version = require(h, "schemaVersion"); !version.is_null()) v.schemaVersion = str(version, "schemaVersion");
         v.capabilities = strings(require(h, "capabilities"), "capabilities");
         v.grants = object(require(h, "grants"), "grants");
         v.limits = readLimits(require(h, "limits"));
