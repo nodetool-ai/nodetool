@@ -11,6 +11,9 @@
 #include <cstdlib>
 #include <map>
 #include <regex>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace dt;
 
@@ -76,6 +79,20 @@ void threadsAndMessages() {
     const Json listed = rowOf(okValue(
         reader->call("rows.list", {{"kind", "message"}, {"query", {{"thread_id", threadId}}}}).wait(), "rows.list message"));
     require(listed.at("messages").size() == 2, "another connection lists both messages: " + listed.dump());
+    // Messages written in one millisecond keep the order of their writes. The
+    // writes go out before the first answer, as the chat backend sends them.
+    std::vector<std::string> written{first.at("id").get<std::string>(), second.at("id").get<std::string>()};
+    std::vector<decltype(client->call("", Json::object()))> pending;
+    for (int i = 0; i < 40; ++i) {
+        const Json body{{"thread_id", threadId}, {"role", "tool"}, {"content", std::to_string(i)}};
+        pending.push_back(client->call("messages.create", Json::object(), bytes(body.dump())));
+    }
+    for (auto& call : pending) written.push_back(rowOf(okValue(std::move(call).wait(), "messages.create")).at("id").get<std::string>());
+    const Json ordered = rowOf(okValue(
+        reader->call("rows.list", {{"kind", "message"}, {"query", {{"thread_id", threadId}, {"limit", 100}}}}).wait(), "rows.list message"));
+    std::vector<std::string> listedIds;
+    for (const auto& message : ordered.at("messages")) listedIds.push_back(message.at("id").get<std::string>());
+    require(listedIds == written, "the list keeps the order of the writes: " + ordered.dump());
 
     // A message for a thread of nobody is refused, and so is every write of another user.
     require(refused(tryWrite(*client, "messages.create", {{"thread_id", hex32()}, {"role", "user"}, {"content", "x"}}), Errc::NotFound),

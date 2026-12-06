@@ -298,7 +298,18 @@ RowWriteOutcome messageCreate(const Call& call) {
         keep = !taken.text(id).row();
     }
     if (!keep) id = transport::randomHex32();
-    const std::string now = store::nowIso();
+    // After the last message of the thread: a list orders by created_at, then
+    // by the random id, so two messages in one millisecond would swap.
+    std::string last;
+    {
+        Statement latest(call.db, "SELECT MAX(created_at) FROM nodetool_messages WHERE thread_id = ?");
+        latest.text(text(thread, "id"));
+        if (latest.row()) {
+            const Cell cell = latest.column(0);
+            if (const auto* value = std::get_if<std::string>(&cell)) last = *value;
+        }
+    }
+    const std::string now = last.empty() ? store::nowIso() : store::nextIsoAfter(last);
     detail::insert(call.db, "nodetool_messages",
                    {{"id", id}, {"user_id", call.userId}, {"thread_id", text(thread, "id")}, {"role", role},
                     {"name", detail::textOrNull(input, "name")}, {"content", jsonOrNull(input, "content")},
