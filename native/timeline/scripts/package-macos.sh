@@ -38,10 +38,15 @@ app=$(cd "$app" && pwd -P)
 # bundle. The client looks in Contents/Helpers, and the daemon reads its
 # modules from Contents/Resources/modules. Not in Contents/MacOS: the modules
 # are data, and sign-macos.sh refuses data there.
+# nodetool-migrate runs the database migrations for the daemon (section 8). It
+# sits beside the daemon, and reads migrate.bin from the same modules folder.
 [[ -x "$build/nodetool-daemon" && -s "$build/modules/documents.bin" ]] ||
     { echo "error: the build has no nodetool-daemon with its modules in $build" >&2; exit 1; }
+[[ -x "$build/nodetool-migrate" && -s "$build/modules/migrate.bin" ]] ||
+    { echo "error: the build has no nodetool-migrate with its migrate.bin in $build" >&2; exit 1; }
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$build/nodetool-daemon" "$app/Contents/Helpers/nodetool-daemon"
+cp "$build/nodetool-migrate" "$app/Contents/Helpers/nodetool-migrate"
 rm -rf "$app/Contents/Resources/modules"
 cp -R "$build/modules" "$app/Contents/Resources/modules"
 # Qt frameworks and plugins, the QML imports the module uses, and every

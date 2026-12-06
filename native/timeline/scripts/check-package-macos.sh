@@ -124,6 +124,16 @@ for module in documents reads; do
     [[ -s "$app/Contents/Resources/modules/$module.bin" && -s "$app/Contents/Resources/modules/$module.manifest.json" ]] ||
         fail+=("Contents/Resources/modules has no $module module")
 done
+# The migration helper and its bundle (daemon.md section 8). With no argument
+# the helper prints its usage and exits with 2. A library that does not load
+# ends it with another status.
+migrate="$app/Contents/Helpers/nodetool-migrate"
+[[ -x "$migrate" ]] || fail+=("Contents/Helpers/nodetool-migrate is missing")
+codesign --verify --strict "$migrate" 2> /dev/null || fail+=("the signature of nodetool-migrate does not verify")
+[[ -s "$app/Contents/Resources/modules/migrate.bin" ]] || fail+=("Contents/Resources/modules has no migrate.bin")
+migrate_status=0
+"$migrate" > "$out/migrate-usage.txt" 2>&1 || migrate_status=$?
+[[ "$migrate_status" == 2 ]] || fail+=("nodetool-migrate exited with $migrate_status, not with its usage status 2")
 # No daemon serves a fresh folder, so `status` starts none and reports that.
 "$daemon" status --database "$out/daemon-probe/nodetool.sqlite3" > "$out/daemon-status.txt" 2>&1
 grep -q "Killed\|Library not loaded\|image not found" "$out/daemon-status.txt" && fail+=("the daemon does not load")

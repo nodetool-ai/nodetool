@@ -32,6 +32,9 @@ codesign --verify --deep "$app"
 [[ -x "$app/Contents/Helpers/nodetool-daemon" && -s "$app/Contents/Resources/modules/documents.bin" ]] ||
     { echo "error: the app has no daemon in Contents/Helpers or no modules in Contents/Resources/modules" >&2; exit 1; }
 codesign --verify --strict "$app/Contents/Helpers/nodetool-daemon"
+[[ -x "$app/Contents/Helpers/nodetool-migrate" && -s "$app/Contents/Resources/modules/migrate.bin" ]] ||
+    { echo "error: the app has no nodetool-migrate in Contents/Helpers or no migrate.bin in Contents/Resources/modules" >&2; exit 1; }
+codesign --verify --strict "$app/Contents/Helpers/nodetool-migrate"
 
 arch=$(uname -m)
 [[ $arch == x86_64 ]] && arch=x64

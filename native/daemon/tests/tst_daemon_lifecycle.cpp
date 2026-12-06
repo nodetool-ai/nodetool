@@ -260,6 +260,198 @@ void nodeHeldLock() {
     finish(f);
 }
 
+// --- The migration helper (section 8) ---------------------------------------
+
+// One started program that the case can stop. One owning thread. The
+// destructor stops and reaps a child that still runs.
+class Child {
+public:
+    explicit Child(const std::vector<std::string>& argv) {
+#if defined(_WIN32)
+        std::wstring commandLine;
+        for (const auto& arg : argv) {
+            if (!commandLine.empty()) commandLine += L" ";
+            commandLine += transport::win::quoteArgument(wire::pathFromUtf8(arg).wstring());
+        }
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION started{};
+        require(CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &started) != 0,
+                "the child started");
+        (void)CloseHandle(started.hThread);
+        m_process = transport::win::Win(started.hProcess);
+#else
+        std::vector<std::string> owned = argv;
+        std::vector<char*> args;
+        for (auto& arg : owned) args.push_back(arg.data());
+        args.push_back(nullptr);
+        m_pid = ::fork();
+        require(m_pid >= 0, "fork");
+        if (m_pid == 0) {
+            ::execv(args[0], args.data());
+            ::_exit(127);
+        }
+#endif
+    }
+    Child(const Child&) = delete;
+    Child& operator=(const Child&) = delete;
+    ~Child() { (void)kill(); }
+
+    // Ends the process at once, as a crash does, and reaps it. False: it had ended before.
+    bool kill() {
+#if defined(_WIN32)
+        if (!m_process.valid()) return false;
+        const bool ran = WaitForSingleObject(m_process.get(), 0) == WAIT_TIMEOUT;
+        if (ran) (void)TerminateProcess(m_process.get(), 137);
+        (void)WaitForSingleObject(m_process.get(), INFINITE);
+        m_process.reset();
+        return ran;
+#else
+        if (m_pid <= 0) return false;
+        int status = 0;
+        const bool ran = ::waitpid(m_pid, &status, WNOHANG) == 0;
+        if (ran) {
+            (void)::kill(m_pid, SIGKILL);
+            while (::waitpid(m_pid, &status, 0) < 0 && errno == EINTR) {}
+        }
+        m_pid = -1;
+        return ran;
+#endif
+    }
+
+private:
+#if defined(_WIN32)
+    transport::win::Win m_process;
+#else
+    pid_t m_pid = -1;
+#endif
+};
+
+// This process as the owner of `dir`, the way the daemon holds it while its helper runs.
+datastore::WriterLock holdAsOwner(const fs::path& dir, const std::string& instance) {
+    auto got = okValue(datastore::WriterLock::acquire(dir, datastore::LockRecord{instance, "nodetool-daemon", "nodetool.sqlite3", false}),
+                       "acquire");
+    auto* lock = std::get_if<datastore::WriterLock>(&got);
+    require(lock != nullptr, "the test holds writer.lock");
+    return std::move(*lock);
+}
+
+int runHelper(const fs::path& database, const std::string& instance) {
+    return runProcess({NODETOOL_DAEMON_MIGRATE_BIN, "--database", database.string(), "--parent-locked", instance});
+}
+
+// Whether the row of _nodetool_migration_lock is set. False while the table does not exist.
+bool migrationLockRowSet(const fs::path& database) {
+    if (!fs::exists(database)) return false;
+    sqlite3* db = nullptr;
+    if (sqlite3_open_v2(database.string().c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+        (void)sqlite3_close(db);
+        return false;
+    }
+    sqlite3_stmt* statement = nullptr;
+    bool set = false;
+    if (sqlite3_prepare_v2(db, "SELECT locked_at FROM _nodetool_migration_lock WHERE id = 1", -1, &statement, nullptr) == SQLITE_OK &&
+        sqlite3_step(statement) == SQLITE_ROW) {
+        set = sqlite3_column_type(statement, 0) != SQLITE_NULL;
+    }
+    (void)sqlite3_finalize(statement);
+    (void)sqlite3_close(db);
+    return set;
+}
+
+// The helper runs only for the process that the holder record names as its
+// parent, with that record's instance. It then migrates a fresh database.
+void helperRefusesWithoutItsParentsLock() {
+    const fs::path dir = freshDir("life-helper-refuse");
+    const fs::path database = dir / "nodetool.sqlite3";
+    const std::string instance = hex32();
+    require(runHelper(database, instance) == 3, "no lock file: the helper refuses");
+    {
+        datastore::WriterLock lock = holdAsOwner(dir, instance);
+        require(runHelper(database, hex32()) == 3, "another instance in --parent-locked: the helper refuses");
+        require(runProcess({NODETOOL_DAEMON_MIGRATE_BIN, "--database", (dir / "other.sqlite3").string(), "--parent-locked", instance}) == 3,
+                "another database than the record names: the helper refuses");
+        require(!fs::exists(database) && !fs::exists(dir / "other.sqlite3"), "a refusal creates no database");
+        require(runHelper(database, instance) == 0, "the parent holds the lock with this instance: the helper migrates");
+        require(server::checkSchema(database).state == server::SchemaState::Equal, "the helper migrated the fresh database");
+        require(!migrationLockRowSet(database), "the helper released the migration lock row");
+        lock.release();
+    }
+    // A daemon holds the lock, and this process is not that daemon: the instance alone is not enough.
+    auto client = connect(database);
+    require(runHelper(database, client->welcome().daemon.instanceId) == 3, "a process that is not the holder's child is refused");
+    close(client);
+    stopDaemon(database);
+    fs::remove_all(dir);
+}
+
+// A helper that fails, and one that never ends: migration_failed, no daemon
+// stays, and the lock is free. The hung helper is stopped at the time limit.
+void helperFailureIsMigrationFailed() {
+    for (const bool hang : {false, true}) {
+        const fs::path dir = freshDir(hang ? "life-helper-hang" : "life-helper-fail");
+        const fs::path database = dir / "nodetool.sqlite3";
+        auto o = options(database, "1", {"--migrate-helper", hang ? NODETOOL_DAEMON_FAKE_MIGRATE_HANG : NODETOOL_DAEMON_FAKE_MIGRATE_FAIL,
+                                         "--migrate-timeout-ms", "1500"});
+        o.maxLaunches = 1;
+        const auto started = Clock::now();
+        auto client = Client::connect(o);
+        const auto waited = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
+        require(!client && client.error().subject == "migration_failed",
+                std::string(hang ? "a hung" : "a failed") + " helper answers migration_failed: " +
+                    (client ? std::string("connected") : describe(client.error())));
+        if (hang) {
+            require(waited >= 1400 && waited < 20000, "the daemon stopped the hung helper at its limit, after " + std::to_string(waited) + " ms");
+            require(client.error().message.find("did not end") != std::string::npos, "the message names the time limit: " + client.error().message);
+        } else {
+            require(client.error().message.find("failing on purpose") != std::string::npos,
+                    "the message carries the helper's output: " + client.error().message);
+        }
+        require(waitFor([&] { return !lockHeld(dir); }, milliseconds(10000)), "no daemon stays after a failed migration");
+        require(!fs::exists(dir / "daemon.json") && !fs::exists(database), "no record and no database");
+        // The real helper then serves the same folder: nothing falls back, and nothing is left behind.
+        auto next = connect(database);
+        require(server::checkSchema(database).state == server::SchemaState::Equal, "a later start migrates through the real helper");
+        close(next);
+        stopDaemon(database);
+        fs::remove_all(dir);
+    }
+}
+
+// A helper killed in the middle of a migration leaves the row of
+// _nodetool_migration_lock set. The MigrationRunner alone would wait 30 s for
+// it and fail. The next helper runs under its parent's writer.lock, takes the
+// row over at once, and the start succeeds within seconds.
+void helperKilledMidMigration() {
+    const fs::path dir = freshDir("life-helper-killed");
+    const fs::path database = dir / "nodetool.sqlite3";
+    bool killedInside = false;
+    for (int attempt = 0; attempt < 5 && !killedInside; ++attempt) {
+        std::error_code ec;
+        for (const char* name : {"nodetool.sqlite3", "nodetool.sqlite3-wal", "nodetool.sqlite3-shm"}) fs::remove(dir / name, ec);
+        const std::string instance = hex32();
+        datastore::WriterLock lock = holdAsOwner(dir, instance);
+        Child helper({NODETOOL_DAEMON_MIGRATE_BIN, "--database", database.string(), "--parent-locked", instance});
+        const auto until = Clock::now() + milliseconds(60000);
+        while (Clock::now() < until && !migrationLockRowSet(database)) std::this_thread::sleep_for(milliseconds(1));
+        // Killed while it ran, and the row it set is still there.
+        killedInside = helper.kill() && migrationLockRowSet(database);
+        lock.release();
+    }
+    require(killedInside, "the helper was killed while it held the migration lock row");
+    require(server::checkSchema(database).state == server::SchemaState::Behind, "the killed helper left the database behind");
+    const auto started = Clock::now();
+    auto client = connect(database);
+    const auto waited = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
+    require(waited < 20000, "the start after a killed helper does not wait for the lock row: " + std::to_string(waited) + " ms");
+    require(server::checkSchema(database).state == server::SchemaState::Equal, "the next helper finished the migration");
+    require(!migrationLockRowSet(database), "the migration lock row is free again");
+    std::cout << "start after a killed helper: " << waited << " ms" << std::endl;
+    close(client);
+    stopDaemon(database);
+    fs::remove_all(dir);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -269,7 +461,10 @@ int main(int argc, char** argv) try {
                                  {"idle-exit", idleExit}, {"start-during-drain", startDuringDrain},
                                  {"drain-with-read-in-flight", drainWithReadInFlight}, {"copied-record", copiedRecord},
                                  {"two-filenames-one-folder", twoFilenamesOneFolder}, {"two-spellings-one-name", twoSpellingsOneName},
-                                 {"node-held-lock", nodeHeldLock}});
+                                 {"node-held-lock", nodeHeldLock},
+                                 {"helper-refuses-without-its-parents-lock", helperRefusesWithoutItsParentsLock},
+                                 {"helper-failure-is-migration-failed", helperFailureIsMigrationFailed},
+                                 {"helper-killed-mid-migration", helperKilledMidMigration}});
 } catch (...) {
     return EXIT_FAILURE;
 }

@@ -34,6 +34,17 @@ daemon_test(order)
 daemon_test(feed)
 daemon_test(backpressure)
 daemon_test(lifecycle)
+# The migration helper (section 8): the real nodetool-migrate, and two stand-ins
+# that fail and hang, which a case names with `--migrate-helper`.
+foreach(_fake fail hang)
+    add_executable(daemon_fake_migrate_${_fake} fake_migrate.cpp)
+    target_compile_definitions(daemon_fake_migrate_${_fake} PRIVATE NODETOOL_FAKE_MIGRATE_$<UPPER_CASE:${_fake}>=1)
+    add_dependencies(tst_daemon_lifecycle daemon_fake_migrate_${_fake})
+endforeach()
+target_compile_definitions(tst_daemon_lifecycle PRIVATE
+    NODETOOL_DAEMON_MIGRATE_BIN="$<TARGET_FILE:nodetool-migrate>"
+    NODETOOL_DAEMON_FAKE_MIGRATE_FAIL="$<TARGET_FILE:daemon_fake_migrate_fail>"
+    NODETOOL_DAEMON_FAKE_MIGRATE_HANG="$<TARGET_FILE:daemon_fake_migrate_hang>")
 daemon_test(crash)
 daemon_test(client)
 # S2: the named pipe, both detached start paths and the record rules on Windows.

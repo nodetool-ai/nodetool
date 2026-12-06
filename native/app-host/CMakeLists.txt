@@ -58,9 +58,10 @@ if(NOT MSVC)
     target_compile_options(nodetool_app_host PRIVATE -Wall -Wextra)
 endif()
 
-# Builds nodetool-daemon with `target` and puts it, with its `modules` folder,
-# beside that executable, where the client looks for it (daemon.md 6.2). The
-# macOS package copies both into the bundle (native/timeline/scripts/package-macos.sh).
+# Builds nodetool-daemon with `target` and puts it, with its `modules` folder
+# and the nodetool-migrate helper, beside that executable, where the client
+# looks for the daemon (daemon.md 6.2) and the daemon for its helper (section 8).
+# The macOS package copies all three into the bundle (native/timeline/scripts/package-macos.sh).
 function(nodetool_app_host_ship_daemon target)
     if(NOT TARGET nodetool-daemon)
         return()
@@ -73,6 +74,9 @@ function(nodetool_app_host_ship_daemon target)
     if(NOT _shipped)
         set_target_properties(nodetool-daemon PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "${_ship_dir}" NODETOOL_DAEMON_SHIPPED_DIR "${_ship_dir}")
+        if(TARGET nodetool-migrate)
+            set_target_properties(nodetool-migrate PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_ship_dir}")
+        endif()
     elseif(NOT _shipped STREQUAL _ship_dir)
         message(FATAL_ERROR "nodetool-daemon already ships in ${_shipped}, not in ${_ship_dir}")
     endif()

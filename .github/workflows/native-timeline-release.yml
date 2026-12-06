@@ -145,6 +145,9 @@ jobs:
           # The daemon ships in Contents/Helpers with its modules in Contents/Resources/modules.
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
           codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
+          # nodetool-migrate ships beside the daemon, with migrate.bin in the modules folder.
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/migrate.bin"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-migrate"
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           ditto -c -k --sequesterRsrc --keepParent "$build/NodeTool Timeline.app" "release-assets/$asset"
           mkdir "$RUNNER_TEMP/release-extracted"
@@ -178,6 +181,11 @@ jobs:
           status=0
           "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
           [[ "$status" == 2 ]] || { echo "error: nodetool-daemon.exe exited with $status" >&2; exit 1; }
+          # The migration helper and its bundle, by the same test.
+          test -s "$RUNNER_TEMP/release-extracted/modules/migrate.bin"
+          status=0
+          "$RUNNER_TEMP/release-extracted/nodetool-migrate.exe" || status=$?
+          [[ "$status" == 2 ]] || { echo "error: nodetool-migrate.exe exited with $status" >&2; exit 1; }
           python native/timeline/scripts/smoke-package.py "$RUNNER_TEMP/release-extracted/nodetool-timeline.exe" \
             --package "$RUNNER_TEMP/release-extracted" --version "$APP_VERSION"
           node scripts/smoke-backend-bundle.mjs "$RUNNER_TEMP/release-extracted/backend"

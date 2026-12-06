@@ -115,6 +115,13 @@ struct HostOptions {
   // Every database file the guest opens runs with PRAGMA query_only on, and
   // the guest cannot turn it off. In-memory databases stay writable. For read-only service instances.
   bool sqliteQueryOnly = false;
+  // The process that holds `writer.lock` for the database and started this
+  // process to open it (docs/plans/native-apps/daemon.md, section 8). The
+  // managed database exclusion of section 10 treats that holder as this
+  // process. 0: no such process, so every other live holder excludes the
+  // database. Only nodetool-migrate sets it, to its parent, after it has
+  // compared the holder record with that parent.
+  long long sqliteOwnerPid = 0;
   // When set, the sqlite capability registers each open connection here, so
   // the embedder can interrupt a running statement from another thread.
   // Shared: the embedder keeps it to interrupt, the capability to register.

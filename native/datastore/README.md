@@ -53,6 +53,26 @@ All public symbols live in `namespace nodetool::datastore` and reuse `Op<T>`, `R
 - **`remove` / `delete` / `*.remove` / `*.delete`**: if the manifest exposes `load`, queries the document before deletion (normalizing `sketch` to `image_document`) to populate `projectId`, then emits `"deleted"`.
 - **Fallback and attribution**: non-`setting` mutations missing `projectId` degrade to a kind-wide `"resync"` (`id` and `projectId` empty). `input.editingInstance` overrides `Datastore::instanceId()` as `writerInstanceId`.
 
+## `nodetool-migrate`
+
+`migrate/` holds the migration helper of the daemon
+([daemon plan, section 8](../../docs/plans/native-apps/daemon.md#8-schema-ownership)).
+It runs the TypeScript `MigrationRunner` of `packages/models` from the
+migrate-only bundle `migrate.bin`, in a process of its own.
+
+- `nodetool-migrate --database <path> --parent-locked <instanceId>` runs only
+  when the holder record of `writer.lock` names its parent process, that
+  instance and that database. It takes no lock. Exit status: 0 current,
+  1 failed, 2 usage, 3 refused, 4 the parent ended.
+- It links `nodetool_writer_lock`, `gr_js`, `gr_sqlite` and the graph runner's
+  `sqlite` capability, and not `nodetool_graph_runner`.
+- `migrate/build.mjs` bundles `migrate/entry.mjs`, and
+  `nodetool-migrate compile` writes the bytecode. The CMake target
+  `datastore_migrate_bundle` runs both and writes
+  `NODETOOL_DATASTORE_MIGRATE_DIR/migrate.bin`.
+- The bundle clears a set row of `_nodetool_migration_lock` before it calls the
+  runner, because the parent's `writer.lock` proves that the row's owner died.
+
 ## Ownership, Threading & Lifecycle
 
 - **Lock directory invariant**: `WriteLane::open` rejects an unlocked `WriterLock` or one whose canonical directory differs from `options.database.parent_path()` with `Errc::Invalid`.

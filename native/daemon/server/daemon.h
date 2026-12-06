@@ -21,6 +21,10 @@ struct ServeOptions {
     std::chrono::milliseconds idleTimeout{30000};
     // Empty: findModuleDir().
     std::filesystem::path moduleDir;
+    // nodetool-migrate (section 8). Empty: the helper beside this executable.
+    std::filesystem::path migrateHelper;
+    // The longest run of the helper, after which it is stopped: migration_failed.
+    std::chrono::milliseconds migrateTimeout{600000};
     wire::Limits limits;
     // The all-clients rule of 4.7.
     std::uint64_t globalCapBytes = 512ULL << 20U;

@@ -3,15 +3,16 @@
 # scheduler, the feed and the schema check.
 # The status channel and the record file have a file per platform (start.h).
 if(WIN32)
-    set(_daemon_server_platform start_win.cpp gap_files_win.cpp)
+    set(_daemon_server_platform start_win.cpp gap_files_win.cpp migrate_helper_win.cpp)
 else()
-    set(_daemon_server_platform start_posix.cpp gap_files_posix.cpp)
+    set(_daemon_server_platform start_posix.cpp gap_files_posix.cpp migrate_helper_posix.cpp)
 endif()
 add_library(nodetool_daemon_server STATIC
     scheduler.cpp
     feed.cpp
     schema_check.cpp
     start.cpp
+    migrate_helper.cpp
     ${_daemon_server_platform}
     daemon.cpp
     gap_store.cpp
@@ -66,4 +67,19 @@ if(TARGET datastore_write_module_bundle)
                 "${NODETOOL_DATASTORE_MODULE_DIR}/reads.bin" "${NODETOOL_DATASTORE_MODULE_DIR}/reads.manifest.json"
                 "$<TARGET_FILE_DIR:nodetool-daemon>/modules"
         VERBATIM)
+endif()
+
+# nodetool-migrate and its migrate.bin (daemon.md section 8). The daemon starts
+# the helper beside its own executable, and the helper reads migrate.bin from
+# `modules` beside itself. The copy target runs at every build, so a changed
+# bundle reaches the folder without a new link of the daemon.
+if(TARGET nodetool-migrate AND TARGET datastore_migrate_bundle)
+    set_target_properties(nodetool-migrate PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    add_custom_target(nodetool_daemon_migrate_files
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:nodetool-daemon>/modules"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${NODETOOL_DATASTORE_MIGRATE_DIR}/migrate.bin" "$<TARGET_FILE_DIR:nodetool-daemon>/modules/migrate.bin"
+        VERBATIM)
+    add_dependencies(nodetool_daemon_migrate_files nodetool-migrate datastore_migrate_bundle)
+    add_dependencies(nodetool-daemon nodetool_daemon_migrate_files)
 endif()

@@ -3,6 +3,7 @@
 #include "feed.h"
 #include "gap_store.h"
 #include "lifecycle_store.h"
+#include "migrate_helper.h"
 #include "read_store.h"
 #include "save_store.h"
 #include "grants.h"
@@ -1869,6 +1870,10 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
             options.statusFd = channel.value();
             continue;
         }
+        if (flag == "--migrate-helper") {
+            options.migrateHelper = wire::pathFromUtf8(value);
+            continue;
+        }
         if (flag == "--module-dir") {
             options.moduleDir = wire::pathFromUtf8(value);
             continue;
@@ -1886,6 +1891,7 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
         else if (flag == "--global-small-bytes") options.globalSmallBytes = *number;
         else if (flag == "--stall-timeout-ms") options.stallTimeout = std::chrono::milliseconds(*number);
         else if (flag == "--write-wait-ms") options.writeWait = std::chrono::milliseconds(*number);
+        else if (flag == "--migrate-timeout-ms") options.migrateTimeout = std::chrono::milliseconds(*number);
         else return Error{Errc::Invalid, "unknown flag " + flag, {}};
     }
     if (options.database.empty()) return Error{Errc::Invalid, "serve needs --database <path>", {}};
@@ -1927,7 +1933,7 @@ int serve(ServeOptions options) {
         return kExitNotOwner;
     }
     // 2. One lock object until the last step of the exit. Shared with the
-    // migration lane and the backends, which borrow it.
+    // backends, which borrow it.
     auto lock = std::make_shared<datastore::WriterLock>(std::get<datastore::WriterLock>(std::move(acquired).value()));
 
     Log log(endpoint.value().dbDir);
@@ -1949,16 +1955,19 @@ int serve(ServeOptions options) {
     storeOptions.appName = std::string(wire::kDaemonLockAppName);
     storeOptions.dynamicFolders = roots;
 
-    // 3. Check the schema under the lock (D10). Behind: migrate with the held lock, then check again.
+    // 3. Check the schema under the lock (D10). Behind: nodetool-migrate runs the
+    // migration as a child while this process keeps the lock, then the check
+    // runs again (8). No SQLite connection is open here: checkSchema closed its
+    // own, and the backends start in step 5. Nothing else migrates the
+    // database (Q24).
     SchemaReport schema = checkSchema(endpoint.value().database);
     if (schema.state == SchemaState::Behind) {
         log.line("info", "migrating: " + schema.message);
-        if (auto migrated = datastore::Datastore::migrateDatabase(storeOptions, lock); !migrated) {
+        const MigrateRun run{options.migrateHelper, endpoint.value().database, instanceId, options.migrateTimeout};
+        if (auto migrated = runMigrateHelper(run); !migrated) {
             log.line("error", "migration failed: " + migrated.error().message);
             sendLaunchResult(statusFd, {{"result", "migration_failed"}, {"message", migrated.error().message}});
-            // A migrate worker that did not end can still hold SQLite: end
-            // without a release, so the OS frees the lock with the worker.
-            if (migrated.error().subject == "migration_failed") ::_exit(kExitStartFailed);
+            // The helper has ended, or was killed and reaped: no process holds the database.
             lock->release();
             return kExitStartFailed;
         }

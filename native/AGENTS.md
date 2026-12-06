@@ -64,6 +64,14 @@ app ships the daemon beside its executable with
 `nodetool_app_host_ship_daemon(<target>)`, and a macOS bundle carries it in
 `Contents/Helpers/` with the modules in `Contents/Resources/modules`. The
 Windows package carries `nodetool-daemon.exe` and `modules` beside the app.
+Database migrations stay TypeScript and never run in the daemon process: the
+daemon keeps `writer.lock` and starts `nodetool-migrate`
+(`native/datastore/migrate/`) as its child with
+`--parent-locked <instanceId>`, waits for its exit, and checks the schema
+again. A failed, hung or killed helper is `migration_failed`, with no other
+path. The helper ships beside the daemon, and `migrate.bin` ships in the
+modules folder. `nodetool_writer_lock` is `WriterLock` alone, for a program
+that must not link the graph runner.
 The transport and the detached start have one interface with a file for each
 platform (`transport_posix.cpp` and `transport_win.cpp`, `launch_*.cpp`,
 `server/start_*.cpp`). Shared code calls `transport::pollStreams`, `sendSome`
