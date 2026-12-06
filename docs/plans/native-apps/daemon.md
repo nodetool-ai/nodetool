@@ -626,7 +626,7 @@ runs (F11).
 | One at a time | The scheduler holds one token. It releases one job to one backend and takes the token back when that job has settled. The lane backend and the C++ store share the token, so two backends never write at once. The lane's own queue never holds more than one job. |
 | Same key | A write waits for every earlier write with its key, whatever its priority. |
 | Other keys | Priority first, then `writeSeq`. |
-| Lane reads | `settings.list` and `settings.toolRules` exist only on the write lane until S8. They take the token as jobs with the key `setting` and produce no event. `documents.load` does not use the write lane. The daemon routes it to the read lane's `documents.load` (`native/graph-runner/guest/modules/reads/entry.mjs:60-66`), which runs `query_only`. That its reply equals the write procedure's envelope is unverified. `tst_daemon_loopback` compares the two. |
+| Lane reads | `settings.list` and `settings.toolRules` exist only on the write lane until S8. They take the token as jobs with the key `setting` and produce no event. `documents.load` and every other read run on the C++ read store and its read-only connections (Q25). The daemon opens no read lane. The golden fixtures of the native store check the reply envelope. |
 | Stamp | The IO thread sets `writerInstance` on W's events (4.6). |
 
 A lane write settles in this order. `WriteLane::callSettled` is the new lane
@@ -1049,7 +1049,7 @@ run on one thread, so the decision cannot race an accept:
 4. Wait until the job that holds the token has settled (D12), with no cancel
    request, for up to 60 s. A save's phase 3 is inside this wait.
 5. Close every connection in two stages (11.1).
-6. Shut both lanes down, and from S3 the C++ store's threads (11.1). Each
+6. Shut the write lane down, and the threads of the C++ stores (11.1). Each
    shutdown must report `Complete`, which means its worker is joined. A read that
    still runs is interrupted. Only then checkpoint the WAL and close SQLite.
 7. Keep every buffer, the worker state and the lock object alive until the
@@ -1106,7 +1106,8 @@ daemon.
 Every method can answer `grant_denied`, `validation`, `unsupported`,
 `shutting_down`, `cancelled`, `busy` and `internal`. The tables list the
 others. "Lane" is a procedure of the existing QuickJS modules. "None" means no
-local backend exists and the daemon's C++ store adds it (D11).
+local backend exists and the daemon's C++ store adds it (D11). "C++" names the
+store of the daemon that serves the method with no lane fallback (Q24, Q25).
 
 Server procedures marked `?` are unverified names.
 
@@ -1114,12 +1115,12 @@ Server procedures marked `?` are unverified names.
 
 | Method | Params | Payload | Result | Errors | Grant | Backend today | Server procedure |
 |---|---|---|---|---|---|---|---|
-| `documents.load` | `{kind, id}` | Response: the kind's response JSON | `{revision, cursor}` | `not_found`, `corrupt` | `documents.read` | Read lane procedure `documents.load` (D12). `LocalDocuments::load` uses the write procedure `load` (`local.cpp:366`), which the daemon does not call. | `<router>.get` (`native/documents/src/server.cpp:373`) |
-| `documents.save` | `{kind, id, mutationId, base, editingInstance?}` | Request: the kind's save input | `{revision, projectId, replayed, afterCommit}` (D12) | `conflict`, `not_found`, `schema_downgrade`, `attach_denied`, `too_large` | `documents.write` | `LocalDocuments::save`, procedure `save` (`local.cpp:249`) | `<router>.update` (`server.cpp:606`) |
-| `documents.create` | `{kind, projectId?}` | Request: create input. Response: the new document | `{id, revision}` | | `documents.write` | Procedure `create` when the module has it (`local.cpp:397`). The shipped manifest does not list it. | `<router>.create` (`server.cpp:408`) |
-| `documents.remove` | `{kind, id}` | | `{}` | `not_found` | `documents.write` | Procedure `remove`, same condition (`local.cpp:451`) | `<router>.delete` (`server.cpp:433`) |
-| `documents.rename` | `{kind, id, name}` | | `{revision}` | `not_found` | `documents.write` | Procedure `timeline.update` when present (`TimelineListController.cpp:672`). The lane builds no change event for it (`datastore.cpp:312-315`), so the method ships only on the C++ store (S5), which returns one `updated` event. | `<router>.update` |
-| `documents.versions` | `{kind, id}` | Response: version list JSON | `{}` | `not_found` | `documents.read` | Read procedure `versions.list` (`DocumentEditorHost.cpp:864`), not in the generated list | `?` |
+| `documents.load` | `{kind, id}` | Response: the kind's response JSON | `{revision, cursor}` | `not_found`, `corrupt` | `documents.read` | C++: `ReadStore`, procedure `documents.load` (Q25) | `<router>.get` (`native/documents/src/server.cpp:373`) |
+| `documents.save` | `{kind, id, mutationId, base, editingInstance?}` | Request: the kind's save input | `{revision, projectId, replayed, afterCommit}` (D12) | `conflict`, `not_found`, `schema_downgrade`, `attach_denied`, `too_large` | `documents.write` | C++: `SaveStore`, all 7 kinds (Q25) | `<router>.update` (`server.cpp:606`) |
+| `documents.create` | `{kind, projectId?}` | Request: create input. Response: the new document | `{id, revision}` | | `documents.write` | C++: `LifecycleStore` (Q25) | `<router>.create` (`server.cpp:408`) |
+| `documents.remove` | `{kind, id}` | | `{}` | `not_found` | `documents.write` | C++: `LifecycleStore` (Q25) | `<router>.delete` (`server.cpp:433`) |
+| `documents.rename` | `{kind, id, name}` | | `{revision}` | `not_found` | `documents.write` | C++: `GapStore` reads the stored revision, then `SaveStore` saves the name and returns one `updated` event (S5, Q25) | `<router>.update` |
+| `documents.versions` | `{kind, id}` | Response: version list JSON | `{}` | `not_found` | `documents.read` | C++: `ReadStore`, procedure `versions.list` (Q25) | `?` |
 
 `<router>` is `workflows`, `scripts`, `storyboards`, `sketch` or `timeline`
 (`native/documents/src/documents.cpp:27-35`). `editingInstance` is 32 hex and
@@ -1135,10 +1136,10 @@ that line. A watcher that already holds the revision ignores the repeat.
 
 | Method | Params | Payload | Result | Errors | Grant | Backend today | Server procedure |
 |---|---|---|---|---|---|---|---|
-| `rows.get` | `{kind, id}` | Response: row JSON or `null` | `{}` | | `rows.read` | `<prefix>.get` (`native/rows/src/local.cpp:225`) | `<router>.get` (`native/rows/src/server.cpp:338-341`) |
-| `rows.getMany` | `{kind, ids}` | Response: JSON array | `{}` | | `rows.read` | `<prefix>.getMany` (`local.cpp:243`) | Parallel `<router>.get` (`server.cpp:390`) |
-| `rows.list` | `{kind, projectId?, cursor?, limit?, query?}` | Response: page JSON | `{nextCursor, hasMore}` | | `rows.read` | `<prefix>.list` (`local.cpp:259`) | `<router>.list` (`server.cpp:442`, `:466`) |
-| `rows.loadDocument` | `{kind, id}` | Response: document JSON | `{}` | `not_found` | `documents.read` | `documents.load` (`local.cpp:314`) | `<docRouter>.get` (`server.cpp:494-495`) |
+| `rows.get` | `{kind, id}` | Response: row JSON or `null` | `{}` | | `rows.read` | C++: `ReadStore`, `<prefix>.get` (Q25) | `<router>.get` (`native/rows/src/server.cpp:338-341`) |
+| `rows.getMany` | `{kind, ids}` | Response: JSON array | `{}` | | `rows.read` | C++: `ReadStore`, `<prefix>.getMany` (Q25) | Parallel `<router>.get` (`server.cpp:390`) |
+| `rows.list` | `{kind, projectId?, cursor?, limit?, query?}` | Response: page JSON | `{nextCursor, hasMore}` | | `rows.read` | C++: `ReadStore`, `<prefix>.list` (Q25) | `<router>.list` (`server.cpp:442`, `:466`) |
+| `rows.loadDocument` | `{kind, id}` | Response: document JSON | `{}` | `not_found` | `documents.read` | C++: `ReadStore`, `documents.load` (Q25) | `<docRouter>.get` (`server.cpp:494-495`) |
 
 Prefixes are in `native/rows/src/rows.cpp:28-41`. `Entity` and `Setting` have
 none, so `rows.get` for them is `unsupported` until the C++ store serves them.
@@ -1402,7 +1403,7 @@ that the capabilities read at every operation.
 | Wiring | `ModuleGrants` gains `std::shared_ptr<FolderRoots> dynamicFolders`. `ModuleRuntime::load` passes it into `HostOptions` beside the fixed `writeRoots` (`module_runtime.cpp:285-291`). `WriteLaneOptions` and `DatastoreOptions` carry it from the daemon. In-process mode leaves it null and behaves as today. |
 | Consult | `files.cpp` and `folders.cpp` reach their roots through one accessor each, in place of the list they build at install (`files.cpp:970-975`, `folders.cpp:101-104`). The accessor runs on the lane worker. It compares the generation, and on a change it builds the canonical roots again from the fixed roots plus the snapshot and applies the reserved-folder rules again. `confine` and `confineEntry` do not change (`paths.cpp:352-393`). They receive the current roots, so every operation is still confined to an authorized folder, and `.nodetool/` stays reserved. |
 | Who writes the set | The daemon's IO thread, and no other thread. The guest has no host function that changes it, so guest code cannot widen its own roots. |
-| Source | The workspace rows of the write's owner. A new read procedure `workspaces.folders` in the read module returns the path of each row that is not virtual. It runs on the read lane, which is `query_only` and has no file capability. |
+| Source | The workspace rows of the write's owner. The read procedure `workspaces.folders` returns the path of each row that is not virtual. It runs on the C++ read store, which has read-only connections and no file capability (Q25). |
 | Refresh | Before the scheduler releases a write that can touch a project file, it calls `workspaces.folders` and then `replace`. The write is released when the set is in place (D12, step 1). In S1 that is `documents.save`. From S5 it includes `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` and the project writes. A project folder that a second editor opens is in the set at its first save, because the row exists by then. A row that is gone leaves the set at the next write. |
 | Guest change | `__host.grants.folderSource` is `"rows"` when `dynamicFolders` is set. The resolver then skips its `granted(path)` test (`entry.mjs:31`, `:43`), and the C++ confinement is the one check. In-process mode keeps the list. |
 | Fixed root | The module still needs one folder grant to load (`module_runtime.cpp:256-258`). The daemon passes the data folder, as `AppHost` does for an empty list (`app_host.cpp:547-550`). |
@@ -1478,7 +1479,7 @@ Per `native/AGENTS.md` rules 9 to 16. Both libraries are Qt-free.
 | Thread | Owns | Touches |
 |---|---|---|
 | IO thread | Listener, every `Connection` (`unique_ptr` in a map), sessions, subscriptions, the event ring, the write scheduler (D12), the byte budgets, the idle timer | Sockets and pipes, frame parse, dispatch, grant checks |
-| Lane workers | The `WriteLane` and the `ReadLane` each own one worker and its QuickJS runtime. The write lane's worker also runs the `files` and `folders` capabilities and their root cache (D13). | One job at a time each |
+| Lane worker | The `WriteLane` owns one worker and its QuickJS runtime, for `settings.*` and `rows.write.v1`. The worker also runs the `files` and `folders` capabilities and their root cache (D13). The daemon opens no `ReadLane` (Q25). | One job at a time |
 | Write thread (S3) | The SQLite write connection of the C++ store. The scheduler lets this thread or the write lane's worker write, never both. | One write at a time |
 | Read threads (S3, 2 to 4) | One read-only SQLite connection each, WAL mode | Reads, including `nodetool_secrets` |
 | Key loader (S3) | The master key, until it hands it over | One blocking OS store call at the first secret operation (D9) |
@@ -1633,7 +1634,7 @@ S1 tests:
 | `tst_daemon_two_editors` | Above. |
 | `tst_daemon_roots` | A save into a folder with no workspace row answers success with an `afterCommit` record of step `file`, and `daemon.status` counts it. A row added after the daemon started is writable at the next save. A symlink that leaves a root is refused. `.nodetool/` stays reserved. No guest call changes the set. `replace` against `snapshot` under TSan. |
 | `tst_daemon_wire` | Frame round trip, every bound at its limit and one past it in both directions, `headerLen` above `frameLen - 8`, a prefix delivered one byte at a time, two frames in one read, EOF inside a frame. |
-| `tst_daemon_loopback` | Every S1 method. All four settings calls through `settings::module` and the pass-through `moduleCall()`. `documents.load` from the read lane equals the write procedure's envelope for each kind. |
+| `tst_daemon_loopback` | Every S1 method. All four settings calls through `settings::module` and the pass-through `moduleCall()`. The golden fixtures of `tst_daemon_native_reads` check the `documents.load` envelope for each kind. |
 | `tst_daemon_refusals` | Each row of the map in 4.5 through the public facade, with its `data`: `{stored, sent}`, `{refs}`, `{key}`, `{currentUpdatedAt}` and the unknown-field paths. |
 | `tst_daemon_order` | Writes of mixed priority to one document keep their order. A second subscribed client sees response before event on the writer's connection. The project file holds the new bytes when the response arrives. A second write starts only after the first has settled. `settings.list` between two settings writes sees the first only. The run records the time of `workspaces.folders`. |
 | `tst_daemon_feed` | A commit between load and watch arrives. A disconnect in the middle of a replay loses nothing. The baseline after an overflow. Two windows of one process edit one document and each sees the other's event. A second watcher that loaded before a commit and attaches after it gets one `Resync`. Two loads of one document keep the smaller cursor. A `prev` mismatch leaves one daemon subscription, counted in `daemon.status`. `Rows::watch` after `rows.list` gets no extra `Resync`. |
@@ -1662,14 +1663,14 @@ the stamp, discovery, signing and fault-hook parts of G16.
 | Q11. Fields that may be `null` | `revision`, `schemaVersion` and an event's `projectId` (4.3). |
 | Q12. Valid frames before a bad frame in one read | The decoder returns only the error and the connection closes (4.2). |
 | Q13. Where `writer.lock` and `daemon.json` are | In `<dbDir>`, the database's folder (6.1). |
-| Q14. Fault hooks (9.3) | The methods `test.crashBeforeCommit {mutationId}`, `test.crashAfterCommit {mutationId}`, `test.holdAfterCommit {ms}`, `test.dropNextReply {method}` and `test.breakChain {}` exist only in a build with `NODETOOL_DAEMON_TEST_HOOKS`, which is on with `BUILD_TESTING`. A release build answers `unsupported`. The write lane calls an observer after the guest ended a settled call and before phase 3, and the crash and the hold run there. |
+| Q14. Fault hooks (9.3) | The methods `test.crashBeforeCommit {mutationId}`, `test.crashAfterCommit {mutationId}`, `test.holdAfterCommit {ms}`, `test.dropNextReply {method}` and `test.breakChain {}` exist only in a build with `NODETOOL_DAEMON_TEST_HOOKS`, which is on with `BUILD_TESTING`. A release build answers `unsupported`. The C++ save store runs the crash and the hold after the commit and before phase 3 (`save_store.cpp`). |
 | Q15. The `stop` subcommand | It calls `daemon.stop {}`. The daemon answers `{}` and runs 6.3 from step 1 with the reason `stop`. Any trusted session may call it. `SIGTERM` is not handled, so it has the result of a crash (6.4). |
 | Q16. Refusal `data` in `core::Error` | `conflict` puts `currentUpdatedAt` in `subject` and `validation` fills `unknownFields`, as before. For every other code the `data` object travels as JSON text in `subject`, because `Error` has no data field. |
 | Q17. Kind names on the wire | A document kind uses the name of `documentKindName`, so a sketch is `image_document`. The daemon maps it to the lane's `sketch` and maps event kinds back. Row kinds use the singular names of the change feed. |
 | Q18. Launch results and the wait for the lock | Any start failure that 6.2 does not name is `failed {message}`, and the client reports `Internal`. A `lost_race` with `draining: true` does not count as one of the five launches. The client then reads the holder record every 200 ms for up to 75 s. The lock counts as free when the record is gone, names another instance, or names a process that no longer exists. |
 | Q19. The save response and `daemon.status` | `documents.save` answers `{revision, projectId, replayed, afterCommit: [{step, message}]}`. `daemon.status` adds `afterCommitFailures`, the last 16 `afterCommit` records, `foldersReads`, `foldersReadMs`, `queuedBytes` and `maxQueuedBytes`. |
 | Q20. A holder with no readable record | The daemon acquires again every 100 ms for up to 2 s. Such a holder wrote no record yet or left between the two steps of the acquire, so it names no owner. After 2 s the launch result is `busy`. |
-| Q21. The end of a drain | Step 4 of 6.3 also waits for a read that runs on the read lane, so its client gets the answer. In step 5 a connection keeps its time while it takes bytes: the daemon closes it after 500 ms with no progress, and after 10 s in all. |
+| Q21. The end of a drain | Step 4 of 6.3 also waits for a read that runs on the C++ read store, so its client gets the answer. In step 5 a connection keeps its time while it takes bytes: the daemon closes it after 500 ms with no progress, and after 10 s in all. |
 | Q22. Limits of `serve` | `serve` takes `--idle-timeout-ms`, `--max-payload-bytes`, `--max-requests`, `--max-inbound-bytes`, `--max-outbound-bytes`, `--event-queue`, `--global-cap-bytes`, `--global-resume-bytes`, `--global-small-bytes`, `--stall-timeout-ms`, `--write-wait-ms` and `--module-dir`. The defaults are the values of 4.7 and 6.3. The suites use the flags to reach the limits with small data. |
 | Q23. A winner that starts slowly | A `lost_race` that names the same live instance as the `lost_race` before it does not count as one of the five launches. A daemon that migrates holds the lock and does not listen yet, so only `startTimeout` bounds the wait for one instance. |
 

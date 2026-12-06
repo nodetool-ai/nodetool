@@ -558,7 +558,6 @@ bool WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
             out.json = std::move(end.json);
             out.code = std::move(end.code);
             out.message = std::move(end.message);
-            if (options.settledEndObserver) options.settledEndObserver(job.procedure, requestInput, out.ok);
             return;
         }
         const auto& completion = std::get<Completion<Bytes>>(job.completion);
@@ -1201,8 +1200,7 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options, std
                                       canonicalDb,                       options.userId,
                                       options.writeHeapBytes,            std::move(options.projectFolders),
                                       changeBus,                         instanceId,
-                                      std::move(options.dynamicFolders),
-                                      std::move(options.settledEndObserver)};
+                                      std::move(options.dynamicFolders)};
             auto opened = WriteLane::open(std::move(laneOpts), sharedLock);
             if (!opened) return opened.error();
             writeLane = std::move(opened).value();

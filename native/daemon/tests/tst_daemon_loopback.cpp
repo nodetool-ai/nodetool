@@ -1,9 +1,7 @@
 // tst_daemon_loopback (daemon.md section 12): every S1 method through the real
-// daemon, the settings calls through settings::module and moduleCall(), and
-// the read lane's documents.load against the write procedure's envelope.
+// daemon, and the settings calls through settings::module and moduleCall().
 #include "daemon_test.h"
 
-#include <nodetool/datastore/datastore.h>
 #include <nodetool/settings/settings.h>
 
 using namespace dt;
@@ -191,35 +189,10 @@ void settingsModule() {
     finish(f);
 }
 
-// The daemon routes documents.load to the read lane. Its reply must equal the
-// envelope of the write module's `load`, which LocalDocuments uses.
-void readLaneEqualsWriteLoad() {
-    const Fixture f = makeFixture("loopback-envelope");
-    auto client = connect(f.database);
-    (void)okValue(save(*client, f.timeline(), f.updatedAt(), "envelope"), "save");
-    const std::string fromDaemon = text(load(*client, f.timeline()).payload);
-    close(client);
-    stopDaemon(f.database);
-
-    datastore::DatastoreOptions o;
-    o.database = f.database;
-    o.writeModuleDir = NODETOOL_DAEMON_MODULE_DIR;
-    o.readModuleDir = NODETOOL_DAEMON_MODULE_DIR;
-    o.projectFolders = {f.dir};
-    auto store = okValue(datastore::Datastore::open(o), "Datastore::open");
-    const std::string input = Json{{"kind", "timeline"}, {"id", f.timeline()}}.dump();
-    const std::string viaWrite = text(okValue(store->callWriteAs("1", "load", input, Priority::Default).wait(), "write load"));
-    const std::string viaRead = text(okValue(store->callReadAs("1", "documents.load", input, Priority::Default).wait(), "read load"));
-    require(store->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete, "datastore shutdown");
-    require(Json::parse(viaRead) == Json::parse(viaWrite), "read lane load equals write lane load:\n" + viaRead + "\n" + viaWrite);
-    require(Json::parse(fromDaemon) == Json::parse(viaWrite), "daemon load equals write lane load");
-}
-
 } // namespace
 
 int main(int argc, char** argv) try {
-    return runTests(argc, argv, {{"methods", methods}, {"facades", facades}, {"settings-module", settingsModule},
-                                 {"read-lane-equals-write-load", readLaneEqualsWriteLoad}});
+    return runTests(argc, argv, {{"methods", methods}, {"facades", facades}, {"settings-module", settingsModule}});
 } catch (...) {
     return EXIT_FAILURE;
 }

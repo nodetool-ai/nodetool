@@ -78,14 +78,6 @@ struct Mailbox {
     }
 };
 
-// The fault hooks of 9.3 that act on the write lane's worker. Thread-safe:
-// `mutex` guards both fields. The IO thread arms them, the worker reads them.
-struct LaneHooks {
-    std::mutex mutex;
-    std::string crashAfterCommit;      // a mutationId
-    std::uint32_t holdAfterCommitMs = 0;  // for the next save
-};
-
 // WriteJob::procedure of a job the C++ store runs. No lane procedure has this name.
 constexpr std::string_view kGapProcedure = "\x01gap";
 // WriteJob::procedure of a documents.save the C++ save store runs (Q25).
@@ -229,18 +221,18 @@ struct Parts {
     std::shared_ptr<datastore::WriterLock> lock;
     // Shared with LocalDocuments-style closures of the datastore.
     std::shared_ptr<datastore::Datastore> store;
-    // Shared with the write lane's worker, which reads it at every file operation (D13).
+    // Shared with the write lane's worker and the C++ save and text version stores,
+    // which read it at every file operation (D13).
     std::shared_ptr<gr::FolderRoots> roots;
     // Shared with the completions of lane operations.
     std::shared_ptr<Mailbox> mailbox;
-    // Shared with the write lane's observer.
-    std::shared_ptr<LaneHooks> hooks;
     transport::Fd listener;
     // The C++ store of secrets.v1 (11.1). The daemon's SecretsService owns it.
     std::unique_ptr<SecretStore> secrets = nullptr;
     // The C++ store of the gap operations (S5). Owned by the daemon until step 6 of the exit.
     std::unique_ptr<GapStore> gap = nullptr;
     // The C++ save of documents.save (Q25). Owned by the daemon until step 6 of the exit.
+    // Required: serve() does not start without it, nor without the two stores below (Q24).
     std::unique_ptr<SaveStore> save = nullptr;
     // The C++ reads, and the C++ create and remove (Q25). Owned by the daemon until step 6 of the exit.
     std::unique_ptr<ReadStore> reads = nullptr;
@@ -266,17 +258,16 @@ public:
     Daemon(Parts parts, Log& log)
         : m_options(std::move(parts.options)), m_endpoint(std::move(parts.endpoint)), m_instanceId(std::move(parts.instanceId)),
           m_schemaVersion(std::move(parts.schemaVersion)), m_lock(std::move(parts.lock)), m_store(std::move(parts.store)),
-          m_roots(std::move(parts.roots)), m_mailbox(std::move(parts.mailbox)), m_hooks(std::move(parts.hooks)),
-          m_listener(std::move(parts.listener)), m_log(log), m_feed(m_instanceId) {
+          m_roots(std::move(parts.roots)), m_mailbox(std::move(parts.mailbox)), m_listener(std::move(parts.listener)), m_log(log),
+          m_feed(m_instanceId) {
         m_readStore = std::move(parts.reads);
         m_lifecycle = std::move(parts.lifecycle);
         m_textVersions = std::move(parts.textVersions);
         if (m_textVersions) m_capabilities.emplace_back(wire::capability::kAssetsText);
-        if (m_store->hasWriteProcedure("save") && hasRead("documents.load")) {
-            m_capabilities.emplace_back(wire::capability::kDocumentsCore);
-        }
-        if (hasRead("versions.list")) m_capabilities.emplace_back(wire::capability::kDocumentsVersions);
-        if (hasRead("assets.get")) m_capabilities.emplace_back(wire::capability::kRowsRead);
+        // The C++ save and read stores serve these, with no lane (Q25).
+        m_capabilities.emplace_back(wire::capability::kDocumentsCore);
+        m_capabilities.emplace_back(wire::capability::kDocumentsVersions);
+        m_capabilities.emplace_back(wire::capability::kRowsRead);
         if (m_store->hasWriteProcedure("settings.list")) m_capabilities.emplace_back(wire::capability::kSettings);
         m_capabilities.emplace_back(wire::capability::kChanges);
         m_gap = std::move(parts.gap);
@@ -284,10 +275,8 @@ public:
         if (m_gap) {
             m_capabilities.emplace_back(wire::capability::kAssetsWrite);
             m_capabilities.emplace_back(wire::capability::kProjectsWrite);
-            // documents.rename is the lane's `save`. Create and remove are lane procedures of their own.
-            if (m_store->hasWriteProcedure("save") && hasLifecycle(true) && hasLifecycle(false)) {
-                m_capabilities.emplace_back(wire::capability::kDocumentsLifecycle);
-            }
+            // documents.rename runs on this store and the C++ save store. Create and remove run on the C++ lifecycle store.
+            m_capabilities.emplace_back(wire::capability::kDocumentsLifecycle);
         }
         if (parts.secrets) startSecrets(std::move(parts.secrets));
         if (m_store->hasWriteProcedure("messages.create") && m_store->hasWriteProcedure("entities.upsert")) {
@@ -371,15 +360,10 @@ private:
     void onGapDone(GapOutcome outcome);
     void onSaveDone(SaveOutcome outcome);
     void onLifecycleDone(LifecycleOutcome outcome);
-    // Whether the C++ read store or the read lane serves `procedure`.
-    [[nodiscard]] bool hasRead(std::string_view procedure) const {
-        return (m_readStore && ReadStore::serves(procedure)) || m_store->hasReadProcedure(std::string(procedure));
-    }
-    [[nodiscard]] bool hasLifecycle(bool create) const { return m_lifecycle || m_store->hasWriteProcedure(create ? "create" : "remove"); }
-    // Runs a read as `userId` and posts its body, or its error, to this thread:
-    // done(Daemon&, std::optional<WireError>, std::string).
+    // Runs a read as `userId` on the C++ read store and posts its body, or its
+    // error, to this thread: done(Daemon&, std::optional<WireError>, std::string).
     template<class Done>
-    void readAs(const std::string& userId, const std::string& procedure, std::string input, Priority priority, Done done);
+    void readAs(const std::string& userId, const std::string& procedure, std::string input, Done done);
     void finishGap(GapOutcome outcome, std::span<const std::byte> payload);
     bool handleHook(Connection& conn, const wire::Request& request);
     // The scope of a request accepted now (5.4). Operations take it as input.
@@ -422,7 +406,6 @@ private:
     std::shared_ptr<datastore::Datastore> m_store;
     const std::shared_ptr<gr::FolderRoots> m_roots;
     const std::shared_ptr<Mailbox> m_mailbox;
-    const std::shared_ptr<LaneHooks> m_hooks;
     // IO thread only. Its worker reaches this object only through Mailbox.
     std::unique_ptr<GapStore> m_gap;
     // The C++ save store (Q25). Owned here, shut down in finish() before the lock is released.
@@ -919,16 +902,9 @@ bool Daemon::handleHook(Connection& conn, const wire::Request& request) {
     if (request.method == "test.crashBeforeCommit") {
         m_crashBeforeCommit = stringOf(params, "mutationId");
     } else if (request.method == "test.crashAfterCommit") {
-        if (m_save) m_save->crashAfterCommit(stringOf(params, "mutationId"));
-        std::lock_guard lock(m_hooks->mutex);
-        m_hooks->crashAfterCommit = stringOf(params, "mutationId");
+        m_save->crashAfterCommit(stringOf(params, "mutationId"));
     } else if (request.method == "test.holdAfterCommit") {
-        if (m_save) {
-            m_save->holdAfterCommit(params.value("ms", 0U));
-        } else {
-            std::lock_guard lock(m_hooks->mutex);
-            m_hooks->holdAfterCommitMs = params.value("ms", 0U);
-        }
+        m_save->holdAfterCommit(params.value("ms", 0U));
     } else if (request.method == "test.dropNextReply") {
         conn.dropReplyMethod = stringOf(params, "method");
     } else if (request.method == "test.crashAtGap") {
@@ -978,25 +954,18 @@ void Daemon::acceptSave(Connection& conn, const wire::Request& request, std::vec
     const std::string mutationId = stringOf(params, "mutationId");
     const Json base = params.is_object() && params.contains("base") ? params["base"] : Json(nullptr);
     std::string editingInstance = stringOf(params, "editingInstance");
-    const bool native = m_save && SaveStore::serves(kind);
-    if (!isDocumentKind(kind) && !native) return invalid("unknown document kind " + kind);
+    if (!SaveStore::serves(kind)) return invalid("unknown document kind " + kind);
     if (id.empty()) return invalid("documents.save needs an id");
     if (!hex32(mutationId)) return invalid("mutationId must be 32 lowercase hex characters");
     if (stringOf(base, "updatedAt").empty()) return invalid("documents.save needs base.updatedAt");
     if (!editingInstance.empty() && !hex32(editingInstance)) return invalid("editingInstance must be 32 lowercase hex characters");
     if (editingInstance.empty()) editingInstance = conn.hello.instance;
 
-    // The save input of the lane's `save` procedure, as LocalDocuments builds it.
-    Json body = Json::parse(textOf(payload), nullptr, false);
-    if (!body.is_object()) return invalid("the save input is not a JSON object");
-    Json input = kind == "workflow" ? Json{{"body", std::move(body)}} : std::move(body);
-    input["kind"] = saveKindOf(kind);
-    input["id"] = id;
-    input["baseUpdatedAt"] = stringOf(base, "updatedAt");
-    input["mutationId"] = mutationId;
-    input["editingInstance"] = editingInstance;
-    // The operation checks the stored project and a target project against it, in its transaction (5.4).
-    if (const Scope scope = scopeOf(conn); !scope.all) input["scope"] = scope.toJson();
+    // The C++ save store reads the body as it was sent, and checks it itself (Q25).
+    Json save{{"kind", kind}, {"id", id}, {"baseUpdatedAt", stringOf(base, "updatedAt")}, {"payload", textOf(payload)}};
+    // The scope is the session's. A `scope` in the body is a field of the document input, never a grant.
+    // The store checks the stored project and a target project against it, in its transaction (5.4).
+    if (const Scope scope = scopeOf(conn); !scope.all) save["scope"] = scope.toJson();
 
     WriteJob job;
     job.connection = conn.id;
@@ -1004,17 +973,9 @@ void Daemon::acceptSave(Connection& conn, const wire::Request& request, std::vec
     job.key = kind + ":" + id;
     job.priority = request.priority;
     job.method = request.method;
-    job.procedure = "save";
+    job.procedure = std::string(kSaveProcedure);
     job.userId = conn.hello.userId;
-    job.input = input.dump();
-    if (native) {
-        // The C++ save store reads the body as it was sent, and checks it itself (Q25).
-        job.procedure = std::string(kSaveProcedure);
-        Json save{{"kind", kind}, {"id", id}, {"baseUpdatedAt", stringOf(base, "updatedAt")}, {"payload", textOf(payload)}};
-        // The scope is the session's. A `scope` in the body is a field of the document input, never a grant.
-        if (const Scope scope = scopeOf(conn); !scope.all) save["scope"] = scope.toJson();
-        job.input = save.dump();
-    }
+    job.input = save.dump();
     job.writerInstance = std::move(editingInstance);
     job.mutationId = mutationId;
     job.refreshRoots = true;
@@ -1095,9 +1056,6 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
             return refuseWith(ErrorCode::Unsupported, "unknown method " + method, {{"capability", nullptr}});
         }
     }
-    if (!hasRead(job.procedure)) {
-        return refuseWith(ErrorCode::Unsupported, "the read module lacks " + job.procedure, {{"capability", nullptr}});
-    }
     // The operation checks the project of the row it loads, and a list filters by it before the page limit (5.4).
     if (const Scope scope = scopeOf(conn); !scope.all) {
         Json input = Json::parse(job.input, nullptr, false);
@@ -1117,20 +1075,15 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
 
 // ---- gap operations (S5) ---------------------------------------------------
 
-// documents.create and documents.remove: the lane procedures `create` and
-// `remove`, which run createDocument and removeDocument of document-services.
+// documents.create and documents.remove on the C++ lifecycle store (Q25).
 void Daemon::acceptLifecycle(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
     const Json& params = request.params;
     const bool create = request.method == "documents.create";
-    const auto refuseWith = [&](ErrorCode code, std::string message, Json data = nullptr) {
-        refuse(conn.id, request.id, WireError::make(code, std::move(message), std::move(data)));
+    const auto refuseWith = [&](ErrorCode code, std::string message) {
+        refuse(conn.id, request.id, WireError::make(code, std::move(message)));
     };
     const std::string kind = stringOf(params, "kind");
     if (!isDocumentKind(kind)) return refuseWith(ErrorCode::Validation, "unknown document kind " + kind);
-    if (!hasLifecycle(create)) {
-        return refuseWith(ErrorCode::Unsupported, std::string("the write module lacks ") + (create ? "create" : "remove"),
-                          {{"capability", wire::capability::kDocumentsLifecycle}});
-    }
     Json input = Json::object();
     std::string id = stringOf(params, "id");
     if (create) {
@@ -1156,7 +1109,7 @@ void Daemon::acceptLifecycle(Connection& conn, const wire::Request& request, std
     job.priority = request.priority;
     job.payloadOperation = create;
     job.method = request.method;
-    job.procedure = m_lifecycle ? std::string(kLifecycleProcedure) : std::string(create ? "create" : "remove");
+    job.procedure = std::string(kLifecycleProcedure);
     job.userId = conn.hello.userId;
     job.input = input.dump();
     job.writerInstance = conn.hello.instance;
@@ -1169,7 +1122,7 @@ void Daemon::acceptLifecycle(Connection& conn, const wire::Request& request, std
 void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
     const std::string& method = request.method;
     const std::string renameKind = stringOf(request.params, "kind");
-    if (method == "documents.rename" && ((!isDocumentKind(renameKind) && !(m_save && SaveStore::serves(renameKind))) || stringOf(request.params, "id").empty() ||
+    if (method == "documents.rename" && (!SaveStore::serves(renameKind) || stringOf(request.params, "id").empty() ||
                                          stringOf(request.params, "name").empty())) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "documents.rename needs kind, id and name"));
         return;
@@ -1250,29 +1203,17 @@ void Daemon::onGapDone(GapOutcome outcome) {
     }
     if (m_running->method == "documents.rename") {
         // The rename is a save with only the name, as timeline.update of the
-        // server is. The save writes the project file and gives the one
-        // `updated` event (7.1).
+        // server is, on the C++ save store (Q25). The save writes the project
+        // file and gives the one `updated` event (7.1). It checks the stored
+        // project against the scope, in its transaction.
         const Json params = Json::parse(m_running->input, nullptr, false);
-        const std::string kind = stringOf(params, "kind");
         const Json body = {{"name", stringOf(params, "name")}};
-        if (m_save && SaveStore::serves(kind)) {
-            // The C++ save store (Q25). It checks the stored project against the scope, in its transaction.
-            Json save{{"kind", kind}, {"id", stringOf(params, "id")}, {"baseUpdatedAt", outcome.baseUpdatedAt}, {"payload", body.dump()}};
-            if (params.contains("scope")) save["scope"] = params["scope"];
-            m_running->procedure = std::string(kSaveProcedure);
-            m_running->mutationId = transport::randomHex32();
-            m_running->input = save.dump();
-        } else {
-            Json input = kind == "workflow" ? Json{{"body", body}} : body;
-            input["kind"] = saveKindOf(kind);
-            input["id"] = stringOf(params, "id");
-            input["baseUpdatedAt"] = outcome.baseUpdatedAt;
-            input["mutationId"] = transport::randomHex32();
-            input["editingInstance"] = m_running->writerInstance;
-            if (params.contains("scope")) input["scope"] = params["scope"];
-            m_running->procedure = "save";
-            m_running->input = input.dump();
-        }
+        Json save{{"kind", stringOf(params, "kind")}, {"id", stringOf(params, "id")}, {"baseUpdatedAt", outcome.baseUpdatedAt},
+                  {"payload", body.dump()}};
+        if (params.contains("scope")) save["scope"] = params["scope"];
+        m_running->procedure = std::string(kSaveProcedure);
+        m_running->mutationId = transport::randomHex32();
+        m_running->input = save.dump();
         m_running->refreshRoots = true;
         releaseRunning();
         return;
@@ -1284,7 +1225,7 @@ void Daemon::onGapDone(GapOutcome outcome) {
     // The response payload is the row as rows.get returns it.
     const std::string procedure = outcome.payloadProcedure;
     const std::string input = outcome.payloadInput;
-    readAs(m_running->userId, procedure, input, Priority::Interactive,
+    readAs(m_running->userId, procedure, input,
            [outcome = std::move(outcome)](Daemon& self, std::optional<WireError> error, std::string body) mutable {
                if (error) self.m_log.line("warn", "the row of a committed write was not read: " + error->message);
                self.finishGap(std::move(outcome), std::as_bytes(std::span<const char>(body.data(), error ? 0 : body.size())));
@@ -1292,23 +1233,13 @@ void Daemon::onGapDone(GapOutcome outcome) {
 }
 
 template<class Done>
-void Daemon::readAs(const std::string& userId, const std::string& procedure, std::string input, Priority priority, Done done) {
-    if (m_readStore && ReadStore::serves(procedure)) {
-        // The read thread posts the outcome to this thread.
-        m_readStore->submit(ReadRequest{userId, procedure, std::move(input)}, [mailbox = m_mailbox, done = std::move(done)](ReadOutcome outcome) mutable {
-            mailbox->post([done = std::move(done), outcome = std::move(outcome)](Daemon& self) mutable {
-                done(self, std::move(outcome.error), std::move(outcome.body));
-            });
+void Daemon::readAs(const std::string& userId, const std::string& procedure, std::string input, Done done) {
+    // The read thread posts the outcome to this thread.
+    m_readStore->submit(ReadRequest{userId, procedure, std::move(input)}, [mailbox = m_mailbox, done = std::move(done)](ReadOutcome outcome) mutable {
+        mailbox->post([done = std::move(done), outcome = std::move(outcome)](Daemon& self) mutable {
+            done(self, std::move(outcome.error), std::move(outcome.body));
         });
-        return;
-    }
-    (void)m_store->callReadAs(userId, procedure, std::move(input), priority)
-        .forward([mailbox = m_mailbox, done = std::move(done)](Result<Bytes> reply) mutable {
-            mailbox->post([done = std::move(done), reply = std::move(reply)](Daemon& self) mutable {
-                if (!reply) return done(self, wireErrorOf(reply.error()), {});
-                done(self, std::nullopt, std::string(textOf(reply.value().view())));
-            });
-        });
+    });
 }
 
 void Daemon::finishGap(GapOutcome outcome, std::span<const std::byte> payload) {
@@ -1469,7 +1400,7 @@ void Daemon::releaseRunning() {
     // D12 step 1 and D13: the folders of the owner's workspace rows become the
     // root set before the write is released.
     m_foldersStart = Clock::now();
-    readAs(m_running->userId, "workspaces.folders", "{}", Priority::Interactive,
+    readAs(m_running->userId, "workspaces.folders", "{}",
            [](Daemon& self, std::optional<WireError> error, std::string body) {
             {
                 self.m_foldersMs = std::chrono::duration<double, std::milli>(Clock::now() - self.m_foldersStart).count();
@@ -1516,7 +1447,7 @@ void Daemon::startSecrets(std::unique_ptr<SecretStore> store) {
 
 void Daemon::startWrite() {
     if (!m_running) return;
-    if (m_save && m_running->procedure == kSaveProcedure) {
+    if (m_running->procedure == kSaveProcedure) {
         const Json input = Json::parse(m_running->input, nullptr, false);
         SaveRequest request;
         request.userId = m_running->userId;
@@ -1549,7 +1480,7 @@ void Daemon::startWrite() {
         });
         return;
     }
-    if (m_lifecycle && m_running->procedure == kLifecycleProcedure) {
+    if (m_running->procedure == kLifecycleProcedure) {
         LifecycleRequest request;
         request.create = m_running->method == "documents.create";
         request.userId = m_running->userId;
@@ -1566,13 +1497,14 @@ void Daemon::startWrite() {
         m_secrets->startWrite(*m_running);
         return;
     }
+    // settings.* and rows.write.v1 run on the write lane.
     (void)m_store->callWriteSettledAs(m_running->userId, m_running->procedure, m_running->input, m_running->priority)
         .forward([mailbox = m_mailbox](Result<datastore::SettledWrite> settled) {
             mailbox->post([settled = std::move(settled)](Daemon& self) mutable { self.onWriteSettled(std::move(settled)); });
         });
 }
 
-// A documents.save of the C++ save store ended: the same answer and events as the lane's save.
+// A documents.save or documents.rename of the C++ save store ended.
 void Daemon::onSaveDone(SaveOutcome outcome) {
     if (!m_running) return;
     const WriteJob job = std::move(*m_running);
@@ -1611,7 +1543,8 @@ void Daemon::onSaveDone(SaveOutcome outcome) {
     m_scheduler.settled();
 }
 
-// D12 step 5: stamp, queue the response, number and queue the events, take the token back.
+// D12 step 5 for a settings.* or rows.write.v1 job of the write lane: stamp,
+// queue the response, number and queue the events, take the token back.
 void Daemon::onWriteSettled(Result<datastore::SettledWrite> settled) {
     if (!m_running) return;
     const WriteJob job = std::move(*m_running);
@@ -1622,36 +1555,7 @@ void Daemon::onWriteSettled(Result<datastore::SettledWrite> settled) {
         refuse(job.connection, job.requestId, wireErrorOf(settled.value().end));
     } else {
         const datastore::SettledWrite& write = settled.value();
-        if (job.method == "documents.save") {
-            const Json row = Json::parse(write.end.json, nullptr, false);
-            const Json input = Json::parse(job.input, nullptr, false);
-            Json afterCommit = Json::array();
-            for (const auto& report : write.reports) {
-                afterCommit.push_back({{"step", report.step}, {"message", report.message}});
-                ++m_afterCommitFailures;
-                m_afterCommit.push_back({std::string(wireKindOf(stringOf(input, "kind"))),
-                                         report.documentId.empty() ? stringOf(input, "id") : report.documentId, report.step,
-                                         report.message, transport::nowMs()});
-                while (m_afterCommit.size() > 16) m_afterCommit.pop_front();
-                m_log.line("warn", "save " + report.documentId + ": " + report.step + " failed after the commit: " + report.message);
-            }
-            std::string projectId = stringOf(row, "projectId");
-            if (projectId.empty()) projectId = stringOf(row, "project_id");
-            respond(job.connection, job.requestId,
-                    {{"revision", revisionOf(row)},
-                     {"projectId", std::move(projectId)},
-                     {"replayed", row.is_object() && row.value("replayed", false)},
-                     {"afterCommit", std::move(afterCommit)}});
-        } else if (job.method == "documents.rename") {
-            respond(job.connection, job.requestId, {{"revision", revisionOf(Json::parse(write.end.json, nullptr, false))}});
-        } else if (job.method == "documents.create") {
-            const Json row = Json::parse(write.end.json, nullptr, false);
-            respond(job.connection, job.requestId, {{"id", stringOf(row, "id")}, {"revision", revisionOf(row)}}, bytesOf(write.end.json));
-        } else if (job.method == "documents.remove") {
-            respond(job.connection, job.requestId, Json::object());
-        } else {
-            respond(job.connection, job.requestId, Json::object(), bytesOf(write.end.json));
-        }
+        respond(job.connection, job.requestId, Json::object(), bytesOf(write.end.json));
         // The response is queued before the events of the write, on every connection.
         std::vector<wire::ChangeEvent> events;
         if (isRowWriteMethod(job.method)) {
@@ -1708,8 +1612,7 @@ void Daemon::pumpReads() {
         const std::string userId = job.userId;
         const std::string procedure = job.procedure;
         std::string input = std::move(job.input);
-        const Priority priority = job.priority;
-        readAs(userId, procedure, std::move(input), priority,
+        readAs(userId, procedure, std::move(input),
                [job = std::move(job)](Daemon& self, std::optional<WireError> error, std::string body) mutable {
                    self.m_readBusy = false;
                    self.onReadDone(std::move(job), std::move(error), std::move(body));
@@ -1928,7 +1831,7 @@ int Daemon::finish(bool writeSettled) {
         ::_exit(kExitDrainTimedOut);
     }
     m_textVersions.reset();
-    // 6. Shut both lanes down. Complete means each worker is joined.
+    // 6. Shut the write lane down. Complete means its worker is joined.
     if (m_store->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
         m_log.line("error", "a lane did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
@@ -2034,33 +1937,17 @@ int serve(ServeOptions options) {
         return failed("the service modules were not found: set NODETOOL_MODULE_DIR");
     }
 
-    // Shared with the write lane's worker and its observer.
+    // Shared with the write lane's worker and the C++ save and text version stores.
     auto roots = std::make_shared<gr::FolderRoots>();
-    auto hooks = std::make_shared<LaneHooks>();
     datastore::DatastoreOptions storeOptions;
     storeOptions.database = endpoint.value().database;
+    // The datastore opens only its write lane, for settings.* and rows.write.v1. The C++ read store serves every read (Q25).
     storeOptions.writeModuleDir = moduleDir;
-    storeOptions.readModuleDir = moduleDir;
     // The module needs one fixed folder grant to load: the data folder (D13).
     storeOptions.projectFolders = {endpoint.value().dbDir};
     storeOptions.instanceId = instanceId;
     storeOptions.appName = std::string(wire::kDaemonLockAppName);
     storeOptions.dynamicFolders = roots;
-#if defined(NODETOOL_DAEMON_TEST_HOOKS)
-    storeOptions.settledEndObserver = [hooks](std::string_view procedure, std::string_view input, bool ok) {
-        if (procedure != "save" || !ok) return;
-        std::string crash;
-        std::uint32_t holdMs = 0;
-        {
-            std::lock_guard guard(hooks->mutex);
-            crash = hooks->crashAfterCommit;
-            holdMs = std::exchange(hooks->holdAfterCommitMs, 0U);
-        }
-        // After the guest ended the call, before the work that follows the commit (9.3).
-        if (!crash.empty() && input.find("\"mutationId\":\"" + crash + "\"") != std::string_view::npos) ::_exit(71);
-        if (holdMs != 0) std::this_thread::sleep_for(std::chrono::milliseconds(holdMs));
-    };
-#endif
 
     // 3. Check the schema under the lock (D10). Behind: migrate with the held lock, then check again.
     SchemaReport schema = checkSchema(endpoint.value().database);
@@ -2192,7 +2079,7 @@ int serve(ServeOptions options) {
     sendLaunchResult(statusFd, {{"result", "serving"}, {"instanceId", instanceId}, {"pid", record.pid}});
 
     Parts parts{std::move(options), std::move(endpoint).value(), instanceId, schema.newestKnown, std::move(lock), std::move(store),
-                std::move(roots), std::move(mailbox), std::move(hooks), std::move(listener).value()};
+                std::move(roots), std::move(mailbox), std::move(listener).value()};
     parts.gap = std::move(gap).value();
     parts.save = std::move(save).value();
     parts.reads = std::move(nativeReads).value();
