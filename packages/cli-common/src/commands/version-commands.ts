@@ -109,6 +109,19 @@ export function parseVersionNumber(raw: string): number {
   return value;
 }
 
+const SAVE_TYPES = ["manual", "autosave", "restore"] as const;
+
+/** `--save-type` names one of the stored snapshot kinds. */
+export function parseSaveType(raw: string): string {
+  const value = raw.trim();
+  if (!(SAVE_TYPES as readonly string[]).includes(value)) {
+    throw new Error(
+      `--save-type must be one of ${SAVE_TYPES.join(", ")} (got "${raw}")`
+    );
+  }
+  return value;
+}
+
 /** Parse a stored document without throwing — an unreadable one is a finding. */
 export function parseVersionDocument(raw: unknown): JsonValue {
   // SAFETY: a Postgres json column arrives already decoded; either way the
@@ -194,14 +207,16 @@ export function registerVersionCommands<
     .option("--json", "Print the versions as JSON")
     .action(async (documentId: string, opts: ListOptions) => {
       try {
+        const saveType =
+          opts.saveType === undefined ? undefined : parseSaveType(opts.saveType);
         const store = await openStore();
         await requireDocument(store, documentId);
         const query: Parameters<typeof store.listVersions>[1] = {};
         if (opts.limit !== undefined) {
           query.limit = opts.limit;
         }
-        if (opts.saveType) {
-          query.saveType = opts.saveType;
+        if (saveType) {
+          query.saveType = saveType;
         }
         const rows = await store.listVersions(documentId, query);
         const items = rows.map(spec.toItem);
