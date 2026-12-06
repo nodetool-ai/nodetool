@@ -332,6 +332,8 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then launcher+=(-DCMAKE_OBJCXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"); fi
           # About 190 executables link the static timeline libraries. lld links them faster than GNU ld.
           if [[ "$RUNNER_OS" == Linux ]]; then launcher+=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"); fi
+          # setup-native-timeline sets WASMTIME_ROOT on Windows only.
+          if [[ -n "${WASMTIME_ROOT:-}" ]]; then launcher+=(-DWASMTIME_ROOT="$WASMTIME_ROOT"); fi
           cmake -S native/timeline -B native/timeline/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX" "${launcher[@]}"
         env:

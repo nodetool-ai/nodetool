@@ -160,6 +160,15 @@ runs:
         echo "6993ce645e53192cec592ee23186200b574ac4c59097ecde8d9cfd681b47ae84  $RUNNER_TEMP/$ccache.zip" | sha256sum -c -
         7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/$ccache.zip" > /dev/null
         echo "$RUNNER_TEMP/$ccache" >> "$GITHUB_PATH"
+        # native/graph-runner fetches Wasmtime itself on Linux and macOS only. The
+        # version matches its cmake/host-wasm.cmake. The configure passes WASMTIME_ROOT.
+        wasmtime=wasmtime-v29.0.1-x86_64-windows-c-api
+        curl -fsSL --retry 5 -o "$RUNNER_TEMP/$wasmtime.zip" \
+          "https://github.com/bytecodealliance/wasmtime/releases/download/v29.0.1/$wasmtime.zip"
+        echo "c5d85f7d912f8d2ab80a0d875398e3601de0e4e32c0d5370e2a67dc89fb0625f  $RUNNER_TEMP/$wasmtime.zip" | sha256sum -c -
+        7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/$wasmtime.zip" > /dev/null
+        echo "WASMTIME_ROOT=$(cygpath -m "$RUNNER_TEMP/$wasmtime")" >> "$GITHUB_ENV"
+        echo "$RUNNER_TEMP/$wasmtime/lib" >> "$GITHUB_PATH"
         # aqtinstall cannot read the per-toolchain repository layout of Qt 6.12.
         qtv=$(echo "$QT_VERSION" | tr -d .)
         python native/timeline/scripts/fetch-qt.py \
