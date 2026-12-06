@@ -1,5 +1,9 @@
 import { dialog, shell, app } from "electron";
 import { DEFAULT_THREADPOOL_SIZE } from "@nodetool-ai/config/threadpool";
+import {
+  findWriterLockBusySignal,
+  type WriterLockBusySignal,
+} from "@nodetool-ai/config/writer-lock-signal";
 import { logMessage } from "./logger";
 import { isNodeToolBackendProcess } from "./processIdentity";
 import {
@@ -45,6 +49,7 @@ import { createWorkflowWindow } from "./workflowWindow";
 import { Watchdog } from "./watchdog";
 import { runExclusive } from "./exclusive";
 import { probeHttpOk, waitForHttpOk } from "./httpProbe";
+import { describeWriterLockBusy, showWriterLockBusyDialog } from "./writerLockBusy";
 import {
   ensureActiveVaultDirs,
   getActiveVault,
@@ -73,6 +78,12 @@ let backendKeychainErrorSeen = false;
 export function backendFailedDueToKeychain(): boolean {
   return backendKeychainErrorSeen;
 }
+
+/**
+ * Set when the backend prints the writer.lock busy signal during startup:
+ * another process holds the data folder, and the signal names it.
+ */
+let backendWriterLockBusy: WriterLockBusySignal | undefined;
 
 /** Server Management Module */
 
@@ -563,6 +574,15 @@ function handleServerOutput(data: Buffer): void {
     logMessage("Backend reported KeychainAccessError", "error");
   }
 
+  const writerLockBusy = findWriterLockBusySignal(output);
+  if (writerLockBusy) {
+    backendWriterLockBusy = writerLockBusy;
+    logMessage(
+      `Backend reported that ${writerLockBusy.holder?.appName ?? "another process"} holds ${writerLockBusy.lockPath}`,
+      "error"
+    );
+  }
+
   if (output.includes("Address already in use")) {
     const message =
       "The server cannot start because the port is already in use. Please close any applications using the port and try again.";
@@ -610,6 +630,7 @@ async function initializeBackendServerNow(): Promise<void> {
   }
   logMessage("Initializing backend server");
   backendKeychainErrorSeen = false;
+  backendWriterLockBusy = undefined;
   try {
     serverState.status = "starting";
     serverState.error = undefined;
@@ -808,6 +829,18 @@ async function initializeBackendServerNow(): Promise<void> {
       "error"
     );
     logMessage(`Error stack: ${error instanceof Error ? error.stack : undefined}`, "error");
+    if (backendWriterLockBusy) {
+      const notice = describeWriterLockBusy(backendWriterLockBusy);
+      const summary = `${notice.message} ${notice.action}`;
+      serverState.status = "error";
+      serverState.error = summary;
+      emitServerError(summary);
+      if (!process.env.CI) {
+        await showWriterLockBusyDialog(notice);
+      }
+      // A caller that shows the error, such as the splash's Retry, names the holder too.
+      throw new Error(summary, { cause: error });
+    }
     const errMsg = errorMessage(error) || "Unknown server error";
     serverState.status = "error";
     serverState.error = errMsg;

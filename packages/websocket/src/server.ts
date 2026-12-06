@@ -145,6 +145,7 @@ import {
   type WriterLockHandle,
   type WriterLockLossControl
 } from "@nodetool-ai/config/writer-lock";
+import { formatWriterLockBusySignal } from "@nodetool-ai/config/writer-lock-signal";
 import { cleanupBlobs } from "@nodetool-ai/asset-services/blob-store";
 import { startTransferPlacementSweeper } from "@nodetool-ai/project-services/transfer-files";
 import {
@@ -1526,7 +1527,10 @@ async function initializeDatabaseAndServices(
         }
       }
       if (lockAttempt.status === "busy") {
-        throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
+        const busy = new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
+        // The desktop app reads this line to name the holder.
+        process.stderr.write(`${formatWriterLockBusySignal(busy)}\n`);
+        throw busy;
       }
       assertWriterLockHealthy("after acquiring writer.lock");
       acquiredWriterLock = lockAttempt.handle;

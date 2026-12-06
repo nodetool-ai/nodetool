@@ -107,6 +107,12 @@
       "types": "./dist/writer-lock.d.ts",
       "import": "./dist/writer-lock.js",
       "default": "./dist/writer-lock.js"
+    },
+    "./writer-lock-signal": {
+      "nodetool-dev": "./src/writer-lock-signal.ts",
+      "types": "./dist/writer-lock-signal.d.ts",
+      "import": "./dist/writer-lock-signal.js",
+      "default": "./dist/writer-lock-signal.js"
     }
   },
   "license": "MIT",
