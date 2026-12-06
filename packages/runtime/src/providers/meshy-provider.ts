@@ -29,7 +29,8 @@ import { isNonEmptyString } from "@nodetool-ai/protocol";
 // Stryker disable next-line StringLiteral: logger name is diagnostic, not asserted.
 const log = createLogger("nodetool.runtime.providers.meshy");
 
-const MESHY_API_BASE_URL = "https://api.meshy.ai";
+const MESHY_API_BASE_URL = "https://api.meshy.ai/openapi";
+const MESHY_MODEL = "latest";
 
 /**
  * Default polling cadence. Tasks typically take 30s–5min; 5s polling keeps
@@ -43,34 +44,19 @@ const DEFAULT_MAX_POLL_ATTEMPTS = 120;
 const DEFAULT_OUTPUT_FORMAT = "glb";
 
 /**
- * The 3D generation models exposed by Meshy. Mirrors `MESHY_3D_MODELS` in
- * the original Python provider; bump this list when Meshy ships new models.
+ * Text and image workflows use separate NodeTool IDs for the same Meshy model.
  */
 export const MESHY_3D_MODELS: Model3D[] = [
   {
-    id: "meshy-4",
-    name: "Meshy-4 Text-to-3D",
+    id: "latest",
+    name: "Meshy Latest Text-to-3D",
     provider: "meshy",
     supportedTasks: ["text_to_3d"],
     outputFormats: ["glb", "fbx", "obj", "usdz"]
   },
   {
-    id: "meshy-3-turbo",
-    name: "Meshy-3 Turbo Text-to-3D",
-    provider: "meshy",
-    supportedTasks: ["text_to_3d"],
-    outputFormats: ["glb", "fbx", "obj", "usdz"]
-  },
-  {
-    id: "meshy-4-image",
-    name: "Meshy-4 Image-to-3D",
-    provider: "meshy",
-    supportedTasks: ["image_to_3d"],
-    outputFormats: ["glb", "fbx", "obj", "usdz"]
-  },
-  {
-    id: "meshy-3-turbo-image",
-    name: "Meshy-3 Turbo Image-to-3D",
+    id: "latest-image",
+    name: "Meshy Latest Image-to-3D",
     provider: "meshy",
     supportedTasks: ["image_to_3d"],
     outputFormats: ["glb", "fbx", "obj", "usdz"]
@@ -103,7 +89,8 @@ export function buildTextTo3DPayload(
 ) {
   const payload: Record<string, unknown> = {
     mode: "preview",
-    prompt: params.prompt
+    prompt: params.prompt,
+    ai_model: MESHY_MODEL
   };
   if (params.artStyle) payload.art_style = params.artStyle;
   if (params.negativePrompt) payload.negative_prompt = params.negativePrompt;
@@ -191,12 +178,12 @@ export class MeshyProvider extends BaseProvider {
         maxAttempts,
         signal
       );
-      this.trackUsage(params.model.id, { taskCount: 1 });
+      this.trackUsage(MESHY_MODEL, { taskCount: 1 });
       return this.downloadResultMesh(refineResult, params.outputFormat, signal);
     }
 
     // The preview-only run is billed at the cheaper preview tier.
-    this.trackUsage(`${params.model.id}-preview`, { taskCount: 1 });
+    this.trackUsage(`${MESHY_MODEL}-preview`, { taskCount: 1 });
     return this.downloadResultMesh(previewResult, params.outputFormat, signal);
   }
 
@@ -221,7 +208,7 @@ export class MeshyProvider extends BaseProvider {
       maxAttempts,
       signal
     );
-    this.trackUsage(params.model.id, { taskCount: 1 });
+    this.trackUsage(`${MESHY_MODEL}-image`, { taskCount: 1 });
     return this.downloadResultMesh(result, params.outputFormat, signal);
   }
 
@@ -230,7 +217,8 @@ export class MeshyProvider extends BaseProvider {
   private headers() {
     return {
       Authorization: `Bearer ${this.apiKey}`,
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      "User-Agent": "nodetool-ts-runtime/0.1"
     };
   }
 
@@ -281,7 +269,11 @@ export class MeshyProvider extends BaseProvider {
     imageUrl: string,
     signal?: AbortSignal
   ): Promise<string> {
-    return this.submitTask("/v1/image-to-3d", { image_url: imageUrl }, signal);
+    return this.submitTask(
+      "/v1/image-to-3d",
+      { image_url: imageUrl, ai_model: MESHY_MODEL },
+      signal
+    );
   }
 
   private async submitRefine(
@@ -315,7 +307,7 @@ export class MeshyProvider extends BaseProvider {
       throw new Error(`Meshy API error (${res.status}): ${errText}`);
     }
     const data = (await res.json()) as Record<string, unknown>;
-    const taskId = data.result;
+    const taskId = data.id ?? data.result;
     if (!isNonEmptyString(taskId)) {
       throw new Error(
         `Meshy submit returned no task id: ${JSON.stringify(data)}`

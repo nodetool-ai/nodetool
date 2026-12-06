@@ -36301,8 +36301,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         default: {
           type: 'model_3d_model',
           provider: 'meshy',
-          id: 'meshy-4',
-          name: 'Meshy-4 Text-to-3D'
+          id: 'latest',
+          name: 'Meshy Latest Text-to-3D'
         }
       },
       {
@@ -36495,8 +36495,8 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
         default: {
           type: 'model_3d_model',
           provider: 'meshy',
-          id: 'meshy-4-image',
-          name: 'Meshy-4 Image-to-3D'
+          id: 'latest-image',
+          name: 'Meshy Latest Image-to-3D'
         }
       },
       {

@@ -12239,7 +12239,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "3d",
-    "total": 112,
+    "total": 110,
     "providers": [
       {
         "provider": "fal_ai",
@@ -12586,27 +12586,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "meshy",
-        "models": [
-          {
-            "id": "meshy-3-turbo",
-            "name": "Meshy-3 Turbo Text-to-3D"
-          },
-          {
-            "id": "meshy-3-turbo-image",
-            "name": "Meshy-3 Turbo Image-to-3D"
-          },
-          {
-            "id": "meshy-4",
-            "name": "Meshy-4 Text-to-3D"
-          },
-          {
-            "id": "meshy-4-image",
-            "name": "Meshy-4 Image-to-3D"
-          }
-        ]
-      },
-      {
         "provider": "rodin",
         "models": [
           {
@@ -12620,6 +12599,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "rodin-sketch",
             "name": "Rodin Sketch Text-to-3D"
+          }
+        ]
+      },
+      {
+        "provider": "meshy",
+        "models": [
+          {
+            "id": "latest",
+            "name": "Meshy Latest Text-to-3D"
+          },
+          {
+            "id": "latest-image",
+            "name": "Meshy Latest Image-to-3D"
           }
         ]
       }

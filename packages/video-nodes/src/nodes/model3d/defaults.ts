@@ -23,13 +23,13 @@ export const DEFAULT_IMAGE = makeDefault("image");
 export const DEFAULT_TEXT_TO_3D_MODEL = {
   type: "model_3d_model",
   provider: "meshy",
-  id: "meshy-4",
-  name: "Meshy-4 Text-to-3D"
+  id: "latest",
+  name: "Meshy Latest Text-to-3D"
 };
 
 export const DEFAULT_IMAGE_TO_3D_MODEL = {
   type: "model_3d_model",
   provider: "meshy",
-  id: "meshy-4-image",
-  name: "Meshy-4 Image-to-3D"
+  id: "latest-image",
+  name: "Meshy Latest Image-to-3D"
 };
