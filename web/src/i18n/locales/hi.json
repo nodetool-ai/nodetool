@@ -7855,7 +7855,8 @@
       "website": "वेबसाइट",
       "privacyPolicy": "गोपनीयता नीति",
       "termsOfUse": "उपयोग की शर्तें",
-      "copyValue": "कॉपी करें {{label}}"
+      "copyValue": "कॉपी करें {{label}}",
+      "discord": "Discord समुदाय"
     },
     "agentAccess": {
       "noExpiry": "कोई अनुभव नहीं",
@@ -9154,7 +9155,8 @@
         "video": "नया वीडियो",
         "audio": "पढ़कर सुनाएँ",
         "music": "संगीत बनाएँ"
-      }
+      },
+      "joinDiscord": "Discord से जुड़ें"
     },
     "googleWorkspace": {
       "fetchFailed": "Google कनेक्शन प्राप्त करने में विफल",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "संलग्न डेटा ओवर है {{size}}A file, a file, a file, a file, a file, a file, a file, a file,",
         "sendAction": "भेजें",
         "saveAction": "बचाओ",
-        "saveFailed": "नहीं {{action}} रिपोर्ट: {{error}}"
+        "saveFailed": "नहीं {{action}} रिपोर्ट: {{error}}",
+        "discordHelp": "इस पर बात करनी है? NodeTool Discord में पूछें।"
       }
     }
   },

@@ -7855,7 +7855,8 @@
       "website": "网站",
       "privacyPolicy": "隐私政策",
       "termsOfUse": "使用条款",
-      "copyValue": "复制{{label}}"
+      "copyValue": "复制{{label}}",
+      "discord": "Discord 社区"
     },
     "agentAccess": {
       "noExpiry": "永不过期",
@@ -9154,7 +9155,8 @@
         "video": "新建视频",
         "audio": "朗读",
         "music": "生成音乐"
-      }
+      },
+      "joinDiscord": "加入 Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "获取 Google 连接状态失败",
@@ -10011,7 +10013,8 @@
         "sendAction": "发送",
         "saveAction": "保存",
         "saveFailed": "无法{{action}}报告：{{error}}",
-        "skippedAttachments_one": "已跳过 {{count}} 个超过 {{size}} 的文件"
+        "skippedAttachments_one": "已跳过 {{count}} 个超过 {{size}} 的文件",
+        "discordHelp": "想直接交流？到 NodeTool 的 Discord 提问。"
       }
     }
   },

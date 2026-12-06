@@ -7855,7 +7855,8 @@
       "website": "Webbplats",
       "privacyPolicy": "Sekretesspolicy",
       "termsOfUse": "Användarvillkor",
-      "copyValue": "Kopiera {{label}}"
+      "copyValue": "Kopiera {{label}}",
+      "discord": "Discord-community"
     },
     "agentAccess": {
       "noExpiry": "Inget utgångsdatum",
@@ -9154,7 +9155,8 @@
         "video": "Ny video",
         "audio": "Läs upp",
         "music": "Generera musik"
-      }
+      },
+      "joinDiscord": "Gå med i Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "Det gick inte att hämta Google-anslutningen",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "Bifogade data är över {{size}}. Ta bort en fil och försök igen.",
         "sendAction": "skicka",
         "saveAction": "spara",
-        "saveFailed": "Kunde inte {{action}} rapporten: {{error}}"
+        "saveFailed": "Kunde inte {{action}} rapporten: {{error}}",
+        "discordHelp": "Vill du prata om det? Fråga i NodeTools Discord."
       }
     }
   },

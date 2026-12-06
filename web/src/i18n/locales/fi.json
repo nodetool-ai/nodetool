@@ -7855,7 +7855,8 @@
       "website": "Verkkosivusto",
       "privacyPolicy": "Tietosuojakäytäntö",
       "termsOfUse": "Käyttöehdot",
-      "copyValue": "Kopioi {{label}}"
+      "copyValue": "Kopioi {{label}}",
+      "discord": "Discord-yhteisö"
     },
     "agentAccess": {
       "noExpiry": "Ei vanhene",
@@ -9154,7 +9155,8 @@
         "video": "Uusi video",
         "audio": "Lue ääneen",
         "music": "Luo musiikkia"
-      }
+      },
+      "joinDiscord": "Liity Discordiin"
     },
     "googleWorkspace": {
       "fetchFailed": "Google-yhteyden haku epäonnistui",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "Liitetyt tiedot ylittävät {{size}}. Poista tiedosto ja yritä uudelleen.",
         "sendAction": "lähettää",
         "saveAction": "tallentaa",
-        "saveFailed": "Raporttia ei voitu {{action}}: {{error}}"
+        "saveFailed": "Raporttia ei voitu {{action}}: {{error}}",
+        "discordHelp": "Haluatko jutella asiasta? Kysy NodeToolin Discordissa."
       }
     }
   },

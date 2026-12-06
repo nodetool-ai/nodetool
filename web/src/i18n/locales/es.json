@@ -7961,7 +7961,8 @@
       "website": "Sitio web",
       "privacyPolicy": "Política de privacidad",
       "termsOfUse": "Condiciones de uso",
-      "copyValue": "Copiar {{label}}"
+      "copyValue": "Copiar {{label}}",
+      "discord": "Comunidad de Discord"
     },
     "agentAccess": {
       "noExpiry": "Sin caducidad",
@@ -9291,7 +9292,8 @@
         "video": "Nuevo vídeo",
         "audio": "Leer en voz alta",
         "music": "Generar música"
-      }
+      },
+      "joinDiscord": "Unirse al Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "No se pudo recuperar la conexión de Google",
@@ -10163,7 +10165,8 @@
         "sendAction": "enviar",
         "saveAction": "guardar",
         "saveFailed": "No se pudo {{action}} el informe: {{error}}",
-        "skippedAttachments_many": "Archivos {{count}} omitidos sobre {{size}}"
+        "skippedAttachments_many": "Archivos {{count}} omitidos sobre {{size}}",
+        "discordHelp": "¿Prefieres comentarlo? Pregunta en el Discord de NodeTool."
       }
     }
   },

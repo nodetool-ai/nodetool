@@ -7855,7 +7855,8 @@
       "website": "Website",
       "privacyPolicy": "Privacybeleid",
       "termsOfUse": "Gebruiksvoorwaarden",
-      "copyValue": "Kopieer {{label}}"
+      "copyValue": "Kopieer {{label}}",
+      "discord": "Discord-community"
     },
     "agentAccess": {
       "noExpiry": "Geen vervaldatum",
@@ -9154,7 +9155,8 @@
         "video": "Nieuwe video",
         "audio": "Voorlezen",
         "music": "Muziek genereren"
-      }
+      },
+      "joinDiscord": "Word lid van de Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "Kan de Google-verbinding niet ophalen",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "De bijgevoegde gegevens zijn groter dan {{size}}. Verwijder een bestand en probeer het opnieuw.",
         "sendAction": "verzenden",
         "saveAction": "opslaan",
-        "saveFailed": "Kon {{action}} het rapport niet {{error}}"
+        "saveFailed": "Kon {{action}} het rapport niet {{error}}",
+        "discordHelp": "Wil je erover praten? Vraag het in de NodeTool-Discord."
       }
     }
   },
