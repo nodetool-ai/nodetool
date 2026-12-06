@@ -136,6 +136,8 @@ private:
 
 } // namespace
 
+std::string_view rowKindName(rows::Kind kind) noexcept { return wireKind(kind); }
+
 std::shared_ptr<rows::Rows> openRows(std::shared_ptr<Client> client, rows::RowGrants grants) {
     if (!client) return nullptr;
     if (grants.ownerId.empty()) grants.ownerId = std::string(client->userId());

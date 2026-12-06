@@ -4,6 +4,7 @@
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/errors.h"
 #include "nodetool/daemon/wire/frame.h"
+#include "nodetool/daemon/wire/paths.h"
 
 #include <algorithm>
 #include <array>
@@ -12,15 +13,13 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <thread>
 #include <utility>
-
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 namespace nodetool::daemon {
 namespace {
@@ -34,10 +33,11 @@ constexpr auto kBackoffMin = std::chrono::milliseconds(50);
 constexpr auto kBackoffMax = std::chrono::milliseconds(2000);
 
 // How the client treats an in-flight request when the connection is lost (4.10).
-enum class Repeat : std::uint8_t { Read, Save, Write, Internal };
+enum class Repeat : std::uint8_t { Read, Save, Import, Write, Internal };
 
 Repeat repeatOf(std::string_view method) {
     if (method == "documents.save") return Repeat::Save;
+    if (method == "assets.import") return Repeat::Import;
     if (method == "documents.load" || method == "documents.versions" || method == "settings.list" ||
         method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
         method == "secrets.get" || method.starts_with("rows.")) {
@@ -86,6 +86,7 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
         std::function<void(State&, Result<Reply>)> internal;
         std::uint64_t wireId = 0;  // 0: waiting for credit or for a connection
         bool finished = false;     // the Op has its result. The id still holds credit.
+        bool resent = false;       // an assets.import that was sent a second time (4.10)
         // The stop registration of the caller's Op. It dies outside the mutex:
         // its destructor waits for a callback that takes the mutex.
         std::shared_ptr<void> cancelHook;
@@ -519,6 +520,12 @@ void Client::State::dropConnection(const Error& reason) {
                 entry.wireId = 0;  // Sent again on the next connection.
                 continue;
             }
+            // An import is sent again once, with the same handle: the daemon tells a repeat by the staged asset id.
+            if (!entry.finished && entry.repeat == Repeat::Import && !entry.resent) {
+                entry.resent = true;
+                entry.wireId = 0;
+                continue;
+            }
             ended.push_back(std::move(entry));
             pending.erase(it);
         }
@@ -613,8 +620,8 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
         if (!haveSocket) {
             if (!self->wantsConnection()) {
                 // Nothing to send and nothing to watch: wait for the next call.
-                pollfd idle{self->wakePipe.read.get(), POLLIN, 0};
-                (void)::poll(&idle, 1, 1000);
+                transport::PollItem idle{self->wakePipe.read.get(), transport::kPollIn, 0};
+                (void)transport::pollStreams(std::span(&idle, 1), 1000);
                 transport::drainWake(self->wakePipe.read.get());
                 continue;
             }
@@ -627,8 +634,8 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                 // yet, the requests keep their deadlines and the client tries
                 // again with a growing wait.
                 if (!(session.error().code == Errc::Offline && session.error().retryable)) self->failAll(session.error());
-                pollfd wait{self->wakePipe.read.get(), POLLIN, 0};
-                (void)::poll(&wait, 1, static_cast<int>(backoff.count()));
+                transport::PollItem wait{self->wakePipe.read.get(), transport::kPollIn, 0};
+                (void)transport::pollStreams(std::span(&wait, 1), static_cast<int>(backoff.count()));
                 transport::drainWake(self->wakePipe.read.get());
                 backoff = std::min(backoff * 2, kBackoffMax);
                 continue;
@@ -653,30 +660,25 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                 waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
             }
         }
-        std::array<pollfd, 2> fds{{{fd.get(), static_cast<short>(POLLIN | (wantWrite ? POLLOUT : 0)), 0},
-                                   {self->wakePipe.read.get(), POLLIN, 0}}};
-        const int ready = ::poll(fds.data(), fds.size(), waitMs);
-        if (ready < 0 && errno != EINTR) {
+        std::array<transport::PollItem, 2> fds{
+            {{fd.get(), wantWrite ? transport::pollWith(transport::kPollIn, transport::kPollOut) : transport::kPollIn, 0},
+             {self->wakePipe.read.get(), transport::kPollIn, 0}}};
+        const int ready = transport::pollStreams(fds, waitMs);
+        if (ready < 0) {
             disconnect(Error{Errc::Internal, "poll failed", {}});
             continue;
         }
         if (ready <= 0) continue;
-        if (transport::pollHas(fds[1].revents, POLLIN)) transport::drainWake(self->wakePipe.read.get());
+        if (transport::pollHas(fds[1].revents, transport::kPollIn)) transport::drainWake(self->wakePipe.read.get());
 
-        if (transport::pollHas(fds[0].revents, POLLOUT)) {
+        if (transport::pollHas(fds[0].revents, transport::kPollOut)) {
             bool broken = false;
             std::lock_guard lock(self->mutex);
             while (!self->outbound.empty()) {
                 const auto& front = self->outbound.front();
-#if defined(MSG_NOSIGNAL)
-                const int flags = MSG_NOSIGNAL;
-#else
-                const int flags = 0;
-#endif
-                const ssize_t n = ::send(fd.get(), front.data() + self->outboundOffset, front.size() - self->outboundOffset, flags);
+                const std::ptrdiff_t n = transport::sendSome(fd.get(), std::span(front).subspan(self->outboundOffset));
                 if (n < 0) {
-                    if (errno == EINTR) continue;
-                    broken = errno != EAGAIN && errno != EWOULDBLOCK;
+                    broken = n == transport::kIoBroken;
                     break;
                 }
                 self->outboundOffset += static_cast<std::size_t>(n);
@@ -685,15 +687,15 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                     self->outboundOffset = 0;
                 }
             }
-            if (broken) fds[0].revents = transport::pollWith(fds[0].revents, POLLHUP);
+            if (broken) fds[0].revents = transport::pollWith(fds[0].revents, transport::kPollHup);
         }
 
-        if (!transport::pollHas(fds[0].revents, POLLIN) && !transport::pollHas(fds[0].revents, POLLHUP) &&
-            !transport::pollHas(fds[0].revents, POLLERR)) {
+        if (!transport::pollHas(fds[0].revents, transport::kPollIn) && !transport::pollHas(fds[0].revents, transport::kPollHup) &&
+            !transport::pollHas(fds[0].revents, transport::kPollErr)) {
             continue;
         }
-        const ssize_t n = ::recv(fd.get(), buffer.data(), buffer.size(), 0);
-        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        const std::ptrdiff_t n = transport::recvSome(fd.get(), buffer);
+        if (n == transport::kIoWouldBlock) continue;
         if (n <= 0) {
             disconnect(Error{Errc::Offline, "end of stream", {}});
             continue;
@@ -726,6 +728,11 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
                 Result<Reply> result = parsed.error.has_value()
                     ? Result<Reply>(wire::toCoreError(*parsed.error))
                     : Result<Reply>(Reply{std::move(parsed.result), Bytes(std::move(frame.payload))});
+                // `not_found` for the handle of a repeated import: the first delivery did not publish (4.8, 4.10).
+                if (entry->resent && !result && result.error().code == Errc::NotFound) {
+                    result = Error{Errc::Offline, "the connection to the NodeTool daemon was lost before the import was applied",
+                                   "not_applied", false};
+                }
                 if (entry->internal) entry->internal(*self, std::move(result));
                 else entry->done.complete(std::move(result));
             } else if (frame.type == wire::FrameType::Event) {
@@ -748,7 +755,7 @@ void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
         // A clean close: the daemon releases the lease at once (4.11).
         auto bye = wire::encodeFrame({wire::FrameType::Goodbye, wire::toJson(wire::Goodbye{std::string("client_exit"), {}}), {}},
                                      wire::FrameBounds::afterWelcome());
-        if (bye) (void)::send(fd.get(), bye.value().data(), bye.value().size(), 0);
+        if (bye) (void)transport::sendSome(fd.get(), bye.value());
         fd.reset();
     }
     self->failAll(Error{Errc::Cancelled, "the daemon client is shut down", {}});
@@ -772,12 +779,22 @@ Result<std::shared_ptr<Client>> Client::connect(ConnectOptions options) {
     if (options.instanceId.empty()) options.instanceId = transport::randomHex32();
     state->endpoint = std::move(endpoint).value();
     state->wakePipe = std::move(pipe).value();
-    state->hello.client = {options.appName, options.appVersion, static_cast<std::int64_t>(::getpid()), options.appVersion};
-    state->hello.database = state->endpoint.database.string();
+    state->hello.client = {options.appName, options.appVersion, transport::selfPid(), options.appVersion};
+    state->hello.database = wire::pathUtf8(state->endpoint.database);
     state->hello.instance = options.instanceId;
     state->hello.userId = options.userId;
     state->hello.app.kind = wire::AppIdentity::Kind::Trusted;
     state->hello.app.name = options.appName;
+    if (!options.appManifest.empty()) {
+        std::ifstream manifest(options.appManifest, std::ios::binary);
+        if (!manifest) return Error{Errc::NotFound, "cannot read the app manifest " + wire::pathUtf8(options.appManifest), "appManifest"};
+        std::stringstream text;
+        text << manifest.rdbuf();
+        state->hello.app.kind = wire::AppIdentity::Kind::Mini;
+        state->hello.app.id = options.appId;
+        state->hello.app.manifestPath = wire::pathUtf8(options.appManifest);
+        state->hello.app.manifestHash = wire::sha256Hex(text.str());
+    }
     if (!options.projectId.empty()) state->hello.projectId = options.projectId;
     state->hello.want = options.want;
     state->options = std::move(options);

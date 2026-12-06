@@ -1,13 +1,16 @@
-#include "nodetool/daemon/transport.h"
+#include "transport_platform.h"
 
 #include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
-#include <random>
+#include <csignal>
+#include <vector>
 #include <system_error>
 
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/time.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -19,6 +22,9 @@
 
 namespace nodetool::daemon::transport {
 namespace fs = std::filesystem;
+
+static_assert(kPollIn == POLLIN && kPollOut == POLLOUT && kPollErr == POLLERR && kPollHup == POLLHUP && kPollInvalid == POLLNVAL,
+              "PollItem carries the flags of poll(2)");
 
 namespace {
 
@@ -76,43 +82,14 @@ void drainWake(int readFd) noexcept {
     while (::read(readFd, buffer.data(), buffer.size()) > 0) {}
 }
 
-Result<Endpoint> endpointFor(const fs::path& database) {
-    if (database.empty() || !database.has_filename()) {
-        return Error{Errc::Invalid, "the database path names no file", "database"};
-    }
-    std::error_code ec;
-    const fs::path absolute = fs::absolute(database, ec);
-    if (ec) return Error{Errc::Invalid, "cannot resolve " + database.string() + ": " + ec.message(), "database"};
-    Endpoint out;
-    auto identity = wire::readFolderIdentity(absolute.parent_path());
-    if (!identity) return identity.error();
-    out.identity = identity.value();
-    out.dbDir = fs::canonical(absolute.parent_path(), ec);
-    if (ec) return Error{Errc::Invalid, "cannot resolve " + absolute.parent_path().string() + ": " + ec.message(), "database"};
-    out.fileName = absolute.filename().string();
-    out.database = out.dbDir / out.fileName;
-    auto rule = wire::caseRuleFor(out.dbDir);
-    if (!rule) return rule.error();
-    out.caseRule = rule.value();
+Result<void> detail::fillEndpointAddress(Endpoint& endpoint) {
     auto runtime = wire::runtimeDir();
     if (!runtime) return runtime.error();
-    out.socketDir = wire::endpointDir(runtime.value());
-    auto socket = wire::socketPath(runtime.value(), wire::endpointKey(out.identity));
+    endpoint.socketDir = wire::endpointDir(runtime.value());
+    auto socket = wire::socketPath(runtime.value(), wire::endpointKey(endpoint.identity));
     if (!socket) return socket.error();
-    out.socket = std::move(socket).value();
-    return out;
-}
-
-bool namesDatabase(const Endpoint& endpoint, const fs::path& path) {
-    if (path.empty() || !path.has_filename()) return false;
-    std::error_code ec;
-    const fs::path absolute = fs::absolute(path, ec);
-    if (ec) return false;
-    struct stat st {};
-    if (::stat(absolute.parent_path().c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
-    const wire::FolderIdentity folder{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino)};
-    return wire::sameDatabase(endpoint.identity, endpoint.fileName, folder, absolute.filename().string(),
-                              endpoint.caseRule);
+    endpoint.socket = std::move(socket).value();
+    return {};
 }
 
 Result<void> checkEndpointDir(const fs::path& dir, bool create) {
@@ -137,7 +114,7 @@ Result<void> checkEndpointDir(const fs::path& dir, bool create) {
     return {};
 }
 
-Result<Fd> connectUnix(const Endpoint& endpoint) {
+Result<Fd> connectEndpoint(const Endpoint& endpoint) {
     if (auto dir = checkEndpointDir(endpoint.socketDir, false); !dir) return dir.error();
     auto address = addressOf(endpoint.socket);
     if (!address) return address.error();
@@ -169,7 +146,7 @@ Result<Fd> connectUnix(const Endpoint& endpoint) {
     return fd;
 }
 
-Result<Fd> listenUnix(const Endpoint& endpoint) {
+Result<Fd> listenEndpoint(const Endpoint& endpoint) {
     if (auto dir = checkEndpointDir(endpoint.socketDir, true); !dir) return dir.error();
     auto address = addressOf(endpoint.socket);
     if (!address) return address.error();
@@ -186,6 +163,77 @@ Result<Fd> listenUnix(const Endpoint& endpoint) {
     if (auto ok = setNonBlocking(fd.value().get()); !ok) return ok.error();
     return fd;
 }
+
+Fd acceptStream(Handle listener) noexcept {
+    while (true) {
+        Fd fd(::accept(listener, nullptr, nullptr));
+        if (!fd.valid()) {
+            if (errno == EINTR) continue;
+            return {};
+        }
+        (void)::fcntl(fd.get(), F_SETFD, FD_CLOEXEC);
+        // Not setNonBlocking: its error text allocates, and this function does not throw.
+        const int flags = ::fcntl(fd.get(), F_GETFL, 0);
+        if (flags < 0 || ::fcntl(fd.get(), F_SETFL, static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK))) != 0) {
+            continue;
+        }
+#if defined(SO_NOSIGPIPE)
+        const int on = 1;
+        (void)::setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+        return fd;
+    }
+}
+
+void removeEndpoint(const Endpoint& endpoint) noexcept { (void)::unlink(endpoint.socket.c_str()); }
+
+int pollStreams(std::span<PollItem> items, int timeoutMs) noexcept {
+    try {
+        std::vector<pollfd> fds;
+        fds.reserve(items.size());
+        for (const PollItem& item : items) fds.push_back({item.fd, item.events, 0});
+        const int ready = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), timeoutMs);
+        if (ready < 0) return errno == EINTR ? 0 : -1;
+        for (std::size_t i = 0; i < items.size(); ++i) items[i].revents = fds[i].revents;
+        return ready;
+    } catch (...) {
+        return -1;
+    }
+}
+
+std::ptrdiff_t sendSome(Handle fd, std::span<const std::byte> bytes) noexcept {
+#if defined(MSG_NOSIGNAL)
+    const int flags = MSG_NOSIGNAL;
+#else
+    const int flags = 0;
+#endif
+    while (true) {
+        const ssize_t n = ::send(fd, bytes.data(), bytes.size(), flags);
+        if (n >= 0) return n;
+        if (errno == EINTR) continue;
+        return errno == EAGAIN || errno == EWOULDBLOCK ? kIoWouldBlock : kIoBroken;
+    }
+}
+
+std::ptrdiff_t recvSome(Handle fd, std::span<std::byte> bytes) noexcept {
+    while (true) {
+        const ssize_t n = ::recv(fd, bytes.data(), bytes.size(), 0);
+        if (n >= 0) return n;
+        if (errno == EINTR) continue;
+        return errno == EAGAIN || errno == EWOULDBLOCK ? kIoWouldBlock : kIoBroken;
+    }
+}
+
+void setIoTimeout(Handle fd, std::chrono::milliseconds timeout) noexcept {
+    timeval value{};
+    value.tv_sec = static_cast<decltype(value.tv_sec)>(timeout.count() / 1000);
+    value.tv_usec = static_cast<decltype(value.tv_usec)>((timeout.count() % 1000) * 1000);
+    (void)::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &value, sizeof(value));
+    (void)::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &value, sizeof(value));
+}
+
+// On a blocking socket recv waits, and SO_RCVTIMEO ends the wait with EAGAIN.
+std::ptrdiff_t recvWait(Handle fd, std::span<std::byte> bytes) noexcept { return recvSome(fd, bytes); }
 
 long peerPid(int fd) noexcept {
 #if defined(__APPLE__)
@@ -237,20 +285,19 @@ Result<void> writeAllFile(int fd, std::string_view text) {
     return {};
 }
 
-std::string randomHex32() {
-    std::random_device device;
-    static constexpr std::string_view kHex = "0123456789abcdef";
-    std::string out;
-    out.reserve(32);
-    for (int i = 0; i < 4; ++i) {
-        std::uint32_t word = device();
-        for (int j = 0; j < 8; ++j) {
-            out.push_back(kHex[word & 0xFU]);
-            word >>= 4U;
-        }
-    }
-    return out;
+void closeFile(int fd) noexcept {
+    if (fd >= 0) (void)::close(fd);
 }
+
+std::int64_t selfPid() noexcept { return static_cast<std::int64_t>(::getpid()); }
+
+bool processGone(std::int64_t pid) noexcept { return ::kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH; }
+
+void ignoreBrokenPipeSignal() noexcept { (void)std::signal(SIGPIPE, SIG_IGN); }
+
+void useUtf8Paths() noexcept {}
+
+std::vector<std::string> utf8Arguments(int argc, char** argv) { return std::vector<std::string>(argv, argv + argc); }
 
 fs::path selfExecutable() {
 #if defined(__APPLE__)
@@ -267,11 +314,6 @@ fs::path selfExecutable() {
     auto resolved = fs::read_symlink("/proc/self/exe", ec);
     return ec ? fs::path() : resolved;
 #endif
-}
-
-std::int64_t nowMs() noexcept {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
 }
 
 } // namespace nodetool::daemon::transport

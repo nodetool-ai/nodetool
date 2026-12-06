@@ -3,11 +3,14 @@
 // An exclusive create with a writable handle, link and readlink, confined to
 // the writable roots (HostOptions::writeRoots and sqliteDirectory). Also the
 // process facts the lock file records (process id, liveness of a process id,
-// host name, boot uptime), UUIDs and SHA-256 in C++.
+// host name, boot uptime), UUIDs and SHA-256 in C++. The calls with no
+// portable form are in folders_platform.h, with a file for each platform.
 //
 // Thread affinity: the functions run on the guest's thread. Open handles live
 // in a per-engine table that the engine's run cleanup closes.
+#include "host/folders_platform.h"
 #include "host/paths.h"
+#include "host/platform_fs.h"
 #include "host/root_cache.h"
 #include "js/engine.h"
 #include "nodetool/graph_runner.h"
@@ -15,18 +18,10 @@
 
 #include <array>
 #include <cerrno>
-#include <fcntl.h>
 #include <map>
 #include <memory>
 #include <random>
 #include <string>
-#include <sys/stat.h>
-#include <sys/time.h>
-#include <unistd.h>
-#if defined(__APPLE__)
-#include <sys/sysctl.h>
-#endif
-#include <csignal>
 
 namespace gr::host {
 
@@ -38,8 +33,11 @@ using Args = const std::vector<js::Value>&;
 struct Handles {
   std::map<int, int> open;  // handle id -> descriptor
   int next = 1;
+  Handles() = default;
+  Handles(const Handles&) = delete;
+  Handles& operator=(const Handles&) = delete;
   ~Handles() {
-    for (const auto& [id, fd] : open) ::close(fd);
+    for (const auto& [id, fd] : open) fsapi::close(fd);
   }
   int descriptor(int id) const {
     const auto it = open.find(id);
@@ -70,31 +68,16 @@ std::string uuid4() {
     const auto v = random();
     for (std::size_t j = 0; j < 8; ++j) b[i + j] = static_cast<unsigned char>(v >> (j * 8));
   }
-  b[6] = static_cast<unsigned char>((b[6] & 0x0f) | 0x40);
-  b[8] = static_cast<unsigned char>((b[8] & 0x3f) | 0x80);
+  b[6] = static_cast<unsigned char>((static_cast<unsigned>(b[6]) & 0x0fU) | 0x40U);
+  b[8] = static_cast<unsigned char>((static_cast<unsigned>(b[8]) & 0x3fU) | 0x80U);
   static constexpr char hex[] = "0123456789abcdef";
   std::string out;
   for (std::size_t i = 0; i < b.size(); ++i) {
     if (i == 4 || i == 6 || i == 8 || i == 10) out.push_back('-');
-    out.push_back(hex[b[i] >> 4]);
-    out.push_back(hex[b[i] & 15]);
+    out.push_back(hex[static_cast<unsigned>(b[i]) >> 4U]);
+    out.push_back(hex[static_cast<unsigned>(b[i]) & 15U]);
   }
   return out;
-}
-
-double bootUptime() {
-#if defined(__APPLE__)
-  timeval boot{};
-  std::size_t size = sizeof boot;
-  if (sysctlbyname("kern.boottime", &boot, &size, nullptr, 0) != 0) return 0;
-  timeval now{};
-  gettimeofday(&now, nullptr);
-  return double(now.tv_sec - boot.tv_sec);
-#else
-  timespec t{};
-  clock_gettime(CLOCK_BOOTTIME, &t);
-  return double(t.tv_sec);
-#endif
 }
 
 }  // namespace
@@ -119,24 +102,11 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   const auto add = [&](const char* name, int arity, js::HostFunction fn) {
     e.set(object, name, e.function(name, arity, std::move(fn)));
   };
-  add("pid", 0, [](js::Engine& en, Args) { return en.number(double(::getpid())); });
-  add("platform", 0, [](js::Engine& en, Args) {
-#if defined(__APPLE__)
-    return en.string("darwin");
-#else
-    return en.string("linux");
-#endif
-  });
-  add("alive", 1, [](js::Engine& en, Args a) {
-    const auto pid = static_cast<pid_t>(en.toNumber(a.at(0)));
-    return en.boolean(pid > 0 && (::kill(pid, 0) == 0 || errno == EPERM));
-  });
-  add("hostname", 0, [](js::Engine& en, Args) {
-    std::array<char, 256> name{};
-    ::gethostname(name.data(), name.size() - 1);
-    return en.string(name.data());
-  });
-  add("uptime", 0, [](js::Engine& en, Args) { return en.number(bootUptime()); });
+  add("pid", 0, [](js::Engine& en, Args) { return en.number(double(folders::processId())); });
+  add("platform", 0, [](js::Engine& en, Args) { return en.string(folders::platformName()); });
+  add("alive", 1, [](js::Engine& en, Args a) { return en.boolean(folders::processAlive(en.toNumber(a.at(0)))); });
+  add("hostname", 0, [](js::Engine& en, Args) { return en.string(folders::hostName()); });
+  add("uptime", 0, [](js::Engine& en, Args) { return en.number(folders::bootUptime()); });
   add("randomUUID", 0, [](js::Engine& en, Args) { return en.string(uuid4()); });
   add("sha256", 1, [](js::Engine& en, Args a) {
     if (en.isString(a.at(0))) {
@@ -149,8 +119,8 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   add("isDirectory", 1, [roots](js::Engine& en, Args a) {
     try {
       const auto r = confine(*roots->current(), roots->cwd, arg(en, a, 0), Access::Read, "stat");
-      struct stat info {};
-      return en.boolean(::stat(r.real.c_str(), &info) == 0 && S_ISDIR(info.st_mode));
+      fsapi::FileStat info {};
+      return en.boolean(fsapi::stat(r.real.c_str(), &info) == 0 && S_ISDIR(info.st_mode));
     } catch (const FsError&) {
       return en.boolean(false);
     }
@@ -158,7 +128,7 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   add("openExclusive", 1, [roots, handles](js::Engine& en, Args a) {
     const std::string path = arg(en, a, 0);
     const auto r = confine(*roots->current(), roots->cwd, path, Access::Write, "open");
-    const int fd = ::open(r.real.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
+    const int fd = fsapi::open(r.real.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
     if (fd < 0) throwErrno(errno, "open", path);
     const int id = handles->next++;
     handles->open.emplace(id, fd);
@@ -169,7 +139,7 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
     const std::string text = en.toString(a.at(1));
     std::size_t done = 0;
     while (done < text.size()) {
-      const auto n = ::write(fd, text.data() + done, text.size() - done);
+      const auto n = fsapi::write(fd, text.data() + done, text.size() - done);
       if (n < 0) {
         if (errno == EINTR) continue;
         throwErrno(errno, "write", "");
@@ -179,18 +149,18 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
     return en.undefined();
   });
   add("fsync", 1, [handles](js::Engine& en, Args a) {
-    if (::fsync(handles->descriptor(int(en.toNumber(a.at(0))))) != 0) throwErrno(errno, "fsync", "");
+    if (folders::syncFile(handles->descriptor(int(en.toNumber(a.at(0))))) != 0) throwErrno(errno, "fsync", "");
     return en.undefined();
   });
   add("touch", 1, [handles](js::Engine& en, Args a) {
-    if (::futimes(handles->descriptor(int(en.toNumber(a.at(0)))), nullptr) != 0) throwErrno(errno, "futimes", "");
+    if (folders::touchFile(handles->descriptor(int(en.toNumber(a.at(0))))) != 0) throwErrno(errno, "futimes", "");
     return en.undefined();
   });
   add("close", 1, [handles](js::Engine& en, Args a) {
     const int id = int(en.toNumber(a.at(0)));
     const int fd = handles->descriptor(id);
     handles->open.erase(id);
-    if (::close(fd) != 0) throwErrno(errno, "close", "");
+    if (fsapi::close(fd) != 0) throwErrno(errno, "close", "");
     return en.undefined();
   });
   add("link", 2, [roots](js::Engine& en, Args a) {
@@ -199,16 +169,15 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
     const RootCache::Roots current = roots->current();
     const auto source = confineEntry(*current, roots->cwd, from, "link");
     const auto target = confine(*current, roots->cwd, to, Access::Write, "link");
-    if (::link(source.path().c_str(), target.real.c_str()) != 0) throwErrno(errno, "link", to);
+    if (folders::linkFile(source.path(), target.real) != 0) throwErrno(errno, "link", to);
     return en.undefined();
   });
   add("readlink", 1, [roots](js::Engine& en, Args a) {
     const std::string path = arg(en, a, 0);
     const auto entry = confineEntry(*roots->current(), roots->cwd, path, "readlink");
-    std::array<char, 4096> target{};
-    const auto n = ::readlink(entry.path().c_str(), target.data(), target.size());
-    if (n < 0) throwErrno(errno, "readlink", path);
-    return en.string(std::string_view(target.data(), std::size_t(n)));
+    std::string target;
+    if (folders::readLink(entry.path(), target) != 0) throwErrno(errno, "readlink", path);
+    return en.string(target);
   });
 }
 

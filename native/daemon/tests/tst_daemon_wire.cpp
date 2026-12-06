@@ -6,7 +6,11 @@
 #include "nodetool/daemon/wire/paths.h"
 
 #include <cstdlib>
+#if defined(_WIN32)
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 #include <filesystem>
 #include <functional>
 #include <iostream>
@@ -20,6 +24,15 @@ using namespace nodetool::daemon::wire;
 using nlohmann::json;
 
 namespace {
+
+int processId() {
+#if defined(_WIN32)
+    return _getpid();
+#else
+    return static_cast<int>(::getpid());
+#endif
+}
+
 
 void require(bool ok, const std::string& message) { if (!ok) throw std::runtime_error(message); }
 
@@ -395,15 +408,24 @@ void paths() {
     require(!sameDatabase({1, 2}, "a", {1, 3}, "a", CaseRule::Exact), "other folder");
 
     // A fresh folder: created, identified, stable across two reads.
-    const auto dir = std::filesystem::temp_directory_path() / ("tst_daemon_wire_" + std::to_string(::getpid())) / "db";
+    const auto dir = std::filesystem::temp_directory_path() / ("tst_daemon_wire_" + std::to_string(processId())) / "db";
     std::filesystem::remove_all(dir.parent_path());
     auto first = readFolderIdentity(dir);
     require(first.has_value() && std::filesystem::is_directory(dir), "folder created and identified");
     auto second = readFolderIdentity(dir);
     require(second.has_value() && first.value() == second.value(), "folder identity is stable");
     require(caseRuleFor(dir).has_value(), "case rule");
+#if defined(_WIN32)
+    // Windows has a pipe name and no runtime folder. The key starts with the user's SID.
+    const auto sid = currentUserSid();
+    require(sid.has_value() && sid.value().rfind("S-1-", 0) == 0, "the user's SID");
+    require(endpointKey(first.value(), sid.value()) != endpointKey(first.value()), "the SID is part of the key");
+    require(!existingFolderIdentity(dir / "missing").has_value(), "a missing folder has no identity");
+#else
     auto rtDir = runtimeDir();
     require(rtDir.has_value() && !rtDir.value().empty(), "runtime folder");
+#endif
+    require(existingFolderIdentity(dir) == first.value(), "the identity of an existing folder");
     std::filesystem::remove_all(dir.parent_path());
 
     DaemonRecord record{1, 4188, 1796464800000, "c0ffee00c0ffee00c0ffee00c0ffee00",

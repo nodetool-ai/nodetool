@@ -3,6 +3,7 @@
 //
 //   nodetool-graph-runner run --bundle <guest.js|guest.bin> --graph <graph.json> [--params '<json>'] [--repeat <n>] [--job-summary]
 //                             [--sqlite-dir <dir> [--models-db <file>]]
+//                             [--data-dir <dir> [--user <id>]]
 //                             [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]
 //                             [--secrets <file.json>] [--allow-http] [--allow-media]
 //                             [--media-encoder <name>]...
@@ -27,6 +28,15 @@
 // inside that directory (ContextOptions::modelOptionsJson databasePath), so
 // context.createAsset can save media outputs into --asset-dir.
 //
+// --data-dir names a NodeTool data folder whose database a daemon owns
+// (docs/plans/native-apps/daemon.md, section 10). The runner connects to the
+// daemon of <dir>/nodetool.sqlite3 through the client library, starting
+// nodetool-daemon when none runs (NODETOOL_DAEMON_PATH, or the executable
+// beside this one), and every model method of the run is a daemon request
+// (HostOptions::modelCall) as --user, "1" by default. No model database opens
+// in this process, so --data-dir and --models-db exclude each other. Needs a
+// build with NODETOOL_GRAPH_RUNNER_DAEMON.
+//
 // --host-threads sets the thread count of each process lane that runs native
 // host jobs (HostOptions::cpuThreads, ioThreads and networkThreads). 0 runs
 // them inline on the runner thread (HostOptions::inlineHostJobs). Without the
@@ -41,6 +51,10 @@
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
 #include "nodetool/realtime/live_bench.h"
 #include "nodetool/realtime/offline.h"
+#endif
+
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+#include "nodetool/daemon/model_call.h"
 #endif
 
 #include <nlohmann/json.hpp>
@@ -90,6 +104,7 @@ int usage(const char* message) {
                "  nodetool-graph-runner run --bundle <guest.js|guest.bin> --graph "
                "<graph.json> [--params '<json>'] [--repeat <n>] [--job-summary]\n"
                "      [--sqlite-dir <dir> [--models-db <file>]]\n"
+               "      [--data-dir <dir> [--user <id>]]\n"
                "      [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]\n"
                "      [--secrets <file.json>] [--allow-http] [--allow-media]\n"
                "      [--media-encoder <name>]...\n"
@@ -416,6 +431,33 @@ int main(int argc, char** argv) {
     if (host.sqliteDirectory.empty()) return usage("--models-db needs --sqlite-dir");
     host.context.modelOptionsJson = nlohmann::json{{"databasePath", flags["models-db"]}}.dump();
   }
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+  // Declared before the runner, which borrows the connection for its runs.
+  // Shared with the model call, which holds it weakly.
+  std::shared_ptr<nodetool::daemon::Client> daemon;
+#endif
+  if (flags.count("data-dir")) {
+    if (flags.count("models-db")) return usage("--data-dir and --models-db name two owners of the model database");
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+    nodetool::daemon::ConnectOptions connect;
+    connect.database = std::filesystem::path(absolute(flags["data-dir"])) / "nodetool.sqlite3";
+    connect.userId = flags.count("user") ? flags["user"] : std::string("1");
+    connect.appName = "nodetool-graph-runner";
+    connect.want = {"documents.core.v1", "rows.read.v1"};
+    auto connected = nodetool::daemon::Client::connect(std::move(connect));
+    if (!connected) {
+      std::fprintf(stderr, "error: cannot reach the daemon of --data-dir: %s\n", connected.error().message.c_str());
+      return 1;
+    }
+    daemon = std::move(connected).value();
+    host.context.userId = std::string(daemon->userId());
+    host.modelCall = nodetool::daemon::modelCall(daemon);
+#else
+    return usage("--data-dir needs a build with NODETOOL_GRAPH_RUNNER_DAEMON");
+#endif
+  } else if (flags.count("user")) {
+    return usage("--user needs --data-dir");
+  }
   if (flags.count("workspace")) {
     host.workspaceDir = absolute(flags["workspace"]);
     std::error_code ec;
@@ -485,6 +527,10 @@ int main(int argc, char** argv) {
     }
   }
   const int exitStatus = status == "completed" ? 0 : 1;
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+  // After the runner: no run holds a model call now.
+  if (daemon) (void)daemon->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+#endif
   const gr::HostShutdown lanes =
       gr::shutdownHostLanes(std::chrono::steady_clock::now() + kLaneShutdownGrace);
   if (lanes.status == gr::HostShutdownStatus::TimedOut) {

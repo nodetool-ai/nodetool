@@ -17,7 +17,8 @@ bool Feed::matches(const Sub& sub, const wire::ChangeEvent& event) const {
     return true;
 }
 
-Feed::Subscribed Feed::subscribe(std::uint64_t connection, std::string ownerId, const wire::SubscribeParams& params) {
+Feed::Subscribed Feed::subscribe(std::uint64_t connection, std::string ownerId, const wire::SubscribeParams& params,
+                                 const Allowed& allowed) {
     Sub sub{connection, std::move(ownerId), params, m_head};
     sub.filter.since.reset();
     const std::uint64_t id = m_nextSub++;
@@ -33,6 +34,7 @@ Feed::Subscribed Feed::subscribe(std::uint64_t connection, std::string ownerId, 
             sub.lastSent = params.since->seq;
             for (const auto& entry : m_ring) {
                 if (entry.seq <= params.since->seq || !matches(sub, entry.event)) continue;
+                if (allowed && !allowed(connection, entry.event)) continue;
                 out.frames.push_back({id, entry.seq, sub.lastSent, entry.event});
                 sub.lastSent = entry.seq;
             }
@@ -57,11 +59,11 @@ void Feed::dropConnection(std::uint64_t connection) {
     std::erase_if(m_subs, [connection](const auto& entry) { return entry.second.connection == connection; });
 }
 
-std::vector<FeedFrame> Feed::publish(wire::ChangeEvent event) {
+std::vector<FeedFrame> Feed::publish(wire::ChangeEvent event, const Allowed& allowed) {
     const std::uint64_t seq = ++m_head;
     std::vector<FeedFrame> out;
     for (auto& [id, sub] : m_subs) {
-        if (matches(sub, event)) {
+        if (matches(sub, event) && (!allowed || allowed(sub.connection, event))) {
             out.push_back({sub.connection, {id, seq, sub.lastSent, event}});
             sub.lastSent = seq;
         } else if (seq > sub.lastSent && seq - sub.lastSent >= m_quietMark) {
@@ -84,6 +86,26 @@ std::optional<wire::EventFrame> Feed::baseline(std::uint64_t connection, std::ui
     resync.ownerId = it->second.ownerId;
     wire::EventFrame frame{sub, m_head, it->second.lastSent, std::move(resync)};
     it->second.lastSent = m_head;
+    return frame;
+}
+
+std::vector<std::pair<std::uint64_t, wire::SubscribeParams>> Feed::filtersOf(std::uint64_t connection) const {
+    std::vector<std::pair<std::uint64_t, wire::SubscribeParams>> out;
+    for (const auto& [id, sub] : m_subs) {
+        if (sub.connection == connection) out.emplace_back(id, sub.filter);
+    }
+    return out;
+}
+
+std::optional<wire::EventFrame> Feed::revoke(std::uint64_t connection, std::uint64_t sub) {
+    const auto it = m_subs.find(sub);
+    if (it == m_subs.end() || it->second.connection != connection) return std::nullopt;
+    wire::ChangeEvent revoked;
+    revoked.kind = it->second.filter.kinds.empty() ? std::string() : it->second.filter.kinds.front();
+    revoked.change = wire::Change::Revoked;
+    revoked.ownerId = it->second.ownerId;
+    wire::EventFrame frame{sub, m_head, it->second.lastSent, std::move(revoked)};
+    m_subs.erase(it);
     return frame;
 }
 

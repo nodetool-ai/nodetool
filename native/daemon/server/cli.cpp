@@ -1,6 +1,7 @@
 #include "daemon.h"
 
 #include "nodetool/daemon/client.h"
+#include "nodetool/daemon/wire/paths.h"
 
 #include <algorithm>
 #include <charconv>
@@ -46,9 +47,9 @@ Result<CliArgs> parseCli(std::span<const std::string> args, bool takesMethod) {
         }
         if (i + 1 >= args.size()) return Error{Errc::Invalid, flag + " needs a value", {}};
         const std::string& value = args[++i];
-        if (flag == "--database") out.connect.database = value;
+        if (flag == "--database") out.connect.database = wire::pathFromUtf8(value);
         else if (flag == "--user") out.connect.userId = value;
-        else if (flag == "--daemon") out.connect.daemonPath = value;
+        else if (flag == "--daemon") out.connect.daemonPath = wire::pathFromUtf8(value);
         else if (flag == "--payload-file") out.payloadFile = value;
         else if (flag == "--kind") out.kinds.push_back(value);
         else if (flag == "--id") out.id = value;
@@ -81,7 +82,7 @@ int callAndPrint(const CliArgs& args, const std::string& method, bool printPaylo
     if (!client) return fail(client.error());
     Bytes payload;
     if (!args.payloadFile.empty()) {
-        std::ifstream in(args.payloadFile, std::ios::binary);
+        std::ifstream in(wire::pathFromUtf8(args.payloadFile), std::ios::binary);
         if (!in) return fail(Error{Errc::NotFound, "cannot read " + args.payloadFile, {}});
         std::stringstream text;
         text << in.rdbuf();

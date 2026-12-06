@@ -23,6 +23,7 @@ rules:
       - marketing-ci.yml
       - mutation-changed.yml
       - mutation-testing.yaml
+      - native-daemon.yml
       - native-gpu-preview.yml
       - native-graph-runner.yml
       - native-timeline.yml

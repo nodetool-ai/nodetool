@@ -3,14 +3,15 @@
 #include <nodetool/secrets/secret_source.h>
 
 #include <algorithm>
+#include <future>
 
 namespace nodetool::daemon {
 namespace {
 
 using Json = nlohmann::json;
 
-// Thread-safe: holds only the shared Client. read() blocks in Op::wait, so it
-// is legal on a worker thread only (7.4).
+// Thread-safe: holds only the shared Client. read() blocks until the IO
+// thread delivers the response, so it is legal on every thread but that one (7.4).
 class DaemonSecretSource final : public SecretSource {
 public:
     explicit DaemonSecretSource(std::shared_ptr<Client> client) : m_client(std::move(client)) {}
@@ -18,11 +19,27 @@ public:
         // The IO thread delivers the response, so a wait there never returns:
         // the read fails at once, as Op::wait does with WrongThread on a UI thread.
         if (m_client->onIoThread()) return std::nullopt;
-        auto reply = m_client->call("secrets.get", {{"name", std::string(name)}}).wait();
-        if (!reply) return std::nullopt;
-        const auto value = reply.value().result.find("value");
-        if (value == reply.value().result.end() || !value->is_string()) return std::nullopt;
-        return value->get<std::string>();
+        // The providers read a key on their lane thread, where Op::wait is
+        // refused. The IO thread completes the call, so this thread waits for
+        // it here: one request on the local socket, as the keychain read of
+        // the local backend blocks its caller. Shared with the completion,
+        // which can run after an abandoned wait.
+        auto answer = std::make_shared<std::promise<std::optional<std::string>>>();
+        auto value = answer->get_future();
+        (void)m_client->call("secrets.get", {{"name", std::string(name)}}).forward([answer](Result<Reply> reply) {
+            std::optional<std::string> out;
+            if (reply) {
+                const auto found = reply.value().result.find("value");
+                if (found != reply.value().result.end() && found->is_string()) out = found->get<std::string>();
+            }
+            answer->set_value(std::move(out));
+        });
+        // A call that ends with no completion drops the promise.
+        try {
+            return value.get();
+        } catch (const std::future_error&) {
+            return std::nullopt;
+        }
     }
 private:
     const std::shared_ptr<Client> m_client;

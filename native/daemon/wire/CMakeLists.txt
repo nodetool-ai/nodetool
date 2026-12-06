@@ -6,6 +6,7 @@ if(NOT TARGET nodetool_daemon_wire)
         src/errors.cpp
         src/messages.cpp
         src/paths.cpp
+        src/paths_win.cpp
         src/sha256.cpp)
     target_include_directories(nodetool_daemon_wire PUBLIC include PRIVATE src)
     target_compile_features(nodetool_daemon_wire PUBLIC cxx_std_20)

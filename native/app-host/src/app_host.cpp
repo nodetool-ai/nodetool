@@ -532,6 +532,115 @@ LocalOwner resolveLocalOwner(LocalOwner owner) {
                                                                            : LocalOwner::InProcess;
 }
 
+namespace {
+
+// The capability that carries a method of AppHost::call (daemon.md 4.5). Empty: not a method of call.
+std::string_view capabilityOfMethod(std::string_view method) {
+    if (method == "documents.create" || method == "documents.remove" || method == "documents.rename") { return "documents.lifecycle.v1"; }
+    if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes") {
+        return "assets.write.v1";
+    }
+    if (method == "projects.assignDocument" || method == "projects.create") { return "projects.write.v1"; }
+    return {};
+}
+
+// The write-module procedure an in-process host runs for a method.
+std::string procedureOfMethod(std::string_view method) {
+    if (method == "documents.create") { return "create"; }
+    if (method == "documents.remove") { return "remove"; }
+    return std::string(method);
+}
+
+nodetool::Bytes bytesOfText(std::string_view text) {
+    std::vector<std::byte> out(text.size());
+    std::transform(text.begin(), text.end(), out.begin(), [](char c) { return static_cast<std::byte>(c); });
+    return nodetool::Bytes(std::move(out));
+}
+
+template<class T> nodetool::Op<T> failedOp(nodetool::Error error) {
+    nodetool::Completion<T> done;
+    auto op = done.operation();
+    done.complete(std::move(error));
+    return op;
+}
+
+} // namespace
+
+bool AppHost::supports(std::string_view method) const {
+    if (capabilityOfMethod(method).empty()) { return false; }
+    std::scoped_lock lock(m_shutdownMutex);
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    if (m_daemon) { return m_daemon->supports(capabilityOfMethod(method)); }
+#endif
+    return m_datastore && m_datastore->hasWriteProcedure(procedureOfMethod(method));
+}
+
+nodetool::Op<nodetool::Bytes> AppHost::call(std::string method, std::string json) {
+    if (capabilityOfMethod(method).empty()) {
+        return failedOp<nodetool::Bytes>({nodetool::Errc::Invalid, "AppHost::call has no method " + method, {}});
+    }
+    auto params = nlohmann::json::parse(json, nullptr, false);
+    if (!params.is_object()) {
+        return failedOp<nodetool::Bytes>({nodetool::Errc::Invalid, method + " needs a JSON object", {}});
+    }
+    std::shared_ptr<nodetool::datastore::Datastore> datastore;
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    std::shared_ptr<nodetool::daemon::Client> daemon;
+#endif
+    {
+        std::scoped_lock lock(m_shutdownMutex);
+        datastore = m_datastore;
+#if defined(NODETOOL_APP_HOST_DAEMON)
+        daemon = m_daemon;
+#endif
+    }
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    if (daemon) {
+        nodetool::Bytes payload;
+        if (method == "documents.create") {
+            payload = bytesOfText(params.value("body", nlohmann::json::object()).dump());
+            params.erase("body");
+        }
+        nodetool::Completion<nodetool::Bytes> done;
+        auto result = done.operation();
+        // The reply completes on the client's IO thread. A stop of `result` cancels the request.
+        nodetool::documents::detail::link(daemon->call(std::move(method), std::move(params), std::move(payload)), done,
+                                          [](nodetool::Result<nodetool::daemon::Reply> reply,
+                                             const nodetool::Completion<nodetool::Bytes>& out) {
+                                              if (!reply) {
+                                                  out.complete(reply.error());
+                                              } else if (!reply.value().payload.empty()) {
+                                                  out.complete(std::move(reply).value().payload);
+                                              } else {
+                                                  out.complete(bytesOfText(reply.value().result.dump()));
+                                              }
+                                          });
+        return result;
+    }
+#endif
+    if (!datastore) {
+        return failedOp<nodetool::Bytes>({nodetool::Errc::Invalid, method + " needs a local host", {}});
+    }
+    const std::string procedure = procedureOfMethod(method);
+    if (!datastore->hasWriteProcedure(procedure)) {
+        return failedOp<nodetool::Bytes>({nodetool::Errc::Invalid, "the write module has no " + procedure, "unsupported"});
+    }
+    if (method == "documents.create") {
+        // The lane's `create` takes the body with the kind and the project beside it.
+        // `value` and `operator[]` throw on a value of another type, so the types are checked first.
+        const auto body = params.find("body");
+        const auto kind = params.find("kind");
+        if ((body != params.end() && !body->is_object()) || (kind != params.end() && !kind->is_string())) {
+            return failedOp<nodetool::Bytes>({nodetool::Errc::Invalid, "documents.create needs an object body and a text kind", {}});
+        }
+        nlohmann::json input = body != params.end() ? *body : nlohmann::json::object();
+        input["kind"] = kind != params.end() ? kind->get<std::string>() : std::string();
+        if (params.contains("projectId")) { input["projectId"] = params["projectId"]; }
+        return datastore->callWrite(procedure, input.dump());
+    }
+    return datastore->callWrite(procedure, std::move(json));
+}
+
 bool AppHost::holdsWriterLock() const noexcept {
     if (m_mode != HostMode::Local) { return false; }
     std::scoped_lock lock(m_shutdownMutex);
@@ -554,7 +663,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         connect.userId = userId;
         connect.appName = options.appName.empty() ? std::string("nodetool") : options.appName;
         connect.instanceId = options.instanceId;
-        connect.want = {"documents.core.v1", "rows.read.v1", "changes.v1"};
+        connect.appManifest = options.appManifest;
+        connect.appId = options.appId;
+        // settings.v1: daemon mode has no settings store but the daemon's (Q24).
+        connect.want = {"documents.core.v1", "rows.read.v1", "changes.v1", "settings.v1"};
         auto connected = nodetool::daemon::Client::connect(std::move(connect));
         if (!connected) {
             auto err = connected.error();
@@ -570,8 +682,32 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         host->m_databasePath = host->m_daemon->database();
         host->m_dataDir = lockDir.empty() ? host->m_databasePath.parent_path() : lockDir;
         host->m_userId = QString::fromStdString(userId);
-        host->m_documents = nodetool::daemon::openDocuments(host->m_daemon, allDocumentGrants(userId));
-        host->m_rows = nodetool::daemon::openRows(host->m_daemon, allRowGrants(userId));
+        auto documentGrants = allDocumentGrants(userId);
+        auto rowGrants = allRowGrants(userId);
+        // A mini session reports the document kinds of welcome.grants (daemon.md
+        // 5.1). The daemon enforces every grant itself, whatever this reports.
+        if (const auto granted = host->m_daemon->welcome().grants; !granted.value("trusted", false)) {
+            const auto keep = [&granted](std::vector<nodetool::documents::DocumentKind>& kinds, const char* verb) {
+                const auto names = granted.value("documents", nlohmann::json::object()).value(verb, std::vector<std::string>{});
+                std::erase_if(kinds, [&names](nodetool::documents::DocumentKind kind) {
+                    return std::find(names.begin(), names.end(), nodetool::documents::documentKindName(kind)) == names.end();
+                });
+            };
+            keep(documentGrants.readDocuments, "read");
+            keep(documentGrants.writeDocuments, "write");
+            const auto rowNames = granted.value("rows", nlohmann::json::object()).value("read", std::vector<std::string>{});
+            std::erase_if(rowGrants.readRows, [&rowNames](nodetool::rows::Kind kind) {
+                return std::find(rowNames.begin(), rowNames.end(), nodetool::daemon::rowKindName(kind)) == rowNames.end();
+            });
+            std::erase_if(rowGrants.readDocuments, [&documentGrants](nodetool::rows::DocumentKind kind) {
+                const auto& kinds = documentGrants.readDocuments;
+                return std::none_of(kinds.begin(), kinds.end(), [kind](nodetool::documents::DocumentKind granted) {
+                    return nodetool::documents::documentKindName(granted) == nodetool::rows::documentKindName(kind);
+                });
+            });
+        }
+        host->m_documents = nodetool::daemon::openDocuments(host->m_daemon, std::move(documentGrants));
+        host->m_rows = nodetool::daemon::openRows(host->m_daemon, std::move(rowGrants));
 #else
         return nodetool::Error{nodetool::Errc::Unsupported, "This build has no NodeTool daemon client", "NODETOOL_DAEMON"};
 #endif
@@ -930,7 +1066,13 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     host->m_media = shareMediaStore(std::move(openedMedia).value());
 
 #if defined(NODETOOL_APP_HOST_DAEMON)
-    if (host->m_daemon && host->m_daemon->supports("settings.v1")) {
+    if (host->m_daemon) {
+        // Q24: no settings store stands in for the daemon's. `connect.want`
+        // names settings.v1, so a daemon without it refused the connection.
+        if (!host->m_daemon->supports("settings.v1")) {
+            (void)host->shutdown();
+            return nodetool::Error{nodetool::Errc::Unsupported, "The NodeTool daemon has no settings.v1", "settings.v1"};
+        }
         // The pass-through of daemon.md 7.3: the daemon runs the settings procedures.
         host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::module(host->m_daemon->moduleCall()));
     } else
@@ -943,9 +1085,15 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::memory(std::move(store)));
     }
 
-    // Secrets stay on the app's keychain in daemon mode until S3 of daemon.md
-    // ships secrets.v1 and daemon::openSecrets.
     auto secretNames = options.knownSecretNames.empty() ? defaultKnownSecretNames() : std::move(options.knownSecretNames);
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    if (host->m_daemon) {
+        // daemon.md D9 and Q24: in daemon mode the secrets are the rows of
+        // `nodetool_secrets`, and the daemon is their only owner. The app
+        // keychain is not read, also when the daemon cannot answer.
+        host->m_secrets = nodetool::daemon::openSecrets(host->m_daemon, std::move(secretNames), std::move(options.secretChecker));
+    } else
+#endif
     if (options.secretItems) {
         host->m_secrets = std::shared_ptr<nodetool::Secrets>(
             nodetool::secrets::local(std::move(options.secretItems), std::move(secretNames),

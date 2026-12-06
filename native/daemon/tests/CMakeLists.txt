@@ -37,6 +37,28 @@ daemon_test(backpressure)
 daemon_test(lifecycle)
 daemon_test(crash)
 daemon_test(client)
+# S2: the named pipe, both detached start paths and the record rules on Windows.
+if(WIN32)
+    daemon_test(pipe_win)
+endif()
+# S4: the grants of section 5. The audit reads the method catalogue of the plan
+# and the method names in the server sources.
+daemon_test(grants)
+target_compile_definitions(tst_daemon_grants PRIVATE
+    NODETOOL_DAEMON_GRANTS_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-grants-fixture.mjs"
+    NODETOOL_DAEMON_PLAN="${CMAKE_CURRENT_LIST_DIR}/../../../docs/plans/native-apps/daemon.md"
+    NODETOOL_DAEMON_SERVER_SOURCES="${CMAKE_CURRENT_LIST_DIR}/../server")
+daemon_test(rows_write)
+# S3: secrets.v1. The parity script runs the real security-core and models packages.
+daemon_test(secrets nodetool_secret_crypto)
+target_compile_definitions(tst_daemon_secrets PRIVATE
+    NODETOOL_DAEMON_SECRETS_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/secrets-parity.mjs")
+daemon_test(model_call)
+# S5: the gap operations, the import handoff of 4.8 and the reconnect classes of 4.10.
+daemon_test(gaps)
+target_compile_definitions(tst_daemon_gaps PRIVATE
+    NODETOOL_DAEMON_GAPS_ORACLE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/gaps-oracle.mjs"
+    NODETOOL_DAEMON_REPO_ROOT="${CMAKE_CURRENT_LIST_DIR}/../../..")
 
 # tst_daemon_two_editors, the S1 acceptance test, runs the real editor
 # executables, which this project does not build. Each cache entry names one.
@@ -54,7 +76,8 @@ set(NODETOOL_DAEMON_TIMELINE_BIN "${_daemon_default_timeline}" CACHE FILEPATH
     "nodetool-timeline executable for tst_daemon_two_editors")
 set(NODETOOL_DAEMON_DOCUMENT_EDITOR_BIN "${_daemon_default_preview}" CACHE FILEPATH
     "nodetool-document-editor-preview executable for tst_daemon_two_editors")
-if(NODETOOL_DAEMON_TIMELINE_BIN AND NODETOOL_DAEMON_DOCUMENT_EDITOR_BIN)
+# The suite starts and signals the editors with POSIX calls.
+if(NODETOOL_DAEMON_TIMELINE_BIN AND NODETOOL_DAEMON_DOCUMENT_EDITOR_BIN AND NOT WIN32)
     daemon_test(two_editors)
     target_compile_definitions(tst_daemon_two_editors PRIVATE
         NODETOOL_TWO_EDITORS_TIMELINE_BIN="${NODETOOL_DAEMON_TIMELINE_BIN}"
