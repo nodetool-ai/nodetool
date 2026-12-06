@@ -101,8 +101,8 @@ done < <(find "$app" -type f)
 python3 scripts/macho-deps.py prune "$app" > "$build/package-prune.json"
 
 # Licences, notices and source (review F8). Full texts only, from
-# licenses/ in this repository and from the FFmpeg source; a missing text
-# fails the script.
+# licenses/ in this repository, from the FFmpeg source and from the Node.js
+# release; a missing text fails the script.
 lic="$app/Contents/Resources/licenses"
 rm -rf "$lic"
 mkdir -p "$lic"
@@ -119,6 +119,17 @@ cp ../ui_primitives/resources/licenses/MATERIAL-ICONS.md "$lic/Material-Icons-no
 cp ../ui_primitives/resources/icons/providers/README.md "$lic/Provider-Icons-notice.md"
 cp ../timeline-player/third_party/yoga/LICENSE "$lic/Yoga-MIT.txt"
 cp licenses/FilmCraft-MIT.txt "$lic/FilmCraft-MIT.txt"
+# Node.js runs the provider sidecar: backend/runtime/node is the nodejs.org
+# build that stage-sidecar.sh copied. Its LICENSE holds the MIT terms and the
+# notices of the libraries built into it. The text comes from the release tag,
+# the source checksum from the release's SHASUMS256.txt.
+node_version=$(cd ../.. && node -p "require('./electron/scripts/node-runtime.constants.cjs').NODE_RUNTIME_VERSION")
+node_tar="node-v$node_version.tar.xz"
+node_source="https://nodejs.org/dist/v$node_version/$node_tar"
+curl -fsSL --retry 3 "https://raw.githubusercontent.com/nodejs/node/v$node_version/LICENSE" -o "$lic/Node.js-LICENSE.txt"
+node_sha=$(curl -fsSL --retry 3 "https://nodejs.org/dist/v$node_version/SHASUMS256.txt" | awk -v f="$node_tar" '$2 == f { print $1 }')
+[[ $node_sha =~ ^[0-9a-f]{64}$ ]] || { echo "error: no SHA-256 for $node_tar in the Node.js $node_version checksums" >&2; exit 1; }
+node_local="{\"name\":\"Node.js\",\"match\":\"^node\$\",\"version\":\"$node_version\",\"licenses\":[\"Node.js-LICENSE.txt\"],\"source\":{\"url\":\"$node_source\",\"sha256\":\"$node_sha\"}}"
 for f in "$lic"/*.txt; do [[ -s "$f" ]] || { echo "error: empty licence $f" >&2; exit 1; }; done
 # The corresponding source of the LGPL libraries. FFmpeg: the exact source
 # tarball and configure line, in the bundle. Qt comes from the selected SDK
@@ -154,6 +165,7 @@ PYTHON
     qt_notice=(--qt-sdk "$qt_sdk")
 fi
 python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${qt_notice[@]+"${qt_notice[@]}"} \
+    --local "$node_local" \
     --local "{\"name\":\"FFmpeg\",\"match\":\"^lib(avcodec|avformat|avutil|avfilter|swscale|swresample)[.]\",\"version\":\"$ffmpeg_version\",\"licenses\":[\"FFmpeg-LGPL-2.1.txt\"],\"source\":{\"file\":\"$ffmpeg_tar\"}}" \
     --default-licence "qt=Qt-LGPL-3.0.txt,Qt-GPL-3.0.txt" > "$build/package-notices.txt"
 {
@@ -174,6 +186,11 @@ python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${
     echo "Contents/Frameworks and Contents/PlugIns: selected SDK or Homebrew kegs, with source, patches,"
     echo "recipe and licence texts (licenses/third-party/<formula>/; components.json in this folder):"
     cat "$build/package-notices.txt"
+    echo
+    echo "Node.js $node_version (MIT, licenses/Node.js-LICENSE.txt with the notices of the libraries built into it),"
+    echo "the nodejs.org build in Contents/Resources/backend/runtime/node that runs the provider sidecar."
+    echo "  source: $node_source"
+    echo "    sha256 $node_sha"
     echo
     echo "miniaudio 0.11.22 (public domain or MIT No Attribution, licenses/miniaudio.txt), compiled in."
     echo "Yoga 3.2.1 (MIT), compiled in (licenses/Yoga-MIT.txt)."

@@ -233,9 +233,11 @@ def unit_of(rel):
 
 
 def bundle_units(bundle):
-    """Every shipped Mach-O unit except the app's own executable."""
+    """Every shipped Mach-O unit except the app's own executables: the main
+    executable in Contents/MacOS and the helpers (the daemon and nodetool-migrate,
+    built from this repository) in Contents/Helpers."""
     units = set()
-    own = os.path.join("Contents", "MacOS") + os.sep
+    own = tuple(os.path.join("Contents", d) + os.sep for d in ("MacOS", "Helpers"))
     for root, _, names in os.walk(bundle):
         for n in names:
             p = os.path.join(root, n)
@@ -315,7 +317,8 @@ def notices(argv):
     ap.add_argument("bundle")
     ap.add_argument("--brew-prefix", required=True)
     ap.add_argument("--local", action="append", default=[],
-                    help='JSON: {"name","match" (basename regex),"version","licenses":[...],"source":{"file"}}')
+                    help='JSON: {"name","match" (basename regex),"version","licenses":[...],'
+                         '"source":{"file"} (in Resources/source) or {"url","sha256"}}')
     ap.add_argument("--default-licence", action="append", default=[],
                     help="FORMULA_PREFIX=FILE[,FILE]: licence files (already in licenses/) for kegs that ship none")
     ap.add_argument("--qt-sdk", help='JSON: {"prefix","version","licenses":[...],"source":{"url","sha256"}}')
@@ -386,7 +389,10 @@ def notices(argv):
         for l in c["licenses"]:
             if not os.path.isfile(os.path.join(lic_root, l)):
                 problems.append({"component": name, "reason": f"licence file {l} is missing"})
-        if c["kind"] == "local":
+        if c["kind"] == "local" and "url" in c["source"]:
+            if not re.fullmatch(r"[0-9a-f]{64}", c["source"].get("sha256", "")):
+                problems.append({"component": name, "reason": "the source URL has no SHA-256"})
+        elif c["kind"] == "local":
             f = os.path.join(res, "source", c["source"]["file"])
             if os.path.isfile(f):
                 c["source"]["sha256"] = sha256_file(f)
@@ -475,9 +481,9 @@ def notices_check(bundle):
         src = c.get("source") or {}
         if not src.get("sha256") or src["sha256"] not in sources_txt:
             problems.append({"component": name, "reason": "the source checksum is not in SOURCES.txt"})
-        if c.get("kind") in ("homebrew", "qt-sdk") and (not src.get("url") or src["url"] not in sources_txt):
+        if (c.get("kind") in ("homebrew", "qt-sdk") or "url" in src) and (not src.get("url") or src["url"] not in sources_txt):
             problems.append({"component": name, "reason": "the source URL is not in SOURCES.txt"})
-        if c.get("kind") == "local":
+        if c.get("kind") == "local" and "url" not in src:
             f = os.path.join(res, "source", src.get("file", ""))
             if not os.path.isfile(f) or sha256_file(f) != src.get("sha256"):
                 problems.append({"component": name, "reason": "the bundled source does not match its checksum"})
