@@ -9,6 +9,7 @@ export * from "./jobs.js";
 export * from "./messages.js";
 export * from "./projects.js";
 export * from "./scope.js";
+export * from "./scoped.js";
 export * from "./scripts.js";
 export * from "./shared-assets.js";
 export * from "./storyboards.js";

@@ -16,8 +16,9 @@ const FULL_ID = "0123456789abcdef0123456789abcdef";
 async function refusal(call: Promise<unknown>): Promise<{ code?: string }> {
   const error = await call.catch((e: unknown) => e);
   if (error instanceof ServiceModuleError) return { code: error.code };
-  expect(error).toBeInstanceOf(ChatWriteRefusal);
-  return { code: chat.errorOf?.(error)?.code };
+  const shape = chat.errorOf?.(error);
+  if (shape?.code !== "NotGranted") expect(error).toBeInstanceOf(ChatWriteRefusal);
+  return { code: shape?.code };
 }
 
 beforeEach(() => {
@@ -87,7 +88,7 @@ describe("chat module threads", () => {
     expect((await Message.paginate(gone.id))[0]).toHaveLength(2);
 
     // A 12-character prefix names the thread, and the deletes take the full id.
-    expect(await client["threads.delete"]({ id: gone.id.slice(0, 12) }, caller)).toEqual({ ok: true });
+    expect(await client["threads.delete"]({ id: gone.id.slice(0, 12) }, caller)).toEqual({ ok: true, id: gone.id, project_id: "personal:u1" });
     expect(await Thread.find("u1", gone.id)).toBeNull();
     expect((await Message.paginate(gone.id))[0]).toHaveLength(0);
     expect(await Memory.deleteByThread("u1", gone.id)).toBe(0);
@@ -112,11 +113,14 @@ describe("chat module messages", () => {
       },
       caller
     );
-    expect(messageResponse.parse(created)).toEqual(created);
+    // The row of the server's router, with the project of the thread for the change event.
+    const { project_id: projectId, ...serverRow } = created;
+    expect(projectId).toBe("personal:u1");
+    expect(messageResponse.parse(created)).toEqual(serverRow);
     const row = await Message.find(created.id);
     expect(row).not.toBeNull();
-    expect(created).toEqual(toMessageRow(row as Message));
-    expect(created).toEqual({
+    expect(serverRow).toEqual(toMessageRow(row as Message));
+    expect(serverRow).toEqual({
       type: "message",
       id: created.id,
       user_id: "u1",
@@ -185,5 +189,32 @@ describe("chat module messages", () => {
     const created = await client["messages.create"]({ role: "user", content: "x", workflow_id: "w1" }, caller);
     const thread = await Thread.find("u1", created.thread_id);
     expect(thread).toMatchObject({ title: "New Thread", project_id: "default", workflow_id: "w1", kind: "chat" });
+  });
+});
+
+describe("chat module scope", () => {
+  const limited = { projects: ["p1"] };
+  const personal = { projects: ["personal:u1"] };
+
+  it("refuses thread writes outside the scope and takes them inside it", async () => {
+    const outside = client["threads.create"]({ project_id: "default", kind: "chat", scope: limited }, caller);
+    expect((await refusal(outside)).code).toBe("NotGranted");
+    const thread = await client["threads.create"]({ project_id: "default", kind: "chat", scope: personal }, caller);
+
+    expect((await refusal(client["threads.update"]({ id: thread.id, title: "x", scope: limited }, caller))).code).toBe("NotGranted");
+    expect((await refusal(client["threads.delete"]({ id: thread.id, scope: limited }, caller))).code).toBe("NotGranted");
+    expect(await Thread.find("u1", thread.id)).not.toBeNull();
+  });
+
+  it("checks a message against the project of its thread and answers that project", async () => {
+    const thread = await client["threads.create"]({ project_id: "default", kind: "chat" }, caller);
+    const input = { thread_id: thread.id, role: "user", content: "hi" };
+    expect((await refusal(client["messages.create"]({ ...input, scope: limited }, caller))).code).toBe("NotGranted");
+    expect((await Message.paginate(thread.id))[0]).toHaveLength(0);
+    // A message with no thread would make a loose thread, which is outside the scope.
+    expect((await refusal(client["messages.create"]({ role: "user", content: "hi", scope: limited }, caller))).code).toBe("NotGranted");
+
+    const stored = await client["messages.create"]({ ...input, scope: personal }, caller);
+    expect(stored.project_id).toBe("personal:u1");
   });
 });
