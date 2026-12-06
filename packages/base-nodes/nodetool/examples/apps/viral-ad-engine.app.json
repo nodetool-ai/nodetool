@@ -179,7 +179,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-copy-variants",
+                        "id": "lbl-variants",
                         "text": "Three registers",
                         "level": "3"
                       }
@@ -187,8 +187,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-copy-variants",
-                        "binding": "op:copy/out:out",
+                        "id": "out-variants",
+                        "binding": "var:variants",
                         "text": ""
                       }
                     },
@@ -490,8 +490,14 @@
             "variableId": "offer"
           }
         },
-        "outputs": {},
-        "policy": "parallel"
+        "outputs": {
+          "out": {
+            "to": "variable",
+            "variableId": "variants"
+          }
+        },
+        "policy": "parallel",
+        "agentTask": "Write three copy routes for `offer` yourself: Plain, Playful and Premium, each a headline and one supporting line. Keep product facts exactly as the offer states them and invent no claims.\nWrite them as Markdown with a bold label per route.\nThey open a short vertical ad, so lead each with the hook.\nRead the values with ui_app_run_get_state first. Write `variants` with ui_app_run_set_inputs, then show the step so the result appears in the chat."
       },
       {
         "id": "hooks",
@@ -573,6 +579,16 @@
         "name": "Landscape cut",
         "type": {
           "type": "video",
+          "optional": true
+        },
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "variants",
+        "name": "Three registers",
+        "type": {
+          "type": "str",
           "optional": true
         },
         "scope": "instance",
