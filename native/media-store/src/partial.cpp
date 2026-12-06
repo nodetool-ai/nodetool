@@ -623,7 +623,33 @@ void enqueue(const std::shared_ptr<Partial>& self, Partial::State& state, Priori
         if (state.draining) return;
         state.draining = true;
     }
-    auto drain = [self] {
+    // A lane that stops destroys a queued drain without running it. The queued
+    // jobs hold the entry, so the last copy of a drain that never started
+    // drops them, or the entry and its jobs keep each other alive.
+    struct DropUnstarted {
+        std::weak_ptr<Partial> entry;
+        std::atomic<bool> started = false;
+        DropUnstarted(const DropUnstarted&) = delete;
+        DropUnstarted& operator=(const DropUnstarted&) = delete;
+        DropUnstarted(DropUnstarted&&) = delete;
+        DropUnstarted& operator=(DropUnstarted&&) = delete;
+        explicit DropUnstarted(std::weak_ptr<Partial> value) : entry(std::move(value)) {}
+        ~DropUnstarted() {
+            if (started.load()) return;
+            auto self = entry.lock();
+            if (!self) return;
+            auto& state = self->stateForFetch();
+            std::deque<std::function<void()>> dropped;
+            {
+                std::lock_guard lock(state.jobMutex);
+                dropped.swap(state.jobs);
+                state.draining = false;
+            }
+        }
+    };
+    auto unstarted = std::make_shared<DropUnstarted>(self);
+    auto drain = [self, unstarted] {
+        unstarted->started = true;
         auto& state = self->stateForFetch();
         for (;;) {
             std::function<void()> next;
