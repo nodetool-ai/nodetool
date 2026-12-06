@@ -6,6 +6,7 @@ namespace impactx
 ImpactXAudioProcessorEditor::ImpactXAudioProcessorEditor(ImpactXAudioProcessor& processor)
     : AudioProcessorEditor(&processor), processor_(processor)
 {
+    processor_.setEditorOpen(true);
     setLookAndFeel(&lookAndFeel_);
 
     // ------------------------------------------------------------------------
@@ -244,6 +245,7 @@ ImpactXAudioProcessorEditor::ImpactXAudioProcessorEditor(ImpactXAudioProcessor& 
 ImpactXAudioProcessorEditor::~ImpactXAudioProcessorEditor()
 {
     stopTimer();
+    processor_.setEditorOpen(false);
     setLookAndFeel(nullptr);
 }
 

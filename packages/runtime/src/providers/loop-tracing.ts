@@ -5,7 +5,7 @@ import { getTracer } from "../telemetry.js";
 import { withSpan, withSpanGen } from "../tracing-helpers.js";
 import { getRunTraceScope, markTraceContentTruncated, type RunTraceScope } from "../run-trace-context.js";
 import { stringifyTraceContent } from "../run-trace-serialization.js";
-import { TRACE_STRING_LIMIT } from "@nodetool-ai/protocol";
+import { TRACE_STRING_LIMIT } from "@nodetool-ai/protocol/guest";
 import { isProviderToolErrorResult, isChunk, type Message, type ProviderStreamItem, type ProviderToolResult, type ToolCall } from "./types.js";
 
 export function traceContentAllowed(): boolean {

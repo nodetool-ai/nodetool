@@ -113,20 +113,11 @@ import {
 // lazily so this module loads in browser / Edge runtimes. `resolveWorkspacePath`
 // and the `randomUUID` fallback both degrade gracefully when these are
 // unavailable.
-/**
- * ProcessingContext variable key carrying the provider/model the currently
- * running agent loop is itself talking to. Every loop that executes tools
- * (chat turns, `StepExecutor` sub-agents) stamps it, so a tool that launches
- * another harness inherits the caller's model by default instead of demanding
- * one or falling back to a server env default.
- */
-export const ACTIVE_MODEL_CONTEXT_KEY = "active_agent_model";
-
-/** The value stored under {@link ACTIVE_MODEL_CONTEXT_KEY}. */
-export interface ActiveModelSelection {
-  provider: string;
-  model: string;
-}
+export {
+  ACTIVE_MODEL_CONTEXT_KEY,
+  mediaResolverFor,
+  type ActiveModelSelection
+} from "./active-model.js";
 
 const nodeCrypto =
   getNodeBuiltinSync<typeof import("node:crypto")>("node:crypto");
@@ -4251,20 +4242,3 @@ export class ProcessingContext implements RuntimeNodeContext {
   }
 }
 
-/**
- * The media resolver to hand `BaseProvider.generateLoop`, or undefined when
- * this context cannot dereference one.
- *
- * `view_image` answers with an `asset://` reference and the loop turns it into
- * pixels for the one request that needs them, so every host that drives a tool
- * loop passes this. A partial context — a test double, a host object built
- * from a subset of the interface — has no method to call, and the loop then
- * sends the reference through untouched rather than throwing mid-turn.
- */
-export function mediaResolverFor(
-  context: Pick<ProcessingContext, "resolveMessageMediaUris"> | undefined | null
-): ((messages: Message[]) => Promise<Message[]>) | undefined {
-  if (!context || !isCallable(context.resolveMessageMediaUris))
-    return undefined;
-  return (messages) => context.resolveMessageMediaUris(messages);
-}

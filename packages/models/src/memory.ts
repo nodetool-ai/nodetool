@@ -13,7 +13,7 @@
 
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { memories } from "./schema/memories.js";
 
 export type MemoryKind =

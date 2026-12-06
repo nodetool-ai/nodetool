@@ -18,7 +18,11 @@ import {
   computeEtag,
   type DBModel
 } from "./base-model.js";
-import { allowLegacyProjectWritesForTests, getPortableDb } from "./db.js";
+import {
+  allowLegacyProjectWritesForTests,
+  getPortableDb,
+  heldNotifications
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import {
   assertDocumentFileMayLeave,
@@ -103,7 +107,8 @@ export class DocumentFileBinding<R extends Row> {
     row: R,
     previous: DocumentFileLocation | null = null
   ): Promise<void> {
-    await this.sync?.saved(row, previous);
+    // The caller of `withHeldEffects` syncs the file after its commit.
+    if (!heldNotifications()) await this.sync?.saved(row, previous);
     this.remember(row);
   }
 

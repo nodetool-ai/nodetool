@@ -176,7 +176,7 @@ describe("buildPlan", () => {
     ]);
   });
 
-  it.each(["scripts/code-health.mjs", "scripts/code-health/dashboard.html", "scripts/__tests__/code-health.test.mjs"])(
+  it.each(["scripts/code-health/dashboard.html", "scripts/__tests__/code-health.test.mjs"])(
     "selects only the code-health tests for %s",
     (file) => {
       expect(plan([file]).globalFiles).toEqual([]);
@@ -185,6 +185,16 @@ describe("buildPlan", () => {
       ]);
     }
   );
+
+  it("selects both TS and native code-health suites for shared scripts/code-health.mjs (CHN-27)", () => {
+    expect(plan(["scripts/code-health.mjs"]).globalFiles).toEqual([]);
+    expect(labels(["scripts/code-health.mjs"])).toEqual(["code-health dashboard", "native code-health dashboard"]);
+  });
+
+  it("selects both CRAP scoring and native code-health suites for shared scripts/crap-score.mjs (CHN-27)", () => {
+    expect(plan(["scripts/crap-score.mjs"]).globalFiles).toEqual([]);
+    expect(labels(["scripts/crap-score.mjs"])).toEqual(["native code-health dashboard", "CRAP scoring"]);
+  });
 
   it("checks smoke behavior and the real bundle when the backend smoke changes", () => {
     expect(plan(["scripts/smoke-backend-bundle.mjs"]).globalFiles).toEqual([]);
@@ -387,12 +397,42 @@ describe("buildPlan", () => {
     ]);
   });
 
+  it("selects native UI checks and NATIVE_CTEST for native/document-editor changes", () => {
+    const result = plan(["native/document-editor/src/host/DocumentEditorHost.cpp"]);
+    expect(result.globalFiles).toEqual([]);
+    expect(result.steps).toContainEqual(NATIVE_CTEST);
+    expect(labels(["native/document-editor/qml/DocumentEditor.qml"])).toEqual([
+      "native UI: design contracts",
+      "native UI: dependency boundaries",
+      "native UI: performance ratchet",
+      "native ctest: affected tests"
+    ]);
+  });
+
   it("runs the native selection once for changes in several native projects", () => {
     expect(plan(["native/graph-runner/src/main.cpp", "native/timeline/src/main.cpp"]).steps).toEqual([PERFORMANCE_CHECK, NATIVE_CTEST]);
   });
 
   it.each([
-    "scripts/test-affected-native.mjs",
+    "native/core/src/lane.cpp",
+    "native/datastore/src/datastore.cpp",
+    "native/net/src/client.cpp",
+    "native/qt-bridge/src/receiver.cpp",
+    "native/media-store/src/media.cpp",
+    "native/documents/src/local.cpp",
+    "native/rows/src/local.cpp",
+    "native/protocol/src/refs.cpp",
+    "native/providers/src/providers.cpp",
+    "native/secrets/src/secrets.cpp",
+    "native/server-session/src/session.cpp",
+    "native/settings/src/settings.cpp",
+    "native/legacy-server-client/src/ServerClient.cpp"
+  ])("routes flat native module %s to NATIVE_CTEST", (file) => {
+    expect(plan([file]).globalFiles).toEqual([]);
+    expect(plan([file]).steps).toContainEqual(NATIVE_CTEST);
+  });
+
+  it.each([
     "scripts/__tests__/test-affected-native.test.mjs",
     "scripts/__tests__/fixtures/test-affected-native/ctest.json",
     "scripts/native-ci-test-selection.mjs",
@@ -400,6 +440,14 @@ describe("buildPlan", () => {
   ])("tests the native selection rules for %s", (file) => {
     expect(plan([file]).globalFiles).toEqual([]);
     expect(labels([file])).toEqual(["native test selection"]);
+  });
+
+  it("selects both native code-health and native test selection for scripts/test-affected-native.mjs (CHN-27)", () => {
+    expect(plan(["scripts/test-affected-native.mjs"]).globalFiles).toEqual([]);
+    expect(labels(["scripts/test-affected-native.mjs"])).toEqual([
+      "native code-health dashboard",
+      "native test selection"
+    ]);
   });
 
   it.each([

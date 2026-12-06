@@ -73,6 +73,7 @@ Rectangle {
     }
 
     MouseArea {
+        id: laneMouseArea
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: function(mouse: MouseEvent): void {
@@ -80,7 +81,7 @@ Rectangle {
                 if (lane.locked) return
                 const context = { trackId: lane.trackId, trackType: lane.trackType,
                                      timeMs: Math.max(0, mouse.x * lane.viewState.msPerPx), editable: true }
-                lane.laneMenuRequested(context, this, mouse.x, mouse.y)
+                lane.laneMenuRequested(context, laneMouseArea, mouse.x, mouse.y)
                 return
             }
             const atMs = Math.max(0, mouse.x * lane.viewState.msPerPx)

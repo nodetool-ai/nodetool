@@ -41,7 +41,8 @@ CacheFrame cacheCopy(const AVFrame* frame);
 // native-rules #5: raw AVFrame* crosses a module boundary
 bool isCacheFrame(const AVFrame* frame);
 // native-rules #5: raw AVFrame* crosses a module boundary
-bool cacheDeviceMatches(const AVFrame* frame);
+// The decoder texture and cache retain independent references to the device.
+std::shared_ptr<void> frameDevice(const AVFrame* frame);
 
 // One displayed hardware frame: plane 0 is Y (R8), plane 1 CbCr (RG8), both
 // views of one NV12 texture that the frame owns until it is retired.
@@ -90,11 +91,8 @@ public:
     // native-rules #5: raw AVFrame* crosses a module boundary
     std::shared_ptr<FrameRef> wrap(const AVFrame* frame, std::string* error);
     void flush() {}
-
-    // The QRhi's device, AddRef'd for the caller (an ID3D11Device*), or null
-    // before the first create(). The decoder opens on it (D15).
-    // native-rules #4: returns an AddRef-ed raw COM pointer the caller must release
-    static void* acquireSharedDevice();
+    // Decoders can outlive the renderer and retain their own COM reference.
+    std::shared_ptr<void> device() const;
 
 private:
     friend class FrameRef;

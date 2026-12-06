@@ -25,6 +25,7 @@ const bool registered = [] {
         if (!parsed.timeline) {
             return false;
         }
+        parsed.timeline->pendingMedia = server.pendingMedia;
         QHash<QString, const nt::Clip*> resolved;
         QHash<QString, const nt::Clip*> current;
         for (const auto& clip : server.clips) {
@@ -47,6 +48,7 @@ const bool registered = [] {
                 clip.originalMediaPath = source->originalMediaPath;
                 clip.audioPath = source->audioPath;
                 clip.generatedMattePath = source->generatedMattePath;
+                clip.media = source->media;
             }
         }
         // The delta from the draft to the adopted document rebases undo, so a

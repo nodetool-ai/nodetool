@@ -1938,11 +1938,11 @@ export const HARNESSES: HarnessEntry[] = [
   },
   {
     id: "native-host",
-    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
-    command: "ctest --test-dir native/host/build --output-on-failure",
+    title: "Flat native Host domain modules (core, net, qt-bridge, media-store, documents, rows, providers, secrets, settings)",
+    command: "npm run test:affected:native",
     kind: "execution",
     capabilities: ["no-db", "interact"],
-    docs: "native/host/README.md"
+    docs: "native/AGENTS.md"
   },
   {
     id: "native-guest-contract",
@@ -3651,13 +3651,24 @@ export const SURFACES: SurfaceEntry[] = [
   },
   {
     id: "native-host",
-    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
+    title: "Flat native Host domain modules (C++20 and Qt bridge)",
     harnesses: ["native-host"],
-    paths: ["native/host/"],
+    paths: [
+      "native/core/",
+      "native/net/",
+      "native/qt-bridge/",
+      "native/media-store/",
+      "native/documents/",
+      "native/rows/",
+      "native/providers/",
+      "native/secrets/",
+      "native/settings/",
+      "packages/service-module/"
+    ],
     gap:
-      "Run the native host check with CMake, Ninja, a C++20 compiler and Qt 6.12 development libraries " +
-      "(Core, Qml, Quick, Network, WebSockets, Test). The dedicated native-graph-runner workflow builds " +
-      "and tests it under Release, ASan+UBSan and TSan, while the root gate lists this check as manual work."
+      "Run the affected native domain module checks with CMake, Ninja, a C++20 compiler and Qt 6.12 development libraries " +
+      "(for qt-bridge). The dedicated native-graph-runner workflow builds and tests each affected module under Release, " +
+      "ASan+UBSan and TSan, while the root gate lists this check as manual work."
   },
   {
     id: "native-ui-primitives",

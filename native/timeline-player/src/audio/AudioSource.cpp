@@ -8,7 +8,6 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 
-#include <QFileInfo>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -17,6 +16,7 @@ extern "C" {
 namespace nt::audio {
 
 struct AudioSource::Impl {
+    std::unique_ptr<LeaseIo> io;
     AVFormatContext* fmt = nullptr;
     AVCodecContext* dec = nullptr;
     SwrContext* swr = nullptr;
@@ -27,7 +27,8 @@ struct AudioSource::Impl {
     std::int64_t startPts = 0;
     std::int64_t streamStartPts = 0;
     std::function<bool()> cancelled;
-    bool interrupted() const { return cancelled && cancelled(); }
+    std::stop_token stop;
+    bool interrupted() const { return stop.stop_requested() || (cancelled && cancelled()); }
     int outChannels = 2;
     bool draining = false;     // the demuxer is at its end, the decoder drains
     bool swrFlushed = false;
@@ -83,27 +84,30 @@ struct AudioSource::Impl {
     }
 };
 
+AudioSource::AudioSource(ConstructionKey) {}
 AudioSource::~AudioSource() = default;
 
-std::unique_ptr<AudioSource> AudioSource::open(const std::string& path, int sampleRate, std::string* error, std::function<bool()> cancelled) {
+std::unique_ptr<AudioSource> AudioSource::open(MediaInput input, int sampleRate, std::string* error, std::function<bool()> cancelled, std::stop_token stop) {
     const auto fail = [&](const char* why) -> std::unique_ptr<AudioSource> {
         if (error) *error = why;
         return nullptr;
     };
-    // native-rules #2: naked new AudioSource handed to unique_ptr, use make_unique with a factory ctor
-    std::unique_ptr<AudioSource> src(new AudioSource());
+    auto src = std::make_unique<AudioSource>(ConstructionKey{});
     src->m_impl = std::make_unique<Impl>();
     Impl& d = *src->m_impl;
     src->m_sampleRate = sampleRate;
+    d.stop = stop;
     d.cancelled = std::move(cancelled);
     if (d.interrupted()) return fail("cancelled");
-    const QFileInfo file(QString::fromStdString(path));
-    if (file.exists() && !file.isFile()) return fail("audio source must be a regular file");
+    if (auto issue = acquireLocalInput(input, stop)) {
+        return fail(issue->code == nodetool::Errc::Invalid ? "audio source must be a regular file" : "cannot open the file");
+    }
     d.fmt = avformat_alloc_context();
     if (!d.fmt) return fail("cannot allocate the audio demuxer");
     d.fmt->interrupt_callback.callback = [](void* opaque) { return static_cast<Impl*>(opaque)->interrupted() ? 1 : 0; };
     d.fmt->interrupt_callback.opaque = &d;
-    if (avformat_open_input(&d.fmt, path.c_str(), nullptr, nullptr) < 0) return fail("cannot open the file");
+    const int opened = LeaseIo::openInput(&d.fmt, input, stop, d.io);
+    if (opened < 0) return fail("cannot open the file");
     if (avformat_find_stream_info(d.fmt, nullptr) < 0) return fail("cannot read the stream info");
     const AVCodec* codec = nullptr;
     d.stream = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);

@@ -1194,7 +1194,7 @@
       ],
       "title": "Dock and workspaces",
       "owns": [
-        "qml/dock/",
+        "src/dock/",
         "qml/TimelineEditor.qml",
         "src/app/PanelSlot.qml",
         "src/wiring/WiringFixture.h",

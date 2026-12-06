@@ -29,7 +29,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { applyShareOptions, type ShareOptions } from "./workflow-share.js";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import {
   documentCollaborators,
   documentShares

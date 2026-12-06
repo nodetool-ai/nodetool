@@ -260,6 +260,41 @@ describe("processChat", () => {
     );
   });
 
+  it("reports a throwing tool through onToolResult as an error", async () => {
+    class FailTool extends Tool {
+      readonly name = "fail";
+      readonly description = "Always throws";
+      readonly inputSchema = { type: "object", properties: {} };
+      async process(): Promise<unknown> {
+        throw new Error("disk is gone");
+      }
+    }
+    const onToolResult = vi.fn();
+    const provider = createMockProvider([
+      [toolCall("tc1", "fail", {})],
+      [chunk("Sorry")]
+    ]);
+
+    const result = await processChat({
+      userInput: "test",
+      messages: [],
+      model: "test-model",
+      provider,
+      context: createMockContext(),
+      tools: [new FailTool()],
+      callbacks: { onToolResult }
+    });
+
+    expect(onToolResult).toHaveBeenCalledTimes(1);
+    expect(onToolResult).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "tc1", name: "fail" }),
+      { error: 'Error executing tool "fail": disk is gone' }
+    );
+    const toolMsg = result.find((m) => m.role === "tool");
+    expect(String(toolMsg?.content)).toContain("disk is gone");
+    expect(result.at(-1)?.content).toBe("Sorry");
+  });
+
   it("handles multiple tool calls in sequence across rounds", async () => {
     const provider = createMockProvider([
       // First round: two tool calls

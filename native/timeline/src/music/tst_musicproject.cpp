@@ -51,7 +51,7 @@ private slots:
             if (path == "/trpc/timeline.update") {
                 updateInput = input;
                 stored.insert("updatedAt", "2026-11-12T10:00:01.000Z");
-                return answer(QJsonObject{{"updatedAt", "2026-11-12T10:00:01.000Z"}, {"stripped", QJsonArray{}}});
+                return answer(QJsonObject{{"updatedAt", "2026-11-12T10:00:01.000Z"}});
             }
             return answer(QJsonObject{});
         });

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ElastoPlasticBow.h"
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -104,6 +105,13 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        vibEnvAlpha_  = physix_rt::expSmoothAlpha(0.38, fs_);
+        dcPole_       = physix_rt::dcPoleFromCutoff(30.6, fs_);
+        rosinLpAlpha_ = 1.0 - std::exp(-kTwoPi * std::min(1150.0, 0.43 * fs_) / fs_);
+        energyPole_   = physix_rt::expDecayPole(0.00346, fs_);
+        cachedAttackKey_  = -1.0;
+        cachedReleaseSec_ = -1.0;
+        cachedBright_     = -1.0;
         const int maxDelay = static_cast<int>(fs_ / 26.0) + 64;
         trNutToBow_.prepare(maxDelay);
         trBowToNut_.prepare(maxDelay);
@@ -145,6 +153,7 @@ public:
         onsetWait_     = 0;
         pluckSamples_  = 0;
         energy_        = 0.0;
+        rng_           = profile_.rngSeed | 1u;
     }
 
     void setPlayerProfile(const PlayerProfile& profile) noexcept
@@ -216,18 +225,35 @@ public:
                 return 0.0;
         }
 
-        // 1. Expressive bow envelope (S-curve feel via smoothed target)
+        // 1. Expressive bow envelope (S-curve feel via smoothed target; cached exp alphas)
         const bool bowActive   = noteHeld_ && (onsetWait_ == 0) && (params.playMode == PlayMode::Arco);
         const double targetEnv = bowActive ? 1.0 : 0.0;
-        const double rampSec   = (targetEnv > bowEnv_)
-                                     ? std::max(0.02, params.attackSec * (0.85 + 0.30 * spread))
-                                     : std::max(0.04, params.releaseSec);
-        const double envAlpha  = 1.0 - std::exp(-1.0 / (rampSec * fs_));
-        bowEnv_ += envAlpha * (targetEnv - bowEnv_);
+        double envAlpha = 0.0;
+        if (targetEnv > bowEnv_)
+        {
+            const double attSec = std::max(0.02, params.attackSec * (0.85 + 0.30 * spread));
+            if (std::abs(attSec - cachedAttackKey_) > 1.0e-6)
+            {
+                cachedAttackKey_ = attSec;
+                attackAlpha_     = physix_rt::expSmoothAlpha(attSec, fs_);
+            }
+            envAlpha = attackAlpha_;
+        }
+        else
+        {
+            const double relSec = std::max(0.04, params.releaseSec);
+            if (std::abs(relSec - cachedReleaseSec_) > 1.0e-6)
+            {
+                cachedReleaseSec_ = relSec;
+                releaseAlpha_     = physix_rt::expSmoothAlpha(relSec, fs_);
+            }
+            envAlpha = releaseAlpha_;
+        }
+        bowEnv_ = physix_rt::flushDenormal(bowEnv_ + envAlpha * (targetEnv - bowEnv_));
 
         // 2. Asynchronous human vibrato + slow intonation/bow drift
         const double vibTarget = noteHeld_ ? 1.0 : 0.0;
-        vibEnv_ += (1.0 - std::exp(-1.0 / (0.38 * fs_))) * (vibTarget - vibEnv_);
+        vibEnv_ = physix_rt::flushDenormal(vibEnv_ + vibEnvAlpha_ * (vibTarget - vibEnv_));
         vibPhase_   += kTwoPi * (params.vibratoRate * profile_.vibRateScale) / fs_;
         if (vibPhase_ > kTwoPi) vibPhase_ -= kTwoPi;
         driftPhase_ += kTwoPi * profile_.driftRateHz / fs_;
@@ -235,8 +261,10 @@ public:
 
         const double slowDriftCents = std::sin(driftPhase_) * 3.5 * spread;
         const double totalCents     = profile_.detuneCents * spread + slowDriftCents;
-        const double vibSemi        = std::sin(vibPhase_) * params.vibratoDepth * vibEnv_;
-        const double f0 = std::clamp(baseF0_ * std::pow(2.0, (vibSemi + totalCents / 100.0) / 12.0), 26.0, 3600.0);
+        const double vibSemi        = (params.vibratoDepth > 1.0e-6 && vibEnv_ > 1.0e-6)
+                                          ? (std::sin(vibPhase_) * params.vibratoDepth * vibEnv_)
+                                          : 0.0;
+        const double f0 = std::clamp(baseF0_ * std::exp2((vibSemi + totalCents * 0.01) * (1.0 / 12.0)), 26.0, 3600.0);
 
         // 3. String loop damping & phase-delay compensation
         const double bright   = std::clamp(params.stringBright, 0.08, 1.0);
@@ -264,7 +292,7 @@ public:
         // Subtle horsehair/rosin breath noise (gives authentic organic bow air!)
         rng_ = rng_ * 1664525u + 1013904223u;
         const double white = (static_cast<double>(rng_ & 0xFFFFu) / 32768.0) - 1.0;
-        rosinNoiseLp_ += 0.14 * (white - rosinNoiseLp_);
+        rosinNoiseLp_ = physix_rt::flushDenormal(rosinNoiseLp_ + rosinLpAlpha_ * (white - rosinNoiseLp_));
         const double rosinBreath = rosinNoiseLp_ * 0.018 * bowEnv_ * (0.4 + 0.6 * params.bowVelocity);
 
         // 5. Excitation force (Elasto-Plastic Bow or Staggered Pizzicato)
@@ -292,12 +320,12 @@ public:
 
         trBowToNut_.push(vTrFromBridge + dvTr);
         const double vTrAtNut = trBowToNut_.read(dTrNut);
-        trNutLp_ = 0.86 * vTrAtNut + 0.14 * trNutLp_;
+        trNutLp_ = physix_rt::flushDenormal(0.86 * vTrAtNut + 0.14 * trNutLp_);
         trNutToBow_.push(-0.996 * trNutLp_);
 
         trBowToBridge_.push(vTrFromNut + dvTr);
         const double vTrAtBridge = trBowToBridge_.read(dTrBridge);
-        trBridgeLp_ = (1.0 - lpA) * vTrAtBridge + lpA * trBridgeLp_;
+        trBridgeLp_ = physix_rt::flushDenormal((1.0 - lpA) * vTrAtBridge + lpA * trBridgeLp_);
         trBridgeToBow_.push(-loopGain * trBridgeLp_);
 
         torBowToNut_.push(vTorFromBridge + dvTor);
@@ -305,20 +333,24 @@ public:
 
         torBowToBridge_.push(vTorFromNut + dvTor);
         const double vTorAtBridge = torBowToBridge_.read(dTorBridge);
-        torBridgeLp_ = 0.68 * vTorAtBridge + 0.32 * torBridgeLp_;
+        torBridgeLp_ = physix_rt::flushDenormal(0.68 * vTorAtBridge + 0.32 * torBridgeLp_);
         torBridgeToBow_.push(-0.86 * torBridgeLp_);
 
         // Bridge output with silky wooden bridge smoothing (~5.2..9.5 kHz removes raw sawtooth buzz)
         const double rawOut = (vTrAtBridge * zTr_) * 0.62 + rosinBreath * 0.09;
-        const double hp = rawOut - dcX_ + 0.996 * dcY_;
+        const double hp = physix_rt::flushDenormal(rawOut - dcX_ + dcPole_ * dcY_);
         dcX_ = rawOut;
         dcY_ = hp;
 
-        const double silkFc    = 4200.0 + 5200.0 * bright;
-        const double silkAlpha = 1.0 - std::exp(-kTwoPi * std::min(silkFc, 0.43 * fs_) / fs_);
-        silkLp_ += silkAlpha * (hp - silkLp_);
+        if (std::abs(bright - cachedBright_) > 1.0e-6)
+        {
+            cachedBright_ = bright;
+            const double silkFc = 4200.0 + 5200.0 * bright;
+            silkAlpha_ = 1.0 - std::exp(-kTwoPi * std::min(silkFc, 0.43 * fs_) / fs_);
+        }
+        silkLp_ = physix_rt::flushDenormal(silkLp_ + silkAlpha_ * (hp - silkLp_));
 
-        energy_ = 0.994 * energy_ + 0.006 * (silkLp_ * silkLp_);
+        energy_ = physix_rt::flushDenormal(energyPole_ * energy_ + (1.0 - energyPole_) * (silkLp_ * silkLp_));
         return silkLp_;
     }
 
@@ -349,6 +381,16 @@ private:
     double torBridgeLp_  = 0.0;
     double silkLp_       = 0.0;
     double rosinNoiseLp_ = 0.0;
+    double dcPole_       = 0.996;
+    double rosinLpAlpha_ = 0.14;
+    double vibEnvAlpha_  = 0.000055;
+    double energyPole_   = 0.994;
+    double cachedAttackKey_  = -1.0;
+    double attackAlpha_      = 0.0001;
+    double cachedReleaseSec_ = -1.0;
+    double releaseAlpha_     = 0.0001;
+    double cachedBright_     = -1.0;
+    double silkAlpha_        = 0.5;
     double dcX_          = 0.0;
     double dcY_          = 0.0;
     double bowEnv_       = 0.0;

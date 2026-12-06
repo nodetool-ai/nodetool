@@ -400,6 +400,15 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
     justification:
       "Asset ids the attach rule admitted into a document. The admitting person is deliberately not recorded, so the rows hold only a document and an asset id."
   },
+  {
+    table: "document_mutations",
+    schemaExport: "documentMutations",
+    disposition: "not-personal",
+    reach: { kind: "none" },
+    exported: false,
+    justification:
+      "Results of recent document saves: a document kind and id, a random mutation id, the revision and the names of dropped input fields. No column names a person, and rows expire after 24 hours."
+  },
 
   // ── Runs, jobs and their exhaust ───────────────────────────────────
 

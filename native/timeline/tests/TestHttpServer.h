@@ -7,6 +7,7 @@
 // It runs on the thread that creates it; that thread must spin its event loop.
 
 #include <QByteArray>
+#include <QEventLoop>
 #include <QHash>
 #include <QMessageAuthenticationCode>
 #include <QMutex>
@@ -14,12 +15,33 @@
 #include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 
 #include <functional>
+#include <future>
 #include <memory>
 #include <vector>
+
+// Runs a blocking worker-only call (SessionRpcClient, openServerTimeline,
+// loadTimelineSource) off the test's main thread while spinning QEventLoop so
+// an in-process TestHttpServer on the main thread can accept and answer.
+template <typename Fn>
+auto runOnTestWorker(Fn&& fn) {
+    using R = std::decay_t<decltype(fn())>;
+    std::promise<R> promise;
+    auto future = promise.get_future();
+    QEventLoop loop;
+    auto worker = std::unique_ptr<QThread>(QThread::create([&promise, fn = std::forward<Fn>(fn)]() mutable {
+        promise.set_value(fn());
+    }));
+    QObject::connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit);
+    worker->start();
+    loop.exec();
+    worker->wait();
+    return future.get();
+}
 
 struct RecordedRequest {
     QByteArray body;

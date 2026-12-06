@@ -25,11 +25,12 @@ endif()
 if(NOT TARGET nodetool_script)
     add_subdirectory(../script script)
 endif()
-add_subdirectory(../chat chat)
 # The account service with its Qt half, for the Account control (native cloud
-# sign-in, WP1.11).
+# sign-in, WP1.11). Before chat, whose secrets module adds the account service
+# without its Qt half when no nodetool_account target exists yet.
 set(NODETOOL_ACCOUNT_QT ON)
 add_subdirectory(../account account)
+add_subdirectory(../chat chat)
 # The C++ interfaces that editor QML components take as required properties,
 # with what they need and nothing of the editor window. A component test links
 # these, node_editor_qml and the UI primitives only.

@@ -17,7 +17,9 @@
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { isCompactionMessage } from "@nodetool-ai/models";
 import {
+  estimatePromptTokens,
   sanitizeForLog,
+  withEstimateMargin,
   type BaseProvider,
   type Message as ProviderMessage
 } from "@nodetool-ai/runtime";
@@ -60,6 +62,39 @@ export function compactionThreshold(
         COMPACTION_SUMMARY_MAX_TOKENS -
         COMPACTION_PROMPT_RESERVE_TOKENS
     )
+  );
+}
+
+/**
+ * The prompt size a compaction trigger compares with its threshold.
+ *
+ * `measuredTokens` is the vendor-reported size of the thread's last call,
+ * input and reply included, or null when none is recorded for this model.
+ * With a measurement, only the messages after the last assistant reply are
+ * estimated, since the measurement already counts everything up to it. The
+ * estimated part carries the estimate safety margin. The result is never
+ * below the estimate of the whole prompt.
+ */
+export function compactionPromptTokens(
+  messages: readonly ProviderMessage[],
+  measuredTokens: number | null
+): number {
+  let lastReply = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "assistant") {
+      lastReply = i;
+      break;
+    }
+  }
+  // A measurement belongs to no message, so a thread rewound before its
+  // first reply, or a reply that was never measured, could make it stale.
+  if (measuredTokens === null || lastReply < 0) {
+    return withEstimateMargin(estimatePromptTokens(messages));
+  }
+  return Math.max(
+    estimatePromptTokens(messages),
+    measuredTokens +
+      withEstimateMargin(estimatePromptTokens(messages.slice(lastReply + 1)))
   );
 }
 

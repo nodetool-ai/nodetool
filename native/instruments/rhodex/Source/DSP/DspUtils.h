@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 
 namespace rhodex::dsp {
@@ -22,6 +23,20 @@ inline float lerpf(float a, float b, float t) noexcept {
     return a + (b - a) * t;
 }
 
+inline float flushDenormal(float x) noexcept {
+    return (std::abs(x) < 1.0e-20f) ? 0.0f : x;
+}
+
+inline double flushDenormalD(double x) noexcept {
+    return (std::abs(x) < 1.0e-30) ? 0.0 : x;
+}
+
+inline uint32_t nextPowerOfTwo(uint32_t n) noexcept {
+    uint32_t p = 64;
+    while (p < n && p < (1u << 24u)) p <<= 1u;
+    return p;
+}
+
 inline float dbToGain(float db) noexcept {
     return std::pow(10.0f, db * 0.05f);
 }
@@ -32,7 +47,9 @@ inline float midiToFreq(float midiNote) noexcept {
 
 // Fast deterministic hash for per-key analog character in [-1, 1]
 inline float keyHash(int key, int salt) noexcept {
-    uint32_t x = static_cast<uint32_t>(key) * 73856093U ^ static_cast<uint32_t>(salt) * 19349663U ^ 0x9e3779b9U;
+    uint32_t x = (static_cast<uint32_t>(key) * 73856093u)
+               ^ (static_cast<uint32_t>(salt) * 19349663u)
+               ^ 0x9e3779b9u;
     x ^= x >> 16;
     x *= 0x85ebca6bu;
     x ^= x >> 13;
@@ -76,7 +93,7 @@ struct OnePole {
     void reset(float v = 0.0f) noexcept { z = v; }
 
     float process(float x) noexcept {
-        z += a * (x - z);
+        z = flushDenormal(z + a * (x - z));
         return z;
     }
 };
@@ -99,7 +116,7 @@ struct DcBlocker {
 
     float process(float x) noexcept {
         double xd = static_cast<double>(x);
-        double y = xd - x1 + r * y1;
+        double y = flushDenormalD(xd - x1 + r * y1);
         x1 = xd;
         y1 = y;
         return static_cast<float>(y);
@@ -114,11 +131,26 @@ struct Biquad {
 
     void reset() noexcept { s1 = 0.0; s2 = 0.0; }
 
+    void copyCoeffsFrom(const Biquad& o) noexcept {
+        b0 = o.b0; b1 = o.b1; b2 = o.b2;
+        a1 = o.a1; a2 = o.a2;
+    }
+
+    // Linear magnitude response at freqHz (used offline in prepare() to design procedural FIR cabinet IRs)
+    double magnitudeAt(double freqHz, double sr) const noexcept {
+        const double w = kTwoPi * freqHz / sr;
+        const std::complex<double> z1(std::cos(w), -std::sin(w));
+        const std::complex<double> z2 = z1 * z1;
+        const std::complex<double> num = b0 + b1 * z1 + b2 * z2;
+        const std::complex<double> den = 1.0 + a1 * z1 + a2 * z2;
+        return std::abs(num / den);
+    }
+
     float process(float x) noexcept {
         double in = static_cast<double>(x);
         double out = b0 * in + s1;
-        s1 = b1 * in - a1 * out + s2;
-        s2 = b2 * in - a2 * out;
+        s1 = flushDenormalD(b1 * in - a1 * out + s2);
+        s2 = flushDenormalD(b2 * in - a2 * out);
         return static_cast<float>(out);
     }
 
@@ -217,7 +249,6 @@ struct Biquad {
 // Steep stopband (>75 dB), ultra-low CPU, zero ringing artifacts!
 // ==============================================================================
 struct Halfband2x {
-    // 4-coeff polyphase allpass halfband (2 per branch, ~78 dB stopband)
     static constexpr double cA0 = 0.07711507983241622;
     static constexpr double cA1 = 0.4820706250610472;
     static constexpr double cB0 = 0.2659685265210946;
@@ -226,7 +257,7 @@ struct Halfband2x {
     struct Allpass {
         double x1 = 0.0, y1 = 0.0;
         double process(double x, double c) noexcept {
-            double y = c * (x - y1) + x1;
+            double y = flushDenormalD(c * (x - y1) + x1);
             x1 = x;
             y1 = y;
             return y;
@@ -241,15 +272,11 @@ struct Halfband2x {
         b0.reset(); b1.reset();
     }
 
-    // Upsample 1 sample -> 2 samples (y0, y1)
     void upsample(double x, double& y0, double& y1) noexcept {
         y0 = a1.process(a0.process(x, cA0), cA1);
         y1 = b1.process(b0.process(x, cB0), cB1);
     }
 
-    // Downsample 2 samples (x0 earlier, x1 later) -> 1 sample
-    // Branch B has ~1 sample less group delay than Branch A, so x0 goes to B and x1 goes to A
-    // to time-align both samples before averaging.
     double downsample(double x0, double x1) noexcept {
         double pb = b1.process(b0.process(x0, cB0), cB1);
         double pa = a1.process(a0.process(x1, cA0), cA1);
@@ -258,6 +285,8 @@ struct Halfband2x {
 };
 
 struct Oversampler4x {
+    static constexpr int getLatencySamples() noexcept { return 4; }
+
     Halfband2x up1, up2;
     Halfband2x dn1, dn2;
 
@@ -282,6 +311,44 @@ struct Oversampler4x {
 
         double d0 = dn2.downsample(s0, s1);
         double d1 = dn2.downsample(s2, s3);
+        return static_cast<float>(dn1.downsample(d0, d1));
+    }
+};
+
+// 2D-input, scalar-output 4x polyphase halfband oversampler (for 2-axis magnetic pickup field)
+struct Oversampler4x2D {
+    static constexpr int getLatencySamples() noexcept { return Oversampler4x::getLatencySamples(); }
+
+    Halfband2x upY1, upY2;
+    Halfband2x upZ1, upZ2;
+    Halfband2x dn1, dn2;
+
+    void reset() noexcept {
+        upY1.reset(); upY2.reset();
+        upZ1.reset(); upZ2.reset();
+        dn1.reset();  dn2.reset();
+    }
+
+    template <typename Fn>
+    float process(double y, double z, Fn&& fn) noexcept {
+        double ym0, ym1, zm0, zm1;
+        upY1.upsample(y, ym0, ym1);
+        upZ1.upsample(z, zm0, zm1);
+
+        double y0, y1, y2, y3;
+        double z0, z1, z2, z3;
+        upY2.upsample(ym0, y0, y1);
+        upY2.upsample(ym1, y2, y3);
+        upZ2.upsample(zm0, z0, z1);
+        upZ2.upsample(zm1, z2, z3);
+
+        const double s0 = fn(y0, z0);
+        const double s1 = fn(y1, z1);
+        const double s2 = fn(y2, z2);
+        const double s3 = fn(y3, z3);
+
+        const double d0 = dn2.downsample(s0, s1);
+        const double d1 = dn2.downsample(s2, s3);
         return static_cast<float>(dn1.downsample(d0, d1));
     }
 };

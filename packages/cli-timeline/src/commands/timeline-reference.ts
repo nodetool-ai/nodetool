@@ -55,8 +55,8 @@ async function renderReference(
   options: TimelineReferenceCliOptions
 ): Promise<void> {
   const pass = parseReferencePass(options.pass);
-  const { initDb } = await import("@nodetool-ai/models");
-  const { getDefaultAssetsPath, getDefaultDbPath } = await import(
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+  const { getDefaultAssetsPath } = await import(
     "@nodetool-ai/config"
   );
   const { ProcessingContext, headlessGate, loadMediaRefBytes } = await import(
@@ -67,11 +67,7 @@ async function renderReference(
     "@nodetool-ai/agents"
   );
 
-  // `initDb` applies only the baseline schema. Migrate first, or storing the
-  // video fails on a column added later.
-  const { migrateSqliteDb } = await import("@nodetool-ai/models");
-  await migrateSqliteDb(getDefaultDbPath());
-  initDb(getDefaultDbPath());
+  await setupLocalDb({ unlockSecrets: false });
   const context = new ProcessingContext({
     jobId: `timeline-reference-${Date.now()}`,
     workflowId: null,

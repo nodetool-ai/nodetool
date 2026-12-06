@@ -2,8 +2,8 @@
  * Storage REST API — binary GET/HEAD only.
  * JSON ops (list, metadata, delete) have moved to the tRPC `storage` router.
  */
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { open, stat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { getDefaultAssetsPath } from "@nodetool-ai/config";
 import {
@@ -54,7 +54,7 @@ function extraHeadersFor(contentType: string): Record<string, string> {
 const BASE_CORS_HEADERS = {
   "Cross-Origin-Resource-Policy": "cross-origin",
   "Access-Control-Expose-Headers":
-    "Content-Length, Content-Range, Content-Type, Accept-Ranges, Last-Modified",
+    "Content-Length, Content-Range, Content-Type, Accept-Ranges, Last-Modified, ETag",
   Vary: "Origin"
 } satisfies Record<string, string>;
 
@@ -178,6 +178,73 @@ export function parseRangeHeader(
   return { start, end };
 }
 
+// ── Open file, entity tag and preconditions ───────────────────────
+
+interface StoredFile {
+  handle: FileHandle;
+  info: BigIntStats;
+}
+
+/** Open a regular file and read the stat of that handle, or null. */
+async function openStoredFile(filePath: string): Promise<StoredFile | null> {
+  let handle: FileHandle;
+  try {
+    handle = await open(filePath, "r");
+  } catch (error) {
+    // Out of descriptors says nothing about the file.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EMFILE" || code === "ENFILE") throw error;
+    return null;
+  }
+  try {
+    const info = await handle.stat({ bigint: true });
+    if (info.isFile()) return { handle, info };
+  } catch {
+    // Reported as missing, like a file that cannot be opened.
+  }
+  await handle.close();
+  return null;
+}
+
+/** The strong tag of one file revision. A copy that keeps size and mtime has another inode or ctime. */
+function entityTag(info: BigIntStats): string {
+  const parts = [info.size, info.mtimeNs, info.ctimeNs, info.dev, info.ino];
+  return `"${parts.map((part) => part.toString(16)).join("-")}"`;
+}
+
+/** Whether an `If-Match` (strong) or `If-None-Match` (weak) list names `etag`. */
+function listNamesTag(
+  header: string,
+  etag: string,
+  comparison: "strong" | "weak"
+): boolean {
+  if (header.trim() === "*") return true;
+  return header.split(",").some((entry) => {
+    const tag = entry.trim();
+    return (comparison === "weak" ? tag.replace(/^W\//, "") : tag) === etag;
+  });
+}
+
+/**
+ * Whether `If-Range` names the current revision. A date counts only when it is
+ * a strong validator (RFC 9110 §8.8.2.2): not for a file changed in the last
+ * second, and not for an external file, whose mtime a relink can move back.
+ */
+function ifRangeMatches(
+  header: string,
+  etag: string,
+  mtime: Date,
+  isExternal: boolean
+): boolean {
+  const value = header.trim();
+  if (value.startsWith('"') || value.startsWith("W/")) return value === etag;
+  return (
+    !isExternal &&
+    value === mtime.toUTCString() &&
+    Date.now() - mtime.getTime() >= 1000
+  );
+}
+
 // ── Per-store handler ─────────────────────────────────────────────
 
 async function handleStorageRequest(
@@ -276,64 +343,102 @@ async function handleStorageRequest(
     }
   }
 
-  // HEAD
-  if (request.method === "HEAD") {
-    let fileStat: Awaited<ReturnType<typeof stat>>;
-    try {
-      fileStat = await stat(filePath);
-    } catch {
-      return new Response(null, { status: 404, headers: cors });
+  // The stat, the tag and the bytes all come from this one handle, so a file
+  // replaced at the path never changes a response under way.
+  const file = await openStoredFile(filePath);
+  if (!file) {
+    return request.method === "HEAD"
+      ? new Response(null, { status: 404, headers: cors })
+      : new Response(JSON.stringify({ detail: "Not found" }), {
+          status: 404,
+          headers: { ...cors, "content-type": "application/json" }
+        });
+  }
+  const contentType = mimeTypeForPath(mimeSource, INLINE_USER_FILE_MIME_OVERRIDES);
+  let response: Response;
+  try {
+    response = respondWithFile(request, file, { cors, contentType, isExternal });
+  } catch (error) {
+    await file.handle.close();
+    throw error;
+  }
+  // A streamed body closes the handle when it ends or is cancelled.
+  if (!response.body || response.status >= 400) await file.handle.close();
+  return response;
+}
+
+/** Answer a GET or HEAD for an open file. Only a 200 or 206 body reads the handle. */
+function respondWithFile(
+  request: Request,
+  { handle, info }: StoredFile,
+  context: {
+    cors: Record<string, string>;
+    contentType: string;
+    isExternal: boolean;
+  }
+): Response {
+  const { cors, contentType, isExternal } = context;
+  const isHead = request.method === "HEAD";
+  const mtime = info.mtime;
+  const fileSize = Number(info.size);
+  const etag = entityTag(info);
+  const fileHeaders = {
+    ...cors,
+    ...extraHeadersFor(contentType),
+    "Content-Type": contentType,
+    "Last-Modified": mtime.toUTCString(),
+    ETag: etag,
+    "Accept-Ranges": "bytes"
+  };
+
+  const ifMatch = request.headers.get("If-Match");
+  if (ifMatch !== null && !listNamesTag(ifMatch, etag, "strong")) {
+    return new Response(
+      isHead ? null : JSON.stringify({ detail: "Precondition Failed" }),
+      {
+        status: 412,
+        headers: { ...cors, ETag: etag, "content-type": "application/json" }
+      }
+    );
+  }
+
+  // If-None-Match takes precedence over If-Modified-Since (RFC 9110 §13.2.2).
+  const ifNoneMatch = request.headers.get("If-None-Match");
+  if (ifNoneMatch !== null) {
+    if (listNamesTag(ifNoneMatch, etag, "weak")) {
+      return new Response(null, { status: 304, headers: { ...cors, ETag: etag } });
     }
-    const headType = mimeTypeForPath(mimeSource, INLINE_USER_FILE_MIME_OVERRIDES);
+  } else if (!isHead && !isExternal) {
+    // Skipped for an external file: a relink keeps the URL but can point it at
+    // a file with an older mtime, which this check would answer with the
+    // previous file's cached bytes.
+    const ifModifiedSince = request.headers.get("If-Modified-Since");
+    if (ifModifiedSince) {
+      const ifModifiedSinceDate = new Date(ifModifiedSince);
+      if (
+        !Number.isNaN(ifModifiedSinceDate.getTime()) &&
+        mtime <= ifModifiedSinceDate
+      ) {
+        return new Response(null, { status: 304, headers: { ...cors, ETag: etag } });
+      }
+    }
+  }
+
+  if (isHead) {
     return new Response(null, {
       status: 200,
-      headers: {
-        ...cors,
-        ...extraHeadersFor(headType),
-        "Last-Modified": fileStat.mtime.toUTCString(),
-        "Content-Length": String(fileStat.size),
-        "Content-Type": headType,
-        "Accept-Ranges": "bytes"
-      }
+      headers: { ...fileHeaders, "Content-Length": String(fileSize) }
     });
   }
 
-  // GET
-  let fileStat: Awaited<ReturnType<typeof stat>>;
-  try {
-    fileStat = await stat(filePath);
-  } catch {
-    return new Response(JSON.stringify({ detail: "Not found" }), {
-      status: 404,
-      headers: { ...cors, "content-type": "application/json" }
-    });
-  }
-
-  const mtime = fileStat.mtime;
-  const lastModified = mtime.toUTCString();
-  const fileSize = fileStat.size;
-  const contentType = mimeTypeForPath(mimeSource, INLINE_USER_FILE_MIME_OVERRIDES);
-
-  // If-Modified-Since check
-  // Skipped for an external file: a relink keeps the URL but can point it at
-  // a file with an older mtime, which this check would answer with the
-  // previous file's cached bytes.
-  const ifModifiedSince = isExternal
-    ? null
-    : request.headers.get("If-Modified-Since");
-  if (ifModifiedSince) {
-    const ifModifiedSinceDate = new Date(ifModifiedSince);
-    if (
-      !Number.isNaN(ifModifiedSinceDate.getTime()) &&
-      mtime <= ifModifiedSinceDate
-    ) {
-      return new Response(null, { status: 304, headers: cors });
-    }
-  }
-
-  // Range request
+  // Range request. A Range whose If-Range names another revision is ignored.
   const rangeHeader = request.headers.get("Range");
-  const range = rangeHeader ? parseRangeHeader(rangeHeader, fileSize) : null;
+  const ifRange = request.headers.get("If-Range");
+  const range =
+    rangeHeader &&
+    (ifRange === null || ifRangeMatches(ifRange, etag, mtime, isExternal))
+      ? parseRangeHeader(rangeHeader, fileSize)
+      : null;
   // A parsed-but-unsatisfiable range → 416. An unparseable/unsupported header
   // (range === null while a header was present) is ignored and the full file
   // is served with 200, per RFC 7233.
@@ -349,33 +454,23 @@ async function handleStorageRequest(
   }
   if (range) {
     const { start, end } = range;
-    const chunkSize = end - start + 1;
-    return streamedResponse(createReadStream(filePath, { start, end }), {
+    return streamedResponse(handle.createReadStream({ start, end }), {
       status: 206,
       headers: {
-        ...cors,
-        ...extraHeadersFor(contentType),
-        "Content-Type": contentType,
-        "Content-Length": String(chunkSize),
-        "Content-Range": `bytes ${start}-${end}/${fileSize}`,
-        "Last-Modified": lastModified,
-        "Accept-Ranges": "bytes"
+        ...fileHeaders,
+        "Content-Length": String(end - start + 1),
+        "Content-Range": `bytes ${start}-${end}/${fileSize}`
       }
     });
   }
 
-  // Full file
-  return streamedResponse(createReadStream(filePath), {
-    status: 200,
-    headers: {
-      ...cors,
-      ...extraHeadersFor(contentType),
-      "Content-Type": contentType,
-      "Content-Length": String(fileSize),
-      "Last-Modified": lastModified,
-      "Accept-Ranges": "bytes"
-    }
-  });
+  // Full file, up to the size in Content-Length: the file may grow meanwhile.
+  const headers = { ...fileHeaders, "Content-Length": String(fileSize) };
+  if (fileSize === 0) return new Response(null, { status: 200, headers });
+  return streamedResponse(
+    handle.createReadStream({ start: 0, end: fileSize - 1 }),
+    { status: 200, headers }
+  );
 }
 
 // ── Public API ────────────────────────────────────────────────────

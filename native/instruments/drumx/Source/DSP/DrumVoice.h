@@ -92,6 +92,9 @@ public:
 
     virtual void prepare(float sampleRate) {
         sr = std::max(sampleRate, 8000.0f);
+        noiseSrScale = std::sqrt(sr / 48000.0f);
+        envPeakDecay = std::exp(-1.0f / (0.028f * sr));
+        stripSmoothCoeff = std::exp(-1.0f / (0.010f * sr));
         saturatorL.setSampleRate(sr);
         saturatorR.setSampleRate(sr);
         dcL.setSampleRate(sr);
@@ -106,7 +109,12 @@ public:
         saturatorR.reset();
         dcL.reset();
         dcR.reset();
+        rng.seed(0x91e10da5u ^ (static_cast<uint32_t>(voiceIndex) * 2654435761u));
         envPeak = 0.0f;
+        stripSmoothInit = false;
+        cachedPan = -999.0f;
+        cachedPanGainL = 1.0f;
+        cachedPanGainR = 1.0f;
     }
 
     void setVoiceIndex(int idx) noexcept { voiceIndex = idx; }
@@ -125,30 +133,55 @@ public:
 protected:
     // Applies analog channel strip (saturation, DC block, constant-power pan, output level)
     inline void applyChannelStrip(float inL, float inR, const VoiceParams& p, float& outL, float& outR) noexcept {
-        float sL = saturatorL.process(inL, p.drive);
-        float sR = saturatorR.process(inR, p.drive);
+        if (!stripSmoothInit) {
+            smDrive = p.drive;
+            smPan = p.pan;
+            smLevel = p.level;
+            stripSmoothInit = true;
+        } else {
+            const float oneMinus = 1.0f - stripSmoothCoeff;
+            smDrive += oneMinus * (p.drive - smDrive);
+            smPan   += oneMinus * (p.pan   - smPan);
+            smLevel += oneMinus * (p.level - smLevel);
+        }
+
+        float sL = saturatorL.process(inL, smDrive);
+        float sR = saturatorR.process(inR, smDrive);
         sL = dcL.process(sL);
         sR = dcR.process(sR);
 
-        // Constant-power pan law
-        float panNorm = clampf((p.pan + 1.0f) * 0.5f, 0.0f, 1.0f);
-        float gainL = std::cos(panNorm * kPi * 0.5f) * 1.41421356f;
-        float gainR = std::sin(panNorm * kPi * 0.5f) * 1.41421356f;
+        // Constant-power pan law (cached cos/sin, only recomputed when pan moves)
+        if (std::fabs(smPan - cachedPan) > 1.0e-5f) {
+            cachedPan = smPan;
+            float panNorm = clampf((smPan + 1.0f) * 0.5f, 0.0f, 1.0f);
+            cachedPanGainL = std::cos(panNorm * kPi * 0.5f) * 1.41421356f;
+            cachedPanGainR = std::sin(panNorm * kPi * 0.5f) * 1.41421356f;
+        }
 
         // Keep stereo width while panning cleanly
         float mono = 0.5f * (sL + sR);
         float side = 0.5f * (sL - sR);
-        outL = (mono * gainL + side * 0.75f) * p.level;
-        outR = (mono * gainR - side * 0.75f) * p.level;
+        outL = (mono * cachedPanGainL + side * 0.75f) * smLevel;
+        outR = (mono * cachedPanGainR - side * 0.75f) * smLevel;
 
         float peak = std::max(std::fabs(outL), std::fabs(outR));
-        envPeak = std::max(peak, envPeak * 0.9992f);
+        envPeak = flushDenormal(std::max(peak, envPeak * envPeakDecay));
     }
 
     float sr = 44100.0f;
+    float noiseSrScale = 1.0f;
     int voiceIndex = 0;
     bool active = false;
     float envPeak = 0.0f;
+    float envPeakDecay = 0.9992f;
+    float stripSmoothCoeff = 0.997f;
+    bool stripSmoothInit = false;
+    float smDrive = 0.2f;
+    float smPan = 0.0f;
+    float smLevel = 0.85f;
+    float cachedPan = -999.0f;
+    float cachedPanGainL = 1.0f;
+    float cachedPanGainR = 1.0f;
     FastRandom rng;
     AnalogSaturator saturatorL, saturatorR;
     DcBlocker dcL, dcR;

@@ -1,0 +1,297 @@
+#include "nodetool/core/lane.h"
+#include "nodetool/core/detail/thread_role.h"
+#include "nodetool/core/detail/tsan.h"
+
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <deque>
+#include <future>
+#include <iostream>
+#include <stdexcept>
+
+using namespace nodetool;
+using namespace std::chrono_literals;
+namespace {
+void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+
+// Thread-safe post queue. drain and destruction run on its constructing thread.
+class Queue final : public Receiver {
+public:
+    void post(std::function<void()> fn) override { std::lock_guard lock(m_mutex); m_queue.push_back(std::move(fn)); }
+    void drain() {
+        std::deque<std::function<void()>> queue;
+        { std::lock_guard lock(m_mutex); queue.swap(m_queue); }
+        for (auto& fn : queue) fn();
+    }
+private:
+    std::mutex m_mutex;
+    std::deque<std::function<void()>> m_queue;
+};
+
+// Thread-safe gate. Signals arrival and blocks until the test releases it.
+struct Gate {
+    std::promise<void> entered;
+    std::promise<void> release;
+    std::shared_future<void> released = release.get_future().share();
+    Result<int> run(std::stop_token) { entered.set_value(); released.wait(); return 1; }
+};
+
+void callbacks() {
+    auto receiver = std::make_shared<Queue>();
+    Completion<int> producer;
+    int count = 0;
+    auto task = producer.operation().then(receiver, [&](Result<int> result) {
+        require(result && result.value() == 42, "wrong callback value"); ++count;
+    });
+    producer.complete(42);
+    producer.complete(7);
+    receiver->drain();
+    receiver->drain();
+    require(count == 1 && !task.pending(), "callback must run once");
+    Completion<void> unit;
+    int unitCalls = 0;
+    auto unitTask = unit.operation().then(receiver, [&](Result<void> result) { require(bool(result), "void result"); ++unitCalls; });
+    unit.complete({});
+    receiver->drain();
+    require(unitCalls == 1, "void completion");
+    Completion<int> failed;
+    auto failedTask = failed.operation().then(receiver, [&](Result<int> result) {
+        require(!result && result.error().code == Errc::Offline, "callback lost error"); ++count;
+    });
+    failed.complete(Error{Errc::Offline, "offline", {}});
+    receiver->drain();
+    require(count == 2, "error completion missing");
+}
+
+void silence() {
+    auto receiver = std::make_shared<Queue>();
+    Completion<int> producer;
+    int count = 0;
+    {
+        auto task = producer.operation().then(receiver, [&](Result<int>) { ++count; });
+        producer.complete(42);
+    }
+    receiver->drain();
+    require(count == 0 && producer.stopToken().stop_requested(), "destroyed Task delivered");
+}
+
+void cancel() {
+    auto receiver = std::make_shared<Queue>();
+    for (bool ready : {false, true}) {
+        Completion<int> producer;
+        int count = 0;
+        auto task = producer.operation().then(receiver, [&](Result<int> result) {
+            require(!result && result.error().code == Errc::Cancelled, "cancel must deliver Cancelled"); ++count;
+        });
+        if (ready) producer.complete(42);
+        task.cancel();
+        task.cancel();
+        producer.complete(42);
+        receiver->drain();
+        require(count == 1, "cancel callback once");
+    }
+}
+
+void receiverGone() {
+    Completion<int> producer;
+    int count = 0;
+    // Transfer a posted thunk out of the receiver to simulate a destination dying.
+    std::function<void()> posted;
+    // Test-thread only, copies the thunk into storage owned by this test.
+    class Capture final : public Receiver {
+    public:
+        explicit Capture(std::function<void()>& slot) : m_slot(slot) {}
+        void post(std::function<void()> fn) override { m_slot = std::move(fn); }
+    private:
+        std::function<void()>& m_slot;
+    };
+    auto receiver = std::make_shared<Capture>(posted);
+    auto task = producer.operation().then(receiver, [&](Result<int>) { ++count; });
+    producer.complete(42);
+    require(bool(posted), "callback not posted");
+    receiver.reset();
+    posted();
+    require(count == 0 && !task.pending(), "dead receiver delivered");
+}
+
+void waitStop() {
+    Completion<int> producer;
+    std::stop_source stop;
+    std::promise<void> waiting;
+    auto started = waiting.get_future();
+    auto worker = std::async(std::launch::async, [op = producer.operation(), &waiting, token = stop.get_token()]() mutable {
+        waiting.set_value();
+        return std::move(op).wait(token);
+    });
+    started.wait();
+    require(worker.wait_for(5ms) == std::future_status::timeout, "wait did not block");
+    auto start = std::chrono::steady_clock::now();
+    stop.request_stop();
+    require(worker.wait_until(start + 20ms) == std::future_status::ready, "wait stop exceeded 20 ms");
+    auto result = worker.get();
+    require(!result && result.error().code == Errc::Cancelled, "wait stop result");
+    std::cout << "wait stop us=" << std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count() << '\n';
+    producer.complete(42);
+}
+
+void priority() {
+    Lane lane(1);
+    auto gate = std::make_shared<Gate>();
+    auto running = lane.submit<int>(Priority::Default, [gate](auto stop) { return gate->run(stop); });
+    gate->entered.get_future().wait();
+    std::vector<int> order;
+    std::vector<Op<int>> ops;
+    for (auto [priority, value] : {std::pair{Priority::Background, 5}, {Priority::Default, 3},
+                                  {Priority::Interactive, 1}, {Priority::Default, 4}, {Priority::Interactive, 2}}) {
+        ops.push_back(lane.submit<int>(priority, [&, value](auto) -> Result<int> { order.push_back(value); return value; }));
+    }
+    gate->release.set_value();
+    require(bool(std::move(running).wait()), "gate result");
+    for (auto& op : ops) require(bool(std::move(op).wait()), "priority result");
+    require(order == std::vector<int>({1, 2, 3, 4, 5}), "priority or FIFO order");
+    require(lane.shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "priority shutdown");
+}
+
+void reserved() {
+    Lane lane(2);
+    auto gate = std::make_shared<Gate>();
+    auto running = lane.submit<int>(Priority::Background, [gate](auto stop) { return gate->run(stop); });
+    gate->entered.get_future().wait();
+    std::atomic<bool> backgroundStarted{false};
+    auto queued = lane.submit<int>(Priority::Background, [&](auto) -> Result<int> { backgroundStarted = true; return 2; });
+    auto interactive = lane.submit<int>(Priority::Interactive, [](auto) -> Result<int> {
+        require(detail::threadRole() == ThreadRole::HostLane, "lane role missing"); return 3;
+    });
+    require(std::move(interactive).wait().value() == 3, "reserved worker unavailable");
+    std::this_thread::sleep_for(5ms);
+    const bool reserved = !backgroundStarted.load();
+    gate->release.set_value();
+    (void)std::move(running).wait();
+    (void)std::move(queued).wait();
+    require(lane.shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "reserved shutdown");
+    require(reserved, "background took last free thread");
+    require(Lane::workThreads(1) == 2 && Lane::workThreads(6) == 3 && Lane::workThreads(128) == 4, "work thread sizing");
+}
+
+void busy() {
+    Lane lane(1);
+    auto gate = std::make_shared<Gate>();
+    auto running = lane.submit<int>(Priority::Default, [gate](auto stop) { return gate->run(stop); });
+    gate->entered.get_future().wait();
+    std::vector<Op<int>> ops;
+    for (int i = 0; i < 256; ++i) ops.push_back(lane.submit<int>(Priority::Background, [](auto) -> Result<int> { return 1; }));
+    auto background = lane.submit<int>(Priority::Background, [](auto) -> Result<int> { return 1; });
+    require(std::move(background).wait().error().code == Errc::Busy, "background limit");
+    for (int i = 256; i < 1024; ++i) ops.push_back(lane.submit<int>(Priority::Default, [](auto) -> Result<int> { return 1; }));
+    for (auto priority : {Priority::Default, Priority::Interactive}) {
+        auto rejected = lane.submit<int>(priority, [](auto) -> Result<int> { return 1; });
+        require(std::move(rejected).wait().error().code == Errc::Busy, "hard queue limit");
+    }
+    lane.stop();
+    for (auto& op : ops) require(std::move(op).wait().error().code == Errc::Cancelled, "queued stop");
+    gate->release.set_value();
+    require(std::move(running).wait().error().code == Errc::Cancelled, "running stop");
+    require(lane.shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "busy shutdown");
+    require(lane.submit<int>(Priority::Interactive, [](auto) -> Result<int> { return 0; }).wait().error().code == Errc::Cancelled, "admitted after stop");
+}
+
+void uiSubmit() {
+    Lane lane(2);
+    auto receiver = std::make_shared<Queue>();
+    setThreadRole(ThreadRole::Ui);
+    const auto start = std::chrono::steady_clock::now();
+    auto task = lane.submit<int>(Priority::Interactive, [](auto) -> Result<int> { return 1; })
+        .then(receiver, [](Result<int> result) { require(bool(result), "UI delivery failed"); });
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    setThreadRole(ThreadRole::Worker);
+    require(lane.shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "UI shutdown");
+    // Shutdown may cancel the operation. Silence it before draining.
+    task = Task{};
+    receiver->drain();
+    std::cout << "UI submit+then us=" << std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count() << '\n';
+    require(elapsed <= 200us, "T6 UI submission exceeded 0.2 ms");
+}
+
+void bytes() {
+    auto storage = std::make_shared<const std::vector<std::byte>>(3, std::byte{7});
+    auto bytes = Bytes::adopt(storage, *storage);
+    storage.reset();
+    auto copy = bytes;
+    require(copy.size() == 3 && copy.view()[1] == std::byte{7}, "adopted bytes lifetime");
+    Bytes owned(std::vector<std::byte>(2, std::byte{3}));
+    require(owned.size() == 2 && !owned.empty() && Bytes{}.empty(), "owned bytes");
+    Completion<int> abandoned;
+    { auto op = abandoned.operation(); }
+    require(abandoned.stopToken().stop_requested(), "unconsumed Op did not cancel");
+    int marker = 0;
+    NT_TSAN_RELEASE(&marker);
+    NT_TSAN_ACQUIRE(&marker);
+}
+
+// Records the exit of the lane worker that ran the probe job.
+struct ExitProbe {
+    std::shared_ptr<std::atomic<int>> exited;
+    ExitProbe() = default;
+    ExitProbe(const ExitProbe&) = delete;
+    ExitProbe& operator=(const ExitProbe&) = delete;
+    ~ExitProbe() { if (exited) ++*exited; }
+};
+
+// A Lane destroyed without shutdown joins its idle worker before the destructor returns.
+void laneDrop() {
+    // The test and the worker's exit probe both read the count.
+    auto exited = std::make_shared<std::atomic<int>>(0);
+    {
+        Lane lane(1);
+        std::promise<void> ran;
+        require(bool(lane.post(Priority::Default, [&ran, exited](std::stop_token) {
+            thread_local ExitProbe probe;
+            probe.exited = exited;
+            ran.set_value();
+        })), "lane accepts the probe job");
+        ran.get_future().wait();
+    }
+    require(*exited == 1, "lane worker joined by the destructor");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const std::string test = argc == 2 ? argv[1] : "all";
+        const std::vector<std::pair<std::string, std::function<void()>>> tests = {
+            {"callbacks", callbacks}, {"silence", silence}, {"cancel", cancel}, {"receiver", receiverGone},
+            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}};
+        for (const auto& [name, run] : tests) if (test == "all" || test == name) { run(); std::cout << "PASS " << name << '\n'; }
+        if (test == "task-thread") {
+#ifndef NDEBUG
+            auto receiver = std::make_shared<Queue>();
+            Completion<int> completion;
+            auto task = completion.operation().then(receiver, [](Result<int>) {});
+            std::signal(SIGABRT, [](int) { std::_Exit(EXIT_SUCCESS); });
+            std::jthread worker([task = std::move(task)]() mutable { task = Task{}; });
+            worker.join();
+            throw std::runtime_error("missing Task affinity assertion");
+#else
+            std::cout << "PASS Task affinity assertion is debug-only\n";
+#endif
+        }
+        for (auto [name, role] : {std::pair{"Ui", ThreadRole::Ui}, {"Render", ThreadRole::Render},
+                                 {"Realtime", ThreadRole::Realtime}, {"HostLane", ThreadRole::HostLane}}) {
+            if (test != name) continue;
+            Completion<int> completion;
+            completion.complete(1);
+            setThreadRole(role);
+#ifndef NDEBUG
+            std::signal(SIGABRT, [](int) { std::_Exit(EXIT_SUCCESS); });
+#endif
+            auto result = completion.operation().wait();
+            require(!result && result.error().code == Errc::WrongThread, "wait thread guard");
+#ifndef NDEBUG
+            throw std::runtime_error("missing wait assertion");
+#endif
+            std::cout << "PASS WrongThread " << name << '\n';
+        }
+    } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; return 1; }
+}

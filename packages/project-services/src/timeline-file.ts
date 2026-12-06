@@ -34,7 +34,7 @@ import {
   TimelineSequence,
   TimelineSequenceVersion,
   setTimelineFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   documentFileSync,
   writeMissingDocumentFiles,
@@ -170,6 +170,8 @@ export const timelineFileAdapter: DocumentFileAdapter<
   // `TimelineSequence.findById` also answers for a 12-character prefix. This
   // asks for the exact ID only.
   exists: (id) => TimelineSequence.existsExactly(id),
+
+  load: (id) => TimelineSequence.get<TimelineSequence>(id),
 
   async snapshot(row, reason = "before-import") {
     // For a replaced file the row is a copy that carries the file's fields,

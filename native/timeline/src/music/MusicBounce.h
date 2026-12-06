@@ -63,8 +63,8 @@ struct BounceResult {
 // Runs one bounce on a worker thread.
 //
 // Thread affinity: created, started, cancelled and destroyed on the GUI
-// thread. The worker thread is a QThread (the upload's ServerClient owns Qt
-// network objects) that only this object holds, through a std::unique_ptr.
+// thread. The worker thread is a QThread (used for offline rendering and
+// SessionRpcClient uploads) that only this object holds, through a std::unique_ptr.
 // It works on its own copy of the timeline, touches no member, and hands the
 // result back through a queued call guarded by a QPointer. The destructor
 // requests interruption, which the render and the upload check, and joins

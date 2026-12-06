@@ -2,12 +2,77 @@
 #include "assets/AssetClip.h"
 #include "edit/EditActions.h"
 #include "edit/StructureEdits.h"
+#include <QHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QSet>
 #include <algorithm>
 #include <cmath>
 
 namespace nt::assets {
+namespace {
+// Extension to MIME type for every file a track takes from a drop.
+const QHash<QString, QString>& fileContentTypes() {
+    static const QHash<QString, QString> types{
+        {"mp4", "video/mp4"},        {"mov", "video/quicktime"},   {"mkv", "video/x-matroska"},
+        {"webm", "video/webm"},      {"m4v", "video/x-m4v"},       {"avi", "video/x-msvideo"},
+        {"mts", "video/mp2t"},       {"mxf", "video/mxf"},         {"png", "image/png"},
+        {"jpg", "image/jpeg"},       {"jpeg", "image/jpeg"},       {"webp", "image/webp"},
+        {"gif", "image/gif"},        {"bmp", "image/bmp"},         {"tif", "image/tiff"},
+        {"tiff", "image/tiff"},      {"heic", "image/heic"},       {"avif", "image/avif"},
+        {"wav", "audio/wav"},        {"mp3", "audio/mpeg"},        {"aac", "audio/aac"},
+        {"m4a", "audio/mp4"},        {"flac", "audio/flac"},       {"ogg", "audio/ogg"},
+        {"opus", "audio/opus"},      {"aif", "audio/aiff"},        {"aiff", "audio/aiff"},
+    };
+    return types;
+}
+}  // namespace
+
+QString fileContentType(const QString& name) {
+    const auto base = name.section(u'/', -1);
+    const auto dot = base.lastIndexOf(u'.');
+    if (dot <= 0) { return {}; }
+    return fileContentTypes().value(base.mid(dot + 1).toLower());
+}
+
+QString fileMediaKind(const QString& name) { return fileContentType(name).section(u'/', 0, 0); }
+
+std::optional<ProjectFileRef> parseProjectFileDrag(const QString& text) {
+    const auto drag = QJsonDocument::fromJson(text.toUtf8()).object();  // json-boundary: QMimeData drag payload decode
+    if (drag.value("type").toString() != u"project-file") { return std::nullopt; }
+    const auto payload = drag.value("payload").toObject();
+    ProjectFileRef file{payload.value("projectId").toString(), payload.value("path").toString(),
+                        payload.value("directoryId").toString()};
+    if (file.projectId.isEmpty() || file.path.isEmpty() || file.directoryId.isEmpty() || file.path.size() > 4096 ||
+        file.directoryId.size() > 8192) {
+        return std::nullopt;
+    }
+    return file;
+}
+
+namespace {
+QString normalizeWorkspacePath(QString path) {
+    path.replace(u'\\', u'/');
+    while (path.startsWith(u"./")) { path.remove(0, 2); }
+    while (path.startsWith(u'/')) { path.remove(0, 1); }
+    return path;
+}
+}  // namespace
+
+QJsonObject projectFileAsset(const QJsonArray& assets, const ProjectFileRef& file) {
+    const auto targetPath = normalizeWorkspacePath(file.path);
+    for (const auto& value : assets) {
+        const auto asset = value.toObject();
+        if (asset.value("id").toString().isEmpty()) { continue; }
+        const auto rawPath = asset.value("workspace_path").toString();
+        if (!rawPath.isEmpty() ? normalizeWorkspacePath(rawPath) == targetPath
+                               : asset.value("name").toString() == file.name()) {
+            return asset;
+        }
+    }
+    return {};
+}
+
 QJsonObject settleLinkedAudio(QJsonObject raw, const QJsonObject& payload) {
     auto clips = raw.value("clips").toArray();
     const auto id = payload.value("audioClipId").toString();

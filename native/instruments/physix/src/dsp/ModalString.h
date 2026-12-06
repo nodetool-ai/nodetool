@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DspSafety.h"
 #include "PianoHammer.h"
 #include "PianoParameters.h"
 #include <algorithm>
@@ -25,6 +26,7 @@ public:
     {
         fs_ = std::max(8000.0, sampleRate);
         k_  = 1.0 / fs_;
+        energyPole_ = physix_rt::expDecayPole(0.00416, fs_);
         reset();
     }
 
@@ -55,6 +57,12 @@ public:
     }
 
     // Audio-rate safe coefficient update (TPT-SVF preserves state norm!)
+    void updateCoefficients(const NotePhysicalSpec& spec, const PianoParams& params)
+    {
+        spec_ = spec;
+        updateCoefficients(params);
+    }
+
     void updateCoefficients(const PianoParams& params)
     {
         const double maxFreq = 0.44 * fs_;
@@ -135,8 +143,8 @@ public:
             const double v1 = m.a1 * m.s1 + m.a2 * v3; // bandpass (velocity-like)
             const double v2 = m.s2 + m.a2 * m.s1 + m.a3 * v3; // lowpass (displacement)
 
-            m.s1 = 2.0 * v1 - m.s1;
-            m.s2 = 2.0 * v2 - m.s2;
+            m.s1 = physix_rt::flushDenormal(2.0 * v1 - m.s1);
+            m.s2 = physix_rt::flushDenormal(2.0 * v2 - m.s2);
 
             out    += m.outputGain * v1;
             energy += v1 * v1;
@@ -144,7 +152,7 @@ public:
 
         // Scale output to match waveguide/FDTD loudness
         lastOutput_     = out * 0.22;
-        energyEstimate_ = 0.995 * energyEstimate_ + 0.005 * energy;
+        energyEstimate_ = physix_rt::flushDenormal(energyPole_ * energyEstimate_ + (1.0 - energyPole_) * energy);
         return lastOutput_;
     }
 
@@ -172,6 +180,7 @@ private:
     int    activeModes_    = 0;
     bool   damperEngaged_  = false;
     double energyEstimate_ = 0.0;
+    double energyPole_     = 0.995;
     double lastOutput_     = 0.0;
 
     std::array<Mode, kMaxModes> modes_{};

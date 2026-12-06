@@ -1,4 +1,5 @@
 import { eq, desc, and, sql } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import { boardEntityIdsWithShots } from "@nodetool-ai/protocol";
 import type { CreativeContext, Screenplay, Shot } from "@nodetool-ai/protocol";
 import type { StoryboardSetupStage } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
@@ -9,7 +10,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDbType } from "./db.js";
+import { getPortableDb, getDbType } from "./db-runtime.js";
 import { storyboards } from "./schema/storyboards.js";
 import { removeDocumentSharing } from "./document-sharing.js";
 import {
@@ -17,6 +18,7 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
+import { DocumentMutations } from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -172,6 +174,7 @@ export class Storyboard extends DBModel {
   override async delete(): Promise<void> {
     await storyboardFiles.deleting(this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("storyboard", this.id);
       return this;
     });
   }
@@ -337,7 +340,7 @@ export class Storyboard extends DBModel {
         and(
           eq(storyboards.user_id, args.userId),
           args.projectId
-            ? eq(storyboards.project_id, args.projectId)
+            ? projectScopeCondition(storyboards.project_id, args.userId, args.projectId)
             : undefined,
           eq(templateId, args.templateId),
           eq(recastKey, args.recastKey)
@@ -383,7 +386,9 @@ export class Storyboard extends DBModel {
       .where(
         and(
           eq(storyboards.user_id, args.userId),
-          args.projectId ? eq(storyboards.project_id, args.projectId) : undefined
+          args.projectId
+            ? projectScopeCondition(storyboards.project_id, args.userId, args.projectId)
+            : undefined
         )
       )
       .orderBy(desc(storyboards.updated_at))

@@ -17,8 +17,11 @@
 
 namespace nt {
 
-// native-rules #12: lambda captures raw this and runs on the reaper thread
-SourcePool::SourcePool() : m_reaper([this] { reapLoop(); }) {}
+SourcePool::SourcePool() : SourcePool(std::shared_ptr<FrameCache>{}) {}
+
+SourcePool::SourcePool(std::shared_ptr<FrameCache> cache)
+    : m_cache(std::move(cache)), m_reap(std::make_shared<Reaper>()),
+      m_reaper([state = m_reap] { reapLoop(*state); }) {}
 
 SourcePool::SourcePool(WorkerReadProbes probes) : SourcePool() {
     m_readProbes = std::move(probes);
@@ -27,10 +30,10 @@ SourcePool::SourcePool(WorkerReadProbes probes) : SourcePool() {
 SourcePool::~SourcePool() {
     clear();
     {
-        std::lock_guard lock(m_reapMutex);
-        m_reapStop = true;
+        std::lock_guard lock(m_reap->mutex);
+        m_reap->stopping = true;
     }
-    m_reapCv.notify_all();
+    m_reap->cv.notify_all();
     // The reaper gives queued workers no grace during shutdown. Only a
     // worker already being retired can spend its remaining grace period,
     // so joining stays bounded and every access to the queue ends here.
@@ -38,9 +41,24 @@ SourcePool::~SourcePool() {
 }
 
 void SourcePool::clear() {
-    for (auto& [id, e] : m_entries) retire(e);
+    for (auto& [id, e] : m_entries) {
+        retire(e);
+        retireStill(e);
+    }
     m_entries.clear();
     m_open = 0;
+}
+
+void SourcePool::retireStill(Entry& e) {
+    if (!e.still) return;
+    std::jthread worker = static_cast<StillImageSource&>(*e.still).retireWorker();
+    e.still.reset();
+    if (!worker.joinable()) return;
+    {
+        std::lock_guard lock(m_reap->mutex);
+        m_reap->queue.push_back({.still = std::move(worker)});
+    }
+    m_reap->cv.notify_one();
 }
 
 void SourcePool::retire(Entry& e, bool stalled) {
@@ -48,32 +66,34 @@ void SourcePool::retire(Entry& e, bool stalled) {
     std::unique_ptr<FfmpegDecoder> decoder = e.decoder->takeDecoder();
     e.decoder.reset();  // textures: released here, on the render thread
     if (!decoder) return;
-    ++m_retiring;
+    ++m_reap->retiring;
     {
-        std::lock_guard lock(m_reapMutex);
-        m_reapQueue.push_back({std::move(decoder), stalled});
+        std::lock_guard lock(m_reap->mutex);
+        m_reap->queue.push_back({std::move(decoder), stalled, {}});
     }
-    m_reapCv.notify_one();
+    m_reap->cv.notify_one();
 }
 
-void SourcePool::reapLoop() {
+void SourcePool::reapLoop(Reaper& state) {
     for (;;) {
         Retiring r;
         bool stopping = false;
         {
-            std::unique_lock lock(m_reapMutex);
-            m_reapCv.wait(lock, [this] { return m_reapStop || !m_reapQueue.empty(); });
-            if (m_reapQueue.empty()) return;
-            r = std::move(m_reapQueue.front());
-            m_reapQueue.pop_front();
-            stopping = m_reapStop;
+            std::unique_lock lock(state.mutex);
+            state.cv.wait(lock, [&state] { return state.stopping || !state.queue.empty(); });
+            if (state.queue.empty()) return;
+            r = std::move(state.queue.front());
+            state.queue.pop_front();
+            stopping = state.stopping;
         }
         // Stops and joins the worker; one that does not end in time is
         // abandoned. A healthy worker ends in milliseconds once its I/O is
         // interrupted. A stalled one may be blocked in a call that never
         // returns, so it gets only a short grace.
-        FfmpegDecoder::stopWithin(std::move(r.decoder), std::chrono::milliseconds(stopping ? 0 : (r.stalled ? 100 : 1000)));
-        --m_retiring;
+        if (r.decoder) {
+            FfmpegDecoder::stopWithin(std::move(r.decoder), std::chrono::milliseconds(stopping ? 0 : (r.stalled ? 100 : 1000)));
+            --state.retiring;
+        }
     }
 }
 
@@ -203,9 +223,9 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
                 adopted->resetForClip(startSourceMs / 1000.0, e.nominal);
                 e.decoder = std::move(adopted);
             } else {
-                e.decoder = std::make_unique<FfmpegSource>(clip.mediaPath, startSourceMs / 1000.0, e.nominal,
+                e.decoder = std::make_unique<FfmpegSource>(clip.media.picture ? MediaInput(LeasedInput(clip.media.picture->clone())) : MediaInput(clip.mediaPath), startSourceMs / 1000.0, e.nominal,
                                                            modeFor(clip.mediaPath), mediaLeases, m_readProbes.video,
-                                                           swThreads);
+                                                           swThreads, m_cache, isImage, m_windowDevice);
             }
             it = m_entries.emplace(clip.id, std::move(e)).first;
         } else if (it->second.decoder && w.priority != 2) {
@@ -219,17 +239,21 @@ void SourcePool::update(const Timeline& timeline, double timeMs, const std::set<
             // reopen the clip in software where it shows now. Its cached
             // frames go too: they hold the stalled session's surfaces.
             m_softwareOnly.insert(clip.mediaPath);
-            FrameCache::shared().eraseSource(clip.mediaPath);
+            auto* lease = e.decoder->decoder().leasedInput();
+            MediaInput input = lease ? MediaInput(lease->clone()) : MediaInput(clip.mediaPath);
+            const auto key = e.decoder->decoder().cacheKey();
             retire(e, true);
+            if (m_cache) m_cache->eraseSource(key);
             const double sourceMs = clip.inPointMs + std::max(0.0, timeMs - clip.startMs);
-            e.decoder = std::make_unique<FfmpegSource>(clip.mediaPath, sourceMs / 1000.0, e.nominal,
+            e.decoder = std::make_unique<FfmpegSource>(std::move(input), sourceMs / 1000.0, e.nominal,
                                                        DecodeMode::Software, mediaLeases, m_readProbes.video,
-                                                       swThreads);
+                                                       swThreads, m_cache, isImage, m_windowDevice);
         }
         checkOpened(clip.id, e, clip.mediaPath, mediaLeases);
     }
     for (Entry& leftover : retiring) {
         retire(leftover);
+        retireStill(leftover);
     }
     int open = 0;
     for (const auto& [id, e] : m_entries) {
@@ -243,12 +267,11 @@ void SourcePool::checkOpened(const std::string& clipId, Entry& e, const std::str
     if (!e.decoder) return;
     const auto facts = e.decoder->decoder().facts();
     if (!facts) return;  // still opening
-    const QString path = QString::fromStdString(mediaPath);
-    if (e.image && facts->opened && facts->error.empty() && facts->rejection == "alpha" &&
-        StillImageSource::canRead(path)) {
+    if (e.image && facts->opened && facts->error.empty() && facts->stillSize.isValid()) {
         // The YUV path has no alpha plane. A still image needs no decoder:
         // one RGBA texture keeps its transparency.
-        e.still = std::make_unique<StillImageSource>(path, mediaLeases, m_readProbes.still);
+        e.still = std::make_unique<StillImageSource>(e.decoder->decoder().leasedInput()->clone(),
+            facts->stillSize, mediaLeases, m_readProbes.still);
         MediaReport r;
         r.clipId = clipId;
         r.mediaPath = mediaPath;

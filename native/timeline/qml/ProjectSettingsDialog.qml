@@ -101,7 +101,8 @@ Item {
         signal confirmed()
         signal cancelled()
         width: parent ? Math.min(Ui.Metrics.dialogCompactWidth, parent.width - 2 * Ui.Metrics.dialogNarrowInset) : Ui.Metrics.dialogCompactWidth
-        height: parent ? Math.min(parent.height - 2 * Ui.Metrics.dialogNarrowInset, Ui.Metrics.touch * 16) : Ui.Metrics.touch * 16
+        // The dialog fits its content, up to the window less the narrow inset.
+        height: parent ? Math.min(parent.height - 2 * Ui.Metrics.dialogNarrowInset, implicitHeight) : implicitHeight
         background.objectName: "dialogPaper"
         header: Item {
             implicitHeight: Ui.Metrics.touch + Ui.Metrics.md
@@ -137,21 +138,20 @@ Item {
                 spacing: Ui.Metrics.md
             }
         }
-        footer: Row {
-            spacing: Ui.Metrics.md
-            layoutDirection: Qt.RightToLeft
-            Ui.EditorButton {
-                objectName: "applySettings"
-                text: dialog.confirmText
-                variant: dialog.destructive ? Ui.EditorButton.Destructive : Ui.EditorButton.Primary
-                enabled: dialog.confirmEnabled && !dialog.busy
-                onClicked: dialog.confirmed()
-            }
+        footer: ExportVideoDialog.FormFooter {
             Ui.EditorButton {
                 objectName: "cancelSettings"
                 text: "Cancel"
                 enabled: !dialog.busy
                 onClicked: dialog.cancelled()
+            }
+            Ui.EditorButton {
+                objectName: "applySettings"
+                text: dialog.confirmText
+                variant: dialog.destructive ? Ui.EditorButton.Destructive : Ui.EditorButton.Primary
+                enabled: dialog.confirmEnabled && !dialog.busy
+                loading: dialog.busy
+                onClicked: dialog.confirmed()
             }
         }
         onRejected: cancelled()
@@ -160,7 +160,14 @@ Item {
     component SectionLabel: Ui.Text {
         role: Ui.Typography.SansCaption
         tone: Ui.Text.Secondary
-        height: Ui.Metrics.iconSm
+    }
+    // The label above a field. Every field label has this height, so fields in one row line up.
+    component FieldLabel: Ui.Text {
+        height: Ui.Metrics.small
+        verticalAlignment: Text.AlignVCenter
+        role: Ui.Typography.SansLabel
+        tone: Ui.Text.Secondary
+        elide: Text.ElideRight
     }
     component NumberField: Column {
         id: field
@@ -179,11 +186,12 @@ Item {
             errorLabel.visible = filled && (!root.validNumber(input.text, field.minimum, field.maximum)
                 || field.integer && !Number.isInteger(Number(input.text)))
         }
-        Ui.Text { text: field.label; role: Ui.Typography.SansLabel }
+        FieldLabel { width: parent.width; text: field.label }
         Ui.NumberField {
             id: input
             width: parent.width
-            density: Ui.EditorButton.Comfortable
+            // Standard fields are 32 tall, as the selects beside them.
+            density: Ui.EditorButton.Standard
             from: field.minimum
             to: field.maximum
             stepSize: field.step
@@ -220,26 +228,31 @@ Item {
                     Column {
                         width: parent.width
                         spacing: Ui.Metrics.lg
-                        Ui.Select {
-                            id: resolution
-                            objectName: "resolutionPreset"
+                        Column {
                             width: parent.width
-                            accessibleName: "Canvas preset"
-                            readonly property var sizes: [[1920,1080], [1280,720], [3840,2160], [1080,1920], [1080,1080], [1080,1350]]
-                            options: ["1080p — 1920 × 1080 (16:9)", "720p — 1280 × 720 (16:9)", "4K UHD — 3840 × 2160 (16:9)",
-                                "Vertical — 1080 × 1920 (9:16)", "Square — 1080 × 1080 (1:1)", "Portrait — 1080 × 1350 (4:5)", "Custom…"].map((label, index) => ({label: label, value: index}))
-                            value: {
-                                for (let i = 0; i < sizes.length; ++i) {
-                                    if (Number(root.widthText) === sizes[i][0] && Number(root.heightText) === sizes[i][1]) return i
+                            spacing: Ui.Metrics.xs
+                            FieldLabel { width: parent.width; text: "Preset" }
+                            Ui.Select {
+                                id: resolution
+                                objectName: "resolutionPreset"
+                                width: parent.width
+                                accessibleName: "Canvas preset"
+                                readonly property var sizes: [[1920,1080], [1280,720], [3840,2160], [1080,1920], [1080,1080], [1080,1350]]
+                                options: ["1080p — 1920 × 1080 (16:9)", "720p — 1280 × 720 (16:9)", "4K UHD — 3840 × 2160 (16:9)",
+                                    "Vertical — 1080 × 1920 (9:16)", "Square — 1080 × 1080 (1:1)", "Portrait — 1080 × 1350 (4:5)", "Custom…"].map((label, index) => ({label: label, value: index}))
+                                value: {
+                                    for (let i = 0; i < sizes.length; ++i) {
+                                        if (Number(root.widthText) === sizes[i][0] && Number(root.heightText) === sizes[i][1]) return i
+                                    }
+                                    return 6
                                 }
-                                return 6
-                            }
-                            onValueCommitted: index => {
-                                if (index < sizes.length) {
-                                    root.widthText = String(sizes[index][0])
-                                    root.heightText = String(sizes[index][1])
-                                    widthField.synchronize()
-                                    heightField.synchronize()
+                                onValueCommitted: index => {
+                                    if (index < sizes.length) {
+                                        root.widthText = String(sizes[index][0])
+                                        root.heightText = String(sizes[index][1])
+                                        widthField.synchronize()
+                                        heightField.synchronize()
+                                    }
                                 }
                             }
                         }
@@ -254,20 +267,26 @@ Item {
                 Column {
                     width: parent.width
                     spacing: Ui.Metrics.md
+                    Ui.Separator { width: parent.width }
                     SectionLabel { objectName: "frameRateLabel"; text: "FRAME RATE" }
                     Row {
                         width: parent.width
                         spacing: Ui.Metrics.lg
-                        Ui.Select {
-                            objectName: "frameRatePreset"
+                        Column {
                             width: (parent.width - parent.spacing) * 2 / 3
-                            accessibleName: "Frame rate preset"
-                            options: ["24 fps", "25 fps", "30 fps", "50 fps", "60 fps", "Custom…"].map((label, index) => ({label: label, value: index}))
-                            value: {
-                                const i = [24, 25, 30, 50, 60].indexOf(Number(root.fpsText))
-                                return i < 0 ? 5 : i
+                            spacing: Ui.Metrics.xs
+                            FieldLabel { width: parent.width; text: "Preset" }
+                            Ui.Select {
+                                objectName: "frameRatePreset"
+                                width: parent.width
+                                accessibleName: "Frame rate preset"
+                                options: ["24 fps", "25 fps", "30 fps", "50 fps", "60 fps", "Custom…"].map((label, index) => ({label: label, value: index}))
+                                value: {
+                                    const i = [24, 25, 30, 50, 60].indexOf(Number(root.fpsText))
+                                    return i < 0 ? 5 : i
+                                }
+                                onValueCommitted: index => { if (index < 5) { root.fpsText = String([24,25,30,50,60][index]); fpsField.synchronize() } }
                             }
-                            onValueCommitted: index => { if (index < 5) { root.fpsText = String([24,25,30,50,60][index]); fpsField.synchronize() } }
                         }
                         NumberField { id: fpsField; objectName: "fpsField"; label: "FPS"; minimum: 1; maximum: 240; width: (parent.width - parent.spacing) / 3 }
                     }
@@ -275,6 +294,7 @@ Item {
                 Column {
                     width: parent.width
                     spacing: Ui.Metrics.md
+                    Ui.Separator { width: parent.width }
                     SectionLabel { objectName: "tempoLabel"; text: "TEMPO" }
                     Column {
                         width: parent.width
@@ -288,19 +308,18 @@ Item {
                                 objectName: "beatUnitField"
                                 width: (parent.width - 2 * parent.spacing) / 3
                                 spacing: Ui.Metrics.xs
-                                Ui.Text { text: "Beat unit"; role: Ui.Typography.SansLabel; height: Ui.Metrics.iconMd }
+                                FieldLabel { width: parent.width; text: "Beat unit" }
                                 Ui.Select { id: beatUnit; width: parent.width; options: [2, 4, 8, 16].map(value => ({label: "/ " + value, value: value})); value: root.beatUnitValue; accessibleName: "Beat unit"; onValueCommitted: value => root.beatUnitValue = value }
                             }
                         }
                         NumberField { id: offsetField; objectName: "offsetField"; label: "Beat one at"; errorMessage: "0 or more"; integer: false; minimum: 0; maximum: Infinity; width: Math.min(Ui.Metrics.standard * 7, parent.width) }
-                        Ui.Text {
+                        Ui.Banner {
                             objectName: "tempoRefusal"
+                            readonly property string text: root.tempoRefusal
                             width: parent.width
-                            visible: root.tempoRefusal !== ""
-                            text: root.tempoRefusal
-                            wrapMode: Text.WordWrap
-                            role: Ui.Typography.SansCaption
-                            tone: Ui.Text.Error
+                            visible: text !== ""
+                            status: Ui.Status.Error
+                            message: text
                         }
                     }
                 }

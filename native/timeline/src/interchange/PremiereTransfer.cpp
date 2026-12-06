@@ -1,7 +1,7 @@
 #include "interchange/PremiereTransfer.h"
 
 #include "interchange/PremiereArchive.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/BundledServer.h"
 #include "server/ServerSource.h"
 
@@ -21,7 +21,7 @@
 #include <QUrl>
 
 namespace {
-using nt::server::ServerClient;
+using nt::server::SessionRpcClient;
 
 // The server's `{"detail": "..."}` error body, or a plain status line.
 QString serverMessage(int status, const QByteArray& body) {
@@ -33,7 +33,7 @@ QString serverMessage(int status, const QByteArray& body) {
 }
 
 // An upload error reads "upload: HTTP 400: {body}". Keep the server's own words.
-QString uploadMessage(const nt::server::QueryResult& result) {
+QString uploadMessage(const nt::server::RpcResult& result) {
     const QString text = result.error.message;
     const qsizetype brace = text.indexOf(u'{');
     if (brace > 0) {
@@ -41,10 +41,11 @@ QString uploadMessage(const nt::server::QueryResult& result) {
         const QString detail = document.isObject() ? document.object().value("detail").toString() : QString();
         if (!detail.isEmpty()) return detail;
     }
+    if (!text.isEmpty()) return text;
     return result.describe();
 }
 
-QString networkMessage(const nt::server::HttpResponse& response) {
+QString networkMessage(const nt::server::RpcHttpResponse& response) {
     if (response.networkErrorCode == u"TIMEOUT") return QStringLiteral("The server stopped answering.");
     return response.networkError.isEmpty() ? QStringLiteral("The server could not be reached.") : response.networkError;
 }
@@ -222,7 +223,8 @@ void PremiereTransfer::exportTo(const QString& location) {
             outcome.error = QStringLiteral("Cannot save to %1: %2").arg(path, file.errorString());
             return outcome;
         }
-        ServerClient client(target.server, target.token, 600000);
+        SessionRpcClient client(target.server, target.token, 600000);
+        client.setExpectedInstance(target.expectedInstance);
         // Probing the media happens before the first byte, so the first answer can take a while.
         const auto response = client.download(QStringLiteral("/api/timelines/%1/export-premiere").arg(target.timelineId), file,
             [&progress](qint64 received, qint64 total) {
@@ -308,7 +310,7 @@ void PremiereTransfer::importFrom(const QString& location) {
             }
         }
         progress({QStringLiteral("transferring"), -1.0, QFileInfo(archive).size()});
-        ServerClient client(target.server, target.token, 600000);
+        SessionRpcClient client(target.server, target.token, 600000);
         client.setExpectedInstance(target.expectedInstance);
         // A large archive can take longer than any fixed limit. The transfer timeout still ends a stalled one.
         client.setDeadlineMs(0);

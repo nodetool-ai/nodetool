@@ -66,6 +66,10 @@ public:
 
         buzzHp.setHighpass(1650.0f, 0.75f, sampleRate);
         pluckLp.setLowpass(4800.0f, 0.707f, sampleRate);
+        // Sample-rate-invariant ~2.25s exponential decay (matches 0.99994^n at 48 kHz)
+        energyDecayCoeff = std::exp(-1.0f / (0.347f * sampleRate));
+        oshideDecay = std::exp(-1.0f / (0.030f * sampleRate));
+        meendDecay = std::exp(-1.0f / (0.045f * sampleRate));
         noise.seed(0x517A4999u);
         reset();
     }
@@ -87,15 +91,19 @@ public:
         buzzHp.reset();
         pluckLp.reset();
         env.reset();
+        noise.reset();
         active = false;
         baseFreq = 293.66f;
         pluckSamplesLeft = 0;
         oshideEnv = 0.0f;
         meendEnv = 0.0f;
         vibPhase = 0.0f;
+        foldPrev = 0.0;
         lastOut = 0.0f;
         lastJawariMeter = 0.0f;
         energyDecay = 0.0f;
+        cachedTarafScale = ScaleType::Count;
+        cachedTarafRoot = -1;
     }
 
     void noteOn(float freqHz, float velocity, bool /*legato*/, const Params& p) noexcept
@@ -146,7 +154,7 @@ public:
             return 0.0f;
 
         const float ampEnv = env.process();
-        energyDecay *= 0.99994f;
+        energyDecay = flushDenormal(energyDecay * energyDecayCoeff);
         if ((!env.isActive() && std::abs(lastOut) < 1.0e-4f) || energyDecay < 0.0015f)
         {
             active = false;
@@ -159,8 +167,8 @@ public:
         const float jawariDrive = clampf(p.jawari, 0.0f, 1.0f);
 
         // Decaying pitch inflections (fast ~55ms settle so steady pitch is dead-on exact)
-        oshideEnv *= std::exp(-1.0f / (0.030f * sampleRate));
-        meendEnv *= std::exp(-1.0f / (0.045f * sampleRate));
+        oshideEnv = flushDenormal(oshideEnv * oshideDecay);
+        meendEnv = flushDenormal(meendEnv * meendDecay);
 
         vibPhase += clampf(p.vibratoRate, 2.0f, 8.0f) / sampleRate;
         if (vibPhase >= 1.0f) vibPhase -= 1.0f;
@@ -209,9 +217,17 @@ public:
                 // Subtle feedback injection keeps pitch stable while blooming rich overtones!
                 nextLoop += contact * (0.16f * sitarAmt);
             }
-            // Dedicated bridge-grazing harmonic buzz output
-            const float folded = std::sin(clampf(nextLoop * (4.5f + 6.5f * jawariDrive), -4.0f, 4.0f))
-                               - nextLoop * 2.2f;
+            // Dedicated bridge-grazing harmonic buzz output with exact ADAA1 anti-aliased sine fold
+            // F1(u) = -cos(u) for f(u) = sin(u)
+            const double foldIn = static_cast<double>(clampf(nextLoop * (4.5f + 6.5f * jawariDrive), -4.0f, 4.0f));
+            const double df = foldIn - foldPrev;
+            double foldSin = 0.0;
+            if (std::abs(df) > 1.0e-6)
+                foldSin = (-std::cos(foldIn) + std::cos(foldPrev)) / df;
+            else
+                foldSin = std::sin(0.5 * (foldIn + foldPrev));
+            foldPrev = foldIn;
+            const float folded = static_cast<float>(foldSin) - nextLoop * 2.2f;
             jawariBuzz = buzzHp.process(contact * 1.45f + folded * 0.24f * sitarAmt) * sitarAmt * (0.55f + 0.75f * jawariDrive);
         }
 
@@ -223,20 +239,28 @@ public:
         const float tarafAmt = clampf(p.sympathetic, 0.0f, 1.0f) * (0.15f + 0.85f * sitarAmt);
         if (tarafAmt > 0.01f)
         {
-            const auto& scaleDef = getScaleDefinition(p.scale);
-            const int rootMidi = 48 + (((p.rootPitchClass % 12) + 12) % 12); // C3..B3 range
-            const float rootHz = 440.0f * std::pow(2.0f, (static_cast<float>(rootMidi) - 69.0f) / 12.0f);
-            const float bridgeCoupling = (nextLoop + jawariBuzz * 0.4f) * 0.022f;
+            if (p.scale != cachedTarafScale || p.rootPitchClass != cachedTarafRoot)
+            {
+                cachedTarafScale = p.scale;
+                cachedTarafRoot = p.rootPitchClass;
+                const auto& scaleDef = getScaleDefinition(p.scale);
+                const int rootMidi = 48 + (((p.rootPitchClass % 12) + 12) % 12);
+                const float rootHz = 440.0f * std::pow(2.0f, (static_cast<float>(rootMidi) - 69.0f) / 12.0f);
+                for (int i = 0; i < 6; ++i)
+                {
+                    const float fSym = clampf(rootHz * std::pow(2.0f, scaleDef.sympatheticCents[static_cast<size_t>(i)] / 1200.0f),
+                                              110.0f, 1800.0f);
+                    cachedTarafDelays[static_cast<size_t>(i)] = std::max(3.0f, (sampleRate / fSym) - tarafLp[static_cast<size_t>(i)].phaseDelayAt(fSym, sampleRate));
+                }
+            }
 
+            const float bridgeCoupling = (nextLoop + jawariBuzz * 0.4f) * 0.022f;
             for (int i = 0; i < 6; ++i)
             {
-                const float fSym = clampf(rootHz * std::pow(2.0f, scaleDef.sympatheticCents[static_cast<size_t>(i)] / 1200.0f),
-                                          110.0f, 1800.0f);
-                const float dSym = std::max(3.0f, (sampleRate / fSym) - tarafLp[i].phaseDelayAt(fSym, sampleRate));
-                const float ySym = tarafStrings[i].read(dSym);
+                const float ySym = tarafStrings[static_cast<size_t>(i)].read(cachedTarafDelays[static_cast<size_t>(i)]);
                 const float fbSym = 0.9968f;
-                const float nSym = tarafDc[i].process(tarafLp[i].process(ySym) * fbSym + bridgeCoupling);
-                tarafStrings[i].push(fastTanh(nSym));
+                const float nSym = tarafDc[static_cast<size_t>(i)].process(tarafLp[static_cast<size_t>(i)].process(ySym) * fbSym + bridgeCoupling);
+                tarafStrings[static_cast<size_t>(i)].push(fastTanh(nSym));
                 tarafSum += nSym * 0.24f;
             }
         }
@@ -279,6 +303,13 @@ private:
     float lastOut = 0.0f;
     float lastJawariMeter = 0.0f;
     float energyDecay = 0.0f;
+    float energyDecayCoeff = 0.99994f;
+    float oshideDecay = 0.9993f;
+    float meendDecay = 0.9995f;
+    double foldPrev = 0.0;
+    ScaleType cachedTarafScale = ScaleType::Count;
+    int cachedTarafRoot = -1;
+    std::array<float, 6> cachedTarafDelays{100.0f, 100.0f, 100.0f, 100.0f, 100.0f, 100.0f};
 };
 
 } // namespace worldx::dsp

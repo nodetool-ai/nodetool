@@ -20,7 +20,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { setPriority, constants as osConstants } from "node:os";
 import { createLogger, getDefaultDbPath, getPostgresDatabaseUrl } from "@nodetool-ai/config";
-import { initDb, initPostgresDb } from "@nodetool-ai/models";
+import { classifySqliteTarget } from "@nodetool-ai/config/writer-lock";
+import { closeDb, initDb, initPostgresDb } from "@nodetool-ai/models";
 import {
   IN_PROCESS_EMBEDDING_PROVIDERS,
   runLibraryIndexer,
@@ -61,9 +62,145 @@ const HEALTHY_RUN_MS = 60_000;
 const QUERY_EMBED_TIMEOUT_MS = 20_000;
 
 export interface SearchIndexerSupervisor {
-  stop(): void;
+  /** Stop the indexer child and wait for it to exit so its SQLite handle is closed. */
+  stop(timeoutMs?: number): Promise<void> | void;
+  /** Cancel any scheduled restart timer immediately (called as soon as shutdown or lock loss begins, A1R4-10). */
+  cancelPendingRestart?: () => void;
+  /** Whether a search indexer child process is currently alive (`A1R5-5`). */
+  isRunning?: () => boolean;
+  /** Subscribe to the current child's exit event so teardown can finish after an EPERM stop failure (`A1R5-5`). */
+  onChildExit?: (listener: () => void) => () => void;
   /** A query vector from the indexer process, or null when it is not running or too slow. */
   embedQuery(text: string, space: EmbeddingSpace, userId: string): Promise<number[] | null>;
+}
+
+export interface SuperviseSearchIndexerOptions {
+  /**
+   * Canonical resolved disk path of the server's SQLite database. Passed as
+   * `DB_PATH` (with `DATABASE_URL` explicitly set to `""` so dotenv cannot
+   * reload a conflicting `.env` value) so the child opens the exact same
+   * database file as the server.
+   */
+  readonly dbPath?: string;
+  /**
+   * Guard checked immediately BEFORE every fork (initial start AND restart
+   * timer callback). Must return `true` only when shutdown has NOT begun and
+   * `writer.lock` is still alive (`A1R4-10`).
+   */
+  readonly canStart?: () => boolean;
+  /** Optional fork override for deterministic testing. */
+  readonly forkProcess?: typeof fork;
+  /** Optional restart backoff delays (ms) override for deterministic testing. */
+  readonly restartDelaysMs?: readonly number[];
+}
+
+/**
+ * Build the child environment for the forked search indexer process.
+ * Sets `DATABASE_URL: ""` explicitly when pinning `dbPath` so `.env` loading
+ * inside the forked process cannot resurrect a conflicting `DATABASE_URL` (`A1R3-13`).
+ */
+export function buildSearchIndexerEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  dbPath?: string
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...baseEnv,
+    NODETOOL_PROCESS_ROLE: SEARCH_INDEXER_ROLE
+  };
+  if (dbPath) {
+    env["DB_PATH"] = dbPath;
+    env["DATABASE_URL"] = "";
+  }
+  return env;
+}
+
+/**
+ * Send `SIGTERM`, escalate to `SIGKILL` after `timeoutMs`, and ALWAYS await
+ * the child's actual `exit`/`close` event before resolving (propagating any
+ * non-`ESRCH` kill error) so callers never release discovery while the child's
+ * SQLite handle is still open (`A1R3-5`).
+ */
+export function terminateSearchIndexerChild(
+  target: Pick<ChildProcess, "pid" | "exitCode" | "signalCode" | "kill" | "once" | "off">,
+  timeoutMs = 2_000
+): Promise<void> {
+  if (target.exitCode !== null || target.signalCode !== null) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolveExit, rejectExit) => {
+    let settled = false;
+    let timer: NodeJS.Timeout | null = null;
+
+    const cleanup = (): void => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      target.off("exit", finish);
+      target.off("close", finish);
+    };
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolveExit();
+    };
+    const fail = (err: unknown): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectExit(err instanceof Error ? err : new Error(String(err)));
+    };
+    const sendSignal = (signal: NodeJS.Signals): boolean => {
+      if (target.exitCode !== null || target.signalCode !== null) {
+        finish();
+        return false;
+      }
+      try {
+        const ok = target.kill(signal);
+        if (!ok && target.exitCode === null && target.signalCode === null && target.pid !== undefined) {
+          // Node's `ChildProcess.kill()` can return `false` without throwing.
+          // Probe via `process.kill` to distinguish `ESRCH` (already dead) from
+          // a real signal delivery error (e.g. `EPERM`).
+          try {
+            process.kill(target.pid, signal);
+          } catch (probeErr) {
+            if ((probeErr as NodeJS.ErrnoException).code === "ESRCH") {
+              finish();
+              return false;
+            }
+            fail(probeErr);
+            return false;
+          }
+        }
+        return true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ESRCH") {
+          finish();
+          return false;
+        }
+        fail(err);
+        return false;
+      }
+    };
+
+    target.once("exit", finish);
+    target.once("close", finish);
+
+    if (target.exitCode !== null || target.signalCode !== null) {
+      finish();
+      return;
+    }
+
+    timer = setTimeout(() => {
+      timer = null;
+      // Escalate to SIGKILL, then KEEP awaiting the child's actual exit/close
+      // event rather than resolving immediately (`A1R3-5`).
+      sendSignal("SIGKILL");
+    }, timeoutMs);
+
+    sendSignal("SIGTERM");
+  });
 }
 
 interface EmbedQueryMessage {
@@ -122,24 +259,50 @@ export function installLibraryQueryEmbedder(indexer: SearchIndexerSupervisor | n
  * Fork the indexer child and keep it running. Writes in this process wake it.
  * The child is killed when the server stops.
  */
-export function superviseSearchIndexer(): SearchIndexerSupervisor {
+export function superviseSearchIndexer(
+  options: SuperviseSearchIndexerOptions = {}
+): SearchIndexerSupervisor {
   const entry = process.argv[1];
+  const forkFn = options.forkProcess ?? fork;
+  const restartDelays = options.restartDelaysMs ?? RESTART_DELAYS_MS;
+  const canStart = options.canStart;
   let child: ChildProcess | null = null;
+  let stopPromise: Promise<void> | null = null;
   let stopped = false;
   let failures = 0;
   let restartTimer: NodeJS.Timeout | null = null;
   let nextQueryId = 0;
   const waiting = new Map<number, (vector: number[] | null) => void>();
+  const childExitListeners = new Set<() => void>();
+  const notifyChildExit = (): void => {
+    for (const listener of [...childExitListeners]) {
+      try {
+        listener();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  };
   const settleAll = (): void => {
     for (const resolve of waiting.values()) resolve(null);
     waiting.clear();
   };
+  const clearRestartTimer = (): void => {
+    if (restartTimer) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+  };
 
   const start = (): void => {
     if (stopped || !entry) return;
+    if (canStart && !canStart()) {
+      clearRestartTimer();
+      return;
+    }
     const startedAt = Date.now();
-    const env = { ...process.env, NODETOOL_PROCESS_ROLE: SEARCH_INDEXER_ROLE };
-    const spawned = fork(entry, process.argv.slice(2), {
+    const env = buildSearchIndexerEnv(process.env, options.dbPath);
+    const spawned = forkFn(entry, process.argv.slice(2), {
       env,
       execArgv: process.execArgv,
       stdio: ["ignore", "inherit", "inherit", "ipc"]
@@ -156,11 +319,22 @@ export function superviseSearchIndexer(): SearchIndexerSupervisor {
     spawned.on("exit", (code, signal) => {
       if (child === spawned) child = null;
       settleAll();
-      if (stopped) return;
+      notifyChildExit();
+      if (stopped || (canStart && !canStart())) {
+        clearRestartTimer();
+        return;
+      }
       failures = Date.now() - startedAt >= HEALTHY_RUN_MS ? 0 : failures + 1;
-      const delay = RESTART_DELAYS_MS[Math.min(failures, RESTART_DELAYS_MS.length - 1)]!;
+      const delay = restartDelays[Math.min(failures, restartDelays.length - 1)]!;
       log.warn("Library indexer process exited; restarting", { code, signal, delay_ms: delay });
-      restartTimer = setTimeout(start, delay);
+      clearRestartTimer();
+      restartTimer = setTimeout(() => {
+        restartTimer = null;
+        if (stopped || (canStart && !canStart())) {
+          return;
+        }
+        start();
+      }, delay);
       restartTimer.unref?.();
     });
     log.info("Library indexer process started", { pid: spawned.pid });
@@ -176,6 +350,18 @@ export function superviseSearchIndexer(): SearchIndexerSupervisor {
   start();
 
   return {
+    cancelPendingRestart(): void {
+      clearRestartTimer();
+    },
+    isRunning(): boolean {
+      return Boolean(child && child.exitCode === null && child.signalCode === null);
+    },
+    onChildExit(listener: () => void): () => void {
+      childExitListeners.add(listener);
+      return () => {
+        childExitListeners.delete(listener);
+      };
+    },
     embedQuery(text, space, userId): Promise<number[] | null> {
       const target = child;
       if (!target?.connected) return Promise.resolve(null);
@@ -195,13 +381,40 @@ export function superviseSearchIndexer(): SearchIndexerSupervisor {
         });
       });
     },
-    stop(): void {
+    stop(timeoutMs = 2_000): Promise<void> {
       stopped = true;
       settleAll();
       setLibraryIndexerWake(null);
-      if (restartTimer) clearTimeout(restartTimer);
-      child?.kill("SIGTERM");
-      child = null;
+      clearRestartTimer();
+      if (stopPromise) {
+        return stopPromise;
+      }
+      const target = child;
+      if (!target || target.exitCode !== null || target.signalCode !== null) {
+        child = null;
+        return Promise.resolve();
+      }
+      // Keep `child` intact until termination is CONFIRMED via exit/close, and
+      // propagate termination failures (e.g. EPERM) so the server refuses to
+      // release discovery or writer.lock while SQLite is still open (`A1R4-5`).
+      const pending = terminateSearchIndexerChild(target, timeoutMs).then(
+        () => {
+          if (child === target) {
+            child = null;
+          }
+          if (stopPromise === pending) {
+            stopPromise = null;
+          }
+        },
+        (err) => {
+          if (stopPromise === pending) {
+            stopPromise = null;
+          }
+          throw err;
+        }
+      );
+      stopPromise = pending;
+      return pending;
     }
   };
 }
@@ -239,7 +452,12 @@ export async function runSearchIndexerProcess(): Promise<never> {
     await initPostgresDb(postgresUrl);
   } else {
     // The server ran the migrations before it forked this process.
-    const dbPath = getDefaultDbPath();
+    const target = classifySqliteTarget(getDefaultDbPath());
+    if (target.transient) {
+      log.info("Skipping child search indexer for transient SQLite database");
+      process.exit(0);
+    }
+    const dbPath = target.rawDiskPath;
     mkdirSync(dirname(dbPath), { recursive: true });
     initDb(dbPath);
   }
@@ -267,8 +485,10 @@ export async function runSearchIndexerProcess(): Promise<never> {
   });
   try {
     await running;
+    await closeDb().catch(() => undefined);
     process.exit(0);
   } catch (error) {
+    await closeDb().catch(() => undefined);
     log.error("Library indexer stopped on an error", error instanceof Error ? error : new Error(String(error)));
     process.exit(1);
   }

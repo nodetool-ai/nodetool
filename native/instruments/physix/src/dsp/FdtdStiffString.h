@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DspSafety.h"
 #include "PianoHammer.h"
 #include "PianoParameters.h"
 #include <algorithm>
@@ -23,6 +24,7 @@ public:
     void prepare(double sampleRate)
     {
         baseFs_ = std::max(8000.0, sampleRate);
+        energyPole_ = physix_rt::expDecayPole(0.00416, baseFs_);
         reset();
     }
 
@@ -47,6 +49,14 @@ public:
     void setDamper(bool engaged, const PianoParams& params)
     {
         damperEngaged_ = engaged;
+        updateDampingOnly(params);
+    }
+
+    void updateParameters(const NotePhysicalSpec& spec, const PianoParams& params)
+    {
+        // Only update damping/pickup without resizing grid mid-note to preserve CFL energy stability
+        spec_.sigma0 = spec.sigma0;
+        spec_.sigma1 = std::min(spec.sigma1, maxSigma1_ * 0.25);
         updateDampingOnly(params);
     }
 
@@ -105,19 +115,39 @@ private:
 
         // Include worst-case damped sigma1 when sizing the grid so engaging the damper
         // later can NEVER violate the CFL stability condition!
-        const double maxSigma1 = spec_.sigma1 * 4.0;
+        constexpr int kMaxSubSteps = 16;
+        maxSigma1_ = spec_.sigma1 * 4.0;
         subSteps_ = params.fdtdOversample2x ? 2 : 1;
-        for (;; ++subSteps_)
+        N_ = 6;
+        bool foundGrid = false;
+        for (; subSteps_ <= kMaxSubSteps; ++subSteps_)
         {
             k_ = 1.0 / getInternalSampleRate();
-            const double term1 = c_ * c_ * k_ * k_ + 4.0 * maxSigma1 * k_;
+            const double term1 = c_ * c_ * k_ * k_ + 4.0 * maxSigma1_ * k_;
             const double hMin = std::sqrt(0.5 * (term1 + std::hypot(term1, 4.0 * kappa_ * k_)));
             const double intervals = spec_.length / (1.005 * hMin);
             if (intervals >= 6.0)
             {
                 N_ = static_cast<int>(std::min(intervals, static_cast<double>(kMaxGridPoints - 2)));
+                foundGrid = true;
                 break;
             }
+        }
+        if (!foundGrid)
+        {
+            subSteps_ = kMaxSubSteps;
+            k_ = 1.0 / getInternalSampleRate();
+            const double term1 = c_ * c_ * k_ * k_ + 4.0 * maxSigma1_ * k_;
+            const double hMin = std::sqrt(0.5 * (term1 + std::hypot(term1, 4.0 * kappa_ * k_)));
+            const double intervals = spec_.length / (1.005 * hMin);
+            N_ = std::clamp(static_cast<int>(std::floor(intervals)), 4, kMaxGridPoints - 2);
+            // Guarantee CFL bound holds even under extreme artificial stiffness/damping
+            const double hTarget = spec_.length / static_cast<double>(N_);
+            const double maxKappa = std::max(0.0, (hTarget * hTarget / (2.0 * k_)) * 0.85);
+            kappa_ = std::min(kappa_, maxKappa);
+            const double maxS1Bound = std::max(0.0, (hTarget * hTarget - c_ * c_ * k_ * k_) / (5.0 * k_));
+            maxSigma1_ = std::min(maxSigma1_, maxS1Bound);
+            spec_.sigma1 = std::min(spec_.sigma1, maxSigma1_ * 0.25);
         }
         h_ = spec_.length / static_cast<double>(N_);
 
@@ -205,10 +235,10 @@ private:
             const double v = (uNext_[static_cast<size_t>(l)] - uCurr_[static_cast<size_t>(l)]) / k_;
             eAcc += v * v;
             uPrev_[static_cast<size_t>(l)] = uCurr_[static_cast<size_t>(l)];
-            uCurr_[static_cast<size_t>(l)] = uNext_[static_cast<size_t>(l)];
+            uCurr_[static_cast<size_t>(l)] = physix_rt::flushDenormal(uNext_[static_cast<size_t>(l)]);
         }
 
-        energyEstimate_ = 0.995 * energyEstimate_ + 0.005 * (eAcc / static_cast<double>(N_));
+        energyEstimate_ = physix_rt::flushDenormal(energyPole_ * energyEstimate_ + (1.0 - energyPole_) * (eAcc / static_cast<double>(N_)));
         return out;
     }
 
@@ -237,6 +267,8 @@ private:
     int    pickupIdx_  = 32;
 
     double energyEstimate_ = 0.0;
+    double energyPole_     = 0.995;
+    double maxSigma1_      = 0.004;
     double lastOutput_     = 0.0;
 
     std::array<double, kMaxGridPoints> uPrev_{};

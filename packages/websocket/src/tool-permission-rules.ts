@@ -2,15 +2,14 @@
  * The user's saved tool rules: which tools run without asking.
  *
  * A rule is either "always allow" or "ask". Ask is the default, so only the
- * always-allow keys are stored, as one JSON array in the user's settings row
- * {@link TOOL_RULES_SETTING_KEY}. A chat turn loads them into the gate's
+ * always-allow keys are stored, by the `settings` module of
+ * `@nodetool-ai/document-services` (service-modules.md S7). A chat turn loads them into the gate's
  * `alwaysAllow` set, the approval card's "Always allow" adds one, and the
  * Settings page lists and edits them.
  *
  * Design: packages/agents/docs/permission-gate.md § "Saved tool rules".
  */
 
-import { Setting } from "@nodetool-ai/models";
 import {
   EXECUTE_CODE_TOOL_NAME,
   capabilityModuleOf,
@@ -20,40 +19,15 @@ import type {
   ToolPermissionGroup,
   ToolPermissionRule
 } from "@nodetool-ai/protocol/api-schemas/settings.js";
+import { settingsClient } from "./lib/settings-client.js";
 
-export const TOOL_RULES_SETTING_KEY = "tool_permissions.always_allow";
+export { TOOL_RULES_SETTING_KEY } from "@nodetool-ai/document-services/settings-module";
 
-/** Rule keys are tool names, or `tool:target` for a narrowed approval. */
-const MAX_RULE_KEY_LENGTH = 256;
-
-function parseRuleKeys(value: string | undefined | null): string[] {
-  if (!value) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    return parsed.filter(
-      (key): key is string =>
-        typeof key === "string" &&
-        key.length > 0 &&
-        key.length <= MAX_RULE_KEY_LENGTH
-    );
-  } catch {
-    // A hand-edited or truncated row reads as "no saved rules", which is the
-    // safe reading: every tool asks again.
-    return [];
-  }
-}
-
-/** The rule keys the user set to "Always allow". */
+/** The rule keys the user set to "Always allow", from the `settings` module. */
 export async function loadAlwaysAllowedTools(
   userId: string
 ): Promise<Set<string>> {
-  const row = await Setting.find(userId, TOOL_RULES_SETTING_KEY);
-  return new Set(parseRuleKeys(row?.value));
+  return new Set((await settingsClient.toolRules(undefined, { userId })).alwaysAllow);
 }
 
 /**
@@ -76,7 +50,10 @@ export async function setToolRule(
   const previous = pendingRuleWrites.get(userId) ?? Promise.resolve();
   const write = previous
     .catch(() => undefined)
-    .then(() => writeToolRule(userId, ruleKey, rule));
+    .then(async () => {
+      const { alwaysAllow } = await settingsClient.setToolRule({ name: ruleKey, rule }, { userId });
+      return new Set(alwaysAllow);
+    });
   pendingRuleWrites.set(userId, write);
   try {
     return await write;
@@ -85,29 +62,6 @@ export async function setToolRule(
       pendingRuleWrites.delete(userId);
     }
   }
-}
-
-async function writeToolRule(
-  userId: string,
-  ruleKey: string,
-  rule: ToolPermissionRule
-): Promise<Set<string>> {
-  const keys = await loadAlwaysAllowedTools(userId);
-  const had = keys.has(ruleKey);
-  if (rule === "always_allow") {
-    keys.add(ruleKey);
-  } else {
-    keys.delete(ruleKey);
-  }
-  if (had !== keys.has(ruleKey)) {
-    await Setting.upsert({
-      userId,
-      key: TOOL_RULES_SETTING_KEY,
-      value: JSON.stringify([...keys].sort()),
-      description: "Tools that run in chat without asking"
-    });
-  }
-  return keys;
 }
 
 /** Group titles for the capability modules a user is likely to scan for. */

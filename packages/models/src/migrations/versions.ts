@@ -307,6 +307,29 @@ const SHARING_GRANT_INDEX_DDL: readonly string[] = [
 ];
 
 /**
+ * The results of saves that named a mutation id. Applied by its migration,
+ * and by `initTestDb` through {@link POST_BASELINE_TABLE_DDL}. See
+ * schema/document-mutations.ts.
+ */
+const DOCUMENT_MUTATIONS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS document_mutations (
+    id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    mutation_id TEXT NOT NULL,
+    result_updated_at TEXT NOT NULL,
+    schema_version INTEGER NOT NULL,
+    stripped_json TEXT NOT NULL,
+    left_file_json TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_document_mutations_entry
+    ON document_mutations (kind, document_id, mutation_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_document_mutations_created
+    ON document_mutations (created_at)`
+];
+
+/**
  * The role limits an owner's demotion or removal leaves on a person. Applied
  * by its migration, and by `initTestDb` through {@link POST_BASELINE_TABLE_DDL}.
  * See schema/document-sharing.ts.
@@ -662,6 +685,9 @@ const CLOUD_TRANSFERS_DDL: readonly string[] = [
  * Applied by the `add_cloud_transfer_manifest_files` migration, and by
  * `initTestDb` through {@link POST_BASELINE_TABLE_DDL}.
  */
+const DOCUMENT_MUTATION_LEFT_FILE_DDL =
+  "ALTER TABLE document_mutations ADD COLUMN left_file_json TEXT";
+
 const CLOUD_TRANSFER_MANIFEST_FILES_DDL =
   "ALTER TABLE cloud_transfers ADD COLUMN manifest_files TEXT";
 
@@ -1212,7 +1238,8 @@ export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OU
   ...SEARCH_IMAGE_EMBEDDING_COLUMNS.map(
     ([name, type]) => `ALTER TABLE nodetool_search_items ADD COLUMN ${name} ${type}`
   ),
-  ...SHARE_ROLE_LIMITS_DDL
+  ...SHARE_ROLE_LIMITS_DDL,
+  ...DOCUMENT_MUTATIONS_DDL
 ];
 
 export const migrations: MigrationDef[] = [
@@ -6023,8 +6050,200 @@ export const migrations: MigrationDef[] = [
     async down() {
       // The column stays: open transfers would lose their declared files.
     }
+  },
+  // ── Results of document saves ───────────────────────────────────────
+  // A save whose reply was lost is delivered again and gets its result back.
+  {
+    version: "20261207_000001",
+    name: "add_document_mutations",
+    createsTables: ["document_mutations"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of DOCUMENT_MUTATIONS_DDL) await db.execute(statement);
+      if (db.dbType === "postgres") {
+        await db.execute("ALTER TABLE document_mutations ENABLE ROW LEVEL SECURITY");
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS document_mutations");
+    }
+  },
+  // A replay of a save that moved a document removes the file it left.
+  {
+    version: "20261207_000002",
+    name: "add_document_mutation_left_file",
+    createsTables: [],
+    modifiesTables: ["document_mutations"],
+    async up(db) {
+      if (!(await db.tableExists("document_mutations"))) return;
+      if (!(await db.columnExists("document_mutations", "left_file_json"))) {
+        await db.execute(DOCUMENT_MUTATION_LEFT_FILE_DDL);
+      }
+    },
+    async down() {
+      // The column stays: a replay of a recorded move would leave its file.
+    }
+  },
+  // Historical dual-writer change_log migration preserved in history so
+  // existing databases at 20261208_000001 can upgrade to 20261209_000001 and
+  // roll back cleanly without missing-migration errors.
+  {
+    version: "20261208_000001",
+    name: "add_change_log",
+    createsTables: ["change_log"],
+    modifiesTables: [],
+    async up(db) {
+      await createHistoricalChangeLog(db);
+    },
+    async down(db) {
+      await dropHistoricalChangeLog(db);
+    }
+  },
+  // Remove the retired dual-writer change_log table and all 31 SQLite triggers
+  // installed by 20261208_000001 (T20).
+  {
+    version: "20261209_000001",
+    name: "drop_change_log",
+    createsTables: [],
+    modifiesTables: [],
+    async up(db) {
+      await dropHistoricalChangeLog(db);
+    },
+    async down(db) {
+      await createHistoricalChangeLog(db);
+    }
+  },
+  // Idempotent SQLite baseline repair for databases that previously recorded
+  // 20261001_000000 through a plain-object adapter that skipped
+  // `applySqliteBaseline`, leaving baseline columns/indexes (including
+  // `idx_oauth_user_provider_account`) missing (A1R4-1).
+  {
+    version: "20261210_000001",
+    name: "repair_sqlite_baseline_constraints",
+    createsTables: [],
+    modifiesTables: [],
+    async up(db) {
+      if (db instanceof SQLiteMigrationAdapter) {
+        applySqliteBaseline(db.rawDatabase, () => db.assertAliveSync());
+      }
+    },
+    async down() {
+      // Additive baseline repair has no destructive inverse.
+    }
   }
 ];
+
+const HISTORICAL_CHANGE_LOG_TABLES: readonly { table: string; kind: string }[] = [
+  { table: "nodetool_assets", kind: "asset" },
+  { table: "nodetool_workflows", kind: "workflow" },
+  { table: "nodetool_jobs", kind: "job" },
+  { table: "nodetool_threads", kind: "thread" },
+  { table: "nodetool_messages", kind: "message" },
+  { table: "scripts", kind: "script" },
+  { table: "storyboards", kind: "storyboard" },
+  { table: "image_documents", kind: "image_document" },
+  { table: "timeline_sequences", kind: "timeline" },
+  { table: "projects", kind: "project" }
+];
+
+const HISTORICAL_CHANGE_LOG_FILE_SYNC_COLUMNS = new Set([
+  "file_path",
+  "file_hash",
+  "file_error"
+]);
+
+const HISTORICAL_CHANGE_LOG_COLUMNS = `kind TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    event TEXT NOT NULL,
+    updated_at TEXT,
+    schema_version INTEGER,
+    owner_user_id TEXT,
+    project_id TEXT,
+    shared_with_json TEXT,
+    writer_instance TEXT,
+    ops_json TEXT`;
+
+const HISTORICAL_CHANGE_LOG_SQLITE_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS change_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    ${HISTORICAL_CHANGE_LOG_COLUMNS}
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (kind, row_id)`
+];
+
+const HISTORICAL_CHANGE_LOG_POSTGRES_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS change_log (
+    seq INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    ${HISTORICAL_CHANGE_LOG_COLUMNS}
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_change_log_row ON change_log (kind, row_id)`
+];
+
+function historicalChangeLogTriggerStatements(
+  columnsOf: (table: string) => readonly string[] | null
+): string[] {
+  const quote = (name: string): string => `"${name.replace(/"/g, '""')}"`;
+  const statements: string[] = [
+    "DROP TRIGGER IF EXISTS change_log_prune",
+    "CREATE TRIGGER change_log_prune AFTER INSERT ON change_log BEGIN DELETE FROM change_log WHERE seq <= NEW.seq - 10000; END"
+  ];
+  for (const { table, kind } of HISTORICAL_CHANGE_LOG_TABLES) {
+    const columns = columnsOf(table);
+    if (!columns || !columns.includes("id")) continue;
+    const has = (c: string) => columns.includes(c);
+    const values = (row: "NEW" | "OLD", event: string) =>
+      [
+        `'${kind}'`,
+        `${row}.id`,
+        `'${event}'`,
+        has("updated_at") ? `${row}.updated_at` : "NULL",
+        has("schema_version") ? `${row}.schema_version` : "NULL",
+        has("user_id") ? `${row}.user_id` : "NULL",
+        has("project_id") ? `${row}.project_id` : "NULL"
+      ].join(", ");
+    const insert = (row: "NEW" | "OLD", event: string) =>
+      `INSERT INTO change_log (kind, row_id, event, updated_at, schema_version, owner_user_id, project_id) VALUES (${values(row, event)});`;
+    const watched = columns.filter((c) => !HISTORICAL_CHANGE_LOG_FILE_SYNC_COLUMNS.has(c));
+    const changed = watched.map((c) => `OLD.${quote(c)} IS NOT NEW.${quote(c)}`).join(" OR ");
+    statements.push(
+      `DROP TRIGGER IF EXISTS change_log_${table}_insert`,
+      `CREATE TRIGGER change_log_${table}_insert AFTER INSERT ON ${table} BEGIN ${insert("NEW", "created")} END`,
+      `DROP TRIGGER IF EXISTS change_log_${table}_update`,
+      `CREATE TRIGGER change_log_${table}_update AFTER UPDATE ON ${table} WHEN ${changed} BEGIN ${insert("NEW", "updated")} END`,
+      `DROP TRIGGER IF EXISTS change_log_${table}_delete`,
+      `CREATE TRIGGER change_log_${table}_delete AFTER DELETE ON ${table} BEGIN ${insert("OLD", "deleted")} END`
+    );
+  }
+  return statements;
+}
+
+async function createHistoricalChangeLog(db: MigrationDBAdapter): Promise<void> {
+  if (db.dbType === "postgres") {
+    for (const statement of HISTORICAL_CHANGE_LOG_POSTGRES_DDL) await db.execute(statement);
+    await db.execute("ALTER TABLE change_log ENABLE ROW LEVEL SECURITY");
+    return;
+  }
+  for (const statement of HISTORICAL_CHANGE_LOG_SQLITE_DDL) await db.execute(statement);
+  const columns = new Map<string, string[]>();
+  for (const { table } of HISTORICAL_CHANGE_LOG_TABLES) {
+    if (await db.tableExists(table)) columns.set(table, await db.getColumns(table));
+  }
+  for (const statement of historicalChangeLogTriggerStatements((t) => columns.get(t) ?? null)) {
+    await db.execute(statement);
+  }
+}
+
+async function dropHistoricalChangeLog(db: MigrationDBAdapter): Promise<void> {
+  if (db.dbType !== "postgres") {
+    await db.execute("DROP TRIGGER IF EXISTS change_log_prune");
+    for (const { table } of HISTORICAL_CHANGE_LOG_TABLES) {
+      for (const op of ["insert", "update", "delete"]) {
+        await db.execute(`DROP TRIGGER IF EXISTS change_log_${table}_${op}`);
+      }
+    }
+  }
+  await db.execute("DROP TABLE IF EXISTS change_log");
+}
 
 /**
  * SQLite cannot drop a column constraint, so rebuild the table from its own

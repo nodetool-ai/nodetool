@@ -349,8 +349,8 @@ Item {
                                      selectedIds: clipItem.gestures ? clipItem.gestures.selection : [],
                                      playheadMs: clock ? clock.time : 0,
                                      editable: !clipItem.interactionLocked }
-                clipItem.clipMenuRequested(context, this, mouse.x, mouse.y)
-            } else clipItem.press("body", mouse, this)
+                clipItem.clipMenuRequested(context, bodyArea, mouse.x, mouse.y)
+            } else clipItem.press("body", mouse, bodyArea)
         }
     }
     // The edit point E and the keyboard trims act on.
@@ -382,9 +382,9 @@ Item {
         onCanceled: clipItem.finishPointer()
         onExited: if (clipItem.gestures) clipItem.gestures.clearToolHover(clipItem.clipId)
         onPressed: function(mouse: MouseEvent): void {
-            if (clipItem.captureLazyFade(this, mouse)) { return }
-            if (mouse.button === Qt.RightButton) clipItem.editPointMenuRequested(clipItem.clipId, "start", this, mouse.x, mouse.y)
-            else clipItem.press("start", mouse, this)
+            if (clipItem.captureLazyFade(startArea, mouse)) { return }
+            if (mouse.button === Qt.RightButton) clipItem.editPointMenuRequested(clipItem.clipId, "start", startArea, mouse.x, mouse.y)
+            else clipItem.press("start", mouse, startArea)
         }
     }
     MouseArea {
@@ -404,9 +404,9 @@ Item {
         onCanceled: clipItem.finishPointer()
         onExited: if (clipItem.gestures) clipItem.gestures.clearToolHover(clipItem.clipId)
         onPressed: function(mouse: MouseEvent): void {
-            if (clipItem.captureLazyFade(this, mouse)) { return }
-            if (mouse.button === Qt.RightButton) clipItem.editPointMenuRequested(clipItem.clipId, "end", this, mouse.x, mouse.y)
-            else clipItem.press("end", mouse, this)
+            if (clipItem.captureLazyFade(endArea, mouse)) { return }
+            if (mouse.button === Qt.RightButton) clipItem.editPointMenuRequested(clipItem.clipId, "end", endArea, mouse.x, mouse.y)
+            else clipItem.press("end", mouse, endArea)
         }
     }
     MouseArea {

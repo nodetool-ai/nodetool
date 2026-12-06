@@ -1,5 +1,6 @@
 #include "LocalActivityStore.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -20,7 +21,7 @@ QString localScope(const QJsonObject& document) {
     const auto timeline = document.value("id").toString();
     QString identity = QStringLiteral("file");
     if (const auto target = nt::server::serverSaveTarget()) {
-        const nt::server::ServerClient client(target->server, target->token);
+        const nt::server::SessionRpcClient client(target->server, target->token);
         identity = client.serverKey() + u'/' + client.userKey() + u'/' + target->expectedInstance;
     }
     const auto scope = identity + u'/' + (project.isEmpty() ? QStringLiteral("timeline/") + timeline : QStringLiteral("project/") + project);

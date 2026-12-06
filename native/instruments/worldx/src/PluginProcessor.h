@@ -54,9 +54,33 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
+    void handleMidiMessage(const juce::MidiMessage& msg) noexcept;
+
     juce::AudioProcessorValueTreeState apvts;
     WorldEngine engine;
     std::atomic<int> currentPresetIndex{0};
+
+    // Cached atomic parameter pointers (20 params) for zero-overhead lock-free audio reads
+    std::atomic<float>* pInstrument = nullptr;
+    std::atomic<float>* pScale = nullptr;
+    std::atomic<float>* pRootNote = nullptr;
+    std::atomic<float>* pSpaceType = nullptr;
+    std::atomic<float>* pExpression = nullptr;
+    std::atomic<float>* pExciter = nullptr;
+    std::atomic<float>* pBodyRes = nullptr;
+    std::atomic<float>* pJawari = nullptr;
+    std::atomic<float>* pVibratoDepth = nullptr;
+    std::atomic<float>* pVibratoRate = nullptr;
+    std::atomic<float>* pGlideSec = nullptr;
+    std::atomic<float>* pLegatoMode = nullptr;
+    std::atomic<float>* pSympathetic = nullptr;
+    std::atomic<float>* pDroneLevel = nullptr;
+    std::atomic<float>* pReverbMix = nullptr;
+    std::atomic<float>* pReverbDecay = nullptr;
+    std::atomic<float>* pEchoMix = nullptr;
+    std::atomic<float>* pEchoTime = nullptr;
+    std::atomic<float>* pEchoFeedback = nullptr;
+    std::atomic<float>* pMasterGainDb = nullptr;
 
     juce::MidiKeyboardState keyboardState;
     mutable juce::SpinLock snapshotLock;

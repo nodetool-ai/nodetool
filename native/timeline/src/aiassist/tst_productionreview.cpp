@@ -47,13 +47,13 @@ private slots:
         std::atomic<int> reads{0};
         review.setReadCall([&reads](const QString& procedure, const QJsonObject& input) {
             ++reads;
-            if (procedure != "scripts.get" || input.value("id") != "script") { return nt::server::QueryResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}}; }
+            if (procedure != "scripts.get" || input.value("id") != "script") { return nt::server::RpcResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}}; }
             const QJsonObject take{{"id", "take"}, {"assetId", "speech"}, {"durationMs", 6500}};
             const QJsonObject line{{"id", "line"}, {"currentTakeId", "take"}, {"pauseAfterMs", 500}, {"takes", QJsonArray{take}}};
             const QJsonObject section{{"lines", QJsonArray{line}}};
             const QJsonObject document{{"sections", QJsonArray{section}}};
             const QJsonObject script{{"id", "script"}, {"updatedAt", "s1"}, {"document", document}};
-            return nt::server::QueryResult{script, {}};
+            return nt::server::RpcResult{script, {}};
         });
         const QJsonObject selected{{"id", "model"}, {"provider", "provider"}};
         const auto source = board(true);
@@ -111,10 +111,10 @@ private slots:
         QTemporaryDir folder; QFile file(folder.filePath("media.bin")); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("fixture"); file.close();
         TimelineModel model; model.setTimeline(timeline()); ProductionReview review(m_testCache.root()); review.setTimeline(&model);
         review.setReadCall([](const QString& procedure, const QJsonObject& input) {
-            if (procedure == "assets.get") { return nt::server::QueryResult{QJsonObject{{"id", input.value("id")}}, {}}; }
-            return nt::server::QueryResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}};
+            if (procedure == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}}, {}}; }
+            return nt::server::RpcResult{{}, {"Unexpected read", "BAD_REQUEST", {}, 400}};
         });
-        review.setMediaResolver([path = file.fileName()](nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
+        review.setMediaResolver([path = file.fileName()](nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
             nt::Clip result; result.node = nt::doc::clipNode(raw); result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             if (result.mediaType == nt::MediaType::Audio) { result.audioPath = path.toStdString(); } else { result.mediaPath = path.toStdString(); } return result;
         });

@@ -36,7 +36,7 @@ import {
   NodeRegistry
 } from "@nodetool-ai/node-sdk";
 import { AUDIO_RUN_KEY, resolveAudioRun, supportsPlatform } from "@nodetool-ai/protocol";
-import { createContext, createHostServiceDispatcher } from "./host/context.mjs";
+import { createContext } from "./host/context.mjs";
 import { outputValue } from "./host/output.mjs";
 import { fromJson, fromReply, fromWire, toJson, toWire, wireReply } from "./values.mjs";
 // `{ nodeType: [{ spec, name, reason, note }] }`: the unavailable exports of
@@ -73,7 +73,6 @@ const NEVER_ABORTED = {
 // the TypeScript runner builds one per job. begin() replaces it.
 const newContext = (jobId, workflowId) => createContext(jobId, workflowId);
 let context = newContext("job", "wf");
-const callHostService = createHostServiceDispatcher();
 
 const contexts = new Map();
 const instances = new Map();
@@ -437,10 +436,5 @@ globalThis.__nodetool = {
         return outputs.collected();
       })()
     );
-  },
-
-  /** Out-of-band host service call for GraphRunner::call / callAsync. */
-  callService(service, requestJson) {
-    return callHostService(service, requestJson);
   }
 };

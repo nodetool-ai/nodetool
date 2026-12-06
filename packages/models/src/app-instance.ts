@@ -26,7 +26,7 @@ import {
 } from "@nodetool-ai/protocol/api-schemas/app-runs.js";
 import type { NewApplicationInvocation } from "./schema/application-budgets.js";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase } from "./db.js";
+import { getDatabase } from "./db-runtime.js";
 import {
   redactCredentialText,
   redactErrorText,

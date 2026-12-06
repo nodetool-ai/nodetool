@@ -2,6 +2,7 @@
 
 #include "PluckedBodyResonator.h"
 #include "PluckedString.h"
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -105,7 +106,9 @@ public:
 
     void prepare(double sampleRate)
     {
-        fs_ = std::max(8000.0, sampleRate);
+        fs_          = std::max(8000.0, sampleRate);
+        sympAlpha_   = 1.0 - std::exp(-kTwoPi * std::min(2800.0, 0.40 * fs_) / fs_);
+        declickPole_ = physix_rt::expDecayPole(0.004, fs_);
         for (size_t i = 0; i < kMaxVoices; ++i)
             voices_[i].string.prepare(fs_, 0x2468ACE1u ^ static_cast<uint32_t>(i * 2654435761u));
         body_.prepare(fs_);
@@ -121,12 +124,17 @@ public:
             v.age            = 0;
             v.silentSamples  = 0;
             v.prevBridgeVel  = 0.0;
+            v.prevBridgeLp   = 0.0;
+            v.declickOffset  = 0.0;
             v.pan            = 0.5;
+            v.panL           = 0.70710678;
+            v.panR           = 0.70710678;
             v.string.reset();
         }
         body_.reset();
         sustainPedal_      = false;
         sympBusLp_         = 0.0;
+        lastVoiceIdx_      = 0;
         scopeIdx_          = 0;
         histIdx_           = 0;
         scopeRing_.fill(0.0f);
@@ -146,6 +154,19 @@ public:
         for (auto& v : voices_)
             if (v.active)
                 v.string.setSustain(down);
+    }
+
+    void allNotesOff() noexcept
+    {
+        sustainPedal_ = false;
+        for (auto& v : voices_)
+        {
+            if (v.active)
+            {
+                v.string.setSustain(false);
+                v.string.noteOff();
+            }
+        }
     }
 
     void noteOn(int midiNote, double velocity01) noexcept
@@ -192,11 +213,15 @@ public:
         }
 
         auto& v = voices_[static_cast<size_t>(idx)];
+        // Anti-click fade on voice steal / re-pluck: capture previous output into 4 ms decay tail
+        if (v.active)
+            v.declickOffset += v.prevBridgeVel;
         v.active        = true;
         v.midiNote      = midiNote;
         v.age           = 0;
         v.silentSamples = 0;
         v.prevBridgeVel = 0.0;
+        v.prevBridgeLp  = 0.0;
 
         // Gentle stereo spread across string register (bass slightly left, treble slightly right)
         const double reg = std::clamp((static_cast<double>(midiNote) - 36.0) / 48.0, 0.0, 1.0);
@@ -205,6 +230,9 @@ public:
                                 : (params_.instrument == PluckedInstrument::SlapBass)    ? 0.16
                                 : 0.34;
         v.pan = 0.5 + (reg - 0.5) * stereoSpan;
+        const double panAngle = std::clamp(v.pan, 0.08, 0.92) * 0.5 * kPi;
+        v.panL = std::cos(panAngle);
+        v.panR = std::sin(panAngle);
 
         v.string.noteOn(midiNote, velocity01, params_);
         v.string.setSustain(sustainPedal_);
@@ -221,14 +249,24 @@ public:
     void renderSample(float& outL, float& outR) noexcept
     {
         // Sum previous bridge velocities for passive cross-string sympathetic coupling
+        // Maintain matched per-voice LP state so (sympBusLp_ - v.prevBridgeLp) has exact zero self-feedback!
         double totalPrevBridge = 0.0;
-        for (const auto& v : voices_)
+        for (auto& v : voices_)
+        {
             if (v.active)
+            {
                 totalPrevBridge += v.prevBridgeVel;
+                v.prevBridgeLp = physix_rt::flushDenormal(
+                    v.prevBridgeLp + sympAlpha_ * (v.prevBridgeVel - v.prevBridgeLp));
+            }
+            else
+            {
+                v.prevBridgeLp = 0.0;
+            }
+        }
 
-        // Gentle bridge wood lowpass on sympathetic coupling bus (~2.8 kHz)
-        const double sympAlpha = 1.0 - std::exp(-kTwoPi * std::min(2800.0, 0.40 * fs_) / fs_);
-        sympBusLp_ += sympAlpha * (totalPrevBridge - sympBusLp_);
+        // Gentle bridge wood lowpass on sympathetic coupling bus (~2.8 kHz, hoisted alpha)
+        sympBusLp_ = physix_rt::flushDenormal(sympBusLp_ + sympAlpha_ * (totalPrevBridge - sympBusLp_));
         const double sympScale = 0.0028 * std::clamp(params_.sympatheticMix, 0.0, 1.0);
 
         double stageL = 0.0;
@@ -240,20 +278,28 @@ public:
                 continue;
             ++v.age;
 
-            // Cross-coupling only (exclude own previous contribution to prevent self-feedback)
-            const double sympIn = (sympBusLp_ - v.prevBridgeVel) * sympScale;
-            const double s = v.string.step(params_, sympIn);
+            // Exact low-passed cross-coupling (excludes own low-passed contribution cleanly!)
+            const double sympIn = (sympBusLp_ - v.prevBridgeLp) * sympScale;
+            double s = v.string.step(params_, sympIn);
             if (!std::isfinite(s))
             {
                 v.string.reset();
                 v.active = false;
                 continue;
             }
+            if (std::abs(v.declickOffset) > 1.0e-7)
+            {
+                s += v.declickOffset;
+                v.declickOffset *= declickPole_;
+            }
+            else
+            {
+                v.declickOffset = 0.0;
+            }
             v.prevBridgeVel = s;
 
-            const double panAngle = std::clamp(v.pan, 0.08, 0.92) * 0.5 * kPi;
-            stageL += s * std::cos(panAngle);
-            stageR += s * std::sin(panAngle);
+            stageL += s * v.panL;
+            stageR += s * v.panR;
 
             if (!v.string.isHeld() && !sustainPedal_ && v.string.getEnergy() < 1.0e-9)
             {
@@ -350,11 +396,17 @@ private:
         uint64_t      age           = 0;
         uint64_t      silentSamples = 0;
         double        prevBridgeVel = 0.0;
+        double        prevBridgeLp  = 0.0;
+        double        declickOffset = 0.0;
         double        pan           = 0.5;
+        double        panL          = 0.70710678;
+        double        panR          = 0.70710678;
         PluckedString string;
     };
 
     double        fs_           = 48000.0;
+    double        sympAlpha_    = 0.30;
+    double        declickPole_  = 0.9948;
     PluckedParams params_{};
     bool          sustainPedal_ = false;
     double        sympBusLp_    = 0.0;

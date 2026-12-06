@@ -9,9 +9,8 @@
 #include "music/MusicEdits.h"
 #include "music/MusicPlan.h"
 #include "music/MusicRange.h"
-#include "server/AssetCache.h"
-#include "server/ServerClient.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -59,8 +58,18 @@ QString settingsKey(const QString& task, const QString& provider, const QString&
     return QStringLiteral("music/expectedRunRatio/") + task + QLatin1Char('/') + provider + QLatin1Char('/') + name;
 }
 
+QString safePathPart(const QString& s) {
+    QString out;
+    out.reserve(s.size());
+    for (const QChar c : s) {
+        out += (c.isLetterOrNumber() && c.unicode() < 128) || c == u'.' || c == u'_' || c == u'-' ? c : u'_';
+    }
+    if (out.isEmpty() || out == u"." || out == u"..") out = QStringLiteral("_");
+    return out.left(64);
+}
+
 QString recordPrefix(const nt::server::SaveTarget& target) {
-    return nt::server::safePathPart(target.timelineId) + QStringLiteral(".music-job-");
+    return safePathPart(target.timelineId) + QStringLiteral(".music-job-");
 }
 
 }  // namespace
@@ -578,7 +587,7 @@ void MusicJobs::updatePolling() {
 
 QString MusicJobs::recordPath(const QString& jobId) const {
     if (!m_target) return {};
-    return QDir(m_target->backupDir).filePath(recordPrefix(*m_target) + nt::server::safePathPart(jobId) + QStringLiteral(".json"));
+    return QDir(m_target->backupDir).filePath(recordPrefix(*m_target) + safePathPart(jobId) + QStringLiteral(".json"));
 }
 
 bool MusicJobs::save(const Job& job) {
@@ -1156,7 +1165,7 @@ void MusicJobs::place(Job& job, bool reinsert) {
     const auto jobId = job.id;
     const auto requestId = job.requestId;
     auto worker = std::unique_ptr<QThread>(QThread::create([self, target, protection, generation, assets, jobId, requestId, reinsert] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         client.setExpectedInstance(target.expectedInstance);
         QList<nt::Clip> media;
         QString error;

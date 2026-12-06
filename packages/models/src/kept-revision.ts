@@ -5,7 +5,7 @@
  * compare-and-set leaves no version behind, and a crash cannot leave one
  * without the other.
  */
-import { forUpdate, getDbType, getPortableDb, type DbTransaction } from "./db.js";
+import { forUpdate, getDbType, getPortableDb, type DbTransaction } from "./db-runtime.js";
 
 /** The version a save writes of the revision it replaces. */
 export interface KeepRevision {

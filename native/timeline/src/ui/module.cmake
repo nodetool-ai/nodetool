@@ -13,6 +13,8 @@ nt_sources(app
     src/ui/UiBench.cpp
 )
 nt_qml_files(qml/Tracks/TracksRegion.qml)
+nt_qml_files(qml/Tracks/TimelineAddButton.qml)
+nt_qml_files(qml/Tracks/TimelineOptionsButton.qml)
 nt_qml_files(qml/Tracks/TimeRuler.qml)
 nt_qml_files(qml/Tracks/TrackHeader.qml)
 nt_qml_files(qml/Tracks/TrackIconButton.qml)
@@ -88,7 +90,7 @@ function(nt_ui_tests)
         src/ui/TimelineViewState.cpp src/ui/TimelineViewState.h)
     set_target_properties(tst_thumbnailcache PROPERTIES MACOSX_BUNDLE FALSE)
     target_compile_options(tst_thumbnailcache PRIVATE ${NT_WARNINGS})
-    target_link_libraries(tst_thumbnailcache PRIVATE timeline_core Qt6::Gui Qt6::GuiPrivate
+    target_link_libraries(tst_thumbnailcache PRIVATE timeline_core nodetool_media_store Qt6::Gui Qt6::GuiPrivate
         Qt6::Qml Qt6::Quick Qt6::Test PkgConfig::FFMPEG)
     add_test(NAME tst_thumbnailcache COMMAND tst_thumbnailcache)
     set_tests_properties(tst_thumbnailcache PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

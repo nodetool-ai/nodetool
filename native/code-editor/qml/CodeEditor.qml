@@ -12,6 +12,9 @@ Rectangle {
     property bool readOnly: false
     property int errorLine: -1
     property string accessibleName: qsTr("Code editor")
+    // When true, Undo/Redo commit the draft and emit undoRequested/redoRequested
+    // instead of using the TextEdit's own stack, so a host can own one history.
+    property bool externalHistory: false
 
     property string _syncedValue: ""
     property real _measuredTextWidth: 0
@@ -32,6 +35,8 @@ Rectangle {
     signal valuePreviewed(string value)
     signal valueCommitted(string value)
     signal editCanceled()
+    signal undoRequested()
+    signal redoRequested()
 
     implicitWidth: Ui.Metrics.panelWidth
     implicitHeight: Ui.Metrics.touch * 6
@@ -263,6 +268,17 @@ Rectangle {
 
             Keys.onPressed: event => {
                 if (event.accepted) {
+                    return
+                }
+                if (root.externalHistory && (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo))) {
+                    const redo = event.matches(StandardKey.Redo)
+                    root.commit()
+                    if (redo) {
+                        root.redoRequested()
+                    } else {
+                        root.undoRequested()
+                    }
+                    event.accepted = true
                     return
                 }
                 const command = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0

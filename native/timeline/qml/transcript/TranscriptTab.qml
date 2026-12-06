@@ -114,6 +114,8 @@ Item {
                 density: Ui.EditorButton.Compact
                 accessibleName: "Find words"
                 placeholderText: "Find words"
+                leadingIcon: "search"
+                clearable: true
                 selectByMouse: true
                 onTextChanged: tab.session.query = text
                 Keys.onReturnPressed: event => { tab.session.stepMatch(event.modifiers & Qt.ShiftModifier ? -1 : 1); event.accepted = true }
@@ -121,12 +123,13 @@ Item {
             }
             Ui.Text {
                 objectName: "transcriptMatchCount"
+                Layout.leftMargin: Ui.Metrics.xs
                 visible: tab.session.query.trim() !== ""
                 text: tab.session.matchCount === 0 ? "No matches"
                       : tab.session.currentMatch >= 0 ? (tab.session.currentMatch + 1) + " of " + tab.session.matchCount
                       : tab.session.matchCount === 1 ? "1 match" : tab.session.matchCount + " matches"
                 role: Ui.Typography.SansCaption
-                tone: Ui.Text.Secondary
+                tone: tab.session.matchCount === 0 ? Ui.Text.Warning : Ui.Text.Secondary
             }
             Ui.ToolbarIconButton {
                 objectName: "transcriptPreviousMatch"
@@ -155,7 +158,7 @@ Item {
             activeFocusOnTab: true
             keyNavigationEnabled: false
             boundsBehavior: Flickable.StopAtBounds
-            spacing: Ui.Metrics.lg
+            spacing: Ui.Metrics.xs
             cacheBuffer: Ui.Metrics.touch * 8
             ScrollBar.vertical: Ui.ScrollBar {}
             Accessible.role: Accessible.List
@@ -163,7 +166,10 @@ Item {
             Keys.onPressed: event => tab.handleKey(event)
             onMovementStarted: followPause.restart()
             onContentHeightChanged: Qt.callLater(tab.replaceMark)
-            delegate: Column {
+            // A card per speaker paragraph: speaker and timecode, then the words. The card under the
+            // pointer shows an outline, and the card that holds the playhead word carries an accent edge.
+            // Plain anchors and x/y keep the delegate cheap (PERFORMANCE.md rule 6).
+            delegate: Rectangle {
                 id: paragraph
                 required property int index
                 required property int firstWord
@@ -172,22 +178,59 @@ Item {
                 required property real startMs
                 required property string text
                 readonly property alias words: wordsItem
+                readonly property bool current: tab.currentWord >= firstWord && tab.currentWord < firstWord + wordCount
                 objectName: "transcriptParagraph_" + index
                 width: ListView.view.width - Ui.Metrics.lg
-                spacing: Ui.Metrics.micro
+                height: heading.height + Ui.Metrics.micro + wordsItem.height + 2 * Ui.Metrics.sm
+                radius: Ui.Metrics.radiusControl
+                // Matches use the hover fill, so the hovered card shows an outline instead of a fill.
+                color: "transparent"
+                border.width: cardHover.hovered ? Ui.Metrics.border : 0
+                border.color: Ui.Theme.borderSubtle
                 Component.onCompleted: Qt.callLater(tab.replaceMark)
                 Accessible.role: Accessible.StaticText
                 Accessible.name: (speaker ? speaker + ": " : "") + text
-                Ui.Text {
-                    width: parent.width
-                    text: (paragraph.speaker ? paragraph.speaker + "  " : "") + TimelineFormat.playheadTimecode(paragraph.startMs, tab.fps)
-                    role: Ui.Typography.MonoCaption
-                    tone: Ui.Text.Secondary
-                    elide: Text.ElideRight
+                HoverHandler { id: cardHover }
+                Rectangle {
+                    x: 0
+                    y: Ui.Metrics.sm
+                    width: Ui.Metrics.micro
+                    height: parent.height - 2 * Ui.Metrics.sm
+                    radius: Ui.Metrics.micro
+                    color: Ui.Theme.accentPrimary
+                    visible: paragraph.current
+                }
+                Item {
+                    id: heading
+                    x: Ui.Metrics.md
+                    y: Ui.Metrics.sm
+                    width: parent.width - 2 * Ui.Metrics.md
+                    height: Math.max(speakerName.implicitHeight, startTime.implicitHeight)
+                    Ui.Text {
+                        id: speakerName
+                        anchors.left: parent.left
+                        anchors.right: startTime.left
+                        anchors.rightMargin: Ui.Metrics.md
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: paragraph.speaker
+                        role: Ui.Typography.SansLabel
+                        tone: Ui.Text.Secondary
+                        elide: Text.ElideRight
+                    }
+                    Ui.Text {
+                        id: startTime
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: TimelineFormat.playheadTimecode(paragraph.startMs, tab.fps)
+                        role: Ui.Typography.MonoCaption
+                        tone: paragraph.current ? Ui.Text.Primary : Ui.Text.Secondary
+                    }
                 }
                 TranscriptWords {
                     id: wordsItem
-                    width: parent.width
+                    x: Ui.Metrics.md
+                    y: heading.y + heading.height + Ui.Metrics.micro
+                    width: parent.width - 2 * Ui.Metrics.md
                     height: implicitHeight
                     session: tab.session
                     firstWord: paragraph.firstWord
@@ -218,13 +261,13 @@ Item {
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: Ui.Metrics.md
+            spacing: Ui.Metrics.xs
             Ui.Text {
                 objectName: "transcriptSelection"
                 Layout.fillWidth: true
                 text: tab.session.selectionFirst >= 0 ? tab.session.selectionText : "Click or Shift+click words"
                 role: Ui.Typography.SansCaption
-                tone: Ui.Text.Secondary
+                tone: tab.session.selectionFirst >= 0 ? Ui.Text.Primary : Ui.Text.Secondary
                 elide: Text.ElideRight
             }
             Ui.EditorButton {
@@ -289,6 +332,13 @@ Item {
                        : "Add an audio or video clip to the timeline and transcribe it here, or voice a line in Script."
             actionText: tab.session.transcribeClipId !== "" ? (request.busy ? "Transcribing…" : "Transcribe clip") : ""
             onActionTriggered: if (!request.busy) tab.transcribe()
+        }
+        Ui.BusyIndicator {
+            objectName: "transcriptBusy"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: request.busy
+            running: request.busy
+            accessibleName: "Transcribing"
         }
         Ui.Text {
             objectName: "transcriptRequestError"

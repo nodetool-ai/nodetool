@@ -24,14 +24,19 @@ P.InspectorSection {
         active: !!root.host && !!root.timelineModel && !!root.gestures
         sourceComponent: Column {
             width: parent.width
-            spacing: Ui.Metrics.md
+            // Each tool is its own group, so groups sit further apart than the rows inside them.
+            spacing: Ui.Metrics.xl
             WorkflowClip { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
             RegenerateClip { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
             LineDelivery { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
             ClipOperations { width: parent.width; timeline: root.timelineModel; gestures: root.gestures; controller: root.host.generationController; active: root.visible && root.open }
             Ui.EditorButton {
                 objectName: "inspectorReviewTakes"
+                width: parent.width
+                variant: Ui.EditorButton.Outlined
+                iconName: "playlistPlay"
                 text: "Review takes"
+                description: "Open the AI panel to preview, rename and apply takes."
                 onClicked: root.host.openReview()
             }
         }

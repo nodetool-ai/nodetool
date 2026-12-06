@@ -1,6 +1,6 @@
 // Mirrors web/src/components/timeline/Tracks/TracksRegion.tsx:
 //
-//   toolbar                                   (36 px: ToolToggle, help, zoom)
+//   toolbar                                   (40 px: ToolToggle, Add, Options, zoom)
 //   TRACKS header | TimeRuler                 (28 px)
 //   TrackHeader   | TrackLane  ...            (the rows, virtualized)
 //   TimelineScrollbar                         (14 px)
@@ -314,8 +314,6 @@ Rectangle {
                 timeline: region.timeline
                 viewState: view
                 compact: toolbar.narrow
-                followPlayhead: region.followPlayhead
-                onFollowPlayheadChanged: region.followPlayhead = followPlayhead
             }
             SlotItems {
                 id: toolbarVariant
@@ -331,30 +329,22 @@ Rectangle {
             anchors.rightMargin: Ui.Metrics.lg
             anchors.verticalCenter: parent.verticalCenter
             spacing: Ui.Metrics.micro
-            Ui.ToolbarIconButton {
-                objectName: "show-automation"
+            TimelineAddButton {
                 anchors.verticalCenter: parent.verticalCenter
-                iconName: "automationCurve"
-                accessibleName: "Show Automation"
-                active: AutomationUIState.showAutomation
-                onClicked: AutomationUIState.showAutomation = !AutomationUIState.showAutomation
-            }
-            ToolButton {
-                objectName: "addTextButton"
-                anchors.verticalCenter: parent.verticalCenter
-                label: "Add text"
                 iconOnly: toolbar.narrow
-                description: "Put words over the picture at the playhead"
-                iconName: "title"
-                onClicked: clipGestures.runAction("addTextAtPlayhead")
+                gestures: clipGestures
             }
-            ToolButton {
-                objectName: "helpButton"
+            TimelineOptionsButton {
                 anchors.verticalCenter: parent.verticalCenter
-                label: "Keyboard shortcuts"
-                iconOnly: true
-                iconName: "helpOutline"
-                onClicked: region.shortcutsRequested()
+                iconOnly: toolbar.narrow
+                gestures: clipGestures
+                followPlayhead: region.followPlayhead
+                onFollowPlayheadToggled: region.followPlayhead = !region.followPlayhead
+                onShortcutsRequested: region.shortcutsRequested()
+            }
+            ToolbarDivider {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !region.toolbarReplaced
             }
             TimelineZoomControls {
                 anchors.verticalCenter: parent.verticalCenter
@@ -365,6 +355,15 @@ Rectangle {
                 gestures: clipGestures
             }
         }
+    }
+    SlotItems {
+        id: toolbarHost
+        visible: false
+        width: 0
+        height: 0
+        slot: "toolbarHost"
+        slotProperties: ({ timeline: region.timeline, gestures: clipGestures,
+                           viewState: view, compact: toolbar.narrow })
     }
 
     // ── Sub-header: TRACKS label + ruler ──

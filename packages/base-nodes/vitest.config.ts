@@ -3,99 +3,142 @@ import { resolve } from "path";
 
 export default defineConfig({
   resolve: {
-    alias: {
-      "@nodetool-ai/execution/app-debug": resolve(
-        __dirname,
-        "../execution/src/app-debug/index.ts"
-      ),
-      "@nodetool-ai/execution/debug": resolve(
-        __dirname,
-        "../execution/src/debug/index.ts"
-      ),
-      "@nodetool-ai/execution/timeline-debug": resolve(
-        __dirname,
-        "../execution/src/timeline-debug/index.ts"
-      ),
-      "@nodetool-ai/execution/sketch-debug": resolve(
-        __dirname,
-        "../execution/src/sketch-debug/index.ts"
-      ),
-      "@nodetool-ai/execution/js-script-debug": resolve(
-        __dirname,
-        "../execution/src/js-script-debug/index.ts"
-      ),
-      "@nodetool-ai/execution/service": resolve(
-        __dirname,
-        "../execution/src/service/index.ts"
-      ),
-      "@nodetool-ai/execution/missing-packs": resolve(
-        __dirname,
-        "../execution/src/missing-packs.ts"
-      ),
-      "@nodetool-ai/execution": resolve(__dirname, "../execution/src/index.ts"),
-      "@nodetool-ai/kernel": resolve(__dirname, "../kernel/src/index.ts"),
-      "@nodetool-ai/protocol": resolve(__dirname, "../protocol/src"),
-      "@nodetool-ai/node-sdk/cost-estimate": resolve(
-        __dirname,
-        "../node-sdk/src/cost-estimate.ts"
-      ),
-      "@nodetool-ai/node-sdk/pricing-params": resolve(
-        __dirname,
-        "../node-sdk/src/pricing-params.ts"
-      ),
-      "@nodetool-ai/node-sdk/code-body": resolve(
-        __dirname,
-        "../node-sdk/src/code-body.ts"
-      ),
-      "@nodetool-ai/node-sdk": resolve(__dirname, "../node-sdk/src/index.ts"),
-      // Subpaths before the root alias (Vite alias is prefix-based).
-      "@nodetool-ai/agents/js-sandbox": resolve(
-        __dirname,
-        "../agents/src/js-sandbox.ts"
-      ),
-      "@nodetool-ai/agents": resolve(__dirname, "../agents/src/index.ts"),
-      "@nodetool-ai/runtime/safe-url": resolve(
-        __dirname,
-        "../runtime/src/providers/safe-url.ts"
-      ),
-      "@nodetool-ai/runtime/tracing": resolve(
-        __dirname,
-        "../runtime/src/tracing-helpers.ts"
-      ),
-      "@nodetool-ai/runtime/context": resolve(
-        __dirname,
-        "../runtime/src/context.ts"
-      ),
-      "@nodetool-ai/runtime/entities": resolve(
-        __dirname,
-        "../runtime/src/entities.ts"
-      ),
-      "@nodetool-ai/runtime/media-ref-bytes": resolve(
-        __dirname,
-        "../runtime/src/media-ref-bytes.ts"
-      ),
-      "@nodetool-ai/runtime/prompt-asset-refs": resolve(
-        __dirname,
-        "../runtime/src/prompt-asset-refs.ts"
-      ),
-      "@nodetool-ai/runtime/provider-transport": resolve(
-        __dirname,
-        "../runtime/src/providers/provider-transport.ts"
-      ),
-      "@nodetool-ai/runtime/together-operations": resolve(
-        __dirname,
-        "../runtime/src/providers/together-operations.ts"
-      ),
-      "@nodetool-ai/runtime/media/testing": resolve(
-        __dirname,
-        "../runtime/src/media/testing.ts"
-      ),
-      "@nodetool-ai/runtime/media": resolve(__dirname, "../runtime/src/media/index.ts"),
-      "@nodetool-ai/runtime": resolve(__dirname, "../runtime/src/index.ts"),
+    alias: [
+      {
+        find: "@nodetool-ai/execution/app-debug",
+        replacement: resolve(__dirname, "../execution/src/app-debug/index.ts")
+      },
+      {
+        find: "@nodetool-ai/execution/debug",
+        replacement: resolve(__dirname, "../execution/src/debug/index.ts")
+      },
+      {
+        find: "@nodetool-ai/execution/timeline-debug",
+        replacement: resolve(__dirname, "../execution/src/timeline-debug/index.ts")
+      },
+      {
+        find: "@nodetool-ai/execution/sketch-debug",
+        replacement: resolve(__dirname, "../execution/src/sketch-debug/index.ts")
+      },
+      {
+        find: "@nodetool-ai/execution/js-script-debug",
+        replacement: resolve(__dirname, "../execution/src/js-script-debug/index.ts")
+      },
+      {
+        find: "@nodetool-ai/execution/service",
+        replacement: resolve(__dirname, "../execution/src/service/index.ts")
+      },
+      {
+        find: "@nodetool-ai/execution/missing-packs",
+        replacement: resolve(__dirname, "../execution/src/missing-packs.ts")
+      },
+      {
+        find: /^@nodetool-ai\/execution$/,
+        replacement: resolve(__dirname, "../execution/src/index.ts")
+      },
+      {
+        find: /^@nodetool-ai\/kernel$/,
+        replacement: resolve(__dirname, "../kernel/src/index.ts")
+      },
+      {
+        find: "@nodetool-ai/protocol",
+        replacement: resolve(__dirname, "../protocol/src")
+      },
+      {
+        find: "@nodetool-ai/node-sdk/cost-estimate",
+        replacement: resolve(__dirname, "../node-sdk/src/cost-estimate.ts")
+      },
+      {
+        find: "@nodetool-ai/node-sdk/pricing-params",
+        replacement: resolve(__dirname, "../node-sdk/src/pricing-params.ts")
+      },
+      {
+        find: "@nodetool-ai/node-sdk/code-body",
+        replacement: resolve(__dirname, "../node-sdk/src/code-body.ts")
+      },
+      {
+        find: "@nodetool-ai/node-sdk/code-analysis",
+        replacement: resolve(__dirname, "../node-sdk/src/code-analysis.ts")
+      },
+      {
+        find: /^@nodetool-ai\/node-sdk$/,
+        replacement: resolve(__dirname, "../node-sdk/src/index.ts")
+      },
+      {
+        find: "@nodetool-ai/agents/js-sandbox",
+        replacement: resolve(__dirname, "../agents/src/js-sandbox.ts")
+      },
+      {
+        find: /^@nodetool-ai\/agents$/,
+        replacement: resolve(__dirname, "../agents/src/index.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/chat",
+        replacement: resolve(__dirname, "../runtime/src/chat.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/providers",
+        replacement: resolve(__dirname, "../runtime/src/providers.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/workspace",
+        replacement: resolve(__dirname, "../runtime/src/workspace.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/media-ref",
+        replacement: resolve(__dirname, "../runtime/src/media-ref.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/safe-url",
+        replacement: resolve(__dirname, "../runtime/src/providers/safe-url.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/tracing",
+        replacement: resolve(__dirname, "../runtime/src/tracing-helpers.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/context",
+        replacement: resolve(__dirname, "../runtime/src/context.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/entities",
+        replacement: resolve(__dirname, "../runtime/src/entities.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/media-ref-bytes",
+        replacement: resolve(__dirname, "../runtime/src/media-ref-bytes.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/prompt-asset-refs",
+        replacement: resolve(__dirname, "../runtime/src/prompt-asset-refs.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/provider-transport",
+        replacement: resolve(__dirname, "../runtime/src/providers/provider-transport.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/together-operations",
+        replacement: resolve(__dirname, "../runtime/src/providers/together-operations.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/media/testing",
+        replacement: resolve(__dirname, "../runtime/src/media/testing.ts")
+      },
+      {
+        find: "@nodetool-ai/runtime/media",
+        replacement: resolve(__dirname, "../runtime/src/media/index.ts")
+      },
+      {
+        find: /^@nodetool-ai\/runtime$/,
+        replacement: resolve(__dirname, "../runtime/src/index.ts")
+      },
       // Tests import this package by name. Resolve it to src/ so coverage
       // lands on the source, not dist/.
-      "@nodetool-ai/base-nodes": resolve(__dirname, "src/index.ts")
-    },
+      {
+        find: /^@nodetool-ai\/base-nodes$/,
+        replacement: resolve(__dirname, "src/index.ts")
+      }
+    ],
     // integration-nodes nests its own nodemailer (imapflow/mailparser pin it
     // to v8, integration-nodes needs v9); dedupe so vi.mock("nodemailer")
     // intercepts the same instance the mail node actually imports.

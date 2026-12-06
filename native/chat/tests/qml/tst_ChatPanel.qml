@@ -265,6 +265,15 @@ TestCase {
         }
         return null
     }
+    function findValueContaining(item, part) {
+        if (!item.visible) return null
+        if (item.linkColour !== undefined && typeof item.value === "string" && item.value.indexOf(part) >= 0) return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const found = findValueContaining(item.children[i], part)
+            if (found) return found
+        }
+        return null
+    }
     function findText(item, text) {
         if (!item.visible) return null
         if (item.visible && item.text !== undefined && item.text === text) return item
@@ -384,7 +393,7 @@ TestCase {
         const firstRow = findVisible(panel, "message_11111111111111111111111111111111")
         verify(firstRow !== null)
         verify(findVisible(firstRow, "chatAppEventChip") !== null)
-        verify(findVisible(firstRow, "messageActions") === null)
+        compare(firstRow.actionBar.visible, false)
         verify(findText(firstRow, "operationId") === null)
     }
     function test_subAgentTranscript() {
@@ -918,6 +927,23 @@ TestCase {
         tryVerify(function() { return findText(message, "Section 2 of 3") !== null })
         compare(findText(message, "Copy full text"), null)
     }
+    // A reply that streams past its first section shows the newest text, not
+    // a hidden later section.
+    function test_streamedTextPastASectionStaysVisible() {
+        const view = findChild(panel, "chatMessages")
+        const paragraph = "This paragraph streams into a long reply and fills the first section. ".repeat(6) + "\n\n"
+        for (let i = 0; i < 14; ++i)
+            testDriver.stream("a", paragraph, false)
+        testDriver.stream("a", "Newest streamed words.", false)
+        view.positionViewAtEnd()
+        wait(50)
+        const row = view.itemAtIndex(view.count - 1)
+        verify(row !== null)
+        tryVerify(() => findValueContaining(row, "Newest streamed words.") !== null, 2000)
+        testDriver.stream("a", "", true)
+        wait(50)
+        verify(findValueContaining(view.itemAtIndex(view.count - 1), "Newest streamed words.") !== null)
+    }
     function test_historyLoadingIsSeparateFromTurnAndEmptyState() {
         loadingView.active = true
         wait(30)
@@ -1070,17 +1096,18 @@ TestCase {
         resendSession.calls = []
         resendSession.turnStatus = "idle"
         const card = createTemporaryObject(actionCard, test, Object.assign({
-            width: 700, text: "", status: "", parts: [], session: resendSession
+            y: 80, width: 700, text: "", status: "", parts: [], session: resendSession
         }, properties))
         verify(card !== null)
         return card
     }
     function test_editSendsTheChangedPrompt() {
         const card = resendCard({messageId: "u1", role: "user", text: "Draft a title"})
-        const edit = findChild(card, "editMessageButton")
+        mouseMove(card, card.width / 2, card.height / 2)
+        const edit = findChild(card.actionBar, "editMessageButton")
         verify(edit.visible)
         verify(edit.enabled)
-        compare(findChild(card, "retryReplyButton").visible, false)
+        compare(findChild(card.actionBar, "retryReplyButton").visible, false)
         mouseClick(edit)
         const field = findChild(card, "promptEditorField")
         tryCompare(field, "visible", true)
@@ -1098,31 +1125,103 @@ TestCase {
     }
     function test_copyAndRetryUnderTheLatestReply() {
         const card = resendCard({messageId: "a1", role: "assistant", text: "A Quiet Harbour", latest: true})
-        const actions = findChild(card, "messageActions")
-        compare(actions.opacity, 1)
-        compare(findChild(card, "editMessageButton").visible, false)
-        mouseClick(findChild(card, "copyMessageButton"))
-        mouseClick(findChild(card, "retryReplyButton"))
+        compare(card.actionBar.opacity, 0)
+        mouseMove(card, card.width / 2, card.height / 2)
+        tryCompare(card.actionBar, "opacity", 1)
+        compare(findChild(card.actionBar, "editMessageButton").visible, false)
+        mouseClick(findChild(card.actionBar, "copyMessageButton"))
+        mouseClick(findChild(card.actionBar, "retryReplyButton"))
         compare(JSON.stringify(resendSession.calls), JSON.stringify([["copy", "A Quiet Harbour"], ["retry"]]))
         resendSession.turnStatus = "streaming"
-        compare(findChild(card, "retryReplyButton").enabled, false)
+        compare(findChild(card.actionBar, "retryReplyButton").enabled, false)
         mouseMove(test, test.width - 1, test.height - 1)
         const earlier = resendCard({messageId: "a0", role: "assistant", text: "Earlier reply", latest: false})
-        compare(findChild(earlier, "retryReplyButton").visible, false)
-        tryCompare(findChild(earlier, "messageActions"), "opacity", 0)
+        compare(findChild(earlier.actionBar, "retryReplyButton").visible, false)
+        tryCompare(earlier.actionBar, "opacity", 0)
     }
     function test_versionSwitcherMovesBetweenVersions() {
         const card = resendCard({messageId: "u2", role: "user", text: "Second take"})
-        const switcher = findChild(card, "versionSwitcher")
+        const switcher = findChild(card.actionBar, "versionSwitcher")
         verify(switcher.visible)
-        compare(findChild(card, "messageActions").opacity, 1)
-        compare(findChild(card, "versionLabel").text, "2/3")
+        mouseMove(card, card.width / 2, card.height / 2)
+        tryCompare(card.actionBar, "opacity", 1)
+        compare(findChild(card.actionBar, "versionLabel").text, "2/3")
         compare(switcher.Accessible.name, "Version 2 of 3")
-        mouseClick(findChild(card, "previousVersionButton"))
-        mouseClick(findChild(card, "nextVersionButton"))
+        mouseClick(findChild(card.actionBar, "previousVersionButton"))
+        mouseClick(findChild(card.actionBar, "nextVersionButton"))
         compare(JSON.stringify(resendSession.calls), JSON.stringify([["version", "u2", 1], ["version", "u2", 3]]))
         const single = resendCard({messageId: "u9", role: "user", text: "Only take"})
-        compare(findChild(single, "versionSwitcher").visible, false)
+        compare(findChild(single.actionBar, "versionSwitcher").visible, false)
+    }
+    function test_hoverToolbarFloatsWithoutMovingTheMessage() {
+        mouseMove(test, test.width - 1, test.height - 1)
+        const card = resendCard({messageId: "a3", role: "assistant", text: "One line"})
+        waitForRendering(card)
+        const height = card.height
+        const y = card.y
+        const bar = card.actionBar
+        compare(bar.opacity, 0)
+        mouseMove(card, card.width / 2, card.height / 2)
+        tryCompare(bar, "opacity", 1)
+        compare(card.height, height)
+        compare(card.y, y)
+        // The toolbar sits on the top right corner, above the content.
+        compare(bar.x + bar.width, card.x + card.width)
+        compare(bar.y + bar.height, card.y)
+        // The pointer can move from the row onto the protruding toolbar.
+        mouseMove(bar, bar.width / 2, bar.height / 2)
+        wait(Ui.Metrics.motionQuick * 2)
+        compare(bar.opacity, 1)
+        mouseMove(test, test.width - 1, test.height - 1)
+        tryCompare(bar, "opacity", 0)
+        // Keyboard focus on an action shows the toolbar.
+        findChild(bar, "copyMessageButton").forceActiveFocus(Qt.TabFocusReason)
+        tryCompare(bar, "opacity", 1)
+        compare(card.height, height)
+    }
+    function test_hoverToolbarNeverCoversText_data() {
+        return [{tag: "user", role: "user", text: "Hi"}, {tag: "assistant", role: "assistant", text: "Hello."}]
+    }
+    function test_hoverToolbarNeverCoversText(data) {
+        mouseMove(test, test.width - 1, test.height - 1)
+        const card = resendCard({messageId: "t" + data.tag, role: data.role, text: data.text})
+        waitForRendering(card)
+        mouseMove(card, card.width - Ui.Metrics.xs, card.height / 2)
+        tryCompare(card.actionBar, "opacity", 1)
+        const label = findText(card, data.text)
+        verify(label !== null)
+        const textBox = label.mapToItem(test, 0, 0)
+        const bar = card.actionBar.mapToItem(test, 0, 0)
+        const overlaps = bar.x < textBox.x + label.width && textBox.x < bar.x + card.actionBar.width
+            && bar.y < textBox.y + label.height && textBox.y < bar.y + card.actionBar.height
+        verify(!overlaps, "toolbar " + JSON.stringify(bar) + " covers text " + JSON.stringify(textBox))
+    }
+    function test_hoverToolbarScreenshots() {
+        const directory = testDriver.screenshotDirectory()
+        testSession.selectThread("a")
+        testDriver.history("a", 6)
+        testDriver.userTurn("a", "ffffffffffffffffffffffffffffffff", "A longer prompt that wraps over several lines, so the toolbar has to clear a tall bubble. ".repeat(4))
+        const view = findChild(panel, "chatMessages")
+        tryCompare(view, "count", 7)
+        view.positionViewAtBeginning()
+        wait(100)
+        for (const index of [0, 1, 6]) {
+            const row = view.itemAtIndex(index).children[0]
+            mouseMove(row, row.width - Ui.Metrics.comfortable, row.height / 2)
+            tryCompare(row.actionBar, "opacity", 1)
+            const corner = row.actionBar.mapToItem(view, 0, 0)
+            verify(corner.y >= 0, "the toolbar of row " + index + " starts inside the list")
+            if (directory) grabImage(panel).save(directory + "/hover-toolbar-row" + index + "-" + row.role + ".png")
+        }
+        mouseMove(test, test.width - 1, test.height - 1)
+        const user = resendCard({messageId: "u5", role: "user", text: "Hi", x: 300, y: 470})
+        const reply = resendCard({messageId: "a5", role: "assistant", text: "Hello.", x: 300, y: 545})
+        waitForRendering(reply)
+        for (const card of [user, reply]) {
+            mouseMove(card, card.width / 2, card.height / 2)
+            tryCompare(card.actionBar, "opacity", 1)
+            if (directory) grabImage(test).save(directory + "/hover-toolbar-short-" + card.role + ".png")
+        }
     }
     function test_respondingPulseWhileAReplyStreams() {
         testDriver.resetSession()
@@ -1320,10 +1419,10 @@ TestCase {
     function test_codePositionSurvivesReflow() {
         test.width = 1100
         testSession.selectThread("a")
-        testDriver.history("a", 30)
+        testDriver.history("a", 60)
         const conversation = findChild(panel, "chatConversation")
         const view = findChild(panel, "chatMessages")
-        tryCompare(view, "count", 30)
+        tryCompare(view, "count", 60)
         conversation.followBottom = true
         view.positionViewAtEnd()
         wait(30)

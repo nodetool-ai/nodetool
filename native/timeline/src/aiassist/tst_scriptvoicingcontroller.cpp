@@ -5,6 +5,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <QWebSocket>
 #include <QWebSocketServer>
 class ScriptVoicingStateTest : public QObject {
     Q_OBJECT

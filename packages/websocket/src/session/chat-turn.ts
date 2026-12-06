@@ -207,6 +207,7 @@ import {
 } from "./chat-history.js";
 import {
   chooseCompactionCut,
+  compactionPromptTokens,
   compactionThreshold,
   COMPACTION_SUMMARY_MAX_TOKENS,
   holdsTranscriptServerSide,
@@ -3353,11 +3354,9 @@ export class ChatTurnHandler {
 
     // Trigger 1, proactive: the prompt reached the threshold, 90% of the
     // model's input window unless `NODETOOL_CHAT_COMPACTION_TOKENS` sets it.
-    // The size is the larger of two numbers. The provider-reported size of
-    // this thread's last call counts the system prompt and tool definitions.
-    // `estimatePromptTokens` counts the messages added since, scoring each
-    // attached image, audio, video or document at a fixed per-modality figure
-    // so a resolved `data:` uri never reaches the tokenizer.
+    // The provider-reported size of this thread's last call counts the system
+    // prompt and tool definitions. The messages added since are estimated,
+    // with a safety margin (`compactionPromptTokens`).
     //
     // A provider holding the conversation upstream is sent only the turns since
     // its session token, so this number would describe a fraction of what it
@@ -3365,9 +3364,9 @@ export class ChatTurnHandler {
     // the transcript stopped fitting.
     if (!holdsTranscriptServerSide(providerId, capturedSession !== null)) {
       const measured = this.measuredThreadTokens.get(threadId);
-      const promptTokens = Math.max(
-        estimatePromptTokens(messagesToSend),
-        measured?.modelKey === modelKey ? measured.tokens : 0
+      const promptTokens = compactionPromptTokens(
+        messagesToSend,
+        measured?.modelKey === modelKey ? measured.tokens : null
       );
       if (promptTokens >= compactionThresholdTokens) {
         await compactThread(

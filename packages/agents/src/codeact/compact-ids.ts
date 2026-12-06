@@ -19,7 +19,7 @@
  * block).
  */
 
-import { isFullResourceId, shortResourceId } from "@nodetool-ai/protocol";
+import { isFullResourceId, shortResourceId } from "@nodetool-ai/protocol/guest";
 import { isRecord, isString } from "../utils/type-guards.js";
 
 const ASSET_URI = /asset:\/\/([0-9a-f]{32})(?=[./?#]|$)/g;

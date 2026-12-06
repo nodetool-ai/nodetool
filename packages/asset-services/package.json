@@ -3,6 +3,12 @@
   "version": "0.8.20",
   "description": "Shared asset services for NodeTool hosts",
   "type": "module",
+  "sideEffects": [
+    "./src/index.ts",
+    "./dist/index.js",
+    "./src/project-asset.ts",
+    "./dist/project-asset.js"
+  ],
   "engines": {
     "node": "24.22.1"
   },
@@ -56,7 +62,14 @@
     "./folder-lock-file": {
       "nodetool-dev": "./src/folder-lock-file.ts",
       "types": "./dist/folder-lock-file.d.ts",
-      "import": "./dist/folder-lock-file.js"
+      "import": "./dist/folder-lock-file.js",
+      "default": "./dist/folder-lock-file.js"
+    },
+    "./folder-locks": {
+      "nodetool-dev": "./src/folder-locks.ts",
+      "types": "./dist/folder-locks.d.ts",
+      "import": "./dist/folder-locks.js",
+      "default": "./dist/folder-locks.js"
     },
     "./storage": {
       "nodetool-dev": "./src/storage.ts",
@@ -91,7 +104,8 @@
     "./project-asset-file": {
       "nodetool-dev": "./src/project-asset-file.ts",
       "types": "./dist/project-asset-file.d.ts",
-      "import": "./dist/project-asset-file.js"
+      "import": "./dist/project-asset-file.js",
+      "default": "./dist/project-asset-file.js"
     },
     "./project-asset-directories": {
       "nodetool-dev": "./src/project-asset-directories.ts",

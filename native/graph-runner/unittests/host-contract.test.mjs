@@ -1,16 +1,12 @@
 import "./context-env.mjs";
 import "../guest/env/index.mjs";
-import { GuestContext, createHostServiceDispatcher } from "../guest/host/context.mjs";
+import { GuestContext } from "../guest/host/context.mjs";
 import { isHostError } from "guest-real:@nodetool-ai/runtime-core/host";
 import { HOST_CONTRACT_CASES } from "../../../packages/runtime-core/tests/host-contract/cases.ts";
 
-const callHostService = createHostServiceDispatcher();
 globalThis.__nodetool = {
   types() {
     return Promise.resolve("{}");
-  },
-  callService(service, requestJson) {
-    return callHostService(service, requestJson);
   }
 };
 

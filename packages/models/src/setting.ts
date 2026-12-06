@@ -7,7 +7,7 @@
 
 import { eq, and } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase, getPortableDb } from "./db.js";
+import { getDatabase, getPortableDb } from "./db-runtime.js";
 import { appSettings } from "./schema/settings.js";
 
 export class Setting extends DBModel {

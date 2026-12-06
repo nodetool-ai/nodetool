@@ -133,7 +133,7 @@ export const PATH_CHECKS = [
     steps: [NATIVE_GAME_CHECK]
   },
   {
-    path: /^native\/(?:ui_primitives|files|media-player)\//,
+    path: /^native\/(?:ui_primitives|files|media-player|document-editor)\//,
     steps: [
       { label: "native UI: design contracts", command: "python3", args: ["native/ui_primitives/tools/check_design.py", "--strict"] },
       { label: "native UI: dependency boundaries", command: "python3", args: ["native/ui_primitives/tools/check_dependencies.py"] },
@@ -146,7 +146,7 @@ export const PATH_CHECKS = [
       { label: "native UI: performance ratchet", command: "python3", args: ["native/ui_primitives/tools/check_performance.py"] }
     ]
   },
-  { path: /^native\/(?:audio-io|files|gpu-preview|media-player|graph-runner|jobs|kernels|model-picker|node-editor|realtime|storyboard|timeline|timeline-player)\//, steps: [NATIVE_CTEST] },
+  { path: /^native\/(?:audio-io|code-editor|core|datastore|document-editor|documents|files|gpu-preview|graph-runner|jobs|kernels|legacy-server-client|media-player|media-store|model-picker|net|node-editor|protocol|providers|qt-bridge|realtime|rows|secrets|server-session|settings|storyboard|timeline|timeline-player)\//, steps: [NATIVE_CTEST] },
   {
     path: /^native\/parity\//,
     steps: [
@@ -163,8 +163,25 @@ export const PATH_CHECKS = [
     steps: [{ label: "provider model gap and drift helpers", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/provider-model-gaps.test.mjs"] }]
   },
   {
-    path: /^scripts\/(?:code-health\.mjs|code-health\/|__tests__\/code-health\.test\.mjs)/,
+    path: /^scripts\/(?:code-health\.mjs|code-health\/dashboard\.html|__tests__\/code-health\.test\.mjs)/,
     steps: [{ label: "code-health dashboard", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/code-health.test.mjs"] }]
+  },
+  {
+    path: /^scripts\/(?:code-health-native\.mjs|native-complexity\.mjs|code-health\.mjs|crap-score\.mjs|test-affected-native\.mjs|code-health\/native-dashboard\.html|__tests__\/(?:code-health-native|native-complexity)\.test\.mjs)$/,
+    steps: [
+      {
+        label: "native code-health dashboard",
+        command: "node",
+        args: [
+          "scripts/run-vitest.mjs",
+          "run",
+          "--config",
+          "vitest.config.ts",
+          "scripts/__tests__/native-complexity.test.mjs",
+          "scripts/__tests__/code-health-native.test.mjs"
+        ]
+      }
+    ]
   },
   {
     path: /^scripts\/(?:ci-plan\.mjs|__tests__\/ci-plan\.test\.mjs)$/,

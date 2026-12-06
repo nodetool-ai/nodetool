@@ -1,4 +1,4 @@
-import { missingRuntimePackageError } from "@nodetool-ai/protocol";
+import { missingRuntimePackageError } from "@nodetool-ai/protocol/guest";
 
 /** A failure to load the optional node-av or Mediabunny server packages. */
 function isMissingCodecs(error: unknown): boolean {

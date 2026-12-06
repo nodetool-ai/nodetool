@@ -13,20 +13,39 @@ nt_sources(server
     src/server/ServerSource.cpp
     src/server/AutosaveController.h
     src/server/AutosaveController.cpp
+    src/server/TimelineHost.h
+    src/server/TimelineHost.cpp
+    src/server/TimelineHostContext.h
+    src/server/TimelineMediaHost.h
+    src/server/TimelineMediaHost.cpp
+    src/server/WorkerStopBridge.h
 )
 
 function(nt_server_tests)
+    add_test(NAME host_readers COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_host_readers.py)
     nt_qt_test(tst_colorspaceversion LIBS timeline_server Qt6::Test)
     target_compile_definitions(tst_colorspaceversion PRIVATE
         NT_TIMELINE_BINARY="$<TARGET_FILE:nodetool-timeline>"
         NT_COLOR_VERSION_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/timeline/tests/fixtures/working-color-space-versions.json")
     add_dependencies(tst_colorspaceversion nodetool-timeline)
 
-    # Cache and client tests against an in-process HTTP server (no NodeTool server).
-    foreach(test_name tst_assetcache tst_serverclient tst_serveridentity tst_autosave)
+    # Autosave test against an in-process HTTP server (no NodeTool server).
+    foreach(test_name tst_autosave)
         nt_qt_test(${test_name} LIBS timeline_server Qt6::Test)
-        set_tests_properties(${test_name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        set_tests_properties(${test_name} PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
+    nt_qt_test(tst_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test)
+    set_tests_properties(tst_autosavehost PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # T6 timing: the 0.2 ms p99 budget, outside the default run (ctest -L benchmark).
+    nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test
+        SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH)
+    set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_timelinemedia LIBS nodetool_timeline_player_server Qt6::Test)
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
+    set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_timeline_host SOURCES src/server/tst_timeline_host.cpp
+        INCLUDES tests
+        LIBS timeline_server Qt6::Qml Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_timeline_host PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 nt_tests(nt_server_tests)

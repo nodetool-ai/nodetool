@@ -837,8 +837,8 @@ private slots:
         generation.open(); QTRY_VERIFY(generation.ready());
         AssistantSession session; session.setTimeline(&timeline); session.setGenerationController(&generation);
         session.setHistoryCall([](const QString& procedure, const QJsonObject& input) {
-            if (procedure == "assets.get") return nt::server::QueryResult{QJsonObject{{"id", input.value("id")}}, {}};
-            return nt::server::QueryResult{{}, {"NOT_FOUND", "Unexpected fixture request"}};
+            if (procedure == "assets.get") return nt::server::RpcResult{QJsonObject{{"id", input.value("id")}}, {}};
+            return nt::server::RpcResult{{}, {"Unexpected fixture request", "NOT_FOUND"}};
         });
         QJsonObject checkpoint;
         session.setPlanningPersist([&](const QJsonObject& value) { checkpoint = value; return true; });

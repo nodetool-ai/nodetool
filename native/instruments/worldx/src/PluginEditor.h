@@ -19,11 +19,16 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void visibilityChanged() override;
+    void parentHierarchyChanged() override;
+    void focusLost(FocusChangeType cause) override;
     void refreshVisualState();
 
 private:
     void timerCallback() override;
     void updateInstrumentSpecificLabels(InstrumentType inst);
+    void requestStandaloneKeyboardFocus();
 
     WorldXAudioProcessor& processor;
     ui::WorldLookAndFeel lnf;

@@ -1433,37 +1433,42 @@ struct Session {
     auto& session = *static_cast<Session*>(opaque);
     try {
       if (session.loaderLocked) throw std::runtime_error("dynamic import() is not allowed in the sandbox");
-      if (auto found = session.moduleNames.find(requested); found != session.moduleNames.end())
-        return js_strdup(ctx, found->second.c_str());
       const std::string spec(requested), from(base);
-      if (!spec.starts_with("./") && !spec.starts_with("../"))
-        throw std::runtime_error("Module is not granted: " + spec);
-      const auto split = from.find('#');
-      if (split == std::string::npos) throw std::runtime_error("Relative module import has no granted pack");
-      std::vector<std::string> parts;
-      const auto path = from.substr(split + 1);
-      std::string joined = path.substr(0, path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1) + spec;
-      size_t cursor = 0;
-      while (cursor <= joined.size()) {
-        auto end = joined.find('/', cursor);
-        if (end == std::string::npos) end = joined.size();
-        auto part = joined.substr(cursor, end - cursor);
-        if (part == "..") {
-          if (parts.empty()) throw std::runtime_error("Module path escapes granted pack");
-          parts.pop_back();
-        } else if (!part.empty() && part != ".") {
-          parts.push_back(part);
+      if (spec.starts_with("./") || spec.starts_with("../")) {
+        const auto split = from.find('#');
+        if (split == std::string::npos) {
+          if (auto found = session.moduleNames.find(spec); found != session.moduleNames.end())
+            return js_strdup(ctx, found->second.c_str());
+          throw std::runtime_error("Relative module import has no granted pack");
         }
-        cursor = end + 1;
+        std::vector<std::string> parts;
+        const auto path = from.substr(split + 1);
+        std::string joined = path.substr(0, path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1) + spec;
+        size_t cursor = 0;
+        while (cursor <= joined.size()) {
+          auto end = joined.find('/', cursor);
+          if (end == std::string::npos) end = joined.size();
+          auto part = joined.substr(cursor, end - cursor);
+          if (part == "..") {
+            if (parts.empty()) throw std::runtime_error("Module path escapes granted pack");
+            parts.pop_back();
+          } else if (!part.empty() && part != ".") {
+            parts.push_back(part);
+          }
+          cursor = end + 1;
+        }
+        std::string target = from.substr(0, split + 1);
+        for (size_t i = 0; i < parts.size(); ++i) {
+          if (i) target += '/';
+          target += parts[i];
+        }
+        if (!session.moduleSources.contains(target))
+          throw std::runtime_error("Module is not granted: " + target);
+        return js_strdup(ctx, target.c_str());
       }
-      std::string target = from.substr(0, split + 1);
-      for (size_t i = 0; i < parts.size(); ++i) {
-        if (i) target += '/';
-        target += parts[i];
-      }
-      if (!session.moduleSources.contains(target))
-        throw std::runtime_error("Module is not granted: " + target);
-      return js_strdup(ctx, target.c_str());
+      if (auto found = session.moduleNames.find(spec); found != session.moduleNames.end())
+        return js_strdup(ctx, found->second.c_str());
+      throw std::runtime_error("Module is not granted: " + spec);
     } catch (const std::exception& err) {
       JS_ThrowReferenceError(ctx, "%s", err.what());
       return nullptr;

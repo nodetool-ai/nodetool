@@ -1,11 +1,26 @@
 # nodetool-graph-runner
 
-A C++ workflow runner for NodeTool graphs. The kernel (graph analysis,
-inboxes, actors, routing, messages) is C++. Node bodies are the existing
-TypeScript node classes, bundled from the packages' `dist/` and run inside an
-embedded QuickJS-ng engine. This is prototype phase A1: it runs the fixtures in
-`tests/graphs/` and emits the same `ProcessingMessage` stream as the
-TypeScript runner.
+C++ workflow and service-module runner for NodeTool. The execution kernel
+(graph analysis, inboxes, actors, routing, messages, durable state) is C++.
+Node bodies and service modules are the repository's TypeScript classes,
+bundled from `packages/*/dist` and executed inside an embedded QuickJS-ng
+engine, emitting the same `ProcessingMessage` stream as the TypeScript runner.
+
+## Targets and dependencies
+
+| Target | Kind | Key dependencies | Role |
+|---|---|---|---|
+| `nodetool_graph_runner` | Static library | `gr_kernel`, `gr_js`, `Threads` | Public embedder API ([`graph_runner.h`](include/nodetool/graph_runner.h), [`module_runtime.h`](include/nodetool/module_runtime.h)) |
+| `nodetool-graph-runner` | CLI executable (top-level only) | `nodetool_graph_runner`, `nlohmann_json`, optional `nodetool_realtime_*` | `run`, `compile`, `module-serve`, `module-check`, optional `live` |
+| `gr_gpu_device` | Static library | `nodetool_jobs`, `nlohmann_json`, optional `wgpu_native` | WebGPU device, shader catalog, and texture sharing (reused by [native/gpu-preview](../gpu-preview/README.md)) |
+
+Internal CMake sibling dependencies:
+- [`nodetool_jobs`](../jobs/README.md) (`../jobs`): native jobs, executors, run mailboxes, admission ledger, resource control.
+- [`nodetool_kernels`](../kernels/README.md) (`../kernels`): native sample and pixel buffer kernels behind `__host.kernels`.
+- [`nodetool_net`](../net/README.md) (`../net`): HTTP client and egress policy behind `__host.http` when `NODETOOL_GRAPH_RUNNER_ENABLE_HTTP=ON` and libcurl is present.
+- [`nodetool_realtime_offline` / `nodetool_realtime_live`](../realtime/README.md) (`../realtime`): optional (`-DNODETOOL_GRAPH_RUNNER_REALTIME=ON`, default `OFF`) for `live` and `live bench` CLI commands.
+
+**Contents**: [Build](#build) | [Run](#run) | [Library](#library) | [SQLite](#sqlite) | [Architecture](#architecture) | [Guest environment](#guest-environment) | [Host capabilities](#host-capabilities) | [What node code can reach](#what-node-code-can-reach) | [Node context contract](#node-context-contract) | [Processing context and Code grants](#processing-context-and-code-grants) | [Execution state and supervision](#execution-state-and-supervision) | [Headless Canvas 2D](#headless-canvas-2d) | [Native image adapter dependencies](#native-image-adapter-dependencies) | [Native media](#native-media) | [Runtime library staging](#runtime-library-staging)
 
 ## Build
 
@@ -21,10 +36,14 @@ wgpu-native v29.0.1.1 for the platform, each pinned by SHA-256
 ([`cmake/host-image-gpu.cmake`](cmake/host-image-gpu.cmake) and
 [`cmake/gpu-device.cmake`](cmake/gpu-device.cmake)).
 
-Configuration also requires ICU development libraries, the
+Configuration also requires ICU development libraries (on macOS, CMake
+auto-discovers Homebrew keg-only `icu4c` under `/opt/homebrew/opt/icu4c` or
+`/usr/local/opt/icu4c` when `ICU_ROOT` is unset), the
 [image adapter dependencies](#native-image-adapter-dependencies), the
 [libav development libraries](#native-media), Tesseract 5.5.3 and Leptonica
 1.80 or newer. [Canvas](#headless-canvas-2d) needs Cairo, Pango and Fontconfig.
+libcurl is optional: when found and `NODETOOL_GRAPH_RUNNER_ENABLE_HTTP` is `ON`
+(the default), CMake links [`nodetool_net`](../net/README.md) for `__host.http`.
 CMake fetches the SHA-256-pinned Wasmtime 29.0.1 shared C API on Linux x86_64
 and on macOS arm64 and x86_64. Other platforms must supply its matching distribution through `WASMTIME_ROOT`.
 See [runtime library staging](#runtime-library-staging) before distributing a build.
@@ -46,7 +65,11 @@ the repository's `node_modules/.bin/esbuild`, which bundles them at build time.
 image nodes then fail with "WebGPU is not available: this native runner was
 built without GPU support". Platforms without a pinned wgpu-native build
 (anything but Linux x86_64/aarch64, macOS and Windows x86_64 MSVC) get the
-same build.
+same build. `-DNODETOOL_GRAPH_RUNNER_ENABLE_HTTP=OFF` builds without
+`nodetool_net` or libcurl; `__host.http` then reports that the runner was
+built without libcurl. `-DNODETOOL_GRAPH_RUNNER_REALTIME=ON` adds
+[native/realtime](../realtime/README.md) to the top-level CLI for `live` and
+`live bench` commands.
 
 `cmake --build` does not rebuild `build/guest.js` or `build/guest.bin`. After
 a change to the guest or to a node package, run `node guest/build.mjs` and then
@@ -56,9 +79,9 @@ the `compile` command above.
 `NTGRBC1`, the QuickJS version string (24 bytes, NUL padded) and an FNV-1a 64
 hash of the bytecode that follows. A load fails with a message that says to
 rebuild `guest.bin` when the version differs, the hash differs or the header is
-cut short. Recompile after changing the engine pin, and after this change from
-a script bundle to a module bundle. The compile step strips source text, so
-`fn.toString()` on a bundled function returns a placeholder.
+cut short. Recompile after changing the engine pin or bundle format. The
+compile step strips source text, so `fn.toString()` on a bundled function
+returns a placeholder.
 
 `guest/build.mjs` also writes `build/guest.assets/`. It holds the resources
 the bundle reads on first use: the timeline fonts, the tiktoken ranks, the
@@ -77,8 +100,10 @@ and the next load evaluates every module until `compile` runs again.
   --graph tests/graphs/repeat-collect.json [--params '{"n": 42}'] [--repeat 3] \
   [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>] \
   [--secrets <file.json>] [--allow-http] [--allow-media] \
-  [--sqlite-dir <dir> [--models-db <file>]] [--package-assets <dir>] [--fake-providers] \
-  [--host-threads <n>]
+  [--media-encoder <name>]... \
+  [--sqlite-dir <dir> [--models-db <file>]] [--data-dir <dir> [--user <id>]] \
+  [--package-assets <dir>] [--fake-providers] \
+  [--host-threads <n>] [--job-summary] [--no-gpu] [--gpu-readback-intermediate]
 ```
 
 These options set the host grants described in
@@ -86,10 +111,16 @@ These options set the host grants described in
 code reaches no file, secret or network. `--workspace` creates the directory
 when it is missing, and `--secrets` reads a JSON object of key to value.
 `--allow-media` sets `allowMedia` without encoders, so node code can probe
-and decode media in the workspace but not encode it. `--models-db` names a
-model database file inside `--sqlite-dir`. With `--asset-dir` it lets
-`context.createAsset` save media outputs. `--package-assets` sets
-`packageAssetsDir`, and `--fake-providers` sets `fakeProviders`.
+and decode media in the workspace; pass repeatable `--media-encoder <name>` to
+allowlist encoders. `--models-db` names a model database file inside
+`--sqlite-dir`. With `--asset-dir` it lets `context.createAsset` save media
+outputs. `--data-dir` names a NodeTool data folder whose database a
+[daemon](../../docs/plans/native-apps/daemon.md) owns. The runner connects to
+that daemon, starts it when none runs, and sends every model method of the run
+to it as `--user` (`HostOptions::modelCall`, served in the guest by
+`guest/host/models-daemon.mjs`). No model database opens in the runner, so
+`--data-dir` and `--models-db` exclude each other. `--package-assets` sets `packageAssetsDir`, and `--fake-providers`
+sets `fakeProviders`.
 `--host-threads <n>` gives each process lane `n` threads (see
 [Native jobs and lanes](#native-jobs-and-lanes)), and `--host-threads 0` runs
 native jobs inline on the runner thread. After the last run the CLI destroys
@@ -97,6 +128,12 @@ the runner and gives the lanes 2 s to finish. If a lane thread is still
 running a job then, the CLI prints a warning and exits with
 `std::quick_exit` and the run's exit status, so static destructors never run
 under a live job.
+
+Additional CLI subcommands:
+- `compile --bundle <guest.js> --out <guest.bin>`: compiles a guest ES module bundle to QuickJS bytecode and updates `<stem>.assets/types.json`.
+- `module-serve --manifest <file> --bytecode <file> [--database <file>] [--folder <dir>]`: runs a `gr::ModuleRuntime` service module over newline-delimited JSON on stdin/stdout for tests and benchmarks.
+- `module-check --manifest <file> --bytecode <file> --fixtures <file> --database <file> [--folder <dir>]`: loads a service module, runs every procedure fixture, and verifies missing grants are refused.
+- `live <plan.json>` / `live bench <plan.json>`: offline realtime export and live audio benchmarks (requires `-DNODETOOL_GRAPH_RUNNER_REALTIME=ON`).
 
 To run an example workflow offline with its shipped sample media and canned
 provider output (the parity bundle admits provider nodes, and empty model
@@ -134,8 +171,17 @@ node native/graph-runner/tools/conformance.mjs \
 
 ## Library
 
-`nodetool_graph_runner` is a static library with one public header,
-[`include/nodetool/graph_runner.h`](include/nodetool/graph_runner.h).
+`nodetool_graph_runner` is a static library whose public headers live in
+`include/nodetool/` and expose no QuickJS or JSON types:
+[`graph_runner.h`](include/nodetool/graph_runner.h) (`gr::GraphRunner`,
+`gr::HostOptions`, `compileBundle`),
+[`module_runtime.h`](include/nodetool/module_runtime.h) (`gr::ModuleRuntime`),
+[`context_options.h`](include/nodetool/context_options.h),
+[`provider_jobs.h`](include/nodetool/provider_jobs.h),
+[`host_lanes.h`](include/nodetool/host_lanes.h),
+[`supervisor_options.h`](include/nodetool/supervisor_options.h),
+[`sqlite_schema_guard.h`](include/nodetool/sqlite_schema_guard.h) and
+[`sqlite_connections.h`](include/nodetool/sqlite_connections.h).
 `gr::GraphRunner` starts a worker thread that loads the bundle in the
 background and keeps that context for every run. Hosts check `ready()` and
 `canRun(graph)`, then `submit()` a job. Jobs run one at a time in submission
@@ -175,6 +221,18 @@ entry (title as default name, property and output types). Comment and Group
 nodes, and nodes of unknown type, are dropped with their edges, as on the
 server. A Group's child nodes still run.
 
+Outside a workflow job, `GraphRunner::call()` and `GraphRunner::callAsync()`
+invoke a registered guest service handler (`__nodetool.callService`) on the
+runner's worker thread with the I/O and network lanes bound, returning a
+`gr::ServiceCallResult` (`Ok`, `Stopped`, `Cancelled` or `Error`) and supporting
+cancellation through `cancelCall()`. For dedicated service-module instances
+(such as document reads/writes and local datastore modules),
+[`gr::ModuleRuntime`](include/nodetool/module_runtime.h) loads a compiled
+bytecode bundle against its manifest and SHA-256 hash, installs only the
+capabilities its manifest needs (`db`, `folders`) plus `timers` and `intl`,
+pumps calls on the owning thread (`runOnModuleStack`), and supports cross-thread
+cancellation through `gr::ModuleCancel`.
+
 ## SQLite
 
 Node code that imports `better-sqlite3` or `sqlite-vec` runs on SQLite and
@@ -208,6 +266,18 @@ anonymous temporary databases open. The guest's `@nodetool-ai/config` shim
 places the default NodeTool and vector store databases in that directory, or in
 memory when there is none. Loading any extension other than sqlite-vec is
 refused, and SQLite's `load_extension()` is compiled out.
+
+Three additional options guard shared or read-only databases:
+`HostOptions::sqliteSchemaGuard`
+([`include/nodetool/sqlite_schema_guard.h`](include/nodetool/sqlite_schema_guard.h))
+refuses any existing file-backed database whose applied migration version
+differs from `expectedVersion` or lacks migration tracking (allowing fresh or
+matching databases), `HostOptions::sqliteQueryOnly` enforces
+`PRAGMA query_only` on every opened file database so the guest cannot disable
+it, and `HostOptions::sqliteConnections`
+([`include/nodetool/sqlite_connections.h`](include/nodetool/sqlite_connections.h))
+registers open handles so another thread can interrupt a running statement with
+`sqlite3_interrupt`.
 
 ## Architecture
 
@@ -413,9 +483,9 @@ A whole-file read reserves its output before it runs, so it is two jobs
 reads at most that many bytes. A file that grew in between is measured and
 read again with the new size, at most three times, then fails with `EFBIG`.
 Listings reserve 16 MiB of JSON. A fetch reserves the 512 MiB body cap,
-256 KiB for its final URL and content type, and its URL, so under the
-default 1 GiB run limit one fetch of a run runs at a time and the next waits
-for it.
+256 MiB of bounded buffer-growth workspace, 256 KiB for its final URL and
+content type, and its URL, so under the default 1 GiB run limit one fetch of a
+run runs at a time and the next waits for it.
 
 A `fs.promises.open` handle opened during a run is a `ResourceControl`
 that owns its descriptor. One opened outside a run reads on the worker. Reads run in call order, `close()` runs after the reads before
@@ -428,12 +498,15 @@ call fails at once with `EBUSY`, naming the asset, and the caller may retry.
 Otherwise it commits on the worker before it returns, and later operations
 queue behind it. A write cancelled before its rename is discarded.
 
-A fetch stops when its run is cancelled: libcurl's progress callback reads
-the job's stop token while data flows and about once a second otherwise. It
-is not called during name resolution or the TCP connect, so a stop in those
-phases takes effect when they end, at most at the 15 s connect timeout.
-`CURLOPT_NOSIGNAL` stays set, and `curl_global_init` runs when the `http`
-capability is installed, before a fetch can be submitted. The asynchronous
+Fetches run through [`nodetool_net`](../net/README.md) (`nodetool::net::Client`
+and `nodetool::net::EgressPolicy`) when `NODETOOL_GRAPH_RUNNER_ENABLE_HTTP` is
+`ON` and libcurl is available (`GR_HAVE_CURL`). Each fetch owns a local client
+with no cookies or system proxy, at most 5 redirects, a 15 s connect timeout
+and a 120 s request timeout, checks every URL, redirect target and connected
+socket address against the `safeFetch` policy, streams chunks directly into the
+response buffer, and forwards the job's `std::stop_token` so cancellation aborts
+the transfer and shuts the client down before returning. Builds without
+`GR_HAVE_CURL` compile with a disabled-fetch implementation. The asynchronous
 file jobs call no `chdir`, `umask`, `strerror` or `getenv`. An embedder must
 not change the working directory or the umask while jobs run.
 
@@ -693,12 +766,14 @@ grants them. Every field defaults to granting nothing.
 | Capability | Granted by | What node code gets |
 |---|---|---|
 | `sqlite` | `sqliteDirectory` | `better-sqlite3` and built-in `sqlite-vec`. Without a directory grant, only memory databases open. |
-| `files` | `workspaceDir` and `sqliteDirectory` (read-write), `readRoots` (read-only) | `node:fs`, `node:fs/promises` and `context.workspace`. Relative paths resolve against the workspace, which is also `context.workspaceDir`, `os.homedir()` and `os.tmpdir()`. |
+| `files` | `workspaceDir`, `sqliteDirectory` and `writeRoots` (read-write), `readRoots` (read-only) | `node:fs`, `node:fs/promises` and `context.workspace`. Relative paths resolve against the workspace, which is also `context.workspaceDir`, `os.homedir()` and `os.tmpdir()`. |
+| `folders` | `writeRoots` and `sqliteDirectory` (service modules only) | Exclusive file creation, `link`/`readlink`, process liveness, UUIDs and SHA-256 for project sync and folder locks (`src/host/folders.cpp`). Not installed on workflow job guests. |
 | `assets` | `assetDir` | `asset://` and `/api/storage/<key>` refs resolve from it. `context.createAsset` stores owner-scoped bytes when model persistence is also granted. |
 | `packageAssets` | `packageAssetsDir` | `package://<pkg>/<path>` refs read `<dir>/<pkg>/<path>`, read-only, with the asset key rules. Without a directory these refs fail with an error that names `--package-assets`. |
 | `providers` | `fakeProviders` | Every provider id resolves to the runtime's `FakeProvider`, one instance per id, and the context's `provider:*` and `prediction:*` grants are dropped from both grant maps. Provider calls then reach no grant, secret or network. |
 | `secrets` | `secrets` | `context.getSecret(key)`. The process environment is never read. |
-| `http` | `allowHttpFetch` | http(s) media refs load under the `safeFetch` policy: https to a public address, every redirect and connected address checked. |
+| `http` | `allowHttpFetch` | http(s) media refs load through [`nodetool_net`](../net/README.md) under the `safeFetch` policy: https to a public address, every redirect and connected address checked. |
+| `kernels` | Always available (pure buffer ops) | Bounds-checked native sample and pixel buffer kernels from [`native/kernels`](../kernels/README.md) (`src/host/kernels.cpp`), running on the worker thread with copied buffers. |
 | `media` | `allowMedia`, `mediaEncoders` and the file grants | Native libav probing, frame readers, video encoding, audio filters and muxing. Encoders require an explicit allowlist. |
 | `webassembly` | Bounded guest computation | The installed Yoga module's function, memory and table ABI through Wasmtime. Native state follows the guest context lifetime. |
 
@@ -1249,5 +1324,8 @@ the executable directory. Other CMake executable consumers can call
 subdirectory. Copy that library with the executable when distributing the build.
 On Linux, the helper also stages the configured FFmpeg shared libraries and their
 SONAME symlinks. This keeps libavfilter and the other media components together
-when Qt supplies older libraries with the same SONAME. Distribute that complete
-staged set. System dependencies such as libvips, ICU and Cairo remain required.
+when Qt supplies older libraries with the same SONAME. On Windows, it stages
+the configured FFmpeg DLLs from their sibling `bin` directories via
+[`cmake/stage-media-runtime-windows.cmake`](cmake/stage-media-runtime-windows.cmake).
+Distribute that complete staged set. System dependencies such as libvips, ICU
+and Cairo remain required.

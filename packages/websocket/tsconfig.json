@@ -159,6 +159,9 @@
       "path": "../document-services"
     },
     {
+      "path": "../service-module"
+    },
+    {
       "path": "../search-services"
     },
     {

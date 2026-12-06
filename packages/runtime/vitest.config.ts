@@ -1,5 +1,11 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 export default defineConfig({
+  resolve: {
+    alias: {
+      "#cost-calculator": resolve(__dirname, "src/providers/cost-calculator.ts")
+    }
+  },
   test: {
     include: ["tests/**/*.test.ts"],
     // The python-bridge reconnect tests drive real sockets and wait up to 10s

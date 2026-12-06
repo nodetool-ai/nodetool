@@ -20,7 +20,7 @@ import {
   WorkspacePathError,
   isReservedWorkspaceKey,
   type Workspace
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/workspace";
 import type { FolderLockHold } from "@nodetool-ai/asset-services/project-asset";
 
 export { NestedFolders };

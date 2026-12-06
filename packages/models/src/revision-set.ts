@@ -6,7 +6,7 @@
  */
 import { and, eq, gt, inArray, lte } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { revisionSetEntries, revisionSetFiles, revisionSets, revisionSetWorkspaceFiles } from "./schema/revision-sets.js";
 
 export type RevisionSetRow = typeof revisionSets.$inferSelect;

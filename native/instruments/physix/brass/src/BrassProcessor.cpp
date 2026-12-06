@@ -5,6 +5,20 @@ PhysixBrassAudioProcessor::PhysixBrassAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts_(*this, nullptr, "PHYSIX_BRASS_PARAMS", createParameterLayout())
 {
+    pInstrument_     = apvts_.getRawParameterValue("instrument");
+    pBreathPressure_ = apvts_.getRawParameterValue("breathPressure");
+    pLipTension_     = apvts_.getRawParameterValue("lipTension");
+    pCuivreDrive_    = apvts_.getRawParameterValue("cuivreDrive");
+    pEnsembleSpread_ = apvts_.getRawParameterValue("ensembleSpread");
+    pAttackSec_      = apvts_.getRawParameterValue("attackSec");
+    pReleaseSec_     = apvts_.getRawParameterValue("releaseSec");
+    pVibratoRate_    = apvts_.getRawParameterValue("vibratoRate");
+    pVibratoDepth_   = apvts_.getRawParameterValue("vibratoDepth");
+    pFlareBright_    = apvts_.getRawParameterValue("flareBright");
+    pSlideGlideSec_  = apvts_.getRawParameterValue("slideGlideSec");
+    pRoomMix_        = apvts_.getRawParameterValue("roomMix");
+    pMasterGain_     = apvts_.getRawParameterValue("masterGain");
+
     setCurrentProgram(0);
 
     // Preload a heroic Brass Fanfare & Chorale in Bb Major (opening fifths + noble 4-part chorale)
@@ -100,19 +114,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhysixBrassAudioProcessor::c
 physix_brass::BrassParams PhysixBrassAudioProcessor::readCurrentParams() const
 {
     physix_brass::BrassParams p;
-    p.instrument     = static_cast<physix_brass::WindInstrument>(static_cast<int>(apvts_.getRawParameterValue("instrument")->load()));
-    p.breathPressure = static_cast<double>(apvts_.getRawParameterValue("breathPressure")->load());
-    p.lipTension     = static_cast<double>(apvts_.getRawParameterValue("lipTension")->load());
-    p.cuivreDrive    = static_cast<double>(apvts_.getRawParameterValue("cuivreDrive")->load());
-    p.ensembleSpread = static_cast<double>(apvts_.getRawParameterValue("ensembleSpread")->load());
-    p.attackSec      = static_cast<double>(apvts_.getRawParameterValue("attackSec")->load());
-    p.releaseSec     = static_cast<double>(apvts_.getRawParameterValue("releaseSec")->load());
-    p.vibratoRate    = static_cast<double>(apvts_.getRawParameterValue("vibratoRate")->load());
-    p.vibratoDepth   = static_cast<double>(apvts_.getRawParameterValue("vibratoDepth")->load());
-    p.flareBright    = static_cast<double>(apvts_.getRawParameterValue("flareBright")->load());
-    p.slideGlideSec  = static_cast<double>(apvts_.getRawParameterValue("slideGlideSec")->load());
-    p.roomMix        = static_cast<double>(apvts_.getRawParameterValue("roomMix")->load());
-    p.masterGain     = static_cast<double>(apvts_.getRawParameterValue("masterGain")->load());
+    p.instrument     = static_cast<physix_brass::WindInstrument>(static_cast<int>(pInstrument_->load(std::memory_order_relaxed)));
+    p.breathPressure = static_cast<double>(pBreathPressure_->load(std::memory_order_relaxed));
+    p.lipTension     = static_cast<double>(pLipTension_->load(std::memory_order_relaxed));
+    p.cuivreDrive    = static_cast<double>(pCuivreDrive_->load(std::memory_order_relaxed));
+    p.ensembleSpread = static_cast<double>(pEnsembleSpread_->load(std::memory_order_relaxed));
+    p.attackSec      = static_cast<double>(pAttackSec_->load(std::memory_order_relaxed));
+    p.releaseSec     = static_cast<double>(pReleaseSec_->load(std::memory_order_relaxed));
+    p.vibratoRate    = static_cast<double>(pVibratoRate_->load(std::memory_order_relaxed));
+    p.vibratoDepth   = static_cast<double>(pVibratoDepth_->load(std::memory_order_relaxed));
+    p.flareBright    = static_cast<double>(pFlareBright_->load(std::memory_order_relaxed));
+    p.slideGlideSec  = static_cast<double>(pSlideGlideSec_->load(std::memory_order_relaxed));
+    p.roomMix        = static_cast<double>(pRoomMix_->load(std::memory_order_relaxed));
+    p.masterGain     = static_cast<double>(pMasterGain_->load(std::memory_order_relaxed));
     return p;
 }
 
@@ -138,9 +152,11 @@ void PhysixBrassAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
+    if (numSamples <= 0 || numChannels <= 0)
+        return;
 
 #if !NT_JUCE_IN_PROCESS
-    midiPlayer_.processBlock(midiMessages, numSamples, getSampleRate());
+    midiPlayer_.processBlock(midiPlayerEvents_, numSamples, getSampleRate());
 #endif
 #if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
@@ -153,9 +169,24 @@ void PhysixBrassAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 
     auto midiIt = midiMessages.begin();
     const auto midiEnd = midiMessages.end();
+    int playerIdx = 0;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
+        while (playerIdx < midiPlayerEvents_.count
+               && midiPlayerEvents_.events[static_cast<size_t>(playerIdx)].sampleOffset <= sample)
+        {
+            const auto& ev = midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)];
+            if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
+                synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
+                synth_.noteOff(ev.noteOrCCVal);
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::SustainCC64)
+                synth_.setSustainPedal(ev.noteOrCCVal >= 64);
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
+                synth_.allNotesOff();
+        }
+
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sample)
         {
             const auto msg = (*midiIt).getMessage();
@@ -163,31 +194,34 @@ void PhysixBrassAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
                 synth_.noteOn(msg.getNoteNumber(), static_cast<double>(msg.getFloatVelocity()));
             else if (msg.isNoteOff())
                 synth_.noteOff(msg.getNoteNumber());
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-                synth_.reset();
+            else if (msg.isController() && msg.getControllerNumber() == 64)
+                synth_.setSustainPedal(msg.getControllerValue() >= 64);
+            else if (msg.isAllSoundOff())
+                synth_.reset(); // CC120: silence voices, body and tails immediately.
+            else if (msg.isAllNotesOff())
+                synth_.allNotesOff();
             ++midiIt;
         }
 
         float l = 0.0f, r = 0.0f;
         synth_.renderSample(l, r);
-        left[sample] = l;
         if (right != nullptr)
+        {
+            left[sample]  = l;
             right[sample] = r;
+        }
+        else
+        {
+            left[sample] = 0.5f * (l + r);
+        }
     }
 
-#if !NT_JUCE_IN_PROCESS
-    if (telemetryMutex_.try_lock())
-    {
-        latestTelemetry_ = synth_.captureTelemetry();
-        telemetryMutex_.unlock();
-    }
-#endif
+    telemetryBuffer_.publish(synth_.captureTelemetry());
 }
 
 physix_brass::BrassTelemetry PhysixBrassAudioProcessor::getTelemetrySnapshot() const
 {
-    std::lock_guard<std::mutex> lock(telemetryMutex_);
-    return latestTelemetry_;
+    return telemetryBuffer_.read();
 }
 
 void PhysixBrassAudioProcessor::setCurrentProgram(int index)
@@ -237,14 +271,20 @@ juce::AudioProcessorEditor* PhysixBrassAudioProcessor::createEditor()
 void PhysixBrassAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     if (auto xml = apvts_.copyState().createXml())
+    {
+        xml->setAttribute("schemaVersion", 1);
         copyXmlToBinary(*xml, destData);
+    }
 }
 
 void PhysixBrassAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts_.state.getType()))
+    {
+        const int schemaVersion = xml->getIntAttribute("schemaVersion", 1);
+        if (schemaVersion >= 1 && xml->hasTagName(apvts_.state.getType()))
             apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

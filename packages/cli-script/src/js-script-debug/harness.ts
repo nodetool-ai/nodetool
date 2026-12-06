@@ -176,9 +176,9 @@ async function loadExecutor(): Promise<JsScriptExecutor> {
 
   // The toolbelt's `nodetool.*` modules read and write the database, so a
   // body that saves a timeline needs it even when it declares no secrets.
-  const { initDb, getSecret } = await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
-  initDb(getDefaultDbPath());
+  const { getSecret } = await import("@nodetool-ai/models");
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+  await setupLocalDb({ unlockSecrets: false });
   // A body imports installed sandbox packs by name, as it does on the server.
   const { installSandboxCatalog } = await import("@nodetool-ai/cli-execution/sandbox-catalog");
   installSandboxCatalog();

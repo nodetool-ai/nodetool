@@ -24,7 +24,7 @@ import {
   saveAssetInProject,
   type JobStatus,
   type WorkflowGraph
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   ENTITY_METADATA_KEY,
   isRecord,
@@ -45,7 +45,7 @@ import type {
 import type {
   EntityUpsertArgs,
   ProcessingContextModelInterfaces
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/context";
 
 /** How many of the caller's image assets a library scan reads. */
 const ENTITY_ASSET_LIMIT = 1000;

@@ -6,6 +6,7 @@
 #include "nodetool/context_options.h"
 #include "nodetool/host_lanes.h"
 #include "nodetool/provider_jobs.h"
+#include "nodetool/sqlite_connections.h"
 #include "nodetool/sqlite_schema_guard.h"
 #include "nodetool/supervisor_options.h"
 
@@ -23,6 +24,9 @@ class AdmissionLedger;
 }  // namespace nodetool::jobs
 
 namespace gr {
+
+// nodetool/module_runtime.h: a folder set the embedder replaces at run time.
+class FolderRoots;
 
 // The GPU the WebGPU image nodes run their shader modules on
 // (src/host/gpu.cpp, through wgpu-native). Without it, or in a build with
@@ -108,10 +112,34 @@ struct HostOptions {
   // database refuses any existing database whose applied schema version differs
   // or lacks migration tracking, while allowing a fresh empty or matching DB.
   SqliteSchemaGuard sqliteSchemaGuard;
+  // Every database file the guest opens runs with PRAGMA query_only on, and
+  // the guest cannot turn it off. In-memory databases stay writable. For read-only service instances.
+  bool sqliteQueryOnly = false;
+  // The process that holds `writer.lock` for the database and started this
+  // process to open it (docs/plans/native-apps/daemon.md, section 8). The
+  // managed database exclusion of section 10 treats that holder as this
+  // process. 0: no such process, so every other live holder excludes the
+  // database. Only nodetool-migrate sets it, to its parent, after it has
+  // compared the holder record with that parent.
+  long long sqliteOwnerPid = 0;
+  // When set, the sqlite capability registers each open connection here, so
+  // the embedder can interrupt a running statement from another thread.
+  // Shared: the embedder keeps it to interrupt, the capability to register.
+  std::shared_ptr<SqliteConnections> sqliteConnections;
   // Directories node code may read but not write: absolute paths and
   // file:// media refs below them load. Paths outside the workspace and
   // these directories are refused, symlinks included.
   std::vector<std::string> readRoots;
+  // Directories node code may read and write, with no reserved `.nodetool/`:
+  // the project folders that a service module's folders need is granted.
+  std::vector<std::string> writeRoots;
+  // Folders beside readRoots and writeRoots that the embedder replaces while
+  // the guest runs (docs/plans/native-apps/daemon.md, D13). The `files` and
+  // `folders` capabilities read the current set at every operation and
+  // confine to it, as they do to the fixed roots. Null: the roots are fixed.
+  // Shared: the embedder replaces the set, the capabilities read it.
+  std::shared_ptr<FolderRoots> dynamicReadRoots;
+  std::shared_ptr<FolderRoots> dynamicWriteRoots;
   // The asset store: `asset://<id>` and `/api/storage/<key>` refs read from
   // it, and context.createAsset writes `<id>.<ext>` into it. Empty: those
   // refs do not resolve and createAsset fails as it does without a database.
@@ -154,6 +182,33 @@ struct HostOptions {
   // runners, and the runner holds it until it is destroyed.
   std::shared_ptr<host::ProviderJobs> providerJobs;
   std::vector<std::string> providerJobProviders;
+  // The model service of a NodeTool daemon (docs/plans/native-apps/daemon.md,
+  // section 10). When set, the guest opens no model database: every model
+  // method of the context is a daemon request through this function, as the
+  // host function `models.call` on the asynchronous context transport, so it
+  // counts against ContextOptions::maxCalls and maxPayloadBytes. The context's
+  // modelOptionsJson is replaced, and a databasePath in it is dropped.
+  // `paramsJson` is the request params, `payload` the request payload, empty
+  // for none. `done` gets {"result": ..., "payload": ...} of the response, or
+  // with ok false {"code": ..., "message": ...} of the refusal. It may run on
+  // any thread, once. The signature holds standard types only, and
+  // nodetool::daemon::modelCall(client) makes a function of it, so the app
+  // passes its own connection and the run gets the app's grants.
+  // The function and what it captures live until the last call has ended,
+  // which can be after the runner is destroyed, so it must own what it uses.
+  using ModelCallDone = std::function<void(bool ok, std::string body)>;
+  using ModelCall =
+      std::function<void(std::string method, std::string paramsJson, std::string payload, ModelCallDone done)>;
+  ModelCall modelCall;
+  // The local file of an asset, for a run with modelCall: the host function
+  // `assets.localPath`. `done` gets the absolute path, or an empty string when
+  // the asset has no local file. The app answers from its MediaStore leases
+  // and keeps the lease while the run reads the file. The path must lie in
+  // readRoots, assetDir or the workspace, because the files capability
+  // confines the read. Unset: asset refs resolve through assetDir only.
+  // Lifetime as for modelCall.
+  using AssetLocalPath = std::function<void(std::string uri, std::function<void(std::string path)> done)>;
+  AssetLocalPath assetLocalPath;
   // What context.getSecret(key) returns. Keys not listed read as null.
   std::map<std::string, std::string> secrets;
   // Let media refs load http(s) URLs. Only https to a public address is
@@ -308,6 +363,9 @@ public:
   // How many times a context was loaded. A run that leaves the context in an
   // unknown state replaces it, which increments this.
   int contextLoads() const;
+
+  // How many garbage collections ran after service calls.
+  int idleCollections() const;
 
 private:
   struct Impl;

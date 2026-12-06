@@ -76,6 +76,14 @@ jobs:
           mkdir -p release-assets
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
       - uses: ./.github/actions/setup-native-timeline
+      - name: Install dependencies and build the packages
+        # Before every CMake build: the daemon's service modules, migrate.bin
+        # and the provider guest are bundled by CMake from packages/*/dist
+        # with esbuild from node_modules. The package with server bundles the
+        # backend from the same built packages and their native modules.
+        run: |
+          npm ci
+          npm run build:packages
       # Release packaging builds only the app once per platform. The full test
       # suite belongs to native-timeline.yml, to bound runtime and runner disk use.
       - name: Build app (Windows and Linux)
@@ -84,10 +92,6 @@ jobs:
           cmake -S native/timeline -B native/timeline/build-ci -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
           bash .github/scripts/disk-usage.sh cmake --build native/timeline/build-ci --target nodetool-timeline --parallel 3
-      - name: Install backend dependencies
-        # The package with server bundles the backend, which needs the
-        # workspace packages and their native modules.
-        run: npm ci
       - name: Install Apple certificate
         if: runner.os == 'macOS'
         env:
@@ -138,6 +142,12 @@ jobs:
           rm -rf "$build/NodeTool Timeline.app"
           mv "$build/NodeTool Timeline (with server).app" "$build/NodeTool Timeline.app"
           native/timeline/scripts/sign-macos.sh "$build/NodeTool Timeline.app"
+          # The daemon ships in Contents/Helpers with its modules in Contents/Resources/modules.
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
+          # nodetool-migrate ships beside the daemon, with migrate.bin in the modules folder.
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/migrate.bin"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-migrate"
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           ditto -c -k --sequesterRsrc --keepParent "$build/NodeTool Timeline.app" "release-assets/$asset"
           mkdir "$RUNNER_TEMP/release-extracted"
@@ -164,6 +174,18 @@ jobs:
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           7z a "release-assets/$asset" ./native/timeline/build-ci/package-windows-with-server/*
           7z x -o"$RUNNER_TEMP/release-extracted" "release-assets/$asset"
+          # The daemon and its modules sit beside the app (daemon.md 6.2). With
+          # no command the daemon prints its usage and exits with 2. A missing
+          # DLL ends it with another status before that.
+          test -s "$RUNNER_TEMP/release-extracted/modules/documents.bin"
+          status=0
+          "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
+          [[ "$status" == 2 ]] || { echo "error: nodetool-daemon.exe exited with $status" >&2; exit 1; }
+          # The migration helper and its bundle, by the same test.
+          test -s "$RUNNER_TEMP/release-extracted/modules/migrate.bin"
+          status=0
+          "$RUNNER_TEMP/release-extracted/nodetool-migrate.exe" || status=$?
+          [[ "$status" == 2 ]] || { echo "error: nodetool-migrate.exe exited with $status" >&2; exit 1; }
           python native/timeline/scripts/smoke-package.py "$RUNNER_TEMP/release-extracted/nodetool-timeline.exe" \
             --package "$RUNNER_TEMP/release-extracted" --version "$APP_VERSION"
           node scripts/smoke-backend-bundle.mjs "$RUNNER_TEMP/release-extracted/backend"

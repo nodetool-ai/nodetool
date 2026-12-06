@@ -12,7 +12,8 @@ Item {
     property string channel: ""
     // JSON data from the document, controller, or shared JavaScript API.
     property var effects: []
-    property real maxListHeight: 96
+    // Four slots show before the list scrolls.
+    property real maxListHeight: 4 * TimelineMetrics.mixerSlotHeight
     signal add(var effect)
     signal toggle(string effectId, bool enabled)
     signal open(string effectId, var anchor)
@@ -88,7 +89,7 @@ Item {
             ShapePath {
                 strokeColor: Ui.Theme.borderControl; strokeWidth: Ui.Metrics.border; fillColor: "transparent"
                 strokeStyle: ShapePath.DashLine; dashPattern: [TimelineMetrics.mixerDashLength, TimelineMetrics.mixerDashLength]
-                PathRectangle { x: 0.5; y: 0.5; width: addButton.width - 1; height: addButton.height - 1; radius: TimelineMetrics.mixerSlotRadius }
+                PathRectangle { x: Ui.Metrics.border / 2; y: Ui.Metrics.border / 2; width: addButton.width - Ui.Metrics.border; height: addButton.height - Ui.Metrics.border; radius: TimelineMetrics.mixerSlotRadius }
             }
         }
         DeviceMenu {

@@ -90,6 +90,9 @@ public:
         post1L = post1R = 0.0;
         preEmphState = 0.0;
         deEmphL = deEmphR = 0.0;
+        rngL.seed(0x3009AAULL);
+        rngR.seed(0x3009BBULL);
+        setMode(mode, true);
     }
 
     void setMode(Mode newMode, bool immediate = false) noexcept
@@ -177,7 +180,7 @@ public:
         // 1. Pre-emphasis (+2.2 dB above 3.2 kHz)
         const double x = static_cast<double>(monoIn);
         const double lpPre = (emphG * x + preEmphState) / (1.0 + emphG);
-        preEmphState = 2.0 * lpPre - preEmphState;
+        preEmphState = flushDenormal(2.0 * lpPre - preEmphState);
         const double hpPre = x - lpPre;
         const double emphasized = x + 0.28 * hpPre;
 
@@ -211,20 +214,20 @@ public:
         double filtR = processBiquad(rawWetR, postLpfCoeff, postLpfStateR);
 
         const double lp1L = (postOnePoleG * filtL + post1L) / (1.0 + postOnePoleG);
-        post1L = 2.0 * lp1L - post1L;
+        post1L = flushDenormal(2.0 * lp1L - post1L);
         filtL = lp1L;
 
         const double lp1R = (postOnePoleG * filtR + post1R) / (1.0 + postOnePoleG);
-        post1R = 2.0 * lp1R - post1R;
+        post1R = flushDenormal(2.0 * lp1R - post1R);
         filtR = lp1R;
 
         // 5. De-emphasis (complementary -2.2 dB above 3.2 kHz to restore flat response & hush BBD hiss)
         const double lpDeL = (emphG * filtL + deEmphL) / (1.0 + emphG);
-        deEmphL = 2.0 * lpDeL - deEmphL;
+        deEmphL = flushDenormal(2.0 * lpDeL - deEmphL);
         const double wetL = filtL - 0.22 * (filtL - lpDeL);
 
         const double lpDeR = (emphG * filtR + deEmphR) / (1.0 + emphG);
-        deEmphR = 2.0 * lpDeR - deEmphR;
+        deEmphR = flushDenormal(2.0 * lpDeR - deEmphR);
         const double wetR = filtR - 0.22 * (filtR - lpDeR);
 
         // 6. Authentic Juno-60 wet/dry cross-sum with equal-power loudness compensation
@@ -257,8 +260,8 @@ private:
     static inline double processBiquad(double x, const BiquadCoeff& c, BiquadState& st) noexcept
     {
         const double y = c.b0 * x + st.z1;
-        st.z1 = c.b1 * x - c.a1 * y + st.z2;
-        st.z2 = c.b2 * x - c.a2 * y;
+        st.z1 = flushDenormal(c.b1 * x - c.a1 * y + st.z2);
+        st.z2 = flushDenormal(c.b2 * x - c.a2 * y);
         return y;
     }
 

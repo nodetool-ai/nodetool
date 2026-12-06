@@ -45,6 +45,11 @@ const configure = [
 if (process.platform === "darwin") {
   configure.push("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0");
 }
+// The vcpkg toolchain file takes its triplet from a CMake variable, not from
+// the environment variable the vcpkg tool reads.
+if (process.env.CMAKE_TOOLCHAIN_FILE && process.env.VCPKG_DEFAULT_TRIPLET) {
+  configure.push(`-DVCPKG_TARGET_TRIPLET=${process.env.VCPKG_DEFAULT_TRIPLET}`);
+}
 run("cmake", configure);
 run("cmake", ["--build", BUILD_DIR, "--config", "Release", "--parallel"]);
 

@@ -1,0 +1,460 @@
+// tst_daemon_wire (daemon.md section 12): the frame codec, its bounds, the
+// incremental decoder, the message headers and the endpoint paths.
+#include "nodetool/daemon/wire/errors.h"
+#include "nodetool/daemon/wire/frame.h"
+#include "nodetool/daemon/wire/messages.h"
+#include "nodetool/daemon/wire/paths.h"
+
+#include <cstdlib>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace nodetool;
+using namespace nodetool::daemon::wire;
+using nlohmann::json;
+
+namespace {
+
+int processId() {
+#if defined(_WIN32)
+    return _getpid();
+#else
+    return static_cast<int>(::getpid());
+#endif
+}
+
+
+void require(bool ok, const std::string& message) { if (!ok) throw std::runtime_error(message); }
+
+std::vector<std::byte> bytesOf(std::initializer_list<int> values) {
+    std::vector<std::byte> out;
+    for (int v : values) out.push_back(static_cast<std::byte>(v));
+    return out;
+}
+
+std::vector<std::byte> filler(std::size_t size) { return std::vector<std::byte>(size, std::byte{0x5a}); }
+
+void putU32(std::vector<std::byte>& out, std::size_t at, std::uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) out[at + i] = static_cast<std::byte>((value >> (8U * i)) & 0xFFU);
+}
+
+// A raw frame prefix: frameLen, type, flags, reserved, headerLen.
+std::vector<std::byte> prefix(std::uint32_t frameLen, std::uint32_t headerLen, int type = 3, int flags = 0,
+                              int reserved = 0) {
+    std::vector<std::byte> out(12, std::byte{0});
+    putU32(out, 0, frameLen);
+    out[4] = static_cast<std::byte>(type);
+    out[5] = static_cast<std::byte>(flags);
+    out[6] = static_cast<std::byte>(reserved);
+    putU32(out, 8, headerLen);
+    return out;
+}
+
+std::vector<std::byte> encodeOk(const Frame& frame, FrameBounds bounds) {
+    auto encoded = encodeFrame(frame, bounds);
+    require(encoded.has_value(), "encode failed: " + (encoded ? std::string() : encoded.error().message));
+    return std::move(encoded).value();
+}
+
+std::vector<Frame> decodeOk(FrameDecoder& decoder, const std::vector<std::byte>& bytes) {
+    auto frames = decoder.feed(bytes);
+    require(frames.has_value(), "decode failed: " + (frames ? std::string() : frames.error().message));
+    return std::move(frames).value();
+}
+
+void expectDecodeError(FrameBounds bounds, const std::vector<std::byte>& bytes, FrameErrc code, const std::string& what) {
+    FrameDecoder decoder(bounds);
+    auto frames = decoder.feed(bytes);
+    require(!frames.has_value(), what + ": decoder accepted the frame");
+    require(frames.error().code == code,
+            what + ": expected " + std::string(toString(code)) + ", got " + std::string(toString(frames.error().code)));
+    require(decoder.failed() && decoder.buffered() == 0, what + ": decoder kept bytes after the error");
+    auto again = decoder.feed(bytesOf({}));
+    require(!again.has_value() && again.error().code == code, what + ": the error is not final");
+}
+
+void expectEncodeError(const Frame& frame, FrameBounds bounds, FrameErrc code, const std::string& what) {
+    auto encoded = encodeFrame(frame, bounds);
+    require(!encoded.has_value(), what + ": encoder accepted the frame");
+    require(encoded.error().code == code, what + ": wrong encode error " + std::string(toString(encoded.error().code)));
+}
+
+// A header object whose compact JSON is exactly `size` bytes: {"p":"xxx..."}.
+json headerOfSize(std::size_t size) {
+    const std::size_t overhead = std::string(R"({"p":""})").size();
+    require(size >= overhead, "header size too small");
+    return json{{"p", std::string(size - overhead, 'x')}};
+}
+
+// A frame whose frameLen is exactly `frameLen`, with header `{}` and filler payload.
+Frame frameOfLen(std::uint32_t frameLen) {
+    return Frame{FrameType::Request, json::object(), filler(frameLen - kFrameFixedBytes - 2)};
+}
+
+void roundTrip() {
+    Frame frame{FrameType::Request, json{{"id", 1}, {"method", "documents.save"}}, bytesOf({0, 1, 2, 255})};
+    auto bytes = encodeOk(frame, FrameBounds::afterWelcome());
+    FrameDecoder decoder(FrameBounds::afterWelcome());
+    auto frames = decodeOk(decoder, bytes);
+    require(frames.size() == 1, "one frame");
+    require(frames[0].type == frame.type && frames[0].header == frame.header && frames[0].payload == frame.payload,
+            "frame changed in the round trip");
+    require(decoder.buffered() == 0 && decoder.finish().has_value(), "clean EOF after a frame");
+
+    // The byte-level cancel frame of 4.11.
+    auto cancel = encodeOk(Frame{FrameType::Cancel, toJson(Cancel{7}), {}}, FrameBounds::beforeWelcome());
+    const auto expected = bytesOf({0x10, 0, 0, 0, 0x06, 0, 0, 0, 0x08, 0, 0, 0,
+                                   0x7b, 0x22, 0x69, 0x64, 0x22, 0x3a, 0x37, 0x7d});
+    require(cancel == expected, "cancel frame bytes differ from 4.11");
+
+    // Every frame type, an empty payload and a payload with no header fields.
+    for (int t = 1; t <= 8; ++t) {
+        Frame f{static_cast<FrameType>(t), json::object(), {}};
+        FrameDecoder d;
+        auto out = decodeOk(d, encodeOk(f, FrameBounds::beforeWelcome()));
+        require(out.size() == 1 && out[0].type == f.type && out[0].payload.empty(), "type round trip");
+    }
+}
+
+void frameBounds() {
+    const auto before = FrameBounds::beforeWelcome();
+    const auto after = FrameBounds::afterWelcome();
+    require(before.maxFrameLen == 64U * 1024U, "bound before welcome");
+    require(after.maxFrameLen == 8U + 1024U * 1024U + 64U * 1024U * 1024U, "bound after welcome");
+    require(FrameBounds::afterWelcome(UINT64_MAX).maxFrameLen == 0xFFFFFFFFU, "bound clamps to u32");
+
+    // frameLen minimum: 7 is a transport violation. 8 passes step 1 (see "empty header").
+    expectDecodeError(before, prefix(7, 0), FrameErrc::FrameTooShort, "frameLen 7");
+    expectDecodeError(before, prefix(0, 0), FrameErrc::FrameTooShort, "frameLen 0");
+    {
+        auto bytes = prefix(10, 2);
+        FrameDecoder d;
+        auto r = d.feed(bytes);
+        require(r.has_value() && r.value().empty() && d.buffered() == 12, "a valid prefix waits for its header");
+        auto header = bytesOf({'{', '}'});
+        bytes.insert(bytes.end(), header.begin(), header.end());
+        FrameDecoder d2;
+        auto frames = decodeOk(d2, bytes);
+        require(frames.size() == 1 && frames[0].header == json::object(), "smallest frame decodes");
+    }
+
+    // Bound before welcome: at the limit and one past it, both directions.
+    {
+        auto bytes = encodeOk(frameOfLen(before.maxFrameLen), before);
+        require(bytes.size() == 4U + before.maxFrameLen, "encoded size at the bound");
+        FrameDecoder d(before);
+        require(decodeOk(d, bytes).size() == 1, "frame at the bound decodes");
+        expectEncodeError(frameOfLen(before.maxFrameLen + 1), before, FrameErrc::FrameTooLong, "encode bound + 1");
+        // The decoder refuses from the 4-byte prefix alone, before any body arrives.
+        auto over = prefix(before.maxFrameLen + 1, 2);
+        over.resize(4);
+        expectDecodeError(before, over, FrameErrc::FrameTooLong, "decode bound + 1 before welcome");
+    }
+
+    // Bound after welcome, at the default maxPayloadBytes. The decoder decides
+    // from the prefix, so the test needs no 65 MiB buffer for the refusal.
+    {
+        FrameDecoder d(after);
+        auto r = d.feed(prefix(after.maxFrameLen, 2));
+        require(r.has_value() && r.value().empty(), "prefix at the bound after welcome waits for the body");
+        expectDecodeError(after, prefix(after.maxFrameLen + 1, 2), FrameErrc::FrameTooLong, "decode bound + 1 after welcome");
+        // A bound from a smaller maxPayloadBytes, with full frames in both directions.
+        const auto small = FrameBounds::afterWelcome(4096);
+        Frame atLimit{FrameType::Response, headerOfSize(kMaxHeaderBytes), filler(4096)};
+        auto bytes = encodeOk(atLimit, small);
+        require(bytes.size() == 4U + small.maxFrameLen, "header and payload at their limits fill the bound");
+        FrameDecoder ds(small);
+        auto frames = decodeOk(ds, bytes);
+        require(frames.size() == 1 && frames[0].payload.size() == 4096, "payload at the limit decodes");
+        Frame overLimit{FrameType::Response, headerOfSize(kMaxHeaderBytes), filler(4097)};
+        expectEncodeError(overLimit, small, FrameErrc::FrameTooLong, "encode payload + 1");
+        auto overBytes = encodeOk(overLimit, FrameBounds::afterWelcome(4097));
+        expectDecodeError(small, overBytes, FrameErrc::FrameTooLong, "decode payload + 1");
+    }
+
+    // Header bound: 1 MiB decodes and encodes, 1 MiB + 1 fails in both directions.
+    {
+        Frame atLimit{FrameType::Request, headerOfSize(kMaxHeaderBytes), {}};
+        auto bytes = encodeOk(atLimit, after);
+        FrameDecoder d(after);
+        auto frames = decodeOk(d, bytes);
+        require(frames.size() == 1 && frames[0].header == atLimit.header, "1 MiB header decodes");
+        Frame overLimit{FrameType::Request, headerOfSize(kMaxHeaderBytes + 1), {}};
+        expectEncodeError(overLimit, after, FrameErrc::HeaderTooLong, "encode header + 1");
+        expectDecodeError(after, prefix(kFrameFixedBytes + kMaxHeaderBytes + 1, kMaxHeaderBytes + 1),
+                          FrameErrc::HeaderTooLong, "decode header + 1");
+        // At the limit the decoder accepts the prefix and waits.
+        FrameDecoder d2(after);
+        auto r = d2.feed(prefix(kFrameFixedBytes + kMaxHeaderBytes, kMaxHeaderBytes));
+        require(r.has_value() && r.value().empty(), "header prefix at the limit waits");
+    }
+}
+
+void headerAboveFrame() {
+    // headerLen = frameLen - 8 is the largest legal value. One more fails before any subtraction.
+    {
+        auto bytes = prefix(10, 2);
+        auto header = bytesOf({'{', '}'});
+        bytes.insert(bytes.end(), header.begin(), header.end());
+        FrameDecoder d;
+        require(decodeOk(d, bytes).size() == 1, "headerLen = frameLen - 8 decodes");
+    }
+    expectDecodeError(FrameBounds::beforeWelcome(), prefix(10, 3), FrameErrc::HeaderTooLong, "headerLen = frameLen - 7");
+    expectDecodeError(FrameBounds::beforeWelcome(), prefix(8, 1), FrameErrc::HeaderTooLong, "headerLen 1 in an 8-byte frame");
+    expectDecodeError(FrameBounds::beforeWelcome(), prefix(16, 0xFFFFFFFFU), FrameErrc::HeaderTooLong, "headerLen u32 max");
+    expectDecodeError(FrameBounds::beforeWelcome(), prefix(16, 0xFFFFFFF9U), FrameErrc::HeaderTooLong, "headerLen wraps with + 8");
+
+    // Step 3: type, flags, reserved and the header JSON.
+    auto withBody = [](std::vector<std::byte> p, std::string body) {
+        for (char c : body) p.push_back(static_cast<std::byte>(c));
+        return p;
+    };
+    const auto b = FrameBounds::beforeWelcome();
+    expectDecodeError(b, withBody(prefix(10, 2, 0), "{}"), FrameErrc::UnknownType, "type 0");
+    expectDecodeError(b, withBody(prefix(10, 2, 9), "{}"), FrameErrc::UnknownType, "type 9");
+    expectDecodeError(b, withBody(prefix(10, 2, 3, 1), "{}"), FrameErrc::BadFlags, "flags 1");
+    expectDecodeError(b, withBody(prefix(10, 2, 3, 0, 1), "{}"), FrameErrc::BadReserved, "reserved 1");
+    expectDecodeError(b, withBody(prefix(10, 2), "[]"), FrameErrc::HeaderNotObject, "array header");
+    expectDecodeError(b, withBody(prefix(8, 0), ""), FrameErrc::HeaderNotJson, "empty header");
+    expectDecodeError(b, withBody(prefix(12, 4), "{}{}"), FrameErrc::HeaderNotJson, "two JSON values");
+    expectDecodeError(b, withBody(prefix(16, 8), "{\"a\":\"\xff\"}"), FrameErrc::HeaderNotJson, "invalid UTF-8");
+    // The order of 4.2: a length failure wins over a bad type in the same prefix.
+    expectDecodeError(b, prefix(10, 3, 0), FrameErrc::HeaderTooLong, "length before type");
+}
+
+void oneByteAtATime() {
+    auto a = encodeOk(Frame{FrameType::Hello, json{{"x", "one"}}, bytesOf({9, 8, 7})}, FrameBounds::beforeWelcome());
+    auto c = encodeOk(Frame{FrameType::Goodbye, json{{"reason", "client_exit"}}, {}}, FrameBounds::beforeWelcome());
+    std::vector<std::byte> stream = a;
+    stream.insert(stream.end(), c.begin(), c.end());
+    FrameDecoder decoder;
+    std::vector<Frame> frames;
+    for (std::size_t i = 0; i < stream.size(); ++i) {
+        auto out = decoder.feed(std::span<const std::byte>(&stream[i], 1));
+        require(out.has_value(), "byte feed failed at " + std::to_string(i));
+        const bool completesFirst = i + 1 == a.size();
+        const bool completesSecond = i + 1 == stream.size();
+        require(out.value().size() == ((completesFirst || completesSecond) ? 1U : 0U),
+                "frame delivered at the wrong byte " + std::to_string(i));
+        for (auto& f : out.value()) frames.push_back(std::move(f));
+        if (!completesFirst && !completesSecond) require(decoder.buffered() > 0, "partial frame not buffered");
+    }
+    require(frames.size() == 2 && frames[0].payload == bytesOf({9, 8, 7}) && frames[1].type == FrameType::Goodbye,
+            "frames from single bytes");
+    require(decoder.finish().has_value(), "no partial frame left");
+
+    // A bad length is caught as soon as its 4 bytes arrive.
+    FrameDecoder bad;
+    auto p = prefix(5, 0);
+    for (std::size_t i = 0; i < 3; ++i) require(bad.feed(std::span<const std::byte>(&p[i], 1)).has_value(), "short prefix waits");
+    auto r = bad.feed(std::span<const std::byte>(&p[3], 1));
+    require(!r.has_value() && r.error().code == FrameErrc::FrameTooShort, "length checked at byte 4");
+}
+
+void twoFramesOneRead() {
+    auto a = encodeOk(Frame{FrameType::Response, json{{"id", 1}}, bytesOf({1})}, FrameBounds::afterWelcome());
+    auto b = encodeOk(Frame{FrameType::Event, json{{"sub", 1}}, bytesOf({2, 2})}, FrameBounds::afterWelcome());
+    std::vector<std::byte> read = a;
+    read.insert(read.end(), b.begin(), b.end());
+    // A third frame's first 5 bytes ride the same read.
+    auto c = encodeOk(Frame{FrameType::Response, json{{"id", 2}}, {}}, FrameBounds::afterWelcome());
+    read.insert(read.end(), c.begin(), c.begin() + 5);
+    FrameDecoder decoder(FrameBounds::afterWelcome());
+    auto frames = decodeOk(decoder, read);
+    require(frames.size() == 2, "two frames from one read");
+    require(frames[0].header["id"] == 1 && frames[1].header["sub"] == 1 && frames[1].payload.size() == 2, "frame order");
+    require(decoder.buffered() == 5, "the partial third frame stays buffered");
+    std::vector<std::byte> rest(c.begin() + 5, c.end());
+    auto third = decodeOk(decoder, rest);
+    require(third.size() == 1 && third[0].header["id"] == 2, "third frame completes");
+}
+
+void eofInsideFrame() {
+    auto bytes = encodeOk(Frame{FrameType::Request, json{{"id", 3}}, filler(32)}, FrameBounds::afterWelcome());
+    for (std::size_t cut : {std::size_t{1}, std::size_t{4}, std::size_t{11}, std::size_t{12}, bytes.size() - 1}) {
+        FrameDecoder decoder(FrameBounds::afterWelcome());
+        std::vector<std::byte> part(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(cut));
+        require(decodeOk(decoder, part).empty(), "partial frame yields nothing");
+        auto end = decoder.finish();
+        require(!end.has_value() && end.error().code == FrameErrc::Truncated, "EOF inside a frame at " + std::to_string(cut));
+        require(!decoder.feed(bytesOf({})).has_value(), "truncation is final");
+    }
+    FrameDecoder empty;
+    require(empty.finish().has_value(), "EOF between frames is clean");
+}
+
+void messages() {
+    Hello hello;
+    hello.client = {"nodetool-timeline", "0.9.0", 4211, "0.9.0"};
+    hello.database = "/Users/me/.local/share/nodetool/nodetool.sqlite3";
+    hello.instance = "5b1e0c9a7d2f4e6a8c3b1d0f9e8a7b6c";
+    hello.userId = "1";
+    hello.app = {AppIdentity::Kind::Trusted, "nodetool-timeline", {}, {}, {}};
+    hello.want = {std::string(capability::kDocumentsCore), std::string(capability::kChanges)};
+    auto parsedHello = parseHello(toJson(hello));
+    require(parsedHello.has_value() && toJson(parsedHello.value()) == toJson(hello), "hello round trip");
+    auto badHello = toJson(hello);
+    badHello["instance"] = "XYZ";
+    require(!parseHello(badHello).has_value() && parseHello(badHello).error().code == Errc::Invalid, "bad instance refused");
+    require(!parseHello(json::array()).has_value(), "array hello refused");
+
+    // The welcome of 4.11, as written there.
+    const auto welcomeJson = json::parse(R"({"protocol":1,
+        "daemon":{"version":"0.9.0","pid":4188,"instanceId":"c0ffee00c0ffee00c0ffee00c0ffee00"},
+        "database":"/Users/me/.local/share/nodetool/nodetool.sqlite3","dataDir":"/Users/me/.local/share/nodetool",
+        "session":3,"schemaVersion":"20261210_000001",
+        "capabilities":["documents.core.v1","rows.read.v1","settings.v1","changes.v1"],
+        "grants":{"trusted":true},
+        "limits":{"maxPayloadBytes":67108864,"maxRequests":64,"maxInboundBytes":100663296,
+                  "maxOutboundBytes":100663296,"eventQueue":1024},
+        "idleTimeoutMs":30000})");
+    auto welcome = parseWelcome(welcomeJson);
+    require(welcome.has_value() && toJson(welcome.value()) == welcomeJson, "welcome of 4.11 round trip");
+    require(validate(welcome.value().limits).has_value(), "default limits are valid");
+    Limits small;
+    small.maxInboundBytes = small.maxPayloadBytes - 1;
+    require(!validate(small).has_value(), "maxInboundBytes below maxPayloadBytes refused");
+    require(negotiate({1, 3}, {2, 5}) == 3U && !negotiate({1, 1}, {2, 2}).has_value(), "protocol negotiation");
+
+    auto request = parseRequest(json::parse(R"({"id":1,"method":"documents.save","priority":0,"params":{"kind":"timeline"}})"));
+    require(request.has_value() && request.value().priority == Priority::Interactive, "request parse");
+    require(parseRequest(json{{"id", 1}, {"method", "x"}}).value().priority == Priority::Default, "default priority");
+    require(!parseRequest(json{{"id", 1}, {"method", "x"}, {"priority", 3}}).has_value(), "priority 3 refused");
+    require(!parseRequest(json{{"id", -1}, {"method", "x"}}).has_value(), "negative id refused");
+    require(!parseRequest(json{{"id", 0}, {"method", "x"}}).has_value(), "id 0 refused");
+
+    const auto conflictJson = json::parse(R"({"id":1,"ok":false,"error":{"code":"conflict",
+        "message":"The document changed since it was loaded.","retryable":false,
+        "data":{"currentUpdatedAt":"2026-12-05T10:00:04.512Z"}}})");
+    auto conflict = parseResponse(conflictJson);
+    require(conflict.has_value() && !conflict.value().ok() && toJson(conflict.value()) == conflictJson, "conflict response");
+    auto coreError = toCoreError(conflict.value().error.value_or(WireError{}));
+    require(coreError.code == Errc::Conflict && coreError.subject == "2026-12-05T10:00:04.512Z", "conflict to Error");
+    auto invalid = toCoreError(WireError::make(ErrorCode::Validation, "bad", json{{"unknownFields", {"a.b"}}}));
+    require(invalid.code == Errc::Invalid && invalid.unknownFields == std::vector<std::string>{"a.b"}, "unknown fields");
+    auto unknown = parseWireError(json{{"code", "from_the_future"}});
+    require(unknown.has_value() && unknown.value().code == ErrorCode::Internal, "unknown code maps to internal");
+
+    for (int i = 0; i <= static_cast<int>(ErrorCode::Internal); ++i) {
+        const auto code = static_cast<ErrorCode>(i);
+        require(parseErrorCode(toString(code)) == code, "error code spelling round trip");
+    }
+    require(toErrc(ErrorCode::Protocol) == Errc::Internal && toErrc(ErrorCode::InUse) == Errc::Conflict, "Errc column");
+    require(defaultRetryable(ErrorCode::ShuttingDown) && defaultRetryable(ErrorCode::Busy)
+            && defaultRetryable(ErrorCode::ManifestMismatch) && !defaultRetryable(ErrorCode::Conflict), "retryable column");
+
+    auto goodbye = parseGoodbye(json{{"code", "protocol"}});
+    require(goodbye.has_value() && goodbye.value().error.value_or(WireError{}).code == ErrorCode::Protocol
+            && goodbye.value().error.has_value(), "goodbye protocol");
+    auto bye = parseGoodbye(json{{"reason", "client_exit"}});
+    require(bye.has_value() && bye.value().reason == "client_exit" && !bye.value().error, "goodbye reason");
+
+    const auto eventJson = json::parse(R"({"sub":1,"seq":42,"prev":41,
+        "event":{"kind":"timeline","id":"9f3c2a1b4d5e6f708192a3b4c5d6e7f8","projectId":"personal:1",
+        "change":"updated","revision":{"updatedAt":"2026-12-05T10:00:09.870Z","schemaVersion":7},
+        "writerInstance":"77aa77aa77aa77aa77aa77aa77aa77aa","ownerId":"1"}})");
+    auto event = parseEventFrame(eventJson);
+    require(event.has_value() && event.value().event && toJson(event.value()) == eventJson, "event of 4.11 round trip");
+    auto mark = parseEventFrame(json{{"sub", 1}, {"seq", 45}, {"prev", 40}, {"event", nullptr}});
+    require(mark.has_value() && !mark.value().event, "mark frame");
+
+    auto sub = parseSubscribeParams(json::parse(R"({"kinds":["timeline"],"id":"x","since":{"epoch":"e","seq":41}})"));
+    require(sub.has_value() && sub.value().since.value_or(Cursor{}).seq == 41, "subscribe params");
+    auto subResult = parseSubscribeResult(json::parse(R"({"sub":1,"epoch":"e","head":41,"resync":false})"));
+    require(subResult.has_value() && subResult.value().head == 41, "subscribe result");
+    require(parseRetire(toJson(Retire{"upgrade", "1.0.0"})).value().successorVersion == "1.0.0", "retire");
+}
+
+void paths() {
+    // Reference keys from `printf '<input>' | shasum -a 256`, covering the
+    // one-block, two-block (56..63 bytes of tail) and 64+ byte paths of SHA-256.
+    require(endpointKey({1, 2}) == "b598b3a62a3f7ced", "key of 1\\n2");
+    require(endpointKey({18446744073709551615ULL, 42}, "S-1-5-21-3623811015-3361044348-30300820-1013")
+                == "a46c8e2bf8ad1727", "key with a SID, 68 input bytes");
+    require(endpointKey({1, 2}, "S-1-5-21-3623811015-3361044348-30300820-1013-1111111111-2222222222-33")
+                == "e24754f0babc566e", "key with a long SID, 74 input bytes");
+    require(endpointKey({1, 2}, "S-1-5-21-3623811015-3361044348-30300820-1013-1111111111")
+                == "bc54bc1752295807", "key with a SID, 59 input bytes");
+    require(endpointKey({1, 2}) != endpointKey({2, 1}), "key depends on the order");
+
+    const auto rt = std::filesystem::path("/run/user/501");
+    auto sock = socketPath(rt, "3fa9c1d2e4b5a697");
+    require(sock.has_value() && sock.value() == "/run/user/501/nodetool-daemon/3fa9c1d2e4b5a697.sock", "socket path");
+    require(!socketPath(std::filesystem::path(std::string(120, 'a')), "3fa9c1d2e4b5a697").has_value(), "long socket path refused");
+    require(pipeName("3fa9c1d2e4b5a697") == R"(\\.\pipe\nodetool-daemon-3fa9c1d2e4b5a697)", "pipe name");
+    const auto db = std::filesystem::path("/data");
+    require(writerLockPath(db) == "/data/writer.lock" && daemonRecordPath(db) == "/data/daemon.json"
+            && daemonLogPath(db) == "/data/logs/daemon.log", "record paths");
+
+    require(sameFileName("nodetool.sqlite3", "Nodetool.sqlite3", CaseRule::Fold), "fold compare");
+    require(!sameFileName("nodetool.sqlite3", "Nodetool.sqlite3", CaseRule::Exact), "exact compare");
+    // Q9: the fold is Unicode, not only ASCII.
+    require(sameFileName("\xC3\x84rger.sqlite3", "\xC3\xA4rger.sqlite3", CaseRule::Fold), "fold of a non-ASCII name");
+    require(sameFileName("\xD0\x91\xD0\xB0\xD0\xB7\xD0\xB0.db", "\xD0\xB1\xD0\x90\xD0\x97\xD0\x90.db", CaseRule::Fold),
+            "fold of a Cyrillic name");
+    require(!sameFileName("\xC3\x84rger.sqlite3", "\xC3\xA4rger.sqlite3", CaseRule::Exact), "exact non-ASCII compare");
+    require(!sameFileName("\xC3\x84rger.sqlite3", "\xC3\x96rger.sqlite3", CaseRule::Fold), "two letters stay different");
+    require(!sameFileName("a.sqlite3", "a.sqlite", CaseRule::Fold), "a prefix is not equal");
+    require(!sameDatabase({1, 2}, "a", {1, 3}, "a", CaseRule::Exact), "other folder");
+
+    // A fresh folder: created, identified, stable across two reads.
+    const auto dir = std::filesystem::temp_directory_path() / ("tst_daemon_wire_" + std::to_string(processId())) / "db";
+    std::filesystem::remove_all(dir.parent_path());
+    auto first = readFolderIdentity(dir);
+    require(first.has_value() && std::filesystem::is_directory(dir), "folder created and identified");
+    auto second = readFolderIdentity(dir);
+    require(second.has_value() && first.value() == second.value(), "folder identity is stable");
+    require(caseRuleFor(dir).has_value(), "case rule");
+#if defined(_WIN32)
+    // Windows has a pipe name and no runtime folder. The key starts with the user's SID.
+    const auto sid = currentUserSid();
+    require(sid.has_value() && sid.value().rfind("S-1-", 0) == 0, "the user's SID");
+    require(endpointKey(first.value(), sid.value()) != endpointKey(first.value()), "the SID is part of the key");
+    require(!existingFolderIdentity(dir / "missing").has_value(), "a missing folder has no identity");
+#else
+    auto rtDir = runtimeDir();
+    require(rtDir.has_value() && !rtDir.value().empty(), "runtime folder");
+#endif
+    require(existingFolderIdentity(dir) == first.value(), "the identity of an existing folder");
+    std::filesystem::remove_all(dir.parent_path());
+
+    DaemonRecord record{1, 4188, 1796464800000, "c0ffee00c0ffee00c0ffee00c0ffee00",
+                        "/var/folders/ab/x1/T/nodetool-daemon/3fa9c1d2e4b5a697.sock", {1, 1}, "0.9.0",
+                        "/Users/me/.local/share/nodetool", "/Users/me/.local/share/nodetool/nodetool.sqlite3"};
+    auto parsed = parseDaemonRecord(toJson(record));
+    require(parsed.has_value() && toJson(parsed.value()) == toJson(record), "daemon.json round trip");
+    auto future = toJson(record);
+    future["record"] = 2;
+    require(!parseDaemonRecord(future).has_value(), "unknown record version refused");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const std::string test = argc == 2 ? argv[1] : "all";
+        const std::vector<std::pair<std::string, std::function<void()>>> tests = {
+            {"round-trip", roundTrip}, {"bounds", frameBounds}, {"header-above-frame", headerAboveFrame},
+            {"one-byte", oneByteAtATime}, {"two-frames", twoFramesOneRead}, {"eof", eofInsideFrame},
+            {"messages", messages}, {"paths", paths}};
+        bool ran = false;
+        for (const auto& [name, run] : tests) {
+            if (test == "all" || test == name) { run(); ran = true; std::cout << "PASS " << name << '\n'; }
+        }
+        if (!ran) throw std::runtime_error("unknown test " + test);
+        return EXIT_SUCCESS;
+    } catch (const std::exception& e) {
+        std::cerr << "FAIL: " << e.what() << '\n';
+        return EXIT_FAILURE;
+    }
+}

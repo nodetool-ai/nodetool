@@ -350,12 +350,7 @@ QUrl ProjectFiles::previewMediaUrl() const {
   static const QSet<QString> playable{"video", "audio", "model3d"};
   if (!playable.contains(m_preview.kind)) { return {}; }
   if (m_localOnly) { return localFileUrl(m_preview.path); }
-  if (!m_localPath.isEmpty() && QFileInfo(m_localPath).isDir()) {
-    const auto file = QDir(m_localPath).filePath(QDir::cleanPath(m_preview.path));
-    if (QFileInfo(file).canonicalFilePath().startsWith(QFileInfo(m_localPath).canonicalFilePath() + '/')) {
-      return QUrl::fromLocalFile(file);
-    }
-  }
+  if (const auto file = localFileOnDisk(m_preview.path); !file.isEmpty()) { return QUrl::fromLocalFile(file); }
   return downloadUrl(m_origin, m_workspace, m_preview.path);
 }
 
@@ -794,6 +789,20 @@ QUrl ProjectFiles::localFileUrl(const QString &relativePath) const {
   return resolved.isEmpty() ? QUrl() : QUrl::fromLocalFile(resolved);
 }
 
+QString ProjectFiles::localFileOnDisk(const QString &relativePath) const {
+  if (m_localOnly) {
+    const auto resolved = resolveLocalEntry(relativePath, false);
+    return QFileInfo(resolved).isFile() ? resolved : QString();
+  }
+  if (m_localPath.isEmpty() || relativePath.contains('\\') || QDir::isAbsolutePath(relativePath)) { return {}; }
+  const QFileInfo root(m_localPath);
+  if (!root.isDir()) { return {}; }
+  const QString path = QDir(m_localPath).filePath(QDir::cleanPath(relativePath));
+  const QFileInfo file(path);
+  const auto canonical = file.canonicalFilePath();
+  return file.isFile() && canonical.startsWith(root.canonicalFilePath() + '/') ? path : QString();
+}
+
 QJsonArray ProjectFiles::listLocalDirectory(const QString &relativePath, QString &error) const {
   const QString dirPath = resolveLocalEntry(relativePath, true);
   if (dirPath.isEmpty()) {
@@ -937,6 +946,12 @@ QVariantMap ProjectFiles::dragData(int row) const {
                               {"directoryId", projectDirectoryId(m_project, parentOf(entry.path))}};
     data.insert(DragMime, QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "project-file"}, {"payload", payload}})
                                                 .toJson(QJsonDocument::Compact)));
+  }
+  if (!entry.isDir) {
+    // RFC 2483: one URL per line, each line ends with CRLF.
+    if (const auto file = localFileOnDisk(entry.path); !file.isEmpty()) {
+      data.insert(UriListMime, QString::fromUtf8(QUrl::fromLocalFile(file).toEncoded()) + QStringLiteral("\r\n"));
+    }
   }
   return data;
 }

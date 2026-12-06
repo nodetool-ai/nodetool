@@ -24,25 +24,46 @@ inline float clampf(float x, float lo, float hi) noexcept
 
 inline float softClip(float x) noexcept
 {
-    // Smooth rational soft-clipper: linear around 0, saturates cleanly to [-1, 1]
+    // C1-smooth Padé soft-clipper: strictly monotonic and bounded in [-1, 1]
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f)  return 1.0f;
     const float x2 = x * x;
-    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+    return clampf(x * (27.0f + x2) / (27.0f + 9.0f * x2), -1.0f, 1.0f);
 }
 
 inline float fastTanh(float x) noexcept
 {
-    x = clampf(x, -4.5f, 4.5f);
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f)  return 1.0f;
     const float x2 = x * x;
-    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+    return clampf(x * (27.0f + x2) / (27.0f + 9.0f * x2), -1.0f, 1.0f);
+}
+
+inline double adaaTanhF1(double x) noexcept
+{
+    const double ax = std::abs(x);
+    return ax + std::log1p(std::exp(-2.0 * ax)) - 0.693147180559945309417;
 }
 
 // Deterministic fast xorshift32 noise generator in [-1, 1]
 class NoiseGen
 {
 public:
-    explicit NoiseGen(uint32_t seed = 0x12345678u) noexcept : state(seed ? seed : 0x9E3779B9u) {}
+    explicit NoiseGen(uint32_t s = 0x12345678u) noexcept
+        : initialSeed(s ? s : 0x9E3779B9u), state(s ? s : 0x9E3779B9u) {}
 
-    void seed(uint32_t s) noexcept { state = s ? s : 0x9E3779B9u; }
+    void seed(uint32_t s) noexcept
+    {
+        initialSeed = s ? s : 0x9E3779B9u;
+        state = initialSeed;
+        b0 = b1 = b2 = 0.0f;
+    }
+
+    void reset() noexcept
+    {
+        state = initialSeed;
+        b0 = b1 = b2 = 0.0f;
+    }
 
     float next() noexcept
     {
@@ -66,6 +87,7 @@ public:
     }
 
 private:
+    uint32_t initialSeed = 0x12345678u;
     uint32_t state = 0x12345678u;
     float b0 = 0.0f, b1 = 0.0f, b2 = 0.0f;
 };
@@ -120,8 +142,8 @@ class DcBlocker
 public:
     void setSampleRate(float sr) noexcept
     {
-        r = 1.0f - (kTwoPi * 18.0f / std::max(8000.0f, sr));
-        r = clampf(r, 0.95f, 0.9995f);
+        r = std::exp(-kTwoPi * 18.0f / std::max(8000.0f, sr));
+        r = clampf(r, 0.90f, 0.9999f);
     }
 
     void reset() noexcept
@@ -251,6 +273,41 @@ private:
     float s1 = 0.0f, s2 = 0.0f;
 };
 
+// Double-precision Cytomic / TPT Zero-Delay Feedback SVF (modulation-safe)
+class ZdfSvf
+{
+public:
+    void reset() noexcept { ic1eq = 0.0; ic2eq = 0.0; }
+
+    void setBandpass(float freqHz, float q, float sr) noexcept
+    {
+        const double srD = std::max(8000.0, static_cast<double>(sr));
+        const double fc = std::clamp(static_cast<double>(freqHz), 20.0, 0.45 * srD);
+        const double g = std::tan(3.14159265358979323846 * fc / srD);
+        k = 1.0 / std::max(0.05, static_cast<double>(q));
+        a1 = 1.0 / (1.0 + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
+    }
+
+    float processBandpass(float v0f) noexcept
+    {
+        const double v0 = static_cast<double>(v0f);
+        const double v3 = v0 - ic2eq;
+        const double v1 = a1 * ic1eq + a2 * v3;
+        const double v2 = ic2eq + a2 * ic1eq + a3 * v3;
+        const double n1 = 2.0 * v1 - ic1eq;
+        const double n2 = 2.0 * v2 - ic2eq;
+        ic1eq = (std::abs(n1) < 1.0e-24) ? 0.0 : n1;
+        ic2eq = (std::abs(n2) < 1.0e-24) ? 0.0 : n2;
+        return static_cast<float>(k * v1); // 0 dB center-normalized bandpass
+    }
+
+private:
+    double ic1eq = 0.0, ic2eq = 0.0;
+    double a1 = 0.0, a2 = 0.0, a3 = 0.0, k = 1.0;
+};
+
 // High-precision fractional delay line with cubic Lagrange interpolation
 class DelayLine
 {
@@ -375,7 +432,11 @@ public:
         Release
     };
 
-    void setSampleRate(float sr) noexcept { sampleRate = std::max(8000.0f, sr); }
+    void setSampleRate(float sr) noexcept
+    {
+        sampleRate = std::max(8000.0f, sr);
+        sustainSmoothCoeff = 1.0f - std::exp(-1.0f / (0.010f * sampleRate));
+    }
 
     void setADSR(float attackSec, float decaySec, float sustainLvl, float releaseSec) noexcept
     {
@@ -429,7 +490,7 @@ public:
                 }
                 break;
             case Stage::Sustain:
-                value += (sustain - value) * 0.002f;
+                value += (sustain - value) * sustainSmoothCoeff;
                 break;
             case Stage::Release:
                 value -= value * std::min(1.0f, releaseRate * 5.0f) + releaseRate * 0.02f;
@@ -452,6 +513,7 @@ private:
     float decayRate = 0.001f;
     float sustain = 0.8f;
     float releaseRate = 0.001f;
+    float sustainSmoothCoeff = 0.002f;
     float value = 0.0f;
     Stage stage = Stage::Idle;
 };

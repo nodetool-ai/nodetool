@@ -15,7 +15,7 @@
  * writer, so there the rows only count.
  */
 import { eq, sql } from "drizzle-orm";
-import { getDatabase, getPortableDb, inTransaction, withTransaction } from "./db.js";
+import { getDatabase, getPortableDb, inTransaction, withTransaction } from "./db-runtime.js";
 import { accessEpochs } from "./schema/access-epochs.js";
 
 /** A document, by its kind, or a project, by the kind `project`. */

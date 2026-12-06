@@ -101,6 +101,7 @@ export {
 export * from "./nodetool-models.js";
 export * from "./token-providers.js";
 export * from "./predicates.js";
+export * from "./stripped-paths.js";
 export * from "./workflow-plan.js";
 export * from "./game-design.js";
 export * from "./native-game-templates.js";

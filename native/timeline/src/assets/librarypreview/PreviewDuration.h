@@ -1,4 +1,5 @@
 #pragma once
+#include "media/LeaseIo.h"
 #include <QImageReader>
 #include <QJsonObject>
 #include <QSize>
@@ -7,6 +8,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 extern "C" {
 #include <libavcodec/codec.h>
@@ -22,14 +24,18 @@ struct PreviewMediaFacts {
     bool hasImage = false;
     bool readable = false;
 };
-// Read local container facts only. Interrupt probing on cancellation or timeout.
-inline PreviewMediaFacts probePreviewMedia(const std::string& path, const std::function<bool()>& interrupted = {}) {
+namespace detail {
+// Reads a local path, or a Host lease when `lease` is set.
+inline PreviewMediaFacts probePreviewInput(const std::string& path, const nodetool::MediaLease* lease,
+                                           std::stop_token stop, const std::function<bool()>& interrupted) {
     struct ProbeDeadline {
         const std::function<bool()>& interrupted;
         std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         bool expired() const { return (interrupted && interrupted()) || std::chrono::steady_clock::now() >= end; }
     } deadline{interrupted};
-    if (path.empty() || deadline.expired()) { return {}; }
+    if ((!lease && path.empty()) || deadline.expired()) { return {}; }
+    // Declared before the format context, which borrows its pb until it closes.
+    std::unique_ptr<nt::LeaseIo> io;
     // native-rules #6: raw AVFormatContext not wrapped until after avformat_open_input
     AVFormatContext* opened = avformat_alloc_context();
     if (!opened) { return {}; }
@@ -38,10 +44,16 @@ inline PreviewMediaFacts probePreviewMedia(const std::string& path, const std::f
     }, &deadline};
     // The resolver supplies a cache file, never a URL or a nested network input.
     // native-rules #6: raw AVDictionary freed by hand with av_dict_free
-    AVDictionary* options = nullptr;
-    av_dict_set(&options, "protocol_whitelist", "file", 0);
-    const int status = avformat_open_input(&opened, path.c_str(), nullptr, &options);
-    av_dict_free(&options);
+    int status = 0;
+    if (lease) {
+        // The lease open takes the context and frees it on failure.
+        status = nt::LeaseIo::openInput(&opened, nt::MediaInput{nt::LeasedInput(lease->clone())}, std::move(stop), io);
+    } else {
+        AVDictionary* options = nullptr;
+        av_dict_set(&options, "protocol_whitelist", "file", 0);
+        status = avformat_open_input(&opened, path.c_str(), nullptr, &options);
+        av_dict_free(&options);
+    }
     if (status < 0) { return {}; }
     const auto close = [](AVFormatContext* context) { avformat_close_input(&context); };
     const std::unique_ptr<AVFormatContext, decltype(close)> context(opened, close);
@@ -72,6 +84,20 @@ inline PreviewMediaFacts probePreviewMedia(const std::string& path, const std::f
     }
     facts.durationMs = std::isfinite(duration) && duration > 0 ? duration : 0;
     return facts;
+}
+}  // namespace detail
+// Read local container facts only. Interrupt probing on cancellation or timeout.
+inline PreviewMediaFacts probePreviewMedia(const std::string& path, const std::function<bool()>& interrupted = {}) {
+    return detail::probePreviewInput(path, nullptr, {}, interrupted);
+}
+// The same through a Host lease. `stop` wakes a read that waits for bytes.
+inline PreviewMediaFacts probePreviewMedia(const nodetool::MediaLease& lease, std::stop_token stop = {},
+                                           const std::function<bool()>& interrupted = {}) {
+    return detail::probePreviewInput({}, &lease, std::move(stop), interrupted);
+}
+inline double previewDurationMs(const nodetool::MediaLease& lease, std::stop_token stop = {},
+                                const std::function<bool()>& interrupted = {}) {
+    return probePreviewMedia(lease, std::move(stop), interrupted).durationMs;
 }
 inline double previewDurationMs(const std::string& path, const std::function<bool()>& interrupted = {}) {
     return probePreviewMedia(path, interrupted).durationMs;

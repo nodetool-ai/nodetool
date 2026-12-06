@@ -23,12 +23,12 @@
  * app is how its asset changes.
  */
 import { stat } from "node:fs/promises";
-import { Asset } from "@nodetool-ai/models";
+import { Asset } from "@nodetool-ai/models/documents";
 import {
   assetKeyOwner,
-  normalizeStorageKey,
-  setAssetFolderPathLookup
-} from "@nodetool-ai/storage";
+  normalizeStorageKey
+} from "@nodetool-ai/storage/storage-keys";
+import { setAssetFolderPathLookup } from "@nodetool-ai/storage";
 import { getAssetFileName } from "./asset-paths.js";
 import { isRuntimeScratchKey } from "./scratch-keys.js";
 import { isFiniteNumber } from "@nodetool-ai/protocol";

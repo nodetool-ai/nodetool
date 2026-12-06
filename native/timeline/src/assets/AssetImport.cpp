@@ -3,7 +3,7 @@
 #include <QMimeDatabase>
 
 namespace nt::assets {
-ImportResult importFile(nt::server::ServerClient& client, const QString& file, const QJsonObject& fields) {
+ImportResult importFile(nt::server::SessionRpcClient& client, const QString& file, const QJsonObject& fields) {
     const QFileInfo info(file);
     if (!info.isFile() || !info.isReadable()) { return {{}, "Cannot read " + file, {}, false}; }
     const QString suffix = info.suffix().toLower();

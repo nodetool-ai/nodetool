@@ -5,7 +5,7 @@ function(nt_librarypreview_tests)
         src/audio/automation/AutomationRecorder.h
         src/audio/automation/AutomationRecorder.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_librarypreview PRIVATE nodetool_timeline_player timeline_core timeline_decode timeline_server timeline_audio
+    target_link_libraries(tst_librarypreview PRIVATE nodetool_media_store nodetool_timeline_player timeline_core timeline_decode timeline_server timeline_audio
         Qt6::Gui Qt6::Qml Qt6::Test PkgConfig::FFMPEG)
     add_test(NAME tst_librarypreview COMMAND tst_librarypreview)
     set_tests_properties(tst_librarypreview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

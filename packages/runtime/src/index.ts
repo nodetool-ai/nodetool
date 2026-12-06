@@ -299,7 +299,13 @@ export {
   type ZodOrJsonSchema
 } from "@nodetool-ai/protocol/zod-schema";
 export { VariableChannel } from "./variable-channel.js";
-export { countTokens, truncateToTokens, initializeTokenCounter } from "./token-counter.js";
+export {
+  countTokens,
+  truncateToTokens,
+  estimateMessageTokens,
+  withEstimateMargin,
+  ESTIMATE_SAFETY_MARGIN
+} from "./token-counter.js";
 export {
   PythonStdioBridge,
   type PythonBridgeOptions,

@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { appRouter } from "../src/trpc/router.js";
 import { createCallerFactory } from "../src/trpc/index.js";
-import { __resetTimelineAutosaveVersionState } from "../src/trpc/routers/timeline.js";
 import type { Context } from "../src/trpc/context.js";
 import type { TimelineDocument } from "@nodetool-ai/models";
 
@@ -64,6 +63,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       if (!row || row.user_id !== userId) return false;
       await row.delete();
       await StubTimelineSequenceVersion.deleteForTimeline(id);
+      StubTimelineSequenceVersion.newestAutosave = null;
       return true;
     }
     static listByUser = vi.fn();
@@ -112,6 +112,11 @@ vi.mock("@nodetool-ai/models", async (orig) => {
     static listForTimeline = vi.fn();
     static findByVersion = vi.fn();
     static pruneAutosaves = vi.fn();
+    // The cadence reads the newest autosave row.
+    static newestAutosave: string | null = null;
+    static async newestAutosaveAt(): Promise<string | null> {
+      return StubTimelineSequenceVersion.newestAutosave;
+    }
     static deleteForTimeline = vi.fn();
     static snapshotCalls: {
       seq: StubTimelineSequence;
@@ -124,6 +129,9 @@ vi.mock("@nodetool-ai/models", async (orig) => {
       seq: StubTimelineSequence,
       opts: { saveType: string; name?: string | null }
     ): Promise<StubTimelineSequenceVersion> {
+      if (opts.saveType === "autosave") {
+        StubTimelineSequenceVersion.newestAutosave = new Date().toISOString();
+      }
       StubTimelineSequenceVersion.snapshotCalls.push({ seq, opts });
       return new StubTimelineSequenceVersion({
         id: `ver-${StubTimelineSequenceVersion.snapshotCalls.length}`,
@@ -159,6 +167,7 @@ const TS = TimelineSequence as unknown as {
 const TSV = TimelineSequenceVersion as unknown as {
   listForTimeline: ReturnType<typeof vi.fn>;
   findByVersion: ReturnType<typeof vi.fn>;
+  newestAutosave: string | null;
   pruneAutosaves: ReturnType<typeof vi.fn>;
   deleteForTimeline: ReturnType<typeof vi.fn>;
   snapshotCalls: {
@@ -201,7 +210,7 @@ describe("timeline.versions router", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     TSV.snapshotCalls.length = 0;
-    __resetTimelineAutosaveVersionState();
+    TSV.newestAutosave = null;
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -447,7 +456,7 @@ describe("timeline autosave snapshots", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     TSV.snapshotCalls.length = 0;
-    __resetTimelineAutosaveVersionState();
+    TSV.newestAutosave = null;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -455,7 +464,7 @@ describe("timeline autosave snapshots", () => {
   });
 
   it("snapshots on the first document write and not again within the interval", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-01T00:00:00Z"));
     // The open document wrote the stored revision, so only the cadence
     // decides whether a save snapshots.
@@ -496,8 +505,8 @@ describe("timeline autosave snapshots", () => {
     expect(out.id).toBe("seq-1");
   });
 
-  it("timeline.delete drops the version rows and the cadence entry", async () => {
-    vi.useFakeTimers();
+  it("timeline.delete drops the version rows and with them the cadence", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-01T00:00:00Z"));
     // The open document wrote the stored revision, so only the cadence
     // decides whether a save snapshots.
@@ -510,7 +519,7 @@ describe("timeline autosave snapshots", () => {
     await caller.timeline.delete({ id: "seq-1" });
     expect(TSV.deleteForTimeline).toHaveBeenCalledWith("seq-1");
 
-    // The cadence entry went with it, so the next write snapshots immediately.
+    // The version rows went with it, so the next write snapshots immediately.
     await caller.timeline.update({ id: "seq-1", document: emptyDoc, editingInstance: INSTANCE });
     expect(TSV.snapshotCalls).toHaveLength(2);
   });

@@ -12,7 +12,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, isNull, lt } from "drizzle-orm";
 import { hashSecret } from "./access-token.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { oauthPendingEntries } from "./schema/mcp-oauth.js";
 
 /** Lifetime of a parked request and of an authorization code. */
