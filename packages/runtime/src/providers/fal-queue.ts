@@ -58,6 +58,8 @@ export interface FalQueueOperationsOptions {
   readonly apiKey: string;
   readonly fetchFn?: typeof fetch;
   readonly pollIntervalMs?: number;
+  /** The origin of the queue calls. Default {@link FAL_QUEUE_ORIGIN}. Tests point it at a loopback fake. */
+  readonly origin?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -104,10 +106,15 @@ function applicationPath(endpoint: string): string {
   return parts.slice(0, minimum).join("/");
 }
 
-function requestUrl(endpoint: string, requestId: string, suffix = ""): string {
+function requestUrl(
+  origin: string,
+  endpoint: string,
+  requestId: string,
+  suffix = ""
+): string {
   const endpointValue = applicationPath(endpoint);
   const requestValue = encodeURIComponent(requestId);
-  return `${FAL_QUEUE_ORIGIN}/${endpointValue}/requests/${requestValue}${suffix}`;
+  return `${origin}/${endpointValue}/requests/${requestValue}${suffix}`;
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -208,6 +215,7 @@ export function createFalQueueOperations(
   options: FalQueueOperationsOptions
 ): FalQueueOperations {
   const fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
+  const origin = options.origin ?? FAL_QUEUE_ORIGIN;
   const headers = {
     Authorization: `Key ${options.apiKey}`,
     "Content-Type": "application/json"
@@ -216,9 +224,7 @@ export function createFalQueueOperations(
   const submit = async (
     request: FalQueueSubmitInput
   ): Promise<FalQueueSubmission> => {
-    const url = new URL(
-      `${FAL_QUEUE_ORIGIN}/${endpointPath(request.endpoint)}`
-    );
+    const url = new URL(`${origin}/${endpointPath(request.endpoint)}`);
     if (request.webhookUrl)
       url.searchParams.set("fal_webhook", request.webhookUrl);
     const response = await fetchFn(url, {
@@ -272,7 +278,7 @@ export function createFalQueueOperations(
     signal?: AbortSignal
   ): Promise<unknown> => {
     const response = await fetchFn(
-      requestUrl(binding.endpoint, binding.providerRequestId, "/status"),
+      requestUrl(origin, binding.endpoint, binding.providerRequestId, "/status"),
       {
         method: "GET",
         headers: { Authorization: `Key ${options.apiKey}` },
@@ -287,7 +293,7 @@ export function createFalQueueOperations(
     signal?: AbortSignal
   ): Promise<FalQueueResult> => {
     const raw = await readJson(
-      await fetchFn(requestUrl(binding.endpoint, binding.providerRequestId), {
+      await fetchFn(requestUrl(origin, binding.endpoint, binding.providerRequestId), {
         method: "GET",
         headers: { Authorization: `Key ${options.apiKey}` },
         signal
@@ -362,7 +368,7 @@ export function createFalQueueOperations(
     cancelOptions: { readonly signal?: AbortSignal } = {}
   ): Promise<void> => {
     const response = await fetchFn(
-      requestUrl(binding.endpoint, binding.providerRequestId, "/cancel"),
+      requestUrl(origin, binding.endpoint, binding.providerRequestId, "/cancel"),
       {
         method: "PUT",
         headers: { Authorization: `Key ${options.apiKey}` },

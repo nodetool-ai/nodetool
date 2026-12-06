@@ -46,6 +46,7 @@ import type {
   VideoModel as ProviderVideoModel
 } from "@nodetool-ai/runtime";
 import { trimVideoWindow } from "@nodetool-ai/runtime/trim-video-window";
+import { createMediaEditRequest } from "@nodetool-ai/timeline";
 
 import type { GenerationCallbackOptions } from "../lifecycle.js";
 import { linkGenerationAssets } from "../tracker.js";
@@ -151,6 +152,12 @@ export interface DirectGenerationHost {
   durable?: boolean;
   /** Opens the generation run of one request. Default {@link createGenerationRun}. */
   createRun?: (options: GenerationRunOptions) => GenerationRun;
+  /**
+   * Cut the source window of a video edit from the source bytes. Default
+   * {@link trimVideoWindow}, which re-encodes through the native media module.
+   * A host without that module supplies its own.
+   */
+  trimVideoWindow?: (input: Uint8Array, startMs: number, endMs: number) => Promise<Uint8Array>;
 }
 
 export interface DirectMediaGenerationRequest {
@@ -983,6 +990,23 @@ export class DirectGenerationService {
     const variations = clampVariations(req.variations);
 
     req.signal?.throwIfAborted();
+    // A timeline clip edit (sidecar.md 3.4) is recorded with its clip as the
+    // destination, so recovery adds the take when the live reply is lost.
+    const clipEdit = req.mode === "video_edit" ? req.sourceContext : undefined;
+    const destination: DirectMediaGenerationRequest["destination"] =
+      req.destination ??
+      (clipEdit && {
+        document_id: clipEdit.sequenceId,
+        target_type: "timeline_clip",
+        target_id: clipEdit.clipId,
+        selected: false
+      });
+    // With no project named, the take lands in the timeline's project folder.
+    const projectId =
+      req.projectId ??
+      (clipEdit
+        ? ((await store.loadTimelineDocument?.({ userId, id: clipEdit.sequenceId }))?.projectId ?? null)
+        : null);
     const createRun = this.host.createRun ?? createGenerationRun;
     const { generate, seamAssetId, storeAsset, discardAsset } = createRun({
       store,
@@ -1000,9 +1024,9 @@ export class DirectGenerationService {
         ...(req.threadId && { thread_id: req.threadId })
       },
       workflowId: null,
-      projectId: req.projectId ?? null,
+      projectId,
       assetNamePrefix: req.mode,
-      destination: req.destination,
+      destination,
       // The row names the RPC mode the way it always did.
       nodeType: () => `direct.${req.mode}`,
       // The delegate's running total, read once the assets are stored, as the
@@ -1191,8 +1215,9 @@ export class DirectGenerationService {
         userId,
         req.sourceAssetId
       );
+      const trim = this.host.trimVideoWindow ?? trimVideoWindow;
       const editSource = req.sourceContext
-        ? await trimVideoWindow(
+        ? await trim(
             sourceBytes,
             req.sourceContext.sourceStartMs,
             req.sourceContext.sourceEndMs
@@ -1258,6 +1283,19 @@ export class DirectGenerationService {
       };
       editParams.entity_ids = referenceProvenance.entityIds;
       editParams.media_edit_references = referenceProvenance;
+      if (req.sourceContext) {
+        // The saved edit recovery composes the take from.
+        editParams.media_edit = createMediaEditRequest({
+          sourceContext: req.sourceContext,
+          instruction: req.prompt,
+          provider: req.provider,
+          model: req.model,
+          ...(req.strength !== undefined && { strength: req.strength }),
+          ...(req.resolution !== undefined && { resolution: req.resolution }),
+          referenceAssetIds: referenceProvenance.referenceAssetIds,
+          entityIds: referenceProvenance.entityIds
+        });
+      }
       const generated = await generate(
         "video_to_video",
         editParams,

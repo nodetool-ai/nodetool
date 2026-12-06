@@ -18,11 +18,29 @@ export interface SidecarConfig {
   port: number;
   /** The bearer token of every request but `GET /health`. */
   token: string;
+  /** A loopback fal queue for tests, from NODETOOL_SIDECAR_FAL_ORIGIN. Unset in an app. */
+  falOrigin?: string;
 }
 
 export type ConfigResult =
   | { ok: true; config: SidecarConfig }
   | { ok: false; message: string };
+
+/** The hosts a test fal origin may name: loopback only. */
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]"]);
+
+/** The origin of `value` when it is an http origin on a loopback address, else null. */
+export function loopbackOrigin(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" || !LOOPBACK_HOSTS.has(url.hostname)) return null;
+  // An origin only: no user, path, query or fragment.
+  return value.replace(/\/$/, "") === url.origin ? url.origin : null;
+}
 
 function argument(argv: readonly string[], name: string): string | undefined {
   for (let index = 0; index < argv.length; index++) {
@@ -34,8 +52,9 @@ function argument(argv: readonly string[], name: string): string | undefined {
 }
 
 /**
- * Read `--data-dir`, `PORT` and `NODETOOL_SIDECAR_TOKEN`. The message of a
- * refusal names the value that is wrong, never the token itself.
+ * Read `--data-dir`, `PORT`, `NODETOOL_SIDECAR_TOKEN` and the optional
+ * `NODETOOL_SIDECAR_FAL_ORIGIN`. The message of a refusal names the value
+ * that is wrong, never the token itself.
  */
 export function readConfig(
   argv: readonly string[],
@@ -57,5 +76,16 @@ export function readConfig(
   if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65_535) {
     return { ok: false, message: "PORT must be a port number from 1 to 65535" };
   }
-  return { ok: true, config: { dataDir, port, token } };
+  const rawFalOrigin = env["NODETOOL_SIDECAR_FAL_ORIGIN"];
+  if (rawFalOrigin === undefined || rawFalOrigin === "") {
+    return { ok: true, config: { dataDir, port, token } };
+  }
+  const falOrigin = loopbackOrigin(rawFalOrigin);
+  if (falOrigin === null) {
+    return {
+      ok: false,
+      message: "NODETOOL_SIDECAR_FAL_ORIGIN must be an http origin on 127.0.0.1 or [::1]"
+    };
+  }
+  return { ok: true, config: { dataDir, port, token, falOrigin } };
 }

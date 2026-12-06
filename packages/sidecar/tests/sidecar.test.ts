@@ -124,6 +124,43 @@ describe("the token rule", () => {
     await expect(healthStatus(port)).rejects.toThrow();
   });
 
+  it("accepts a test fal origin only as an http origin on a loopback address", () => {
+    const argv = ["--data-dir", "/tmp/data"];
+    const env = { PORT: "4000", NODETOOL_SIDECAR_TOKEN: TOKEN };
+    const falOrigin = (value: string) => {
+      const parsed = readConfig(argv, { ...env, NODETOOL_SIDECAR_FAL_ORIGIN: value });
+      return parsed.ok ? (parsed.config.falOrigin ?? null) : "refused";
+    };
+    expect(falOrigin("http://127.0.0.1:8123")).toBe("http://127.0.0.1:8123");
+    expect(falOrigin("http://127.0.0.1:8123/")).toBe("http://127.0.0.1:8123");
+    expect(falOrigin("http://[::1]:8123")).toBe("http://[::1]:8123");
+    expect(falOrigin("")).toBeNull();
+    for (const value of [
+      "https://127.0.0.1:8123",
+      "http://localhost:8123",
+      "http://10.0.0.1:8123",
+      "http://queue.fal.run",
+      "http://127.0.0.1:8123/queue",
+      "http://user@127.0.0.1:8123",
+      "http://0x7f.0.0.1:8123",
+      "127.0.0.1:8123"
+    ]) {
+      expect(falOrigin(value)).toBe("refused");
+    }
+  });
+
+  it("exits with status 2 before it listens when the fal origin is not on loopback", async () => {
+    const port = await freePort();
+    const proc = fakeProcess(["--data-dir", "/tmp/data"], {
+      PORT: String(port),
+      NODETOOL_SIDECAR_TOKEN: TOKEN,
+      NODETOOL_SIDECAR_FAL_ORIGIN: "https://queue.fal.run"
+    });
+    expect(await main(proc, { connectDaemon: async () => new FakeDaemon() })).toBeNull();
+    expect(proc.exits).toEqual([2]);
+    await expect(healthStatus(port)).rejects.toThrow();
+  });
+
   it("compares the bearer token exactly", () => {
     expect(hasToken(`Bearer ${TOKEN}`, TOKEN)).toBe(true);
     expect(hasToken(`bearer ${TOKEN}`, TOKEN)).toBe(true);

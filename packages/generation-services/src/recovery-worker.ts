@@ -920,6 +920,25 @@ export class DurableGenerationRecoveryWorker {
         }
       }
     }
+    // `lookup_generations` answers from the generation row, so the row names
+    // the unknown submission too. A held generation lease leaves it for a later pass.
+    if (
+      submissionStatus === "submission_unknown" &&
+      generation.submission_status !== submissionStatus
+    ) {
+      const generationLease = await this.claimGeneration(
+        generation,
+        nowIso,
+        expiresAt
+      );
+      if (generationLease) {
+        await this.transitionGeneration(
+          generation,
+          generationLease.lease_version,
+          { submission_status: submissionStatus }
+        );
+      }
+    }
     const backoffMs = Math.min(
       this.leaseMs * 2 ** Math.min(checks - 1, 16),
       Math.max(this.leaseMs, UNRESOLVED_ATTEMPT_MAX_BACKOFF_MS)

@@ -121,6 +121,9 @@ import {
 
 const log = createLogger("nodetool.runtime.providers.fal");
 
+/** The host of the fal storage API, which the SDK's upload calls. */
+const FAL_REST_ORIGIN = "https://rest.fal.ai";
+
 function combineSignals(
   signal: AbortSignal | undefined,
   timeoutSeconds?: number | null
@@ -895,6 +898,7 @@ export class FalProvider extends BaseProvider {
   private _chat: OpenAICompatProvider | null = null;
   private readonly _fetch: typeof fetch;
   private readonly _webhookUrl: string | undefined;
+  private readonly _origin: string | undefined;
   private readonly _onQueueAccepted:
     | ((submission: FalQueueSubmission) => void | Promise<void>)
     | undefined;
@@ -945,6 +949,13 @@ export class FalProvider extends BaseProvider {
     options: {
       fetchFn?: typeof fetch;
       webhookUrl?: string;
+      /**
+       * A loopback fal for tests: the queue calls and the storage upload go
+       * to this origin in place of queue.fal.run and rest.fal.ai, and a
+       * result file on this origin is read without the public host check.
+       * Unset in production.
+       */
+      origin?: string;
       onQueueAccepted?: (
         submission: FalQueueSubmission
       ) => void | Promise<void>;
@@ -955,8 +966,24 @@ export class FalProvider extends BaseProvider {
     this.apiKey = (secrets["FAL_API_KEY"] as string) ?? "";
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
     this._webhookUrl = options.webhookUrl;
+    this._origin = options.origin;
     this._onQueueAccepted = options.onQueueAccepted;
     this._onQueueBound = options.onQueueBound;
+  }
+
+  /**
+   * Download one result file, as {@link downloadBytes} does. With a test
+   * origin, a file on that origin is read by plain fetch: the checked fetch
+   * refuses a loopback address.
+   */
+  private downloadResult(
+    url: string,
+    signal?: AbortSignal,
+    slot?: StreamedMediaSlot
+  ): Promise<Uint8Array> {
+    const origin = this._origin;
+    const onOrigin = origin !== undefined && URL.canParse(url) && new URL(url).origin === origin;
+    return downloadBytes(url, signal, slot, onOrigin ? this._fetch : undefined);
   }
 
   /** Build an onQueueUpdate callback that forwards progress via emitMessage. */
@@ -993,8 +1020,17 @@ export class FalProvider extends BaseProvider {
   private async getClient(): Promise<FalClient> {
     if (this._client) return this._client;
     const { createFalClient } = await import("@fal-ai/client");
+    const origin = this._origin;
     const client = createFalClient({
-      credentials: this.apiKey
+      credentials: this.apiKey,
+      ...(origin && {
+        requestMiddleware: async (request) => ({
+          ...request,
+          url: request.url.startsWith(FAL_REST_ORIGIN)
+            ? `${origin}${request.url.slice(FAL_REST_ORIGIN.length)}`
+            : request.url
+        })
+      })
     });
     // The SDK's subscribe() hides submit/bind/wait and enables automatic POST
     // retries. Use the explicit adapter when this is a queue-capable SDK. The
@@ -1014,7 +1050,8 @@ export class FalProvider extends BaseProvider {
         }
         const operations = createFalQueueOperations({
           apiKey: this.apiKey,
-          fetchFn: this._fetch
+          fetchFn: this._fetch,
+          ...(origin && { origin })
         });
         const request: {
           endpoint: string;
@@ -1266,7 +1303,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), signal);
+    const bytes = await this.downloadResult(extractAudioUrl(data), signal);
     return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
@@ -1385,7 +1422,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), signal);
+    const bytes = await this.downloadResult(extractAudioUrl(data), signal);
     return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
@@ -1411,7 +1448,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), params.signal);
+    const bytes = await this.downloadResult(extractAudioUrl(data), params.signal);
     return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
@@ -1468,7 +1505,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data));
+    const bytes = await this.downloadResult(extractAudioUrl(data));
     return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
@@ -1722,7 +1759,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async imageToImage(
@@ -1741,7 +1778,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async inpaint(
@@ -1759,7 +1796,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async inpaintImages(
@@ -1787,7 +1824,7 @@ export class FalProvider extends BaseProvider {
     const urls = extractImageUrls(data);
     return Promise.all(
       urls.map((url, index) =>
-        downloadBytes(url, undefined, { index, count: urls.length })
+        this.downloadResult(url, undefined, { index, count: urls.length })
       )
     );
   }
@@ -1822,7 +1859,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractVideoUrl(data));
+    return this.downloadResult(extractVideoUrl(data));
   }
 
   override async imageToImages(
@@ -1851,7 +1888,7 @@ export class FalProvider extends BaseProvider {
     const urls = extractImageUrls(data);
     return Promise.all(
       urls.map((url, index) =>
-        downloadBytes(url, undefined, { index, count: urls.length })
+        this.downloadResult(url, undefined, { index, count: urls.length })
       )
     );
   }
@@ -1881,7 +1918,7 @@ export class FalProvider extends BaseProvider {
     const urls = extractImageUrls(data);
     return Promise.all(
       urls.map((url, index) =>
-        downloadBytes(url, undefined, { index, count: urls.length })
+        this.downloadResult(url, undefined, { index, count: urls.length })
       )
     );
   }
@@ -1912,7 +1949,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractVideoUrl(data));
+    return this.downloadResult(extractVideoUrl(data));
   }
 
   override async referenceToVideo(
@@ -1986,7 +2023,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler(),
       abortSignal: signal
     });
-    return downloadBytes(
+    return this.downloadResult(
       extractVideoUrl((result.data ?? result) as Record<string, unknown>),
       signal
     );
@@ -2020,7 +2057,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   /** Run an endpoint that returns a video and download the bytes. */
@@ -2039,7 +2076,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(videoUrlOf(data), signal);
+    return this.downloadResult(videoUrlOf(data), signal);
   }
 
   override async upscaleImage(
@@ -2732,12 +2769,14 @@ function forwardQueueUpdate(
 function downloadBytes(
   url: string,
   signal?: AbortSignal,
-  slot?: StreamedMediaSlot
+  slot?: StreamedMediaSlot,
+  fetchFn?: typeof fetch
 ): Promise<Uint8Array> {
   return downloadResultMedia(url, {
     label: "FAL",
     ...(signal && { signal }),
-    ...(slot && { slot })
+    ...(slot && { slot }),
+    ...(fetchFn && { fetch: fetchFn })
   });
 }
 

@@ -65,6 +65,8 @@ export function createFalRecoveryQueueProvider(
   options: {
     /** The fetch of the queue calls. Tests point it at a fake queue. */
     readonly fetchFn?: typeof fetch;
+    /** The origin of the queue calls, for a loopback fal in tests. */
+    readonly origin?: string;
   } = {}
 ): DurableRecoveryProvider {
   return {
@@ -81,7 +83,8 @@ export function createFalRecoveryQueueProvider(
       if (!apiKey) throw new Error("FAL_API_KEY is not configured");
       return createFalQueueOperations({
         apiKey,
-        ...(options.fetchFn && { fetchFn: options.fetchFn })
+        ...(options.fetchFn && { fetchFn: options.fetchFn }),
+        ...(options.origin && { origin: options.origin })
       });
     }
   };

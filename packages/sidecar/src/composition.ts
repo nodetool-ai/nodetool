@@ -9,11 +9,14 @@
 import { createLogger } from "@nodetool-ai/config";
 import { LOCAL_USER_ID } from "@nodetool-ai/daemon-client";
 import {
+  createFalRecoveryQueueProvider,
   createGenerationRecoveryWorker,
   DirectGenerationService,
   type DirectGenerationHost
 } from "@nodetool-ai/generation-services";
 import {
+  FAL_PROVIDER_ID,
+  FalProvider,
   getProvider,
   type BaseProvider,
   type ProcessingContextModelInterfaces
@@ -27,6 +30,7 @@ import { startHost, type SidecarHost } from "./host.js";
 import type { Redactor } from "./redact.js";
 import { SidecarSession } from "./session.js";
 import { sidecarStoreOf } from "./store.js";
+import { wholeSourceWindow } from "./video-window.js";
 
 const log = createLogger("nodetool.sidecar");
 
@@ -74,17 +78,26 @@ function logError(message: string, error: unknown): void {
   log.warn(`${message}: ${messageOf(error)}`);
 }
 
-/** The provider resolver: each key comes from the daemon's secrets, then the environment. */
+/**
+ * The provider resolver: each key comes from the daemon's secrets, then the
+ * environment. With `falOrigin`, fal calls go to that loopback fal of a test.
+ */
 export function providerResolver(
   store: ProcessingContextModelInterfaces,
-  redactor?: Redactor
+  redactor?: Redactor,
+  falOrigin?: string
 ): (providerId: string, userId: string) => Promise<BaseProvider> {
-  return (providerId, userId) =>
-    getProvider(providerId, async (key) => {
+  return async (providerId, userId) => {
+    const secret = async (key: string): Promise<string | null> => {
       const value = (await store.getSecret?.({ userId, key })) ?? null;
       redactor?.add(value);
       return value;
-    });
+    };
+    if (providerId === FAL_PROVIDER_ID && falOrigin) {
+      return new FalProvider({ FAL_API_KEY: (await secret("FAL_API_KEY")) ?? "" }, { origin: falOrigin });
+    }
+    return getProvider(providerId, secret);
+  };
 }
 
 /** The sidecar's side of the direct generation handlers. */
@@ -102,7 +115,9 @@ export function generationHost(
     logError,
     // No public address: no fal webhook and no callback token to encrypt.
     callbacks: { publicUrl: null },
-    durable: true
+    durable: true,
+    // No native media module: a video edit sends the whole source or nothing.
+    trimVideoWindow: wholeSourceWindow
   };
 }
 
@@ -175,8 +190,12 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
 
   const onConnected = (client: DaemonLinkClient): void => {
     const store = storeOf(client, ownerId);
-    connected = { store, resolveProvider: providerResolver(store, options.redactor) };
-    const worker = createGenerationRecoveryWorker(store, { userId: ownerId });
+    const falOrigin = options.config.falOrigin;
+    connected = { store, resolveProvider: providerResolver(store, options.redactor, falOrigin) };
+    const worker = createGenerationRecoveryWorker(store, {
+      userId: ownerId,
+      ...(falOrigin && { provider: createFalRecoveryQueueProvider(store, { origin: falOrigin }) })
+    });
     runRecovery(worker);
     recoveryTimer = setInterval(() => runRecovery(worker), options.recoveryIntervalMs ?? RECOVERY_INTERVAL_MS);
     recoveryTimer.unref();

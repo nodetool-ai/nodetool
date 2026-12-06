@@ -263,11 +263,9 @@ export function createGenerationRun(
       if (lifecycleHooks) {
         Object.assign(runOptions, lifecycleHooks);
       }
-      const generationId =
-        id ??
-        (options.presets?.applied.length
-          ? randomUUID().replaceAll("-", "")
-          : undefined);
+      // A resource id of 32 lowercase hexadecimal characters: the daemon
+      // store refuses the dashed UUID the runtime would pick.
+      const generationId = id ?? randomUUID().replaceAll("-", "");
       try {
         const result = await context.runGenerationWith<T>(
           {
