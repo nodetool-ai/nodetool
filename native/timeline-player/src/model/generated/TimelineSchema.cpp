@@ -17922,6 +17922,13 @@ ClipModel3DStyleBake ClipModel3DStyleBake::fromJson(const QJsonObject& obj) {
                 out.extras.insert(key, val);
             }
         }
+        else if (key == QStringLiteral("assetRevision")) {
+            if (val.isString()) {
+                out.assetRevision = val.toString();
+            } else {
+                out.extras.insert(key, val);
+            }
+        }
         else {
             out.extras.insert(key, val);
         }
@@ -17936,6 +17943,9 @@ QJsonObject ClipModel3DStyleBake::toJson() const {
     }
     if (has(Field::DependencyHash)) {
         obj.insert(QStringLiteral("dependencyHash"), QJsonValue(dependencyHash));
+    }
+    if (assetRevision.has_value()) {
+        obj.insert(QStringLiteral("assetRevision"), QJsonValue(*assetRevision));
     }
     return obj;
 }

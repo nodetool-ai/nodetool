@@ -6870,6 +6870,7 @@ QJsonValue toJson_ClipModel3DStyleBackground(const ClipModel3DStyleBackground& v
 struct ClipModel3DStyleBake {
     QString assetId{};
     QString dependencyHash{};
+    std::optional<QString> assetRevision{};
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
@@ -6888,6 +6889,7 @@ struct ClipModel3DStyleBake {
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
     QString dependencyHashOr(const QString& fallback_ = {}) const { return has(Field::DependencyHash) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    QString assetRevisionOr(const QString& fallback_ = {}) const { return assetRevision.has_value() ? QString(*assetRevision) : extras.value(QLatin1StringView("assetRevision")).toString(fallback_); }
 };
 
 struct ClipModel3DStyleReference {

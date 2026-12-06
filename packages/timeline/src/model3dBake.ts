@@ -211,6 +211,43 @@ export function model3dPictureInputs(
 }
 
 /**
+ * What a renderer compares with `bake.dependencyHash` to decide whether the
+ * bake still shows the clip: {@link computeModel3DBakeHash}, changed so that
+ * it never matches when the glTF asset was saved since the bake.
+ *
+ * The set is saved in place under the same id, so `assetRevision` (the
+ * asset's `updated_at` now) is the only thing that shows an edit to it. A
+ * caller that cannot read the asset leaves it out and that check is skipped,
+ * and so is a bake stored before bakes recorded a revision.
+ */
+export function model3dBakeLiveHash(
+  clip: TimelineClip,
+  sequence: Model3DBakeSequence,
+  assetRevision?: string
+): string {
+  const hash = computeModel3DBakeHash(clip, sequence);
+  const recorded = clip.model3dStyle?.bake?.assetRevision;
+  return assetRevision !== undefined &&
+    recorded !== undefined &&
+    recorded !== assetRevision
+    ? `${hash}@${assetRevision}`
+    : hash;
+}
+
+/** Whether the clip's bake still shows the clip, by {@link model3dBakeLiveHash}. */
+export function isModel3DBakeCurrent(
+  clip: TimelineClip,
+  sequence: Model3DBakeSequence,
+  assetRevision?: string
+): boolean {
+  const bake = clip.model3dStyle?.bake;
+  return (
+    bake !== undefined &&
+    bake.dependencyHash === model3dBakeLiveHash(clip, sequence, assetRevision)
+  );
+}
+
+/**
  * The hash a `model3d` clip's bake is stored under, and checked against.
  *
  * It names every input the baked picture depends on (§D6): the style without
