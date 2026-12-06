@@ -483,9 +483,10 @@ export class Prediction extends DBModel {
 
   static async requestCancellation(
     id: string,
-    userId: string
+    userId: string,
+    now?: string
   ): Promise<boolean> {
-    return DurablePrediction.requestCancellation(id, userId);
+    return DurablePrediction.requestCancellation(id, userId, now);
   }
 
   static async patchReconciliation(

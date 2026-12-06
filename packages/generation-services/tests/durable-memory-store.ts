@@ -43,6 +43,12 @@ export interface DurableMemoryStore {
 
 const newId = (): string => randomUUID().replaceAll("-", "");
 
+/**
+ * The time from acceptance to the first recovery check, so the live caller
+ * claims the lease first. The Drizzle and daemon stores use the same value.
+ */
+const ACCEPTED_RECOVERY_GRACE_MS = 60_000;
+
 const OPEN_GENERATION_STATUSES = new Set([
   "pending",
   "accepted",
@@ -78,6 +84,21 @@ function leaseFree(
     row.lease_owner === null ||
     (row.lease_expires_at !== null && row.lease_expires_at <= now)
   );
+}
+
+/**
+ * The order of due attempts, as the Drizzle store sorts them: no check
+ * first, then the oldest check, then the oldest row. The sort is stable, so
+ * rows that tie keep their insertion order.
+ */
+function dueOrder(a: GenerationAttemptRecord, b: GenerationAttemptRecord): number {
+  if (a.next_check_at !== b.next_check_at) {
+    if (a.next_check_at === null) return -1;
+    if (b.next_check_at === null) return 1;
+    return a.next_check_at < b.next_check_at ? -1 : 1;
+  }
+  if (a.created_at === b.created_at) return 0;
+  return a.created_at < b.created_at ? -1 : 1;
 }
 
 /** The fields of `patch` that are set, so an unset field keeps its value. */
@@ -221,13 +242,20 @@ export function createDurableMemoryStore(options: {
         (row) => row.user_id === userId && row.idempotency_key === input.idempotency_key
       );
       if (existing) {
+        if (existing.input_fingerprint !== input.input_fingerprint) {
+          throw new Error(
+            `Idempotency key ${input.idempotency_key} was already used with different input`
+          );
+        }
         const attempt = [...attempts.values()].find(
           (row) => row.generation_id === existing.id
         );
         if (!attempt) throw new Error("The generation has no attempt");
         return { created: false, generation: { ...existing }, attempt: { ...attempt } };
       }
-      const now = new Date().toISOString();
+      const acceptedAt = Date.now();
+      const now = new Date(acceptedAt).toISOString();
+      const firstCheck = new Date(acceptedAt + ACCEPTED_RECOVERY_GRACE_MS).toISOString();
       const generation: GenerationRecord = {
         id: input.id ?? newId(),
         user_id: userId,
@@ -245,7 +273,7 @@ export function createDurableMemoryStore(options: {
         job_id: input.job_id ?? null,
         metadata: input.metadata ?? null,
         parameters: input.parameters ?? null,
-        status: "accepted",
+        status: "pending",
         error: null,
         asset_ids: null,
         provider_request_id: null,
@@ -260,7 +288,7 @@ export function createDurableMemoryStore(options: {
         lease_owner: null,
         lease_expires_at: null,
         lease_version: 0,
-        next_check_at: null,
+        next_check_at: firstCheck,
         cancel_requested_at: null,
         created_at: now,
         completed_at: null
@@ -282,7 +310,7 @@ export function createDurableMemoryStore(options: {
         lease_owner: null,
         lease_expires_at: null,
         lease_version: 0,
-        next_check_at: null,
+        next_check_at: firstCheck,
         check_attempts: 0,
         last_error: null,
         cancel_requested_at: null,
@@ -425,6 +453,7 @@ export function createDurableMemoryStore(options: {
               : row.next_check_at <= now)
           );
         })
+        .sort(dueOrder)
         .slice(0, limit)
         .map((row) => ({
           ...row,
@@ -433,6 +462,9 @@ export function createDurableMemoryStore(options: {
     recordGenerationOutput: async (args) => {
       if (!ownedGeneration(args.userId, args.generationId)) {
         throw new Error(`Generation not found: ${args.generationId}`);
+      }
+      if (attempts.get(args.attemptId)?.generation_id !== args.generationId) {
+        throw new Error("Output attempt does not belong to generation");
       }
       const outputIndex = args.outputIndex ?? 0;
       const existing = [...outputs.values()].find(

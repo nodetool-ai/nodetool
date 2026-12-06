@@ -703,14 +703,19 @@ export class DurablePrediction extends DBModel {
     );
   }
 
+  /**
+   * Record a cancellation request at `now` (the wall clock by default) on a
+   * durable generation the user owns that has not finished.
+   */
   static async requestCancellation(
     id: string,
-    userId: string
+    userId: string,
+    now: string = new Date().toISOString()
   ): Promise<boolean> {
     const db = getPortableDb();
     const updated = await db
       .update(predictions)
-      .set({ cancel_requested_at: new Date().toISOString() })
+      .set({ cancel_requested_at: now })
       .where(
         and(
           eq(predictions.id, id),

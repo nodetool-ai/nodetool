@@ -505,8 +505,8 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
       (await Prediction.byRequestIds(userId, requestIds)).map((row) =>
         generationRecord(row, includeParameters)
       ),
-    requestGenerationCancellation: async ({ userId, id }) => {
-      if (await Prediction.requestCancellation(id, userId)) return { ok: true };
+    requestGenerationCancellation: async ({ userId, id, now }) => {
+      if (await Prediction.requestCancellation(id, userId, now)) return { ok: true };
       return refused((await Prediction.findForUser(userId, id)) ? "conflict" : "not_found");
     },
     listGenerationsToReconcile: async ({ userId, maxAttempts, limit }) =>
