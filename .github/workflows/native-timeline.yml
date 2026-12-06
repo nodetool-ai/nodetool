@@ -539,6 +539,23 @@ jobs:
           fi
           exit "$status"
 
+      # native/daemon/tests/tst_daemon_two_editors runs the real editors. This
+      # leg has nodetool-timeline built; it builds the document editor preview
+      # next to it, then configures the daemon project with both and runs its
+      # suites. native-daemon.yml runs the same suites without the editors.
+      - name: Daemon suites with both editors (Linux)
+        if: github.event_name != 'push' && runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          set -euo pipefail
+          cmake -S native/document-editor -B native/document-editor/build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=OFF             -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
+          cmake --build native/document-editor/build --parallel "$(nproc)" --target nodetool-document-editor-preview
+          cmake -S native/daemon -B native/daemon/build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"             -DNODETOOL_DAEMON_TIMELINE_BIN="$GITHUB_WORKSPACE/native/timeline/build-ci/nodetool-timeline"             -DNODETOOL_DAEMON_DOCUMENT_EDITOR_BIN="$GITHUB_WORKSPACE/native/document-editor/build/nodetool-document-editor-preview"
+          cmake --build native/daemon/build --parallel "$(nproc)"
+          ctest --test-dir native/daemon/build --output-on-failure --no-tests=error --timeout 600 -R '^daemon_two_editors$'
+
       - name: Diagnose macOS entity panel crash
         if: github.event_name != 'push' && failure() && runner.os == 'macOS'
         continue-on-error: true
