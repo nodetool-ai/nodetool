@@ -346,10 +346,15 @@ jobs:
         shell: bash
         run: npm run check:typescript
 
+      # Turbo's default of 10 parallel builds exhausts commit memory on the
+      # 4-core Windows runner. npm.cmd then fails to start with
+      # STATUS_DLL_INIT_FAILED (exit -1073741502). An empty value keeps the
+      # default on the other runners.
       - name: Build workspace packages
         shell: bash
         env:
           NODE_OPTIONS: "--max_old_space_size=4096"
+          NODETOOL_TURBO_CONCURRENCY: ${{ runner.os == 'Windows' && '4' || '' }}
         run: npm run build:packages
 
       - name: Build Web
