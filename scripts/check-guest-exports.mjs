@@ -14,7 +14,6 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { PROVIDER_GUEST_RESOLVE_OPTIONS } from "../native/providers/guest/build.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -306,15 +305,17 @@ function isUnpackedSourceInput(inputPath) {
   );
 }
 
+// The resolver settings of a QuickJS guest bundle: source in development,
+// dist in a packed install.
 export const DEV_GUEST_RESOLVE_OPTIONS = {
-  platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
-  mainFields: [...PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields],
-  conditions: [...PROVIDER_GUEST_RESOLVE_OPTIONS.conditions]
+  platform: "browser",
+  mainFields: ["module", "main"],
+  conditions: ["nodetool-guest", "nodetool-dev", "import", "default"]
 };
 export const DIST_GUEST_RESOLVE_OPTIONS = {
-  platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
-  mainFields: [...PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields],
-  conditions: PROVIDER_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
+  platform: DEV_GUEST_RESOLVE_OPTIONS.platform,
+  mainFields: [...DEV_GUEST_RESOLVE_OPTIONS.mainFields],
+  conditions: DEV_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
 };
 
 async function auditGuestBundlePass(policy, {
@@ -342,8 +343,7 @@ async function auditGuestBundlePass(policy, {
       write: false,
       metafile: true,
       format: "esm",
-      // Shared verbatim with native/providers/guest/build.mjs so the audit
-      // resolves the exact same dependency graph as the actual guest bundle.
+      // DEV_GUEST_RESOLVE_OPTIONS or DIST_GUEST_RESOLVE_OPTIONS.
       platform,
       mainFields,
       conditions,
