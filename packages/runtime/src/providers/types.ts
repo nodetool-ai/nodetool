@@ -1180,7 +1180,7 @@ export interface EncodedAudioResult {
 
 /**
  * Describes an AI **generation model** that produces 3D assets (e.g. Meshy's
- * `meshy-4`, Rodin's `rodin-regular`). This is the model **used to generate**
+ * `latest`, Rodin's `rodin-regular`). This is the model **used to generate**
  * a 3D asset, not the asset itself — the asset is represented by `Model3DRef`
  * elsewhere in the codebase.
  *
