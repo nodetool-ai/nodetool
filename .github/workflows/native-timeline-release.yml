@@ -86,7 +86,7 @@ jobs:
       - uses: ./.github/actions/setup-native-timeline
       - name: Install dependencies and build the packages
         # Before every CMake build: the service modules of the in-process
-        # store, migrate.bin and the provider guest are bundled by CMake from packages/*/dist
+        # store, migrate.bin and the provider sidecar are bundled by CMake from packages/*/dist
         # with esbuild from node_modules. The package with server bundles the
         # backend from the same built packages and their native modules.
         run: |
@@ -153,7 +153,7 @@ jobs:
           # The daemon ships in Contents/Helpers. The service modules of the
           # in-process store ship in Contents/Resources/modules.
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
-          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/provider-guest.js"
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/provider-sidecar.mjs"
           codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
           # nodetool-migrate ships beside the daemon, with migrate.bin in the modules folder.
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/migrate.bin"
@@ -189,8 +189,8 @@ jobs:
           # daemon prints its usage and exits with 2. A missing DLL ends it
           # with another status before that.
           test -s "$RUNNER_TEMP/release-extracted/modules/documents.bin"
-          # The provider guest of local chat.
-          test -s "$RUNNER_TEMP/release-extracted/modules/provider-guest.js"
+          # The provider sidecar of local chat.
+          test -s "$RUNNER_TEMP/release-extracted/modules/provider-sidecar.mjs"
           status=0
           "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
           [[ "$status" == 2 ]] || { echo "error: nodetool-daemon.exe exited with $status" >&2; exit 1; }

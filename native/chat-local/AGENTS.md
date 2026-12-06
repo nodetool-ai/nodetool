@@ -3,7 +3,7 @@
 **Navigation:** [Root AGENTS.md](../../AGENTS.md) → [Native](../AGENTS.md) → Native local chat
 
 `nodetool_chat_local` is the chat of an app with no server. It holds
-`HostProviderChatBackend`, which runs turns through the Host provider guest and
+`HostProviderChatBackend`, which runs turns through the provider sidecar and
 stores threads and messages as rows of the local database, and
 `openLocalChatBackend`, which builds that backend for an `AppHost`. The
 timeline links it. The node editor and the game editor link the same library

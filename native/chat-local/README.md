@@ -8,7 +8,7 @@ The timeline links it in local mode. See [AGENTS.md](AGENTS.md) for the rules.
 
 | Target | Kind | Purpose |
 | --- | --- | --- |
-| `nodetool_chat_local` | Static library | `HostProviderChatBackend`, which runs turns through the Host provider guest and stores threads and messages as rows, and `openLocalChatBackend`, which builds it for an `AppHost`. |
+| `nodetool_chat_local` | Static library | `HostProviderChatBackend`, which runs turns through the provider sidecar and stores threads and messages as rows, and `openLocalChatBackend`, which builds it for an `AppHost`. |
 | `nodetool-chat-test` | Plain executable | The chat UI against in-process `scripted`, `host`, `claude-agent`, `codex`, or `antigravity` backends with no server. `TestAppHost` opens its local database. |
 | `tests/` (`BUILD_TESTING=ON`) | CTest targets | `tst_chat_host_backend`, the test app self-test, and `tst_localchat`: one turn that calls a host tool, read back by a second process, with the datastore of the process and with nodetool-daemon as the owner. |
 
@@ -26,8 +26,9 @@ cmake --build native/timeline/build --target nodetool_chat_local tst_localchat t
 ctest --test-dir native/timeline/build -R 'tst_localchat|tst_chat_host_backend|nodetool-chat-test-self-test' --output-on-failure
 ```
 
-The JavaScript bundles of the provider guest and the service modules need the
-repository's Node dependencies.
+The provider sidecar and the JavaScript bundles of the service modules need
+the repository's Node dependencies. The tests run the sidecar with `node` from
+`PATH`, or the binary that `NODETOOL_NODE` names.
 
 ## Test app
 
@@ -60,7 +61,7 @@ models available" state. Each `chat_message` carries the chosen `provider` and
 `model`. A turn with a `model` plays only for that model, before the turns for
 every model. The picker stores its choice under a separate local identity.
 
-`--backend host` runs turns through the Host provider guest
+`--backend host` runs turns through the provider sidecar
 (`HostProviderChatBackend`) for granted providers `openai`, `anthropic`,
 `gemini`, and `groq`. Provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 `GEMINI_API_KEY`, `GROQ_API_KEY`) live in the OS keychain via `nodetool_secrets`
@@ -68,12 +69,12 @@ every model. The picker stores its choice under a separate local identity.
 credential store is available) and are added through the Settings / API key
 dialog (`settings.secrets.upsert`). Local tool rules and settings live in
 `nodetool.sqlite3` under the app's data folder via `nodetool_datastore`,
-`nodetool_documents_local`, and `nodetool_settings`. The guest runs
-`execute_code` (CodeAct) and `web_fetch`; each `web_fetch` call prompts via
+`nodetool_documents_local`, and `nodetool_settings`. The sidecar runs
+`web_fetch` and the host tools. Each `web_fetch` call prompts via
 `tool_approval_request`, and "Always allow" persists a tool rule across
 restarts. `--base-url provider=url` (repeatable) overrides a provider's origin,
-such as a loopback fake vendor, and `--guest-bundle <file>` overrides the
-default `provider-guest.js` bundle path.
+such as a loopback fake vendor. `--sidecar <file>` overrides the
+`provider-sidecar.mjs` path, and `NODETOOL_NODE` the Node binary.
 
 ```bash
 native/chat-local/build/nodetool-chat-test --backend host

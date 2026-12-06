@@ -1289,7 +1289,7 @@ int main(int argc, char** argv) {
     session.setWindow(&view);
     view.setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(&model)},
                                {QStringLiteral("clock"), QVariant::fromValue(&clock)}});
-    // Local mode has no server: the Host provider guest runs each chat turn and
+    // Local mode has no server: the provider sidecar runs each chat turn and
     // the host's database stores the threads. Declared before its session.
     const auto localChat = activeHost && activeHost->isLocal() ? nt::chat::openLocalChatBackend(*activeHost->appHost())
                                                                 : nullptr;

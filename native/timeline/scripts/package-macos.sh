@@ -49,9 +49,9 @@ app=$(cd "$app" && pwd -P)
     { echo "error: the build has no service modules of the in-process store in $build/modules" >&2; exit 1; }
 [[ -x "$build/nodetool-migrate" && -s "$build/modules/migrate.bin" ]] ||
     { echo "error: the build has no nodetool-migrate with its migrate.bin in $build" >&2; exit 1; }
-# The provider guest of local chat (nodetool_chat_local_ship_guest).
-[[ -s "$build/modules/provider-guest.js" ]] ||
-    { echo "error: the build has no provider guest in $build/modules" >&2; exit 1; }
+# The provider sidecar of local chat (nodetool_chat_local_ship_sidecar).
+[[ -s "$build/modules/provider-sidecar.mjs" ]] ||
+    { echo "error: the build has no provider sidecar in $build/modules" >&2; exit 1; }
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$build/nodetool-daemon" "$app/Contents/Helpers/nodetool-daemon"
 cp "$build/nodetool-migrate" "$app/Contents/Helpers/nodetool-migrate"

@@ -457,8 +457,8 @@ nodetool_macos_dev_sign(nodetool-timeline "ai.nodetool.timeline")
 if(COMMAND nodetool_app_host_ship_daemon)
     nodetool_app_host_ship_daemon(nodetool-timeline)
 endif()
-# The provider guest of local chat, in the same `modules` folder.
-nodetool_chat_local_ship_guest(nodetool-timeline)
+# The provider sidecar of local chat, in the same `modules` folder.
+nodetool_chat_local_ship_sidecar(nodetool-timeline)
 target_compile_options(nodetool-timeline PRIVATE ${NT_WARNINGS})
 target_link_libraries(nodetool-timeline PRIVATE
     ${NT_APP_PLATFORM_LIBS} timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)

@@ -1,5 +1,5 @@
-// Local mode with no Node process and no server: one chat turn runs through
-// the Host provider guest against a fake vendor, calls a host tool,
+// Local mode with no server: one chat turn runs through the provider sidecar
+// against a fake vendor, calls a host tool,
 // and a second process on the same data folder reads the thread back. One
 // case stores the thread in the datastore of the process, the other through
 // nodetool-daemon (rows.write.v1), where the second process reads it from the
