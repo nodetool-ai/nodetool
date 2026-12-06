@@ -1,15 +1,19 @@
-// Builds and starts NodeTool Timeline against the development server.
+// Builds and starts NodeTool Timeline in the native setup: the daemon owns
+// the local data (NODETOOL_DAEMON=1), the provider sidecar runs generations
+// (NT_SIDECAR_SCRIPT, packages/sidecar/dist/sidecar.mjs, on this Node), and
+// nodetool-mcp-relay beside the app serves the app's MCP tools.
 //
-//   node native/timeline/scripts/run.mjs [--no-server] [-- app arguments]
+//   node native/timeline/scripts/run.mjs [--dev-server] [-- app arguments]
 //
 // Arguments after `--` go to nodetool-timeline, for example
-// `-- --server http://127.0.0.1:7777 --timeline <id>` or a timeline JSON file.
+// `-- --timeline <id>` or a timeline JSON file.
 //
-// The app connects to http://127.0.0.1:7777. When nothing answers there, the
-// script starts the development server (scripts/dev-server.mjs) and stops it
-// when the app and every window it opened have quit. NODETOOL_SERVER_URL points the app at that server, so
-// the app does not start a bundled one. --no-server and an app --server
-// option skip this.
+// --dev-server runs the app against the development server instead, as
+// before the daemon: the script uses http://127.0.0.1:7777, starts
+// scripts/dev-server.mjs when nothing answers there, and stops it when the
+// app and every window it opened have quit. That server takes writer.lock of
+// the data folder, so the daemon is not used. An app --server option also
+// skips the daemon setup. --no-server is the default and is still accepted.
 //
 // The first run configures native/timeline/build (README.md, Build) with
 // Ninja and the Qt 6.12 from CMAKE_PREFIX_PATH, ~/qt/6.12.* or Homebrew.
@@ -27,7 +31,8 @@ const root = resolve(timelineSource, "../..");
 const windows = process.platform === "win32";
 const build = process.env.NODETOOL_TIMELINE_BUILD_DIR || join(timelineSource, "build");
 const configuration = process.env.CMAKE_BUILD_TYPE || "Release";
-const usage = "Usage: run.mjs [--no-server] [-- app arguments]";
+const usage = "Usage: run.mjs [--dev-server] [-- app arguments]";
+const sidecarScript = join(root, "packages", "sidecar", "dist", "sidecar.mjs");
 
 function run(command, args) {
   const result = spawnSync(command, args, { stdio: "inherit", cwd: root });
@@ -62,12 +67,27 @@ function parseArgs(argv) {
   const separator = argv.indexOf("--");
   const own = separator === -1 ? argv : argv.slice(0, separator);
   const appArgs = separator === -1 ? [] : argv.slice(separator + 1);
-  const unknown = own.filter((arg) => arg !== "--no-server");
+  const unknown = own.filter((arg) => arg !== "--no-server" && arg !== "--dev-server");
   if (unknown.length > 0) {
     throw new Error(`Unknown option ${unknown[0]}. ${usage}`);
   }
-  const serverless = own.includes("--no-server") || appArgs.some((arg) => arg.split("=")[0] === "--server");
-  return { startServer: !serverless, appArgs };
+  const appServer = appArgs.some((arg) => arg.split("=")[0] === "--server");
+  return { devServer: own.includes("--dev-server") && !appServer, native: !own.includes("--dev-server") && !appServer, appArgs };
+}
+
+function relayBinary() {
+  return [join(build, windows ? "nodetool-mcp-relay.exe" : "nodetool-mcp-relay"),
+    join(build, configuration, "nodetool-mcp-relay.exe")].find(existsSync);
+}
+
+// The environment of the native setup. A variable the shell sets wins.
+function nativeEnv() {
+  return {
+    NODETOOL_DAEMON: "1",
+    NT_SIDECAR_SCRIPT: sidecarScript,
+    NODETOOL_NODE: process.execPath,
+    ...process.env
+  };
 }
 
 function timelineBinary() {
@@ -78,24 +98,32 @@ function timelineBinary() {
 }
 
 async function main() {
-  const { startServer: wantServer, appArgs } = parseArgs(process.argv.slice(2));
+  const { devServer: wantServer, native, appArgs } = parseArgs(process.argv.slice(2));
   // The install script is written only after successful CMake generation.
   if (!existsSync(join(build, "cmake_install.cmake"))) {
     const prefix = qtPrefix();
     run("cmake", ["-S", timelineSource, "-B", build, "-G", "Ninja", `-DCMAKE_BUILD_TYPE=${configuration}`,
       ...(prefix ? [`-DCMAKE_PREFIX_PATH=${prefix}`] : [])]);
   }
-  run("cmake", ["--build", build, "--config", configuration, "--target", "nodetool-timeline"]);
+  // nodetool-timeline also builds nodetool-daemon and nodetool-mcp-relay,
+  // which ship beside it. The sidecar bundle is its own target.
+  run("cmake", ["--build", build, "--config", configuration, "--target", "nodetool-timeline",
+    ...(native ? ["nodetool_sidecar_bundle"] : [])]);
   const binary = timelineBinary();
   if (!binary) {
     throw new Error(`No nodetool-timeline binary in ${build}`);
+  }
+  const relay = relayBinary();
+  if (native && relay) {
+    console.log(`MCP server for agents: ${relay}`);
+    console.log(`  claude mcp add -s user nodetool-timeline -- "${relay}"`);
   }
   const server = wantServer ? await startServer(join(build, "server.log")) : undefined;
   // Only a server this script started has users to wait for.
   const users = server ? createUsersDir(join(build, "server-users")) : undefined;
   const env = wantServer
     ? { ...process.env, NODETOOL_SERVER_URL: serverUrl, ...(users ? { NT_BUNDLED_SERVER_USERS: users } : {}) }
-    : process.env;
+    : native ? nativeEnv() : process.env;
   try {
     process.exitCode = await runApp(binary, appArgs, server, { env });
     if (users) {
