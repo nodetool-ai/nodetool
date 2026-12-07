@@ -260,33 +260,51 @@ Renamed renameExclusive(const fs::path& from, const fs::path& to, bool refuseFor
 
 // ---- names, as packages/asset-services and packages/protocol build them ----
 
-std::string_view extensionOfType(std::string_view contentType) noexcept {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 31> kExtensions{{
-        {"image/jpeg", "jpg"}, {"image/png", "png"}, {"image/gif", "gif"}, {"image/svg+xml", "svg"},
-        {"image/webp", "webp"}, {"image/tiff", "tiff"}, {"image/bmp", "bmp"}, {"text/plain", "txt"},
-        {"text/csv", "csv"}, {"text/markdown", "md"}, {"text/html", "html"}, {"application/json", "json"},
-        {"application/pdf", "pdf"}, {"application/zip", "zip"}, {"audio/mpeg", "mp3"}, {"audio/mp3", "mp3"},
-        {"audio/wav", "wav"}, {"audio/ogg", "ogg"}, {"audio/aac", "aac"}, {"audio/x-wav", "wav"},
-        {"audio/x-flac", "flac"}, {"audio/x-m4a", "m4a"}, {"video/mp4", "mp4"}, {"video/mpeg", "mpeg"},
-        {"video/quicktime", "mov"}, {"video/x-msvideo", "avi"}, {"video/webm", "webm"},
-        {"model/gltf-binary", "glb"}, {"model/gltf+json", "gltf"}, {"font/ttf", "ttf"}, {"font/otf", "otf"}}};
-    for (const auto& [type, extension] : kExtensions) if (type == contentType) return extension;
-    return {};
-}
-
 std::string lower(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return text;
 }
 
+std::string_view extensionOfType(std::string_view contentType) noexcept {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 44> kExtensions{{
+        {"image/jpeg", "jpg"}, {"image/png", "png"}, {"image/gif", "gif"}, {"image/svg+xml", "svg"},
+        {"image/webp", "webp"}, {"image/tiff", "tiff"}, {"image/bmp", "bmp"}, {"text/plain", "txt"},
+        {"text/csv", "csv"}, {"text/markdown", "md"}, {"text/html", "html"}, {"application/json", "json"},
+        {"application/pdf", "pdf"}, {"application/zip", "zip"}, {"audio/mpeg", "mp3"}, {"audio/mp3", "mp3"},
+        {"audio/x-mpeg", "mp3"}, {"audio/wav", "wav"}, {"audio/x-wav", "wav"}, {"audio/vnd.wave", "wav"},
+        {"audio/wave", "wav"}, {"audio/aiff", "aiff"}, {"audio/x-aiff", "aiff"}, {"audio/ogg", "ogg"},
+        {"audio/opus", "opus"}, {"audio/x-opus+ogg", "opus"}, {"audio/aac", "aac"}, {"audio/x-aac", "aac"},
+        {"audio/flac", "flac"}, {"audio/x-flac", "flac"}, {"audio/mp4", "m4a"}, {"audio/m4a", "m4a"},
+        {"audio/x-m4a", "m4a"}, {"audio/mp4a-latm", "m4a"}, {"audio/webm", "webm"}, {"video/mp4", "mp4"},
+        {"video/mpeg", "mpeg"}, {"video/quicktime", "mov"}, {"video/x-msvideo", "avi"}, {"video/webm", "webm"},
+        {"model/gltf-binary", "glb"}, {"model/gltf+json", "gltf"}, {"font/ttf", "ttf"}, {"font/otf", "otf"}}};
+    std::string_view base = contentType;
+    if (const std::size_t semi = base.find(';'); semi != std::string_view::npos) base.remove_suffix(base.size() - semi);
+    while (!base.empty() && (base.front() == ' ' || base.front() == '\t')) base.remove_prefix(1);
+    while (!base.empty() && (base.back() == ' ' || base.back() == '\t')) base.remove_suffix(1);
+    for (const auto& [type, extension] : kExtensions) {
+        if (type.size() != base.size()) continue;
+        bool equal = true;
+        for (std::size_t i = 0; i < type.size(); ++i) {
+            if (static_cast<char>(std::tolower(static_cast<unsigned char>(base[i]))) != type[i]) {
+                equal = false;
+                break;
+            }
+        }
+        if (equal) return extension;
+    }
+    return {};
+}
+
 // normalizeAssetContentType of asset-paths.ts.
 std::string normalizeContentType(const std::string& contentType, const std::string& fileName) {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 19> kInferred{{
-        {"mp3", "audio/mpeg"}, {"wav", "audio/wav"}, {"ogg", "audio/ogg"}, {"flac", "audio/x-flac"},
-        {"m4a", "audio/x-m4a"}, {"aac", "audio/aac"}, {"mp4", "video/mp4"}, {"webm", "video/webm"},
-        {"mov", "video/quicktime"}, {"avi", "video/x-msvideo"}, {"mpeg", "video/mpeg"}, {"png", "image/png"},
-        {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"}, {"webp", "image/webp"}, {"gif", "image/gif"},
-        {"glb", "model/gltf-binary"}, {"gltf", "model/gltf+json"}, {"svg", "image/svg+xml"}}};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 22> kInferred{{
+        {"mp3", "audio/mpeg"}, {"wav", "audio/wav"}, {"aif", "audio/aiff"}, {"aiff", "audio/aiff"},
+        {"ogg", "audio/ogg"}, {"opus", "audio/opus"}, {"flac", "audio/x-flac"}, {"m4a", "audio/x-m4a"},
+        {"aac", "audio/aac"}, {"mp4", "video/mp4"}, {"webm", "video/webm"}, {"mov", "video/quicktime"},
+        {"avi", "video/x-msvideo"}, {"mpeg", "video/mpeg"}, {"png", "image/png"}, {"jpg", "image/jpeg"},
+        {"jpeg", "image/jpeg"}, {"webp", "image/webp"}, {"gif", "image/gif"}, {"glb", "model/gltf-binary"},
+        {"gltf", "model/gltf+json"}, {"svg", "image/svg+xml"}}};
     if (!extensionOfType(contentType).empty()) return contentType;
     if (contentType.empty() || contentType == "application/octet-stream") {
         const std::size_t slash = fileName.find_last_of("/\\");
