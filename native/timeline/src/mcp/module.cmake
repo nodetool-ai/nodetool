@@ -6,7 +6,8 @@
 nt_sources(mcp src/mcp/TimelineMcpHost.h src/mcp/TimelineMcpHost.cpp
     src/mcp/TimelineMcpRoutes.h src/mcp/TimelineMcpRoutes.cpp src/mcp/TimelineMcpJson.h
     src/mcp/TimelineMcpStore.h src/mcp/TimelineMcpStore.cpp
-    src/mcp/TimelineMcpGenerate.h src/mcp/TimelineMcpGenerate.cpp)
+    src/mcp/TimelineMcpGenerate.h src/mcp/TimelineMcpGenerate.cpp
+    src/mcp/TimelineMcpUi.h src/mcp/TimelineMcpUi.cpp)
 function(nt_timeline_mcp_tests)
     # An MCP client speaks to the built relay, and the relay to the host in
     # this process, over its endpoint.
@@ -26,3 +27,4 @@ nt_tests(nt_timeline_mcp_tests)
 # The store namespaces and the generation tools keep their tests in files of their own.
 include(${CMAKE_CURRENT_LIST_DIR}/store_tests.cmake OPTIONAL)
 include(${CMAKE_CURRENT_LIST_DIR}/generate_tests.cmake OPTIONAL)
+include(${CMAKE_CURRENT_LIST_DIR}/ui_tests.cmake OPTIONAL)

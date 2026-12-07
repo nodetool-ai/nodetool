@@ -2,6 +2,7 @@
 
 #include "mcp/TimelineMcpGenerate.h"
 #include "mcp/TimelineMcpStore.h"
+#include "mcp/TimelineMcpUi.h"
 
 #include "nodetool/mcp/code.h"
 #include "nodetool/mcp/commands.h"
@@ -50,8 +51,10 @@ public:
     using ProjectInfoGetter = std::function<ProjectInfo()>;
 
     // `app` names the records and the endpoint ("timeline"; a test passes a
-    // unique name). Borrows `model`, which must outlive the host. Listens
-    // at once: a failure logs and leaves the app working.
+    // unique name). With NT_UI_CONTROL=1 the name gets the suffix "ui" and
+    // the server also lists the ui_* tools (TimelineMcpUi). Borrows `model`,
+    // which must outlive the host. Listens at once: a failure logs and leaves
+    // the app working.
     TimelineMcpHost(const QString& app, TimelineModel& model, Dispatch dispatch, ProjectInfoGetter projectInfo,
                     TimelineMcpStore::Services services, nodetool::mcp::CodeLimits limits = {}, QObject* parent = nullptr);
     ~TimelineMcpHost() override;
@@ -121,6 +124,8 @@ private:
     const nodetool::mcp::CommandCatalog m_catalog;
     TimelineMcpStore m_store;
     TimelineMcpGenerate m_generate;
+    // The ui_* tools. Null unless NT_UI_CONTROL is "1".
+    std::unique_ptr<TimelineMcpUi> m_ui;
     std::optional<Call> m_call;
     QMetaObject::Connection m_undoWatch;
     std::filesystem::path m_dir;

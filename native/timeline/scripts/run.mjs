@@ -18,21 +18,16 @@
 // The first run configures native/timeline/build (README.md, Build) with
 // Ninja and the Qt 6.12 from CMAKE_PREFIX_PATH, ~/qt/6.12.* or Homebrew.
 // NODETOOL_TIMELINE_BUILD_DIR selects another configured build directory.
+// local-setup.mjs holds the paths and the environment that ui-drive.mjs shares.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { createUsersDir, runApp, serverUrl, startServer, stopServer, waitForUsers } from "../../../scripts/dev-server-session.mjs";
+import { build, configuration, nativeEnv, relayBinary, root, timelineBinary, timelineSource } from "./local-setup.mjs";
 
-const timelineSource = fileURLToPath(new URL("..", import.meta.url));
-const root = resolve(timelineSource, "../..");
-const windows = process.platform === "win32";
-const build = process.env.NODETOOL_TIMELINE_BUILD_DIR || join(timelineSource, "build");
-const configuration = process.env.CMAKE_BUILD_TYPE || "Release";
 const usage = "Usage: run.mjs [--dev-server] [-- app arguments]";
-const sidecarScript = join(root, "packages", "sidecar", "dist", "sidecar.mjs");
 
 function run(command, args) {
   const result = spawnSync(command, args, { stdio: "inherit", cwd: root });
@@ -73,28 +68,6 @@ function parseArgs(argv) {
   }
   const appServer = appArgs.some((arg) => arg.split("=")[0] === "--server");
   return { devServer: own.includes("--dev-server") && !appServer, native: !own.includes("--dev-server") && !appServer, appArgs };
-}
-
-function relayBinary() {
-  return [join(build, windows ? "nodetool-mcp-relay.exe" : "nodetool-mcp-relay"),
-    join(build, configuration, "nodetool-mcp-relay.exe")].find(existsSync);
-}
-
-// The environment of the native setup. A variable the shell sets wins.
-function nativeEnv() {
-  return {
-    NODETOOL_DAEMON: "1",
-    NT_SIDECAR_SCRIPT: sidecarScript,
-    NODETOOL_NODE: process.execPath,
-    ...process.env
-  };
-}
-
-function timelineBinary() {
-  const candidates = windows
-    ? [join(build, configuration, "nodetool-timeline.exe"), join(build, "nodetool-timeline.exe")]
-    : [join(build, "nodetool-timeline"), join(build, "nodetool-timeline.app/Contents/MacOS/nodetool-timeline")];
-  return candidates.find(existsSync);
 }
 
 async function main() {

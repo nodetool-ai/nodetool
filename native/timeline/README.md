@@ -256,6 +256,39 @@ Only a plain interactive launch plays sound on the default output device
 `--audio-dry-run` prints the mode a command line selects and exits without
 opening a device. See [Audio](#audio-m3).
 
+### Headless UI control
+
+`scripts/ui-drive.mjs` runs the app in the local setup of `scripts/run.mjs`
+on the offscreen platform and drives its panels through the app's MCP
+server. It does not build: build the `nodetool-timeline` target first.
+
+```bash
+node scripts/ui-drive.mjs start --data-dir /tmp/nt-scratch [--timeline ID]
+node scripts/ui-drive.mjs call ui_tree '{"match": "Library"}'
+node scripts/ui-drive.mjs call ui_click '{"target": {"text": "New timeline"}}'
+node scripts/ui-drive.mjs call ui_screenshot '{}'   # prints the PNG path
+node scripts/ui-drive.mjs stop
+```
+
+`start` sets `NT_UI_CONTROL=1`, `QT_QPA_PLATFORM=offscreen` and
+`--audio null`, writes the log and the PID to `build/ui-drive/`
+(`NT_UI_DRIVE_DIR`), and waits until the MCP endpoint answers. `--data-dir`
+sets `XDG_DATA_HOME`, so the app, the daemon and the sidecar use
+`DIR/nodetool` and a master key of that folder. Without it they use the real
+data folder. The preferences are always `build/ui-drive/preferences.ini`.
+`call` spawns `nodetool-mcp-relay --app timelineui` for one `tools/call`.
+`stop` ends only the PID that `start` wrote.
+
+With `NT_UI_CONTROL=1` (`src/mcp/TimelineMcpUi.h`), the MCP server also lists
+`ui_tree`, `ui_screenshot`, `ui_click`, `ui_type`, `ui_key`, `ui_scroll`,
+`ui_get`, `ui_set`, `ui_invoke` and `ui_wait`, and serves the MCP app name
+`timelineui`, so the relay of the normal app never reaches the process. The
+ui_* tools answer from the start, while the startup Timelines window shows,
+and the editor's MCP host takes the endpoint over when the editor opens.
+The offscreen platform has no QRhi, so Qt Quick draws with the software
+renderer and every `QQuickRhiItem` stays empty: the Program monitor shows no
+frame. Test: `tst_timeline_mcp_ui`.
+
 ## Tracks UI (M2)
 
 The tracks region uses the native [UI primitives](../ui_primitives/README.md)

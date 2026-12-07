@@ -69,6 +69,7 @@
 #include "chat/TimelineChatHost.h"
 #include "mcp/TimelineMcpHost.h"
 #include "mcp/TimelineMcpRoutes.h"
+#include "mcp/TimelineMcpUi.h"
 #include "server/projectfolder/ProjectFolderState.h"
 #include "account/CloudTimelineSaver.h"
 #include "nodetool/account/account_session.h"
@@ -794,6 +795,10 @@ int main(int argc, char** argv) {
     app.setApplicationName(QStringLiteral("nodetool-timeline"));
     app.setApplicationVersion(QStringLiteral(NT_APP_VERSION));
     nt::StillImageSource::prepareImagePlugins();
+    // NT_UI_CONTROL=1 (a test harness): the ui_* MCP tools answer from here
+    // on, so the startup Timelines window can be driven too. The editor's MCP
+    // host takes the endpoint over below.
+    auto uiControl = nt::mcp::TimelineMcpUiServer::startIfEnabled(QStringLiteral("timeline"));
     // Shared with QML context, AutosaveController, and MediaHost for the window's lifetime.
     std::shared_ptr<nt::server::TimelineHost> activeHost;
     const auto hostCleanup = qScopeGuard([&activeHost] {
@@ -1434,6 +1439,7 @@ int main(int argc, char** argv) {
     // The MCP server: agents run the editor's commands through
     // nodetool-mcp-relay. Declared after the chat objects it routes to, so it
     // is destroyed first. Measured and teardown runs serve no agent.
+    uiControl.reset();
     nt::mcp::TimelineMcpRoutes mcpRoutes(assistantCommands, chatHost, assistantTools, clock);
     std::unique_ptr<nt::mcp::TimelineMcpHost> mcpHost;
     if (!bench && !parser.isSet(teardownOpt)) {

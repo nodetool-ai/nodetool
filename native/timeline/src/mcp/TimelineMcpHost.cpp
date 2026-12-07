@@ -88,7 +88,7 @@ core::CommandCatalog TimelineMcpHost::buildCatalog() {
 TimelineMcpHost::TimelineMcpHost(const QString& app, TimelineModel& model, Dispatch dispatch, ProjectInfoGetter projectInfo,
                                  TimelineMcpStore::Services services, core::CodeLimits limits, QObject* parent)
     : QObject(parent),
-      m_app(app.toStdString()),
+      m_app(TimelineMcpUi::appName(app).toStdString()),
       m_model(model),
       m_dispatch(std::move(dispatch)),
       m_projectInfo(std::move(projectInfo)),
@@ -117,6 +117,10 @@ TimelineMcpHost::TimelineMcpHost(const QString& app, TimelineModel& model, Dispa
     hooks.end = [this](const Json&) { endCall(); };
     Json direct = TimelineMcpStore::directTools();
     for (const auto& tool : TimelineMcpGenerate::directTools()) direct.push_back(tool);
+    if (TimelineMcpUi::enabled()) {
+        m_ui = std::make_unique<TimelineMcpUi>();
+        for (const auto& tool : TimelineMcpUi::tools()) direct.push_back(tool);
+    }
     m_tools = std::make_unique<core::CodeTools>(
         m_catalog, m_surface, m_limits, m_runner.get(), std::move(direct),
         [this](const std::string& name, Json arguments, core::ToolProvider::CallDone done) { callDirect(name, std::move(arguments), std::move(done)); },
@@ -344,6 +348,11 @@ void TimelineMcpHost::readGeneration(const std::string& generationId, std::funct
 }
 
 void TimelineMcpHost::callDirect(const std::string& name, Json arguments, core::ToolProvider::CallDone done) {
+    // The ui_* tools work on the windows and need no open timeline.
+    if (m_ui && TimelineMcpUi::handles(name)) {
+        m_ui->callTool(name, std::move(arguments), std::move(done));
+        return;
+    }
     // The binding of execute_code, without the undo macro and the busy check.
     auto bound = bind(arguments);
     if (const auto* text = std::get_if<std::string>(&bound)) {
