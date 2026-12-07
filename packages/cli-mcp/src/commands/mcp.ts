@@ -112,7 +112,7 @@ async function installTimeline(opts: InstallOptions): Promise<void> {
   }
   if (targets.length === 0) {
     console.error(
-      "No Claude Code, Codex, OpenCode, or Antigravity installation found.\n" +
+      "No claude CLI, Codex, OpenCode, or Antigravity installation found.\n" +
         "Pick one with --claude, --codex, --opencode, or --antigravity."
     );
     process.exitCode = 1;
