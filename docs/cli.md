@@ -2727,6 +2727,12 @@ nodetool-mcp config
 
 # Remove from all clients
 nodetool-mcp uninstall
+
+# Register the timeline app's relay (entry nodetool-timeline) instead of the server
+nodetool-mcp install --timeline --claude
+nodetool-mcp install --timeline --relay /path/to/nodetool-mcp-relay
+nodetool-mcp status --timeline --check
+nodetool-mcp uninstall --timeline
 ```
 
 | Option | Applies to | Effect |
@@ -2736,6 +2742,22 @@ nodetool-mcp uninstall
 | `--http`, `--url <url>` | `install`, `config` | Write an HTTP entry. The default URL is `http://127.0.0.1:7777/mcp`. |
 | `--no-verify` | `install` | Write the config without a test start of the server. |
 | `--check` | `status` | Start each registered server and list its tools. |
+| `--timeline` | `install`, `uninstall`, `status` | Act on the `nodetool-timeline` entry instead of the `nodetool` entry. The entry runs `nodetool-mcp-relay --app timeline`. |
+| `--relay <path>` | `install --timeline` | Use this relay program. |
+
+`install --timeline` registers the relay of the native timeline app in place of
+the server. The two entries are separate, so run both commands to have both.
+The relay answers `tools/list` on its own and forwards tool calls to a running
+timeline app. The command looks for the relay in this order and stops at the
+first file it finds:
+
+1. The `--relay` path.
+2. `NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay` in `/Applications`, then `~/Applications`.
+3. On Windows, `nodetool-mcp-relay.exe` in the `NodeTool Timeline` folder under `%LOCALAPPDATA%\Programs`, `%ProgramFiles%` or `%ProgramFiles(x86)%`.
+4. `native/timeline/build/nodetool-mcp-relay` in a checkout, found from the working directory or from this package.
+
+When none exists, the command exits 1 and names `--relay`. `uninstall` and
+`status` without `--timeline` leave the relay entry alone.
 
 `mcp status --check` exits 1 when a registered server fails to start, and
 `mcp uninstall` exits 1 when a client config cannot be written.
