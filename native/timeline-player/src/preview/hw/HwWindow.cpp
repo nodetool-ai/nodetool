@@ -105,4 +105,9 @@ void prepareWindow(QQuickWindow* window) {
 
 #endif
 
+void selectRenderControlSceneGraph() {
+    if (!qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND") || !qEnvironmentVariableIsEmpty("QMLSCENE_DEVICE")) return;
+    QQuickWindow::setSceneGraphBackend(QStringLiteral("rhi"));
+}
+
 }  // namespace nt::hw

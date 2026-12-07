@@ -415,6 +415,8 @@ int runOffscreen(TimelineModel& model, PlaybackClock& clock, const nt::server::A
                  const QString& stillsDir, const QString& playDir, const std::vector<long long>& frames,
                  const QString& scrubScript = {}, const QString& scrubOut = {}, const QString& fixture = {},
                  const QString& decodeName = {}, const QByteArray& monitorState = {}) {
+    // This process shows no window, so it can render with the QRhi on the offscreen platform too.
+    nt::hw::selectRenderControlSceneGraph();
     QQuickRenderControl control;
     QQuickWindow window(&control);
     nt::hw::prepareWindow(&window);
