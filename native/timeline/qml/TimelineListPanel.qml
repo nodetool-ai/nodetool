@@ -474,8 +474,8 @@ Rectangle {
         busy: root.controller ? root.controller.busy : false
         onConfirmed: {
             if (!root.controller) return
-            const created = root.controller.createProject(newProjectNameField.text)
-            if (created.id) {
+            const createdId = root.controller.createProject(newProjectNameField.text)
+            if (createdId !== "") {
                 root.newProjectOpen = false
                 root.newProjectError = ""
             } else {

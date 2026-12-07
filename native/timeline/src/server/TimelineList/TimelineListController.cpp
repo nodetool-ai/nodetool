@@ -578,7 +578,7 @@ QVariantMap TimelineListController::createProjectRecord(const QString& name, con
     return projectToVariantMap(created);
 }
 
-QVariantMap TimelineListController::createProject(const QString& name, const QString& location) {
+QString TimelineListController::createProject(const QString& name, const QString& location) {
     const QString trimmed = name.trimmed();
     if (trimmed.isEmpty()) {
         finish(QStringLiteral("Enter a name for the project."));
@@ -600,7 +600,7 @@ QVariantMap TimelineListController::createProject(const QString& name, const QSt
     m_projectId = createdId;
     reloadDocuments();
     finish(m_error);
-    return mapped;
+    return createdId;
 }
 
 QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& values) {

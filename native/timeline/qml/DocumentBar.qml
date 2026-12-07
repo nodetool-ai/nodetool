@@ -77,25 +77,23 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             visible: documentProjectButton.visible
         }
-        Ui.Text {
+        Ui.EditorButton {
             id: documentTitle
             objectName: "documentTitle"
             anchors.verticalCenter: parent.verticalCenter
             visible: !bar.editingTitle
-            width: Math.min(implicitWidth, bar.width / 2)
-            elide: Text.ElideRight
+            width: Math.min(implicitWidth, bar.width > 0 ? bar.width / 2 : implicitWidth)
+            density: Ui.EditorButton.Compact
+            variant: Ui.EditorButton.Flat
             text: bar.timeline.name
-            role: Ui.Typography.SansLabel
-            tone: Ui.Text.Primary
-            HoverHandler { cursorShape: !bar.timeline.readOnly ? Qt.IBeamCursor : Qt.ArrowCursor }
-            TapHandler {
-                enabled: !bar.timeline.readOnly
-                onTapped: {
-                    documentTitleEdit.text = bar.timeline.name
-                    bar.editingTitle = true
-                    documentTitleEdit.forceActiveFocus()
-                    documentTitleEdit.selectAll()
-                }
+            accessibleName: bar.timeline.readOnly ? bar.timeline.name : qsTr("Rename timeline %1").arg(bar.timeline.name)
+            description: bar.timeline.readOnly ? "" : qsTr("Click to rename timeline")
+            enabled: !bar.timeline.readOnly
+            onClicked: {
+                documentTitleEdit.text = bar.timeline.name
+                bar.editingTitle = true
+                documentTitleEdit.forceActiveFocus()
+                documentTitleEdit.selectAll()
             }
         }
         Ui.TextField {
@@ -103,7 +101,7 @@ Rectangle {
             objectName: "documentTitleEdit"
             anchors.verticalCenter: parent.verticalCenter
             visible: bar.editingTitle
-            width: Math.min(Math.max(160, documentTitle.implicitWidth + Ui.Metrics.xl), bar.width / 2)
+            width: Math.min(Math.max(Ui.Metrics.panelWidth / 2, documentTitle.implicitWidth + Ui.Metrics.xl), bar.width > 0 ? bar.width / 2 : Ui.Metrics.panelWidth / 2)
             density: Ui.EditorButton.Compact
             value: bar.timeline.name
             accessibleName: "Timeline name"
