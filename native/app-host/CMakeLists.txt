@@ -47,7 +47,7 @@ _app_host_add(nodetool_daemon_client daemon)
 # start (QProcess), the quit on SIGTERM and SIGINT (quit_signals.h) and the
 # typed group clients.
 add_library(nodetool_app_host STATIC src/app_host.cpp src/endpoint.cpp src/providers.cpp src/quit_signals.cpp
-    src/sidecar.cpp)
+    src/sidecar.cpp src/assets.cpp src/assets_session.cpp)
 target_include_directories(nodetool_app_host PUBLIC include)
 target_compile_features(nodetool_app_host PUBLIC cxx_std_20)
 target_link_libraries(nodetool_app_host

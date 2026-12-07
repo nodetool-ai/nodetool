@@ -6,6 +6,7 @@
 // and add their own pieces (the timeline adds its change client and autosave
 // paths).
 
+#include <nodetool/app_host/assets.h>
 #include <nodetool/app_host/services.h>
 #include <nodetool/core/lane.h>
 #include <nodetool/core/result.h>
@@ -184,6 +185,9 @@ public:
     // Remote host, the provider sidecar of a daemon-owned local host. Built at
     // open. Null after shutdown.
     std::shared_ptr<const Services> services() const noexcept;
+    // The asset writes (assets.h): the server of a Remote host, the daemon or
+    // the write module of a local host. Built at open. Null after shutdown.
+    std::shared_ptr<Assets> assets() const noexcept;
 
     // One write of the daemon catalogue that no facade carries (daemon.md 7.1,
     // 7.5, 7.6, step S5): documents.create, documents.remove, documents.rename,
@@ -253,6 +257,8 @@ private:
     std::shared_ptr<nodetool::Secrets> m_secrets;
     // Shared with the panels that call its groups. Guarded by m_shutdownMutex.
     std::shared_ptr<const Services> m_services;
+    // Shared with the panels that write assets. Guarded by m_shutdownMutex.
+    std::shared_ptr<Assets> m_assets;
 
     mutable std::mutex m_shutdownMutex;
     bool m_shutdownDone = false;  // guarded by m_shutdownMutex

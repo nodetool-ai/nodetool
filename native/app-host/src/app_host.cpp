@@ -531,6 +531,11 @@ std::shared_ptr<const Services> AppHost::services() const noexcept {
     return m_services;
 }
 
+std::shared_ptr<Assets> AppHost::assets() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_assets;
+}
+
 std::shared_ptr<nodetool::daemon::Client> AppHost::daemonClient() const noexcept {
     std::scoped_lock lock(m_shutdownMutex);
     return m_daemon;
@@ -551,6 +556,7 @@ std::string_view capabilityOfMethod(std::string_view method) {
     if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes") {
         return "assets.write.v1";
     }
+    if (method == "assets.discard") { return "assets.discard.v1"; }
     if (method == "projects.assignDocument" || method == "projects.create") { return "projects.write.v1"; }
     return {};
 }
@@ -675,6 +681,21 @@ std::shared_ptr<const Services> localServices(const AppHost& host) {
     return std::make_shared<const Services>(
         providersClient(std::move(endpoints)),
         (QStringLiteral("local") + QChar(0x1f) + dataDir + QChar(0x1f) + host.userId()).toStdString());
+}
+
+// The asset writes of a local host go through AppHost::call. The group holds
+// the host weakly: the host owns the group.
+std::shared_ptr<Assets> localAssets(const std::shared_ptr<AppHost>& host) {
+    const std::weak_ptr<AppHost> weak = host;
+    return assets::local(
+        [weak](std::string method, std::string params) {
+            if (const auto owner = weak.lock()) { return owner->call(std::move(method), std::move(params)); }
+            return failedOp<nodetool::Bytes>({nodetool::Errc::Cancelled, "The project is closed.", {}});
+        },
+        [weak](std::string_view method) {
+            const auto owner = weak.lock();
+            return owner && owner->supports(method);
+        });
 }
 
 }  // namespace
@@ -1169,6 +1190,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     }
 
     host->m_services = localServices(*host);
+    host->m_assets = localAssets(host);
     return host;
 }
 
@@ -1280,6 +1302,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openRemote(RemoteOptions opt
     host->m_services = std::make_shared<const Services>(
         providersClient(serverResolver(session)),
         (host->m_baseUrl.toString(QUrl::RemoveUserInfo) + QChar(0x1f) + host->m_token).toStdString());
+    host->m_assets = assets::server(session);
     return host;
 }
 
@@ -1294,6 +1317,7 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     nodetool::datastore::WriterLock fallbackLock;
     std::shared_ptr<nodetool::session::ServerSession> sessionHandle;
     std::shared_ptr<const Services> servicesHandle;
+    std::shared_ptr<Assets> assetsHandle;
     bool ownsSession = false;
     {
         std::scoped_lock lock(m_shutdownMutex);
@@ -1302,6 +1326,7 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
         }
         m_shutdownDone = true;
         servicesHandle = std::move(m_services);
+        assetsHandle = std::move(m_assets);
         secretsHandle = std::move(m_secrets);
         settingsHandle = std::move(m_settings);
         mediaHandle = std::move(m_media);
@@ -1317,6 +1342,7 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     nodetool::ShutdownStatus status = nodetool::ShutdownStatus::Complete;
     // A panel that still holds a group keeps it: its calls end with the session or the sidecar.
     servicesHandle.reset();
+    assetsHandle.reset();
     secretsHandle.reset();
     settingsHandle.reset();
     // MediaStore is wrapped via shareMediaStore so active playback/reader consumers keep it
