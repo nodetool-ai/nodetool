@@ -820,6 +820,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       models.Prediction.findForRecovery.mockResolvedValue({
         id: "generation-1",
         status: "pending",
+        submission_status: "submission_unknown",
         provider_status: "unknown",
         output_status: "pending",
         metadata: null,

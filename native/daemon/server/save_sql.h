@@ -21,7 +21,7 @@ using Cell = std::variant<std::nullptr_t, std::int64_t, double, std::string>;
 using Row = std::map<std::string, Cell, std::less<>>;
 
 struct DbClose {
-    void operator()(sqlite3* db) const noexcept { (void)sqlite3_close(db); }
+    void operator()(sqlite3* db) const noexcept { (void)sqlite3_close_v2(db); }
 };
 // Owns one connection. The save store holds it, its worker closes it.
 using Db = std::unique_ptr<sqlite3, DbClose>;

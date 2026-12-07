@@ -143,6 +143,12 @@ struct Store {
     std::shared_ptr<cache::RangeScheduler> scheduler = std::make_shared<cache::RangeScheduler>(6);
     // File jobs run on a Work lane as in production stores.
     std::shared_ptr<Lane> work = std::make_shared<Lane>(Lane::workThreads());
+    Store() = default;
+    Store(const Store&) = delete;
+    Store& operator=(const Store&) = delete;
+    ~Store() {
+        if (work) (void)work->shutdown(Clock::now() + 5s);
+    }
     std::function<void(Priority, std::function<void()>)> post() {
         return [weak = std::weak_ptr<Lane>(work)](Priority priority, std::function<void()> job) {
             auto shared = std::make_shared<std::function<void()>>(std::move(job));

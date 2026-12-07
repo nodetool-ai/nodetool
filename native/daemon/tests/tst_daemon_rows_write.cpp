@@ -449,9 +449,11 @@ void golden() {
             !fs::exists(root / "project-adopted" / ".nodetool") && fs::exists(root / "project-unmarked" / "notes.txt") &&
             fs::exists(root / "project-a" / ".nodetool" / "project.json"), "the folders of the removed projects");
     // D1 (nativeDiffers): no reference set of a removed workflow or project is left.
-    server::savesql::Statement orphans(db.get(), "SELECT count(*) AS n FROM nodetool_document_ref_sets WHERE document_type = 'workflow' AND "
-                                                 "document_id NOT IN (SELECT id FROM nodetool_workflows)");
-    require(orphans.row() && server::savesql::integerOf(orphans.all(), "n") == 0, "no reference set outlives its workflow");
+    {
+        server::savesql::Statement orphans(db.get(), "SELECT count(*) AS n FROM nodetool_document_ref_sets WHERE document_type = 'workflow' AND "
+                                                     "document_id NOT IN (SELECT id FROM nodetool_workflows)");
+        require(orphans.row() && server::savesql::integerOf(orphans.all(), "n") == 0, "no reference set outlives its workflow");
+    }
     std::cout << "golden: " << steps << " steps, " << refusals << " refusals" << std::endl;
     db.reset();
     std::error_code ec;

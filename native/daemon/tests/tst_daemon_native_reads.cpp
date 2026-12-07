@@ -379,9 +379,11 @@ void folders() {
     const auto made = server::lifecycle::run(db.get(), g.database, {true, "1", "timeline", body.dump()});
     require(!made.error && made.fileFailure.empty(), "the create");
     { std::ofstream file(outside / "keep.json"); file << R"({"format":"nodetool.timeline","id":")" << id << "\"}"; }
-    server::savesql::Statement escape(db.get(), "UPDATE timeline_sequences SET file_path = '../outside/keep.json' WHERE id = ?");
-    escape.text(id);
-    (void)escape.done();
+    {
+        server::savesql::Statement escape(db.get(), "UPDATE timeline_sequences SET file_path = '../outside/keep.json' WHERE id = ?");
+        escape.text(id);
+        (void)escape.done();
+    }
     const auto removed = server::lifecycle::run(db.get(), g.database, {false, "1", "timeline", Json{{"id", id}}.dump()});
     require(!removed.error, "the remove");
     require(fs::exists(outside / "keep.json"), "a file outside the project folder stays");
