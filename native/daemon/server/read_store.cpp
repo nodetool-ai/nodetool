@@ -1,5 +1,6 @@
 #include "read_store.h"
 
+#include "asset_directories.h"
 #include "row_generic.h"
 
 #include "nodetool/daemon/wire/paths.h"
@@ -106,9 +107,15 @@ Json assetOf(const Row& row) {
     Json out = store::rowJson(row, {"metadata"}, {"favorite"});
     // The model has no `type` field: the column is from an older schema.
     out.erase("type");
-    out["project_id"] = store::answeredProject(text(row, "user_id"), text(row, "project_id"));
+    const std::string userId = text(row, "user_id");
+    const std::string projectId = store::answeredProject(userId, text(row, "project_id"));
+    out["project_id"] = projectId;
     if (out["content_type"].is_null()) out["content_type"] = "application/octet-stream";
     if (out["favorite"].is_null()) out["favorite"] = false;
+    if (const auto parent = assetdirs::responseParentId(userId, projectId, savesql::optionalText(row, "workspace_path"),
+                                                        savesql::optionalText(row, "parent_id"))) {
+        out["parent_id"] = *parent;
+    }
     return out;
 }
 
@@ -639,6 +646,13 @@ std::optional<std::string> fromBase64Url(const std::string& encoded) {
 // ---- lists ------------------------------------------------------------------
 
 Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project) {
+    const auto contentType = truthy(query, "content_type");
+    const bool crossFolder = truthy(query, "workflow_id").has_value() || truthy(query, "node_id").has_value() ||
+                             truthy(query, "job_id").has_value() || truthy(query, "timeline_id").has_value() ||
+                             flag(query, "favorite") || (contentType && *contentType != "folder");
+    if (project && assetdirs::listsByDirectory(*project) && !crossFolder) {
+        return assetdirs::listProjectDirectoryAssets(db, userId, *project, query, limitOf(query, "page_size", 10000), assetOf);
+    }
     Where where;
     where.equals("user_id", userId);
     const bool home = !query.contains("parent_id") && !truthy(query, "content_type") && !truthy(query, "workflow_id") &&
@@ -1032,6 +1046,9 @@ std::optional<Row> rowOf(sqlite3* db, const Kind& kind, const std::string& userI
 }
 
 Json get(sqlite3* db, const Kind& kind, const std::string& userId, const std::string& id, const Scope& scope) {
+    if (kind.prefix == "assets") {
+        if (auto dir = assetdirs::getDirectoryAsset(db, userId, id, scope)) return std::move(*dir);
+    }
     const auto row = rowOf(db, kind, userId, id);
     if (!row) return nullptr;
     // An asset with no entity marker is no entity: getEntity answers null before the scope check.

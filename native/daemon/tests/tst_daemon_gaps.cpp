@@ -653,9 +653,10 @@ void manageWrites() {
     require(!fs::exists(folder / "Imported" / "Kick.txt") && readFile(folder / "Imported" / "Kick-Drum.txt") == "kick", "the file was renamed");
     require(waitChange(watch, wire::Change::Updated, 1), "an updated event: " + watch.dump());
 
-    // A move into a directory moves the file there. The file places the asset, so its parent is the home folder.
+    // A move into a directory moves the file there. The stored parent stays the home folder; the read answers the directory id (responseParentId).
     const Json moved = payloadOf(okValue(call(*client, "assets.updateMetadata", {{"id", kick}, {"parentId", shots}}), "move"));
-    require(moved.at("workspace_path") == "Shots/Kick-Drum.txt" && moved.at("parent_id") == "1", "the moved row: " + moved.dump());
+    require(moved.at("workspace_path") == "Shots/Kick-Drum.txt" && moved.at("parent_id") == shots, "the moved row: " + moved.dump());
+    require(sqlText(f.database, "SELECT parent_id FROM nodetool_assets WHERE id = '" + kick + "'") == "1", "stored parent stays home");
     require(readFile(folder / "Shots" / "Kick-Drum.txt") == "kick" && !fs::exists(folder / "Imported" / "Kick-Drum.txt"), "the file moved");
     const Json starred = payloadOf(okValue(call(*client, "assets.updateMetadata", {{"id", kick}, {"favorite", true}}), "favorite"));
     require(starred.at("favorite") == true, "the favorite: " + starred.dump());
@@ -836,16 +837,23 @@ void manageOracle() {
     sql(copyDb, "UPDATE nodetool_workspaces SET path = replace(path, '" + f.work.string() + "', '" + copyWork.string() + "')");
 
     const std::string shots = "dir:" + project + ":Shots";
+    const std::string importedDir = "dir:" + project + ":Imported";
     const Json ops = Json::array({
         {{"op", "createFolder"}, {"name", "Shots"}, {"projectId", project}, {"parentId", "1"}},
         {{"op", "createFolder"}, {"name", "Shots"}, {"projectId", project}, {"parentId", "1"}},
         {{"op", "createFolder"}, {"name", ".cache"}, {"projectId", project}, {"parentId", "1"}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"parent_id", "1"}}}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"parent_id", importedDir}}}},
+        {{"op", "get"}, {"id", shots}},
         {{"op", "update"}, {"id", ids.at("kick")}, {"name", "Kick Drum"}},
         {{"op", "update"}, {"id", ids.at("kick")}, {"parentId", shots}},
         {{"op", "update"}, {"id", ids.at("snare")}, {"favorite", true}},
         {{"op", "update"}, {"id", ids.at("ride")}, {"name", "Hat"}},
         {{"op", "update"}, {"id", "dir:" + project + ":Docs"}, {"name", "Notes"}},
         {{"op", "update"}, {"id", "dir:" + project + ":Notes"}, {"parentId", shots}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"content_type", "folder"}}}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"parent_id", shots}}}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"content_type", "text"}}}},
         {{"op", "createFolder"}, {"name", "Extra"}, {"projectId", project}, {"parentId", "1"}},
         {{"op", "update"}, {"id", "dir:" + project + ":Extra"}, {"name", "Shots"}},
         {{"op", "update"}, {"id", ids.at("plan")}, {"parentId", ids.at("snare")}},
@@ -870,6 +878,8 @@ void manageOracle() {
             }
             if (kind == "delete") return call(*client, "assets.delete", {{"id", op.at("id")}});
             if (kind == "relink") return call(*client, "assets.relinkExternal", {{"id", op.at("id")}, {"path", op.at("path")}});
+            if (kind == "list") return call(*client, "rows.list", {{"kind", "asset"}, {"query", op.at("query")}});
+            if (kind == "get") return call(*client, "rows.get", {{"kind", "asset"}, {"id", op.at("id")}});
             Json params = {{"id", op.at("id")}};
             for (const char* key : {"name", "parentId", "favorite"}) {
                 if (op.contains(key)) params[key] = op.at(key);
@@ -904,16 +914,32 @@ void manageOracle() {
             require(a.at("deleted_asset_ids") == b.at("deleted_asset_ids"), what + ": daemon " + a.dump() + ", server " + b.dump());
             continue;
         }
-        for (const char* key : {"id", "name", "content_type", "workspace_path", "favorite", "size"}) {
+        if (b.contains("assets")) {
+            require(a.at("next") == b.at("next"), what + " next: daemon " + a.dump() + ", server " + b.dump());
+            const auto summarize = [](const Json& list) {
+                std::vector<std::string> items;
+                for (const Json& entry : list) {
+                    const std::string ws = entry.contains("workspace_path") && entry["workspace_path"].is_string()
+                                               ? entry["workspace_path"].get<std::string>()
+                                               : std::string();
+                    const std::string parent = entry.contains("parent_id") && entry["parent_id"].is_string()
+                                                   ? entry["parent_id"].get<std::string>()
+                                                   : std::string();
+                    items.push_back(entry.at("id").get<std::string>() + "|" + entry.at("name").get<std::string>() + "|" +
+                                    entry.at("content_type").get<std::string>() + "|" + parent + "|" + ws);
+                }
+                std::sort(items.begin(), items.end());
+                return Json(items).dump();
+            };
+            require(summarize(a.at("assets")) == summarize(b.at("assets")), what + ": daemon " + a.dump() + ", server " + b.dump());
+            continue;
+        }
+        for (const char* key : {"id", "name", "content_type", "parent_id", "workspace_path", "favorite", "size"}) {
             require(a.value(key, Json()) == b.value(key, Json()), what + " " + key + ": daemon " + a.dump() + ", server " + b.dump());
         }
-        // The server answers the directory of a file as the parent of its row. The stored parent is compared with the rows below.
-        if (a.at("id").get<std::string>().starts_with("dir:")) {
-            require(a.at("parent_id") == b.at("parent_id"), what + " parent_id: daemon " + a.dump() + ", server " + b.dump());
-        }
     }
-    const Json expected = Json::array({true, false, false, true, true, true, true, true, true, true, false, false, true, true, false, false, true, true,
-                                       true, false});
+    const Json expected = Json::array({true, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, false, false,
+                                       true, true, false, false, true, true, true, false});
     Json outcomes = Json::array();
     for (const Json& item : mine) outcomes.push_back(item.at("ok"));
     require(outcomes == expected, "the expected outcomes: " + outcomes.dump());
@@ -956,6 +982,43 @@ void manageOracle() {
     finish(f);
 }
 
+// F36: real macOS / Qt audio MIME types map to their real extensions, never .bin.
+void importAudioTypes() {
+    const Fixture f = makeFixture("gaps-audio-types");
+    auto client = connect(f.database);
+    const std::string project = f.users.at("1").at("projectId");
+    struct Case {
+        const char* name;
+        const char* contentType;
+        const char* expectedPath;
+    };
+    const std::vector<Case> cases{
+        {"tone.wav", "audio/vnd.wave", "Imported/tone.wav"},
+        {"tone2.wav", "Audio/VND.Wave; codecs=1", "Imported/tone2.wav"},
+        {"harp.aiff", "audio/aiff", "Imported/harp.aiff"},
+        {"harp2.aif", "audio/x-aiff", "Imported/harp2.aiff"},
+        {"voice.m4a", "audio/mp4", "Imported/voice.m4a"},
+        {"voice2.m4a", "audio/mp4a-latm", "Imported/voice2.m4a"},
+        {"beat.mp3", "audio/mpeg", "Imported/beat.mp3"},
+        {"master.flac", "audio/flac", "Imported/master.flac"},
+        {"talk.opus", "audio/opus", "Imported/talk.opus"},
+    };
+    for (const Case& c : cases) {
+        const Json staged = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", c.name}, {"contentType", c.contentType}}).wait(),
+            std::string("stage ") + c.name).result;
+        writeFile(staged.at("path").get<std::string>(), "audio-bytes");
+        const Json row = payloadOf(okValue(client->call("assets.import", {{"handle", staged.at("handle")}}).wait(),
+                                           std::string("import ") + c.name));
+        require(row.at("workspace_path") == c.expectedPath,
+                std::string(c.name) + " (" + c.contentType + "): " + row.dump());
+        require(row.at("parent_id") == "dir:" + project + ":Imported", "imported parent_id: " + row.dump());
+        require(fs::is_regular_file(f.folder() / c.expectedPath), std::string("file on disk: ") + c.expectedPath);
+    }
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -963,6 +1026,7 @@ int main(int argc, char** argv) try {
                     {{"capabilities", capabilities},
                      {"metadataRace", metadataRace},
                      {"importHappyPath", importHappyPath},
+                     {"importAudioTypes", importAudioTypes},
                      {"importInUse", importInUse},
                      {"importCrashBeforePublish", [] { importCrash("beforePublish", false); }},
                      {"importCrashAfterPublish", [] { importCrash("afterPublish", false); }},

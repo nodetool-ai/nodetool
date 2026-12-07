@@ -15,6 +15,7 @@ add_library(nodetool_daemon_server STATIC
     migrate_helper.cpp
     ${_daemon_server_platform}
     daemon.cpp
+    asset_directories.cpp
     asset_manage.cpp
     gap_store.cpp
     grants.cpp

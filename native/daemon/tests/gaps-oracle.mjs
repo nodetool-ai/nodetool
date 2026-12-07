@@ -82,12 +82,14 @@ try {
     await new Promise((r) => setTimeout(r, 250));
   }
 
-  const trpc = async (procedure, input) => {
-    const res = await fetch(`${base}/trpc/${procedure}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input)
-    });
+  const trpc = async (procedure, input, query = false) => {
+    const res = query
+      ? await fetch(`${base}/trpc/${procedure}?input=${encodeURIComponent(JSON.stringify(input))}`)
+      : await fetch(`${base}/trpc/${procedure}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(input)
+        });
     const body = await res.json();
     if (!res.ok) return { ok: false, error: body?.error?.data?.code ?? body?.error?.message ?? String(res.status) };
     return { ok: true, data: body?.result?.data ?? null };
@@ -123,6 +125,10 @@ try {
       out.push(await trpc("assets.delete", { id: op.id }));
     } else if (op.op === "relink") {
       out.push(await trpc("assets.relinkExternal", { id: op.id, path: op.path }));
+    } else if (op.op === "list") {
+      out.push(await trpc("assets.list", op.query, true));
+    } else if (op.op === "get") {
+      out.push(await trpc("assets.get", { id: op.id }, true));
     } else {
       out.push({ ok: false, error: `unknown op ${op.op}` });
     }

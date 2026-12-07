@@ -239,11 +239,12 @@ export async function writeReads() {
   await read("assets.get: short id", "assets.get", { id: a.assetIds[1].slice(0, 12) });
   await read("timelines.get: short id", "timelines.get", { id: a.timeline.slice(0, 12) });
   // Pages. The second page starts at the cursor of the first.
+  // Cross-folder filters (`content_type`) use row pagination; unfiltered project lists read directories (tested against the server in tst_daemon_gaps).
   {
-    const first = await read("assets.list: page 1", "assets.list", { query: { page_size: 3, project_id: b.projectId } });
-    await read("assets.list: page 2", "assets.list", { query: { page_size: 3, project_id: b.projectId, cursor: first?.next } });
-    const scoped = await read("assets.list: page 1 in scope", "assets.list", { query: { page_size: 2 }, scope: onlyB });
-    await read("assets.list: page 2 in scope", "assets.list", { query: { page_size: 2, cursor: scoped?.next }, scope: onlyB });
+    const first = await read("assets.list: page 1", "assets.list", { query: { page_size: 3, content_type: "image", project_id: b.projectId } });
+    await read("assets.list: page 2", "assets.list", { query: { page_size: 3, content_type: "image", project_id: b.projectId, cursor: first?.next } });
+    const scoped = await read("assets.list: page 1 in scope", "assets.list", { query: { page_size: 2, content_type: "image" }, scope: onlyB });
+    await read("assets.list: page 2 in scope", "assets.list", { query: { page_size: 2, content_type: "image", cursor: scoped?.next }, scope: onlyB });
     await read("assets.list: content type", "assets.list", { query: { content_type: "audio", project_id: b.projectId } });
     const messages = await read("messages.list: page 1", "messages.list", { query: { thread_id: a.threadId, limit: 2 } });
     await read("messages.list: page 2", "messages.list", { query: { thread_id: a.threadId, limit: 2, cursor: messages?.next } });
