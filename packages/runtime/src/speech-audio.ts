@@ -6,12 +6,13 @@
  * selected model does not support large audio inputs". A minute of 48 kHz
  * stereo WAV, or of a video, can pass that.
  *
- * Past the limit, uncompressed audio is rewritten as 16 kHz mono 16-bit WAV,
- * the rate speech models read, and a video gives up its audio track without a
- * decode. Both run in pure JavaScript on Mediabunny, so the provider sidecar,
- * which ships no native addon, runs them too. Audio still past the limit is
- * encoded again as 16 kHz mono Opus. That needs the native media module, which
- * a full server has. Where it is missing, the audio goes as it is.
+ * Uncompressed audio is always rewritten as 16 kHz mono 16-bit WAV, the rate
+ * speech models read: OpenRouter refused 17 MB of 44.1 kHz stereo WAV, under
+ * the cap. Past the limit, a video gives up its audio track without a decode.
+ * Both run in pure JavaScript on Mediabunny, so the provider sidecar, which
+ * ships no native addon, runs them too. Audio still past the limit is encoded
+ * again as 16 kHz mono Opus. That needs the native media module, which a full
+ * server has. Where it is missing, the audio goes as it is.
  *
  * Each result names the source time of its first sample, so the caller can
  * map the transcript's word times back to the source.
@@ -69,7 +70,7 @@ export interface SpeechAudio {
 }
 
 export interface CompactSpeechOptions {
-  /** Leave input of at most this size as it is. Default {@link SPEECH_UPLOAD_LIMIT_BYTES}. */
+  /** Leave compressed input of at most this size as it is. Default {@link SPEECH_UPLOAD_LIMIT_BYTES}. */
   maxBytes?: number;
   signal?: AbortSignal;
 }
@@ -206,9 +207,10 @@ async function encodeOpus(
 }
 
 /**
- * `source` made small enough to upload for a transcription. Input of at most
- * `maxBytes` and bytes that Mediabunny does not read go as they are. Throws
- * when `source` is media without an audio track.
+ * `source` made small enough to upload for a transcription. Uncompressed audio
+ * that is not 16 kHz mono 16-bit becomes that at any size. Other input of at
+ * most `maxBytes`, and bytes that Mediabunny does not read, go as they are.
+ * Throws when `source` is media without an audio track.
  */
 export async function compactSpeechAudio(
   source: Uint8Array,
@@ -217,10 +219,10 @@ export async function compactSpeechAudio(
   const { signal } = options;
   const maxBytes = options.maxBytes ?? SPEECH_UPLOAD_LIMIT_BYTES;
   throwIfAborted(signal);
-  let result: SpeechAudio = { bytes: source, change: "unchanged", offsetSec: 0 };
-  if (source.length <= maxBytes) return result;
+  const unchanged: SpeechAudio = { bytes: source, change: "unchanged", offsetSec: 0 };
   const streams = await inspect(source);
-  if (!streams) return result;
+  if (!streams) return unchanged;
+  let result = unchanged;
 
   const { codec } = streams;
   if (codec !== null && PCM_CODECS.has(codec)) {
@@ -243,6 +245,8 @@ export async function compactSpeechAudio(
       );
       result = { bytes, change: "pcm", offsetSec: Math.max(streams.firstSec, 0) };
     }
+  } else if (source.length <= maxBytes) {
+    return unchanged;
   } else if (streams.hasVideo && codec !== null) {
     const container = audioContainerFor(codec);
     if (container) {

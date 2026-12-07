@@ -1,8 +1,8 @@
 /**
- * compactSpeechAudio: the audio a transcription call uploads. Past the size
- * limit, uncompressed audio becomes 16 kHz mono 16-bit WAV and a video gives
- * up its audio track, both in pure JavaScript, so the provider sidecar runs
- * them too. Audio still too large is encoded as Opus where the native media
+ * compactSpeechAudio: the audio a transcription call uploads. Uncompressed
+ * audio always becomes 16 kHz mono 16-bit WAV, and past the size limit a video
+ * gives up its audio track, both in pure JavaScript, so the provider sidecar
+ * runs them too. Audio still too large is encoded as Opus where the native media
  * module is present. Word times map back to the source through `offsetSec`.
  *
  * The cases without the native media module run first: once the module has
@@ -114,9 +114,29 @@ describe("compactSpeechAudio without the native media module", () => {
     native.present = true;
   });
 
-  it("leaves input within the limit as it is", async () => {
-    const source = encodeWav(toneAtOneSecond(48_000, 2), 48_000, 2);
+  it("rewrites uncompressed audio within the limit as 16 kHz mono 16-bit WAV and keeps its timing", async () => {
+    // As the live failure: 44.1 kHz stereo WAV under the limit, which OpenRouter still refused as too large.
+    const source = encodeWav(toneAtOneSecond(44_100, 2), 44_100, 2);
+    const result = await compactSpeechAudio(source);
+
+    expect(result).toMatchObject({ change: "pcm", offsetSec: 0 });
+    expect(result.bytes.length).toBeLessThan(source.length / 5);
+    const wav = readWav(result.bytes);
+    expect(wav).toMatchObject({ sampleRate: 16_000, channels: 1, bits: 16 });
+    expect(wav.durationSec).toBeCloseTo(3, 2);
+    expect(Math.abs(wav.onsetSec - 1)).toBeLessThan(0.002);
+  });
+
+  it("leaves 16 kHz mono 16-bit WAV within the limit as it is", async () => {
+    const source = encodeWav(toneAtOneSecond(16_000, 1), 16_000, 1);
     expect(await compactSpeechAudio(source)).toEqual({ bytes: source, change: "unchanged", offsetSec: 0 });
+  });
+
+  it("leaves compressed audio and a video within the limit as they are", async () => {
+    for (const name of ["audio.m4a", "av.mp4"]) {
+      const source = await read(name);
+      expect(await compactSpeechAudio(source)).toEqual({ bytes: source, change: "unchanged", offsetSec: 0 });
+    }
   });
 
   it("rewrites uncompressed audio past the limit as 16 kHz mono 16-bit WAV and keeps its timing", async () => {
