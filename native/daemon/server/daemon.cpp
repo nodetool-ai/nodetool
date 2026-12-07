@@ -252,6 +252,7 @@ public:
             m_capabilities.emplace_back(wire::capability::kAssetsWrite);
             m_capabilities.emplace_back(wire::capability::kAssetsDiscard);
             m_capabilities.emplace_back(wire::capability::kAssetsLocalPath);
+            m_capabilities.emplace_back(wire::capability::kAssetsManage);
             m_capabilities.emplace_back(wire::capability::kProjectsWrite);
             // documents.rename runs on this store and the C++ save store. Create and remove run on the C++ lifecycle store.
             m_capabilities.emplace_back(wire::capability::kDocumentsLifecycle);
@@ -1194,7 +1195,7 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
     job.key = GapStore::keyOf(method, request.params);
     job.priority = request.priority;
     job.payloadOperation = method == "assets.updateMetadata" || method == "assets.import" || method == "assets.replaceBytes" ||
-                           method == "projects.create";
+                           method == "assets.createFolder" || method == "assets.relinkExternal" || method == "projects.create";
     job.method = method;
     job.procedure = std::string(kGapProcedure);
     job.userId = conn.hello.userId;

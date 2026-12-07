@@ -7,11 +7,18 @@
 //   {op: "updateMetadata", id, expectedMetadata, metadata}
 //   {op: "assignEntity", projectId, ref}
 //   {op: "import", projectId, name, contentType, content, metadata}
+//   {op: "update", id, name?, parentId?, favorite?}
+//   {op: "createFolder", name, parentId, projectId?}
+//   {op: "delete", id}
+//   {op: "relink", id, path}
 // Prints a JSON list with one {ok, data | error} per operation.
+// The server never reaches the user's data: its home, its data, config and
+// cache folders and its asset folder are under the copy, and a fixed test
+// master key replaces the OS key store.
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const [repoRoot, database, opsFile] = process.argv.slice(2);
 const ops = JSON.parse(readFileSync(opsFile, "utf8"));
@@ -25,7 +32,23 @@ const port = await new Promise((done, fail) => {
   });
 });
 
-const env = { ...process.env, DB_PATH: database, PORT: String(port), HOST: "127.0.0.1", NODE_ENV: "development", NODETOOL_HOST: "source" };
+const sandbox = resolve(dirname(database), "oracle-home");
+const homeDirs = { HOME: sandbox, XDG_DATA_HOME: resolve(sandbox, "data"), XDG_CONFIG_HOME: resolve(sandbox, "config"), XDG_CACHE_HOME: resolve(sandbox, "cache") };
+for (const dir of Object.values(homeDirs)) mkdirSync(dir, { recursive: true });
+const env = {
+  ...process.env,
+  ...homeDirs,
+  DB_PATH: database,
+  ASSET_FOLDER: resolve(dirname(database), "assets"),
+  SECRETS_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"),
+  // The relinked files of the test are in temporary folders.
+  NODETOOL_LOCAL_FILE_ROOTS: "*",
+  PORT: String(port),
+  HOST: "127.0.0.1",
+  NODE_ENV: "development",
+  NODETOOL_HOST: "source"
+};
+delete env.STORAGE_PATH;
 delete env.DATABASE_URL;
 delete env.SERVER_AUTH_TOKEN;
 const server = spawn(
@@ -86,6 +109,20 @@ try {
       const res = await fetch(`${base}/api/assets`, { method: "POST", body: form });
       const body = await res.json().catch(() => null);
       out.push(res.ok ? { ok: true, data: body } : { ok: false, error: body?.detail ?? String(res.status) });
+    } else if (op.op === "update") {
+      out.push(await trpc("assets.update", { id: op.id, name: op.name, parent_id: op.parentId, favorite: op.favorite }));
+    } else if (op.op === "createFolder") {
+      const res = await fetch(`${base}/api/assets`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: op.name, content_type: "folder", parent_id: op.parentId, project_id: op.projectId })
+      });
+      const body = await res.json().catch(() => null);
+      out.push(res.ok ? { ok: true, data: body } : { ok: false, error: body?.detail ?? String(res.status) });
+    } else if (op.op === "delete") {
+      out.push(await trpc("assets.delete", { id: op.id }));
+    } else if (op.op === "relink") {
+      out.push(await trpc("assets.relinkExternal", { id: op.id, path: op.path }));
     } else {
       out.push({ ok: false, error: `unknown op ${op.op}` });
     }

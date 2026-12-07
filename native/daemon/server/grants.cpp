@@ -119,6 +119,11 @@ constexpr std::array kRules{
     MethodRule{"assets.replaceBytes", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     // The end of a handle that reached no import (G1): whoever may stage may discard.
     MethodRule{"assets.discard", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
+    // The Library writes of assets.manage.v1. A new folder adds to the project, as an import does.
+    // A delete and a relink change which bytes an asset has.
+    MethodRule{"assets.createFolder", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
+    MethodRule{"assets.delete", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.relinkExternal", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     // The path of the file of an asset (G5). A path is for a host that reads the file itself.
     MethodRule{"assets.localPath", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // 7.8 Markdown documents and their versions. A version holds the whole text, so every write of one needs `bytes`.

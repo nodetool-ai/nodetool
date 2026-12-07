@@ -1,6 +1,8 @@
 #include "gap_store.h"
 
+#include "asset_manage.h"
 #include "gap_files.h"
+#include "gap_names.h"
 
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
@@ -620,6 +622,39 @@ std::vector<fs::path> legacyFiles(const fs::path& assets, const std::string& use
     return out;
 }
 
+} // namespace
+
+// The helpers above, for asset_manage.cpp (gap_names.h).
+namespace gapnames {
+std::string lower(std::string text) { return server::lower(std::move(text)); }
+std::string isoOf(std::int64_t ms) { return server::isoOf(ms); }
+std::string normalizeContentType(const std::string& contentType, const std::string& fileName) {
+    return server::normalizeContentType(contentType, fileName);
+}
+std::string fileExtension(const std::string& contentType) { return server::fileExtension(contentType); }
+std::string fileStem(const std::string& name, const std::string& contentType) { return server::fileStem(name, contentType); }
+std::optional<Hashes> hashesOf(const fs::path& path, std::uint64_t size) {
+    auto hashes = server::hashesOf(path, size);
+    if (!hashes) return std::nullopt;
+    return Hashes{std::move(hashes->full), std::move(hashes->partial)};
+}
+Ordered keepOwned(const Ordered& next, const Ordered& current, bool withCopyKeys) { return server::keepOwned(next, current, withCopyKeys); }
+Ordered withFingerprint(const Ordered& metadata, const FileFacts& facts, const std::string& partialHash) {
+    return server::withFingerprint(metadata, facts, partialHash);
+}
+wire::ChangeEvent eventOf(std::string kind, std::string id, std::string projectId, wire::Change change, const std::string& updatedAt,
+                          const std::string& ownerId) {
+    return server::eventOf(std::move(kind), std::move(id), std::move(projectId), change, updatedAt, ownerId);
+}
+std::optional<fs::path> pathUnder(const fs::path& folder, const std::string& stored) { return server::pathUnder(folder, stored); }
+std::optional<fs::path> fileInside(const fs::path& folder, const fs::path& path) { return server::fileInside(folder, path); }
+std::vector<fs::path> legacyFiles(const fs::path& assets, const std::string& userId, const std::string& id, const std::string& contentType) {
+    return server::legacyFiles(assets, userId, id, contentType);
+}
+} // namespace gapnames
+
+namespace {
+
 // ---- the handoff journal (4.8) ---------------------------------------------
 
 // One staged file. Worker thread only. `journal` is its entry on disk.
@@ -793,6 +828,8 @@ std::string_view tableOf(std::string_view kind) noexcept {
 } // namespace
 
 GapOutcome GapStore::Shared::run(const GapRequest& request) {
+    // The Library writes (assets.manage.v1): a rename, a move, a favorite, a folder, a delete and a relink.
+    if (assetmanage::handles(request.method, request.params)) return assetmanage::run(db.get(), assetsDir, request);
     if (request.method == "assets.updateMetadata") return updateMetadata(request);
     if (request.method == "assets.stage") return stage(request);
     if (request.method == "assets.import") return importAsset(request);
@@ -812,11 +849,6 @@ GapOutcome GapStore::Shared::updateMetadata(const GapRequest& request) {
     const std::string id = stringOf(params, "id");
     if (id.empty() || !params.contains("metadata") || !params["metadata"].is_object() || !params.contains("expectedMetadata")) {
         return failed(refuse(ErrorCode::Validation, "assets.updateMetadata needs id, expectedMetadata and a metadata object"));
-    }
-    // A rename or a move of an asset renames or moves its file on the server.
-    // Those two parts ship with the port of the asset file moves.
-    if (params.contains("name") || params.contains("parentId")) {
-        return failed(refuse(ErrorCode::Unsupported, "assets.updateMetadata does not rename or move an asset yet", {{"capability", nullptr}}));
     }
     Transaction transaction(db.get());
     if (!transaction.open()) return failed(refuse(ErrorCode::Busy, "the database is busy"));
@@ -1395,12 +1427,18 @@ GapStore::~GapStore() { (void)shutdown(std::chrono::steady_clock::now() + std::c
 bool GapStore::serves(std::string_view method) noexcept {
     return method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" ||
            method == "assets.discard" || method == "assets.localPath" || method == "assets.replaceBytes" ||
+           method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
            method == "projects.assignDocument" || method == "projects.create" || method == "documents.rename";
 }
 
 std::string GapStore::keyOf(std::string_view method, const nlohmann::json& params) {
     if (method == "documents.rename") return stringOf(params, "kind") + ":" + stringOf(params, "id");
-    if (method == "assets.updateMetadata" || method == "assets.replaceBytes" || method == "assets.localPath") return "asset:" + stringOf(params, "id");
+    if (method == "assets.updateMetadata" || method == "assets.replaceBytes" || method == "assets.localPath" || method == "assets.delete" ||
+        method == "assets.relinkExternal") {
+        return "asset:" + stringOf(params, "id");
+    }
+    // Two folders of one name in one directory: the second sees the first.
+    if (method == "assets.createFolder") return "asset:folder:" + stringOf(params, "projectId");
     // A discard runs under the key of the import of its handle, so the two are ordered.
     if (method == "assets.import" || method == "assets.discard") return "asset:" + stringOf(params, "handle");
     if (method == "projects.assignDocument") return "asset:" + stringOf(params, "ref");
