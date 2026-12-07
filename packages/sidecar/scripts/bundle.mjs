@@ -2,9 +2,9 @@
 // version of .nvmrc, and its esbuild metafile, dist/sidecar.meta.json, which
 // `npm run check:bundle` reads. A native addon import resolves to a module
 // that throws when used, so the sidecar ships no .node file (sidecar.md R4).
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 import { LOAD_FAILING, NATIVE_ADDONS } from "./guard.mjs";
@@ -13,6 +13,8 @@ const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = join(PACKAGE_DIR, "..", "..");
 export const BUNDLE = join(PACKAGE_DIR, "dist", "sidecar.mjs");
 export const METAFILE = join(PACKAGE_DIR, "dist", "sidecar.meta.json");
+/** The names of the data files staged beside the bundle, for scripts/stage-sidecar.sh. */
+export const ASSET_LIST = join(PACKAGE_DIR, "dist", "sidecar-assets.json");
 
 const nodeVersion = readFileSync(join(REPO, ".nvmrc"), "utf8").trim().replace(/^v/, "");
 
@@ -79,7 +81,32 @@ export async function bundle() {
     plugins: [addons]
   });
   writeFileSync(METAFILE, JSON.stringify(result.metafile));
+  await stageAssets();
   return result.metafile;
+}
+
+/**
+ * The provider data files loadPackageAssetJson reads (model manifests, the
+ * Comfy GPU catalog, the preset catalog). In the bundle it finds each beside
+ * the importer, so they are copied next to dist/sidecar.mjs from the
+ * registry of packages/config (PACKAGE_RUNTIME_ASSETS).
+ */
+export function isSidecarAsset(asset) {
+  return asset.path.endsWith("-manifest.json") || asset.path.endsWith("comfy-gpu-catalog.json") || asset.path === "preset-catalog.json";
+}
+
+async function stageAssets() {
+  const registry = join(REPO, "packages", "config", "dist", "package-asset-registry.js");
+  if (!existsSync(registry)) throw new Error(`no ${registry}: build packages/config first`);
+  const { PACKAGE_RUNTIME_ASSETS } = await import(pathToFileURL(registry).href);
+  const { stagePackageAssets } = await import(pathToFileURL(join(REPO, "scripts", "lib", "stage-package-assets.mjs")).href);
+  const assets = PACKAGE_RUNTIME_ASSETS.filter(isSidecarAsset);
+  const root = (pkg) => {
+    const dir = join(REPO, "node_modules", pkg);
+    return existsSync(join(dir, "package.json")) ? dir : null;
+  };
+  await stagePackageAssets(assets, dirname(BUNDLE), root);
+  writeFileSync(ASSET_LIST, JSON.stringify(assets.map((asset) => basename(asset.path)).sort(), null, 2) + "\n");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

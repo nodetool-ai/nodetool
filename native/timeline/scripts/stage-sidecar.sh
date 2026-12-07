@@ -41,4 +41,12 @@ if [[ ! -x "$dest/runtime/$binary" ]]; then
     chmod 755 "$dest/runtime/$binary"
 fi
 cp "$bundle" "$dest/sidecar.mjs"
+# The provider data files the bundle reads beside itself (model manifests, the
+# Comfy GPU catalog), as packages/sidecar/scripts/bundle.mjs staged them.
+assets="$root/packages/sidecar/dist/sidecar-assets.json"
+[[ -s "$assets" ]] ||
+    { echo "error: no $assets: build the CMake target nodetool_sidecar_bundle first" >&2; exit 1; }
+for name in $(node -e 'for (const n of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))) console.log(n)' "$assets"); do
+    cp "$root/packages/sidecar/dist/$name" "$dest/$name"
+done
 du -sh "$dest/sidecar.mjs"
