@@ -44,7 +44,8 @@ for (const root of roots) {
     ++inspected;
     const lines = [];
     let count = 0;
-    text.split("\n").forEach((line, index) => {
+    // A Windows checkout has CRLF line ends, and `.` does not match `\r`.
+    text.split(/\r?\n/).forEach((line, index) => {
       if (line.includes("json-boundary")) { return; }
       // A `json-bridge` mark sits in a comment, so it counts before the comment is cut.
       const marks = (line.match(/json-bridge/g) ?? []).length;
