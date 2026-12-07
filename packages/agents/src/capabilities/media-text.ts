@@ -12,7 +12,8 @@
  */
 
 import type { Message, MessageContent } from "@nodetool-ai/protocol";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import type { ASRResult, ProcessingContext } from "@nodetool-ai/runtime";
+import { transcribeSpeech } from "@nodetool-ai/runtime/speech-audio";
 import { modelFromRecord, type ModelArgs } from "./model-args.js";
 import { isNonEmptyString, isRecord, isString } from "../utils/type-guards.js";
 import type { CapabilityExport } from "./types.js";
@@ -86,18 +87,25 @@ export const transcribeAudio: CapabilityExport = {
       return { error: "input_file is required" };
 
     try {
-      const audio = await readWorkspaceOrAssetFile(context, inputFile);
-      const result = (await context.runProviderPrediction({
-        provider: m.provider,
-        capability: "automatic_speech_recognition",
-        model: m.model,
-        params: {
-          audio,
-          language: params["language"],
-          prompt: params["prompt"]
-        }
-      })) as { text: string; chunks?: unknown[] };
-      const text = String(result.text ?? "");
+      const source = await readWorkspaceOrAssetFile(context, inputFile);
+      // Providers cap the upload: OpenRouter refuses 48 kHz stereo WAV well
+      // under 25 MB. The tier 1 command sends the same compact speech audio.
+      const result = await transcribeSpeech(
+        source,
+        async (audio) =>
+          (await context.runProviderPrediction({
+            provider: m.provider,
+            capability: "automatic_speech_recognition",
+            model: m.model,
+            params: {
+              audio,
+              language: params["language"],
+              prompt: params["prompt"]
+            }
+          })) as ASRResult,
+        run.signal ? { signal: run.signal } : {}
+      );
+      const text = result.text;
       return {
         type: "transcription",
         provider: m.provider,
@@ -108,7 +116,7 @@ export const transcribeAudio: CapabilityExport = {
               `… [${text.length - MAX_INLINE_TEXT_PREVIEW} chars truncated]`
             : text,
         full_length: text.length,
-        chunks: Array.isArray(result.chunks) ? result.chunks.length : 0
+        chunks: result.chunks.length
       };
     } catch (e) {
       return {

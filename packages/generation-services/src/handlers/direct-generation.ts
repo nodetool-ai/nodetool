@@ -45,7 +45,7 @@ import type {
   TextToVideoParams,
   VideoModel as ProviderVideoModel
 } from "@nodetool-ai/runtime";
-import { compactSpeechAudio } from "@nodetool-ai/runtime/speech-audio";
+import { transcribeSpeech } from "@nodetool-ai/runtime/speech-audio";
 import { trimVideoWindow } from "@nodetool-ai/runtime/trim-video-window";
 import { createMediaEditRequest } from "@nodetool-ai/timeline";
 
@@ -1747,16 +1747,17 @@ export class DirectGenerationService {
     });
 
     // Providers cap the upload (25 MB at OpenAI and OpenRouter): a long WAV
-    // or a video goes as compact speech audio, timed as the source is.
-    const speech = await compactSpeechAudio(bytes);
-
+    // or a video goes as compact speech audio, timed as the source is. The
+    // transcribe_audio capability takes the same step.
     const provider = await this.resolveProvider(req.provider, userId);
-    const result = await provider.automaticSpeechRecognition({
-      audio: speech.bytes,
-      model: req.model,
-      language: req.language,
-      word_timestamps: true
-    });
+    const result = await transcribeSpeech(bytes, (audio) =>
+      provider.automaticSpeechRecognition({
+        audio,
+        model: req.model,
+        language: req.language,
+        word_timestamps: true
+      })
+    );
 
     // Metered provider: record what the delegate tracked so the spend lands
     // in the ledger the balance is computed from. Best-effort, never throws.
@@ -1780,13 +1781,11 @@ export class DirectGenerationService {
       }
     }
 
-    const sourceMs = (sec: number): number =>
-      Math.max(0, Math.round((sec + speech.offsetSec) * 1000));
-    const words = (result.chunks ?? [])
+    const words = result.chunks
       .map((chunk) => ({
         word: chunk.text.trim(),
-        startMs: sourceMs(chunk.timestamp[0]),
-        endMs: sourceMs(chunk.timestamp[1])
+        startMs: Math.round(chunk.timestamp[0] * 1000),
+        endMs: Math.round(chunk.timestamp[1] * 1000)
       }))
       .filter((w) => w.word.length > 0);
 

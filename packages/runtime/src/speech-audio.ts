@@ -38,6 +38,7 @@ import {
 
 import { abortError, throwIfAborted } from "./media/abort.js";
 import { loadMediaModule } from "./media-loader.js";
+import type { ASRResult, AudioChunk } from "./providers/types.js";
 
 /** The sample rate speech models read. */
 export const SPEECH_SAMPLE_RATE = 16_000;
@@ -257,4 +258,38 @@ export async function compactSpeechAudio(
   }
   if (result.bytes.length <= maxBytes) return result;
   return (await encodeOpus(source, streams, signal)) ?? result;
+}
+
+/** A transcript of {@link transcribeSpeech}, timed as the source is. */
+export interface SpeechTranscript {
+  text: string;
+  /** The recognizer's chunks, each `[start, end]` in seconds of the source, never negative. */
+  chunks: AudioChunk[];
+  /** What {@link compactSpeechAudio} did to the upload. */
+  change: SpeechAudio["change"];
+}
+
+/**
+ * Transcribe `source` with one recognizer call. The audio goes as
+ * {@link compactSpeechAudio} makes it, and the chunk times come back in the
+ * source's time. The tier 1 transcription command and the `transcribe_audio`
+ * capability both call this, so a provider's upload cap is met the same way
+ * on each.
+ */
+export async function transcribeSpeech(
+  source: Uint8Array,
+  recognize: (audio: Uint8Array) => Promise<ASRResult>,
+  options: CompactSpeechOptions = {}
+): Promise<SpeechTranscript> {
+  const speech = await compactSpeechAudio(source, options);
+  const result = await recognize(speech.bytes);
+  const sourceSec = (sec: number): number => Math.max(0, sec + speech.offsetSec);
+  return {
+    text: result.text ?? "",
+    chunks: (result.chunks ?? []).map((chunk) => ({
+      ...chunk,
+      timestamp: [sourceSec(chunk.timestamp[0]), sourceSec(chunk.timestamp[1])]
+    })),
+    change: speech.change
+  };
 }

@@ -33,7 +33,7 @@ vi.mock("../src/media-loader.js", async (importOriginal) => {
   };
 });
 
-import { compactSpeechAudio } from "../src/speech-audio.js";
+import { compactSpeechAudio, transcribeSpeech } from "../src/speech-audio.js";
 import { probeMedia } from "../src/media/probe.js";
 import { encodeWav, generateMedia, readPcm, sineSamples } from "../src/media/testing.js";
 
@@ -187,6 +187,73 @@ describe("compactSpeechAudio without the native media module", () => {
 
   it("refuses media that has no audio track", async () => {
     await expect(compactSpeechAudio(await read("video.mp4"), { maxBytes: 1 })).rejects.toThrow(/no audio track/);
+  });
+});
+
+describe("transcribeSpeech", () => {
+  beforeAll(() => {
+    native.present = false;
+  });
+  afterAll(() => {
+    native.present = true;
+  });
+
+  it("sends 48 kHz stereo WAV as 16 kHz mono 16-bit WAV", async () => {
+    // The live failure: OpenRouter refused 17 MB of 48 kHz stereo WAV as a large audio input.
+    const source = encodeWav(toneAtOneSecond(48_000, 2), 48_000, 2);
+    const uploads: Uint8Array[] = [];
+    const transcript = await transcribeSpeech(source, async (audio) => {
+      uploads.push(audio);
+      return { text: "a tone" };
+    });
+
+    expect(uploads).toHaveLength(1);
+    expect(readWav(uploads[0]!)).toMatchObject({ sampleRate: 16_000, channels: 1, bits: 16 });
+    expect(transcript).toEqual({ text: "a tone", chunks: [], change: "pcm" });
+  });
+
+  it("sends the audio track of a video past the limit and answers its chunk times in the source's time", async () => {
+    const source = await read("av.mp4");
+    const maxBytes = source.length - 1;
+    const compact = await compactSpeechAudio(source, { maxBytes });
+    expect(compact.offsetSec).toBeLessThan(0);
+    const uploads: Uint8Array[] = [];
+    const transcript = await transcribeSpeech(
+      source,
+      async (audio) => {
+        uploads.push(audio);
+        return {
+          text: "a tone",
+          chunks: [
+            { text: "a", timestamp: [0, 1] },
+            { text: "tone", timestamp: [1, 2] }
+          ]
+        };
+      },
+      { maxBytes }
+    );
+
+    expect(uploads).toEqual([compact.bytes]);
+    expect(transcript).toEqual({
+      text: "a tone",
+      // The priming plays before source time zero, so the first start is zero.
+      chunks: [
+        { text: "a", timestamp: [0, 1 + compact.offsetSec] },
+        { text: "tone", timestamp: [1 + compact.offsetSec, 2 + compact.offsetSec] }
+      ],
+      change: "audio_track"
+    });
+  });
+
+  it("does not call the recognizer for media without an audio track", async () => {
+    let called = false;
+    await expect(
+      transcribeSpeech(await read("video.mp4"), async () => {
+        called = true;
+        return { text: "" };
+      })
+    ).rejects.toThrow(/no audio track/);
+    expect(called).toBe(false);
   });
 });
 

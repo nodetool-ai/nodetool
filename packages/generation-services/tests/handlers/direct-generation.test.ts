@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-// The real compaction runs unless a test scripts an answer.
+// The real transcription step runs unless a test scripts an answer.
 vi.mock("@nodetool-ai/runtime/speech-audio", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nodetool-ai/runtime/speech-audio")>();
-  return { ...actual, compactSpeechAudio: vi.fn(actual.compactSpeechAudio) };
+  return { ...actual, transcribeSpeech: vi.fn(actual.transcribeSpeech) };
 });
 
-import { compactSpeechAudio } from "@nodetool-ai/runtime/speech-audio";
+import { transcribeSpeech } from "@nodetool-ai/runtime/speech-audio";
 import {
   BaseProvider,
   ScriptedProvider,
@@ -439,13 +439,24 @@ describe("DirectGenerationService transcription", () => {
     expect(provider.asrCalls).toEqual([{ audio, model: "asr" }]);
   });
 
-  it("uploads compact speech audio and maps the word times back to the source", async () => {
+  it("sends the asset through the shared transcription step and answers its source times in milliseconds", async () => {
     const memory = createMemoryPort();
     const video = new Uint8Array([9, 9, 9, 9]);
     memory.addAsset("u1", "clip", "video/mp4", video);
     const compact = new Uint8Array([7, 7]);
     // A copied AAC track: its first sample plays 21 ms before source time zero.
-    vi.mocked(compactSpeechAudio).mockResolvedValueOnce({ bytes: compact, change: "audio_track", offsetSec: -0.021 });
+    vi.mocked(transcribeSpeech).mockImplementationOnce(async (_source, recognize) => {
+      const result = await recognize(compact);
+      const sourceSec = (sec: number): number => Math.max(0, sec - 0.021);
+      return {
+        text: result.text,
+        chunks: (result.chunks ?? []).map((chunk) => ({
+          ...chunk,
+          timestamp: [sourceSec(chunk.timestamp[0]), sourceSec(chunk.timestamp[1])]
+        })),
+        change: "audio_track"
+      };
+    });
     const provider = new ScriptedMediaProvider();
     const service = new DirectGenerationService(host(memory, provider));
 
@@ -458,7 +469,7 @@ describe("DirectGenerationService transcription", () => {
         { word: "there", startMs: 579, endMs: 1229 }
       ]
     });
-    expect(vi.mocked(compactSpeechAudio).mock.calls.at(-1)?.[0]).toEqual(video);
+    expect(vi.mocked(transcribeSpeech).mock.calls.at(-1)?.[0]).toEqual(video);
     expect(provider.asrCalls).toEqual([{ audio: compact, model: "asr" }]);
   });
 
