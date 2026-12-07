@@ -75,7 +75,7 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
     },
     [addNotification, provider, t]
   );
-  const entry = useProviderKeyEntry(keyTarget?.secretKey, handleSaved);
+  const entry = useProviderKeyEntry(keyTarget?.secretKey, handleSaved, "worker_setup");
 
   if (!keyTarget) {
     return (
