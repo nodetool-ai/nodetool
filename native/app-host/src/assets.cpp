@@ -168,8 +168,14 @@ public:
         switch (write) {
         case AssetWrite::Import: return m_serves("assets.stage") && m_serves("assets.import");
         case AssetWrite::Metadata: return m_serves("assets.updateMetadata");
-        default: return false;
+        case AssetWrite::Rename:
+        case AssetWrite::Move:
+        case AssetWrite::Favorite: return m_serves("assets.updateMetadata") && manages();
+        case AssetWrite::CreateFolder:
+        case AssetWrite::Delete:
+        case AssetWrite::Relink: return manages();
         }
+        return false;
     }
 
     // assets.stage names the file in the project's Imported folder and gives a
@@ -223,29 +229,73 @@ public:
         return result;
     }
 
-    // The daemon has no method for these yet (gap C1 of daemon-native-store.md).
-    // Error::subject names the method or the field the daemon refuses.
-    Op<std::string> rename(std::string, std::string) override {
-        return failed<std::string>(unsupported("A local project cannot rename library items yet.", "assets.updateMetadata:name"));
+    // A daemon that started before assets.manage.v1 keeps running for the app
+    // that started it, so each write checks the capability. Error::subject
+    // names the method or the field such a daemon refuses.
+    Op<std::string> rename(std::string id, std::string name) override {
+        if (!supports(AssetWrite::Rename)) {
+            return failed<std::string>(unsupported("A local project cannot rename library items yet.", "assets.updateMetadata:name"));
+        }
+        return answer(m_call("assets.updateMetadata", Json{{"id", std::move(id)}, {"name", std::move(name)}}.dump()));
     }
-    Op<std::string> move(std::string, std::string) override {
-        return failed<std::string>(
-            unsupported("A local project cannot move library items between folders yet.", "assets.updateMetadata:parentId"));
+    Op<std::string> move(std::string id, std::string parentId) override {
+        if (!supports(AssetWrite::Move)) {
+            return failed<std::string>(
+                unsupported("A local project cannot move library items between folders yet.", "assets.updateMetadata:parentId"));
+        }
+        return answer(m_call("assets.updateMetadata", Json{{"id", std::move(id)}, {"parentId", std::move(parentId)}}.dump()));
     }
-    Op<std::string> setFavorite(std::string, bool) override {
-        return failed<std::string>(unsupported("A local project cannot mark favorites yet.", "assets.updateMetadata:favorite"));
+    Op<std::string> setFavorite(std::string id, bool favorite) override {
+        if (!supports(AssetWrite::Favorite)) {
+            return failed<std::string>(unsupported("A local project cannot mark favorites yet.", "assets.updateMetadata:favorite"));
+        }
+        return answer(m_call("assets.updateMetadata", Json{{"id", std::move(id)}, {"favorite", favorite}}.dump()));
     }
-    Op<std::string> createFolder(std::string, std::string, std::string) override {
-        return failed<std::string>(unsupported("A local project cannot create library folders yet.", "assets.createFolder"));
+    // In a project the answer is the directory, as the server's directory
+    // entry. Outside one it is the row of the folder.
+    Op<std::string> createFolder(std::string name, std::string projectId, std::string parentId) override {
+        if (!supports(AssetWrite::CreateFolder)) {
+            return failed<std::string>(unsupported("A local project cannot create library folders yet.", "assets.createFolder"));
+        }
+        const Json params = {{"name", std::move(name)}, {"projectId", std::move(projectId)}, {"parentId", std::move(parentId)}};
+        return answer(m_call("assets.createFolder", params.dump()));
     }
-    Op<void> remove(std::string) override {
-        return failed<void>(unsupported("A local project cannot delete library items yet.", "assets.delete"));
+    Op<void> remove(std::string id) override {
+        if (!supports(AssetWrite::Delete)) {
+            return failed<void>(unsupported("A local project cannot delete library items yet.", "assets.delete"));
+        }
+        Completion<void> out;
+        auto result = out.operation();
+        link(m_call("assets.delete", Json{{"id", std::move(id)}}.dump()), out, [](Result<Bytes> deleted, const Completion<void>& to) {
+            if (!deleted) to.complete(deleted.error());
+            else to.complete(Result<void>());
+        });
+        return result;
     }
-    Op<std::string> relink(std::string, std::string) override {
-        return failed<std::string>(unsupported("A local project cannot relink an offline file yet.", "assets.relinkExternal"));
+    Op<std::string> relink(std::string id, std::string path) override {
+        if (!supports(AssetWrite::Relink)) {
+            return failed<std::string>(unsupported("A local project cannot relink an offline file yet.", "assets.relinkExternal"));
+        }
+        return answer(m_call("assets.relinkExternal", Json{{"id", std::move(id)}, {"path", std::move(path)}}.dump()));
     }
 
 private:
+    // Whether the daemon serves assets.manage.v1: assets.createFolder,
+    // assets.delete, assets.relinkExternal, and the name, parentId and
+    // favorite of assets.updateMetadata.
+    bool manages() const { return m_serves("assets.createFolder") && m_serves("assets.delete") && m_serves("assets.relinkExternal"); }
+
+    // The daemon's answer as JSON text: the row, or the result object.
+    static Op<std::string> answer(Op<Bytes> call) {
+        Completion<std::string> out;
+        auto result = out.operation();
+        link(std::move(call), out, [](Result<Bytes> answered, const Completion<std::string>& to) {
+            if (!answered) to.complete(answered.error());
+            else to.complete(textOf(answered.value()));
+        });
+        return result;
+    }
+
     const assets::DaemonCall m_call;
     const assets::Serves m_serves;
 };

@@ -557,6 +557,7 @@ std::string_view capabilityOfMethod(std::string_view method) {
         return "assets.write.v1";
     }
     if (method == "assets.discard") { return "assets.discard.v1"; }
+    if (method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal") { return "assets.manage.v1"; }
     if (method == "projects.assignDocument" || method == "projects.create") { return "projects.write.v1"; }
     return {};
 }

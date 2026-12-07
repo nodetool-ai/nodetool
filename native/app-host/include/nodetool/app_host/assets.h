@@ -10,9 +10,10 @@
 // the host cannot do answers Unsupported, with a message to show as-is and
 // the missing method in Error::subject.
 //
-// The daemon has no method for a rename, a move, a favorite, a folder, a
-// delete or a relink yet (gap C1 of docs/plans/native-apps/
-// daemon-native-store.md), so a local host imports and writes metadata only.
+// A local host renames, moves, marks favorites, makes folders, deletes and
+// relinks through the daemon's assets.manage.v1 (gap C1 of
+// docs/plans/native-apps/daemon-native-store.md). A daemon from before that
+// capability imports and writes metadata only.
 
 #include <nodetool/core/result.h>
 
@@ -91,8 +92,10 @@ std::shared_ptr<Assets> server(Call call, Post post);
 // The Remote group over a shared session: its tRPC calls, and a streaming
 // upload that checks the server's instance as the session does.
 std::shared_ptr<Assets> server(std::shared_ptr<session::ServerSession> session);
-// The Local group: assets.stage, assets.import, assets.discard and
-// assets.updateMetadata. Every other write answers Unsupported.
+// The Local group: assets.stage, assets.import, assets.discard,
+// assets.updateMetadata, and with assets.manage.v1 assets.createFolder,
+// assets.delete and assets.relinkExternal. A write the daemon does not
+// serve answers Unsupported.
 std::shared_ptr<Assets> local(DaemonCall call, Serves serves);
 
 // The MIME type of a file to import: from its name and its first bytes,

@@ -2253,9 +2253,14 @@ Item {
                 std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
         };
         qputenv("NODETOOL_DAEMON", "1");
-        // The daemon of this test gets a master key store with no answer, so no case reads the keychain.
+        // No case asks for a secret. A daemon without test hooks still takes this test key before the keychain.
         qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
-        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+        qputenv("SECRETS_MASTER_KEY", QByteArray(32, '\x07').toBase64());
+        const auto envGuard = qScopeGuard([] {
+            qunsetenv("NODETOOL_DAEMON");
+            qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE");
+            qunsetenv("SECRETS_MASTER_KEY");
+        });
 
         nt::server::LocalHostOptions hostOpts;
         hostOpts.dataDir = toFs(dataPath);
@@ -2406,8 +2411,8 @@ Item {
     }
 
     // Local mode with the daemon: Import copies a file into the project
-    // folder and lists it with a picture, and tags save. The writes the daemon
-    // has no method for answer a clear error and change nothing. Runs when
+    // folder and lists it with a picture, tags save, and a rename and a delete
+    // write the file of the project folder with the row. Runs when
     // NODETOOL_DAEMON_PATH names a built daemon.
     void localDaemonLibraryWrites() {
         if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) {
@@ -2426,8 +2431,14 @@ Item {
                 std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
         };
         qputenv("NODETOOL_DAEMON", "1");
+        // No case asks for a secret. A daemon without test hooks still takes this test key before the keychain.
         qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
-        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+        qputenv("SECRETS_MASTER_KEY", QByteArray(32, '\x07').toBase64());
+        const auto envGuard = qScopeGuard([] {
+            qunsetenv("NODETOOL_DAEMON");
+            qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE");
+            qunsetenv("SECRETS_MASTER_KEY");
+        });
 
         nt::server::LocalHostOptions hostOpts;
         hostOpts.dataDir = toFs(dataPath);
@@ -2515,15 +2526,19 @@ Item {
         const auto tags = browser.assets().first().toMap().value("metadata").toMap().value("tags").toStringList();
         QCOMPARE(tags, QStringList{QStringLiteral("hero")});
 
-        // The daemon has no rename or delete: a clear error, and the row stays.
-        browser.renameAsset(id, QStringLiteral("other.png"));
-        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && !browser.error().isEmpty(), 20000);
-        QVERIFY2(browser.error().contains(u"cannot rename"), qPrintable(browser.error()));
+        // A rename renames the file in its directory, with its extension.
+        browser.renameAsset(id, QStringLiteral("other"));
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1 &&
+                                     browser.assets().first().toMap().value("name").toString() == u"other",
+                                 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        QVERIFY(QFileInfo::exists(QDir(folderPath).filePath("Imported/other.png")));
+        QVERIFY(!QFileInfo::exists(QDir(folderPath).filePath("Imported/still.png")));
+        // A delete takes the row and the file.
         browser.deleteAsset(id);
-        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.error().contains(u"cannot delete"), 20000);
-        browser.refresh();
-        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
-        QCOMPARE(browser.assets().first().toMap().value("name").toString(), QStringLiteral("still.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().isEmpty(), 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        QVERIFY(!QFileInfo::exists(QDir(folderPath).filePath("Imported/other.png")));
     }
 
     void cloudAuthorizerPropagatesAccountKeyAndKeepsLeasesAlive() {

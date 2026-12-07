@@ -53,6 +53,11 @@ std::string textOf(const nodetool::Bytes& bytes) {
     return {reinterpret_cast<const char*>(view.data()), view.size()};
 }
 
+QByteArray readAll(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 std::filesystem::path toFs(const QString& path) {
     const QByteArray utf8 = path.toUtf8();
     return std::filesystem::path(
@@ -212,8 +217,9 @@ private slots:
     }
 
     // The Local group stages, copies through assets.import, and discards a
-    // handle whose import failed. The writes the daemon does not have answer
-    // at once, without a call.
+    // handle whose import failed. The Library writes go to the methods of
+    // assets.manage.v1. A daemon without them answers each write at once,
+    // without a call.
     void localWritesUseTheDaemonMethods() {
         CallLog log;
         bool failImport = false;
@@ -232,11 +238,9 @@ private slots:
                 return answer<nodetool::Bytes>(bytesOf(Json{{"id", "a"}, {"metadata", {{"tags", {"x"}}}}}.dump()));
             },
             [](std::string_view method) { return method.starts_with("assets."); });
-        QVERIFY(group->supports(AssetWrite::Import));
-        QVERIFY(group->supports(AssetWrite::Metadata));
-        for (const auto write : {AssetWrite::Rename, AssetWrite::Move, AssetWrite::Favorite, AssetWrite::CreateFolder,
-                                 AssetWrite::Delete, AssetWrite::Relink}) {
-            QVERIFY(!group->supports(write));
+        for (const auto write : {AssetWrite::Import, AssetWrite::Rename, AssetWrite::Move, AssetWrite::Favorite,
+                                 AssetWrite::Metadata, AssetWrite::CreateFolder, AssetWrite::Delete, AssetWrite::Relink}) {
+            QVERIFY(group->supports(write));
         }
 
         QTemporaryDir dir;
@@ -285,6 +289,42 @@ private slots:
         QCOMPARE(log.entries[0].input, Json({{"id", "a"}, {"expectedMetadata", nullptr}, {"metadata", {{"tags", {"x"}}}}}));
 
         log.entries.clear();
+        QCOMPARE(Json::parse(std::move(group->rename("a", "b")).wait().value()).value("id", ""), std::string("a"));
+        QVERIFY(std::move(group->move("a", "dir:p1:Shots")).wait());
+        QVERIFY(std::move(group->setFavorite("a", true)).wait());
+        QVERIFY(std::move(group->createFolder("Shots", "p1", "")).wait());
+        QVERIFY(std::move(group->remove("a")).wait());
+        QVERIFY(std::move(group->relink("a", "/media/take.wav")).wait());
+        QCOMPARE(log.names(), (std::vector<std::string>{"assets.updateMetadata", "assets.updateMetadata", "assets.updateMetadata",
+                                                        "assets.createFolder", "assets.delete", "assets.relinkExternal"}));
+        QCOMPARE(log.entries[0].input, Json({{"id", "a"}, {"name", "b"}}));
+        QCOMPARE(log.entries[1].input, Json({{"id", "a"}, {"parentId", "dir:p1:Shots"}}));
+        QCOMPARE(log.entries[2].input, Json({{"id", "a"}, {"favorite", true}}));
+        QCOMPARE(log.entries[3].input, Json({{"name", "Shots"}, {"projectId", "p1"}, {"parentId", ""}}));
+        QCOMPARE(log.entries[4].input, Json({{"id", "a"}}));
+        QCOMPARE(log.entries[5].input, Json({{"id", "a"}, {"path", "/media/take.wav"}}));
+    }
+
+    // A daemon that started before assets.manage.v1 still serves the app that
+    // reuses it: the Library writes it has no method for answer a clear error
+    // at once, without a call, and import and metadata still work.
+    void localWritesOnAnOldDaemon() {
+        CallLog log;
+        auto group = nodetool::app::assets::local(
+            [&log](std::string method, std::string params) -> nodetool::Op<nodetool::Bytes> {
+                log.entries.push_back({method, Json::parse(params), true, {}, {}});
+                return answer<nodetool::Bytes>(bytesOf(Json{{"id", "a"}}.dump()));
+            },
+            [](std::string_view method) {
+                return method.starts_with("assets.") && method != "assets.createFolder" && method != "assets.delete" &&
+                       method != "assets.relinkExternal";
+            });
+        QVERIFY(group->supports(AssetWrite::Import));
+        QVERIFY(group->supports(AssetWrite::Metadata));
+        for (const auto write : {AssetWrite::Rename, AssetWrite::Move, AssetWrite::Favorite, AssetWrite::CreateFolder,
+                                 AssetWrite::Delete, AssetWrite::Relink}) {
+            QVERIFY(!group->supports(write));
+        }
         const auto refused = [](auto result, const char* method) {
             QVERIFY(!result.has_value());
             QCOMPARE(result.error().code, nodetool::Errc::Unsupported);
@@ -298,12 +338,14 @@ private slots:
         refused(std::move(group->remove("a")).wait(), "assets.delete");
         refused(std::move(group->relink("a", "/x")).wait(), "assets.relinkExternal");
         QVERIFY(log.entries.empty());
+        QVERIFY(std::move(group->updateMetadata("a", "null", R"({"tags":["x"]})")).wait());
+        QCOMPARE(log.names(), (std::vector<std::string>{"assets.updateMetadata"}));
     }
 
     // A local host owned by a real daemon in a temporary data folder: the
     // import lands in the project's Imported folder with its row, the tags
-    // write checks the stored metadata, and the writes the daemon does not
-    // have answer Unsupported.
+    // write checks the stored metadata, and the Library writes rename, move,
+    // relink and delete the file of the project folder with its row.
     void localDaemonWrites() {
         if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) { QSKIP("NODETOOL_DAEMON_PATH is not set"); }
         QTemporaryDir data;
@@ -311,9 +353,15 @@ private slots:
         QTemporaryDir sources;
         QVERIFY(data.isValid() && projects.isValid() && sources.isValid());
         qputenv("NODETOOL_DAEMON", "1");
-        // The daemon of this test gets a master key store with no answer, so no case reads the keychain.
+        // The daemon of this test never reads the keychain: a build with test hooks gets a key store with no
+        // answer, and every build takes this test key first. No case of this test asks for a secret.
         qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
-        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+        qputenv("SECRETS_MASTER_KEY", QByteArray(32, '\x07').toBase64());
+        const auto envGuard = qScopeGuard([] {
+            qunsetenv("NODETOOL_DAEMON");
+            qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE");
+            qunsetenv("SECRETS_MASTER_KEY");
+        });
         nodetool::app::LocalOptions options;
         options.dataDir = std::filesystem::canonical(toFs(data.path()));
         options.userId = "local-u";
@@ -325,9 +373,10 @@ private slots:
         QVERIFY(host->usesDaemon());
         auto group = host->assets();
         QVERIFY(group);
-        QVERIFY(group->supports(AssetWrite::Import));
-        QVERIFY(group->supports(AssetWrite::Metadata));
-        QVERIFY(!group->supports(AssetWrite::Delete));
+        for (const auto write : {AssetWrite::Import, AssetWrite::Rename, AssetWrite::Move, AssetWrite::Favorite,
+                                 AssetWrite::Metadata, AssetWrite::CreateFolder, AssetWrite::Delete, AssetWrite::Relink}) {
+            QVERIFY(group->supports(write));
+        }
 
         auto created = host->call("projects.create", Json{{"name", "Shoot"}, {"location", toFs(projects.path()).string()}}.dump()).wait();
         QVERIFY2(created.has_value(), created ? "" : created.error().message.c_str());
@@ -387,17 +436,69 @@ private slots:
             QVERIFY2(!path.contains(".nodetool/staging"), qPrintable(path));
         }
 
-        const auto refused = [](auto result) {
-            QVERIFY(!result.has_value());
-            QCOMPARE(result.error().code, nodetool::Errc::Unsupported);
+        // The project folder holds Imported/, where the import put its copy.
+        const QDir folder = QFileInfo(QFileInfo(copy).absolutePath()).absolutePath();
+        const auto rowOf = [&host](const std::string& assetId) -> Json {
+            auto read = host->rows()->get(nodetool::rows::Kind::Asset, assetId, nodetool::Priority::Interactive).wait();
+            return read ? Json::parse(textOf(read.value())) : Json();
         };
-        refused(std::move(group->rename(id, "kick.wav")).wait());
-        refused(std::move(group->move(id, "local-u")).wait());
-        refused(std::move(group->remove(id)).wait());
-        // The refused writes changed nothing.
-        auto last = host->rows()->get(nodetool::rows::Kind::Asset, id, nodetool::Priority::Interactive).wait();
-        QVERIFY(last.has_value());
-        QCOMPARE(Json::parse(textOf(last.value())).value("name", ""), std::string("tone.wav"));
+        const auto answered = [](const nodetool::Result<std::string>& result) -> Json {
+            if (!result) { return Json{{"error", result.error().message}}; }
+            return Json::parse(result.value());
+        };
+
+        // A rename renames the file in its directory, with its extension. The
+        // import named the extension after the content type of the file.
+        const std::string kick = "Kick-Drum." + QFileInfo(copy).suffix().toStdString();
+        const Json renamed = answered(std::move(group->rename(id, "Kick Drum")).wait());
+        QCOMPARE(renamed.value("name", ""), std::string("Kick Drum"));
+        QCOMPARE(renamed.value("workspace_path", ""), "Imported/" + kick);
+        QVERIFY(QFileInfo::exists(folder.filePath(QString::fromStdString("Imported/" + kick))));
+        QVERIFY(!QFileInfo::exists(copy));
+
+        const Json starred = answered(std::move(group->setFavorite(id, true)).wait());
+        QCOMPARE(starred.value("favorite", false), true);
+
+        // A folder of a project is a directory of its folder, and a move takes the file there.
+        const Json made = answered(std::move(group->createFolder("Shots", projectId, "")).wait());
+        const std::string shots = "dir:" + projectId + ":Shots";
+        QCOMPARE(made.value("id", ""), shots);
+        QCOMPARE(made.value("content_type", ""), std::string("folder"));
+        QVERIFY(QFileInfo(folder.filePath("Shots")).isDir());
+        const Json moved = answered(std::move(group->move(id, shots)).wait());
+        QCOMPARE(moved.value("workspace_path", ""), "Shots/" + kick);
+        QVERIFY(QFileInfo::exists(folder.filePath(QString::fromStdString("Shots/" + kick))));
+        // The owner's id is the root of the library: the file moves to the top of the folder.
+        const Json home = answered(std::move(group->move(id, "local-u")).wait());
+        QCOMPARE(home.value("workspace_path", ""), kick);
+        QCOMPARE(readAll(folder.filePath(QString::fromStdString(kick))), bytes);
+
+        // A relink to a file outside the folder copies it next to the old file, which stays.
+        const QString take = sources.filePath("take 2.wav");
+        const QByteArray takeBytes(1024, 't');
+        {
+            QFile out(take);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            QCOMPARE(out.write(takeBytes), takeBytes.size());
+        }
+        const Json relinked = answered(std::move(group->relink(id, toFs(take).string())).wait());
+        QCOMPARE(relinked.value("workspace_path", ""), std::string("take 2.wav"));
+        QCOMPARE(relinked.value("size", 0), 1024);
+        QCOMPARE(readAll(folder.filePath("take 2.wav")), takeBytes);
+        QVERIFY(QFileInfo::exists(folder.filePath(QString::fromStdString(kick))));
+
+        // A delete takes the row and its file. An empty directory leaves with its delete.
+        auto removed = std::move(group->remove(id)).wait();
+        QVERIFY2(removed.has_value(), removed ? "" : removed.error().message.c_str());
+        QVERIFY(rowOf(id).is_null());
+        QVERIFY(!QFileInfo::exists(folder.filePath("take 2.wav")));
+        auto gone = std::move(group->remove(shots)).wait();
+        QVERIFY2(gone.has_value(), gone ? "" : gone.error().message.c_str());
+        QVERIFY(!QFileInfo::exists(folder.filePath("Shots")));
+        // The refusals of the server reach the caller.
+        auto missingRow = std::move(group->rename(id, "x")).wait();
+        QVERIFY(!missingRow.has_value());
+        QCOMPARE(missingRow.error().code, nodetool::Errc::NotFound);
     }
 
     // A Remote host streams the file to POST /api/assets as multipart, after
