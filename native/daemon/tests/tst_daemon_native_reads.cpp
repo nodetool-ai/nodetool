@@ -389,6 +389,52 @@ void folders() {
     g.close();
 }
 
+// The workspace rows: the folder of a project, which a trusted host such as
+// the sidecar answers as the `folder` of projects.list. workspaces.get answers
+// the owner's row, workspaces.getMany several, workspaces.list every row of the
+// owner. No read answers a row of another user.
+void workspaceRows() {
+    const Golden g = load("native-reads-workspaces");
+    const Json& ids = g.data.at("ids");
+    const std::string projectA = ids.at("a").at("projectId").get<std::string>();
+    const std::string projectB = ids.at("b").at("projectId").get<std::string>();
+    const std::string projectOther = ids.at("other").at("projectId").get<std::string>();
+    std::string error;
+    server::store::Db db = server::store::openDb(g.database, true, &error);
+    require(db != nullptr, "open: " + error);
+    const auto read = [&](const std::string& user, const std::string& procedure, const Json& input) {
+        const auto outcome = server::reads::run(db.get(), {user, procedure, input.dump()});
+        require(!outcome.error, procedure + ": " + (outcome.error ? outcome.error->message : std::string()));
+        return Json::parse(outcome.body);
+    };
+    require(server::ReadStore::serves("workspaces.get") && server::ReadStore::serves("workspaces.list"), "the read store serves the workspace reads");
+    const auto workspaceOf = [&](const std::string& user, const std::string& project) {
+        return read(user, "projects.get", {{"id", project}}).at("workspace_id").get<std::string>();
+    };
+    const std::string workspaceA = workspaceOf("1", projectA);
+    const std::string workspaceB = workspaceOf("1", projectB);
+    const std::string workspaceOther = workspaceOf("2", projectOther);
+
+    const Json row = read("1", "workspaces.get", {{"id", workspaceA}});
+    require(row.is_object(), "the row of the folder of a: " + brief(row));
+    require(row.at("id") == workspaceA && row.at("user_id") == "1", "the row names itself and its owner: " + brief(row));
+    require(row.at("path") == ids.at("a").at("folder"), "the path of the folder: " + brief(row));
+    require(row.at("origin") == "created" && row.at("is_default") == false, "origin and is_default as the model answers them: " + brief(row));
+    require(row.contains("name") && row.contains("project_id") && row.contains("created_at") && row.contains("updated_at"), "every column: " + brief(row));
+    require(read("1", "workspaces.get", {{"id", workspaceOther}}).is_null(), "no row of another user");
+    require(read("1", "workspaces.get", {{"id", std::string(32, '0')}}).is_null(), "no row of a missing id");
+
+    const Json many = read("1", "workspaces.getMany", {{"ids", {workspaceA, workspaceB, workspaceOther}}});
+    require(many.is_array() && many.size() == 2, "getMany answers the owner's two rows: " + brief(many));
+    const Json listed = read("1", "workspaces.list", {{"query", Json::object()}});
+    require(listed.is_array() && listed.size() == 2, "list answers the owner's two rows: " + brief(listed));
+    for (const auto& item : listed) require(item.at("user_id") == "1", "no listed row of another user");
+    const Json scoped = read("1", "workspaces.list", {{"query", Json::object()}, {"scope", {{"projects", {projectA}}}}});
+    require(scoped.is_array() && scoped.size() == 1 && scoped[0].at("id") == workspaceA, "a scope lists only its project's folder: " + brief(scoped));
+    db.reset();
+    g.close();
+}
+
 void sqlExec(sqlite3* db, const std::string& statement) {
     char* message = nullptr;
     const int rc = sqlite3_exec(db, statement.c_str(), nullptr, nullptr, &message);
@@ -567,7 +613,8 @@ void interop() {
 
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"golden-reads", goldenReads}, {"golden-lifecycle", goldenLifecycle}, {"threads", threads},
-                                 {"folders", folders}, {"review-fixes", reviewFixes}, {"interop", interop}});
+                                 {"folders", folders}, {"workspace-rows", workspaceRows}, {"review-fixes", reviewFixes},
+                                 {"interop", interop}});
 } catch (...) {
     return EXIT_FAILURE;
 }

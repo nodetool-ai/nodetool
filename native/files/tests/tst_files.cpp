@@ -724,6 +724,29 @@ private slots:
     QCOMPARE(files.previewMediaUrl(), QUrl());
   }
 
+  // A picture loads with no Authorization header, which a server with a
+  // token (such as the local provider sidecar) refuses. A folder on this
+  // machine gives the file itself, and the server serves only the others.
+  void pictureUrlsPickTheLocalFileOrTheDownload() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile shot(dir.filePath("shot.png"));
+    QVERIFY(shot.open(QIODevice::WriteOnly));
+    shot.close();
+    FakeProjectFiles files;
+    files.configure(Origin, "token", "user");
+    files.setFolder("ws1", dir.path());
+    QVERIFY(files.answer(".", {FakeProjectFiles::entry("shot.png", false, 10), FakeProjectFiles::entry("away.png", false, 10)}));
+    const auto local = QUrl::fromLocalFile(QDir(dir.path()).filePath("shot.png"));
+    QCOMPARE(role(files, rowOf(files, "shot.png"), ProjectFiles::ThumbnailUrlRole).toUrl(), local);
+    QCOMPARE(role(files, rowOf(files, "away.png"), ProjectFiles::ThumbnailUrlRole).toUrl(),
+             ProjectFiles::downloadUrl(Origin, "ws1", "away.png"));
+    files.select(rowOf(files, "shot.png"));
+    QCOMPARE(files.previewImageUrl(), local);
+    files.select(rowOf(files, "away.png"));
+    QCOMPARE(files.previewImageUrl(), ProjectFiles::downloadUrl(Origin, "ws1", "away.png"));
+  }
+
   void previewDelegatePlaysVideoAndAudio() {
     FakeProjectFiles files;
     open(files, {FakeProjectFiles::entry("clip.mp4", false, 4096), FakeProjectFiles::entry("song.wav", false, 10),

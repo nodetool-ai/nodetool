@@ -398,6 +398,10 @@ endif()
 if(NOT TARGET nodetool_files)
     add_subdirectory(../files ${CMAKE_CURRENT_BINARY_DIR}/files)
 endif()
+# The Files group of the host: the project folder and its files, Remote or Local.
+if(NOT TARGET nodetool_host_files)
+    add_subdirectory(../host-files ${CMAKE_CURRENT_BINARY_DIR}/host-files)
+endif()
 if(NOT TARGET nodetool_entities)
     add_subdirectory(../entities ${CMAKE_CURRENT_BINARY_DIR}/entities)
 endif()
@@ -548,7 +552,7 @@ target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
     nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
     nodetool_protocol_rows nodetool_protocol_timeline
     nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
-    nodetool_timeline_player_server)
+    nodetool_timeline_player_server nodetool_host_files nodetool_qt_bridge)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.
 target_link_libraries(timeline_qml PUBLIC timeline_server)

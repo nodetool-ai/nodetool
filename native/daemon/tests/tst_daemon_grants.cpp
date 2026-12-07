@@ -8,6 +8,7 @@
 
 #include "nodetool/daemon/wire/paths.h"
 
+#include <algorithm>
 #include <regex>
 #include <set>
 
@@ -429,6 +430,24 @@ void kindsAndUserScope() {
 
     // User-scoped methods carry no project rule.
     Raw trusted = Raw::open(g.database);
+    // The folder of a project is a workspace row: a trusted host reads it, an app never.
+    std::string projectRow;
+    require(ask(trusted, "rows.get", {{"kind", "project"}, {"id", g.project(g.a)}}, {}, &projectRow).ok(), "a trusted session reads the project");
+    const std::string workspaceId = Json::parse(projectRow).value("workspace_id", std::string());
+    std::string workspaceRow;
+    const auto folder = ask(trusted, "rows.get", {{"kind", "workspace"}, {"id", workspaceId}}, {}, &workspaceRow);
+    require(folder.ok() && !workspaceId.empty() && Json::parse(workspaceRow).value("id", std::string()) == workspaceId,
+            "a trusted session reads the folder row: " + why(folder) + " " + workspaceRow);
+    require(denied(ask(app, "rows.get", {{"kind", "workspace"}, {"id", workspaceId}})), "an app reads no folder row");
+    // The Files group of a local host lists the owner's folders to find nested ones (native/host-files).
+    std::string folderRows;
+    const auto folders = ask(trusted, "rows.list", {{"kind", "workspace"}, {"query", Json::object()}}, {}, &folderRows);
+    const Json folderList = Json::parse(folderRows, nullptr, false);
+    const bool listsTheFolder = folderList.is_array() && std::any_of(folderList.begin(), folderList.end(), [&](const Json& row) {
+        return row.value("id", std::string()) == workspaceId;
+    });
+    require(folders.ok() && listsTheFolder, "a trusted session lists the folder rows: " + why(folders) + " " + folderRows);
+    require(denied(ask(app, "rows.list", {{"kind", "workspace"}, {"query", Json::object()}})), "an app lists no folder rows");
     require(ask(trusted, "settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/grants/fonts","MODEL_FOLDERS":"/grants/models"}})").ok(),
             "a trusted session writes two settings");
     std::string listed;

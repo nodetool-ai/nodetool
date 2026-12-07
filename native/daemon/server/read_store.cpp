@@ -38,7 +38,7 @@ struct Kind {
     std::string_view listKey;  // the project field of a list query
 };
 
-constexpr std::array<Kind, 13> kKinds{{
+constexpr std::array<Kind, 14> kKinds{{
     {"assets", "nodetool_assets", "asset", "assets", "project_id"},
     {"workflows", "nodetool_workflows", "workflow", "workflows", "project_id"},
     {"jobs", "nodetool_jobs", "job", "jobs", "project_id"},
@@ -53,6 +53,9 @@ constexpr std::array<Kind, 13> kKinds{{
     {"applications", "applications", "application", "applications", "projectId"},
     // An entity is an asset row with the entity marker in its metadata.
     {"entities", "nodetool_assets", "entity", "entities", "projectId"},
+    // The folder of a project: the row its workspace_id names. Only a trusted
+    // host reads it, as no manifest can name the kind (grants.cpp kRowKinds).
+    {"workspaces", "nodetool_workspaces", "workspace", "workspaces", ""},
 }};
 
 const Kind* kindOf(std::string_view prefix) noexcept {
@@ -473,6 +476,7 @@ Json answerOf(const Kind& kind, const Row& row) {
     if (kind.prefix == "threads") return threadOf(row);
     if (kind.prefix == "messages") return messageOf(row);
     if (kind.prefix == "projects") return projectOf(row);
+    if (kind.prefix == "workspaces") return store::rowJson(row, {}, {"is_default"});
     if (kind.prefix == "scripts") return scriptOf(kind, row);
     if (kind.prefix == "storyboards") return storyboardOf(kind, row);
     if (kind.prefix == "imageDocuments") return sketchOf(kind, row);
@@ -488,9 +492,21 @@ std::optional<std::string> threadProject(sqlite3* db, const std::string& userId,
     return text(query.all(), "project_id");
 }
 
+// Whether a project of the scope has the workspace row `id` as its folder.
+bool folderOfScope(sqlite3* db, const Scope& scope, const std::string& userId, const std::string& id) {
+    Statement query(db, "SELECT id FROM projects WHERE user_id = ? AND workspace_id = ? AND deleted_at IS NULL");
+    query.text(userId).text(id);
+    bool covered = false;
+    while (!covered && query.row()) covered = scope.names(text(query.all(), "id"));
+    store::requireOk(db, query, "the read of the projects of a folder");
+    return covered;
+}
+
 bool inScope(sqlite3* db, const Kind& kind, const Scope& scope, const std::string& userId, const Row& row) {
     if (scope.all) return true;
     if (kind.prefix == "projects") return scope.names(text(row, "id"));
+    // A folder is in the scope of the project that names it, or of the project it records.
+    if (kind.prefix == "workspaces") return folderOfScope(db, scope, userId, text(row, "id")) || scope.covers(userId, text(row, "project_id"));
     if (kind.prefix == "messages") {
         const auto project = threadProject(db, userId, text(row, "thread_id"));
         return project && scope.covers(userId, *project);
@@ -980,9 +996,21 @@ Json listEntities(sqlite3* db, const Kind& kind, const std::string& userId, cons
     return out;
 }
 
+// Every workspace row of the owner, oldest first, inside the scope.
+Json listWorkspaces(sqlite3* db, const Kind& kind, const std::string& userId, const Scope& scope) {
+    Where where;
+    where.equals("user_id", userId);
+    Json out = Json::array();
+    for (const Row& row : select(db, "*", kind.table, where, "ORDER BY created_at ASC, id ASC LIMIT 1000")) {
+        if (inScope(db, kind, scope, userId, row)) out.push_back(answerOf(kind, row));
+    }
+    return out;
+}
+
 Json list(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const Scope& scope) {
     if (kind.prefix == "messages") return listMessages(db, kind, userId, query, scope);
     if (kind.prefix == "projects") return listProjects(db, kind, userId, query, scope);
+    if (kind.prefix == "workspaces") return listWorkspaces(db, kind, userId, scope);
     const auto project = listProject(kind, scope, query);
     if (kind.prefix == "assets") return listAssets(db, kind, userId, query, project);
     if (kind.prefix == "workflows") return listWorkflows(db, kind, userId, query, project);

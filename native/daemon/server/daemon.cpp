@@ -110,13 +110,15 @@ bool isDocumentKind(std::string_view kind) noexcept {
            kind == "jsscript" || kind == "application";
 }
 
-// The read module's prefix of a row kind (native/rows/src/rows.cpp, then jsscript, application and entity). Empty: no procedure.
+// The read module's prefix of a row kind (native/rows/src/rows.cpp, then jsscript, application, entity and
+// workspace, the folder of a project, which only a trusted host reads). Empty: no procedure.
 std::string_view rowPrefix(std::string_view kind) noexcept {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 13> kPrefixes{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 14> kPrefixes{{
         {"asset", "assets"}, {"workflow", "workflows"}, {"job", "jobs"}, {"thread", "threads"},
         {"message", "messages"}, {"script", "scripts"}, {"storyboard", "storyboards"},
         {"image_document", "imageDocuments"}, {"timeline", "timelines"}, {"project", "projects"},
-        {"jsscript", "jsScripts"}, {"application", "applications"}, {"entity", "entities"}}};
+        {"jsscript", "jsScripts"}, {"application", "applications"}, {"entity", "entities"},
+        {"workspace", "workspaces"}}};
     for (const auto& [name, prefix] : kPrefixes) if (name == kind) return prefix;
     return {};
 }

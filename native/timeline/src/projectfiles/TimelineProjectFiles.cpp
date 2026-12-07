@@ -22,37 +22,10 @@
 #include <QQmlEngine>
 #include <QSet>
 
-void TimelineProjectFiles::LookupWorker::run() {
-    nt::server::SessionRpcClient client(m_server, m_token, 10000);
-    client.setExpectedInstance(m_expectedInstance);
-    const auto response = client.query(QStringLiteral("projects.documentByFile"),
-                                       {{"id", m_projectId}, {"path", m_path}});
-    if (!response.ok()) {
-        error = QStringLiteral("Could not open timeline: %1").arg(response.describe());
-        return;
-    }
-    if (!response.data.isObject()) {
-        error = QStringLiteral("This file is not linked to a timeline in this project.");
-        return;
-    }
-    const auto doc = response.data.toObject();
-    const QString type = doc.value(u"type").toString();
-    const QString ref = doc.value(u"ref").toString();
-    if (type != u"timeline" || ref.isEmpty()) {
-        error = QStringLiteral("This file is not linked to a timeline in this project.");
-        return;
-    }
-    timelineId = ref;
-    timelineName = doc.value(u"name").toString();
-}
-
-TimelineProjectFiles::TimelineProjectFiles(QObject* parent) : QObject(parent) {
-    // A fixture timeline has no server, so the tree shows that it has no folder.
-    if (const auto target = nt::server::serverSaveTarget()) {
-        m_configuredOrigin = target->server;
-        m_configuredToken = target->token;
-        m_files.configure(target->server, target->token, {});
-    }
+TimelineProjectFiles::TimelineProjectFiles(QObject* parent)
+    : QObject(parent), m_receiver(nodetool::qt::Receiver::create(this)) {
+    // The tree has no group until a folder state gives one, so a fixture
+    // timeline shows that it has no folder.
     connect(&m_files, &nodetool::files::ProjectFiles::openFileRequested, this, &TimelineProjectFiles::openFile);
 }
 
@@ -66,16 +39,8 @@ TimelineProjectFiles::~TimelineProjectFiles() {
 
 void TimelineProjectFiles::stopLookup() {
     ++m_lookupGeneration;
-    if (auto* worker = m_lookup.data()) {
-        disconnect(worker, nullptr, this, nullptr);
-        worker->requestInterruption();
-        if (!worker->wait(1000)) {
-            worker->setParent(nullptr);
-            connect(worker, &QThread::finished, worker, &QObject::deleteLater);
-            if (worker->isFinished()) { worker->deleteLater(); }
-        }
-        m_lookup.clear();
-    }
+    m_lookup = {};
+    m_lookingUp = false;
 }
 
 void TimelineProjectFiles::setFolder(ProjectFolderState* folder) {
@@ -138,7 +103,7 @@ void TimelineProjectFiles::setOpenError(const QString& error) {
 
 void TimelineProjectFiles::openFile(const QString& relativePath) {
     if (nodetool::files::ProjectFiles::previewKindOf(relativePath) != u"timeline") { return; }
-    if (!m_session || !m_session->canSwitchInPlace() || m_session->switching() || m_lookup || !m_folder) { return; }
+    if (!m_session || !m_session->canSwitchInPlace() || m_session->switching() || m_lookingUp || !m_folder) { return; }
     clearOpenError();
 
     if (m_folder->isLocalFolder()) {
@@ -159,6 +124,11 @@ void TimelineProjectFiles::openFile(const QString& relativePath) {
         return;
     }
 
+    const auto& group = m_folder->files();
+    if (!group || !group->supports("documentByFile")) {
+        setOpenError(QStringLiteral("Timeline files open from the Files panel only with a NodeTool server."));
+        return;
+    }
     const QUrl server = m_folder->serverUrl();
     const QString projectId = m_folder->projectId();
     if (!m_folder->configured() || !server.isValid() || server.isEmpty() || projectId.isEmpty()) {
@@ -173,41 +143,40 @@ void TimelineProjectFiles::openFile(const QString& relativePath) {
     }
 
     const quint64 generation = ++m_lookupGeneration;
-    auto* worker = new LookupWorker(server, token, expectedInstance, projectId, relativePath, this);
-    m_lookup = worker;
-    connect(worker, &QThread::finished, this,
-            [this, guard = QPointer<LookupWorker>(worker), generation, server, token, expectedInstance] {
-                if (!guard) { return; }
-                const QString timelineId = guard->timelineId;
-                const QString timelineName = guard->timelineName;
-                const QString error = guard->error;
-                m_lookup.clear();
-                guard->deleteLater();
-                if (generation != m_lookupGeneration) {
-                    emit openStateChanged();
-                    return;
-                }
-                if (!error.isEmpty()) {
-                    m_openError = error;
-                    emit openStateChanged();
-                    return;
-                }
-                if (!m_session || !m_session->canSwitchInPlace()) {
-                    emit openStateChanged();
-                    return;
-                }
-                m_awaitingSwitch = true;
-                emit openStateChanged();
-                if (!m_session->switchToServerTimeline(server, timelineId, token, expectedInstance, timelineName)) {
-                    if (m_awaitingSwitch) {
-                        m_awaitingSwitch = false;
-                        if (m_openError.isEmpty()) { m_openError = m_session->switchError(); }
-                        emit openStateChanged();
-                    }
-                }
-            });
+    m_lookingUp = true;
+    m_lookup = group->documentByFile(projectId.toStdString(), relativePath.toStdString())
+                   .then(m_receiver, [self = QPointer<TimelineProjectFiles>(this), generation, server, token, expectedInstance](
+                                         nodetool::Result<std::optional<nodetool::DocumentRef>> answer) {
+                       if (!self || generation != self->m_lookupGeneration) { return; }
+                       self->m_lookingUp = false;
+                       self->m_lookup = {};
+                       if (!answer) {
+                           self->m_openError = QStringLiteral("Could not open timeline: %1").arg(QString::fromStdString(answer.error().message));
+                           emit self->openStateChanged();
+                           return;
+                       }
+                       const auto& document = answer.value();
+                       if (!document || document->type != "timeline" || document->ref.empty()) {
+                           self->m_openError = QStringLiteral("This file is not linked to a timeline in this project.");
+                           emit self->openStateChanged();
+                           return;
+                       }
+                       if (!self->m_session || !self->m_session->canSwitchInPlace()) {
+                           emit self->openStateChanged();
+                           return;
+                       }
+                       self->m_awaitingSwitch = true;
+                       emit self->openStateChanged();
+                       if (!self->m_session->switchToServerTimeline(server, QString::fromStdString(document->ref), token, expectedInstance,
+                                                                    QString::fromStdString(document->name))) {
+                           if (self->m_awaitingSwitch) {
+                               self->m_awaitingSwitch = false;
+                               if (self->m_openError.isEmpty()) { self->m_openError = self->m_session->switchError(); }
+                               emit self->openStateChanged();
+                           }
+                       }
+                   });
     emit openStateChanged();
-    worker->start();
 }
 
 void TimelineProjectFiles::retry() {
@@ -220,6 +189,7 @@ void TimelineProjectFiles::retry() {
 
 void TimelineProjectFiles::syncFolder() {
     if (!m_folder) {
+        m_files.setGroup(nullptr, {});
         m_files.setFolderResolving(false);
         m_files.setFolderUnavailable(false);
         m_files.setFolderError({});
@@ -228,13 +198,9 @@ void TimelineProjectFiles::syncFolder() {
         m_files.setFolder({});
         return;
     }
-    if (m_folder->configured() && !m_folder->serverUrl().isEmpty()
-        && (m_folder->serverUrl() != m_configuredOrigin || m_folder->serverToken() != m_configuredToken)) {
-        m_configuredOrigin = m_folder->serverUrl();
-        m_configuredToken = m_folder->serverToken();
-        m_files.configure(m_configuredOrigin, m_configuredToken, {});
-    }
-    if (m_folder->configured() && !m_folder->loaded() && m_folder->busy()) {
+    // The pictures of a remote folder download from the timeline's server.
+    m_files.setGroup(m_folder->files(), m_folder->configured() ? m_folder->serverUrl() : QUrl());
+    if (m_folder->files() && !m_folder->loaded() && m_folder->busy()) {
         m_files.setFolderResolving(true);
         m_files.setFolderUnavailable(false);
         m_files.setFolderError({});

@@ -218,6 +218,12 @@ signals:
   void changeFailed(const QString &message);
 
 protected:
+  // Whether the request methods below can run: a local-only folder, or a
+  // configured server. A subclass with a transport of its own overrides it.
+  virtual bool connected() const;
+  // Whether a move and an upload can run: a configured server. A subclass
+  // with a transport of its own overrides it.
+  virtual bool canChangeFiles() const;
   // Starts workspace.listFiles for a path ("." is the root). The answer must
   // arrive through receiveListing with the same ticket. A test overrides it.
   virtual void requestListing(quint64 ticket, const QString &path);
@@ -272,6 +278,9 @@ private:
   // The canonical absolute path of a project file on this machine, or empty:
   // inside the local-only folder, or inside the folder a workspace syncs to.
   QString localFileOnDisk(const QString &relativePath) const;
+  // The URL an Image loads a picture of the folder from: the file on this
+  // machine when there is one, else the server's download.
+  QUrl pictureUrl(const QString &relativePath) const;
   QJsonArray listLocalDirectory(const QString &relativePath, QString &error) const;
   void stopLocalWatch();
   void syncLocalWatch();
