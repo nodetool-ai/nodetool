@@ -2,12 +2,14 @@
 
 #include "nodetool/mcp/code.h"
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace nt::mcp {
@@ -51,6 +53,11 @@ public:
     static nodetool::mcp::Json directTools();
     // True for a name of directTools().
     static bool handles(const std::string& name);
+    // The CallToolResult of generate_text: `body` ({type, provider, model,
+    // target}) with the reply's text, or an error result when the text is
+    // empty, which a reasoning model gives when its reasoning spends the whole
+    // `maxTokens` budget. Free of state, for its test.
+    static nodetool::mcp::Json textAnswer(nodetool::mcp::Json body, const QJsonObject& reply, std::optional<qint64> maxTokens);
 
     // Runs one tool for the target {project, project_name, timeline_id} and
     // answers a CallToolResult. A media tool's last block carries

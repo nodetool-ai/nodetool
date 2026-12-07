@@ -673,6 +673,26 @@ private slots:
         QCOMPARE(editor.undoIndex(), undoBefore);
     }
 
+    // A reasoning model can spend its whole budget before it writes: an empty text is an error
+    // that says so. The sidecar's fake provider always writes, so this checks the answer alone.
+    void anEmptyTextIsAnError() {
+        const Json base{{"type", "text"}, {"provider", "openrouter"}, {"model", "deepseek/deepseek-v4-flash"}, {"target", Json::object()}};
+        const auto message = [](const Json& result) { return QString::fromStdString(result["content"][0]["text"].get<std::string>()); };
+        Json result = nt::mcp::TimelineMcpGenerate::textAnswer(base, QJsonObject{{"text", ""}, {"data", QJsonValue()}}, 200);
+        QVERIFY(result.value("isError", false));
+        QCOMPARE(message(result),
+                 QStringLiteral("The model openrouter/deepseek/deepseek-v4-flash returned no text. A reasoning model can spend the whole "
+                                "max_tokens of 200 on reasoning before it writes the answer. Raise max_tokens or leave it out, then retry."));
+        result = nt::mcp::TimelineMcpGenerate::textAnswer(base, QJsonObject{{"text", " \n"}}, std::nullopt);
+        QVERIFY(result.value("isError", false));
+        QVERIFY2(message(result).contains("Pass a max_tokens larger than the model's default"), qPrintable(message(result)));
+        result = nt::mcp::TimelineMcpGenerate::textAnswer(base, QJsonObject{{"text", "Blue"}}, 200);
+        QVERIFY(!result.value("isError", true));
+        const Json body = Json::parse(result["content"][0]["text"].get<std::string>());
+        QCOMPARE(body.value("text", ""), std::string("Blue"));
+        QCOMPARE(body.value("model", ""), std::string("deepseek/deepseek-v4-flash"));
+    }
+
     // transcribe_audio answers the text of an audio asset, or of the asset an audio clip shows.
     void transcribesAudio() {
         if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));

@@ -849,9 +849,9 @@ struct TimelineMcpGenerate::State {
         Call* call = findCall(id);
         if (!call) return;
         if (call->tool->kind == Kind::Text) {
-            Json body = textBase(*call);
-            body["text"] = result.value(QStringLiteral("text")).toString().toStdString();
-            answerCall(id, body);
+            const QJsonValue limit = call->data.value(QStringLiteral("max_tokens"));
+            finishCall(id, TimelineMcpGenerate::textAnswer(textBase(*call), result,
+                                                           limit.isDouble() ? std::optional<qint64>(limit.toInteger()) : std::nullopt));
             return;
         }
         if (call->tool->kind == Kind::Transcribe) {
@@ -1274,6 +1274,20 @@ nodetool::mcp::Json TimelineMcpGenerate::directTools() {
                    "generation that had already ended. The draft clip of a stopped generation stays on the timeline.",
                    std::move(cancel), Json::array(), Shape::Plain),
     });
+}
+
+Json TimelineMcpGenerate::textAnswer(Json body, const QJsonObject& reply, std::optional<qint64> maxTokens) {
+    const QString text = reply.value(QStringLiteral("text")).toString();
+    if (text.trimmed().isEmpty()) {
+        // The generate_text reply carries no finish reason and no token count, only {text, data}.
+        const std::string model = body.value("provider", std::string()) + "/" + body.value("model", std::string());
+        const std::string budget = maxTokens ? "the whole max_tokens of " + std::to_string(*maxTokens) : std::string("its whole default output budget");
+        const std::string fix = maxTokens ? "Raise max_tokens or leave it out" : "Pass a max_tokens larger than the model's default";
+        return core::errorResult("The model " + model + " returned no text. A reasoning model can spend " + budget +
+                                 " on reasoning before it writes the answer. " + fix + ", then retry.");
+    }
+    body["text"] = text.toStdString();
+    return core::jsonResult(body);
 }
 
 bool TimelineMcpGenerate::handles(const std::string& name) { return toolOf(name) != nullptr; }
