@@ -9,8 +9,15 @@
  * The sidecar has no custom providers (they live in the database rows the
  * server reads) and no Hugging Face cache scan: a local model with an adapter
  * and no files reported is listed as needing a download.
+ *
+ * The daemon holds every `secrets.get` while the master key waits for the
+ * macOS keychain prompt, so a key read ends at the client deadline. A route
+ * answers that wait as SERVICE_UNAVAILABLE with KEYCHAIN_WAIT_MESSAGE, which
+ * the native picker shows. The answer has no list then, also not the
+ * providers that need no key: their optional settings are secrets too.
  */
 import { createLogger, settingCatalog } from "@nodetool-ai/config";
+import { ClientErrorCode, DaemonError } from "@nodetool-ai/daemon-client";
 import {
   providerExecutionMap,
   resolveModelExecutionAvailability,
@@ -33,15 +40,33 @@ const log = createLogger("nodetool.sidecar.models");
 
 type Secret = RouteContext["secret"];
 
+/** What a route answers while a key read waits for the macOS keychain prompt. */
+export const KEYCHAIN_WAIT_MESSAGE = "NodeTool is waiting for keychain access. Answer the macOS prompt, then refresh.";
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Run `fn`, and answer `fallback` when it throws, as the server's safeProviderCall. */
+/** `secret`, with a read that ends at the client deadline thrown as the keychain wait. */
+function keychainAware(secret: Secret): Secret {
+  return async (key) => {
+    try {
+      return await secret(key);
+    } catch (error) {
+      if (error instanceof DaemonError && error.code === ClientErrorCode.timeout) {
+        throw new TrpcRouteError("SERVICE_UNAVAILABLE", KEYCHAIN_WAIT_MESSAGE);
+      }
+      throw error;
+    }
+  };
+}
+
+/** Run `fn`, and answer `fallback` when it throws, as the server's safeProviderCall. A route error still answers. */
 async function safeProviderCall<T>(label: string, provider: string, fn: () => Promise<T>, fallback: T): Promise<T> {
   try {
     return await fn();
   } catch (error) {
+    if (error instanceof TrpcRouteError) throw error;
     log.warn(`${label} failed`, { provider, error: messageOf(error) });
     return fallback;
   }
@@ -53,6 +78,7 @@ async function instantiateProvider(providerId: string, secret: Secret): Promise<
   try {
     return await getProvider(providerId, secret);
   } catch (error) {
+    if (error instanceof TrpcRouteError) throw error;
     log.warn("Provider instantiation failed", { provider: providerId, error: messageOf(error) });
     return null;
   }
@@ -140,7 +166,7 @@ function byProviderRoute(spec: ByProvider): TrpcRoute {
         spec.name,
         provider,
         async () => {
-          const instance = await instantiateProvider(provider, secret);
+          const instance = await instantiateProvider(provider, keychainAware(secret));
           return instance ? spec.list(instance) : [];
         },
         [] as UnifiedModel[]
@@ -192,8 +218,12 @@ async function providerCatalog(secret: Secret) {
 }
 
 export const modelRoutes: readonly TrpcRoute[] = [
-  { name: "models.providers", kind: "query", handle: (_input, { secret }) => providers(secret) },
-  { name: "settings.providerCatalog", kind: "query", handle: (_input, { secret }) => providerCatalog(secret) },
+  { name: "models.providers", kind: "query", handle: (_input, { secret }) => providers(keychainAware(secret)) },
+  {
+    name: "settings.providerCatalog",
+    kind: "query",
+    handle: (_input, { secret }) => providerCatalog(keychainAware(secret))
+  },
   { name: "models.rankedKeys", kind: "query", handle: async () => rankedModelKeys() },
   ...BY_PROVIDER.map(byProviderRoute)
 ];

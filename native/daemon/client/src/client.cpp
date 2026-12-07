@@ -237,6 +237,14 @@ struct Client::State : std::enable_shared_from_this<Client::State> {
             }
             if (best == nullptr) return;
             if (open.size() >= welcome.limits.maxRequests) return;
+            // The last credit is kept for an Interactive request. A request can
+            // wait in the daemon without limit, such as a secrets.get while the
+            // master key waits for a keychain prompt, and an Interactive call
+            // must still go out. `best` has the most urgent priority that waits.
+            if (best->priority != Priority::Interactive && welcome.limits.maxRequests > 1 &&
+                open.size() + 1 == welcome.limits.maxRequests) {
+                return;
+            }
             if (!open.empty() && openBytes + best->payload.size() > welcome.limits.maxInboundBytes) return;
             best->wireId = nextWireId++;
             open.emplace(best->wireId, best->localId);

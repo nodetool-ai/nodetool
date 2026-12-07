@@ -250,6 +250,36 @@ void protocolViolation() {
     }
 }
 
+// 4.7: requests that wait in the daemon, such as secrets.get while the master
+// key waits for a keychain prompt, must not hold every credit. When the daemon
+// allows more than one request, the last credit is kept for an Interactive
+// request, and requests of a lower priority wait for one of the others.
+void lastCreditForInteractive() {
+    const fs::path dir = freshDir("client-last-credit");
+    const fs::path database = dir / "nodetool.sqlite3";
+    FakeDaemon fake(database, {
+        [](FakeSession& session) {
+            session.welcome([](wire::Welcome& welcome) { welcome.limits.maxRequests = 4; });
+            for (int i = 0; i < 3; ++i) require(session.request().method == "secrets.get", "a Default request takes a free credit");
+            const wire::Request status = session.request();
+            require(status.method == "daemon.status", "the Interactive request takes the kept credit, before the waiting secrets.get");
+            session.sendBytes(FakeSession::encode(wire::FrameType::Response, wire::toJson(wire::Response{status.id, Json("up"), std::nullopt})));
+            session.waitClosed();
+        },
+    });
+    auto client = okValue(Client::connect(fakeOptions(database)), "connect");
+    std::vector<Op<Reply>> secrets;
+    for (int i = 0; i < 6; ++i) secrets.push_back(client->call("secrets.get", {{"name", "KEY_" + std::to_string(i)}}));
+    require(waitFor([&] { const auto stats = client->stats(); return stats.openIds == 3 && stats.waiting == 3; }, milliseconds(5000)),
+            "three Default requests go out and the last credit stays free");
+    const auto status = client->call("daemon.status", Json::object(), {}, {Priority::Interactive, {}}).wait();
+    require(status && status.value().result == "up", "the Interactive request is answered: " + (status ? std::string() : describe(status.error())));
+    close(client);
+    const FakeOutcome outcome = fake.finish();
+    require(outcome.failure.empty(), outcome.failure);
+    fs::remove_all(dir);
+}
+
 // 4.3: the welcome's protocol is the highest version in both ranges. A
 // version that hello did not offer refuses the connection.
 void welcomeProtocolRange() {
@@ -525,6 +555,7 @@ int main(int argc, char** argv) try {
                                  {"last-reference-released-in-callback", lastReferenceReleasedInCallback}, {"deadlines", deadlines},
                                  {"last-client-leaves-during-write", lastClientLeavesDuringWrite}, {"many-threads", manyThreads},
                                  {"row-write-not-repeated", rowWriteNotRepeated}, {"protocol-violation", protocolViolation},
+                                 {"last-credit-for-interactive", lastCreditForInteractive},
                                  {"welcome-protocol-range", welcomeProtocolRange},
                                  {"drain-extends-start-deadline", drainExtendsStartDeadline},
 #if !defined(_WIN32)
