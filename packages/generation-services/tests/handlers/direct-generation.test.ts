@@ -4,6 +4,7 @@ import {
   BaseProvider,
   ScriptedProvider,
   type ASRResult,
+  type EncodedAudioResult,
   type TextToImageParams
 } from "@nodetool-ai/runtime";
 
@@ -231,6 +232,56 @@ describe("DirectGenerationService media", () => {
       "No provider resolver configured"
     );
   });
+});
+
+/** A speech and music provider that answers encoded audio. */
+class ScriptedAudioProvider extends BaseProvider {
+  constructor() {
+    super("scripted-audio");
+  }
+
+  protected override declaredCapabilities() {
+    return ["text_to_speech", "text_to_music"] as const;
+  }
+
+  override async textToSpeechEncoded(): Promise<EncodedAudioResult> {
+    return { data: new Uint8Array([1, 2, 3]), mimeType: "audio/mpeg" };
+  }
+
+  override async textToMusic(): Promise<EncodedAudioResult> {
+    return { data: new Uint8Array([4, 5, 6]), mimeType: "audio/mpeg" };
+  }
+}
+
+describe("DirectGenerationService audio", () => {
+  it.each(["audio", "music"] as const)(
+    "records a %s run on a store that takes only resource ids",
+    async (mode) => {
+      const memory = createMemoryPort();
+      const options = host(memory, new ScriptedAudioProvider());
+      const service = new DirectGenerationService(options);
+
+      const result = await service.runDirectMediaGeneration({
+        mode,
+        provider: "scripted-audio",
+        model: "audio-model",
+        prompt: "A calm voice over soft piano",
+        requestId: `request-${mode}`
+      });
+
+      expect(result.asset_ids).toHaveLength(1);
+      const rows = [...memory.rows.values()];
+      expect(rows).toEqual([
+        expect.objectContaining({
+          request_id: `request-${mode}`,
+          status: "completed",
+          asset_ids: result.asset_ids
+        })
+      ]);
+      expect(rows[0].id).toMatch(/^[0-9a-f]{32}$/);
+      expect(options.errors).toEqual([]);
+    }
+  );
 });
 
 describe("DirectGenerationService text", () => {

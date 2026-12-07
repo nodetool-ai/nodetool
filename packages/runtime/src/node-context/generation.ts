@@ -67,12 +67,20 @@ export type PredictionStatus =
   | "failed"
   | "cancelled";
 
-function randomUUID(): string {
+/**
+ * The id of a generation whose request names none: a resource id of 32
+ * lowercase hexadecimal characters, which the daemon store requires.
+ */
+function newGenerationId(): string {
   const g = globalThis as { crypto?: { randomUUID?: () => string } };
-  if (g.crypto?.randomUUID) return g.crypto.randomUUID();
-  return `id_${Date.now().toString(36)}_${Math.random()
-    .toString(36)
-    .slice(2, 10)}`;
+  if (g.crypto?.randomUUID) return g.crypto.randomUUID().replaceAll("-", "");
+  let id = "";
+  while (id.length < 32) {
+    id += Math.floor(Math.random() * 0x1_0000_0000)
+      .toString(16)
+      .padStart(8, "0");
+  }
+  return id;
 }
 
 /**
@@ -242,7 +250,7 @@ export async function runGenerationWith<T>(
   call: (provider: BaseProvider | null, signal: AbortSignal) => Promise<T>,
   opts?: GenerationRunOptions
 ): Promise<GenerationResult<T>> {
-  const id = req.id ?? randomUUID();
+  const id = req.id ?? newGenerationId();
   return withSpan("generation", { "generation.id": id, "generation.provider": req.provider, "generation.kind": req.capability }, async () => {
   const startedAt = Date.now();
   const origin = generationOrigin(host.context, req, req.origin);
@@ -831,7 +839,7 @@ export async function runEncodedGeneration<T>(
   req: GenerationRequest,
   call: (provider: BaseProvider, signal: AbortSignal) => Promise<T>
 ): Promise<T> {
-  const id = req.id ?? randomUUID();
+  const id = req.id ?? newGenerationId();
   const startedAt = Date.now();
   const origin = generationOrigin(host.context, req, req.origin);
   const controller = new AbortController();
@@ -1035,7 +1043,7 @@ export async function* streamGeneration(
   context: GenerationContext,
   req: GenerationRequest
 ): AsyncGenerator<ProviderStreamItem | unknown> {
-  const id = req.id ?? randomUUID();
+  const id = req.id ?? newGenerationId();
   const startedAt = Date.now();
   const origin = generationOrigin(context, req, req.origin);
   emitPrediction(context, "running", req, id, null, undefined, startedAt, {

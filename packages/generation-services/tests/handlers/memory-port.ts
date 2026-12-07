@@ -164,6 +164,10 @@ export function createMemoryPort(): MemoryPort {
     createGenerationRecord: async ({ userId, row }) => {
       calls.push("createGenerationRecord");
       const id = row.id ?? randomUUID().replaceAll("-", "");
+      // The daemon store refuses any other id, as `rows.put` does.
+      if (!/^[0-9a-f]{32}$/.test(id)) {
+        throw new Error("row input.row.id must be 32 lowercase hexadecimal characters");
+      }
       if (rows.has(id)) return { ok: false, error: "conflict" };
       const created = generationRow(userId, { ...row, id });
       rows.set(id, created);

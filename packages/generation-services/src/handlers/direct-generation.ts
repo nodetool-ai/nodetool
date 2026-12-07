@@ -1353,7 +1353,7 @@ export class DirectGenerationService {
           ? req.audioFormat
           : null;
 
-      const audioGenerationId = randomUUID();
+      const audioGenerationId = randomUUID().replaceAll("-", "");
       const generated = await generate(
         req.mode === "music" ? "text_to_music" : "text_to_speech",
         req.mode === "music"

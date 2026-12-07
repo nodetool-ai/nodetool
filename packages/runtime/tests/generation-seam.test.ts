@@ -269,6 +269,35 @@ describe("runGeneration", () => {
     });
   });
 
+  it("gives a request with no id a resource id of 32 lowercase hexadecimal characters", async () => {
+    const ctx = new ProcessingContext({ jobId: "job-1" });
+    ctx.registerProvider(
+      "fake",
+      new VideoAudioProvider({ data: new Uint8Array([4, 5, 6]), mimeType: "audio/wav" })
+    );
+    const image = await ctx.runGeneration({
+      provider: "fake",
+      capability: "text_to_image",
+      model: "m",
+      params: { prompt: "a fox" }
+    });
+    await ctx.videoToAudio(VIDEO_AUDIO_REQUEST);
+    const stream = ctx.streamProviderPrediction({
+      provider: "fake",
+      capability: "generate_messages",
+      model: "m",
+      params: { messages: [] }
+    });
+    await expect(stream.next()).rejects.toThrow("not used");
+
+    const ids = [...new Set(predictions(ctx).map((message) => message.id))];
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBe(image.id);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{32}$/);
+    // The provider's own request id is not a resource id and stays as given.
+    expect(predictions(ctx)[3].receipt).toEqual({ provider_request_id: "audio-request" });
+  });
+
   it("never puts bytes on the wire", async () => {
     const ctx = new ProcessingContext({ jobId: "job-1" });
     ctx.registerProvider("fake", new ImageProvider(async () => PNG));

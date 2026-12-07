@@ -480,7 +480,7 @@ export async function runMusicGeneration(
     parent = { id: loaded.id, pcm };
   }
 
-  const generationId = randomUUID();
+  const generationId = randomUUID().replaceAll("-", "");
   const status: { value: MusicJobStatus } = { value: "queued" };
   const rowParams = {
     prompt: context.prompt,
