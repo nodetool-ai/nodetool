@@ -7,7 +7,7 @@
  * and the poll (section 4.4).
  */
 import { createLogger } from "@nodetool-ai/config";
-import { LOCAL_USER_ID } from "@nodetool-ai/daemon-client";
+import { DaemonError, LOCAL_USER_ID } from "@nodetool-ai/daemon-client";
 import {
   createFalRecoveryQueueProvider,
   createGenerationRecoveryWorker,
@@ -77,14 +77,30 @@ function logError(message: string, error: unknown): void {
   log.warn(`${message}: ${messageOf(error)}`);
 }
 
-/** A key of `userId` from the daemon's secrets, or null. Later log lines hide its value. */
+/**
+ * A key of `userId` from the daemon's secrets, or null. Later log lines hide
+ * its value. A stored value that does not decrypt with the master key counts
+ * as not set, as the server's resolveSecret treats it, so one bad secret does
+ * not fail every provider.
+ */
 export function storeSecret(
   store: ProcessingContextModelInterfaces,
   userId: string,
   redactor?: Redactor
 ): (key: string) => Promise<string | null> {
+  const reported = new Set<string>();
   return async (key) => {
-    const value = (await store.getSecret?.({ userId, key })) ?? null;
+    let value: string | null;
+    try {
+      value = (await store.getSecret?.({ userId, key })) ?? null;
+    } catch (error) {
+      if (!(error instanceof DaemonError && error.code === "corrupt")) throw error;
+      if (!reported.has(key)) {
+        reported.add(key);
+        log.warn("A stored secret does not decrypt and counts as not set", { key });
+      }
+      return null;
+    }
     redactor?.add(value);
     return value;
   };
