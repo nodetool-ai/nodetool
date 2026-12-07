@@ -10,8 +10,13 @@
 #include <QDebug>
 #include <QMetaObject>
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -22,6 +27,10 @@ namespace {
 // (packages/sidecar/src/routes/trpc.ts).
 constexpr std::string_view kSidecarUnsupported = "This needs a NodeTool server.";
 constexpr auto kCallTimeout = std::chrono::seconds(60);
+constexpr std::string_view kMcpPath = "/mcp";
+// A provider tool answers when the model has: as long as a text answer can take.
+constexpr auto kMcpTimeout = std::chrono::minutes(10);
+constexpr std::uint64_t kMcpMaxAnswerBytes = std::uint64_t{64} << 20U;
 
 bool retryable(const Error& error) {
     return error.code == Errc::Unauthorized || error.code == Errc::Offline;
@@ -58,8 +67,61 @@ struct Call {
     Completion<std::string> out;
 };
 
-// Thread-safe: the ServerSession is thread-safe and never replaced.
-class ServerResolver final : public EndpointResolver {
+// One MCP message and the completion its caller waits on. Value: moved
+// between threads with each step.
+struct McpCall {
+    McpRequest request;
+    Completion<McpAnswer> out;
+};
+
+// POST <baseUrl>/mcp with the message and its session headers.
+net::Request mcpHttpRequest(const std::string& baseUrl, const std::string& token, const McpRequest& message) {
+    net::Request request;
+    request.method = "POST";
+    request.url = net::resolveRedirectUrl(baseUrl, std::string(kMcpPath));
+    if (!token.empty()) request.headers.push_back({"Authorization", "Bearer " + token});
+    request.headers.push_back({"Content-Type", "application/json"});
+    request.headers.push_back({"Accept", "application/json, text/event-stream"});
+    if (!message.sessionId.empty()) request.headers.push_back({"Mcp-Session-Id", message.sessionId});
+    if (!message.protocolVersion.empty()) request.headers.push_back({"MCP-Protocol-Version", message.protocolVersion});
+    const auto* bytes = reinterpret_cast<const std::byte*>(message.body.data());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 request bytes
+    request.body = Bytes(std::vector<std::byte>(bytes, bytes + message.body.size()));
+    request.priority = Priority::Interactive;
+    request.maxRedirects = 0;
+    request.timeout = kMcpTimeout;
+    request.maxResponseBytes = kMcpMaxAnswerBytes;
+    return request;
+}
+
+// The value of the header `name`, compared without case, or empty.
+std::string headerValue(const std::vector<net::Header>& headers, std::string_view name) {
+    const auto same = [name](const net::Header& header) {
+        return std::ranges::equal(header.name, name, [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+        });
+    };
+    const auto found = std::ranges::find_if(headers, same);
+    return found == headers.end() ? std::string() : found->value;
+}
+
+// The HTTP answer, or Unauthorized for a refused token.
+Result<McpAnswer> mcpAnswer(Result<net::Response> response) {
+    if (!response) return response.error();
+    const auto& head = response.value().head;
+    if (head.status == 401) return Error{Errc::Unauthorized, "The endpoint refused the token.", std::string(kMcpPath)};
+    const auto view = response.value().body.view();
+    McpAnswer answer;
+    answer.status = head.status;
+    answer.contentType = headerValue(head.headers, "content-type");
+    answer.sessionId = headerValue(head.headers, "mcp-session-id");
+    answer.body.assign(reinterpret_cast<const char*>(view.data()), view.size());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 response bytes
+    return answer;
+}
+
+// Thread-safe: the ServerSession is thread-safe and never replaced, and
+// m_mcpMutex guards the MCP client. MCP answers run on that client's network
+// thread and hold it only weakly, so it is never destroyed there.
+class ServerResolver final : public EndpointResolver, public std::enable_shared_from_this<ServerResolver> {
 public:
     explicit ServerResolver(std::shared_ptr<session::ServerSession> session) : m_session(std::move(session)) {}
 
@@ -74,9 +136,72 @@ public:
         send(m_session, std::move(call), true);
         return op;
     }
+    Op<McpAnswer> mcp(McpRequest request) override {
+        McpCall call{std::move(request), {}};
+        auto op = call.out.operation();
+        // A pinned session proves the instance on each connection (callTrpc), which this path does not.
+        if (!m_session->expectedInstance().empty()) {
+            call.out.complete(Error{Errc::Unsupported, "The MCP tools do not reach a server with a pinned instance yet.", std::string(kMcpPath)});
+            return op;
+        }
+        sendMcp(std::move(call), true);
+        return op;
+    }
 
 private:
     Endpoint current() const { return {m_session->baseUrl(), m_session->token()}; }
+
+    // Shared with the authorization callbacks, which send on it. A
+    // buffered session request stops after 30 s, so a tool call has a client
+    // of its own with a longer timeout.
+    std::shared_ptr<net::Client> mcpClient() {
+        const std::scoped_lock lock(m_mcpMutex);
+        if (!m_mcpClient) {
+            net::ClientOptions options;
+            options.maxConcurrent = 4;
+            m_mcpClient = std::make_shared<net::Client>(std::move(options));
+        }
+        return m_mcpClient;
+    }
+
+    // Any thread. The authorization answers inline or on the session's auth
+    // thread, the request on the client's network thread. A retry goes back
+    // to the event loop first.
+    void sendMcp(McpCall call, bool retry) {
+        const std::stop_token stop = call.out.stopToken();
+        m_session->authorize(
+            [session = m_session, client = std::weak_ptr<net::Client>(mcpClient()), weak = weak_from_this(), call = std::move(call),
+             retry](Result<session::Authorization> auth) mutable {
+                if (!auth) {
+                    call.out.complete(auth.error());
+                    return;
+                }
+                const auto sender = client.lock();
+                if (!sender) {
+                    call.out.complete(hostClosed());
+                    return;
+                }
+                net::Request request = mcpHttpRequest(session->baseUrl(), auth.value().token, call.request);
+                request.egress = session->egressPolicy();
+                const std::stop_token stop = call.out.stopToken();
+                auto op = sender->send(std::move(request), stop);
+                (void)std::move(op).forward([weak, call = std::move(call), retry](Result<net::Response> response) mutable {
+                    Result<McpAnswer> answer = mcpAnswer(std::move(response));
+                    if (!answer && retry && answer.error().code == Errc::Unauthorized && !call.out.stopToken().stop_requested()) {
+                        later([weak, call = std::move(call)]() mutable {
+                            if (const auto self = weak.lock()) {
+                                self->sendMcp(std::move(call), false);
+                            } else {
+                                call.out.complete(hostClosed());
+                            }
+                        });
+                        return;
+                    }
+                    call.out.complete(std::move(answer));
+                });
+            },
+            stop);
+    }
 
     // Any thread: callTrpc is thread-safe and the retry runs where the first answer arrives.
     static void send(std::shared_ptr<session::ServerSession> session, Call call, bool retry) {
@@ -93,6 +218,8 @@ private:
 
     // Shared with the host and its other facades, which send on the same session.
     const std::shared_ptr<session::ServerSession> m_session;
+    std::mutex m_mcpMutex;
+    std::shared_ptr<net::Client> m_mcpClient;  // guarded by m_mcpMutex; created at the first MCP message
 };
 
 // UI thread only: requestSidecar and readySidecar are, and every step that
@@ -118,6 +245,13 @@ public:
         Call call{std::move(procedure), std::move(inputJson), mutation, {}};
         auto op = call.out.operation();
         attempt(std::move(call), true);
+        return op;
+    }
+
+    Op<McpAnswer> mcp(McpRequest request) override {
+        McpCall call{std::move(request), {}};
+        auto op = call.out.operation();
+        attemptMcp(std::move(call), true);
         return op;
     }
 
@@ -212,12 +346,51 @@ private:
         });
     }
 
+    // UI thread.
+    void attemptMcp(McpCall call, bool retry) {
+        resolveAfter({}, [weak = weak_from_this(), call = std::move(call), retry](Result<Endpoint> endpoint) mutable {
+            if (call.out.stopToken().stop_requested()) return;
+            const auto self = weak.lock();
+            if (!self) {
+                call.out.complete(hostClosed());
+                return;
+            }
+            if (!endpoint) {
+                call.out.complete(endpoint.error());
+                return;
+            }
+            self->sendMcp(endpoint.value(), std::move(call), retry);
+        });
+    }
+
+    // UI thread. Only a refused token is sent again: the sidecar refuses a
+    // stale token before any route, so the tool did not run.
+    void sendMcp(const Endpoint& endpoint, McpCall call, bool retry) {
+        const std::stop_token stop = call.out.stopToken();
+        auto op = client().send(mcpHttpRequest(endpoint.baseUrl, endpoint.token, call.request), stop);
+        (void)std::move(op).forward([weak = weak_from_this(), call = std::move(call), retry](Result<net::Response> response) mutable {
+            Result<McpAnswer> answer = mcpAnswer(std::move(response));
+            if (!answer && retry && answer.error().code == Errc::Unauthorized && !call.out.stopToken().stop_requested()) {
+                // A restarted sidecar has a new port and token: ask again from the event loop.
+                later([weak, call = std::move(call)]() mutable {
+                    if (const auto self = weak.lock()) {
+                        self->attemptMcp(std::move(call), false);
+                    } else {
+                        call.out.complete(hostClosed());
+                    }
+                });
+                return;
+            }
+            call.out.complete(std::move(answer));
+        });
+    }
+
     net::Client& client() {
         if (!m_client) {
             net::ClientOptions options;
             options.maxConcurrent = 4;
             options.useSystemProxy = false;
-            options.egress = net::EgressPolicy::loopbackOnly({"/trpc/"});
+            options.egress = net::EgressPolicy::loopbackOnly({"/trpc/", std::string(kMcpPath)});
             m_client = std::make_unique<net::Client>(std::move(options));
         }
         return *m_client;
@@ -239,6 +412,12 @@ public:
     }
     Op<std::string> trpc(std::string, std::string, bool) override {
         Completion<std::string> out;
+        auto op = out.operation();
+        out.complete(m_error);
+        return op;
+    }
+    Op<McpAnswer> mcp(McpRequest) override {
+        Completion<McpAnswer> out;
         auto op = out.operation();
         out.complete(m_error);
         return op;

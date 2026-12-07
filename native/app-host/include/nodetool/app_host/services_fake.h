@@ -4,6 +4,7 @@
 
 #include <nodetool/app_host/services.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -30,9 +31,12 @@ public:
     void setModels(ModelKind kind, const std::string& provider, std::vector<ModelInfo> models);
     // The answer of call(procedure): JSON text.
     void setCallResult(const std::string& procedure, std::string json);
+    // The answer of each mcp() message, computed on the calling thread.
+    // Unset: every message fails with Offline.
+    void setMcp(std::function<Result<McpAnswer>(const McpRequest&)> answer);
     // The next call of `procedure` fails with `error`.
     void failNext(const std::string& procedure, Error error);
-    // The procedures called so far, in order.
+    // The procedures called so far, in order. Each mcp() message logs "mcp".
     std::vector<std::string> calls() const;
 
     bool supports(std::string_view procedure) const override;
@@ -43,6 +47,7 @@ public:
     Op<std::vector<std::string>> rankedModelKeys() override;
     Op<std::vector<ModelInfo>> listModels(ModelQuery query) override;
     Op<std::string> call(std::string procedure, std::string inputJson, bool mutation) override;
+    Op<McpAnswer> mcp(McpRequest request) override;
 
 private:
     // The scripted failure of `procedure`, if any, after the call is logged.
@@ -58,6 +63,7 @@ private:
     std::map<std::pair<ModelKind, std::string>, std::vector<ModelInfo>> m_models;  // guarded by m_mutex
     std::map<std::string, std::string> m_callResults;                 // guarded by m_mutex
     std::map<std::string, Error> m_failures;                          // guarded by m_mutex
+    std::function<Result<McpAnswer>(const McpRequest&)> m_mcp;        // guarded by m_mutex
     std::vector<std::string> m_calls;                                 // guarded by m_mutex
 };
 

@@ -131,6 +131,22 @@ Op<std::string> FakeProviders::call(std::string procedure, std::string /*inputJs
     return answer<std::string>(found->second);
 }
 
+void FakeProviders::setMcp(std::function<Result<McpAnswer>(const McpRequest&)> answer) {
+    const std::scoped_lock lock(m_mutex);
+    m_mcp = std::move(answer);
+}
+
+Op<McpAnswer> FakeProviders::mcp(McpRequest request) {
+    if (auto error = take("mcp")) return answer<McpAnswer>(std::move(*error));
+    std::function<Result<McpAnswer>(const McpRequest&)> script;
+    {
+        const std::scoped_lock lock(m_mutex);
+        script = m_mcp;
+    }
+    if (!script) return answer<McpAnswer>(Error{Errc::Offline, "The fake has no MCP endpoint.", "/mcp"});
+    return answer<McpAnswer>(script(request));
+}
+
 std::shared_ptr<const Services> services(std::shared_ptr<FakeProviders> providers, std::string accountKey) {
     return std::make_shared<const Services>(std::move(providers), std::move(accountKey));
 }

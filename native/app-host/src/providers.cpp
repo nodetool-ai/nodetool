@@ -206,6 +206,7 @@ public:
         if (refuses(procedure)) return failed<std::string>(unsupported(procedure));
         return m_endpoints->trpc(std::move(procedure), std::move(inputJson), mutation);
     }
+    Op<McpAnswer> mcp(McpRequest request) override { return m_endpoints->mcp(std::move(request)); }
 
 private:
     static Error unsupported(std::string_view procedure) {

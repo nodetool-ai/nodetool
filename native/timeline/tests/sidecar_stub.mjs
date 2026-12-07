@@ -7,6 +7,10 @@
 // `{ "<name>": <data> }`, as `{"result":{"data":<data>}}` when the bearer token
 // matches. A name not in the file answers the sidecar's NOT_FOUND error.
 //
+// POST /mcp answers each JSON-RPC message with `{"result":{"echo":<method>}}`
+// and the header `Mcp-Session-Id: stub-session` when the bearer token
+// matches, else with the sidecar's 401.
+//
 // attach_generation answers with an empty result, as for a take the store
 // does not know.
 //
@@ -14,7 +18,8 @@
 // event. It never writes the token: only its length, its form, and whether
 // each upgrade carried it as the bearer. NT_SIDECAR_STUB_MODE=exit makes it
 // fail before it listens. NT_SIDECAR_STUB_REFUSE_FIRST=1 answers the first
-// /trpc call with the sidecar's 401, as for a token of an earlier start.
+// /trpc call and the first /mcp message with the sidecar's 401, as for a
+// token of an earlier start.
 // The procedure `stub.exit` answers, then stops listening and exits with code 1
 // after NT_SIDECAR_STUB_EXIT_DELAY_MS (default 1500), as the sidecar does when
 // its daemon link gives up: the port is closed while the process still runs.
@@ -38,6 +43,7 @@ const record = {
   upgrades: [],
   commands: [],
   trpc: [],
+  mcp: [],
 };
 const save = () => {
   if (process.env.NT_SIDECAR_STUB_RECORD) {
@@ -141,6 +147,29 @@ const server = createServer((request, response) => {
     return;
   }
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (url.pathname === "/mcp") {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      let message = {};
+      try {
+        message = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        // Not JSON: the answer echoes no method.
+      }
+      const bearer = request.headers.authorization === `Bearer ${token}`;
+      record.mcp.push({ method: request.method, bearer, rpc: message.method ?? "", session: request.headers["mcp-session-id"] ?? "" });
+      save();
+      if (!bearer || (process.env.NT_SIDECAR_STUB_REFUSE_FIRST === "1" && record.mcp.length === 1)) {
+        response.writeHead(401, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: "Unauthorized" }));
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json", "mcp-session-id": "stub-session" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, result: { echo: message.method ?? "" } }));
+    });
+    return;
+  }
   if (url.pathname.startsWith("/trpc/")) {
     const name = decodeURIComponent(url.pathname.slice("/trpc/".length));
     const bearer = request.headers.authorization === `Bearer ${token}`;

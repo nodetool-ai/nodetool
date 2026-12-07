@@ -29,6 +29,22 @@ struct Endpoint {
 
 enum class EndpointKind : std::uint8_t { Server, Sidecar, None };
 
+// One message to the MCP endpoint of the host: POST <base>/mcp, the
+// Streamable HTTP transport of MCP. Value.
+struct McpRequest {
+    std::string body;             // one JSON-RPC message
+    std::string sessionId;        // Mcp-Session-Id of a stateful endpoint, empty for none
+    std::string protocolVersion;  // MCP-Protocol-Version after initialize, empty before
+};
+
+// The HTTP answer to one McpRequest. Immutable value.
+struct McpAnswer {
+    int status = 0;
+    std::string contentType;  // "application/json" or "text/event-stream"; empty: not said
+    std::string sessionId;    // the Mcp-Session-Id header, empty for none
+    std::string body;
+};
+
 // Resolves the endpoint again for each call, so a restarted sidecar, with a
 // new port and token, is found without a host switch.
 //
@@ -52,6 +68,16 @@ public:
     // a network thread: deliver it with Op::then(receiver). A dropped Op or
     // Task cancels the request.
     virtual Op<std::string> trpc(std::string procedure, std::string inputJson, bool mutation) = 0;
+    // Sends one MCP message with the bearer token and completes with the
+    // HTTP answer, whatever its status, except 401: a refused token resolves
+    // the endpoint again and the message is sent once more, then the call
+    // fails with Unauthorized. No other failure sends it again, because a
+    // tools/call can have started a paid generation before the connection
+    // broke. Offline when nothing answers. A tools/call answers when its tool
+    // is done, so a call can run for minutes. The Op completes on a network
+    // thread: deliver it with Op::then(receiver). A dropped Op or Task
+    // cancels the request.
+    virtual Op<McpAnswer> mcp(McpRequest request) = 0;
 };
 
 // The server of `session`. Ready at once.

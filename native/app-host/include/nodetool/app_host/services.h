@@ -132,6 +132,11 @@ public:
     // ProviderBackends::Call of native/provider-settings. Unsupported when
     // supports(procedure) is false.
     virtual Op<std::string> call(std::string procedure, std::string inputJson, bool mutation) = 0;
+    // One message to the host's MCP endpoint (EndpointResolver::mcp), which
+    // serves the server's provider tools: find_model, list_providers,
+    // list_models, generate_text and transcribe_audio. The timeline's MCP
+    // server forwards those tools through it.
+    virtual Op<McpAnswer> mcp(McpRequest request) = 0;
 };
 
 // The one Providers client: parses each response once into the values above.

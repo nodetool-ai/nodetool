@@ -105,6 +105,22 @@ std::optional<nodetool::Result<std::string>> trpcAndWait(nodetool::app::Endpoint
     return future.get();
 }
 
+// Sends one MCP message through `resolver` and runs the event loop until it
+// answers. nullopt when no answer came in time.
+std::optional<nodetool::Result<nodetool::app::McpAnswer>> mcpAndWait(nodetool::app::EndpointResolver& resolver,
+                                                                     nodetool::app::McpRequest request) {
+    // Shared with the continuation, which runs on the thread that completes the call.
+    auto answer = std::make_shared<std::promise<nodetool::Result<nodetool::app::McpAnswer>>>();
+    auto future = answer->get_future();
+    (void)resolver.mcp(std::move(request)).forward([answer](nodetool::Result<nodetool::app::McpAnswer> result) {
+        answer->set_value(std::move(result));
+    });
+    const bool done = QTest::qWaitFor(
+        [&future] { return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }, kStartWaitMs);
+    if (!done) return std::nullopt;
+    return future.get();
+}
+
 QString textOf(const std::optional<nodetool::Result<std::string>>& answer) {
     if (!answer) return QStringLiteral("no answer");
     return QString::fromStdString(answer->has_value() ? answer->value() : "error: " + answer->error().message);
@@ -337,6 +353,40 @@ private slots:
         QVERIFY(after.has_value());
         if (!after) QFAIL("no sidecar endpoint after the replacement");
         QVERIFY(after->token != firstToken);
+    }
+
+    // The provider tools of a local project go to the sidecar's MCP
+    // endpoint. The first message starts the sidecar and carries its bearer
+    // token and the session headers. A refused token, as of an earlier
+    // start, is sent once more.
+    void mcpReachesTheSidecar() {
+        const QByteArray previousDaemon = qgetenv("NODETOOL_DAEMON_PATH");
+        const auto restore = qScopeGuard([previousDaemon] {
+            qputenv("NODETOOL_DAEMON_PATH", previousDaemon);
+            qunsetenv("NT_SIDECAR_STUB_REFUSE_FIRST");
+        });
+        qputenv("NODETOOL_DAEMON_PATH", "/opt/nodetool/nodetool-daemon");
+        qputenv("NT_SIDECAR_STUB_REFUSE_FIRST", "1");
+        QTemporaryDir data;
+        const QString dir = QFileInfo(data.path()).absoluteFilePath();
+        const auto resolver = nodetool::app::sidecarResolver(dir.toStdString());
+        QVERIFY(!resolver->ready().has_value());
+
+        const auto answered = mcpAndWait(*resolver, {R"({"jsonrpc":"2.0","id":7,"method":"tools/list"})", "s-1", "2025-06-18"});
+        QVERIFY2(answered.has_value(), "no answer");
+        if (!answered) QFAIL("no answer");
+        QVERIFY2(answered->has_value(), answered->has_value() ? "" : answered->error().message.c_str());
+        QCOMPARE(answered->value().status, 200);
+        QCOMPARE(answered->value().sessionId, std::string("stub-session"));
+        QCOMPARE(answered->value().body, std::string(R"({"jsonrpc":"2.0","id":7,"result":{"echo":"tools/list"}})"));
+        const QJsonArray seen = readRecord(m_record).value("mcp").toArray();
+        QCOMPARE(seen.size(), 2);
+        for (const auto& entry : seen) {
+            QCOMPARE(entry.toObject().value("method").toString(), QStringLiteral("POST"));
+            QVERIFY(entry.toObject().value("bearer").toBool());
+            QCOMPARE(entry.toObject().value("rpc").toString(), QStringLiteral("tools/list"));
+            QCOMPARE(entry.toObject().value("session").toString(), QStringLiteral("s-1"));
+        }
     }
 
     // The sidecar ends with the app that started it. SIGTERM and SIGINT are a
