@@ -168,7 +168,7 @@ const ATLASCLOUD_CALLBACK_SUITES =
   "npm run test --workspace=packages/websocket -- atlascloud-webhook";
 
 /**
- * The provider sidecar of the native apps (docs/plans/native-apps/sidecar.md):
+ * The provider sidecar of the native apps (packages/sidecar/README.md):
  * its unit suites with a fake daemon, the bundle, and the bundle check that
  * fails on a native addon or a package that owns data (rules R1 and R4). The
  * loopback suite needs a built nodetool-daemon and stays manual.
@@ -1499,7 +1499,7 @@ export const HARNESSES: HarnessEntry[] = [
     command: SIDECAR_CHECKS,
     kind: "static",
     capabilities: ["no-db"],
-    docs: "docs/plans/native-apps/sidecar.md § 4.1 Process",
+    docs: "packages/sidecar/README.md § Design rules",
     selfcheck: { command: SIDECAR_CHECKS, cost: "cheap" }
   },
   {

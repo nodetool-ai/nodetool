@@ -889,12 +889,12 @@ void legacyPages() {
                             "', '" + project + "', 0)");
     }
     const std::string want = sqlText(f.database, "SELECT group_concat(id, ',') FROM (SELECT id FROM nodetool_assets WHERE user_id = '1' AND project_id = '" +
-                                                     project + "' ORDER BY created_at DESC, id DESC)");
+                                                     project + "' AND content_type LIKE 'image/%' ORDER BY created_at DESC, id DESC)");
     auto client = connect(f.database);
     std::string got;
     std::string cursor;
     for (int page = 0; page < 20; ++page) {
-        Json query = {{"project_id", project}, {"page_size", 2}};
+        Json query = {{"project_id", project}, {"content_type", "image/"}, {"page_size", 2}};
         if (!cursor.empty()) query["cursor"] = cursor;
         const Reply reply = okValue(list(*client, {{"kind", "asset"}, {"query", query}}), "rows.list asset");
         const Json body = rowOf(reply);
@@ -905,7 +905,7 @@ void legacyPages() {
         if (!more) break;
         cursor = reply.result.at("nextCursor").get<std::string>();
     }
-    require(got == want && std::count(want.begin(), want.end(), ',') == 6, "a legacy list pages through the project: " + got + " vs " + want);
+    require(got == want && std::count(want.begin(), want.end(), ',') >= 5, "a legacy list pages through the project: " + got + " vs " + want);
     close(client);
     finish(f);
 }

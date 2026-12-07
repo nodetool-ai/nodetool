@@ -21,6 +21,14 @@ export default defineConfig({
         __dirname,
         "../runtime/src/trim-video-window.ts"
       ),
+      "@nodetool-ai/runtime/speech-audio": resolve(
+        __dirname,
+        "../runtime/src/speech-audio.ts"
+      ),
+      "@nodetool-ai/runtime/ffmpeg-codecs": resolve(
+        __dirname,
+        "../runtime/src/ffmpeg-codecs.ts"
+      ),
       "@nodetool-ai/runtime/context": resolve(
         __dirname,
         "../runtime/src/context.ts"

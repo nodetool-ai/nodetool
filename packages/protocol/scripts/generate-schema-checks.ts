@@ -170,10 +170,14 @@ export class UnsupportedSchemaError extends Error {
   }
 }
 
-function safeJsonString(value: string): string {
-  return JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (ch) =>
+function escapeCodeChars(text: string): string {
+  return text.replace(/[<>\u2028\u2029]/g, (ch) =>
     `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
   );
+}
+
+function safeJsonString(value: string): string {
+  return escapeCodeChars(JSON.stringify(value));
 }
 
 /** Source text for a JSON-like constant. A fresh object each time it runs. */
@@ -272,7 +276,7 @@ class ModuleEmitter {
     const result = (error as () => unknown)();
     if (typeof result === "string") return this.constant(`() => ${safeJsonString(result)}`, "E");
     if (result && typeof result === "object" && typeof (result as { message?: unknown }).message === "string") {
-      return this.constant(`() => (${lit(result, path)})`, "E");
+      return this.constant(`() => (${escapeCodeChars(lit(result, path))})`, "E");
     }
     throw new UnsupportedSchemaError(path, "error function without a constant message");
   }

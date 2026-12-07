@@ -30,6 +30,14 @@ export default defineConfig({
         "../runtime/src/media/testing.ts"
       ),
       "@nodetool-ai/runtime/media": resolve(__dirname, "../runtime/src/media/index.ts"),
+      "@nodetool-ai/runtime/speech-audio": resolve(
+        __dirname,
+        "../runtime/src/speech-audio.ts"
+      ),
+      "@nodetool-ai/runtime/ffmpeg-codecs": resolve(
+        __dirname,
+        "../runtime/src/ffmpeg-codecs.ts"
+      ),
       "@nodetool-ai/runtime": resolve(__dirname, "../runtime/src/index.ts")
     }
   },
