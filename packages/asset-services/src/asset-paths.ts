@@ -41,7 +41,10 @@ export function videoProxyFileNames(assetId: string): string[] {
 const EXTENSION_TO_INFERRED_TYPE: Record<string, string> = {
   mp3: "audio/mpeg",
   wav: "audio/wav",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
   ogg: "audio/ogg",
+  opus: "audio/opus",
   flac: "audio/x-flac",
   m4a: "audio/x-m4a",
   aac: "audio/aac",

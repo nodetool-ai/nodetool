@@ -136,9 +136,5 @@
   [
     "packages/agents/src/jtbd/registry.ts",
     "packages/agents/src/jtbd/run.ts"
-  ],
-  [
-    "packages/execution/src/cost-ledger.ts",
-    "packages/execution/src/generation-tracker.ts"
   ]
 ]

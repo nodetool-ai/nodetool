@@ -16,10 +16,13 @@
 #include <string_view>
 #include <vector>
 
-namespace gr {
-// nodetool/module_runtime.h (nodetool_graph_runner): a folder set the embedder
-// replaces at run time.
+namespace nodetool {
+// nodetool/core/folder_roots.h: a folder set the embedder replaces at run time.
 class FolderRoots;
+} // namespace nodetool
+namespace gr {
+// The alias of nodetool/module_runtime.h (nodetool_graph_runner).
+using FolderRoots = nodetool::FolderRoots;
 } // namespace gr
 
 namespace nodetool::datastore {
@@ -82,12 +85,6 @@ struct WriteLaneOptions {
     // the lane runs (D13). The lane's worker reads the set at every file
     // operation. Shared: the owner replaces it, the worker reads it.
     std::shared_ptr<gr::FolderRoots> dynamicFolders;
-    // Optional observer of a settled call (callSettled). It runs on the lane's
-    // worker when the guest has ended the call, before the work that follows
-    // the commit: `ok` is the guest's outcome, `input` the call's input JSON.
-    // A fault hook of the daemon uses it to stop the process at that point
-    // (daemon.md 9.3). It must not call the lane.
-    std::function<void(std::string_view procedure, std::string_view input, bool ok)> settledEndObserver;
 };
 
 // Serial local Write lane: one thread that owns the QuickJS write module and runs
@@ -200,8 +197,6 @@ struct DatastoreOptions {
     // Optional project folders beside `projectFolders` that the owner replaces
     // while the datastore runs (D13). Null: the folders are fixed, as before.
     std::shared_ptr<gr::FolderRoots> dynamicFolders;
-    // WriteLaneOptions::settledEndObserver of the write lane.
-    std::function<void(std::string_view procedure, std::string_view input, bool ok)> settledEndObserver;
 };
 
 // Shared local SQLite datastore foundation owned by an app and shared across domain

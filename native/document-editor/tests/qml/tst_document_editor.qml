@@ -208,6 +208,7 @@ TestCase {
         verify(outlineList !== null)
         compare(ctrl.outline.count, 2)
 
+        tryVerify(function() { return findChild(editor, "outlineRow_1") !== null })
         const secondHeadingRow = findChild(editor, "outlineRow_1")
         verify(secondHeadingRow !== null)
         secondHeadingRow.clicked()
@@ -252,6 +253,7 @@ TestCase {
         expandBtn.clicked()
         wait(20)
 
+        tryVerify(function() { return findChild(editor, "changeRevertButton_0") !== null })
         const revertBtn = findChild(editor, "changeRevertButton_0")
         verify(revertBtn !== null)
         revertBtn.clicked()
@@ -366,6 +368,7 @@ TestCase {
         verify(paraRow >= 0 && tableRow >= 0 && codeRow >= 0)
 
         // Text block: a structural change made from the toolbar, undone from inside the block.
+        tryVerify(function() { return findChild(editor, "documentTextArea_" + paraRow) !== null })
         const textArea = findChild(editor, "documentTextArea_" + paraRow)
         verify(textArea !== null)
         ctrl.setActiveBlock(paraRow)

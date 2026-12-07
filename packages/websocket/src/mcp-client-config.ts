@@ -51,9 +51,23 @@ const SERVER_NAME = "nodetool";
 const CLI_PACKAGE = "@nodetool-ai/cli-mcp";
 const CLI_COMMAND = "nodetool-mcp";
 
-const CODEX_BEGIN = "# BEGIN NODETOOL MCP";
-const CODEX_END = "# END NODETOOL MCP";
-const CODEX_BLOCK = /# BEGIN NODETOOL MCP[\s\S]*?# END NODETOOL MCP\n?/;
+/**
+ * The marked Codex block of one server. The default name keeps the original
+ * markers. Another name adds itself to both, so blocks never overlap.
+ */
+function codexMarkers(name: string): { begin: string; end: string; block: RegExp } {
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+    throw new Error(`Invalid MCP server name: ${name}`);
+  }
+  const suffix = name === SERVER_NAME ? "" : ` ${name}`;
+  const begin = `# BEGIN NODETOOL MCP${suffix}`;
+  const end = `# END NODETOOL MCP${suffix}`;
+  return {
+    begin,
+    end,
+    block: new RegExp(`^${begin}$[\\s\\S]*?^${end}$\\n?`, "m")
+  };
+}
 
 /**
  * Codex and OpenCode give a stdio server a short start window by default. The
@@ -255,7 +269,8 @@ function antigravityEntry(launch: McpLaunch): JsonObject {
     : { serverUrl: launch.url, timeoutSeconds: TOOL_TIMEOUT_SEC };
 }
 
-function codexBlock(launch: McpLaunch): string {
+function codexBlock(launch: McpLaunch, name: string): string {
+  const { begin, end } = codexMarkers(name);
   const location =
     launch.transport === "stdio"
       ? [
@@ -264,12 +279,12 @@ function codexBlock(launch: McpLaunch): string {
         ]
       : [`url = ${JSON.stringify(launch.url)}`];
   return [
-    CODEX_BEGIN,
-    `[mcp_servers.${SERVER_NAME}]`,
+    begin,
+    `[mcp_servers.${name}]`,
     ...location,
     `startup_timeout_sec = ${STARTUP_TIMEOUT_SEC}`,
     `tool_timeout_sec = ${TOOL_TIMEOUT_SEC}`,
-    CODEX_END
+    end
   ].join("\n");
 }
 
@@ -303,26 +318,27 @@ function parseCodexLaunch(block: string): McpLaunch | null {
 /** The NodeTool entry the client has now, or null. Throws on unreadable config. */
 export function readMcpClientEntry(
   client: McpClientId,
-  home: string
+  home: string,
+  name: string = SERVER_NAME
 ): McpLaunch | null {
   const path = mcpClientConfigPath(client, home);
   if (!existsSync(path)) return null;
   switch (client) {
     case "claude": {
       const servers = asObject(readJson(path)["mcpServers"]);
-      return launchFromEntry(asObject(servers[SERVER_NAME]));
+      return launchFromEntry(asObject(servers[name]));
     }
     case "codex": {
-      const block = CODEX_BLOCK.exec(readFileSync(path, "utf8"))?.[0];
+      const block = codexMarkers(name).block.exec(readFileSync(path, "utf8"))?.[0];
       return block ? parseCodexLaunch(block) : null;
     }
     case "opencode": {
       const servers = asObject(readJson(path)["mcp"]);
-      return launchFromEntry(asObject(servers[SERVER_NAME]));
+      return launchFromEntry(asObject(servers[name]));
     }
     case "antigravity": {
       const servers = asObject(readJson(path)["mcpServers"]);
-      return launchFromEntry(asObject(servers[SERVER_NAME]));
+      return launchFromEntry(asObject(servers[name]));
     }
   }
 }
@@ -331,26 +347,28 @@ export function readMcpClientEntry(
 export function writeMcpClientEntry(
   client: McpClientId,
   launch: McpLaunch,
-  home: string
+  home: string,
+  name: string = SERVER_NAME
 ): string {
   const path = mcpClientConfigPath(client, home);
   switch (client) {
     case "claude": {
       // Top-level `mcpServers` is Claude Code's user scope: every project.
       const config = readJson(path);
-      removeLegacyClaudeEntry(config, home);
+      if (name === SERVER_NAME) removeLegacyClaudeEntry(config, home);
       const servers = asObject(config["mcpServers"]);
-      servers[SERVER_NAME] = claudeEntry(launch);
+      servers[name] = claudeEntry(launch);
       config["mcpServers"] = servers;
       writeJson(path, config);
       return path;
     }
     case "codex": {
       mkdirSync(codexHome(home), { recursive: true });
-      const block = codexBlock(launch);
+      const block = codexBlock(launch, name);
+      const pattern = codexMarkers(name).block;
       const content = existsSync(path) ? readFileSync(path, "utf8") : "";
-      const next = CODEX_BLOCK.test(content)
-        ? content.replace(CODEX_BLOCK, block + "\n")
+      const next = pattern.test(content)
+        ? content.replace(pattern, block + "\n")
         : (content.trim() ? content.trimEnd() + "\n\n" : "") + block + "\n";
       writeFileSync(path, next);
       return path;
@@ -359,7 +377,7 @@ export function writeMcpClientEntry(
       mkdirSync(join(home, ".config", "opencode"), { recursive: true });
       const config = readJson(path);
       const servers = asObject(config["mcp"]);
-      servers[SERVER_NAME] = opencodeEntry(launch);
+      servers[name] = opencodeEntry(launch);
       config["mcp"] = servers;
       writeJson(path, config);
       return path;
@@ -368,7 +386,7 @@ export function writeMcpClientEntry(
       mkdirSync(antigravityConfigDir(home), { recursive: true });
       const config = readJson(path);
       const servers = asObject(config["mcpServers"]);
-      servers[SERVER_NAME] = antigravityEntry(launch);
+      servers[name] = antigravityEntry(launch);
       config["mcpServers"] = servers;
       writeJson(path, config);
       return path;
@@ -377,39 +395,44 @@ export function writeMcpClientEntry(
 }
 
 /** Remove the NodeTool entry. Returns false when there was none. */
-export function removeMcpClientEntry(client: McpClientId, home: string): boolean {
+export function removeMcpClientEntry(
+  client: McpClientId,
+  home: string,
+  name: string = SERVER_NAME
+): boolean {
   const path = mcpClientConfigPath(client, home);
   if (!existsSync(path)) return false;
   switch (client) {
     case "claude": {
       const config = readJson(path);
       const servers = asObject(config["mcpServers"]);
-      const hadEntry = SERVER_NAME in servers;
-      delete servers[SERVER_NAME];
-      const hadLegacy = removeLegacyClaudeEntry(config, home);
+      const hadEntry = name in servers;
+      delete servers[name];
+      const hadLegacy = name === SERVER_NAME && removeLegacyClaudeEntry(config, home);
       if (!hadEntry && !hadLegacy) return false;
       writeJson(path, config);
       return true;
     }
     case "codex": {
       const content = readFileSync(path, "utf8");
-      if (!CODEX_BLOCK.test(content)) return false;
-      writeFileSync(path, content.replace(CODEX_BLOCK, "").trimEnd() + "\n");
+      const pattern = codexMarkers(name).block;
+      if (!pattern.test(content)) return false;
+      writeFileSync(path, content.replace(pattern, "").trimEnd() + "\n");
       return true;
     }
     case "opencode": {
       const config = readJson(path);
       const servers = asObject(config["mcp"]);
-      if (!(SERVER_NAME in servers)) return false;
-      delete servers[SERVER_NAME];
+      if (!(name in servers)) return false;
+      delete servers[name];
       writeJson(path, config);
       return true;
     }
     case "antigravity": {
       const config = readJson(path);
       const servers = asObject(config["mcpServers"]);
-      if (!(SERVER_NAME in servers)) return false;
-      delete servers[SERVER_NAME];
+      if (!(name in servers)) return false;
+      delete servers[name];
       writeJson(path, config);
       return true;
     }

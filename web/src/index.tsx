@@ -53,6 +53,7 @@ import useAuth from "./stores/useAuth";
 import { isLocalhost } from "./lib/env";
 import { loadRuntimeConfig, isAuthRequired } from "./lib/runtimeConfig";
 import { initProductAnalytics } from "./lib/analytics";
+import { startFunnelAnalytics } from "./lib/funnelAnalytics";
 import { startSurfaceAnalytics } from "./lib/surfaceAnalytics";
 import { initSupabaseFromConfig } from "./lib/supabaseClient";
 import { initKeyListeners } from "./stores/KeyPressedStore";
@@ -956,6 +957,7 @@ const configReady = loadRuntimeConfig().then((config) => {
   // Opt-in analytics: sends nothing until Settings → Privacy grants consent.
   initProductAnalytics();
   startSurfaceAnalytics();
+  startFunnelAnalytics();
   return config;
 });
 configReady.catch((err) => console.error(err));

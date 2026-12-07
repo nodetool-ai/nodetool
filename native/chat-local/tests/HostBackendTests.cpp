@@ -1,7 +1,7 @@
 // The chat session against HostProviderChatBackend and loopback fake
 // Anthropic and OpenAI vendors. No live vendor calls. The OpenAI fake lists
-// gpt-5 model ids, which take the Responses API. Agent turns run CodeAct and
-// web_fetch in the provider guest; web_fetch waits for an approval.
+// gpt-5 model ids, which take the Responses API. Agent turns run web_fetch in
+// the provider sidecar, and web_fetch waits for an approval.
 #include "backend/HostProviderChatBackend.h"
 #include "fake_vendor_server.h"
 #include "model/MessageModel.h"
@@ -54,10 +54,6 @@ QVariantMap pendingApproval(QAbstractItemModel *model) {
   }
   return {};
 }
-bool loopbackHttp(const std::string &url) {
-  return url.starts_with("http://127.0.0.1:");
-}
-bool anyAddress(const sockaddr *) { return true; }
 } // namespace
 
 // GUI thread only.
@@ -116,9 +112,9 @@ class HostBackendTests : public QObject {
     QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
               "ModelPicker").clear();
     nodetool::ProviderOptions options;
-    options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
+    options.sidecarScript = NODETOOL_PROVIDER_SIDECAR_SCRIPT;
     options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
-    options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+    options.publicPolicy.anyUrlForTests = true;
     backend = std::make_unique<HostProviderChatBackend>(
         std::move(options), nodetool::secrets::local(keys, {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}),
         std::move(settings), std::move(store));
@@ -225,25 +221,6 @@ private slots:
     QVERIFY(!requests.empty());
     QCOMPARE(QString::fromStdString(requests.back().header("x-api-key")),
              QString("sk-test-chat"));
-  }
-  void codeActShowsResultRow() {
-    useOpenAI();
-    say("SCENARIO:agent-code");
-    waitIdle();
-    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
-    const auto row = toolRow(session->messages(), "execute_code");
-    QVERIFY(!row.isEmpty());
-    QCOMPARE(row["displayStatus"].toString(), QString("Done"));
-    QVERIFY2(row["resultText"].toString().contains("\"result\": 3"), qPrintable(row["resultText"].toString()));
-    // The prompt, the live tool row, the answer.
-    QCOMPARE(session->messages()->rowCount(), 3);
-    QCOMPARE(text(session->messages(), 2), QString("Done."));
-    const auto stored = backend->history(session->selectedThreadId());
-    QStringList roles;
-    for (const auto value : stored) {
-      roles.append(value.toObject()["role"].toString());
-    }
-    QCOMPARE(roles, QStringList({"user", "assistant", "tool", "assistant"}));
   }
   void approvalWaitsThenRuns() {
     useOpenAI();
@@ -472,16 +449,27 @@ private slots:
     QVERIFY(stored[2].toObject()["content"].toString().contains("HI"));
   }
   void toolRowsSurviveReload() {
+    openai->addAgentScenario("SCENARIO:host-echo", "host_echo", R"({"text":"hi"})");
+    session->setHostTools({QVariantMap{
+        {"name", "host_echo"},
+        {"description", "Echo the text."},
+        {"parameters", QVariantMap{{"type", "object"},
+                                   {"properties", QVariantMap{{"text", QVariantMap{{"type", "string"}}}}},
+                                   {"required", QStringList{"text"}}}}}});
+    connect(session.get(), &ChatSession::hostToolRequested, this,
+            [&](const QString &id, const QString &, const QVariantMap &args) {
+              session->completeHostTool(id, {{"echo", args["text"].toString().toUpper()}}, {});
+            });
     useOpenAI();
     const auto thread = session->selectedThreadId();
-    say("SCENARIO:agent-code");
+    say("SCENARIO:host-echo");
     waitIdle();
     session->createThread();
     QTRY_VERIFY(session->selectedThreadId() != thread);
     session->unloadThread(thread);
     session->selectThread(thread);
     QTRY_VERIFY(!session->historyLoading());
-    QCOMPARE(toolRow(session->messages(), "execute_code")["displayStatus"].toString(), QString("Done"));
+    QCOMPARE(toolRow(session->messages(), "host_echo")["displayStatus"].toString(), QString("Done"));
   }
   void settingsFileIsSeparate() {
     const QSettings picker(QSettings::IniFormat, QSettings::UserScope,
@@ -501,9 +489,9 @@ private slots:
     auto staleLocalSecrets = nodetool::secrets::local(staleKeys, {"OPENAI_API_KEY"});
 
     nodetool::ProviderOptions options;
-    options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
+    options.sidecarScript = NODETOOL_PROVIDER_SIDECAR_SCRIPT;
     options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
-    options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+    options.publicPolicy.anyUrlForTests = true;
     options.secrets = staleLocalSecrets->source();
     QVERIFY(options.secrets != nullptr);
 

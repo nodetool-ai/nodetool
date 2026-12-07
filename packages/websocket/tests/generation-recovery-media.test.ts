@@ -33,7 +33,10 @@ vi.mock("@nodetool-ai/runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@nodetool-ai/runtime")>()),
   fetchExternalMedia: (...args: unknown[]) => fetchExternalMedia(...args)
 }));
-vi.mock("@nodetool-ai/asset-services/thumbnail", () => ({
+vi.mock("@nodetool-ai/asset-services/thumbnail", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@nodetool-ai/asset-services/thumbnail")
+  >()),
   storeAssetWithThumbnail: (...args: unknown[]) =>
     storeAssetWithThumbnail(...args)
 }));
@@ -99,17 +102,16 @@ describe("durable recovery of fal media responses", () => {
     }).runOnce();
 
     expect(fetchExternalMedia).toHaveBeenCalledWith(url, expect.any(Object));
-    expect(storeAssetWithThumbnail).toHaveBeenCalledTimes(1);
     const generation = await Prediction.find(generationId);
     expect(generation?.status).toBe("completed");
     expect(generation?.output_status).toBe("ready");
     expect(generation?.asset_ids).toHaveLength(1);
     const asset = await Asset.find("u1", generation?.asset_ids?.[0] ?? "");
     expect(asset?.content_type).toBe("audio/mpeg");
-    // The name every reader looks the bytes up by.
-    expect(storeAssetWithThumbnail.mock.calls[0][2]).toBe(
-      `${asset?.id}.mp3`
-    );
+    // The download streams into the project folder through the store port,
+    // not into the legacy asset store.
+    expect(asset?.workspace_path).toMatch(/\.mp3$/u);
+    expect(storeAssetWithThumbnail).not.toHaveBeenCalled();
   });
 
   it("still saves the nested envelope beside its structured fields", async () => {
@@ -124,10 +126,10 @@ describe("durable recovery of fal media responses", () => {
       now: () => new Date("2026-01-01T00:01:00.000Z")
     }).runOnce();
 
-    expect(storeAssetWithThumbnail).toHaveBeenCalledTimes(1);
     const generation = await Prediction.find("gen-envelope");
     expect(generation?.status).toBe("completed");
     expect(generation?.asset_ids).toHaveLength(1);
+    expect(fetchExternalMedia).toHaveBeenCalledTimes(1);
   });
 
   it.each([

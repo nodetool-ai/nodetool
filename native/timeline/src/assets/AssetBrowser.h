@@ -8,6 +8,7 @@
 #include "model/TrackWindowModel.h"
 #include "assets/AssetMedia.h"
 #include "AssetListModel.h"
+#include <nodetool/app_host/assets.h>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
@@ -145,31 +146,18 @@ private:
         // The project the server files the timeline under, when the work asked.
         std::optional<QString> project = {};
     };
+    // What one worker call reads and writes through. Built on the worker
+    // thread from handles captured on the UI thread, and used only there.
     struct RequestContext {
         std::shared_ptr<nt::server::TimelineHost> host;
-        // Strong service handles captured on the UI thread before launching the worker.
         std::shared_ptr<nodetool::rows::Rows> rows;
         std::shared_ptr<nodetool::MediaStore> media;
         std::shared_ptr<nodetool::session::ServerSession> session;
+        // The host's asset writes: the server or the daemon. Null without a host.
+        std::shared_ptr<nodetool::app::Assets> assets;
         bool isLocal = false;
         QString localUserId;
-        std::optional<nt::server::SaveTarget> target;
         std::stop_token stop;
-        std::unique_ptr<nt::server::SessionRpcClient> client;
-        RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
-                       std::optional<nt::server::SaveTarget> targetValue,
-                       std::stop_token stopToken = {},
-                       std::unique_ptr<nt::server::SessionRpcClient> clientValue = nullptr);
-        RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
-                       std::shared_ptr<nodetool::rows::Rows> rowsValue,
-                       std::shared_ptr<nodetool::MediaStore> mediaValue,
-                       std::shared_ptr<nodetool::session::ServerSession> sessionValue,
-                       bool isLocalValue,
-                       QString localUserIdValue,
-                       std::optional<nt::server::SaveTarget> targetValue,
-                       std::stop_token stopToken = {},
-                       std::unique_ptr<nt::server::SessionRpcClient> clientValue = nullptr);
-        nt::server::SessionRpcClient* writeClient();
     };
     void request(std::function<Result(RequestContext&)> work,
                  std::function<void(const Result&)> done = {},

@@ -8,6 +8,7 @@
 
 #include "nodetool/daemon/wire/paths.h"
 
+#include <algorithm>
 #include <regex>
 #include <set>
 
@@ -187,6 +188,15 @@ void grantRows() {
     require(allowed(limited, "settings.update", {}, R"({"settings":{"app.x.color":"red"}})") &&
             !allowed(limited, "settings.update", {}, R"({"settings":{"app.x.color":"red","theme":"dark"}})") &&
             !allowed(limited, "settings.update", {}, "{}") && !allowed(limited, "settings.setToolRule"), "settings.write on every key");
+    // settings.get and settings.delete check every key of payload.keys.
+    require(allowed(limited, "settings.get", {}, R"({"keys":["theme","app.x.color"]})") &&
+            !allowed(limited, "settings.get", {}, R"({"keys":["theme","FONT_PATH"]})") &&
+            !allowed(limited, "settings.get", {}, R"({"keys":[]})") && !allowed(limited, "settings.get", {}, R"({"keys":[1]})") &&
+            !allowed(limited, "settings.get", {}, "{}"), "settings.get needs settings.read on every key");
+    require(allowed(limited, "settings.delete", {}, R"({"keys":["app.x.color"]})") &&
+            !allowed(limited, "settings.delete", {}, R"({"keys":["app.x.color","theme"]})") &&
+            !allowed(limited, "settings.delete", {}, R"({"keys":[]})") && !allowed(limited, "settings.delete", {}, "{}"),
+            "settings.delete needs settings.write on every key");
     // secrets.read
     require(allowed(limited, "secrets.get", {{"name", "FAL_API_KEY"}}) && !allowed(limited, "secrets.get", {{"name", "OPENAI_API_KEY"}}) &&
             allowed(limited, "secrets.list") && !allowed(grantsOf(Json::object()), "secrets.list"), "secrets.read");
@@ -304,6 +314,39 @@ Json appData() {
             {"secrets", {{"read", {"FAL_API_KEY"}}}}};
 }
 
+// Q25: a mini session saves and renames a JS script and an application with documents.write on the kind.
+void scriptAndApplicationKinds() {
+    const Grounds g = makeGrounds("grants-new-kinds");
+    auto keeper = connect(g.database);
+    Json data = appData();
+    data["documents"] = {{"read", Json::array()}, {"write", {"jsscript", "application"}}};
+    Raw granted = mini(g, writeManifest(g, "kinds", data), g.project(g.a));
+    Raw other = mini(g, writeManifest(g, "app", appData()), g.project(g.a));
+    for (const char* kind : {"jsscript", "application"}) {
+        const std::string name(kind);
+        const auto params = [&](const Json& side) {
+            Json out = saveParams(side.at(name).at("id").get<std::string>(), side.at(name).at("updatedAt").get<std::string>(), hex32());
+            out["kind"] = name;
+            return out;
+        };
+        const std::string body = Json{{"name", "Saved " + name}}.dump();
+        const auto refused = ask(other, "documents.save", params(g.a), body);
+        require(denied(refused), name + ": a save without documents.write on the kind is denied: " + why(refused));
+        const auto outside = ask(granted, "documents.save", params(g.b), body);
+        require(denied(outside), name + ": a save in another project is denied: " + why(outside));
+        const auto saved = ask(granted, "documents.save", params(g.a), body);
+        require(saved.ok() && saved.result.at("projectId") == g.project(g.a), name + ": a save with the grant: " + why(saved));
+        const auto renamed = ask(granted, "documents.rename", {{"kind", name}, {"id", g.a.at(name).at("id")}, {"name", "Renamed " + name}});
+        require(renamed.ok(), name + ": a rename with the grant: " + why(renamed));
+        const std::string table = name == "jsscript" ? "js_scripts" : "applications";
+        require(sqlText(g.database, "SELECT name FROM " + table + " WHERE id = '" + g.a.at(name).at("id").get<std::string>() + "'") == "Renamed " + name &&
+                sqlText(g.database, "SELECT name FROM " + table + " WHERE id = '" + g.b.at(name).at("id").get<std::string>() + "'") != "Saved " + name,
+                name + ": only the row in scope changed");
+    }
+    close(keeper);
+    stopDaemon(g.database);
+}
+
 Json eventOf(const std::string& kind, const std::string& id, const std::string& project) {
     wire::ChangeEvent event;
     event.kind = kind;
@@ -387,6 +430,24 @@ void kindsAndUserScope() {
 
     // User-scoped methods carry no project rule.
     Raw trusted = Raw::open(g.database);
+    // The folder of a project is a workspace row: a trusted host reads it, an app never.
+    std::string projectRow;
+    require(ask(trusted, "rows.get", {{"kind", "project"}, {"id", g.project(g.a)}}, {}, &projectRow).ok(), "a trusted session reads the project");
+    const std::string workspaceId = Json::parse(projectRow).value("workspace_id", std::string());
+    std::string workspaceRow;
+    const auto folder = ask(trusted, "rows.get", {{"kind", "workspace"}, {"id", workspaceId}}, {}, &workspaceRow);
+    require(folder.ok() && !workspaceId.empty() && Json::parse(workspaceRow).value("id", std::string()) == workspaceId,
+            "a trusted session reads the folder row: " + why(folder) + " " + workspaceRow);
+    require(denied(ask(app, "rows.get", {{"kind", "workspace"}, {"id", workspaceId}})), "an app reads no folder row");
+    // The Files group of a local host lists the owner's folders to find nested ones (native/host-files).
+    std::string folderRows;
+    const auto folders = ask(trusted, "rows.list", {{"kind", "workspace"}, {"query", Json::object()}}, {}, &folderRows);
+    const Json folderList = Json::parse(folderRows, nullptr, false);
+    const bool listsTheFolder = folderList.is_array() && std::any_of(folderList.begin(), folderList.end(), [&](const Json& row) {
+        return row.value("id", std::string()) == workspaceId;
+    });
+    require(folders.ok() && listsTheFolder, "a trusted session lists the folder rows: " + why(folders) + " " + folderRows);
+    require(denied(ask(app, "rows.list", {{"kind", "workspace"}, {"query", Json::object()}})), "an app lists no folder rows");
     require(ask(trusted, "settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/grants/fonts","MODEL_FOLDERS":"/grants/models"}})").ok(),
             "a trusted session writes two settings");
     std::string listed;
@@ -396,6 +457,11 @@ void kindsAndUserScope() {
     require(ask(app, "settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/grants/app"}})").ok(), "the app writes its setting");
     require(denied(ask(app, "settings.update", Json::object(), R"({"settings":{"MODEL_FOLDERS":"/x"}})")), "a setting key with no write grant");
     require(denied(ask(app, "settings.toolRules", Json::object(), "{}")), "settings.toolRules needs settings.read on tool_rules");
+    std::string got;
+    const auto get = ask(app, "settings.get", Json::object(), R"({"keys":["FONT_PATH"]})", &got);
+    require(get.ok() && got == R"({"settings":{"FONT_PATH":"/grants/app"}})", "the app reads its key: " + why(get) + " " + got);
+    require(denied(ask(app, "settings.get", Json::object(), R"({"keys":["FONT_PATH","MODEL_FOLDERS"]})")), "settings.get of a key with no read grant");
+    require(denied(ask(app, "settings.delete", Json::object(), R"({"keys":["MODEL_FOLDERS"]})")), "settings.delete of a key with no write grant");
     require(ask(app, "daemon.status").ok(), "the app reads daemon.status");
     // secrets.v1 ships in S3. The grant check precedes the backend, so the answer is never grant_denied for a granted name.
     const auto secret = ask(app, "secrets.get", {{"name", "FAL_API_KEY"}});
@@ -567,7 +633,7 @@ void rowWrites() {
     const std::string projectA = g.project(g.a);
     const std::string projectB = g.project(g.b);
     Json data = appData();
-    data["rows"]["write"] = {"thread", "message"};
+    data["rows"]["write"] = {"thread", "message", "project"};
     Raw app = mini(g, writeManifest(g, "app", data), projectA);
     const std::string threadA = g.a.at("threadId");
     const std::string threadB = g.b.at("threadId");
@@ -583,6 +649,11 @@ void rowWrites() {
             "a scope in the request is replaced");
     require(sqlText(g.database, "SELECT count(*) FROM nodetool_messages WHERE content LIKE '%denied b%'") == "0" &&
             sqlText(g.database, "SELECT count(*) FROM nodetool_threads WHERE title = 'denied'") == "0", "the denied writes wrote nothing");
+    // A project write checks the project it loads against the scope of the session.
+    require(denied(ask(app, "projects.update", {{"id", projectB}, {"patch", {{"name", "denied"}}}})), "a rename of another project");
+    require(denied(ask(app, "projects.remove", {{"id", projectB}})), "a remove of another project");
+    require(sqlText(g.database, "SELECT count(*) FROM projects WHERE id = '" + projectB + "' AND deleted_at IS NULL AND name <> 'denied'") == "1",
+            "the denied project writes wrote nothing");
     // No grant on the kind: grant_denied before the operation.
     require(denied(ask(app, "workflows.remove", {{"id", g.a.at("workflow").at("id")}})), "rows.write names no workflow");
 
@@ -596,6 +667,9 @@ void rowWrites() {
             "a rename of a thread in the session project");
     const auto events = eventsOf(app, std::move(seen));
     require(events.size() == 2, "the message and the thread event arrive, got " + std::to_string(events.size()));
+    const auto renamed = ask(app, "projects.update", {{"id", projectA}, {"patch", {{"name", "renamed a"}}}});
+    require(renamed.ok() && sqlText(g.database, "SELECT name FROM projects WHERE id = '" + projectA + "'") == "renamed a",
+            "a rename of the session project: " + why(renamed));
     const auto& message = need(events[0].event, "an event");
     require(message.kind == "message" && message.id == messageId && message.projectId == projectA,
             "the message event names the project of its thread");
@@ -752,7 +826,7 @@ void manifestSwapWhileKeyLoads() {
 
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"audit", audit}, {"grant-rows", grantRows}, {"manifest-errors", manifestErrors}, {"identity", identity},
-                                 {"kinds-and-user-scope", kindsAndUserScope}, {"project-scope", projectScope}, {"lifecycle-scope", lifecycleScope}, {"messages", messages}, {"row-writes", rowWrites},
+                                 {"kinds-and-user-scope", kindsAndUserScope}, {"script-and-application-kinds", scriptAndApplicationKinds}, {"project-scope", projectScope}, {"lifecycle-scope", lifecycleScope}, {"messages", messages}, {"row-writes", rowWrites},
                                  {"project-change", projectChange}, {"manifest-swap", manifestSwap},
                                  {"manifest-swap-while-key-loads", manifestSwapWhileKeyLoads}});
 } catch (...) {

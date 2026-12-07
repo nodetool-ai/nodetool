@@ -8,7 +8,7 @@
 namespace nodetool::daemon::server {
 
 // Every SQLite migration version this daemon was built for, in order (D10).
-inline constexpr std::array<std::string_view, 149> kMigrationVersions = {
+inline constexpr std::array<std::string_view, 151> kMigrationVersions = {
     "20250428_212009_001",
     "20250428_212009_002",
     "20250428_212009_003",
@@ -158,6 +158,8 @@ inline constexpr std::array<std::string_view, 149> kMigrationVersions = {
     "20261208_000001",
     "20261209_000001",
     "20261210_000001",
+    "20261211_000001",
+    "20261212_000001",
 };
 
 } // namespace nodetool::daemon::server

@@ -8,7 +8,7 @@ set_tests_properties(tst_chat_host_backend PROPERTIES TIMEOUT 60 ENVIRONMENT "QT
 add_test(NAME nodetool-chat-test-self-test COMMAND nodetool-chat-test --self-test --tick 1)
 set_tests_properties(nodetool-chat-test-self-test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
-# Local mode with no Node process: one chat turn through the provider guest
+# Local mode with no server: one chat turn through the provider sidecar
 # calls a host tool, and a second process reads the thread back, once with the
 # datastore of the process and once with nodetool-daemon as the owner.
 qt_add_executable(tst_localchat LocalChatTests.cpp ../src/test_app/TestAppSettings.h)

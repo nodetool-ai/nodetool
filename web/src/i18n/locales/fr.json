@@ -7961,7 +7961,8 @@
       "website": "Site Web",
       "privacyPolicy": "Politique de confidentialité",
       "termsOfUse": "Conditions d'utilisation",
-      "copyValue": "Copier {{label}}"
+      "copyValue": "Copier {{label}}",
+      "discord": "Communauté Discord"
     },
     "agentAccess": {
       "noExpiry": "Pas d'expiration",
@@ -9291,7 +9292,8 @@
         "video": "Nouvelle vidéo",
         "audio": "Lire à voix haute",
         "music": "Générer de la musique"
-      }
+      },
+      "joinDiscord": "Rejoindre le Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "Échec de la récupération de la connexion Google",
@@ -10163,7 +10165,8 @@
         "sendAction": "envoyer",
         "saveAction": "enregistrer",
         "saveFailed": "Impossible de {{action}} le rapport : {{error}}",
-        "skippedAttachments_many": "Fichiers {{count}} ignorés par rapport à {{size}}"
+        "skippedAttachments_many": "Fichiers {{count}} ignorés par rapport à {{size}}",
+        "discordHelp": "Envie d'en discuter ? Posez votre question sur le Discord de NodeTool."
       }
     }
   },
@@ -15540,7 +15543,8 @@
       "voice": "Voix",
       "selectModel": "Sélectionnez le modèle TTS",
       "selectModelDescription": "Sélectionnez le modèle de synthèse vocale",
-      "selectVoice": "Sélectionnez la voix"
+      "selectVoice": "Sélectionnez la voix",
+      "voiceIdHint": "Choisissez une voix ou saisissez un ID de voix"
     },
     "llama": {
       "loadErrorTitle": "Impossible de charger les modèles Ollama",

@@ -16,6 +16,7 @@
 #include <QSettings>
 #include <QThread>
 #include <QUuid>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -992,6 +993,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
         {"resolving", m_generator->property("resolving").toBool()},
         {"ready", m_generator->property("ready").toBool()},
         {"error", m_generator->property("error").toString()},
+        {"requestId", m_generator->property("requestId").toString()},
         {"candidates", QJsonArray::fromVariantList(
                            m_generator->property("candidates").toList())}};
   };
@@ -1147,12 +1149,65 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
   if (name == "ui_timeline_generate_clip") {
     const auto kind = args.value("kind").toString();
     if (kind != "text-to-image" && kind != "text-to-video" &&
-        kind != "text-to-audio") {
+        kind != "text-to-audio" && kind != "text-to-music" &&
+        kind != "image-to-image" && kind != "image-to-video") {
       return failure("Unsupported generation kind.");
     }
     const bool generate = args.value("autoGenerate").toBool(true);
     if (!args.value("prompt").isString()) {
       return failure("prompt must be a string.");
+    }
+    // The source image of an image-to-* clip: an image clip that shows a
+    // resolved asset, or an image asset that becomes its own source clip.
+    const bool fromImage = kind == "image-to-image" || kind == "image-to-video";
+    QString sourceClipId;
+    const auto sourceAssetId = args.value("sourceAssetId").toString().trimmed();
+    if (fromImage) {
+      if (args.contains("sourceClipId") == !sourceAssetId.isEmpty()) {
+        return failure("Provide sourceClipId or sourceAssetId for an "
+                       "image-to-image or image-to-video clip.");
+      }
+      if (args.contains("sourceClipId")) {
+        QStringList ids;
+        for (const auto &box : doc.clips) {
+          ids.append(box.get().idOr());
+        }
+        const auto resolved =
+            nt::aiassist::resolveId(args.value("sourceClipId").toString(), ids);
+        if (!resolved) {
+          return failure("Source clip is missing or ambiguous.");
+        }
+        for (const auto &box : doc.clips) {
+          const auto &clip = box.get();
+          if (clip.idOr() != *resolved) {
+            continue;
+          }
+          if (clip.mediaTypeOr() != u"image") {
+            return failure("The source clip is not an image.");
+          }
+          if (clip.currentAssetIdOr().isEmpty()) {
+            return failure("The source image clip shows no asset yet.");
+          }
+        }
+        sourceClipId = *resolved;
+      }
+    } else if (args.contains("sourceClipId") || args.contains("sourceAssetId")) {
+      return failure("Only image-to-image and image-to-video clips take a source image.");
+    }
+    for (const auto *field : {"referenceImageIds", "referenceEntityIds"}) {
+      if (!args.contains(field)) {
+        continue;
+      }
+      if (kind != "text-to-video") {
+        return failure("Only text-to-video clips take reference images and entities.");
+      }
+      const auto items = args.value(field).toArray();
+      if (!args.value(field).isArray() ||
+          std::any_of(items.begin(), items.end(), [](const QJsonValue &item) {
+            return item.toString().trimmed().isEmpty();
+          })) {
+        return failure(QString(field) + " must be a list of ids.");
+      }
     }
     if (generate) {
       if (args.value("provider").toString().trimmed().isEmpty() ||
@@ -1160,10 +1215,6 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
           args.value("prompt").toString().trimmed().isEmpty()) {
         return failure(
             "Provide a provider, model and nonempty prompt to generate media.");
-      }
-      if (kind == "text-to-audio" &&
-          args.value("voice").toString().trimmed().isEmpty()) {
-        return failure("Provide voice for text-to-audio.");
       }
       const auto problem = requireGenerator();
       if (!problem.isEmpty()) {
@@ -1193,6 +1244,13 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
     }
     const auto clipId = nt::edit::newId();
     payload.insert("id", clipId);
+    if (!sourceClipId.isEmpty()) {
+      payload.insert("sourceClipId", sourceClipId);
+    }
+    if (!sourceAssetId.isEmpty()) {
+      payload.insert("sourceAssetId", sourceAssetId);
+      payload.insert("sourceId", nt::edit::newId());
+    }
     if (!m_timeline->applyEdit("assistant.generateClip", payload)) {
       return failure("A generated draft could not be placed on that track.");
     }
@@ -1208,6 +1266,36 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
     auto result = started();
     result.insert("clipId", clipId);
     return result;
+  }
+  if (name == "ui_timeline_cancel_generation") {
+    // Cancels the controller's running job when it is the request named.
+    // `current: false` names a request that the controller does not run.
+    const auto requestId = args.value("request_id").toString().trimmed();
+    if (requestId.isEmpty()) {
+      return failure("Provide request_id.");
+    }
+    const auto state = generationState();
+    if (state.isEmpty()) {
+      return failure("The timeline generation controller is unavailable.");
+    }
+    if (state.value("requestId").toString() != requestId ||
+        !state.value("busy").toBool()) {
+      return {{"ok", true}, {"cancelled", false}, {"current", false},
+              {"generation", state}};
+    }
+    if (state.value("state").toString() != "cancelling" &&
+        !QMetaObject::invokeMethod(m_generator, "cancel",
+                                   Qt::DirectConnection)) {
+      return failure("The generation controller cannot cancel.");
+    }
+    const auto after = generationState();
+    if (after.value("state").toString() != "cancelling" &&
+        after.value("busy").toBool()) {
+      return failure(after.value("error").toString(
+          "The generation controller did not cancel the request."));
+    }
+    return {{"ok", true}, {"cancelled", true}, {"current", true},
+            {"generation", after}};
   }
   if (name == "ui_timeline_get_state") {
     QJsonArray tracks;

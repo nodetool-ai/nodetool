@@ -24,7 +24,7 @@ struct ChatStore {
   explicit operator bool() const { return rows && write; }
 };
 
-// A backend that runs agent turns through the Host provider guest
+// A backend that runs agent turns through the provider sidecar
 // (nodetool::ProviderHost::runTurn) with no server. It answers the
 // model picker from listProviders and listModels. Threads and messages are
 // rows of the ChatStore, written as a server's chat turn writes them: the user
@@ -57,7 +57,7 @@ public:
                           ChatStore store = {},
                           QObject *parent = nullptr);
   ~HostProviderChatBackend() override;
-  // Empty when the provider guest opened.
+  // Empty when the provider host opened.
   QString openError() const { return m_openError; }
   // The thread a backend with no store starts with. Empty with a store.
   QString initialThreadId() const { return m_initialThread; }

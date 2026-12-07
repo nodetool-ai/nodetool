@@ -1,24 +1,21 @@
 #pragma once
 
-// The Files dock's tree for the timeline: a NodeTool.Files ProjectFiles that
-// follows the open timeline's project folder (ProjectFolderState) and the
-// autosave socket's `workspacefile` pushes. It talks to the server the
-// timeline was opened from, with that server's token. It gives the
-// ProjectFiles a Backend over its own QNetworkAccessManager, so credentials
-// stay in this object's functions.
+// The Files dock's tree for the timeline: a FilesGroupModel that follows the
+// open timeline's project folder (ProjectFolderState) and the autosave
+// socket's `workspacefile` pushes. Every request goes to the Files group
+// that ProjectFolderState holds for the open timeline: the server's, or the
+// daemon and the local disk for a Local host.
 //
-// UI thread only. It owns m_files and m_network by value, with the replies
-// of m_network as its children; m_network is destroyed first. It owns m_files and at most one LookupWorker
-// QThread at a time while resolving a clicked .timeline.json file via
-// projects.documentByFile. The destructor interrupts and waits on any running
-// lookup worker. The folder, autosave controller, and session belong to the
-// editor/app, so they are held as QPointer and their connections end in the
-// destructor.
+// UI thread only. It owns m_files by value and the Task of at most one
+// projects.documentByFile lookup, for a clicked .timeline.json file. The
+// destructor drops the Task, which cancels the lookup. The folder, autosave
+// controller, and session belong to the editor/app, so they are held as
+// QPointer and their connections end in the destructor.
 
+#include "FilesGroupModel.h"
 #include "ProjectFiles.h"
 
 #include <QJsonObject>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
 #include <QThread>
@@ -35,6 +32,12 @@ class TimelineSession;
 }
 namespace nodetool {
 class MediaStore;
+namespace rows {
+class Rows;
+}
+namespace app {
+class Assets;
+}
 }
 class AssetBrowser;
 class TimelineModel;
@@ -63,7 +66,7 @@ public:
     void setAutosave(QObject* autosave);
     QObject* session() const;
     void setSession(QObject* session);
-    bool opening() const { return !m_lookup.isNull() || m_awaitingSwitch; }
+    bool opening() const { return m_lookingUp || m_awaitingSwitch; }
     QString openError() const { return m_openError; }
     Q_INVOKABLE void clearOpenError();
     // Retries folder resolution when the project folder could not be loaded,
@@ -77,48 +80,22 @@ signals:
     void openStateChanged();
 
 private:
-    class LookupWorker : public QThread {
-    public:
-        LookupWorker(QUrl server, QString token, QString expectedInstance, QString projectId, QString path,
-                     QObject* parent)
-            : QThread(parent),
-              m_server(std::move(server)),
-              m_token(std::move(token)),
-              m_expectedInstance(std::move(expectedInstance)),
-              m_projectId(std::move(projectId)),
-              m_path(std::move(path)) {}
-        QString timelineId;
-        QString timelineName;
-        QString error;
-
-    protected:
-        void run() override;
-
-    private:
-        QUrl m_server;
-        QString m_token;
-        QString m_expectedInstance;
-        QString m_projectId;
-        QString m_path;
-    };
-
     void syncFolder();
     void openFile(const QString& relativePath);
     void setOpenError(const QString& error);
     void stopLookup();
-    void configureFiles(const QUrl& origin, const QString& token);
-    nodetool::files::ProjectFiles m_files;
-    // Declared after m_files, so its replies end before the tree does.
-    QNetworkAccessManager m_network;
+    FilesGroupModel m_files;
     QPointer<ProjectFolderState> m_folder;
     QPointer<QObject> m_autosave;
     QPointer<nt::server::TimelineSession> m_session;
-    QPointer<LookupWorker> m_lookup;
+    // Delivers the lookup on this object's thread. Shared with the call.
+    std::shared_ptr<nodetool::qt::Receiver> m_receiver;
+    // The running lookup. Declared after the receiver, so it is dropped first.
+    nodetool::Task m_lookup;
+    bool m_lookingUp = false;
     quint64 m_lookupGeneration = 0;
     bool m_awaitingSwitch = false;
     QString m_openError;
-    QUrl m_configuredOrigin;
-    QString m_configuredToken;
     QMetaObject::Connection m_folderConnection, m_autosaveConnection, m_sessionSwitched, m_sessionFailed;
 };
 
@@ -233,10 +210,15 @@ private:
     };
     class Worker : public QThread {
     public:
-        // `media` probes a remote file; null leaves the duration to AssetBrowser::drop.
-        // Shared with the timeline host, which owns the store's lifetime.
-        Worker(Job job, std::shared_ptr<nodetool::MediaStore> media, QObject* parent)
-            : QThread(parent), m_job(std::move(job)), m_media(std::move(media)) {}
+        // Services shared with the timeline host (local daemon or remote server).
+        // When null (test server URL override), falls back to the job's server URL.
+        Worker(Job job, std::shared_ptr<nodetool::MediaStore> media, std::shared_ptr<nodetool::rows::Rows> rows,
+               std::shared_ptr<nodetool::app::Assets> assets, QObject* parent)
+            : QThread(parent),
+              m_job(std::move(job)),
+              m_media(std::move(media)),
+              m_rows(std::move(rows)),
+              m_assets(std::move(assets)) {}
         QJsonObject asset;
         QString error;
 
@@ -246,6 +228,8 @@ private:
     private:
         Job m_job;
         std::shared_ptr<nodetool::MediaStore> m_media;
+        std::shared_ptr<nodetool::rows::Rows> m_rows;
+        std::shared_ptr<nodetool::app::Assets> m_assets;
     };
 
     void setError(const QString& error);

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 800" width="1440" height="800" role="img" aria-labelledby="t d">
+  <title id="t">Graph Runner &amp; Sandboxed Execution</title>
+  <desc id="d">Left-to-right flow of native/graph-runner from TypeScript bundles through the C++20 actor kernel and QuickJS-ng sandbox into capability-gated native bridges and WebGPU preview.</desc>
+  <defs>
+            <linearGradient id="canvas-bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0b0d11"/>
+              <stop offset="100%" stop-color="#08090c"/>
+            </linearGradient>
+            <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+              <circle cx="14" cy="14" r="0.9" fill="#232732" fill-opacity="0.45"/>
+            </pattern>
+            
+                <marker id="arr-neutral" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#8a92a0"/>
+                </marker>
+                
+                <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#5b8ee6"/>
+                </marker>
+                
+                <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#22d3ee"/>
+                </marker>
+                
+                <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#34d399"/>
+                </marker>
+                
+                <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#d07bf2"/>
+                </marker>
+                
+                <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f59e0b"/>
+                </marker>
+                
+                <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5"
+                        markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f87171"/>
+                </marker>
+                </defs>
+<rect width="1440" height="800" rx="18" fill="url(#canvas-bg)"/><rect width="1440" height="800" rx="18" fill="url(#dots)"/><rect x="0.75" y="0.75" width="1438.5" height="798.5" rx="17.5" fill="none" stroke="#1f232c" stroke-width="1.5"/>
+<g><rect x="56" y="174" width="286" height="566" rx="14" fill="#1d160c" fill-opacity="0.7" stroke="#5c4218" stroke-width="1.25" stroke-dasharray="7 5"/><rect x="56" y="192" width="4" height="22" rx="2" fill="#f59e0b"/><text x="76" y="208" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#fcd36a">AOT BUNDLES</text><text x="76" y="228" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Compiled from packages/*</text></g>
+<g><rect x="392" y="174" width="492" height="566" rx="14" fill="#111926" fill-opacity="0.7" stroke="#284166" stroke-width="1.25"/><rect x="392" y="192" width="4" height="22" rx="2" fill="#5b8ee6"/><text x="412" y="208" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#9bc0ff">NATIVE GRAPH RUNNER</text><text x="412" y="228" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">C++20 host + embedded QuickJS-ng</text></g>
+<g><rect x="954" y="174" width="430" height="566" rx="14" fill="#0e1d17" fill-opacity="0.7" stroke="#1e523d" stroke-width="1.25"/><rect x="954" y="192" width="4" height="22" rx="2" fill="#34d399"/><text x="974" y="208" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.1" fill="#7ee8bf">__host.* NATIVE BRIDGES</text><text x="974" y="228" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#858d9c">Reachable only when explicitly granted</text></g>
+<path d="M 199 362 L 199 400" fill="none" stroke="#f59e0b" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-amber)"/>
+<path d="M 638 360 L 638 388" fill="none" stroke="#5b8ee6" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-blue)"/>
+<path d="M 638 488 L 638 520" fill="none" stroke="#22d3ee" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-teal)"/>
+<path d="M 322 463 L 364 463 L 364 600 L 412 600" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arr-amber)"/>
+<path d="M 322 630 L 412 630" fill="none" stroke="#f87171" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arr-red)"/>
+<path d="M 860 612 L 950 612" fill="none" stroke="#34d399" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-start="url(#arr-green)" marker-end="url(#arr-green)"/>
+<g><rect x="76" y="254" width="246" height="108" rx="10" fill="#1d160c" stroke="#5c4218" stroke-width="1.4"/><text x="199.0" y="294.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">TypeScript Nodes</text><text x="199.0" y="315.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Same classes as server</text><text x="199.0" y="334.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#fcd36a">packages/*/dist</text></g>
+<g><rect x="76" y="404" width="246" height="118" rx="10" fill="#1d160c" stroke="#5c4218" stroke-width="1.4"/><rect x="90" y="404" width="218" height="3" rx="1.5" fill="#f59e0b"/><text x="199.0" y="449.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">guest.bin</text><text x="199.0" y="470.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Verified QuickJS bytecode</text><text x="199.0" y="489.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#fcd36a">FNV-1a hash + assets</text></g>
+<g><rect x="76" y="566" width="246" height="128" rx="10" fill="#1f1214" stroke="#5c262a" stroke-width="1.4"/><text x="199.0" y="616.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">HostOptions Grants</text><text x="199.0" y="637.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Explicit allowlist only</text><text x="199.0" y="656.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#fca5a5">files · net · media · secrets</text></g>
+<g><rect x="416" y="250" width="444" height="110" rx="10" fill="#111926" stroke="#284166" stroke-width="1.4"/><rect x="430" y="250" width="416" height="3" rx="1.5" fill="#5b8ee6"/><text x="638.0" y="291.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">C++20 Execution Kernel (gr_kernel)</text><text x="638.0" y="312.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">DAG scheduler · actor mailboxes · durable state</text><text x="638.0" y="331.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#9bc0ff">Emits ProcessingMessage stream</text></g>
+<g><rect x="416" y="392" width="444" height="96" rx="10" fill="#0e1c1f" stroke="#1d4e59" stroke-width="1.4"/><text x="638.0" y="436.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Host Lanes &amp; nodetool_jobs</text><text x="638.0" y="457.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Admission budgets · serial resource queues · fast cancel</text></g>
+<g><rect x="416" y="524" width="444" height="178" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><rect x="430" y="524" width="416" height="3" rx="1.5" fill="#d07bf2"/><text x="638.0" y="599.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">QuickJS-ng Guest VM</text><text x="638.0" y="620.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">Isolated heap-capped JSRuntime</text><text x="638.0" y="639.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e4aef9">Runs Node.process() &amp; service modules</text></g>
+<g><rect x="976" y="248" width="386" height="70" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><text x="1169.0" y="279.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">SQLite &amp; Vectors</text><text x="1169.0" y="300.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">gr_sqlite + sqlite-vec</text></g>
+<g><rect x="976" y="334" width="386" height="70" rx="10" fill="#0e1d17" stroke="#1e523d" stroke-width="1.4"/><text x="1169.0" y="365.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">HTTP Client</text><text x="1169.0" y="386.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">nodetool_net + SSRF guard</text></g>
+<g><rect x="976" y="420" width="386" height="70" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><text x="1169.0" y="451.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">Media, Image &amp; Canvas</text><text x="1169.0" y="472.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">FFmpeg · libvips · Cairo · OCR</text></g>
+<g><rect x="976" y="506" width="386" height="70" rx="10" fill="#0e1c1f" stroke="#1d4e59" stroke-width="1.4"/><text x="1169.0" y="537.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">DSP Kernels &amp; WASM</text><text x="1169.0" y="558.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">nodetool_kernels · Wasmtime</text></g>
+<g><rect x="976" y="600" width="386" height="114" rx="10" fill="#1a1221" stroke="#4c2b5e" stroke-width="1.4"/><rect x="990" y="600" width="358" height="3" rx="1.5" fill="#d07bf2"/><text x="1169.0" y="643.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#f4f6fa">WebGPU → Qt Quick Preview</text><text x="1169.0" y="664.0" text-anchor="middle" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#9aa3b2">wgpu-native (Metal / Vulkan) → gpu-preview</text><text x="1169.0" y="683.0" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#e4aef9">Zero-copy RAII GpuTexture handoff</text></g>
+
+            <g>
+              <text x="56" y="54" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600"
+                    letter-spacing="1.6" fill="#5b8ee6">03 / 05 · WORKFLOW EXECUTION</text>
+              <text x="56" y="88" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="30" font-weight="700"
+                    fill="#f7f8f8">Graph Runner &amp; Sandboxed Execution</text>
+              <text x="56" y="114" font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400"
+                    fill="#8f97a6">C++20 actor kernel runs bundled TypeScript nodes in QuickJS-ng with zero ambient authority</text>
+              <line x1="56" y1="136" x2="1384" y2="136" stroke="#1c2029" stroke-width="1"/>
+            </g>
+            
+<text x="638" y="684" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#fca5a5">No direct OS, disk, network, or secret access</text>
+<g><rect x="862.6" y="565.0" width="84.8" height="26" rx="13" fill="#0b0d12" stroke="#1e523d" stroke-width="1.2"/><text x="905.0" y="582.2" text-anchor="middle" font-family="'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" fill="#7ee8bf">__host.*</text></g>
+</svg>

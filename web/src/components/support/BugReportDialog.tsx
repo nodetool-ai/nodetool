@@ -17,6 +17,7 @@ import {
   Checkbox,
   Dialog,
   EditorButton,
+  ExternalLink,
   FlexColumn,
   FlexRow,
   SectionHeader,
@@ -38,6 +39,7 @@ import { getConsoleEntries, formatConsoleEntries } from "../../utils/consoleCapt
 import { getSystemInfo } from "../../utils/systemInfo";
 import { trpcClient } from "../../trpc/client";
 import { isElectron, isProduction } from "../../lib/env";
+import { DISCORD_INVITE_URL } from "../../config/constants";
 import {
   buildBundleSections,
   buildBundleReadme,
@@ -405,9 +407,14 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
         maxWidth="sm"
         fullWidth
       >
-        <AlertBanner severity="success">
-          {t("screens4_9.support.bugReport.reportSentMessage")}
-        </AlertBanner>
+        <FlexColumn gap={SPACING.lg}>
+          <AlertBanner severity="success">
+            {t("screens4_9.support.bugReport.reportSentMessage")}
+          </AlertBanner>
+          <ExternalLink href={DISCORD_INVITE_URL} iconVariant="open">
+            {t("screens4_9.support.bugReport.discordHelp")}
+          </ExternalLink>
+        </FlexColumn>
       </Dialog>
     );
   }
@@ -434,6 +441,9 @@ const BugReportDialog = ({ context, onClose }: BugReportDialogProps) => {
           <Text>
             {t("screens4_9.support.bugReport.openIssueInstructions")}
           </Text>
+          <ExternalLink href={DISCORD_INVITE_URL} iconVariant="open">
+            {t("screens4_9.support.bugReport.discordHelp")}
+          </ExternalLink>
         </FlexColumn>
       </Dialog>
     );

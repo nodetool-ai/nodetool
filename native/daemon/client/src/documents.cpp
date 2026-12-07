@@ -20,11 +20,7 @@ Revision revisionOf(const Json& result) {
 }
 
 std::optional<DocumentKind> kindFromName(std::string_view name) noexcept {
-    for (const auto kind : {DocumentKind::Workflow, DocumentKind::Script, DocumentKind::Storyboard,
-                            DocumentKind::ImageDocument, DocumentKind::Timeline}) {
-        if (documentKindName(kind) == name) return kind;
-    }
-    return std::nullopt;
+    return documents::documentKindFromName(name);
 }
 
 bool has(const std::vector<DocumentKind>& kinds, DocumentKind kind) {
@@ -102,6 +98,7 @@ public:
                     out.revision.schemaVersion = static_cast<int>(event.revision->schemaVersion.value_or(0));
                 }
                 out.writerInstance = event.writerInstance;
+                if (event.ops) out.ops = detail::bytesOf(event.ops->dump());
                 fn(out);
             });
     }

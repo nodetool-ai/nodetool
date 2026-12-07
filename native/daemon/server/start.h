@@ -38,6 +38,14 @@ nlohmann::json launchResultForHolder(const datastore::LockHolder& holder, const 
 // named pipe, which this opens. start_posix.cpp and start_win.cpp.
 Result<int> openStatusChannel(const std::string& value);
 
+// Closes every descriptor above 2 that this process inherited, except
+// `keep`, the status channel. Linux only: a daemon that a Node sidecar starts
+// there inherits each descriptor that lacks FD_CLOEXEC. The launchers of
+// macOS and Windows pass only stdio and the status channel, so the call does
+// nothing there. `serve` calls it first, before the daemon opens a file.
+// start_posix.cpp and start_win.cpp.
+void closeInheritedDescriptors(int keep) noexcept;
+
 // One JSON line on the status channel, then the channel closes (6.2). The
 // descriptor is taken over. -1: no channel, nothing is written.
 void sendLaunchResult(int statusFd, const nlohmann::json& result) noexcept;
@@ -53,10 +61,6 @@ Result<void> writeDaemonRecord(const std::filesystem::path& dbDir, const wire::D
 Result<wire::DaemonRecord> readDaemonRecord(const std::filesystem::path& dbDir);
 // Step 2 of the exit (6.3).
 void removeDaemonRecord(const std::filesystem::path& dbDir) noexcept;
-
-// The service modules: NODETOOL_MODULE_DIR, then ../Resources/modules on
-// macOS, then `modules` beside the executable. No Qt call.
-std::filesystem::path findModuleDir();
 
 // <dbDir>/logs/daemon.log, rotated at 10 MiB with two files kept. IO thread only.
 class Log {

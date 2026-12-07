@@ -14,6 +14,8 @@
 #include "aiassist/CandidatePreview.h"
 #include "TestHttpServer.h"
 
+#include <nodetool/host_files/files_fake.h>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -273,6 +275,48 @@ private slots:
         QVERIFY(!named(filesDock, "files-error")->isVisible());
         QTRY_VERIFY(!source->model().hasFolder());
         QCOMPARE(server.countRequests("GET", "/trpc/workspace.listFiles"), 0);
+    }
+    // A Local host: the daemon's Personal folder and its files, with no server.
+    void aLocalHostListsThePersonalFolder() {
+        QTemporaryDir personal;
+        QVERIFY(personal.isValid());
+        auto group = std::make_shared<nodetool::files::FakeFiles>();
+        group->setUnsupported({"documentFile", "documentByFile", "relocate", "restoreDocumentFile", "move", "upload"});
+        group->setFolder("", {"personal:1", "Personal", "w1", personal.path().toStdString(), true});
+        group->setListing("w1", ".", {{"Timelines", "Timelines", 0, true, "1970-01-01T00:00:00.000Z"},
+                                      {"notes.md", "notes.md", 5, false, "2026-12-07T00:00:00.000Z"}});
+
+        auto* model = view->rootObject()->property("timeline").value<TimelineModel*>();
+        QVERIFY(model);
+        auto parsed = nt::parseTimeline(QJsonObject{{"id", "seq"}, {"name", "Cut"}, {"fps", 30}, {"width", 640},
+            {"height", 360}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}});
+        if (!parsed.timeline) { QFAIL("the timeline parses"); }
+        model->setTimeline(*parsed.timeline);
+
+        auto* dock = qobject_cast<DockLayoutStore*>(view->rootObject()->property("dockStore").value<QObject*>());
+        QVERIFY(dock);
+        reveal(dock);
+        QTRY_VERIFY(item("projectFilesDock"));
+        auto* filesDock = item("projectFilesDock");
+        auto* source = filesDock->findChild<TimelineProjectFiles*>();
+        QVERIFY(source);
+        auto* folder = view->rootObject()->property("projectFolder").value<ProjectFolderState*>();
+        QVERIFY(folder);
+        folder->setFiles(group);
+        folder->refresh();
+        QTRY_VERIFY(folder->loaded());
+        QCOMPARE(folder->projectId(), QString("personal:1"));
+        QCOMPARE(folder->folderPath(), personal.path());
+        QTRY_COMPARE(source->model().rowCount(), 2);
+        QCOMPARE(source->model().workspaceId(), QString("w1"));
+        QVERIFY(!named(filesDock, "files-no-folder")->isVisible());
+        QTRY_COMPARE(named(filesDock, "files-header")->property("text").toString(), QString("Files · Personal"));
+        // The Local group has no move or upload, so the tree offers neither.
+        QVERIFY(!source->model().moveEntry("notes.md", "Timelines"));
+        QCOMPARE(source->model().copyIn({QUrl::fromLocalFile(personal.filePath("x"))}, "."), 0);
+        const auto calls = group->calls();
+        QCOMPARE(QString::fromStdString(calls.front()), QString("folder"));
+        QVERIFY(std::find(calls.begin(), calls.end(), "list w1 .") != calls.end());
     }
     void clickingServerTimelineFileOpensItInPlace() {
         QTemporaryDir tempDir;

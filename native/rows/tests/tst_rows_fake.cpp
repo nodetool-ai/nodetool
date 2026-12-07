@@ -83,7 +83,7 @@ struct Fixture {
         grants.ownerId = "u1";
         grants.projectId = "p1";
         grants.readRows = {Kind::Asset, Kind::Workflow};
-        grants.readDocuments = {DocumentKind::Workflow};
+        grants.readDocuments = {DocumentKind::Workflow, DocumentKind::JsScript, DocumentKind::Application};
         rows = fake::make({std::make_shared<Lane>(2), "fake-rows", server}, grants);
         server->put(Kind::Asset, "a1", R"({"id":"a1","name":"one.png"})", "p1");
         server->put(Kind::Asset, "a2", R"({"id":"a2","name":"two.png"})", "p1");
@@ -173,6 +173,22 @@ void documentCase() {
     require(doc && text(doc.value()).find("Flow") != std::string::npos, "loadDocument returns doc");
     auto missing = f.rows->loadDocument(DocumentKind::Workflow, "none").wait();
     require(!missing && missing.error().code == Errc::NotFound, "missing doc returns NotFound");
+
+    // A JS script and a mini app with the same id are two documents.
+    require(documentKindName(DocumentKind::JsScript) == "jsscript" &&
+                documentKindName(DocumentKind::Application) == "application",
+            "wire names of the two kinds");
+    require(documentTrpcRouterName(DocumentKind::JsScript) == "jsScripts" &&
+                documentTrpcRouterName(DocumentKind::Application) == "applications",
+            "routers of the two kinds");
+    f.server->putDocument(DocumentKind::JsScript, "d1", R"({"id":"d1","name":"A script"})");
+    f.server->putDocument(DocumentKind::Application, "d1", R"({"id":"d1","name":"An app"})");
+    auto script = f.rows->loadDocument(DocumentKind::JsScript, "d1").wait();
+    require(script && text(script.value()).find("A script") != std::string::npos, "loadDocument returns the JS script");
+    auto app = f.rows->loadDocument(DocumentKind::Application, "d1").wait();
+    require(app && text(app.value()).find("An app") != std::string::npos, "loadDocument returns the mini app");
+    auto noScript = f.rows->loadDocument(DocumentKind::JsScript, "w1").wait();
+    require(!noScript && noScript.error().code == Errc::NotFound, "a workflow id is no JS script");
 }
 
 void grantsCase() {

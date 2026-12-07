@@ -5,9 +5,9 @@ import { LOCAL_RUNTIMES, OPEN_SOURCE_LINE } from "../shared";
 export const studio: LocalizedPageContent = {
   route: "/studio",
   name: "Studio デスクトップ版",
-  title: "NodeTool Studio | AIエージェントと作り、プロジェクトはローカルに保存",
+  title: "NodeTool Studio：無料・オープンソースのAIスタジオ",
   description:
-    "NodeToolの無料のオープンソースのデスクトップアプリです。macOS、Windows、Linuxに対応しています。エージェントがNodeToolのエディターで画像、動画、音声、テキストを作り、プロジェクトはあなたのコンピューターに保存されます。",
+    "無料・オープンソースのデスクトップアプリ。AIエージェントと一緒に画像、動画、音声、テキストを作り、プロジェクトは自分のPCに保存されます。macOS、Windows、Linuxに対応。",
   hero: {
     kicker: "NodeTool Studio · デスクトップ版",
     h1: "AIエージェントと作る。プロジェクトはローカルに保存。",

@@ -55,6 +55,7 @@ Item {
     // Shows the form: the AI panel holds it, so reveal that panel.
     function openReview() {
         generation.open()
+        catalog.activate()
         const editor = editorAbove()
         if (editor && editor.dockCanvas) editor.dockCanvas.revealPanel("ai")
         reviewRequested()
@@ -98,7 +99,18 @@ Item {
         if (!root.referenceIds.includes(assetId)) root.referenceIds = [...root.referenceIds, assetId]
         openReview()
     }
-    Component.onCompleted: registerHost()
+    Component.onCompleted: {
+        registerHost()
+        // The MCP generate tools reach this controller through the assistant
+        // session. The Assistant panel's bindGenerationController(editor)
+        // searches the editor's QObject children, and the toolbar host does not
+        // create this form under the editor, so the form hands it over itself.
+        Qt.callLater(() => {
+            if (typeof nativeAssistantTools === "undefined" || !nativeAssistantTools) return
+            if (nativeAssistantTools.timeline !== generation.timeline) return
+            if (!nativeAssistantTools.generationController) nativeAssistantTools.generationController = generation
+        })
+    }
     Component.onDestruction: if (registeredGestures) AiHostRegistry.unregisterHost(registeredGestures, root)
     onGesturesChanged: registerHost()
     GenerationController {
@@ -249,7 +261,16 @@ Item {
         visible: false
         width: parent ? parent.width : 0
         height: formColumn.implicitHeight
-        onVisibleChanged: if (!visible) generation.stopPreview()
+        // The AI panel's tab shows the form without openReview(): open the
+        // generation connection and the catalog here too, or Generate stays off.
+        onVisibleChanged: {
+            if (visible) {
+                generation.open()
+                catalog.activate()
+            } else {
+                generation.stopPreview()
+            }
+        }
         ColumnLayout {
             id: formColumn
             width: parent.width

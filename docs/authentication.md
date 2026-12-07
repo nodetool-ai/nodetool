@@ -67,7 +67,7 @@ The server accepts these credentials. The token prefixes are listed in the [API 
 | SSO session | Everything | SSO mode only. Created by the server after an OIDC sign-in. Expires after `OIDC_SESSION_TTL_SECONDS` |
 | Access token | Everything, in every mode | Created by a signed-in person for an agent or MCP client, and revocable. A token that fails its check falls through to the mode's own rules |
 | MCP OAuth token | `/mcp` only | Issued by the MCP OAuth flow. Refused with `invalid_token` anywhere else, or after the server moved to another address. See [MCP production](mcp-production.md) |
-| Desktop session | Everything except `/mcp` | Issued when a person signs in from the NodeTool desktop apps. See [Desktop sign-in](#desktop-sign-in) |
+| Desktop session | Everything, including `/mcp` | Issued when a person signs in from the NodeTool desktop apps. See [Desktop sign-in](#desktop-sign-in) |
 | Deployed app session | `/ws` only | Issued to a visitor of a deployed mini app, and confined to that app |
 | Messaging-bridge token | Everything, as the linked user | Used by messaging bridges such as the Telegram bot. Enabled only when `NODETOOL_INTEGRATION_TOKEN` is set to 16 or more characters |
 | `SERVER_AUTH_TOKEN` | Everything, as user `1` | Local mode only. See [Static token and API users](#static-token-and-api-users) |

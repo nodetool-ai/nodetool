@@ -7855,7 +7855,8 @@
       "website": "Nettsted",
       "privacyPolicy": "Personvernerklæring",
       "termsOfUse": "Vilkår for bruk",
-      "copyValue": "Kopier {{label}}"
+      "copyValue": "Kopier {{label}}",
+      "discord": "Discord-fellesskap"
     },
     "agentAccess": {
       "noExpiry": "Ingen utløp",
@@ -9154,7 +9155,8 @@
         "video": "Ny video",
         "audio": "Les høyt",
         "music": "Generer musikk"
-      }
+      },
+      "joinDiscord": "Bli med på Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "Kunne ikke hente Google-tilkoblingen",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "De vedlagte dataene er over {{size}}. Fjern en fil og prøv igjen.",
         "sendAction": "send",
         "saveAction": "lagre",
-        "saveFailed": "Kunne ikke {{action}} rapporten: {{error}}"
+        "saveFailed": "Kunne ikke {{action}} rapporten: {{error}}",
+        "discordHelp": "Vil du snakke om det? Spør i NodeTool-Discorden."
       }
     }
   },
@@ -15279,7 +15282,8 @@
       "voice": "Stemme",
       "selectModel": "Velg TTS-modell",
       "selectModelDescription": "Velg tekst-til-tale-modell",
-      "selectVoice": "Velg stemme"
+      "selectVoice": "Velg stemme",
+      "voiceIdHint": "Velg en stemme eller skriv inn en stemme-ID"
     },
     "llama": {
       "loadErrorTitle": "Kunne ikke laste inn Ollama-modeller",

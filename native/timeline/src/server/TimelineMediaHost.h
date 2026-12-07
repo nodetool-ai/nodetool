@@ -5,11 +5,27 @@
 // them on a QML engine.
 
 #include <nodetool/media/media.h>
+#include <QObject>
 #include <QString>
 #include <functional>
 #include <memory>
 
 namespace nt::server {
+
+// Emits servicesChanged() once after each switch of the active TimelineHost,
+// so a panel drops the Services groups of the old host and asks the new one
+// (nodetool/app_host/services.h).
+// UI thread only. Owned by QCoreApplication::instance(), found by its object name.
+class ActiveHostSignals final : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+signals:
+    void servicesChanged();
+};
+
+// UI thread only. Null without a QCoreApplication.
+ActiveHostSignals* activeHostSignals();
 
 class TimelineHost;
 struct SaveTarget;

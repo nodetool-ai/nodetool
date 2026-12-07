@@ -1,5 +1,5 @@
-// Local mode with no Node process and no server: one chat turn runs through
-// the Host provider guest against a fake vendor, calls a host tool,
+// Local mode with no server: one chat turn runs through the provider sidecar
+// against a fake vendor, calls a host tool,
 // and a second process on the same data folder reads the thread back. One
 // case stores the thread in the datastore of the process, the other through
 // nodetool-daemon (rows.write.v1), where the second process reads it from the
@@ -34,9 +34,6 @@ constexpr auto kReadEnv = "NT_LOCALCHAT_READ_DIR";
 // "daemon": the reading process opens the folder through nodetool-daemon.
 constexpr auto kOwnerEnv = "NT_LOCALCHAT_OWNER";
 using nodetool::app::LocalOwner;
-
-bool loopbackHttp(const std::string& url) { return url.starts_with("http://127.0.0.1:"); }
-bool anyAddress(const sockaddr*) { return true; }
 
 fs::path fsPath(const QString& path) { return fs::path(path.toStdString()); }
 
@@ -193,7 +190,7 @@ private:
         {
             nodetool::ProviderOptions options;
             options.baseUrls = {{"openai", openai.origin()}};
-            options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+            options.publicPolicy.anyUrlForTests = true;
             const auto backend = nt::chat::openLocalChatBackend(*host, std::move(options));
             QVERIFY(backend != nullptr);
             QCOMPARE(backend->openError(), QString());

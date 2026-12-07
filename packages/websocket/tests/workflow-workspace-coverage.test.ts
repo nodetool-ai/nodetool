@@ -34,6 +34,7 @@ vi.mock("@nodetool-ai/models", () => ({
 }));
 
 vi.mock("@nodetool-ai/runtime", () => ({
+  ACESTEP_PROVIDER_ID: "acestep",
   PERMISSION_GATE_CONTEXT_KEY: "nodetool_permission_gate",
   RESERVED_WORKSPACE_DIR: ".nodetool",
   // Loading the folder service installs its resolver for asset services.

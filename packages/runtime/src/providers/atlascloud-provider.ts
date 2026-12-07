@@ -89,6 +89,11 @@ import type {
   VideoToVideoParams,
   VideoModel
 } from "./types.js";
+import {
+  isElevenLabsModelId,
+  resellerVoiceList,
+  vendorVoice
+} from "./tts-voice.js";
 import type {
   ReferenceToVideoInputs,
   ReferenceToVideoParams
@@ -119,6 +124,44 @@ const ATLASCLOUD_TTS_MODELS: readonly TTSModel[] = [
   ["google/gemini-2.5-flash-tts", "Gemini 2.5 Flash TTS"],
   ["google/gemini-2.5-pro-tts", "Gemini 2.5 Pro TTS"]
 ].map(([id, name]) => ({ id, name, provider: "atlascloud" }));
+
+/** MiniMax Speech system voices AtlasCloud documents for `voice`. */
+const ATLAS_MINIMAX_VOICES = [
+  "English_expressive_narrator",
+  "English_radiant_girl",
+  "English_magnetic_voiced_man",
+  "English_compelling_lady1",
+  "English_Aussie_Bloke",
+  "English_captivating_female1",
+  "English_Upbeat_Woman",
+  "English_Trustworth_Man",
+  "English_CalmWoman",
+  "English_UpsetGirl",
+  "English_Gentle-voiced_man",
+  "English_Whispering_girl",
+  "English_Diligent_Man",
+  "English_Graceful_Lady",
+  "English_ReservedYoungMan"
+];
+
+/** Gemini TTS prebuilt voices. */
+const ATLAS_GEMINI_VOICES = [
+  "Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede",
+  "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
+  "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar",
+  "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi",
+  "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat"
+];
+
+/** xAI TTS voices. */
+const ATLAS_XAI_VOICES = ["eve", "ara", "rex", "sal", "leo"];
+
+function atlasPresetVoices(modelId: string): string[] | undefined {
+  if (modelId.startsWith("minimax/speech-")) return ATLAS_MINIMAX_VOICES;
+  if (modelId.startsWith("google/gemini-")) return ATLAS_GEMINI_VOICES;
+  if (modelId === "xai/tts-v1") return ATLAS_XAI_VOICES;
+  return undefined;
+}
 
 const ATLASCLOUD_MUSIC_MODELS: readonly MusicModel[] = [
   ["minimax/music-3.0", "MiniMax Music 3.0"],
@@ -702,7 +745,14 @@ export class AtlasCloudProvider extends OpenAICompatProvider {
   }
 
   override async getAvailableTTSModels(): Promise<TTSModel[]> {
-    return ATLASCLOUD_TTS_MODELS.map((model) => ({ ...model }));
+    return ATLASCLOUD_TTS_MODELS.map((model) => {
+      const voices = resellerVoiceList(
+        model.id,
+        atlasPresetVoices(model.id),
+        isElevenLabsModelId(model.id)
+      );
+      return voices ? { ...model, voices } : { ...model };
+    });
   }
 
   override supportsStreamingTextToSpeech(): boolean {
@@ -795,10 +845,14 @@ export class AtlasCloudProvider extends OpenAICompatProvider {
       throw new Error(`Unknown AtlasCloud TTS model: ${params.model}`);
     }
     const input: Record<string, unknown> = { model: params.model, text: params.text };
-    if (params.voice) {
-      if (params.model === "xai/tts-v1") input.voice_id = params.voice;
+    // ElevenLabs v3 takes voice ids, so a NodeTool voice name becomes its id.
+    // Every model but Seed Audio (which voices from reference audio) takes any
+    // voice id the caller types, not only the listed presets.
+    const voice = vendorVoice(params.model, params.voice);
+    if (voice) {
+      if (params.model === "xai/tts-v1") input.voice_id = voice;
       else if (params.model !== "bytedance/seed-audio-1.0") {
-        input.voice = params.voice;
+        input.voice = voice;
       }
     }
     if (params.language && params.model === "xai/tts-v1") {

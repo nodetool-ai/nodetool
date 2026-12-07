@@ -1,7 +1,7 @@
-// Providers: chat with the TypeScript provider classes in a QuickJS guest,
-// with no server (design sections 7.9 and 8.8, D19 to D22). This first slice
-// has listProviders, listModels and chat. embed and generate fail with
-// Unsupported.
+// Providers: chat with the TypeScript provider classes in the provider
+// sidecar, a Node child process, with no server (docs/plans/native-apps/
+// sidecar.md, O5). It has listProviders, listModels, chat and agent turns.
+// embed fails with Unsupported.
 #pragma once
 
 #include "nodetool/core/result.h"
@@ -17,8 +17,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-struct sockaddr;
 
 namespace nodetool {
 
@@ -53,7 +51,7 @@ struct ChatMessage {
     std::string toolCallId;               // tool results
 };
 struct ToolSpec { std::string name, description, inputSchemaJson; };
-// The guest ran a tool of an agent turn. `resultJson` is the result as JSON.
+// The sidecar ran a tool of an agent turn. `resultJson` is the result as JSON.
 struct ToolResultChunk {
     std::string id, name, resultJson;
     bool isError = false;
@@ -93,13 +91,13 @@ struct ChatRequest {
     Priority priority = Priority::Interactive;
 };
 
-// Tools the provider guest runs itself in an agent turn (design D24).
+// Tools the provider sidecar runs itself in an agent turn.
 enum class GuestTool : std::uint8_t {
-    CodeAct, // execute_code: JavaScript in a separate QuickJS runtime
-    WebFetch // web_fetch: a GET through Provider net under the safeFetch rule
+    CodeAct, // execute_code: not offered by the sidecar, ignored
+    WebFetch // web_fetch: a GET under the safeFetch rule
 };
 
-// One agent turn: the chat loop runs in the provider guest and runs the
+// One agent turn: the chat loop runs in the provider sidecar and runs the
 // tools. History stays with the caller.
 struct TurnRequest {
     std::string providerId, model;
@@ -112,7 +110,7 @@ struct TurnRequest {
     std::vector<GuestTool> needsApproval;
     // Tools the caller runs. The model calls them directly, not from a
     // CodeAct action. Each call arrives as a HostToolCall chunk and waits
-    // for answerHostTool. A name of a guest tool is ignored.
+    // for answerHostTool. A name of a sidecar tool is ignored.
     std::vector<ToolSpec> hostTools;
     std::uint32_t maxIterations = 25;
     // Wall clock of one CodeAct action. The server default is 600 s.
@@ -143,7 +141,7 @@ public:
     // Any thread. The turn ends with Cancelled.
     void cancel();
 private:
-    // Shared with the guest thread that produces the chunks.
+    // Shared with the reader thread of the sidecar that produces the chunks.
     std::shared_ptr<detail::ChatState> m_state;
     std::vector<ChatChunk> m_batch;
 };
@@ -161,58 +159,47 @@ public:
     virtual Op<Embeddings> embed(EmbeddingRequest request) = 0;
 };
 
-// Where a URL outside every provider's origins may go. The default is the
-// safeFetch policy. Tests replace it to reach a loopback server.
+// Where web_fetch may go. The default is the safeFetch rule: https only, a
+// public address for the name and for each address it resolves to, each
+// redirect checked. The sidecar applies no other policy.
 struct ProviderPublicPolicy {
-    const char* protocols = "https";
-    bool (*urlAllowed)(const std::string& url) = nullptr;
-    bool (*addressAllowed)(const sockaddr* address) = nullptr;
-};
-
-// Probes for tests and benches. Immutable value.
-struct ProviderGuestStats {
-    double startMs = 0;              // bundle evaluation, from source
-    std::uint64_t heapBytes = 0;     // QuickJS malloc_size
-    std::uint64_t netRequests = 0, netRefused = 0, socketsClosed = 0, netPausedCount = 0;
+    // Tests only: web_fetch reaches every URL, http and loopback included.
+    bool anyUrlForTests = false;
 };
 
 // Value. `secrets` null: no keys. Host::secrets() gives the source of the
 // keychain or of a fake (nodetool_host_secrets).
 struct ProviderOptions {
-    std::filesystem::path guestBundle;
+    std::filesystem::path sidecarScript;         // provider-sidecar.mjs
+    std::filesystem::path node;                  // empty: "node" on PATH
     std::map<std::string, std::string> baseUrls; // provider id -> user-set origin
     std::shared_ptr<SecretSource> secrets;       // shared with the embedder
     ProviderPublicPolicy publicPolicy;
-    bool trackGuestHeap = false;                 // tests: keep a list of live guest blocks
 };
 
-// The standalone Providers. Its guest starts in the background; a first call
-// waits for it.
+// The standalone Providers. The sidecar starts at the first call that needs
+// it, and starts again after it exits.
 class ProviderHost : public Providers {
 public:
-    // Runs one agent turn in the guest. The stream carries text, tool calls,
+    // Runs one agent turn in the sidecar. The stream carries text, tool calls,
     // tool results and approval requests. Cancel also stops a running CodeAct
     // action and ends a wait for an approval.
     virtual ChatStream runTurn(TurnRequest request) = 0;
     // Any thread. Answers an approval request of a running turn. A denied
     // call gives the model an error result. An unknown or answered id is
-    // ignored. Fails only when the guest is not running.
+    // ignored, and so is an answer while no sidecar runs: its turns ended.
+    // Never starts the sidecar. Does not fail.
     virtual Result<void> answerApproval(std::uint64_t turnId, std::string approvalId, bool approved) = 0;
     // Any thread. Gives the result of a host tool call of a running turn to
     // the model. `resultJson` is the result as JSON. With `isError` the model
-    // gets an error result. An unknown or answered id is ignored. Fails only
-    // when the guest is not running.
+    // gets an error result. An unknown or answered id is ignored, and so is an
+    // answer while no sidecar runs. Never starts the sidecar. Does not fail.
     virtual Result<void> answerHostTool(std::uint64_t turnId, std::string callId, std::string resultJson,
                                         bool isError) = 0;
     // Checks the stored key of `keyName`, such as OPENAI_API_KEY, with its
-    // vendor: one models list through Provider net, with the key in the auth
-    // header only. Unauthorized: the vendor refused the key. Offline: no
+    // vendor: one models list, with the key in the auth header only. Unauthorized: the vendor refused the key. Offline: no
     // answer. NotFound: no granted provider uses the name or no key is stored.
     virtual Op<void> checkKey(std::string keyName) = 0;
-    // Thread-safe probes.
-    virtual ProviderGuestStats stats() = 0;
-    // Tests: whether any live guest heap block holds `needle`. Needs trackGuestHeap.
-    virtual Result<bool> guestHeapContains(std::string needle) = 0;
 };
 
 namespace providers {

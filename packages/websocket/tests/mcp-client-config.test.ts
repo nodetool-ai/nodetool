@@ -284,3 +284,48 @@ describe("legacy MCP entries", () => {
     }
   });
 });
+
+describe("a second server name", () => {
+  const RELAY: McpLaunch = {
+    transport: "stdio",
+    command: "/opt/nt/nodetool-mcp-relay",
+    args: ["--app", "timeline"]
+  };
+
+  it("coexists with the default entry in every client and is removed alone", () => {
+    for (const client of ["claude", "codex", "opencode", "antigravity"] as const) {
+      writeMcpClientEntry(client, STDIO, home);
+      writeMcpClientEntry(client, RELAY, home, "nodetool-timeline");
+      expect(readMcpClientEntry(client, home)).toEqual(STDIO);
+      expect(readMcpClientEntry(client, home, "nodetool-timeline")).toEqual(RELAY);
+
+      expect(removeMcpClientEntry(client, home, "nodetool-timeline")).toBe(true);
+      expect(readMcpClientEntry(client, home, "nodetool-timeline")).toBeNull();
+      expect(readMcpClientEntry(client, home)).toEqual(STDIO);
+      expect(removeMcpClientEntry(client, home, "nodetool-timeline")).toBe(false);
+    }
+  });
+
+  it("keeps two Codex blocks apart in one config.toml, whichever is written first", () => {
+    writeMcpClientEntry("codex", RELAY, home, "nodetool-timeline");
+    writeMcpClientEntry("codex", STDIO, home);
+    const toml = readFileSync(join(home, ".codex", "config.toml"), "utf8");
+    expect(toml).toContain("# BEGIN NODETOOL MCP nodetool-timeline");
+    expect(toml).toContain("[mcp_servers.nodetool-timeline]");
+    expect(toml).toContain("[mcp_servers.nodetool]");
+
+    // Rewriting one block leaves the other.
+    writeMcpClientEntry("codex", { ...RELAY, args: ["--app", "x"] }, home, "nodetool-timeline");
+    expect(readMcpClientEntry("codex", home)).toEqual(STDIO);
+    expect(readMcpClientEntry("codex", home, "nodetool-timeline")?.args).toEqual(["--app", "x"]);
+
+    // Removing the default leaves the timeline block.
+    expect(removeMcpClientEntry("codex", home)).toBe(true);
+    expect(readMcpClientEntry("codex", home)).toBeNull();
+    expect(readMcpClientEntry("codex", home, "nodetool-timeline")).not.toBeNull();
+  });
+
+  it("rejects a name that is not a bare TOML key", () => {
+    expect(() => writeMcpClientEntry("codex", RELAY, home, 'a"b')).toThrow(/Invalid/);
+  });
+});

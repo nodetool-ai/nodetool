@@ -18,6 +18,7 @@
  * API keys: https://platform.comfy.org
  */
 
+import { ELEVENLABS_VOICE_NAMES, resolveElevenLabsVoiceId } from "./elevenlabs-voices.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { ComfyGpuClient, comfyGpuEndFrame, comfyGpuTemplate, comfyGpuTemplateFits, listedComfyGpuTemplates, type ComfyGpuInput } from "./comfy-gpu-models.js";
 import type { MusicModel, TextToMusicParams, AudioToAudioModel, AudioToAudioParams, Model3D, TextTo3DParams, ImageTo3DParams } from "./types.js";
@@ -115,7 +116,6 @@ const IMAGE_SIZES: Record<string, string> = {
 const base64 = (media: MediaInput): string => Buffer.from(media.bytes).toString("base64");
 
 /** A premade ElevenLabs voice, used when the caller names none. */
-const ELEVENLABS_DEFAULT_VOICE = "21m00Tcm4TlvDq8ikWAM";
 
 /** Duration of an MP4/MOV from its `mvhd` box, or undefined if absent. */
 export function mp4DurationSeconds(bytes: Uint8Array): number | undefined {
@@ -706,7 +706,8 @@ export class ComfyCloudProvider extends BaseProvider {
     return [...this.gpuModels("text_to_speech"), ...(await this.entries("speech")).map((entry) => ({
       id: entry.id,
       name: routerModelName(entry.id),
-      provider: PROVIDER_IDS.COMFY_CLOUD
+      provider: PROVIDER_IDS.COMFY_CLOUD,
+      ...(entry.id.startsWith("elevenlabs/") && { voices: [...ELEVENLABS_VOICE_NAMES] })
     }))];
   }
 
@@ -1216,7 +1217,11 @@ export class ComfyCloudProvider extends BaseProvider {
     const gpu = this.gpuRun(modelId, "text_to_speech", { prompt: args.text, audios: args.referenceAudio ? [args.referenceAudio] : [], signal: args.signal });
     if (gpu) { return gpu; }
     const b = await this.builder(modelId, args.signal);
-    const voice = args.voice || (modelId.startsWith("elevenlabs/") ? ELEVENLABS_DEFAULT_VOICE : undefined);
+    // ElevenLabs partner nodes take voice ids: a NodeTool voice name or a
+    // retired Default voice becomes the id ElevenLabs serves now.
+    const voice = modelId.startsWith("elevenlabs/")
+      ? resolveElevenLabsVoiceId(args.voice)
+      : args.voice?.trim() || undefined;
     const inputs = b.field("inputs");
     if (inputs?.type === "array" && isRecord(inputs.items?.properties) && "text" in inputs.items.properties) {
       // ElevenLabs v3+ dialogue shape: one `{ text, voice_id }` turn.

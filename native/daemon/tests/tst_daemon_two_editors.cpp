@@ -1,8 +1,8 @@
 // tst_daemon_two_editors (docs/plans/native-apps/daemon.md, section 12): the
 // S1 acceptance test. Two independently launched real editors, the timeline
 // and the document editor, write one data folder through their normal entry
-// points. Every editor runs headless, with NODETOOL_DAEMON=1 and no daemon or
-// module path set, so each one finds the nodetool-daemon beside itself.
+// points. Every editor runs headless, with NODETOOL_DAEMON=1 and no daemon
+// path set, so each one finds the nodetool-daemon beside itself.
 #include "daemon_test.h"
 
 #include <array>
@@ -141,7 +141,7 @@ Folder makeFolder() {
 // The environment of every editor: the daemon by opt-in, no window, no
 // development path, and a cache folder of the test.
 std::vector<std::string> editorEnv(const Folder& f, const std::string& user = "1") {
-    return {"NODETOOL_DAEMON=1", "QT_QPA_PLATFORM=offscreen", "NODETOOL_DAEMON_PATH", "NODETOOL_MODULE_DIR",
+    return {"NODETOOL_DAEMON=1", "QT_QPA_PLATFORM=offscreen", "NODETOOL_DAEMON_PATH",
             "NODETOOL_WRITE_MODULE_DIR", "NODETOOL_READ_MODULE_DIR", "NODETOOL_DATA_DIR", "NODETOOL_LOCAL_DATASTORE",
             "NODETOOL_TIMELINE_CACHE_DIR=" + (f.scratch / "cache").string(), "NODETOOL_LOCAL_USER_ID=" + user};
 }

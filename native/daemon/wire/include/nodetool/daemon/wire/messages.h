@@ -20,14 +20,29 @@ inline constexpr std::uint32_t kWireVersion = 1;
 namespace capability {
 inline constexpr std::string_view kDocumentsCore = "documents.core.v1";
 inline constexpr std::string_view kDocumentsVersions = "documents.versions.v1";
+// One version of a document: get, create, rename, delete and restore (7.1).
+inline constexpr std::string_view kDocumentsVersionsWrite = "documents.versions.v2";
 inline constexpr std::string_view kRowsRead = "rows.read.v1";
 inline constexpr std::string_view kSettings = "settings.v1";
 inline constexpr std::string_view kChanges = "changes.v1";
 inline constexpr std::string_view kSecrets = "secrets.v1";
 inline constexpr std::string_view kDocumentsLifecycle = "documents.lifecycle.v1";
+// The one `updated` event of a timeline save carries the ops of the save (G2).
+inline constexpr std::string_view kDocumentsOps = "documents.ops.v1";
 inline constexpr std::string_view kProjectsWrite = "projects.write.v1";
 inline constexpr std::string_view kAssetsWrite = "assets.write.v1";
+inline constexpr std::string_view kAssetsText = "assets.text.v1";
+// assets.discard: the staging file of a handle that reached no import leaves (G1).
+inline constexpr std::string_view kAssetsDiscard = "assets.discard.v1";
+// assets.localPath: the absolute path of the file of an owned asset, for a trusted host (G5).
+inline constexpr std::string_view kAssetsLocalPath = "assets.localPath.v1";
+// The Library writes of the server's assets router (gap C1): assets.createFolder,
+// assets.delete, assets.relinkExternal, and the name, parentId and favorite of
+// assets.updateMetadata, also on a directory id.
+inline constexpr std::string_view kAssetsManage = "assets.manage.v1";
 inline constexpr std::string_view kRowsWrite = "rows.write.v1";
+// rows.put, rows.patch, rows.batch, and where and order of rows.list (7.2, gap C14).
+inline constexpr std::string_view kRowsGeneric = "rows.generic.v1";
 } // namespace capability
 
 struct ProtocolRange {
@@ -86,7 +101,8 @@ struct Welcome {
     std::string database;
     std::string dataDir;
     std::uint64_t session = 0;
-    std::string schemaVersion;
+    // Null before the first migration is recorded (Q11).
+    std::optional<std::string> schemaVersion;
     std::vector<std::string> capabilities;
     nlohmann::json grants = nlohmann::json::object();
     Limits limits;
@@ -164,6 +180,9 @@ struct ChangeEvent {
     std::optional<Revision> revision;
     std::string writerInstance;
     std::string ownerId;
+    // The ops of the write, a list of {tool, input}, when the writer sent
+    // them (G2). Absent: the change replaces the whole document.
+    std::optional<nlohmann::json> ops;
 };
 
 // event == nullopt is a mark: no change, it moves the applied cursor to seq.

@@ -33,7 +33,7 @@ bundles and builds with its compile options, and sqlite-vec the version the
 `sqlite-vec` npm package ships.
 stb_image (commit `d14d46f6b44456eb88beac58cba833a4135d4c89`) and the prebuilt
 wgpu-native v29.0.1.1 for the platform, each pinned by SHA-256
-([`cmake/host-image-gpu.cmake`](cmake/host-image-gpu.cmake) and
+([`cmake/base-libs.cmake`](cmake/base-libs.cmake) and
 [`cmake/gpu-device.cmake`](cmake/gpu-device.cmake)).
 
 Configuration also requires ICU development libraries (on macOS, CMake

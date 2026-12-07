@@ -123,6 +123,13 @@ export type SaveProjectAssetArgs = {
    * and the call throws.
    */
   asset?: Asset;
+  /**
+   * The id of a new row, such as the stable id of one generation output.
+   * When the user already owns an asset with this id, that asset is returned
+   * unchanged and nothing is written, so a replayed save makes no second
+   * asset. Not with `asset`.
+   */
+  id?: string;
 } & ({ bytes: Uint8Array } | { localPath: string });
 
 /** The extension an asset of `contentType` is stored with. */
@@ -432,6 +439,13 @@ export async function saveProjectAsset(
     "bytes" in args ? { bytes: args.bytes } : { path: args.localPath };
 
   return withProjectFolderLock(args.userId, projectId, async () => {
+    if (args.id !== undefined) {
+      if (args.asset) {
+        throw new Error("Pass either an asset or a new asset id, not both");
+      }
+      const replayed = await Asset.find(args.userId, args.id);
+      if (replayed) return replayed;
+    }
     const exactPath = args.path !== undefined ? workspace.key(args.path) : null;
     // A file the caller named may already have its asset. That row is
     // updated, so one file never has two rows that could each delete it.
@@ -501,6 +515,7 @@ export async function saveProjectAsset(
       const asset =
         existing[0] ??
         new Asset({
+          ...(args.id !== undefined && { id: args.id }),
           user_id: args.userId,
           project_id: projectId,
           parent_id: args.parentId ?? null

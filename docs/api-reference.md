@@ -154,7 +154,7 @@ Credentials a client can present:
 | SSO session token | `nts_` | Everything, in SSO mode. Expires after `OIDC_SESSION_TTL_SECONDS` |
 | Access token minted in Settings → MCP | `ntk_` | Everything, in every mode. A failed check falls through to the mode's own rules |
 | MCP OAuth access token | `nta_` | `/mcp` only. Refused with `invalid_token` anywhere else |
-| Desktop session token | `ntd_` | Everything except `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
+| Desktop session token | `ntd_` | Everything, including `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
 | Deployed app session | `nda_` | `/ws` only, confined to one app |
 | Delegated token from a messaging bridge | `ndt_` | Everything, for the linked user. Only when `NODETOOL_INTEGRATION_TOKEN` is set. See [Linking an External Messaging Account](#linking-an-external-messaging-account) |
 | `SERVER_AUTH_TOKEN` | none | Everything, as user `1`, in Local mode only |

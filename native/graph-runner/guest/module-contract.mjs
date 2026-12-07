@@ -69,6 +69,7 @@ export const MODULES = {
   [RT]: {
     provider: "host/runtime.mjs",
     exports: {
+      ACESTEP_PROVIDER_ID: unavailable("server-only", "identifies the local ACE-Step music server provider"),
       ACTIVE_MODEL_CONTEXT_KEY: realRuntime("active-model.js"),
       APPROVAL_DECISIONS: realRuntime("permission-gate.js"),
       AntigravityProvider: unavailable("host-binary", "runs the Antigravity CLI (agy)"),
@@ -80,6 +81,7 @@ export const MODULES = {
       DIRECT_TOOL_NAMES: pure("a constant of the runtime's core tools"),
       GenerationAlreadyAcceptedError: generations,
       HostBinaryMissingError: hostBinaries,
+      IMAGE_MIME_TO_EXT: realRuntime("providers/image-mime.js"),
       MAX_ARTIFACT_BYTES: hostBinaries,
       MAX_CAPTURED_BYTES: hostBinaries,
       MINIMAX_H3_IMAGE_MODELS: realRuntime("providers/minimax-image.js"),
@@ -97,6 +99,7 @@ export const MODULES = {
       assertLocalPathIsOwn: impl("host/runtime.mjs"),
       assetRefToPromptToken: realRuntime("prompt-asset-refs"),
       budgetFromContext: realRuntime("turn-budget.js"),
+      calculateChatCost: pure("a pure helper of the runtime's cost calculator"),
       calendarCreateEvent: google,
       calendarDeleteEvent: google,
       calendarListCalendars: google,
@@ -106,6 +109,7 @@ export const MODULES = {
       configureRunTraceStore: unavailable("server-only", "configures the server's run trace store"),
       connectPythonBridgeForGraph: python,
       countTokens: realRuntime("token-counter.js"),
+      createFalQueueOperations: unavailable("server-only", "the fal queue client of the server's durable generation recovery"),
       createLocalWorkspace: unavailable("server-only", "creates a server workspace instead of using context.workspace"),
       createPythonBridge: python,
       createRunBudget: realRuntime("turn-budget.js"),
@@ -130,6 +134,7 @@ export const MODULES = {
       executeBlender: blender,
       executeComfy: comfy,
       expandAssetReferences: realRuntime("prompt-asset-refs"),
+      expandEntitiesForGeneration: realRuntime("prompt-asset-refs"),
       extForImageMime: realRuntime("providers/image-mime.js"),
       extractImageRegion: unavailable("native-addon", "crops with sharp in the runtime's image codec"),
       extractJson: realRuntime("providers/structured-output.js"),
@@ -141,6 +146,7 @@ export const MODULES = {
       getProcessSandboxModuleCatalog: unavailable("server-only", "reads the server's sandbox pack catalog"),
       getProvider: providerRegistry,
       getProviderSecretKey: providerRegistry,
+      getRegisteredProvider: providerRegistry,
       getProviderStreamTrace: realRuntime("providers/loop-tracing.js"),
       getRunTraceScope: realRuntime("run-trace-context.js"),
       getTracer: realRuntime("telemetry.js"),
@@ -153,6 +159,7 @@ export const MODULES = {
       headlessDenialReason: pure("a pure helper of the runtime's permission gate"),
       headlessGate: realRuntime("permission-gate.js"),
       imageModelSupportsTask: pure("a pure helper of the runtime's image model table"),
+      imageModelTasks: pure("a pure helper of the runtime's image model table"),
       inAppRunCostAccount: unavailable("server-only", "part of the server's app run billing"),
       initTelemetry: unavailable("server-only", "starts the server's OpenTelemetry exporter"),
       isApprovingDecision: realRuntime("permission-gate.js"),
@@ -237,6 +244,13 @@ export const MODULES = {
     provider: "host/runtime.mjs",
     exports: { resolveEntities: realRuntime("entities") }
   },
+  [`${RT}/ffmpeg-codecs`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      decodeAudioToFloatPcmWithFfmpeg: unavailable("host-binary", "runs the host ffmpeg helper binary"),
+      hasFfmpeg: unavailable("host-binary", "probes for the host ffmpeg helper binary")
+    }
+  },
   [`${RT}/media`]: {
     provider: "host/runtime.mjs",
     exports: {
@@ -283,6 +297,12 @@ export const MODULES = {
   [`${RT}/safe-url`]: {
     provider: "host/runtime.mjs",
     exports: { isBlockedIpLiteral: realRuntime("providers/safe-url.js") }
+  },
+  [`${RT}/speech-audio`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      transcribeSpeech: unavailable("server-only", "compacts and uploads speech audio for transcription")
+    }
   },
   [`${RT}/trim-video-window`]: {
     provider: "host/runtime.mjs",

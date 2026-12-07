@@ -17,6 +17,18 @@ export default defineConfig({
         "../runtime/src/tracing-helpers.ts"
       ),
       "@nodetool-ai/runtime/chat": resolve(__dirname, "../runtime/src/chat.ts"),
+      "@nodetool-ai/runtime/trim-video-window": resolve(
+        __dirname,
+        "../runtime/src/trim-video-window.ts"
+      ),
+      "@nodetool-ai/runtime/speech-audio": resolve(
+        __dirname,
+        "../runtime/src/speech-audio.ts"
+      ),
+      "@nodetool-ai/runtime/ffmpeg-codecs": resolve(
+        __dirname,
+        "../runtime/src/ffmpeg-codecs.ts"
+      ),
       "@nodetool-ai/runtime/context": resolve(
         __dirname,
         "../runtime/src/context.ts"
@@ -90,6 +102,10 @@ export default defineConfig({
       "@nodetool-ai/timeline/examples/node": resolve(
         __dirname,
         "../timeline/src/examples/node.ts"
+      ),
+      "@nodetool-ai/timeline/music/process": resolve(
+        __dirname,
+        "../timeline/src/music/process.ts"
       ),
       "@nodetool-ai/timeline/ops": resolve(
         __dirname,

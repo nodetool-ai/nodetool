@@ -67,6 +67,37 @@ function providersOf(run: CapabilityRun): Record<string, BaseProvider> {
   return run.providers ?? {};
 }
 
+/** The test provider: no-cost fixed media and text, for tests and fixtures. */
+const FAKE_PROVIDER_ID = "fake";
+
+/**
+ * Whether model discovery lists the `fake` provider: in a test run, and in a
+ * process that runs on fakes on purpose (`NODETOOL_ENABLE_FAKE_PROVIDER=1`,
+ * which the e2e server, the fixture harnesses and the example apps set, or the
+ * hermetic `NODETOOL_FAKE_PROVIDERS=1`). Elsewhere it is registered and
+ * callable by name, but a user's model search must not offer it.
+ */
+export function fakeProviderListed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (
+    Boolean(env["VITEST"]) ||
+    env["NODE_ENV"] === "test" ||
+    env["NODETOOL_ENABLE_FAKE_PROVIDER"] === "1" ||
+    env["NODETOOL_FAKE_PROVIDERS"] === "1"
+  );
+}
+
+/** The providers that model discovery lists: {@link providersOf} without a hidden `fake`. */
+function listedProvidersOf(run: CapabilityRun): Record<string, BaseProvider> {
+  const providers = providersOf(run);
+  if (!(FAKE_PROVIDER_ID in providers) || fakeProviderListed()) return providers;
+  return Object.fromEntries(
+    Object.entries(providers).filter(([id]) => id !== FAKE_PROVIDER_ID)
+  );
+}
+
+/** How many voices a `find_model` row of a speech model lists. */
+const FIND_MODEL_VOICE_LIMIT = 20;
+
 type SupportedCapability = (typeof SUPPORTED_CAPABILITIES)[number];
 
 /**
@@ -138,6 +169,8 @@ interface AnyModel {
   supportedTasks?: string[];
   /** Image-to-video models only; see `VideoModel.endFrame` in the runtime. */
   endFrame?: "required" | "optional" | "none";
+  /** Text-to-speech models only; see `TTSModel.voices` in the runtime. */
+  voices?: string[];
 }
 
 interface FindModelResult extends CandidateRankingFields {
@@ -170,6 +203,13 @@ interface FindModelResult extends CandidateRankingFields {
    * before the call.
    */
   end_frame?: "required" | "optional" | "none" | "unknown";
+  /**
+   * On `text_to_speech` results: the model's first voices, the names
+   * `generate_speech` takes as `voice`. Absent when the provider names none.
+   */
+  voices?: string[];
+  /** On `text_to_speech` results: the count of all voices, when `voices` lists only some. */
+  voices_total?: number;
 }
 
 interface ModelRef {
@@ -659,7 +699,7 @@ const findModel: CapabilityExport = {
         ? Math.floor(params["limit"])
         : 5;
 
-    const providerEntries = Object.entries(providersOf(run));
+    const providerEntries = Object.entries(listedProvidersOf(run));
     if (providerEntries.length === 0) {
       return {
         capability,
@@ -819,6 +859,12 @@ const findModel: CapabilityExport = {
       if (capability === "image_to_video") {
         result.end_frame = model.endFrame ?? "unknown";
       }
+      if (capability === "text_to_speech" && model.voices && model.voices.length > 0) {
+        result.voices = model.voices.slice(0, FIND_MODEL_VOICE_LIMIT);
+        if (model.voices.length > FIND_MODEL_VOICE_LIMIT) {
+          result.voices_total = model.voices.length;
+        }
+      }
       return result;
     });
 
@@ -830,6 +876,18 @@ const findModel: CapabilityExport = {
     });
 
     const results = bestRoutePerModel(collected).slice(0, limit);
+    const cutVoices = results.find((row) => row.voices_total !== undefined);
+    if (cutVoices) {
+      notes.push(
+        `A text_to_speech row lists its first ${FIND_MODEL_VOICE_LIMIT} voices. ` +
+          `list_models({model_type: "tts", provider: "${cutVoices.provider}"}) lists every voice of each model.`
+      );
+    }
+    if (wantsFake && !providerEntries.some(([id]) => id === FAKE_PROVIDER_ID)) {
+      notes.push(
+        `The test provider '${FAKE_PROVIDER_ID}' is listed only in tests and in a server that runs on fakes, so nothing matched.`
+      );
+    }
     const answer: FindModelAnswer = {
       capability,
       total: collected.length,
@@ -896,6 +954,10 @@ interface RankedModel extends CandidateRankingFields {
   prompting_skill?: string;
   /** See {@link FindModelResult.end_frame}. */
   end_frame?: FindModelResult["end_frame"];
+  /** See {@link FindModelResult.voices}. */
+  voices?: string[];
+  /** See {@link FindModelResult.voices_total}. */
+  voices_total?: number;
 }
 
 /** `find_model`'s answer; each note appears only when there is one. */
@@ -967,6 +1029,8 @@ interface ListedModelSource {
   id: string;
   name?: string;
   provider?: string;
+  /** Text-to-speech models only. */
+  voices?: string[];
 }
 
 interface ListedModel {
@@ -977,6 +1041,8 @@ interface ListedModel {
   name: string;
   type: ModelType;
   downloaded: boolean;
+  /** Every voice of a text-to-speech model, the names `generate_speech` takes. */
+  voices?: string[];
 }
 
 /** The capability a provider must report before we ask it for this type. */
@@ -1038,7 +1104,7 @@ const listModels: CapabilityExport = {
           "To search by capability or model name, use find_model."
       };
     }
-    const providers = providersOf(run);
+    const providers = listedProvidersOf(run);
     const modelType = normalizeModelType(params["model_type"]);
     if (modelType === "invalid") {
       return {
@@ -1112,14 +1178,18 @@ const listModels: CapabilityExport = {
 
         for (const model of models) {
           if (!model?.id) continue;
-          collected.push({
+          const row: ListedModel = {
             provider: providerId,
             model_id: model.id,
             id: model.id,
             name: model.name ?? model.id,
             type,
             downloaded
-          });
+          };
+          if (type === "tts" && model.voices && model.voices.length > 0) {
+            row.voices = model.voices;
+          }
+          collected.push(row);
         }
       }
     }
@@ -1225,7 +1295,7 @@ const CAPABILITY_TOOL_ENTRIES: ReadonlyMap<ProviderCapability, string> =
 const listProviders: CapabilityExport = {
   spec: listProvidersSpec,
   impl: async (run, params) => {
-    const providers = providersOf(run);
+    const providers = listedProvidersOf(run);
     const capabilityFilter = isNonBlankString(params["capability"])
       ? params["capability"].trim()
       : undefined;

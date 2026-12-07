@@ -741,6 +741,7 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "restyle",

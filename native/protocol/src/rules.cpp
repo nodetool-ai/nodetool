@@ -59,10 +59,10 @@ bool truthy(const nlohmann::json* p) noexcept {
     if (p == nullptr || p->is_null()) return false;
     if (const auto* b = p->get_ptr<const bool*>()) return *b;
     if (const auto* s = p->get_ptr<const std::string*>()) return !s->empty();
-    if (p->is_number()) {
-        const double d = p->get<double>();
-        return d == d && d != 0.0;
-    }
+    if (const auto* i = p->get_ptr<const nlohmann::json::number_integer_t*>()) return *i != 0;
+    if (const auto* u = p->get_ptr<const nlohmann::json::number_unsigned_t*>()) return *u != 0;
+    // NaN is falsy, as in JavaScript.
+    if (const auto* f = p->get_ptr<const nlohmann::json::number_float_t*>()) return !std::isnan(*f) && *f != 0.0;
     return true;
 }
 

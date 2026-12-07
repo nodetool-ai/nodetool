@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 
+import type { KeySurface } from "@nodetool-ai/analytics";
 import useSecretsStore, { type SecretValidation } from "../stores/SecretsStore";
+import { noteProviderKeySaved } from "../lib/funnelAnalytics";
 
 /** How a stored key stands with its provider after a save. */
 export type KeyEntryStatus = "verified" | "unavailable" | "rejected";
@@ -36,7 +38,8 @@ export interface ProviderKeyEntry {
  */
 export const useProviderKeyEntry = (
   secretKey: string | undefined,
-  onSaved: (outcome: KeyEntryOutcome) => void
+  onSaved: (outcome: KeyEntryOutcome) => void,
+  surface: KeySurface
 ): ProviderKeyEntry => {
   const updateSecret = useSecretsStore((s) => s.updateSecret);
   const validateSecret = useSecretsStore((s) => s.validateSecret);
@@ -78,6 +81,7 @@ export const useProviderKeyEntry = (
           };
         }
         await updateSecret(secretKey, trimmed);
+        noteProviderKeySaved(secretKey, surface);
         setValueState("");
         setRejected(false);
         onSaved(outcome);
@@ -87,7 +91,7 @@ export const useProviderKeyEntry = (
         setSaving(false);
       }
     },
-    [secretKey, value, saving, validateSecret, updateSecret, onSaved]
+    [secretKey, value, saving, validateSecret, updateSecret, onSaved, surface]
   );
 
   const save = useCallback(() => run(false), [run]);

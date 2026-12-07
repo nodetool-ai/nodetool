@@ -4,6 +4,7 @@
 #include "assets/AssetImport.h"
 #include "edit/ClipOps.h"
 #include "server/ServerSource.h"
+#include "server/WorkerStopBridge.h"
 #include <nodetool/media/media.h>
 #include <QDir>
 #include <QFileInfo>
@@ -91,7 +92,13 @@ void FrameExporter::setTimeline(TimelineModel* model) {
     capture().setTimeline(model);
     emit timelineChanged();
 }
-bool FrameExporter::libraryAvailable() const { return nt::server::serverSaveTarget().has_value(); }
+bool FrameExporter::libraryAvailable() const {
+    if (m_testAssets) { return m_testAssets->supports(nodetool::app::AssetWrite::Import); }
+    auto host = nt::server::timelineHost(qmlEngine(this));
+    if (!host) { host = nt::server::activeTimelineHost(); }
+    if (host && host->assets() && host->assets()->supports(nodetool::app::AssetWrite::Import)) { return true; }
+    return nt::server::serverSaveTarget().has_value();
+}
 QString FrameExporter::lastFolder() const { return sessionFolder(); }
 void FrameExporter::beginCapture(double timeMs) {
     cancel();
@@ -182,26 +189,39 @@ void FrameExporter::saveToLibrary(const QString& name, const QString& format, co
     if (m_image.isNull() || m_state == "saving" || m_state == "capturing") { return; }
     m_error.clear(); m_state = "ready";
     const auto cleaned = cleanName(name);
-    const auto target = nt::server::serverSaveTarget();
+    auto assets = m_testAssets;
+    if (!assets) {
+        auto host = nt::server::timelineHost(qmlEngine(this));
+        if (!host) { host = nt::server::activeTimelineHost(); }
+        if (host) { assets = host->assets(); }
+    }
+    const auto target = !assets ? nt::server::serverSaveTarget() : std::optional<nt::server::SaveTarget>{};
     if (cleaned.isEmpty()) { m_error = "Enter a name for the frame."; }
     else if (!validFormat(format)) { m_error = "Choose PNG or JPEG for the frame."; }
-    else if (!target) { m_error = "Connect to a server to save the frame to the Library."; }
+    else if (assets && !assets->supports(nodetool::app::AssetWrite::Import)) {
+        m_error = "This project cannot save frames to the Library.";
+    }
+    else if (!assets && !target) { m_error = "Open a project or connect to a server to save the frame to the Library."; }
     if (!m_error.isEmpty()) { emit changed(); return; }
     m_state = "saving";
     const auto image = m_image;
     const auto project = timeline() ? timeline()->timeline().document().projectIdOr() : QString{};
     struct Saved { QString error; QJsonObject asset; };
-    // native-rules #1: std::shared_ptr result shared with a worker, no justification comment
+    // Shared with the worker thread, which writes it once before finished() runs on the UI thread.
     auto result = std::make_shared<Saved>();
-    worker([image, cleaned, format, target = *target, project, folderId, result] {
+    worker([image, cleaned, format, assets = std::move(assets), target, project, folderId, result] {
+        nt::server::WorkerStopBridge stop;
         QTemporaryDir directory;
         if (!directory.isValid()) { result->error = "A temporary folder for the frame could not be created."; return; }
         const auto path = QDir(directory.path()).filePath(cleaned + (format == "png" ? ".png" : ".jpg"));
         result->error = writeImage(image, path, format);
         if (!result->error.isEmpty() || QThread::currentThread()->isInterruptionRequested()) { return; }
-        nt::server::SessionRpcClient client(target.server, target.token);
-        client.setExpectedInstance(target.expectedInstance);
-        const auto imported = nt::assets::importFile(client, path, {{"project_id", project}, {"parent_id", folderId}});
+        auto sink = assets;
+        if (!sink && target) {
+            sink = nt::assets::serverAssets(target->server, target->token, target->expectedInstance);
+        }
+        if (!sink) { result->error = "The frame could not be saved to the Library. No asset host available."; return; }
+        const auto imported = nt::assets::importFile(*sink, path, {{"project_id", project}, {"parent_id", folderId}}, stop.token());
         result->asset = imported.asset;
         if (!imported.ok()) { result->error = "The frame could not be saved to the Library. " + imported.error; }
     }, [this, result] {

@@ -45,12 +45,15 @@ export const NEED_SPECIFIERS = {
 /**
  * The slice table: per module name, the imports that resolve to a guest file
  * (relative to guest/) in place of the real code. A key is a bare specifier,
- * or a repository path under packages/ that replaces the file wherever a
- * relative import reaches it. An export that a slice lacks fails the build.
+ * or a repository path under packages/ or node_modules/ that replaces the
+ * file wherever a relative import reaches it. An export that a slice lacks
+ * fails the build.
  */
 export const SLICES = {
   reads: {
-    "text-encoding": "shims/text-encoding.mjs"
+    "text-encoding": "shims/text-encoding.mjs",
+    // zod's other locales are about 220 KB of a bundle with a 2 MB limit.
+    "node_modules/zod/v4/locales/index.js": "shims/zod-locales.mjs"
   },
   documents: {
     // QuickJS host-bridge shims for Node builtins and lazy TextEncoding globals.
@@ -145,7 +148,7 @@ export function slicePlugin(slice) {
   const files = new Map();
   for (const [key, file] of Object.entries(slice ?? {})) {
     const target = resolveSliceTarget(file);
-    if (key.startsWith("packages/")) files.set(join(repoDir, key), target);
+    if (key.startsWith("packages/") || key.startsWith("node_modules/")) files.set(join(repoDir, key), target);
     else entries.set(key, target);
   }
   return {

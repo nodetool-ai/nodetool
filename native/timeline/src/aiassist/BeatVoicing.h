@@ -51,6 +51,7 @@ private:
     void persist(const QJsonObject& transcription);
     void fail(const QString& error);
     bool current() const;
+    QString documentId() const;
     bool checkpoint();
     void lookup();
     nt::ai::GenerationTransport m_transport;

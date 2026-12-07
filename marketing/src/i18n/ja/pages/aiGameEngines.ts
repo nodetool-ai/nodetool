@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const aiGameEngines: LocalizedPageContent = {
   route: "/gamedev/ai-game-engines",
   name: "AIゲームエンジンの比較",
-  title: "AIゲームエンジンの比較：NodeTool、Unity、Godot、Roblox Studio · NodeTool",
+  title: "AIゲームエンジン比較：Unity、Godot、Roblox Studio | NodeTool",
   description:
-    "AIエージェントがNodeTool、Unity、Godot、Roblox Studio、Summer Engine、Rosebudでどのようにゲームを作るか、作った後に何を編集できるか、それぞれどこへ書き出せるかを比較します。",
+    "AIエージェントでゲームを作るとき、NodeTool、Unity、Godot、Roblox Studio、Summer Engine、Rosebudはどう違うのか。作った後に編集できる範囲と書き出し先を比較します。",
   hero: {
     kicker: "ゲーム開発",
     h1: "AIゲームエンジンの比較",

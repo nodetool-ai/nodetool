@@ -240,6 +240,7 @@ import {
   discoveryAttemptTempPrefix,
   tryAcquireWriterLock
 } from "@nodetool-ai/config/writer-lock";
+import { findWriterLockBusySignal } from "@nodetool-ai/config/writer-lock-signal";
 import {
   MIGRATION_LOCK_TABLE,
   MIGRATION_TRACKING_TABLE,
@@ -453,6 +454,7 @@ describe("production server single-writer lock", () => {
     setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
 
     const { startServer } = await import("../src/server.js");
+    const stderrWrite = vi.spyOn(process.stderr, "write");
     const startedAt = Date.now();
     let caught: unknown;
     try {
@@ -461,12 +463,21 @@ describe("production server single-writer lock", () => {
       caught = err;
     }
     const elapsedMs = Date.now() - startedAt;
+    // Read the calls before mockRestore, which clears them.
+    const stderrText = stderrWrite.mock.calls.map(([chunk]) => String(chunk)).join("");
+    stderrWrite.mockRestore();
 
     expect(caught).toBeInstanceOf(WriterLockBusyError);
     expect((caught as Error).message).toBe(
       "Database is already open in another app (nodetool-timeline, PID 98765). Close the other app and try again."
     );
     expect(elapsedMs).toBeLessThan(8_000);
+
+    // The process that started the server reads the holder from one stderr line.
+    expect(findWriterLockBusySignal(stderrText)).toEqual({
+      lockPath,
+      holder: { pid: 98765, appName: "nodetool-timeline", instanceId: "native-1" }
+    });
 
     // Must not touch SQLite or clobber/unlink incumbent server.instance.json
     expect(existsSync(dbPath)).toBe(false);

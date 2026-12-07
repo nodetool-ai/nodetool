@@ -10,10 +10,12 @@
 
 #if defined(NODETOOL_APP_HOST_DAEMON)
 #include <nodetool/daemon/client.h>
+#include <nodetool/daemon/wire/messages.h>
 #endif
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
@@ -42,6 +44,8 @@ nodetool::documents::DocumentGrants allDocumentGrants(const std::string& ownerId
         DocumentKind::Storyboard,
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
+        DocumentKind::JsScript,
+        DocumentKind::Application,
     };
     grants.writeDocuments = grants.readDocuments;
     return grants;
@@ -72,6 +76,8 @@ nodetool::rows::RowGrants allRowGrants(const std::string& ownerId) {
         DocumentKind::Storyboard,
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
+        DocumentKind::JsScript,
+        DocumentKind::Application,
     };
     return grants;
 }
@@ -538,6 +544,16 @@ std::shared_ptr<nodetool::Secrets> AppHost::secrets() const noexcept {
     return m_secrets;
 }
 
+std::shared_ptr<const Services> AppHost::services() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_services;
+}
+
+std::shared_ptr<Assets> AppHost::assets() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_assets;
+}
+
 std::shared_ptr<nodetool::daemon::Client> AppHost::daemonClient() const noexcept {
     std::scoped_lock lock(m_shutdownMutex);
     return m_daemon;
@@ -558,6 +574,8 @@ std::string_view capabilityOfMethod(std::string_view method) {
     if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes") {
         return "assets.write.v1";
     }
+    if (method == "assets.discard") { return "assets.discard.v1"; }
+    if (method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal") { return "assets.manage.v1"; }
     if (method == "projects.assignDocument" || method == "projects.create") { return "projects.write.v1"; }
     return {};
 }
@@ -664,6 +682,42 @@ bool AppHost::holdsWriterLock() const noexcept {
     std::scoped_lock lock(m_shutdownMutex);
     return (m_datastore && m_datastore->holdsWriterLock()) || m_fallbackWriterLock.isLocked();
 }
+
+namespace {
+
+// The Services of a local host. The provider sidecar reads the database
+// through the daemon, so a host whose process opened the database itself
+// has no endpoint (sidecar.md, section 4.1).
+std::shared_ptr<const Services> localServices(const AppHost& host) {
+    const QString dataDir = QDir(QString::fromStdU16String(host.dataDir().u16string())).absolutePath();
+    auto endpoints = host.usesDaemon()
+                         ? sidecarResolver(dataDir.toStdString())
+                         : noResolver(nodetool::Error{
+                               nodetool::Errc::Unsupported,
+                               "This feature needs the NodeTool daemon in a local project. Set NODETOOL_DAEMON=1 and "
+                               "open the project again.",
+                               "NODETOOL_DAEMON"});
+    return std::make_shared<const Services>(
+        providersClient(std::move(endpoints)),
+        (QStringLiteral("local") + QChar(0x1f) + dataDir + QChar(0x1f) + host.userId()).toStdString());
+}
+
+// The asset writes of a local host go through AppHost::call. The group holds
+// the host weakly: the host owns the group.
+std::shared_ptr<Assets> localAssets(const std::shared_ptr<AppHost>& host) {
+    const std::weak_ptr<AppHost> weak = host;
+    return assets::local(
+        [weak](std::string method, std::string params) {
+            if (const auto owner = weak.lock()) { return owner->call(std::move(method), std::move(params)); }
+            return failedOp<nodetool::Bytes>({nodetool::Errc::Cancelled, "The project is closed.", {}});
+        },
+        [weak](std::string_view method) {
+            const auto owner = weak.lock();
+            return owner && owner->supports(method);
+        });
+}
+
+}  // namespace
 
 nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions options) {
     const std::string userId = options.userId.empty() ? std::string("1") : options.userId;
@@ -871,6 +925,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::string userId;
             std::vector<fs::path> assetSearchRoots;
             std::vector<fs::path> canonicalRoots;
+#if defined(NODETOOL_APP_HOST_DAEMON)
+            // The daemon of a daemon-mode host, which answers the project-folder file of an asset.
+            std::weak_ptr<nodetool::daemon::Client> weakDaemon;
+#endif
         };
         // Shared so the std::function resolver captures one handle with noexcept copy/move.
         auto resolveCfg = std::make_shared<LocalAssetResolveConfig>(LocalAssetResolveConfig{
@@ -880,6 +938,9 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             .assetSearchRoots = std::move(assetSearchRoots),
             .canonicalRoots = canonicalRoots,
         });
+#if defined(NODETOOL_APP_HOST_DAEMON)
+        resolveCfg->weakDaemon = host->m_daemon;
+#endif
         mediaOpts.resolveAsset = [resolveCfg](
                                      const nodetool::MediaRef& ref, nodetool::MediaUse use,
                                      std::stop_token stop) -> nodetool::Result<nodetool::media::local::ResolvedFile> {
@@ -991,6 +1052,31 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                     return *hit;
                 }
             }
+
+#if defined(NODETOOL_APP_HOST_DAEMON)
+            // A row names its file by `workspace_path` in its project folder, which the
+            // media roots need not hold. The daemon answers that file and guarantees it is
+            // a regular file inside the asset's project folder, so no root check follows.
+            if (const auto daemon = resolveCfg->weakDaemon.lock();
+                daemon && daemon->supports(nodetool::daemon::wire::capability::kAssetsLocalPath)) {
+                auto reply = daemon->call("assets.localPath", nlohmann::json{{"id", ref.id}}).wait(stop);
+                if (stop.stop_requested()) {
+                    return nodetool::detail::cancelled();
+                }
+                if (reply && reply.value().result.is_object()) {
+                    const auto& result = reply.value().result;
+                    if (const auto found = result.find("path"); found != result.end() && found->is_string()) {
+                        const fs::path file = toFsPath(QString::fromStdString(found->get<std::string>()));
+                        std::error_code ec;
+                        if (fs::is_regular_file(file, ec)) {
+                            std::string ct = contentType.empty() ? inferContentTypeFromExtension(file) : contentType;
+                            return nodetool::media::local::ResolvedFile{file, nodetool::MediaVariant::Original,
+                                                                        std::move(ct)};
+                        }
+                    }
+                }
+            }
+#endif
 
             const std::string extFromType = extensionForContentType(contentType);
             const std::string extFromName = fs::path(fileNameHint).extension().string();
@@ -1123,6 +1209,8 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::move(secretNames), std::move(options.secretChecker), std::move(options.keychainFactory));
     }
 
+    host->m_services = localServices(*host);
+    host->m_assets = localAssets(host);
     return host;
 }
 
@@ -1232,6 +1320,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openRemote(RemoteOptions opt
         host->m_media = shareMediaStore(std::move(openedMedia).value());
     }
 
+    host->m_services = std::make_shared<const Services>(
+        providersClient(serverResolver(session)),
+        (host->m_baseUrl.toString(QUrl::RemoveUserInfo) + QChar(0x1f) + host->m_token).toStdString());
+    host->m_assets = assets::server(session);
     return host;
 }
 
@@ -1245,6 +1337,8 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     std::shared_ptr<nodetool::daemon::Client> daemonHandle;
     nodetool::datastore::WriterLock fallbackLock;
     std::shared_ptr<nodetool::session::ServerSession> sessionHandle;
+    std::shared_ptr<const Services> servicesHandle;
+    std::shared_ptr<Assets> assetsHandle;
     bool ownsSession = false;
     {
         std::scoped_lock lock(m_shutdownMutex);
@@ -1252,6 +1346,8 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
             return nodetool::ShutdownStatus::Complete;
         }
         m_shutdownDone = true;
+        servicesHandle = std::move(m_services);
+        assetsHandle = std::move(m_assets);
         secretsHandle = std::move(m_secrets);
         settingsHandle = std::move(m_settings);
         mediaHandle = std::move(m_media);
@@ -1265,6 +1361,9 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     }
 
     nodetool::ShutdownStatus status = nodetool::ShutdownStatus::Complete;
+    // A panel that still holds a group keeps it: its calls end with the session or the sidecar.
+    servicesHandle.reset();
+    assetsHandle.reset();
     secretsHandle.reset();
     settingsHandle.reset();
     // MediaStore is wrapped via shareMediaStore so active playback/reader consumers keep it

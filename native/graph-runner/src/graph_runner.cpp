@@ -1271,8 +1271,7 @@ int GraphRunner::idleCollections() const {
 
 std::vector<uint8_t> compileBundle(const std::string& source, const std::string& filename) {
   auto engine = js::createQuickJsEngine();
-  Guest guest(*engine);
-  return guest.compile(source, filename);
+  return Guest::compile(*engine, source, filename);
 }
 
 bool isBundleBytecode(const std::vector<uint8_t>& bundle) { return Guest::isBytecode(bundle); }

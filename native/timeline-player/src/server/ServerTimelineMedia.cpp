@@ -22,6 +22,7 @@ QString mediaErrorCode(h::Errc code) {
     NT_ERROR(Cancelled); NT_ERROR(Timeout); NT_ERROR(Offline); NT_ERROR(Unauthorized);
     NT_ERROR(SignedOut); NT_ERROR(WrongServer); NT_ERROR(SchemaMismatch); NT_ERROR(Busy);
     NT_ERROR(Corrupt); NT_ERROR(Unsupported); NT_ERROR(WrongThread); NT_ERROR(ServerOwnsFolder); NT_ERROR(Internal);
+    NT_ERROR(SidecarFailed);
 #undef NT_ERROR
     }
     return QStringLiteral("Internal");

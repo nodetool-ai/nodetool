@@ -410,13 +410,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    expiresAt: string
+    expiresAt: string,
+    ownerId?: string
   ): Promise<boolean> {
     return DurablePrediction.renewGenerationLease(
       id,
       workerId,
       version,
-      expiresAt
+      expiresAt,
+      ownerId
     );
   }
 
@@ -432,13 +434,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    providerRequestId: string
+    providerRequestId: string,
+    ownerId?: string
   ): Promise<boolean> {
     return DurablePrediction.bindProviderRequest(
       id,
       workerId,
       version,
-      providerRequestId
+      providerRequestId,
+      ownerId
     );
   }
 
@@ -456,13 +460,15 @@ export class Prediction extends DBModel {
     id: string,
     workerId: string,
     version: number,
-    update: DurableGenerationTransition
+    update: DurableGenerationTransition,
+    ownerId?: string
   ): Promise<Prediction | null> {
     const transitioned = await DurablePrediction.transitionDurable(
       id,
       workerId,
       version,
-      update
+      update,
+      ownerId
     );
     return transitioned ? new Prediction(transitioned) : null;
   }
@@ -477,9 +483,10 @@ export class Prediction extends DBModel {
 
   static async requestCancellation(
     id: string,
-    userId: string
+    userId: string,
+    now?: string
   ): Promise<boolean> {
-    return DurablePrediction.requestCancellation(id, userId);
+    return DurablePrediction.requestCancellation(id, userId, now);
   }
 
   static async patchReconciliation(
@@ -702,6 +709,67 @@ export class Prediction extends DBModel {
         )
       )
       .orderBy(predictions.created_at)
+      .limit(Math.max(1, limit));
+    return rows.map((r: Record<string, unknown>) => new Prediction(r));
+  }
+
+  /**
+   * Set columns on one of the user's rows, only while each column of
+   * `expect` holds the given value. Returns the row it wrote, or null when
+   * the row is missing, foreign, or a condition failed.
+   */
+  static async updateForUserIf(
+    userId: string,
+    id: string,
+    set: Record<string, unknown>,
+    expect: {
+      status?: string;
+      lifecycle_owner?: string;
+      reconcile_attempts?: number;
+    } = {}
+  ): Promise<Prediction | null> {
+    const db = getPortableDb();
+    const predicates = [eq(predictions.id, id), eq(predictions.user_id, userId)];
+    if (expect.status !== undefined) {
+      predicates.push(eq(predictions.status, expect.status));
+    }
+    if (expect.lifecycle_owner !== undefined) {
+      predicates.push(eq(predictions.lifecycle_owner, expect.lifecycle_owner));
+    }
+    if (expect.reconcile_attempts !== undefined) {
+      predicates.push(
+        eq(predictions.reconcile_attempts, expect.reconcile_attempts)
+      );
+    }
+    const rows = await db
+      .update(predictions)
+      .set(set)
+      .where(and(...predicates))
+      .returning();
+    return rows[0] ? new Prediction(rows[0]) : null;
+  }
+
+  /**
+   * The running rows the durable lifecycle does not own that started before
+   * `startedBeforeIso`, at most `limit`. A read: the caller closes each one.
+   */
+  static async interruptedCandidates(
+    startedBeforeIso: string,
+    limit: number,
+    userId: string | null = null
+  ): Promise<Prediction[]> {
+    const db = getPortableDb();
+    const predicates = [
+      eq(predictions.status, "running"),
+      ne(predictions.lifecycle_owner, "durable"),
+      lt(predictions.started_at, startedBeforeIso)
+    ];
+    if (userId !== null) predicates.push(eq(predictions.user_id, userId));
+    const rows = await db
+      .select()
+      .from(predictions)
+      .where(and(...predicates))
+      .orderBy(predictions.started_at)
       .limit(Math.max(1, limit));
     return rows.map((r: Record<string, unknown>) => new Prediction(r));
   }

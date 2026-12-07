@@ -47,6 +47,28 @@ private slots:
         QVERIFY(!cache.load("different-version"));
     }
 
+    // A single picture can be a Library poster of POSTER_MAX_PX. A strip keeps
+    // small frames: a wider one is refused on load.
+    void posterEntryRoundTrips() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        ThumbnailDiskCache cache(directory.path());
+        QImage poster(POSTER_MAX_PX, POSTER_MAX_PX / 2, QImage::Format_RGB32);
+        poster.fill(Qt::red);
+        cache.store("poster", *makeThumbnailSet({{0, poster}}));
+        const auto loaded = cache.load("poster");
+        QVERIFY(loaded);
+        QCOMPARE(loaded->thumbs.front().image.size(), poster.size());
+        QImage wide(POSTER_MAX_PX + 1, 8, QImage::Format_RGB32);
+        wide.fill(Qt::blue);
+        cache.store("too-wide", *makeThumbnailSet({{0, wide}}));
+        QVERIFY(!cache.load("too-wide"));
+        QImage frame(POSTER_MAX_PX, 8, QImage::Format_RGB32);
+        frame.fill(Qt::green);
+        cache.store("wide-strip", *makeThumbnailSet({{0, frame}, {1, frame}}));
+        QVERIFY(!cache.load("wide-strip"));
+    }
+
     void reusesThumbnailsFromAnotherProcess() {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());

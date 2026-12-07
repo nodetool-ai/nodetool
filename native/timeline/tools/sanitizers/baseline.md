@@ -252,6 +252,28 @@ pass. `leak:TestAssistantCommands::loadDocument` removes it. The test runs with
 `fast_unwind_on_malloc=0:malloc_context_size=96` (`cmake/Sanitizers.cmake`)
 because the fast unwinder stops in Qt before it reaches the test frame.
 
+## V-EXT-8: immer trie nodes built in short buffers
+
+Kind: UBSan `constructor call on address ... with insufficient space for an
+object of type 'node_t'` at `immer/detail/rbts/node.hpp:212`
+(`make_inner_n_into`), reached from `TimelineClip::fromJson` through every
+`immer::flex_vector` default constructor. It aborted 261 of 469 sanitize
+tests from the music mode merge on (#7481), because UBSan cannot recover.
+Owner: immer v0.9.1 (`cmake/Immer.cmake`).
+
+immer allocates each inner node with `sizeof_inner_n(n)` bytes, the header
+plus the used branches, and then runs `new (buffer) node_t`. That is smaller
+than `sizeof(node_t)`, which sizes the union for the full branch count. The
+HAMT nodes in `immer/detail/hamts/node.hpp` do the same. A standalone build
+of immer v0.9.1 with Clang 18 and `-fsanitize=object-size -fsanitize-trap=all`
+traps in both, and the ignorelist below removes the trap. A runtime
+`ubsan.supp` entry would not help: with `-fno-sanitize-recover=undefined`
+the handler aborts after it skips a suppressed report.
+`tools/sanitizers/ubsan-ignorelist.txt` disables only the `object-size`
+check, and only in functions whose mangled name starts with
+`_ZN5immer6detail`. Every other UBSan check still runs in immer, and
+`object-size` still runs in project code.
+
 ## V-LEAK-2: expected Vulkan failure-path retention
 
 File: `src/preview/hw/VulkanInterop.cpp`. Kind: deliberate process-lifetime

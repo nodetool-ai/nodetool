@@ -287,7 +287,8 @@ export {
   getModelRank,
   getCanonicalId,
   routesFor,
-  rankedForTask
+  rankedForTask,
+  rankedModelKeys
 } from "./model-rankings.js";
 export type {
   ModelRankingsArtifact,

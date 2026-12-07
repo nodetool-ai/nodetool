@@ -201,8 +201,36 @@ describe("planShotRenders composition", () => {
     expect(first.referenceAssetIds).toEqual(["ref-1"]);
   });
 
+  it("renders a default-mode clip with nothing to reference from the prompt, never the still", () => {
+    const [plan] = planShotRenders(doc(), [], "clip", ["s2"]);
+    expect(plan.mode).toBe("direct");
+    expect(plan.referenceImages).toEqual([]);
+    expect(plan.preflightError).toBeUndefined();
+    expect(plan.prompt).toContain("The hall");
+    // Recorded as a reference render, so a reference image added later makes it stale.
+    expect(plan.renderInputs.render_mode).toBe("reference");
+    expect(plan.renderInputs.source_version_id).toBeUndefined();
+  });
+
+  it("renders a default-mode clip from its entities' reference images", () => {
+    const mara: Entity = {
+      type: "entity",
+      id: "person-1",
+      kind: "character",
+      name: "Mara",
+      descriptor: "a runner",
+      reference_images: [{ type: "image", asset_id: "mara-1", uri: "asset://mara-1" }]
+    };
+    const target = shot({ id: "s1", index: 0, entity_ids: ["person-1"] });
+    const [plan] = planShotRenders(board([target]), [mara], "clip");
+    expect(plan.mode).toBe("reference");
+    expect(plan.referenceImages.map((image) => image.asset_id)).toEqual(["mara-1"]);
+  });
+
   it("composes a keyframe-mode clip from motion and action, and carries the length", () => {
-    const plans = planShotRenders(doc(), [style], "clip", ["s2"]);
+    const plans = planShotRenders(doc(), [style], "clip", ["s2"], {
+      mode: "keyframe"
+    });
     expect(plans[0].prompt).toBe("slow push in, The hall");
     expect(plans[0].durationSeconds).toBe(4);
     expect(plans[0].mode).toBe("keyframe");

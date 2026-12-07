@@ -426,6 +426,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-models.test.ts",
+      "packages/agents/tests/capabilities-provider-tools.test.ts",
     ],
   },
   {
@@ -436,6 +437,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
+      "packages/agents/tests/capabilities-provider-tools.test.ts",
     ],
   },
   {
@@ -495,7 +497,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "animate_image",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "63b2518ee929",
+    contract: "03207add2d7c",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -506,7 +508,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_video_from_references",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "dea82ea56a14",
+    contract: "b0bda6463e6f",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -516,7 +518,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_speech",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "840cb0b33149",
+    contract: "a8fdf1db68ef",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -537,11 +539,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_batch",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "d705466cc8dd",
+    contract: "4fedf17f4892",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-media.test.ts",
       "packages/agents/tests/capabilities-generate-batch.test.ts",
-      "packages/agents/tests/capabilities-run-agent.test.ts",
     ],
   },
   {
@@ -3297,7 +3299,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "voice_script_lines",
     module: "scripts",
     impl: "packages/agents/src/capabilities/scripts.ts",
-    contract: "6cb7a132ea53",
+    contract: "f5b11cf6f805",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-scripts.test.ts",
@@ -3461,7 +3463,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "render_storyboard_clips",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "cdaec61a300b",
+    contract: "295bd4d99a25",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
@@ -3562,7 +3564,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "get_storyboard_one_take",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "04db6bbdec7c",
+    contract: "14e1b3e67926",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboard-one-take.test.ts",
@@ -3572,7 +3574,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "update_storyboard_one_take",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "974a52d1d90c",
+    contract: "8271211c8650",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboard-one-take.test.ts",

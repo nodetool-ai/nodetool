@@ -17,7 +17,7 @@ Qt Quick apps and the components they put together. They own UI and editing stat
 
 ### 2 · Host interface (`native/host/core`)
 
-Abstract C++20 API with no Qt or QuickJS. `Host` exposes `media()`, `documents()`, `grants()`, session scope updates (`setProject`, `grantMediaRoot`), and `shutdown`. Core defines the generic `Lane` primitive. The backends assign the six lane roles (`Read`, `Write`, `Work`, `Net`, `Provider`, `Provider net`) to keep slow work off the UI thread.
+Abstract C++20 API with no Qt or QuickJS. `Host` exposes `media()`, `documents()`, `grants()`, session scope updates (`setProject`, `grantMediaRoot`), and `shutdown`. Core defines the generic `Lane` primitive. The backends assign the lane roles (`Read`, `Write`, `Work`, `Net`) to keep slow work off the UI thread.
 
 Types: `MediaStore`, `MediaLease`, `ByteReader`, `Documents`, `Grants`, `Lane`, `Op`, `Result`.
 
@@ -35,7 +35,7 @@ Each part is its own CMake library (D26):
 | `host/local` | `LocalHost` with no server: Read and Write lanes, `Rows`, and `LocalDocuments`, backed by guests. `media()` returns `Unsupported` until local media lands. |
 | `host/fake` | Scripted Host for tests of apps and parts. |
 | `host/cache` | Disk media cache: whole files and partial entries (256 KiB blocks), with a 6-slot `RangeScheduler`. Qt-free. |
-| `host/providers` | `ProviderHost`: model calls and the agent turn with tools and approvals. Keys go only into declared auth headers. |
+| `host/providers` | `ProviderHost`: model calls and the agent turn with tools and approvals, run in the provider sidecar, a Node child process. A Work lane reads each key and sends it with its call. |
 
 ↓ `gr::ModuleRuntime` loads a bundle, checks its SHA-256 hash, and grants its needs
 
@@ -45,10 +45,9 @@ Each part is its own CMake library (D26):
 | --- | --- | --- |
 | `reads` module | Read procedures from `document-services`, SQLite `query_only` | `gr::ModuleRuntime` |
 | `documents` module | `documents.save` and `load`, write instance, folder grants | `gr::ModuleRuntime` |
-| provider guest | Provider SDKs, agent loop, CodeAct sandbox | Own runtime, moves to `gr::ModuleRuntime` in S5 |
 | job guest | Workflow nodes in `graph-runner` | `graph-runner` |
 
-`reads`, `documents`, and the job guest build through `native/graph-runner/guest/module-build.mjs`, with slices that cut unused code. The provider guest uses `native/host/providers/guest/build.mjs` until S5. Guest code never sees a secret, and reaches the outside only through the capabilities it has been granted.
+`reads`, `documents`, and the job guest build through `native/graph-runner/guest/module-build.mjs`, with slices that cut unused code. The provider SDKs and the agent loop run in Node in the provider sidecar (`native/providers/sidecar/`), not in a guest. Guest code never sees a secret, and reaches the outside only through the capabilities it has been granted.
 
 ↑ bundled from the same TypeScript the server imports
 

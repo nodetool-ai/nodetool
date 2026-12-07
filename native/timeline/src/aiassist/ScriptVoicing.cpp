@@ -1,6 +1,7 @@
 #include "aiassist/ScriptVoicing.h"
 #include "aiassist/VoicingDuration.h"
 #include "server/SessionRpc.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include <QDateTime>
 #include <QCryptographicHash>
@@ -47,9 +48,12 @@ void ScriptVoicing::setTimeline(TimelineModel* timeline) {
     cancel();
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
-    m_target = nt::server::serverSaveTarget();
-    if (m_timeline) { connect(m_timeline, &TimelineModel::documentReplaced, this, [this] { cancel(); m_target = nt::server::serverSaveTarget(); }); }
+    m_target = nt::server::generationTarget(documentId());
+    if (m_timeline) { connect(m_timeline, &TimelineModel::documentReplaced, this, [this] { cancel(); m_target = nt::server::generationTarget(documentId()); }); }
     emit changed();
+}
+QString ScriptVoicing::documentId() const {
+    return m_timeline ? m_timeline->timeline().document().idOr() : QString();
 }
 bool ScriptVoicing::current() const {
     return m_timeline && m_generation == m_timeline->documentGeneration();
@@ -59,8 +63,9 @@ void ScriptVoicing::voice(const QJsonObject& script, const QString& lineId) {
     if (busy() || m_worker) { return; }
     m_plan = nt::aiassist::planScriptVoice(script, lineId);
     if (!m_plan.error.isEmpty()) { fail(m_plan.error); return; }
-    if (!m_target) { m_target = nt::server::serverSaveTarget(); }
-    if (!m_timeline || !m_target) { fail("Open a server timeline to voice a script line."); return; }
+    if (!m_target) { m_target = nt::server::generationTarget(documentId()); }
+    if (!m_timeline || !m_target) { fail("Open a project timeline to voice a script line."); return; }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     if (!m_target->expectedInstance.isEmpty()) { fail("Speech generation is unavailable for a server that requires instance verification."); return; }
     if (!QDir().mkpath(m_target->backupDir)) { fail("Could not save speech recovery data."); return; }
     const QDir recoveryFolder(m_target->backupDir);
@@ -87,7 +92,7 @@ void ScriptVoicing::voice(const QJsonObject& script, const QString& lineId) {
     m_checkpoint.clear();
     if (!checkpoint()) { fail("Could not save speech recovery data."); return; }
     m_state = "prepared";
-    m_transport.configure(m_target->server, m_target->token);
+    if (m_target) { m_transport.configure(*m_target); }
     m_state = "connecting";
     m_timeout.start(600000);
     m_transport.open();
@@ -159,7 +164,7 @@ void ScriptVoicing::persist(const QJsonObject& transcription) {
     const auto createdAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const QPointer<ScriptVoicing> self(this);
     auto worker = QThread::create([self, target, plan, assetId, lineId, generated, transcription, takeId, createdAt, epoch] {
-        nt::server::SessionRpcClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         client.setExpectedInstance(target.expectedInstance);
         auto asset = client.getAsset(assetId);
         const double duration = asset.ok() ? nt::aiassist::voicingDurationMs(client, asset.data.toObject()) : 0;
@@ -215,8 +220,9 @@ bool ScriptVoicing::checkpoint() {
 }
 void ScriptVoicing::recover(const QJsonObject& script, const QString& lineId) {
     if (busy() || m_worker || !m_timeline) { return; }
-    if (!m_target) { m_target = nt::server::serverSaveTarget(); }
-    if (!m_target) { fail("Open a server timeline to recover a take."); return; }
+    if (!m_target) { m_target = nt::server::generationTarget(documentId()); }
+    if (!m_target) { fail("Open a project timeline to recover a take."); return; }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     if (!m_target->expectedInstance.isEmpty()) { fail("Speech recovery is unavailable for a server that requires instance verification."); return; }
     const QDir folder(m_target->backupDir);
     for (const auto& name : folder.entryList({QStringLiteral("script-voice-*.json")}, QDir::Files)) {
@@ -239,7 +245,7 @@ void ScriptVoicing::recover(const QJsonObject& script, const QString& lineId) {
         if (!m_assetId.isEmpty()) { persist({}); }
         else if (!m_generationRequestId.isEmpty()) {
             m_state = "prepared";
-            m_transport.configure(m_target->server, m_target->token);
+            m_transport.configure(*m_target);
             m_state = "recovering";
             m_transport.open();
             m_timeout.start(600000);

@@ -1,0 +1,5 @@
+# V-EXT-8: immer constructs its trie nodes with placement new in buffers sized
+# for the used branches, smaller than sizeof(node_t). Clang's object-size check
+# only, and only inside immer::detail. See baseline.md.
+[object-size]
+fun:_ZN5immer6detail*

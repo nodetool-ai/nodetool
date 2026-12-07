@@ -1,9 +1,7 @@
 // tst_daemon_loopback (daemon.md section 12): every S1 method through the real
-// daemon, the settings calls through settings::module and moduleCall(), and
-// the read lane's documents.load against the write procedure's envelope.
+// daemon, and the settings calls through settings::module and moduleCall().
 #include "daemon_test.h"
 
-#include <nodetool/datastore/datastore.h>
 #include <nodetool/settings/settings.h>
 
 using namespace dt;
@@ -45,6 +43,18 @@ void methods() {
     require(Json::parse(text(document.payload)).at("id") == id, "rows.loadDocument payload");
     const Reply projects = okValue(client->call("rows.list", {{"kind", "project"}}).wait(), "rows.list project");
     require(text(projects.payload).find(f.users["1"]["projectId"].get<std::string>()) != std::string::npos, "project row");
+    // JS scripts, applications and entities have rows procedures too. An entity is an asset with the entity marker.
+    for (const std::string kind : {"jsscript", "application"}) {
+        const Reply rows = okValue(client->call("rows.list", {{"kind", kind}, {"query", Json::object()}}).wait(), "rows.list " + kind);
+        require(Json::parse(text(rows.payload)).is_array() && !rows.result.at("hasMore").get<bool>(), "rows.list " + kind + " payload");
+    }
+    const std::string asset = f.users["1"]["assetId"].get<std::string>();
+    sql(f.database, R"(UPDATE nodetool_assets SET content_type = 'image/png', metadata = '{"nodetool_entity":{"kind":"prop","name":"Cup"}}' WHERE id = ')" +
+                        asset + "'");
+    const Reply entity = okValue(client->call("rows.get", {{"kind", "entity"}, {"id", asset}}).wait(), "rows.get entity");
+    require(Json::parse(text(entity.payload)).value("name", "") == "Cup", "rows.get entity payload: " + text(entity.payload));
+    const Reply entities = okValue(client->call("rows.list", {{"kind", "entity"}, {"query", {{"kind", "prop"}}}}).wait(), "rows.list entity");
+    require(text(entities.payload).find(asset) != std::string::npos, "rows.list entity payload: " + text(entities.payload));
 
     // changes.subscribe, changes.unsubscribe, session.setProject, daemon.status
     const Reply sub = okValue(client->call("changes.subscribe", {{"kinds", {"timeline"}}}).wait(), "subscribe");
@@ -81,6 +91,33 @@ void facades() {
     request.body = bytes(timelineBody("facade"));
     const auto saved = okValue(docs->save(std::move(request)).wait(), "Documents::save");
     require(!saved.replayed && saved.revision.updatedAt != f.updatedAt(), "save result");
+    // The last revision of the timeline, which Rows::get reads below.
+    std::string lastUpdatedAt = saved.revision.updatedAt;
+    {
+        // G2: the ops of a timeline save reach a watcher of the facade as their JSON text.
+        auto receiver = std::make_shared<QueueReceiver>();
+        auto events = std::make_shared<std::vector<documents::DocumentEvent>>();
+        auto subscription = docs->watch(documents::DocumentKind::Timeline, f.timeline(), receiver,
+                                        [events](const documents::DocumentEvent& event) { events->push_back(event); });
+        Json withOps = Json::parse(timelineBody("facade ops"));
+        withOps["ops"] = Json::array({{{"tool", "add_marker"}, {"input", {{"timeMs", 0}}}}});
+        documents::SaveRequest opsSave;
+        opsSave.kind = documents::DocumentKind::Timeline;
+        opsSave.id = f.timeline();
+        opsSave.base = saved.revision;
+        opsSave.mutationId = hex32();
+        opsSave.body = bytes(withOps.dump());
+        const auto opsSaved = okValue(docs->save(std::move(opsSave)).wait(), "Documents::save with ops");
+        const auto ofSave = [&]() -> const documents::DocumentEvent* {
+            for (const auto& event : *events) {
+                if (event.revision.updatedAt == opsSaved.revision.updatedAt) return &event;
+            }
+            return nullptr;
+        };
+        require(waitFor([&] { receiver->drain(); return ofSave() != nullptr; }), "the event of the save with ops arrives");
+        require(!ofSave()->ops.empty() && Json::parse(text(ofSave()->ops)) == withOps.at("ops"), "the event carries the ops");
+        lastUpdatedAt = opsSaved.revision.updatedAt;
+    }
     auto denied = docs->load(documents::DocumentKind::Workflow, "x", Priority::Default).wait();
     require(!denied && denied.error().code == Errc::NotGranted, "kind without a grant");
     // documents.lifecycle.v1 (S5): create and remove through the facade.
@@ -91,12 +128,63 @@ void facades() {
     const std::string createdId = Json::parse(text(created.value().body)).at("id");
     require(docs->remove(documents::DocumentKind::Timeline, createdId).wait().has_value(), "Documents::remove");
 
+    // A JS script and a mini app make the same round trip: create, load, save, versions, remove.
+    for (const auto kind : {documents::DocumentKind::JsScript, documents::DocumentKind::Application}) {
+        const std::string name(documents::documentKindName(kind));
+        documents::DocumentGrants appGrants;
+        appGrants.readDocuments = appGrants.writeDocuments = {kind};
+        auto appDocs = openDocuments(client, appGrants);
+        Json appBody = {{"name", "Made by the facade"}, {"projectId", f.users.at("1").at("projectId")}};
+        // The daemon makes the empty JS script itself, and takes the first document of a mini app from the caller.
+        if (kind == documents::DocumentKind::Application) {
+            appBody["document"] = {{"schemaVersion", 5}, {"ui", {{"root", {{"props", Json::object()}}}, {"content", Json::array()}}},
+                                   {"operations", Json::array()}, {"resources", Json::array()}, {"variables", Json::array()}};
+        }
+        auto made = appDocs->create(kind, bytes(appBody.dump())).wait();
+        require(made.has_value(), name + " create: " + (made ? std::string() : describe(made.error())));
+        const std::string madeId = Json::parse(text(made.value().body)).at("id");
+        require(made.value().kind == kind && made.value().id == madeId, name + " create envelope");
+        const auto read = okValue(appDocs->load(kind, madeId, Priority::Default).wait(), name + " load");
+        const Json readBody = Json::parse(text(read.body));
+        require(readBody.at("name") == "Made by the facade" && readBody.at("document").is_object(), name + " loaded document");
+        require(!read.revision.updatedAt.empty(), name + " load revision");
+        documents::SaveRequest rename;
+        rename.kind = kind;
+        rename.id = madeId;
+        rename.base = read.revision;
+        rename.mutationId = hex32();
+        rename.body = bytes(Json{{"name", "Renamed by the facade"}, {"document", readBody.at("document")}}.dump());
+        const auto renamed = okValue(appDocs->save(rename).wait(), name + " save");
+        require(!renamed.replayed && !renamed.revision.updatedAt.empty(), name + " save result");
+        const auto replay = okValue(appDocs->save(rename).wait(), name + " save again");
+        require(replay.replayed && replay.revision.updatedAt == renamed.revision.updatedAt, name + " save replays");
+        const auto reread = okValue(appDocs->load(kind, madeId, Priority::Default).wait(), name + " load after save");
+        require(Json::parse(text(reread.body)).at("name") == "Renamed by the facade", name + " saved name");
+        require(reread.revision.updatedAt == renamed.revision.updatedAt, name + " revision after save");
+        // Rows::loadDocument reads the same document through the row facade.
+        const auto rowKind = kind == documents::DocumentKind::JsScript ? rows::DocumentKind::JsScript : rows::DocumentKind::Application;
+        rows::RowGrants appRowGrants;
+        appRowGrants.readDocuments = {rowKind};
+        auto appRows = openRows(client, appRowGrants);
+        const auto rowDocument = okValue(appRows->loadDocument(rowKind, madeId, Priority::Default).wait(), name + " Rows::loadDocument");
+        require(Json::parse(text(rowDocument)).at("name") == "Renamed by the facade", name + " Rows::loadDocument body");
+        auto rowOther = appRows->loadDocument(rows::DocumentKind::Timeline, f.timeline(), Priority::Default).wait();
+        require(!rowOther && rowOther.error().code == Errc::NotGranted, name + " row facade has no timeline grant");
+        const auto history = okValue(documentVersions(*client, kind, madeId).wait(), name + " versions");
+        require(Json::parse(text(history)).is_array() || Json::parse(text(history)).is_object(), name + " versions JSON");
+        auto otherKind = appDocs->load(documents::DocumentKind::Timeline, f.timeline(), Priority::Default).wait();
+        require(!otherKind && otherKind.error().code == Errc::NotGranted, name + " facade has no timeline grant");
+        require(appDocs->remove(kind, madeId).wait().has_value(), name + " remove");
+        auto gone = appDocs->load(kind, madeId, Priority::Default).wait();
+        require(!gone && gone.error().code == Errc::NotFound, name + " is gone after remove");
+    }
+
     rows::RowGrants rowGrants;
     rowGrants.readRows = {rows::Kind::Timeline};
     rowGrants.readDocuments = {rows::DocumentKind::Timeline};
     auto table = openRows(client, rowGrants);
     const auto row = okValue(table->get(rows::Kind::Timeline, f.timeline(), Priority::Default).wait(), "Rows::get");
-    require(text(row).find(saved.revision.updatedAt) != std::string::npos, "Rows::get sees the save");
+    require(text(row).find(lastUpdatedAt) != std::string::npos, "Rows::get sees the save");
     const auto page = okValue(table->listPage(rows::Kind::Timeline, {}, Priority::Default).wait(), "Rows::listPage");
     require(text(page.body).find(f.timeline()) != std::string::npos, "Rows::listPage body");
     const auto document = okValue(table->loadDocument(rows::DocumentKind::Timeline, f.timeline(), Priority::Default).wait(), "Rows::loadDocument");
@@ -140,35 +228,10 @@ void settingsModule() {
     finish(f);
 }
 
-// The daemon routes documents.load to the read lane. Its reply must equal the
-// envelope of the write module's `load`, which LocalDocuments uses.
-void readLaneEqualsWriteLoad() {
-    const Fixture f = makeFixture("loopback-envelope");
-    auto client = connect(f.database);
-    (void)okValue(save(*client, f.timeline(), f.updatedAt(), "envelope"), "save");
-    const std::string fromDaemon = text(load(*client, f.timeline()).payload);
-    close(client);
-    stopDaemon(f.database);
-
-    datastore::DatastoreOptions o;
-    o.database = f.database;
-    o.writeModuleDir = NODETOOL_DAEMON_MODULE_DIR;
-    o.readModuleDir = NODETOOL_DAEMON_MODULE_DIR;
-    o.projectFolders = {f.dir};
-    auto store = okValue(datastore::Datastore::open(o), "Datastore::open");
-    const std::string input = Json{{"kind", "timeline"}, {"id", f.timeline()}}.dump();
-    const std::string viaWrite = text(okValue(store->callWriteAs("1", "load", input, Priority::Default).wait(), "write load"));
-    const std::string viaRead = text(okValue(store->callReadAs("1", "documents.load", input, Priority::Default).wait(), "read load"));
-    require(store->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete, "datastore shutdown");
-    require(Json::parse(viaRead) == Json::parse(viaWrite), "read lane load equals write lane load:\n" + viaRead + "\n" + viaWrite);
-    require(Json::parse(fromDaemon) == Json::parse(viaWrite), "daemon load equals write lane load");
-}
-
 } // namespace
 
 int main(int argc, char** argv) try {
-    return runTests(argc, argv, {{"methods", methods}, {"facades", facades}, {"settings-module", settingsModule},
-                                 {"read-lane-equals-write-load", readLaneEqualsWriteLoad}});
+    return runTests(argc, argv, {{"methods", methods}, {"facades", facades}, {"settings-module", settingsModule}});
 } catch (...) {
     return EXIT_FAILURE;
 }

@@ -3,7 +3,7 @@
  * which translation units cover the changed files, and which findings fail
  * the run.
  */
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -172,6 +172,51 @@ for (const entry of database.filter((e) => e.file === args.at(-1))) {
       });
       expect(result.errors).toEqual([]);
       expect(result.blocking.map((d) => d.check)).toEqual(["bugprone-x"]);
+    } finally {
+      process.env.PATH = path;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("covers a changed header through an includer read from a streamed ninja deps log", async () => {
+    const root = mkdtempSync(join(tmpdir(), "nt-native-lint-test-"));
+    const path = process.env.PATH;
+    try {
+      const unrelated = Array.from({ length: 20000 }, (_, i) => `    ../other/h${i}.h`).join("\n");
+      writeFileSync(
+        join(root, "ninja"),
+        `#!${process.execPath}
+process.stdout.write("obj/a.o: #deps 2, deps mtime 1 (VALID)\\n    ../a.cpp\\n${unrelated.replace(/\n/g, "\\n")}\\n\\n");
+process.stdout.write("obj/b.o: #deps 2, deps mtime 1 (VALID)\\n    ../b.cpp\\n    ../shared.h\\n\\n");
+`
+      );
+      writeFileSync(
+        join(root, "clang-tidy"),
+        `#!${process.execPath}
+console.log(${JSON.stringify(join(root, "shared.h"))} + ":3:1: warning: leak (" + process.argv.at(-1) + ") [bugprone-x]");
+`
+      );
+      chmodSync(join(root, "ninja"), 0o755);
+      chmodSync(join(root, "clang-tidy"), 0o755);
+      process.env.PATH = `${root}${delimiter}${path}`;
+      const build = join(root, "build");
+      mkdirSync(build);
+      writeFileSync(join(build, "build.ninja"), "");
+      writeFileSync(
+        join(build, "compile_commands.json"),
+        JSON.stringify(["a", "b"].map((n) => ({ directory: build, file: `../${n}.cpp`, output: `obj/${n}.o`, command: n })))
+      );
+      const result = await lint({
+        root,
+        buildDir: build,
+        changed: new Map([["shared.h", [[1, 9]]]]),
+        clazy: null,
+        jobs: 1,
+        prepareUnits: false,
+        log: () => {}
+      });
+      expect(result.units).toBe(1);
+      expect(result.blocking.map((d) => d.message)).toEqual([`leak (${join(root, "b.cpp")})`]);
     } finally {
       process.env.PATH = path;
       rmSync(root, { recursive: true, force: true });

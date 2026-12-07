@@ -626,7 +626,7 @@ export const templateCatalog: CatalogCategory[] = [
       {
         "slug": "directed-film-to-timeline",
         "name": "Directed Film to Timeline",
-        "description": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
+        "description": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
         "tags": [
           "video",
           "generation",

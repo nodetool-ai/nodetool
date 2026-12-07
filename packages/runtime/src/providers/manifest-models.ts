@@ -1532,9 +1532,12 @@ export function buildTTSModels(
     if (!isTTSNode(n)) continue;
     const id = nodeId(n);
     if (!id || seen.has(id)) continue;
-    // Preset voices come from an enumerated `voice` (or `speaker`) field.
-    // Models that take a free-form voice id / reference audio have none.
-    const voices = enumValuesFor(n, "voice") ?? enumValuesFor(n, "speaker");
+    // Preset voices come from an enumerated `voice`, `speaker` or `voice_id`
+    // field. Models that take a free-form voice id / reference audio have none.
+    const voices =
+      enumValuesFor(n, "voice") ??
+      enumValuesFor(n, "speaker") ??
+      enumValuesFor(n, "voice_id");
     const model: TTSModel = {
       id,
       name: nodeName(n),

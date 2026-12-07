@@ -276,6 +276,18 @@ Answer route(std::string_view path, const Json& input) {
         }
         return {404, R"({"error":{"message":"Workflow not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
     }
+    if (path == "/trpc/jsScripts.get") {
+        if (jsonString(input, "id") == "j1") {
+            return {200, R"({"result":{"data":{"id":"j1","name":"A script"}}})"};
+        }
+        return {404, R"({"error":{"message":"JS script not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
+    }
+    if (path == "/trpc/applications.get") {
+        if (jsonString(input, "id") == "a1") {
+            return {200, R"({"result":{"data":{"id":"a1","name":"An app"}}})"};
+        }
+        return {404, R"({"error":{"message":"Application not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
+    }
     if (path == "/trpc/timeline.get") {
         return {200, R"({"result":{"data":{"id":"t1","fps":24}}})"};
     }
@@ -1117,7 +1129,8 @@ void run(const std::string& name) {
         grants.readRows.push_back(Kind::Thread);
         grants.readRows.push_back(Kind::Message);
     }
-    grants.readDocuments = {DocumentKind::Workflow, DocumentKind::Timeline};
+    grants.readDocuments = {DocumentKind::Workflow, DocumentKind::Timeline, DocumentKind::JsScript,
+                            DocumentKind::Application};
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
     auto rows = std::move(opened).value();
@@ -1186,6 +1199,13 @@ void run(const std::string& name) {
         CHECK(tl && textOf(tl.value()).find("24") != std::string::npos);
         auto missing = rows->loadDocument(DocumentKind::Workflow, "none").wait();
         CHECK(!missing && missing.error().code == Errc::NotFound);
+        // A JS script reads jsScripts.get and a mini app reads applications.get.
+        auto script = rows->loadDocument(DocumentKind::JsScript, "j1").wait();
+        CHECK(script && textOf(script.value()).find("A script") != std::string::npos);
+        auto app = rows->loadDocument(DocumentKind::Application, "a1").wait();
+        CHECK(app && textOf(app.value()).find("An app") != std::string::npos);
+        auto crossed = rows->loadDocument(DocumentKind::Application, "j1").wait();
+        CHECK(!crossed && crossed.error().code == Errc::NotFound);
     } else if (name == "grants") {
         rows->setProject("proj-2");
         CHECK(rows->grants().projectId == "proj-2");

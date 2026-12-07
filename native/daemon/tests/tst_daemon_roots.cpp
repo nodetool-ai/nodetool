@@ -2,7 +2,7 @@
 // come from the owner's workspace rows at the time of the save.
 #include "daemon_test.h"
 
-#include <nodetool/module_runtime.h>
+#include <nodetool/core/folder_roots.h>
 
 #include <atomic>
 
@@ -77,7 +77,7 @@ void symlinkLeavesRoot() {
 
 // replace() on one thread against snapshot() on another (the TSan case).
 void replaceAgainstSnapshot() {
-    auto roots = std::make_shared<gr::FolderRoots>();
+    auto roots = std::make_shared<FolderRoots>();
     std::atomic<bool> stop{false};
     std::atomic<std::uint64_t> reads{0};
     std::thread reader([&] {

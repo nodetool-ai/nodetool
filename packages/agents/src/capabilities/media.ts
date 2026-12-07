@@ -19,7 +19,7 @@
  * Design: docs/tool-class-retirement-design.md § Migration.
  */
 
-import { compileMediaPresets, mediaPresetSettings } from "@nodetool-ai/presets";
+import { compileMediaPresets, mediaPresetSettings, presetIdsSchema } from "@nodetool-ai/presets";
 import { presetCatalog } from "./presets.js";
 
 
@@ -93,7 +93,7 @@ import {
   extractJSONAllowingTruncation
 } from "../utils/json-parser.js";
 import { isYtDlpEnabled } from "../yt-dlp-gate.js";
-import { modelFromRecord, type ModelArgs } from "./model-args.js";
+import type { ModelArgs } from "./model-args.js";
 import {
   isFunction,
   isNonBlankString,
@@ -108,7 +108,6 @@ import type {
   CapabilityRun
 } from "./types.js";
 import {
-  generateTextSpec,
   generateImageSpec,
   editImageSpec,
   segmentImageSpec,
@@ -117,7 +116,6 @@ import {
   videoFromReferencesSpec,
   generateSpeechSpec,
   generateMusicSpec,
-  transcribeAudioSpec,
   embedTextSpec,
   readMediaBytesSpec,
   critiqueImageSpec,
@@ -133,152 +131,20 @@ import {
   MAX_UNDERSTAND_VIDEO_TOKENS
 } from "./media.specs.js";
 import { assetUriForBareId, ownedStorageReference } from "./storage-reference.js";
+import {
+  generateText,
+  imagePart,
+  messageText,
+  normalizeMediaSource,
+  parseModelArgs,
+  predictionError,
+  readWorkspaceOrAssetFile,
+  textPart,
+  transcribeAudio
+} from "./media-text.js";
 
-const MAX_INLINE_TEXT_PREVIEW = 500;
 const MAX_ADHERENCE_QUESTIONS = 12;
 const JUDGE_MAX_TOKENS = 1500;
-
-
-const generateText: CapabilityExport = {
-  spec: generateTextSpec,
-  impl: async (run, params) => {
-    const m = parseModelArgs(params);
-    if ("error" in m) return m;
-    const prompt = params["prompt"];
-    if (!isNonEmptyString(prompt)) return { error: "prompt is required" };
-    const imageValues = params["images"];
-    if (imageValues !== undefined && !Array.isArray(imageValues)) {
-      return { error: "images must be an array of strings" };
-    }
-    const images = (imageValues ?? []).filter(isNonEmptyString);
-    if (images.length !== (imageValues ?? []).length) {
-      return { error: "images must contain only non-empty strings" };
-    }
-    const content: MessageContent[] = [
-      ...images.map(imagePart),
-      textPart(prompt)
-    ];
-    const messages: Message[] = [];
-    const system = params["system"];
-    if (isNonEmptyString(system)) {
-      messages.push({ role: "system", content: system });
-    }
-    messages.push({ role: "user", content });
-    const maxTokens = Math.max(
-      1,
-      Math.min(16384, Number(params["max_tokens"]) || 2048)
-    );
-    try {
-      const result = (await run.context.runProviderPrediction({
-        provider: m.provider,
-        capability: "generate_message",
-        model: m.model,
-        params: {
-          messages,
-          max_tokens: maxTokens,
-          temperature:
-            typeof params["temperature"] === "number"
-              ? params["temperature"]
-              : 0
-        }
-      })) as Message;
-      return {
-        type: "text",
-        provider: m.provider,
-        model: m.model,
-        text: messageText(result)
-      };
-    } catch (error) {
-      return predictionError("generate_message", m, error);
-    }
-  }
-};
-
-function readModelId(value: unknown): string | undefined {
-  return isNonEmptyString(value) ? value : undefined;
-}
-
-/**
- * A provider rejection, with the model that was called in it.
- *
- * "text_to_video failed: Unprocessable Entity" told a live session nothing:
- * the model it had picked was an image-to-video endpoint, and the message
- * named neither the model nor the way out. `find_model` now filters by
- * direction, and when a provider still refuses, the error says which model to
- * re-pick.
- */
-function predictionError(
-  capability: string,
-  m: ModelArgs,
-  e: unknown
-): { error: string } {
-  const detail = e instanceof Error ? e.message : String(e);
-  return {
-    error:
-      `${capability} failed for ${m.provider}:${m.model} — ${detail}. ` +
-      `If the model does not do ${capability}, pick another with ` +
-      `find_model({capability: "${capability}"}).`
-  };
-}
-
-function parseModelArgs(
-  params: Record<string, unknown>
-): ModelArgs | { error: string } {
-  const fromModel = modelFromRecord(params.model);
-  if (fromModel !== null) return fromModel;
-  if (isRecord(params.model) && isNonEmptyString(params.provider)) {
-    const nested = params.model;
-    const id =
-      readModelId(nested.model_id) ??
-      readModelId(nested.id) ??
-      (isNonEmptyString(nested.model) ? nested.model : undefined);
-    if (id !== undefined) {
-      return { provider: params.provider, model: id };
-    }
-  }
-  const fromParams = modelFromRecord(params);
-  if (fromParams !== null) return fromParams;
-  if (isNonEmptyString(params.model) && params.model.includes("/")) {
-    const slash = params.model.indexOf("/");
-    return {
-      provider: params.model.slice(0, slash),
-      model: params.model.slice(slash + 1)
-    };
-  }
-  if (!isNonEmptyString(params.provider)) {
-    return { error: "provider must be a non-empty string (use find_model)" };
-  }
-  if (!isNonEmptyString(params.model)) {
-    return { error: "model must be a non-empty string (use find_model)" };
-  }
-  return { provider: params.provider, model: params.model };
-}
-
-async function readWorkspaceOrAssetFile(
-  context: ProcessingContext,
-  inputFile: string
-): Promise<Uint8Array> {
-  // asset:// URIs are the primary handle the generate_* capabilities return (an
-  // asset is created with no workspace copy), and the docs advertise asset://
-  // sources. Route them through the asset resolver — the workspace treats them
-  // as literal keys (asset://id.png → key "asset:/id.png") and fails.
-  if (inputFile.startsWith("asset://")) {
-    const { bytes } = await context.resolveAssetBytes(inputFile);
-    if (!bytes) {
-      throw new Error(`Asset not found: ${inputFile}`);
-    }
-    return bytes;
-  }
-  // Read through the workspace so a cloud deployment behaves like a local one.
-  if (!context.workspace) {
-    throw new Error("No workspace configured — cannot read input file.");
-  }
-  const bytes = await context.workspace.read(inputFile);
-  if (!bytes) {
-    throw new Error(`Input file not found in workspace: ${inputFile}`);
-  }
-  return bytes;
-}
 
 /**
  * A generation that produced no handle is a failure, not a success.
@@ -466,7 +332,7 @@ async function runMediaGeneration(
     try {
       const modes: Record<string, string> = { text_to_image: "image", image_to_image: "image_edit", text_to_video: "video", image_to_video: "image_to_video", video_to_video: "video_edit" };
       const mode = modes[spec.capability] ?? spec.capability;
-      const compiled = compileMediaPresets(params["preset_ids"], spec.m.provider, spec.m.model, mode, String(spec.params["prompt"] ?? ""), presetCatalog());
+      const compiled = compileMediaPresets(presetIdsSchema.parse(params["preset_ids"]), spec.m.provider, spec.m.model, mode, String(spec.params["prompt"] ?? ""), presetCatalog());
       presetWarnings = compiled.warnings;
       spec = { ...spec, params: { ...spec.params, ...mediaPresetSettings(compiled, mode), prompt: compiled.prompt } };
     } catch (error) {
@@ -1355,7 +1221,7 @@ const generateSpeech: CapabilityExport = {
     const outputFile = outputFileOf(params);
     const speechParams: EncodedSpeechParams = {
       text,
-      voice: params.voice,
+      voice: isNonBlankString(params.voice) ? params.voice : params.voice_id,
       speed: params.speed,
       ...(isNonBlankString(params.instructions) && {
         instructions: params.instructions.trim()
@@ -1446,49 +1312,6 @@ const generateMusic: CapabilityExport = {
   }
 };
 
-const transcribeAudio: CapabilityExport = {
-  spec: transcribeAudioSpec,
-  impl: async (run, params) => {
-    const context = run.context;
-    const m = parseModelArgs(params);
-    if ("error" in m) return m;
-    const inputFile = params["input_file"];
-    if (!isNonEmptyString(inputFile))
-      return { error: "input_file is required" };
-
-    try {
-      const audio = await readWorkspaceOrAssetFile(context, inputFile);
-      const result = (await context.runProviderPrediction({
-        provider: m.provider,
-        capability: "automatic_speech_recognition",
-        model: m.model,
-        params: {
-          audio,
-          language: params["language"],
-          prompt: params["prompt"]
-        }
-      })) as { text: string; chunks?: unknown[] };
-      const text = String(result.text ?? "");
-      return {
-        type: "transcription",
-        provider: m.provider,
-        model: m.model,
-        text:
-          text.length > MAX_INLINE_TEXT_PREVIEW
-            ? text.slice(0, MAX_INLINE_TEXT_PREVIEW) +
-              `… [${text.length - MAX_INLINE_TEXT_PREVIEW} chars truncated]`
-            : text,
-        full_length: text.length,
-        chunks: Array.isArray(result.chunks) ? result.chunks.length : 0
-      };
-    } catch (e) {
-      return {
-        error: `transcribe failed: ${e instanceof Error ? e.message : String(e)}`
-      };
-    }
-  }
-};
-
 const embedText: CapabilityExport = {
   spec: embedTextSpec,
   impl: async (run, params) => {
@@ -1554,50 +1377,11 @@ function parseJudgeModelArgs(
   return { provider, model };
 }
 
-/** Normalize a media source so the context media resolver can inline it. */
-function normalizeMediaSource(source: string): string {
-  const trimmed = source.trim();
-  if (
-    trimmed.startsWith("data:") ||
-    trimmed.startsWith("asset://") ||
-    /^https?:\/\//i.test(trimmed)
-  ) {
-    return trimmed;
-  }
-  // Bare asset ids (what list_images and generate_image return) become
-  // asset:// URIs, which resolveMessageMediaUris inlines as data URIs.
-  return `asset://${trimmed}`;
-}
-
-function imagePart(source: string): MessageContent {
-  return {
-    type: "image_url",
-    image: { type: "image", uri: normalizeMediaSource(source) }
-  };
-}
-
 function videoPart(source: string): MessageContent {
   return {
     type: "video",
     video: { type: "video", uri: normalizeMediaSource(source) }
   };
-}
-
-function textPart(text: string): MessageContent {
-  return { type: "text", text };
-}
-
-/** Pull the text out of a provider response message. */
-function messageText(message: Message): string {
-  const content = message.content;
-  if (isString(content)) return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .filter(Boolean)
-      .join("\n");
-  }
-  return "";
 }
 
 async function judgeCall(

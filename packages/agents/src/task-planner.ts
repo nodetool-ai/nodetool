@@ -123,6 +123,10 @@ const TOOL_ENABLED_PLANNING_SECTIONS = `
   \`animate_image\`, \`generate_video_from_references\` (several image/video
   references condition one clip), \`generate_speech\`, \`transcribe_audio\`,
   \`embed_text\`.
+- Generate the shots of a film, trailer or ad with
+  \`generate_video_from_references\` from reference images (characters,
+  product, location, style frame). Never pass a still rendered for a shot to a
+  video tool: it comes back near-static. Stills are for review only.
 - These tools save outputs as ASSETS automatically — the result includes
   \`asset_id\` and \`asset_uri\` ("asset://<id>.<ext>"). Reference those in
   later steps and in the final response so the chat UI can show them.

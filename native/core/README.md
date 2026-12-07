@@ -22,6 +22,7 @@ All public symbols live in `namespace nodetool` (internal helpers in `namespace 
 | `nodetool/core/result.h` | `Errc`, `Error`, `Result<T>`, `Result<void>`, `Bytes`, `Priority`, `ThreadRole`, `setThreadRole`, `Receiver`, `Task`, `Subscription`, `Op<T>`, `Completion<T>`. |
 | `nodetool/core/lane.h` | `ShutdownStatus`, `Lane` priority worker pool. |
 | `nodetool/core/stop_link.h` | `StopLink` (one `stop_source` stopped by up to four tokens) and `ForwardStop`, which stops a stack copy so a callback may destroy the link mid-stop. `~StopLink` blocks while another thread runs a forwarded stop, so destroy a link outside any lock a downstream callback takes. `server-session`, `rows` and `documents` use it. |
+| `nodetool/core/folder_roots.h` | `FolderRoots`, a header-only set of project folders that an embedder replaces while its readers run. The graph runner names it `gr::FolderRoots`. |
 | `nodetool/core/detail/thread_role.h` | Declares `detail::threadRole()` for internal guards and tests. |
 | `nodetool/core/detail/tsan.h` | `NT_TSAN_RELEASE(addr)` and `NT_TSAN_ACQUIRE(addr)` macros for happens-before edges across uninstrumented Qt queues. |
 

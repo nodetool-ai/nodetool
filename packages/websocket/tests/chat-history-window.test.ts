@@ -6,6 +6,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { initTestDb, Message } from "@nodetool-ai/models";
 import { loadRecentThreadRows } from "../src/session/chat-turn.js";
+import { serverModelInterfaces } from "../src/session/model-interfaces.js";
+
+const recentRows = (threadId: string, limit: number) =>
+  loadRecentThreadRows(serverModelInterfaces(), "1", threadId, limit);
 
 const at = (n: number) =>
   new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
@@ -44,7 +48,7 @@ describe("loadRecentThreadRows", () => {
 
   it("returns the whole thread, oldest first, when it fits", async () => {
     await seedTurns("t-short", 2);
-    const rows = await loadRecentThreadRows("t-short", 10);
+    const rows = await recentRows("t-short", 10);
     expect(rows.map((row) => row.content)).toEqual([
       "ask 1",
       "answer 1",
@@ -57,7 +61,7 @@ describe("loadRecentThreadRows", () => {
 
   it("keeps the newest rows of a thread longer than the window", async () => {
     await seedTurns("t-long", 4);
-    const rows = await loadRecentThreadRows("t-long", 5);
+    const rows = await recentRows("t-long", 5);
     expect(rows.at(-1)?.content).toBe("result 4");
     expect(rows.map((row) => row.content)).not.toContain("ask 1");
   });
@@ -65,7 +69,7 @@ describe("loadRecentThreadRows", () => {
   it("starts a cut window at a user row, never at an orphaned tool result", async () => {
     await seedTurns("t-cut", 4);
     // The newest 5 rows begin with turn 3's assistant call and tool result.
-    const rows = await loadRecentThreadRows("t-cut", 5);
+    const rows = await recentRows("t-cut", 5);
     expect(rows.map((row) => row.content)).toEqual([
       "ask 4",
       "answer 4",

@@ -10,6 +10,7 @@
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <rhi/qrhi.h>
 #include <algorithm>
 #include <stdexcept>
@@ -59,6 +60,11 @@ struct OffscreenFrames::Impl {
         compositor->setClock(&clock);
         compositor->setSize(size);
         if (!control.initialize()) {
+            // QT_QUICK_BACKEND=software, or a process on the offscreen platform that did not call
+            // nt::hw::selectRenderControlSceneGraph() before its first window.
+            if (window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+                throw std::runtime_error("Frame rendering needs Qt Quick's QRhi scene graph, but this process uses the software scene graph");
+            }
             throw std::runtime_error("QQuickRenderControl could not create a QRhi for export");
         }
         auto* rhi = control.rhi();

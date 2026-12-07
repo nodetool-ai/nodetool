@@ -21,7 +21,8 @@ import {
   sanitizeForLog,
   withEstimateMargin,
   type BaseProvider,
-  type Message as ProviderMessage
+  type Message as ProviderMessage,
+  type ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime";
 import { getSetting } from "../settings-registry.js";
 import { extractTextContent } from "./chat-history.js";
@@ -118,14 +119,17 @@ export interface CompactionSettings {
 }
 
 /**
- * Read the three settings. The store is best-effort, the same rule the rest of
- * the runner follows: an unreachable database falls back to the documented
- * default rather than failing the turn.
+ * Read the three settings from the turn's store, then the environment. The
+ * store is best-effort, the same rule the rest of the runner follows: an
+ * unreachable database falls back to the documented default rather than
+ * failing the turn.
  */
-export async function readCompactionSettings(): Promise<CompactionSettings> {
+export async function readCompactionSettings(
+  store: Pick<ProcessingContextModelInterfaces, "getSetting">
+): Promise<CompactionSettings> {
   const read = async (key: string): Promise<string | null> => {
     try {
-      return await getSetting(key);
+      return await getSetting(key, store);
     } catch {
       // Settings store unavailable — the documented default stands.
       return null;

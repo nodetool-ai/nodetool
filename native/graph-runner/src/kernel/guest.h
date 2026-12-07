@@ -51,6 +51,11 @@ public:
   // Compiles bundle source, an ES module, to bytecode for this engine build.
   std::vector<uint8_t> compile(const std::string& source,
                                const std::string& filename);
+  // The same with an engine that has no host installed. Compiling needs no
+  // host, and the host's canvas starts Pango's fontconfig thread, which a
+  // short compile tool would leave running at exit.
+  static std::vector<uint8_t> compile(js::Engine& engine, const std::string& source,
+                                      const std::string& filename);
 
   // Starts a run: the identity node code sees as context.jobId/workflowId.
   void begin(const std::string& jobId, const std::string& workflowId);

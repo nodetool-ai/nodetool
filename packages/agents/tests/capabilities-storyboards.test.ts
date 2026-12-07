@@ -1108,7 +1108,7 @@ describe("storyboards capability behaviour", () => {
         { screenplay: { type: "screenplay", id: "sp", script_id: scriptId } }
       );
 
-    /** The `duration_seconds` the image_to_video prediction asked for. */
+    /** The `duration_seconds` the clip prediction asked for. */
     const renderedDuration = async (
       board: Storyboard,
       context: ReturnType<typeof ctx>
@@ -1121,7 +1121,7 @@ describe("storyboards capability behaviour", () => {
       });
       const call = context.runProviderPrediction.mock.calls
         .map((c) => c[0] as { capability: string; params: Record<string, unknown> })
-        .find((c) => c.capability === "image_to_video");
+        .find((c) => c.capability.endsWith("_to_video"));
       return call?.params["duration_seconds"];
     };
 
@@ -1645,7 +1645,7 @@ describe("storyboards capability behaviour", () => {
     });
 
     it("sends the module's keyframe-mode clip prompt", async () => {
-      const target = directed("s1");
+      const target: Shot = { ...directed("s1"), render_mode: "keyframe" };
       const board = await boardWith([target]);
       const context = ctx();
       await run(context).invoke("render_storyboard_stills", {

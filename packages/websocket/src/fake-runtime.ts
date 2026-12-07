@@ -235,6 +235,15 @@ if (process.env.NODETOOL_FAKE_CHINA_PROVIDERS === "1") {
 /** The runtime's no-cost fake, which owns the playable test clip. */
 const CLIP_SOURCE = new RuntimeFakeProvider({ includeLanguageModels: false });
 
+/** The playable test clip, for faked video outputs. A node that decodes the
+ *  video (Decision samples frames, timeline nodes probe it) needs real MP4. */
+const FAKE_VIDEO_MP4_BASE64 = Buffer.from(
+  await CLIP_SOURCE.textToVideo({
+    model: { id: "fake-video", name: "Fake Video", provider: "fake" },
+    prompt: ""
+  })
+).toString("base64");
+
 /** Voices the fake speech model offers. */
 const FAKE_VOICES = ["alloy", "verse"];
 
@@ -647,7 +656,12 @@ export function fakeValueForType(type: string): FakeSlotValue {
           : type === "video"
             ? "video/mp4"
             : "application/octet-stream";
-    const data = type === "image" ? FAKE_IMAGE_PNG_BASE64 : TINY_PNG_BASE64;
+    const data =
+      type === "image"
+        ? FAKE_IMAGE_PNG_BASE64
+        : type === "video"
+          ? FAKE_VIDEO_MP4_BASE64
+          : TINY_PNG_BASE64;
     return {
       type,
       uri: `data:${mime};base64,${data}`,

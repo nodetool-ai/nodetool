@@ -29,7 +29,7 @@ Core types live in `namespace nodetool::documents`, with backend APIs in `::fake
 
 | Header | Key Types & Functions | Responsibility |
 | --- | --- | --- |
-| `include/nodetool/documents/documents.h` | `DocumentKind`, `Revision`, `ChangeEvent`, `DocumentEvent` (`Change`), `DocumentEnvelope` (`Document`), `SaveOptions`, `SaveRequest` (`DocumentSave`), `SaveResult`, `DocumentGrants`, `DocumentCodec<Doc>`, `Loaded<Doc>`, `Documents`, `documentKindName`, `saveKindName`, `trpcRouterName` | Abstract `Documents` contract (`load`, `create`, `save`, `remove`, `watch`, `loadAs<Doc>`, `saveAs<Doc>`, `grants`, `setProject`, `shutdown`) and 32-hex `mutationId` validator (`detail::mutationIdValid`). A workflow save with `SaveOptions::saveType` `autosave` or `checkpoint` goes to `workflows.autosave` on the server, where a rate-limited reply is `Errc::Busy` with `Error::retryAfterMs`. The local backend adds the version row through the module's `body.version`. |
+| `include/nodetool/documents/documents.h` | `DocumentKind`, `Revision`, `ChangeEvent`, `DocumentEvent` (`Change`), `DocumentEnvelope` (`Document`), `SaveOptions`, `SaveRequest` (`DocumentSave`), `SaveResult`, `DocumentGrants`, `DocumentCodec<Doc>`, `Loaded<Doc>`, `Documents`, `kDocumentKinds`, `documentKindName`, `documentKindFromName`, `saveKindName`, `trpcRouterName` | Abstract `Documents` contract (`load`, `create`, `save`, `remove`, `watch`, `loadAs<Doc>`, `saveAs<Doc>`, `grants`, `setProject`, `shutdown`) and 32-hex `mutationId` validator (`detail::mutationIdValid`). A workflow save with `SaveOptions::saveType` `autosave` or `checkpoint` goes to `workflows.autosave` on the server, where a rate-limited reply is `Errc::Busy` with `Error::retryAfterMs`. The local backend adds the version row through the module's `body.version`. |
 | `include/nodetool/documents/fake.h` | `DocumentServer`, `FakeOptions`, `fake::make` | Deterministic scripted backend with `r0`/`r1` revisions, fault injection (`loseNextReply`, `failNext`, `hold`, `writeConcurrently`, `moveToProject`), scripted version replies (`scriptVersions`, `versionCalls`), `publish`, and thread-role recording. |
 | `include/nodetool/documents/local.h` | `hasLocalWriteSchema`, `migrateDatabase`, `LocalOptions`, `LocalDocumentsOptions`, `WatchFilter`, `WatchCallback`, `WriteStats`, `LocalDocuments`, `local::open` | Local backend over `Datastore::callWriteAs` and `Datastore::changes()`, exposing `writeCaller()`, `datastore()`, `holdsWriterLock()`, and filtered `watch(WatchFilter, ...)`. |
 | `include/nodetool/documents/server.h` | `ServerOptions`, `server::open`, `requestStop`, `callTrpc`, `makeTransport`, session type aliases | Remote tRPC backend over `ServerSession` with optional `/ready` instance pinning and `/ws` change-feed watches. |
@@ -44,6 +44,13 @@ Core types live in `namespace nodetool::documents`, with backend APIs in `::fake
 | `Storyboard` | `"storyboard"` | `"storyboard"` | `"storyboards"` | `"storyboard"` |
 | `ImageDocument` | `"image_document"` | `"sketch"` | `"sketch"` | `"imagedocument"` |
 | `Timeline` | `"timeline"` | `"timeline"` | `"timeline"` | `"timelinesequence"` |
+| `JsScript` | `"jsscript"` | `"jsscript"` | `"jsScripts"` | `"jsscript"` |
+| `Application` | `"application"` | `"application"` | `"applications"` | `"application"` |
+
+`kDocumentKinds` lists every kind, and `documentKindFromName` maps a `documentKindName` back to its kind.
+`validateSaveRequest` checks the save input of `Timeline`, `JsScript` and `Application` with the
+`nodetool_protocol` validators. The local write module saves a JS script and a mini app, and its `load`,
+`create` and `remove` do not know the two kinds. The daemon and the server serve all four operations for them.
 
 ### Backend Protocols & Boundaries
 
@@ -170,10 +177,10 @@ npm run lint:native -- --build native/documents/build
 
 ### Test Coverage (38 CTest Cases)
 
-- **`tst_documents_fake`** (8 cases, 20 s timeout): `documents_fake_{replay,conflict,invalid,shutdown,crud,codec,watch,grants}` plus a `#define emit` Qt macro regression check.
+- **`tst_documents_fake`** (11 cases, 20 s timeout): `documents_fake_{replay,conflict,invalid,shutdown,crud,codec,watch,grants,autosave,versions,kinds}` plus a `#define emit` Qt macro regression check.
 - **`tst_writer_lock`** (6 cases, 30 s timeout): `documents_writer_lock_{basic,move,contention,cross_process,crash_recovery,symlink_refusal}`.
 - **`tst_documents_local`** (11 cases, 180 s timeout): `documents_local_{save,schema,settings,create,lock,watch,validate,autosave,workflow,versions,history}` (`autosave` checks the version row of a workflow autosave and checkpoint; `workflow` checks the load revision, `create` with a retry and refusals, and a checkpoint save of the new row; `versions` creates, lists, gets, restores and deletes a version, uses a 12-character ID prefix, then removes the workflow; `history` reads versions as a viewer with and without the history option, and refuses a restore over a newer schema version; also includes UTF-8 DB paths, pre-`left_file_json` schema rejection, cross-process lock recovery, owner/project watch isolation, borrowed-`Datastore` shutdown, and undropped-subscription non-leak checks).
-- **`tst_documents_server_loopback`** (18 cases, label `loopback`, 30 s timeout): `documents_server_loopback_{drop,conflict,notfound,replayed,unknownfields,forward-compat,wire,crud,codec,grants,identity,identity-wrong,identity-close,transport,transport-reentrant,transport-watcher,watch,pin-conflict}`. `drop` drops 50 loads parked behind an authorizer and checks that each drop cancels it.
+- **`tst_documents_server_loopback`** (21 cases, label `loopback`, 30 s timeout): `documents_server_loopback_{autosave,versions,drop,conflict,notfound,replayed,unknownfields,forward-compat,wire,crud,codec,grants,identity,identity-wrong,identity-close,transport,transport-reentrant,transport-watcher,watch,pin-conflict,app-kinds}`. `drop` drops 50 loads parked behind an authorizer and checks that each drop cancels it.
 
 ## Related
 

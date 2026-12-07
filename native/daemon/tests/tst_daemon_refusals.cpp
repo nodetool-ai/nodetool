@@ -101,20 +101,16 @@ void schemaDowngrade() {
     finish(f);
 }
 
-void attachDenied() {
+void attachNotChecked() {
     const Fixture f = makeFixture("refusals-attach");
     auto client = connect(f.database);
-    // An asset of another owner is not readable by this writer.
+    // The daemon runs no attach check (daemon-native-store.md, "Removed from the
+    // local daemon"): a reference to an asset of another owner is saved as it is.
     const std::string asset = "asset://" + f.users["2"]["assetId"].get<std::string>();
     const std::string body = Json{{"document", {{"tracks", Json::array({{{"id", "t1"}, {"name", asset}, {"type", "video"}, {"index", 0}, {"visible", true}, {"locked", false}}})},
                                                 {"clips", Json::array()}, {"markers", Json::array()}}}}.dump();
-    auto refused = client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(body)).wait();
-    require(!refused, "an unreadable reference is refused");
-    require(refused.error().code == Errc::NotGranted, "attach_denied is NotGranted: " + describe(refused.error()));
-    const Json data = Json::parse(refused.error().subject);
-    require(data.at("refs").is_array() && data.at("refs").size() == 1, "attach data in the subject: " + refused.error().subject);
-    const auto wireError = rawRefusal(f, saveParams(f.timeline(), f.updatedAt(), hex32()), body);
-    require(wireError.code == wire::ErrorCode::AttachDenied && wireError.data.at("refs").size() == 1, "attach data");
+    const Reply saved = okValue(client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(body)).wait(), "a save with a reference");
+    require(saved.result.at("replayed") == false, "the save is stored");
     close(client);
     finish(f);
 }
@@ -140,7 +136,7 @@ void helloRefusals() {
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"conflict", conflict}, {"unknown-fields", unknownFields},
                                  {"validation-not-found", validationAndNotFound}, {"schema-downgrade", schemaDowngrade},
-                                 {"attach-denied", attachDenied}, {"hello-refusals", helloRefusals}});
+                                 {"attach-not-checked", attachNotChecked}, {"hello-refusals", helloRefusals}});
 } catch (...) {
     return EXIT_FAILURE;
 }

@@ -75,6 +75,9 @@ public:
     // P2 can address an insert by its document id and set automatable fields.
     std::string id;
     virtual bool setParameter(std::string_view, double) noexcept { return false; }
+    // Sample-accurate automation sets the value it must hold at this sample,
+    // so a processor that smooths knob moves applies it without a ramp.
+    virtual bool setAutomatedParameter(std::string_view name, double value) noexcept { return setParameter(name, value); }
     // A merged device curve already includes stored lanes. Control-thread query.
     virtual bool drivesDeviceAutomation() const noexcept { return false; }
     // Reported processing delay in samples at the prepared sample rate.

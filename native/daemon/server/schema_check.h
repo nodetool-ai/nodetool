@@ -21,7 +21,10 @@ struct SchemaReport {
     SchemaState state = SchemaState::Unreadable;
     std::string newestApplied;  // of the database, empty when none
     std::string newestKnown;    // of the expected list
-    std::vector<std::string> unknown;  // applied versions outside the list
+    std::vector<std::string> unknown;  // applied versions outside the list, newer than its newest
+    // Applied versions outside the list and older than its newest: renumbered or
+    // retired migrations, which the TypeScript runner ignores too.
+    std::vector<std::string> retired;
     std::vector<std::string> missing;  // expected versions the database lacks
     std::string message;
 };
@@ -30,7 +33,9 @@ struct SchemaReport {
 std::span<const std::string_view> builtMigrationVersions() noexcept;
 
 // Reads every version of _nodetool_migrations, read-only, and compares the set
-// with `expected`. It compares the whole set: one unknown version anywhere is TooNew.
+// with `expected`. An unknown version newer than the newest expected one is
+// TooNew. An unknown older one is retired history and does not count, as in
+// the TypeScript runner, which runs only the versions it lacks.
 SchemaReport checkSchema(const std::filesystem::path& database,
                          std::span<const std::string_view> expected = builtMigrationVersions());
 

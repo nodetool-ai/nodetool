@@ -71,20 +71,6 @@ void removeDaemonRecord(const fs::path& dbDir) noexcept {
     (void)fs::remove(wire::daemonRecordPath(dbDir), ec);
 }
 
-fs::path findModuleDir() {
-    std::error_code ec;
-    if (const std::string env = wire::envUtf8("NODETOOL_MODULE_DIR"); !env.empty()) return wire::pathFromUtf8(env);
-    const fs::path self = transport::selfExecutable();
-    if (self.empty()) return {};
-#if defined(__APPLE__)
-    if (const fs::path bundled = self.parent_path().parent_path() / "Resources" / "modules"; fs::is_directory(bundled, ec)) {
-        return bundled;
-    }
-#endif
-    if (const fs::path beside = self.parent_path() / "modules"; fs::is_directory(beside, ec)) return beside;
-    return {};
-}
-
 Log::Log(const fs::path& dbDir) : m_path(wire::daemonLogPath(dbDir)) {
     std::error_code ec;
     fs::create_directories(m_path.parent_path(), ec);

@@ -245,6 +245,74 @@ void grants() {
             "ungranted write rejected");
 }
 
+// A JS script and a mini app go through every operation, and the wire names of all kinds stay distinct.
+void kinds() {
+    require(kDocumentKinds.size() == 7, "seven document kinds");
+    require(documentKindName(DocumentKind::JsScript) == "jsscript", "jsscript wire name");
+    require(documentKindName(DocumentKind::Application) == "application", "application wire name");
+    require(saveKindName(DocumentKind::JsScript) == "jsscript", "jsscript save name");
+    require(saveKindName(DocumentKind::Application) == "application", "application save name");
+    require(trpcRouterName(DocumentKind::JsScript) == "jsScripts", "jsScripts router");
+    require(trpcRouterName(DocumentKind::Application) == "applications", "applications router");
+    for (const auto kind : kDocumentKinds) {
+        require(!documentKindName(kind).empty() && !saveKindName(kind).empty() && !trpcRouterName(kind).empty(),
+                "every kind has its three names");
+        const auto back = documentKindFromName(documentKindName(kind));
+        require(back.has_value() && *back == kind, "the wire name maps back to its kind");
+    }
+    require(!documentKindFromName("sketch").has_value() && !documentKindFromName("").has_value(),
+            "an unknown name maps to no kind");
+
+    for (const auto kind : {DocumentKind::JsScript, DocumentKind::Application}) {
+        auto rows = std::make_shared<fake::DocumentServer>();
+        DocumentGrants grants;
+        grants.ownerId = "u1";
+        grants.projectId = "p0";
+        grants.readDocuments = grants.writeDocuments = {kind};
+        auto docs = fake::make({std::make_shared<Lane>(2), "test", rows}, grants);
+
+        auto created = docs->create(kind, bytes("{\"name\":\"New\"}")).wait();
+        require(bool(created) && created.value().kind == kind, "create answers the kind");
+        const std::string id = created.value().id;
+        auto loaded = docs->load(kind, id).wait();
+        require(loaded && loaded.value().kind == kind && text(loaded.value().body) == "{\"name\":\"New\"}",
+                "load reads the created document");
+
+        auto receiver = std::make_shared<ManualReceiver>();
+        std::vector<DocumentEvent> seen;
+        auto sub = docs->watch(kind, id, receiver, [&seen](const DocumentEvent& ev) { seen.push_back(ev); });
+
+        auto saved = docs->save({kind, id, std::string(kA), {"r0", 0}, bytes("{\"name\":\"Renamed\"}"), {}}).wait();
+        require(saved && saved.value().revision.updatedAt == "r1" && !saved.value().replayed, "save commits r1");
+        auto again = docs->save({kind, id, std::string(kA), {"r0", 0}, bytes("{\"name\":\"Renamed\"}"), {}}).wait();
+        require(again && again.value().replayed, "the same mutation replays");
+        auto stale = docs->save({kind, id, std::string(kB), {"r0", 0}, bytes("{}"), {}}).wait();
+        require(!stale && stale.error().code == Errc::Conflict && stale.error().subject == "r1", "a stale base conflicts");
+        require(rows->body(kind, id) == "{\"name\":\"Renamed\"}" && rows->writes(kind, id) == 1, "one write is stored");
+
+        rows->publish({kind, id, ChangeEvent::Updated, {"r2", 1}, "other", {}});
+        // The other new kind with the same id must not reach this watcher.
+        const auto other = kind == DocumentKind::JsScript ? DocumentKind::Application : DocumentKind::JsScript;
+        rows->publish({other, id, ChangeEvent::Updated, {"r9", 1}, "other", {}});
+        require(receiver->waitAndDrainOne(500ms), "the event of the kind is delivered");
+        receiver->drainAll();
+        bool sawPublished = false;
+        for (const auto& ev : seen) {
+            require(ev.kind == kind, "only events of the watched kind arrive");
+            if (ev.revision.updatedAt == "r2") sawPublished = true;
+        }
+        require(sawPublished, "the published event arrived");
+
+        auto denied = docs->load(other, id).wait();
+        require(!denied && denied.error().code == Errc::NotGranted, "the other kind is not granted");
+        require(bool(docs->remove(kind, id).wait()), "remove succeeds");
+        auto gone = docs->load(kind, id).wait();
+        require(!gone && gone.error().code == Errc::NotFound, "the removed document is NotFound");
+        sub = {};
+        (void)docs->shutdown(std::chrono::steady_clock::now() + 1s);
+    }
+}
+
 } // namespace
 
 // Scripted version replies: a scripted call answers its reply and records its
@@ -281,6 +349,7 @@ int main(int argc, char** argv) {
         else if (name == "grants") grants();
         else if (name == "autosave") autosave();
         else if (name == "versions") versions();
+        else if (name == "kinds") kinds();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS documents_fake_" << name << '\n';
         return 0;

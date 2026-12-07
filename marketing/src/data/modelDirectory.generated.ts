@@ -3958,7 +3958,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1073,
+    "total": 1074,
     "providers": [
       {
         "provider": "fal_ai",
@@ -7342,6 +7342,27 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "kling",
+        "models": [
+          {
+            "id": "kling-image-4.0",
+            "name": "Kling Image 4.0"
+          },
+          {
+            "id": "kling-image-o1",
+            "name": "Kling Image O1"
+          },
+          {
+            "id": "kling-v3",
+            "name": "Kling Image 3.0"
+          },
+          {
+            "id": "kling-v3-omni",
+            "name": "Kling Image 3.0 Omni"
+          }
+        ]
+      },
+      {
         "provider": "toapis",
         "models": [
           {
@@ -7393,23 +7414,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "gemini-nano-banana-2.1",
             "name": "Nano Banana 2.1"
-          }
-        ]
-      },
-      {
-        "provider": "kling",
-        "models": [
-          {
-            "id": "kling-image-o1",
-            "name": "Kling Image O1"
-          },
-          {
-            "id": "kling-v3",
-            "name": "Kling Image 3.0"
-          },
-          {
-            "id": "kling-v3-omni",
-            "name": "Kling Image 3.0 Omni"
           }
         ]
       },
@@ -7503,7 +7507,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1064,
+    "total": 1065,
     "providers": [
       {
         "provider": "fal_ai",
@@ -11066,6 +11070,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "giky",
+        "models": [
+          {
+            "id": "seedance-2-5",
+            "name": "Seedance 2.5"
+          }
+        ]
+      },
+      {
         "provider": "zai",
         "models": [
           {
@@ -12239,7 +12252,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "3d",
-    "total": 112,
+    "total": 110,
     "providers": [
       {
         "provider": "fal_ai",
@@ -12586,27 +12599,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "meshy",
-        "models": [
-          {
-            "id": "meshy-3-turbo",
-            "name": "Meshy-3 Turbo Text-to-3D"
-          },
-          {
-            "id": "meshy-3-turbo-image",
-            "name": "Meshy-3 Turbo Image-to-3D"
-          },
-          {
-            "id": "meshy-4",
-            "name": "Meshy-4 Text-to-3D"
-          },
-          {
-            "id": "meshy-4-image",
-            "name": "Meshy-4 Image-to-3D"
-          }
-        ]
-      },
-      {
         "provider": "rodin",
         "models": [
           {
@@ -12620,6 +12612,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "rodin-sketch",
             "name": "Rodin Sketch Text-to-3D"
+          }
+        ]
+      },
+      {
+        "provider": "meshy",
+        "models": [
+          {
+            "id": "latest",
+            "name": "Meshy Latest Text-to-3D"
+          },
+          {
+            "id": "latest-image",
+            "name": "Meshy Latest Image-to-3D"
           }
         ]
       }

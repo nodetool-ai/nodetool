@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/runtime",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Processing context, message queue, and output normalization",
   "type": "module",
   "sideEffects": [
@@ -151,6 +151,18 @@
       "types": "./dist/trim-video-window.d.ts",
       "import": "./dist/trim-video-window.js",
       "default": "./dist/trim-video-window.js"
+    },
+    "./speech-audio": {
+      "nodetool-dev": "./src/speech-audio.ts",
+      "types": "./dist/speech-audio.d.ts",
+      "import": "./dist/speech-audio.js",
+      "default": "./dist/speech-audio.js"
+    },
+    "./ffmpeg-codecs": {
+      "nodetool-dev": "./src/ffmpeg-codecs.ts",
+      "types": "./dist/ffmpeg-codecs.d.ts",
+      "import": "./dist/ffmpeg-codecs.js",
+      "default": "./dist/ffmpeg-codecs.js"
     },
     "./media": {
       "nodetool-dev": "./src/media/index.ts",

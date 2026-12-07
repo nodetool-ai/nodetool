@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const storyboards: LocalizedPageContent = {
   route: "/storyboards",
   name: "絵コンテ",
-  title: "AI絵コンテ（ストーリーボード）ジェネレーター | 完成映像から、全ショットまで · NodeTool",
+  title: "AI絵コンテ（ストーリーボード）作成ツールと作例 | NodeTool",
   description:
-    "NodeToolは、オープンソースのAI絵コンテ（ストーリーボード）ジェネレーターです。企画をシーンとショットに分け、ショットごとに静止画とクリップをレンダリングし、編集できるタイムラインに組み上げます。ここにある短編には、すべて元になった絵コンテが付いています。",
+    "企画をシーンとショットに分け、ショットごとに静止画とクリップを生成して、編集できるタイムラインに組み上げるオープンソースのツールです。どの作例にも元の絵コンテが付いています。",
   hero: {
     kicker: "AI絵コンテジェネレーター",
     h1: "まず完成した映像を。次に、すべてのショットを。",

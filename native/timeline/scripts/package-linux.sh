@@ -6,6 +6,10 @@ rm -rf "$dir" && mkdir -p "$dir/usr/bin" "$dir/usr/share/licenses/nodetool-timel
 cp native/timeline/build-ci/nodetool-timeline "$dir/usr/bin/"
 cp native/timeline/licenses/*.txt native/ui_primitives/resources/licenses/* "$dir/usr/share/licenses/nodetool-timeline/"
 cp native/ui_primitives/resources/icons/providers/README.md "$dir/usr/share/licenses/nodetool-timeline/Provider-Icons-notice.md"
+# The provider sidecar of local timelines (BundledServer.h): backend/sidecar.mjs
+# beside backend/runtime/node.
+cmake --build native/timeline/build-ci --target nodetool_sidecar_bundle
+NT_SIDECAR_LOG_DIR=native/timeline/build-ci native/timeline/scripts/stage-sidecar.sh "$dir/usr/share/nodetool-timeline/backend"
 printf '[Desktop Entry]\nType=Application\nName=NodeTool Timeline\nExec=nodetool-timeline\nIcon=nodetool-timeline\nCategories=AudioVideo;\n' > "$dir/nodetool-timeline.desktop"
 # Write the existing solid-color icon without depending on ImageMagick or a distro logo.
 python3 - "$dir/nodetool-timeline.png" <<'PYTHON'

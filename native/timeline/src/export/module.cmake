@@ -87,6 +87,16 @@ function(nt_export_tests)
         ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
     set_tests_properties(tst_framecapture PROPERTIES LABELS render FIXTURES_REQUIRED media
         ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
+    # The headless agent driver runs the app on the offscreen platform, where
+    # Qt Quick picks the software scene graph. The frame server and --stills
+    # children must still render through the QRhi. Linux and Windows CI render
+    # on xcb and the Windows platform, so this runs on macOS only.
+    if(APPLE)
+        add_test(NAME tst_framecapture_offscreen COMMAND tst_framecapture offscreenPlatformWindowAndCapture
+            sequencePixelsAndResponsiveness)
+        set_tests_properties(tst_framecapture_offscreen PROPERTIES LABELS render FIXTURES_REQUIRED media
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen" ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
+    endif()
     add_test(NAME export_original_pixels COMMAND tst_exportdialog snapshotRendersOriginalPicture
         relativeMatteSurvivesOriginalPictureSelection)
     if(APPLE)

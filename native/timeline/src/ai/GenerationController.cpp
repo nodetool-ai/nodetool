@@ -17,9 +17,11 @@
 #include "playback/PlaybackClock.h"
 #include "preview/FfmpegSource.h"
 #include "server/SessionRpc.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDebug>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -36,6 +38,7 @@
 #include <algorithm>
 #include <limits>
 #include <cmath>
+#include <utility>
 
 namespace {
 QString id() { return QUuid::createUuid().toString(QUuid::Id128); }
@@ -68,6 +71,11 @@ QString pendingPath(const nt::server::SaveTarget& target, const QString& request
         : nt::server::safePathPart(requestId);
     return QDir(target.backupDir).filePath(pendingPrefix(target) + part + QStringLiteral(".json"));
 }
+// The take marks of the target's timeline, in its backup folder. The name
+// does not match the `.ai-generation-` pattern that restore() scans.
+QString takeMarksPath(const nt::server::SaveTarget& target) {
+    return QDir(target.backupDir).filePath(nt::server::safePathPart(target.timelineId) + QStringLiteral(".ai-take-marks.json"));
+}
 bool activeRecoveryExists(const nt::server::SaveTarget& target) {
     const QDir folder(target.backupDir);
     for (const auto& name : folder.entryList({pendingPrefix(target) + QStringLiteral("*.json")}, QDir::Files)) {
@@ -96,11 +104,21 @@ GenerationController::GenerationController(QObject* parent) : TimelineMediaConsu
     m_reconnect.setSingleShot(true);
     connect(&m_reconnect, &QTimer::timeout, this, [this] { if (busy()) open(); });
     connect(&m_poll, &QTimer::timeout, this, &GenerationController::lookup);
+    m_takeMarkRetry.setSingleShot(true);
+    connect(&m_takeMarkRetry, &QTimer::timeout, this, [this] {
+        // A mark with no answer in time counts as a failed try.
+        if (!m_takeMarkInFlight.isEmpty()) { m_takeMarkInFlight.clear(); retryTakeMarks(); return; }
+        sendTakeMark();
+    });
     connect(&m_transport, &nt::ai::GenerationTransport::response, this, &GenerationController::receive);
+    connect(&m_transport, &nt::ai::GenerationTransport::message, this, &GenerationController::receiveTakeMark);
     connect(this, &GenerationController::changed, this, &GenerationController::candidatesChanged);
     connect(&m_transport, &nt::ai::GenerationTransport::readyChanged, this, [this] {
         emit changed();
-        if (m_transport.ready()) { m_reconnect.stop(); m_reconnectAttempts = 0; }
+        if (m_transport.ready()) {
+            m_reconnect.stop(); m_reconnectAttempts = 0;
+            m_takeMarkRetry.stop(); m_takeMarkInFlight.clear(); m_takeMarkAttempts = 0; sendTakeMark();
+        }
         if (m_transport.ready() && !m_job.isEmpty() && busy()) {
             if (m_job.value("operation") == "workflow") recoverWorkflow();
             else { lookup(); m_poll.start(); }
@@ -119,8 +137,13 @@ GenerationController::GenerationController(QObject* parent) : TimelineMediaConsu
         if (!known) m_candidates.append(candidate);
         m_state = "completed"; save(); emit changed();
     });
-    connect(&m_transport, &nt::ai::GenerationTransport::error, this, &GenerationController::setError);
+    connect(&m_transport, &nt::ai::GenerationTransport::error, this, [this](const QString& message) {
+        // A connection only take marks opened shows nothing in the form: the marks retry.
+        if (m_quietTransport) { qInfo().noquote() << "Generation connection for take marks:" << message; return; }
+        setError(message);
+    });
     connect(&m_transport, &nt::ai::GenerationTransport::disconnected, this, [this] {
+        m_takeMarkInFlight.clear(); m_takeMarkRetry.stop(); retryTakeMarks();
         m_poll.stop();
         if (busy()) {
             m_state = "recovering"; emit changed();
@@ -154,18 +177,21 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) return;
     if (m_timeline) disconnect(m_timeline, nullptr, this, nullptr);
     m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
+    m_takeMarks.clear(); m_takeMarkInFlight.clear(); m_takeMarkRetry.stop(); m_takeMarkAttempts = 0; m_quietTransport = false;
     m_timeline = timeline;
+    snapshotCurrentTakes();
     ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
     ++m_workflowInputsRevision; m_workflowInputClipId.clear(); m_workflowInputWorkflowId.clear();
     m_workflowInputDocument = {}; m_workflowInputsError.clear(); m_workflowCostLabel.clear(); m_workflowCostDetail.clear(); m_workflowInputsLoading = false;
     emit workflowInputsChanged();
     resetMediaProtection();
     m_job = {}; m_candidates = {}; m_previews.clear(); m_state.clear(); m_error.clear();
-    m_target = nt::server::serverSaveTarget();
+    m_target = nt::server::generationTarget(m_timeline ? m_timeline->timeline().document().idOr() : QString());
     m_lastTakesRevision = m_timeline ? m_timeline->takesRevision() : 0;
     if (m_timeline) {
         m_generation = m_timeline->documentGeneration();
         connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            observeCurrentTakes(changes);
             if (!(changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty())) { return; }
             const quint64 takesRev = m_timeline->takesRevision();
             bool takesMightChange = changes.fullReplacement || takesRev != m_lastTakesRevision;
@@ -197,6 +223,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
         });
         connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
             m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
+            m_takeMarks.clear(); m_takeMarkInFlight.clear(); m_takeMarkRetry.stop(); m_takeMarkAttempts = 0; m_quietTransport = false;
             m_generation = m_timeline->documentGeneration();
             m_lastTakesRevision = m_timeline->takesRevision();
             ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
@@ -205,7 +232,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
             emit workflowInputsChanged();
             resetMediaProtection();
             m_job = {}; m_candidates = {}; m_previews.clear(); m_state.clear();
-            m_target = nt::server::serverSaveTarget();
+            m_target = nt::server::generationTarget(m_timeline->timeline().document().idOr());
             restore(); emit changed();
             if (busy()) QTimer::singleShot(0, this, [this] { if (busy()) open(); });
         });
@@ -223,6 +250,7 @@ QVariantList GenerationController::workflowInputs() const {
 }
 void GenerationController::loadWorkflowInputs(const QString& clipId) {
     if (!m_timeline || !m_target) { m_workflowInputClipId = clipId; m_workflowInputsError = "Open a server timeline to load workflow inputs."; emit workflowInputsChanged(); return; }
+    if (nt::server::isLocalTarget(*m_target)) { m_workflowInputClipId = clipId; m_workflowInputsError = "Workflow clips need a NodeTool server."; emit workflowInputsChanged(); return; }
     if (!canonicalizeTarget()) { m_workflowInputClipId = clipId; m_workflowInputsError = m_error; emit workflowInputsChanged(); return; }
     const nt::Clip* found = m_timeline->findClip(clipId);
     const auto workflowId = found ? found->node.get().workflowIdOr() : QString();
@@ -291,7 +319,7 @@ void GenerationController::syncWorkflowCost() {
     startWorkflowCost();
 }
 void GenerationController::startWorkflowCost() {
-    if (!m_workflowCostPending || m_workflowCostWorker || !m_target || !m_timeline || m_workflowInputDocument.isEmpty()) return;
+    if (!m_workflowCostPending || m_workflowCostWorker || !m_target || nt::server::isLocalTarget(*m_target) || !m_timeline || m_workflowInputDocument.isEmpty()) return;
     m_workflowCostPending = false;
     const auto revision = m_workflowCostRevision;
     const auto inputs = m_workflowCostInputs;
@@ -422,24 +450,27 @@ QVariantList GenerationController::candidates() const {
     m_candidatesCache = CandidatesCache{m_candidates, m_timeline, takesRevision, entries.toVariantList()};
     return m_candidatesCache->result;
 }
-bool GenerationController::canonicalizeTarget() {
-    if (!m_target || !m_timeline) { setError("Open a server timeline to generate media."); return false; }
+bool GenerationController::canonicalizeTarget(bool quiet) {
+    if (!m_target || !m_timeline) { if (!quiet) setError("Open a project timeline to generate media."); return false; }
     const auto canonical = m_timeline->timeline().document().idOr();
     const auto supplied = m_target->timelineId;
     if (!canonical.isEmpty() && supplied == canonical) return true;
+    // A local target belongs to the open project: it takes the document's id.
+    if (!canonical.isEmpty() && nt::server::isLocalTarget(*m_target)) { m_target->timelineId = canonical; return true; }
     const auto isHex = [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); };
     if (canonical.size() == 32 && supplied.size() == 12 &&
         std::all_of(canonical.cbegin(), canonical.cend(), isHex) && canonical.startsWith(supplied)) {
         m_target->timelineId = canonical;
         return true;
     }
-    setError("The server timeline does not match the open document.");
+    if (!quiet) setError("The timeline does not match the open document.");
     return false;
 }
 void GenerationController::open() {
+    m_quietTransport = false;
     if (!canonicalizeTarget()) { m_transport.close(); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    if (!m_transport.ready()) { m_transport.configure(m_target->server, m_target->token); m_transport.open(); }
+    if (!m_transport.ready() && m_target) { m_transport.configure(*m_target); m_transport.open(); }
 }
 void GenerationController::submit(const QString& mode, const QString& provider, const QString& model,
                                   const QString& prompt, double duration, const QString& aspect,
@@ -550,6 +581,7 @@ void GenerationController::restoreClip(const QString& clipId) {
 void GenerationController::submitWorkflow(const QString& clipId) {
     if (!m_timeline || !m_target || !ready() || busy() || m_resolving || m_worker) { setError("Wait for the current request."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
+    if (nt::server::isLocalTarget(*m_target)) { setError("Workflow clips need a NodeTool server."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     const auto workflowId = clip.value("workflowId").toString();
     if (clip.isEmpty() || clipLocked(*m_timeline, clip) || workflowId.isEmpty()) { setError("Choose an unlocked workflow-bound clip."); return; }
@@ -600,7 +632,7 @@ void GenerationController::submitLineDelivery(const QString& clipId, const QVari
     const QPointer<GenerationController> self(this);
     m_resolving = true; emit changed();
     auto* thread = QThread::create([self, target, model, generation, clip, clipId, scriptId, lineId, options] {
-        nt::server::SessionRpcClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         const auto result = client.query("scripts.get", {{"id", scriptId}});
         if (!self) return;
         QMetaObject::invokeMethod(self, [self, model, generation, clip, clipId, scriptId, lineId, options, result] {
@@ -640,7 +672,7 @@ void GenerationController::submitLineDelivery(const QString& clipId, const QVari
     thread->start();
 }
 void GenerationController::submitLineDeliveryContext(const QString& clipId, const QVariantMap& input) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     const auto context = QJsonObject::fromVariantMap(input);
@@ -701,7 +733,7 @@ void GenerationController::regenerateProductionPrepared(const QString& clipId, c
 }
 
 void GenerationController::regenerateRequest(const QString& clipId, const QString& requestId, const QJsonObject& production) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
@@ -778,7 +810,7 @@ void GenerationController::regenerateRequest(const QString& clipId, const QStrin
     save(); emit changed();
 }
 void GenerationController::submitExtension(const QString& clipId, const QVariantMap& model, const QVariantMap& options) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
@@ -803,7 +835,7 @@ void GenerationController::submitExtension(const QString& clipId, const QVariant
     save(); emit changed();
 }
 void GenerationController::submitImageToVideo(const QString& clipId, const QVariantMap& model, const QVariantMap& options) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject source = clipJson(*m_timeline, clipId);
     if (source.isEmpty() || clipLocked(*m_timeline, source)) { setError("Choose an unlocked image clip."); return; }
@@ -851,7 +883,7 @@ void GenerationController::submitImageToVideo(const QString& clipId, const QVari
     save(); emit changed();
 }
 void GenerationController::submitMediaEdit(const QString& clipId, const QVariantMap& options) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
@@ -974,6 +1006,152 @@ void GenerationController::receive(const QJsonObject& message) {
     save(); emit changed();
 }
 void GenerationController::setError(const QString& error) { m_error = error; emit changed(); }
+namespace {
+// The request id that started a take: a candidate's own, else the one its
+// recorded edit, line delivery or extension keeps. Empty for a take no
+// generate_media call made, such as the original media.
+QString takeRequestId(const QJsonObject& take) {
+    for (const auto& value : {take.value("requestId"), take.value("mediaEdit").toObject().value("requestId"),
+                              take.value("lineDelivery").toObject().value("requestId"),
+                              take.value("paramOverridesSnapshot").toObject().value("extension").toObject().value("requestId")}) {
+        if (!value.toString().isEmpty()) return value.toString();
+    }
+    return {};
+}
+// The take a clip plays: the take with its id and its asset, else the take
+// with its asset, else, when the clip names no asset, the take with its id.
+// TakeSwitch's badge picks the take the same way.
+QJsonObject playingTake(const QJsonObject& clip, const QString& takeId, const QString& assetId) {
+    QJsonObject sameAsset;
+    QJsonObject sameId;
+    for (const auto& value : clip.value("versions").toArray()) {
+        const auto take = value.toObject();
+        const bool assetMatches = !assetId.isEmpty() && take.value("assetId").toString() == assetId;
+        const bool idMatches = !takeId.isEmpty() && take.value("id").toString() == takeId;
+        if (assetMatches && idMatches) return take;
+        if (assetMatches && sameAsset.isEmpty()) sameAsset = take;
+        if (idMatches && sameId.isEmpty()) sameId = take;
+    }
+    return !sameAsset.isEmpty() ? sameAsset : assetId.isEmpty() ? sameId : QJsonObject{};
+}
+}  // namespace
+void GenerationController::snapshotCurrentTakes() {
+    m_currentTakes.clear();
+    if (!m_timeline) return;
+    for (const auto& row : m_timeline->timeline().document().clips) {
+        const auto& clip = row.get();
+        m_currentTakes.insert(clip.idOr(), {clip.activeTakeId().value_or(QString()), clip.currentAssetId().value_or(QString())});
+    }
+}
+void GenerationController::observeCurrentTakes(const ChangeSet& changes) {
+    if (!m_timeline) return;
+    if (changes.fullReplacement) { snapshotCurrentTakes(); return; }
+    QList<QJsonObject> payloads;
+    for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+        if (!it.value().contains(QStringLiteral("currentAssetId")) && !it.value().contains(QStringLiteral("activeTakeId"))) continue;
+        const auto& clipId = it.key();
+        const auto* typed = m_timeline->findSchemaClip(clipId);
+        if (!typed) { m_currentTakes.remove(clipId); continue; }
+        const CurrentTake now{typed->activeTakeId().value_or(QString()), typed->currentAssetId().value_or(QString())};
+        const auto before = m_currentTakes.constFind(clipId);
+        if (before != m_currentTakes.cend() && *before == now) continue;
+        const auto clip = clipJson(*m_timeline, clipId);
+        const auto requestId = takeRequestId(playingTake(clip, now.takeId, now.assetId));
+        // Only a clip that played a generated take can have a selection to clear.
+        // A take that left the clip counts as generated.
+        bool playedGenerated = false;
+        if (before != m_currentTakes.cend()) {
+            const auto previous = playingTake(clip, before->takeId, before->assetId);
+            playedGenerated = previous.isEmpty() ? !before->assetId.isEmpty() : !takeRequestId(previous).isEmpty();
+        }
+        m_currentTakes.insert(clipId, now);
+        if (requestId.isEmpty() && !playedGenerated) continue;
+        QJsonObject data{{"target_type", "timeline_clip"}, {"target_id", clipId}, {"selected", true}};
+        if (!requestId.isEmpty()) {
+            // A candidate knows its generation; a take recorded earlier names its request.
+            QString generationId;
+            for (const auto& value : m_candidates) {
+                const auto candidate = value.toObject();
+                if (candidate.value("id").toString() == requestId) { generationId = candidate.value("generationId").toString(); break; }
+            }
+            if (!generationId.isEmpty()) data.insert("generation_id", generationId);
+            else data.insert("request_id", requestId);
+        }
+        payloads.append(data);
+    }
+    queueTakeMarks(payloads);
+}
+void GenerationController::queueTakeMarks(const QList<QJsonObject>& payloads) {
+    if (payloads.isEmpty()) return;
+    for (const auto& data : payloads) m_takeMarks.append(QJsonObject{{"id", id()}, {"data", data}});
+    saveTakeMarks();
+    sendTakeMark();
+}
+void GenerationController::sendTakeMark() {
+    if (m_takeMarks.isEmpty() || !m_takeMarkInFlight.isEmpty()) return;
+    if (!m_transport.ready()) {
+        // Open the connection the form opens, with no error in the form. A
+        // connection under way calls back when it is ready; a failed one
+        // retries when m_takeMarkRetry fires.
+        if (!m_transport.idle() || m_takeMarkRetry.isActive() || !m_target || !m_target->expectedInstance.isEmpty() ||
+            !canonicalizeTarget(true) || !nt::server::localGenerationRefusal(*m_target).isEmpty()) return;
+        m_quietTransport = true;
+        m_transport.configure(*m_target);
+        m_transport.open();
+        return;
+    }
+    const auto& mark = m_takeMarks.first();
+    const auto requestId = mark.value("id").toString();
+    if (!m_transport.send("attach_generation", mark.value("data").toObject(), requestId)) { retryTakeMarks(); return; }
+    m_takeMarkInFlight = requestId;
+    m_takeMarkRetry.start(30000);
+}
+void GenerationController::receiveTakeMark(const QJsonObject& message) {
+    if (m_takeMarkInFlight.isEmpty() || message.value("request_id").toString() != m_takeMarkInFlight) return;
+    m_takeMarkInFlight.clear();
+    m_takeMarkRetry.stop();
+    const auto error = message.value("error").toObject();
+    // An error frame, a retryable refusal or a store that does not know the
+    // command yet keeps the mark for the next try.
+    if (message.value("type") == "error" || error.value("retryable").toBool() || error.value("code") == "NOT_IMPLEMENTED") {
+        retryTakeMarks();
+        return;
+    }
+    // An answer ends the mark. So does a refusal a retry cannot change, which
+    // would hold back every later mark.
+    if (!error.isEmpty()) qInfo().noquote() << "attach_generation refused:" << error.value("message").toString();
+    m_takeMarks.removeFirst();
+    m_takeMarkAttempts = 0;
+    saveTakeMarks();
+    sendTakeMark();
+}
+void GenerationController::retryTakeMarks() {
+    if (m_takeMarks.isEmpty() || m_takeMarkRetry.isActive()) return;
+    m_takeMarkRetry.start(std::min(60000, 1000 << std::min(m_takeMarkAttempts++, 6)));
+}
+void GenerationController::saveTakeMarks() {
+    if (!m_target || !canonicalizeTarget(true)) return;
+    const auto path = takeMarksPath(*m_target);
+    if (m_takeMarks.isEmpty()) { QFile::remove(path); return; }
+    QJsonArray marks;
+    for (const auto& mark : m_takeMarks) marks.append(mark);
+    QDir().mkpath(m_target->backupDir);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(QJsonObject{{"marks", marks}}).toJson(QJsonDocument::Compact)) < 0 ||
+        !file.commit()) {
+        qWarning().noquote() << "Could not save the take marks:" << path;
+    }
+}
+void GenerationController::restoreTakeMarks() {
+    QFile file(takeMarksPath(*m_target));
+    if (!file.open(QIODevice::ReadOnly)) return;
+    m_takeMarks.clear();
+    for (const auto& value : QJsonDocument::fromJson(file.readAll()).object().value("marks").toArray()) {
+        const auto mark = value.toObject();
+        if (!mark.value("id").toString().isEmpty() && mark.value("data").isObject()) m_takeMarks.append(mark);
+    }
+    sendTakeMark();
+}
 bool GenerationController::save() {
     if (!canonicalizeTarget()) return false;
     QDir().mkpath(m_target->backupDir);
@@ -993,6 +1171,7 @@ bool GenerationController::save() {
 void GenerationController::restore() {
     if (!m_target) return;
     if (!canonicalizeTarget()) return;
+    restoreTakeMarks();
     const QDir folder(m_target->backupDir);
     const auto names = folder.entryList({pendingPrefix(*m_target) + QStringLiteral("*.json")}, QDir::Files, QDir::Name);
     for (const auto& name : names) {
@@ -1122,7 +1301,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
     const auto protection = mediaProtection();
     const auto mediaGeneration = protection->generation();
     auto* thread = QThread::create([self, model, generation, target, take, sourceClip, rawClip, clipId, takeId, assetId, applyResult, generatedCandidate, protection, mediaGeneration, timing] {
-        nt::server::SessionRpcClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         auto result = client.getAsset(assetId);
         nt::Clip media;
         double baselineDurationMs = 0;
@@ -1130,14 +1309,14 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
             const auto sourceId = sourceClip.value("currentAssetId").toString();
             const auto sourceAsset = client.getAsset(sourceId);
             if (sourceAsset.ok()) {
-                const auto probed = nt::assets::withProbedVideoDuration(client, sourceAsset.data.toObject());
+                const auto probed = nt::server::withProbedTargetDuration(client, sourceAsset.data.toObject());
                 baselineDurationMs = probed.value("duration").toDouble() * 1000;
             }
         }
         if (result.ok()) {
-            result.data = nt::assets::withProbedVideoDuration(client, result.data.toObject());
+            result.data = nt::server::withProbedTargetDuration(client, result.data.toObject());
 
-            media = nt::assets::resolveDroppedMedia(client, result.data.toObject(), rawClip, *protection, mediaGeneration);
+            media = nt::server::resolveTargetMedia(client, result.data.toObject(), rawClip, *protection, mediaGeneration);
             if (rawClip.value("mediaType") == "audio" && !media.audioPath.empty() &&
                 result.data.toObject().value("duration").toDouble() <= 0) {
                 const auto facts = nt::probeMedia(media.audioPath);

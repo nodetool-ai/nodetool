@@ -783,11 +783,10 @@ private slots:
     }
 
     // A local project writes an entity through AppHost::call and the daemon
-    // (daemon.md, step S5). Runs when NODETOOL_DAEMON_PATH and
-    // NODETOOL_MODULE_DIR name a built daemon and its modules.
+    // (daemon.md, step S5). Runs when NODETOOL_DAEMON_PATH names a built daemon.
     void localWriteThroughDaemon() {
-        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH") || qEnvironmentVariableIsEmpty("NODETOOL_MODULE_DIR")) {
-            QSKIP("NODETOOL_DAEMON_PATH and NODETOOL_MODULE_DIR are not set");
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) {
+            QSKIP("NODETOOL_DAEMON_PATH is not set");
         }
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

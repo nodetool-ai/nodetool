@@ -1,6 +1,10 @@
 #include "ai/GenerationTransport.h"
+#include "server/BundledServer.h"
 #include "server/CacheRoot.h"
+#include "server/GenerationTarget.h"
+#include "server/TimelineHost.h"
 
+#include <QDir>
 #include <QJsonDocument>
 #include <QMetaObject>
 #include <QPointer>
@@ -81,9 +85,53 @@ void GenerationTransport::configure(const QUrl& server, const QString& token) {
     close();
     m_server = server;
     m_token = token;
+    m_sidecarDataDir.clear();
+    m_sidecarRefusal.clear();
+}
+
+void GenerationTransport::configure(const nt::server::SaveTarget& target) {
+    if (!nt::server::isLocalTarget(target)) {
+        configure(target.server, target.token);
+        return;
+    }
+    close();
+    m_server.clear();
+    m_token.clear();
+    m_sidecarRefusal = nt::server::localGenerationRefusal(target);
+    m_sidecarDataDir = QDir(QString::fromStdU16String(target.host->dataDir().u16string())).absolutePath();
 }
 
 void GenerationTransport::open() {
+    if (m_open || m_sidecarStarting) { return; }
+    if (!m_sidecarRefusal.isEmpty()) {
+        emit error(m_sidecarRefusal);
+        emit disconnected();
+        return;
+    }
+    if (m_sidecarDataDir.isEmpty()) {
+        connectSocket();
+        return;
+    }
+    // The sidecar's port and token change with each start: ask on each open.
+    m_sidecarStarting = true;
+    const quint64 start = ++m_sidecarStart;
+    const QPointer<GenerationTransport> self(this);
+    nt::server::requestSidecar(m_sidecarDataDir, this,
+                               [self, start](const nt::server::SidecarEndpoint& endpoint, const QString& failure) {
+        if (!self || start != self->m_sidecarStart) { return; }
+        self->m_sidecarStarting = false;
+        if (!failure.isEmpty()) {
+            emit self->error(failure);
+            emit self->disconnected();
+            return;
+        }
+        self->m_server = endpoint.url;
+        self->m_token = endpoint.token;
+        self->connectSocket();
+    });
+}
+
+void GenerationTransport::connectSocket() {
     if (m_open) { return; }
     if (!m_server.isValid() || m_server.host().isEmpty() ||
         (m_server.scheme() != u"http" && m_server.scheme() != u"https")) {
@@ -165,6 +213,8 @@ void GenerationTransport::open() {
 }
 
 void GenerationTransport::close() {
+    ++m_sidecarStart;
+    m_sidecarStarting = false;
     m_modeTimeout.stop();
     abortSocket();
     setReady(false);

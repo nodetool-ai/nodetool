@@ -175,6 +175,10 @@ if(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST)
     qt_add_library(nodetool_document_editor_host STATIC
         src/host/DocumentEditorHost.h
         src/host/DocumentEditorHost.cpp
+        src/host/DocumentBackend.h
+        src/host/BackendUtil.h
+        src/host/DocumentKindBackend.cpp
+        src/host/MarkdownAssetBackend.cpp
     )
     target_include_directories(nodetool_document_editor_host PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -235,7 +239,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         target_link_libraries(nodetool-document-editor-preview PRIVATE nodetool_document_editor_host)
         target_compile_definitions(nodetool-document-editor-preview PRIVATE NODETOOL_DOCUMENT_EDITOR_PREVIEW_HOST=1)
     endif()
-    # nodetool-daemon and its modules beside the preview, where its client looks for them (6.2).
+    # nodetool-daemon beside the preview, where its client looks for it (6.2).
     if(TARGET nodetool-daemon)
         set_target_properties(nodetool-daemon PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
         add_dependencies(nodetool-document-editor-preview nodetool-daemon)
@@ -349,6 +353,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
             NODETOOL_DOCUMENTS_MODULE_DIR="${DOC_EDITOR_SERVICE_MODULE_DIR}"
         )
         add_dependencies(tst_document_editor_host documents_write_module_bundle)
+        # The daemon case starts nodetool-daemon, which the client finds beside the test.
+        if(TARGET nodetool-daemon)
+            add_dependencies(tst_document_editor_host nodetool-daemon)
+        endif()
         if(MSVC)
             target_compile_options(tst_document_editor_host PRIVATE /W4)
         else()
@@ -357,7 +365,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
         add_test(NAME tst_document_editor_host COMMAND tst_document_editor_host)
         set_target_properties(tst_document_editor_host PROPERTIES WIN32_EXECUTABLE FALSE)
         set_tests_properties(tst_document_editor_host PROPERTIES
-            TIMEOUT 60
+            TIMEOUT 180
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     endif()
 endif()

@@ -1,6 +1,8 @@
 #include "gap_store.h"
 
+#include "asset_manage.h"
 #include "gap_files.h"
+#include "gap_names.h"
 
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
@@ -258,33 +260,51 @@ Renamed renameExclusive(const fs::path& from, const fs::path& to, bool refuseFor
 
 // ---- names, as packages/asset-services and packages/protocol build them ----
 
-std::string_view extensionOfType(std::string_view contentType) noexcept {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 31> kExtensions{{
-        {"image/jpeg", "jpg"}, {"image/png", "png"}, {"image/gif", "gif"}, {"image/svg+xml", "svg"},
-        {"image/webp", "webp"}, {"image/tiff", "tiff"}, {"image/bmp", "bmp"}, {"text/plain", "txt"},
-        {"text/csv", "csv"}, {"text/markdown", "md"}, {"text/html", "html"}, {"application/json", "json"},
-        {"application/pdf", "pdf"}, {"application/zip", "zip"}, {"audio/mpeg", "mp3"}, {"audio/mp3", "mp3"},
-        {"audio/wav", "wav"}, {"audio/ogg", "ogg"}, {"audio/aac", "aac"}, {"audio/x-wav", "wav"},
-        {"audio/x-flac", "flac"}, {"audio/x-m4a", "m4a"}, {"video/mp4", "mp4"}, {"video/mpeg", "mpeg"},
-        {"video/quicktime", "mov"}, {"video/x-msvideo", "avi"}, {"video/webm", "webm"},
-        {"model/gltf-binary", "glb"}, {"model/gltf+json", "gltf"}, {"font/ttf", "ttf"}, {"font/otf", "otf"}}};
-    for (const auto& [type, extension] : kExtensions) if (type == contentType) return extension;
-    return {};
-}
-
 std::string lower(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return text;
 }
 
+std::string_view extensionOfType(std::string_view contentType) noexcept {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 44> kExtensions{{
+        {"image/jpeg", "jpg"}, {"image/png", "png"}, {"image/gif", "gif"}, {"image/svg+xml", "svg"},
+        {"image/webp", "webp"}, {"image/tiff", "tiff"}, {"image/bmp", "bmp"}, {"text/plain", "txt"},
+        {"text/csv", "csv"}, {"text/markdown", "md"}, {"text/html", "html"}, {"application/json", "json"},
+        {"application/pdf", "pdf"}, {"application/zip", "zip"}, {"audio/mpeg", "mp3"}, {"audio/mp3", "mp3"},
+        {"audio/x-mpeg", "mp3"}, {"audio/wav", "wav"}, {"audio/x-wav", "wav"}, {"audio/vnd.wave", "wav"},
+        {"audio/wave", "wav"}, {"audio/aiff", "aiff"}, {"audio/x-aiff", "aiff"}, {"audio/ogg", "ogg"},
+        {"audio/opus", "opus"}, {"audio/x-opus+ogg", "opus"}, {"audio/aac", "aac"}, {"audio/x-aac", "aac"},
+        {"audio/flac", "flac"}, {"audio/x-flac", "flac"}, {"audio/mp4", "m4a"}, {"audio/m4a", "m4a"},
+        {"audio/x-m4a", "m4a"}, {"audio/mp4a-latm", "m4a"}, {"audio/webm", "webm"}, {"video/mp4", "mp4"},
+        {"video/mpeg", "mpeg"}, {"video/quicktime", "mov"}, {"video/x-msvideo", "avi"}, {"video/webm", "webm"},
+        {"model/gltf-binary", "glb"}, {"model/gltf+json", "gltf"}, {"font/ttf", "ttf"}, {"font/otf", "otf"}}};
+    std::string_view base = contentType;
+    if (const std::size_t semi = base.find(';'); semi != std::string_view::npos) base.remove_suffix(base.size() - semi);
+    while (!base.empty() && (base.front() == ' ' || base.front() == '\t')) base.remove_prefix(1);
+    while (!base.empty() && (base.back() == ' ' || base.back() == '\t')) base.remove_suffix(1);
+    for (const auto& [type, extension] : kExtensions) {
+        if (type.size() != base.size()) continue;
+        bool equal = true;
+        for (std::size_t i = 0; i < type.size(); ++i) {
+            if (static_cast<char>(std::tolower(static_cast<unsigned char>(base[i]))) != type[i]) {
+                equal = false;
+                break;
+            }
+        }
+        if (equal) return extension;
+    }
+    return {};
+}
+
 // normalizeAssetContentType of asset-paths.ts.
 std::string normalizeContentType(const std::string& contentType, const std::string& fileName) {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 19> kInferred{{
-        {"mp3", "audio/mpeg"}, {"wav", "audio/wav"}, {"ogg", "audio/ogg"}, {"flac", "audio/x-flac"},
-        {"m4a", "audio/x-m4a"}, {"aac", "audio/aac"}, {"mp4", "video/mp4"}, {"webm", "video/webm"},
-        {"mov", "video/quicktime"}, {"avi", "video/x-msvideo"}, {"mpeg", "video/mpeg"}, {"png", "image/png"},
-        {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"}, {"webp", "image/webp"}, {"gif", "image/gif"},
-        {"glb", "model/gltf-binary"}, {"gltf", "model/gltf+json"}, {"svg", "image/svg+xml"}}};
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 22> kInferred{{
+        {"mp3", "audio/mpeg"}, {"wav", "audio/wav"}, {"aif", "audio/aiff"}, {"aiff", "audio/aiff"},
+        {"ogg", "audio/ogg"}, {"opus", "audio/opus"}, {"flac", "audio/x-flac"}, {"m4a", "audio/x-m4a"},
+        {"aac", "audio/aac"}, {"mp4", "video/mp4"}, {"webm", "video/webm"}, {"mov", "video/quicktime"},
+        {"avi", "video/x-msvideo"}, {"mpeg", "video/mpeg"}, {"png", "image/png"}, {"jpg", "image/jpeg"},
+        {"jpeg", "image/jpeg"}, {"webp", "image/webp"}, {"gif", "image/gif"}, {"glb", "model/gltf-binary"},
+        {"gltf", "model/gltf+json"}, {"svg", "image/svg+xml"}}};
     if (!extensionOfType(contentType).empty()) return contentType;
     if (contentType.empty() || contentType == "application/octet-stream") {
         const std::size_t slash = fileName.find_last_of("/\\");
@@ -564,6 +584,95 @@ Ordered withFingerprint(const Ordered& metadata, const FileFacts& facts, const s
     return out;
 }
 
+// ---- the file of an asset (G5) ---------------------------------------------
+
+// A stored workspace path as a path under `folder`. Nullopt: it is absolute,
+// has a `.` or `..` part, a backslash or a NUL, and so leaves the folder.
+std::optional<fs::path> pathUnder(const fs::path& folder, const std::string& stored) {
+    if (stored.empty() || stored.front() == '/' || stored.find('\\') != std::string::npos || stored.find('\0') != std::string::npos) {
+        return std::nullopt;
+    }
+    fs::path out = folder;
+    std::size_t start = 0;
+    while (start <= stored.size()) {
+        const std::size_t slash = std::min(stored.find('/', start), stored.size());
+        const std::string part = stored.substr(start, slash - start);
+        if (part.empty() || part == "." || part == "..") return std::nullopt;
+        out /= wire::pathFromUtf8(part);
+        start = slash + 1;
+    }
+    return out;
+}
+
+// `path` with every link resolved, while it is a regular file that is no link
+// itself and stays inside `folder`. Nullopt: no such file, or it leaves.
+std::optional<fs::path> fileInside(const fs::path& folder, const fs::path& path) {
+    std::error_code ec;
+    const fs::file_status status = fs::symlink_status(path, ec);
+    if (ec || !fs::is_regular_file(status)) return std::nullopt;
+    const fs::path root = fs::canonical(folder, ec);
+    if (ec) return std::nullopt;
+    fs::path real = fs::canonical(path, ec);
+    if (ec) return std::nullopt;
+    const fs::path relative = real.lexically_relative(root);
+    if (relative.empty() || *relative.begin() == "..") return std::nullopt;
+    return real;
+}
+
+// The stored files of an old server asset, as assetFileNameCandidates of
+// packages/protocol and assetKeyCandidates of packages/storage name them:
+// the owner key, then the flat key, for each file name.
+std::vector<fs::path> legacyFiles(const fs::path& assets, const std::string& userId, const std::string& id, const std::string& contentType) {
+    const auto plain = [](const std::string& part) {
+        return !part.empty() && part != "." && part != ".." && part.find_first_of(std::string("/\\\0", 3)) == std::string::npos;
+    };
+    std::vector<fs::path> out;
+    if (!plain(id)) return out;
+    std::vector<std::string> names{id + "." + fileExtension(contentType)};
+    // A type stored before it had an extension is a `.bin` file: models,
+    // fonts and Markdown, and also video/webm. assetFileNameCandidates knows
+    // only the first three.
+    if (names.front() != id + ".bin") names.push_back(id + ".bin");
+    for (const std::string& name : names) {
+        if (plain(userId)) out.push_back(assets / wire::pathFromUtf8(userId) / wire::pathFromUtf8(name));
+        out.push_back(assets / wire::pathFromUtf8(name));
+    }
+    return out;
+}
+
+} // namespace
+
+// The helpers above, for asset_manage.cpp (gap_names.h).
+namespace gapnames {
+std::string lower(std::string text) { return server::lower(std::move(text)); }
+std::string isoOf(std::int64_t ms) { return server::isoOf(ms); }
+std::string normalizeContentType(const std::string& contentType, const std::string& fileName) {
+    return server::normalizeContentType(contentType, fileName);
+}
+std::string fileExtension(const std::string& contentType) { return server::fileExtension(contentType); }
+std::string fileStem(const std::string& name, const std::string& contentType) { return server::fileStem(name, contentType); }
+std::optional<Hashes> hashesOf(const fs::path& path, std::uint64_t size) {
+    auto hashes = server::hashesOf(path, size);
+    if (!hashes) return std::nullopt;
+    return Hashes{std::move(hashes->full), std::move(hashes->partial)};
+}
+Ordered keepOwned(const Ordered& next, const Ordered& current, bool withCopyKeys) { return server::keepOwned(next, current, withCopyKeys); }
+Ordered withFingerprint(const Ordered& metadata, const FileFacts& facts, const std::string& partialHash) {
+    return server::withFingerprint(metadata, facts, partialHash);
+}
+wire::ChangeEvent eventOf(std::string kind, std::string id, std::string projectId, wire::Change change, const std::string& updatedAt,
+                          const std::string& ownerId) {
+    return server::eventOf(std::move(kind), std::move(id), std::move(projectId), change, updatedAt, ownerId);
+}
+std::optional<fs::path> pathUnder(const fs::path& folder, const std::string& stored) { return server::pathUnder(folder, stored); }
+std::optional<fs::path> fileInside(const fs::path& folder, const fs::path& path) { return server::fileInside(folder, path); }
+std::vector<fs::path> legacyFiles(const fs::path& assets, const std::string& userId, const std::string& id, const std::string& contentType) {
+    return server::legacyFiles(assets, userId, id, contentType);
+}
+} // namespace gapnames
+
+namespace {
+
 // ---- the handoff journal (4.8) ---------------------------------------------
 
 // One staged file. Worker thread only. `journal` is its entry on disk.
@@ -674,6 +783,8 @@ struct GapStore::Shared {
     // Worker thread only from here.
     Db db;
     std::string instanceId;
+    // <data folder>/assets: the files of old server assets, stored by id.
+    fs::path assetsDir;
     std::map<std::string, Handle> handles;
     bool refuseRename = false;
     ImportCrash crashAt = ImportCrash::None;
@@ -695,6 +806,8 @@ struct GapStore::Shared {
     GapOutcome updateMetadata(const GapRequest& request);
     GapOutcome stage(const GapRequest& request);
     GapOutcome importAsset(const GapRequest& request);
+    GapOutcome discard(const GapRequest& request);
+    GapOutcome localPath(const GapRequest& request) const;
     GapOutcome replaceBytes(const GapRequest& request);
     GapOutcome assignDocument(const GapRequest& request);
     GapOutcome createProject(const GapRequest& request);
@@ -725,15 +838,21 @@ std::string_view tableOf(std::string_view kind) noexcept {
     if (kind == "storyboard") return "storyboards";
     if (kind == "image_document") return "image_documents";
     if (kind == "timeline") return "timeline_sequences";
+    if (kind == "jsscript") return "js_scripts";
+    if (kind == "application") return "applications";
     return {};
 }
 
 } // namespace
 
 GapOutcome GapStore::Shared::run(const GapRequest& request) {
+    // The Library writes (assets.manage.v1): a rename, a move, a favorite, a folder, a delete and a relink.
+    if (assetmanage::handles(request.method, request.params)) return assetmanage::run(db.get(), assetsDir, request);
     if (request.method == "assets.updateMetadata") return updateMetadata(request);
     if (request.method == "assets.stage") return stage(request);
     if (request.method == "assets.import") return importAsset(request);
+    if (request.method == "assets.discard") return discard(request);
+    if (request.method == "assets.localPath") return localPath(request);
     if (request.method == "assets.replaceBytes") return replaceBytes(request);
     if (request.method == "projects.assignDocument") return assignDocument(request);
     if (request.method == "projects.create") return createProject(request);
@@ -748,11 +867,6 @@ GapOutcome GapStore::Shared::updateMetadata(const GapRequest& request) {
     const std::string id = stringOf(params, "id");
     if (id.empty() || !params.contains("metadata") || !params["metadata"].is_object() || !params.contains("expectedMetadata")) {
         return failed(refuse(ErrorCode::Validation, "assets.updateMetadata needs id, expectedMetadata and a metadata object"));
-    }
-    // A rename or a move of an asset renames or moves its file on the server.
-    // Those two parts ship with the port of the asset file moves.
-    if (params.contains("name") || params.contains("parentId")) {
-        return failed(refuse(ErrorCode::Unsupported, "assets.updateMetadata does not rename or move an asset yet", {{"capability", nullptr}}));
     }
     Transaction transaction(db.get());
     if (!transaction.open()) return failed(refuse(ErrorCode::Busy, "the database is busy"));
@@ -990,6 +1104,58 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     GapOutcome out = assetOutcome(handle.handle, handle.projectId, wire::Change::Created, now, handle.userId);
     out.result = {{"replayed", false}};
     handles.erase(found);
+    return out;
+}
+
+// assets.discard (G1): the staging file and the journal entry of a handle
+// that reached no import leave. The handle is the staged asset id, so a
+// handle whose import committed names a row: that is a conflict.
+GapOutcome GapStore::Shared::discard(const GapRequest& request) {
+    const Json& params = request.params;
+    const std::string id = stringOf(params, "handle");
+    if (id.empty()) return failed(refuse(ErrorCode::Validation, "assets.discard needs a handle"));
+    const auto found = handles.find(id);
+    if (found != handles.end() && found->second.userId == request.userId) {
+        if (!Limit::of(params).covers(request.userId, found->second.projectId)) return failed(outsideScope("Project " + found->second.projectId));
+        dropHandleFiles(found->second.journal, found->second.staging);
+        handles.erase(found);
+        return {};
+    }
+    if (const auto row = findAsset(db.get(), request.userId, id)) {
+        if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
+        return failed(refuse(ErrorCode::Conflict, "the handle reached an import", {{"handle", id}, {"assetId", id}}));
+    }
+    return failed(refuse(ErrorCode::NotFound, "no staged file has this handle", {{"handle", id}}));
+}
+
+// assets.localPath (G5): the absolute path of the file of an owned asset, for
+// a trusted host that reads the file itself. The file of a project asset is a
+// regular file inside its project folder. An asset with no workspace path is
+// an old server asset, stored by id under <data folder>/assets. An external
+// file is outside every folder the daemon checks, so it has no path here.
+GapOutcome GapStore::Shared::localPath(const GapRequest& request) const {
+    const Json& params = request.params;
+    const std::string id = stringOf(params, "id");
+    if (id.empty()) return failed(refuse(ErrorCode::Validation, "assets.localPath needs an id"));
+    const auto row = findAsset(db.get(), request.userId, id);
+    if (!row) return failed(refuse(ErrorCode::NotFound, "Asset not found"));
+    if (!Limit::of(params).covers(request.userId, row->projectId)) return failed(outsideScope("Asset " + id));
+    std::optional<fs::path> path;
+    if (row->externalPath && !row->externalPath->empty()) {
+        // No path: see above.
+    } else if (row->workspacePath && !row->workspacePath->empty()) {
+        if (const auto folder = folderOf(db.get(), request.userId, row->projectId)) {
+            if (const auto stored = pathUnder(folder->folder, *row->workspacePath)) path = fileInside(folder->folder, *stored);
+        }
+    } else {
+        for (const fs::path& candidate : legacyFiles(assetsDir, request.userId, id, row->contentType)) {
+            path = fileInside(assetsDir, candidate);
+            if (path) break;
+        }
+    }
+    if (!path) return failed(refuse(ErrorCode::NotFound, "The file of " + row->name + " cannot be reached on this machine", {{"id", id}}));
+    GapOutcome out;
+    out.result = {{"path", wire::pathUtf8(*path)}};
     return out;
 }
 
@@ -1249,6 +1415,7 @@ Result<std::unique_ptr<GapStore>> GapStore::open(Options options) {
     auto shared = std::make_shared<Shared>();
     shared->db = std::move(db);
     shared->instanceId = std::move(options.instanceId);
+    shared->assetsDir = options.database.parent_path() / "assets";
     // Owned by the GapStore, which joins it in shutdown().
     std::jthread worker([shared] {
         while (true) {
@@ -1277,14 +1444,21 @@ GapStore::~GapStore() { (void)shutdown(std::chrono::steady_clock::now() + std::c
 
 bool GapStore::serves(std::string_view method) noexcept {
     return method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" ||
-           method == "assets.replaceBytes" || method == "projects.assignDocument" || method == "projects.create" ||
-           method == "documents.rename";
+           method == "assets.discard" || method == "assets.localPath" || method == "assets.replaceBytes" ||
+           method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
+           method == "projects.assignDocument" || method == "projects.create" || method == "documents.rename";
 }
 
 std::string GapStore::keyOf(std::string_view method, const nlohmann::json& params) {
     if (method == "documents.rename") return stringOf(params, "kind") + ":" + stringOf(params, "id");
-    if (method == "assets.updateMetadata" || method == "assets.replaceBytes") return "asset:" + stringOf(params, "id");
-    if (method == "assets.import") return "asset:" + stringOf(params, "handle");
+    if (method == "assets.updateMetadata" || method == "assets.replaceBytes" || method == "assets.localPath" || method == "assets.delete" ||
+        method == "assets.relinkExternal") {
+        return "asset:" + stringOf(params, "id");
+    }
+    // Two folders of one name in one directory: the second sees the first.
+    if (method == "assets.createFolder") return "asset:folder:" + stringOf(params, "projectId");
+    // A discard runs under the key of the import of its handle, so the two are ordered.
+    if (method == "assets.import" || method == "assets.discard") return "asset:" + stringOf(params, "handle");
     if (method == "projects.assignDocument") return "asset:" + stringOf(params, "ref");
     if (method == "projects.create") return "project:" + stringOf(params, "id");
     return "asset:stage";

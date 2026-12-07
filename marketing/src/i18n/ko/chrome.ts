@@ -9,6 +9,8 @@ import type { DownloadPanelCopy } from "@/components/DownloadPanel";
 export const KO_CHROME: LocaleChrome = {
   download: "Studio 무료 다운로드",
   tryBrowser: "브라우저에서 사용해 보기(알파)",
+  discordLead: "궁금한 점이 있다면",
+  discordLink: "NodeTool Discord에서 물어보세요",
   englishVersion: "영어로 읽기",
   englishSuffix: " (영어)",
   updated: "업데이트",
@@ -86,6 +88,8 @@ export const KO_HEADER = {
   skip: "본문으로 건너뛰기",
   star: "GitHub에서 별표 누르기",
   starLabel: "GitHub에서 NodeTool에 별표 누르기",
+  discord: "Discord 참여하기",
+  discordLabel: "NodeTool Discord 참여하기",
   openMenu: "메뉴 열기",
   closeMenu: "메뉴 닫기",
   menu: "사이트 메뉴",

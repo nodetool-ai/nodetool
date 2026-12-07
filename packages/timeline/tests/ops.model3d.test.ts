@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 import { applyTimelineOp } from "../src/ops/apply.js";
 import type { TimelineOpContext, TimelineOpState } from "../src/ops/types.js";
 import {
+  isModel3DBakeCurrent,
+  model3dBakeLiveHash,
   computeModel3DBakeHash,
   DEFAULT_MODEL3D_CLIP_DURATION_MS,
   DEFAULT_MODEL3D_STYLE,
@@ -264,6 +266,38 @@ describe("bake_model3d_clip", () => {
   }
 
   const bake = { op: "bake_model3d_clip" as const, target: "clip_m" };
+
+  it("records the set's revision, so a save of the set in place makes the bake stale", async () => {
+    let revision = "2026-11-01T10:00:00Z";
+    const ctx: TimelineOpContext = {
+      ...context(),
+      model3dAssetRevision: async () => revision,
+      bakeModel3DClip: async () => ({ assetId: "asset_mp4", jobId: "job_1" })
+    };
+    const out = await applyTimelineOp(withClip(), bake, ctx);
+    const clip = out.state.clips[0];
+    const sequence = { fps: 30, width: 1920, height: 1080 };
+    expect(clip.model3dStyle?.bake?.assetRevision).toBe(revision);
+    expect(isModel3DBakeCurrent(clip, sequence, revision)).toBe(true);
+    // A host that cannot read the asset still plays the bake.
+    expect(isModel3DBakeCurrent(clip, sequence)).toBe(true);
+
+    revision = "2026-11-02T09:00:00Z";
+    expect(isModel3DBakeCurrent(clip, sequence, revision)).toBe(false);
+    expect(model3dBakeLiveHash(clip, sequence, revision)).not.toBe(
+      clip.model3dStyle?.bake?.dependencyHash
+    );
+  });
+
+  it("keeps a bake stored before bakes recorded a revision", () => {
+    const clip = withClip().clips[0];
+    const sequence = { fps: 30, width: 1920, height: 1080 };
+    clip.model3dStyle = {
+      ...(clip.model3dStyle as NonNullable<typeof clip.model3dStyle>),
+      bake: { assetId: "asset_mp4", dependencyHash: computeModel3DBakeHash(clip, sequence) }
+    };
+    expect(isModel3DBakeCurrent(clip, sequence, "2026-11-02T09:00:00Z")).toBe(true);
+  });
 
   it("stores the bake, its hash and a version when a host can render", async () => {
     const before = withClip();

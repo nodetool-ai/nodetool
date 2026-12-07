@@ -713,9 +713,10 @@ void plan(const std::shared_ptr<Partial>& self, Partial::State& state) {
         if (reader.sequentialReads < 2) continue;
         // Read-ahead in 2 MiB ranges up to 8 MiB ahead of the read position. Only the first range is urgent:
         // the rest waits for an idle link, so one reader's deep read-ahead never delays another reader's next bytes.
-        const auto near = std::min(total, reader.position + kReadAheadRange);
-        want(self, state, reader.position, near, aheadPriority(reader.priority), id);
-        want(self, state, near, std::min(total, reader.position + kReadAheadWindow), Priority::Background, id);
+        // Not `near`: windef.h defines near and far as macros.
+        const auto urgentEnd = std::min(total, reader.position + kReadAheadRange);
+        want(self, state, reader.position, urgentEnd, aheadPriority(reader.priority), id);
+        want(self, state, urgentEnd, std::min(total, reader.position + kReadAheadWindow), Priority::Background, id);
     }
     if (!state.options.fill || !state.calls.empty() || state.complete()) return;
     // Fill: the missing block nearest after the last read, else the first one.
@@ -1200,13 +1201,15 @@ private:
 };
 
 void end(Partial::State& state, Error reason) {
-    state.stop.request_stop();
     std::vector<Completion<void>> pending;
     {
         std::lock_guard lock(state.mutex);
         state.fail(std::move(reason));
         pending.swap(state.waiters);
     }
+    // The reason is recorded first. The stop wakes a blocked reader, and a reader that
+    // woke before the reason was set returned Cancelled in place of the abort reason.
+    state.stop.request_stop();
     state.changed.notify_all();
     Error error = detail::cancelled();
     { std::lock_guard lock(state.mutex); if (state.error) error = *state.error; }

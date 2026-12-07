@@ -214,7 +214,7 @@ describe("renderShots", () => {
   });
 
   it("keeps a keyframe shot fresh when board production references select the reference route", async () => {
-    const doc = { ...board([shot({ id: "s1", index: 0, motion: "Orbit the bottle", keyframe: { type: "image" as const, asset_id: "still" } })]), style: "golden light", creative_context: { schema_version: 1 as const, reference_bindings: [{ kind: "product" as const, asset_id: "product-1" }] } };
+    const doc = { ...board([shot({ id: "s1", index: 0, render_mode: "keyframe", motion: "Orbit the bottle", keyframe: { type: "image" as const, asset_id: "still" } })]), style: "golden light", creative_context: { schema_version: 1 as const, reference_bindings: [{ kind: "product" as const, asset_id: "product-1" }] } };
     const { host, requests, state } = fakeHost(doc, { loadMedia: async () => BYTES });
     await renderShots(host, { id: "b1" }, planShotRenders(doc, [], "clip"));
     expect(requests[0].capability).toBe("reference_to_video");
@@ -336,7 +336,7 @@ describe("renderShots", () => {
   it("animates the selected still and records the clip's real length", async () => {
     const still = { type: "image" as const, asset_id: "k1", uri: "asset://k1" };
     const doc = board([
-      { ...shot({ id: "s1", index: 0 }), keyframe: still, status: "keyframe_ready" }
+      { ...shot({ id: "s1", index: 0, render_mode: "keyframe" }), keyframe: still, status: "keyframe_ready" }
     ]);
     const loadMedia = vi.fn(async () => BYTES);
     const { host, state, requests } = fakeHost(doc, {
@@ -431,7 +431,7 @@ describe("renderShots", () => {
   });
 
   it("refuses a keyframe-mode clip with no still, and spends nothing", async () => {
-    const doc = board([shot({ id: "s1", index: 0 })]);
+    const doc = board([shot({ id: "s1", index: 0, render_mode: "keyframe" })]);
     const { host, requests } = fakeHost(doc);
     const plans = planShotRenders(doc, NO_ENTITIES, "clip");
 

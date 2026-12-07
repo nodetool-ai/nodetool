@@ -94,11 +94,19 @@ import {
   getModelReferenceInputs
 } from "./manifest-models.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import {
+  streamedMediaOf,
+  type StreamedMediaSlot
+} from "../streamed-media.js";
+import { resellerVoiceList, vendorVoice } from "./tts-voice.js";
 import { probeDurationSec } from "../media/probe.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
 import { detectImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
-import { safeFetch } from "./safe-url.js";
+import {
+  downloadResultBytes,
+  downloadResultMedia
+} from "./result-download.js";
 import {
   createFalQueueOperations,
   falSubmitAndWait,
@@ -113,6 +121,9 @@ import {
 } from "@nodetool-ai/protocol";
 
 const log = createLogger("nodetool.runtime.providers.fal");
+
+/** The host of the fal storage API, which the SDK's upload calls. */
+const FAL_REST_ORIGIN = "https://rest.fal.ai";
 
 function combineSignals(
   signal: AbortSignal | undefined,
@@ -413,7 +424,7 @@ function setOutpaintPadding(
 }
 
 /**
- * Put the requested voice in an endpoint's `voice` or `speaker` field. A voice
+ * Put the requested voice in an endpoint's `voice`, `speaker` or `voice_id` field. A voice
  * the endpoint does not list fails before the paid request, with the list. A
  * required voice field with no voice requested gets its default or first value.
  */
@@ -425,22 +436,24 @@ function setVoiceField(
 ): void {
   const field = b.fieldFor(name);
   if (!field) {
-    b.set(name, voice);
+    b.set(name, vendorVoice(modelId, voice));
     return;
   }
   const choices = field.enumValues ?? [];
   if (voice) {
-    if (choices.length > 0) {
-      const match = choices.find((c) => c.toLowerCase() === voice.toLowerCase());
-      if (!match) {
-        throw new Error(
-          `${modelId} has no voice "${voice}". Use --voice with one of: ${choices.join(", ")}`
-        );
-      }
-      b.set(name, match);
+    if (choices.length === 0) {
+      // A free-form voice field takes any voice id. ElevenLabs endpoints get
+      // the id for a NodeTool voice name or a retired Default voice.
+      b.set(name, vendorVoice(modelId, voice));
       return;
     }
-    b.set(name, voice);
+    const match = choices.find((c) => c.toLowerCase() === voice.toLowerCase());
+    if (!match) {
+      throw new Error(
+        `${modelId} has no voice "${voice}". Use one of: ${choices.join(", ")}`
+      );
+    }
+    b.set(name, match);
     return;
   }
   if (!field.required) return;
@@ -888,6 +901,7 @@ export class FalProvider extends BaseProvider {
   private _chat: OpenAICompatProvider | null = null;
   private readonly _fetch: typeof fetch;
   private readonly _webhookUrl: string | undefined;
+  private readonly _origin: string | undefined;
   private readonly _onQueueAccepted:
     | ((submission: FalQueueSubmission) => void | Promise<void>)
     | undefined;
@@ -938,6 +952,13 @@ export class FalProvider extends BaseProvider {
     options: {
       fetchFn?: typeof fetch;
       webhookUrl?: string;
+      /**
+       * A loopback fal for tests: the queue calls and the storage upload go
+       * to this origin in place of queue.fal.run and rest.fal.ai, and a
+       * result file on this origin is read without the public host check.
+       * Unset in production.
+       */
+      origin?: string;
       onQueueAccepted?: (
         submission: FalQueueSubmission
       ) => void | Promise<void>;
@@ -948,8 +969,24 @@ export class FalProvider extends BaseProvider {
     this.apiKey = (secrets["FAL_API_KEY"] as string) ?? "";
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
     this._webhookUrl = options.webhookUrl;
+    this._origin = options.origin;
     this._onQueueAccepted = options.onQueueAccepted;
     this._onQueueBound = options.onQueueBound;
+  }
+
+  /**
+   * Download one result file, as {@link downloadBytes} does. With a test
+   * origin, a file on that origin is read by plain fetch: the checked fetch
+   * refuses a loopback address.
+   */
+  private downloadResult(
+    url: string,
+    signal?: AbortSignal,
+    slot?: StreamedMediaSlot
+  ): Promise<Uint8Array> {
+    const origin = this._origin;
+    const onOrigin = origin !== undefined && URL.canParse(url) && new URL(url).origin === origin;
+    return downloadBytes(url, signal, slot, onOrigin ? this._fetch : undefined);
   }
 
   /** Build an onQueueUpdate callback that forwards progress via emitMessage. */
@@ -986,8 +1023,23 @@ export class FalProvider extends BaseProvider {
   private async getClient(): Promise<FalClient> {
     if (this._client) return this._client;
     const { createFalClient } = await import("@fal-ai/client");
+    const origin = this._origin;
     const client = createFalClient({
-      credentials: this.apiKey
+      credentials: this.apiKey,
+      ...(origin && {
+        requestMiddleware: async (request) => {
+          let rewritten = request.url;
+          try {
+            const parsed = new URL(request.url);
+            if (parsed.origin === FAL_REST_ORIGIN) {
+              rewritten = `${origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+            }
+          } catch {
+            // Keep the original URL when it cannot be parsed.
+          }
+          return { ...request, url: rewritten };
+        }
+      })
     });
     // The SDK's subscribe() hides submit/bind/wait and enables automatic POST
     // retries. Use the explicit adapter when this is a queue-capable SDK. The
@@ -1007,7 +1059,8 @@ export class FalProvider extends BaseProvider {
         }
         const operations = createFalQueueOperations({
           apiKey: this.apiKey,
-          fetchFn: this._fetch
+          fetchFn: this._fetch,
+          ...(origin && { origin })
         });
         const request: {
           endpoint: string;
@@ -1189,7 +1242,12 @@ export class FalProvider extends BaseProvider {
   }
 
   override async getAvailableTTSModels(): Promise<TTSModel[]> {
-    return loadTTSModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai");
+    return loadTTSModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai").map(
+      (model) => {
+        const voices = resellerVoiceList(model.id, model.voices);
+        return voices ? { ...model, voices } : model;
+      }
+    );
   }
 
   /**
@@ -1259,8 +1317,8 @@ export class FalProvider extends BaseProvider {
       abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data), signal);
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1378,8 +1436,8 @@ export class FalProvider extends BaseProvider {
       abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data), signal);
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1404,8 +1462,8 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data), params.signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data), params.signal);
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1461,8 +1519,8 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data));
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    const bytes = await this.downloadResult(extractAudioUrl(data));
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1493,6 +1551,11 @@ export class FalProvider extends BaseProvider {
     }
     for (const name of ["voice", "speaker"]) {
       setVoiceField(b, modelId, name, params.voice);
+    }
+    // Kling TTS names its voice field `voice_id`. Only an endpoint that
+    // declares it gets it, so unknown endpoints keep the two fields above.
+    if (b.declares("voice_id")) {
+      setVoiceField(b, modelId, "voice_id", params.voice);
     }
     if (params.speed != null) b.set("speed", params.speed);
     b.set("language", params.language).set("instructions", params.instructions);
@@ -1715,7 +1778,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async imageToImage(
@@ -1734,7 +1797,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async inpaint(
@@ -1752,7 +1815,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   override async inpaintImages(
@@ -1778,7 +1841,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async outpaintImage(
@@ -1811,7 +1878,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractVideoUrl(data));
+    return this.downloadResult(extractVideoUrl(data));
   }
 
   override async imageToImages(
@@ -1838,7 +1905,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async textToImages(
@@ -1864,7 +1935,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async imageToVideo(
@@ -1893,7 +1968,7 @@ export class FalProvider extends BaseProvider {
       abortSignal: params.signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractVideoUrl(data));
+    return this.downloadResult(extractVideoUrl(data));
   }
 
   override async referenceToVideo(
@@ -1967,7 +2042,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler(),
       abortSignal: signal
     });
-    return downloadBytes(
+    return this.downloadResult(
       extractVideoUrl((result.data ?? result) as Record<string, unknown>),
       signal
     );
@@ -2001,7 +2076,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(extractImageUrl(data));
+    return this.downloadResult(extractImageUrl(data));
   }
 
   /** Run an endpoint that returns a video and download the bytes. */
@@ -2020,7 +2095,7 @@ export class FalProvider extends BaseProvider {
       onQueueUpdate: this.makeQueueUpdateHandler()
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    return downloadBytes(videoUrlOf(data), signal);
+    return this.downloadResult(videoUrlOf(data), signal);
   }
 
   override async upscaleImage(
@@ -2650,7 +2725,7 @@ async function collectSegmentationMasks(
       normalizeFalBox(meta.box, width, height) ??
       (Array.isArray(boxes) ? normalizeFalBox(boxes[i], width, height) : null);
     masks.push({
-      mask: await downloadBytes(url),
+      mask: await downloadInMemory(url),
       mimeType: "image/png",
       width,
       height,
@@ -2705,12 +2780,31 @@ function forwardQueueUpdate(
   for (const entry of update.logs ?? []) onProgress({ message: entry.message });
 }
 
-async function downloadBytes(
+/**
+ * Download one result file the method returns as media. Inside a seam that
+ * streams results (`persist.stream`), the body goes into the asset and the
+ * answer is a marker for it; see `streamed-media.ts`.
+ */
+function downloadBytes(
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  slot?: StreamedMediaSlot,
+  fetchFn?: typeof fetch
 ): Promise<Uint8Array> {
-  const res = await safeFetch(url, signal ? { signal } : undefined);
-  if (!res.ok) throw new Error(`Failed to download FAL result: ${res.status}`);
-  const buf = await res.arrayBuffer();
-  return new Uint8Array(buf);
+  return downloadResultMedia(url, {
+    label: "FAL",
+    ...(signal && { signal }),
+    ...(slot && { slot }),
+    ...(fetchFn && { fetch: fetchFn })
+  });
+}
+
+/** Download one result file into memory, never into an asset. */
+function downloadInMemory(url: string): Promise<Uint8Array> {
+  return downloadResultBytes(url, { label: "FAL" });
+}
+
+/** The audio type of a result: the streamed asset's, or a sniff of the bytes. */
+function resultAudioMime(bytes: Uint8Array): string {
+  return streamedMediaOf(bytes)?.mime ?? sniffAudioMime(bytes);
 }

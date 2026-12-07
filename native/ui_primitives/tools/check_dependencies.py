@@ -307,7 +307,7 @@ def module_policy(module):
     if module.name == 'chat-local':
         return {
             'subdirs': {'../chat', '../app-host', '../providers'},
-            # The tests run the provider guest against the fake vendor server.
+            # The tests run the provider sidecar against the fake vendor server.
             'include_paths': {
                 ('tst_chat_host_backend', '../../providers/tests'),
                 ('tst_localchat', '../../providers/tests'),

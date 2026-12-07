@@ -155,15 +155,34 @@ struct State {
         }
     }
 
+    // The asset resolver. The store's own lane runs only this store's I/O jobs, so
+    // a resolver call there may wait on an Op: the thread is a worker for the call.
+    // A lane passed in Options::work is shared and keeps its HostLane role.
+    Result<ResolvedFile> resolveAssetFile(const MediaRef& ref, MediaUse use, std::stop_token token) {
+        if (!options.resolveAsset) {
+            return Error{Errc::Unsupported, "local asset resolver not configured", ref.id};
+        }
+        if (!ownsLane) return options.resolveAsset(ref, use, token);
+        const ThreadRole previous = detail::threadRole();
+        setThreadRole(ThreadRole::Worker);
+        struct RestoreRole {
+            explicit RestoreRole(ThreadRole r) : role(r) {}
+            ~RestoreRole() { setThreadRole(role); }
+            RestoreRole(const RestoreRole&) = delete;
+            RestoreRole& operator=(const RestoreRole&) = delete;
+            ThreadRole role;
+        };
+        const RestoreRole restore(previous);
+        return options.resolveAsset(ref, use, token);
+    }
+
     // Resolves a single reference and updates the in-memory resolution cache.
     // Per-reference errors are stored in the cache for subsequent acquire() calls.
     void resolveOne(const MediaRef& ref, std::stop_token token) {
         if (stop.stop_requested() || token.stop_requested()) return;
         if (denied(ref)) return;
         if (ref.kind == MediaRef::Kind::Asset) {
-            Result<ResolvedFile> result = options.resolveAsset
-                ? options.resolveAsset(ref, MediaUse::Picture, token)
-                : Result<ResolvedFile>(Error{Errc::Unsupported, "local asset resolver not configured", ref.id});
+            Result<ResolvedFile> result = resolveAssetFile(ref, MediaUse::Picture, token);
             if (stop.stop_requested() || token.stop_requested()) return;
             std::lock_guard lock(mutex);
             CachedAsset entry;
@@ -240,10 +259,7 @@ struct State {
             return ResolvedFile{fs::path(ref.id), MediaVariant::Original, {}};
         }
         if (ref.kind == MediaRef::Kind::Asset) {
-            if (!options.resolveAsset) {
-                return Error{Errc::Unsupported, "local asset resolver not configured", ref.id};
-            }
-            auto found = options.resolveAsset(ref, use, token);
+            auto found = resolveAssetFile(ref, use, token);
             if (!stop.stop_requested() && !token.stop_requested() &&
                 (found || isPermanentResolutionError(found.error()))) {
                 cacheResolution(ref, use, found);

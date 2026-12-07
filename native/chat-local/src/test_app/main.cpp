@@ -1,6 +1,6 @@
 // A chat test app with an in-process backend and no server. --backend
 // scripted (the default) plays a script with no network. --backend host runs
-// turns through the Host provider guest with keys from the keychain, and keeps
+// turns through the provider sidecar with keys from the keychain, and keeps
 // tool rules in the local database of the app's data folder.
 // --backend claude-agent, codex and antigravity run turns through the
 // installed claude, codex and agy CLIs.
@@ -56,10 +56,10 @@ int main(int argc, char *argv[]) try {
                     QStringLiteral("Provider origin for --backend host, such "
                                    "as openai=http://127.0.0.1:8080. Repeatable."),
                     QStringLiteral("provider=url")});
-  parser.addOption({QStringLiteral("guest-bundle"),
-                    QStringLiteral("Provider guest bundle for --backend host"),
+  parser.addOption({QStringLiteral("sidecar"),
+                    QStringLiteral("Provider sidecar script for --backend host"),
                     QStringLiteral("file"),
-                    QStringLiteral(NODETOOL_PROVIDER_GUEST_BUNDLE)});
+                    QStringLiteral(NODETOOL_PROVIDER_SIDECAR_SCRIPT)});
   parser.addOption({QStringLiteral("self-test"),
                     QStringLiteral("Send one prompt offscreen, print the "
                                    "state and exit")});
@@ -73,7 +73,8 @@ int main(int argc, char *argv[]) try {
   std::unique_ptr<nt::chat::ChatBackend> backend;
   if (backendName == QStringLiteral("host")) {
     nodetool::ProviderOptions options;
-    options.guestBundle = parser.value(QStringLiteral("guest-bundle")).toStdString();
+    options.sidecarScript = parser.value(QStringLiteral("sidecar")).toStdString();
+    options.node = qEnvironmentVariable("NODETOOL_NODE").toStdString();
     for (const auto &entry : parser.values(QStringLiteral("base-url"))) {
       const auto split = entry.indexOf('=');
       if (split <= 0) {
@@ -120,7 +121,7 @@ int main(int argc, char *argv[]) try {
     auto host = std::make_unique<nt::chat::HostProviderChatBackend>(
         std::move(options), std::move(secrets), std::move(settings), std::move(store).value());
     if (!host->openError().isEmpty()) {
-      qCritical("Cannot open the provider guest: %s", qPrintable(host->openError()));
+      qCritical("Cannot open the provider host: %s", qPrintable(host->openError()));
       return 2;
     }
     backend = std::move(host);

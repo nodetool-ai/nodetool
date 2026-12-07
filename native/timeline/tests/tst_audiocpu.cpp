@@ -15,11 +15,12 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <pthread.h>
 #include <stdexcept>
 #include <vector>
 
 #if defined(__APPLE__) && !defined(NT_SANITIZED)
+#define NT_OBSERVE_C_MALLOC 1
+#include <pthread.h>
 extern "C" {
 using MallocLogger = void(std::uint32_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t);
 extern MallocLogger* malloc_logger;
@@ -34,6 +35,7 @@ namespace {
 constexpr std::int64_t kMsToNs = 1'000'000;
 constexpr std::int64_t kDeadline10MsNs = 10 * kMsToNs;
 
+#ifdef NT_OBSERVE_C_MALLOC
 // Mirrors tst_jucedropout's per-thread C malloc observation on macOS.
 class ProbeKey {
 public:
@@ -58,12 +60,14 @@ const ProbeKey& probeKey() {
     static const ProbeKey instance;
     return instance;
 }
+#endif
 
 struct CallbackProbe {
     std::atomic<bool> active{false};
     std::atomic<std::size_t> cAllocations{0};
 };
 
+#ifdef NT_OBSERVE_C_MALLOC
 class ProbeRegistration {
 public:
     explicit ProbeRegistration(CallbackProbe& probe) : key_(probeKey().get()) {
@@ -76,17 +80,26 @@ public:
 private:
     pthread_key_t key_;
 };
+#else
+// Without malloc_logger nothing reads the probe, so registration is a no-op.
+class ProbeRegistration {
+public:
+    explicit ProbeRegistration(CallbackProbe&) {}
+    ProbeRegistration(const ProbeRegistration&) = delete;
+    ProbeRegistration& operator=(const ProbeRegistration&) = delete;
+};
+#endif
 
 class MallocObservation {
 public:
     MallocObservation() {
-#if defined(__APPLE__) && !defined(NT_SANITIZED)
+#ifdef NT_OBSERVE_C_MALLOC
         prev_ = malloc_logger;
         malloc_logger = observe;
 #endif
     }
     ~MallocObservation() {
-#if defined(__APPLE__) && !defined(NT_SANITIZED)
+#ifdef NT_OBSERVE_C_MALLOC
         malloc_logger = prev_;
 #endif
     }
@@ -94,7 +107,7 @@ public:
     MallocObservation& operator=(const MallocObservation&) = delete;
 
 private:
-#if defined(__APPLE__) && !defined(NT_SANITIZED)
+#ifdef NT_OBSERVE_C_MALLOC
     static void observe(std::uint32_t type, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
                         std::uint32_t) {
         if ((type & 2u) == 0u) {

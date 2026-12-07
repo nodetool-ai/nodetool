@@ -65,6 +65,7 @@ void capabilities() {
     require(client->supports("assets.write.v1"), "assets.write.v1");
     require(client->supports("projects.write.v1"), "projects.write.v1");
     require(client->supports("documents.lifecycle.v1"), "documents.lifecycle.v1");
+    require(client->supports("assets.manage.v1"), "assets.manage.v1");
     close(client);
     finish(f);
 }
@@ -298,6 +299,110 @@ void sweepOnClose() {
     finish(f);
 }
 
+// G1, assets.discard: the staging file and the journal entry of a handle that
+// reached no import leave. A handle whose import committed is a conflict, and
+// an unknown handle or one of another user is not_found.
+void discard() {
+    const Fixture f = makeFixture("gaps-discard");
+    auto client = connect(f.database);
+    auto other = connect(f.database, "2");
+    require(client->supports("assets.discard.v1"), "assets.discard.v1");
+    const Json staged = stage(*client, f, "Dropped.txt", "never imported");
+    const std::string handle = staged.at("handle");
+    require(fs::exists(staged.at("path").get<std::string>()) && !stagingEmpty(f), "the staging file exists");
+    const auto foreign = other->call("assets.discard", {{"handle", handle}}).wait();
+    require(!foreign && foreign.error().code == Errc::NotFound, "the handle of another user is not_found");
+    require(!stagingEmpty(f), "a refused discard leaves the staging file");
+
+    const auto dropped = okValue(client->call("assets.discard", {{"handle", handle}}).wait(), "assets.discard");
+    require(dropped.result == Json::object() && dropped.payload.empty(), "a discard answers {}: " + dropped.result.dump());
+    require(stagingEmpty(f), "no staging file and no journal entry stay");
+    require(rowCount(f, handle) == "0" && !fs::exists(imported(f, "Dropped.txt")), "no row and no file");
+    const auto twice = client->call("assets.discard", {{"handle", handle}}).wait();
+    require(!twice && twice.error().code == Errc::NotFound, "a discarded handle is not_found");
+    const auto late = client->call("assets.import", {{"handle", handle}}).wait();
+    require(!late && late.error().code == Errc::NotFound, "a discarded handle has no import");
+
+    const Json kept = stage(*client, f, "Kept.txt", "imported");
+    (void)okValue(client->call("assets.import", {{"handle", kept.at("handle")}}).wait(), "import");
+    const auto afterImport = client->call("assets.discard", {{"handle", kept.at("handle")}}).wait();
+    require(!afterImport && afterImport.error().code == Errc::Conflict, "an imported handle is a conflict");
+    require(readFile(imported(f, "Kept.txt")) == "imported" && rowCount(f, kept.at("handle")) == "1", "the import stays");
+    const auto unknown = client->call("assets.discard", {{"handle", hex32()}}).wait();
+    require(!unknown && unknown.error().code == Errc::NotFound, "an unknown handle is not_found");
+    const auto empty = client->call("assets.discard", Json::object()).wait();
+    require(!empty && empty.error().code == Errc::Invalid, "a discard without a handle is refused");
+    close(other);
+    close(client);
+    finish(f);
+}
+
+// G5, assets.localPath: the absolute path of the file of an owned asset. A
+// project asset's file is a regular file inside its project folder. An old
+// server asset with no workspace path is stored by id under <data folder>/assets.
+void localPath() {
+    const Fixture f = makeFixture("gaps-local-path");
+    const std::string pixel = f.users.at("1").at("assetId");
+    const std::string legacy = f.users.at("2").at("assetId");
+    // User 2's asset is an old server asset: no workspace path.
+    sql(f.database, "UPDATE nodetool_assets SET workspace_path = NULL WHERE id = '" + legacy + "'");
+    auto client = connect(f.database);
+    auto other = connect(f.database, "2");
+    require(client->supports("assets.localPath.v1"), "assets.localPath.v1");
+    const auto pathOf = [](Client& c, const std::string& id) { return c.call("assets.localPath", {{"id", id}}).wait(); };
+    const auto notFound = [](const Result<Reply>& reply) { return !reply && reply.error().code == Errc::NotFound; };
+
+    require(notFound(pathOf(*client, pixel)), "a row whose file is missing is not_found");
+    writeFile(f.folder() / "pixel.png", "png");
+    const auto found = okValue(pathOf(*client, pixel), "assets.localPath");
+    require(found.result.at("path") == fs::canonical(f.folder() / "pixel.png").string(), "the path of the file: " + found.result.dump());
+    require(notFound(pathOf(*other, pixel)), "the asset of another user is not_found");
+    require(notFound(pathOf(*client, hex32())), "an unknown asset is not_found");
+    const auto empty = client->call("assets.localPath", Json::object()).wait();
+    require(!empty && empty.error().code == Errc::Invalid, "a call without an id is refused");
+
+    // An imported file.
+    const Json staged = stage(*client, f, "Clip.txt", "clip");
+    (void)okValue(client->call("assets.import", {{"handle", staged.at("handle")}}).wait(), "import");
+    require(okValue(pathOf(*client, staged.at("handle")), "imported").result.at("path") == fs::canonical(imported(f, "Clip.txt")).string(),
+            "the path of an imported file");
+
+#if !defined(_WIN32)
+    // A link is another file, also one that points into the folder.
+    const fs::path outside = f.work / "outside.png";
+    writeFile(outside, "outside");
+    fs::remove(f.folder() / "pixel.png");
+    fs::create_symlink(outside, f.folder() / "pixel.png");
+    require(notFound(pathOf(*client, pixel)), "a link to a file outside the folder is not_found");
+#endif
+
+    // The old server layout: the owner key first, then the flat key.
+    const fs::path assets = f.dir / "assets";
+    fs::create_directories(assets / "2");
+    require(notFound(pathOf(*other, legacy)), "an old asset with no stored file is not_found");
+    writeFile(assets / (legacy + ".png"), "flat");
+    require(okValue(pathOf(*other, legacy), "flat key").result.at("path") == fs::canonical(assets / (legacy + ".png")).string(), "the flat key");
+    writeFile(assets / "2" / (legacy + ".png"), "owner");
+    require(okValue(pathOf(*other, legacy), "owner key").result.at("path") == fs::canonical(assets / "2" / (legacy + ".png")).string(),
+            "the owner key comes first");
+
+    // A content type that got its extension later was stored as `.bin` before,
+    // as video/webm was. The name with the extension comes first.
+    sql(f.database, "UPDATE nodetool_assets SET content_type = 'video/webm' WHERE id = '" + legacy + "'");
+    fs::remove(assets / (legacy + ".png"));
+    fs::remove(assets / "2" / (legacy + ".png"));
+    require(notFound(pathOf(*other, legacy)), "an old webm with no stored file is not_found");
+    writeFile(assets / (legacy + ".bin"), "bin");
+    require(okValue(pathOf(*other, legacy), "bin name").result.at("path") == fs::canonical(assets / (legacy + ".bin")).string(),
+            "the .bin name of an old file");
+    writeFile(assets / (legacy + ".webm"), "webm");
+    require(okValue(pathOf(*other, legacy), "webm name").result.at("path") == fs::canonical(assets / (legacy + ".webm")).string(),
+            "the name with the extension comes before .bin");
+    close(other);
+    close(client);
+    finish(f);
+}
+
 // 4.10: a write of the Write class that the daemon did not answer ends with outcome_unknown.
 void outcomeUnknown() {
     const Fixture f = makeFixture("gaps-unknown");
@@ -500,6 +605,420 @@ void nodeOracle() {
     finish(f);
 }
 
+// ---- assets.manage.v1 -------------------------------------------------------
+
+// A text file of the project of user 1, imported by the daemon. Returns its row.
+Json importText(Client& client, const Fixture& f, const std::string& name, const std::string& content) {
+    const Json staged = stage(client, f, name, content);
+    return payloadOf(okValue(client.call("assets.import", {{"handle", staged.at("handle")}}).wait(), "import " + name));
+}
+
+Result<Reply> call(Client& client, const std::string& method, const Json& params) { return client.call(method, params).wait(); }
+
+void refused(const Result<Reply>& reply, Errc code, const std::string& part, const std::string& what) {
+    require(!reply, what + " is refused");
+    require(reply.error().code == code, what + ": " + describe(reply.error()));
+    require(reply.error().message.find(part) != std::string::npos, what + ": " + reply.error().message);
+}
+
+// The writes of the Library on a real daemon, as the server's assets router
+// makes them: a folder of a project is a directory, a rename or a move takes
+// the file along, and a delete takes the file and the derived files.
+void manageWrites() {
+    const Fixture f = makeFixture("gaps-manage");
+    auto client = connect(f.database);
+    require(client->supports("assets.manage.v1"), "assets.manage.v1");
+    const std::string project = f.users.at("1").at("projectId");
+    const fs::path folder = f.folder();
+    const std::string shots = "dir:" + project + ":Shots";
+
+    // A folder of a project is a directory, with no row.
+    const Json made = okValue(call(*client, "assets.createFolder", {{"name", "Shots"}, {"projectId", project}, {"parentId", "1"}}), "createFolder").result;
+    require(made.at("id") == shots && made.at("name") == "Shots" && made.at("parent_id") == "1" && made.at("content_type") == "folder" &&
+                made.at("project_id") == project,
+            "the directory entry: " + made.dump());
+    require(fs::is_directory(folder / "Shots"), "the directory");
+    require(sqlText(f.database, "SELECT count(*) FROM nodetool_assets WHERE content_type = 'folder'") == "0", "no folder row");
+    refused(call(*client, "assets.createFolder", {{"name", "Shots"}, {"projectId", project}, {"parentId", "1"}}), Errc::Invalid,
+            "A folder or file named \"Shots\" already exists here", "a folder name in use");
+    refused(call(*client, "assets.createFolder", {{"name", ".cache"}, {"projectId", project}, {"parentId", "1"}}), Errc::Invalid,
+            "is a hidden name", "a hidden folder name");
+
+    // A rename renames the file in its directory, with its extension.
+    const std::string kick = importText(*client, f, "Kick.txt", "kick").at("id");
+    Watch watch;
+    watch.attach(*client, "asset", kick);
+    const Json renamed = payloadOf(okValue(call(*client, "assets.updateMetadata", {{"id", kick}, {"name", "Kick Drum"}}), "rename"));
+    require(renamed.at("name") == "Kick Drum" && renamed.at("workspace_path") == "Imported/Kick-Drum.txt", "the renamed row: " + renamed.dump());
+    require(!fs::exists(folder / "Imported" / "Kick.txt") && readFile(folder / "Imported" / "Kick-Drum.txt") == "kick", "the file was renamed");
+    require(waitChange(watch, wire::Change::Updated, 1), "an updated event: " + watch.dump());
+
+    // A move into a directory moves the file there. The stored parent stays the home folder; the read answers the directory id (responseParentId).
+    const Json moved = payloadOf(okValue(call(*client, "assets.updateMetadata", {{"id", kick}, {"parentId", shots}}), "move"));
+    require(moved.at("workspace_path") == "Shots/Kick-Drum.txt" && moved.at("parent_id") == shots, "the moved row: " + moved.dump());
+    require(sqlText(f.database, "SELECT parent_id FROM nodetool_assets WHERE id = '" + kick + "'") == "1", "stored parent stays home");
+    require(readFile(folder / "Shots" / "Kick-Drum.txt") == "kick" && !fs::exists(folder / "Imported" / "Kick-Drum.txt"), "the file moved");
+    const Json starred = payloadOf(okValue(call(*client, "assets.updateMetadata", {{"id", kick}, {"favorite", true}}), "favorite"));
+    require(starred.at("favorite") == true, "the favorite: " + starred.dump());
+
+    // A rename onto a file name in use takes the next free name, as claimFile does.
+    const std::string ride = importText(*client, f, "Ride.txt", "ride").at("id");
+    const std::string hat = importText(*client, f, "Hat.txt", "hat").at("id");
+    const Json onto = payloadOf(okValue(call(*client, "assets.updateMetadata", {{"id", ride}, {"name", "Hat"}}), "rename onto a used name"));
+    require(onto.at("workspace_path") == "Imported/Hat-2.txt" && readFile(folder / "Imported" / "Hat-2.txt") == "ride", "the free name: " + onto.dump());
+
+    // A directory rename renames the directory and rewrites the rows under it.
+    const Json takes = okValue(call(*client, "assets.updateMetadata", {{"id", shots}, {"name", "Takes"}}), "rename a directory").result;
+    require(takes.at("id") == "dir:" + project + ":Takes" && takes.at("name") == "Takes", "the new directory entry: " + takes.dump());
+    require(fs::is_directory(folder / "Takes") && !fs::exists(folder / "Shots"), "the directory was renamed");
+    require(assetRow(*client, kick).at("workspace_path") == "Takes/Kick-Drum.txt", "the row under the directory");
+    (void)okValue(call(*client, "assets.createFolder", {{"name", "Extra"}, {"projectId", project}, {"parentId", "1"}}), "createFolder Extra");
+    refused(call(*client, "assets.updateMetadata", {{"id", "dir:" + project + ":Extra"}, {"name", "Takes"}}), Errc::Invalid,
+            "A folder or file named \"Takes\" already exists there", "a directory rename onto a used name");
+
+    // A relink to a file outside the folder copies it next to the old file, which stays.
+    const fs::path outside = f.work / "outside";
+    fs::create_directories(outside);
+    writeFile(outside / "Hat v2.txt", "hat two");
+    const Json relinked =
+        payloadOf(okValue(call(*client, "assets.relinkExternal", {{"id", hat}, {"path", (outside / "Hat v2.txt").string()}}), "relink"));
+    require(relinked.at("workspace_path") == "Imported/Hat v2.txt" && relinked.at("size") == 7, "the relinked row: " + relinked.dump());
+    require(readFile(folder / "Imported" / "Hat v2.txt") == "hat two" && readFile(folder / "Imported" / "Hat.txt") == "hat",
+            "the copy, and the old file stays");
+    require(relinked.at("metadata").at("workspace_size") == 7, "the fingerprint of the new file: " + relinked.dump());
+    refused(call(*client, "assets.relinkExternal", {{"id", hat}, {"path", "Imported/gone.txt"}}), Errc::Invalid,
+            "No file at Imported/gone.txt in the project folder", "a relink to a missing file");
+    refused(call(*client, "assets.relinkExternal", {{"id", hat}, {"path", "Imported/Hat-2.txt"}}), Errc::Invalid,
+            "The file Imported/Hat-2.txt already belongs to another asset", "a relink to the file of another asset");
+    writeFile(outside / "clip.mp4", "x");
+    refused(call(*client, "assets.relinkExternal", {{"id", hat}, {"path", (outside / "clip.mp4").string()}}), Errc::Invalid,
+            "The new file is video/mp4, but this asset is text/plain", "a relink to another media kind");
+    // A relink to a file in the folder uses it in place.
+    const Json inPlace = payloadOf(okValue(call(*client, "assets.relinkExternal", {{"id", hat}, {"path", "Imported/Hat.txt"}}), "relink in place"));
+    require(inPlace.at("workspace_path") == "Imported/Hat.txt" && inPlace.at("size") == 3, "the file in place: " + inPlace.dump());
+
+    // A directory delete takes every asset under it with its file. A file with no row keeps the directory.
+    writeFile(folder / "Takes" / "notes.md", "keep");
+    const Json deleted = okValue(call(*client, "assets.delete", {{"id", "dir:" + project + ":Takes"}}), "delete a directory").result;
+    require(deleted.at("deleted_asset_ids") == Json::array({kick, "dir:" + project + ":Takes"}), "the deleted ids: " + deleted.dump());
+    require(rowCount(f, kick) == "0" && !fs::exists(folder / "Takes" / "Kick-Drum.txt"), "the asset and its file are gone");
+    require(readFile(folder / "Takes" / "notes.md") == "keep", "the file with no row stays, with its directory");
+    require(waitChange(watch, wire::Change::Deleted, 1), "a deleted event: " + watch.dump());
+    (void)okValue(call(*client, "assets.delete", {{"id", "dir:" + project + ":Extra"}}), "delete an empty directory");
+    require(!fs::exists(folder / "Extra"), "the empty directory left");
+
+    // An asset leaves with its file and the files derived from it under <data>/assets.
+    const fs::path thumb = f.dir / "assets" / "1" / (ride + "_thumb.jpg");
+    fs::create_directories(thumb.parent_path());
+    writeFile(thumb, "jpg");
+    const Json one = okValue(call(*client, "assets.delete", {{"id", ride}}), "delete an asset").result;
+    require(one.at("deleted_asset_ids") == Json::array({ride}), "the deleted id: " + one.dump());
+    require(rowCount(f, ride) == "0" && !fs::exists(folder / "Imported" / "Hat-2.txt") && !fs::exists(thumb), "the row, the file and the thumbnail");
+
+    // Outside a project a folder is a row, and its delete takes its children.
+    const Reply looseReply = okValue(call(*client, "assets.createFolder", {{"name", "Loose"}, {"projectId", ""}, {"parentId", "1"}}), "a folder row");
+    const Json loose = payloadOf(looseReply);
+    const std::string looseId = loose.at("id");
+    require(loose.at("content_type") == "folder" && loose.at("parent_id") == "1" && loose.at("name") == "Loose", "the folder row: " + loose.dump());
+    require(sqlText(f.database, "SELECT project_id FROM nodetool_assets WHERE id = '" + looseId + "'") == "default", "a loose folder row");
+    const std::string child = hex32();
+    sql(f.database, "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, created_at, updated_at, favorite) VALUES ('" +
+                        child + "', '1', 'default', '" + looseId + "', 'child.png', 'image/png', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0)");
+    const Json renamedRow = payloadOf(okValue(call(*client, "assets.updateMetadata", {{"id", looseId}, {"name", "Kept"}}), "rename a folder row"));
+    require(renamedRow.at("name") == "Kept", "the folder row was renamed: " + renamedRow.dump());
+    const Json gone = okValue(call(*client, "assets.delete", {{"id", looseId}}), "delete a folder row").result;
+    require(gone.at("deleted_asset_ids") == Json::array({child, looseId}), "the folder and its child: " + gone.dump());
+    require(rowCount(f, child) == "0" && rowCount(f, looseId) == "0", "both rows are gone");
+    close(client);
+    finish(f);
+}
+
+// The refusals of assets.manage.v1, with the server's messages.
+void manageRefusals() {
+    const Fixture f = makeFixture("gaps-manage-refusals");
+    auto client = connect(f.database);
+    auto other = connect(f.database, "2");
+    const std::string project = f.users.at("1").at("projectId");
+    const std::string asset = f.users.at("1").at("assetId");
+    const std::string unknown = hex32();
+
+    refused(call(*client, "assets.updateMetadata", {{"id", unknown}, {"name", "x"}}), Errc::NotFound, "Asset not found", "a rename of a missing asset");
+    refused(call(*client, "assets.delete", {{"id", unknown}}), Errc::NotFound, "Asset not found", "a delete of a missing asset");
+    refused(call(*client, "assets.relinkExternal", {{"id", unknown}, {"path", "a.png"}}), Errc::NotFound, "Asset not found", "a relink of a missing asset");
+    refused(call(*client, "assets.updateMetadata", {{"id", asset}}), Errc::Invalid, "assets.updateMetadata", "an update with no field");
+
+    // Another user's asset, directory and project are not found.
+    refused(call(*other, "assets.updateMetadata", {{"id", asset}, {"name", "x"}}), Errc::NotFound, "Asset not found", "a rename by another user");
+    refused(call(*other, "assets.delete", {{"id", asset}}), Errc::NotFound, "Asset not found", "a delete by another user");
+    refused(call(*other, "assets.delete", {{"id", "dir:" + project + ":Imported"}}), Errc::NotFound, "Folder not found",
+            "a directory delete by another user");
+    refused(call(*other, "assets.createFolder", {{"name", "Mine"}, {"projectId", project}, {"parentId", "2"}}), Errc::Invalid, "Project not found",
+            "a folder in the project of another user");
+    require(sqlText(f.database, "SELECT name FROM nodetool_assets WHERE id = '" + asset + "'") == "pixel.png", "the refused writes changed nothing");
+
+    // A shipped style preset is never changed.
+    const std::string preset = hex32();
+    sql(f.database, "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, metadata, created_at, updated_at, favorite) "
+                    "VALUES ('" + preset + "', '1', 'default', '1', 'Noir', 'image/png', '{\"system\":true}', '2026-01-01T00:00:00.000Z', "
+                    "'2026-01-01T00:00:00.000Z', 0)");
+    refused(call(*client, "assets.updateMetadata", {{"id", preset}, {"name", "Mine"}}), Errc::Invalid, "is a shipped style preset", "a preset rename");
+    refused(call(*client, "assets.delete", {{"id", preset}}), Errc::Invalid, "is a shipped style preset", "a preset delete");
+
+    // The tree of folder rows: no folder in itself, in its own descendant, or in a file.
+    const std::string outer = payloadOf(okValue(call(*client, "assets.createFolder", {{"name", "Outer"}, {"parentId", "1"}}), "Outer")).at("id");
+    const std::string inner = payloadOf(okValue(call(*client, "assets.createFolder", {{"name", "Inner"}, {"parentId", outer}}), "Inner")).at("id");
+    refused(call(*client, "assets.updateMetadata", {{"id", outer}, {"parentId", inner}}), Errc::Invalid,
+            "Cannot move an asset into one of its own descendants", "a folder into its descendant");
+    refused(call(*client, "assets.updateMetadata", {{"id", outer}, {"parentId", outer}}), Errc::Invalid, "An asset cannot be its own parent",
+            "a folder into itself");
+    refused(call(*client, "assets.updateMetadata", {{"id", outer}, {"parentId", preset}}), Errc::Invalid, "Parent must be a folder", "a folder into a file");
+    refused(call(*client, "assets.updateMetadata", {{"id", outer}, {"parentId", unknown}}), Errc::Invalid, "Parent folder not found",
+            "a folder into a missing folder");
+    refused(call(*client, "assets.updateMetadata", {{"id", asset}, {"parentId", "dir:" + f.users.at("2").at("projectId").get<std::string>() + ":X"}}),
+            Errc::Invalid, "That folder belongs to another project", "a move into the directory of another project");
+    refused(call(*client, "assets.relinkExternal", {{"id", outer}, {"path", "a.png"}}), Errc::Invalid,
+            "Only an asset that references a file in place can be relinked", "a relink of a folder");
+
+    // A folder that cannot be reached keeps the row of its asset: the delete answers unavailable.
+    const fs::path away = f.work / "away";
+    fs::rename(f.folder(), away);
+    refused(call(*client, "assets.delete", {{"id", asset}}), Errc::Offline, "cannot be reached", "a delete in a folder that is away");
+    refused(call(*client, "assets.createFolder", {{"name", "Late"}, {"projectId", project}, {"parentId", "1"}}), Errc::Offline, "cannot be reached",
+            "a folder in a folder that is away");
+    require(rowCount(f, asset) == "1", "the row stays");
+    fs::rename(away, f.folder());
+    close(other);
+    close(client);
+    finish(f);
+}
+
+// The parity of assets.manage.v1: the daemon and the real Node server run the
+// same Library writes on two copies of one folder. The outcomes, the rows and
+// the files of the project folder must be equal.
+void manageOracle() {
+    const Fixture f = makeFixture("gaps-manage-oracle");
+    const std::string project = f.users.at("1").at("projectId");
+    const fs::path folder = f.folder();
+    // Files outside both copies, which a relink reads and never changes.
+    const fs::path outside = freshDir("gaps-manage-outside");
+    writeFile(outside / "Hat v2.txt", "hat two");
+    writeFile(outside / "ext.txt", "ext");
+    writeFile(outside / "ext2.txt", "ext two");
+    std::map<std::string, std::string> ids;
+    const auto row = [&](const std::string& key, const std::string& name, const std::string& contentType, const std::string& projectId,
+                         const std::string& parentId, const std::string& file, const std::string& content, const std::string& external) {
+        const std::string id = hex32();
+        ids[key] = id;
+        if (!file.empty()) {
+            fs::create_directories((folder / file).parent_path());
+            writeFile(folder / file, content);
+        }
+        const auto text = [](const std::string& value) { return value.empty() ? std::string("NULL") : "'" + value + "'"; };
+        sql(f.database, "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, external_path, size, "
+                        "created_at, updated_at, favorite) VALUES ('" + id + "', '1', '" + projectId + "', '" + parentId + "', '" + name + "', '" +
+                            contentType + "', " + text(file) + ", " + text(external) + ", " +
+                            (content.empty() ? std::string("NULL") : std::to_string(content.size())) +
+                            ", '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0)");
+    };
+    row("kick", "Kick.txt", "text/plain", project, "1", "Imported/Kick.txt", "kick", "");
+    row("ride", "Ride.txt", "text/plain", project, "1", "Imported/Ride.txt", "ride", "");
+    row("hat", "Hat.txt", "text/plain", project, "1", "Imported/Hat.txt", "hat", "");
+    row("snare", "Snare.txt", "text/plain", project, "1", "Snare.txt", "snare", "");
+    row("plan", "Plan.txt", "text/plain", project, "1", "Docs/Plan.txt", "plan", "");
+    row("ext", "ext.txt", "text/plain", project, "1", "", "", (outside / "ext.txt").string());
+    row("old", "Old", "folder", "default", "1", "", "", "");
+    row("child", "child.png", "image/png", "default", ids.at("old"), "", "", "");
+
+    const fs::path copy = freshDir("gaps-manage-oracle-node");
+    const fs::path copyWork = freshDir("gaps-manage-oracle-node-work");
+    fs::copy(f.dir, copy, fs::copy_options::recursive);
+    fs::copy(f.work, copyWork, fs::copy_options::recursive);
+    const fs::path copyDb = copy / f.database.filename();
+    sql(copyDb, "UPDATE nodetool_workspaces SET path = replace(path, '" + f.work.string() + "', '" + copyWork.string() + "')");
+
+    const std::string shots = "dir:" + project + ":Shots";
+    const std::string importedDir = "dir:" + project + ":Imported";
+    const Json ops = Json::array({
+        {{"op", "createFolder"}, {"name", "Shots"}, {"projectId", project}, {"parentId", "1"}},
+        {{"op", "createFolder"}, {"name", "Shots"}, {"projectId", project}, {"parentId", "1"}},
+        {{"op", "createFolder"}, {"name", ".cache"}, {"projectId", project}, {"parentId", "1"}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"parent_id", "1"}}}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"parent_id", importedDir}}}},
+        {{"op", "get"}, {"id", shots}},
+        {{"op", "update"}, {"id", ids.at("kick")}, {"name", "Kick Drum"}},
+        {{"op", "update"}, {"id", ids.at("kick")}, {"parentId", shots}},
+        {{"op", "update"}, {"id", ids.at("snare")}, {"favorite", true}},
+        {{"op", "update"}, {"id", ids.at("ride")}, {"name", "Hat"}},
+        {{"op", "update"}, {"id", "dir:" + project + ":Docs"}, {"name", "Notes"}},
+        {{"op", "update"}, {"id", "dir:" + project + ":Notes"}, {"parentId", shots}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"content_type", "folder"}}}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"parent_id", shots}}}},
+        {{"op", "list"}, {"query", {{"project_id", project}, {"content_type", "text"}}}},
+        {{"op", "createFolder"}, {"name", "Extra"}, {"projectId", project}, {"parentId", "1"}},
+        {{"op", "update"}, {"id", "dir:" + project + ":Extra"}, {"name", "Shots"}},
+        {{"op", "update"}, {"id", ids.at("plan")}, {"parentId", ids.at("snare")}},
+        {{"op", "relink"}, {"id", ids.at("hat")}, {"path", (outside / "Hat v2.txt").string()}},
+        {{"op", "relink"}, {"id", ids.at("ext")}, {"path", (outside / "ext2.txt").string()}},
+        {{"op", "relink"}, {"id", ids.at("hat")}, {"path", "Imported/gone.txt"}},
+        {{"op", "relink"}, {"id", ids.at("hat")}, {"path", "Imported/Hat-2.txt"}},
+        {{"op", "delete"}, {"id", ids.at("old")}},
+        {{"op", "delete"}, {"id", shots}},
+        {{"op", "delete"}, {"id", ids.at("ride")}},
+        {{"op", "delete"}, {"id", hex32()}},
+    });
+
+    // The daemon, through the methods the Library calls.
+    auto client = connect(f.database);
+    Json mine = Json::array();
+    for (const Json& op : ops) {
+        const std::string kind = op.at("op");
+        Result<Reply> reply = std::invoke([&]() -> Result<Reply> {
+            if (kind == "createFolder") {
+                return call(*client, "assets.createFolder", {{"name", op.at("name")}, {"projectId", op.at("projectId")}, {"parentId", op.at("parentId")}});
+            }
+            if (kind == "delete") return call(*client, "assets.delete", {{"id", op.at("id")}});
+            if (kind == "relink") return call(*client, "assets.relinkExternal", {{"id", op.at("id")}, {"path", op.at("path")}});
+            if (kind == "list") return call(*client, "rows.list", {{"kind", "asset"}, {"query", op.at("query")}});
+            if (kind == "get") return call(*client, "rows.get", {{"kind", "asset"}, {"id", op.at("id")}});
+            Json params = {{"id", op.at("id")}};
+            for (const char* key : {"name", "parentId", "favorite"}) {
+                if (op.contains(key)) params[key] = op.at(key);
+            }
+            return call(*client, "assets.updateMetadata", params);
+        });
+        if (!reply) {
+            mine.push_back({{"ok", false}, {"error", reply.error().message}});
+            continue;
+        }
+        const Reply& answer = reply.value();
+        mine.push_back({{"ok", true}, {"data", answer.payload.empty() ? answer.result : payloadOf(answer)}});
+    }
+    close(client);
+    stopDaemon(f.database);
+
+    // The server.
+    writeFile(copy / "ops.json", ops.dump());
+    const fs::path out = copy / "oracle.json";
+    const int rc = runProcess({NODETOOL_DAEMON_NODE, NODETOOL_DAEMON_GAPS_ORACLE_SCRIPT, NODETOOL_DAEMON_REPO_ROOT, copyDb.string(),
+                               (copy / "ops.json").string()}, out);
+    require(rc == 0, "the oracle script failed with " + std::to_string(rc));
+    const Json theirs = Json::parse(readFile(out));
+    require(theirs.size() == ops.size(), "one answer for each operation: " + theirs.dump());
+    for (std::size_t i = 0; i < ops.size(); ++i) {
+        const std::string what = "operation " + std::to_string(i) + " " + ops[i].dump();
+        require(mine[i].at("ok") == theirs[i].at("ok"), what + ": daemon " + mine[i].dump() + ", server " + theirs[i].dump());
+        if (!mine[i].at("ok").get<bool>()) continue;
+        const Json& a = mine[i].at("data");
+        const Json& b = theirs[i].at("data");
+        if (b.contains("deleted_asset_ids")) {
+            require(a.at("deleted_asset_ids") == b.at("deleted_asset_ids"), what + ": daemon " + a.dump() + ", server " + b.dump());
+            continue;
+        }
+        if (b.contains("assets")) {
+            require(a.at("next") == b.at("next"), what + " next: daemon " + a.dump() + ", server " + b.dump());
+            const auto summarize = [](const Json& list) {
+                std::vector<std::string> items;
+                for (const Json& entry : list) {
+                    const std::string ws = entry.contains("workspace_path") && entry["workspace_path"].is_string()
+                                               ? entry["workspace_path"].get<std::string>()
+                                               : std::string();
+                    const std::string parent = entry.contains("parent_id") && entry["parent_id"].is_string()
+                                                   ? entry["parent_id"].get<std::string>()
+                                                   : std::string();
+                    items.push_back(entry.at("id").get<std::string>() + "|" + entry.at("name").get<std::string>() + "|" +
+                                    entry.at("content_type").get<std::string>() + "|" + parent + "|" + ws);
+                }
+                std::sort(items.begin(), items.end());
+                return Json(items).dump();
+            };
+            require(summarize(a.at("assets")) == summarize(b.at("assets")), what + ": daemon " + a.dump() + ", server " + b.dump());
+            continue;
+        }
+        for (const char* key : {"id", "name", "content_type", "parent_id", "workspace_path", "favorite", "size"}) {
+            require(a.value(key, Json()) == b.value(key, Json()), what + " " + key + ": daemon " + a.dump() + ", server " + b.dump());
+        }
+    }
+    const Json expected = Json::array({true, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, false, false,
+                                       true, true, false, false, true, true, true, false});
+    Json outcomes = Json::array();
+    for (const Json& item : mine) outcomes.push_back(item.at("ok"));
+    require(outcomes == expected, "the expected outcomes: " + outcomes.dump());
+
+    const std::string columns = "id || '|' || name || '|' || content_type || '|' || coalesce(workspace_path, '') || '|' || "
+                                "coalesce(external_path, '') || '|' || coalesce(size, '') || '|' || coalesce(parent_id, '') || '|' || project_id || "
+                                "'|' || coalesce(content_hash, '') || '|' || favorite || '|' || "
+                                "coalesce(json_remove(metadata, '$.workspace_mtime', '$.external_mtime'), '')";
+    const std::string query = "SELECT group_concat(line, char(10)) FROM (SELECT " + columns + " AS line FROM nodetool_assets ORDER BY id)";
+    const auto mapped = [&](std::string text) {
+        for (std::size_t at = text.find(f.work.string()); at != std::string::npos; at = text.find(f.work.string(), at)) text.replace(at, f.work.string().size(), "<work>");
+        return text;
+    };
+    const auto mappedCopy = [&](std::string text) {
+        for (std::size_t at = text.find(copyWork.string()); at != std::string::npos; at = text.find(copyWork.string(), at)) text.replace(at, copyWork.string().size(), "<work>");
+        return text;
+    };
+    const std::string rowsMine = mapped(sqlText(f.database, query));
+    const std::string rowsTheirs = mappedCopy(sqlText(copyDb, query));
+    require(!rowsMine.empty() && rowsMine == rowsTheirs, "the rows:\ndaemon\n" + rowsMine + "\nserver\n" + rowsTheirs);
+    // The files and directories of the project folder, NodeTool's own directory aside.
+    const auto tree = [](const fs::path& root) {
+        std::vector<std::string> out;
+        for (auto it = fs::recursive_directory_iterator(root); it != fs::recursive_directory_iterator(); ++it) {
+            const std::string rel = it->path().lexically_relative(root).generic_string();
+            if (rel == ".nodetool" || rel.starts_with(".nodetool/")) continue;
+            out.push_back(rel + (it->is_directory() ? "/" : "=" + readFile(it->path())));
+        }
+        std::sort(out.begin(), out.end());
+        return Json(out).dump();
+    };
+    const std::string filesMine = tree(folder);
+    const std::string filesTheirs = tree(copyWork / folder.filename());
+    require(filesMine == filesTheirs && filesMine.find("Imported/Hat v2.txt=hat two") != std::string::npos,
+            "the files: daemon " + filesMine + ", server " + filesTheirs);
+    std::error_code ec;
+    fs::remove_all(copy, ec);
+    fs::remove_all(copyWork, ec);
+    fs::remove_all(outside, ec);
+    finish(f);
+}
+
+// F36: real macOS / Qt audio MIME types map to their real extensions, never .bin.
+void importAudioTypes() {
+    const Fixture f = makeFixture("gaps-audio-types");
+    auto client = connect(f.database);
+    const std::string project = f.users.at("1").at("projectId");
+    struct Case {
+        const char* name;
+        const char* contentType;
+        const char* expectedPath;
+    };
+    const std::vector<Case> cases{
+        {"tone.wav", "audio/vnd.wave", "Imported/tone.wav"},
+        {"tone2.wav", "Audio/VND.Wave; codecs=1", "Imported/tone2.wav"},
+        {"harp.aiff", "audio/aiff", "Imported/harp.aiff"},
+        {"harp2.aif", "audio/x-aiff", "Imported/harp2.aiff"},
+        {"voice.m4a", "audio/mp4", "Imported/voice.m4a"},
+        {"voice2.m4a", "audio/mp4a-latm", "Imported/voice2.m4a"},
+        {"beat.mp3", "audio/mpeg", "Imported/beat.mp3"},
+        {"master.flac", "audio/flac", "Imported/master.flac"},
+        {"talk.opus", "audio/opus", "Imported/talk.opus"},
+    };
+    for (const Case& c : cases) {
+        const Json staged = okValue(
+            client->call("assets.stage", {{"projectId", project}, {"name", c.name}, {"contentType", c.contentType}}).wait(),
+            std::string("stage ") + c.name).result;
+        writeFile(staged.at("path").get<std::string>(), "audio-bytes");
+        const Json row = payloadOf(okValue(client->call("assets.import", {{"handle", staged.at("handle")}}).wait(),
+                                           std::string("import ") + c.name));
+        require(row.at("workspace_path") == c.expectedPath,
+                std::string(c.name) + " (" + c.contentType + "): " + row.dump());
+        require(row.at("parent_id") == "dir:" + project + ":Imported", "imported parent_id: " + row.dump());
+        require(fs::is_regular_file(f.folder() / c.expectedPath), std::string("file on disk: ") + c.expectedPath);
+    }
+    close(client);
+    finish(f);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -507,6 +1026,7 @@ int main(int argc, char** argv) try {
                     {{"capabilities", capabilities},
                      {"metadataRace", metadataRace},
                      {"importHappyPath", importHappyPath},
+                     {"importAudioTypes", importAudioTypes},
                      {"importInUse", importInUse},
                      {"importCrashBeforePublish", [] { importCrash("beforePublish", false); }},
                      {"importCrashAfterPublish", [] { importCrash("afterPublish", false); }},
@@ -520,11 +1040,16 @@ int main(int argc, char** argv) try {
                      {"copyFailsWhenTheWriteFails", copyFailsWhenTheWriteFails},
 #endif
                      {"sweepOnClose", sweepOnClose},
+                     {"discard", discard},
+                     {"localPath", localPath},
                      {"outcomeUnknown", outcomeUnknown},
                      {"replaceBytes", replaceBytes},
                      {"lifecycle", lifecycle},
                      {"projects", projects},
-                     {"nodeOracle", nodeOracle}});
+                     {"nodeOracle", nodeOracle},
+                     {"manageWrites", manageWrites},
+                     {"manageRefusals", manageRefusals},
+                     {"manageOracle", manageOracle}});
 } catch (...) {
     return EXIT_FAILURE;
 }

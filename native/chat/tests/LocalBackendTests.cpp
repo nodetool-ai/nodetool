@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <optional>
 using namespace nt::chat;
 namespace {
 QString text(QAbstractItemModel *model, int row) {
@@ -80,6 +81,20 @@ private slots:
   void cleanup() {
     session.reset();
     backend.reset();
+  }
+  void scriptWithoutProvidersListsTheDefaultProviders() {
+    QCOMPARE(backend->loadScript(R"({"turns": [{"steps": [{"text": "Hi"}]}]})"), QString());
+    std::optional<QJsonValue> providers;
+    backend->call("models.providers", {}, [&](const QJsonValue &result, const QString &error) {
+      QCOMPARE(error, QString());
+      providers = result;
+    });
+    QTRY_VERIFY(providers.has_value());
+    QStringList ids;
+    for (const auto value : providers.value_or(QJsonValue{}).toArray()) {
+      ids.append(value.toObject().value("provider").toString());
+    }
+    QCOMPARE(ids, QStringList({"scripted", "echo"}));
   }
   void rejectsInvalidScript() {
     QVERIFY(!backend->loadScript("{\"turns\": []}").isEmpty());

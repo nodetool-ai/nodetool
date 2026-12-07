@@ -11,7 +11,7 @@ set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC OFF)
 set(CMAKE_AUTORCC OFF)
 
-find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
 
 # Each dependency is added once, by whichever project reaches it first.
 macro(_app_host_add target dir)
@@ -49,14 +49,18 @@ _app_host_add(nodetool_secrets secrets)
 find_package(Threads REQUIRED)
 _app_host_add(nodetool_daemon_client daemon)
 
-# The shared host composition (D2 of docs/plans/native-apps/node-editor-migration.md).
-add_library(nodetool_app_host STATIC src/app_host.cpp)
+# The shared host composition (D2 of docs/plans/native-apps/node-editor-migration.md),
+# with its Services (services.h): the endpoint resolver, the provider sidecar
+# start (QProcess), the quit on SIGTERM and SIGINT (quit_signals.h) and the
+# typed group clients.
+add_library(nodetool_app_host STATIC src/app_host.cpp src/endpoint.cpp src/providers.cpp src/quit_signals.cpp
+    src/sidecar.cpp src/assets.cpp src/assets_session.cpp)
 target_include_directories(nodetool_app_host PUBLIC include)
 target_compile_features(nodetool_app_host PUBLIC cxx_std_20)
 target_link_libraries(nodetool_app_host
     PUBLIC nodetool_core nodetool_datastore nodetool_documents nodetool_rows nodetool_media_store
-           nodetool_settings nodetool_secrets nodetool_server_session Qt6::Core
-    PRIVATE nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server)
+           nodetool_settings nodetool_secrets nodetool_server_session nodetool_net Qt6::Core
+    PRIVATE nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server Qt6::Network)
 if(TARGET nodetool_daemon_client)
     target_link_libraries(nodetool_app_host PUBLIC nodetool_daemon_client)
     target_compile_definitions(nodetool_app_host PUBLIC NODETOOL_APP_HOST_DAEMON=1)
@@ -65,9 +69,20 @@ if(NOT MSVC)
     target_compile_options(nodetool_app_host PRIVATE -Wall -Wextra)
 endif()
 
-# Builds nodetool-daemon with `target` and puts it, with its `modules` folder,
-# beside that executable, where the client looks for it (daemon.md 6.2). The
-# macOS package copies both into the bundle (native/timeline/scripts/package-macos.sh).
+# The scripted Providers of app and panel tests (services_fake.h).
+add_library(nodetool_app_host_services_fake STATIC src/services_fake.cpp)
+target_link_libraries(nodetool_app_host_services_fake PUBLIC nodetool_app_host)
+if(NOT MSVC)
+    target_compile_options(nodetool_app_host_services_fake PRIVATE -Wall -Wextra)
+endif()
+
+# Builds nodetool-daemon with `target` and puts it, with the nodetool-migrate
+# helper and migrate.bin in `modules`, beside that executable, where the client
+# looks for the daemon (daemon.md 6.2) and the daemon for its helper (section 8).
+# The same `modules` folder gets documents.bin and reads.bin, which the daemon
+# does not read: they are the service modules of the in-process store, which
+# openLocal uses while LocalOwner::Auto resolves to InProcess.
+# The macOS package copies all of it into the bundle (native/timeline/scripts/package-macos.sh).
 function(nodetool_app_host_ship_daemon target)
     if(NOT TARGET nodetool-daemon)
         return()
@@ -80,10 +95,26 @@ function(nodetool_app_host_ship_daemon target)
     if(NOT _shipped)
         set_target_properties(nodetool-daemon PROPERTIES
             RUNTIME_OUTPUT_DIRECTORY "${_ship_dir}" NODETOOL_DAEMON_SHIPPED_DIR "${_ship_dir}")
+        if(TARGET nodetool-migrate)
+            set_target_properties(nodetool-migrate PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${_ship_dir}")
+        endif()
+        if(TARGET datastore_write_module_bundle AND TARGET datastore_read_module_bundle)
+            add_custom_target(nodetool_app_host_service_modules
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${_ship_dir}/modules"
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        "${NODETOOL_DATASTORE_MODULE_DIR}/documents.bin" "${NODETOOL_DATASTORE_MODULE_DIR}/documents.manifest.json"
+                        "${NODETOOL_DATASTORE_MODULE_DIR}/reads.bin" "${NODETOOL_DATASTORE_MODULE_DIR}/reads.manifest.json"
+                        "${_ship_dir}/modules"
+                VERBATIM)
+            add_dependencies(nodetool_app_host_service_modules datastore_write_module_bundle datastore_read_module_bundle)
+        endif()
     elseif(NOT _shipped STREQUAL _ship_dir)
         message(FATAL_ERROR "nodetool-daemon already ships in ${_shipped}, not in ${_ship_dir}")
     endif()
     add_dependencies(${target} nodetool-daemon)
+    if(TARGET nodetool_app_host_service_modules)
+        add_dependencies(${target} nodetool_app_host_service_modules)
+    endif()
 endfunction()
 
 if(BUILD_TESTING)

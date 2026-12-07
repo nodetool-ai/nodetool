@@ -38,6 +38,7 @@ int exportCli(int argc, char** argv) {
     }
     nt::setDecodeMode(nt::DecodeMode::Software);
     nt::hw::selectGraphicsApi(false);
+    nt::hw::selectRenderControlSceneGraph();
     const qint64 cancelAt = parsed.cancelAt;
     const QString cancelFile = parsed.cancelFile;
     Options options = parsed.options;

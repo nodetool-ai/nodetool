@@ -244,20 +244,44 @@ std::filesystem::path toFsPath(const QString &path) {
         static_cast<std::size_t>(utf8.size())));
 }
 
-// `script:<id>`: the one kind the document editor saves (daemon.md, F8).
-bool scriptIdOf(const QString &document, QString *id) {
-    static const QLatin1StringView prefix("script:");
-    if (!document.startsWith(prefix) || document.size() == prefix.size()) {
-        return false;
+// What `--document` names. A value.
+struct DocumentTarget {
+    QString id;
+    // True: a Markdown asset (`asset:<id>`). False: a script (`script:<id>`).
+    bool markdownAsset = false;
+};
+
+// `script:<id>`, the one document kind the editor saves (daemon.md, F8), or
+// `asset:<id>`, a Markdown document (daemon.md 7.8).
+bool documentTargetOf(const QString &document, DocumentTarget *target) {
+    static const QLatin1StringView script("script:");
+    static const QLatin1StringView asset("asset:");
+    if (document.startsWith(script) && document.size() > script.size()) {
+        *target = DocumentTarget{document.sliced(script.size()), false};
+        return true;
     }
-    *id = document.sliced(prefix.size());
-    return true;
+    if (document.startsWith(asset) && document.size() > asset.size()) {
+        *target = DocumentTarget{document.sliced(asset.size()), true};
+        return true;
+    }
+    return false;
+}
+
+void openTarget(DocumentEditorHost &host, const DocumentTarget &target) {
+    if (target.markdownAsset) {
+        host.openMarkdownAsset(target.id);
+    } else {
+        host.openDocument(target.id, nodetool::documents::DocumentKind::Script);
+    }
 }
 
 void addLocalOptions(QCommandLineParser &parser) {
     parser.addOption({QStringLiteral("data-dir"), QStringLiteral("Data folder of the local database"), QStringLiteral("DIR")});
     parser.addOption({QStringLiteral("local-db"), QStringLiteral("Local database file"), QStringLiteral("FILE")});
-    parser.addOption({QStringLiteral("document"), QStringLiteral("Document to open: script:<id>"), QStringLiteral("KIND:ID")});
+    parser.addOption({QStringLiteral("document"), QStringLiteral("Document to open: script:<id> or asset:<id>"), QStringLiteral("KIND:ID")});
+    parser.addOption({QStringLiteral("project-folder"),
+                      QStringLiteral("Folder of a project, where the file of asset:<id> is. Repeat for more folders"),
+                      QStringLiteral("DIR")});
 }
 
 nodetool::Result<DocumentHostServices> openLocalServices(const QCommandLineParser &parser) {
@@ -266,6 +290,10 @@ nodetool::Result<DocumentHostServices> openLocalServices(const QCommandLineParse
     options.database = toFsPath(parser.value(QStringLiteral("local-db")));
     // The document names its own project.
     options.projectId.clear();
+    // The file of a Markdown asset is read from these folders.
+    for (const QString &folder : parser.values(QStringLiteral("project-folder"))) {
+        options.projectFolders.push_back(toFsPath(folder));
+    }
     return openLocalDocumentServices(std::move(options));
 }
 
@@ -287,8 +315,10 @@ QString errorCodeOf(const nodetool::Error &error) {
 //
 //   nodetool-document-editor-preview --data-dir DIR --document script:ID --save-markdown FILE
 //       [--wait-before-save FILE] [--save-report FILE]
+//   nodetool-document-editor-preview --data-dir DIR --document asset:ID --project-folder DIR
+//       --save-markdown FILE
 //
-// Loads the script, replaces its Markdown with the content of FILE and saves
+// Loads the document, replaces its Markdown with the content of FILE and saves
 // once through DocumentSyncController. --wait-before-save prints
 // `{"loaded":...}` and waits until its file exists. Prints one JSON line: ok,
 // updatedAt, baseUpdatedAt, instance, dirtyAfter and the error with its code.
@@ -304,14 +334,15 @@ int saveMarkdownCli(int argc, char **argv) {
     parser.addOption({QStringLiteral("wait-before-save"), QStringLiteral("Print the load and wait until FILE exists"), QStringLiteral("FILE")});
     parser.addOption({QStringLiteral("save-report"), QStringLiteral("Also write the JSON to FILE"), QStringLiteral("FILE")});
     parser.process(app);
-    QString scriptId;
-    if (!scriptIdOf(parser.value(QStringLiteral("document")), &scriptId) ||
+    DocumentTarget target;
+    if (!documentTargetOf(parser.value(QStringLiteral("document")), &target) ||
         (!parser.isSet(QStringLiteral("data-dir")) && !parser.isSet(QStringLiteral("local-db")))) {
-        std::fprintf(stderr, "usage: nodetool-document-editor-preview --data-dir DIR --document script:ID "
-                             "--save-markdown FILE [--wait-before-save FILE] [--save-report FILE]\n"
-                             "Only the script kind is accepted.\n");
+        std::fprintf(stderr, "usage: nodetool-document-editor-preview --data-dir DIR --document script:ID|asset:ID "
+                             "[--project-folder DIR] --save-markdown FILE [--wait-before-save FILE] [--save-report FILE]\n"
+                             "Only a script and a Markdown asset are accepted.\n");
         return 2;
     }
+    const QString scriptId = target.id;
 
     QJsonObject out;
     const auto finish = [&](int code) {
@@ -367,10 +398,13 @@ int saveMarkdownCli(int argc, char **argv) {
         loop.quit();
     });
     QTimer::singleShot(30000, &loop, &QEventLoop::quit);
-    host.openDocument(scriptId, nodetool::documents::DocumentKind::Script);
-    loop.exec();
+    openTarget(host, target);
+    // A refusal can arrive inside the call.
+    if (!openedDocument && openError.isEmpty()) {
+        loop.exec();
+    }
     if (!openedDocument) {
-        return fail(openError.isEmpty() ? QStringLiteral("timed out loading script %1").arg(scriptId) : openError);
+        return fail(openError.isEmpty() ? QStringLiteral("timed out loading document %1").arg(scriptId) : openError);
     }
     const QString instance = controller.syncController()->writerInstance();
     out.insert(QStringLiteral("baseUpdatedAt"), baseUpdatedAt);
@@ -411,7 +445,7 @@ int saveMarkdownCli(int argc, char **argv) {
     out.insert(QStringLiteral("updatedAt"), controller.syncController()->revision());
     out.insert(QStringLiteral("dirtyAfter"), controller.syncController()->isDirty());
     if (!saved) {
-        out.insert(QStringLiteral("error"), flushed ? saveError : QStringLiteral("timed out saving script %1").arg(scriptId));
+        out.insert(QStringLiteral("error"), flushed ? saveError : QStringLiteral("timed out saving document %1").arg(scriptId));
     }
     host.closeDocument();
     return finish(saved ? 0 : 1);
@@ -451,13 +485,14 @@ int main(int argc, char **argv) {
         bool openedFile = false;
         bool hosted = false;
 #if defined(NODETOOL_DOCUMENT_EDITOR_PREVIEW_HOST)
-        // `--data-dir DIR --document script:ID`: the document of a local database,
-        // loaded and saved through the host adapter. Destroyed before `controller`.
+        // `--data-dir DIR --document script:ID`, or `asset:ID` with `--project-folder DIR`:
+        // the document of a local database, loaded and saved through the host
+        // adapter. Destroyed before `controller`.
         std::unique_ptr<DocumentEditorHost> documentHost;
         if (parser.isSet(QStringLiteral("document"))) {
-            QString scriptId;
-            if (!scriptIdOf(parser.value(QStringLiteral("document")), &scriptId)) {
-                qCritical("--document wants script:<id>. Only the script kind is accepted.");
+            DocumentTarget target;
+            if (!documentTargetOf(parser.value(QStringLiteral("document")), &target)) {
+                qCritical("--document wants script:<id> or asset:<id>.");
                 return 2;
             }
             auto opened = openLocalServices(parser);
@@ -470,9 +505,11 @@ int main(int argc, char **argv) {
             QObject::connect(documentHost.get(), &DocumentEditorHost::documentOpenFailed, &app,
                              [](const QString &, const QString &error) {
                                  qCritical("error: %s", qPrintable(error));
-                                 QCoreApplication::exit(1);
+                                 // Queued: a refusal can arrive before the event loop runs.
+                                 QMetaObject::invokeMethod(
+                                     QCoreApplication::instance(), []() { QCoreApplication::exit(1); }, Qt::QueuedConnection);
                              });
-            documentHost->openDocument(scriptId, nodetool::documents::DocumentKind::Script);
+            openTarget(*documentHost, target);
             hosted = true;
         }
 #endif

@@ -66,19 +66,17 @@ private:
         std::shared_ptr<nt::server::TimelineHost> host;
         // Strong service handles captured on the UI thread before the worker starts.
         std::shared_ptr<nodetool::MediaStore> media;
-        std::shared_ptr<nodetool::session::ServerSession> session;
+        std::shared_ptr<nodetool::app::Assets> assets;
         std::optional<nt::server::SaveTarget> target;
         std::stop_token stop;
-        std::unique_ptr<nt::server::SessionRpcClient> client;
         RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
                        std::optional<nt::server::SaveTarget> targetValue,
                        std::stop_token stopToken = {},
-                       std::unique_ptr<nt::server::SessionRpcClient> clientValue = nullptr);
+                       std::shared_ptr<nodetool::app::Assets> assetsValue = nullptr);
         RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
                        std::shared_ptr<nodetool::MediaStore> mediaValue,
-                       std::shared_ptr<nodetool::session::ServerSession> sessionValue,
+                       std::shared_ptr<nodetool::app::Assets> assetsValue,
                        std::optional<nt::server::SaveTarget> targetValue);
-        nt::server::SessionRpcClient* writeClient();
     };
     struct Request {
         std::function<Result(RequestContext&)> work;

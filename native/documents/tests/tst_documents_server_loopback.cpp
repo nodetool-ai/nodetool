@@ -474,6 +474,16 @@ public:
                                 R"("resource":{"id":"w1","project_id":"p1","updated_at":"2026-12-04T10:00:02Z"}})"));
                         (void)tp::sendAll(
                             client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"jsscript","event":"created",)"
+                                R"("resource":{"id":"j1","project_id":"p1","updated_at":"2026-12-04T10:00:03Z"}})"));
+                        (void)tp::sendAll(
+                            client.get(),
+                            encodeServerWsText(
+                                R"({"type":"resource_change","resource_type":"application","event":"updated",)"
+                                R"("resource":{"id":"a1","project_id":"p1","updated_at":"2026-12-04T10:00:04Z"}})"));
+                        (void)tp::sendAll(
+                            client.get(),
                             encodeServerWsText(R"({"type":"resource_resync"})"));
                         (void)tp::sendAll(
                             client.get(),
@@ -834,6 +844,112 @@ void run(const std::string& name) {
         auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
         CHECK(loaded && loaded.value().revision.updatedAt == "2026-12-03T10:00:00.000Z");
         CHECK(docs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        return;
+    }
+
+    if (name == "app-kinds") {
+        // Requests: a JS script goes to the jsScripts router and a mini app to applications.
+        struct Sample {
+            DocumentKind kind;
+            std::string router;
+        };
+        for (const auto& sample : {Sample{DocumentKind::JsScript, "jsScripts"},
+                                   Sample{DocumentKind::Application, "applications"}}) {
+            auto transport = std::make_unique<ScriptedTransport>();
+            auto* raw = transport.get();
+            server::ServerOptions options;
+            options.baseUrl = "https://api.example.test";
+            options.accountKey = "acct-1";
+            options.authorizer = [](std::stop_token) -> Result<server::Authorization> {
+                return server::Authorization{"tok-123", [] { return false; }};
+            };
+            options.transport = std::move(transport);
+            DocumentGrants grants;
+            grants.readDocuments = grants.writeDocuments = {sample.kind};
+            auto opened = server::open(std::move(options), grants);
+            CHECK(opened);
+            auto docs = std::move(opened).value();
+            const std::string prefix = "/trpc/" + sample.router;
+
+            auto loaded = docs->load(sample.kind, "t").wait();
+            CHECK(loaded && loaded.value().kind == sample.kind &&
+                  loaded.value().revision.updatedAt == "2026-12-03T10:00:05.000Z");
+            CHECK(!raw->last().post && raw->last().url.find(prefix + ".get?") != std::string::npos);
+
+            auto created = docs->create(sample.kind, jsonBytes(R"({"name":"Created"})")).wait();
+            CHECK(created && created.value().kind == sample.kind && created.value().id == "t");
+            CHECK(raw->last().post && raw->last().url.ends_with(prefix + ".create"));
+            CHECK(Json::parse(raw->last().body).value("name", "") == "Created");
+
+            auto saved = docs->save({sample.kind, "t", std::string(kMutation), {"r0", 0},
+                                     jsonBytes(R"({"name":"Renamed"})"), {}})
+                             .wait();
+            CHECK(saved && saved.value().revision.updatedAt == "2026-12-03T10:00:05.000Z" &&
+                  saved.value().projectId == "p");
+            CHECK(raw->last().post && raw->last().url.ends_with(prefix + ".update"));
+            const Json sent = Json::parse(raw->last().body);
+            CHECK(jsonString(sent, "id") == "t" && jsonString(sent, "name") == "Renamed");
+            CHECK(jsonString(sent, "baseUpdatedAt") == "r0" && jsonString(sent, "mutationId") == kMutation);
+            CHECK(jsonString(sent, "editingInstance") == docs->instanceId());
+            CHECK(!sent.contains("expected_updated_at") && !sent.contains("kind"));
+
+            CHECK(docs->remove(sample.kind, "t").wait().has_value());
+            CHECK(raw->last().post && raw->last().url.ends_with(prefix + ".delete"));
+            CHECK(jsonString(Json::parse(raw->last().body), "id") == "t");
+
+            const auto other = sample.kind == DocumentKind::JsScript ? DocumentKind::Application : DocumentKind::JsScript;
+            auto denied = docs->load(other, "t").wait();
+            CHECK(!denied && denied.error().code == Errc::NotGranted);
+            CHECK(docs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) ==
+                  ShutdownStatus::Complete);
+        }
+
+        // Change events: `jsscript` and `application` frames of /ws reach the watcher of their kind only.
+        struct Watched {
+            DocumentKind kind;
+            std::string id;
+            ChangeEvent event;
+            std::string updatedAt;
+        };
+        for (const auto& watched :
+             {Watched{DocumentKind::JsScript, "j1", ChangeEvent::Created, "2026-12-04T10:00:03Z"},
+              Watched{DocumentKind::Application, "a1", ChangeEvent::Updated, "2026-12-04T10:00:04Z"}}) {
+            RouterServer router{std::string(kSecret), /*closeAfterReady=*/false};
+            server::ServerOptions options;
+            options.baseUrl = router.base();
+            DocumentGrants grants;
+            grants.ownerId = "u1";
+            grants.projectId = "p1";
+            grants.readDocuments = {watched.kind};
+            auto opened = server::open(std::move(options), grants);
+            CHECK(opened);
+            auto docs = std::move(opened).value();
+            auto rx = std::make_shared<InlineReceiver>();
+            std::mutex evMutex;
+            std::condition_variable evCv;
+            std::vector<DocumentEvent> events;
+            auto sub = docs->watch(watched.kind, {}, rx, [&](const DocumentEvent& ev) {
+                std::lock_guard lock(evMutex);
+                events.push_back(ev);
+                evCv.notify_all();
+            });
+            {
+                std::unique_lock lock(evMutex);
+                CHECK(evCv.wait_for(lock, std::chrono::seconds(5), [&] { return events.size() >= 3; }));
+                CHECK(events[0].kind == watched.kind && events[0].event == ChangeEvent::Resync);
+                CHECK(events[1].kind == watched.kind && events[1].id == watched.id);
+                CHECK(events[1].event == watched.event && events[1].revision.updatedAt == watched.updatedAt);
+                CHECK(events[2].kind == watched.kind && events[2].event == ChangeEvent::Resync && events[2].id.empty());
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            {
+                std::lock_guard lock(evMutex);
+                CHECK(events.size() == 3);
+            }
+            sub = {};
+            CHECK(docs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
         return;
     }
 

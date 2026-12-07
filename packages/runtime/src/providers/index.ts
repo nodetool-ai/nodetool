@@ -109,6 +109,7 @@ import { VgenvProvider } from "./vgenv-provider.js";
 import { ToapisProvider } from "./toapis-provider.js";
 import { KlingProvider } from "./kling-provider.js";
 import { BflProvider } from "./bfl-provider.js";
+import { GikyProvider } from "./giky-provider.js";
 export {
   BaseProvider,
   estimatePromptTokens,
@@ -809,6 +810,7 @@ registerBuiltinProvider(
   { KLING_REGION: "" }
 );
 registerBuiltinProvider(PROVIDER_IDS.BFL, BflProvider, { BFL_API_KEY: "" });
+registerBuiltinProvider(PROVIDER_IDS.GIKY, GikyProvider, { GIKY_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.AKI, AkiProvider, { AKI_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.MESHY, MeshyProvider, {
   MESHY_API_KEY: ""

@@ -50,6 +50,7 @@ struct Origin {
     int refuse = 0;                   // next requests answer 403
     double bandwidth = 0;             // bytes per second on one shared link, 0 for no limit
     Clock::duration rtt = 0ms;
+    std::uint64_t rttFrom = 0;        // rtt applies to calls that start at or after this offset
     Clock::time_point linkFree{};
     std::vector<cache::RangeCall> log;
 };
@@ -80,7 +81,7 @@ public:
             {
                 std::lock_guard lock(origin->mutex);
                 origin->log.push_back(call);
-                rtt = origin->rtt;
+                if (call.start >= origin->rttFrom) rtt = origin->rtt;
             }
             std::this_thread::sleep_for(rtt);
             cache::RangeHead head;
@@ -142,6 +143,12 @@ struct Store {
     std::shared_ptr<cache::RangeScheduler> scheduler = std::make_shared<cache::RangeScheduler>(6);
     // File jobs run on a Work lane as in production stores.
     std::shared_ptr<Lane> work = std::make_shared<Lane>(Lane::workThreads());
+    Store() = default;
+    Store(const Store&) = delete;
+    Store& operator=(const Store&) = delete;
+    ~Store() {
+        if (work) (void)work->shutdown(Clock::now() + 5s);
+    }
     std::function<void(Priority, std::function<void()>)> post() {
         return [weak = std::weak_ptr<Lane>(work)](Priority priority, std::function<void()> job) {
             auto shared = std::make_shared<std::function<void()>>(std::move(job));
@@ -631,8 +638,9 @@ void cacheSignOut() {
     auto lease = cache.acquireRanged(key, rangeSource(store));
     CHECK(lease);
     auto reader = lease.value().openReader();
+    // Set before the first read: a fill call that starts early must not bring block 6 before the sign-out.
+    { std::lock_guard lock(store.origin->mutex); store.origin->rtt = 2s; store.origin->rttFrom = cache::kBlockSize; }
     CHECK(readAt(*reader, 0, 100));
-    { std::lock_guard lock(store.origin->mutex); store.origin->rtt = 2s; }
     std::jthread out([&] { std::this_thread::sleep_for(50ms); cache.signOut(); });
     auto value = readAt(*reader, 6 * cache::kBlockSize, 10);
     out.join();

@@ -128,12 +128,15 @@ public:
     bool hasDownloads() const { return !m_recommended.isEmpty(); }
     // Clears the search and the Favorites or Recent view, as the web menu does
     // each time it opens. A provider filter with no models resets after loading.
-    Q_INVOKABLE void prepareOpen();
+    // A host override may also allow the load to start a process.
+    Q_INVOKABLE virtual void prepareOpen();
     Q_INVOKABLE void requestDownload(const QString& id, const QString& provider);
     Q_INVOKABLE void cancelDownload(const QString& id);
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
-    Q_INVOKABLE void reload();
+    // Virtual: a host that finds its server first, such as the timeline's
+    // ModelCatalogController, takes every reload, also those of setMode.
+    Q_INVOKABLE virtual void reload();
     Q_INVOKABLE void selectModel(const QString& id, const QString& provider);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void toggleFavorite(const QString& id, const QString& provider);
@@ -142,6 +145,11 @@ public:
 signals:
     void changed();
     void selectionCommitted(QString id, QString provider);
+protected:
+    // For a host that finds its server before the first query: shows the
+    // loading state while it waits, then the reason when it finds none.
+    void setPending();
+    void setUnavailable(const QString& error);
 private:
     void present();
     void complete(quint64 revision);

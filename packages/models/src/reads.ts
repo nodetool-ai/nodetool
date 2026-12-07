@@ -18,6 +18,8 @@ export type { DatabaseConnection, DbDialect } from "./db-sqlite.js";
 export { Asset } from "./asset.js";
 export type { AssetInsert, AssetRow } from "./asset.js";
 
+export { entityFromAsset } from "./entity.js";
+
 export {
   answeredProjectId,
   isLooseProjectId,

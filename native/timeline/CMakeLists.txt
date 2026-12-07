@@ -214,6 +214,7 @@ set(NT_MODULES
     src/export/module.cmake
     src/interchange/module.cmake
     src/markers/module.cmake
+    src/mcp/module.cmake
     src/midi/module.cmake
     src/model/hooks/module.cmake
     src/model/module.cmake
@@ -271,7 +272,7 @@ set(NT_MODULES
 foreach(module IN LISTS NT_MODULES)
     include(${module})
 endforeach()
-foreach(group core decode audio app ops qml qml_files qml_resources qml_includes server bench_scene)
+foreach(group core decode audio app mcp ops qml qml_files qml_resources qml_includes server bench_scene)
     get_property(NT_${group} GLOBAL PROPERTY NT_${group})
 endforeach()
 
@@ -293,6 +294,9 @@ if(NOT TARGET nodetool_app_host)
     add_subdirectory(../app-host ${CMAKE_CURRENT_BINARY_DIR}/app-host EXCLUDE_FROM_ALL)
     set(BUILD_TESTING "${_nt_saved_build_testing}")
 endif()
+# The app's MCP server: execute_code on gr_js, the local endpoint and the
+# nodetool-mcp-relay helper. Its tst_mcp_* suites build here.
+add_subdirectory(../mcp ${CMAKE_CURRENT_BINARY_DIR}/mcp EXCLUDE_FROM_ALL)
 # The provider settings dialog (NodeTool.ProviderSettings). Its timeline source
 # lives in src/providersettings.
 if(NOT TARGET nodetool_provider_settings)
@@ -399,6 +403,10 @@ endif()
 if(NOT TARGET nodetool_project_folder)
     add_subdirectory(../project-folder ${CMAKE_CURRENT_BINARY_DIR}/project-folder)
 endif()
+# The Files group of the host: the project folder and its files, Remote or Local.
+if(NOT TARGET nodetool_host_files)
+    add_subdirectory(../host-files ${CMAKE_CURRENT_BINARY_DIR}/host-files)
+endif()
 if(NOT TARGET nodetool_entities)
     add_subdirectory(../entities ${CMAKE_CURRENT_BINARY_DIR}/entities)
 endif()
@@ -462,6 +470,22 @@ nodetool_macos_dev_sign(nodetool-timeline "ai.nodetool.timeline")
 if(COMMAND nodetool_app_host_ship_daemon)
     nodetool_app_host_ship_daemon(nodetool-timeline)
 endif()
+# The provider sidecar of local chat, in the same `modules` folder.
+nodetool_chat_local_ship_sidecar(nodetool-timeline)
+# The app's MCP server (src/mcp), and nodetool-mcp-relay beside the app, which
+# the package scripts copy into Contents/Helpers like the daemon.
+target_sources(nodetool-timeline PRIVATE ${NT_mcp})
+target_link_libraries(nodetool-timeline PRIVATE nodetool_mcp_code nodetool_mcp_local)
+nodetool_mcp_ship_relay(nodetool-timeline)
+# The provider sidecar of local timelines (docs/plans/native-apps/sidecar.md,
+# step T6): packages/sidecar/dist/sidecar.mjs. The package scripts copy it to
+# backend/sidecar.mjs. A development run names it in NT_SIDECAR_SCRIPT.
+find_program(NT_NPM npm)
+add_custom_target(nodetool_sidecar_bundle
+    COMMAND ${CMAKE_COMMAND} -DNT_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.. -DNT_NPM=${NT_NPM}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/SidecarBundle.cmake
+    COMMENT "Bundling the provider sidecar (packages/sidecar/dist/sidecar.mjs)"
+    VERBATIM)
 target_compile_options(nodetool-timeline PRIVATE ${NT_WARNINGS})
 target_link_libraries(nodetool-timeline PRIVATE
     ${NT_APP_PLATFORM_LIBS} timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
@@ -533,7 +557,7 @@ target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
     nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
     nodetool_protocol_rows nodetool_protocol_timeline
     nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
-    nodetool_timeline_player_server)
+    nodetool_timeline_player_server nodetool_host_files nodetool_qt_bridge)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.
 target_link_libraries(timeline_qml PUBLIC timeline_server)
@@ -658,10 +682,21 @@ nt_isolate_test_preferences()
 
 # Each test can include the scratch-document helpers of
 # timeline-player/tests/TestDocument.h, the one test-only helper header.
+# Tests also skip Qt's configure-time QML import scan. Qt's executable
+# finalizer runs qmlimportscanner for each target that links Qt6::Qml, about
+# 3 s each, so every configure spent minutes on the tests. The scan only
+# links static QML plugins. This Qt is shared and the tests import no static
+# plugin of the project, so a test loses nothing. The app keeps its scan, and
+# so does a test that is itself a QML module: its scan writes the qt.conf
+# import paths that the tests in this folder share.
 get_property(NT_DIRECTORY_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(target IN LISTS NT_DIRECTORY_TARGETS)
     get_target_property(nt_target_type ${target} TYPE)
     if(target MATCHES "^tst_" AND nt_target_type STREQUAL "EXECUTABLE")
+        get_target_property(nt_qml_uri ${target} QT_QML_MODULE_URI)
+        if(NOT nt_qml_uri)
+            set_target_properties(${target} PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+        endif()
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/tests")
     endif()
 endforeach()

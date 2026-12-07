@@ -1,18 +1,26 @@
 #include "host/image_spec.h"
 
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+
+#if defined(__APPLE__)
+// strtod_l.
+#include <xlocale.h>
+#endif
 
 namespace gr::host {
 namespace {
 
 // A strict JSON reader over the spec text that stores nothing but the
 // ImageSpec: it scans in place, decodes the keys and string values it
-// compares into fixed arrays, and converts numbers with std::from_chars.
+// compares into fixed arrays, and converts numbers with std::from_chars
+// (strtod_l in the C locale on Apple platforms).
 // Recursion is bounded by kMaxImageSpecDepth.
 //
 // Thread affinity: the calling thread, for one parse.
@@ -204,12 +212,30 @@ private:
       while (digit(peek())) ++pos_;
     }
     const char* first = text_.data() + start;
+#if defined(__APPLE__)
+    // libc++ has std::from_chars for double only from macOS 26, and the
+    // deployment target can be older. strtod_l with a null locale reads in the
+    // C locale, in place: it needs a character after the number to stop at,
+    // and text that ends with the number is no JSON object in any case. The
+    // scan above admitted the JSON number grammar only, so a conversion that
+    // ends elsewhere met text that the grammar refuses after a number.
+    if (pos_ == text_.size()) syntax();
+    char* end = nullptr;
+    errno = 0;
+    out.value = strtod_l(first, &end, nullptr);
+    if (end != text_.data() + pos_) syntax();
+    // from_chars reports a magnitude too large or too small as out of range.
+    if (errno == ERANGE && (std::isinf(out.value) || out.value == 0.0)) {
+      out.value = *first == '-' ? -HUGE_VAL : HUGE_VAL;
+    }
+#else
     const auto [end, error] = std::from_chars(first, text_.data() + pos_, out.value);
     if (error == std::errc::result_out_of_range) {
       out.value = *first == '-' ? -HUGE_VAL : HUGE_VAL;
     } else if (error != std::errc() || end != text_.data() + pos_) {
       syntax();
     }
+#endif
     return out;
   }
 

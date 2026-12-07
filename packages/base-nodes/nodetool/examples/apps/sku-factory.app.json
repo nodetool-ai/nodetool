@@ -289,7 +289,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-listing-listing",
+                        "id": "lbl-listing",
                         "text": "Listing copy",
                         "level": "3"
                       }
@@ -297,8 +297,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-listing-listing",
-                        "binding": "op:listing/out:out",
+                        "id": "out-listing",
+                        "binding": "var:listing",
                         "text": ""
                       }
                     }
@@ -572,6 +572,7 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "cutout",
@@ -622,8 +623,14 @@
             "variableId": "packshot"
           }
         },
-        "outputs": {},
-        "policy": "parallel"
+        "outputs": {
+          "out": {
+            "to": "variable",
+            "variableId": "listing"
+          }
+        },
+        "policy": "parallel",
+        "agentTask": "Write the marketplace listing for the product in `packshot` yourself. Look at the image first.\nWrite a title under 80 characters, five benefit bullets, and a two-sentence description as Markdown. Describe only what the photo shows and say nothing about materials or sizes it does not show.\nRead the values with ui_app_run_get_state first. Write `listing` with ui_app_run_set_inputs, then show the step so the result appears in the chat."
       },
       {
         "id": "turntable",
@@ -671,6 +678,16 @@
         "name": "The packshot",
         "type": {
           "type": "image",
+          "optional": true
+        },
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "listing",
+        "name": "Listing copy",
+        "type": {
+          "type": "str",
           "optional": true
         },
         "scope": "instance",

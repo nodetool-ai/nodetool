@@ -1,4 +1,4 @@
-import { Asset, getSecret, Message, Setting, Thread } from "@nodetool-ai/models";
+import { Asset, Message, Setting, Thread } from "@nodetool-ai/models";
 import {
   getDefaultAssetsPath,
   isServerEnvOnlySetting
@@ -15,10 +15,18 @@ import {
   updateAssetBytesModelInterface
 } from "../lib/asset-model-interface.js";
 import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
-import { createFalGenerationLifecycleHooks } from "@nodetool-ai/execution";
+import {
+  createFalGenerationLifecycleHooks,
+  runTraceModelInterfaces
+} from "@nodetool-ai/execution";
+import { generationStoreOf } from "@nodetool-ai/generation-services";
 import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { getAssetAdapter, getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
+import { chatModelInterfaces } from "./chat-model-interfaces.js";
+import { gateModelInterfaces } from "./gate-model-interfaces.js";
+import { generationModelInterfaces } from "./generation-model-interfaces.js";
+import { handlerModelInterfaces } from "./handler-model-interfaces.js";
 
 /**
  * The server's persistence, as one object.
@@ -114,7 +122,19 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
     },
     // Documents, the entity library and the game templates: shared with the
     // CLI's local runs so a harness run writes the rows the server writes.
-    ...documentModelInterfaces()
+    ...documentModelInterfaces(),
+    // Durable generation records, assets from a file or a stream, the
+    // timeline save of a recovered take, and provider keys.
+    ...generationModelInterfaces(),
+    // The asset reads and deletes of the direct generation handlers.
+    ...handlerModelInterfaces(),
+    // The storage of a chat turn beyond threads, messages and projects.
+    ...chatModelInterfaces(),
+    // Run trace records.
+    ...runTraceModelInterfaces(),
+    // What the checks of a chat turn read: credits, spend limits,
+    // permissions, saved tool rules and stored secrets.
+    ...gateModelInterfaces()
   };
 }
 
@@ -140,12 +160,24 @@ export function createRuntimeContext(opts: {
     | "workspace"
     | "raw";
   persistOutputAssets?: boolean;
+  /**
+   * The storage the run reads and writes. Unset, the server's Drizzle store.
+   * A chat turn passes the store it runs on.
+   */
+  modelInterfaces?: ProcessingContextModelInterfaces;
 }): RuntimeProcessingContext {
+  const { modelInterfaces, ...contextOpts } = opts;
   const storagePath = getDefaultAssetsPath();
   const tempAdapter = getTempAdapter();
+  const port = modelInterfaces ?? serverModelInterfaces();
+  // Provider keys come from the store the run reads. A store without
+  // `getSecret` leaves the run with no secret store at all.
+  const readSecret = port.getSecret;
   const ctx = new RuntimeProcessingContext({
-    ...opts,
-    secretResolver: getSecret,
+    ...contextOpts,
+    secretResolver: readSecret
+      ? (key: string, userId: string) => readSecret({ userId, key })
+      : undefined,
     storage: tempAdapter,
     // `asset://<id>.<ext>` references (chat attachments, @-mentions, prior
     // turns) resolve through the asset store, not the temp store. Without it
@@ -159,18 +191,21 @@ export function createRuntimeContext(opts: {
     workspace: opts.workspace,
     authToken: opts.authToken,
     tempUrlResolver: createTempUrlResolver(tempAdapter, storagePath),
+    // The durable fal records go through the same port the run reads. A
+    // server with no public HTTPS address builds no webhook.
     generationLifecycle: createFalGenerationLifecycleHooks({
+      store: generationStoreOf(port),
       userId: opts.userId,
       jobId: opts.jobId,
       appRunContext: opts.appRunContext,
       projectId: opts.projectId ?? null,
-      publicUrl: process.env["NODETOOL_PUBLIC_URL"] ?? null,
+      publicUrl: process.env["NODETOOL_PUBLIC_URL"]?.trim() || null,
       encryptCallbackToken: (token, userId) =>
         encryptFernet(getMasterKey(), userId, token)
     })
   });
 
-  ctx.setModelInterfaces(serverModelInterfaces());
+  ctx.setModelInterfaces(port);
 
   return ctx;
 }

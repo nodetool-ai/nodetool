@@ -25,7 +25,8 @@ endif()
 
 function(_nodetool_protocol_warnings target)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4)
+        # The generated codecs and validators exceed the default COFF section limit (C1128).
+        target_compile_options(${target} PRIVATE /W4 /bigobj)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra)
     endif()

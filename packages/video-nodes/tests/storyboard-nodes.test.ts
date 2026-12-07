@@ -653,6 +653,7 @@ describe("RenderClipsNode", () => {
       videoModel: { type: "video_model", provider: "fal_ai", id: "kling" },
       shots: [
         shot("shot-1", 0, {
+          render_mode: "keyframe",
           keyframe: { type: "image", asset_id: null, uri: "data:image/png;base64,AQID" }
         }),
         shot("shot-2", 1, { render_mode: "direct" }),
@@ -788,7 +789,7 @@ describe("RenderClipsNode", () => {
         id: "kling",
         supported_tasks: ["image_to_video", "text_to_video", "reference_to_video"]
       },
-      shots: [shot("shot-1", 0), shot("shot-2", 1, { render_mode: "direct" })]
+      shots: [shot("shot-1", 0, { render_mode: "keyframe" }), shot("shot-2", 1, { render_mode: "direct" })]
     });
     seedBoard(h, "tpl", doc);
     const node = new RenderClipsNode();
@@ -806,7 +807,7 @@ describe("RenderClipsNode", () => {
   });
 
   it("attempts the shot with no still once require_keyframe is off", async () => {
-    const doc = boardDocument({ shots: [shot("shot-1", 0)] });
+    const doc = boardDocument({ shots: [shot("shot-1", 0, { render_mode: "keyframe" })] });
     seedBoard(h, "tpl", doc);
     const node = new RenderClipsNode();
     node.assign({ storyboard: writable("tpl"), require_keyframe: false });

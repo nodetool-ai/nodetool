@@ -116,8 +116,10 @@ public:
   Task<std::optional<Json>> next() override {
     if (done_) co_return std::nullopt;
     js::Engine& e = guest_.engine();
-    GuestReply reply = co_await PromiseAwaiter{
-        e, e.call(guest_.api("genNext"), e.undefined(), {gid_})};
+    // GCC 13 crashes on a braced argument list in a statement that awaits
+    // (GCC PR 109227), so the call is a statement of its own.
+    js::Value promise = e.call(guest_.api("genNext"), e.undefined(), {gid_});
+    GuestReply reply = co_await PromiseAwaiter{e, std::move(promise)};
     Json r = reply.parse();
     if (!r.value("ok", false)) {
       done_ = true;
@@ -351,8 +353,13 @@ bool Guest::isBytecode(const std::vector<uint8_t>& bundle) {
 
 std::vector<uint8_t> Guest::compile(const std::string& source,
                                     const std::string& filename) {
+  return compile(engine_, source, filename);
+}
+
+std::vector<uint8_t> Guest::compile(js::Engine& engine, const std::string& source,
+                                    const std::string& filename) {
   std::vector<uint8_t> out(kMagic, kMagic + sizeof kMagic);
-  auto bc = engine_.compileModule(source, filename);
+  auto bc = engine.compileModule(source, filename);
   std::string version = currentQuickJsVersion();
   version.resize(kVersionSize, '\0');
   out.insert(out.end(), version.begin(), version.end());

@@ -84,7 +84,7 @@ QString interruptedResult() {
       "recorded. The call may already have run and taken effect \u2014 its outcome is unknown. "
       "Check the current state before running it again.");
 }
-// The tools of a client_tools_manifest as the provider guest takes them.
+// The tools of a client_tools_manifest as the provider sidecar takes them.
 std::vector<nodetool::ToolSpec> hostToolSpecs(const QJsonArray &manifest) {
   std::vector<nodetool::ToolSpec> out;
   for (const auto value : manifest) {
@@ -709,7 +709,7 @@ void HostProviderChatBackend::runTurn(const QJsonObject &message) {
   request.model = toStd(message["model"].toString());
   request.history = requestMessages(earlier);
   request.userInput = toStd(promptText(message["content"]));
-  request.tools = {nodetool::GuestTool::CodeAct, nodetool::GuestTool::WebFetch};
+  request.tools = {nodetool::GuestTool::WebFetch};
   request.hostTools = hostToolSpecs(m_hostTools);
   if (!m_alwaysAllow.contains(QStringLiteral("web_fetch"))) {
     request.needsApproval = {nodetool::GuestTool::WebFetch};

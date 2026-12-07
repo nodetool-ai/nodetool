@@ -11,6 +11,20 @@ const listed = readFileSync(new URL("./models.mjs", import.meta.url), "utf8")
   .match(/export const MODEL_METHODS = Object\.freeze\(\[([\s\S]*?)\]\)/);
 const MODEL_METHOD_NAMES = [...(listed?.[1] ?? "").matchAll(/'(\w+)'/g)].map((match) => match[1]);
 
+// The store methods of the daemon beyond the local model methods: the
+// durable generation records, staged imports, the timeline attachment and
+// the stored secrets (sidecar.md 3.4).
+const DAEMON_ONLY_METHODS = [
+  "acceptGeneration", "getGeneration", "claimGenerationLease", "renewGenerationLease", "bindGenerationRequest",
+  "transitionGeneration", "settleGenerationAttachments", "getGenerationAttempt", "claimAttemptLease",
+  "renewAttemptLease", "bindAttemptRequest", "transitionAttempt", "listDueGenerationAttempts",
+  "recordGenerationOutput", "listGenerationOutputs", "saveGenerationOutput", "confirmGenerationOutput",
+  "trackGenerationAttachment", "transitionGenerationAttachment", "importStagedAsset", "loadTimelineDocument",
+  "saveTimelineDocument", "getSecret", "createGenerationRecord", "updateGenerationRecord",
+  "listGenerationsByRequestIds", "requestGenerationCancellation", "listGenerationsToReconcile",
+  "listInterruptedGenerations"
+];
+
 const USER = "1";
 const refusal = (code) => Object.assign(new Error(code), { code });
 
@@ -67,7 +81,7 @@ test("every model method has a daemon call and an implementation, or is a named 
   const daemon = fakeDaemon();
   const interfaces = models(daemon);
   assert.ok(MODEL_METHOD_NAMES.length > 50);
-  const served = MODEL_METHOD_NAMES.filter((name) => !DAEMON_MODEL_GAPS.includes(name));
+  const served = [...MODEL_METHOD_NAMES.filter((name) => !DAEMON_MODEL_GAPS.includes(name)), ...DAEMON_ONLY_METHODS];
   for (const name of served) {
     assert.equal(typeof interfaces[name], "function", `${name} is implemented`);
     assert.equal(typeof DAEMON_MODEL_CALLS[name], "string", `${name} names its daemon method`);

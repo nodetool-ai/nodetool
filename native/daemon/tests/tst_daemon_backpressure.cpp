@@ -99,7 +99,11 @@ void eightConnectionsGlobalCap() {
     const std::uint64_t cap = 4ULL << 20U;
     const std::size_t doc = 1U << 20U;
     auto keeper = connect(f.database, "1", {"--global-cap-bytes", std::to_string(cap), "--global-resume-bytes", std::to_string(3ULL << 20U),
-                                             "--global-small-bytes", "65536"});
+                                             "--global-small-bytes", "65536",
+                                             // The readers drain in turn, so the last one holds a queued payload for the whole run.
+                                             // The stall rule (4.7) is not under test here: under TSan a 1 MB read takes about 2.5 s,
+                                             // and the default 30 s limit closed the readers that waited their turn.
+                                             "--stall-timeout-ms", "600000"});
     (void)okValue(save(*keeper, f.timeline(), f.updatedAt(), "big", {}, Priority::Default, doc), "big save");
     std::vector<Raw> readers;
     for (int i = 0; i < 8; ++i) readers.push_back(Raw::open(f.database));
