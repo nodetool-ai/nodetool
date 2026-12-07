@@ -36,6 +36,7 @@ import type { GenerationAppRunHooks } from "./app-runs.js";
 import { stableGenerationOutputAssetId } from "./fal-output-decoder.js";
 import {
   DurableGenerationRecoveryWorker,
+  UNRESOLVED_ATTEMPT_DEADLINE_MS,
   type DurableGenerationRecoveryOptions,
   type DurableRecoveryProvider,
   type RecoveryOutputInput
@@ -525,6 +526,53 @@ export async function attachStoryboardOutput(
   };
 }
 
+/**
+ * What became of a take for a timeline clip that is not a media edit, such
+ * as a text-to-image take for a draft clip. Its client adds the take itself
+ * (generation-destination.ts), so recovery only reads the clip. A take of
+ * this generation on the clip is the attachment done, selected while the
+ * clip plays its asset. A take that does not land within
+ * {@link UNRESOLVED_ATTEMPT_DEADLINE_MS} is superseded, so recovery stops
+ * checking it.
+ */
+export async function recoverTimelineTake(
+  port: Pick<Port, "loadTimelineDocument">,
+  generation: GenerationRecord,
+  clipId: string,
+  assetId: string,
+  now = Date.now()
+): Promise<GenerationAttachmentChange | null> {
+  if (!port.loadTimelineDocument) return null;
+  if (!generation.document_id) {
+    return { status: "superseded", error: "The take names no timeline", selected: false };
+  }
+  const timeline = await port.loadTimelineDocument({
+    userId: generation.user_id,
+    id: generation.document_id
+  });
+  if (!timeline) {
+    return { status: "target_deleted", error: "Timeline was deleted" };
+  }
+  const clip = timeline.document.clips.find((candidate) => candidate.id === clipId);
+  if (!clip) {
+    return { status: "target_deleted", error: "Timeline clip was deleted" };
+  }
+  const landed = clip.versions?.some(
+    (take) =>
+      take.id === generation.id ||
+      take.id === generation.request_id ||
+      take.assetId === assetId
+  );
+  if (landed) {
+    return { status: "attached", selected: clip.currentAssetId === assetId, error: null };
+  }
+  const created = Date.parse(generation.created_at ?? "");
+  if (Number.isFinite(created) && now - created > UNRESOLVED_ATTEMPT_DEADLINE_MS) {
+    return { status: "superseded", error: "The take was not added to its clip", selected: false };
+  }
+  return null;
+}
+
 /** The attacher of recovered outputs: timeline clips and storyboard shots. */
 export function createRecoveryAttacher(
   port: RecoveryAdapterPort
@@ -545,12 +593,11 @@ export function createRecoveryAttacher(
           id: generation.id,
           includeParameters: true
         })) ?? generation;
-      return recoverTimelineMediaEdit(
-        port,
-        full,
-        attachment.target_id,
-        saved.asset_id
-      );
+      // A media edit carries its edit, and recovery adds its take. Any
+      // other take for a clip is added by its client.
+      return full.parameters?.media_edit === undefined
+        ? recoverTimelineTake(port, full, attachment.target_id, saved.asset_id)
+        : recoverTimelineMediaEdit(port, full, attachment.target_id, saved.asset_id);
     }
     if (
       attachment.target_type === "storyboard_keyframe" ||

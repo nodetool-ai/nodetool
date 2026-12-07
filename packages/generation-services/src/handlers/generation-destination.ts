@@ -12,6 +12,8 @@
  *
  * A store that lacks one of the methods records nothing.
  */
+import { z } from "zod";
+
 import type {
   GenerationAttachmentRecord,
   GenerationAttachmentStatus,
@@ -213,6 +215,32 @@ export async function recordGenerationDestination(
   const row = await methods.getGeneration({ userId, id: generationId });
   if (!row) return [];
   return recordFor(methods, userId, row, destination, fallbackAssetIds);
+}
+
+/** The payload of an `attach_generation` command. */
+export const attachGenerationDataSchema = z.object({
+  target_type: z.string().min(1),
+  target_id: z.string().min(1),
+  generation_id: z.string().min(1).optional(),
+  request_id: z.string().min(1).optional(),
+  selected: z.boolean().optional()
+});
+export type AttachGenerationData = z.infer<typeof attachGenerationDataSchema>;
+
+/** Parse an `attach_generation` payload. Throws when it is invalid. */
+export function parseAttachGenerationData(data: Record<string, unknown>): AttachGenerationRequest {
+  const parsed = attachGenerationDataSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error(`Invalid attach_generation data: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
+  }
+  const { target_type, target_id, generation_id, request_id, selected } = parsed.data;
+  return {
+    targetType: target_type,
+    targetId: target_id,
+    ...(generation_id !== undefined && { generationId: generation_id }),
+    ...(request_id !== undefined && { requestId: request_id }),
+    ...(selected !== undefined && { selected })
+  };
 }
 
 /** An `attach_generation` request. */

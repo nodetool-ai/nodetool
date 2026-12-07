@@ -1,8 +1,10 @@
 import { context, ROOT_CONTEXT } from "@opentelemetry/api";
 import { createLogger } from "@nodetool-ai/config";
 import {
+  attachGeneration,
   cancelGenerationsByRequestIds,
   lookupGenerations,
+  parseAttachGenerationData,
   parseGenerateMediaData,
   parseGenerateTextData,
   parseTranscribeAudioData,
@@ -811,6 +813,18 @@ export class CommandRouter {
       const ids = requestIdsOf(data);
       return this.runRpc(command, requestId, () =>
         lookupGenerations(serverModelInterfaces(), userId, ids)
+      );
+    },
+
+    /**
+     * The timeline records what became of a take of a clip: attached when it
+     * added the take, selected when the clip plays it. The rows outlive the
+     * socket, so `generations.list({clip_id})` and `attached_to` find the take.
+     */
+    attach_generation: async ({ command, data, requestId }) => {
+      const userId = this.deps.session.requireUserId();
+      return this.runRpc(command, requestId, () =>
+        attachGeneration(serverModelInterfaces(), userId, parseAttachGenerationData(data))
       );
     },
 

@@ -7,8 +7,10 @@
  * needs a NodeTool server.
  */
 import {
+  attachGeneration,
   cancelGenerationsByRequestIds,
   lookupGenerations,
+  parseAttachGenerationData,
   parseGenerateMediaData,
   parseGenerateTextData,
   parseTranscribeAudioData,
@@ -27,6 +29,7 @@ export const TIER1_COMMANDS = [
   "generate_media",
   "lookup_generations",
   "cancel_generation",
+  "attach_generation",
   "generate_text",
   "transcribe_audio"
 ] as const;
@@ -142,6 +145,14 @@ export class Tier1Commands {
       const { store, userId } = this.deps;
       return this.runRpc(command, requestId, () =>
         lookupGenerations(store, userId, requestIdsOf(data))
+      );
+    },
+
+    /** The timeline records what became of a take of a clip (generation-destination.ts). */
+    attach_generation: async ({ command, data, requestId }) => {
+      const { store, userId } = this.deps;
+      return this.runRpc(command, requestId, () =>
+        attachGeneration(store, userId, parseAttachGenerationData(data))
       );
     },
 

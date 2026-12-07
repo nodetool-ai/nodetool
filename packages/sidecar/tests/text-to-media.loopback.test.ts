@@ -265,8 +265,8 @@ async function startSidecar(f: Fixture): Promise<number> {
   }
 }
 
-/** Send generate_media as the timeline does and answer the frames of the request. */
-async function generate(f: Fixture, port: number, data: Row): Promise<Row[]> {
+/** Send one RPC command as the timeline does and answer the frames of the request. */
+async function rpc(f: Fixture, port: number, command: string, data: Row, requestId: string): Promise<Row[]> {
   const frames: Row[] = [];
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Authorization: `Bearer ${TOKEN}` } });
   f.socket = socket;
@@ -279,8 +279,7 @@ async function generate(f: Fixture, port: number, data: Row): Promise<Row[]> {
   });
   socket.send(JSON.stringify({ command: "set_mode", data: { mode: "text" } }));
   await waitFor("the mode", async () => frames, (all) => all.some((frame) => frame.message === "Mode set to text"));
-  const requestId = randomBytes(16).toString("hex");
-  socket.send(JSON.stringify({ command: "generate_media", request_id: requestId, data }));
+  socket.send(JSON.stringify({ command, request_id: requestId, data }));
   await waitFor("the answer", async () => frames, (all) => all.some((frame) => frame.request_id === requestId));
   return frames.filter((frame) => frame.request_id === requestId);
 }
@@ -322,7 +321,8 @@ describe("a text-to-media generation for a timeline clip saves one take", () => 
       const clipId = "clip-draft";
       const f = await fixture(clipId, mediaType);
       const port = await startSidecar(f);
-      const frames = await generate(f, port, {
+      const requestId = randomBytes(16).toString("hex");
+      const frames = await rpc(f, port, "generate_media", {
         mode,
         provider: "fal_ai",
         model,
@@ -330,7 +330,7 @@ describe("a text-to-media generation for a timeline clip saves one take", () => 
         variations: 1,
         ...(mode === "video" && { duration: 2 }),
         timeline_context: { sequence_id: f.sequenceId, target_clip_id: clipId }
-      });
+      }, requestId);
       const reply = frames.find((frame) => frame.type === "rpc_response");
       expect(JSON.stringify(reply), f.logs).not.toContain("error");
       const assetIds = (reply?.result as { asset_ids?: string[] } | undefined)?.asset_ids ?? [];
@@ -340,6 +340,30 @@ describe("a text-to-media generation for a timeline clip saves one take", () => 
       // The take is on disk in the project folder, not only a row.
       expect(await filesIn(join(f.projectsDir, "Film"))).toHaveLength(1);
       expect(f.fal.submits).toEqual([`/${model}`]);
+
+      // The take is recorded for its clip: a pending attachment, which the
+      // timeline marks attached and selected once the take lands.
+      const store = daemonStoreOf(f.client, LOCAL_USER_ID);
+      const target = { userId: LOCAL_USER_ID, targetType: "timeline_clip", targetId: clipId };
+      const pending = (await store.listGenerationAttachments?.(target)) ?? [];
+      expect(pending).toEqual([expect.objectContaining({ status: "pending", selected: false })]);
+      const generation = await store.getGeneration?.({ userId: LOCAL_USER_ID, id: pending[0].generation_id });
+      expect(generation).toMatchObject({ request_id: requestId, document_id: f.sequenceId });
+      f.socket?.close();
+      const attached = await rpc(
+        f,
+        port,
+        "attach_generation",
+        { target_type: "timeline_clip", target_id: clipId, request_id: requestId, selected: true },
+        randomBytes(16).toString("hex")
+      );
+      expect(attached.find((frame) => frame.type === "rpc_response")?.result, f.logs).toEqual({
+        generation_id: pending[0].generation_id,
+        attachments: [expect.objectContaining({ id: pending[0].id, status: "attached", selected: true })]
+      });
+      expect(await store.listGenerationAttachments?.(target)).toEqual([
+        expect.objectContaining({ id: pending[0].id, status: "attached", selected: true })
+      ]);
     });
   }
 });
