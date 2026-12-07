@@ -111,7 +111,7 @@ The user-journey suite (`web/tests/journeys`) runs with no API keys and no netwo
 
 - `NODETOOL_FAKE_DEBUG=1` logs each node's REAL/FAKE resolution to stderr.
 - `NODETOOL_REAL_PROVIDERS` lists provider ids, comma-separated, that stay real while the rest are faked. Ids are trimmed and empty entries dropped. It has no effect unless `NODETOOL_FAKE_PROVIDERS=1`.
-- `NODETOOL_ENABLE_FAKE_PROVIDER=1` registers the separate `fake` provider id as a builtin. Ignored when `NODETOOL_ENV=production`.
+- `NODETOOL_ENABLE_FAKE_PROVIDER=1` gives the separate `fake` provider its test language models. Ignored for them when `NODETOOL_ENV=production`. Off the cloud profile the `fake` provider stays registered and callable by name, but `list_providers`, `find_model` and `list_models` list it only in a test run, with this variable, or with `NODETOOL_FAKE_PROVIDERS=1`. The e2e server sets this variable.
 
 ```bash
 cd web

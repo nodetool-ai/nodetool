@@ -93,6 +93,11 @@ annotations that the sidecar and the server's MCP mount list with the five:
 `transcribe_audio` sends its audio through `transcribeSpeech` from
 `@nodetool-ai/runtime/speech-audio`, the step of the tier 1 transcription
 command, and `generate_text` answers an error when the model writes no text.
+A `find_model` row of a `text_to_speech` model lists its first 20 voices, with
+`voices_total` when there are more, and `list_models` with `model_type: "tts"`
+lists all of them. The model tools leave out the `fake` test provider outside a
+test run, unless `NODETOOL_ENABLE_FAKE_PROVIDER=1` or `NODETOOL_FAKE_PROVIDERS=1`
+is set (`fakeProviderListed` in `models.ts`).
 A child context needs its own run because its memory,
 workspace, and delegation depth can differ, while sharing the host's gate.
 
