@@ -1,4 +1,5 @@
 #include "preview/FfmpegSource.h"
+#include "preview/VideoFrameNormalize.h"
 #include "preview/StillImageSource.h"
 
 extern "C" {
@@ -166,16 +167,16 @@ MediaFacts factsFor(AVFormatContext* fmt, AVStream* st) {
 
     const AVDictionaryEntry* alphaMode = av_dict_get(st->metadata, "alpha_mode", nullptr, 0);
     const bool alpha = (desc && (desc->flags & AV_PIX_FMT_FLAG_ALPHA)) || (alphaMode && std::string(alphaMode->value) == "1");
-    const bool hdr = par->color_trc == AVCOL_TRC_SMPTE2084 || par->color_trc == AVCOL_TRC_ARIB_STD_B67;
-    const long rotation = std::lround(f.rotationDeg) % 360;
-    if (rotation != 0) {
+    const int cwRot = nt::video::cwRotationDeg(f.rotationDeg);
+    if (cwRot == 90 || cwRot == 270) {
+        std::swap(f.width, f.height);
+    }
+    if (!nt::video::isOrthogonalRotation(cwRot)) {
         f.rejection = "rotation";
     } else if (f.sarNum != f.sarDen) {
         f.rejection = "pixel-aspect";
     } else if (alpha) {
         f.rejection = "alpha";
-    } else if (hdr) {
-        f.rejection = "hdr";
     }
     return f;
 }
@@ -310,6 +311,13 @@ bool openDecoder(Stream& s, const MediaInput& input, const AVIOInterruptCB* inte
     s.nalLengthSize = 0;
     s.hevcTemporalLayers = 0;
     if (!s.o.facts.usable()) return false;
+    const int cwRot = nt::video::cwRotationDeg(s.o.facts.rotationDeg);
+    const bool needsSwNormalize = cwRot != 0 || nt::video::isHdrTransfer(s.o.stream->codecpar->color_trc) ||
+                                  nt::video::isHighBitDepthFormat(static_cast<AVPixelFormat>(s.o.stream->codecpar->format));
+    if (hardware && needsSwNormalize) {
+        if (hwReason) *hwReason = "software decode for rotation, HDR tone-mapping, or 10-bit video";
+        hardware = false;
+    }
     if (!openCodecEngine(s.engine, s.o, hardware, hwReason, failHardwareForTest, &s.o.facts.error,
                          softwareThreads, windowDevice)) {
         return false;
@@ -1560,10 +1568,27 @@ void FfmpegDecoder::run() {
             frm->colorspace != AVCOL_SPC_UNSPECIFIED ? frm->colorspace : s.o.stream->codecpar->color_space;
         const auto trc = frm->color_trc != AVCOL_TRC_UNSPECIFIED
             ? frm->color_trc : s.o.stream->codecpar->color_trc;
+        const auto primaries = frm->color_primaries != AVCOL_PRI_UNSPECIFIED
+            ? frm->color_primaries : s.o.stream->codecpar->color_primaries;
         const char* transfer = av_color_transfer_name(trc);
         out->transfer = trc != AVCOL_TRC_UNSPECIFIED && transfer ? transfer : "unknown";
         const bool full = frm->color_range == AVCOL_RANGE_JPEG || fmt == AV_PIX_FMT_YUVJ420P;
-        if (static_cast<int>(fmt) == hw::pixelFormat()) {
+        const int cwRot = nt::video::cwRotationDeg(s.o.facts.rotationDeg);
+        if (nt::video::isHdrTransfer(trc) && static_cast<int>(fmt) != hw::pixelFormat()) {
+            // Tone-map 10-bit HLG (ARIB STD-B67) or PQ (ST.2084) HDR frames to 8-bit BT.709 SDR RGBA.
+            auto sdr = nt::video::toneMapHdrToRgb0(*frm, sws, cs, trc, primaries, full);
+            av_frame_unref(frm.get());
+            if (!sdr) continue;
+            if (cwRot != 0) {
+                sdr = nt::video::rotateAvFrame(*sdr, cwRot);
+                if (!sdr) continue;
+            }
+            out->width = sdr->width;
+            out->height = sdr->height;
+            out->layout = PlaneLayout::Rgba;
+            out->transfer = "bt709";
+            out->frame = sdr.release();
+        } else if (static_cast<int>(fmt) == hw::pixelFormat()) {
             // Zero copy: the frame keeps its CVPixelBuffer; the render thread
             // wraps its planes as Metal textures.
             out->layout = PlaneLayout::Nv12;
@@ -1576,7 +1601,7 @@ void FfmpegDecoder::run() {
                 continue;
             }
             av_frame_move_ref(out->frame, frm.get());
-        } else if (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_YUVJ420P || fmt == AV_PIX_FMT_NV12) {
+        } else if (cwRot == 0 && (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_YUVJ420P || fmt == AV_PIX_FMT_NV12)) {
             out->layout = fmt == AV_PIX_FMT_NV12 ? PlaneLayout::Nv12 : PlaneLayout::I420;
             out->matrix = matrixFor(cs, frm->height);
             out->range = full ? YuvRange::Full : YuvRange::Limited;
@@ -1586,6 +1611,16 @@ void FfmpegDecoder::run() {
                 continue;
             }
             av_frame_move_ref(out->frame, frm.get());
+        } else if (cwRot != 0 && (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_YUVJ420P)) {
+            auto rotated = nt::video::rotateAvFrame(*frm, cwRot);
+            av_frame_unref(frm.get());
+            if (!rotated) continue;
+            out->width = rotated->width;
+            out->height = rotated->height;
+            out->layout = PlaneLayout::I420;
+            out->matrix = matrixFor(cs, rotated->height);
+            out->range = full ? YuvRange::Full : YuvRange::Limited;
+            out->frame = rotated.release();
         } else if (const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(fmt);
                    desc && ((desc->flags & AV_PIX_FMT_FLAG_RGB) ||
                             (s.o.stream->codecpar->codec_id == AV_CODEC_ID_MJPEG &&
@@ -1616,11 +1651,20 @@ void FfmpegDecoder::run() {
                 uint8_t* row = conv->data[0] + static_cast<ptrdiff_t>(y) * conv->linesize[0];
                 for (int x = 0; x < conv->width; ++x) row[x * 4 + 3] = 255;
             }
-            out->layout = PlaneLayout::Rgba;
-            out->frame = conv.release();
             av_frame_unref(frm.get());
+            if (cwRot != 0) {
+                auto rotated = nt::video::rotateAvFrame(*conv, cwRot);
+                if (!rotated) continue;
+                out->width = rotated->width;
+                out->height = rotated->height;
+                out->layout = PlaneLayout::Rgba;
+                out->frame = rotated.release();
+            } else {
+                out->layout = PlaneLayout::Rgba;
+                out->frame = conv.release();
+            }
         } else {
-            // Any other YUV format (4:2:2, 4:4:4, more bits): convert to I420
+            // Any other YUV format (4:2:2, 4:4:4, 10-bit SDR, NV12 with rotation): convert to I420
             // on this worker. The conversion is configured explicitly (F5):
             // the input is read with its own tags, or the D10 default for an
             // untagged stream, and the output is written as BT.709 limited
@@ -1643,11 +1687,22 @@ void FfmpegDecoder::run() {
                 continue;
             }
             sws_scale(sws.get(), frm->data, frm->linesize, 0, frm->height, conv->data, conv->linesize);
-            out->layout = PlaneLayout::I420;
-            out->matrix = YuvMatrix::Bt709;
-            out->range = YuvRange::Limited;
-            out->frame = conv.release();
             av_frame_unref(frm.get());
+            if (cwRot != 0) {
+                auto rotated = nt::video::rotateAvFrame(*conv, cwRot);
+                if (!rotated) continue;
+                out->width = rotated->width;
+                out->height = rotated->height;
+                out->layout = PlaneLayout::I420;
+                out->matrix = YuvMatrix::Bt709;
+                out->range = YuvRange::Limited;
+                out->frame = rotated.release();
+            } else {
+                out->layout = PlaneLayout::I420;
+                out->matrix = YuvMatrix::Bt709;
+                out->range = YuvRange::Limited;
+                out->frame = conv.release();
+            }
         }
         const double pts = out->ptsSec;
         const bool shouldCache = pts >= runSkipFloor - kTimestampEpsilonSec &&

@@ -323,7 +323,7 @@ async function main() {
   // Seed 3: proxy states, a missing asset, a rejected file.
   const assets = {};
   for (const name of ["ready", "pending", "failed", "none", "changed"]) assets[name] = await upload(a, av[name]);
-  assets.reject = await upload(a, path.join(root, "fixtures", "media", "reject-rotation.mp4"));
+  assets.reject = await upload(a, path.join(root, "fixtures", "media", "reject-pixel-aspect.mp4"));
   await mutate(a.base, "assets.ensureProxy", { id: assets.ready.id });
   await waitProxy(a.base, assets.ready.id, "ready");
   await mutate(a.base, "assets.ensureProxy", { id: assets.failed.id });

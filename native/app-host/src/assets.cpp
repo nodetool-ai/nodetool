@@ -11,6 +11,7 @@
 #include <QMimeDatabase>
 #include <QString>
 
+#include <cmath>
 #include <optional>
 #include <utility>
 
@@ -90,6 +91,7 @@ public:
         if (!file.workflowId.empty()) fields["workflow_id"] = file.workflowId;
         if (!file.parentId.empty()) fields["parent_id"] = file.parentId;
         if (!file.projectId.empty()) fields["project_id"] = file.projectId;
+        if (file.duration && std::isfinite(*file.duration) && *file.duration >= 0.0) fields["duration"] = *file.duration;
         if (ready.metadata) fields["metadata"] = *ready.metadata;
         Completion<ImportedAsset> out;
         auto result = out.operation();
@@ -208,6 +210,7 @@ public:
                  Json params = {{"handle", handle}, {"source", file.file}};
                  if (!file.parentId.empty()) params["parentId"] = file.parentId;
                  if (!file.workflowId.empty()) params["workflowId"] = file.workflowId;
+                 if (file.duration && std::isfinite(*file.duration) && *file.duration >= 0.0) params["duration"] = *file.duration;
                  if (ready.metadata) params["metadata"] = *ready.metadata;
                  link(call("assets.import", params.dump()), to,
                       [call, handle, name = file.name](Result<Bytes> imported, const Completion<ImportedAsset>& next) {

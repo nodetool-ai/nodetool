@@ -24,8 +24,11 @@ QString assetMediaType(const QJsonObject& asset) {
 std::optional<QJsonObject> assetToClip(const QJsonObject& asset, const QString& trackId, double startMs) {
     const auto type = assetMediaType(asset);
     if (type.isEmpty()) { return std::nullopt; }
-    const auto duration = asset.value("duration");
-    const double durationMs = type == "model3d" || duration.isNull() || duration.isUndefined()
+    QJsonValue duration = asset.value("duration");
+    if (duration.isNull() || duration.isUndefined()) {
+        duration = asset.value("metadata").toObject().value("duration");
+    }
+    const double durationMs = type == "model3d" || duration.isNull() || duration.isUndefined() || duration.toDouble() <= 0
         ? 4000 : std::floor(duration.toDouble() * 1000 + 0.5);
     QJsonObject clip{{"id", nt::edit::newId()}, {"trackId", trackId}, {"name", asset.value("name")},
         {"startMs", startMs}, {"durationMs", durationMs}, {"mediaType", type}, {"sourceType", "imported"},

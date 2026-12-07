@@ -144,10 +144,10 @@ private slots:
     void rejections_data() {
         QTest::addColumn<QString>("file");
         QTest::addColumn<QString>("reason");
-        QTest::newRow("rotation") << "reject-rotation.mp4" << "rotation";
+        QTest::newRow("rotation") << "reject-rotation.mp4" << "";
         QTest::newRow("pixel aspect") << "reject-pixel-aspect.mp4" << "pixel-aspect";
         QTest::newRow("alpha") << "reject-alpha.mov" << "alpha";
-        QTest::newRow("hdr") << "reject-hdr.mp4" << "hdr";
+        QTest::newRow("hdr") << "reject-hdr.mp4" << "";
         QTest::newRow("usable") << "seek-360p30.mp4" << "";
     }
     void rejections() {
@@ -156,6 +156,31 @@ private slots:
         const MediaFacts f = probeMedia(media(qPrintable(file)));
         QVERIFY2(f.opened, f.error.c_str());
         QCOMPARE(QString::fromStdString(f.rejection), reason);
+    }
+
+    void rotatedVideoDecodesUpright() {
+        const MediaFacts f = probeMedia(media("reject-rotation.mp4"));
+        QVERIFY2(f.usable(), (f.error + " / " + f.rejection).c_str());
+        // Source is landscape with a 90-degree display matrix; display dimensions are portrait.
+        QVERIFY(f.height > f.width);
+        FfmpegDecoder d(media("reject-rotation.mp4"), 0.0, DecodeMode::Auto);
+        auto frame = waitExact(d, 0.0);
+        QVERIFY(frame);
+        QCOMPARE(frame->width, f.width);
+        QCOMPARE(frame->height, f.height);
+        QVERIFY(frame->frame != nullptr);
+    }
+
+    void hdrVideoDecodesToneMappedSdr() {
+        const MediaFacts f = probeMedia(media("reject-hdr.mp4"));
+        QVERIFY2(f.usable(), (f.error + " / " + f.rejection).c_str());
+        FfmpegDecoder d(media("reject-hdr.mp4"), 0.0, DecodeMode::Auto);
+        auto frame = waitExact(d, 0.0);
+        QVERIFY(frame);
+        QCOMPARE(frame->layout, PlaneLayout::Rgba);
+        QCOMPARE(QString::fromStdString(frame->transfer), QStringLiteral("bt709"));
+        QVERIFY(frame->width > 0 && frame->height > 0);
+        QVERIFY(frame->frame != nullptr);
     }
 
     void missingFileFailsToOpen() {

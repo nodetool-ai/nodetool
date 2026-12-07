@@ -297,11 +297,16 @@ private slots:
         if (m_videoPath.isEmpty()) QSKIP("ffmpeg is not installed: no test video");
         const Json video = direct("upload_asset", Json{{"file_path", m_videoPath.toStdString()}});
         QVERIFY2(!video.value("isError", false), video.dump().c_str());
-        m_videoId = textOf(video).value("asset_id", std::string());
+        const Json videoFacts = textOf(video);
+        m_videoId = videoFacts.value("asset_id", std::string());
+        QVERIFY2(videoFacts.value("duration", 0.0) > 0.0, videoFacts.dump().c_str());
+        QVERIFY2(videoFacts.value("width", 0) > 0 && videoFacts.value("height", 0) > 0, videoFacts.dump().c_str());
         const Json videoRow = run("assets", "get", Json{{"asset_id", m_videoId}});
         QCOMPARE(videoRow.value("content_type", std::string()), std::string("video/mp4"));
+        QVERIFY2(videoRow.value("duration", 0.0) > 0.0, videoRow.dump().c_str());
         const Json listed = run("assets", "list", Json{{"content_type", "video/"}});
         QCOMPARE(listed.value("count", 0), 1);
+        QVERIFY2(listed.at("assets").at(0).value("duration", 0.0) > 0.0, listed.dump().c_str());
     }
 
     void viewsImagesAndFrames() {
@@ -523,6 +528,58 @@ private slots:
         const Json deleted = run("storyboards", "delete", Json{{"storyboard_id", boardId}});
         QVERIFY2(deleted.value("ok", false), deleted.dump().c_str());
         QVERIFY(!errorOf(run("storyboards", "get", Json{{"storyboard_id", boardId}})).empty());
+    }
+
+    void replacesRescansAndDeletesAssets() {
+        QVERIFY(!m_smallId.empty());
+        // Overwrite by name replaces the existing asset in place instead of creating a duplicate.
+        QImage bigger(16, 16, QImage::Format_RGB32);
+        bigger.fill(Qt::blue);
+        QByteArray png2;
+        QBuffer buf2(&png2);
+        buf2.open(QIODevice::WriteOnly);
+        QVERIFY(bigger.save(&buf2, "PNG"));
+        const Json overwritten = direct("upload_asset", Json{{"content_base64", png2.toBase64().toStdString()},
+                                                             {"name", "small.png"},
+                                                             {"overwrite", true}});
+        QVERIFY2(!overwritten.value("isError", false), overwritten.dump().c_str());
+        QCOMPARE(textOf(overwritten).value("asset_id", std::string()), m_smallId);
+        QCOMPARE(textOf(overwritten).value("size", 0.0), double(png2.size()));
+
+        // assets.replace updates bytes in place by asset_id.
+        QImage replacedImg(24, 24, QImage::Format_RGB32);
+        replacedImg.fill(Qt::red);
+        QByteArray png3;
+        QBuffer buf3(&png3);
+        buf3.open(QIODevice::WriteOnly);
+        QVERIFY(replacedImg.save(&buf3, "PNG"));
+        const Json replaced = run("assets", "replace",
+                                  Json{{"asset_id", m_smallId.substr(0, 12)},
+                                       {"content_base64", png3.toBase64().toStdString()},
+                                       {"name", "small.png"}});
+        QVERIFY2(errorOf(replaced).empty(), replaced.dump().c_str());
+        QCOMPARE(replaced.value("asset_id", std::string()), m_smallId);
+        QCOMPARE(replaced.value("size", 0.0), double(png3.size()));
+
+        // Editing the file on disk and calling assets.rescan refreshes the catalog size.
+        const Json loc = run("assets", "localPath", Json{{"asset_id", m_smallId}});
+        const QString diskPath = QString::fromStdString(loc.value("path", std::string()));
+        QVERIFY(!diskPath.isEmpty());
+        {
+            QFile f(diskPath);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(f.write(png2) == png2.size());
+        }
+        const Json rescanned = run("assets", "rescan", Json{{"prune_missing", false}});
+        QVERIFY2(errorOf(rescanned).empty(), rescanned.dump().c_str());
+        QVERIFY2(rescanned.value("updated", 0) >= 1, rescanned.dump().c_str());
+        const Json refreshed = run("assets", "get", Json{{"asset_id", m_smallId}});
+        QCOMPARE(refreshed.value("size", 0.0), double(png2.size()));
+
+        // assets.delete removes the asset row and its file.
+        const Json del = run("assets", "delete", Json{{"asset_id", m_smallId.substr(0, 12)}});
+        QVERIFY2(del.value("ok", false) && del.value("deleted", false), del.dump().c_str());
+        QVERIFY(!errorOf(run("assets", "get", Json{{"asset_id", m_smallId}})).empty());
     }
 };
 
