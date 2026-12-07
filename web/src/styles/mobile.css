@@ -538,6 +538,19 @@
     min-width: 44px !important;
   }
 
+  /* A segmented toggle group is a fixed-height pill that clips its options.
+     The blanket 44px minimum above made each option taller than the 32px
+     pill, so the labels sat low and their bottoms were cut off. On a phone
+     the pill itself takes the 44px touch height and the options fill it. A
+     document bar keeps its 32px group (below). */
+  .mobile .toggle-group-segmented {
+    height: 44px !important;
+  }
+
+  .mobile .toggle-group-segmented .MuiToggleButtonGroup-grouped {
+    min-height: 0 !important;
+  }
+
   /* Clip fade handles draw a small dot and extend their touch area separately.
      The blanket button minimum turns each dot into a large white circle. */
   .mobile [data-timeline-clip-id] button {
