@@ -9,17 +9,25 @@
 #include <memory>
 #include <string>
 
+namespace nodetool::app {
+class Services;
+}
+
 namespace nt::server {
 class TimelineHost;
 }
 
 namespace nt::mcp {
 
+class TimelineMcpModels;
+
 // The execute_code guest namespaces that read and write the local store
 // (assets, generations, entities, storyboards) and the direct tools that code
-// text cannot carry (upload_asset, view_image, await_generation). Their
-// argument and result shapes follow the Node tools of the same names
-// (packages/agents/src/capabilities/*.specs.ts, packages/websocket/src/mcp-agent-tools.ts).
+// text cannot carry (upload_asset, view_image, await_generation), with the
+// model discovery tools of TimelineMcpModels (list_providers, find_model,
+// list_models). Their argument and result shapes follow the Node tools of
+// the same names (packages/agents/src/capabilities/*.specs.ts,
+// packages/websocket/src/mcp-agent-tools.ts).
 //
 // UI thread only. Store calls run as nodetool::Op continuations or on worker
 // threads, and every reply and `done` is delivered on the UI thread through
@@ -35,6 +43,9 @@ public:
         // existing capture_frame command: `done` gets {ok, frames:[{dataUrl, ...}]}
         // or {ok:false, error}. UI thread.
         std::function<void(double atMs, std::function<void(nodetool::mcp::Json reply)> done)> captureFrame;
+        // The provider and model catalog of the model tools, or null. Unset:
+        // the catalog of host() (AppHost::services()). UI thread.
+        std::function<std::shared_ptr<const nodetool::app::Services>()> providers = {};
     };
 
     explicit TimelineMcpStore(Services services, QObject* parent = nullptr);
@@ -42,7 +53,7 @@ public:
 
     // Adds the objects assets, generations, entities and storyboards.
     static void addTo(nodetool::mcp::CommandCatalog& catalog);
-    // The MCP tool objects of upload_asset, view_image and await_generation.
+    // The MCP tool objects of upload_asset, view_image, await_generation and the model tools.
     static nodetool::mcp::Json directTools();
 
     // Runs one command of those objects against the call's target
@@ -58,6 +69,8 @@ private:
     Services m_services;
     struct State;
     std::unique_ptr<State> m_state;
+    // The model tools. Unparented: this store owns them.
+    std::unique_ptr<TimelineMcpModels> m_models;
 };
 
 }  // namespace nt::mcp

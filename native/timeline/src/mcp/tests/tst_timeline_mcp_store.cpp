@@ -5,6 +5,7 @@
 #include "mcp/TimelineMcpStore.h"
 #include "server/TimelineHost.h"
 
+#include <nodetool/app_host/services_fake.h>
 #include <nodetool/daemon/client.h>
 #include <nodetool/mcp/commands.h>
 
@@ -30,6 +31,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 using nodetool::mcp::Json;
 
@@ -231,7 +233,9 @@ private slots:
         QVERIFY(m_catalog.find("entities", "list")->hints.readOnly);
         QVERIFY(!m_catalog.find("entities", "delete")->hints.readOnly);
         const Json tools = nt::mcp::TimelineMcpStore::directTools();
-        QCOMPARE(tools.size(), std::size_t(3));
+        std::vector<std::string> names;
+        for (const auto& tool : tools) names.push_back(tool.value("name", std::string()));
+        QCOMPARE(names, (std::vector<std::string>{"upload_asset", "view_image", "await_generation", "list_providers", "find_model", "list_models"}));
     }
 
     void refusesWithoutLocalHost() {
@@ -393,6 +397,84 @@ private slots:
         QVERIFY(textOf(timedOut).contains("waited_seconds"));
         QVERIFY(timer.elapsed() >= 900);
         QVERIFY(timer.elapsed() < 10000);
+    }
+
+    // generations.list filters on status, provider, capability and the clip
+    // a generation landed on. `limit` counts matching rows: a status filter
+    // reads older pages until enough rows match.
+    void filtersGenerations() {
+        const std::string failed = newId();
+        QVERIFY(put("prediction", Json{{"id", failed}, {"provider", "kie"}, {"model", "flux-2-pro"}, {"capability", "text_to_image"},
+                                       {"lifecycle_owner", "durable"}, {"status", "failed"}, {"provider_status", "failed"},
+                                       {"created_at", "2026-12-06T09:00:00.000Z"}}));
+        // Newer than every other row: a page of these holds no completed generation.
+        for (int i = 0; i < 120; ++i) {
+            QVERIFY(put("prediction", Json{{"id", newId()}, {"provider", "fal_ai"}, {"model", "fal-ai/video"}, {"capability", "text_to_video"},
+                                           {"lifecycle_owner", "durable"}, {"status", "running"}, {"created_at", "2026-12-06T11:00:00.000Z"}}));
+        }
+        const auto ids = [](const Json& reply) {
+            std::vector<std::string> out;
+            for (const auto& record : reply.value("generations", Json::array())) out.push_back(record.value("generation_id", std::string()));
+            return out;
+        };
+
+        const Json completed = run("generations", "list", Json{{"status", "completed"}, {"limit", 1}});
+        QVERIFY2(errorOf(completed).empty(), completed.dump().c_str());
+        QCOMPARE(completed.value("generations", Json::array()).size(), std::size_t(1));
+        QCOMPARE(completed.at("generations").at(0).value("status", std::string()), std::string("completed"));
+        QCOMPARE(run("generations", "list", Json{{"status", "failed"}}).at("generations").at(0).value("generation_id", std::string()), failed);
+        QCOMPARE(ids(run("generations", "list", Json{{"provider", "kie"}})), std::vector<std::string>{failed});
+        QCOMPARE(ids(run("generations", "list", Json{{"capability", "text_to_image"}})), std::vector<std::string>{failed});
+        QCOMPARE(run("generations", "list", Json{{"capability", "text_to_video"}, {"limit", 500}}).at("generations").size(), std::size_t(120));
+        const Json pending = run("generations", "list", Json{{"status", "pending"}, {"provider", "fal_ai"}, {"limit", 3}});
+        QCOMPARE(pending.at("generations").size(), std::size_t(3));
+        for (const auto& record : pending.at("generations")) QCOMPARE(record.value("status", std::string()), std::string("pending"));
+
+        const Json onClip = run("generations", "list", Json{{"clip_id", "clip-1"}});
+        QVERIFY2(errorOf(onClip).empty(), onClip.dump().c_str());
+        QCOMPARE(onClip.at("generations").size(), std::size_t(1));
+        QCOMPARE(onClip.at("generations").at(0).value("status", std::string()), std::string("completed"));
+        QCOMPARE(onClip.at("generations").at(0).value("clip_id", std::string()), std::string("clip-1"));
+        QCOMPARE(run("generations", "list", Json{{"clip_id", "no-such-clip"}}).at("generations").size(), std::size_t(0));
+        // A generated clip id, by its first 12 characters.
+        const std::string clip = newId();
+        const std::string attempt = newId();
+        const std::string output = newId();
+        QVERIFY(put("generation_attempt", Json{{"id", attempt}, {"generation_id", failed}, {"attempt_number", 1}, {"provider", "kie"},
+                                               {"provider_status", "failed"}, {"created_at", kCreated}, {"updated_at", kCreated}}));
+        QVERIFY(put("generation_output", Json{{"id", output}, {"generation_id", failed}, {"attempt_id", attempt}, {"output_key", "image"},
+                                              {"status", "failed"}, {"created_at", kCreated}, {"updated_at", kCreated}}));
+        QVERIFY(put("generation_attachment", Json{{"id", newId()}, {"generation_id", failed}, {"output_id", output}, {"target_type", "timeline_clip"},
+                                                  {"target_id", clip}, {"status", "attached"}, {"selected", false},
+                                                  {"created_at", kCreated}, {"updated_at", kCreated}}));
+        const Json byPrefix = run("generations", "list", Json{{"clip_id", clip.substr(0, 12)}});
+        QVERIFY2(errorOf(byPrefix).empty(), byPrefix.dump().c_str());
+        QCOMPARE(ids(byPrefix), std::vector<std::string>{failed});
+        QCOMPARE(byPrefix.at("generations").at(0).value("clip_id", std::string()), clip);
+
+        QVERIFY(!errorOf(run("generations", "list", Json{{"status", "done"}})).empty());
+    }
+
+    // The model tools answer through the store from the catalog it is given.
+    void findsModelsThroughTheStore() {
+        auto providers = std::make_shared<nodetool::app::fake::FakeProviders>();
+        providers->setProviders({{"fal_ai", "FAL", "remote_api", {"text_to_image"}}});
+        providers->setProviderCatalog({{"fal_ai", "FAL", true, {"FAL_API_KEY"}}});
+        providers->setModels(nodetool::app::ModelKind::Image, "fal_ai",
+                             {nodetool::app::ModelInfo{"fal-ai/flux/schnell", "fal_ai", "FLUX.1 [schnell]", "image_model", std::nullopt, {}}});
+        nt::mcp::TimelineMcpStore::Services services;
+        services.host = [this] { return m_host; };
+        services.providers = [providers] { return nodetool::app::fake::services(providers); };
+        nt::mcp::TimelineMcpStore store(std::move(services));
+        std::optional<Json> result;
+        store.callDirect("find_model", Json{{"capability", "text_to_image"}}, m_target,
+                         [&result](std::variant<Json, nodetool::mcp::RpcError> reply) {
+                             if (auto* json = std::get_if<Json>(&reply)) result = std::move(*json);
+                         });
+        QVERIFY(waitFor([&result] { return result.has_value(); }));
+        QVERIFY2(!result->value("isError", false), result->dump().c_str());
+        QCOMPARE(textOf(*result).at("ref"),
+                 (Json{{"type", "image_model"}, {"provider", "fal_ai"}, {"id", "fal-ai/flux/schnell"}, {"name", "FLUX.1 [schnell]"}}));
     }
 
     void writesEntitiesAndStoryboards() {

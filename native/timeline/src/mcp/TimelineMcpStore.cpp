@@ -1,6 +1,7 @@
 #include "mcp/TimelineMcpStore.h"
 
 #include "StoryDrafts.h"
+#include "mcp/TimelineMcpModels.h"
 #include "preview/FfmpegSource.h"
 #include "server/TimelineHost.h"
 #include "ui/MediaPreviews.h"
@@ -74,6 +75,10 @@ constexpr int kMaxSaveAttempts = 3;
 // The rows a prefix lookup reads: an asset or entity list of one project.
 constexpr int kScanRows = 10000;
 constexpr int kEntityScan = 1000;
+// The smallest page that generations.list reads while it filters on status.
+constexpr int kStatusPage = 100;
+// The most generations a clip_id filter names: the daemon's limit of an `in` filter.
+constexpr int kMaxClipGenerations = 1000;
 constexpr int kJpegQuality = 85;
 
 // ---- JSON helpers ------------------------------------------------------------
@@ -255,12 +260,17 @@ std::string derivedStatus(const Json& row) {
     return text(row, "cancel_requested_at").empty() ? "pending" : "running";
 }
 
+// The public states of a generation (PUBLIC_STATUSES of the generations capability).
+constexpr std::array<std::string_view, 8> kPublicStatuses{"pending", "running", "recovering", "completed",
+                                                          "failed", "cancelled", "needs_attention", "interrupted"};
+
+bool isPublicStatus(std::string_view status) { return std::find(kPublicStatuses.begin(), kPublicStatuses.end(), status) != kPublicStatuses.end(); }
+
 // publicGenerationStatus of the generations capability.
 std::string generationStatus(const Json& row) {
-    static const std::set<std::string> kPublic{"pending", "running", "recovering", "completed", "failed", "cancelled", "needs_attention", "interrupted"};
     const auto status = text(row, "status");
     if (status == "interrupted") return "interrupted";
-    if (text(row, "lifecycle_owner") != "durable") return kPublic.contains(status) ? status : "pending";
+    if (text(row, "lifecycle_owner") != "durable") return isPublicStatus(status) ? status : "pending";
     return derivedStatus(row);
 }
 
@@ -724,8 +734,14 @@ std::vector<Spec> specs() {
          schema({{"asset_id", prop("string", "The asset id.")}}, {"asset_id"}), kRead, "asset_id"},
         {"generations", "list",
          "List this account's media generations, newest first, with status, provider, model, cost and the assets each produced. "
-         "Completed means the output is saved.",
-         schema({{"limit", Json{{"type", "number"}, {"description", "How many to return (1-500)."}, {"default", 50}}}}), kRead, {}},
+         "Completed means the output is saved. Filter by status, provider, capability or the clip a generation landed on.",
+         schema({{"status", Json{{"type", "string"}, {"enum", Json(std::vector<std::string>(kPublicStatuses.begin(), kPublicStatuses.end()))},
+                             {"description", "Only generations in this state."}}},
+                 {"provider", prop("string", "Only this provider, such as fal_ai.")},
+                 {"capability", prop("string", "Only this capability, such as text_to_image, image_to_video or text_to_speech.")},
+                 {"clip_id", prop("string", "Only generations whose output landed on this timeline clip: its id or first 12 characters.")},
+                 {"limit", Json{{"type", "number"}, {"description", "How many matching generations to return (1-500)."}, {"default", 50}}}}),
+         kRead, {}},
         {"generations", "get",
          "Read one generation: status, provider and model, cost, the assets it produced and the clip or take it landed on.",
          schema({{"generation_id", prop("string", "The generation id.")}}, {"generation_id"}), kRead, "generation_id"},
@@ -1203,23 +1219,126 @@ struct TimelineMcpStore::State {
 
     // ---- generations -------------------------------------------------------
 
+    // The filters of one generations.list call (LIST_GENERATIONS_SCHEMA of generations.specs.ts). Value.
+    struct GenerationQuery {
+        Json where = Json::array();  // the daemon's filters on provider, capability and id
+        std::string status;          // the public state; empty: every state
+        int limit = 50;
+        std::string clipId;          // the clip the generations landed on; empty: no clip filter
+    };
+
     void generationsList(const Json& args, const Reply& reply) {
         std::string error;
         const auto host = daemonHost(error);
         if (!host) return reply(refusal(error));
-        const Json params{{"kind", "prediction"},
-                          {"order", Json::array({Json{{"column", "created_at"}, {"direction", "desc"}}})},
-                          {"limit", intArg(args, "limit", 50, 1, 500)},
-                          {"columns", predictionColumns()}};
-        genericRows(host, params, reply, [reply](State&, const Json& rows) {
-            Json list = Json::array();
-            for (const auto& row : rows) {
-                Json record = generationRecord(row);
-                setAssetUris(record);
-                list.push_back(std::move(record));
-            }
-            reply(Json{{"generations", std::move(list)}});
+        GenerationQuery query;
+        query.status = text(args, "status");
+        if (!query.status.empty() && !isPublicStatus(query.status)) {
+            std::string names;
+            for (const auto status : kPublicStatuses) names += (names.empty() ? "" : ", ") + std::string(status);
+            return reply(refusal("status must be one of: " + names + "."));
+        }
+        query.limit = intArg(args, "limit", 50, 1, 500);
+        for (const char* key : {"provider", "capability"}) {
+            if (const auto value = text(args, key); !value.empty()) query.where.push_back(Json{{"column", key}, {"op", "="}, {"value", value}});
+        }
+        const std::string clip = text(args, "clip_id");
+        if (clip.empty()) return listGenerations(host, std::move(query), Json::array(), nullptr, 0, reply);
+        const WeakHost weak = host;
+        withClipGenerations(host, clip, reply, [weak, query = std::move(query), reply](State& state, const std::string& clipId, Json ids) mutable {
+            if (ids.empty()) return reply(Json{{"generations", Json::array()}});
+            const auto host = weak.lock();
+            if (!host) return reply(refusal(kHostClosed));
+            query.clipId = clipId;
+            query.where.push_back(Json{{"column", "id"}, {"op", "in"}, {"value", std::move(ids)}});
+            state.listGenerations(host, std::move(query), Json::array(), nullptr, 0, reply);
         });
+    }
+
+    // fn(state, clip id, the ids of the generations attached to it). `input`
+    // is a clip id or its first 12 characters (Resource ID Principles): a
+    // prefix that starts more than one attached clip's id is refused.
+    template<class F> void withClipGenerations(const HostPtr& host, const std::string& input, const Reply& reply, F fn) {
+        const Json clips = Json{{"column", "target_type"}, {"op", "="}, {"value", "timeline_clip"}};
+        const Json columns = Json::array({"generation_id", "target_id"});
+        const WeakHost weak = host;
+        const auto exact = Json::array({clips, Json{{"column", "target_id"}, {"op", "="}, {"value", input}}});
+        genericRows(host, Json{{"kind", "generation_attachment"}, {"where", exact}, {"limit", kMaxClipGenerations}, {"columns", columns}}, reply,
+                    [weak, clips, columns, input, reply, fn = std::move(fn)](State& state, const Json& rows) mutable {
+                        if (!rows.empty() || !isHex(input, 12)) return fn(state, input, idsOf(rows));
+                        const auto host = weak.lock();
+                        if (!host) return reply(refusal(kHostClosed));
+                        // Every id that starts with the prefix sorts between the prefix and the prefix followed by "g".
+                        const auto range = Json::array({clips, Json{{"column", "target_id"}, {"op", ">"}, {"value", input}},
+                                                        Json{{"column", "target_id"}, {"op", "<"}, {"value", input + "g"}}});
+                        state.genericRows(host, Json{{"kind", "generation_attachment"}, {"where", range}, {"limit", kMaxClipGenerations}, {"columns", columns}},
+                                          reply, [input, reply, fn = std::move(fn)](State& state, const Json& matches) mutable {
+                                              std::vector<std::string> clipIds;
+                                              for (const auto& row : matches) {
+                                                  const auto id = text(row, "target_id");
+                                                  if (id.starts_with(input) && std::find(clipIds.begin(), clipIds.end(), id) == clipIds.end()) clipIds.push_back(id);
+                                              }
+                                              if (clipIds.empty()) return fn(state, input, Json::array());
+                                              const auto resolved = resolvePrefix(input, clipIds, "clip", "clips", "with a generation");
+                                              if (!resolved.error.empty()) return reply(refusal(resolved.error));
+                                              Json rows = Json::array();
+                                              for (const auto& row : matches) {
+                                                  if (text(row, "target_id") == resolved.id) rows.push_back(row);
+                                              }
+                                              fn(state, resolved.id, idsOf(rows));
+                                          });
+                    });
+    }
+
+    // The distinct generation ids of attachment rows.
+    static Json idsOf(const Json& rows) {
+        Json ids = Json::array();
+        std::set<std::string> seen;
+        for (const auto& row : rows) {
+            if (const auto id = text(row, "generation_id"); !id.empty() && seen.insert(id).second) ids.push_back(id);
+        }
+        return ids;
+    }
+
+    // One page of generations.list, newest first. Without a status filter the
+    // first page answers. With one, the state is derived from each row, so
+    // older pages are read until `limit` rows match or kScanRows rows were read.
+    void listGenerations(const HostPtr& host, GenerationQuery query, Json list, Json cursor, int scanned, const Reply& reply) {
+        const int page = query.status.empty() ? query.limit : std::max(query.limit, kStatusPage);
+        Json params{{"kind", "prediction"},
+                    {"where", query.where},
+                    {"order", Json::array({Json{{"column", "created_at"}, {"direction", "desc"}}})},
+                    {"limit", page},
+                    {"columns", predictionColumns()}};
+        if (cursor.is_string()) params["cursor"] = std::move(cursor);
+        const WeakHost weak = host;
+        daemon(host, "rows.list", std::move(params),
+               [weak, query = std::move(query), list = std::move(list), scanned, reply](State& state, nodetool::Result<DaemonAnswer> answer) mutable {
+                   if (!answer) return reply(refusal(errorText(answer.error())));
+                   const Json& payload = answer.value().payload;
+                   const Json& rows = arrayOf(payload, "rows");
+                   for (const auto& row : rows) {
+                       if (list.size() >= static_cast<std::size_t>(query.limit)) break;
+                       Json record = generationRecord(row);
+                       if (!query.status.empty() && text(record, "status") != query.status) continue;
+                       setAssetUris(record);
+                       if (!query.clipId.empty()) record["clip_id"] = query.clipId;
+                       list.push_back(std::move(record));
+                   }
+                   scanned += static_cast<int>(rows.size());
+                   Json next = field(payload, "next");
+                   if (list.size() >= static_cast<std::size_t>(query.limit) || query.status.empty() || !next.is_string()) {
+                       return reply(Json{{"generations", std::move(list)}});
+                   }
+                   if (scanned >= kScanRows) {
+                       return reply(Json{{"generations", std::move(list)},
+                                         {"note", "Read the newest " + std::to_string(scanned) +
+                                                      " generations; older ones were not searched. Narrow the list with provider or capability."}});
+                   }
+                   const auto host = weak.lock();
+                   if (!host) return reply(refusal(kHostClosed));
+                   state.listGenerations(host, std::move(query), std::move(list), std::move(next), scanned, reply);
+               });
     }
 
     void generationsGet(const Json& args, const Reply& reply) {
@@ -1843,7 +1962,15 @@ struct TimelineMcpStore::State {
 // ---- TimelineMcpStore -------------------------------------------------------------
 
 TimelineMcpStore::TimelineMcpStore(Services services, QObject* parent)
-    : QObject(parent), m_services(std::move(services)), m_state(std::make_unique<State>(*this)) {}
+    : QObject(parent),
+      m_services(std::move(services)),
+      m_state(std::make_unique<State>(*this)),
+      m_models(std::make_unique<TimelineMcpModels>(
+          [host = m_services.host, providers = m_services.providers]() -> std::shared_ptr<const nodetool::app::Services> {
+              if (providers) return providers();
+              const auto open = host ? host() : nullptr;
+              return open ? open->appHost()->services() : nullptr;
+          })) {}
 
 TimelineMcpStore::~TimelineMcpStore() = default;
 
@@ -1878,7 +2005,7 @@ nodetool::mcp::Json TimelineMcpStore::directTools() {
     const auto annotations = [](bool readOnly) {
         return Json{{"readOnlyHint", readOnly}, {"destructiveHint", false}, {"openWorldHint", false}};
     };
-    return Json::array({
+    Json tools = Json::array({
         Json{{"name", "upload_asset"},
              {"description",
               "Add a file to the open project's asset library, into its Imported folder, as an import in the app does. Pass an absolute "
@@ -1909,6 +2036,8 @@ nodetool::mcp::Json TimelineMcpStore::directTools() {
                      {"generation_id"})},
              {"annotations", annotations(true)}},
     });
+    for (const auto& tool : TimelineMcpModels::directTools()) tools.push_back(tool);
+    return tools;
 }
 
 bool TimelineMcpStore::dispatch(const nodetool::mcp::Command& command, nodetool::mcp::Json arguments, const nodetool::mcp::Json& target,
@@ -1956,6 +2085,7 @@ void TimelineMcpStore::callDirect(const std::string& name, nodetool::mcp::Json a
     if (name == "upload_asset") m_state->uploadAsset(args, target, done);
     else if (name == "view_image") m_state->viewImage(args, target, done);
     else if (name == "await_generation") m_state->awaitGeneration(args, done);
+    else if (TimelineMcpModels::handles(name)) m_models->callDirect(name, args, done);
     else done(nodetool::mcp::errorResult("Unknown tool: " + name + "."));
 }
 

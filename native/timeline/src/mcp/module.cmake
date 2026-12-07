@@ -1,11 +1,12 @@
 # The app's MCP server: execute_code over the editor's commands, the store
-# namespaces, the paid generation tools and the local endpoint that
-# nodetool-mcp-relay reaches. Only nodetool-timeline compiles these sources
+# namespaces, the model discovery tools, the paid generation tools and the
+# local endpoint that nodetool-mcp-relay reaches. Only nodetool-timeline compiles these sources
 # (CMakeLists.txt adds the `mcp` group and the MCP libraries), so the tests
 # that compile ${NT_app} need no MCP library.
 nt_sources(mcp src/mcp/TimelineMcpHost.h src/mcp/TimelineMcpHost.cpp
     src/mcp/TimelineMcpRoutes.h src/mcp/TimelineMcpRoutes.cpp src/mcp/TimelineMcpJson.h
     src/mcp/TimelineMcpStore.h src/mcp/TimelineMcpStore.cpp
+    src/mcp/TimelineMcpModels.h src/mcp/TimelineMcpModels.cpp
     src/mcp/TimelineMcpGenerate.h src/mcp/TimelineMcpGenerate.cpp
     src/mcp/TimelineMcpUi.h src/mcp/TimelineMcpUi.cpp)
 function(nt_timeline_mcp_tests)
@@ -24,7 +25,8 @@ function(nt_timeline_mcp_tests)
     set_tests_properties(tst_timeline_mcp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 120)
 endfunction()
 nt_tests(nt_timeline_mcp_tests)
-# The store namespaces and the generation tools keep their tests in files of their own.
+# The store namespaces, the model tools and the generation tools keep their tests in files of their own.
 include(${CMAKE_CURRENT_LIST_DIR}/store_tests.cmake OPTIONAL)
+include(${CMAKE_CURRENT_LIST_DIR}/models_tests.cmake OPTIONAL)
 include(${CMAKE_CURRENT_LIST_DIR}/generate_tests.cmake OPTIONAL)
 include(${CMAKE_CURRENT_LIST_DIR}/ui_tests.cmake OPTIONAL)
