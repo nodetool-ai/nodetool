@@ -170,6 +170,12 @@
       "import": "./dist/tools/base-tool.js",
       "default": "./dist/tools/base-tool.js"
     },
+    "./provider-tools": {
+      "nodetool-dev": "./src/capabilities/provider-tools.ts",
+      "types": "./dist/capabilities/provider-tools.d.ts",
+      "import": "./dist/capabilities/provider-tools.js",
+      "default": "./dist/capabilities/provider-tools.js"
+    },
     "./host-modules/mammoth": {
       "nodetool-dev": "./src/host-modules/mammoth.ts",
       "types": "./dist/host-modules/mammoth.d.ts",

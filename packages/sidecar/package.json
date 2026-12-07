@@ -29,6 +29,7 @@
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
     "@nodetool-ai/config": "*",
     "@nodetool-ai/daemon-client": "*",
     "@nodetool-ai/daemon-store": "*",
@@ -40,6 +41,7 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@nodetool-ai/agents": "*",
     "@types/node": "^22.0.0",
     "@types/ws": "^8.18.1",
     "esbuild": "^0.28.1",

@@ -1,7 +1,8 @@
 /**
  * The composition of the sidecar (sidecar.md section 4.1): the loopback host,
  * the daemon link, the daemon store, the tier 1 handlers on that store, the
- * feature routes of routes/, and the polling pass of the recovery worker. The handlers and the worker are
+ * feature routes of routes/, the provider tools of the MCP endpoint (mcp.ts),
+ * and the polling pass of the recovery worker. The handlers and the worker are
  * the files the full server runs. The sidecar passes no webhook inbox, no
  * public URL and no callback token encryption, so recovery uses the lease
  * and the poll (section 4.4).
@@ -27,6 +28,7 @@ import { Tier1Commands } from "./commands.js";
 import type { SidecarConfig } from "./config.js";
 import { DaemonLink, type DaemonLinkClient, type DaemonLinkOptions } from "./daemon-link.js";
 import { startHost, type SidecarHost } from "./host.js";
+import { isMcpPath, serveMcp, type McpContext } from "./mcp.js";
 import type { Redactor } from "./redact.js";
 import { isTrpcPath, routeTable, serveTrpc, type RouteContext } from "./routes/index.js";
 import { SidecarSession } from "./session.js";
@@ -149,6 +151,7 @@ interface Connected {
   store: ProcessingContextModelInterfaces;
   resolveProvider: (providerId: string, userId: string) => Promise<BaseProvider>;
   routes: RouteContext;
+  mcp: McpContext;
 }
 
 /**
@@ -216,10 +219,13 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
   const onConnected = (client: DaemonLinkClient): void => {
     const store = storeOf(client, ownerId);
     const falOrigin = options.config.falOrigin;
+    const resolveProvider = providerResolver(store, options.redactor, falOrigin);
+    const secret = storeSecret(store, ownerId, options.redactor);
     connected = {
       store,
-      resolveProvider: providerResolver(store, options.redactor, falOrigin),
-      routes: { store, userId: ownerId, secret: storeSecret(store, ownerId, options.redactor) }
+      resolveProvider,
+      routes: { store, userId: ownerId, secret },
+      mcp: { store, userId: ownerId, secret, resolveProvider }
     };
     const worker = createGenerationRecoveryWorker(store, {
       userId: ownerId,
@@ -249,6 +255,10 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
     healthy: () => link.healthy,
     onConnection,
     serveHttp: (request, response, url) => {
+      if (isMcpPath(url)) {
+        void serveMcp(request, response, connected?.mcp ?? null, logError);
+        return true;
+      }
       if (!isTrpcPath(url)) return false;
       void serveTrpc(request, response, url, routes, connected?.routes ?? null, logError);
       return true;

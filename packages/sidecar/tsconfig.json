@@ -11,6 +11,7 @@
     "dist"
   ],
   "references": [
+    { "path": "../agents" },
     { "path": "../config" },
     { "path": "../daemon-client" },
     { "path": "../daemon-store" },

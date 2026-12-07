@@ -23,6 +23,12 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { registerPackMcpTools } from "./mcp-pack-tools.js";
+import {
+  isErrorResult,
+  jsonSchemaToZodShape,
+  toToolErrorResponse as errorResponse,
+  toToolResponse
+} from "@nodetool-ai/agents/provider-tools";
 import type { JsonSchema, ProcessingContext } from "@nodetool-ai/runtime";
 import {
   DIRECT_TOOL_NAMES,
@@ -69,7 +75,6 @@ import {
 } from "@nodetool-ai/execution";
 import type { BaseProvider } from "@nodetool-ai/runtime";
 import { uiToolSchemas } from "@nodetool-ai/protocol";
-import { missingPackDetailsOf } from "@nodetool-ai/protocol";
 import { loadConfiguredProviders } from "./configured-providers.js";
 import { mcpToolHostDeps } from "./mcp-tool-deps.js";
 import { RunNodeTool } from "./agent/run-node-tool.js";
@@ -275,92 +280,9 @@ export const __buildAgentToolContextForTests = (
   userId: string
 ): ProcessingContext => buildAgentToolContext(userId);
 
-// ── JSON Schema → Zod shape ─────────────────────────────────────────
-//
-// The agent tools declare plain JSON-Schema; the MCP SDK's `server.tool`
-// wants a Zod raw shape. These converters cover the property kinds the tools
-// actually use (string/number/boolean/array/object, enums, defaults).
-
-function jsonSchemaPropToZod(prop: Record<string, unknown>): z.ZodTypeAny {
-  const type = prop["type"];
-  switch (type) {
-    case "string": {
-      const values = prop["enum"];
-      if (
-        Array.isArray(values) &&
-        values.every((v) => isString(v)) &&
-        values.length > 0
-      ) {
-        return z.enum(values as [string, ...string[]]);
-      }
-      return z.string();
-    }
-    case "number":
-    case "integer":
-      return z.number();
-    case "boolean":
-      return z.boolean();
-    case "array": {
-      const items = prop["items"] as Record<string, unknown> | undefined;
-      return z.array(items ? jsonSchemaPropToZod(items) : z.unknown());
-    }
-    case "object":
-      return z.record(z.string(), z.unknown());
-    default:
-      return z.unknown();
-  }
-}
-
-function jsonSchemaToZodShape(schema: JsonSchema | undefined): z.ZodRawShape {
-  const shape: Record<string, z.ZodTypeAny> = {};
-  const s = schema;
-  if (!s || s["type"] !== "object") return shape;
-  const properties = s["properties"] as
-    | Record<string, Record<string, unknown>>
-    | undefined;
-  if (!properties) return shape;
-  const required = new Set(
-    Array.isArray(s["required"]) ? (s["required"] as string[]) : []
-  );
-  for (const [key, prop] of Object.entries(properties)) {
-    let zt = jsonSchemaPropToZod(prop);
-    if (isString(prop["description"])) {
-      zt = zt.describe(prop["description"]);
-    }
-    if ("default" in prop) {
-      zt = zt.default(prop["default"]);
-    } else if (!required.has(key)) {
-      zt = zt.optional();
-    }
-    shape[key] = zt;
-  }
-  return shape;
-}
-
-// ── MCP response helpers ────────────────────────────────────────────
-
-function isErrorResult(result: unknown): boolean {
-  if (!isRecord(result)) return false;
-  const r = result as Record<string, unknown>;
-  return Boolean(r["error"]) || r["success"] === false;
-}
-
-export function toToolResponse(result: unknown) {
-  const missing = missingPackDetailsOf(result) ?? (isRecord(result) ? missingPackDetailsOf(result["result"]) : null);
-  if (missing) {
-    const payload = { ...missing, restartRequired: true };
-    return { content: [{ type: "text" as const, text: JSON.stringify(payload) }], isError: true as const, structuredContent: payload };
-  }
-  const isObject = isRecord(result);
-  const isError = isErrorResult(result);
-  const base = {
-    content: [{ type: "text" as const, text: JSON.stringify(result ?? null) }]
-  };
-  const withError = isError ? { ...base, isError: true as const } : base;
-  return isObject && !isError
-    ? { ...withError, structuredContent: result as Record<string, unknown> }
-    : withError;
-}
+// `jsonSchemaToZodShape` and `toToolResponse` are shared with the provider
+// sidecar's MCP mount, so a tool lists and answers the same on either.
+export { toToolResponse };
 
 const MCP_VIEW_IMAGE_DESCRIPTION =
   "Load the pixels of an image so you can inspect it. Returns MCP image " +
@@ -503,21 +425,6 @@ async function toImageToolResponse(
   return { ...response, content: [...response.content, ...images] };
 }
 
-function errorResponse(err: unknown) {
-  const missing = missingPackDetailsOf(err);
-  if (missing) { return toToolResponse(missing); }
-  return {
-    content: [
-      {
-        type: "text" as const,
-        text: JSON.stringify({
-          error: err instanceof Error ? err.message : String(err)
-        })
-      }
-    ],
-    isError: true as const
-  };
-}
 
 /**
  * Every agent tool the bridge offers, in registration order. Derived from the

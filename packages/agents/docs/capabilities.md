@@ -72,9 +72,22 @@ requires everything `getBuiltinTools()` and `getAllMcpTools({})` assemble
 to resolve through `findCapability`, or appear in its exception list with a
 reason.
 
-[`invoke.ts`](../src/capabilities/invoke.ts) holds the permission and validation
-sequence. Chat, MCP, sandbox imports, and headless evals invoke their owned
-`CapabilityRun` directly. A child context needs its own run because its memory,
+[`invoke-gate.ts`](../src/capabilities/invoke-gate.ts) holds the permission and
+validation sequence, and [`invoke.ts`](../src/capabilities/invoke.ts) wraps it in
+the `capability.call` span. Chat, MCP, sandbox imports, and headless evals invoke
+their owned `CapabilityRun` directly.
+
+[`provider-tools.ts`](../src/capabilities/provider-tools.ts), exported as
+`@nodetool-ai/agents/provider-tools`, is the provider surface of a mount with no
+database: `find_model`, `list_providers`, `list_models`, `generate_text` and
+`transcribe_audio`, the MCP shape helpers of
+[`mcp-shape.ts`](../src/capabilities/mcp-shape.ts), and a run whose `invoke`
+reaches only those five through the same gate. The provider sidecar
+(`packages/sidecar/src/mcp.ts`) serves them on its loopback `/mcp`. It imports
+the capability files, never the registry, because its bundle guard refuses a
+database or native addon. `generate_text` and `transcribe_audio` live in
+[`media-text.ts`](../src/capabilities/media-text.ts) for that reason, and
+`media.ts` lists them in its module. A child context needs its own run because its memory,
 workspace, and delegation depth can differ, while sharing the host's gate.
 
 `capabilityRunForTools` ([`legacy-tools.ts`](../src/capabilities/legacy-tools.ts))
