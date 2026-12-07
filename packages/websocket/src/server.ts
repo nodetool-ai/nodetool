@@ -2583,7 +2583,7 @@ app.addHook("onRequest", async (req, reply) => {
   // (`oauth/bearer.ts`). MCP access tokens (`nta_`) authorize `/mcp` ONLY —
   // the audience binding is structural, not claim-parsing
   // (docs/mcp-oauth-design.md § "Token model and storage"). Native device
-  // session tokens (`ntd_`) authorize every route except `/mcp`, and mark the
+  // session tokens (`ntd_`) authorize every route (including `/mcp`), and mark the
   // request with `nativeSessionId` so procedures that create credentials can
   // refuse it. Refresh tokens and revocation handles are never bearer
   // credentials. A denied one is never passed to the checks below: that
