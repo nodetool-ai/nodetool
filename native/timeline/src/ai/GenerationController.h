@@ -111,10 +111,13 @@ private:
     void startWorkflowCost();
     void setError(const QString& error);
     void resolve(const QString& clipId, const QString& takeId, bool apply, const QString& timing = {});
-    // Tell the store which take the clip now plays (attach_generation): the
-    // take's generation becomes attached and selected, every other take of
-    // the clip loses the selection. Queued until the transport is ready.
-    void recordAppliedTake(const QString& clipId, const QJsonObject& take);
+    // The one sender of attach_generation. Each edit, undo or redo that changes
+    // the take a clip plays tells the store: the take's generation becomes
+    // attached and selected, and every other take of the clip loses the
+    // selection. A take no generation made only clears the selection. A
+    // document load records nothing. Queued until the transport is ready.
+    void observeCurrentTakes(const ChangeSet& changes);
+    void snapshotCurrentTakes();
     void flushAppliedTakes();
     QJsonObject candidate(const QString& clipId, const QString& takeId) const;
     QPointer<TimelineModel> m_timeline;
@@ -142,6 +145,14 @@ private:
     // attach_generation payloads not sent yet: the transport was not ready.
     // Dropped when the timeline or its target changes.
     QList<QJsonObject> m_appliedTakes;
+    // The take each clip of m_timeline plays: its activeTakeId and currentAssetId.
+    struct CurrentTake {
+        QString takeId;
+        QString assetId;
+        bool operator==(const CurrentTake&) const = default;
+    };
+    // Read from the document on load, then kept by observeCurrentTakes.
+    QHash<QString, CurrentTake> m_currentTakes;
     quint64 m_lastTakesRevision = 0;
     struct CandidatesCache {
         QJsonArray candidates;

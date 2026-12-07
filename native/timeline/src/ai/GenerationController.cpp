@@ -158,6 +158,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
     m_appliedTakes.clear();
     m_timeline = timeline;
+    snapshotCurrentTakes();
     ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
     ++m_workflowInputsRevision; m_workflowInputClipId.clear(); m_workflowInputWorkflowId.clear();
     m_workflowInputDocument = {}; m_workflowInputsError.clear(); m_workflowCostLabel.clear(); m_workflowCostDetail.clear(); m_workflowInputsLoading = false;
@@ -169,6 +170,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     if (m_timeline) {
         m_generation = m_timeline->documentGeneration();
         connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            observeCurrentTakes(changes);
             if (!(changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty())) { return; }
             const quint64 takesRev = m_timeline->takesRevision();
             bool takesMightChange = changes.fullReplacement || takesRev != m_lastTakesRevision;
@@ -994,22 +996,70 @@ QString takeRequestId(const QJsonObject& take) {
     }
     return {};
 }
-}  // namespace
-void GenerationController::recordAppliedTake(const QString& clipId, const QJsonObject& take) {
-    QJsonObject data{{"target_type", "timeline_clip"}, {"target_id", clipId}, {"selected", true}};
-    // A workflow run is no generate_media call: its take names no generation,
-    // so the store only clears the selection of the clip.
-    if (take.value("operation") != "workflow") {
-        const auto generationId = take.value("generationId").toString();
-        const auto requestId = takeRequestId(take);
-        if (!generationId.isEmpty()) data.insert("generation_id", generationId);
-        else if (!requestId.isEmpty()) data.insert("request_id", requestId);
+// The take a clip plays: the take with its id and its asset, else the take
+// with its asset, else, when the clip names no asset, the take with its id.
+// TakeSwitch's badge picks the take the same way.
+QJsonObject playingTake(const QJsonObject& clip, const QString& takeId, const QString& assetId) {
+    QJsonObject sameAsset;
+    QJsonObject sameId;
+    for (const auto& value : clip.value("versions").toArray()) {
+        const auto take = value.toObject();
+        const bool assetMatches = !assetId.isEmpty() && take.value("assetId").toString() == assetId;
+        const bool idMatches = !takeId.isEmpty() && take.value("id").toString() == takeId;
+        if (assetMatches && idMatches) return take;
+        if (assetMatches && sameAsset.isEmpty()) sameAsset = take;
+        if (idMatches && sameId.isEmpty()) sameId = take;
     }
-    m_appliedTakes.append(data);
+    return !sameAsset.isEmpty() ? sameAsset : assetId.isEmpty() ? sameId : QJsonObject{};
+}
+}  // namespace
+void GenerationController::snapshotCurrentTakes() {
+    m_currentTakes.clear();
+    if (!m_timeline) return;
+    for (const auto& row : m_timeline->timeline().document().clips) {
+        const auto& clip = row.get();
+        m_currentTakes.insert(clip.idOr(), {clip.activeTakeId().value_or(QString()), clip.currentAssetId().value_or(QString())});
+    }
+}
+void GenerationController::observeCurrentTakes(const ChangeSet& changes) {
+    if (!m_timeline) return;
+    if (changes.fullReplacement) { snapshotCurrentTakes(); return; }
+    for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+        if (!it.value().contains(QStringLiteral("currentAssetId")) && !it.value().contains(QStringLiteral("activeTakeId"))) continue;
+        const auto& clipId = it.key();
+        const auto* typed = m_timeline->findSchemaClip(clipId);
+        if (!typed) { m_currentTakes.remove(clipId); continue; }
+        const CurrentTake now{typed->activeTakeId().value_or(QString()), typed->currentAssetId().value_or(QString())};
+        const auto before = m_currentTakes.constFind(clipId);
+        if (before != m_currentTakes.cend() && *before == now) continue;
+        const auto clip = clipJson(*m_timeline, clipId);
+        const auto requestId = takeRequestId(playingTake(clip, now.takeId, now.assetId));
+        // Only a clip that played a generated take can have a selection to clear.
+        // A take that left the clip counts as generated.
+        bool playedGenerated = false;
+        if (before != m_currentTakes.cend()) {
+            const auto previous = playingTake(clip, before->takeId, before->assetId);
+            playedGenerated = previous.isEmpty() ? !before->assetId.isEmpty() : !takeRequestId(previous).isEmpty();
+        }
+        m_currentTakes.insert(clipId, now);
+        if (requestId.isEmpty() && !playedGenerated) continue;
+        QJsonObject data{{"target_type", "timeline_clip"}, {"target_id", clipId}, {"selected", true}};
+        if (!requestId.isEmpty()) {
+            // A candidate knows its generation; a take recorded earlier names its request.
+            QString generationId;
+            for (const auto& value : m_candidates) {
+                const auto candidate = value.toObject();
+                if (candidate.value("id").toString() == requestId) { generationId = candidate.value("generationId").toString(); break; }
+            }
+            if (!generationId.isEmpty()) data.insert("generation_id", generationId);
+            else data.insert("request_id", requestId);
+        }
+        m_appliedTakes.append(data);
+    }
     flushAppliedTakes();
 }
 void GenerationController::flushAppliedTakes() {
-    if (!m_transport.ready()) return;
+    if (!m_transport.ready() || m_appliedTakes.isEmpty()) return;
     // The reply is not read: a take the store does not know changes nothing.
     for (const auto& data : std::exchange(m_appliedTakes, {})) m_transport.send("attach_generation", data, id());
 }
@@ -1412,7 +1462,6 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                             extensionSnapshot.value("direction").toString(), extensionSnapshot.value("addedSourceDurationMs").toDouble(), timing, lockedTracks);
                         if (!extended.ok()) { controller->setError(extended.error); return; }
                         model->registerMedia(media); model->commitEdit("Apply extension", model->clipsJson() /* json-boundary: commitEdit */, extended.clips);
-                        controller->recordAppliedTake(clipId, take);
                         emit controller->changed(); return;
                     }
                     const auto applied = nt::ai::applyTake(clip, version.value("id").toString());
@@ -1440,7 +1489,6 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     clips.replace(i, appliedClip);
                     model->registerMedia(media);
                     model->commitEdit("Apply generated take", model->clipsJson() /* json-boundary: commitEdit */, clips);
-                    controller->recordAppliedTake(clipId, take);
                 }
                 emit controller->changed(); return;
             }
