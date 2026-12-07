@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/generation-services",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Media generation on the store port: the generation commands, the durable lifecycle, its recovery worker and the output and attachment adapters",
   "type": "module",
   "engines": {

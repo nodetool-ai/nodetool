@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/sidecar",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "The provider sidecar of the native apps: the tier 1 generation commands on the daemon store, served on loopback",
   "type": "module",
   "private": true,

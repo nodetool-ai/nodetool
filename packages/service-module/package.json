@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/service-module",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Typed service modules that run in Node and in the native Host",
   "type": "module",
   "sideEffects": false,
