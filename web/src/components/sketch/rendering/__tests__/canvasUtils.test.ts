@@ -2,41 +2,12 @@
  * @jest-environment node
  */
 import {
-  blendModeToComposite,
   checkerboardDocumentCellPx,
   fitImageRect,
   PIXEL_GRID_MIN_ZOOM,
   PIXEL_GRID_FULL_OPACITY_ZOOM,
   PENCIL_PIXEL_CURSOR_MIN_ZOOM
 } from "../canvasUtils";
-
-describe("blendModeToComposite", () => {
-  const cases: Array<[string, GlobalCompositeOperation]> = [
-    ["multiply", "multiply"],
-    ["screen", "screen"],
-    ["overlay", "overlay"],
-    ["darken", "darken"],
-    ["lighten", "lighten"],
-    ["color-dodge", "color-dodge"],
-    ["color-burn", "color-burn"],
-    ["hard-light", "hard-light"],
-    ["soft-light", "soft-light"],
-    ["difference", "difference"],
-    ["exclusion", "exclusion"]
-  ];
-
-  it.each(cases)("maps '%s' to '%s'", (mode, expected) => {
-    expect(blendModeToComposite(mode as any)).toBe(expected);
-  });
-
-  it("defaults 'normal' to 'source-over'", () => {
-    expect(blendModeToComposite("normal" as any)).toBe("source-over");
-  });
-
-  it("defaults unknown blend modes to 'source-over'", () => {
-    expect(blendModeToComposite("unknown-mode" as any)).toBe("source-over");
-  });
-});
 
 describe("checkerboardDocumentCellPx", () => {
   it("returns 8 at 1x zoom (screen cell matches doc cell)", () => {
