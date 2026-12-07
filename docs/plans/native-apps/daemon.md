@@ -404,6 +404,7 @@ when every method in it has a backend.
 | `documents.versions.v1` | `documents.versions` | S1, when the read module has `versions.list` |
 | `documents.versions.v2` | `documents.version`, `documents.createVersion`, `documents.renameVersion`, `documents.deleteVersion`, `documents.restoreVersion` | Q25, gap C4 |
 | `rows.read.v1` | `rows.get`, `rows.getMany`, `rows.list`, `rows.loadDocument` | S1 |
+| `rows.generic.v1` | `rows.put`, `rows.patch`, filtered and ordered `rows.list`, and transactional `rows.batch` for descriptor-backed kinds | Planned at [sidecar T2](sidecar.md#42-generic-row-operations-in-the-daemon-gap-c14) |
 | `settings.v1` | `settings.*` | S1 |
 | `changes.v1` | `changes.subscribe`, `changes.unsubscribe`, events | S1 |
 | `secrets.v1` | `secrets.*` | S3 |
@@ -1171,6 +1172,58 @@ that line. A watcher that already holds the revision ignores the repeat.
 | `rows.getMany` | `{kind, ids}` | Response: JSON array | `{}` | | `rows.read` | C++: `ReadStore`, `<prefix>.getMany` (Q25) | Parallel `<router>.get` (`server.cpp:390`) |
 | `rows.list` | `{kind, projectId?, cursor?, limit?, query?}` | Response: page JSON | `{nextCursor, hasMore}` | | `rows.read` | C++: `ReadStore`, `<prefix>.list` (Q25) | `<router>.list` (`server.cpp:442`, `:466`) |
 | `rows.loadDocument` | `{kind, id}` | Response: document JSON | `{}` | `not_found` | `documents.read` | C++: `ReadStore`, `documents.load` (Q25) | `<docRouter>.get` (`server.cpp:494-495`) |
+| `rows.put` | `{kind, row}` | Request: the params as JSON, optional. Response: the stored row JSON | `{}` | `validation`, `conflict`, `not_found`, `grant_denied` | trusted only | C++: `RowWriteStore`, `row_generic.cpp` (C14) | none: the models write these tables |
+| `rows.patch` | `{kind, id, expect?, set}` | Request: the params as JSON, optional. Response: the changed row JSON | `{}` | `validation`, `conflict`, `not_found`, `grant_denied` | trusted only | C++: `RowWriteStore`, `row_generic.cpp` (C14) | none |
+| `rows.batch` | `{ops}` | Request: the params as JSON, optional. Response: `{rows}`, one row for each operation | `{}` | `validation`, `conflict`, `not_found`, `grant_denied` | trusted only | C++: `RowWriteStore`, `row_generic.cpp` (C14) | none |
+
+At T2, clients that require filtered or ordered lists request `rows.generic.v1`
+in `hello.want`. Both list forms return the page payload and cursor metadata
+shown above. See the [C14 request and compatibility tests](sidecar.md#42-generic-row-operations-in-the-daemon-gap-c14).
+
+The descriptor-backed kinds are `prediction`, `generation_attempt`,
+`generation_output` and `generation_attachment`, over the four tables of
+`packages/models/src/schema/`. `native/daemon/server/row_generic.cpp` holds
+their descriptors. A row uses the SQLite column names. A `jsonText` column
+travels as a JSON value and is stored as its JSON text. A Boolean column
+travels as `true` or `false`. A put stores the Drizzle default for an absent
+column, and refuses an undeclared column, a missing required column, a value
+of the wrong type and an id that is not 32 hexadecimal characters. A patch
+cannot change the id, the owner, the project or a parent link.
+
+- The owner of a prediction is the session's user. A child row has no owner
+  or project column: it takes both from the prediction its `generation_id`
+  names. A row of another user is `not_found`. A row outside a limited scope
+  (5.4) is `grant_denied`, and a loose prediction is in the Personal project.
+- An output names an attempt, and an attachment names an output, of the same
+  generation. A write that breaks this is `validation`. A read hides a stored
+  row that breaks it, and a patch of that row is `not_found`.
+- `rows.put` answers `conflict` with `{id, current: {id}}` when the id
+  exists. When another unique index refuses the row, such as
+  `idx_prediction_user_idempotency` or `idx_generation_output_identity`, it
+  answers `{unique: [columns], current: {id}}`. `current.id` names the row
+  that holds the values, and is absent when the caller cannot see that row.
+- `rows.patch` changes the columns of `set` only when every column of
+  `expect` holds the given value. An `expect` of null means IS NULL.
+  Otherwise it answers `conflict` with
+  `{current: {<each expect column>: <value>}}`. An `expect` cannot name a
+  `jsonText` column.
+- `rows.batch` runs 1 to 256 operations in one transaction. An operation is
+  `{op: "put", kind, row}`, `{op: "patch", kind, id, expect?, set}` or the
+  read-only `{op: "check", kind, id, expect}`. The first failed operation
+  rolls back the batch, and its refusal adds `index` to the data.
+- `rows.list` of these kinds takes `where`, `order`, `limit` and `cursor`. A
+  filter is `{column, op, value}` with the operator `=`, `in`, `<`, `>` or
+  `is null`. The filters join with AND. `order` is a list of `{column,
+  direction}`, with `asc` as the default, and the id in the direction of the
+  last key ends the order. Null sorts first in ascending order, as SQLite
+  does. `limit` is 1 to 1000, 50 by default. The payload is `{rows, next}`,
+  and `next` is the opaque cursor of the next page. `query` and `projectId`
+  are `validation` for these kinds, and `where` and `order` are `validation`
+  for the other kinds.
+
+The three writes run under the one write key `generic`, in the order in
+which they arrive. They publish no change event: the change feed has no
+kind for these tables.
 
 `rowPrefix` of `native/daemon/server/daemon.cpp` maps a row kind to its read
 prefix: the ten prefixes of `native/rows/src/rows.cpp:28-41`, then `jsScripts`,
@@ -1715,7 +1768,7 @@ The two-window case of one process is in `tst_daemon_feed`.
 | S6. Daemon by default | `Auto` means daemon. The `retire` frame with its version test and the upgrade handoff (6.5). Shared data folder (Q2). Resolves the second review's G8. | `app_host.cpp` (default), `native/timeline/src/app/startup/LocalDatastoreStartup.cpp:69`, `native/daemon/**` | Version skew: an old client with a new daemon, and the reverse. `retire` before `hello` from a client with no common protocol version. A `retire` whose `successorVersion` is not newer leaves the daemon running. Retire with a 15 s write in flight: no client starts a daemon before the lock is free, the upgrading client uses none of its five launches, and the new binary serves next. A third client starts no daemon during the 5 s wait. `tst_daemon_two_editors` with no environment variable set. |
 | S8. Port reads, settings and saves | The C++ store serves `rows.*`, `settings.*`, then `documents.save` per kind | `native/daemon/**` | The oracle of 9.3 per method and per kind. The 5 MB timeline save against the targets of `architecture-review.md`, track F. |
 | S9. No JavaScript in the daemon | Done but for the CI check. Remove the lane backend. Add `nodetool-migrate` in the parent-locked mode of section 8, and add it to both packages. | `native/daemon/**`, the packaging scripts. `native/datastore` stays for the migrator and for in-process tests. | The daemon binary links no QuickJS symbol, checked with `nm` in CI. A fresh folder is migrated by the helper while the daemon holds the lock, on macOS, Linux and Windows. The helper refuses to run when the holder record does not name its parent. The installed-app smoke test on a fresh folder. |
-| S10. Remove the old paths | Port the project-folder transfer to daemon methods (7.6). Then delete `openModelRepository`, the timeline's in-process local mode default, `LocalOwner::InProcess` outside tests, and the timeline's bundled Node server (`BundledServer`, `scripts/stage-server.sh` packaging). | `native/graph-runner/guest/host/models.mjs`, `models-documents.mjs`, `app_host.cpp`, `native/timeline/src/server/BundledServer.{h,cpp}` and its callers, `native/timeline/src/server/projectfolder/ProjectFolderState.cpp`, `native/timeline/scripts/package-*-with-server.sh`, `.github/workflows/native-timeline-release.yml` (`:129`, `:162` call the `with-server` scripts) | Existing suites. A project-folder transfer with no Node process. The release archive contains no Node server, asserted on the unpacked package. The installed-app smoke test. |
+| S10. Remove the old paths | Port the project-folder transfer to daemon methods (7.6). Then delete `openModelRepository`, the timeline's in-process local mode default, `LocalOwner::InProcess` outside tests, and the full Node server from the timeline package. `BundledServer` stays as the starter of the provider sidecar (Q26), started at first use and not at launch. `scripts/stage-server.sh` stages the sidecar bundle and the Node binary in place of the `timeline` backend profile. The full server stays in the release until this step's tests pass. | `native/graph-runner/guest/host/models.mjs`, `models-documents.mjs`, `app_host.cpp`, `native/timeline/src/server/BundledServer.{h,cpp}` and its callers, `native/timeline/src/server/projectfolder/ProjectFolderState.cpp`, `native/timeline/scripts/stage-server.sh`, `native/timeline/scripts/package-*-with-server.sh`, `.github/workflows/native-timeline-release.yml` (`:129`, `:162` call the `with-server` scripts) | Existing suites. A project-folder transfer with no Node process. On the unpacked package: no full backend (`server.mjs`), no `.node` file and no SQLite driver under `backend/`. The installed app opens, edits and saves a project while no Node process runs. With the sidecar running, the installed app completes each tier 1 operation of [sidecar.md section 2](sidecar.md#2-what-the-timeline-asks-a-server-today), and the daemon still holds `writer.lock`. The installed-app smoke test. |
 
 S1 files. New: `native/daemon/**` and a generator script for the migration
 list header. Changed:
@@ -1764,7 +1817,7 @@ the stamp, discovery, signing and fault-hook parts of G16.
 | Q2. The shared folder | Node's default data folder. Studio, Electron and native apps see the same data. `writer.lock` lets the Node server or the daemon own the folder, one at a time (D2). |
 | Q3. Keychain items written by the timeline | The daemon keeps its master key in the store the native apps use, under the `ai.nodetool.native` access group on macOS (D9). A signed build confirms it in S3. The per-key provider entries are not read. |
 | Q4. Secret names after a restart | Resolved by D9. The names come from `nodetool_secrets`. |
-| Q5. The bundled Node server | The timeline's bundled Node server is removed (S10). The daemon replaces it as the owner of local data. |
+| Q5. The bundled Node server | The timeline's bundled full Node server is removed (S10). The daemon replaces it as the owner of local data. A provider sidecar that owns no data takes its place in the package (Q26). |
 | Q8. The error in `goodbye` | Flat fields `{reason?, code?, message?, retryable?, data?}` (4.3). |
 | Q9. Case folding of the database name | Unicode case, not only ASCII (4.1). `tst_daemon_wire` has the non-ASCII cases. |
 | Q10. The bytes of the endpoint key input | `"<volume>\n<file>"` with no newline at the end (4.1). |
@@ -1783,8 +1836,9 @@ the stamp, discovery, signing and fault-hook parts of G16.
 | Q23. A winner that starts slowly | A `lost_race` that names the same live instance as the `lost_race` before it does not count as one of the five launches. A daemon that migrates holds the lock and does not listen yet, so only `startTimeout` bounds the wait for one instance. |
 
 | Q7. One master key for the daemon and a Node server on macOS | The daemon reads Node's keytar item in the login keychain (option B). The first read asks for a one-time "Always Allow". In a headless session with no answer, the daemon reports `unavailable` for `secrets.*` and does not create a second key. `SECRETS_MASTER_KEY` still overrides both. |
-| Q24. Fallbacks | None. The daemon is the only owner of local data in the apps. `LocalOwner::InProcess` stays for tests only, `NODETOOL_DAEMON` is removed, and the timeline's bundled Node server is removed. When the daemon cannot start or answer, the app shows the error and does not open the data another way. A Node server that holds `writer.lock` stays a valid owner: the app then opens remote mode against it (section 3). |
+| Q24. Fallbacks | None. The daemon is the only owner of local data in the apps. `LocalOwner::InProcess` stays for tests only, `NODETOOL_DAEMON` is removed, and the timeline's bundled full Node server is removed. The provider sidecar of Q26 opens no database, so it is not an owner and not a fallback. When the daemon cannot start or answer, the app shows the error and does not open the data another way. A Node server that holds `writer.lock` stays a valid owner: the app then opens remote mode against it (section 3). |
 | Q25. The native store | The daemon runs saves, reads and lifecycle in C++, with no QuickJS guest, as [the native store design](daemon-native-store.md) describes. It keeps structural validation from `nodetool_protocol`, project scope, the `user_id` filter, compare-and-set, idempotency, schema versions, kept revisions and project-file sync. It drops multi-user access, the attach check and ref sets (it deletes a saved document's ref sets), and semantic checks. This replaces Q1 and merges S8 and S9. |
+| Q26. Provider calls and agent turns | They stay in TypeScript. The native packages ship a small Node process, the provider sidecar of [sidecar.md](sidecar.md). It owns no data: it opens no SQLite database and takes no `writer.lock`, and it reads keys and writes generated files as a daemon client. An app opens and edits a project with the sidecar stopped, and starts it when a feature needs it. Tier 1 serves `generate_media`, `generate_text`, `transcribe_audio`, `cancel_generation` and `lookup_generations` before S10, and replaces the C++ fal client of gap C13. Tier 2, the assistant turn, moves to the sidecar after milestone 1 (gate G1 of that document, decided O1). Local chat currently uses the Node child over stdio. [Step T9](sidecar.md#8-steps) replaces that transport and the [D24 guest design](host-interface-native.md) with the shared chat handler. The Electron app keeps the full server. The reasons, the rules for new daemon methods and the deferred simplification are in [architecture-learnings.md](architecture-learnings.md). |
 
 Open:
 

@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NodeTool Native Architecture Atlas</title>
+  <style>
+    :root {
+      --bg-canvas: #08090a;
+      --bg-panel: #101113;
+      --bg-elevated: #17181b;
+      --border-subtle: #232426;
+      --border-control: #2c2f36;
+      --text-primary: #f7f8f8;
+      --text-secondary: #8a8f98;
+      --text-muted: #686d76;
+      --accent: #5b8ee6;
+      --accent-soft: rgba(91, 142, 230, 0.14);
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      --mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: 54px 1fr 34px;
+      height: 100vh;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 20px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .brand-bar {
+      width: 4px;
+      height: 22px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+
+    .brand h1 {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand span {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+    }
+
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+    }
+
+    .tab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+
+    .tab:hover {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-primary);
+    }
+
+    .tab[aria-selected="true"] {
+      background: var(--accent-soft);
+      border-color: rgba(91, 142, 230, 0.42);
+      color: var(--text-primary);
+    }
+
+    .tab .num {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--accent);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-control);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+      background: #1d2129;
+    }
+
+    .zoom-readout {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      min-width: 44px;
+      text-align: center;
+    }
+
+    main {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(61, 104, 168, 0.09), transparent 55%),
+        var(--bg-canvas);
+      cursor: grab;
+      user-select: none;
+    }
+
+    main.dragging { cursor: grabbing; }
+
+    #stage {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
+    #diagram-img {
+      display: block;
+      width: 1440px;
+      height: auto;
+      border-radius: 18px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+    }
+
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .caption {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding-right: 16px;
+    }
+
+    .keys {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .keys kbd {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-control);
+      border-radius: 4px;
+      padding: 1px 5px;
+      color: var(--text-secondary);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <div class="brand-bar"></div>
+        <h1>Native Architecture Atlas</h1>
+        <span>native/</span>
+      </div>
+      <nav role="tablist" aria-label="Architecture diagrams" id="tabs"></nav>
+      <div class="controls">
+        <button class="btn" id="zoom-out" title="Zoom out (-)">−</button>
+        <span class="zoom-readout" id="zoom-label">100%</span>
+        <button class="btn" id="zoom-in" title="Zoom in (+)">+</button>
+        <button class="btn" id="zoom-fit" title="Fit to screen (0)">Fit</button>
+        <a class="btn" id="open-raw" target="_blank" rel="noopener">SVG ↗</a>
+      </div>
+    </header>
+
+    <main id="viewport">
+      <div id="stage">
+        <img id="diagram-img" alt="Architecture diagram" />
+      </div>
+    </main>
+
+    <footer>
+      <div class="caption" id="caption"></div>
+      <div class="keys">
+        <kbd>1</kbd>–<kbd>5</kbd> switch · <kbd>←</kbd><kbd>→</kbd> prev/next · <kbd>Scroll</kbd> zoom · <kbd>Drag</kbd> pan · <kbd>0</kbd> fit
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const DIAGRAMS = [
+      {
+        id: '01',
+        label: 'System Layers',
+        file: '01-system-layers.svg',
+        w: 1440,
+        h: 840,
+        caption: 'Five-layer stack overview: apps, Qt Quick UI, media/audio/GPU engines, AppHost facade, Qt-free foundations, and TS codegen.'
+      },
+      {
+        id: '02',
+        label: 'Host & Persistence',
+        file: '02-host-and-persistence.svg',
+        w: 1440,
+        h: 820,
+        caption: 'AppHost dual-mode topology: in-process local SQLite, multi-app nodetool-daemon, remote ServerSession, and Node 22 provider sidecar.'
+      },
+      {
+        id: '03',
+        label: 'Graph Runner',
+        file: '03-execution-and-sandbox.svg',
+        w: 1440,
+        h: 800,
+        caption: 'C++20 actor kernel running compiled QuickJS-ng bytecode (guest.bin) with explicit __host.* capability bridges and WebGPU preview.'
+      },
+      {
+        id: '04',
+        label: 'Media & Realtime',
+        file: '04-media-audio-realtime.svg',
+        w: 1440,
+        h: 840,
+        caption: 'Three thread-isolated pipelines: timeline-player QRhi compositing, audio-io with JUCE synths and VST3/AU host, and native/realtime.'
+      },
+      {
+        id: '05',
+        label: 'Threads & Game',
+        file: '05-threading-ownership-and-game.svg',
+        w: 1440,
+        h: 820,
+        caption: 'Sanitizer-enforced thread lanes from native/AGENTS.md paired with the deterministic 60 Hz native/game engine DAG.'
+      }
+    ];
+
+    let activeIndex = 0;
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    const tabsEl = document.getElementById('tabs');
+    const viewport = document.getElementById('viewport');
+    const stage = document.getElementById('stage');
+    const img = document.getElementById('diagram-img');
+    const captionEl = document.getElementById('caption');
+    const zoomLabel = document.getElementById('zoom-label');
+    const openRaw = document.getElementById('open-raw');
+
+    function renderTransform() {
+      stage.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+      zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+    }
+
+    function fitToView() {
+      const item = DIAGRAMS[activeIndex];
+      const pad = 28;
+      const vw = viewport.clientWidth - pad * 2;
+      const vh = viewport.clientHeight - pad * 2;
+      scale = Math.min(vw / item.w, vh / item.h, 1.15);
+      tx = (viewport.clientWidth - item.w * scale) / 2;
+      ty = (viewport.clientHeight - item.h * scale) / 2;
+      renderTransform();
+    }
+
+    function zoomAround(factor, cx, cy) {
+      const next = Math.max(0.25, Math.min(3.0, scale * factor));
+      const ratio = next / scale;
+      tx = cx - (cx - tx) * ratio;
+      ty = cy - (cy - ty) * ratio;
+      scale = next;
+      renderTransform();
+    }
+
+    function selectDiagram(idx) {
+      activeIndex = (idx + DIAGRAMS.length) % DIAGRAMS.length;
+      const item = DIAGRAMS[activeIndex];
+      img.src = item.file;
+      img.alt = item.label;
+      captionEl.textContent = `${item.id} · ${item.caption}`;
+      openRaw.href = item.file;
+      Array.from(tabsEl.children).forEach((btn, i) => {
+        btn.setAttribute('aria-selected', i === activeIndex ? 'true' : 'false');
+      });
+      fitToView();
+    }
+
+    DIAGRAMS.forEach((item, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'tab';
+      btn.role = 'tab';
+      btn.innerHTML = `<span class="num">${item.id}</span>${item.label}`;
+      btn.addEventListener('click', () => selectDiagram(idx));
+      tabsEl.appendChild(btn);
+    });
+
+    document.getElementById('zoom-in').addEventListener('click', () => {
+      zoomAround(1.2, viewport.clientWidth / 2, viewport.clientHeight / 2);
+    });
+    document.getElementById('zoom-out').addEventListener('click', () => {
+      zoomAround(1 / 1.2, viewport.clientWidth / 2, viewport.clientHeight / 2);
+    });
+    document.getElementById('zoom-fit').addEventListener('click', fitToView);
+
+    viewport.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomAround(factor, e.clientX - rect.left, e.clientY - rect.top);
+    }, { passive: false });
+
+    viewport.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      startX = e.clientX - tx;
+      startY = e.clientY - ty;
+      viewport.classList.add('dragging');
+      viewport.setPointerCapture(e.pointerId);
+    });
+
+    viewport.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      tx = e.clientX - startX;
+      ty = e.clientY - startY;
+      renderTransform();
+    });
+
+    viewport.addEventListener('pointerup', (e) => {
+      dragging = false;
+      viewport.classList.remove('dragging');
+      viewport.releasePointerCapture(e.pointerId);
+    });
+
+    window.addEventListener('resize', fitToView);
+    window.addEventListener('keydown', (e) => {
+      if (e.key >= '1' && e.key <= String(DIAGRAMS.length)) {
+        selectDiagram(Number(e.key) - 1);
+      } else if (e.key === 'ArrowRight') {
+        selectDiagram(activeIndex + 1);
+      } else if (e.key === 'ArrowLeft') {
+        selectDiagram(activeIndex - 1);
+      } else if (e.key === '0') {
+        fitToView();
+      } else if (e.key === '+' || e.key === '=') {
+        zoomAround(1.2, viewport.clientWidth / 2, viewport.clientHeight / 2);
+      } else if (e.key === '-') {
+        zoomAround(1 / 1.2, viewport.clientWidth / 2, viewport.clientHeight / 2);
+      }
+    });
+
+    selectDiagram(0);
+  </script>
+</body>
+</html>
