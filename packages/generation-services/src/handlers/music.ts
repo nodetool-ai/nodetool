@@ -155,9 +155,14 @@ async function requireMusicDecoder(providerId: string, model: string): Promise<v
   if (FLOAT_WAV_MUSIC_PROVIDERS.has(providerId)) return;
   const media = await loadMediaModule();
   if (!media.hasNativeMedia()) {
-    throw new Error(
-      `Local mode cannot decode the output of the music model ${model} yet. ` +
-        "A NodeTool server can: connect a server to use this model."
+    // NOT_IMPLEMENTED, as the sidecar's refusal of a command it lacks: a
+    // client does not retry it, as it would INTERNAL_ERROR.
+    throw Object.assign(
+      new Error(
+        `Local mode cannot decode the output of the music model ${model} yet. ` +
+          "A NodeTool server can: connect a server to use this model."
+      ),
+      { code: "NOT_IMPLEMENTED" }
     );
   }
 }

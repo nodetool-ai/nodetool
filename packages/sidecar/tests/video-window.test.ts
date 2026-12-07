@@ -33,6 +33,7 @@ describe("the source window of a video edit in the sidecar", () => {
 
   it("refuses a window that leaves out part of the source", async () => {
     await expect(wholeSourceWindow(video, 500, 2000)).rejects.toThrow(PARTIAL_WINDOW_MESSAGE);
+    await expect(wholeSourceWindow(video, 500, 2000)).rejects.toMatchObject({ code: "NOT_IMPLEMENTED" });
     await expect(wholeSourceWindow(video, 0, 1500)).rejects.toThrow(PARTIAL_WINDOW_MESSAGE);
   });
 

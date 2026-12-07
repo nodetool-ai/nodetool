@@ -15,12 +15,13 @@ export const PARTIAL_WINDOW_MESSAGE =
 /**
  * `input` when the window from `startMs` to `endMs` covers the whole source.
  * Throws {@link PARTIAL_WINDOW_MESSAGE} for a shorter window, and for a source
- * whose duration the pure JavaScript probe cannot read.
+ * whose duration the pure JavaScript probe cannot read, with the code
+ * NOT_IMPLEMENTED of the sidecar's other refusals, which a client does not retry.
  */
 export async function wholeSourceWindow(input: Uint8Array, startMs: number, endMs: number): Promise<Uint8Array> {
   const durationSec = await probeDurationSec(input);
   if (durationSec !== null && startMs <= WHOLE_SOURCE_TOLERANCE_MS && endMs >= durationSec * 1000 - WHOLE_SOURCE_TOLERANCE_MS) {
     return input;
   }
-  throw new Error(PARTIAL_WINDOW_MESSAGE);
+  throw Object.assign(new Error(PARTIAL_WINDOW_MESSAGE), { code: "NOT_IMPLEMENTED" });
 }

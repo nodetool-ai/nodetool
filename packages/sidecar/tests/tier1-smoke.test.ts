@@ -446,6 +446,8 @@ describe("generate_media on the stubbed sidecar bundle", () => {
     });
     expectAnsweredOrRefusedBeforeCall(reply, provider);
     expect(reply.error?.message).toMatch(/needs a NodeTool server/);
+    // A permanent refusal, which a client does not retry.
+    expect(reply.error).toMatchObject({ code: "NOT_IMPLEMENTED", retryable: false });
   });
 
   it("answers speech and plain text-to-music with the provider's bytes", async () => {
@@ -483,6 +485,8 @@ describe("the music command on the stubbed sidecar bundle", () => {
     expect(reply.error?.message).toBe(
       `Local mode cannot decode the output of the music model ${MUSIC_MODEL} yet. A NodeTool server can: connect a server to use this model.`
     );
+    // A permanent refusal, which a client does not retry.
+    expect(reply.error).toMatchObject({ code: "NOT_IMPLEMENTED", retryable: false });
   });
 
   it("stores the takes of a model that returns 48 kHz stereo float WAV", async () => {
