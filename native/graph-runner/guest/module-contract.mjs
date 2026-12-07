@@ -69,6 +69,7 @@ export const MODULES = {
   [RT]: {
     provider: "host/runtime.mjs",
     exports: {
+      ACESTEP_PROVIDER_ID: unavailable("server-only", "identifies the local ACE-Step music server provider"),
       ACTIVE_MODEL_CONTEXT_KEY: realRuntime("active-model.js"),
       APPROVAL_DECISIONS: realRuntime("permission-gate.js"),
       AntigravityProvider: unavailable("host-binary", "runs the Antigravity CLI (agy)"),
@@ -145,6 +146,7 @@ export const MODULES = {
       getProcessSandboxModuleCatalog: unavailable("server-only", "reads the server's sandbox pack catalog"),
       getProvider: providerRegistry,
       getProviderSecretKey: providerRegistry,
+      getRegisteredProvider: providerRegistry,
       getProviderStreamTrace: realRuntime("providers/loop-tracing.js"),
       getRunTraceScope: realRuntime("run-trace-context.js"),
       getTracer: realRuntime("telemetry.js"),
@@ -157,6 +159,7 @@ export const MODULES = {
       headlessDenialReason: pure("a pure helper of the runtime's permission gate"),
       headlessGate: realRuntime("permission-gate.js"),
       imageModelSupportsTask: pure("a pure helper of the runtime's image model table"),
+      imageModelTasks: pure("a pure helper of the runtime's image model table"),
       inAppRunCostAccount: unavailable("server-only", "part of the server's app run billing"),
       initTelemetry: unavailable("server-only", "starts the server's OpenTelemetry exporter"),
       isApprovingDecision: realRuntime("permission-gate.js"),
@@ -241,6 +244,13 @@ export const MODULES = {
     provider: "host/runtime.mjs",
     exports: { resolveEntities: realRuntime("entities") }
   },
+  [`${RT}/ffmpeg-codecs`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      decodeAudioToFloatPcmWithFfmpeg: unavailable("host-binary", "runs the host ffmpeg helper binary"),
+      hasFfmpeg: unavailable("host-binary", "probes for the host ffmpeg helper binary")
+    }
+  },
   [`${RT}/media`]: {
     provider: "host/runtime.mjs",
     exports: {
@@ -287,6 +297,12 @@ export const MODULES = {
   [`${RT}/safe-url`]: {
     provider: "host/runtime.mjs",
     exports: { isBlockedIpLiteral: realRuntime("providers/safe-url.js") }
+  },
+  [`${RT}/speech-audio`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      transcribeSpeech: unavailable("server-only", "compacts and uploads speech audio for transcription")
+    }
   },
   [`${RT}/trim-video-window`]: {
     provider: "host/runtime.mjs",

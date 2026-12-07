@@ -86,13 +86,14 @@ Controls.Control {
     property QtObject cloudSaver: typeof nativeCloudSaver !== "undefined" ? nativeCloudSaver : null
     property var chatSession: typeof nativeChatSession !== "undefined" ? nativeChatSession : null
     property var chatHost: typeof nativeChatHost !== "undefined" ? nativeChatHost : null
-    // main sets nativeChatAvailable to false while agents edit through the
-    // app's MCP server: the Assistant panel then stays out of the layout.
-    readonly property bool chatAvailable: typeof nativeChatAvailable === "undefined" || nativeChatAvailable
+    // main sets chatAvailable via initial properties to false while agents edit
+    // through the app's MCP server: the Assistant panel then stays out of the layout.
+    property bool chatAvailable: true
     readonly property bool chatInitiallyOpen: chatAvailable && typeof nativeChatInitiallyOpen !== "undefined" && nativeChatInitiallyOpen
     readonly property bool chatOpen: chatAvailable && chatSession !== null && dockCanvas.visiblePanels.indexOf("assistant") >= 0
-    // The app's MCP server (TimelineMcpHost), or null. Its notice shows while an agent call runs.
-    property QtObject mcpHost: typeof nativeMcpHost !== "undefined" ? nativeMcpHost : null
+    // The app's MCP server (TimelineMcpHost), or null. main sets it after loading
+    // the root item, and its notice shows while an agent call runs.
+    property QtObject mcpHost: null
     readonly property alias dockStore: layoutStore
     readonly property alias dockCanvas: dockCanvas
     // The folder of the open server timeline's project and the timeline's
