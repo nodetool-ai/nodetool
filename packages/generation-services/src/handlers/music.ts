@@ -12,7 +12,9 @@
  *
  * Each candidate is decoded to 48 kHz stereo float. A 32-bit float WAV at
  * that rate, which ace-server returns, is read bit for bit and never
- * resampled (AL-1). Then, per task:
+ * resampled (AL-1). Any other output needs the native media module, so a
+ * process without it refuses such a model before the provider call. Then,
+ * per task:
  *
  * - text2music: one -3 dBFS gain per candidate, the grid offset (applied when
  *   `align` is set and the measurement is confident), and a cut per segment.
@@ -40,7 +42,7 @@ import {
   type MusicGenerationTiming,
   type MusicTakeResult
 } from "@nodetool-ai/protocol";
-import { loadMediaModule } from "@nodetool-ai/runtime";
+import { ACESTEP_PROVIDER_ID, loadMediaModule } from "@nodetool-ai/runtime";
 import type {
   BaseProvider,
   EncodedAudioResult,
@@ -133,6 +135,30 @@ export async function decodeMusicPcm(
     };
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Providers whose music output {@link decodeMusicPcm} reads without the native
+ * media module: ace-server answers each `/synth` with the 48 kHz stereo
+ * 32-bit float WAV it is asked for (acestep-provider.ts).
+ */
+const FLOAT_WAV_MUSIC_PROVIDERS: ReadonlySet<string> = new Set([ACESTEP_PROVIDER_ID]);
+
+/**
+ * Refuse a model whose output this process cannot decode, before the
+ * provider call bills it. The provider sidecar's bundle has no native media
+ * module (sidecar.md rule R4). A process without the optional codecs package
+ * fails here with the error that names the package.
+ */
+async function requireMusicDecoder(providerId: string, model: string): Promise<void> {
+  if (FLOAT_WAV_MUSIC_PROVIDERS.has(providerId)) return;
+  const media = await loadMediaModule();
+  if (!media.hasNativeMedia()) {
+    throw new Error(
+      `Local mode cannot decode the output of the music model ${model} yet. ` +
+        "A NodeTool server can: connect a server to use this model."
+    );
   }
 }
 
@@ -460,6 +486,7 @@ export async function runMusicGeneration(
     const need = capability === "music_inpaint" ? `${capability}:${mode}` : capability;
     throw new Error(`Provider ${providerId} model ${context.model} does not support ${need}`);
   }
+  await requireMusicDecoder(providerId, context.model);
 
   // Load and decode the inputs first, so a missing or unreadable asset fails
   // before the backend spends minutes on the job.
