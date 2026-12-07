@@ -349,6 +349,34 @@ describe("createGenerationRun", () => {
     expect(memory.assets.has(id)).toBe(true);
   });
 
+  it("stores an asset through createAssetFromStream when the store has no createAsset", async () => {
+    // The daemon store of the sidecar sends no bytes in a request: it has
+    // only the staged stream import.
+    const memory = createMemoryPort();
+    const { createAsset: _createAsset, ...port } = memory.port;
+    const received: { name: string; contentType: string; projectId: unknown; bytes: number[] }[] = [];
+    const run = createGenerationRun({
+      ...runOptions(memory),
+      projectId: "p1",
+      store: {
+        ...port,
+        createAssetFromStream: async (args) => {
+          const bytes: number[] = [];
+          for await (const chunk of args.stream) bytes.push(...chunk);
+          received.push({ name: args.name, contentType: args.contentType, projectId: args.projectId, bytes });
+          return { id: "a".repeat(32), content_type: args.contentType, name: args.name, metadata: null };
+        }
+      }
+    });
+    const id = await run.storeAsset(PNG_1x1, "image/png", "png");
+    expect(id).toBe("a".repeat(32));
+    expect(received).toHaveLength(1);
+    expect(received[0]?.contentType).toBe("image/png");
+    expect(received[0]?.projectId).toBe("p1");
+    expect(received[0]?.name).toMatch(/^image_\d+$/);
+    expect(received[0]?.bytes).toEqual([...PNG_1x1]);
+  });
+
   it("names the ledger methods a store lacks", () => {
     expect(() =>
       createGenerationRun({ ...runOptions(createMemoryPort()), store: {} })

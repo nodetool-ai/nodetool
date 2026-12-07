@@ -314,22 +314,40 @@ export function createGenerationRun(
     },
 
     async storeAsset(bytes, contentType) {
-      if (!store.createAsset) {
-        throw new Error("The store cannot create assets");
-      }
       // One file in `Generated/` of the run's project, and its row, in the
       // user's home folder, where an upload lands too.
-      const created = await store.createAsset({
-        userId,
-        workflowId,
-        jobId,
-        projectId,
-        name: latestTitle ?? `${assetNamePrefix}_${Date.now()}`,
-        contentType,
-        content: bytes,
-        parentId: userId
-      });
-      return createdAssetId(created);
+      const name = latestTitle ?? `${assetNamePrefix}_${Date.now()}`;
+      if (store.createAsset) {
+        const created = await store.createAsset({
+          userId,
+          workflowId,
+          jobId,
+          projectId,
+          name,
+          contentType,
+          content: bytes,
+          parentId: userId
+        });
+        return createdAssetId(created);
+      }
+      // The daemon store sends no bytes in a request: it stages a stream.
+      if (store.createAssetFromStream) {
+        const created = await store.createAssetFromStream({
+          userId,
+          workflowId,
+          jobId,
+          projectId,
+          name,
+          contentType,
+          parentId: userId,
+          stream: (async function* () {
+            yield bytes;
+          })(),
+          ...(signal && { signal })
+        });
+        return createdAssetId(created);
+      }
+      throw new Error("The store cannot create assets");
     },
 
     async discardAsset(assetId) {
