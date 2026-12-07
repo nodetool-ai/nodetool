@@ -345,6 +345,7 @@ struct Call {
     QElapsedTimer waited;      // since the cancelled controller job started to settle
 #if defined(NODETOOL_APP_HOST_DAEMON)
     nodetool::Task recordRead;  // the rows.list of a generation id; destroying it drops the answer
+    Json pendingCancelBody;     // settled cancel reply waiting on a generation_id lookup
 #endif
 };
 
@@ -958,14 +959,44 @@ struct TimelineMcpGenerate::State {
             return;
         }
         const QString state = generation.value(QStringLiteral("state")).toString();
+        if (call->generationId.empty()) {
+            const QString known = generation.value(QStringLiteral("generationId")).toString().isEmpty()
+                                      ? generation.value(QStringLiteral("generation_id")).toString()
+                                      : generation.value(QStringLiteral("generationId")).toString();
+            if (!known.isEmpty()) call->generationId = known.toStdString();
+        }
         Json body = cancelBase(*call);
         body["cancelled"] = true;
         body["status"] = busy ? std::string("cancelling") : (state.isEmpty() ? std::string("cancelled") : state.toStdString());
         if (const QString error = generation.value(QStringLiteral("error")).toString(); !error.isEmpty() && !busy) body["error"] = error.toStdString();
         body["next"] = busy ? "The provider has not confirmed the cancellation yet. Read generation.state with timeline.get_state."
                             : "The generation stopped. Its draft clip stays on the timeline: delete it with timeline.delete_clip if it is not needed.";
+#if defined(NODETOOL_APP_HOST_DAEMON)
+        if (call->generationId.empty() && !call->cancelRequest.isEmpty()) {
+            call->pendingCancelBody = std::move(body);
+            if (readPrediction(id, "request_id", call->cancelRequest.toStdString(), &State::cancelRecordAnswered, call->recordRead).empty()) {
+                return;
+            }
+            answerCall(id, call->pendingCancelBody);
+            return;
+        }
+#endif
         answerCall(id, body);
     }
+
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    void cancelRecordAnswered(std::uint64_t id, const nodetool::Result<nodetool::daemon::Reply>& reply) {
+        Call* call = findCall(id);
+        if (!call) return;
+        if (const Json row = firstRow(reply); row.is_object()) {
+            if (const std::string genId = text(row, "id"); !genId.empty()) {
+                call->generationId = genId;
+                call->pendingCancelBody["generation_id"] = genId;
+            }
+        }
+        answerCall(id, call->pendingCancelBody);
+    }
+#endif
 
     // Answers the call once. The entry stays until a queued removal, so no Task is destroyed inside its own answer.
     void finishCall(std::uint64_t id, Json result) {

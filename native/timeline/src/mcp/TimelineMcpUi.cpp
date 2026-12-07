@@ -1366,7 +1366,7 @@ Json buildTools() {
                                      {"property", prop("string", "A property name or dotted path to watch.")},
                                      {"equals", Json{{"description", "The JSON value the property must have."}}},
                                      {"visible", prop("boolean", "Wait until the target is visible (true) or not (false).")},
-                                     {"timeoutMs", prop("integer", "Longest wait in ms (default 5000, at most 120000).")}},
+                                     {"timeout_ms", prop("integer", "Longest wait in ms (default 5000, at most 120000).")}},
                                     Json::array({"target"}))},
              {"annotations", annotations(true)}},
     });
@@ -1446,7 +1446,9 @@ void TimelineMcpUi::wait(const Json& arguments, CallDone done) {
         done(fail("Pass `target`."));
         return;
     }
-    const int timeout = std::clamp(intArg(arguments, "timeoutMs", kDefaultWaitMs), 0, kMaxWaitMs);
+    const int timeout = std::clamp(arguments.contains("timeout_ms") ? intArg(arguments, "timeout_ms", kDefaultWaitMs)
+                                                                    : intArg(arguments, "timeoutMs", kDefaultWaitMs),
+                                   0, kMaxWaitMs);
     const qint64 now = m_clock.elapsed();
     m_waits.push_back(std::make_unique<Wait>(Wait{arguments, now, now + timeout, std::move(done)}));
     poll();

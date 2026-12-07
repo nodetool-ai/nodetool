@@ -387,7 +387,7 @@ private slots:
         const auto gone = m_relay->tool(QStringLiteral("ui_wait"), {{"target", QJsonObject{{"text", "In popup"}}}, {"visible", false}});
         QVERIFY2(!isError(gone), qPrintable(text(gone)));
         // A closed popup stays reachable by its name, and reads as not visible.
-        const auto closedWait = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "namedPopup"}, {"visible", false}, {"timeoutMs", 1000}});
+        const auto closedWait = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "namedPopup"}, {"visible", false}, {"timeout_ms", 1000}});
         QVERIFY2(!isError(closedWait), qPrintable(text(closedWait)));
         QVERIFY2(text(closedWait).contains(QStringLiteral("is not visible")), qPrintable(text(closedWait)));
         const auto reopened = m_relay->tool(QStringLiteral("ui_invoke"), {{"target", "namedPopup"}, {"method", "open"}});
@@ -397,7 +397,7 @@ private slots:
     }
 
     void waitAnswersWhenTheConditionHolds() {
-        const auto answer = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "#column"}, {"property", "late"}, {"equals", true}, {"timeoutMs", 3000}});
+        const auto answer = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "#column"}, {"property", "late"}, {"equals", true}, {"timeout_ms", 3000}});
         QVERIFY2(!isError(answer), qPrintable(text(answer)));
         QCOMPARE(json(answer).value("value").toBool(), true);
         const auto shown = m_relay->tool(QStringLiteral("ui_wait"), {{"target", QJsonObject{{"text", "Count"}}}});
@@ -407,11 +407,11 @@ private slots:
     void waitTimesOutWithAnError() {
         QElapsedTimer timer;
         timer.start();
-        const auto missing = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "#nothing"}, {"timeoutMs", 200}});
+        const auto missing = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "#nothing"}, {"timeout_ms", 200}});
         QVERIFY(isError(missing));
         QVERIFY2(text(missing).contains(QStringLiteral("timed out")) && text(missing).contains(QStringLiteral("nothing")), qPrintable(text(missing)));
         QVERIFY(timer.elapsed() >= 200);
-        const auto stillThere = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "#countButton"}, {"visible", false}, {"timeoutMs", 150}});
+        const auto stillThere = m_relay->tool(QStringLiteral("ui_wait"), {{"target", "#countButton"}, {"visible", false}, {"timeout_ms", 150}});
         QVERIFY(isError(stillThere));
         QVERIFY2(text(stillThere).contains(QStringLiteral("is visible")), qPrintable(text(stillThere)));
         // The UI thread kept running during the waits: a click right after works.
