@@ -523,7 +523,6 @@ void QtBridgeTest::nestedEventLoopDeliversSecondOp() {
 
 void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
     QThread workerQtThread;
-    workerQtThread.start();
 
     auto target = std::make_unique<QObject>();
     auto receiver = nodetool::qt::Receiver::create(target.get());
@@ -571,6 +570,12 @@ void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
     // Queue both before draining so callback 2 is pending when callback 1 moves target.
     first.complete(1);
     second.complete(2);
+
+    // Run callback 1 on mainThread (which moves target + ReceiverRelay to workerQtThread
+    // and reposts drain) before starting workerQtThread so pthread_create establishes
+    // the happens-before edge for ReceiverRelay under TSan (Qt's queue uses an uninstrumented futex).
+    QVERIFY(QTest::qWaitFor([&] { return firstThread.load(std::memory_order_acquire) != nullptr; }, 5000));
+    workerQtThread.start();
 
     (void)QTest::qWaitFor([&] { return done.load(std::memory_order_acquire); }, 5000);
 

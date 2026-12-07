@@ -166,9 +166,13 @@ struct State {
         const ThreadRole previous = detail::threadRole();
         setThreadRole(ThreadRole::Worker);
         struct RestoreRole {
-            ThreadRole role;
+            explicit RestoreRole(ThreadRole r) : role(r) {}
             ~RestoreRole() { setThreadRole(role); }
-        } restore{previous};
+            RestoreRole(const RestoreRole&) = delete;
+            RestoreRole& operator=(const RestoreRole&) = delete;
+            ThreadRole role;
+        };
+        const RestoreRole restore(previous);
         return options.resolveAsset(ref, use, token);
     }
 
