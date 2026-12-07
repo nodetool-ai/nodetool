@@ -1308,8 +1308,12 @@ int main(int argc, char** argv) {
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.setColor(QColor(18, 18, 20));
     session.setWindow(&view);
+    // Agents edit through the app's MCP server, so the Assistant panel stays
+    // hidden unless --chat asks for it. Passed as an initial property on the
+    // root item instead of a context property (PERFORMANCE.md rule 34).
     view.setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(&model)},
-                               {QStringLiteral("clock"), QVariant::fromValue(&clock)}});
+                               {QStringLiteral("clock"), QVariant::fromValue(&clock)},
+                               {QStringLiteral("chatAvailable"), parser.isSet(chatOpt)}});
     // Local mode has no server: the provider sidecar runs each chat turn and
     // the host's database stores the threads. Declared before its session.
     const auto localChat = activeHost && activeHost->isLocal() ? nt::chat::openLocalChatBackend(*activeHost->appHost())
@@ -1415,10 +1419,6 @@ int main(int argc, char** argv) {
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatHost"), &chatHost);
     view.rootContext()->setContextProperty(QStringLiteral("nativeAssistantTools"), &assistantTools);
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatInitiallyOpen"), parser.isSet(chatOpt));
-    // Agents edit through the app's MCP server, so the Assistant panel stays
-    // hidden unless --chat asks for it. Passed as an initial property on the
-    // root item instead of a context property (PERFORMANCE.md rule 34).
-    view.setInitialProperties({{QStringLiteral("chatAvailable"), parser.isSet(chatOpt)}});
     view.rootContext()->setContextProperty(QStringLiteral("nativeSession"), &session);
     view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
     QObject::connect(&session, &nt::server::TimelineSession::autosaveChanged, &view, [&view, &session] {
