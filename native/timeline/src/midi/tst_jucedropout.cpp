@@ -24,12 +24,13 @@
 #include <chrono>
 #include <cmath>
 #include <mutex>
-#include <pthread.h>
 #include <stdexcept>
 #include <thread>
 #include <vector>
 
 #if defined(__APPLE__) && !defined(NT_SANITIZED)
+#define NT_OBSERVE_C_MALLOC 1
+#include <pthread.h>
 extern "C" {
 using MallocLogger = void(std::uint32_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t);
 extern MallocLogger* malloc_logger;
@@ -38,6 +39,7 @@ extern MallocLogger* malloc_logger;
 
 namespace {
 
+#ifdef NT_OBSERVE_C_MALLOC
 // Immutable TLS key holding non-owning pointers to stack-owned probes on observed threads.
 class ProbeKey {
 public:
@@ -61,12 +63,14 @@ const ProbeKey& probeKey() {
     static const ProbeKey instance;
     return instance;
 }
+#endif
 
 struct CallbackProbe {
     std::atomic<bool> active{false};
     std::atomic<std::size_t> cAllocations{0};
 };
 
+#ifdef NT_OBSERVE_C_MALLOC
 // Registers a stack-owned CallbackProbe for the current thread and unbinds before destruction.
 class ProbeRegistration {
 public:
@@ -81,25 +85,34 @@ public:
 private:
     pthread_key_t key_;
 };
+#else
+// Without malloc_logger nothing reads the probe, so registration is a no-op.
+class ProbeRegistration {
+public:
+    explicit ProbeRegistration(CallbackProbe&) {}
+    ProbeRegistration(const ProbeRegistration&) = delete;
+    ProbeRegistration& operator=(const ProbeRegistration&) = delete;
+};
+#endif
 
 // Installs the macOS malloc_logger observer for the scope of a test slot.
 class MallocObservation {
 public:
     MallocObservation() {
-#if defined(__APPLE__) && !defined(NT_SANITIZED)
+#ifdef NT_OBSERVE_C_MALLOC
         prev_ = malloc_logger;
         malloc_logger = observe;
 #endif
     }
     ~MallocObservation() {
-#if defined(__APPLE__) && !defined(NT_SANITIZED)
+#ifdef NT_OBSERVE_C_MALLOC
         malloc_logger = prev_;
 #endif
     }
     MallocObservation(const MallocObservation&) = delete;
     MallocObservation& operator=(const MallocObservation&) = delete;
 private:
-#if defined(__APPLE__) && !defined(NT_SANITIZED)
+#ifdef NT_OBSERVE_C_MALLOC
     static void observe(std::uint32_t type, std::uintptr_t, std::uintptr_t,
                         std::uintptr_t, std::uintptr_t, std::uint32_t) {
         if ((type & 2u) == 0u) { return; }
@@ -198,7 +211,7 @@ private slots:
         MallocObservation mallocObs;
 
         QVERIFY2(nt::testing::countsAnAllocation(), "C++ operator new counter control failed");
-#if defined(__APPLE__) && !defined(NT_SANITIZED)
+#ifdef NT_OBSERVE_C_MALLOC
         probe.cAllocations = 0;
         probe.active.store(true, std::memory_order_relaxed);
         // native-rules #14: test-local volatile sink preventing -O3 dead-store elimination
