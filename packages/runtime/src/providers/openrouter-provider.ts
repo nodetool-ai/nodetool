@@ -6,7 +6,7 @@ import {
 } from "./openai-compat-provider.js";
 import { fetchWithRetry, pollUntilTerminal } from "./http-transport.js";
 import { bytesToImageDataUri } from "./image-mime.js";
-import { sniffAudioMimeOrNull } from "./audio-mime.js";
+import { sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
 import type {
   ASRModel,
   ASRResult,
@@ -77,7 +77,8 @@ const AUDIO_FORMAT_BY_MIME: Record<string, string> = {
   "audio/wav": "wav",
   "audio/mpeg": "mp3",
   "audio/ogg": "ogg",
-  "audio/flac": "flac"
+  "audio/flac": "flac",
+  "audio/mp4": "m4a"
 };
 
 function architectureOf(row: Record<string, unknown>): Record<string, unknown> {
@@ -499,7 +500,7 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     if (!args.audio || args.audio.length === 0) {
       throw new Error("audio must not be empty");
     }
-    const mime = sniffAudioMimeOrNull(args.audio);
+    const mime = sniffSpeechAudioMimeOrNull(args.audio);
     const request: Record<string, unknown> = {
       model: args.model,
       input_audio: {

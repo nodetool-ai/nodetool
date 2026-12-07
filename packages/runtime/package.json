@@ -152,6 +152,12 @@
       "import": "./dist/trim-video-window.js",
       "default": "./dist/trim-video-window.js"
     },
+    "./speech-audio": {
+      "nodetool-dev": "./src/speech-audio.ts",
+      "types": "./dist/speech-audio.d.ts",
+      "import": "./dist/speech-audio.js",
+      "default": "./dist/speech-audio.js"
+    },
     "./media": {
       "nodetool-dev": "./src/media/index.ts",
       "types": "./dist/media/index.d.ts",

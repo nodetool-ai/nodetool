@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
+// The real compaction runs unless a test scripts an answer.
+vi.mock("@nodetool-ai/runtime/speech-audio", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@nodetool-ai/runtime/speech-audio")>();
+  return { ...actual, compactSpeechAudio: vi.fn(actual.compactSpeechAudio) };
+});
+
+import { compactSpeechAudio } from "@nodetool-ai/runtime/speech-audio";
 import {
   BaseProvider,
   ScriptedProvider,
@@ -430,6 +437,29 @@ describe("DirectGenerationService transcription", () => {
       ]
     });
     expect(provider.asrCalls).toEqual([{ audio, model: "asr" }]);
+  });
+
+  it("uploads compact speech audio and maps the word times back to the source", async () => {
+    const memory = createMemoryPort();
+    const video = new Uint8Array([9, 9, 9, 9]);
+    memory.addAsset("u1", "clip", "video/mp4", video);
+    const compact = new Uint8Array([7, 7]);
+    // A copied AAC track: its first sample plays 21 ms before source time zero.
+    vi.mocked(compactSpeechAudio).mockResolvedValueOnce({ bytes: compact, change: "audio_track", offsetSec: -0.021 });
+    const provider = new ScriptedMediaProvider();
+    const service = new DirectGenerationService(host(memory, provider));
+
+    await expect(
+      service.runDirectTranscription({ provider: "scripted-media", model: "asr", assetId: "clip" })
+    ).resolves.toEqual({
+      text: "hello there",
+      words: [
+        { word: "hello", startMs: 0, endMs: 479 },
+        { word: "there", startMs: 579, endMs: 1229 }
+      ]
+    });
+    expect(vi.mocked(compactSpeechAudio).mock.calls.at(-1)?.[0]).toEqual(video);
+    expect(provider.asrCalls).toEqual([{ audio: compact, model: "asr" }]);
   });
 
   it("names a missing audio asset", async () => {

@@ -45,6 +45,7 @@ import type {
   TextToVideoParams,
   VideoModel as ProviderVideoModel
 } from "@nodetool-ai/runtime";
+import { compactSpeechAudio } from "@nodetool-ai/runtime/speech-audio";
 import { trimVideoWindow } from "@nodetool-ai/runtime/trim-video-window";
 import { createMediaEditRequest } from "@nodetool-ai/timeline";
 
@@ -1745,9 +1746,13 @@ export class DirectGenerationService {
       role: "Audio"
     });
 
+    // Providers cap the upload (25 MB at OpenAI and OpenRouter): a long WAV
+    // or a video goes as compact speech audio, timed as the source is.
+    const speech = await compactSpeechAudio(bytes);
+
     const provider = await this.resolveProvider(req.provider, userId);
     const result = await provider.automaticSpeechRecognition({
-      audio: bytes,
+      audio: speech.bytes,
       model: req.model,
       language: req.language,
       word_timestamps: true
@@ -1775,11 +1780,13 @@ export class DirectGenerationService {
       }
     }
 
+    const sourceMs = (sec: number): number =>
+      Math.max(0, Math.round((sec + speech.offsetSec) * 1000));
     const words = (result.chunks ?? [])
       .map((chunk) => ({
         word: chunk.text.trim(),
-        startMs: Math.round(chunk.timestamp[0] * 1000),
-        endMs: Math.round(chunk.timestamp[1] * 1000)
+        startMs: sourceMs(chunk.timestamp[0]),
+        endMs: sourceMs(chunk.timestamp[1])
       }))
       .filter((w) => w.word.length > 0);
 
