@@ -47,7 +47,9 @@ The measured exemptions are libdbus teardown, NVIDIA VAAPI list storage,
 uninstrumented FFmpeg interceptor accesses, the K-owned AudioEngine
 notification race, and one unowned CPU test report across libstdc++ latch
 synchronization. [baseline.md](baseline.md) records the stacks and decisions.
-ASan interceptor and UBSan suppressions remain empty. A project suppression
+ASan interceptor and UBSan suppressions remain empty. UBSan cannot recover,
+so the one third-party exemption (V-EXT-8, immer's short trie nodes) is a
+compile-time `ubsan-ignorelist.txt` that `cmake/Sanitizers.cmake` passes to Clang. A project suppression
 must cite its baseline entry. Qt allocation leaks without an owning stack
 remain unsuppressed.
 

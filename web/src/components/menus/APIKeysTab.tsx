@@ -10,6 +10,7 @@ import ShieldIcon from "@mui/icons-material/Shield";
 
 import useSecretsStore from "../../stores/SecretsStore";
 import { accountWarning, type SecretValidation } from "../../stores/SecretsStore";
+import { noteProviderKeySaved } from "../../lib/funnelAnalytics";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useOAuthConnection } from "../../hooks/useOAuthConnection";
 import { OAuthCallbackAddress } from "../oauth/OAuthCallbackAddress";
@@ -906,6 +907,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
         }
         await updateSecret(editingSecret.key, trimmed);
       }
+      noteProviderKeySaved(editingSecret.key, "settings");
 
       // A key that works on an empty account is saved, and the user hears
       // now that the first call would fail, not from a failed run.

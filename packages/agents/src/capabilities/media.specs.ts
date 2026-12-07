@@ -641,7 +641,7 @@ export const generateVideoSpec: CapabilitySpec = {
 export const animateImageSpec: CapabilitySpec = {
   name: "animate_image",
   description:
-    "Animate a source image into a video using a provider+model selected via find_model (capability=image_to_video). Source can be a workspace path or asset URI; result is saved as an asset.",
+    "Animate a source image into a video using a provider+model selected via find_model (capability=image_to_video). Source can be a workspace path or asset URI; result is saved as an asset. The image becomes the first frame, so the clip stays close to it. Do not use it for the shots of a film, trailer or ad: a still rendered for a shot comes back near-static. Generate those with generate_video_from_references from the reference images (characters, product, location, style frame).",
   inputSchema: ANIMATE_IMAGE_SCHEMA,
   category: "write",
   userMessage: (params) =>
@@ -657,7 +657,9 @@ export const videoFromReferencesSpec: CapabilitySpec = {
     "when more than one reference defines the shot — a character sheet plus a " +
     "garment, a product plus a location, a clip whose motion the new shot " +
     "should follow. `prompt` then describes the action and the camera, not the " +
-    "subjects. Result is saved as an asset.",
+    "subjects. This is the tool for the shots of a film, trailer or ad: pass " +
+    "the reference images of the cast, product, location and style, never a " +
+    "still rendered for the shot. Result is saved as an asset.",
   inputSchema: VIDEO_FROM_REFERENCES_SCHEMA,
   category: "write",
   userMessage: (params) =>
@@ -977,6 +979,7 @@ export const BATCH_GENERATION_TOOLS = [
   "edit_image",
   "generate_video",
   "animate_image",
+  "generate_video_from_references",
   "generate_speech",
   "generate_music"
 ] as const;
@@ -1024,7 +1027,7 @@ export const GENERATE_BATCH_SCHEMA: JsonSchema = {
 export const generateBatchSpec: CapabilitySpec = {
   name: "generate_batch",
   description:
-    "Run a list of media generations in one call: images, edits, videos, animations, speech or music. The user sees one progress bar with a time estimate, which unfolds into each request. Use it instead of many separate generation calls when the requests do not depend on each other. Returns every request's asset URI or error, in request order. A failed request does not stop the others.",
+    "Run a list of media generations in one call: images, edits, videos, animations, videos from references, speech or music. The user sees one progress bar with a time estimate, which unfolds into each request. Use it instead of many separate generation calls when the requests do not depend on each other. Returns every request's asset URI or error, in request order. A failed request does not stop the others.",
   inputSchema: GENERATE_BATCH_SCHEMA,
   // The progress message names the call's own id, so a client puts the bar on this call's row.
   needsToolCallId: true,

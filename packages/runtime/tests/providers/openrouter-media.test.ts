@@ -205,4 +205,12 @@ describe("OpenRouterProvider video", () => {
     expect(caps).toContain("image_to_video");
     expect(caps).not.toContain("reference_to_video");
   });
+
+  it("ends a job reported as expired instead of polling on", async () => {
+    const fetchFn = routedFetch(videoRoutes({ status: "expired" }));
+    const provider = makeProvider(fetchFn);
+    await expect(
+      provider.textToVideo({ model: VIDEO_MODEL, prompt: "x" })
+    ).rejects.toThrow("OpenRouter video job job 1 failed");
+  });
 });

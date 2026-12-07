@@ -4,7 +4,11 @@ import {
   OpenAICompatProvider,
   type OpenAICompatProviderOptions
 } from "./openai-compat-provider.js";
-import { fetchWithRetry, pollUntilTerminal } from "./http-transport.js";
+import {
+  fetchWithRetry,
+  pollUntilTerminal,
+  TERMINAL_FAILURE_STATES
+} from "./http-transport.js";
 import { bytesToImageDataUri } from "./image-mime.js";
 import { sniffAudioMimeOrNull } from "./audio-mime.js";
 import type {
@@ -57,6 +61,12 @@ const OPENROUTER_IMAGE_MODELS: ImageModel[] = [
 ];
 
 const VIDEO_POLL_INTERVAL_MS = 5000;
+/** Terminal failure states of an OpenRouter video job. */
+const VIDEO_FAILURE_STATES: ReadonlySet<string> = new Set([
+  ...TERMINAL_FAILURE_STATES,
+  "expired"
+]);
+
 /** Default polling window when the caller sets no timeout. */
 const VIDEO_DEFAULT_TIMEOUT_SECONDS = 20 * 60;
 
@@ -628,6 +638,9 @@ export class OpenRouterProvider extends OpenAICompatProvider {
       },
       {
         intervalMs: VIDEO_POLL_INTERVAL_MS,
+        // OpenRouter also ends a job as "expired". Polling on would only run
+        // into the timeout.
+        failure: VIDEO_FAILURE_STATES,
         maxAttempts: Math.max(
           1,
           Math.ceil((timeoutSeconds * 1000) / VIDEO_POLL_INTERVAL_MS)

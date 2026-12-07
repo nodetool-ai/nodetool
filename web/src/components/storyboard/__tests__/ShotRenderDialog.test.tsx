@@ -217,6 +217,7 @@ describe("ShotCard render dialog", () => {
   it("renders a clip with the shot's remembered clip model", async () => {
     const shot = seedShot({
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
@@ -241,6 +242,7 @@ describe("ShotCard render dialog", () => {
   it("renders a clip at the resolution picked in the dialog", async () => {
     const shot = seedShot({
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
@@ -268,6 +270,7 @@ describe("ShotCard render dialog", () => {
   it("opens the next clip dialog on the last rendered resolution", async () => {
     const shot = seedShot({
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://img-1", asset_id: "img-1" },
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
@@ -315,8 +318,24 @@ describe("ShotCard render dialog", () => {
     expect(picker).toHaveAttribute("data-value", "veo");
   });
 
-  it("cannot start a clip for a shot with no still to animate", async () => {
+  it("asks a shot with no mode for a reference model, with no still needed", async () => {
     const shot = seedShot({
+      clip_model: { id: "kling", provider: "fal", name: "Kling" }
+    });
+    renderCard(shot);
+
+    await openMenuItem("Render clip…");
+
+    expect(screen.getByTestId("video-model-select")).toHaveAttribute(
+      "data-task",
+      "reference_to_video"
+    );
+    expect(screen.queryByText(/Render a still first/)).toBeNull();
+  });
+
+  it("cannot start a clip for a keyframe-mode shot with no still to animate", async () => {
+    const shot = seedShot({
+      render_mode: "keyframe",
       clip_model: { id: "kling", provider: "fal", name: "Kling" }
     });
     renderCard(shot);

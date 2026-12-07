@@ -217,6 +217,13 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.bfl.ai/v1/credits",
     headers: (v) => ({ "x-key": v })
   },
+  // GET /v1/balance reads the prepaid balance and needs a valid key
+  // (https://gikyapi.com/openapi.json).
+  GIKY_API_KEY: {
+    label: "Giky",
+    url: () => "https://gikyapi.com/v1/balance",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   BYTEPLUS_ARK_API_KEY: {
     label: "BytePlus",
     url: (_v, settings) => `${resolveBytePlusBaseURL(settings.BYTEPLUS_ARK_BASE_URL)}/models`,

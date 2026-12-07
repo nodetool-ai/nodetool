@@ -655,6 +655,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     aliases: ["BFL", "FLUX"]
   },
   {
+    key: "GIKY_API_KEY",
+    providerId: PROVIDER_IDS.GIKY,
+    name: "Giky",
+    description: "Seedance 2.5 video from a first and optional last frame, billed to your prepaid Giky balance.",
+    section: "media",
+    makes: ["video"],
+    docsUrl: "https://gikyapi.com/docs/"
+  },
+  {
     key: "REVE_API_KEY",
     providerId: PROVIDER_IDS.REVE,
     name: "Reve",

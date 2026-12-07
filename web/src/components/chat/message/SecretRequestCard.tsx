@@ -18,6 +18,7 @@ import {
   TYPOGRAPHY
 } from "../../ui_primitives";
 import useSecretsStore from "../../../stores/SecretsStore";
+import { noteProviderKeySaved } from "../../../lib/funnelAnalytics";
 import type {
   PendingSecretRequest,
   SecretRequestOutcome
@@ -99,6 +100,7 @@ const SecretRequestCard: React.FC<SecretRequestCardProps> = ({
     setSaving(true);
     try {
       await updateSecret(request.key, value.trim());
+      noteProviderKeySaved(request.key, "chat_request");
       setValue("");
       onResolve(approvalId, "saved");
     } catch (err) {

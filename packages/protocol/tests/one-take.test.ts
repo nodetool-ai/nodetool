@@ -64,7 +64,10 @@ describe("compileOneTake", () => {
   it("compiles the board into REFS and a SHOTS JSON block after the creator's prompt", () => {
     const out = compileOneTake({
       shots: SHOTS,
-      oneTake: { prompt: "BRAND: AURELI, slow-roasted coffee." }
+      oneTake: {
+        prompt: "BRAND: AURELI, slow-roasted coffee.",
+        reference_source: "stills"
+      }
     });
 
     const shots = [
@@ -99,8 +102,11 @@ describe("compileOneTake", () => {
     expect(out.duration_seconds).toBe(30);
   });
 
-  it("references only the shot stills, in shot order", () => {
-    const out = compileOneTake({ shots: SHOTS });
+  it("references only the shot stills, in shot order, when the source is stills", () => {
+    const out = compileOneTake({
+      shots: SHOTS,
+      oneTake: { prompt: "", reference_source: "stills" }
+    });
     expect(out.references).toEqual([
       {
         shot_id: "cafe",
@@ -115,8 +121,10 @@ describe("compileOneTake", () => {
     ]);
   });
 
-  it("reports the stills source when the direction sets none", () => {
-    expect(compileOneTake({ shots: SHOTS }).reference_source).toBe("stills");
+  it("sends entity images, never stills, when the direction sets no source", () => {
+    const out = compileOneTake({ shots: SHOTS });
+    expect(out.reference_source).toBe("entities");
+    expect(out.references).toEqual([]);
   });
 
   it("is only the compiled block when the creator wrote nothing", () => {
@@ -135,7 +143,8 @@ describe("compileOneTake", () => {
 
   it("names a still by shot number when the shot has no title", () => {
     const out = compileOneTake({
-      shots: [shot("a", 0, { keyframe: still("s-a") })]
+      shots: [shot("a", 0, { keyframe: still("s-a") })],
+      oneTake: { prompt: "", reference_source: "stills" }
     });
     expect(out.references[0]?.label).toBe(
       `the still of shot 1 at 0-${ONE_TAKE_DEFAULT_SHOT_SECONDS}s`
@@ -157,7 +166,7 @@ describe("compileOneTake", () => {
   it("scales every window to a chosen duration", () => {
     const out = compileOneTake({
       shots: SHOTS,
-      oneTake: { prompt: "", duration_seconds: 15 }
+      oneTake: { prompt: "", duration_seconds: 15, reference_source: "stills" }
     });
     expect(out.shot_total_seconds).toBe(30);
     expect(out.duration_seconds).toBe(15);
@@ -259,7 +268,11 @@ describe("compileOneTake with entity references", () => {
   });
 
   it("keeps sending stills when the board holds entities but the source is stills", () => {
-    const out = compileOneTake({ shots: BOARD, entities: CAST });
+    const out = compileOneTake({
+      shots: BOARD,
+      entities: CAST,
+      oneTake: { prompt: "", reference_source: "stills" }
+    });
     expect(out.references.map((r) => r.asset_id)).toEqual([
       "still-puddle",
       "still-stride"
@@ -417,7 +430,7 @@ describe("sceneClipRun", () => {
         shot("b", 1, { duration_seconds: 2, keyframe: still("still-b") }),
         shot("c", 2, { duration_seconds: 3, keyframe: still("still-c") })
       ],
-      { id: "clip", prompt: "", shot_ids: ["b", "c"] }
+      { id: "clip", prompt: "", shot_ids: ["b", "c"], reference_source: "stills" }
     );
     expect(compiled.steps).toEqual([
       { shot_id: "b", start_seconds: 0, end_seconds: 2 },
