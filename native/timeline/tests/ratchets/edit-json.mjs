@@ -36,7 +36,8 @@ let total = 0;
 let inspected = 0;
 for (const root of roots) {
   for (const path of files(join(timeline, root))) {
-    const name = relative(timeline, path);
+    // Forward slashes, so the test-file pattern also matches Windows paths.
+    const name = relative(timeline, path).replaceAll("\\", "/");
     if (test.test(name)) { continue; }
     const text = readFileSync(path, "utf8");
     if (!editFile.test(text) && !editName.test(name)) { continue; }
