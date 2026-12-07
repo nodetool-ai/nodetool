@@ -7507,7 +7507,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1064,
+    "total": 1065,
     "providers": [
       {
         "provider": "fal_ai",
@@ -11066,6 +11066,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "gemini-web-video",
             "name": "Gemini Video (web)"
+          }
+        ]
+      },
+      {
+        "provider": "giky",
+        "models": [
+          {
+            "id": "seedance-2-5",
+            "name": "Seedance 2.5"
           }
         ]
       },

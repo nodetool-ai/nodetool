@@ -560,6 +560,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "result.sample URLs are screened; submit uses api.bfl.ai, and the returned polling_url is followed only when it is https on a bfl.ai host, else get_result on api.bfl.ai."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/giky-provider.ts",
+    "Giky Seedance video result downloads",
+    "provider-response",
+    "Task outputs URLs are screened; uploads, task creation, polls and cancel use gikyapi.com."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
     "BytePlus Seedance video result downloads",
     "provider-response",
