@@ -910,8 +910,18 @@ function buildApp(app, templates) {
   if (presentation !== "chat" && presentation !== "page") {
     fail(`${app.name}: presentation is "chat" or "page"`);
   }
-  if (presentation === "chat" && !stepped) {
-    fail(`${app.name}: a chat app needs steps: true, or presentation: "page"`);
+  // An app that authors its own content names its steps with a top-level
+  // Stepper bound to a variable.
+  const authoredSteps =
+    Boolean(app.content) &&
+    content.some(
+      (item) =>
+        item.type === "Stepper" &&
+        typeof item.props.binding === "string" &&
+        item.props.binding.startsWith("var:")
+    );
+  if (presentation === "chat" && !stepped && !authoredSteps) {
+    fail(`${app.name}: a chat app needs steps: true, a top-level Stepper, or presentation: "page"`);
   }
   // The agent writes an agent task's result into variables. A widget that
   // shows the operation's own output would stay empty in chat.
