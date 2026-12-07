@@ -87,7 +87,13 @@ reaches only those five through the same gate. The provider sidecar
 the capability files, never the registry, because its bundle guard refuses a
 database or native addon. `generate_text` and `transcribe_audio` live in
 [`media-text.ts`](../src/capabilities/media-text.ts) for that reason, and
-`media.ts` lists them in its module. A child context needs its own run because its memory,
+`media.ts` lists them in its module. `PROVIDER_TOOL_ANNOTATIONS` holds the MCP
+annotations that the sidecar and the server's MCP mount list with the five:
+`readOnlyHint` for the model tools and `openWorldHint` for the text tools.
+`transcribe_audio` sends its audio through `transcribeSpeech` from
+`@nodetool-ai/runtime/speech-audio`, the step of the tier 1 transcription
+command, and `generate_text` answers an error when the model writes no text.
+A child context needs its own run because its memory,
 workspace, and delegation depth can differ, while sharing the host's gate.
 
 `capabilityRunForTools` ([`legacy-tools.ts`](../src/capabilities/legacy-tools.ts))

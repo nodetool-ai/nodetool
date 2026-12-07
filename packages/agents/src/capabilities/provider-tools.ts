@@ -36,6 +36,25 @@ export const PROVIDER_MCP_TOOLS: readonly CapabilityExport[] = [
   transcribeAudio
 ];
 
+/** The MCP tool annotations a mount lists with a provider tool. */
+export interface ProviderToolAnnotations {
+  readonly readOnlyHint?: boolean;
+  readonly openWorldHint?: boolean;
+}
+
+/**
+ * The annotations of {@link PROVIDER_MCP_TOOLS}, by name, for every mount
+ * that lists them. The model tools only read the configured providers. The
+ * text tools send the prompt or the audio to a provider outside NodeTool.
+ */
+export const PROVIDER_TOOL_ANNOTATIONS: Readonly<Record<string, ProviderToolAnnotations>> = {
+  find_model: { readOnlyHint: true },
+  list_providers: { readOnlyHint: true },
+  list_models: { readOnlyHint: true },
+  generate_text: { openWorldHint: true },
+  transcribe_audio: { openWorldHint: true }
+};
+
 export interface ProviderToolRunOptions {
   readonly context: ProcessingContext;
   /** The configured providers `find_model`, `list_providers` and `list_models` read. */

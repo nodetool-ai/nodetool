@@ -16,6 +16,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import {
   PROVIDER_MCP_TOOLS,
+  PROVIDER_TOOL_ANNOTATIONS,
   jsonSchemaToZodShape,
   providerToolRun,
   toToolErrorResponse,
@@ -143,7 +144,11 @@ function mcpServer(context: McpContext, dropped: AbortSignal): McpServer {
   for (const { spec } of PROVIDER_MCP_TOOLS) {
     server.registerTool(
       spec.name,
-      { description: spec.description, inputSchema: jsonSchemaToZodShape(spec.inputSchema) },
+      {
+        description: spec.description,
+        inputSchema: jsonSchemaToZodShape(spec.inputSchema),
+        annotations: { ...PROVIDER_TOOL_ANNOTATIONS[spec.name] }
+      },
       async (args: Record<string, unknown>, extra: { signal: AbortSignal }) => {
         try {
           const signal = AbortSignal.any([extra.signal, dropped]);

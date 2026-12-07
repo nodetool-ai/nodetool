@@ -606,6 +606,26 @@ describe("MCP server surface", () => {
     await client.close();
   });
 
+  it("annotates the provider tools: the model tools read, the text tools reach outside", async () => {
+    const client = await connectClient();
+    const { tools } = await client.listTools();
+    const annotations = Object.fromEntries(
+      tools
+        .filter((t) =>
+          ["find_model", "list_providers", "list_models", "generate_text", "transcribe_audio"].includes(t.name)
+        )
+        .map((t) => [t.name, t.annotations])
+    );
+    expect(annotations).toEqual({
+      find_model: { readOnlyHint: true },
+      list_providers: { readOnlyHint: true },
+      list_models: { readOnlyHint: true },
+      generate_text: { openWorldHint: true },
+      transcribe_audio: { openWorldHint: true }
+    });
+    await client.close();
+  });
+
   it("carries the action contract and catalog in the execute_code description", async () => {
     const client = await connectClient();
     const { tools } = await client.listTools();

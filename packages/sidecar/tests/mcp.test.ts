@@ -45,7 +45,12 @@ function store(): ProcessingContextModelInterfaces {
 /** The parts of a JSON-RPC answer these tests read. */
 interface RpcAnswer {
   result: {
-    tools: Array<{ name: string; description: string; inputSchema: { properties?: Record<string, unknown>; required?: string[] } }>;
+    tools: Array<{
+      name: string;
+      description: string;
+      inputSchema: { properties?: Record<string, unknown>; required?: string[] };
+      annotations?: Record<string, boolean>;
+    }>;
     content: Array<{ type: string; text: string }>;
     isError?: boolean;
     capabilities: Record<string, unknown>;
@@ -138,6 +143,14 @@ describe("the sidecar's MCP endpoint", () => {
     }
     const generateText = tools.find((tool) => tool.name === "generate_text");
     expect([...(generateText?.inputSchema.required ?? [])].sort()).toEqual(["model", "prompt", "provider"]);
+    // The model tools only read. The text tools call a provider outside NodeTool.
+    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]))).toEqual({
+      find_model: { readOnlyHint: true },
+      list_providers: { readOnlyHint: true },
+      list_models: { readOnlyHint: true },
+      generate_text: { openWorldHint: true },
+      transcribe_audio: { openWorldHint: true }
+    });
   });
 
   it("refuses a request without the bearer token", async () => {

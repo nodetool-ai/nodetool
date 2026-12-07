@@ -24,6 +24,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { registerPackMcpTools } from "./mcp-pack-tools.js";
 import {
+  PROVIDER_TOOL_ANNOTATIONS,
   isErrorResult,
   jsonSchemaToZodShape,
   toToolErrorResponse as errorResponse,
@@ -1047,10 +1048,14 @@ export function registerAgentMcpTools(
             "Local MCP connections also accept an absolute disk image path or file:// URI."
         );
     }
-    server.tool(
+    const annotations = PROVIDER_TOOL_ANNOTATIONS[tool.name];
+    server.registerTool(
       tool.name,
-      isImageTool ? MCP_VIEW_IMAGE_DESCRIPTION : tool.description,
-      schema,
+      {
+        description: isImageTool ? MCP_VIEW_IMAGE_DESCRIPTION : tool.description,
+        inputSchema: schema,
+        ...(annotations && { annotations: { ...annotations } })
+      },
       async (args, extra?: { signal?: AbortSignal }) => {
         try {
           const input: Record<string, unknown> = { ...args };
