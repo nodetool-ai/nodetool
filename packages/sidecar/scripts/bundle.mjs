@@ -4,10 +4,11 @@
 // that throws when used, so the sidecar ships no .node file (sidecar.md R4).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
-import { LOAD_FAILING, NATIVE_ADDONS } from "./guard.mjs";
+import { nativeAddonStubs } from "./guard.mjs";
 
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = join(PACKAGE_DIR, "..", "..");
@@ -17,47 +18,6 @@ export const METAFILE = join(PACKAGE_DIR, "dist", "sidecar.meta.json");
 export const ASSET_LIST = join(PACKAGE_DIR, "dist", "sidecar-assets.json");
 
 const nodeVersion = readFileSync(join(REPO, ".nvmrc"), "utf8").trim().replace(/^v/, "");
-
-/** The module an addon import resolves to: a proxy that throws at every use. */
-function throwingModule(name) {
-  return `
-    const fail = () => { throw new Error("not available in the sidecar: " + ${name}); };
-    const proxy = new Proxy(fail, {
-      get(_target, prop) {
-        if (prop === "__esModule") return false;
-        if (prop === "default") return proxy;
-        if (prop === Symbol.toPrimitive || prop === "then") return undefined;
-        return new Proxy(fail, { apply: fail, construct: fail, get: fail });
-      },
-      apply: fail,
-      construct: fail
-    });
-    module.exports = proxy;`;
-}
-
-/** An optional addon its importer loads in a try block: the load itself fails, and the importer falls back. */
-function failingLoad(name) {
-  return `throw new Error("not available in the sidecar: " + ${name});`;
-}
-
-const addons = {
-  name: "native-addons",
-  setup(b) {
-    b.onResolve({ filter: /.*/ }, (args) => {
-      const name = args.path;
-      const root = name.startsWith("@") ? name.split("/").slice(0, 2).join("/") : name.split("/")[0];
-      if (NATIVE_ADDONS.has(root) || LOAD_FAILING.has(root) || name.endsWith(".node")) {
-        return { path: name, namespace: "native-addon" };
-      }
-      return undefined;
-    });
-    b.onLoad({ filter: /.*/, namespace: "native-addon" }, (args) => {
-      const name = JSON.stringify(args.path);
-      const root = args.path.startsWith("@") ? args.path.split("/").slice(0, 2).join("/") : args.path.split("/")[0];
-      return { loader: "js", contents: LOAD_FAILING.has(root) ? failingLoad(name) : throwingModule(name) };
-    });
-  }
-};
 
 export async function bundle() {
   mkdirSync(dirname(BUNDLE), { recursive: true });
@@ -78,7 +38,7 @@ export async function bundle() {
     minifySyntax: true,
     legalComments: "none",
     logLevel: "warning",
-    plugins: [addons]
+    plugins: [nativeAddonStubs()]
   });
   writeFileSync(METAFILE, JSON.stringify(result.metafile));
   await stageAssets();
