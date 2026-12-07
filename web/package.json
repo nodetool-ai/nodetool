@@ -62,7 +62,7 @@
     "monaco-editor": "^0.55.1",
     "msgpackr": "^1.12.1",
     "papaparse": "^5.5.3",
-    "plotly.js": "^3.6.0",
+    "plotly.js-basic-dist-min": "^3.6.0",
     "prismjs": "^1.30.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",

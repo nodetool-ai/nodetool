@@ -25,7 +25,7 @@
     "@fastify/multipart": "^9.4.0",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/static": "^10.1.2",
-    "@fastify/websocket": "^11.0.1",
+    "@fastify/websocket": "^11.3.8",
     "@hyzyla/pdfium": "^2.1.12",
     "@modelcontextprotocol/sdk": "^1.27.1",
     "@nodetool-ai/agents": "*",
