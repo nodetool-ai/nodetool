@@ -62,7 +62,7 @@ constexpr std::array<Capability, 10> kCapabilities{{
     {"image_to_image", app::ModelKind::Image, "image_model", "edit_image", true},
     {"text_to_video", app::ModelKind::Video, "video_model", "generate_video", true},
     {"image_to_video", app::ModelKind::Video, "video_model", "animate_image", true},
-    {"reference_to_video", app::ModelKind::Video, "video_model", "", true},
+    {"reference_to_video", app::ModelKind::Video, "video_model", "generate_video_from_references", true},
     {"video_to_video", app::ModelKind::Video, "video_model", "edit_video", true},
     {"text_to_speech", app::ModelKind::Speech, "tts_model", "generate_speech", true},
     {"text_to_music", app::ModelKind::Music, "music_model", "generate_music", true},
@@ -778,9 +778,9 @@ Json TimelineMcpModels::directTools() {
               "the generate tool's `model`, or pass its `provider` and `id`. A result's `constraints` lists the durations, "
               "resolutions, aspect ratios and voices the model takes when the provider reports them; generate_speech needs one of the "
               "voices. Capability by tool: generate_image text_to_image, edit_image image_to_image, generate_video text_to_video, "
-              "animate_image image_to_video, edit_video video_to_video, generate_speech text_to_speech, generate_music "
-              "text_to_music, transcribe_audio automatic_speech_recognition, generate_text generate_message. Call this before a "
-              "generate tool: never guess a model id. Spends nothing."},
+              "animate_image image_to_video, generate_video_from_references reference_to_video, edit_video video_to_video, "
+              "generate_speech text_to_speech, generate_music text_to_music, transcribe_audio automatic_speech_recognition, "
+              "generate_text generate_message. Call this before a generate tool: never guess a model id. Spends nothing."},
              {"inputSchema",
               schema({{"capability", Json{{"type", "string"}, {"enum", capabilities}, {"description", "The provider capability the model must serve."}}},
                       {"query", prop("string", "Free-text search over model id and name, such as 'flux schnell'. All words must appear; "

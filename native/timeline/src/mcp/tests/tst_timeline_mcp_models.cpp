@@ -34,7 +34,7 @@ app::ModelInfo model(const char* id, const char* provider, const char* name, QJs
 std::shared_ptr<app::fake::FakeProviders> scripted() {
     auto providers = std::make_shared<app::fake::FakeProviders>();
     providers->setProviders({
-        {"fal_ai", "FAL", "remote_api", {"text_to_image", "image_to_image", "text_to_video", "image_to_video", "video_to_video"}},
+        {"fal_ai", "FAL", "remote_api", {"text_to_image", "image_to_image", "text_to_video", "image_to_video", "video_to_video", "reference_to_video"}},
         {"kie", "KIE", "remote_api", {"text_to_image", "text_to_video"}},
         {"openai", "OpenAI", "remote_api", {"generate_message", "text_to_image", "image_to_image", "text_to_speech"}},
         {"ollama", "Ollama", "local_service", {"generate_message"}},
@@ -162,7 +162,8 @@ private slots:
         QCOMPARE(fal.at("tools").value("image_to_image", std::string()), std::string("edit_image"));
         QCOMPARE(fal.at("tools").value("image_to_video", std::string()), std::string("animate_image"));
         QCOMPARE(fal.at("tools").value("video_to_video", std::string()), std::string("edit_video"));
-        QCOMPARE(fal.at("capabilities").size(), std::size_t(5));
+        QCOMPARE(fal.at("tools").value("reference_to_video", std::string()), std::string("generate_video_from_references"));
+        QCOMPARE(fal.at("capabilities").size(), std::size_t(6));
         QCOMPARE(rows.at(3).at("tools").value("text_to_speech", std::string()), std::string("generate_speech"));
         QCOMPARE(rows.at(3).at("tools").value("generate_message", std::string()), std::string("generate_text"));
         QVERIFY(rows.at(2).value("local", false));
