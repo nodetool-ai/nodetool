@@ -1,6 +1,5 @@
 #include "assets/AssetBrowser.h"
 #include "assets/AssetClip.h"
-#include "assets/AssetImport.h"
 #include "assets/AssetDuration.h"
 #include "assets/AssetDrop.h"
 #include "assets/AssetMedia.h"
@@ -44,6 +43,17 @@ QByteArray bytesToQByteArray(const nodetool::Bytes& bytes) {
 QJsonObject parseJsonObject(const nodetool::Bytes& bytes) {
     const auto doc = QJsonDocument::fromJson(bytesToQByteArray(bytes));
     return doc.isObject() ? doc.object() : QJsonObject{};
+}
+
+// An asset row of the host's asset writes, which answer JSON text.
+QJsonObject jsonObjectOf(const std::string& text) {
+    const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(text));
+    return doc.isObject() ? doc.object() : QJsonObject{};
+}
+
+std::string compactJson(const QJsonValue& value) {
+    if (value.isObject()) { return QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact).toStdString(); }
+    return "null";
 }
 
 QJsonObject assetToJsonObject(const nodetool::rows::Asset& asset) {
@@ -123,47 +133,6 @@ bool listsByDirectory(const QString& project) { return !project.isEmpty() && pro
 // How long a project answer from the server stays current. Every Library query
 // asked before, and each answer carries the whole timeline document.
 constexpr qint64 ProjectCheckIntervalMs = 60000;
-}
-
-AssetBrowser::RequestContext::RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
-                                             std::optional<nt::server::SaveTarget> targetValue,
-                                             std::stop_token stopToken,
-                                             std::unique_ptr<nt::server::SessionRpcClient> clientValue) :
-    host(std::move(hostValue)),
-    rows(host ? host->rows() : nullptr),
-    media(host ? host->media() : nullptr),
-    session(host ? host->session() : nullptr),
-    isLocal(host && host->isLocal()),
-    localUserId(host ? host->userId() : QString{}),
-    target(std::move(targetValue)),
-    stop(std::move(stopToken)),
-    client(std::move(clientValue)) {}
-
-AssetBrowser::RequestContext::RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
-                                             std::shared_ptr<nodetool::rows::Rows> rowsValue,
-                                             std::shared_ptr<nodetool::MediaStore> mediaValue,
-                                             std::shared_ptr<nodetool::session::ServerSession> sessionValue,
-                                             bool isLocalValue,
-                                             QString localUserIdValue,
-                                             std::optional<nt::server::SaveTarget> targetValue,
-                                             std::stop_token stopToken,
-                                             std::unique_ptr<nt::server::SessionRpcClient> clientValue) :
-    host(std::move(hostValue)),
-    rows(std::move(rowsValue)),
-    media(std::move(mediaValue)),
-    session(std::move(sessionValue)),
-    isLocal(isLocalValue),
-    localUserId(std::move(localUserIdValue)),
-    target(std::move(targetValue)),
-    stop(std::move(stopToken)),
-    client(std::move(clientValue)) {}
-
-nt::server::SessionRpcClient* AssetBrowser::RequestContext::writeClient() {
-    if (!client && target) {
-        client = std::make_unique<nt::server::SessionRpcClient>(
-            target->server, target->token, target->expectedInstance, session, 10000);
-    }
-    return client.get();
 }
 
 AssetBrowser::AssetBrowser(const nt::server::AssetCacheRoot& cache, QObject* parent) : AssetBrowser(parent) {
@@ -303,14 +272,10 @@ void AssetBrowser::relinkAsset(const QString& id, const QUrl& file) {
     if (!configured() || id.isEmpty() || file.isEmpty()) { return; }
     const auto path = file.isLocalFile() ? file.toLocalFile() : file.toString();
     request([id, path](RequestContext& ctx) {
-        auto* client = ctx.writeClient();
-        if (!client) { return Result{{}, QStringLiteral("Relink failed: no server connected."), false}; }
-        const auto response = client->mutate(QStringLiteral("assets.relinkExternal"), {{"id", id}, {"path", path}});
-        if (!response.ok()) {
-            const auto reason = response.error.message.isEmpty() ? response.describe() : response.error.message;
-            return Result{{}, QStringLiteral("Relink failed: %1").arg(reason), false};
-        }
-        return Result{QJsonArray{response.data}, {}, false};
+        if (!ctx.assets) { return Result{{}, QStringLiteral("Relink failed: no asset host available."), false}; }
+        const auto relinked = ctx.assets->relink(id.toStdString(), path.toStdString()).wait(ctx.stop);
+        if (!relinked) { return Result{{}, QStringLiteral("Relink failed: %1").arg(describeHostError(relinked.error())), false}; }
+        return Result{QJsonArray{jsonObjectOf(relinked.value())}, {}, false};
     });
 }
 
@@ -386,15 +351,15 @@ void AssetBrowser::request(std::function<Result(RequestContext&)> work,
     auto rowsSvc = host ? host->rows() : nullptr;
     auto mediaSvc = host ? host->media() : nullptr;
     auto sessionSvc = host ? host->session() : nullptr;
+    auto assetsSvc = host ? host->appHost()->assets() : nullptr;
     const bool isLocal = host && host->isLocal();
     const QString localUserId = host ? host->userId() : QString{};
     m_activeQueryCancel = queryCancel;
     // Shared between the worker thread (writes once) and the queued finished handler (reads once).
     auto result = std::make_shared<Result>();
-    const auto target = m_target;
     auto* thread = QThread::create([work = std::move(work), host = std::move(host), rowsSvc = std::move(rowsSvc),
-                                    mediaSvc = std::move(mediaSvc), sessionSvc = std::move(sessionSvc), isLocal,
-                                    localUserId, target, queryCancel, result] {
+                                    mediaSvc = std::move(mediaSvc), sessionSvc = std::move(sessionSvc),
+                                    assetsSvc = std::move(assetsSvc), isLocal, localUserId, queryCancel, result] {
         std::stop_source stop;
         const QPointer<QThread> caller(QThread::currentThread());
         std::jthread monitor([caller, queryCancel, &stop](std::stop_token monitorStop) {
@@ -409,7 +374,7 @@ void AssetBrowser::request(std::function<Result(RequestContext&)> work,
                 (void)wake.wait_for(lock, monitorStop, std::chrono::milliseconds(10), [] { return false; });
             }
         });
-        RequestContext ctx{host, rowsSvc, mediaSvc, sessionSvc, isLocal, localUserId, target, stop.get_token(), {}};
+        RequestContext ctx{host, rowsSvc, mediaSvc, sessionSvc, assetsSvc, isLocal, localUserId, stop.get_token()};
         *result = work(ctx);
         monitor.request_stop();
     });
@@ -738,16 +703,22 @@ void AssetBrowser::importNext() {
         std::optional<QString> answer;
         const auto project = currentProject(ctx.rows, timeline, loaded, check, answer, ctx.stop);
         if (!project.isEmpty()) { fields.insert("project_id", project); }
-        auto* client = ctx.writeClient();
-        if (!client) {
-            Result result{{}, QStringLiteral("Import requires a connected server."), false};
+        if (!ctx.assets) {
+            Result result{{}, QStringLiteral("No asset host available."), false};
             result.folder = queued.folder;
             result.display = false;
             return result;
         }
-        const auto imported = nt::assets::importFile(*client, queued.file, fields);
-        Result result = imported.ok() ? Result{QJsonArray{imported.asset}, imported.proxyError, false}
-                                      : Result{{}, imported.error, false};
+        nodetool::app::AssetImport file;
+        file.file = queued.file.toStdString();
+        file.projectId = fields.value("project_id").toString().toStdString();
+        file.parentId = fields.value("parent_id").toString().toStdString();
+        file.workflowId = fields.value("workflow_id").toString().toStdString();
+        if (fields.value("metadata").isObject()) { file.metadata = compactJson(fields.value("metadata")); }
+        const auto imported = ctx.assets->importFile(std::move(file)).wait(ctx.stop);
+        Result result = imported ? Result{QJsonArray{jsonObjectOf(imported.value().asset)},
+                                          QString::fromStdString(imported.value().warning), false}
+                                 : Result{{}, describeHostError(imported.error()), false};
         result.project = answer;
         result.folder = queued.folder;
         result.display = false;
@@ -957,25 +928,27 @@ void AssetBrowser::resolveClipMedia(const QVariantMap& asset, const QString& cli
     if (clip && clip->node.get().currentAssetIdOr() == asset.value("id").toString()) { m_resolver->resolveClip(clipId); }
 }
 
+// `fields` holds the id and one of name, parent_id or favorite.
 void AssetBrowser::updateAsset(const QJsonObject& fields) {
     if (fields.value("id").toString().isEmpty()) { return; }
     request([fields](RequestContext& ctx) {
-        auto update = fields;
-        if (update.contains("parent_id") && update.value("parent_id").toString().isEmpty()) {
+        if (!ctx.assets) { return Result{{}, QStringLiteral("No asset host available."), false}; }
+        const auto id = fields.value("id").toString().toStdString();
+        auto parent = fields.value("parent_id").toString();
+        // The root of the library is the owner's id. A host that cannot move needs no owner.
+        if (fields.contains("parent_id") && parent.isEmpty() && ctx.assets->supports(nodetool::app::AssetWrite::Move)) {
             if (!ctx.rows) { return Result{{}, QStringLiteral("No asset host available."), false}; }
-            const auto fresh = ctx.rows->get(nodetool::rows::Kind::Asset, update.value("id").toString().toStdString(),
-                                             nodetool::Priority::Interactive)
-                                   .wait(ctx.stop);
+            const auto fresh = ctx.rows->get(nodetool::rows::Kind::Asset, id, nodetool::Priority::Interactive).wait(ctx.stop);
             if (!fresh) { return Result{{}, describeHostError(fresh.error()), false}; }
             const auto decoded = nodetool::rows::decodeAsset(fresh.value());
-            const auto owner = decoded ? QString::fromStdString(decoded.value().user_id) : QString{};
-            if (owner.isEmpty()) { return Result{{}, "Cannot move this asset: the server returned no owner.", false}; }
-            update.insert("parent_id", owner);
+            parent = decoded ? QString::fromStdString(decoded.value().user_id) : QString{};
+            if (parent.isEmpty()) { return Result{{}, "Cannot move this asset: the server returned no owner.", false}; }
         }
-        auto* client = ctx.writeClient();
-        if (!client) { return Result{{}, QStringLiteral("Updating assets requires a connected server."), false}; }
-        const auto response = client->mutate("assets.update", update);
-        return response.ok() ? Result{} : Result{{}, response.describe(), false};
+        auto written = fields.contains("name") ? ctx.assets->rename(id, fields.value("name").toString().toStdString())
+            : fields.contains("favorite")      ? ctx.assets->setFavorite(id, fields.value("favorite").toBool())
+                                               : ctx.assets->move(id, parent.toStdString());
+        const auto answer = std::move(written).wait(ctx.stop);
+        return answer ? Result{} : Result{{}, describeHostError(answer.error()), false};
     }, [this, fields](const Result& result) {
         if (!result.error.isEmpty()) { return; }
         if (fields.contains("name")) {
@@ -992,12 +965,10 @@ void AssetBrowser::createFolder(const QString& name) {
              check = projectCheckDue()](RequestContext& ctx) {
         std::optional<QString> answer;
         const auto project = currentProject(ctx.rows, timeline, loaded, check, answer, ctx.stop);
-        QJsonObject fields{{"name", name}, {"content_type", "folder"}, {"parent_id", folder}};
-        if (!project.isEmpty()) { fields.insert("project_id", project); }
-        auto* client = ctx.writeClient();
-        if (!client) { return Result{{}, QStringLiteral("Creating folders requires a connected server."), false}; }
-        const auto response = client->createAsset(fields);
-        Result result = response.ok() ? Result{} : Result{{}, response.describe(), false};
+        if (!ctx.assets) { return Result{{}, QStringLiteral("No asset host available."), false}; }
+        const auto created =
+            ctx.assets->createFolder(name.toStdString(), project.toStdString(), folder.toStdString()).wait(ctx.stop);
+        Result result = created ? Result{} : Result{{}, describeHostError(created.error()), false};
         result.project = answer;
         return result;
     }, [this](const Result& result) { if (result.error.isEmpty()) { refresh(); } }, m_documentEpoch);
@@ -1015,10 +986,9 @@ void AssetBrowser::moveAsset(const QString& id, const QString& parentId) {
 void AssetBrowser::deleteAsset(const QString& id) {
     if (id.isEmpty()) { return; }
     request([id](RequestContext& ctx) {
-        auto* client = ctx.writeClient();
-        if (!client) { return Result{{}, QStringLiteral("Deleting assets requires a connected server."), false}; }
-        const auto response = client->mutate("assets.delete", {{"id", id}});
-        return response.ok() ? Result{} : Result{{}, response.describe(), false};
+        if (!ctx.assets) { return Result{{}, QStringLiteral("No asset host available."), false}; }
+        const auto removed = ctx.assets->remove(id.toStdString()).wait(ctx.stop);
+        return removed ? Result{} : Result{{}, describeHostError(removed.error()), false};
     }, [this](const Result& result) { if (result.error.isEmpty()) { refresh(); } }, m_documentEpoch);
 }
 
@@ -1035,9 +1005,7 @@ void AssetBrowser::setAssetTags(const QString& id, const QStringList& tags) {
         if (!trimmed.isEmpty() && !seen.contains(trimmed)) { normalized.append(trimmed); seen.insert(trimmed); }
     }
     request([id, normalized](RequestContext& ctx) {
-        if (!ctx.rows) { return Result{{}, QStringLiteral("No asset host available."), false}; }
-        auto* client = ctx.writeClient();
-        if (!client) { return Result{{}, QStringLiteral("Updating tags requires a connected server."), false}; }
+        if (!ctx.rows || !ctx.assets) { return Result{{}, QStringLiteral("No asset host available."), false}; }
         for (int attempt = 0; attempt < 3; ++attempt) {
             const auto fresh = ctx.rows->get(nodetool::rows::Kind::Asset, id.toStdString(), nodetool::Priority::Interactive)
                                    .wait(ctx.stop);
@@ -1047,10 +1015,10 @@ void AssetBrowser::setAssetTags(const QString& id, const QStringList& tags) {
             const auto previous = metadataValueOf(decoded.value());
             auto metadata = previous.toObject();
             metadata.insert("tags", normalized);
-            const auto response = client->mutate("assets.update", {{"id", id}, {"metadata", metadata},
-                {"expected_metadata", previous.isObject() ? previous : QJsonValue(QJsonValue::Null)}});
-            if (response.ok()) { return Result{}; }
-            if (response.error.code != "CONFLICT" && response.error.apiCode != "ALREADY_EXISTS") { return Result{{}, response.describe(), false}; }
+            const auto updated =
+                ctx.assets->updateMetadata(id.toStdString(), compactJson(previous), compactJson(metadata)).wait(ctx.stop);
+            if (updated) { return Result{}; }
+            if (updated.error().code != nodetool::Errc::Conflict) { return Result{{}, describeHostError(updated.error()), false}; }
         }
         return Result{{}, "Asset metadata changed repeatedly. Try saving the tags again.", false};
     }, [this](const Result& result) { if (result.error.isEmpty()) { refresh(); } }, m_documentEpoch);

@@ -2405,6 +2405,127 @@ Item {
         QTRY_COMPARE_WITH_TIMEOUT(posterImage->property("status").toInt(), 1, 20000);  // Image.Ready
     }
 
+    // Local mode with the daemon: Import copies a file into the project
+    // folder and lists it with a picture, and tags save. The writes the daemon
+    // has no method for answer a clear error and change nothing. Runs when
+    // NODETOOL_DAEMON_PATH names a built daemon.
+    void localDaemonLibraryWrites() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) {
+            QSKIP("NODETOOL_DAEMON_PATH is not set");
+        }
+        QTemporaryDir data;
+        QTemporaryDir folder;
+        QTemporaryDir source;
+        QTemporaryDir cache;
+        QVERIFY(data.isValid() && folder.isValid() && source.isValid() && cache.isValid());
+        const QString dataPath = QFileInfo(data.path()).canonicalFilePath();
+        const QString folderPath = QFileInfo(folder.path()).canonicalFilePath();
+        const auto toFs = [](const QString& p) {
+            const QByteArray u8 = p.toUtf8();
+            return std::filesystem::path(
+                std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+        };
+        qputenv("NODETOOL_DAEMON", "1");
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+
+        nt::server::LocalHostOptions hostOpts;
+        hostOpts.dataDir = toFs(dataPath);
+        hostOpts.userId = "local-u";
+        auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto hostCleanup = qScopeGuard([&] { (void)host->shutdown(); });
+        QVERIFY(host->appHost()->usesDaemon());
+
+        const QString dbPath = QDir(dataPath).filePath(QStringLiteral("nodetool.sqlite3"));
+        const auto exec = [&dbPath](const QString& statement) {
+            sqlite3* db = nullptr;
+            bool ok = sqlite3_open(dbPath.toUtf8().constData(), &db) == SQLITE_OK;
+            if (ok) {
+                sqlite3_busy_timeout(db, 5000);
+                ok = sqlite3_exec(db, statement.toUtf8().constData(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            }
+            sqlite3_close(db);
+            return ok;
+        };
+        const QString now = QStringLiteral("2026-12-01T00:00:00.000Z");
+        QVERIFY(exec(QStringLiteral("INSERT INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at, project_id) "
+                                    "VALUES ('w1', 'local-u', 'Shoot', '%1', '%2', '%2', 'p1')").arg(folderPath, now)));
+        QVERIFY(exec(QStringLiteral("INSERT INTO projects (id, user_id, name, created_at, updated_at, workspace_id) "
+                                    "VALUES ('p1', 'local-u', 'Shoot', '%1', '%1', 'w1')").arg(now)));
+        QImage picture(640, 360, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        const QString still = QDir(source.path()).filePath("still.png");
+        QVERIFY(picture.save(still));
+
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"tl1","projectId":"p1","fps":30,"width":320,"height":180,"durationMs":1000,"tracks":[],"clips":[]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) { return; }
+        model.setTimeline(std::move(*parsed.timeline));
+        AssetBrowser browser(m_testCache.root());
+        browser.setHostForTest(host);
+        browser.setTimeline(&model);
+        browser.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy(), 20000);
+        QCOMPARE(browser.assets().size(), 0);
+
+        // Import: the transfer completes and the refresh lists the row with a local picture.
+        browser.importFiles({QUrl::fromLocalFile(still)});
+        QTRY_VERIFY_WITH_TIMEOUT(browser.transfers().size() == 1 &&
+                                     browser.transfers().first().toMap().value("status").toString() != u"running" &&
+                                     browser.transfers().first().toMap().value("status").toString() != u"queued",
+                                 20000);
+        const auto transfer = browser.transfers().first().toMap();
+        QVERIFY2(transfer.value("status").toString() == u"complete", qPrintable(transfer.value("error").toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        const auto row = browser.assets().first().toMap();
+        const QString id = row.value("id").toString();
+        QCOMPARE(row.value("name").toString(), QStringLiteral("still.png"));
+        QCOMPARE(row.value("content_type").toString(), QStringLiteral("image/png"));
+        QVERIFY(QFileInfo::exists(QDir(folderPath).filePath("Imported/still.png")));
+        QVERIFY(QFileInfo::exists(still));
+        const QUrl thumb(row.value("thumb_url").toString());
+        QVERIFY2(browser.mediaUrl(thumb.toString()).host() == u"localasset", qPrintable(thumb.toString()));
+
+        // The picture comes from the imported file.
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        nt::assets::installLocalAssetPreviews(engine, host, cache.path());
+        auto* previews = nt::assets::localAssetPreviews(engine);
+        QVERIFY(previews);
+        const QString providerId = thumb.toString(QUrl::RemoveScheme | QUrl::RemoveAuthority).mid(1);
+        std::unique_ptr<QQuickImageResponse> response(previews->requestImageResponse(providerId, QSize(256, 256)));
+        QSignalSpy finished(response.get(), &QQuickImageResponse::finished);
+        QVERIFY(finished.wait(20000));
+        QVERIFY2(response->errorString().isEmpty(), qPrintable(response->errorString()));
+        std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
+        QVERIFY(factory);
+        QCOMPARE(factory->image().size(), QSize(455, 256));
+
+        // Tags save through assets.updateMetadata.
+        browser.setAssetTags(id, {QStringLiteral("hero")});
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy(), 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        browser.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
+        const auto tags = browser.assets().first().toMap().value("metadata").toMap().value("tags").toStringList();
+        QCOMPARE(tags, QStringList{QStringLiteral("hero")});
+
+        // The daemon has no rename or delete: a clear error, and the row stays.
+        browser.renameAsset(id, QStringLiteral("other.png"));
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && !browser.error().isEmpty(), 20000);
+        QVERIFY2(browser.error().contains(u"cannot rename"), qPrintable(browser.error()));
+        browser.deleteAsset(id);
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.error().contains(u"cannot delete"), 20000);
+        browser.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
+        QCOMPARE(browser.assets().first().toMap().value("name").toString(), QStringLiteral("still.png"));
+    }
+
     void cloudAuthorizerPropagatesAccountKeyAndKeepsLeasesAlive() {
         TestHttpServer http;
         QImage img(16, 16, QImage::Format_RGB32);
