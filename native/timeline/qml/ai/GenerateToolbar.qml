@@ -99,7 +99,18 @@ Item {
         if (!root.referenceIds.includes(assetId)) root.referenceIds = [...root.referenceIds, assetId]
         openReview()
     }
-    Component.onCompleted: registerHost()
+    Component.onCompleted: {
+        registerHost()
+        // The MCP generate tools reach this controller through the assistant
+        // session. The Assistant panel's bindGenerationController(editor)
+        // searches the editor's QObject children, and the toolbar host does not
+        // create this form under the editor, so the form hands it over itself.
+        Qt.callLater(() => {
+            if (typeof nativeAssistantTools === "undefined" || !nativeAssistantTools) return
+            if (nativeAssistantTools.timeline !== generation.timeline) return
+            if (!nativeAssistantTools.generationController) nativeAssistantTools.generationController = generation
+        })
+    }
     Component.onDestruction: if (registeredGestures) AiHostRegistry.unregisterHost(registeredGestures, root)
     onGesturesChanged: registerHost()
     GenerationController {
