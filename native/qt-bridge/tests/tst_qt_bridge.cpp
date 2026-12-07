@@ -209,7 +209,7 @@ void QtBridgeTest::opThenDeliversOnDedicatedQThread() {
     nodetool::Lane lane(2);
     std::atomic<QThread*> callbackThread{nullptr};
     std::atomic<int> receivedValue{0};
-    QEventLoop mainLoop;
+    std::atomic<bool> done{false};
 
     std::shared_ptr<nodetool::qt::Receiver> receiver;
     std::unique_ptr<nodetool::Task> task;
@@ -229,7 +229,7 @@ void QtBridgeTest::opThenDeliversOnDedicatedQThread() {
                     task.reset();
                     receiver.reset();
                     target.reset();
-                    QMetaObject::invokeMethod(&mainLoop, &QEventLoop::quit, Qt::QueuedConnection);
+                    done.store(true, std::memory_order_release);
                 }));
         },
         Qt::QueuedConnection);
@@ -239,8 +239,7 @@ void QtBridgeTest::opThenDeliversOnDedicatedQThread() {
     // delivers the queued functor when it starts.
     workerQtThread.start();
 
-    QTimer::singleShot(5000, &mainLoop, &QEventLoop::quit);
-    mainLoop.exec();
+    QVERIFY(QTest::qWaitFor([&] { return done.load(std::memory_order_acquire); }, 5000));
 
     workerQtThread.quit();
     QVERIFY(workerQtThread.wait(5000));
@@ -538,7 +537,7 @@ void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
     std::atomic<bool> secondIsCurrent{false};
     std::atomic<QThread*> thirdThread{nullptr};
     std::atomic<int> thirdValue{0};
-    QEventLoop mainLoop;
+    std::atomic<bool> done{false};
 
     nodetool::Lane lane(2);
     std::unique_ptr<nodetool::Task> thirdTask;
@@ -565,7 +564,7 @@ void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
                 thirdTask.reset();
                 receiver.reset();
                 target.reset();
-                QMetaObject::invokeMethod(&mainLoop, &QEventLoop::quit, Qt::QueuedConnection);
+                done.store(true, std::memory_order_release);
             }));
     });
 
@@ -573,23 +572,21 @@ void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
     first.complete(1);
     second.complete(2);
 
-    QTimer::singleShot(5000, &mainLoop, &QEventLoop::quit);
-    mainLoop.exec();
+    (void)QTest::qWaitFor([&] { return done.load(std::memory_order_acquire); }, 5000);
 
     // Ensure cleanup even on failure paths.
-    if (target) {
-        QEventLoop cleanupLoop;
+    if (!done.load(std::memory_order_acquire) && target) {
+        std::atomic<bool> cleaned{false};
         QMetaObject::invokeMethod(
             target.get(),
             [&]() {
                 thirdTask.reset();
                 receiver.reset();
                 target.reset();
-                QMetaObject::invokeMethod(&cleanupLoop, &QEventLoop::quit, Qt::QueuedConnection);
+                cleaned.store(true, std::memory_order_release);
             },
             Qt::QueuedConnection);
-        QTimer::singleShot(2000, &cleanupLoop, &QEventLoop::quit);
-        cleanupLoop.exec();
+        (void)QTest::qWaitFor([&] { return cleaned.load(std::memory_order_acquire); }, 2000);
     }
 
     workerQtThread.quit();
@@ -604,7 +601,6 @@ void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
 
 void QtBridgeTest::taskDestroyedOnMovedTargetThread() {
     QThread workerQtThread;
-    workerQtThread.start();
 
     auto target = std::make_unique<QObject>();
     auto receiver = nodetool::qt::Receiver::create(target.get());
@@ -619,7 +615,7 @@ void QtBridgeTest::taskDestroyedOnMovedTargetThread() {
     // Move target from thread A (main) to thread B (workerQtThread) after then().
     target->moveToThread(&workerQtThread);
 
-    QEventLoop mainLoop;
+    std::atomic<bool> done{false};
     std::atomic<bool> destroyedOnWorker{false};
     QMetaObject::invokeMethod(
         target.get(),
@@ -630,12 +626,13 @@ void QtBridgeTest::taskDestroyedOnMovedTargetThread() {
             destroyedOnWorker.store(QThread::currentThread() == &workerQtThread, std::memory_order_release);
             receiver.reset();
             target.reset();
-            QMetaObject::invokeMethod(&mainLoop, &QEventLoop::quit, Qt::QueuedConnection);
+            done.store(true, std::memory_order_release);
         },
         Qt::QueuedConnection);
+    // Start after posting so thread creation orders the setup above before the worker reads it under TSan.
+    workerQtThread.start();
 
-    QTimer::singleShot(5000, &mainLoop, &QEventLoop::quit);
-    mainLoop.exec();
+    QVERIFY(QTest::qWaitFor([&] { return done.load(std::memory_order_acquire); }, 5000));
 
     workerQtThread.quit();
     QVERIFY(workerQtThread.wait(5000));

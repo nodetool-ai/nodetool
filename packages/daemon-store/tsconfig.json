@@ -12,6 +12,7 @@
   ],
   "references": [
     { "path": "../daemon-client" },
+    { "path": "../generation-services" },
     { "path": "../protocol" },
     { "path": "../runtime-core" }
   ]

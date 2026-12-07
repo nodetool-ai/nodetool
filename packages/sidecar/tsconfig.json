@@ -16,6 +16,7 @@
     { "path": "../daemon-client" },
     { "path": "../daemon-store" },
     { "path": "../generation-services" },
+    { "path": "../model-pricing" },
     { "path": "../protocol" },
     { "path": "../runtime" }
   ]
