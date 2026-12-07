@@ -63,7 +63,8 @@ const variantStyles = (theme: Theme, variant: PageHeaderVariant) => {
     return {
       padding: theme.spacing(2.5, 4),
       borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      background: `linear-gradient(180deg, ${theme.vars.palette.background.paper} 0%, ${theme.vars.palette.background.default} 100%)`
+      background: `linear-gradient(180deg, ${theme.vars.palette.background.paper} 0%, ${theme.vars.palette.background.default} 100%)`,
+      [theme.breakpoints.down("sm")]: { padding: theme.spacing(1.5, 2) }
     };
   }
   if (variant === "bar") {

@@ -310,9 +310,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
         style={{
           width: "100%",
           height: "100%",
-          borderLeft: isHorizontal
-            ? `1px solid ${theme.vars.palette.divider}`
-            : "none",
           paddingLeft: isHorizontal ? getSpacingPx(SPACING.md) : "0"
         }}
       >
@@ -400,9 +397,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
       style={{
         width: "100%",
         height: "100%",
-        borderLeft: isHorizontal
-          ? `1px solid ${theme.vars.palette.divider}`
-          : "none",
         paddingLeft: isHorizontal ? getSpacingPx(SPACING.md) : "0"
       }}
     >

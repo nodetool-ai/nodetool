@@ -69,7 +69,7 @@ test('suite report fails closed on missing, empty, failed and uncollected suites
   assert.match(checkSuiteReport(report).problems.join(), /vitest exited 1/);
 });
 
-test('QML-only packages discover resources, singletons, panels and nested modules', { timeout: 180000 }, () => {
+test('QML-only packages discover resources, singletons, panels and nested modules', { timeout: 480000 }, () => {
   const scratch = mkdtempSync(path.join(tmpdir(), 's1-qml-'));
   const directory = path.join(scratch, 'native', 'timeline');
   mkdirSync(directory, { recursive: true });
@@ -147,8 +147,11 @@ int main(int argc, char** argv) {
     const cache = [path.join(process.cwd(), 'CMakeCache.txt'), path.join(source, 'build/CMakeCache.txt')].find(existsSync);
     const qtDir = cache && readFileSync(cache, 'utf8').match(/^Qt6_DIR:PATH=(.+)$/m)?.[1].trim();
     const prefix = qtDir ? path.resolve(qtDir, '../../..') : process.env.CMAKE_PREFIX_PATH;
+    // Reuse the real build's JUCE checkout instead of cloning it again.
+    const juce = cache && path.join(path.dirname(cache), '_deps', 'juce-src');
     const args = ['-S', directory, '-B', build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
-      ...(prefix ? [`-DCMAKE_PREFIX_PATH=${prefix}`] : [])];
+      ...(prefix ? [`-DCMAKE_PREFIX_PATH=${prefix}`] : []),
+      ...(juce && existsSync(juce) ? [`-DFETCHCONTENT_SOURCE_DIR_JUCE=${juce}`] : [])];
     const output = run('cmake', args);
     assert.doesNotMatch(output, /Warning \(dev\)/);
     const expected = [...readdirSync(path.join(directory, 'qml'), { recursive: true })
