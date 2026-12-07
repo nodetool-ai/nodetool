@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // An app's commands as the async methods of guest objects, such as
@@ -35,7 +37,11 @@ struct Command {
     std::string name;         // the method, such as "get_state"
     std::string tool;         // the host tool, such as "ui_timeline_get_state"
     std::string description;
-    Json parameters;          // an object schema, without the defaulted argument
+    // An object schema, without the defaulted argument. Its names are the
+    // host's: help() shows them in snake_case.
+    Json parameters;
+    // The argument the host fills, such as "timeline_id". A call may still pass it.
+    std::string defaulted;
     // The argument that a first argument which is not an object fills, such
     // as "asset_id" for `assets.get(id)`. Empty: the call takes an object.
     std::string positional;
@@ -65,7 +71,7 @@ public:
     const Command* find(std::string_view object, std::string_view name) const;
     // The commands of one object with their first sentence and their hints.
     Json summary(std::string_view object) const;
-    // One command in full: description, parameters and hints. Null when unknown.
+    // One command in full: description, parameters in snake_case and hints. Null when unknown.
     Json describe(std::string_view object, std::string_view name) const;
     // Every command in full, grouped by object, for the commands resource.
     Json full() const;
@@ -112,6 +118,31 @@ inline constexpr std::string_view kExecuteCodeTool = "execute_code";
 Json executeCodeTool(const CodeSurface& surface, const CommandCatalog& catalog, const CodeLimits& limits);
 // <scheme>://commands
 std::string commandsResourceUri(const CodeSurface& surface);
+
+// The snake_case spelling of a name: "atMs" is "at_ms", "timeMS" is
+// "time_ms". A snake_case name stays as it is.
+std::string snakeCase(std::string_view name);
+
+// A copy of an object schema with snake_case property names, in `required`
+// and in the nested objects whose properties it declares. For help().
+Json snakeCaseSchema(const Json& schema);
+
+// Checks the arguments of one call against the object schema of its command
+// or tool, and gives each key the name the schema declares. The snake_case
+// and the camelCase spelling of a declared name both reach it, at the top
+// level and in the nested objects (and arrays of objects) whose properties
+// the schema declares. `routing` names arguments that the host itself reads,
+// such as "project": they pass as they are.
+//
+// A top-level key that matches no name refuses the call, unless the schema
+// sets additionalProperties to true or a schema. A nested key refuses only
+// when its object sets additionalProperties to false. The refusal, prefixed
+// with `label` such as "timeline.capture_frame", names each unknown key, the
+// accepted names in snake_case, and the closest name when one is an obvious
+// match: "timeline.capture_frame does not take timeMs. Its arguments: at_ms,
+// width. Did you mean at_ms?". Two spellings of one name also refuse.
+std::variant<Json, std::string> conformArguments(std::string_view label, const Json& schema, Json arguments,
+                                                 std::span<const std::string_view> routing = {});
 
 // The first sentence of a description.
 std::string firstSentence(std::string_view text);

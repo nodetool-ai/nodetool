@@ -10,6 +10,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -251,6 +252,13 @@ private:
                 throw gr::js::JsError(label + " takes " + label + shape + ".", "TypeError");
             }
         }
+        // The one check of every guest command: the declared names, and the
+        // timeline_id the host fills, which the call may still pass.
+        const std::string_view defaulted = command.defaulted;
+        const std::span<const std::string_view> routing = defaulted.empty() ? std::span<const std::string_view>() : std::span(&defaulted, 1);
+        auto conformed = conformArguments(label, command.parameters, std::move(arguments), routing);
+        if (const auto* refusal = std::get_if<std::string>(&conformed)) throw gr::js::JsError(*refusal, "TypeError");
+        arguments = std::get<Json>(std::move(conformed));
         if (m_pending.size() >= m_limits.callsInFlight) {
             throw gr::js::JsError("More than " + std::to_string(m_limits.callsInFlight) + " commands wait at once. Await some before you start more.",
                                   "RangeError");
@@ -301,6 +309,8 @@ private:
             for (const auto& name : catalog.objects()) objects[name] = catalog.summary(name);
             return parse(Json{{"call", "await <object>.<command>({ ...arguments }); a refused command throws"},
                               {"marks", "readOnly: true changes nothing. Each write is one undo step in the app."},
+                              {"arguments", "Argument names are snake_case, as help(\"<command>\") shows them. The camelCase spelling of a "
+                                            "name works too. An unknown argument throws and names the accepted ones."},
                               {"details", "<object>.help(\"<command>\") gives the arguments of one command"},
                               {"objects", std::move(objects)}});
         }

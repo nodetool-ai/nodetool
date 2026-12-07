@@ -116,7 +116,8 @@ mcp::CommandCatalog catalog() {
     }
     timeline[1]["parameters"] = Json{{"type", "object"}, {"properties", {{"timeMs", {{"type", "number"}}}}}, {"required", {"timeMs"}}};
     out.add("timeline", timeline, "ui_timeline_", classify, "timeline_id");
-    out.add("assets", Json::array({Json{{"name", "get"}, {"description", "Read one asset."}}}), "", classify, {},
+    const Json assetArguments{{"type", "object"}, {"properties", {{"asset_id", {{"type", "string"}}}, {"extra", {{"type", "number"}}}}}};
+    out.add("assets", Json::array({Json{{"name", "get"}, {"description", "Read one asset."}, {"parameters", assetArguments}}}), "", classify, {},
             [](std::string_view) { return std::string("asset_id"); });
     return out;
 }
@@ -257,7 +258,7 @@ void positionalHelpLogsAndImages() {
     require(value["help"]["objects"]["timeline"].size() == 5 && value["help"]["objects"]["assets"].size() == 1, "help lists every object");
     require(value["help"]["objects"]["timeline"][0]["readOnly"] == true, "help marks a read");
     require(value["detail"]["call"] == "assets.get(asset_id)", "help of one command names its call");
-    require(value["marker"]["parameters"]["required"] == Json::array({"timeMs"}), "help takes a qualified name");
+    require(value["marker"]["parameters"]["required"] == Json::array({"time_ms"}), "help takes a qualified name and shows snake_case");
     require(value["frame"] == "<image 1>", "an image leaves the text");
     require(result["content"][1]["type"] == "image" && result["content"][1]["mimeType"] == "image/png", "the image is a block");
     require(contains(text(result, 2), "hello {\"a\":1}"), "console lines come back");
@@ -265,6 +266,24 @@ void positionalHelpLogsAndImages() {
     require(result["isError"] == true && contains(text(result), "Unknown command"), "help of an unknown command throws");
     result = f.run("return typeof fetch + typeof setTimeout + typeof require;");
     require(text(result) == "\"undefinedundefinedundefined\"", "the guest has no fetch, timers or require");
+}
+
+void argumentsTakeTheDeclaredNames() {
+    Fixture f;
+    Json result = f.run("await timeline.add_marker({ time_ms: 500 }); await timeline.add_marker({ timeMs: 600, timeline_id: 'tl-1' });\n"
+                        "return (await timeline.get_state()).markers.map((m) => m.timeMs);");
+    require(result["isError"] == false, "snake_case, camelCase and the defaulted argument pass: " + text(result));
+    require(Json::parse(text(result)) == Json::array({500, 600}), "the command gets its declared name");
+    result = f.run("await timeline.add_marker({ atMs: 700 }); return 'unreached';");
+    require(result["isError"] == true && contains(text(result), "TypeError: timeline.add_marker does not take atMs. Its arguments: time_ms. Did you mean time_ms?"),
+            "an unknown argument throws: " + text(result));
+    require(f.app.markers.size() == 2, "a refused command never reaches the app");
+    result = f.run("try { await assets.get('abc', { bogus: 1 }); } catch (error) { return error.message; }");
+    require(Json::parse(text(result)) == "assets.get does not take bogus. Its arguments: asset_id, extra.", "a store command refuses too: " + text(result));
+    result = f.run("return await assets.get({ assetId: 'abc' });");
+    require(Json::parse(text(result))["asset_id"] == "abc", "camelCase reaches a snake_case name: " + text(result));
+    result = f.run("return timeline.help().arguments;");
+    require(contains(text(result), "snake_case"), "help says how arguments are named: " + text(result));
 }
 
 void cancelStopsTheCall() {
@@ -387,6 +406,7 @@ int main() try {
         {"oneCallAtATime", oneCallAtATime},
         {"resultAndMemoryLimits", resultAndMemoryLimits},
         {"positionalHelpLogsAndImages", positionalHelpLogsAndImages},
+        {"argumentsTakeTheDeclaredNames", argumentsTakeTheDeclaredNames},
         {"cancelStopsTheCall", cancelStopsTheCall},
         {"editsLandBeforeTheResult", editsLandBeforeTheResult},
         {"destroyWhileRunning", destroyWhileRunning},

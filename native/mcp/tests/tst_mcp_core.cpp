@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -242,6 +243,7 @@ void catalogNamesAndMarks() {
     require(catalog.describe("timeline", "missing").is_null(), "an unknown command describes nothing");
     const Json full = catalog.full();
     require(full["timeline"].size() == 4 && full["assets"].size() == 1, "the full list groups by object");
+    require(read->defaulted == "timeline_id" && catalog.find("assets", "get_asset")->defaulted.empty(), "a command keeps its defaulted argument");
 }
 
 void repliesAndImages() {
@@ -292,6 +294,108 @@ void resourcesAnswer() {
     require(!out.take()["result"]["capabilities"].contains("resources"), "a provider without resources offers none");
 }
 
+bool contains(const std::string& haystack, std::string_view needle) { return haystack.find(needle) != std::string::npos; }
+
+std::string refusal(const std::variant<Json, std::string>& checked) {
+    const auto* text = std::get_if<std::string>(&checked);
+    require(text != nullptr, "the arguments were refused, not " + (text ? std::string() : std::get<Json>(checked).dump()));
+    return *text;
+}
+Json passed(const std::variant<Json, std::string>& checked) {
+    const auto* json = std::get_if<Json>(&checked);
+    require(json != nullptr, "the arguments pass, not " + (json ? std::string() : std::get<std::string>(checked)));
+    return *json;
+}
+
+void argumentsTakeTheDeclaredNames() {
+    require(mcp::snakeCase("atMs") == "at_ms" && mcp::snakeCase("clip_id") == "clip_id" && mcp::snakeCase("subrowsExpanded") == "subrows_expanded",
+            "snakeCase splits camelCase words");
+    require(mcp::snakeCase("timeMS") == "time_ms" && mcp::snakeCase("HTTPServer") == "http_server", "an acronym is one word");
+    const Json capture{{"type", "object"},
+                       {"properties", {{"atMs", {{"type", "number"}}}, {"width", {{"type", "integer"}}}}},
+                       {"additionalProperties", false}};
+    const std::string label = "timeline.capture_frame";
+    require(passed(mcp::conformArguments(label, capture, Json{{"at_ms", 2000}})) == Json({{"atMs", 2000}}), "snake_case reaches a camelCase name");
+    require(passed(mcp::conformArguments(label, capture, Json{{"atMs", 1}, {"width", 64}})) == Json({{"atMs", 1}, {"width", 64}}),
+            "the declared names pass as they are");
+    require(refusal(mcp::conformArguments(label, capture, Json{{"timeMs", 2000}})) ==
+                "timeline.capture_frame does not take timeMs. Its arguments: at_ms, width. Did you mean at_ms?",
+            "an unknown argument names the key, the accepted names and the closest one");
+    require(refusal(mcp::conformArguments(label, capture, Json{{"atMs", 1}, {"at_ms", 2}})) ==
+                "timeline.capture_frame got at_ms twice, as atMs and at_ms. Pass it once.",
+            "two spellings of one argument are refused");
+    const std::vector<std::string_view> routing{"timeline_id", "project"};
+    require(passed(mcp::conformArguments(label, capture, Json{{"timeline_id", "tl"}, {"project", "p"}}, routing)) ==
+                Json({{"timeline_id", "tl"}, {"project", "p"}}),
+            "the routing arguments pass");
+    const std::string three = refusal(mcp::conformArguments(label, capture, Json{{"timeMs", 1}, {"zzzz", 2}, {"widht", 3}}));
+    require(three ==
+                "timeline.capture_frame does not take timeMs, widht or zzzz. Its arguments: at_ms, width. "
+                "Did you mean at_ms for timeMs, width for widht?",
+            "every unknown key is named, and a typo gets its match: " + three);
+    require(refusal(mcp::conformArguments("timeline.get_state", Json{{"type", "object"}, {"properties", Json::object()}}, Json{{"foo", 1}})) ==
+                "timeline.get_state does not take foo. It takes no arguments.",
+            "a command without arguments says so");
+    const Json move{{"type", "object"}, {"properties", {{"startMs", Json::object()}, {"target", Json::object()}, {"trackId", Json::object()}}}};
+    require(refusal(mcp::conformArguments("timeline.move_clip", move, Json{{"clipId", "c1"}})).ends_with("Did you mean target?"),
+            "a clip id suggests target");
+    require(refusal(mcp::conformArguments("timeline.move_clip", move, Json{{"timeMs", 1}})).ends_with("Did you mean start_ms?"),
+            "a time suggests start_ms");
+    require(!contains(refusal(mcp::conformArguments("timeline.move_clip", move, Json{{"lane", 1}})), "Did you mean"), "no match, no suggestion");
+    const Json one{{"type", "object"}, {"properties", {{"asset_id", Json::object()}}}};
+    require(refusal(mcp::conformArguments("assets.get", one, Json{{"id", "a"}})).ends_with("Did you mean asset_id?"), "a lone id match is obvious");
+    require(passed(mcp::conformArguments("assets.get", one, Json{{"assetId", "a"}})) == Json({{"asset_id", "a"}}),
+            "camelCase reaches a snake_case name");
+    const Json open{{"type", "object"}, {"properties", {{"name", Json::object()}}}, {"additionalProperties", true}};
+    require(passed(mcp::conformArguments("x.open", open, Json{{"other", 1}})) == Json({{"other", 1}}), "an open schema takes any key");
+
+    // Nested objects: renamed where the schema declares their properties, refused only where it closes them.
+    const Json plugin{
+        {"type", "object"},
+        {"properties",
+         {{"parameters",
+           {{"type", "array"},
+            {"items",
+             {{"type", "object"},
+              {"properties", {{"displayValue", Json::object()}, {"parameter", Json::object()}, {"value", Json::object()}}},
+              {"additionalProperties", false}}}}},
+          {"rows", {{"type", "array"}, {"items", {{"type", "object"}}}}},
+          {"ops", {{"type", "array"}, {"items", {{"type", "object"}, {"properties", {{"op", Json::object()}}}}}}}}}};
+    const Json args{{"parameters", Json::array({Json{{"parameter", "gain"}, {"display_value", "3 dB"}}})},
+                    {"rows", Json::array({Json{{"length_steps", 4}}})},
+                    {"ops", Json::array({Json{{"op", "add_shot"}, {"after_shot_id", "s1"}}})}};
+    const Json nested = passed(mcp::conformArguments("timeline.set_plugin_parameters", plugin, args));
+    require(nested["parameters"][0] == Json({{"parameter", "gain"}, {"displayValue", "3 dB"}}), "a declared nested name is reached");
+    require(nested["rows"] == args["rows"] && nested["ops"] == args["ops"], "an undeclared or open nested object stays as given");
+    require(refusal(mcp::conformArguments("timeline.set_plugin_parameters", plugin,
+                                          Json{{"parameters", Json::array({Json{{"parameter", "gain"}, {"amount", 1}}})}})) ==
+                "timeline.set_plugin_parameters parameters[0] does not take amount. Its arguments: display_value, parameter, value.",
+            "a closed nested object refuses an unknown key");
+}
+
+void helpShowsSnakeCase() {
+    mcp::CommandCatalog catalog;
+    const Json items{{"type", "object"}, {"properties", {{"displayValue", Json::object()}}}, {"required", {"displayValue"}}};
+    catalog.add("timeline",
+                Json::array({Json{{"name", "ui_timeline_set_plugin_parameters"},
+                                  {"parameters",
+                                   {{"type", "object"},
+                                    {"properties",
+                                     {{"effectId", {{"type", "string"}}},
+                                      {"timeline_id", {{"type", "string"}}},
+                                      {"parameters", {{"type", "array"}, {"items", items}}}}},
+                                    {"required", {"effectId"}}}}}}),
+                "ui_timeline_", classify, "timeline_id");
+    const Json one = catalog.describe("timeline", "set_plugin_parameters");
+    const Json& parameters = one["parameters"];
+    require(parameters["properties"].contains("effect_id") && !parameters["properties"].contains("effectId"), "help shows snake_case names");
+    require(parameters["required"] == Json::array({"effect_id"}), "required names are snake_case");
+    require(parameters["properties"]["parameters"]["items"]["properties"].contains("display_value") &&
+                parameters["properties"]["parameters"]["items"]["required"] == Json::array({"display_value"}),
+            "declared nested names are snake_case");
+    require(catalog.find("timeline", "set_plugin_parameters")->parameters["properties"].contains("effectId"), "the catalog keeps the declared names");
+}
+
 }  // namespace
 
 int main() try {
@@ -306,6 +410,8 @@ int main() try {
         {"catalogNamesAndMarks", catalogNamesAndMarks},
         {"repliesAndImages", repliesAndImages},
         {"resourcesAnswer", resourcesAnswer},
+        {"argumentsTakeTheDeclaredNames", argumentsTakeTheDeclaredNames},
+        {"helpShowsSnakeCase", helpShowsSnakeCase},
     };
     int failed = 0;
     for (const auto& [name, run] : cases) {
