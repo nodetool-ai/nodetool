@@ -16,14 +16,22 @@ namespace nt::mcp {
 // MCP tool with openWorldHint true, so a client's approval of execute_code
 // never covers money. Names and argument shapes follow the provider tools of
 // the Node MCP (packages/websocket/src/mcp-agent-tools.ts and the provider
-// tool specs it promotes): generate_image, generate_video, edit_video,
-// generate_music, generate_speech, only where the timeline's own generation
-// path (the command table and the sidecar) can run it. Each takes optional
-// placement arguments, and `background: true` answers at once with a
-// generation_id and the hint to call await_generation.
+// tool specs it promotes), only where the timeline's own generation path (the
+// command table and the sidecar) can run them:
+// - Media tools place a clip and wait for its take: generate_image,
+//   generate_video, generate_speech, edit_video, generate_music,
+//   animate_image, generate_video_from_references, edit_image. Each takes
+//   optional placement arguments, and `background: true` answers at once with
+//   a generation_id and the hint to call await_generation.
+// - Text tools send one tier 1 command over their own GenerationTransport and
+//   answer its text: generate_text, transcribe_audio.
+// - cancel_generation stops the controller's running job through
+//   GenerationController::cancel(), or any other request through the
+//   generation service's cancel_generation command.
 //
-// UI thread only. Replies of the timeline commands and of the generation
-// reads arrive on the UI thread; replies after destruction are dropped.
+// UI thread only. Replies of the timeline commands, of the generation reads
+// and of the transport arrive on the UI thread; replies after destruction are
+// dropped.
 class TimelineMcpGenerate : public QObject {
     Q_OBJECT
 public:
@@ -45,8 +53,10 @@ public:
     static bool handles(const std::string& name);
 
     // Runs one tool for the target {project, project_name, timeline_id} and
-    // answers a CallToolResult whose last block carries
-    // {generation_id, target, asset_id?, clip_id?, take_id?}.
+    // answers a CallToolResult. A media tool's last block carries
+    // {generation_id, target, asset_id?, clip_id?, take_id?}, a text tool's
+    // {type, provider, model, text, target}, cancel_generation's
+    // {request_id, generation_id, status, cancelled, target}.
     void callDirect(const std::string& name, nodetool::mcp::Json arguments, const nodetool::mcp::Json& target,
                     nodetool::mcp::ToolProvider::CallDone done);
 

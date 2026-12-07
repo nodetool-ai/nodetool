@@ -16,6 +16,7 @@
 #include <nodetool/daemon/client.h>
 
 #include <QBuffer>
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -50,6 +51,8 @@ constexpr const char* kProvider = "fal_ai";
 constexpr const char* kImageModel = "fal-ai/flux/schnell";
 constexpr const char* kVideoModel = "fal-ai/ltx-2-19b/text-to-video";
 constexpr const char* kEditModel = "fal-ai/ltx-2-19b/video-to-video";
+// The runtime's fake provider in the sidecar: tiny media, a fixed text and a fixed transcript.
+constexpr const char* kFake = "fake";
 std::filesystem::path pathOf(const QString& folder) {
     const QByteArray u8 = folder.toUtf8();
     return std::filesystem::path(
@@ -66,6 +69,31 @@ QByteArray pngBytes() {
     buffer.open(QIODevice::WriteOnly);
     image.save(&buffer, "PNG");
     return bytes;
+}
+
+// Half a second of 16-bit mono silence at 16 kHz, as a WAV file.
+QByteArray wavBytes() {
+    constexpr quint32 kRate = 16000;
+    constexpr quint32 kSamples = kRate / 2;
+    const quint32 data = kSamples * 2;
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    out.setByteOrder(QDataStream::LittleEndian);
+    out.writeRawData("RIFF", 4);
+    out << quint32(36 + data);
+    out.writeRawData("WAVEfmt ", 8);
+    out << quint32(16) << quint16(1) << quint16(1) << kRate << quint32(kRate * 2) << quint16(2) << quint16(16);
+    out.writeRawData("data", 4);
+    out << data;
+    bytes.append(QByteArray(static_cast<qsizetype>(data), '\0'));
+    return bytes;
+}
+
+// An imported image clip on the video track that shows `assetId`.
+QJsonObject imageClip(const QString& id, const QString& assetId) {
+    return QJsonObject{{"id", id}, {"trackId", "track-v"}, {"name", "still"}, {"startMs", 0}, {"durationMs", 3000},
+                       {"currentAssetId", assetId}, {"mediaType", "image"}, {"sourceType", "imported"}, {"status", "generated"},
+                       {"locked", false}, {"versions", QJsonArray{}}};
 }
 
 // A fake fal on a loopback port: the storage upload of a source, the queue and the result files.
@@ -232,10 +260,35 @@ struct Editor {
 };
 
 QJsonObject timelineDocument(const QString& id, const QJsonArray& clips = {}) {
+    QJsonArray tracks{QJsonObject{{"id", "track-v"}, {"name", "Video"}, {"type", "video"}, {"index", 0}, {"visible", true}, {"locked", false}}};
+    for (const QJsonValue& clip : clips) {
+        if (clip.toObject().value("trackId") == QLatin1String("track-a")) {
+            tracks.append(QJsonObject{{"id", "track-a"}, {"name", "Audio"}, {"type", "audio"}, {"index", 1}, {"visible", true}, {"locked", false}});
+            break;
+        }
+    }
     return QJsonObject{{"id", id}, {"name", "Generate"}, {"fps", 30}, {"width", 1280}, {"height", 720}, {"durationMs", 0},
-                       {"tracks", QJsonArray{QJsonObject{{"id", "track-v"}, {"name", "Video"}, {"type", "video"}, {"index", 0},
-                                                         {"visible", true}, {"locked", false}}}},
-                       {"clips", clips}, {"markers", QJsonArray{}}};
+                       {"tracks", tracks}, {"clips", clips}, {"markers", QJsonArray{}}};
+}
+
+// The clip `id` of the editor's timeline as JSON, or an empty object.
+QJsonObject clipJson(const Editor& editor, const QString& id) {
+    const nt::Clip* clip = editor.model.findClip(id);
+    return clip ? editor.model.clipObject(*clip) : QJsonObject{};
+}
+
+QString trackType(const Editor& editor, const QString& id) {
+    for (const auto& track : editor.model.timeline().document().tracks) {
+        if (track.get().idOr() == id) return track.get().typeOr();
+    }
+    return {};
+}
+
+bool trackVisible(const Editor& editor, const QString& id) {
+    for (const auto& track : editor.model.timeline().document().tracks) {
+        if (track.get().idOr() == id) return track.get().visibleOr(true);
+    }
+    return false;
 }
 
 // One answer of a tool: the JSON of its text block and its isError flag. Value, UI thread only.
@@ -328,6 +381,32 @@ class TimelineMcpGenerateTest : public QObject {
         return document;
     }
 
+    // A new project in the scratch folder, by id.
+    QString newProject() const {
+        const Json project = daemonWrite("projects.create",
+                                         QJsonObject{{"name", "Film"}, {"location", QDir(m_scratch.path()).filePath("projects")}});
+        return QString::fromStdString(project.value("id", ""));
+    }
+
+    // The id of a new asset of `projectId` with `bytes`, or empty.
+    QString importAsset(const QString& projectId, const QString& name, const QString& contentType, const QByteArray& bytes) const {
+        const QString file = QDir(m_scratch.path()).filePath(newId() + QLatin1Char('-') + name);
+        QFile out(file);
+        if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size()) return {};
+        out.close();
+        const Json staged = daemonWrite("assets.stage", QJsonObject{{"name", name}, {"contentType", contentType}, {"projectId", projectId}});
+        const Json asset = daemonWrite("assets.import", QJsonObject{{"handle", QString::fromStdString(staged.value("handle", ""))}, {"source", file}});
+        return QString::fromStdString(asset.value("id", ""));
+    }
+
+    // A timeline with `clips`, saved in `projectId`, or an empty object.
+    QJsonObject savedTimelineIn(const QString& projectId, const QJsonArray& clips = {}) const {
+        const QJsonObject document = timelineDocument(newId(), clips);
+        const Json created = daemonWrite("documents.create", QJsonObject{{"kind", "timeline"}, {"projectId", projectId}, {"body", document}});
+        if (projectId.isEmpty() || created.is_discarded() || created.is_null()) return {};
+        return document;
+    }
+
     QString sidecarLog() const {
         QFile log(nt::server::sidecarLogPath());
         return log.open(QIODevice::ReadOnly) ? QString::fromUtf8(log.readAll().right(4000)) : QString();
@@ -411,23 +490,258 @@ private slots:
         qunsetenv("NODETOOL_DAEMON");
     }
 
-    // Each tool is its own MCP tool that writes to the timeline, never destroys and reaches the
-    // outside world, so a client's approval of execute_code never covers money.
+    // Each tool is its own MCP tool that never destroys and reaches the outside world, so a
+    // client's approval of execute_code never covers money. Each names find_model for its
+    // provider and model. The media tools put a clip on the timeline and can run in background.
     void listsPaidToolsAsOpenWorld() {
         const Json tools = nt::mcp::TimelineMcpGenerate::directTools();
         QStringList names;
+        const QStringList media{"generate_image", "generate_video", "generate_speech", "edit_video", "generate_music",
+                                "animate_image", "generate_video_from_references", "edit_image"};
         for (const Json& tool : tools) {
-            names.append(QString::fromStdString(tool.value("name", "")));
+            const QString name = QString::fromStdString(tool.value("name", ""));
+            names.append(name);
             const Json& hints = tool.at("annotations");
             QVERIFY2(hints.value("openWorldHint", false), tool.dump().c_str());
             QVERIFY2(!hints.value("readOnlyHint", true), tool.dump().c_str());
             QVERIFY2(!hints.value("destructiveHint", true), tool.dump().c_str());
-            QVERIFY(tool.at("inputSchema").at("properties").contains("background"));
+            const Json& properties = tool.at("inputSchema").at("properties");
+            QCOMPARE(properties.contains("background"), media.contains(name));
+            if (name != QLatin1String("cancel_generation")) {
+                QVERIFY2(properties.contains("provider") && properties.contains("model"), tool.dump().c_str());
+                QVERIFY2(QString::fromStdString(tool.value("description", "")).contains(QStringLiteral("find_model")), tool.dump().c_str());
+            }
             QVERIFY(nt::mcp::TimelineMcpGenerate::handles(tool.value("name", "")));
         }
-        QCOMPARE(names, (QStringList{"generate_image", "generate_video", "generate_speech", "edit_video"}));
-        QVERIFY(!nt::mcp::TimelineMcpGenerate::handles("generate_music"));
-        QVERIFY(!nt::mcp::TimelineMcpGenerate::handles("animate_image"));
+        QCOMPARE(names, (media + QStringList{"generate_text", "transcribe_audio", "cancel_generation"}));
+        QVERIFY(!nt::mcp::TimelineMcpGenerate::handles("generate_3d"));
+    }
+
+    // generate_music puts a music clip on a new audio track with the take: the clip carries the
+    // text-to-music binding, the music role and the length asked for.
+    void generatesMusic() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        Editor editor(m_cache.root());
+        const QJsonObject saved = savedTimeline();
+        QVERIFY2(!saved.isEmpty(), "the project or the timeline was not saved");
+        QVERIFY(editor.load(saved));
+        const int undoBefore = editor.undoIndex();
+
+        const Answer answer = call(editor, "generate_music",
+                                   Json{{"provider", kFake}, {"model", "fake-music"}, {"prompt", "warm synth pads"}, {"duration_seconds", 4}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        const Json& body = answer.body;
+        QCOMPARE(field(body, "status"), QStringLiteral("completed"));
+        QCOMPARE(field(body, "type"), QStringLiteral("audio"));
+        QCOMPARE(field(body, "capability"), QStringLiteral("text_to_music"));
+        QVERIFY(!field(body, "asset_id").isEmpty());
+        const QJsonObject clip = clipJson(editor, field(body, "clip_id"));
+        QCOMPARE(clip.value("mediaType").toString(), QStringLiteral("audio"));
+        QCOMPARE(clip.value("bindingKind").toString(), QStringLiteral("text-to-music"));
+        QCOMPARE(clip.value("audioRole").toString(), QStringLiteral("music"));
+        QCOMPARE(clip.value("durationMs").toDouble(), 4000.0);
+        QCOMPARE(trackType(editor, clip.value("trackId").toString()), QStringLiteral("audio"));
+        QCOMPARE(editor.undoIndex(), undoBefore + 1);
+    }
+
+    // animate_image on an image clip puts a video clip whose source is that clip, with the take.
+    void animatesImageClip() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        const QString projectId = newProject();
+        const QString image = importAsset(projectId, "still.png", "image/png", pngBytes());
+        QVERIFY(!image.isEmpty());
+        const QJsonObject still = imageClip("clip-still", image);
+        Editor editor(m_cache.root());
+        QVERIFY(editor.load(savedTimelineIn(projectId, QJsonArray{still})));
+        const int undoBefore = editor.undoIndex();
+
+        const Answer answer = call(editor, "animate_image",
+                                   Json{{"provider", kFake}, {"model", "fake-i2v"}, {"clip_id", "clip-still"}, {"prompt", "the camera drifts"},
+                                        {"duration_seconds", 2}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        const Json& body = answer.body;
+        QCOMPARE(field(body, "status"), QStringLiteral("completed"));
+        QCOMPARE(field(body, "type"), QStringLiteral("video"));
+        QCOMPARE(field(body, "capability"), QStringLiteral("image_to_video"));
+        const QJsonObject clip = clipJson(editor, field(body, "clip_id"));
+        QCOMPARE(clip.value("bindingKind").toString(), QStringLiteral("image-to-video"));
+        QCOMPARE(clip.value("sourceClipId").toString(), QStringLiteral("clip-still"));
+        QCOMPARE(clip.value("mediaType").toString(), QStringLiteral("video"));
+        QCOMPARE(clip.value("durationMs").toDouble(), 2000.0);
+        QVERIFY(field(body, "asset_id") != image);
+        QCOMPARE(editor.undoIndex(), undoBefore + 1);
+    }
+
+    // animate_image on an asset places the image as the source clip on a hidden track, in the
+    // same undo step as the video clip.
+    void animatesImageAsset() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        const QString projectId = newProject();
+        const QString image = importAsset(projectId, "still.png", "image/png", pngBytes());
+        QVERIFY(!image.isEmpty());
+        Editor editor(m_cache.root());
+        QVERIFY(editor.load(savedTimelineIn(projectId)));
+        const int undoBefore = editor.undoIndex();
+
+        const Answer answer = call(editor, "animate_image",
+                                   Json{{"provider", kFake}, {"model", "fake-i2v"}, {"input_file", ("asset://" + image).toStdString()},
+                                        {"prompt", "leaves move in the wind"}, {"track_id", "track-v"}, {"start_ms", 1000}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        const QJsonObject clip = clipJson(editor, field(answer.body, "clip_id"));
+        QCOMPARE(clip.value("trackId").toString(), QStringLiteral("track-v"));
+        QCOMPARE(clip.value("startMs").toDouble(), 1000.0);
+        const QJsonObject source = clipJson(editor, clip.value("sourceClipId").toString());
+        QCOMPARE(source.value("mediaType").toString(), QStringLiteral("image"));
+        QCOMPARE(source.value("currentAssetId").toString(), image);
+        QCOMPARE(source.value("startMs").toDouble(), 1000.0);
+        QVERIFY(source.value("trackId").toString() != QLatin1String("track-v"));
+        QVERIFY(!trackVisible(editor, source.value("trackId").toString()));
+        QCOMPARE(editor.undoIndex(), undoBefore + 1);
+        editor.model.undoStack()->undo();
+        QVERIFY(editor.model.timeline().clips.empty());
+    }
+
+    // edit_image on an image clip puts a new image clip whose source is that clip, with the take.
+    void editsImageClip() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        const QString projectId = newProject();
+        const QString image = importAsset(projectId, "still.png", "image/png", pngBytes());
+        QVERIFY(!image.isEmpty());
+        Editor editor(m_cache.root());
+        QVERIFY(editor.load(savedTimelineIn(projectId, QJsonArray{imageClip("clip-still", image)})));
+
+        const Answer answer = call(editor, "edit_image",
+                                   Json{{"provider", kFake}, {"model", "fake-edit"}, {"clip_id", "clip-still"}, {"prompt", "make it snow"},
+                                        {"aspect_ratio", "1:1"}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        const Json& body = answer.body;
+        QCOMPARE(field(body, "status"), QStringLiteral("completed"));
+        QCOMPARE(field(body, "type"), QStringLiteral("image"));
+        QCOMPARE(field(body, "capability"), QStringLiteral("image_to_image"));
+        const QJsonObject clip = clipJson(editor, field(body, "clip_id"));
+        QCOMPARE(clip.value("bindingKind").toString(), QStringLiteral("image-to-image"));
+        QCOMPARE(clip.value("sourceClipId").toString(), QStringLiteral("clip-still"));
+        QCOMPARE(clip.value("aspectRatio").toString(), QStringLiteral("1:1"));
+        QVERIFY(field(body, "asset_id") != image);
+    }
+
+    // generate_video_from_references keeps the reference images on the clip, which sends them
+    // to the provider as reference_to_video.
+    void generatesVideoFromReferences() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        const QString projectId = newProject();
+        const QString image = importAsset(projectId, "face.png", "image/png", pngBytes());
+        QVERIFY(!image.isEmpty());
+        Editor editor(m_cache.root());
+        QVERIFY(editor.load(savedTimelineIn(projectId)));
+
+        const Answer answer = call(editor, "generate_video_from_references",
+                                   Json{{"provider", kFake}, {"model", "fake-r2v"}, {"prompt", "she walks to the door"},
+                                        {"reference_files", Json::array({("asset://" + image).toStdString()})}, {"duration_seconds", 2}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        const Json& body = answer.body;
+        QCOMPARE(field(body, "status"), QStringLiteral("completed"));
+        QCOMPARE(field(body, "capability"), QStringLiteral("reference_to_video"));
+        const QJsonObject clip = clipJson(editor, field(body, "clip_id"));
+        QCOMPARE(clip.value("bindingKind").toString(), QStringLiteral("text-to-video"));
+        QCOMPARE(clip.value("referenceImageIds").toArray(), QJsonArray{image});
+    }
+
+    // generate_text answers the model's text and touches no clip.
+    void generatesText() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        Editor editor(m_cache.root());
+        const QJsonObject saved = savedTimeline();
+        QVERIFY2(!saved.isEmpty(), "the project or the timeline was not saved");
+        QVERIFY(editor.load(saved));
+        const int undoBefore = editor.undoIndex();
+
+        const Answer answer = call(editor, "generate_text",
+                                   Json{{"provider", kFake}, {"model", "fake-model"}, {"prompt", "Name a color."}, {"system", "Answer in one word."}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        QCOMPARE(field(answer.body, "type"), QStringLiteral("text"));
+        QCOMPARE(field(answer.body, "provider"), QString::fromLatin1(kFake));
+        QCOMPARE(field(answer.body, "model"), QStringLiteral("fake-model"));
+        QCOMPARE(field(answer.body, "text"), QStringLiteral("Hello, this is a fake response!"));
+        QVERIFY(editor.model.timeline().clips.empty());
+        QCOMPARE(editor.undoIndex(), undoBefore);
+    }
+
+    // transcribe_audio answers the text of an audio asset, or of the asset an audio clip shows.
+    void transcribesAudio() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        const QString projectId = newProject();
+        const QString audio = importAsset(projectId, "line.wav", "audio/wav", wavBytes());
+        QVERIFY(!audio.isEmpty());
+        const QJsonObject line{{"id", "clip-line"}, {"trackId", "track-a"}, {"name", "line"}, {"startMs", 0}, {"durationMs", 500},
+                               {"inPointMs", 0}, {"outPointMs", 500}, {"currentAssetId", audio}, {"mediaType", "audio"},
+                               {"sourceType", "imported"}, {"status", "generated"}, {"locked", false}, {"versions", QJsonArray{}}};
+        Editor editor(m_cache.root());
+        QVERIFY(editor.load(savedTimelineIn(projectId, QJsonArray{line})));
+
+        Answer answer = call(editor, "transcribe_audio", Json{{"provider", kFake}, {"model", "fake-asr"}, {"input_file", audio.toStdString()}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        QCOMPARE(field(answer.body, "type"), QStringLiteral("transcription"));
+        QCOMPARE(field(answer.body, "text"), QStringLiteral("fake transcript"));
+        QCOMPARE(field(answer.body, "asset_id"), audio);
+
+        answer = call(editor, "transcribe_audio", Json{{"provider", kFake}, {"model", "fake-asr"}, {"clip_id", "clip-line"}, {"language", "en"}});
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        QCOMPARE(field(answer.body, "text"), QStringLiteral("fake transcript"));
+        QCOMPARE(field(answer.body, "clip_id"), QStringLiteral("clip-line"));
+        QCOMPARE(field(answer.body, "asset_id"), audio);
+    }
+
+    // cancel_generation stops the timeline's running generation through its controller, and
+    // answers the status of a request the controller does not run from the generation record.
+    // The fake fal has no cancel route, so the durable record waits for the provider's
+    // confirmation: the answer is "cancelling" until it comes, or "cancelled".
+    void cancelsGeneration() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        Editor editor(m_cache.root());
+        const QJsonObject saved = savedTimeline();
+        QVERIFY2(!saved.isEmpty(), "the project or the timeline was not saved");
+        QVERIFY(editor.load(saved));
+        m_fal->hold = true;
+        const auto release = qScopeGuard([this] { m_fal->hold = false; });
+
+        const Answer started = call(editor, "generate_video",
+                                    Json{{"provider", kProvider}, {"model", kVideoModel}, {"prompt", "rain on glass"},
+                                         {"duration_seconds", 2}, {"background", true}});
+        QVERIFY2(!started.isError, qPrintable(started.text + "\n" + sidecarLog()));
+        QVERIFY(editor.controller.busy());
+        const QString requestId = field(started.body, "request_id");
+        QVERIFY(!requestId.isEmpty());
+
+        Answer answer = call(editor, "cancel_generation", Json{{"request_id", requestId.toStdString()}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        QCOMPARE(field(answer.body, "request_id"), requestId);
+        QVERIFY(answer.body.value("cancelled", false));
+        const QStringList stopped{QStringLiteral("cancelled"), QStringLiteral("cancelling")};
+        QVERIFY2(stopped.contains(field(answer.body, "status")), qPrintable(answer.text));
+
+        // A request id no generation opened: nothing to cancel.
+        answer = call(editor, "cancel_generation", Json{{"request_id", newId().toStdString()}});
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        QVERIFY(!answer.body.value("cancelled", true));
+        QCOMPARE(field(answer.body, "status"), QStringLiteral("not_found"));
+
+        // The generation id names the same record, which stays cancelled.
+        const QString generationId = field(started.body, "generation_id");
+        if (!generationId.isEmpty()) {
+            answer = call(editor, "cancel_generation", Json{{"generation_id", generationId.toStdString()}});
+            QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+            QCOMPARE(field(answer.body, "request_id"), requestId);
+            QVERIFY2(stopped.contains(field(answer.body, "status")), qPrintable(answer.text));
+        }
     }
 
     // generate_image with a track and a start puts a clip there with the generated take. The answer
@@ -581,6 +895,24 @@ private slots:
         QVERIFY2(answer.text.contains(QStringLiteral("provider and model")), qPrintable(answer.text));
         answer = call(editor, "generate_image", Json{{"provider", kProvider}, {"model", kImageModel}, {"prompt", "a fox"}, {"start_ms", -5}});
         QVERIFY(answer.isError);
+        answer = call(editor, "animate_image", Json{{"provider", kFake}, {"model", "fake-i2v"}, {"prompt", "move"}});
+        QVERIFY(answer.isError);
+        QVERIFY2(answer.text.contains(QStringLiteral("clip_id")) && answer.text.contains(QStringLiteral("input_file")), qPrintable(answer.text));
+        answer = call(editor, "edit_image", Json{{"provider", kFake}, {"model", "fake-edit"}, {"prompt", "snow"}, {"input_file", "photos/a.png"}});
+        QVERIFY(answer.isError);
+        QVERIFY2(answer.text.contains(QStringLiteral("asset")), qPrintable(answer.text));
+        answer = call(editor, "generate_video_from_references", Json{{"provider", kFake}, {"model", "fake-r2v"}, {"prompt", "walk"}});
+        QVERIFY(answer.isError);
+        QVERIFY2(answer.text.contains(QStringLiteral("reference_files")), qPrintable(answer.text));
+        answer = call(editor, "generate_text", Json{{"provider", kFake}, {"model", "fake-model"}});
+        QVERIFY(answer.isError);
+        QVERIFY2(answer.text.contains(QStringLiteral("prompt")), qPrintable(answer.text));
+        answer = call(editor, "transcribe_audio", Json{{"provider", kFake}, {"model", "fake-asr"}});
+        QVERIFY(answer.isError);
+        QVERIFY2(answer.text.contains(QStringLiteral("input_file")), qPrintable(answer.text));
+        answer = call(editor, "cancel_generation", Json::object());
+        QVERIFY(answer.isError);
+        QVERIFY2(answer.text.contains(QStringLiteral("request_id")), qPrintable(answer.text));
         QVERIFY(editor.model.timeline().clips.empty());
         QCOMPARE(m_fal ? m_fal->submits.size() : 0, submitsBefore);
     }

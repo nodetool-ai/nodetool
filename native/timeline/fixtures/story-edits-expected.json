@@ -5615,6 +5615,9 @@
     "generate bad kind": {
         "unchanged": true
     },
+    "generate bad references": {
+        "unchanged": true
+    },
     "generate bad start": {
         "unchanged": true
     },
@@ -5648,10 +5651,172 @@
         "removedKeys": [
         ]
     },
+    "generate image references": {
+        "unchanged": true
+    },
+    "generate image to image no source": {
+        "unchanged": true
+    },
+    "generate image to video asset": {
+        "clips": {
+            "24": {
+                "currentAssetId": "img1",
+                "durationMs": 5000,
+                "id": "s6",
+                "locked": false,
+                "mediaType": "image",
+                "name": "Source image",
+                "sourceType": "imported",
+                "startMs": 500,
+                "status": "generated",
+                "trackId": "new-0",
+                "versions": [
+                ]
+            },
+            "25": {
+                "bindingKind": "image-to-video",
+                "durationMs": 5000,
+                "id": "n6",
+                "locked": false,
+                "mediaType": "video",
+                "name": "move",
+                "prompt": "move",
+                "sourceClipId": "s6",
+                "sourceType": "generated",
+                "startMs": 500,
+                "status": "draft",
+                "trackId": "v1",
+                "versions": [
+                ]
+            }
+        },
+        "count": 26,
+        "keys": {
+            "durationMs": 5500,
+            "tracks": [
+                {
+                    "id": "v1",
+                    "index": 0,
+                    "locked": false,
+                    "name": "V",
+                    "type": "video",
+                    "visible": true
+                },
+                {
+                    "id": "a1",
+                    "index": 1,
+                    "locked": false,
+                    "name": "Voiceover",
+                    "type": "audio",
+                    "visible": true
+                },
+                {
+                    "id": "a2",
+                    "index": 2,
+                    "locked": false,
+                    "name": "Music",
+                    "type": "audio",
+                    "visible": true
+                },
+                {
+                    "id": "a3",
+                    "index": 4,
+                    "locked": false,
+                    "name": "Remix",
+                    "type": "audio",
+                    "visible": true
+                },
+                {
+                    "id": "frozen",
+                    "index": 3,
+                    "locked": true,
+                    "name": "F",
+                    "type": "video",
+                    "visible": true
+                },
+                {
+                    "id": "new-0",
+                    "index": 5,
+                    "locked": false,
+                    "name": "Sources",
+                    "type": "video",
+                    "visible": false
+                }
+            ]
+        },
+        "removedKeys": [
+        ]
+    },
+    "generate image to video audio source": {
+        "unchanged": true
+    },
+    "generate image to video both sources": {
+        "unchanged": true
+    },
     "generate locked track": {
         "unchanged": true
     },
     "generate missing track": {
+        "unchanged": true
+    },
+    "generate music": {
+        "clips": {
+            "24": {
+                "audioRole": "music",
+                "bindingKind": "text-to-music",
+                "durationMs": 30000,
+                "id": "n5",
+                "locked": false,
+                "mediaType": "audio",
+                "name": "calm piano",
+                "prompt": "calm piano",
+                "sourceType": "generated",
+                "startMs": 43000,
+                "status": "draft",
+                "trackId": "a1",
+                "versions": [
+                ]
+            }
+        },
+        "count": 25,
+        "keys": {
+            "durationMs": 73000
+        },
+        "removedKeys": [
+        ]
+    },
+    "generate references": {
+        "clips": {
+            "24": {
+                "bindingKind": "text-to-video",
+                "durationMs": 5000,
+                "id": "n8",
+                "locked": false,
+                "mediaType": "video",
+                "name": "p",
+                "prompt": "p",
+                "referenceEntityIds": [
+                    "e1"
+                ],
+                "referenceImageIds": [
+                    "r1"
+                ],
+                "sourceType": "generated",
+                "startMs": 29000,
+                "status": "draft",
+                "trackId": "v1",
+                "versions": [
+                ]
+            }
+        },
+        "count": 25,
+        "keys": {
+            "durationMs": 34000
+        },
+        "removedKeys": [
+        ]
+    },
+    "generate text source": {
         "unchanged": true
     },
     "generate video track": {
