@@ -2483,7 +2483,7 @@ Item {
         QTRY_VERIFY_WITH_TIMEOUT(!browser.busy(), 20000);
         QCOMPARE(browser.assets().size(), 0);
 
-        // Import: the transfer completes and the refresh lists the row with a local picture.
+        // Import: the transfer completes and the root listing shows the Imported folder (F35).
         browser.importFiles({QUrl::fromLocalFile(still)});
         QTRY_VERIFY_WITH_TIMEOUT(browser.transfers().size() == 1 &&
                                      browser.transfers().first().toMap().value("status").toString() != u"running" &&
@@ -2491,6 +2491,12 @@ Item {
                                  20000);
         const auto transfer = browser.transfers().first().toMap();
         QVERIFY2(transfer.value("status").toString() == u"complete", qPrintable(transfer.value("error").toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        const auto importedFolder = browser.assets().first().toMap();
+        QCOMPARE(importedFolder.value("name").toString(), QStringLiteral("Imported"));
+        QCOMPARE(importedFolder.value("content_type").toString(), QStringLiteral("folder"));
+        browser.openFolder(importedFolder.value("id").toString());
         QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
         QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
         const auto row = browser.assets().first().toMap();
