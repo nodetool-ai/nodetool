@@ -36,7 +36,12 @@ import type {
 /** The generation record methods a Drizzle host serves. */
 export type DrizzleGenerationRecords = GenerationStore &
   GenerationMaintenanceStore &
-  Required<Pick<ProcessingContextModelInterfaces, "listGenerationsToReconcile">>;
+  Required<
+    Pick<
+      ProcessingContextModelInterfaces,
+      "listGenerationsToReconcile" | "listGenerationAttachments" | "recordGenerationAttempt"
+    >
+  >;
 
 function refused(error: WriteRefusal["error"]): WriteRefusal {
   return { ok: false, error };
@@ -472,10 +477,24 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
       return attachmentRecord(row);
     },
     transitionGenerationAttachment: async ({ userId, id, change, fence }) => {
-      const row = await GenerationAttachment.transition(id, change, fence, userId);
+      const row = await GenerationAttachment.transition(id, change, fence ?? undefined, userId);
       return row
         ? { ok: true, row: attachmentRecord(row) }
         : refusalFor(ownedAttachment(userId, id));
+    },
+    listGenerationAttachments: async ({ userId, targetType, targetId }) =>
+      (await GenerationAttachment.forTarget(userId, targetType, targetId)).map(attachmentRecord),
+    recordGenerationAttempt: async ({ userId, generationId, provider }) => {
+      if (!(await ownedGeneration(userId, generationId))) {
+        throw new Error(`Generation not found: ${generationId}`);
+      }
+      const { attempt } = await GenerationAttempt.ensureForGeneration({
+        generation_id: generationId,
+        provider,
+        submission_status: "submitted",
+        provider_status: "succeeded"
+      });
+      return attemptRecord(attempt);
     },
     createGenerationRecord: async ({ userId, row }) => {
       if (row.id && (await Prediction.get<Prediction>(row.id))) {

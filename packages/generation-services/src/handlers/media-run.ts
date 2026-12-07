@@ -223,7 +223,10 @@ export function createGenerationRun(
   const ledgerOptions: RunCostLedgerOptions = {
     store: ledgerStore,
     userId,
-    workflowId
+    workflowId,
+    projectId,
+    // The row names the document its media goes to, as a durable row does.
+    documentId: destination?.document_id ?? null
   };
   if (nodeType) {
     ledgerOptions.nodeType = nodeType;

@@ -234,6 +234,80 @@ describe("DirectGenerationService media", () => {
   });
 });
 
+describe("DirectGenerationService timeline clip destination", () => {
+  const timelineContext = { sequenceId: "timeline-1", targetClipId: "clip-1" };
+
+  it("records an output and a pending attachment for each asset of a take for a clip", async () => {
+    const memory = createMemoryPort();
+    const options = host(memory, new ScriptedMediaProvider());
+    const service = new DirectGenerationService(options);
+
+    const result = await service.runDirectMediaGeneration(imageRequest({ variations: 2, timelineContext }));
+
+    const [row] = [...memory.rows.values()];
+    expect(row).toMatchObject({ status: "completed", document_id: "timeline-1" });
+    const attempts = [...memory.attempts.values()];
+    expect(attempts).toEqual([
+      expect.objectContaining({
+        generation_id: row.id,
+        submission_status: "submitted",
+        provider_status: "succeeded",
+        next_check_at: null,
+        lease_owner: "generation-destination"
+      })
+    ]);
+    // The recorder freed its lease: it expires at or before now.
+    expect(Date.parse(attempts[0].lease_expires_at ?? "")).toBeLessThanOrEqual(Date.now());
+    const outputs = [...memory.outputs.values()];
+    expect(outputs.map((output) => [output.status, output.asset_id])).toEqual(
+      result.asset_ids.map((assetId) => ["ready", assetId])
+    );
+    expect([...memory.attachments.values()]).toEqual(
+      outputs.map((output) =>
+        expect.objectContaining({
+          generation_id: row.id,
+          output_id: output.id,
+          target_type: "timeline_clip",
+          target_id: "clip-1",
+          status: "pending",
+          selected: false
+        })
+      )
+    );
+    expect(options.errors).toEqual([]);
+  });
+
+  it("records the clip of a speech take", async () => {
+    const memory = createMemoryPort();
+    const service = new DirectGenerationService(host(memory, new ScriptedAudioProvider()));
+
+    const result = await service.runDirectMediaGeneration({
+      mode: "audio",
+      provider: "scripted-audio",
+      model: "audio-model",
+      prompt: "A calm voice",
+      requestId: "request-voice",
+      timelineContext
+    });
+
+    const [output] = [...memory.outputs.values()];
+    expect(output).toMatchObject({ status: "ready", asset_id: result.asset_ids[0] });
+    expect([...memory.attachments.values()]).toEqual([
+      expect.objectContaining({ output_id: output.id, target_id: "clip-1", status: "pending" })
+    ]);
+  });
+
+  it("records no destination for a take with no clip", async () => {
+    const memory = createMemoryPort();
+    const service = new DirectGenerationService(host(memory, new ScriptedMediaProvider()));
+
+    await service.runDirectMediaGeneration(imageRequest({ timelineContext: { sequenceId: "timeline-1" } }));
+
+    expect(memory.attempts.size).toBe(0);
+    expect(memory.attachments.size).toBe(0);
+  });
+});
+
 /** A speech and music provider that answers encoded audio. */
 class ScriptedAudioProvider extends BaseProvider {
   constructor() {

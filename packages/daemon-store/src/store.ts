@@ -125,6 +125,8 @@ export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freez
   confirmGenerationOutput: "rows.batch",
   trackGenerationAttachment: "rows.put",
   transitionGenerationAttachment: "rows.batch",
+  listGenerationAttachments: "rows.list",
+  recordGenerationAttempt: "rows.put",
   createGenerationRecord: "rows.put",
   updateGenerationRecord: "rows.patch",
   listGenerationsByRequestIds: "rows.list",

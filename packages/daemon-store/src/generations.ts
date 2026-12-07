@@ -326,6 +326,8 @@ type GenerationMethods = Pick<
   | "confirmGenerationOutput"
   | "trackGenerationAttachment"
   | "transitionGenerationAttachment"
+  | "listGenerationAttachments"
+  | "recordGenerationAttempt"
   | "createGenerationRecord"
   | "updateGenerationRecord"
   | "listGenerationsByRequestIds"
@@ -715,6 +717,12 @@ export function generationMethods(
     async transitionGenerationAttachment({ id, change, fence }) {
       const attachment = await byId("generation_attachment", id);
       if (!attachment) return refused("not_found");
+      if (fence === null) {
+        const written = await refusable(() =>
+          rows.patch("generation_attachment", id, defined({ ...change, updated_at: nowIso() }))
+        );
+        return written.ok ? { ok: true, row: attachmentRecord(written.value) } : written;
+      }
       const output = await byId("generation_output", text(attachment, "output_id"));
       if (!output || text(output, "attempt_id") !== fence.attemptId) return refused("conflict");
       const written = await refusable(() =>
@@ -726,6 +734,35 @@ export function generationMethods(
       if (!written.ok) return written;
       const row = written.value[1];
       return row ? { ok: true, row: attachmentRecord(row) } : refused("not_found");
+    },
+
+    async listGenerationAttachments({ targetType, targetId }) {
+      const found = await rows.collect(
+        "generation_attachment",
+        [eq("target_type", targetType), eq("target_id", targetId)],
+        [{ column: "created_at" }],
+        () => "take"
+      );
+      return found.map(attachmentRecord);
+    },
+
+    async recordGenerationAttempt({ generationId, provider }) {
+      const found = await firstAttempt(generationId);
+      if (found) return attemptRecord(found);
+      if (!(await byId("prediction", generationId))) throw new Error(`Generation not found: ${generationId}`);
+      const now = nowIso();
+      return attemptRecord(
+        await putFirstAttempt(generationId, {
+          id: newId(),
+          attempt_number: 1,
+          provider,
+          submission_status: "submitted",
+          provider_status: "succeeded",
+          next_check_at: null,
+          created_at: now,
+          updated_at: now
+        })
+      );
     },
 
     async createGenerationRecord({ row }) {

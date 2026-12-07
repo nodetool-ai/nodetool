@@ -7,6 +7,9 @@ import { randomUUID } from "node:crypto";
 
 import type {
   AssetInfoEntry,
+  GenerationAttachmentRecord,
+  GenerationAttemptRecord,
+  GenerationOutputRecord,
   GenerationRecord,
   ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime";
@@ -24,6 +27,9 @@ export interface MemoryPort {
   port: Port;
   assets: Map<string, StoredAsset>;
   rows: Map<string, GenerationRecord>;
+  attempts: Map<string, GenerationAttemptRecord>;
+  outputs: Map<string, GenerationOutputRecord>;
+  attachments: Map<string, GenerationAttachmentRecord>;
   threads: Set<string>;
   calls: string[];
   /** Store an asset the user owns. `bytes: null` is a row with no file. */
@@ -103,7 +109,29 @@ const OPEN_DURABLE_STATUSES = new Set([
 export function createMemoryPort(): MemoryPort {
   const assets = new Map<string, StoredAsset>();
   const rows = new Map<string, GenerationRecord>();
+  const attempts = new Map<string, GenerationAttemptRecord>();
+  const outputs = new Map<string, GenerationOutputRecord>();
+  const attachments = new Map<string, GenerationAttachmentRecord>();
   const threads = new Set<string>();
+  const newId = () => randomUUID().replaceAll("-", "");
+  const now = () => new Date().toISOString();
+  /** The attempt of `id` when the user owns its generation. */
+  const ownedAttempt = (userId: string, id: string): GenerationAttemptRecord | null => {
+    const attempt = attempts.get(id);
+    return attempt && ownedRow(userId, attempt.generation_id) ? attempt : null;
+  };
+  /** True while `fence` holds the lease of the attempt that produced `output`. */
+  const fenced = (
+    output: GenerationOutputRecord,
+    fence: { attemptId: string; workerId: string; leaseVersion: number }
+  ): boolean => {
+    const attempt = attempts.get(fence.attemptId);
+    return (
+      output.attempt_id === fence.attemptId &&
+      attempt?.lease_owner === fence.workerId &&
+      attempt.lease_version === fence.leaseVersion
+    );
+  };
   const calls: string[] = [];
   const owned = (userId: string, id: string): StoredAsset | null => {
     const asset = assets.get(id);
@@ -205,6 +233,164 @@ export function createMemoryPort(): MemoryPort {
       }
       rows.set(id, { ...row, cancel_requested_at: now });
       return { ok: true };
+    },
+    recordGenerationAttempt: async ({ userId, generationId, provider }) => {
+      calls.push("recordGenerationAttempt");
+      if (!ownedRow(userId, generationId)) throw new Error(`Generation not found: ${generationId}`);
+      const found = [...attempts.values()].find(
+        (attempt) => attempt.generation_id === generationId && attempt.attempt_number === 1
+      );
+      if (found) return { ...found };
+      const attempt: GenerationAttemptRecord = {
+        id: newId(),
+        generation_id: generationId,
+        attempt_number: 1,
+        provider,
+        provider_account_ref: null,
+        provider_request_id: null,
+        provider_execution_id: null,
+        gateway_request_id: null,
+        endpoint: null,
+        input_fingerprint: null,
+        submission_status: "submitted",
+        provider_status: "succeeded",
+        raw_result_ref: null,
+        lease_owner: null,
+        lease_expires_at: null,
+        lease_version: 0,
+        next_check_at: null,
+        check_attempts: 0,
+        last_error: null,
+        cancel_requested_at: null,
+        created_at: now(),
+        updated_at: now()
+      };
+      attempts.set(attempt.id, attempt);
+      return { ...attempt };
+    },
+    claimAttemptLease: async ({ userId, id, workerId, now: at, expiresAt }) => {
+      calls.push("claimAttemptLease");
+      const attempt = ownedAttempt(userId, id);
+      if (!attempt) return { ok: false, error: "not_found" };
+      const free =
+        attempt.lease_owner === null ||
+        (attempt.lease_expires_at !== null && attempt.lease_expires_at <= at);
+      if (!free) return { ok: false, error: "conflict" };
+      const held = {
+        ...attempt,
+        lease_owner: workerId,
+        lease_expires_at: expiresAt,
+        lease_version: attempt.lease_version + 1
+      };
+      attempts.set(id, held);
+      return { ok: true, row: { ...held } };
+    },
+    renewAttemptLease: async ({ userId, id, workerId, leaseVersion, expiresAt }) => {
+      calls.push("renewAttemptLease");
+      const attempt = ownedAttempt(userId, id);
+      if (!attempt) return { ok: false, error: "not_found" };
+      if (attempt.lease_owner !== workerId || attempt.lease_version !== leaseVersion) {
+        return { ok: false, error: "conflict" };
+      }
+      attempts.set(id, { ...attempt, lease_expires_at: expiresAt });
+      return { ok: true };
+    },
+    recordGenerationOutput: async ({ userId, generationId, attemptId, outputKey, outputIndex, outputType }) => {
+      calls.push("recordGenerationOutput");
+      if (!ownedRow(userId, generationId)) throw new Error(`Generation not found: ${generationId}`);
+      const index = outputIndex ?? 0;
+      const found = [...outputs.values()].find(
+        (output) =>
+          output.attempt_id === attemptId && output.output_key === outputKey && output.output_index === index
+      );
+      if (found) return { ...found };
+      const output: GenerationOutputRecord = {
+        id: newId(),
+        generation_id: generationId,
+        attempt_id: attemptId,
+        output_key: outputKey,
+        output_index: index,
+        output_type: outputType ?? "media",
+        provider_ref: null,
+        raw_result: null,
+        storage_key: null,
+        asset_id: null,
+        pending_import: null,
+        status: "pending",
+        error: null,
+        created_at: now(),
+        updated_at: now()
+      };
+      outputs.set(output.id, output);
+      return { ...output };
+    },
+    listGenerationOutputs: async ({ userId, attemptId }) => {
+      calls.push("listGenerationOutputs");
+      if (!ownedAttempt(userId, attemptId)) return [];
+      return [...outputs.values()]
+        .filter((output) => output.attempt_id === attemptId)
+        .sort((a, b) => a.output_index - b.output_index)
+        .map((output) => ({ ...output }));
+    },
+    saveGenerationOutput: async ({ userId, id, state, fence }) => {
+      calls.push("saveGenerationOutput");
+      const output = outputs.get(id);
+      if (!output || !ownedRow(userId, output.generation_id)) return { ok: false, error: "not_found" };
+      if (!fenced(output, fence)) return { ok: false, error: "conflict" };
+      const saved = { ...output, ...state, updated_at: now() } as GenerationOutputRecord;
+      outputs.set(id, saved);
+      return { ok: true, row: { ...saved } };
+    },
+    trackGenerationAttachment: async ({ userId, generationId, outputId, targetType, targetId, selected }) => {
+      calls.push("trackGenerationAttachment");
+      if (!ownedRow(userId, generationId)) throw new Error(`Generation not found: ${generationId}`);
+      if (outputs.get(outputId)?.generation_id !== generationId) {
+        throw new Error("Attachment output does not belong to generation");
+      }
+      const found = [...attachments.values()].find(
+        (attachment) =>
+          attachment.output_id === outputId &&
+          attachment.target_type === targetType &&
+          attachment.target_id === targetId
+      );
+      if (found) return { ...found };
+      const attachment: GenerationAttachmentRecord = {
+        id: newId(),
+        generation_id: generationId,
+        output_id: outputId,
+        target_type: targetType,
+        target_id: targetId,
+        status: "pending",
+        selected: selected ?? false,
+        error: null,
+        created_at: now(),
+        updated_at: now()
+      };
+      attachments.set(attachment.id, attachment);
+      return { ...attachment };
+    },
+    transitionGenerationAttachment: async ({ userId, id, change, fence }) => {
+      calls.push("transitionGenerationAttachment");
+      const attachment = attachments.get(id);
+      if (!attachment || !ownedRow(userId, attachment.generation_id)) {
+        return { ok: false, error: "not_found" };
+      }
+      const output = outputs.get(attachment.output_id);
+      if (fence !== null && (!output || !fenced(output, fence))) return { ok: false, error: "conflict" };
+      const moved = { ...attachment, ...change, updated_at: now() };
+      attachments.set(id, moved);
+      return { ok: true, row: { ...moved } };
+    },
+    listGenerationAttachments: async ({ userId, targetType, targetId }) => {
+      calls.push("listGenerationAttachments");
+      return [...attachments.values()]
+        .filter(
+          (attachment) =>
+            attachment.target_type === targetType &&
+            attachment.target_id === targetId &&
+            ownedRow(userId, attachment.generation_id)
+        )
+        .map((attachment) => ({ ...attachment }));
     }
   };
 
@@ -212,6 +398,9 @@ export function createMemoryPort(): MemoryPort {
     port,
     assets,
     rows,
+    attempts,
+    outputs,
+    attachments,
     threads,
     calls,
     addAsset(userId, id, contentType, bytes, metadata = null) {

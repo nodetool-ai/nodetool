@@ -1503,16 +1503,52 @@ export interface ProcessingContextModelInterfaces {
    * Set an attachment's state under the attempt lease of `fence`. The
    * attachment's output must belong to `fence.attemptId`.
    *
+   * With `fence` null, the write is the destination's own record of what
+   * became of the attachment: the timeline added the take to its clip, or
+   * the user applied it. That write holds no lease, and applies to any
+   * attachment of a generation the user owns.
+   *
    * Daemon: read the attachment and its output, check the link, then
    * `rows.batch [check the attempt lease, patch {kind:
-   * "generation_attachment", id, set: {...change, updated_at}}]`.
+   * "generation_attachment", id, set: {...change, updated_at}}]`. With no
+   * fence, read the attachment, then `rows.patch {kind:
+   * "generation_attachment", id, set: {...change, updated_at}}`.
    */
   transitionGenerationAttachment?: (args: {
     userId: string;
     id: string;
     change: GenerationAttachmentChange;
-    fence: GenerationLeaseFence;
+    fence: GenerationLeaseFence | null;
   }) => Promise<ConditionalRowWrite<GenerationAttachmentRecord>>;
+  /**
+   * The attachments of the user's generations to one destination, such as
+   * every take of one timeline clip, oldest first.
+   *
+   * Daemon: `rows.list {kind: "generation_attachment", where: [target_type,
+   * target_id], order: [created_at]}`, paged.
+   */
+  listGenerationAttachments?: (args: {
+    userId: string;
+    targetType: string;
+    targetId: string;
+  }) => Promise<GenerationAttachmentRecord[]>;
+  /**
+   * Record the first attempt of a generation, so its outputs can be
+   * recorded: a generation the durable lifecycle does not own has none.
+   * A repeat, or a generation accepted with its attempt, answers the stored
+   * first attempt unchanged. A new attempt records a call that already ran:
+   * submission `submitted`, provider `succeeded` and no check, so recovery
+   * never polls it. Throws when the user owns no such generation.
+   *
+   * Daemon: `rows.list {kind: "generation_attempt", where: [generation_id,
+   * attempt_number = 1]}`. With no row, `rows.put` with those states. A
+   * `conflict` means a racing record won: list again.
+   */
+  recordGenerationAttempt?: (args: {
+    userId: string;
+    generationId: string;
+    provider: string;
+  }) => Promise<GenerationAttemptRecord>;
 
   // ── Assets from a file or a stream (sidecar.md 3.4) ──────────────────────
 

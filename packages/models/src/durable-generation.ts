@@ -829,6 +829,9 @@ export class GenerationAttempt extends DBModel {
     callback_token_ciphertext?: string | null;
     decoder_version?: string | null;
     request_payload?: Record<string, unknown> | null;
+    /** The states of a new attempt. A stored attempt keeps its own. */
+    submission_status?: string;
+    provider_status?: string;
   }): Promise<{ attempt: GenerationAttempt; created: boolean }> {
     const db = getPortableDb();
     const attemptNumber = input.attempt_number ?? 1;
@@ -849,6 +852,12 @@ export class GenerationAttempt extends DBModel {
         callback_token_ciphertext: input.callback_token_ciphertext ?? null,
         decoder_version: input.decoder_version ?? null,
         request_payload: input.request_payload ?? null,
+        ...(input.submission_status !== undefined && {
+          submission_status: input.submission_status
+        }),
+        ...(input.provider_status !== undefined && {
+          provider_status: input.provider_status
+        }),
         created_at: now,
         updated_at: now
       })
@@ -1642,6 +1651,28 @@ export class GenerationAttachment extends DBModel {
       return new GenerationAttachment(rows[0]);
     }
     return new GenerationAttachment(selected[0]);
+  }
+
+  /** The attachments of the owner's generations to one destination, oldest first. */
+  static async forTarget(
+    ownerId: string,
+    targetType: string,
+    targetId: string
+  ): Promise<GenerationAttachment[]> {
+    const rows = await getPortableDb()
+      .select()
+      .from(generationAttachments)
+      .where(
+        and(
+          eq(generationAttachments.target_type, targetType),
+          eq(generationAttachments.target_id, targetId),
+          ownedGeneration(generationAttachments.generation_id, ownerId)
+        )
+      )
+      .orderBy(asc(generationAttachments.created_at));
+    return rows.map(
+      (row: Record<string, unknown>) => new GenerationAttachment(row)
+    );
   }
 
   static async transition(

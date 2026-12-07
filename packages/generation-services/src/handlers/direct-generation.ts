@@ -59,6 +59,7 @@ import {
   type GenerationRun,
   type GenerationRunOptions
 } from "./media-run.js";
+import { destinationOf, recordGenerationDestination } from "./generation-destination.js";
 import { resolveImageSize } from "./media-size.js";
 import { runMusicGeneration } from "./music.js";
 import {
@@ -294,6 +295,14 @@ export interface DirectMediaGenerationResult {
   music_takes?: MusicTakeResult[];
   /** Music mode backend timing. */
   timing?: MusicGenerationTiming;
+}
+
+/** The charge of a call on the managed provider. */
+interface MediaMetering {
+  /** The charge to state on the row, given what the delegate tracked. */
+  statedCost: (trackedUsd: number) => NonNullable<GenerationReceipt["cost"]> | null;
+  /** Every generation id this call opened, for the caller to verify. */
+  generationIds: string[];
 }
 
 interface VideoEditReferences {
@@ -866,7 +875,7 @@ export class DirectGenerationService {
         }
       ]);
       try {
-        return await this.runDirectMediaGenerationInner(req, provider, presets, undefined, videoEditReferences);
+        return await this.runRecordedMedia(req, provider, presets, undefined, videoEditReferences);
       } catch (error) {
         if (error instanceof GenerationAlreadyAcceptedError) {
           return {
@@ -924,7 +933,7 @@ export class DirectGenerationService {
       const generationIds: string[] = [];
       let result: DirectMediaGenerationResult;
       try {
-        result = await this.runDirectMediaGenerationInner(req, provider, presets, {
+        result = await this.runRecordedMedia(req, provider, presets, {
           generationIds,
           statedCost: (tracked) => {
             const cost = Math.max(tracked, estimatedUsd);
@@ -971,36 +980,65 @@ export class DirectGenerationService {
     }
   }
 
+  /**
+   * Run the media call, then record its destination: a take for a timeline
+   * clip gets its output and attachment rows (generation-destination.ts).
+   * A record that fails is logged, and the call still answers its assets.
+   */
+  private async runRecordedMedia(
+    req: DirectMediaGenerationRequest,
+    provider: BaseProvider,
+    presets: ReturnType<typeof compileMediaPresets>,
+    metering: MediaMetering | undefined,
+    videoEditReferences?: VideoEditReferences
+  ): Promise<DirectMediaGenerationResult> {
+    const opened: string[] = [];
+    const result = await this.runDirectMediaGenerationInner(
+      req,
+      provider,
+      presets,
+      metering,
+      videoEditReferences,
+      opened
+    );
+    const destination = destinationOf(req);
+    if (!destination) return result;
+    const userId = this.host.requireUserId();
+    for (const id of opened) {
+      try {
+        await recordGenerationDestination(
+          this.host.store,
+          userId,
+          id,
+          destination,
+          opened.length === 1 ? result.asset_ids : []
+        );
+      } catch (error) {
+        this.host.logError("generation destination not recorded", error);
+      }
+    }
+    return result;
+  }
+
   private async runDirectMediaGenerationInner(
     req: DirectMediaGenerationRequest,
     provider: BaseProvider,
     presets: ReturnType<typeof compileMediaPresets>,
-    metering?: {
-      /** The charge to state on the row, given what the delegate tracked. */
-      statedCost: (
-        trackedUsd: number
-      ) => NonNullable<GenerationReceipt["cost"]> | null;
-      /** Every generation id this call opened, for the caller to verify. */
-      generationIds: string[];
-    },
-    videoEditReferences?: VideoEditReferences
+    metering: MediaMetering | undefined,
+    videoEditReferences: VideoEditReferences | undefined,
+    /** Every generation id this call opened. */
+    opened: string[]
   ): Promise<DirectMediaGenerationResult> {
     const userId = this.host.requireUserId();
     const store = this.host.store;
     const variations = clampVariations(req.variations);
 
     req.signal?.throwIfAborted();
-    // A timeline clip edit (sidecar.md 3.4) is recorded with its clip as the
-    // destination, so recovery adds the take when the live reply is lost.
+    // A take for a timeline clip (sidecar.md 3.4) is recorded with its clip
+    // as the destination, so recovery adds the take when the live reply is
+    // lost and the timeline can mark it attached.
     const clipEdit = req.mode === "video_edit" ? req.sourceContext : undefined;
-    const destination: DirectMediaGenerationRequest["destination"] =
-      req.destination ??
-      (clipEdit && {
-        document_id: clipEdit.sequenceId,
-        target_type: "timeline_clip",
-        target_id: clipEdit.clipId,
-        selected: false
-      });
+    const destination = destinationOf(req);
     // With no project named, the take lands in the timeline's project folder.
     // The same holds for a take that targets a draft clip (timeline_context):
     // the daemon store has no folder to write to without the project.
@@ -1045,7 +1083,10 @@ export class DirectGenerationService {
         const stated = metering.statedCost(tracked);
         return stated ? { cost: stated } : null;
       },
-      onGenerationId: (id) => metering?.generationIds.push(id)
+      onGenerationId: (id) => {
+        opened.push(id);
+        metering?.generationIds.push(id);
+      }
     });
 
     // Entity mentions in the prompt (`entity://<id>`, written by @-mention

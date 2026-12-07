@@ -1236,6 +1236,169 @@ export async function describeGenerationStoreConformance(
       });
     });
 
+    describe("transitionGenerationAttachment without a fence", () => {
+      const keys = [
+        "acceptGeneration",
+        "claimAttemptLease",
+        "recordGenerationOutput",
+        "trackGenerationAttachment",
+        "transitionGenerationAttachment"
+      ] as const;
+
+      testCase(
+        "moves an attachment as its destination records it, with no lease",
+        keys,
+        async (m, owner) => {
+          const { attachment } = await attachmentUnderLease(m, owner, "owner-move");
+          expect(
+            await m.transitionGenerationAttachment({
+              userId: owner,
+              id: attachment.id,
+              change: { status: "attached", selected: true },
+              fence: null
+            })
+          ).toMatchObject({ ok: true, row: { id: attachment.id, status: "attached", selected: true } });
+          expect(await readAttachment(m, owner, attachment)).toMatchObject({ status: "attached", selected: true });
+          expect(
+            await m.transitionGenerationAttachment({
+              userId: owner,
+              id: UNKNOWN_ID,
+              change: { status: "attached", selected: false },
+              fence: null
+            })
+          ).toEqual(NOT_FOUND);
+        }
+      );
+
+      testCaseWithOtherUser(
+        "refuses another user's attachment",
+        keys,
+        async (m, owner, other) => {
+          const { attachment } = await attachmentUnderLease(m, owner, "other-move");
+          expect(
+            await m.transitionGenerationAttachment({
+              userId: other,
+              id: attachment.id,
+              change: { status: "attached" },
+              fence: null
+            })
+          ).toEqual(NOT_FOUND);
+          expect(await readAttachment(m, owner, attachment)).toMatchObject({ status: "pending" });
+        }
+      );
+    });
+
+    describe("listGenerationAttachments", () => {
+      const keys = [
+        "acceptGeneration",
+        "claimAttemptLease",
+        "recordGenerationOutput",
+        "trackGenerationAttachment",
+        "listGenerationAttachments"
+      ] as const;
+
+      testCase("lists the attachments of one destination", keys, async (m, owner) => {
+        const first = await attachmentUnderLease(m, owner, "list-1");
+        const second = await attachmentUnderLease(m, owner, "list-2");
+        const elsewhere = await m.trackGenerationAttachment({
+          userId: owner,
+          generationId: second.accepted.generation.id,
+          outputId: second.output.id,
+          targetType: "timeline_clip",
+          targetId: "clip-2"
+        });
+        const listed = await m.listGenerationAttachments({
+          userId: owner,
+          targetType: "timeline_clip",
+          targetId: "clip-1"
+        });
+        // Two rows of one millisecond have no order, so the case checks the set.
+        expect(listed).toHaveLength(2);
+        expect(listed).toEqual(expect.arrayContaining([first.attachment, second.attachment]));
+        expect(
+          await m.listGenerationAttachments({ userId: owner, targetType: "timeline_clip", targetId: "clip-2" })
+        ).toEqual([elsewhere]);
+        expect(
+          await m.listGenerationAttachments({ userId: owner, targetType: "timeline_clip", targetId: "clip-3" })
+        ).toEqual([]);
+      });
+
+      testCaseWithOtherUser("lists no attachment of another user", keys, async (m, owner, other) => {
+        await attachmentUnderLease(m, owner, "list-other");
+        expect(
+          await m.listGenerationAttachments({ userId: other, targetType: "timeline_clip", targetId: "clip-1" })
+        ).toEqual([]);
+      });
+    });
+
+    describe("recordGenerationAttempt", () => {
+      testCase(
+        "records the first attempt of a ledger generation as a call that ran, once",
+        [
+          "createGenerationRecord",
+          "recordGenerationAttempt",
+          "getGenerationAttempt",
+          "recordGenerationOutput",
+          "listGenerationOutputs"
+        ],
+        async (m, owner) => {
+          const created = applied(
+            await m.createGenerationRecord({
+              userId: owner,
+              row: { provider: "kie", model: "suno", status: "completed", node_type: "direct.music" }
+            }),
+            "The ledger row"
+          );
+          const attempt = await m.recordGenerationAttempt({ userId: owner, generationId: created.id, provider: "kie" });
+          expect(attempt).toMatchObject({
+            generation_id: created.id,
+            attempt_number: 1,
+            provider: "kie",
+            submission_status: "submitted",
+            provider_status: "succeeded",
+            next_check_at: null,
+            lease_owner: null
+          });
+          expect(await m.recordGenerationAttempt({ userId: owner, generationId: created.id, provider: "kie" })).toEqual(
+            attempt
+          );
+          expect(await m.getGenerationAttempt({ userId: owner, id: attempt.id })).toEqual(attempt);
+          const output = await m.recordGenerationOutput({
+            userId: owner,
+            generationId: created.id,
+            attemptId: attempt.id,
+            outputKey: "media"
+          });
+          expect(await m.listGenerationOutputs({ userId: owner, attemptId: attempt.id })).toEqual([output]);
+        }
+      );
+
+      testCase(
+        "answers the attempt a generation was accepted with",
+        ["acceptGeneration", "recordGenerationAttempt"],
+        async (m, owner) => {
+          const accepted = await accept(m, owner, "record-attempt");
+          expect(
+            await m.recordGenerationAttempt({ userId: owner, generationId: accepted.generation.id, provider: "fal_ai" })
+          ).toEqual(accepted.attempt);
+        }
+      );
+
+      testCaseWithOtherUser(
+        "throws for a generation the user does not own",
+        ["acceptGeneration", "recordGenerationAttempt"],
+        async (m, owner, other) => {
+          const accepted = await accept(m, owner, "record-attempt-other");
+          await expect(
+            m.recordGenerationAttempt({ userId: other, generationId: accepted.generation.id, provider: "fal_ai" })
+          ).rejects.toThrow();
+          await expect(
+            m.recordGenerationAttempt({ userId: owner, generationId: UNKNOWN_ID, provider: "fal_ai" })
+          ).rejects.toThrow();
+        }
+      );
+    });
+
     describe("settleGenerationAttachments", () => {
       testCase(
         "settles the destination work once, from pending, and stops scheduling",
