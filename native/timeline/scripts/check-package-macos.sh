@@ -71,7 +71,7 @@ fi
 # turn an early grep exit into a miss; a failed strings run is a failure.
 gpl_config=""
 ffmpeg_libs=0
-for f in "$app/Contents/Frameworks"/lib{avcodec,avformat,avutil,swscale,swresample}*.dylib; do
+for f in "$app/Contents/Frameworks"/lib{avcodec,avformat,avutil,avfilter,swscale,swresample}*.dylib; do
     [[ -f "$f" ]] || continue
     ffmpeg_libs=$((ffmpeg_libs + 1))
     if ! strings "$f" > "$tmp/strings.txt"; then
@@ -80,7 +80,7 @@ for f in "$app/Contents/Frameworks"/lib{avcodec,avformat,avutil,swscale,swresamp
     fi
     if grep -q -e "--enable-gpl" -e "--enable-nonfree" "$tmp/strings.txt"; then gpl_config+="$(basename "$f") "; fi
 done
-[[ $ffmpeg_libs == 5 ]] || fail+=("expected 5 FFmpeg libraries, found $ffmpeg_libs")
+[[ $ffmpeg_libs == 6 ]] || fail+=("expected 6 FFmpeg libraries, found $ffmpeg_libs")
 [[ -z "$gpl_config" ]] || fail+=("configured with --enable-gpl or --enable-nonfree: $gpl_config")
 
 # Full licence texts and the source information (review F8).
@@ -136,6 +136,15 @@ migrate="$app/Contents/Helpers/nodetool-migrate"
 [[ -x "$migrate" ]] || fail+=("Contents/Helpers/nodetool-migrate is missing")
 codesign --verify --strict "$migrate" 2> /dev/null || fail+=("the signature of nodetool-migrate does not verify")
 [[ -s "$app/Contents/Resources/modules/migrate.bin" ]] || fail+=("Contents/Resources/modules has no migrate.bin")
+# The LGPL ffmpeg CLI helper the provider sidecar calls for audio/video codecs.
+ffmpeg_helper="$app/Contents/Helpers/ffmpeg"
+[[ -x "$ffmpeg_helper" ]] || fail+=("Contents/Helpers/ffmpeg is missing")
+codesign --verify --strict "$ffmpeg_helper" 2> /dev/null || fail+=("the signature of Contents/Helpers/ffmpeg does not verify")
+if [[ -x "$ffmpeg_helper" ]]; then
+    "$ffmpeg_helper" -L > "$out/ffmpeg-license.txt" 2>&1 || fail+=("Contents/Helpers/ffmpeg -L failed")
+    grep -q "GNU Lesser General Public" "$out/ffmpeg-license.txt" || fail+=("Contents/Helpers/ffmpeg does not report LGPL")
+    grep -q -e "--enable-gpl" -e "--enable-nonfree" "$out/ffmpeg-license.txt" && fail+=("Contents/Helpers/ffmpeg was configured with GPL or nonfree")
+fi
 # The provider sidecar of local chat.
 [[ -s "$app/Contents/Resources/modules/provider-sidecar.mjs" ]] || fail+=("Contents/Resources/modules has no provider-sidecar.mjs")
 # The provider sidecar of local timelines (BundledServer.h): one ES module

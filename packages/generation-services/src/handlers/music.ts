@@ -43,6 +43,10 @@ import {
   type MusicTakeResult
 } from "@nodetool-ai/protocol";
 import { ACESTEP_PROVIDER_ID, loadMediaModule } from "@nodetool-ai/runtime";
+import {
+  decodeAudioToFloatPcmWithFfmpeg,
+  hasFfmpeg
+} from "@nodetool-ai/runtime/ffmpeg-codecs";
 import type {
   BaseProvider,
   EncodedAudioResult,
@@ -106,7 +110,8 @@ interface DecodedPcm {
 /**
  * Decode `bytes` to interleaved 48 kHz stereo float. A float WAV already in
  * that format is read without conversion; anything else goes through libav
- * once, resampled only when its rate or layout differs.
+ * (native media module or LGPL `ffmpeg` helper) once, resampled only when its
+ * rate or layout differs.
  */
 export async function decodeMusicPcm(
   bytes: Uint8Array,
@@ -116,6 +121,19 @@ export async function decodeMusicPcm(
   if (direct) return { samples: direct, resampled: false };
   const media = await loadMediaModule();
   const wav = readWavInfo(bytes);
+  if (!media.hasNativeMedia() && hasFfmpeg()) {
+    const samples = await decodeAudioToFloatPcmWithFfmpeg(bytes, {
+      sampleRate: MUSIC_SAMPLE_RATE,
+      channels: MUSIC_CHANNELS,
+      signal
+    });
+    return {
+      samples,
+      resampled: wav
+        ? wav.sampleRate !== MUSIC_SAMPLE_RATE || wav.channels !== MUSIC_CHANNELS
+        : true
+    };
+  }
   const source = wav ?? (await media.probeMedia(bytes, { signal })).audio;
   if (!source) throw new Error("Music audio has no audio stream");
   const dir = await mkdtemp(join(tmpdir(), "nodetool-music-"));
@@ -139,8 +157,8 @@ export async function decodeMusicPcm(
 }
 
 /**
- * Providers whose music output {@link decodeMusicPcm} reads without the native
- * media module: ace-server answers each `/synth` with the 48 kHz stereo
+ * Providers whose music output {@link decodeMusicPcm} reads without an
+ * external decoder: ace-server answers each `/synth` with the 48 kHz stereo
  * 32-bit float WAV it is asked for (acestep-provider.ts).
  */
 const FLOAT_WAV_MUSIC_PROVIDERS: ReadonlySet<string> = new Set([ACESTEP_PROVIDER_ID]);
@@ -148,13 +166,13 @@ const FLOAT_WAV_MUSIC_PROVIDERS: ReadonlySet<string> = new Set([ACESTEP_PROVIDER
 /**
  * Refuse a model whose output this process cannot decode, before the
  * provider call bills it. The provider sidecar's bundle has no native media
- * module (sidecar.md rule R4). A process without the optional codecs package
- * fails here with the error that names the package.
+ * module (sidecar.md rule R4), so it decodes through the shipped LGPL `ffmpeg`
+ * helper when available and refuses only when neither backend exists.
  */
 async function requireMusicDecoder(providerId: string, model: string): Promise<void> {
   if (FLOAT_WAV_MUSIC_PROVIDERS.has(providerId)) return;
   const media = await loadMediaModule();
-  if (!media.hasNativeMedia()) {
+  if (!media.hasNativeMedia() && !hasFfmpeg()) {
     // NOT_IMPLEMENTED, as the sidecar's refusal of a command it lacks: a
     // client does not retry it, as it would INTERNAL_ERROR.
     throw Object.assign(

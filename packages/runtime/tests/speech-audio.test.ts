@@ -34,8 +34,21 @@ vi.mock("../src/media-loader.js", async (importOriginal) => {
 });
 
 import { compactSpeechAudio, transcribeSpeech } from "../src/speech-audio.js";
+import { hasFfmpeg, resetFfmpegCache } from "../src/ffmpeg-codecs.js";
 import { probeMedia } from "../src/media/probe.js";
 import { encodeWav, generateMedia, readPcm, sineSamples } from "../src/media/testing.js";
+import { sniffAudioMimeOrNull } from "../src/providers/audio-mime.js";
+
+const savedFfmpegPath = process.env.NODETOOL_FFMPEG_PATH;
+function disableFfmpeg(): void {
+  process.env.NODETOOL_FFMPEG_PATH = "none";
+  resetFfmpegCache();
+}
+function restoreFfmpeg(): void {
+  if (savedFfmpegPath === undefined) delete process.env.NODETOOL_FFMPEG_PATH;
+  else process.env.NODETOOL_FFMPEG_PATH = savedFfmpegPath;
+  resetFfmpegCache();
+}
 
 let dir: string;
 const file = (name: string): string => path.join(dir, name);
@@ -106,12 +119,14 @@ afterAll(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-describe("compactSpeechAudio without the native media module", () => {
+describe("compactSpeechAudio without any codec backend", () => {
   beforeAll(() => {
     native.present = false;
+    disableFfmpeg();
   });
   afterAll(() => {
     native.present = true;
+    restoreFfmpeg();
   });
 
   it("rewrites uncompressed audio within the limit as 16 kHz mono 16-bit WAV and keeps its timing", async () => {
@@ -190,12 +205,14 @@ describe("compactSpeechAudio without the native media module", () => {
   });
 });
 
-describe("transcribeSpeech", () => {
+describe("transcribeSpeech without any codec backend", () => {
   beforeAll(() => {
     native.present = false;
+    disableFfmpeg();
   });
   afterAll(() => {
     native.present = true;
+    restoreFfmpeg();
   });
 
   it("sends 48 kHz stereo WAV as 16 kHz mono 16-bit WAV", async () => {
@@ -257,8 +274,91 @@ describe("transcribeSpeech", () => {
   });
 });
 
+describe.runIf(hasFfmpeg())("compactSpeechAudio and transcribeSpeech with the ffmpeg helper", () => {
+  beforeAll(() => {
+    native.present = false;
+    restoreFfmpeg();
+  });
+  afterAll(() => {
+    native.present = true;
+  });
+
+  it("always encodes WAV, M4A, and video to fast compact 16 kHz mono MP3 and keeps timing", async () => {
+    const wav = encodeWav(toneAtOneSecond(44_100, 2), 44_100, 2);
+    const wavResult = await compactSpeechAudio(wav);
+    expect(wavResult).toMatchObject({ change: "encoded", offsetSec: 0 });
+    expect(sniffAudioMimeOrNull(wavResult.bytes)).toBe("audio/mpeg");
+    expect(wavResult.bytes.length).toBeLessThan(wav.length / 20);
+    const wavProbed = await probeMedia(wavResult.bytes);
+    expect(wavProbed.audio).toMatchObject({ codec: "mp3", sampleRate: 16_000, channels: 1 });
+    const wavOnset = await onsetSec(wavResult.bytes, "ffmpeg-wav-onset.mp3");
+    expect(Math.abs(wavOnset + wavResult.offsetSec - 1)).toBeLessThan(0.01);
+
+    const m4a = await read("audio.m4a");
+    const m4aResult = await compactSpeechAudio(m4a);
+    expect(m4aResult).toMatchObject({ change: "encoded", offsetSec: 0 });
+    expect(sniffAudioMimeOrNull(m4aResult.bytes)).toBe("audio/mpeg");
+    expect(m4aResult.bytes.length).toBeLessThan(m4a.length);
+
+    const video = await read("av.mp4");
+    const videoResult = await compactSpeechAudio(video);
+    expect(videoResult).toMatchObject({ change: "encoded", offsetSec: 0 });
+    expect(sniffAudioMimeOrNull(videoResult.bytes)).toBe("audio/mpeg");
+    expect(videoResult.bytes.length).toBeLessThan(video.length);
+    expect((await probeMedia(videoResult.bytes)).video).toBeNull();
+  });
+
+  it("leaves already-compact 16 kHz mono MP3 under the limit unchanged", async () => {
+    const wav = encodeWav(toneAtOneSecond(16_000, 1), 16_000, 1);
+    const encoded = await compactSpeechAudio(wav);
+    expect(encoded.change).toBe("encoded");
+
+    const secondPass = await compactSpeechAudio(encoded.bytes);
+    expect(secondPass).toEqual({ bytes: encoded.bytes, change: "unchanged", offsetSec: 0 });
+  });
+
+  it("splits long audio over maxBytes into MP3 windows and offsets chunk timestamps", async () => {
+    // 3 s of 32 kbps MP3 is ~12 KB; capping at 6 KB forces multiple windows.
+    const wav = encodeWav(toneAtOneSecond(48_000, 2), 48_000, 2);
+    const uploads: Uint8Array[] = [];
+    const transcript = await transcribeSpeech(
+      wav,
+      async (audio) => {
+        const index = uploads.length;
+        uploads.push(audio);
+        return {
+          text: `part-${index}`,
+          chunks: [{ text: `part-${index}`, timestamp: [0.1, 0.9] }]
+        };
+      },
+      { maxBytes: 6000 }
+    );
+
+    expect(uploads.length).toBeGreaterThanOrEqual(2);
+    for (const chunk of uploads) {
+      expect(sniffAudioMimeOrNull(chunk)).toBe("audio/mpeg");
+      expect(chunk.length).toBeLessThanOrEqual(6000);
+    }
+    expect(transcript.change).toBe("encoded");
+    expect(transcript.text).toBe(uploads.map((_, i) => `part-${i}`).join(" "));
+    expect(transcript.chunks).toHaveLength(uploads.length);
+    // Each window's chunk timestamps strictly advance across windows.
+    for (let i = 1; i < transcript.chunks.length; i++) {
+      expect(transcript.chunks[i]!.timestamp[0]).toBeGreaterThan(transcript.chunks[i - 1]!.timestamp[0]);
+    }
+  });
+});
+
 describe("compactSpeechAudio with the native media module", () => {
-  it("encodes compressed audio past the limit as 16 kHz mono Opus and keeps its timing", async () => {
+  beforeAll(() => {
+    native.present = true;
+    disableFfmpeg();
+  });
+  afterAll(() => {
+    restoreFfmpeg();
+  });
+
+  it("encodes compressed audio as 16 kHz mono Opus and keeps its timing", async () => {
     const source = await read("audio.m4a");
     const result = await compactSpeechAudio(source, { maxBytes: source.length - 1 });
 
@@ -273,7 +373,7 @@ describe("compactSpeechAudio with the native media module", () => {
     expect(Math.abs(encodedOnset + result.offsetSec - sourceOnset)).toBeLessThan(0.005);
   });
 
-  it("encodes a video whose audio track is still past the limit, from the source", async () => {
+  it("encodes a video to audio-only speech, from the source", async () => {
     const source = await read("av.mp4");
     const result = await compactSpeechAudio(source, { maxBytes: 1024 });
 

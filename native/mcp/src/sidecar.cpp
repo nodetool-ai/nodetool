@@ -80,8 +80,10 @@ constexpr unsigned kWorkerThreads = 4;
 
 #if defined(_WIN32)
 constexpr std::string_view kNodeName = "node.exe";
+constexpr std::string_view kFfmpegName = "ffmpeg.exe";
 #else
 constexpr std::string_view kNodeName = "node";
+constexpr std::string_view kFfmpegName = "ffmpeg";
 #endif
 
 bool isExecutableFile(const fs::path& path) {
@@ -147,6 +149,7 @@ struct ResolvedProgram {
     fs::path node;
     fs::path script;
     fs::path daemon;
+    fs::path ffmpeg;
     fs::path dataDir;
     fs::path logPath;
     std::string error;
@@ -198,6 +201,20 @@ ResolvedProgram resolveProgram(const SidecarConfig& config) {
         for (const fs::path& candidate : {selfDir / name, selfDir.parent_path() / "Helpers" / name}) {
             if (isExecutableFile(candidate)) {
                 out.daemon = candidate;
+                break;
+            }
+        }
+    }
+
+    if (wire::envUtf8("NODETOOL_FFMPEG_PATH").empty() && !selfDir.empty()) {
+        const fs::path name = wire::pathFromUtf8(kFfmpegName);
+        for (const fs::path& candidate : {
+                 selfDir / name,
+                 selfDir.parent_path() / "Helpers" / name,
+                 (selfDir / ".." / "build-ffmpeg-lgpl" / "install" / "bin" / name).lexically_normal(),
+             }) {
+            if (isExecutableFile(candidate)) {
+                out.ffmpeg = candidate;
                 break;
             }
         }
@@ -431,6 +448,9 @@ Result<SidecarProcess> spawnSidecar(const ResolvedProgram& program, int port, co
         {L"NODETOOL_DAEMON_PATH", program.daemon.wstring()},
         {L"NODE_COMPILE_CACHE", compileCache.wstring()},
     };
+    if (!program.ffmpeg.empty()) {
+        overrides.emplace_back(L"NODETOOL_FFMPEG_PATH", program.ffmpeg.wstring());
+    }
     auto matchKey = [](const std::wstring& a, const std::wstring& b) {
         return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](wchar_t x, wchar_t y) {
                    return ::towlower(x) == ::towlower(y);
@@ -500,12 +520,16 @@ Result<SidecarProcess> spawnSidecar(const ResolvedProgram& program, int port, co
     for (auto& arg : args) argv.push_back(arg.data());
     argv.push_back(nullptr);
 
-    std::vector<std::string> envStrings = buildEnv({
+    std::vector<std::pair<std::string, std::string>> envOverrides{
         {"PORT", std::to_string(port)},
         {"NODETOOL_SIDECAR_TOKEN", token},
         {"NODETOOL_DAEMON_PATH", program.daemon.string()},
         {"NODE_COMPILE_CACHE", compileCache.string()},
-    });
+    };
+    if (!program.ffmpeg.empty()) {
+        envOverrides.emplace_back("NODETOOL_FFMPEG_PATH", program.ffmpeg.string());
+    }
+    std::vector<std::string> envStrings = buildEnv(envOverrides);
     std::vector<char*> envp;
     envp.reserve(envStrings.size() + 1);
     for (auto& entry : envStrings) envp.push_back(entry.data());

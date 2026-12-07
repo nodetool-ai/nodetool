@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type * as DaemonStore from "@nodetool-ai/daemon-store";
 import type * as GenerationServices from "@nodetool-ai/generation-services";
 import type * as Runtime from "@nodetool-ai/runtime";
+import { hasFfmpeg } from "@nodetool-ai/runtime/ffmpeg-codecs";
 import { generateMedia, sineSamples } from "@nodetool-ai/runtime/media/testing";
 
 import { FakeDaemon, OWNER } from "../../daemon-store/tests/fake-daemon.js";
@@ -423,7 +424,41 @@ describe("generate_media on the stubbed sidecar bundle", () => {
     expect(provider.calls).toEqual(["textToVideo", "imageToVideo", "referenceToVideo", "lipSync", "videoToVideo", "extendVideo"]);
   });
 
-  it("refuses an edit of part of a clip before the provider call", async () => {
+  it("refuses an edit of part of a clip before the provider call when no ffmpeg helper is available", async () => {
+    const saved = process.env.NODETOOL_FFMPEG_PATH;
+    process.env.NODETOOL_FFMPEG_PATH = "none";
+    try {
+      const connection = new Connection();
+      const provider = connection.provider("smoke");
+      const clip = await connection.asset("clip.mp4", "video/mp4", mp4);
+      const reply = await connection.rpc("generate_media", {
+        provider: "smoke",
+        model: VIDEO_MODEL,
+        prompt: "Make it night",
+        mode: "video_edit",
+        source_asset_id: clip,
+        source_context: {
+          sequence_id: "timeline-1",
+          clip_id: "clip-1",
+          source_asset_id: clip,
+          source_start_ms: 500,
+          source_end_ms: 1500,
+          timeline_start_ms: 0,
+          timeline_duration_ms: 1000,
+          speed_multiplier: 1
+        }
+      });
+      expectAnsweredOrRefusedBeforeCall(reply, provider);
+      expect(reply.error?.message).toMatch(/needs a NodeTool server/);
+      // A permanent refusal, which a client does not retry.
+      expect(reply.error).toMatchObject({ code: "NOT_IMPLEMENTED", retryable: false });
+    } finally {
+      if (saved === undefined) delete process.env.NODETOOL_FFMPEG_PATH;
+      else process.env.NODETOOL_FFMPEG_PATH = saved;
+    }
+  });
+
+  it.runIf(hasFfmpeg())("trims and edits part of a clip through the ffmpeg helper", async () => {
     const connection = new Connection();
     const provider = connection.provider("smoke");
     const clip = await connection.asset("clip.mp4", "video/mp4", mp4);
@@ -445,9 +480,8 @@ describe("generate_media on the stubbed sidecar bundle", () => {
       }
     });
     expectAnsweredOrRefusedBeforeCall(reply, provider);
-    expect(reply.error?.message).toMatch(/needs a NodeTool server/);
-    // A permanent refusal, which a client does not retry.
-    expect(reply.error).toMatchObject({ code: "NOT_IMPLEMENTED", retryable: false });
+    expect(assetIdsOf(reply)).toHaveLength(1);
+    expect(provider.calls).toEqual(["videoToVideo"]);
   });
 
   it("answers speech and plain text-to-music with the provider's bytes", async () => {
@@ -477,16 +511,33 @@ describe("the music command on the stubbed sidecar bundle", () => {
     segments: [{ start_frame: 0, end_frame: MUSIC_FRAMES }]
   };
 
-  it("refuses a model whose output needs the native decoder before the provider call", async () => {
+  it("refuses a model whose output needs a decoder before the provider call when no ffmpeg helper is available", async () => {
+    const saved = process.env.NODETOOL_FFMPEG_PATH;
+    process.env.NODETOOL_FFMPEG_PATH = "none";
+    try {
+      const connection = new Connection();
+      const provider = connection.provider("smoke");
+      const reply = await connection.rpc("generate_media", { mode: "music", provider: "smoke", model: MUSIC_MODEL, prompt: "Calm piano", music });
+      expectAnsweredOrRefusedBeforeCall(reply, provider);
+      expect(reply.error?.message).toBe(
+        `Local mode cannot decode the output of the music model ${MUSIC_MODEL} yet. A NodeTool server can: connect a server to use this model.`
+      );
+      // A permanent refusal, which a client does not retry.
+      expect(reply.error).toMatchObject({ code: "NOT_IMPLEMENTED", retryable: false });
+    } finally {
+      if (saved === undefined) delete process.env.NODETOOL_FFMPEG_PATH;
+      else process.env.NODETOOL_FFMPEG_PATH = saved;
+    }
+  });
+
+  it.runIf(hasFfmpeg())("decodes a cloud model returning MP3 through the ffmpeg helper", async () => {
     const connection = new Connection();
     const provider = connection.provider("smoke");
     const reply = await connection.rpc("generate_media", { mode: "music", provider: "smoke", model: MUSIC_MODEL, prompt: "Calm piano", music });
     expectAnsweredOrRefusedBeforeCall(reply, provider);
-    expect(reply.error?.message).toBe(
-      `Local mode cannot decode the output of the music model ${MUSIC_MODEL} yet. A NodeTool server can: connect a server to use this model.`
-    );
-    // A permanent refusal, which a client does not retry.
-    expect(reply.error).toMatchObject({ code: "NOT_IMPLEMENTED", retryable: false });
+    expect(assetIdsOf(reply)).toHaveLength(1);
+    expect(reply.result?.music_takes).toEqual([expect.objectContaining({ candidate: 0, segment: 0 })]);
+    expect(provider.calls).toEqual(["textToMusic"]);
   });
 
   it("stores the takes of a model that returns 48 kHz stereo float WAV", async () => {

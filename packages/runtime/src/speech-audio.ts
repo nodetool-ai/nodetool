@@ -1,21 +1,24 @@
 /**
- * The audio a transcription call uploads, made small enough for the provider.
+ * The audio a transcription call uploads, encoded compactly and fast for the
+ * provider.
  *
- * Providers cap the upload. OpenAI takes 25 MB. OpenRouter refuses a base64
- * body past the same cap for every provider but OpenAI and Groq, with "The
- * selected model does not support large audio inputs". A minute of 48 kHz
- * stereo WAV, or of a video, can pass that.
+ * Providers cap uploads (25 MB at OpenAI and OpenRouter) and vary in container
+ * support (for example OpenAI `input_audio` and Z.AI accept only WAV or MP3).
  *
- * Uncompressed audio is always rewritten as 16 kHz mono 16-bit WAV, the rate
- * speech models read: OpenRouter refused 17 MB of 44.1 kHz stereo WAV, under
- * the cap. Past the limit, a video gives up its audio track without a decode.
- * Both run in pure JavaScript on Mediabunny, so the provider sidecar, which
- * ships no native addon, runs them too. Audio still past the limit is encoded
- * again as 16 kHz mono Opus. That needs the native media module, which a full
- * server has. Where it is missing, the audio goes as it is.
+ * When a codec backend is available (the shipped LGPL `ffmpeg` helper or the
+ * optional native media module), audio and video inputs are always encoded to
+ * 16 kHz mono 32 kbps MP3 (~240 KB/min, ~14.4 MB/hr) unless the input is
+ * already compact 16 kHz mono MP3 under the upload limit. This makes uploads
+ * dramatically smaller and faster while staying universally accepted.
  *
- * Each result names the source time of its first sample, so the caller can
- * map the transcript's word times back to the source.
+ * When no codec backend is present, Mediabunny falls back in pure JavaScript:
+ * uncompressed audio becomes 16 kHz mono 16-bit WAV, and a video past the size
+ * limit gives up its audio track without a decode.
+ *
+ * For long recordings whose encoded MP3 still exceeds the upload limit,
+ * {@link transcribeSpeech} splits the source into time windows under the cap,
+ * transcribes each window, and offsets every chunk timestamp back to source
+ * time.
  */
 
 import {
@@ -36,6 +39,7 @@ import {
   type OutputFormat
 } from "mediabunny";
 
+import { encodeAudioToMp3WithFfmpeg, hasFfmpeg } from "./ffmpeg-codecs.js";
 import { abortError, throwIfAborted } from "./media/abort.js";
 import { loadMediaModule } from "./media-loader.js";
 import type { ASRResult, AudioChunk } from "./providers/types.js";
@@ -44,13 +48,22 @@ import type { ASRResult, AudioChunk } from "./providers/types.js";
 export const SPEECH_SAMPLE_RATE = 16_000;
 
 /**
- * The largest upload {@link compactSpeechAudio} leaves alone by default: under
- * the 25 MB cap of OpenAI and OpenRouter after OpenRouter's base64 adds a third.
+ * The largest upload {@link compactSpeechAudio} targets by default: under the
+ * 25 MB cap of OpenAI and OpenRouter after OpenRouter's base64 adds a third.
  */
 export const SPEECH_UPLOAD_LIMIT_BYTES = 18 * 1024 * 1024;
 
-/** The Opus bitrate of re-encoded speech. */
+/** Target CBR bitrate for compact speech MP3 uploads (~240 KB/min). */
+export const SPEECH_MP3_BITRATE_KBPS = 32;
+
+/** Bytes per second at {@link SPEECH_MP3_BITRATE_KBPS}. */
+const SPEECH_MP3_BYTES_PER_SEC = (SPEECH_MP3_BITRATE_KBPS * 1000) / 8;
+
+/** Fallback Opus bitrate when only the native media module can encode. */
 const SPEECH_OPUS_BITRATE = 24_000;
+
+/** Minimum trailing chunk duration worth sending on its own. */
+const MIN_WINDOW_DURATION_SEC = 0.05;
 
 export interface SpeechAudio {
   bytes: Uint8Array;
@@ -58,7 +71,8 @@ export interface SpeechAudio {
    * - `unchanged`: `bytes` are the input.
    * - `pcm`: uncompressed audio rewritten as 16 kHz mono 16-bit WAV.
    * - `audio_track`: the audio track of a video, copied without a decode.
-   * - `encoded`: the audio encoded again as 16 kHz mono Opus in Ogg.
+   * - `encoded`: the audio encoded as compact 16 kHz mono speech (MP3 via
+   *   `libmp3lame`, or Opus in Ogg as a native-only fallback).
    */
   change: "unchanged" | "pcm" | "audio_track" | "encoded";
   /**
@@ -71,7 +85,7 @@ export interface SpeechAudio {
 }
 
 export interface CompactSpeechOptions {
-  /** Leave compressed input of at most this size as it is. Default {@link SPEECH_UPLOAD_LIMIT_BYTES}. */
+  /** Maximum upload size per request. Default {@link SPEECH_UPLOAD_LIMIT_BYTES}. */
   maxBytes?: number;
   signal?: AbortSignal;
 }
@@ -83,6 +97,8 @@ interface Streams {
   hasVideo: boolean;
   /** The first timestamp of the audio track, in seconds. */
   firstSec: number;
+  /** Duration of the audio track in seconds, or 0 when unknown. */
+  durationSec: number;
 }
 
 const PCM_CODECS: ReadonlySet<string> = new Set(PCM_AUDIO_CODECS);
@@ -153,39 +169,70 @@ async function convert(
 async function inspect(source: Uint8Array): Promise<Streams | null> {
   const input = openInput(source);
   try {
+    let audio: Awaited<ReturnType<Input["getPrimaryAudioTrack"]>>;
     try {
       await input.getFormat();
+      audio = await input.getPrimaryAudioTrack();
     } catch {
       return null;
     }
-    const audio = await input.getPrimaryAudioTrack();
     if (!audio) throw new Error("The media has no audio track to transcribe");
-    return {
-      codec: audio.codec,
-      sampleRate: audio.sampleRate,
-      channels: audio.numberOfChannels,
-      hasVideo: (await input.getPrimaryVideoTrack()) !== null,
-      firstSec: await audio.getFirstTimestamp()
-    };
+    let durationSec = 0;
+    try {
+      const d = await audio.computeDuration();
+      if (Number.isFinite(d) && d > 0) durationSec = d;
+    } catch {
+      // Duration is optional; chunking only runs when duration is known.
+    }
+    try {
+      return {
+        codec: audio.codec,
+        sampleRate: audio.sampleRate,
+        channels: audio.numberOfChannels,
+        hasVideo: (await input.getPrimaryVideoTrack()) !== null,
+        firstSec: await audio.getFirstTimestamp(),
+        durationSec
+      };
+    } catch {
+      return null;
+    }
   } finally {
     input.dispose();
   }
 }
 
 /**
- * `source` as 16 kHz mono Opus, or null when the native media module is
- * missing (the provider sidecar) or cannot encode it. The conversion drops
- * what plays before time zero, so the output starts at the later of zero and
- * the audio's first timestamp.
+ * Encode `source` to compact 16 kHz mono speech audio, preferring fast MP3
+ * via the LGPL `ffmpeg` helper, then falling back to the optional native media
+ * module (MP3 or Opus). Returns `null` when neither backend is available.
  */
-async function encodeOpus(
+async function encodeCompactSpeech(
   source: Uint8Array,
   streams: Streams,
   signal: AbortSignal | undefined
 ): Promise<SpeechAudio | null> {
+  const offsetSec = Math.max(streams.firstSec, 0);
+
+  if (hasFfmpeg()) {
+    try {
+      const bytes = await encodeAudioToMp3WithFfmpeg(source, {
+        sampleRate: SPEECH_SAMPLE_RATE,
+        channels: 1,
+        bitrateKbps: SPEECH_MP3_BITRATE_KBPS,
+        signal
+      });
+      return { bytes, change: "encoded", offsetSec };
+    } catch {
+      if (signal?.aborted) throw abortError(signal);
+      // Fall through to native media module or pure-JS fallback.
+    }
+  }
+
   try {
     const { ensureMediabunnyServer } = await loadMediaModule();
     ensureMediabunnyServer();
+    // Mediabunny's MP3 muxer omits the LAME Xing encoder_delay tag (~69 ms
+    // shift at 16 kHz), whereas Ogg/Opus preserves sample-accurate pre-skip.
     const bytes = await convert(
       source,
       new OggOutputFormat(),
@@ -199,18 +246,24 @@ async function encodeOpus(
       undefined,
       signal
     );
-    return { bytes, change: "encoded", offsetSec: Math.max(streams.firstSec, 0) };
+    return { bytes, change: "encoded", offsetSec };
   } catch {
     if (signal?.aborted) throw abortError(signal);
-    // No native encoder here: the caller sends what it has.
     return null;
   }
 }
 
 /**
- * `source` made small enough to upload for a transcription. Uncompressed audio
- * that is not 16 kHz mono 16-bit becomes that at any size. Other input of at
- * most `maxBytes`, and bytes that Mediabunny does not read, go as they are.
+ * `source` made compact for transcription uploads.
+ *
+ * When a codec backend is available (`ffmpeg` helper or native media module),
+ * audio and video inputs are always encoded to 16 kHz mono 32 kbps MP3 unless
+ * the input is already compact 16 kHz mono MP3 within `maxBytes`.
+ *
+ * Without a codec backend, falls back to pure-JS Mediabunny: uncompressed
+ * audio becomes 16 kHz mono 16-bit WAV, and a video past `maxBytes` gives up
+ * its audio track without a decode.
+ *
  * Throws when `source` is media without an audio track.
  */
 export async function compactSpeechAudio(
@@ -223,9 +276,22 @@ export async function compactSpeechAudio(
   const unchanged: SpeechAudio = { bytes: source, change: "unchanged", offsetSec: 0 };
   const streams = await inspect(source);
   if (!streams) return unchanged;
-  let result = unchanged;
 
   const { codec } = streams;
+  const alreadyCompactMp3 =
+    !streams.hasVideo &&
+    codec === "mp3" &&
+    streams.channels === 1 &&
+    streams.sampleRate <= SPEECH_SAMPLE_RATE &&
+    source.length <= maxBytes;
+  if (alreadyCompactMp3) return unchanged;
+
+  // Always encode to fast, compact 16 kHz mono MP3 when codecs are available.
+  const encoded = await encodeCompactSpeech(source, streams, signal);
+  if (encoded) return encoded;
+
+  // Pure-JS Mediabunny fallback when neither ffmpeg nor node-av is available.
+  let result = unchanged;
   if (codec !== null && PCM_CODECS.has(codec)) {
     const compact =
       !streams.hasVideo &&
@@ -256,8 +322,7 @@ export async function compactSpeechAudio(
       result = { bytes, change: "audio_track", offsetSec: streams.firstSec };
     }
   }
-  if (result.bytes.length <= maxBytes) return result;
-  return (await encodeOpus(source, streams, signal)) ?? result;
+  return result;
 }
 
 /** A transcript of {@link transcribeSpeech}, timed as the source is. */
@@ -270,18 +335,108 @@ export interface SpeechTranscript {
 }
 
 /**
- * Transcribe `source` with one recognizer call. The audio goes as
- * {@link compactSpeechAudio} makes it, and the chunk times come back in the
- * source's time. The tier 1 transcription command and the `transcribe_audio`
- * capability both call this, so a provider's upload cap is met the same way
- * on each.
+ * Split `source` into MP3 windows that each fit under `maxBytes`, transcribe
+ * each window in sequence, and merge the texts and source-relative chunk times.
+ */
+async function transcribeWindowed(
+  source: Uint8Array,
+  streams: Streams,
+  maxBytes: number,
+  bytesPerSec: number,
+  recognize: (audio: Uint8Array) => Promise<ASRResult>,
+  signal: AbortSignal | undefined
+): Promise<SpeechTranscript> {
+  const effectiveRate = Math.max(bytesPerSec, SPEECH_MP3_BYTES_PER_SEC);
+  // Reserve 20% headroom for MP3 frame padding and ID3/Xing headers.
+  const windowSec = Math.max(0.5, (maxBytes * 0.8) / effectiveRate);
+  const baseOffset = Math.max(streams.firstSec, 0);
+
+  const texts: string[] = [];
+  const chunks: AudioChunk[] = [];
+  for (let start = 0; start < streams.durationSec; start += windowSec) {
+    throwIfAborted(signal);
+    const duration = Math.min(windowSec, streams.durationSec - start);
+    if (duration < MIN_WINDOW_DURATION_SEC) break;
+
+    const windowBytes = await encodeAudioToMp3WithFfmpeg(source, {
+      sampleRate: SPEECH_SAMPLE_RATE,
+      channels: 1,
+      bitrateKbps: SPEECH_MP3_BITRATE_KBPS,
+      startSec: start,
+      durationSec: duration,
+      signal
+    });
+    const part = await recognize(windowBytes);
+    const trimmed = (part.text ?? "").trim();
+    if (trimmed) texts.push(trimmed);
+    const offset = baseOffset + start;
+    for (const chunk of part.chunks ?? []) {
+      chunks.push({
+        ...chunk,
+        timestamp: [
+          Math.max(0, chunk.timestamp[0] + offset),
+          Math.max(0, chunk.timestamp[1] + offset)
+        ]
+      });
+    }
+  }
+
+  return { text: texts.join(" "), chunks, change: "encoded" };
+}
+
+/**
+ * Transcribe `source` using compact speech uploads and source-relative chunk
+ * timestamps. Long recordings whose encoded MP3 exceeds `maxBytes` are split
+ * into windows under the cap when `ffmpeg` is available and merged in order.
+ * The tier 1 transcription command and the `transcribe_audio` capability both
+ * call this, so every upload meets provider caps the same way.
  */
 export async function transcribeSpeech(
   source: Uint8Array,
   recognize: (audio: Uint8Array) => Promise<ASRResult>,
   options: CompactSpeechOptions = {}
 ): Promise<SpeechTranscript> {
+  const maxBytes = options.maxBytes ?? SPEECH_UPLOAD_LIMIT_BYTES;
+  const { signal } = options;
+  throwIfAborted(signal);
+
+  // Fast path for very long media: avoid encoding the full file twice when we
+  // already know a single 32 kbps MP3 will exceed maxBytes.
+  const streams = await inspect(source);
+  if (
+    streams &&
+    hasFfmpeg() &&
+    streams.durationSec > 0 &&
+    streams.durationSec * SPEECH_MP3_BYTES_PER_SEC > maxBytes * 0.95
+  ) {
+    return transcribeWindowed(
+      source,
+      streams,
+      maxBytes,
+      SPEECH_MP3_BYTES_PER_SEC,
+      recognize,
+      signal
+    );
+  }
+
   const speech = await compactSpeechAudio(source, options);
+  if (
+    speech.bytes.length > maxBytes &&
+    streams &&
+    hasFfmpeg() &&
+    streams.durationSec > 0
+  ) {
+    const empiricalRate = speech.bytes.length / streams.durationSec;
+    return transcribeWindowed(
+      source,
+      streams,
+      maxBytes,
+      empiricalRate,
+      recognize,
+      signal
+    );
+  }
+
   const result = await recognize(speech.bytes);
   const sourceSec = (sec: number): number => Math.max(0, sec + speech.offsetSec);
   return {

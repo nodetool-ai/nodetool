@@ -84,8 +84,9 @@ codesign --verify --deep --strict "$app"
 # as a file with execute permission. Verify it by path: a daemon that keeps
 # the ad-hoc signature of the build fails notarization.
 # The same holds for nodetool-migrate, which the daemon starts as a child,
-# and for nodetool-mcp-relay, which an agent client starts.
-for helper in nodetool-daemon nodetool-migrate nodetool-mcp-relay; do
+# nodetool-mcp-relay, which an agent client starts, and ffmpeg, which the
+# provider sidecar starts for media encoding and decoding.
+for helper in nodetool-daemon nodetool-migrate nodetool-mcp-relay ffmpeg; do
     if [[ -e "$app/Contents/Helpers/$helper" ]]; then
         codesign --verify --strict "$app/Contents/Helpers/$helper"
         codesign -dvv "$app/Contents/Helpers/$helper" 2>&1 | grep -q "^Authority=" ||

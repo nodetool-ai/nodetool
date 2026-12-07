@@ -158,6 +158,12 @@
       "import": "./dist/speech-audio.js",
       "default": "./dist/speech-audio.js"
     },
+    "./ffmpeg-codecs": {
+      "nodetool-dev": "./src/ffmpeg-codecs.ts",
+      "types": "./dist/ffmpeg-codecs.d.ts",
+      "import": "./dist/ffmpeg-codecs.js",
+      "default": "./dist/ffmpeg-codecs.js"
+    },
     "./media": {
       "nodetool-dev": "./src/media/index.ts",
       "types": "./dist/media/index.d.ts",

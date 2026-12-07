@@ -140,6 +140,24 @@ QString shippedDaemon() {
     return {};
 }
 
+// The LGPL ffmpeg helper the app ships for the provider sidecar: NODETOOL_FFMPEG_PATH,
+// then beside the executable, then ../Helpers of a macOS bundle, then the local LGPL
+// FFmpeg build output in a development checkout. Empty falls back to PATH in the sidecar.
+QString shippedFfmpeg() {
+    const QString configured = qEnvironmentVariable("NODETOOL_FFMPEG_PATH");
+    if (!configured.isEmpty()) return configured;
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    const QString name = executableName(QStringLiteral("ffmpeg"));
+    for (const QString& candidate : {
+             appDir.filePath(name),
+             appDir.filePath(QStringLiteral("../Helpers/") + name),
+             appDir.filePath(QStringLiteral("../build-ffmpeg-lgpl/install/bin/") + name),
+         }) {
+        if (QFileInfo(candidate).isExecutable()) return QFileInfo(candidate).absoluteFilePath();
+    }
+    return {};
+}
+
 struct SidecarProgram {
     QString node;
     QString script;
@@ -332,6 +350,9 @@ private:
         env.insert(QStringLiteral("PORT"), QString::number(port));
         env.insert(QStringLiteral("NODETOOL_SIDECAR_TOKEN"), token);
         env.insert(QStringLiteral("NODETOOL_DAEMON_PATH"), daemon);
+        if (const QString ffmpeg = shippedFfmpeg(); !ffmpeg.isEmpty()) {
+            env.insert(QStringLiteral("NODETOOL_FFMPEG_PATH"), ffmpeg);
+        }
         env.insert(QStringLiteral("NODE_COMPILE_CACHE"), QDir(appData).filePath(QStringLiteral("sidecar-compile-cache")));
         QString error;
         // launch() leaves stdin a pipe whose write end m_process holds. When this

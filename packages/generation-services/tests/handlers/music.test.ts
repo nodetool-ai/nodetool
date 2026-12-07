@@ -4,7 +4,7 @@
  * provider sidecar's bundle, a model with any other output is refused before
  * the provider call bills it.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({ present: true }));
 
@@ -29,6 +29,7 @@ import {
   type MusicModel,
   type ProviderCapability
 } from "@nodetool-ai/runtime";
+import { encodeAudioToMp3WithFfmpeg, hasFfmpeg, resetFfmpegCache } from "@nodetool-ai/runtime/ffmpeg-codecs";
 import { encodeWav, sineSamples } from "@nodetool-ai/runtime/media/testing";
 
 import {
@@ -113,13 +114,23 @@ function tone(sampleRate: number): Float32Array {
   return sineSamples({ sampleRate, channels: 2, durationSec: 11, frequency: 220 });
 }
 
+const savedFfmpegPath = process.env.NODETOOL_FFMPEG_PATH;
+
 beforeEach(() => {
   native.present = true;
 });
 
-describe("music mode without the native media module", () => {
+afterEach(() => {
+  if (savedFfmpegPath === undefined) delete process.env.NODETOOL_FFMPEG_PATH;
+  else process.env.NODETOOL_FFMPEG_PATH = savedFfmpegPath;
+  resetFfmpegCache();
+});
+
+describe("music mode without any decoder backend", () => {
   it("refuses a model whose output needs a decode before the provider call", async () => {
     native.present = false;
+    process.env.NODETOOL_FFMPEG_PATH = "none";
+    resetFfmpegCache();
     const memory = createMemoryPort();
     const provider = new FixedMusicProvider("fal", {
       data: encodeWav(tone(44_100), 44_100, 2),
@@ -139,6 +150,8 @@ describe("music mode without the native media module", () => {
 
   it("stores the takes of ACE-Step, whose float WAV needs no decode", async () => {
     native.present = false;
+    process.env.NODETOOL_FFMPEG_PATH = "none";
+    resetFfmpegCache();
     const memory = createMemoryPort();
     const provider = new FixedMusicProvider(ACESTEP_PROVIDER_ID, {
       data: encodeFloatWav(tone(48_000), 48_000, 2),
@@ -149,6 +162,30 @@ describe("music mode without the native media module", () => {
 
     expect(provider.calls).toEqual(["textToMusic"]);
     expect(result.music_takes).toEqual([expect.objectContaining({ candidate: 0, segment: 0 })]);
+    const [take] = result.asset_ids;
+    const stored = memory.assets.get(take ?? "")?.bytes;
+    expect(stored && readFloatWav(stored, 48_000, 2)?.length).toBe(FRAMES * 2);
+  });
+});
+
+describe.runIf(hasFfmpeg())("music mode with the ffmpeg helper and no native media module", () => {
+  it("decodes and resamples cloud MP3 output to 48 kHz stereo float WAV", async () => {
+    native.present = false;
+    const wav = encodeWav(tone(44_100), 44_100, 2);
+    const mp3 = await encodeAudioToMp3WithFfmpeg(wav, {
+      sampleRate: 44_100,
+      channels: 2,
+      bitrateKbps: 128
+    });
+    const memory = createMemoryPort();
+    const provider = new FixedMusicProvider("fal", {
+      data: mp3,
+      mimeType: "audio/mpeg"
+    });
+
+    const result = await run(memory, provider, "fal");
+
+    expect(provider.calls).toEqual(["textToMusic"]);
     const [take] = result.asset_ids;
     const stored = memory.assets.get(take ?? "")?.bytes;
     expect(stored && readFloatWav(stored, 48_000, 2)?.length).toBe(FRAMES * 2);

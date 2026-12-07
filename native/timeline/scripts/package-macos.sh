@@ -66,10 +66,16 @@ app=$(cd "$app" && pwd -P)
 # The provider sidecar of local chat (nodetool_chat_local_ship_sidecar).
 [[ -s "$build/modules/provider-sidecar.mjs" ]] ||
     { echo "error: the build has no provider sidecar in $build/modules" >&2; exit 1; }
+# The LGPL ffmpeg CLI helper linked to the shared FFmpeg libraries in
+# Contents/Frameworks. The provider sidecar uses it for audio/video codecs
+# without shipping GPL native Node addons.
+[[ -x "$ffmpeg/bin/ffmpeg" ]] ||
+    { echo "error: the LGPL FFmpeg install has no bin/ffmpeg in $ffmpeg" >&2; exit 1; }
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$build/nodetool-daemon" "$app/Contents/Helpers/nodetool-daemon"
 cp "$build/nodetool-migrate" "$app/Contents/Helpers/nodetool-migrate"
 cp "$build/nodetool-mcp-relay" "$app/Contents/Helpers/nodetool-mcp-relay"
+cp "$ffmpeg/bin/ffmpeg" "$app/Contents/Helpers/ffmpeg"
 rm -rf "$app/Contents/Resources/modules"
 cp -R "$build/modules" "$app/Contents/Resources/modules"
 # The provider sidecar of local timelines (BundledServer.h): backend/sidecar.mjs
@@ -78,6 +84,13 @@ NT_SIDECAR_LOG_DIR="$build" scripts/stage-sidecar.sh "$app/Contents/Resources/ba
 # Qt frameworks and plugins, the QML imports the module uses, and every
 # non-system dylib (FFmpeg) into Contents/Frameworks.
 "$qt/bin/macdeployqt" "$app" -qmldir=qml -libpath="$ffmpeg/lib" -always-overwrite -verbose=1 > "$build/package-deploy.log" 2>&1
+# Contents/Helpers/ffmpeg links libavfilter in addition to the five FFmpeg
+# libraries the main executable links. Copy its SONAME dylib before the
+# install_name_tool pass below rewrites absolute references to @rpath.
+libavfilter_soname=$(otool -L "$app/Contents/Helpers/ffmpeg" | awk '/libavfilter\./ { sub(/^@rpath\//, "", $1); print $1; exit }')
+if [[ -n "$libavfilter_soname" && ! -e "$app/Contents/Frameworks/$libavfilter_soname" ]]; then
+    cp -L "$ffmpeg/lib/$libavfilter_soname" "$app/Contents/Frameworks/$libavfilter_soname"
+fi
 
 # macdeployqt rewrites the Qt paths it knows, but Homebrew splits Qt into
 # kegs (qtbase, qtdeclarative, ...) whose frameworks link each other by
@@ -115,6 +128,9 @@ done < <(find "$app" -type f)
 # only.
 for helper in "$app/Contents/Helpers/"*; do
     otool -L "$helper" | grep -q "@rpath/" || continue
+    if otool -l "$helper" | grep -q "path @executable_path/../lib "; then
+        install_name_tool -delete_rpath "@executable_path/../lib" "$helper"
+    fi
     otool -l "$helper" | grep -q "path @executable_path/../Frameworks " ||
         install_name_tool -add_rpath "@executable_path/../Frameworks" "$helper"
 done
@@ -236,7 +252,7 @@ python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${
     echo "modified versions built from the sources below; the application loads them from"
     echo "Contents/Frameworks through @rpath."
     echo
-    echo "FFmpeg (GNU LGPL 2.1 or later, licenses/FFmpeg-LGPL-2.1.txt)"
+    echo "FFmpeg (GNU LGPL 2.1 or later, licenses/FFmpeg-LGPL-2.1.txt), Contents/Frameworks/libav* and Contents/Helpers/ffmpeg"
     echo "  source: $(basename "$src"/ffmpeg-*.tar.xz) in this folder, sha256 $(shasum -a 256 "$src"/ffmpeg-*.tar.xz | cut -d' ' -f1)"
     # The configuration the shipped library reports (avcodec_configuration()).
     strings "$app/Contents/Frameworks/libavcodec.62.dylib" > "$build/avcodec-strings.txt"
