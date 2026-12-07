@@ -99,7 +99,8 @@ private:
     friend class TestGenerationController;
     friend class GenerationUiTest;
     friend class TestGenerationDevice;
-    bool canonicalizeTarget();
+    // With `quiet`, a target that does not match sets no error.
+    bool canonicalizeTarget(bool quiet = false);
     void receive(const QJsonObject& message);
     void submitLineDeliveryContext(const QString& clipId, const QVariantMap& input);
     void lookup();
@@ -115,10 +116,19 @@ private:
     // the take a clip plays tells the store: the take's generation becomes
     // attached and selected, and every other take of the clip loses the
     // selection. A take no generation made only clears the selection. A
-    // document load records nothing. Queued until the transport is ready.
+    // document load records nothing.
     void observeCurrentTakes(const ChangeSet& changes);
     void snapshotCurrentTakes();
-    void flushAppliedTakes();
+    // Take marks: the attach_generation payloads, sent one at a time in order.
+    // A mark leaves the queue when the store answers it, or refuses it with an
+    // error a retry cannot change. sendTakeMark opens the transport itself,
+    // with no error in the form, and retries with backoff when it fails.
+    void queueTakeMarks(const QList<QJsonObject>& payloads);
+    void sendTakeMark();
+    void receiveTakeMark(const QJsonObject& message);
+    void retryTakeMarks();
+    void saveTakeMarks();
+    void restoreTakeMarks();
     QJsonObject candidate(const QString& clipId, const QString& takeId) const;
     QPointer<TimelineModel> m_timeline;
     QPointer<QThread> m_workflowInputWorker;
@@ -142,9 +152,19 @@ private:
     int m_reconnectAttempts = 0;
     QJsonObject m_job;
     QJsonArray m_candidates;
-    // attach_generation payloads not sent yet: the transport was not ready.
-    // Dropped when the timeline or its target changes.
-    QList<QJsonObject> m_appliedTakes;
+    // Take marks not answered yet, oldest first: {"id": request id, "data":
+    // attach_generation payload}. Each change is saved to
+    // `<timelineId>.ai-take-marks.json` in the target's backup folder, so a
+    // quit or a document switch keeps them until the timeline opens again.
+    QList<QJsonObject> m_takeMarks;
+    // The request id of the mark sent and not answered. Empty: none in flight.
+    QString m_takeMarkInFlight;
+    // Starts the next try after a failed connection or a retryable refusal.
+    QTimer m_takeMarkRetry;
+    int m_takeMarkAttempts = 0;
+    // True while only take marks opened the transport: its errors are logged
+    // and not shown. open() clears it.
+    bool m_quietTransport = false;
     // The take each clip of m_timeline plays: its activeTakeId and currentAssetId.
     struct CurrentTake {
         QString takeId;

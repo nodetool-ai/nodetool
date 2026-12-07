@@ -7,6 +7,9 @@
 // `{ "<name>": <data> }`, as `{"result":{"data":<data>}}` when the bearer token
 // matches. A name not in the file answers the sidecar's NOT_FOUND error.
 //
+// attach_generation answers with an empty result, as for a take the store
+// does not know.
+//
 // It writes what it saw to the JSON file NT_SIDECAR_STUB_RECORD after each
 // event. It never writes the token: only its length, its form, and whether
 // each upgrade carried it as the bearer. NT_SIDECAR_STUB_MODE=exit makes it
@@ -83,6 +86,8 @@ const handleText = (socket, text) => {
   save();
   if (message.command === "set_mode") {
     sendJson(socket, { message: "Mode set to text" });
+  } else if (message.command === "attach_generation") {
+    sendJson(socket, { type: "rpc_response", request_id: message.request_id, command: message.command, result: { attachments: [] } });
   } else if (!["generate_media", "lookup_generations", "cancel_generation", "attach_generation", "generate_text", "transcribe_audio"].includes(message.command)) {
     sendJson(socket, { type: "error", request_id: message.request_id, error: "This needs a NodeTool server." });
   }

@@ -40,6 +40,8 @@ public:
     void open();
     void close();
     bool ready() const { return m_ready; }
+    // True when no connection or sidecar start is under way.
+    bool idle() const { return !m_open && !m_sidecarStarting; }
     bool send(const QString& command, const QJsonObject& data, const QString& requestId);
 
 signals:

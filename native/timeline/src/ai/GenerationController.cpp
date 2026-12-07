@@ -21,6 +21,7 @@
 #include "server/ServerSource.h"
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDebug>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -70,6 +71,11 @@ QString pendingPath(const nt::server::SaveTarget& target, const QString& request
         : nt::server::safePathPart(requestId);
     return QDir(target.backupDir).filePath(pendingPrefix(target) + part + QStringLiteral(".json"));
 }
+// The take marks of the target's timeline, in its backup folder. The name
+// does not match the `.ai-generation-` pattern that restore() scans.
+QString takeMarksPath(const nt::server::SaveTarget& target) {
+    return QDir(target.backupDir).filePath(nt::server::safePathPart(target.timelineId) + QStringLiteral(".ai-take-marks.json"));
+}
 bool activeRecoveryExists(const nt::server::SaveTarget& target) {
     const QDir folder(target.backupDir);
     for (const auto& name : folder.entryList({pendingPrefix(target) + QStringLiteral("*.json")}, QDir::Files)) {
@@ -98,11 +104,21 @@ GenerationController::GenerationController(QObject* parent) : TimelineMediaConsu
     m_reconnect.setSingleShot(true);
     connect(&m_reconnect, &QTimer::timeout, this, [this] { if (busy()) open(); });
     connect(&m_poll, &QTimer::timeout, this, &GenerationController::lookup);
+    m_takeMarkRetry.setSingleShot(true);
+    connect(&m_takeMarkRetry, &QTimer::timeout, this, [this] {
+        // A mark with no answer in time counts as a failed try.
+        if (!m_takeMarkInFlight.isEmpty()) { m_takeMarkInFlight.clear(); retryTakeMarks(); return; }
+        sendTakeMark();
+    });
     connect(&m_transport, &nt::ai::GenerationTransport::response, this, &GenerationController::receive);
+    connect(&m_transport, &nt::ai::GenerationTransport::message, this, &GenerationController::receiveTakeMark);
     connect(this, &GenerationController::changed, this, &GenerationController::candidatesChanged);
     connect(&m_transport, &nt::ai::GenerationTransport::readyChanged, this, [this] {
         emit changed();
-        if (m_transport.ready()) { m_reconnect.stop(); m_reconnectAttempts = 0; flushAppliedTakes(); }
+        if (m_transport.ready()) {
+            m_reconnect.stop(); m_reconnectAttempts = 0;
+            m_takeMarkRetry.stop(); m_takeMarkInFlight.clear(); m_takeMarkAttempts = 0; sendTakeMark();
+        }
         if (m_transport.ready() && !m_job.isEmpty() && busy()) {
             if (m_job.value("operation") == "workflow") recoverWorkflow();
             else { lookup(); m_poll.start(); }
@@ -121,8 +137,13 @@ GenerationController::GenerationController(QObject* parent) : TimelineMediaConsu
         if (!known) m_candidates.append(candidate);
         m_state = "completed"; save(); emit changed();
     });
-    connect(&m_transport, &nt::ai::GenerationTransport::error, this, &GenerationController::setError);
+    connect(&m_transport, &nt::ai::GenerationTransport::error, this, [this](const QString& message) {
+        // A connection only take marks opened shows nothing in the form: the marks retry.
+        if (m_quietTransport) { qInfo().noquote() << "Generation connection for take marks:" << message; return; }
+        setError(message);
+    });
     connect(&m_transport, &nt::ai::GenerationTransport::disconnected, this, [this] {
+        m_takeMarkInFlight.clear(); m_takeMarkRetry.stop(); retryTakeMarks();
         m_poll.stop();
         if (busy()) {
             m_state = "recovering"; emit changed();
@@ -156,7 +177,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) return;
     if (m_timeline) disconnect(m_timeline, nullptr, this, nullptr);
     m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
-    m_appliedTakes.clear();
+    m_takeMarks.clear(); m_takeMarkInFlight.clear(); m_takeMarkRetry.stop(); m_takeMarkAttempts = 0; m_quietTransport = false;
     m_timeline = timeline;
     snapshotCurrentTakes();
     ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
@@ -202,7 +223,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
         });
         connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
             m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
-            m_appliedTakes.clear();
+            m_takeMarks.clear(); m_takeMarkInFlight.clear(); m_takeMarkRetry.stop(); m_takeMarkAttempts = 0; m_quietTransport = false;
             m_generation = m_timeline->documentGeneration();
             m_lastTakesRevision = m_timeline->takesRevision();
             ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
@@ -429,8 +450,8 @@ QVariantList GenerationController::candidates() const {
     m_candidatesCache = CandidatesCache{m_candidates, m_timeline, takesRevision, entries.toVariantList()};
     return m_candidatesCache->result;
 }
-bool GenerationController::canonicalizeTarget() {
-    if (!m_target || !m_timeline) { setError("Open a project timeline to generate media."); return false; }
+bool GenerationController::canonicalizeTarget(bool quiet) {
+    if (!m_target || !m_timeline) { if (!quiet) setError("Open a project timeline to generate media."); return false; }
     const auto canonical = m_timeline->timeline().document().idOr();
     const auto supplied = m_target->timelineId;
     if (!canonical.isEmpty() && supplied == canonical) return true;
@@ -442,10 +463,11 @@ bool GenerationController::canonicalizeTarget() {
         m_target->timelineId = canonical;
         return true;
     }
-    setError("The timeline does not match the open document.");
+    if (!quiet) setError("The timeline does not match the open document.");
     return false;
 }
 void GenerationController::open() {
+    m_quietTransport = false;
     if (!canonicalizeTarget()) { m_transport.close(); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     if (!m_transport.ready() && m_target) { m_transport.configure(*m_target); m_transport.open(); }
@@ -1024,6 +1046,7 @@ void GenerationController::snapshotCurrentTakes() {
 void GenerationController::observeCurrentTakes(const ChangeSet& changes) {
     if (!m_timeline) return;
     if (changes.fullReplacement) { snapshotCurrentTakes(); return; }
+    QList<QJsonObject> payloads;
     for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
         if (!it.value().contains(QStringLiteral("currentAssetId")) && !it.value().contains(QStringLiteral("activeTakeId"))) continue;
         const auto& clipId = it.key();
@@ -1054,14 +1077,80 @@ void GenerationController::observeCurrentTakes(const ChangeSet& changes) {
             if (!generationId.isEmpty()) data.insert("generation_id", generationId);
             else data.insert("request_id", requestId);
         }
-        m_appliedTakes.append(data);
+        payloads.append(data);
     }
-    flushAppliedTakes();
+    queueTakeMarks(payloads);
 }
-void GenerationController::flushAppliedTakes() {
-    if (!m_transport.ready() || m_appliedTakes.isEmpty()) return;
-    // The reply is not read: a take the store does not know changes nothing.
-    for (const auto& data : std::exchange(m_appliedTakes, {})) m_transport.send("attach_generation", data, id());
+void GenerationController::queueTakeMarks(const QList<QJsonObject>& payloads) {
+    if (payloads.isEmpty()) return;
+    for (const auto& data : payloads) m_takeMarks.append(QJsonObject{{"id", id()}, {"data", data}});
+    saveTakeMarks();
+    sendTakeMark();
+}
+void GenerationController::sendTakeMark() {
+    if (m_takeMarks.isEmpty() || !m_takeMarkInFlight.isEmpty()) return;
+    if (!m_transport.ready()) {
+        // Open the connection the form opens, with no error in the form. A
+        // connection under way calls back when it is ready; a failed one
+        // retries when m_takeMarkRetry fires.
+        if (!m_transport.idle() || m_takeMarkRetry.isActive() || !m_target || !m_target->expectedInstance.isEmpty() ||
+            !canonicalizeTarget(true) || !nt::server::localGenerationRefusal(*m_target).isEmpty()) return;
+        m_quietTransport = true;
+        m_transport.configure(*m_target);
+        m_transport.open();
+        return;
+    }
+    const auto& mark = m_takeMarks.first();
+    const auto requestId = mark.value("id").toString();
+    if (!m_transport.send("attach_generation", mark.value("data").toObject(), requestId)) { retryTakeMarks(); return; }
+    m_takeMarkInFlight = requestId;
+    m_takeMarkRetry.start(30000);
+}
+void GenerationController::receiveTakeMark(const QJsonObject& message) {
+    if (m_takeMarkInFlight.isEmpty() || message.value("request_id").toString() != m_takeMarkInFlight) return;
+    m_takeMarkInFlight.clear();
+    m_takeMarkRetry.stop();
+    const auto error = message.value("error").toObject();
+    // An error frame, a retryable refusal or a store that does not know the
+    // command yet keeps the mark for the next try.
+    if (message.value("type") == "error" || error.value("retryable").toBool() || error.value("code") == "NOT_IMPLEMENTED") {
+        retryTakeMarks();
+        return;
+    }
+    // An answer ends the mark. So does a refusal a retry cannot change, which
+    // would hold back every later mark.
+    if (!error.isEmpty()) qInfo().noquote() << "attach_generation refused:" << error.value("message").toString();
+    m_takeMarks.removeFirst();
+    m_takeMarkAttempts = 0;
+    saveTakeMarks();
+    sendTakeMark();
+}
+void GenerationController::retryTakeMarks() {
+    if (m_takeMarks.isEmpty() || m_takeMarkRetry.isActive()) return;
+    m_takeMarkRetry.start(std::min(60000, 1000 << std::min(m_takeMarkAttempts++, 6)));
+}
+void GenerationController::saveTakeMarks() {
+    if (!m_target || !canonicalizeTarget(true)) return;
+    const auto path = takeMarksPath(*m_target);
+    if (m_takeMarks.isEmpty()) { QFile::remove(path); return; }
+    QJsonArray marks;
+    for (const auto& mark : m_takeMarks) marks.append(mark);
+    QDir().mkpath(m_target->backupDir);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(QJsonObject{{"marks", marks}}).toJson(QJsonDocument::Compact)) < 0 ||
+        !file.commit()) {
+        qWarning().noquote() << "Could not save the take marks:" << path;
+    }
+}
+void GenerationController::restoreTakeMarks() {
+    QFile file(takeMarksPath(*m_target));
+    if (!file.open(QIODevice::ReadOnly)) return;
+    m_takeMarks.clear();
+    for (const auto& value : QJsonDocument::fromJson(file.readAll()).object().value("marks").toArray()) {
+        const auto mark = value.toObject();
+        if (!mark.value("id").toString().isEmpty() && mark.value("data").isObject()) m_takeMarks.append(mark);
+    }
+    sendTakeMark();
 }
 bool GenerationController::save() {
     if (!canonicalizeTarget()) return false;
@@ -1082,6 +1171,7 @@ bool GenerationController::save() {
 void GenerationController::restore() {
     if (!m_target) return;
     if (!canonicalizeTarget()) return;
+    restoreTakeMarks();
     const QDir folder(m_target->backupDir);
     const auto names = folder.entryList({pendingPrefix(*m_target) + QStringLiteral("*.json")}, QDir::Files, QDir::Name);
     for (const auto& name : names) {

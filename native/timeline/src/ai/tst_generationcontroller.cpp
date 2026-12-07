@@ -11,6 +11,7 @@
 #include "../../tests/TestHttpServer.h"
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QWebSocketServer>
 #include <QWebSocket>
@@ -29,6 +30,47 @@ QString schemaError(const TimelineModel& timeline) {
     if (validator.exitStatus() != QProcess::NormalExit || validator.exitCode() != 0)
         return QString::fromUtf8(validator.readAllStandardError());
     return {};
+}
+// A store that answers attach_generation as the sidecar does, and keeps the
+// payloads in the order they came.
+struct AttachStore {
+    QWebSocketServer socket{QStringLiteral("fixture"), QWebSocketServer::NonSecureMode};
+    QPointer<QWebSocket> peer;
+    QList<QJsonObject> attached;
+    bool listen() {
+        if (!socket.listen(QHostAddress::LocalHost, 0)) return false;
+        QObject::connect(&socket, &QWebSocketServer::newConnection, &socket, [this] {
+            peer = socket.nextPendingConnection();
+            peer->setParent(&socket);
+            QObject::connect(peer, &QWebSocket::textMessageReceived, &socket, [this](const QString& text) {
+                const auto message = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (message.value("command") == "set_mode") { peer->sendTextMessage(R"({"message":"Mode set to text"})"); return; }
+                if (message.value("command") != "attach_generation") return;
+                attached.append(message.value("data").toObject());
+                const QJsonObject reply{{"type", "rpc_response"}, {"request_id", message.value("request_id")},
+                    {"command", "attach_generation"}, {"result", QJsonObject{}}};
+                peer->sendTextMessage(QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact)));
+            });
+        });
+        return true;
+    }
+    QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(socket.serverPort())); }
+};
+// One audio clip that plays the take "take" (request "old-request"), with a
+// take of an extension, the original media and an imported take.
+constexpr const char* kTakesTimeline = R"({"id":"timeline","name":"Test","fps":30,"width":1920,"height":1080,"durationMs":0,"tracks":[{"id":"track","type":"audio","index":0}],"clips":[{"id":"clip","trackId":"track","name":"sound","startMs":0,"durationMs":4000,"mediaType":"audio","sourceType":"generated","currentAssetId":"old","activeTakeId":"take","status":"generated","locked":false,"versions":[{"id":"take","assetId":"old","status":"success","durationMs":4000,"requestId":"old-request"},{"id":"extend","assetId":"extended","status":"success","durationMs":4000,"paramOverridesSnapshot":{"extension":{"requestId":"extend-request"}}},{"id":"baseline","assetId":"original","status":"success","durationMs":4000},{"id":"imported","assetId":"other","status":"success","durationMs":4000}]}],"markers":[]})";
+// Makes the first clip of `timeline` play `takeId`, as a take switch does.
+void switchTake(TimelineModel& timeline, const QString& takeId) {
+    auto clips = timeline.clipsJson();
+    const auto applied = nt::ai::applyTake(clips.first().toObject(), takeId);
+    QVERIFY2(applied.error.isEmpty(), qPrintable(applied.error));
+    clips.replace(0, applied.clip);
+    timeline.commitEdit("Switch take", timeline.clipsJson(), clips);
+}
+QJsonObject selection(const QString& clipId, const QString& key = {}, const QString& value = {}) {
+    QJsonObject data{{"target_type", "timeline_clip"}, {"target_id", clipId}, {"selected", true}};
+    if (!key.isEmpty()) data.insert(key, value);
+    return data;
 }
 }
 
@@ -399,18 +441,8 @@ private slots:
             return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{{"id", assetId}, {"name", "sound.wav"},
                 {"content_type", "audio/wav"}, {"duration", 4}, {"size", bytes.size()}, {"get_url", "/media.wav"}}}}}}).toJson(QJsonDocument::Compact);
         });
-        QWebSocketServer socket(QStringLiteral("fixture"), QWebSocketServer::NonSecureMode);
-        QVERIFY(socket.listen(QHostAddress::LocalHost, 0));
-        QPointer<QWebSocket> peer; QList<QJsonObject> attached;
-        connect(&socket, &QWebSocketServer::newConnection, this, [&] {
-            peer = socket.nextPendingConnection();
-            peer->setParent(&socket);
-            connect(peer, &QWebSocket::textMessageReceived, this, [&](const QString& text) {
-                const auto message = QJsonDocument::fromJson(text.toUtf8()).object();
-                if (message.value("command") == "set_mode") peer->sendTextMessage(R"({"message":"Mode set to text"})");
-                else if (message.value("command") == "attach_generation") attached.append(message.value("data").toObject());
-            });
-        });
+        AttachStore store; QVERIFY(store.listen());
+        const auto& attached = store.attached;
         const auto parsed = nt::parseTimelineJson(R"({"id":"timeline","name":"Test","fps":30,"width":1920,"height":1080,"durationMs":0,"tracks":[{"id":"track","type":"audio","index":0}],"clips":[{"id":"clip","trackId":"track","name":"sound","startMs":0,"durationMs":4000,"mediaType":"audio","sourceType":"generated","bindingKind":"text-to-audio","provider":"test","model":"model","prompt":"sound","status":"draft","locked":false,"versions":[]}],"markers":[]})");
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         TimelineModel timeline; timeline.setTimeline(parsed.timeline.value());
@@ -422,7 +454,7 @@ private slots:
             {"durationMs", 4000}, {"status", "success"}, {"startedAt", "2026-01-01T00:00:00Z"}}};
         // The transport opens on the socket fixture; the assets stay on the HTTP fixture.
         const auto assets = controller.m_target;
-        controller.m_target = nt::server::SaveTarget{QUrl(QStringLiteral("http://127.0.0.1:%1").arg(socket.serverPort())), {}, "timeline", cache.path()};
+        controller.m_target = nt::server::SaveTarget{store.url(), {}, "timeline", cache.path()};
         controller.open(); QTRY_VERIFY(controller.ready());
         controller.m_target = assets;
         controller.apply("clip", "request");
@@ -431,7 +463,7 @@ private slots:
         QTRY_COMPARE(attached.size(), 1);
         QCOMPARE(attached.first(), (QJsonObject{{"target_type", "timeline_clip"}, {"target_id", "clip"},
             {"generation_id", generationId}, {"selected", true}}));
-        QVERIFY(controller.m_appliedTakes.isEmpty());
+        QTRY_VERIFY(controller.m_takeMarks.isEmpty());
     }
     void everyTakeChangeRecordsTheTakeOfTheClip() {
         // One observer of the document sends attach_generation, so a take switch,
@@ -440,86 +472,105 @@ private slots:
         // nothing, so the store clears the selection of the clip. A document
         // load records nothing.
         QTemporaryDir cache;
-        QWebSocketServer socket(QStringLiteral("fixture"), QWebSocketServer::NonSecureMode);
-        QVERIFY(socket.listen(QHostAddress::LocalHost, 0));
-        QPointer<QWebSocket> peer; QList<QJsonObject> attached;
-        connect(&socket, &QWebSocketServer::newConnection, this, [&] {
-            peer = socket.nextPendingConnection();
-            peer->setParent(&socket);
-            connect(peer, &QWebSocket::textMessageReceived, this, [&](const QString& text) {
-                const auto message = QJsonDocument::fromJson(text.toUtf8()).object();
-                if (message.value("command") == "set_mode") peer->sendTextMessage(R"({"message":"Mode set to text"})");
-                else if (message.value("command") == "attach_generation") attached.append(message.value("data").toObject());
-            });
-        });
-        const auto parsed = nt::parseTimelineJson(R"({"id":"timeline","name":"Test","fps":30,"width":1920,"height":1080,"durationMs":0,"tracks":[{"id":"track","type":"audio","index":0}],"clips":[{"id":"clip","trackId":"track","name":"sound","startMs":0,"durationMs":4000,"mediaType":"audio","sourceType":"generated","currentAssetId":"old","activeTakeId":"take","status":"generated","locked":false,"versions":[{"id":"take","assetId":"old","status":"success","durationMs":4000,"requestId":"old-request"},{"id":"extend","assetId":"extended","status":"success","durationMs":4000,"paramOverridesSnapshot":{"extension":{"requestId":"extend-request"}}},{"id":"baseline","assetId":"original","status":"success","durationMs":4000},{"id":"imported","assetId":"other","status":"success","durationMs":4000}]}],"markers":[]})");
+        AttachStore store; QVERIFY(store.listen());
+        const auto& attached = store.attached;
+        const auto parsed = nt::parseTimelineJson(kTakesTimeline);
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         TimelineModel timeline; timeline.setTimeline(parsed.timeline.value());
         GenerationController controller(m_testCache.root()); controller.setTimeline(&timeline);
         // With no target there is no connection, so the records wait in order.
         controller.m_target.reset();
-        QVERIFY(controller.m_appliedTakes.isEmpty());
-        const auto switchTo = [&timeline](const QString& takeId) {
-            auto clips = timeline.clipsJson();
-            const auto applied = nt::ai::applyTake(clips.first().toObject(), takeId);
-            QVERIFY2(applied.error.isEmpty(), qPrintable(applied.error));
-            clips.replace(0, applied.clip);
-            timeline.commitEdit("Switch take", timeline.clipsJson(), clips);
+        const auto switchTo = [&timeline](const QString& takeId) { switchTake(timeline, takeId); };
+        const auto queued = [&controller] {
+            QList<QJsonObject> payloads;
+            for (const auto& mark : controller.m_takeMarks) payloads.append(mark.value("data").toObject());
+            return payloads;
         };
-        const auto selection = [](const QString& clipId, const QString& key = {}, const QString& value = {}) {
-            QJsonObject data{{"target_type", "timeline_clip"}, {"target_id", clipId}, {"selected", true}};
-            if (!key.isEmpty()) data.insert(key, value);
-            return data;
-        };
+        QVERIFY(queued().isEmpty());
         switchTo("extend");
-        QCOMPARE(controller.m_appliedTakes, (QList<QJsonObject>{selection("clip", "request_id", "extend-request")}));
+        QCOMPARE(queued(), (QList<QJsonObject>{selection("clip", "request_id", "extend-request")}));
         switchTo("baseline");
-        QCOMPARE(controller.m_appliedTakes.size(), 2);
-        QCOMPARE(controller.m_appliedTakes.at(1), selection("clip"));
+        QCOMPARE(queued().size(), 2);
+        QCOMPARE(queued().at(1), selection("clip"));
         // From one take no generation made to another, the clip has no selection to clear.
         switchTo("imported");
-        QCOMPARE(controller.m_appliedTakes.size(), 2);
+        QCOMPARE(queued().size(), 2);
         // An edit that keeps the take records nothing.
         timeline.moveClip("clip", 500);
-        QCOMPARE(controller.m_appliedTakes.size(), 2);
+        QCOMPARE(queued().size(), 2);
         // Undo and redo change the take as an edit does.
         timeline.undoStack()->undo();
         timeline.undoStack()->undo();
-        QCOMPARE(controller.m_appliedTakes.size(), 2);
+        QCOMPARE(queued().size(), 2);
         timeline.undoStack()->undo();
-        QCOMPARE(controller.m_appliedTakes.size(), 3);
-        QCOMPARE(controller.m_appliedTakes.at(2), selection("clip", "request_id", "extend-request"));
+        QCOMPARE(queued().size(), 3);
+        QCOMPARE(queued().at(2), selection("clip", "request_id", "extend-request"));
         timeline.undoStack()->redo();
-        QCOMPARE(controller.m_appliedTakes.size(), 4);
-        QCOMPARE(controller.m_appliedTakes.at(3), selection("clip"));
+        QCOMPARE(queued().size(), 4);
+        QCOMPARE(queued().at(3), selection("clip"));
         // The candidate of a take names its generation exactly.
         const auto generationId = QString(32, QLatin1Char('b'));
         controller.m_candidates = QJsonArray{QJsonObject{{"id", "old-request"}, {"clipId", "clip"}, {"generationId", generationId}}};
         switchTo("take");
-        QCOMPARE(controller.m_appliedTakes.size(), 5);
-        QCOMPARE(controller.m_appliedTakes.at(4), selection("clip", "generation_id", generationId));
+        QCOMPARE(queued().size(), 5);
+        QCOMPARE(queued().at(4), selection("clip", "generation_id", generationId));
         // A pasted clip plays its take: the record names the new clip.
         auto clips = timeline.clipsJson();
         auto copy = clips.first().toObject(); copy.insert("id", "copy"); copy.insert("startMs", 8000);
         clips.append(copy);
         timeline.commitEdit("Paste", timeline.clipsJson(), clips);
-        QCOMPARE(controller.m_appliedTakes.size(), 6);
-        QCOMPARE(controller.m_appliedTakes.at(5), selection("copy", "generation_id", generationId));
+        QCOMPARE(queued().size(), 6);
+        QCOMPARE(queued().at(5), selection("copy", "generation_id", generationId));
         // The records go out in order once the transport is ready.
-        controller.m_target = nt::server::SaveTarget{QUrl(QStringLiteral("http://127.0.0.1:%1").arg(socket.serverPort())), {}, "timeline", cache.path()};
+        controller.m_target = nt::server::SaveTarget{store.url(), {}, "timeline", cache.path()};
         controller.open(); QTRY_VERIFY(controller.ready());
         QTRY_COMPARE(attached.size(), 6);
         QCOMPARE(attached.first(), selection("clip", "request_id", "extend-request"));
         QCOMPARE(attached.last(), selection("copy", "generation_id", generationId));
-        QVERIFY(controller.m_appliedTakes.isEmpty());
+        QTRY_VERIFY(queued().isEmpty());
         // A take switch with the transport ready goes out at once.
         switchTo("baseline");
         QTRY_COMPARE(attached.size(), 7);
         QCOMPARE(attached.last(), selection("clip"));
         // A document load records nothing.
         timeline.setTimeline(parsed.timeline.value());
-        QVERIFY(controller.m_appliedTakes.isEmpty());
+        QTRY_VERIFY(queued().isEmpty());
         QCOMPARE(attached.size(), 7);
+    }
+    void takeMarksWaitOnDiskAndRetryQuietly() {
+        // A take mark opens the connection itself, with no error in the form.
+        // When the connection fails, the mark keeps its place and waits to retry,
+        // and it stays in the timeline's backup folder for a new controller.
+        QTemporaryDir cache;
+        quint16 closedPort = 0;
+        {
+            QTcpServer probe; QVERIFY(probe.listen(QHostAddress::LocalHost, 0));
+            closedPort = probe.serverPort();
+        }
+        const auto parsed = nt::parseTimelineJson(kTakesTimeline);
+        QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
+        TimelineModel timeline; timeline.setTimeline(parsed.timeline.value());
+        const auto marksPath = QDir(cache.path()).filePath("timeline.ai-take-marks.json");
+        {
+            GenerationController controller(m_testCache.root()); controller.setTimeline(&timeline);
+            controller.m_target = nt::server::SaveTarget{QUrl(QStringLiteral("http://127.0.0.1:%1").arg(closedPort)), {}, "timeline", cache.path()};
+            switchTake(timeline, "extend");
+            QCOMPARE(controller.m_takeMarks.size(), 1);
+            QVERIFY(QFile::exists(marksPath));
+            QTRY_VERIFY(controller.m_takeMarkRetry.isActive());
+            QCOMPARE(controller.m_takeMarks.size(), 1);
+            QVERIFY2(controller.error().isEmpty(), qPrintable(controller.error()));
+        }
+        QVERIFY(QFile::exists(marksPath));
+        AttachStore store; QVERIFY(store.listen());
+        GenerationController reopened(m_testCache.root()); reopened.setTimeline(&timeline);
+        reopened.m_target = nt::server::SaveTarget{store.url(), {}, "timeline", cache.path()};
+        reopened.restore();
+        QTRY_COMPARE(store.attached.size(), 1);
+        QCOMPARE(store.attached.first(), selection("clip", "request_id", "extend-request"));
+        QTRY_VERIFY(reopened.m_takeMarks.isEmpty());
+        QVERIFY(!QFile::exists(marksPath));
+        QVERIFY2(reopened.error().isEmpty(), qPrintable(reopened.error()));
     }
     void submitMediaEditAndRecover() {
         QTemporaryDir cache; QWebSocketServer server(QStringLiteral("fixture"), QWebSocketServer::NonSecureMode);

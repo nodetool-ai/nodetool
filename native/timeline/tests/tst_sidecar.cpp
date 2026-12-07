@@ -8,6 +8,7 @@
 // (runSidecarHost) that a case starts and then signals or kills.
 #include "TestAssetCacheRoot.h"
 #include "ai/GenerationController.h"
+#include "ai/Take.h"
 #include "aiassist/AssistantSession.h"
 #include "aiassist/ProductionReview.h"
 #include "model/TimelineJson.h"
@@ -462,6 +463,35 @@ private slots:
         QCOMPARE(upgrades.size(), 1);
         QCOMPARE(upgrades.first().toObject().value("path").toString(), QStringLiteral("/ws"));
         QVERIFY(upgrades.first().toObject().value("bearerMatches").toBool());
+    }
+
+    // A take switch in a local timeline reaches the sidecar with the form
+    // closed: its take mark starts the sidecar and shows no error.
+    void takeSwitchReachesSidecar() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QVERIFY(openHost(true));
+        const auto parsed = nt::parseTimelineJson(
+            R"({"id":"timeline","name":"Test","fps":30,"width":1280,"height":720,"durationMs":0,)"
+            R"("tracks":[{"id":"track","name":"Audio","type":"audio","index":0,"visible":true,"locked":false}],)"
+            R"("clips":[{"id":"clip","trackId":"track","name":"sound","startMs":0,"durationMs":4000,"mediaType":"audio",)"
+            R"("sourceType":"generated","currentAssetId":"original","activeTakeId":"baseline","status":"generated","locked":false,)"
+            R"("versions":[{"id":"baseline","assetId":"original","status":"success","durationMs":4000},)"
+            R"({"id":"take","assetId":"generated","status":"success","durationMs":4000,"requestId":"take-request"}]}],"markers":[]})");
+        QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
+        TimelineModel timeline;
+        timeline.setTimeline(*parsed.timeline);
+        GenerationController controller(m_cache.root());
+        controller.setTimeline(&timeline);
+        QTest::qWait(200);
+        QVERIFY(!nt::server::sidecarRunning());
+        auto clips = timeline.clipsJson();
+        const auto applied = nt::ai::applyTake(clips.first().toObject(), "take");
+        QVERIFY2(applied.error.isEmpty(), qPrintable(applied.error));
+        clips.replace(0, applied.clip);
+        timeline.commitEdit("Switch take", timeline.clipsJson(), clips);
+        QTRY_VERIFY_WITH_TIMEOUT(sawCommand(readRecord(m_record), "attach_generation"), kStartWaitMs);
+        QVERIFY(nt::server::sidecarRunning());
+        QVERIFY2(controller.error().isEmpty(), qPrintable(controller.error()));
     }
 
     // The assistant, the production review and the music setup keep their
