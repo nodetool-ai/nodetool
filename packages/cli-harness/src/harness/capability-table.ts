@@ -540,8 +540,8 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "4fedf17f4892",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-media.test.ts",
       "packages/agents/tests/capabilities-generate-batch.test.ts",
-      "packages/agents/tests/capabilities-run-agent.test.ts",
     ],
   },
   {
