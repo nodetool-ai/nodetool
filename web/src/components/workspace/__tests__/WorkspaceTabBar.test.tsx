@@ -2,7 +2,7 @@
  * The app bar holds only app-scope controls. Document controls (View/Edit and
  * the rest) live in each document's own bar.
  */
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
@@ -32,8 +32,16 @@ jest.mock("../../projects/ProjectSelector", () => ({
 jest.mock("../OpenMenu", () => ({ __esModule: true, default: () => null }));
 jest.mock("../WorkspaceTabItem", () => ({
   __esModule: true,
-  default: ({ tab }: { tab: { title: string } }) => (
-    <div role="tab">{tab.title}</div>
+  default: ({
+    tab,
+    isActive
+  }: {
+    tab: { title: string };
+    isActive: boolean;
+  }) => (
+    <div role="tab" className={isActive ? "tab active" : "tab"}>
+      {tab.title}
+    </div>
   )
 }));
 jest.mock("../../panels/NotificationButton", () => ({
@@ -113,5 +121,45 @@ describe("WorkspaceTabBar", () => {
     expect(
       lastTab.compareDocumentPosition(newTab) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+  });
+
+  it("scrolls a newly active tab into view", () => {
+    const scrollIntoView = jest.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const tabs = ["a", "b", "c"].map((ref) => ({
+        id: `text:${ref}`,
+        type: "text" as const,
+        ref,
+        mode: "view" as const,
+        title: ref.toUpperCase()
+      }));
+      useWorkspaceTabsStore.setState({
+        tabs,
+        activeTabId: tabs[0].id,
+        activeProjectId: null
+      });
+      render(
+        <ThemeProvider theme={mockTheme}>
+          <WorkspaceTabBar />
+        </ThemeProvider>
+      );
+      scrollIntoView.mockClear();
+
+      act(() => {
+        useWorkspaceTabsStore.setState({ activeTabId: tabs[2].id });
+      });
+
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: "nearest",
+        inline: "nearest"
+      });
+      const scrolled = scrollIntoView.mock.instances.at(-1) as HTMLElement;
+      expect(scrolled.classList.contains("active")).toBe(true);
+      expect(scrolled.textContent).toContain("C");
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });
