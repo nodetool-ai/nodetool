@@ -21,6 +21,33 @@ import { generateTextSpec, transcribeAudioSpec } from "./media.specs.js";
 
 export const MAX_INLINE_TEXT_PREVIEW = 500;
 
+/** The output budget of a `generate_text` call that names none, and the most it takes. */
+const DEFAULT_TEXT_TOKENS = 2048;
+const MAX_TEXT_TOKENS = 16384;
+
+/**
+ * The answer to a model that wrote no text. An empty `text` reads as success,
+ * and a reasoning model gives it when its reasoning used the whole budget.
+ * `maxTokens` is the budget the call named, or undefined for the default.
+ */
+function noTextError(m: ModelArgs, maxTokens: number | undefined): { error: string } {
+  const budget =
+    maxTokens === undefined
+      ? `the whole default max_tokens of ${DEFAULT_TEXT_TOKENS}`
+      : `the whole max_tokens of ${maxTokens}`;
+  const fix =
+    maxTokens === undefined
+      ? `Pass a larger max_tokens, up to ${MAX_TEXT_TOKENS}`
+      : maxTokens < MAX_TEXT_TOKENS
+        ? "Raise max_tokens"
+        : "Pick a model that reasons less with find_model";
+  return {
+    error:
+      `The model ${m.provider}:${m.model} returned no text. A reasoning model can spend ` +
+      `${budget} on reasoning before it writes the answer. ${fix}, then retry.`
+  };
+}
+
 export const generateText: CapabilityExport = {
   spec: generateTextSpec,
   impl: async (run, params) => {
@@ -46,9 +73,10 @@ export const generateText: CapabilityExport = {
       messages.push({ role: "system", content: system });
     }
     messages.push({ role: "user", content });
+    const askedTokens = Number(params["max_tokens"]) || undefined;
     const maxTokens = Math.max(
       1,
-      Math.min(16384, Number(params["max_tokens"]) || 2048)
+      Math.min(MAX_TEXT_TOKENS, askedTokens ?? DEFAULT_TEXT_TOKENS)
     );
     try {
       const result = (await run.context.runProviderPrediction({
@@ -64,12 +92,11 @@ export const generateText: CapabilityExport = {
               : 0
         }
       })) as Message;
-      return {
-        type: "text",
-        provider: m.provider,
-        model: m.model,
-        text: messageText(result)
-      };
+      const text = messageText(result);
+      if (text.trim() === "") {
+        return noTextError(m, askedTokens === undefined ? undefined : maxTokens);
+      }
+      return { type: "text", provider: m.provider, model: m.model, text };
     } catch (error) {
       return predictionError("generate_message", m, error);
     }

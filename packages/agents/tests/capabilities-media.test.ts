@@ -203,6 +203,38 @@ describe("generate_text", () => {
       }
     });
   });
+
+  it("answers an error, not empty text, when the model returns no text within max_tokens", async () => {
+    // A reasoning model can spend the whole budget on reasoning and write nothing.
+    const predict = vi.fn(async () => ({ role: "assistant", content: [] }));
+    const result = await asTool(generateText).process(makeContext(predict), {
+      provider: "openrouter",
+      model: "deepseek/deepseek-r1",
+      prompt: "Name a color.",
+      max_tokens: 300
+    });
+
+    expect(result).toEqual({
+      error:
+        "The model openrouter:deepseek/deepseek-r1 returned no text. A reasoning model can spend " +
+        "the whole max_tokens of 300 on reasoning before it writes the answer. Raise max_tokens, then retry."
+    });
+  });
+
+  it("names the default budget when the call gave no max_tokens", async () => {
+    const predict = vi.fn(async () => ({ role: "assistant", content: "  \n" }));
+    const result = await asTool(generateText).process(makeContext(predict), {
+      provider: "openai",
+      model: "o4-mini",
+      prompt: "Name a color."
+    });
+
+    expect(result).toEqual({
+      error:
+        "The model openai:o4-mini returned no text. A reasoning model can spend the whole default " +
+        "max_tokens of 2048 on reasoning before it writes the answer. Pass a larger max_tokens, up to 16384, then retry."
+    });
+  });
 });
 
 describe("edit_image through the adapter", () => {
