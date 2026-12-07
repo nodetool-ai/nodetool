@@ -23,6 +23,7 @@
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QString>
+#include <QTemporaryDir>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUuid>
@@ -689,10 +690,12 @@ Json imageResult(const Picture& picture, Json facts) {
                                          Json{{"type", "text"}, {"text", facts.dump()}}})}};
 }
 
-// The bytes upload_asset reads before it stages. Value.
+// The file upload_asset prepared off the UI thread. Value.
 struct UploadSource {
     qint64 size = 0;
-    QByteArray bytes;  // the decoded base64; empty for a file path
+    std::string file;
+    // Shared with the importFile completion so a base64 temp file lives until import finishes.
+    std::shared_ptr<QTemporaryDir> tempDir;
 };
 
 // ---- Catalog -----------------------------------------------------------------
@@ -986,24 +989,20 @@ struct TimelineMcpStore::State {
             reply(refusal("Pass the full 32-character asset id: no project is open, so a 12-character prefix has no scope."));
             return;
         }
-        nodetool::rows::ListOptions options;
-        options.rawQueryJson = Json{{"project_id", project}, {"page_size", kScanRows}}.dump();
-        when(host->rows()->listPage(Kind::Asset, std::move(options), nodetool::Priority::Interactive),
-             [input, reply, fn = std::move(fn)](State& state, nodetool::Result<nodetool::rows::RowPage> page) mutable {
-                 if (!page) {
-                     reply(refusal(errorText(page.error())));
-                     return;
-                 }
-                 std::vector<std::string> ids;
-                 const Json body = parseBytes(page.value().body);
-                 for (const auto& row : arrayOf(body, "assets")) ids.push_back(text(row, "id"));
-                 const auto resolved = resolvePrefix(input, ids, "asset", "assets", "in this project");
-                 if (!resolved.error.empty()) {
-                     reply(refusal(resolved.error));
-                     return;
-                 }
-                 fn(state, resolved.id);
-             });
+        // Shared with the folder scan continuation on the UI thread.
+        auto target = std::make_shared<std::string>(input);
+        scanProjectAssets(host, project, reply,
+                          [target = std::move(target), fn = std::move(fn)](State& state, std::vector<Json> rows, const Reply& done) mutable {
+                              std::vector<std::string> ids;
+                              ids.reserve(rows.size());
+                              for (const auto& row : rows) ids.push_back(text(row, "id"));
+                              const auto resolved = resolvePrefix(*target, ids, "asset", "assets", "in this project");
+                              if (!resolved.error.empty()) {
+                                  done(refusal(resolved.error));
+                                  return;
+                              }
+                              fn(state, resolved.id);
+                          });
     }
 
     template<class F> void withEntity(const HostPtr& host, const std::string& input, const Reply& reply, F fn) {
@@ -1157,15 +1156,97 @@ struct TimelineMcpStore::State {
 
     // ---- assets ------------------------------------------------------------
 
+    // Walks project root and every project subdirectory (content_type: "folder") so flat
+    // project-wide MCP asset operations (`assets.list`, 12-char prefix resolution) find
+    // assets inside folders such as Imported/ (F35/F37). UI thread only.
+    struct AssetFolderScan {
+        std::string project;
+        Reply reply;
+        std::vector<std::string> parents;
+        std::size_t index = 0;
+        std::vector<Json> rows;
+        std::set<std::string> seen;
+    };
+
+    template<class F> void continueProjectAssetScan(const WeakHost& weak, std::shared_ptr<AssetFolderScan> scan, F finish) {
+        if (scan->index >= scan->parents.size()) {
+            std::sort(scan->rows.begin(), scan->rows.end(), [](const Json& a, const Json& b) {
+                return text(a, "created_at") > text(b, "created_at");
+            });
+            finish(*this, std::move(scan->rows), scan->reply);
+            return;
+        }
+        const auto host = weak.lock();
+        if (!host) return scan->reply(refusal(kHostClosed));
+        Json q{{"page_size", kScanRows}, {"project_id", scan->project}};
+        if (!scan->parents[scan->index].empty()) q["parent_id"] = scan->parents[scan->index];
+        ++scan->index;
+        nodetool::rows::ListOptions options;
+        options.rawQueryJson = q.dump();
+        when(host->rows()->listPage(Kind::Asset, std::move(options), nodetool::Priority::Interactive),
+             [weak, scan = std::move(scan), finish = std::move(finish)](State& state, nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                 if (!page) return scan->reply(refusal(errorText(page.error())));
+                 const Json body = parseBytes(page.value().body);
+                 for (const auto& row : arrayOf(body, "assets")) {
+                     if (text(row, "content_type") == "folder") continue;
+                     const std::string id = text(row, "id");
+                     if (id.empty() || !scan->seen.insert(id).second) continue;
+                     scan->rows.push_back(row);
+                 }
+                 state.continueProjectAssetScan(weak, std::move(scan), std::move(finish));
+             });
+    }
+
+    template<class F> void scanProjectAssets(const HostPtr& host, std::string project, Reply reply, F finish) {
+        // Shared across the sequential folder list continuations on the UI thread.
+        auto scan = std::make_shared<AssetFolderScan>();
+        scan->project = std::move(project);
+        scan->reply = std::move(reply);
+        scan->parents.emplace_back();  // project root
+        nodetool::rows::ListOptions folderOpts;
+        folderOpts.rawQueryJson = Json{{"page_size", kScanRows}, {"project_id", scan->project}, {"content_type", "folder"}}.dump();
+        const WeakHost weak = host;
+        when(host->rows()->listPage(Kind::Asset, std::move(folderOpts), nodetool::Priority::Interactive),
+             [weak, scan = std::move(scan), finish = std::move(finish)](State& state, nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                 if (!page) return scan->reply(refusal(errorText(page.error())));
+                 const Json body = parseBytes(page.value().body);
+                 for (const auto& dir : arrayOf(body, "assets")) {
+                     if (const std::string id = text(dir, "id"); !id.empty()) scan->parents.push_back(id);
+                 }
+                 state.continueProjectAssetScan(weak, std::move(scan), std::move(finish));
+             });
+    }
+
     void assetsList(const Json& args, const Json& target, const Reply& reply) {
         std::string error;
         const auto host = localHost(error);
         if (!host) return reply(refusal(error));
         const QString query = qs(text(args, "query")).trimmed().toLower();
         const int limit = intArg(args, "limit", 100, 1, 500);
+        const std::string project = text(target, "project");
+        const std::string type = text(args, "content_type");
+        if (type.empty() && !project.empty()) {
+            // An unfiltered project list returns one directory at a time; scan root and every
+            // project subdirectory so flat MCP asset queries see Imported/ and other folders.
+            scanProjectAssets(host, project, reply, [query, limit](State&, std::vector<Json> rows, const Reply& done) {
+                Json assets = Json::array();
+                bool more = false;
+                for (const auto& row : rows) {
+                    if (!containsText(text(row, "name"), query)) continue;
+                    if (static_cast<int>(assets.size()) == limit) {
+                        more = true;
+                        break;
+                    }
+                    assets.push_back(assetSummary(row));
+                }
+                const auto count = assets.size();
+                done(Json{{"assets", std::move(assets)}, {"count", count}, {"more", more}});
+            });
+            return;
+        }
         Json q{{"page_size", query.isEmpty() ? limit : kScanRows}};
-        if (const auto project = text(target, "project"); !project.empty()) q["project_id"] = project;
-        if (const auto type = text(args, "content_type"); !type.empty()) q["content_type"] = type;
+        if (!project.empty()) q["project_id"] = project;
+        if (!type.empty()) q["content_type"] = type;
         nodetool::rows::ListOptions options;
         options.rawQueryJson = q.dump();
         when(host->rows()->listPage(Kind::Asset, std::move(options), nodetool::Priority::Interactive),
@@ -1755,8 +1836,12 @@ struct TimelineMcpStore::State {
     void uploadAsset(const Json& args, const Json& target, const CallDone& done) {
         const auto fail = [done](const std::string& message) { done(nodetool::mcp::errorResult(message)); };
         std::string error;
-        const auto host = daemonHost(error);
+        const auto host = localHost(error);
         if (!host) return fail(error);
+        const auto assets = host->assets();
+        if (!assets || !assets->supports(nodetool::app::AssetWrite::Import)) {
+            return fail("This project host cannot import assets.");
+        }
         const std::string path = text(args, "file_path");
         const std::string base64 = text(args, "content_base64");
         if (path.empty() == base64.empty()) return fail("Provide exactly one of content_base64 or file_path.");
@@ -1768,83 +1853,87 @@ struct TimelineMcpStore::State {
         const std::string project = text(target, "project");
         if (project.empty()) return fail("Open a local project first: an upload goes into the project's Imported folder.");
         if (static_cast<qint64>(base64.size()) > (kMaxBase64Bytes / 3 + 1) * 4) return fail("content_base64 is larger than 32 MiB.");
-        // The stat or the decode leaves the UI thread.
-        auto source = offUi<UploadSource>([qpath, base64](const std::stop_token&) -> nodetool::Result<UploadSource> {
+        struct UploadRequest {
+            std::string path;
+            QString qpath;
+            std::string base64;
+            std::string name;
+            std::string contentType;
+            std::string project;
+            std::string assetId;  // written on the UI thread after importFile completes
+            qint64 size = 0;      // written on the UI thread after offUi completes
+        };
+        // Immutable across the offUi worker, then read/updated sequentially on the UI thread.
+        auto req = std::make_shared<UploadRequest>(UploadRequest{
+            path, qpath, base64, name, text(args, "content_type"), project, {}, 0,
+        });
+        // The stat or the base64 decode and temp write leave the UI thread.
+        auto source = offUi<UploadSource>([req](const std::stop_token&) -> nodetool::Result<UploadSource> {
             UploadSource out;
-            if (!base64.empty()) {
-                auto decoded = QByteArray::fromBase64Encoding(QByteArray::fromStdString(base64), QByteArray::AbortOnBase64DecodingErrors);
+            if (!req->base64.empty()) {
+                auto decoded = QByteArray::fromBase64Encoding(QByteArray::fromStdString(req->base64), QByteArray::AbortOnBase64DecodingErrors);
                 if (!decoded) return nodetool::Error{nodetool::Errc::Invalid, "content_base64 must be valid base64.", {}};
                 if (decoded.decoded.size() > kMaxBase64Bytes) return nodetool::Error{nodetool::Errc::Invalid, "content_base64 is larger than 32 MiB.", {}};
-                out.bytes = std::move(decoded.decoded);
-                out.size = out.bytes.size();
+                // Shared with the importFile continuation so the temp directory lives until import ends.
+                auto dir = std::make_shared<QTemporaryDir>();
+                if (!dir->isValid()) return nodetool::Error{nodetool::Errc::Internal, "Could not create a temporary folder for upload.", {}};
+                QString leaf = QFileInfo(qs(req->name)).fileName();
+                if (leaf.isEmpty() || leaf == u"." || leaf == u"..") leaf = QStringLiteral("upload.bin");
+                const QString tempFile = dir->filePath(leaf);
+                QFile file(tempFile);
+                if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(decoded.decoded) != decoded.decoded.size()) {
+                    return nodetool::Error{nodetool::Errc::Internal, "The temporary upload file could not be written: " + file.errorString().toStdString(), {}};
+                }
+                out.size = decoded.decoded.size();
+                out.file = tempFile.toStdString();
+                out.tempDir = std::move(dir);
                 return out;
             }
-            const QFileInfo info(qpath);
+            const QFileInfo info(req->qpath);
             if (!info.exists() || !info.isFile()) return nodetool::Error{nodetool::Errc::NotFound, "file_path names no file on this computer.", {}};
             if (info.size() > kMaxPathBytes) return nodetool::Error{nodetool::Errc::Invalid, "The file is larger than 512 MiB.", {}};
             out.size = info.size();
+            out.file = req->path;
             return out;
         });
         const WeakHost weak = host;
-        const Json stage{{"projectId", project}, {"name", name}, {"contentType", text(args, "content_type")}};
-        when(std::move(source), [weak, stage, path, fail, done](State& state, nodetool::Result<UploadSource> read) {
+        when(std::move(source), [weak, req, fail, done](State& state, nodetool::Result<UploadSource> read) {
             if (!read) return fail(read.error().message);
             const auto host = weak.lock();
             if (!host) return fail(kHostClosed);
+            const auto assets = host->assets();
+            if (!assets) return fail("This project host cannot import assets.");
             const UploadSource source = std::move(read).value();
-            state.daemon(host, "assets.stage", stage, [weak, path, source, fail, done](State& state, nodetool::Result<DaemonAnswer> staged) {
-                if (!staged) return fail(errorText(staged.error()));
-                const std::string handle = text(staged.value().result, "handle");
-                const std::string staging = text(staged.value().result, "path");
-                if (handle.empty()) return fail("The daemon answered no staging handle.");
-                if (path.empty()) {
-                    // The base64 bytes go into the staging file off the UI thread.
-                    auto write = state.offUi<bool>([staging, bytes = source.bytes](const std::stop_token&) -> nodetool::Result<bool> {
-                        QFile file(qs(staging));
-                        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(bytes) != bytes.size()) {
-                            return nodetool::Error{nodetool::Errc::Internal, "The staging file could not be written: " + file.errorString().toStdString(), {}};
-                        }
-                        return true;
-                    });
-                    state.when(std::move(write), [weak, handle, source, fail, done](State& state, nodetool::Result<bool> written) {
-                        if (!written) return state.discardAndFail(weak, handle, written.error().message, fail);
-                        state.importStaged(weak, handle, Json{{"handle", handle}}, source.size, fail, done);
-                    });
-                    return;
-                }
-                state.importStaged(weak, handle, Json{{"handle", handle}, {"source", path}}, source.size, fail, done);
-            });
-        });
-    }
-
-    template<class Fail> void discardAndFail(const WeakHost& weak, const std::string& handle, const std::string& message, const Fail& fail) {
-        if (const auto host = weak.lock()) {
-            daemon(host, "assets.discard", Json{{"handle", handle}}, [](State&, nodetool::Result<DaemonAnswer>) {});
-        }
-        fail(message);
-    }
-
-    template<class Fail> void importStaged(const WeakHost& weak, const std::string& handle, Json params, qint64 size, const Fail& fail, const CallDone& done) {
-        const auto host = weak.lock();
-        if (!host) return fail(kHostClosed);
-        daemon(host, "assets.import", std::move(params), [weak, handle, size, fail, done](State& state, nodetool::Result<DaemonAnswer> imported) {
-            if (!imported) return state.discardAndFail(weak, handle, errorText(imported.error()), fail);
-            const auto answer = [handle, size, done](const Json& asset) {
-                const auto size2 = number(asset, "size").value_or(double(size));
-                done(nodetool::mcp::jsonResult(Json{{"asset_id", handle},
-                                                    {"asset_uri", "asset://" + handle},
-                                                    {"name", text(asset, "name")},
-                                                    {"content_type", text(asset, "content_type")},
-                                                    {"size", numberJson(size2)}}));
-            };
-            if (imported.value().payload.is_object() && !text(imported.value().payload, "id").empty()) return answer(imported.value().payload);
-            // A repeat after the commit answers no row: read it.
-            const auto host = weak.lock();
-            if (!host) return fail(kHostClosed);
-            state.when(host->rows()->get(Kind::Asset, handle, nodetool::Priority::Interactive), [answer, fail](State&, nodetool::Result<nodetool::Bytes> row) {
-                if (!row) return fail(errorText(row.error()));
-                answer(parseBytes(row.value()));
-            });
+            req->size = source.size;
+            nodetool::app::AssetImport request;
+            request.file = source.file;
+            request.name = req->name;
+            request.contentType = req->contentType;
+            request.projectId = req->project;
+            state.when(assets->importFile(std::move(request)),
+                       [weak, req, tempDir = source.tempDir, fail, done](State& state,
+                                                                         nodetool::Result<nodetool::app::ImportedAsset> imported) {
+                           if (!imported) return fail(errorText(imported.error()));
+                           const Json asset = Json::parse(imported.value().asset, nullptr, false);
+                           req->assetId = text(asset, "id");
+                           if (req->assetId.empty()) return fail("The asset import answered no id.");
+                           const auto answer = [req, done](const Json& row) {
+                               const auto size2 = number(row, "size").value_or(double(req->size));
+                               done(nodetool::mcp::jsonResult(Json{{"asset_id", req->assetId},
+                                                                   {"asset_uri", "asset://" + req->assetId},
+                                                                   {"name", text(row, "name")},
+                                                                   {"content_type", text(row, "content_type")},
+                                                                   {"size", numberJson(size2)}}));
+                           };
+                           if (!text(asset, "content_type").empty()) return answer(asset);
+                           const auto host = weak.lock();
+                           if (!host) return fail(kHostClosed);
+                           state.when(host->rows()->get(Kind::Asset, req->assetId, nodetool::Priority::Interactive),
+                                      [answer, fail](State&, nodetool::Result<nodetool::Bytes> row) {
+                                          if (!row) return fail(errorText(row.error()));
+                                          answer(parseBytes(row.value()));
+                                      });
+                       });
         });
     }
 
@@ -2009,8 +2098,7 @@ nodetool::mcp::Json TimelineMcpStore::directTools() {
         Json{{"name", "upload_asset"},
              {"description",
               "Add a file to the open project's asset library, into its Imported folder, as an import in the app does. Pass an absolute "
-              "file_path on this computer (up to 512 MiB) or content_base64 (up to 32 MiB). Returns the asset id. Needs the NodeTool "
-              "document daemon."},
+              "file_path on this computer (up to 512 MiB) or content_base64 (up to 32 MiB). Returns the asset id."},
              {"inputSchema",
               schema({{"file_path", prop("string", "Absolute path of a file on this computer.")},
                       {"content_base64", prop("string", "File bytes encoded as base64.")},

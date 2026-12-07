@@ -588,18 +588,25 @@ void EntityLibrary::uploadImages(const QList<QUrl>& files) {
     if (m_uploading) return;
     m_uploadError.clear();
     const auto target = targetFor(m_server, m_token);
-    if (target.server.isEmpty()) { m_uploadError = "Open a server timeline to upload images."; emit changed(); return; }
+    auto host = resolveHost();
+    const auto rowsSvc = host ? host->rows() : nullptr;
+    const auto assetsSvc = host ? host->assets() : nullptr;
+    if ((!assetsSvc || !assetsSvc->supports(nodetool::app::AssetWrite::Import)) && target.server.isEmpty()) {
+        m_uploadError = "Open a project or connect to a server to upload images.";
+        emit changed();
+        return;
+    }
     m_uploading = true;
     emit changed();
     const auto epoch = m_scopeEpoch;
     const auto project = m_projectId;
-    auto host = resolveHost();
-    const auto rowsSvc = host ? host->rows() : nullptr;
-    const auto sessionSvc = host ? host->session() : nullptr;
     const std::stop_token workStop = m_workStop->get_token();
     const QPointer<EntityLibrary> guard(this);
-    auto* worker = QThread::create([guard, rowsSvc, sessionSvc, target, project, epoch, files, workStop] {
-        nt::server::SessionRpcClient client(target.server, target.token, target.expectedInstance, sessionSvc);
+    auto* worker = QThread::create([guard, rowsSvc, assetsSvc, target, project, epoch, files, workStop] {
+        auto sink = assetsSvc;
+        if (!sink && !target.server.isEmpty()) {
+            sink = nt::assets::serverAssets(target.server, target.token, target.expectedInstance);
+        }
         QString scopeError;
         const auto scope = projectFor(rowsSvc, project, target.timelineId, workStop, scopeError);
         QStringList ids, errors;
@@ -611,11 +618,14 @@ void EntityLibrary::uploadImages(const QList<QUrl>& files) {
                 continue;
             }
             auto error = scopeError;
+            if (error.isEmpty() && !sink) {
+                error = QStringLiteral("No asset host available.");
+            }
             if (error.isEmpty()) {
-                const auto result = nt::assets::importFile(client, file, {{"project_id", scope}});
+                const auto result = nt::assets::importFile(*sink, file, {{"project_id", scope}}, workStop);
                 if (result.ok()) { ids.append(result.asset.value("id").toString()); continue; }
                 error = result.error;
-                // importFile uses RpcResult::describe(), whose last suffix is a diagnostic code.
+                // Strip any trailing diagnostic code suffix from server error messages.
                 const auto http = QRegularExpression(QStringLiteral("^upload: HTTP [0-9]+: ([\\s\\S]*) \\([A-Z_]+\\)$")).match(error);
                 if (http.hasMatch()) {
                     const auto body = QJsonDocument::fromJson(http.captured(1).toUtf8()).object();

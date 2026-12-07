@@ -280,6 +280,15 @@ private slots:
         QCOMPARE(m_smallId.size(), std::size_t(32));
         QCOMPARE(textOf(encoded).value("size", 0.0), double(png.size()));
 
+        // F37: assets.list (both unfiltered and with `query`) searches project subdirectories such as Imported/.
+        const Json allAssets = run("assets", "list", Json::object());
+        QVERIFY2(errorOf(allAssets).empty(), allAssets.dump().c_str());
+        QCOMPARE(allAssets.value("count", 0), 2);
+        const Json queried = run("assets", "list", Json{{"query", "small"}});
+        QVERIFY2(errorOf(queried).empty(), queried.dump().c_str());
+        QCOMPARE(queried.value("count", 0), 1);
+        QCOMPARE(queried.at("assets").at(0).at("id").get<std::string>(), m_smallId);
+
         const Json both = direct("upload_asset", Json{{"file_path", m_imagePath.toStdString()}, {"content_base64", "AAAA"}});
         QVERIFY(both.value("isError", false));
         const Json relative = direct("upload_asset", Json{{"file_path", "wide.png"}});

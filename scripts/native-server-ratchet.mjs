@@ -64,7 +64,6 @@ export const ALLOWED = [
   "native/timeline/src/export/tst_frameexport.cpp",
   "native/timeline/src/interchange/PremiereTransfer.cpp",
   "native/timeline/src/main.cpp",
-  "native/timeline/src/music/MusicBounce.cpp",
   "native/timeline/src/music/MusicCleanup.cpp",
   "native/timeline/src/music/MusicCleanupActions.cpp",
   "native/timeline/src/music/MusicSetup.cpp",

@@ -2,6 +2,7 @@
 
 #include "assets/AssetAudio.h"
 #include "assets/AssetDrop.h"
+#include "assets/AssetImport.h"
 #include "server/ServerSource.h"
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
@@ -39,30 +40,21 @@ bool hasTrack(const nt::schema::Root& root, const QString& id) {
 ClipMediaResolver::RequestContext::RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
                                                   std::optional<nt::server::SaveTarget> targetValue,
                                                   std::stop_token stopToken,
-                                                  std::unique_ptr<nt::server::SessionRpcClient> clientValue)
+                                                  std::shared_ptr<nodetool::app::Assets> assetsValue)
     : host(std::move(hostValue)),
       media(host ? host->media() : nullptr),
-      session(host ? host->session() : nullptr),
+      assets(assetsValue ? std::move(assetsValue) : (host ? host->assets() : nullptr)),
       target(std::move(targetValue)),
-      stop(std::move(stopToken)),
-      client(std::move(clientValue)) {}
+      stop(std::move(stopToken)) {}
 
 ClipMediaResolver::RequestContext::RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
                                                   std::shared_ptr<nodetool::MediaStore> mediaValue,
-                                                  std::shared_ptr<nodetool::session::ServerSession> sessionValue,
+                                                  std::shared_ptr<nodetool::app::Assets> assetsValue,
                                                   std::optional<nt::server::SaveTarget> targetValue)
     : host(std::move(hostValue)),
       media(std::move(mediaValue)),
-      session(std::move(sessionValue)),
+      assets(std::move(assetsValue)),
       target(std::move(targetValue)) {}
-
-nt::server::SessionRpcClient* ClipMediaResolver::RequestContext::writeClient() {
-    if (!client && target) {
-        client = std::make_unique<nt::server::SessionRpcClient>(
-            target->server, target->token, target->expectedInstance, session, 10000);
-    }
-    return client.get();
-}
 
 ClipMediaResolver* ClipMediaResolver::forTimeline(TimelineModel* model) {
     return model ? model->findChild<ClipMediaResolver*>(kObjectName, Qt::FindDirectChildrenOnly) : nullptr;
@@ -350,7 +342,9 @@ void ClipMediaResolver::queueLinkedAudio(const QJsonObject& asset, const QString
         self->m_dirty = true;
         self->resolvePending();
     };
-    if (!m_target) {
+    const auto host = resolveHost();
+    const bool hasAssets = host && host->assets() && host->assets()->supports(nodetool::app::AssetWrite::Import);
+    if (!hasAssets && !m_target) {
         Result result;
         result.settlement = {{"outcome", "failed"}};
         settle(result);
@@ -358,9 +352,12 @@ void ClipMediaResolver::queueLinkedAudio(const QJsonObject& asset, const QString
     }
     request([asset](RequestContext& ctx) {
         Result result;
-        auto* client = ctx.writeClient();
-        if (client && ctx.media) {
-            result.settlement = nt::assets::extractLinkedAudio(*ctx.media, *client, asset, ctx.stop);
+        auto assets = ctx.assets;
+        if (!assets && ctx.target) {
+            assets = nt::assets::serverAssets(ctx.target->server, ctx.target->token, ctx.target->expectedInstance);
+        }
+        if (assets && ctx.media) {
+            result.settlement = nt::assets::extractLinkedAudio(*ctx.media, *assets, asset, ctx.stop);
         } else {
             result.settlement = {{"outcome", "failed"}};
         }
@@ -409,14 +406,14 @@ void ClipMediaResolver::request(std::function<Result(RequestContext&)> work, std
     if (!host && !m_target) { return; }
     // Capture strong service handles on the UI thread before the worker starts.
     auto media = host ? host->media() : nullptr;
-    auto session = host ? host->session() : nullptr;
+    auto assets = host ? host->assets() : nullptr;
     // Shared between the worker thread, which writes it once, and the queued finished handler,
     // which reads it once after the worker ended.
     auto result = std::make_shared<Result>();
     auto* thread = QThread::create([work = std::move(work), host = std::move(host), media = std::move(media),
-                                    session = std::move(session), target = m_target, result] {
+                                    assets = std::move(assets), target = m_target, result] {
         // The work reads the thread's interruption flag, which the destructor sets.
-        RequestContext ctx{host, media, session, target};
+        RequestContext ctx{host, media, assets, target};
         *result = work(ctx);
     });
     // The resolver owns its worker.

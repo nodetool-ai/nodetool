@@ -22,6 +22,8 @@
 #include "model/TimelineTypes.h"
 #include "server/AutosaveController.h"
 
+#include <nodetool/app_host/assets.h>
+
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -79,7 +81,10 @@ public:
         std::string targetTrackId;
         std::int64_t startFrame = 0;
         std::int64_t frames = 0;
-        // Set: upload the WAV there. Unset: keep the WAV at `wavPath`.
+        // Set: import the WAV through this host's asset group (local daemon or remote server).
+        std::shared_ptr<nodetool::app::Assets> assets;
+        QString projectId;
+        // Fallback for tests without a TimelineHost: build a remote Assets group from this target.
         std::optional<nt::server::SaveTarget> upload;
         // Where the WAV goes. Empty with an upload: a temporary file.
         QString wavPath;

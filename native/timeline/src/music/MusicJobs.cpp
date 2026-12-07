@@ -12,6 +12,8 @@
 #include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include "server/SessionRpc.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -951,10 +953,16 @@ void MusicJobs::startBounce(Job& job, const nt::Timeline& snapshot) {
         fail(job, QStringLiteral("The timeline is not saved to a server."));
         return;
     }
-    // The bounce goes up through the server's asset upload, which the sidecar does not serve.
+    const auto host = nt::server::activeTimelineHost();
+    std::shared_ptr<nodetool::app::Assets> assets;
     if (nt::server::isLocalTarget(*m_target)) {
-        fail(job, QStringLiteral("This operation uploads the timeline audio, which needs a NodeTool server."));
-        return;
+        if (host && host->isLocal()) { assets = host->assets(); }
+        if (!assets || !assets->supports(nodetool::app::AssetWrite::Import)) {
+            fail(job, QStringLiteral("This operation imports the timeline audio, which needs a local daemon or a NodeTool server."));
+            return;
+        }
+    } else if (host && !host->isLocal() && nt::server::matchesTarget(*host, *m_target)) {
+        assets = host->assets();
     }
     MusicBounce::Job work;
     work.timeline = snapshot;
@@ -962,7 +970,9 @@ void MusicJobs::startBounce(Job& job, const nt::Timeline& snapshot) {
     work.targetTrackId = job.trackId.toStdString();
     work.startFrame = job.windowStartFrame;
     work.frames = job.requestFrames;
-    work.upload = m_target;
+    work.assets = std::move(assets);
+    work.projectId = m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{};
+    if (!work.assets) { work.upload = m_target; }
     work.metadata = QJsonObject{{"music_job_id", job.id}, {"sequence_id", m_target->timelineId}};
     job.bounce = std::make_unique<MusicBounce>();
     // Queued: the slot destroys the bounce, which must not happen inside its own signal.

@@ -91,6 +91,7 @@ public:
     std::shared_ptr<nodetool::session::ServerSession> session() const noexcept { return m_app->session(); }
     std::shared_ptr<nodetool::documents::Documents> documents() const noexcept { return m_app->documents(); }
     std::shared_ptr<nodetool::rows::Rows> rows() const noexcept { return m_app->rows(); }
+    std::shared_ptr<nodetool::app::Assets> assets() const noexcept { return m_app->assets(); }
     std::shared_ptr<nodetool::MediaStore> media() const noexcept { return m_app->media(); }
     std::shared_ptr<nodetool::Settings> settings() const noexcept { return m_app->settings(); }
     std::shared_ptr<nodetool::Secrets> secrets() const noexcept { return m_app->secrets(); }

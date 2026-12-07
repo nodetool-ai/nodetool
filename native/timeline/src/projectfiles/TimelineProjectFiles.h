@@ -32,6 +32,12 @@ class TimelineSession;
 }
 namespace nodetool {
 class MediaStore;
+namespace rows {
+class Rows;
+}
+namespace app {
+class Assets;
+}
 }
 class AssetBrowser;
 class TimelineModel;
@@ -204,10 +210,15 @@ private:
     };
     class Worker : public QThread {
     public:
-        // `media` probes a remote file; null leaves the duration to AssetBrowser::drop.
-        // Shared with the timeline host, which owns the store's lifetime.
-        Worker(Job job, std::shared_ptr<nodetool::MediaStore> media, QObject* parent)
-            : QThread(parent), m_job(std::move(job)), m_media(std::move(media)) {}
+        // Services shared with the timeline host (local daemon or remote server).
+        // When null (test server URL override), falls back to the job's server URL.
+        Worker(Job job, std::shared_ptr<nodetool::MediaStore> media, std::shared_ptr<nodetool::rows::Rows> rows,
+               std::shared_ptr<nodetool::app::Assets> assets, QObject* parent)
+            : QThread(parent),
+              m_job(std::move(job)),
+              m_media(std::move(media)),
+              m_rows(std::move(rows)),
+              m_assets(std::move(assets)) {}
         QJsonObject asset;
         QString error;
 
@@ -217,6 +228,8 @@ private:
     private:
         Job m_job;
         std::shared_ptr<nodetool::MediaStore> m_media;
+        std::shared_ptr<nodetool::rows::Rows> m_rows;
+        std::shared_ptr<nodetool::app::Assets> m_assets;
     };
 
     void setError(const QString& error);

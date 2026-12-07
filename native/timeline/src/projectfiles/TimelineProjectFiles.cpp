@@ -256,8 +256,15 @@ constexpr int kMaxLookupPages = 50;
 
 void TimelineFileDrop::Worker::run() {
     nt::server::WorkerStopBridge stop;
-    nt::server::SessionRpcClient client(m_job.server, m_job.token, 30000);
-    client.setExpectedInstance(m_job.expectedInstance);
+    std::unique_ptr<nt::server::SessionRpcClient> client;
+    if (!m_rows && m_job.server.isValid() && !m_job.server.isEmpty()) {
+        client = std::make_unique<nt::server::SessionRpcClient>(m_job.server, m_job.token, 30000);
+        client->setExpectedInstance(m_job.expectedInstance);
+    }
+    auto assets = m_assets;
+    if (!assets && m_job.server.isValid() && !m_job.server.isEmpty()) {
+        assets = nt::assets::serverAssets(m_job.server, m_job.token, m_job.expectedInstance);
+    }
     const auto local = !m_job.localPath.isEmpty() && QFileInfo(m_job.localPath).isFile() ? m_job.localPath : QString();
     if (!m_job.path.isEmpty()) {
         const nt::assets::ProjectFileRef file{m_job.projectId, m_job.path, m_job.directoryId};
@@ -269,11 +276,34 @@ void TimelineFileDrop::Worker::run() {
                 QJsonObject input{{"project_id", m_job.projectId}, {"page_size", 200}};
                 if (!parentId.isEmpty()) { input.insert("parent_id", parentId); }
                 if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
-                const auto response = client.query(QStringLiteral("assets.list"), input, stop.token());
-                if (!response.ok()) {
-                    return QStringLiteral("Could not find \"%1\" in the project: %2").arg(m_job.name, response.describe());
+                QJsonObject data;
+                if (m_rows) {
+                    nodetool::rows::ListOptions opts;
+                    opts.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
+                    const auto response =
+                        m_rows->listPage(nodetool::rows::Kind::Asset, std::move(opts), nodetool::Priority::Interactive)
+                            .wait(stop.token());
+                    if (!response) {
+                        return QStringLiteral("Could not find \"%1\" in the project: %2")
+                            .arg(m_job.name, QString::fromStdString(response.error().message));
+                    }
+                    const auto view = response.value().body.view();
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+                    const auto parsed = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char*>(view.data()),
+                                                                           static_cast<qsizetype>(view.size())));
+                    data = parsed.object();
+                    if (!data.contains(u"next") && !response.value().nextCursor.empty()) {
+                        data.insert(u"next", QString::fromStdString(response.value().nextCursor));
+                    }
+                } else if (client) {
+                    const auto response = client->query(QStringLiteral("assets.list"), input, stop.token());
+                    if (!response.ok()) {
+                        return QStringLiteral("Could not find \"%1\" in the project: %2").arg(m_job.name, response.describe());
+                    }
+                    data = response.data.toObject();
+                } else {
+                    return QStringLiteral("Could not find \"%1\" in the project: no asset host available.").arg(m_job.name);
                 }
-                const auto data = response.data.toObject();
                 const auto rows = data.value("assets").toArray();
                 if (requireWorkspacePath) {
                     QJsonArray withPath;
@@ -309,12 +339,16 @@ void TimelineFileDrop::Worker::run() {
         if (asset.isEmpty() && !local.isEmpty() && QFileInfo(local).isReadable()) {
             // Files dropped straight from a project folder on disk may not have an asset row
             // in the database yet; import the local file into the project automatically.
+            if (!assets) {
+                error = QStringLiteral("Could not import \"%1\": no asset host available.").arg(m_job.name);
+                return;
+            }
             QJsonObject fields;
             if (!m_job.projectId.isEmpty()) { fields.insert("project_id", m_job.projectId); }
             if (!m_job.directoryId.isEmpty() && !m_job.directoryId.endsWith(u':')) {
                 fields.insert("parent_id", m_job.directoryId);
             }
-            const auto imported = nt::assets::importFile(client, local, fields);
+            const auto imported = nt::assets::importFile(*assets, local, fields, stop.token());
             if (!imported.ok()) {
                 error = QStringLiteral("Could not import \"%1\": %2").arg(m_job.name, imported.error);
                 return;
@@ -331,9 +365,13 @@ void TimelineFileDrop::Worker::run() {
             error = QStringLiteral("Cannot read \"%1\".").arg(m_job.name);
             return;
         }
+        if (!assets) {
+            error = QStringLiteral("Could not import \"%1\": no asset host available.").arg(m_job.name);
+            return;
+        }
         QJsonObject fields;
         if (!m_job.importProject.isEmpty()) { fields.insert("project_id", m_job.importProject); }
-        const auto imported = nt::assets::importFile(client, local, fields);
+        const auto imported = nt::assets::importFile(*assets, local, fields, stop.token());
         if (!imported.ok()) {
             error = QStringLiteral("Could not import \"%1\": %2").arg(m_job.name, imported.error);
             return;
@@ -482,28 +520,34 @@ bool TimelineFileDrop::place(QObject* object, const QString& dragText, const QLi
         job.server = m_testServer;
         job.token = m_testToken;
     }
-    if (job.server.isEmpty() || !job.server.isValid()) {
-        setError(QStringLiteral("Cannot add \"%1\": files become clips through a NodeTool server, "
-                                "and this timeline is not connected to one.").arg(name));
+    std::shared_ptr<nodetool::rows::Rows> rows;
+    std::shared_ptr<nodetool::app::Assets> assets;
+    std::shared_ptr<nodetool::MediaStore> media;
+    if (m_testServer.isEmpty()) {
+        auto host = nt::server::timelineHost(qmlEngine(this));
+        if (!host) { host = nt::server::activeTimelineHost(); }
+        if (host) {
+            nt::server::SaveTarget target;
+            target.server = job.server;
+            target.token = job.token;
+            target.expectedInstance = expectedInstanceFor(job.server);
+            if (host->isLocal() || job.server.isEmpty() || nt::server::matchesTarget(*host, target)) {
+                rows = host->rows();
+                assets = host->assets();
+                if (job.localPath.isEmpty()) { media = host->media(); }
+            }
+        }
+    }
+    const bool hasAssets = assets && assets->supports(nodetool::app::AssetWrite::Import);
+    if (!hasAssets && (job.server.isEmpty() || !job.server.isValid())) {
+        setError(QStringLiteral("Cannot add \"%1\": open a project or connect to a NodeTool server.").arg(name));
         return false;
     }
     job.expectedInstance = expectedInstanceFor(job.server);
 
-    // A file only the server has is probed through the host's media store, when it serves this server.
-    std::shared_ptr<nodetool::MediaStore> media;
-    if (job.localPath.isEmpty()) {
-        auto host = nt::server::timelineHost(qmlEngine(this));
-        if (!host) { host = nt::server::activeTimelineHost(); }
-        nt::server::SaveTarget target;
-        target.server = job.server;
-        target.token = job.token;
-        target.expectedInstance = job.expectedInstance;
-        if (host && !host->isLocal() && nt::server::matchesTarget(*host, target)) { media = host->media(); }
-    }
-
     m_error.clear();
     const quint64 generation = ++m_generation;
-    auto* worker = new Worker(std::move(job), std::move(media), this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
+    auto* worker = new Worker(std::move(job), std::move(media), std::move(rows), std::move(assets), this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
     m_worker = worker;
     const QPointer<AssetBrowser> target(browser);
     const QPointer<TimelineModel> model(browser->timeline());
@@ -592,15 +636,32 @@ bool TimelineFileDrop::resolveFile(const QString& targetId, const QString& dragT
         job.server = m_testServer;
         job.token = m_testToken;
     }
-    if (job.server.isEmpty() || !job.server.isValid()) {
-        setError(QStringLiteral("Cannot assign \"%1\": connect to a NodeTool server to drop files onto shots.").arg(name));
+    std::shared_ptr<nodetool::rows::Rows> rows;
+    std::shared_ptr<nodetool::app::Assets> assets;
+    if (m_testServer.isEmpty()) {
+        auto host = nt::server::timelineHost(qmlEngine(this));
+        if (!host) { host = nt::server::activeTimelineHost(); }
+        if (host) {
+            nt::server::SaveTarget target;
+            target.server = job.server;
+            target.token = job.token;
+            target.expectedInstance = expectedInstanceFor(job.server);
+            if (host->isLocal() || job.server.isEmpty() || nt::server::matchesTarget(*host, target)) {
+                rows = host->rows();
+                assets = host->assets();
+            }
+        }
+    }
+    const bool hasAssets = assets && assets->supports(nodetool::app::AssetWrite::Import);
+    if (!hasAssets && (job.server.isEmpty() || !job.server.isValid())) {
+        setError(QStringLiteral("Cannot assign \"%1\": open a project or connect to a NodeTool server to drop files onto shots.").arg(name));
         return false;
     }
     job.expectedInstance = expectedInstanceFor(job.server);
 
     m_error.clear();
     const quint64 generation = ++m_generation;
-    auto* worker = new Worker(std::move(job), nullptr, this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
+    auto* worker = new Worker(std::move(job), nullptr, std::move(rows), std::move(assets), this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
     m_worker = worker;
     connect(worker, &QThread::finished, this,
             [this, guard = QPointer<Worker>(worker), generation, targetId, kind, name] {
