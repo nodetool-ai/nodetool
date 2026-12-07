@@ -15,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -186,6 +187,63 @@ private slots:
     // Daemon mode (daemon.md section 12, row tst_app_host). The daemon is the
     // executable beside this test, started on demand in a fresh folder, which
     // it migrates. NODETOOL_DAEMON=1 selects it, as in an app.
+    // A daemon asset row names its file by `workspace_path` in a project folder
+    // the media roots do not hold. The media store finds it through the
+    // daemon's assets.localPath, as a generated take on a local timeline.
+    void localMediaFindsProjectFolderFileDaemon() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qunsetenv("NODETOOL_DAEMON_PATH");
+        qputenv("NODETOOL_DAEMON", "1");
+        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); });
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        const auto keyStoreGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+        LocalOptions opts;
+        opts.dataDir = std::filesystem::canonical(toFsPath(dir.path()));
+        opts.userId = "user-local";
+        opts.appName = "nodetool-app-host-test";
+        auto opened = AppHost::openLocal(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        QVERIFY(host->usesDaemon());
+
+        QTemporaryDir projects;
+        QVERIFY(projects.isValid());
+        const nlohmann::json createInput = {{"name", "Media project"}, {"location", toFsPath(projects.path()).string()}};
+        auto created = host->call("projects.create", createInput.dump()).wait();
+        QVERIFY2(created.has_value(), created ? "" : created.error().message.c_str());
+        const auto createdView = created.value().view();
+        const auto project = nlohmann::json::parse(
+            std::string_view(reinterpret_cast<const char*>(createdView.data()), createdView.size()), nullptr, false);
+        const std::string projectId = project.value("id", std::string());
+        QVERIFY(!projectId.empty());
+
+        const auto daemon = host->daemonClient();
+        auto staged = daemon->call("assets.stage", {{"name", "take.mp4"}, {"contentType", "video/mp4"}, {"projectId", projectId}}).wait();
+        QVERIFY2(staged.has_value(), staged ? "" : staged.error().message.c_str());
+        const auto& stage = staged.value().result;
+        const std::string handle = stage.value("handle", std::string());
+        const std::string assetId = stage.value("assetId", std::string());
+        QVERIFY(!handle.empty() && !assetId.empty());
+        const QByteArray bytes(4096, 'v');
+        {
+            QFile file(QString::fromStdString(stage.value("path", std::string())));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes), bytes.size());
+        }
+        auto imported = daemon->call("assets.import", {{"handle", handle}}).wait();
+        QVERIFY2(imported.has_value(), imported ? "" : imported.error().message.c_str());
+
+        const nodetool::MediaRef ref{nodetool::MediaRef::Kind::Asset, assetId};
+        const std::array<nodetool::MediaRef, 1> refs{ref};
+        auto resolved = host->media()->resolve(refs, nodetool::Priority::Interactive).wait();
+        QVERIFY2(resolved.has_value(), resolved ? "" : resolved.error().message.c_str());
+        auto lease = host->media()->acquire(ref, {nodetool::MediaUse::Export, nodetool::Priority::Interactive}).wait();
+        QVERIFY2(lease.has_value(), lease ? "" : lease.error().message.c_str());
+        QCOMPARE(lease.value().size(), static_cast<std::uint64_t>(bytes.size()));
+        QVERIFY(lease.value().variant() == nodetool::MediaVariant::Original);
+    }
+
     void localOpenServesAllServicesDaemon() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

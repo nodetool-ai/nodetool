@@ -10,6 +10,7 @@
 
 #if defined(NODETOOL_APP_HOST_DAEMON)
 #include <nodetool/daemon/client.h>
+#include <nodetool/daemon/wire/messages.h>
 #endif
 
 #include <QCoreApplication>
@@ -883,6 +884,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::string userId;
             std::vector<fs::path> assetSearchRoots;
             std::vector<fs::path> canonicalRoots;
+#if defined(NODETOOL_APP_HOST_DAEMON)
+            // The daemon of a daemon-mode host, which answers the project-folder file of an asset.
+            std::weak_ptr<nodetool::daemon::Client> weakDaemon;
+#endif
         };
         // Shared so the std::function resolver captures one handle with noexcept copy/move.
         auto resolveCfg = std::make_shared<LocalAssetResolveConfig>(LocalAssetResolveConfig{
@@ -892,6 +897,9 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             .assetSearchRoots = std::move(assetSearchRoots),
             .canonicalRoots = canonicalRoots,
         });
+#if defined(NODETOOL_APP_HOST_DAEMON)
+        resolveCfg->weakDaemon = host->m_daemon;
+#endif
         mediaOpts.resolveAsset = [resolveCfg](
                                      const nodetool::MediaRef& ref, nodetool::MediaUse use,
                                      std::stop_token stop) -> nodetool::Result<nodetool::media::local::ResolvedFile> {
@@ -1003,6 +1011,31 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                     return *hit;
                 }
             }
+
+#if defined(NODETOOL_APP_HOST_DAEMON)
+            // A row names its file by `workspace_path` in its project folder, which the
+            // media roots need not hold. The daemon answers that file and guarantees it is
+            // a regular file inside the asset's project folder, so no root check follows.
+            if (const auto daemon = resolveCfg->weakDaemon.lock();
+                daemon && daemon->supports(nodetool::daemon::wire::capability::kAssetsLocalPath)) {
+                auto reply = daemon->call("assets.localPath", nlohmann::json{{"id", ref.id}}).wait(stop);
+                if (stop.stop_requested()) {
+                    return nodetool::detail::cancelled();
+                }
+                if (reply && reply.value().result.is_object()) {
+                    const auto& result = reply.value().result;
+                    if (const auto found = result.find("path"); found != result.end() && found->is_string()) {
+                        const fs::path file = toFsPath(QString::fromStdString(found->get<std::string>()));
+                        std::error_code ec;
+                        if (fs::is_regular_file(file, ec)) {
+                            std::string ct = contentType.empty() ? inferContentTypeFromExtension(file) : contentType;
+                            return nodetool::media::local::ResolvedFile{file, nodetool::MediaVariant::Original,
+                                                                        std::move(ct)};
+                        }
+                    }
+                }
+            }
+#endif
 
             const std::string extFromType = extensionForContentType(contentType);
             const std::string extFromName = fs::path(fileNameHint).extension().string();
