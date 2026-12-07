@@ -384,6 +384,19 @@ void localPath() {
     writeFile(assets / "2" / (legacy + ".png"), "owner");
     require(okValue(pathOf(*other, legacy), "owner key").result.at("path") == fs::canonical(assets / "2" / (legacy + ".png")).string(),
             "the owner key comes first");
+
+    // A content type that got its extension later was stored as `.bin` before,
+    // as video/webm was. The name with the extension comes first.
+    sql(f.database, "UPDATE nodetool_assets SET content_type = 'video/webm' WHERE id = '" + legacy + "'");
+    fs::remove(assets / (legacy + ".png"));
+    fs::remove(assets / "2" / (legacy + ".png"));
+    require(notFound(pathOf(*other, legacy)), "an old webm with no stored file is not_found");
+    writeFile(assets / (legacy + ".bin"), "bin");
+    require(okValue(pathOf(*other, legacy), "bin name").result.at("path") == fs::canonical(assets / (legacy + ".bin")).string(),
+            "the .bin name of an old file");
+    writeFile(assets / (legacy + ".webm"), "webm");
+    require(okValue(pathOf(*other, legacy), "webm name").result.at("path") == fs::canonical(assets / (legacy + ".webm")).string(),
+            "the name with the extension comes before .bin");
     close(other);
     close(client);
     finish(f);

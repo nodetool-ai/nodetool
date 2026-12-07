@@ -609,9 +609,10 @@ std::vector<fs::path> legacyFiles(const fs::path& assets, const std::string& use
     std::vector<fs::path> out;
     if (!plain(id)) return out;
     std::vector<std::string> names{id + "." + fileExtension(contentType)};
-    const std::string_view extension = extensionOfType(contentType);
-    // Models, fonts and Markdown were stored as `.bin` before their types had an extension.
-    if (extension == "glb" || extension == "gltf" || extension == "ttf" || extension == "otf" || extension == "md") names.push_back(id + ".bin");
+    // A type stored before it had an extension is a `.bin` file: models,
+    // fonts and Markdown, and also video/webm. assetFileNameCandidates knows
+    // only the first three.
+    if (names.front() != id + ".bin") names.push_back(id + ".bin");
     for (const std::string& name : names) {
         if (plain(userId)) out.push_back(assets / wire::pathFromUtf8(userId) / wire::pathFromUtf8(name));
         out.push_back(assets / wire::pathFromUtf8(name));

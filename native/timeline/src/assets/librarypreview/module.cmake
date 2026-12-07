@@ -1,3 +1,6 @@
+# Included as "assets/librarypreview/...", so the folder needs no include path.
+nt_sources(qml src/assets/librarypreview/LocalPreviewUrl.h
+    src/assets/librarypreview/LocalAssetPreviews.h src/assets/librarypreview/LocalAssetPreviews.cpp)
 function(nt_librarypreview_tests)
     qt_add_executable(tst_librarypreview src/assets/librarypreview/tst_librarypreview.cpp
         src/aiassist/CandidatePreview.h src/aiassist/CandidatePreview.cpp

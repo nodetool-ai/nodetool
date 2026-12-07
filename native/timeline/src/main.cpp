@@ -45,6 +45,7 @@
 #include "audio/AudioCli.h"
 #include "audio/AudioMode.h"
 #include "app/startup/LocalDatastoreStartup.h"
+#include "assets/librarypreview/LocalAssetPreviews.h"
 #include "server/FieldAudit.h"
 #include "server/SaveCli.h"
 #include "server/BundledServer.h"
@@ -1289,6 +1290,8 @@ int main(int argc, char** argv) {
     nt::server::TimelineAssetCacheContext::install(*view.engine(), assetCache);
     if (activeHost) {
         nt::server::installTimelineHost(*view.engine(), activeHost);
+        // Local rows carry no thumb_url: the Library pictures come from the files.
+        if (activeHost->isLocal()) { nt::assets::installLocalAssetPreviews(*view.engine(), activeHost); }
     }
     nt::hw::prepareWindow(&view);
     view.setResizeMode(QQuickView::SizeRootObjectToView);

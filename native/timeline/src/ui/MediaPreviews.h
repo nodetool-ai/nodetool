@@ -76,6 +76,10 @@ inline constexpr int FILMSTRIP_CELL_PX = 60;
 // How long a file's open and stream probe may take: a stalled read (a slow
 // disk, a pipe) gives up after it. 0: no limit.
 inline constexpr int OPEN_TIMEOUT_MS = 20000;
+// The poster of a video or image, as thumbnail.ts makes it: at most
+// THUMB_MAX_DIM px on a side, and a video's frame one second in.
+inline constexpr int POSTER_MAX_PX = 512;
+inline constexpr double POSTER_FRAME_SEC = 1.0;
 
 struct Thumbnail {
     double timeSec = 0;
@@ -115,6 +119,11 @@ std::vector<Thumbnail> extractThumbnails(const nodetool::MediaLease& lease, int 
                                          std::stop_token stop = {});
 std::vector<Thumbnail> loadImageThumbnail(const nodetool::MediaLease& lease, int width,
                                           const std::atomic<bool>* cancel, std::stop_token stop = {});
+// The frame POSTER_FRAME_SEC into the video, or its first frame when the clip
+// is shorter, `width` px wide. Null on failure or cancel.
+QImage extractPosterFrame(const nodetool::MediaLease& lease, int width, const std::atomic<bool>* cancel,
+                          int openTimeoutMs, std::stop_token stop = {});
+QImage extractPosterFrame(const QString& path, int width, const std::atomic<bool>* cancel, int openTimeoutMs);
 // The key that results decoded from `lease` are cached and announced under.
 QString leaseMediaKey(const nodetool::MediaLease& lease);
 // The thumbnails with their atlas.

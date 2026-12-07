@@ -4,6 +4,7 @@
 #include "assets/AssetDuration.h"
 #include "assets/AssetDrop.h"
 #include "assets/AssetMedia.h"
+#include "assets/librarypreview/LocalPreviewUrl.h"
 #include "edit/EditActions.h"
 #include "model/TimelineModel.h"
 #include "model/TrackWindowModel.h"
@@ -106,6 +107,16 @@ QString currentProject(const std::shared_ptr<nodetool::rows::Rows>& rows, const 
     if (project.isEmpty()) { return loaded; }
     answer = project;
     return project;
+}
+// Local mode: no server made a thumbnail, so a picture, video or audio row
+// gets the URL of the local preview provider (LocalAssetPreviews.h).
+void addLocalPreview(QJsonObject& asset) {
+    if (!asset.value("thumb_url").toString().isEmpty()) { return; }
+    const auto kind = nt::assets::assetMediaType(asset);
+    if (kind != u"image" && kind != u"video" && kind != u"audio") { return; }
+    auto version = asset.value("updated_at").toString();
+    if (version.isEmpty()) { version = asset.value("created_at").toString(); }
+    asset.insert("thumb_url", nt::assets::localPreviewUrl(asset.value("id").toString(), kind, version));
 }
 // Whether the server lists `project` by the directories of its project folder.
 bool listsByDirectory(const QString& project) { return !project.isEmpty() && project != u"default"; }
@@ -650,11 +661,12 @@ void AssetBrowser::refresh() {
             if (!search.isEmpty() && !QString::fromStdString(entry.name).contains(search, Qt::CaseInsensitive)) { continue; }
             if (favorites && !entry.favorite.value_or(false)) { continue; }
             if (!tag.isEmpty() && !assetHasTag(entry, tag)) { continue; }
-            const auto asset = assetToJsonObject(entry);
+            auto asset = assetToJsonObject(entry);
             auto mediaType = nt::assets::assetMediaType(asset);
             if (entry.content_type == "folder") { mediaType = "folder"; }
             if (mediaType.isEmpty()) { mediaType = "other"; }
             if (!type.isEmpty() && mediaType != type) { continue; }
+            if (ctx.isLocal) { addLocalPreview(asset); }
             result.assets.append(asset);
         }
         return result;
@@ -789,20 +801,8 @@ void AssetBrowser::requestThumbnail(const QString& assetId) {
             ctx.rows->get(nodetool::rows::Kind::Asset, assetId.toStdString(), nodetool::Priority::Default).wait(ctx.stop);
         if (fresh) {
             if (auto decoded = nodetool::rows::decodeAsset(fresh.value())) {
-                auto asset = std::move(decoded).value();
-                if ((!asset.thumb_url.has_value() || asset.thumb_url->empty()) && ctx.isLocal && ctx.media) {
-                    const nodetool::MediaRef ref{nodetool::MediaRef::Kind::Asset, assetId.toStdString()};
-                    auto acquired =
-                        ctx.media->acquire(ref, {nodetool::MediaUse::Thumbnail, nodetool::Priority::Background}).wait(ctx.stop);
-                    if (acquired) {
-                        const auto compat = ctx.media->compatibilityPath(acquired.value());
-                        if (!compat.empty()) {
-                            asset.thumb_url = QUrl::fromLocalFile(QString::fromStdString(compat.string())).toString().toStdString();
-                            asset.omittedFields_.reset(nodetool::protocol::assets::AssetResponse::kOmitted_thumb_url);
-                        }
-                    }
-                }
-                const auto obj = assetToJsonObject(asset);
+                auto obj = assetToJsonObject(decoded.value());
+                if (ctx.isLocal && !obj.isEmpty()) { addLocalPreview(obj); }
                 if (!obj.isEmpty()) { result.assets.append(obj); }
             }
         }
@@ -848,7 +848,9 @@ void AssetBrowser::locateAsset(const QString& assetId) {
 QUrl AssetBrowser::mediaUrl(const QString& path) const {
     if (path.isEmpty()) { return {}; }
     const QUrl parsed(path);
-    if (parsed.isValid() && (parsed.scheme() == u"file" || parsed.scheme() == u"http" || parsed.scheme() == u"https")) {
+    // `image`: the local preview provider, never a server route.
+    if (parsed.isValid() && (parsed.scheme() == u"file" || parsed.scheme() == u"http" || parsed.scheme() == u"https" ||
+                             parsed.scheme() == u"image")) {
         return parsed;
     }
     if (!m_target) { return {}; }

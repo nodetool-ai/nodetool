@@ -644,8 +644,9 @@ std::shared_ptr<const AudioPeaks> computeAudioPeaksFrom(const StreamInput& path,
     return result;
 }
 
+// `singleAtSec`: where the one frame of a count of 1 is taken, clamped to the clip.
 std::vector<Thumbnail> extractThumbnailsFrom(const StreamInput& path, int count, int width, const std::atomic<bool>* cancel,
-                                             int openTimeoutMs) {
+                                             int openTimeoutMs, double singleAtSec = 0.0) {
     std::vector<Thumbnail> thumbs;
     ReadGuard guard{cancel, std::nullopt};
     InputIo io;
@@ -727,7 +728,8 @@ std::vector<Thumbnail> extractThumbnailsFrom(const StreamInput& path, int count,
     };
 
     for (int i = 0; i < count; ++i) {
-        const double t = count <= 1 ? 0.0 : double(i) / double(count - 1) * durationSec;
+        const double t = count <= 1 ? (durationSec > singleAtSec ? singleAtSec : 0.0)
+                                    : double(i) / double(count - 1) * durationSec;
         const double clamped = std::max(0.0, std::min(std::max(0.0, durationSec - 0.001), t));
         QImage image = frameAt(clamped);
         if (cancel && cancel->load()) {
@@ -769,6 +771,15 @@ std::vector<Thumbnail> extractThumbnails(const QString& path, int count, int wid
 std::vector<Thumbnail> extractThumbnails(const nodetool::MediaLease& lease, int count, int width,
                                          const std::atomic<bool>* cancel, int openTimeoutMs, std::stop_token stop) {
     return extractThumbnailsFrom({{}, &lease, std::move(stop)}, count, width, cancel, openTimeoutMs);
+}
+QImage extractPosterFrame(const nodetool::MediaLease& lease, int width, const std::atomic<bool>* cancel,
+                          int openTimeoutMs, std::stop_token stop) {
+    auto thumbs = extractThumbnailsFrom({{}, &lease, std::move(stop)}, 1, width, cancel, openTimeoutMs, POSTER_FRAME_SEC);
+    return thumbs.empty() ? QImage{} : std::move(thumbs.front().image);
+}
+QImage extractPosterFrame(const QString& path, int width, const std::atomic<bool>* cancel, int openTimeoutMs) {
+    auto thumbs = extractThumbnailsFrom({path}, 1, width, cancel, openTimeoutMs, POSTER_FRAME_SEC);
+    return thumbs.empty() ? QImage{} : std::move(thumbs.front().image);
 }
 std::vector<Thumbnail> loadImageThumbnail(const nodetool::MediaLease& lease, int width,
                                           const std::atomic<bool>* cancel, std::stop_token stop) {
