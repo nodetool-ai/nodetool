@@ -110,7 +110,7 @@ const V97 = ["onOff", "velocity", "value", "gate", "tie", "note", "octave", "rep
 const S98 = new Set(V97);
 const V99 = ["always"];
 const V100 = ["recurrence"];
-const E101 = () => "iteration must be <= cycles.";
+const E101 = () => "iteration must be \u003c= cycles.";
 const R102 = iterationWithinCycles();
 const V103 = ["first"];
 const V104 = ["last"];

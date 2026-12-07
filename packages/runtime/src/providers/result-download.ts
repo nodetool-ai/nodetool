@@ -36,11 +36,10 @@ async function openResult(
   url: string,
   options: ResultDownloadOptions
 ): Promise<Response> {
-  const fetchResult = options.fetch ?? safeFetch;
-  const res = await fetchResult(
-    url,
-    options.signal ? { signal: options.signal } : undefined
-  );
+  const init = options.signal ? { signal: options.signal } : undefined;
+  const res = options.fetch
+    ? await options.fetch(url, init)
+    : await safeFetch(url, init);
   if (!res.ok) {
     // Release the connection: an unread body keeps it from the pool.
     await res.body?.cancel().catch(() => undefined);

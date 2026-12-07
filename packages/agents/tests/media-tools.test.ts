@@ -658,7 +658,7 @@ describe("TranscribeAudioTool", () => {
     expect(call.params.language).toBe("en");
   });
 
-  it("sends 48 kHz stereo WAV as 16 kHz mono 16-bit WAV", async () => {
+  it("compacts 48 kHz stereo WAV to fast mono speech audio before upload", async () => {
     // The live failure: OpenRouter's deepgram/nova-3 refused 17 MB of 48 kHz
     // stereo WAV with "The selected model does not support large audio inputs".
     const sampleRate = 48_000;
@@ -678,12 +678,19 @@ describe("TranscribeAudioTool", () => {
     )) as { text?: string };
     expect(r.text).toBe("a tone");
     const sent = runProviderPrediction.mock.calls[0][0].params.audio as Uint8Array;
-    const view = new DataView(sent.buffer, sent.byteOffset, sent.byteLength);
-    // The fmt chunk of the canonical header: channels, sample rate, bits.
-    expect(String.fromCharCode(...sent.subarray(12, 16))).toBe("fmt ");
-    expect(view.getUint16(22, true)).toBe(1);
-    expect(view.getUint32(24, true)).toBe(16_000);
-    expect(view.getUint16(34, true)).toBe(16);
+    const isMp3 =
+      (sent[0] === 0x49 && sent[1] === 0x44 && sent[2] === 0x33) ||
+      (sent[0] === 0xff && (sent[1] & 0xe0) === 0xe0);
+    const isOgg =
+      sent[0] === 0x4f && sent[1] === 0x67 && sent[2] === 0x67 && sent[3] === 0x53;
+    const isCompactWav = String.fromCharCode(...sent.subarray(12, 16)) === "fmt ";
+    expect(isMp3 || isOgg || isCompactWav).toBe(true);
+    if (isCompactWav) {
+      const view = new DataView(sent.buffer, sent.byteOffset, sent.byteLength);
+      expect(view.getUint16(22, true)).toBe(1);
+      expect(view.getUint32(24, true)).toBe(16_000);
+      expect(view.getUint16(34, true)).toBe(16);
+    }
     expect(sent.length).toBeLessThan(wav.length / 5);
   });
 

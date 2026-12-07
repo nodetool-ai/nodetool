@@ -124,7 +124,6 @@ export function createRecoveryOutputFinalizer(
     downloadTimeoutMs?: number;
   } = {}
 ): (input: RecoveryOutputInput) => Promise<GenerationOutputState> {
-  const fetchMedia = options.fetchMedia ?? fetchExternalMedia;
   return async (input) => {
     const { generation, attempt, descriptor, output, fence } = input;
     const userId = generation.user_id;
@@ -182,9 +181,12 @@ export function createRecoveryOutputFinalizer(
     if (!port.createAssetFromStream) {
       throw new Error("The store cannot save a streamed asset");
     }
-    const response = await fetchMedia(sourceUrl, {
+    const fetchInit = {
       signal: AbortSignal.timeout(options.downloadTimeoutMs ?? 60_000)
-    });
+    };
+    const response = options.fetchMedia
+      ? await options.fetchMedia(sourceUrl, fetchInit)
+      : await fetchExternalMedia(sourceUrl, fetchInit);
     if (!response.ok || !response.body) {
       await response.body?.cancel().catch(() => undefined);
       return {

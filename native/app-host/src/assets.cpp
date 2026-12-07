@@ -43,19 +43,28 @@ std::string fileName(const std::string& file) {
     return QFileInfo(QString::fromStdString(file)).fileName().toStdString();
 }
 
+struct PreparedImport {
+    AssetImport file;
+    std::optional<Json> metadata;
+};
+
 // The checks both groups make before a request: a readable file, its name
 // and its type. Reads the file's type on the calling thread.
-Result<AssetImport> prepared(AssetImport file) {
+Result<PreparedImport> prepared(AssetImport file) {
     const QFileInfo info(QString::fromStdString(file.file));
     if (!info.isFile() || !info.isReadable()) {
         return Error{Errc::NotFound, "Cannot read " + file.file, file.file};
     }
-    if (!file.metadata.empty() && !objectOf(file.metadata)) {
-        return Error{Errc::Invalid, "The metadata of an import must be a JSON object.", "metadata"};
+    std::optional<Json> metadata;
+    if (!file.metadata.empty()) {
+        metadata = objectOf(file.metadata);
+        if (!metadata) {
+            return Error{Errc::Invalid, "The metadata of an import must be a JSON object.", "metadata"};
+        }
     }
     if (file.name.empty()) file.name = fileName(file.file);
     if (file.contentType.empty()) file.contentType = assets::contentTypeOf(file.file);
-    return file;
+    return PreparedImport{std::move(file), std::move(metadata)};
 }
 
 Error unsupported(std::string message, std::string method) {
@@ -75,12 +84,13 @@ public:
     Op<ImportedAsset> importFile(AssetImport request) override {
         auto checked = prepared(std::move(request));
         if (!checked) return failed<ImportedAsset>(checked.error());
-        const AssetImport file = std::move(checked).value();
+        const PreparedImport ready = std::move(checked).value();
+        const AssetImport& file = ready.file;
         Json fields = {{"name", file.name}, {"content_type", file.contentType}};
         if (!file.workflowId.empty()) fields["workflow_id"] = file.workflowId;
         if (!file.parentId.empty()) fields["parent_id"] = file.parentId;
         if (!file.projectId.empty()) fields["project_id"] = file.projectId;
-        if (!file.metadata.empty()) fields["metadata"] = *objectOf(file.metadata);
+        if (ready.metadata) fields["metadata"] = *ready.metadata;
         Completion<ImportedAsset> out;
         auto result = out.operation();
         link(m_post(fields.dump(), file.file, file.contentType), out,
@@ -184,20 +194,21 @@ public:
     Op<ImportedAsset> importFile(AssetImport request) override {
         auto checked = prepared(std::move(request));
         if (!checked) return failed<ImportedAsset>(checked.error());
-        AssetImport file = std::move(checked).value();
-        const Json stage = {{"projectId", file.projectId}, {"name", file.name}, {"contentType", file.contentType}};
+        PreparedImport ready = std::move(checked).value();
+        const Json stage = {{"projectId", ready.file.projectId}, {"name", ready.file.name}, {"contentType", ready.file.contentType}};
         Completion<ImportedAsset> out;
         auto result = out.operation();
         link(m_call("assets.stage", stage.dump()), out,
-             [call = m_call, file = std::move(file)](Result<Bytes> staged, const Completion<ImportedAsset>& to) {
+             [call = m_call, ready = std::move(ready)](Result<Bytes> staged, const Completion<ImportedAsset>& to) {
                  if (!staged) { to.complete(stageError(staged.error())); return; }
                  const auto answer = objectOf(textOf(staged.value()));
                  const std::string handle = answer ? answer->value("handle", std::string()) : std::string();
                  if (handle.empty()) { to.complete(Error{Errc::Corrupt, "The daemon answered no staging handle.", {}}); return; }
+                 const AssetImport& file = ready.file;
                  Json params = {{"handle", handle}, {"source", file.file}};
                  if (!file.parentId.empty()) params["parentId"] = file.parentId;
                  if (!file.workflowId.empty()) params["workflowId"] = file.workflowId;
-                 if (!file.metadata.empty()) params["metadata"] = *objectOf(file.metadata);
+                 if (ready.metadata) params["metadata"] = *ready.metadata;
                  link(call("assets.import", params.dump()), to,
                       [call, handle, name = file.name](Result<Bytes> imported, const Completion<ImportedAsset>& next) {
                           if (imported) {

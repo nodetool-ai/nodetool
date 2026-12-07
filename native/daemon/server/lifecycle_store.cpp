@@ -343,7 +343,7 @@ wire::ChangeEvent eventOf(const KindInfo& kind, const std::string& userId, const
 }
 
 savefiles::FileContext fileContext(sqlite3* db, const fs::path& database, const std::string& userId) {
-    savefiles::FileContext context{db, database, userId, {}};
+    savefiles::FileContext context{db, database, userId, {}, {}};
     // The host authorizes the folders of the owner's workspace rows (D13).
     for (const std::string& folder : store::workspaceFolders(db, userId)) context.roots.push_back(wire::pathFromUtf8(folder));
     return context;

@@ -1027,12 +1027,18 @@ export class FalProvider extends BaseProvider {
     const client = createFalClient({
       credentials: this.apiKey,
       ...(origin && {
-        requestMiddleware: async (request) => ({
-          ...request,
-          url: request.url.startsWith(FAL_REST_ORIGIN)
-            ? `${origin}${request.url.slice(FAL_REST_ORIGIN.length)}`
-            : request.url
-        })
+        requestMiddleware: async (request) => {
+          let rewritten = request.url;
+          try {
+            const parsed = new URL(request.url);
+            if (parsed.origin === FAL_REST_ORIGIN) {
+              rewritten = `${origin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+            }
+          } catch {
+            // Keep the original URL when it cannot be parsed.
+          }
+          return { ...request, url: rewritten };
+        }
       })
     });
     // The SDK's subscribe() hides submit/bind/wait and enables automatic POST

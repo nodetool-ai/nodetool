@@ -41,9 +41,21 @@ export interface SidecarHost {
 /** Whether a request carries the bearer token, compared in constant time. */
 export function hasToken(header: string | string[] | undefined, token: string): boolean {
   if (typeof header !== "string") return false;
-  const match = /^Bearer[ ]+(.+)$/i.exec(header.trim());
-  if (!match?.[1]) return false;
-  const given = Buffer.from(match[1], "utf8");
+  const trimmed = header.trim();
+  if (
+    trimmed.length < 7 ||
+    trimmed.slice(0, 6).toLowerCase() !== "bearer" ||
+    trimmed.charCodeAt(6) !== 32
+  ) {
+    return false;
+  }
+  let start = 7;
+  while (start < trimmed.length && trimmed.charCodeAt(start) === 32) {
+    start += 1;
+  }
+  const candidate = trimmed.slice(start);
+  if (!candidate) return false;
+  const given = Buffer.from(candidate, "utf8");
   const expected = Buffer.from(token, "utf8");
   return given.length === expected.length && timingSafeEqual(given, expected);
 }

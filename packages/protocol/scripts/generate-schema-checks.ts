@@ -170,12 +170,19 @@ export class UnsupportedSchemaError extends Error {
   }
 }
 
+function safeJsonString(value: string): string {
+  return JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (ch) =>
+    `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`
+  );
+}
+
 /** Source text for a JSON-like constant. A fresh object each time it runs. */
 function lit(value: unknown, path: string): string {
   if (value === undefined) return "undefined";
   if (value === null) return "null";
   switch (typeof value) {
     case "string":
+      return safeJsonString(value);
     case "boolean":
       return JSON.stringify(value);
     case "number":
@@ -189,7 +196,7 @@ function lit(value: unknown, path: string): string {
       if (Object.getPrototypeOf(value) !== Object.prototype) {
         throw new UnsupportedSchemaError(path, `constant of class ${(value as object).constructor?.name}`);
       }
-      const entries = Object.entries(value as Record<string, unknown>).map(([k, v]) => `${JSON.stringify(k)}: ${lit(v, path)}`);
+      const entries = Object.entries(value as Record<string, unknown>).map(([k, v]) => `${safeJsonString(k)}: ${lit(v, path)}`);
       return `{ ${entries.join(", ")} }`;
     }
     default:
@@ -263,7 +270,7 @@ class ModuleEmitter {
     if (ruleOf(error)) return this.ruleInstance(error, path, "error function");
     if (error.length !== 0) throw new UnsupportedSchemaError(path, "error function that reads the issue");
     const result = (error as () => unknown)();
-    if (typeof result === "string") return this.constant(`() => ${JSON.stringify(result)}`, "E");
+    if (typeof result === "string") return this.constant(`() => ${safeJsonString(result)}`, "E");
     if (result && typeof result === "object" && typeof (result as { message?: unknown }).message === "string") {
       return this.constant(`() => (${lit(result, path)})`, "E");
     }

@@ -137,8 +137,9 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Mistral API nodes | `packages/llm-nodes/src/nodes/mistral.ts` | fixed host (`api.mistral.ai` via `host.io.fetch` / `safeFetch`) |
 | xAI API nodes | `packages/llm-nodes/src/nodes/xai.ts` | fixed host (`api.x.ai` via `host.io.fetch` / `safeFetch`) |
 | default provider `downloadMedia` for endpoint results | `packages/runtime/src/providers/base-provider.ts` | provider response |
+| shared streaming provider result download | `packages/runtime/src/providers/result-download.ts` | provider response |
 | provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,gemini,anthropic}-provider.ts` | provider response |
-| durable FAL output recovery | `packages/websocket/src/generation-recovery.ts` | provider response |
+| durable FAL output recovery | `packages/generation-services/src/recovery-adapters.ts` | provider response |
 | MCP OAuth Client ID Metadata Document fetch | `packages/websocket/src/oauth/cimd.ts` | model/client (an MCP client's self-hosted `client_id` URL) |
 | external MCP server (HTTP transport) | `packages/websocket/src/external-mcp.ts` | operator (a user's own MCP server URL; guarded under the cloud profile, loopback allowed on a local install) |
 | custom OpenAI-compatible provider | `packages/runtime/src/providers/custom-openai-provider.ts`, checked on save in `packages/websocket/src/custom-providers.ts` | operator (a user's own base URL; guarded under the cloud profile, loopback allowed on a local install) |

@@ -1529,6 +1529,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "GIKY_API_KEY",
+                  "group": "Giky",
+                  "description": "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "TOAPIS_API_KEY",
                   "group": "ToAPIs",
                   "description": "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/",
@@ -3173,6 +3182,15 @@
                   "env_var": "BFL_API_KEY",
                   "group": "Black Forest Labs",
                   "description": "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "GIKY_API_KEY",
+                  "group": "Giky",
+                  "description": "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -4905,6 +4923,15 @@
                   "env_var": "BFL_API_KEY",
                   "group": "Black Forest Labs",
                   "description": "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "GIKY_API_KEY",
+                  "group": "Giky",
+                  "description": "Giky API key for Seedance 2.5 first/last-frame video, billed to your prepaid Giky balance. Get yours at https://gikyapi.com/",
                   "enum": null,
                   "value": null,
                   "is_secret": true
