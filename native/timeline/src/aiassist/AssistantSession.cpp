@@ -1216,10 +1216,6 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
         return failure(
             "Provide a provider, model and nonempty prompt to generate media.");
       }
-      if (kind == "text-to-audio" &&
-          args.value("voice").toString().trimmed().isEmpty()) {
-        return failure("Provide voice for text-to-audio.");
-      }
       const auto problem = requireGenerator();
       if (!problem.isEmpty()) {
         return failure(problem);

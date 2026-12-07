@@ -293,6 +293,17 @@ private slots:
     const auto &draft = model.timeline().document().clips.back().get();
     QCOMPARE(static_cast<int>(draft.widthOr()), 1024);
     QCOMPARE(draft.trackIdOr(), QString("video"));
+    // F32: text-to-audio generation works without a voice for models with no voice list.
+    result = session.executeTool("ui_timeline_generate_clip",
+                                 {{"timeline_id", sequenceId},
+                                  {"kind", "text-to-audio"},
+                                  {"prompt", "Narration without a voice"},
+                                  {"provider", "replicate"},
+                                  {"model", "minimax/speech-02-turbo"},
+                                  {"autoGenerate", true}});
+    QVERIFY2(result.value("ok").toBool(), qPrintable(QJsonDocument(result).toJson(QJsonDocument::Compact)));
+    QVERIFY(result.value("started").toBool());
+    generator.busy = false;
     const auto state =
         session
             .executeTool("ui_timeline_get_state", {{"timeline_id", sequenceId}})

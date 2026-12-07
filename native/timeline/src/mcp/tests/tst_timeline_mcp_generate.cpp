@@ -818,13 +818,39 @@ private slots:
         QCOMPARE(editor.undoIndex(), undoBefore);
     }
 
+    // F32: generate_speech accepts an omitted voice for TTS models with no voice list.
+    void generatesSpeechWithoutVoice() {
+        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
+        Editor editor(m_cache.root());
+        const QJsonObject saved = savedTimeline();
+        QVERIFY2(!saved.isEmpty(), "the project or the timeline was not saved");
+        QVERIFY(editor.load(saved));
+        const int undoBefore = editor.undoIndex();
+
+        const Answer answer = call(editor, "generate_speech",
+                                   Json{{"provider", kFake}, {"model", "fake-tts"}, {"text", "Hello without a voice."}});
+        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
+        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
+        const Json& body = answer.body;
+        QCOMPARE(field(body, "status"), QStringLiteral("completed"));
+        QCOMPARE(field(body, "type"), QStringLiteral("audio"));
+        QCOMPARE(field(body, "capability"), QStringLiteral("text_to_speech"));
+        const QJsonObject clip = clipJson(editor, field(body, "clip_id"));
+        QCOMPARE(clip.value("bindingKind").toString(), QStringLiteral("text-to-audio"));
+        QVERIFY(!clip.contains(QStringLiteral("voice")) || clip.value(QStringLiteral("voice")).toString().isEmpty());
+        QCOMPARE(editor.undoIndex(), undoBefore + 1);
+    }
+
     // A bad call is refused before anything starts: no command, no money.
     void refusesMissingArguments() {
         Editor editor(m_cache.root());
         QVERIFY(editor.load(timelineDocument(newId())));
         const qsizetype submitsBefore = m_fal ? m_fal->submits.size() : 0;
-        Answer answer = call(editor, "generate_speech", Json{{"provider", kProvider}, {"model", "fal-ai/tts"}, {"text", "Hello"}});
+        Answer answer = call(editor, "generate_speech", Json{{"provider", kProvider}, {"model", "fal-ai/tts"}, {"text", "   "}});
         QVERIFY(answer.arrived);
+        QVERIFY(answer.isError);
+        QVERIFY2(answer.text.contains(QStringLiteral("text")), qPrintable(answer.text));
+        answer = call(editor, "generate_speech", Json{{"provider", kProvider}, {"model", "fal-ai/tts"}, {"text", "Hello"}, {"voice", 123}});
         QVERIFY(answer.isError);
         QVERIFY2(answer.text.contains(QStringLiteral("voice")), qPrintable(answer.text));
         answer = call(editor, "generate_image", Json{{"prompt", "a fox"}});

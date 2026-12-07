@@ -209,9 +209,10 @@ std::string commandOf(const Tool& tool, const Json& arguments, const std::string
     copyText(arguments, "track_id", command, "trackId");
     std::string problem = copyNumber(arguments, "start_ms", command, "startMs", 0, true);
     if (tool.kind == Kind::Speech) {
-        const std::string voice = text(arguments, "voice");
-        if (voice.empty()) return "Pass voice: a voice id of the provider. The timeline needs one for speech.";
-        command.insert(QStringLiteral("voice"), QString::fromStdString(voice));
+        if (const auto it = arguments.find("voice"); it != arguments.end() && !it->is_null() && !it->is_string()) {
+            return "voice must be a string.";
+        }
+        copyText(arguments, "voice", command, "voice");
     } else if (tool.kind != Kind::Music) {
         copyText(arguments, "aspect_ratio", command, "aspectRatio");
         copyText(arguments, "resolution", command, "resolution");
@@ -1027,9 +1028,10 @@ nodetool::mcp::Json TimelineMcpGenerate::directTools() {
                                 {"resolution", prop("string", "Resolution, such as 720p.")},
                                 {"duration_seconds", prop("number", "The length to generate, in seconds. Default 5.")}},
                            kVideoTrack);
-    Json speech = placement(Json{{"text", prop("string", "The words to speak.")},
-                                 {"voice", prop("string", "A voice id of the provider. The timeline needs one.")}},
-                            kAudioTrack);
+    Json speech = placement(
+        Json{{"text", prop("string", "The words to speak.")},
+             {"voice", prop("string", "Optional voice id from find_model. Omit when the model has no voice list or to use the provider's default.")}},
+        kAudioTrack);
     Json edit{{"clip_id", prop("string", "The video clip to change: its id or first 12 characters.")},
               {"prompt", prop("string", "What to change, such as \"make it night\".")}};
     Json music = placement(Json{{"prompt", prop("string", "What the music sounds like: style, mood, instruments.")},
@@ -1077,10 +1079,10 @@ nodetool::mcp::Json TimelineMcpGenerate::directTools() {
                        pick("text_to_video") + kReview,
                    std::move(video), Json::array({"provider", "model", "prompt"})),
         toolObject(toolNamed("generate_speech"), "Generate speech",
-                   std::string("Speak text with a provider voice and put the audio on the open timeline as a new clip, at track_id "
+                   std::string("Speak text with a provider model and put the audio on the open timeline as a new clip, at track_id "
                                "and start_ms. One undo removes the clip.") +
                        pick("text_to_speech") + kReview,
-                   std::move(speech), Json::array({"provider", "model", "text", "voice"})),
+                   std::move(speech), Json::array({"provider", "model", "text"})),
         toolObject(toolNamed("edit_video"), "Edit video clip",
                    std::string("Change a video clip on the open timeline with a video-to-video model, as the clip's generative edit "
                                "does. The clip must show its whole source at normal speed.") +
