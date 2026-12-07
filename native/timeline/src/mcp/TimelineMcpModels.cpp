@@ -266,6 +266,7 @@ struct Read {
     std::vector<app::ProviderInfo> providers;
     std::string providersError;
     std::optional<std::vector<app::ProviderSetup>> setups;  // nullopt: settings.providerCatalog did not answer
+    std::vector<app::ProviderCredit> credits;               // empty: settings.providerCredits did not answer
     std::vector<std::string> ranked;
     std::vector<Batch> batches;
 
@@ -278,11 +279,30 @@ struct Read {
         const auto it = std::ranges::find(*setups, id, &app::ProviderSetup::id);
         return it == setups->end() ? nullptr : &*it;
     }
-    // Why a provider cannot run here, or empty: its key is not set.
-    std::string blocked(std::string_view id) const {
+    // The known credit of a provider, or null.
+    const app::CreditStatus* credit(std::string_view id) const {
+        const auto it = std::ranges::find(credits, id, &app::ProviderCredit::id);
+        return it == credits.end() || !it->credit ? nullptr : &*it->credit;
+    }
+    // Why a provider's key keeps it from running here, or empty.
+    std::string keyMissing(std::string_view id) const {
         const auto* entry = setup(id);
         if (entry == nullptr || entry->configured) return {};
         return entry->keys.empty() ? std::string("its API key is not set") : "its API key is not set (" + joined(entry->keys) + ")";
+    }
+    // Why a provider cannot run here, or empty when it can: its key is not
+    // set, or its account is out of credit and every call would fail on
+    // payment (unavailableReasonOf of models.ts).
+    std::string blocked(std::string_view id) const {
+        if (std::string key = keyMissing(id); !key.empty()) return key;
+        const auto* status = credit(id);
+        if (status == nullptr || status->state != "exhausted") return {};
+        return status->summary.empty() ? std::string("Its account has no credit left.") : status->summary;
+    }
+    // blocked(id) with what the user does about it, as whole sentences.
+    std::string cannotRun(std::string_view id) const {
+        if (std::string key = keyMissing(id); !key.empty()) return key + ". " + kAddKey;
+        return blocked(id);
     }
     // The providers of the catalog whose key is not set and that list no models.
     std::vector<std::string> withoutKey() const {
@@ -313,6 +333,16 @@ Json toolsOf(const std::vector<std::string>& capabilities) {
     return tools;
 }
 
+// The credit fields an agent needs: state, amount and one line to quote (listedCredit of models.ts).
+Json creditOf(const app::CreditStatus& credit) {
+    Json out{{"state", credit.state}};
+    if (credit.remaining) out["remaining"] = *credit.remaining;
+    if (!credit.unit.empty()) out["unit"] = credit.unit;
+    if (!credit.currency.empty()) out["currency"] = credit.currency;
+    out["summary"] = credit.summary;
+    return out;
+}
+
 Json providersAnswer(const std::string& filter, const Read& read) {
     std::vector<Json> rows;
     for (const auto& entry : read.providers) {
@@ -322,9 +352,11 @@ Json providersAnswer(const std::string& filter, const Read& read) {
                  {"capabilities", entry.capabilities}, {"tools", toolsOf(entry.capabilities)}};
         const std::string name = entry.displayName.empty() && setup != nullptr ? setup->name : entry.displayName;
         if (!name.empty()) row["name"] = name;
-        const std::string blocked = read.blocked(entry.id);
-        row["available"] = blocked.empty();
-        if (!blocked.empty()) row["unavailable_reason"] = "It cannot run here: " + blocked + ". " + kAddKey;
+        const bool available = read.blocked(entry.id).empty();
+        row["available"] = available;
+        if (!available) row["unavailable_reason"] = "It cannot run here: " + read.cannotRun(entry.id);
+        // Absent means unknown, not unlimited.
+        if (const auto* credit = read.credit(entry.id)) row["credit"] = creditOf(*credit);
         rows.push_back(std::move(row));
     }
     const std::vector<std::string> withoutKey = read.withoutKey();
@@ -333,7 +365,7 @@ Json providersAnswer(const std::string& filter, const Read& read) {
             const auto* setup = read.setup(id);
             Json row{{"id", id}, {"local", false}, {"configured", false}, {"available", false},
                      {"capabilities", Json::array()}, {"tools", Json::object()},
-                     {"unavailable_reason", "It cannot run here: " + read.blocked(id) + ". " + kAddKey}};
+                     {"unavailable_reason", "It cannot run here: " + read.cannotRun(id)}};
             if (!setup->name.empty()) row["name"] = setup->name;
             rows.push_back(std::move(row));
         }
@@ -520,13 +552,13 @@ Json findAnswer(const FindArgs& args, const Read& read) {
             const auto* hinted = read.provider(args.providerHint);
             const auto batch = std::ranges::find(read.batches, args.providerHint, &Batch::provider);
             if (hinted == nullptr && read.setup(args.providerHint) != nullptr && !read.blocked(args.providerHint).empty()) {
-                reason = "cannot run here: " + read.blocked(args.providerHint) + ". " + kAddKey;
+                reason = "cannot run here: " + read.cannotRun(args.providerHint);
             } else if (hinted == nullptr) {
                 reason = "is not available here (available: " + joined(read.available()) + ").";
             } else if (!contains(hinted->capabilities, capability.name)) {
                 reason = "does not offer " + name + ".";
-            } else if (const std::string blocked = read.blocked(args.providerHint); !blocked.empty()) {
-                reason = "cannot run here: " + blocked + ". " + kAddKey;
+            } else if (!read.blocked(args.providerHint).empty()) {
+                reason = "cannot run here: " + read.cannotRun(args.providerHint);
             } else if (batch != read.batches.end() && !batch->error.empty()) {
                 reason = "failed to list models (" + batch->error + ").";
             } else {
@@ -603,10 +635,10 @@ Json listAnswer(const ListArgs& args, const Read& read) {
     Json answer{{"total", total}, {"truncated", total > static_cast<std::size_t>(args.limit)}, {"results", rows}};
     std::vector<std::string> notes;
     if (!args.provider.empty() && read.provider(args.provider) == nullptr) {
-        const std::string blocked = read.blocked(args.provider);
-        notes.push_back(blocked.empty() ? "Provider '" + args.provider + "' is not available here. Available providers: " +
-                                              (read.providers.empty() ? std::string("none") : joined(read.available())) + "."
-                                        : "Provider '" + args.provider + "' cannot run here: " + blocked + ". " + kAddKey);
+        notes.push_back(read.blocked(args.provider).empty()
+                            ? "Provider '" + args.provider + "' is not available here. Available providers: " +
+                                  (read.providers.empty() ? std::string("none") : joined(read.available())) + "."
+                            : "Provider '" + args.provider + "' cannot run here: " + read.cannotRun(args.provider));
     } else if (read.providers.empty()) {
         notes.push_back(std::string("No provider is available. ") + kAddKey);
     }
@@ -691,7 +723,7 @@ struct TimelineMcpModels::State {
     void start(std::unique_ptr<Call> call, app::Providers& providers) {
         const std::uint64_t key = ++next;
         Call& entry = *calls.emplace(key, std::move(call)).first->second;
-        entry.waiting = entry.tool == Tool::FindModel ? 3 : 2;
+        entry.waiting = entry.tool == Tool::FindModel ? 4 : 3;
         when(key, providers.listProviders(), [](Call& c, nodetool::Result<std::vector<app::ProviderInfo>> result) {
             if (result) c.read.providers = std::move(result).value();
             else c.read.providersError = errorText(result.error());
@@ -699,6 +731,10 @@ struct TimelineMcpModels::State {
         // Without the catalog, every listed provider counts as configured.
         when(key, providers.providerCatalog(), [](Call& c, nodetool::Result<std::vector<app::ProviderSetup>> result) {
             if (result) c.read.setups = std::move(result).value();
+        });
+        // Without the credit, no provider counts as out of credit.
+        when(key, providers.providerCredits(), [](Call& c, nodetool::Result<std::vector<app::ProviderCredit>> result) {
+            if (result) c.read.credits = std::move(result).value();
         });
         // Without the ranking, find_model orders by provider and id.
         if (entry.tool == Tool::FindModel) {
@@ -764,7 +800,8 @@ Json TimelineMcpModels::directTools() {
               "List the AI providers this app can reach and what each one can do. Each provider carries its `capabilities` (the "
               "operations it implements, such as text_to_image or text_to_speech), `tools` (capability to the tool of this server "
               "that runs it, such as text_to_image to generate_image), whether it runs locally, whether its API key is set "
-              "(`configured`) and, when it cannot serve calls here, `unavailable_reason`. Call this first to learn what this install "
+              "(`configured`), its remaining `credit` when known (absent means unknown) and, when it cannot serve calls here "
+              "because its key is not set or its account is out of credit, `available: false` with `unavailable_reason`. Call this first to learn what this install "
               "can generate; then pick a model with `find_model` or list a provider's models with `list_models`. Spends nothing."},
              {"inputSchema",
               schema({{"capability", prop("string", "Only providers that report this capability, such as text_to_image or text_to_speech.")}})},
@@ -780,7 +817,8 @@ Json TimelineMcpModels::directTools() {
               "voices. Capability by tool: generate_image text_to_image, edit_image image_to_image, generate_video text_to_video, "
               "animate_image image_to_video, generate_video_from_references reference_to_video, edit_video video_to_video, "
               "generate_speech text_to_speech, generate_music text_to_music, transcribe_audio automatic_speech_recognition, "
-              "generate_text generate_message. Call this before a generate tool: never guess a model id. Spends nothing."},
+              "generate_text generate_message. Providers that cannot run here (no API key, or out of credit) are left out, and the "
+              "note names them. Call this before a generate tool: never guess a model id. Spends nothing."},
              {"inputSchema",
               schema({{"capability", Json{{"type", "string"}, {"enum", capabilities}, {"description", "The provider capability the model must serve."}}},
                       {"query", prop("string", "Free-text search over model id and name, such as 'flux schnell'. All words must appear; "

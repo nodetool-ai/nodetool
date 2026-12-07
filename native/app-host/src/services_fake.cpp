@@ -35,6 +35,11 @@ void FakeProviders::setProviderCatalog(std::vector<ProviderSetup> catalog) {
     m_catalog = std::move(catalog);
 }
 
+void FakeProviders::setProviderCredits(std::vector<ProviderCredit> credits) {
+    const std::scoped_lock lock(m_mutex);
+    m_credits = std::move(credits);
+}
+
 void FakeProviders::setRankedKeys(std::vector<std::string> keys) {
     const std::scoped_lock lock(m_mutex);
     m_rankedKeys = std::move(keys);
@@ -95,6 +100,12 @@ Op<std::vector<ProviderSetup>> FakeProviders::providerCatalog() {
     if (auto error = take("settings.providerCatalog")) return answer<std::vector<ProviderSetup>>(std::move(*error));
     const std::scoped_lock lock(m_mutex);
     return answer<std::vector<ProviderSetup>>(m_catalog);
+}
+
+Op<std::vector<ProviderCredit>> FakeProviders::providerCredits() {
+    if (auto error = take("settings.providerCredits")) return answer<std::vector<ProviderCredit>>(std::move(*error));
+    const std::scoped_lock lock(m_mutex);
+    return answer<std::vector<ProviderCredit>>(m_credits);
 }
 
 Op<std::vector<std::string>> FakeProviders::rankedModelKeys() {

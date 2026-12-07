@@ -24,6 +24,7 @@ public:
     void setUnsupported(std::set<std::string> procedures);
     void setProviders(std::vector<ProviderInfo> providers);
     void setProviderCatalog(std::vector<ProviderSetup> catalog);
+    void setProviderCredits(std::vector<ProviderCredit> credits);
     void setRankedKeys(std::vector<std::string> keys);
     // The list for `kind` and `provider`. `provider` is empty for the repository kinds.
     void setModels(ModelKind kind, const std::string& provider, std::vector<ModelInfo> models);
@@ -38,6 +39,7 @@ public:
     bool ready() const override;
     Op<std::vector<ProviderInfo>> listProviders() override;
     Op<std::vector<ProviderSetup>> providerCatalog() override;
+    Op<std::vector<ProviderCredit>> providerCredits() override;
     Op<std::vector<std::string>> rankedModelKeys() override;
     Op<std::vector<ModelInfo>> listModels(ModelQuery query) override;
     Op<std::string> call(std::string procedure, std::string inputJson, bool mutation) override;
@@ -51,6 +53,7 @@ private:
     std::set<std::string> m_unsupported;                              // guarded by m_mutex
     std::vector<ProviderInfo> m_providers;                            // guarded by m_mutex
     std::vector<ProviderSetup> m_catalog;                             // guarded by m_mutex
+    std::vector<ProviderCredit> m_credits;                            // guarded by m_mutex
     std::vector<std::string> m_rankedKeys;                            // guarded by m_mutex
     std::map<std::pair<ModelKind, std::string>, std::vector<ModelInfo>> m_models;  // guarded by m_mutex
     std::map<std::string, std::string> m_callResults;                 // guarded by m_mutex

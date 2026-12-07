@@ -16,7 +16,8 @@ namespace nt::mcp {
 
 // The model discovery tools of the timeline's MCP server: list_providers,
 // find_model and list_models. They read the host's provider and model catalog
-// (nodetool::app::Providers of services.h), which a local host serves through
+// and the known credit of each provider (nodetool::app::Providers of
+// services.h), which a local host serves through
 // the provider sidecar and a remote host through its server. Names, arguments
 // and result fields follow the Node tools of the same names
 // (packages/agents/src/capabilities/models.specs.ts and models.ts). A result's

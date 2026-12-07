@@ -41,7 +41,8 @@ bool providerKind(ModelKind kind) {
 
 // The procedures the provider sidecar serves (packages/sidecar/src/routes/models.ts).
 bool sidecarServes(std::string_view procedure) {
-    if (procedure == "models.providers" || procedure == "settings.providerCatalog" || procedure == "models.rankedKeys") {
+    if (procedure == "models.providers" || procedure == "settings.providerCatalog" || procedure == "settings.providerCredits" ||
+        procedure == "models.rankedKeys") {
         return true;
     }
     const auto kind = modelKindOf(procedure);
@@ -76,6 +77,23 @@ ProviderInfo providerOf(const QJsonObject& object) {
 ProviderSetup setupOf(const QJsonObject& object) {
     return {text(object, QLatin1StringView("provider")), text(object, QLatin1StringView("name")),
             object.value(QLatin1StringView("configured")).toBool(), strings(object.value(QLatin1StringView("keys")))};
+}
+
+std::optional<double> number(const QJsonObject& object, QLatin1StringView key) {
+    const auto value = object.value(key);
+    return value.isDouble() ? std::optional<double>(value.toDouble()) : std::nullopt;
+}
+
+ProviderCredit creditOf(const QJsonObject& object) {
+    ProviderCredit entry{text(object, QLatin1StringView("provider")), object.value(QLatin1StringView("supported")).toBool(), std::nullopt};
+    if (const auto credit = object.value(QLatin1StringView("credit")); credit.isObject()) {
+        const auto value = credit.toObject();
+        entry.credit = CreditStatus{text(value, QLatin1StringView("state")),    number(value, QLatin1StringView("remaining")),
+                                    number(value, QLatin1StringView("limit")),  text(value, QLatin1StringView("unit")),
+                                    text(value, QLatin1StringView("currency")), text(value, QLatin1StringView("source")),
+                                    text(value, QLatin1StringView("summary"))};
+    }
+    return entry;
 }
 
 ModelInfo modelOf(QJsonObject object) {
@@ -159,6 +177,12 @@ public:
     Op<std::vector<ProviderSetup>> providerCatalog() override {
         return query<std::vector<ProviderSetup>>("settings.providerCatalog", "{}", [](const std::string& json) {
             return list(json, "settings.providerCatalog", setupOf);
+        });
+    }
+
+    Op<std::vector<ProviderCredit>> providerCredits() override {
+        return query<std::vector<ProviderCredit>>("settings.providerCredits", "{}", [](const std::string& json) {
+            return list(json, "settings.providerCredits", creditOf);
         });
     }
 

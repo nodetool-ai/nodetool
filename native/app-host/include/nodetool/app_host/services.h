@@ -7,7 +7,8 @@
 // a local host through the provider sidecar. A panel calls the group and
 // never asks which one it has.
 //
-// The groups so far: providers(), the provider and model catalog
+// The groups so far: providers(), the provider and model catalog with the
+// known credit of each provider
 // (docs/plans/native-apps/host-interface-native.md, section 8.8, which names
 // the group). The full Providers of section 8.8, with chat and media
 // generation, is not here yet: chat in a local app runs through
@@ -43,6 +44,26 @@ struct ProviderSetup {
     std::string name;
     bool configured = false;
     std::vector<std::string> keys;  // the secret names it reads, never their values
+};
+
+// What is known about the remaining credit of a provider account
+// (ProviderCredit of @nodetool-ai/runtime). Immutable value.
+struct CreditStatus {
+    std::string state;                // "available", "low" or "exhausted"
+    std::optional<double> remaining;  // in `unit`; nullopt: the provider does not say
+    std::optional<double> limit;      // the cap `remaining` counts down from; nullopt: none
+    std::string unit;                 // "currency", "credits" or "characters"; empty: not said
+    std::string currency;             // ISO 4217 code for the unit "currency"; empty: not said
+    std::string source;               // "balance_endpoint", or "call_failure": a call was refused for payment
+    std::string summary;              // one English line to show as-is
+};
+
+// One entry of settings.providerCredits: a provider whose key is set.
+// Immutable value.
+struct ProviderCredit {
+    std::string id;
+    bool supported = false;              // NodeTool can read the provider's balance
+    std::optional<CreditStatus> credit;  // nullopt: nothing is known
 };
 
 // The model lists: models.<kind>ByProvider for the provider kinds, and the
@@ -102,6 +123,9 @@ public:
     virtual bool ready() const = 0;
     virtual Op<std::vector<ProviderInfo>> listProviders() = 0;         // models.providers
     virtual Op<std::vector<ProviderSetup>> providerCatalog() = 0;      // settings.providerCatalog
+    // From the host's credit cache: a balance read is at most ten minutes old,
+    // and a call refused for payment counts for fifteen.
+    virtual Op<std::vector<ProviderCredit>> providerCredits() = 0;     // settings.providerCredits
     virtual Op<std::vector<std::string>> rankedModelKeys() = 0;        // models.rankedKeys
     virtual Op<std::vector<ModelInfo>> listModels(ModelQuery query) = 0;
     // One procedure as JSON text, for the ports that take raw calls, such as
