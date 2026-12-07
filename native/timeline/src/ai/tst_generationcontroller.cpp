@@ -414,7 +414,7 @@ private slots:
         });
         const auto parsed = nt::parseTimelineJson(R"({"id":"timeline","name":"Test","fps":30,"width":1920,"height":1080,"durationMs":0,"tracks":[{"id":"track","type":"audio","index":0}],"clips":[{"id":"clip","trackId":"track","name":"sound","startMs":0,"durationMs":4000,"mediaType":"audio","sourceType":"generated","bindingKind":"text-to-audio","provider":"test","model":"model","prompt":"sound","status":"draft","locked":false,"versions":[]}],"markers":[]})");
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
-        TimelineModel timeline; timeline.setTimeline(*parsed.timeline);
+        TimelineModel timeline; timeline.setTimeline(parsed.timeline.value());
         GenerationController controller(m_testCache.root()); controller.setTimeline(&timeline);
         controller.m_target = nt::server::SaveTarget{http.base(), {}, "timeline", cache.path() + "/server/user/timelines"};
         const auto generationId = QString(32, QLatin1Char('b'));
