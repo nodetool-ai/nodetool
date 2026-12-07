@@ -5,7 +5,6 @@
 #include "aiassist/AssistantCommands.h"
 #include "chat/TimelineChatHost.h"
 #include "mcp/TimelineMcpJson.h"
-#include "mcp/TimelineMcpModels.h"
 #include "model/TimelineModel.h"
 
 #include <QCoreApplication>
@@ -356,18 +355,15 @@ void TimelineMcpHost::readGeneration(const std::string& generationId, std::funct
 void TimelineMcpHost::callDirect(const std::string& name, Json arguments, core::ToolProvider::CallDone done) {
     const bool uiTool = m_ui && TimelineMcpUi::handles(name);
     // The one argument check of the direct tools, as the code runner's is of
-    // the guest commands. The model tools check their own arguments, and
-    // find_model reads `provider` as its hint.
-    if (!TimelineMcpModels::handles(name)) {
-        const auto schema = m_directSchemas.find(name);
-        auto conformed = core::conformArguments(name, schema != m_directSchemas.end() ? *schema : Json::object(), std::move(arguments),
-                                                uiTool ? std::span<const std::string_view>() : std::span<const std::string_view>(kBinding));
-        if (const auto* refused = std::get_if<std::string>(&conformed)) {
-            done(core::errorResult(*refused));
-            return;
-        }
-        arguments = std::get<Json>(std::move(conformed));
+    // the guest commands.
+    const auto schema = m_directSchemas.find(name);
+    auto conformed = core::conformArguments(name, schema != m_directSchemas.end() ? *schema : Json::object(), std::move(arguments),
+                                            uiTool ? std::span<const std::string_view>() : std::span<const std::string_view>(kBinding));
+    if (const auto* refused = std::get_if<std::string>(&conformed)) {
+        done(core::errorResult(*refused));
+        return;
     }
+    arguments = std::get<Json>(std::move(conformed));
     // The ui_* tools work on the windows and need no open timeline.
     if (uiTool) {
         m_ui->callTool(name, std::move(arguments), std::move(done));

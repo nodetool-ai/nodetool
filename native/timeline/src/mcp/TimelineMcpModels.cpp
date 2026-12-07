@@ -26,6 +26,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nt::mcp {
@@ -160,19 +161,6 @@ std::string joined(const std::vector<std::string>& values, std::string_view sepa
     std::string out;
     for (const auto& value : values) out += (out.empty() ? "" : std::string(separator)) + value;
     return out;
-}
-
-// The keys of `args` that `accepted` and the placement do not name, as an error text, or empty.
-std::string unknownArguments(const std::string& tool, const Json& args, std::initializer_list<std::string_view> accepted) {
-    std::vector<std::string> unknown;
-    for (auto it = args.begin(); it != args.end(); ++it) {
-        const std::string& key = it.key();
-        if (std::ranges::find(accepted, key) == accepted.end() && std::ranges::find(kPlacement, key) == kPlacement.end()) unknown.push_back("'" + key + "'");
-    }
-    if (unknown.empty()) return {};
-    std::vector<std::string> names;
-    for (const auto name : accepted) names.emplace_back(name);
-    return tool + " has no argument " + joined(unknown) + ". Accepted: " + joined(names) + ".";
 }
 
 std::string errorText(const nodetool::Error& error) {
@@ -395,10 +383,6 @@ struct FindArgs {
 };
 
 std::string parseFind(const Json& args, FindArgs& out) {
-    if (auto unknown = unknownArguments("find_model", args, {"capability", "query", "provider_hint", "model_hint", "prefer_local", "limit", "provider"});
-        !unknown.empty()) {
-        return unknown;
-    }
     std::vector<std::string> names;
     for (const auto& capability : kCapabilities) names.emplace_back(capability.name);
     const std::string capability = trimmed(text(args, "capability"));
@@ -406,7 +390,7 @@ std::string parseFind(const Json& args, FindArgs& out) {
     out.capability = capabilityOf(capability);
     if (out.capability == nullptr) return "capability must be one of: " + joined(names) + ".";
     out.query = trimmed(text(args, "query"));
-    // `provider` is the name list_models uses, so a caller reaches for it: it is read as the hint.
+    // `provider` is the name list_models uses, so a caller reaches for it: the schema declares it as the hint.
     out.providerHint = trimmed(text(args, "provider_hint"));
     if (out.providerHint.empty()) out.providerHint = trimmed(text(args, "provider"));
     if (const auto hints = args.find("model_hint"); hints != args.end()) {
@@ -583,9 +567,6 @@ struct ListArgs {
 };
 
 std::string parseList(const Json& args, ListArgs& out) {
-    if (auto unknown = unknownArguments("list_models", args, {"provider", "model_type", "downloaded_only", "limit"}); !unknown.empty()) {
-        return unknown + " To search by capability or model name, use find_model.";
-    }
     out.provider = trimmed(text(args, "provider"));
     if (out.provider == "all") out.provider.clear();
     if (const auto type = args.find("model_type"); type != args.end() && !type->is_null() && !(type->is_string() && type->get<std::string>().empty())) {
@@ -825,6 +806,7 @@ Json TimelineMcpModels::directTools() {
                                                "separators are ignored. Matching models come first.")},
                       {"provider_hint", prop("string", "A preferred provider id, such as fal_ai. Its models come first. When no result "
                                                        "comes from it, the answer has provider_hint_matched: false and a note saying why.")},
+                      {"provider", prop("string", "The same as provider_hint. provider_hint wins when both are given.")},
                       {"model_hint", Json{{"type", "array"}, {"items", {{"type", "string"}}},
                                           {"description", "Preferred model ids, or fragments of them. Matching models come first."}}},
                       {"prefer_local", Json{{"type", "boolean"}, {"description", "Rank models that run on this computer first."}, {"default", false}}},
@@ -847,12 +829,18 @@ Json TimelineMcpModels::directTools() {
 bool TimelineMcpModels::handles(const std::string& name) { return name == "list_providers" || name == "find_model" || name == "list_models"; }
 
 void TimelineMcpModels::callDirect(const std::string& name, Json arguments, CallDone done) {
-    const Json& args = arguments.is_object() ? arguments : Json::object();
+    // The argument check of every direct tool: names in either spelling reach the declared one, and an unknown key refuses.
+    Json schema = Json::object();
+    for (const auto& tool : directTools()) {
+        if (tool.value("name", std::string()) == name) schema = tool.at("inputSchema");
+    }
+    auto conformed = nodetool::mcp::conformArguments(name, schema, arguments.is_object() ? std::move(arguments) : Json::object(), kPlacement);
+    if (const auto* refused = std::get_if<std::string>(&conformed)) return done(nodetool::mcp::errorResult(*refused));
+    const Json args = std::get<Json>(std::move(conformed));
     auto call = std::make_unique<State::Call>();
     std::string problem;
     if (name == "list_providers") {
         call->tool = State::Tool::ListProviders;
-        problem = unknownArguments(name, args, {"capability"});
         call->capability = trimmed(text(args, "capability"));
     } else if (name == "find_model") {
         call->tool = State::Tool::FindModel;

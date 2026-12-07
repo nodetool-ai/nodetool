@@ -327,13 +327,26 @@ private slots:
         const Json bogus = call("find_model", Json{{"capability", "text_to_hologram"}});
         QVERIFY(isError(bogus));
         QVERIFY2(textOf(bogus).get<std::string>().find("text_to_image") != std::string::npos, bogus.dump().c_str());
+        // The one argument check of the direct tools (conformArguments) names the key, the arguments and the closest name.
         const Json unknown = call("find_model", Json{{"capability", "text_to_image"}, {"task", "image_edit"}});
         QVERIFY(isError(unknown));
-        QVERIFY2(textOf(unknown).get<std::string>().find("'task'") != std::string::npos, unknown.dump().c_str());
+        QCOMPARE(textOf(unknown).get<std::string>(),
+                 std::string("find_model does not take task. Its arguments: capability, limit, model_hint, prefer_local, provider, provider_hint, query."));
         // The placement arguments of every direct call are not unknown.
         QVERIFY(!isError(call("find_model", Json{{"capability", "text_to_image"}, {"project", "p"}, {"timeline_id", "t"}})));
         QVERIFY(isError(call("list_models", Json{{"model_type", "hologram"}})));
-        QVERIFY(isError(call("list_providers", Json{{"capabilty", "text_to_image"}})));
+        const Json misspelt = call("list_providers", Json{{"capabilty", "text_to_image"}});
+        QVERIFY(isError(misspelt));
+        QCOMPARE(textOf(misspelt).get<std::string>(), std::string("list_providers does not take capabilty. Its arguments: capability. Did you mean capability?"));
+        // The camelCase spelling of a declared name reaches it.
+        const Json camel = textOf(call("find_model", Json{{"capability", "text_to_image"}, {"providerHint", "openai"}}));
+        QCOMPARE(keysOf(camel.at("results")).front(), std::string("openai:gpt-image-1"));
+        // find_model declares `provider`, the name list_models uses, as an alias of provider_hint.
+        Json findSchema;
+        for (const auto& tool : nt::mcp::TimelineMcpModels::directTools()) {
+            if (tool.value("name", std::string()) == "find_model") findSchema = tool.at("inputSchema");
+        }
+        QVERIFY(findSchema.at("properties").contains("provider"));
     }
 
     void reportsFailures() {
