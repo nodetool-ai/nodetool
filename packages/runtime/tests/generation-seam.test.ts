@@ -325,6 +325,38 @@ describe("runGeneration", () => {
     expect(predictions(ctx)[1].asset_ids).toEqual(["asset-1"]);
   });
 
+  it("persists the output through createAssetFromStream when the store has no createAsset", async () => {
+    // The daemon store of a local app sends no bytes in a request: it stages a stream.
+    const ctx = new ProcessingContext({ jobId: "job-1" });
+    const streamed: Array<{ name: string; metadata: unknown; bytes: number[] }> = [];
+    ctx.setModelInterfaces({
+      createAssetFromStream: async (args) => {
+        const bytes: number[] = [];
+        for await (const chunk of args.stream) bytes.push(...chunk);
+        streamed.push({ name: args.name, metadata: args.metadata, bytes });
+        return { id: "asset-s", content_type: args.contentType, name: args.name, metadata: args.metadata ?? null };
+      }
+    });
+    ctx.registerProvider("fake", new ImageProvider(async () => PNG));
+    const result = await ctx.runGeneration({
+      provider: "fake",
+      capability: "text_to_image",
+      model: "m",
+      params: { prompt: "x" },
+      persist: { name: "fox.png" }
+    });
+    expect(streamed).toHaveLength(1);
+    expect(streamed[0].name).toBe("fox.png");
+    expect(streamed[0].bytes).toEqual([...PNG]);
+    expect(streamed[0].metadata).toEqual({
+      generation_id: result.id,
+      prompt: "x",
+      generation: { provider: "fake", model: "m", capability: "text_to_image" }
+    });
+    expect(result.assets.map((asset) => asset.asset_id)).toEqual(["asset-s"]);
+    expect(predictions(ctx)[1].asset_ids).toEqual(["asset-s"]);
+  });
+
   it("gives a bare persist name the extension its uri carries", async () => {
     const ctx = new ProcessingContext({ jobId: "job-1" });
     const created: Array<Record<string, unknown>> = [];

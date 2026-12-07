@@ -659,8 +659,9 @@ async function* singleChunk(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
  *
  * A buffer whose output identity the durable host names (`outputAssetFor`)
  * goes to the stream store, which takes that identity, so a recovery save of
- * the same output finds this asset. The stream store takes no path, so a
- * buffer with an exact path keeps `createAsset`.
+ * the same output finds this asset. A store with no `createAsset`, such as
+ * the daemon store, saves every buffer as a one-chunk stream. The stream
+ * store takes no path, so a buffer with an exact path keeps `createAsset`.
  */
 async function persistGenerationBytes(
   context: GenerationContext,
@@ -704,23 +705,27 @@ async function persistGenerationBytes(
         createAssetFromStream && !path
           ? (outputAssetFor?.(index) ?? null)
           : null;
-      if (!outputAsset && !canSave) {
+      // A store with only the stream import (the daemon store of a local
+      // app) saves the buffer as one chunk, with no output identity.
+      const stream =
+        createAssetFromStream && !path && (outputAsset || !canSave)
+          ? createAssetFromStream
+          : undefined;
+      if (!stream && !canSave) {
         assets.push(null);
         continue;
       }
-      const created =
-        outputAsset && createAssetFromStream
-          ? await createAssetFromStream.call(context, {
-              name: createArgs.name,
-              contentType: mime,
-              stream: singleChunk(bytes),
-              parentId: createArgs.parentId,
-              nodeId: createArgs.nodeId,
-              metadata: createArgs.metadata,
-              id: outputAsset.id,
-              onStaged: outputAsset.onStaged
-            })
-          : await context.createAsset(createArgs);
+      const created = stream
+        ? await stream.call(context, {
+            name: createArgs.name,
+            contentType: mime,
+            stream: singleChunk(bytes),
+            parentId: createArgs.parentId,
+            nodeId: createArgs.nodeId,
+            metadata: createArgs.metadata,
+            ...(outputAsset && { id: outputAsset.id, onStaged: outputAsset.onStaged })
+          })
+        : await context.createAsset(createArgs);
       const assetId =
         isRecord(created) && typeof created.id === "string"
           ? created.id
