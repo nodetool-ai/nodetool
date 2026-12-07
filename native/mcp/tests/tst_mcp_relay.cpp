@@ -167,7 +167,7 @@ public:
         const bool arrived = m_loop.runUntil([&] {
             const std::lock_guard lock(m_mutex);
             for (auto it = m_answers.begin(); it != m_answers.end(); ++it) {
-                if ((*it)["id"] == id) {
+                if (it->contains("id") && it->at("id") == id) {
                     found = *it;
                     m_answers.erase(it);
                     return true;
@@ -177,6 +177,19 @@ public:
         });
         require(arrived, "no answer to request " + std::to_string(id));
         return got(found);
+    }
+    // Runs the owner loop until a notification with `method` arrives. False after 10 s.
+    bool awaitNotification(const std::string& method) {
+        return m_loop.runUntil([&] {
+            const std::lock_guard lock(m_mutex);
+            for (auto it = m_answers.begin(); it != m_answers.end(); ++it) {
+                if (!it->contains("id") && it->value("method", std::string()) == method) {
+                    m_answers.erase(it);
+                    return true;
+                }
+            }
+            return false;
+        });
     }
     int status() const { return m_status; }
 
@@ -258,7 +271,7 @@ struct App {
                 [this](const std::string&, Json, const mcp::ToolProvider::CallDone& done) {
                     done(mcp::jsonResult(Json{{"looked", endpoint.socket.filename().string()}}));
                 }),
-          sessions({"test-timeline", "1.0", {}}, tools, [&loop](std::function<void()> task) { loop.post(std::move(task)); }),
+          sessions({"test-timeline", "1.0", {}, true}, tools, [&loop](std::function<void()> task) { loop.post(std::move(task)); }),
           presence(place.dir, place.app + "-" + name, endpoint) {
         require(static_cast<bool>(sessions.listen(endpoint)), "the app listens");
         require(static_cast<bool>(presence.update(info)), "the app writes its record");
@@ -378,6 +391,30 @@ void relayPicksTheApp() {
             "two unfocused apps get an error that lists them: " + text(call));
 }
 
+// The relay asks the running app for tools/list, so a client sees the tools
+// the app lists now, and passes the app's notifications/tools/list_changed
+// on. While no app can be chosen, the cache answers the list.
+void relayListsTheAppsToolsAndPassesListChanged() {
+    OwnerLoop loop;
+    const Place place;
+    App alpha(loop, place, "a", {{"project_id", "pa"}, {"project_name", "Alpha"}, {"focused", true}, {"focused_at_ms", 10}});
+    mcp::CachedTools local(place.dir, place.app, testSurface());
+    Client client(loop, place, local);
+    const Json init = client.call(1, "initialize", {{"protocolVersion", "2025-06-18"}});
+    require(init["result"]["capabilities"]["tools"]["listChanged"] == true, "the relay offers tools/list_changed: " + init.dump());
+    Json list = client.call(2, "tools/list");
+    require(list["result"]["tools"].size() == 2 && list["result"]["tools"][1]["name"] == "view_image",
+            "the running app lists its tools, with no cache written: " + list.dump());
+    alpha.sessions.notifyToolsChanged();
+    require(client.awaitNotification("notifications/tools/list_changed"), "the app's list_changed reaches the client");
+
+    App beta(loop, place, "b", {{"project_id", "pb"}, {"project_name", "Beta"}, {"focused", false}, {"focused_at_ms", 0}});
+    require(static_cast<bool>(alpha.presence.update({{"project_id", "pa"}, {"project_name", "Alpha"}, {"focused", false}})), "alpha loses focus");
+    list = client.call(3, "tools/list");
+    require(list["result"]["tools"].size() == 1 && list["result"]["tools"][0]["name"] == "execute_code",
+            "with no app to choose, the relay lists the cache: " + list.dump());
+}
+
 void appThatClosesEndsTheCall() {
     OwnerLoop loop;
     const Place place;
@@ -406,6 +443,7 @@ int main() try {
         {"deadRecordsAndBlockedFolders", deadRecordsAndBlockedFolders},
         {"offlineRelayAnswersItself", offlineRelayAnswersItself},
         {"relayPicksTheApp", relayPicksTheApp},
+        {"relayListsTheAppsToolsAndPassesListChanged", relayListsTheAppsToolsAndPassesListChanged},
         {"appThatClosesEndsTheCall", appThatClosesEndsTheCall},
     };
     int failed = 0;

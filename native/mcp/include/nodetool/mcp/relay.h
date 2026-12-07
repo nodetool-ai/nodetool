@@ -9,11 +9,13 @@
 
 // The stdio side of an app's MCP server, run by the nodetool-mcp-relay
 // helper. An MCP client starts the relay as a stdio server. The relay answers
-// initialize, ping, tools/list and the resources itself from a local
-// provider. It passes each tools/call to one running app process, chosen from
-// the app records by the call's optional `project` argument or the focus,
-// over that process's endpoint. While no app runs, the local provider answers
-// the call. Qt-free.
+// initialize, ping and the resources itself from a local provider. It passes
+// each tools/list and tools/call to one running app process, chosen from the
+// app records by the call's optional `project` argument or the focus, over
+// that process's endpoint, and passes the process's
+// notifications/tools/list_changed on to the client. While no app runs, the
+// local provider answers the list and the call. It also answers the list when
+// no app can be chosen or the app gives no list. Qt-free.
 namespace nodetool::mcp {
 
 // The relay's own answers: the tools cache an app wrote, else execute_code
@@ -44,8 +46,8 @@ struct RelayOptions {
     std::string app;
     std::string appTitle;
     ServerInfo info;
-    // Lists the tools and the resources, and answers a call while no app
-    // runs. Borrowed: it outlives runRelay. Never null.
+    // Lists the resources, and lists the tools and answers a call when no
+    // app can be asked. Borrowed: it outlives runRelay. Never null.
     ToolProvider* local = nullptr;
     // C runtime file descriptors of the client's messages and of the answers.
     int input = 0;

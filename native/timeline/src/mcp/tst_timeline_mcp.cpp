@@ -92,6 +92,18 @@ public:
         sendCode(id, text);
         return await(id);
     }
+    // True when a notification with `method` arrived within the timeout.
+    bool awaitNotification(const QString& method, int timeoutMs = 10000) {
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < timeoutMs) {
+            take(-1);
+            if (m_notifications.removeOne(method)) return true;
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            m_process.waitForReadyRead(5);
+        }
+        return false;
+    }
 
 private:
     std::optional<QJsonObject> take(int id) {
@@ -99,7 +111,12 @@ private:
         for (qsizetype end = m_buffer.indexOf('\n'); end >= 0; end = m_buffer.indexOf('\n')) {
             const auto document = QJsonDocument::fromJson(m_buffer.left(end));
             m_buffer.remove(0, end + 1);
-            if (document.isObject() && document.object().contains(QStringLiteral("id"))) m_answers.append(document.object());
+            if (!document.isObject()) continue;
+            if (document.object().contains(QStringLiteral("id"))) {
+                m_answers.append(document.object());
+            } else {
+                m_notifications.append(document.object().value(QStringLiteral("method")).toString());
+            }
         }
         for (qsizetype i = 0; i < m_answers.size(); ++i) {
             if (m_answers[i].value(QStringLiteral("id")).toInt() == id) return m_answers.takeAt(i);
@@ -110,7 +127,47 @@ private:
     QProcess m_process;
     QByteArray m_buffer;
     QList<QJsonObject> m_answers;
+    QStringList m_notifications;
 };
+
+const QStringList& forwardedTools() {
+    static const QStringList names{"find_model", "list_providers", "list_models", "generate_text", "transcribe_audio"};
+    return names;
+}
+
+// The MCP endpoint of a host's providers: it lists the forwarded tools as
+// "The server's <name>.", and answers each call "found" after it keeps the
+// call's params in `calls`.
+std::function<nodetool::Result<nodetool::app::McpAnswer>(const nodetool::app::McpRequest&)> scriptedEndpoint(
+    std::shared_ptr<std::vector<nodetool::mcp::Json>> calls) {
+    return [calls = std::move(calls)](const nodetool::app::McpRequest& request) -> nodetool::Result<nodetool::app::McpAnswer> {
+        using nodetool::mcp::Json;
+        const Json message = Json::parse(request.body);
+        const std::string method = message.value("method", std::string());
+        if (method == "notifications/initialized") return nodetool::app::McpAnswer{202, {}, {}, {}};
+        Json result = Json::object();
+        if (method == "initialize") {
+            result = Json{{"protocolVersion", "2025-06-18"}, {"capabilities", Json::object()}};
+        } else if (method == "tools/list") {
+            result["tools"] = Json::array();
+            for (const QString& name : forwardedTools()) {
+                result["tools"].push_back(Json{{"name", name.toStdString()},
+                                               {"description", "The server's " + name.toStdString() + "."},
+                                               {"inputSchema", {{"type", "object"}, {"properties", {{"capability", {{"type", "string"}}}}}}}});
+            }
+        } else if (method == "tools/call") {
+            calls->push_back(message.at("params"));
+            result = Json{{"content", Json::array({Json{{"type", "text"}, {"text", "found"}}})}};
+        }
+        return nodetool::app::McpAnswer{200, "application/json", {}, Json{{"jsonrpc", "2.0"}, {"id", message.at("id")}, {"result", result}}.dump()};
+    };
+}
+
+QStringList toolNames(const QJsonObject& answer) {
+    QStringList names;
+    for (const auto& tool : answer.value("result").toObject().value("tools").toArray()) names.append(tool.toObject().value("name").toString());
+    return names;
+}
 
 QJsonArray content(const QJsonObject& answer) { return answer.value("result").toObject().value("content").toArray(); }
 QString text(const QJsonObject& answer) { return content(answer).at(0).toObject().value("text").toString(); }
@@ -365,30 +422,10 @@ private slots:
     // MCP endpoint lists are in it with the endpoint's own schemas, under
     // their own names, and a call through the relay reaches the endpoint.
     void relayListsAndCallsTheForwardedProviderTools() {
-        const QStringList forwarded{"find_model", "list_providers", "list_models", "generate_text", "transcribe_audio"};
+        const QStringList forwarded = forwardedTools();
         auto providers = std::make_shared<nodetool::app::fake::FakeProviders>();
         auto calls = std::make_shared<std::vector<nodetool::mcp::Json>>();
-        providers->setMcp([forwarded, calls](const nodetool::app::McpRequest& request) -> nodetool::Result<nodetool::app::McpAnswer> {
-            using nodetool::mcp::Json;
-            const Json message = Json::parse(request.body);
-            const std::string method = message.value("method", std::string());
-            if (method == "notifications/initialized") return nodetool::app::McpAnswer{202, {}, {}, {}};
-            Json result = Json::object();
-            if (method == "initialize") {
-                result = Json{{"protocolVersion", "2025-06-18"}, {"capabilities", Json::object()}};
-            } else if (method == "tools/list") {
-                result["tools"] = Json::array();
-                for (const QString& name : forwarded) {
-                    result["tools"].push_back(Json{{"name", name.toStdString()},
-                                                   {"description", "The server's " + name.toStdString() + "."},
-                                                   {"inputSchema", {{"type", "object"}, {"properties", {{"capability", {{"type", "string"}}}}}}}});
-                }
-            } else if (method == "tools/call") {
-                calls->push_back(message.at("params"));
-                result = Json{{"content", Json::array({Json{{"type", "text"}, {"text", "found"}}})}};
-            }
-            return nodetool::app::McpAnswer{200, "application/json", {}, Json{{"jsonrpc", "2.0"}, {"id", message.at("id")}, {"result", result}}.dump()};
-        });
+        providers->setMcp(scriptedEndpoint(calls));
         nt::mcp::TimelineMcpStore::Services services;
         services.providers = [providers] { return nodetool::app::fake::services(providers); };
         Window window(m_app, std::move(services));
@@ -413,6 +450,35 @@ private slots:
         QCOMPARE(text(answer), QStringLiteral("found"));
         QCOMPARE(calls->size(), std::size_t{1});
         QCOMPARE(calls->front().at("arguments"), (nodetool::mcp::Json{{"capability", "text_to_image"}}));
+    }
+
+    // An agent's first tools/list, with no list of an earlier run and a host
+    // whose endpoint does not run: the relay asks the app, the app starts the
+    // endpoint and waits for its list, and the relay passes the app's
+    // notifications/tools/list_changed on. Opening the host starts nothing.
+    void firstListWaitsForTheEndpointAndTellsTheClient() {
+        // A name of its own, as short as m_app: a socket path has a length limit.
+        const QString app = QStringLiteral("tst-mcp-first-") + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        auto providers = std::make_shared<nodetool::app::fake::FakeProviders>();
+        providers->setReady(false);
+        providers->setMcp(scriptedEndpoint(std::make_shared<std::vector<nodetool::mcp::Json>>()));
+        nt::mcp::TimelineMcpStore::Services services;
+        services.providers = [providers] { return nodetool::app::fake::services(providers); };
+        {
+            Window window(app, std::move(services));
+            QTest::qWait(50);
+            QVERIFY(providers->calls().empty());
+
+            RelayClient client(app);
+            QVERIFY(client.start());
+            const QStringList names = toolNames(client.call(2, "tools/list"));
+            for (const QString& name : forwardedTools()) QVERIFY2(names.contains(name), qPrintable(names.join(", ")));
+            QVERIFY(client.awaitNotification(QStringLiteral("notifications/tools/list_changed")));
+        }
+        if (auto folder = nodetool::mcp::privateFolder(false)) {
+            std::error_code error;
+            std::filesystem::remove(folder.value() / (app.toStdString() + ".tools.json"), error);
+        }
     }
 };
 

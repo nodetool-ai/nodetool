@@ -29,6 +29,7 @@ namespace transport = daemon::transport;
 namespace {
 
 constexpr std::string_view kInitId = "relay-initialize";
+constexpr std::string_view kListChanged = "notifications/tools/list_changed";
 constexpr std::string_view kClosed = "The app closed before the call finished. Open it again, then retry.";
 
 std::ptrdiff_t readInput(int fd, std::span<char> buffer) {
@@ -89,39 +90,42 @@ std::string describeRecord(const AppRecord& app) {
 }
 
 // The connections to the app processes, as the tools of the client's
-// session. Relay thread only. Each tools/call goes to the process that
-// chooseApp names, over a connection that stays open for later calls.
+// session. Relay thread only. Each tools/list and tools/call goes to the
+// process that chooseApp names, over a connection that stays open for later
+// requests, and the process's notifications/tools/list_changed go to the
+// client. Borrows the client's transport, which outlives it.
 class AppLinks : public ToolProvider {
 public:
-    explicit AppLinks(const RelayOptions& options) : m_options(options), m_local(*options.local) {}
+    AppLinks(const RelayOptions& options, Transport& client) : m_options(options), m_local(*options.local), m_client(client) {}
 
-    void listTools(ToolsDone done) override { m_local.listTools(std::move(done)); }
+    // The tools the focused app lists now, the provider tools it forwards
+    // among them. The local provider (the cache an app wrote) answers while
+    // no app can be asked, and when the app gives no list.
+    void listTools(ToolsDone done) override {
+        std::string problem;
+        Link* link = chosen(std::string(), problem);
+        if (link == nullptr) {
+            m_local.listTools(std::move(done));
+            return;
+        }
+        request(*link, "tools/list", Json::object(), Waiter{std::move(done), true});
+    }
     Json resources() const override { return m_local.resources(); }
     Json readResource(const std::string& uri) const override { return m_local.readResource(uri); }
 
     void callTool(const std::string& name, Json arguments, CallDone done) override {
-        const std::vector<AppRecord> apps = m_options.dir.empty() ? std::vector<AppRecord>{} : listApps(m_options.dir, m_options.app);
-        if (apps.empty()) {
-            m_local.callTool(name, std::move(arguments), std::move(done));
-            return;
-        }
         const auto project = arguments.is_object() ? arguments.value("project", std::string()) : std::string();
-        auto chosen = chooseApp(apps, project, m_options.appTitle);
-        if (const auto* refusal = std::get_if<std::string>(&chosen)) {
-            done(errorResult(*refusal));
-            return;
-        }
-        const AppRecord& app = std::get<AppRecord>(chosen);
         std::string problem;
-        Link* link = connect(app, problem);
+        Link* link = chosen(project, problem);
         if (link == nullptr) {
-            done(errorResult(problem));
+            if (problem.empty()) {
+                m_local.callTool(name, std::move(arguments), std::move(done));
+            } else {
+                done(errorResult(problem));
+            }
             return;
         }
-        const std::uint64_t id = m_nextId++;
-        link->waiting.emplace(id, std::move(done));
-        write(*link, Json{{"jsonrpc", "2.0"}, {"id", id}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", std::move(arguments)}}}});
-        prune();
+        request(*link, "tools/call", Json{{"name", name}, {"arguments", std::move(arguments)}}, Waiter{std::move(done), false});
     }
 
     // The poll items of the open connections, after the wake item.
@@ -146,6 +150,13 @@ public:
     }
 
 private:
+    // A request that waits for its app. Value.
+    struct Waiter {
+        CallDone done;
+        // A tools/list: without the app's list, the local provider answers it.
+        bool list = false;
+    };
+
     // One app process's connection. Relay thread only.
     struct Link {
         std::string key;  // the endpoint's socket path
@@ -153,8 +164,61 @@ private:
         LineReader reader;
         std::string out;
         std::size_t sent = 0;
-        std::map<std::uint64_t, CallDone> waiting;
+        std::map<std::uint64_t, Waiter> waiting;
     };
+
+    // The connection to the app that `project`, else the focus, picks. Null
+    // when no app runs, with `problem` empty, and when none can be asked,
+    // with `problem` saying why.
+    Link* chosen(const std::string& project, std::string& problem) {
+        const std::vector<AppRecord> apps = m_options.dir.empty() ? std::vector<AppRecord>{} : listApps(m_options.dir, m_options.app);
+        if (apps.empty()) return nullptr;
+        auto choice = chooseApp(apps, project, m_options.appTitle);
+        if (const auto* refusal = std::get_if<std::string>(&choice)) {
+            problem = *refusal;
+            return nullptr;
+        }
+        return connect(std::get<AppRecord>(choice), problem);
+    }
+
+    void request(Link& link, const char* method, Json params, Waiter waiter) {
+        const std::uint64_t id = m_nextId++;
+        link.waiting.emplace(id, std::move(waiter));
+        write(link, Json{{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", std::move(params)}});
+        prune();
+    }
+
+    // Ends one waiting request with the app's response, or with null when the app closed.
+    void settle(Waiter waiter, const Json* response) {
+        if (waiter.list) {
+            const Json* tools = nullptr;
+            if (response != nullptr) {
+                if (const auto result = response->find("result"); result != response->end() && result->is_object()) {
+                    if (const auto found = result->find("tools"); found != result->end() && found->is_array()) tools = &*found;
+                }
+            }
+            if (tools != nullptr) {
+                waiter.done(*tools);
+            } else {
+                m_local.listTools(std::move(waiter.done));
+            }
+            return;
+        }
+        if (response == nullptr) {
+            waiter.done(errorResult(kClosed));
+            return;
+        }
+        if (const auto error = response->find("error"); error != response->end() && error->is_object()) {
+            waiter.done(RpcError{error->value("code", rpc::kInternalError), error->value("message", std::string("The app failed."))});
+            return;
+        }
+        const auto result = response->find("result");
+        if (result == response->end()) {
+            waiter.done(RpcError{rpc::kInternalError, "The app sent no result."});
+        } else {
+            waiter.done(*result);
+        }
+    }
 
     // The open connection to `app`, or a new one. Null with `problem` set
     // when the app does not answer.
@@ -233,7 +297,7 @@ private:
         link.out.clear();
         link.sent = 0;
         auto waiting = std::exchange(link.waiting, {});
-        for (auto& [id, done] : waiting) done(errorResult(kClosed));
+        for (auto& [id, waiter] : waiting) settle(std::move(waiter), nullptr);
     }
 
     void prune() {
@@ -244,7 +308,15 @@ private:
         const Json message = Json::parse(line, nullptr, false);
         if (!message.is_object()) return;
         const auto id = message.find("id");
-        if (id == message.end()) return;
+        if (id == message.end()) {
+            // A notification of the app. A changed tool list goes to the
+            // client, which lists the tools again.
+            const auto method = message.find("method");
+            if (method != message.end() && method->is_string() && method->get_ref<const std::string&>() == kListChanged) {
+                m_client.send(dumpJson(Json{{"jsonrpc", "2.0"}, {"method", kListChanged}}));
+            }
+            return;
+        }
         if (id->is_string() && id->get_ref<const std::string&>() == kInitId) {
             // An app that refuses the session serves no call.
             if (message.contains("error")) drop(link);
@@ -253,22 +325,14 @@ private:
         if (!id->is_number_unsigned()) return;
         const auto it = link.waiting.find(id->get<std::uint64_t>());
         if (it == link.waiting.end()) return;
-        CallDone done = std::move(it->second);
+        Waiter waiter = std::move(it->second);
         link.waiting.erase(it);
-        if (const auto error = message.find("error"); error != message.end() && error->is_object()) {
-            done(RpcError{error->value("code", rpc::kInternalError), error->value("message", std::string("The app failed."))});
-            return;
-        }
-        const auto result = message.find("result");
-        if (result == message.end()) {
-            done(RpcError{rpc::kInternalError, "The app sent no result."});
-        } else {
-            done(*result);
-        }
+        settle(std::move(waiter), &message);
     }
 
     const RelayOptions& m_options;
     ToolProvider& m_local;
+    Transport& m_client;
     std::uint64_t m_nextId = 1;
     std::vector<std::unique_ptr<Link>> m_links;
 };
@@ -315,8 +379,11 @@ int runRelay(const RelayOptions& options) {
     std::thread reader([inbox, fd = options.input] { readLoop(inbox, fd); });
 
     OutputTransport output(options.output);
-    AppLinks apps(options);
-    Session session(options.info, apps, output);
+    AppLinks apps(options, output);
+    ServerInfo info = options.info;
+    // AppLinks passes the app's notifications/tools/list_changed on.
+    info.toolsListChanged = true;
+    Session session(std::move(info), apps, output);
     int status = 0;
     std::vector<transport::PollItem> items;
     while (true) {

@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QPointer>
 #include <QString>
+#include <QTimer>
 
 #include <algorithm>
 #include <array>
@@ -129,6 +130,9 @@ struct TimelineMcpProxy::State {
     std::weak_ptr<app::Providers> listed;  // the endpoint whose list was read or asked for
     bool listing = false;
     bool listFailed = false;
+    // The listNow callers that wait for the list in progress, by key.
+    std::map<std::uint64_t, std::function<void()>> listWaiters;
+    std::uint64_t nextWaiter = 0;
 
     // Destroyed first: each Task silences its delivery.
     std::map<std::uint64_t, nodetool::Task> tasks;
@@ -273,6 +277,12 @@ struct TimelineMcpProxy::State {
         });
     }
 
+    // The list in progress ended: each listNow caller goes on.
+    void listEnded() {
+        auto waiting = std::exchange(listWaiters, {});
+        for (auto& [key, then] : waiting) then();
+    }
+
     // Reads the endpoint's tools/list, page by page, and keeps the forwarded names.
     void list(const std::shared_ptr<app::Providers>& to) {
         listed = to;
@@ -288,6 +298,7 @@ struct TimelineMcpProxy::State {
                 s.listing = false;
                 s.listFailed = true;
                 qWarning().noquote() << "MCP: the provider tools were not listed:" << QString::fromStdString(why);
+                s.listEnded();
             };
             if (const auto* why = std::get_if<std::string>(&response)) {
                 failed(*why);
@@ -314,6 +325,7 @@ struct TimelineMcpProxy::State {
                 s.tools = std::move(found);
                 emit s.owner->toolsChanged();
             }
+            s.listEnded();
         });
     }
 
@@ -358,6 +370,24 @@ void TimelineMcpProxy::refreshIfReady() {
     // A host that has not started its sidecar waits: listing would start it (sidecar.md, rule R3).
     if (!to || s.listed.lock() == to || !to->ready()) return;
     s.list(to);
+}
+
+void TimelineMcpProxy::listNow(std::chrono::milliseconds wait, std::function<void()> then) {
+    State& s = *m_state;
+    const auto to = s.providers ? s.providers() : nullptr;
+    if (!to) {
+        then();
+        return;
+    }
+    const std::uint64_t key = ++s.nextWaiter;
+    s.listWaiters.emplace(key, std::move(then));
+    // A list in progress answers this caller too. Else list now: the request starts the endpoint.
+    if (!s.listing) s.list(to);
+    // The proxy is the timer's context: the timer stops with it.
+    QTimer::singleShot(wait, this, [this, key] {
+        auto waiter = m_state->listWaiters.extract(key);
+        if (!waiter.empty()) waiter.mapped()();
+    });
 }
 
 void TimelineMcpProxy::callTool(const std::string& name, Json arguments, core::ToolProvider::CallDone done) {

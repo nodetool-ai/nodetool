@@ -54,6 +54,12 @@ std::string Session::protocolVersion() const { return m_state->protocol; }
 
 std::size_t Session::pending() const { return m_state->pending.size(); }
 
+void Session::notifyToolsChanged() {
+    const State& state = *m_state;
+    if (!state.info.toolsListChanged || !state.initialized) return;
+    state.send(Json{{"jsonrpc", "2.0"}, {"method", "notifications/tools/list_changed"}});
+}
+
 void Session::receive(std::string_view text) {
     State& state = *m_state;
     if (!state.open) return;
@@ -106,7 +112,7 @@ void Session::receive(std::string_view text) {
             version = requested->get<std::string>();
         }
         state.protocol = version;
-        Json capabilities{{"tools", {{"listChanged", false}}}};
+        Json capabilities{{"tools", {{"listChanged", state.info.toolsListChanged}}}};
         if (!state.provider->resources().empty()) capabilities["resources"] = Json{{"listChanged", false}};
         Json result{{"protocolVersion", version},
                     {"capabilities", std::move(capabilities)},

@@ -16,10 +16,12 @@
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPointer>
 #include <QUndoCommand>
 #include <QUndoStack>
 
 #include <array>
+#include <chrono>
 #include <exception>
 #include <span>
 #include <string_view>
@@ -33,6 +35,10 @@ using nodetool::mcp::Json;
 namespace core = nodetool::mcp;
 
 constexpr std::string_view kTimelinePrefix = "ui_timeline_";
+// How long an agent's tools/list waits for the first list of the provider
+// tools, the provider sidecar's start included. After it, the list goes
+// without them, and notifications/tools/list_changed follows their list.
+constexpr std::chrono::seconds kFirstListWait{10};
 constexpr const char* kAppTitle = "NodeTool Timeline";
 // The arguments of a direct tool that bind() reads: every tool but the ui_* ones takes them.
 constexpr std::array<std::string_view, 2> kBinding{"project", "timeline_id"};
@@ -80,7 +86,21 @@ public:
     explicit ServedTools(TimelineMcpHost& host) : m_host(host) {}
 
     void listTools(ToolsDone done) override {
-        m_host.m_proxy->refreshIfReady();
+        TimelineMcpProxy& proxy = *m_host.m_proxy;
+        if (!proxy.tools().empty()) {
+            proxy.refreshIfReady();
+            answer(std::move(done));
+            return;
+        }
+        // No provider tool is known, not even from the cache of an earlier
+        // run, and the agent lists now: start the endpoint and wait for its list.
+        // NOLINTNEXTLINE(bugprone-exception-escape): the closure's implicit move moves a QPointer and a std::function, which do not throw
+        proxy.listNow(kFirstListWait, [host = QPointer<TimelineMcpHost>(&m_host), done = std::move(done)]() mutable {
+            if (host) host->m_served->answer(std::move(done));
+        });
+    }
+    // The tools of m_tools, then the forwarded ones.
+    void answer(ToolsDone done) {
         const Json forwarded = m_host.m_proxy->tools();
         // NOLINTNEXTLINE(bugprone-exception-escape): the closure's implicit move moves a Json and a std::function, which do not throw
         m_host.m_tools->listTools([forwarded, done = std::move(done)](std::variant<Json, core::RpcError> listed) {
@@ -181,7 +201,7 @@ TimelineMcpHost::TimelineMcpHost(const QString& app, TimelineModel& model, Dispa
         [this](const std::string& name, Json arguments, core::ToolProvider::CallDone done) { callDirect(name, std::move(arguments), std::move(done)); },
         "NodeTool Timeline could not start its code runner. Restart the app, then retry.", std::move(hooks));
     m_served = std::make_unique<ServedTools>(*this);
-    connect(m_proxy.get(), &TimelineMcpProxy::toolsChanged, this, &TimelineMcpHost::saveToolsCache);
+    connect(m_proxy.get(), &TimelineMcpProxy::toolsChanged, this, &TimelineMcpHost::forwardedToolsChanged);
 
     connect(&m_model, &TimelineModel::documentReplaced, this, [this] {
         // The new document cleared the undo stack, the call's macro with it.
@@ -232,7 +252,7 @@ void TimelineMcpHost::listen() {
     const core::Endpoint endpoint = core::endpointIn(m_dir, instance);
     auto sessions = std::make_unique<core::LocalSessions>(
         core::ServerInfo{"nodetool-" + m_app, QCoreApplication::applicationVersion().toStdString(),
-                         "Call execute_code with `return await timeline.help()` first to see what the app can do."},
+                         "Call execute_code with `return await timeline.help()` first to see what the app can do.", true},
         *m_served, [this](std::function<void()> task) { post(std::move(task)); });
     if (auto listened = sessions->listen(endpoint); !listened) {
         qWarning().noquote() << "MCP: the endpoint does not listen:" << QString::fromStdString(listened.error().message);
@@ -242,6 +262,12 @@ void TimelineMcpHost::listen() {
     m_presence = std::make_unique<core::AppPresence>(m_dir, instance, endpoint);
     refreshPresence();
     m_proxy->refreshIfReady();
+}
+
+void TimelineMcpHost::forwardedToolsChanged() {
+    // The cache first: a relay that cannot ask this process lists it.
+    saveToolsCache();
+    if (m_sessions) m_sessions->notifyToolsChanged();
 }
 
 void TimelineMcpHost::saveToolsCache() {

@@ -4,6 +4,7 @@
 
 #include <QObject>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -57,6 +58,11 @@ public:
     // start and its list was not read yet. toolsChanged follows a list that
     // changed tools().
     void refreshIfReady();
+    // Lists the endpoint's tools now, and starts the endpoint when it does
+    // not run. `then` runs once on the UI thread, when the list arrived or
+    // failed or after `wait`, whichever is first, while the proxy lives. With
+    // no project open, it runs at once.
+    void listNow(std::chrono::milliseconds wait, std::function<void()> then);
     // Forwards one tools/call and answers through `done`, on the UI thread.
     void callTool(const std::string& name, Json arguments, nodetool::mcp::ToolProvider::CallDone done);
 

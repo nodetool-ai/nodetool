@@ -84,6 +84,33 @@ void initializeAgreesOnVersion() {
     require(session.initialized(), "the notification marks the session");
 }
 
+// A server that offers tools/list_changed says so in initialize, and tells
+// an initialized client when its list changed. One that does not stays quiet.
+void listChangedNotification() {
+    FakeTools tools;
+    Captured out;
+    mcp::Session quiet({"s", "1", {}}, tools, out);
+    quiet.receive(request(1, "initialize", {{"protocolVersion", "2025-06-18"}}));
+    require(out.take()["result"]["capabilities"]["tools"]["listChanged"] == false, "list_changed is off by default");
+    quiet.receive(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
+    quiet.notifyToolsChanged();
+    require(out.messages.empty(), "a server without list_changed sends no notification");
+
+    mcp::ServerInfo info{"s", "1", {}};
+    info.toolsListChanged = true;
+    mcp::Session session(info, tools, out);
+    session.notifyToolsChanged();
+    require(out.messages.empty(), "no notification before the client initialized");
+    session.receive(request(1, "initialize", {{"protocolVersion", "2025-06-18"}}));
+    require(out.take()["result"]["capabilities"]["tools"]["listChanged"] == true, "initialize offers list_changed");
+    session.receive(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
+    session.notifyToolsChanged();
+    require(out.take() == Json{{"jsonrpc", "2.0"}, {"method", "notifications/tools/list_changed"}}, "an initialized client is told");
+    session.close();
+    session.notifyToolsChanged();
+    require(out.messages.empty(), "a closed session sends nothing");
+}
+
 void protocolErrors() {
     FakeTools tools;
     Captured out;
@@ -401,6 +428,7 @@ void helpShowsSnakeCase() {
 int main() try {
     const std::vector<std::pair<const char*, std::function<void()>>> cases{
         {"initializeAgreesOnVersion", initializeAgreesOnVersion},
+        {"listChangedNotification", listChangedNotification},
         {"protocolErrors", protocolErrors},
         {"toolsListAndCall", toolsListAndCall},
         {"laterAnswersAndCancellation", laterAnswersAndCancellation},

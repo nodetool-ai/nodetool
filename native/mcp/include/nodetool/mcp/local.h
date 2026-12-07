@@ -158,6 +158,9 @@ public:
     bool listening() const { return m_server != nullptr; }
     // The open connections.
     std::size_t connections() const;
+    // Tells the client of each open session that tools/list changed
+    // (Session::notifyToolsChanged). Owner thread.
+    void notifyToolsChanged();
 
 private:
     struct State;

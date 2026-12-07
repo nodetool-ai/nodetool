@@ -397,6 +397,10 @@ Result<void> LocalSessions::listen(const Endpoint& endpoint) {
 
 std::size_t LocalSessions::connections() const { return m_state->peers.size(); }
 
+void LocalSessions::notifyToolsChanged() {
+    for (auto& [id, peer] : m_state->peers) peer->session.notifyToolsChanged();
+}
+
 namespace {
 
 // Writes `text` to `path` through a temporary file in the same folder and a rename.

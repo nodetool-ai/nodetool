@@ -105,6 +105,9 @@ private:
     // Writes <app>.tools.json: the tools of m_tools, then the forwarded ones,
     // which the next start restores from its "proxied" list.
     void saveToolsCache();
+    // The forwarded tools changed: saves the cache, then tells the client of
+    // each session (notifications/tools/list_changed).
+    void forwardedToolsChanged();
     // Runs a ui_timeline_* command for the generation tools, paid ones included.
     void runTimelineTool(const QString& tool, QVariantMap args, std::function<void(QVariantMap)> reply);
     void readGeneration(const std::string& generationId, std::function<void(nodetool::mcp::Json)> done);

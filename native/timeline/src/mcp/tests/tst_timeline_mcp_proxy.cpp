@@ -7,6 +7,7 @@
 #include <nodetool/app_host/services_fake.h>
 #include <nodetool/mcp/commands.h>
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QHostAddress>
 #include <QSignalSpy>
@@ -14,6 +15,7 @@
 #include <QTcpSocket>
 #include <QtTest>
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -143,6 +145,8 @@ public:
     bool listen() { return m_server.listen(QHostAddress::LocalHost, 0); }
     std::string base() const { return "http://127.0.0.1:" + std::to_string(m_server.serverPort()); }
     bool refuse = false;
+    // Keeps each request and never answers it.
+    bool silent = false;
     QList<QByteArray> heads;
 
 private:
@@ -158,6 +162,7 @@ private:
         const Json message = Json::parse(buffer.mid(end + 4, length).toStdString(), nullptr, false);
         m_buffers.remove(socket);
         heads.append(head);
+        if (silent) return;
         const std::string method = message.is_object() ? message.value("method", std::string()) : std::string();
         QByteArray status = "200 OK";
         QByteArray extra;
@@ -262,6 +267,46 @@ private slots:
         // The first call starts it, and the list follows.
         QVERIFY(std::holds_alternative<Json>(call(*proxy, "find_model", Json{{"capability", "text_to_image"}})));
         QTRY_COMPARE(proxy->tools().size(), std::size_t{5});
+    }
+
+    // An agent lists the tools before any list was read: listNow starts an
+    // endpoint that is not running and calls back once its list arrived.
+    // With no project open, it calls back at once.
+    void listNowStartsTheEndpointAndWaitsForItsList() {
+        m_providers->setReady(false);
+        auto proxy = makeProxy();
+        QSignalSpy changed(proxy.get(), &nt::mcp::TimelineMcpProxy::toolsChanged);
+        std::optional<std::size_t> listed;
+        proxy->listNow(std::chrono::seconds(10), [&listed, &proxy] { listed = proxy->tools().size(); });
+        QVERIFY(!listed.has_value());
+        QTRY_VERIFY(listed.has_value());
+        QCOMPARE(listed.value_or(0), std::size_t{5});
+        QCOMPARE(changed.count(), 1);
+
+        nt::mcp::TimelineMcpProxy closed([]() -> std::shared_ptr<app::Providers> { return nullptr; });
+        bool answered = false;
+        closed.listNow(std::chrono::seconds(10), [&answered] { answered = true; });
+        QVERIFY(answered);
+    }
+
+    // An endpoint that does not answer: the caller goes on after the wait,
+    // without the list.
+    void listNowGivesUpAfterTheWait() {
+        ServerStub http;
+        http.silent = true;
+        QVERIFY(http.listen());
+        const auto services = app::serverServices(http.base(), "mcp-token");
+        QVERIFY(services != nullptr);
+        nt::mcp::TimelineMcpProxy proxy([services]() -> std::shared_ptr<app::Providers> { return services->providers(); });
+        QElapsedTimer timer;
+        timer.start();
+        bool answered = false;
+        proxy.listNow(std::chrono::milliseconds(300), [&answered] { answered = true; });
+        QVERIFY(!answered);
+        QTRY_VERIFY_WITH_TIMEOUT(answered, 5000);
+        QVERIFY2(timer.elapsed() >= 250, qPrintable(QString::number(timer.elapsed())));
+        QVERIFY(proxy.tools().empty());
+        QCOMPARE(http.heads.size(), 1);
     }
 
     // Each result and protocol error passes through unchanged. The routing

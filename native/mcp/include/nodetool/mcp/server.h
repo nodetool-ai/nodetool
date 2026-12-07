@@ -48,6 +48,10 @@ struct ServerInfo {
     std::string version;
     // For the client's model: what the tools act on and how to start. Empty: none.
     std::string instructions;
+    // True when the server tells its client that tools/list changed:
+    // initialize offers tools.listChanged, and Session::notifyToolsChanged
+    // sends notifications/tools/list_changed.
+    bool toolsListChanged = false;
 };
 
 // The tools of a server. Thread affinity is the session's: the session calls
@@ -105,6 +109,10 @@ public:
     std::string protocolVersion() const;
     // The requests that have no answer yet.
     std::size_t pending() const;
+    // Sends notifications/tools/list_changed, so the client lists the tools
+    // again. Only when ServerInfo::toolsListChanged is true and the client
+    // sent notifications/initialized. Nothing after close().
+    void notifyToolsChanged();
     // Stops every later answer.
     void close();
 
