@@ -1501,44 +1501,115 @@ export const SEED_ANALYZER_BODIES: readonly { id: string; code: string }[] = [
   {
     id: "inferred-stream-before-inputs",
     code: "stream('s1'); inputs.i1; inputs.s1;"
-  }
-,
-  { id: "surface-member", code: "nodetool.text.concat(a); nodetool.image.resize(b); nodetool.text.concat(c);" },
+  },
+  {
+    id: "surface-member",
+    code: "nodetool.text.concat(a); nodetool.image.resize(b); nodetool.text.concat(c);"
+  },
   { id: "surface-computed-member", code: "nodetool[key](a);" },
   { id: "surface-bare", code: "const n = nodetool; return n;" },
-  { id: "surface-typeof-probe", code: "if (typeof nodetool !== 'undefined') { x(); }" },
+  {
+    id: "surface-typeof-probe",
+    code: "if (typeof nodetool !== 'undefined') { x(); }"
+  },
   { id: "surface-typeof-tools", code: "typeof tools;" },
-  { id: "surface-nodetool-nonidentifier-property", code: "nodetool.a.b; nodetool?.c; nodetool['d'];" },
-  { id: "surface-tools-member", code: "tools.search(q); tools.fetch(u); tools.search(r);" },
+  {
+    id: "surface-nodetool-nonidentifier-property",
+    code: "nodetool.a.b; nodetool?.c; nodetool['d'];"
+  },
+  {
+    id: "surface-tools-member",
+    code: "tools.search(q); tools.fetch(u); tools.search(r);"
+  },
   { id: "surface-tools-computed", code: "tools[name](q);" },
   { id: "surface-tools-bare", code: "const t = tools;" },
   { id: "surface-tool-names", code: "return __toolNames;" },
-  { id: "surface-tool-names-member", code: "__toolNames.length; typeof __toolNames;" },
-  { id: "surface-bound-nodetool", code: "const nodetool = {}; nodetool.x; function f(tools) { return tools.y; }" },
-  { id: "surface-private-import", code: "import { x } from 'nodetool:api/secrets'; x();" },
-  { id: "surface-private-import-dynamic", code: "const m = await import('nodetool:api/secrets');" },
-  { id: "surface-public-import", code: "import { x } from 'nodetool:other'; x();" },
-  { id: "surface-nonfree-key", code: "const o = { nodetool: 1, tools: 2 }; o.nodetool; o.tools; o.__toolNames;" },
+  {
+    id: "surface-tool-names-member",
+    code: "__toolNames.length; typeof __toolNames;"
+  },
+  {
+    id: "surface-bound-nodetool",
+    code: "const nodetool = {}; nodetool.x; function f(tools) { return tools.y; }"
+  },
+  {
+    id: "surface-private-import",
+    code: "import { x } from 'nodetool:api/secrets'; x();"
+  },
+  {
+    id: "surface-private-import-dynamic",
+    code: "const m = await import('nodetool:api/secrets');"
+  },
+  {
+    id: "surface-public-import",
+    code: "import { x } from 'nodetool:other'; x();"
+  },
+  {
+    id: "surface-nonfree-key",
+    code: "const o = { nodetool: 1, tools: 2 }; o.nodetool; o.tools; o.__toolNames;"
+  },
   { id: "surface-shorthand", code: "const o = { nodetool, tools };" },
-  { id: "surface-computed-key", code: "const o = { [nodetool]: 1 }; o[tools];" },
-  { id: "surface-class-members", code: "class A { nodetool() {} tools = 1; static __toolNames() {} } new A().nodetool();" },
-  { id: "surface-class-computed", code: "class A { [nodetool]() {} [tools] = 1; }" },
-  { id: "surface-labels", code: "nodetool: for (;;) { tools: for (;;) { break nodetool; } continue tools; }" },
+  {
+    id: "surface-computed-key",
+    code: "const o = { [nodetool]: 1 }; o[tools];"
+  },
+  {
+    id: "surface-class-members",
+    code: "class A { nodetool() {} tools = 1; static __toolNames() {} } new A().nodetool();"
+  },
+  {
+    id: "surface-class-computed",
+    code: "class A { [nodetool]() {} [tools] = 1; }"
+  },
+  {
+    id: "surface-labels",
+    code: "nodetool: for (;;) { tools: for (;;) { break nodetool; } continue tools; }"
+  },
   { id: "surface-continue-label", code: "tools: for (;;) { continue tools; }" },
-  { id: "surface-declared-ids", code: "var nodetool; function tools() {} class __toolNames {}" },
-  { id: "surface-fn-expr-id", code: "const f = function nodetool() {}; const g = class tools {};" },
-  { id: "surface-import-specifiers", code: "import nodetool from 'a'; import { tools } from 'b'; import * as __toolNames from 'c'; export { nodetool as other };" },
-  { id: "surface-import-alias", code: "import { x as nodetool } from 'a'; tools.q;" },
+  {
+    id: "surface-declared-ids",
+    code: "var nodetool; function tools() {} class __toolNames {}"
+  },
+  {
+    id: "surface-fn-expr-id",
+    code: "const f = function nodetool() {}; const g = class tools {};"
+  },
+  {
+    id: "surface-import-specifiers",
+    code: "import nodetool from 'a'; import { tools } from 'b'; import * as __toolNames from 'c'; export { nodetool as other };"
+  },
+  {
+    id: "surface-import-alias",
+    code: "import { x as nodetool } from 'a'; tools.q;"
+  },
   { id: "surface-meta-property", code: "new.target; import.meta.url;" },
-  { id: "surface-yield-legacy", code: "yield nodetool.text.concat(a); yield tools.q;" },
+  {
+    id: "surface-yield-legacy",
+    code: "yield nodetool.text.concat(a); yield tools.q;"
+  },
   { id: "surface-yield-only-tools", code: "const x = 1;\nyield { tools };" },
   { id: "surface-unparseable", code: "nodetool.text.concat(;" },
-  { id: "surface-private-import-unparseable", code: "import 'nodetool:api/x'; )" },
-  { id: "surface-same-position-twice", code: "(nodetool, nodetool.text.a, tools.b, tools)" },
+  {
+    id: "surface-private-import-unparseable",
+    code: "import 'nodetool:api/x'; )"
+  },
+  {
+    id: "surface-same-position-twice",
+    code: "(nodetool, nodetool.text.a, tools.b, tools)"
+  },
   { id: "surface-no-mention", code: "return { a: 1 };" },
-  { id: "surface-substring-only", code: "const mynodetool = 1; toolset(); return mynodetool;" },
-  { id: "surface-nodetool-call", code: "nodetool(a); tools(b); new nodetool.Foo(); tools.a.b.c;" },
-  { id: "surface-nodetool-assign", code: "nodetool.x = 1; tools.y = 2; nodetool = 3;" }
+  {
+    id: "surface-substring-only",
+    code: "const mynodetool = 1; toolset(); return mynodetool;"
+  },
+  {
+    id: "surface-nodetool-call",
+    code: "nodetool(a); tools(b); new nodetool.Foo(); tools.a.b.c;"
+  },
+  {
+    id: "surface-nodetool-assign",
+    code: "nodetool.x = 1; tools.y = 2; nodetool = 3;"
+  }
 ];
 
 export interface PropertySeed {
