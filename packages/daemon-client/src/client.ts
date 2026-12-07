@@ -614,6 +614,13 @@ export class DaemonClient {
       if (best === undefined || this.open.size >= limits.maxRequests) {
         return;
       }
+      // The last credit is kept for a priority 0 request. A request can wait
+      // in the daemon without limit, such as a secrets.get while the master
+      // key waits for a keychain prompt, and the sidecar's liveness probe
+      // must still be sent. `best` has the lowest priority that waits.
+      if (best.priority > 0 && limits.maxRequests > 1 && this.open.size === limits.maxRequests - 1) {
+        return;
+      }
       // A request can wait through a reconnect to a daemon with a smaller limit.
       if (best.payload.length > limits.maxPayloadBytes) {
         this.pending.delete(best.localId);

@@ -47,7 +47,9 @@ private:
 };
 
 // The two lists of the check. An attempt keeps its submission_status after it
-// ends, so provider_status is the status that ends.
+// ends, so provider_status is the status that ends. Both lists take only the
+// attempts the sidecar's recovery polls: fal attempts with an open submission,
+// as listDueGenerationAttempts of packages/daemon-store/src/generations.ts.
 enum class Step : std::uint8_t {
     // The provider has not finished (UNFINISHED_PROVIDER_STATUSES of
     // packages/daemon-store/src/generations.ts).
@@ -60,10 +62,15 @@ enum class Step : std::uint8_t {
 
 nlohmann::json attemptsQuery(Step step) {
     using nlohmann::json;
-    const json where = step == Step::Unfinished
-                           ? json::array({{{"column", "provider_status"}, {"op", "in"}, {"value", {"unknown", "queued", "running"}}}})
-                           : json::array({{{"column", "provider_status"}, {"op", "="}, {"value", "succeeded"}},
-                                          {{"column", "next_check_at"}, {"op", ">"}, {"value", ""}}});
+    json where = json::array({{{"column", "provider"}, {"op", "="}, {"value", "fal_ai"}},
+                              {{"column", "submission_status"}, {"op", "in"},
+                               {"value", {"accepted", "submitting", "submitted", "submission_unknown"}}}});
+    if (step == Step::Unfinished) {
+        where.push_back({{"column", "provider_status"}, {"op", "in"}, {"value", {"unknown", "queued", "running"}}});
+    } else {
+        where.push_back({{"column", "provider_status"}, {"op", "="}, {"value", "succeeded"}});
+        where.push_back({{"column", "next_check_at"}, {"op", ">"}, {"value", ""}});
+    }
     return {{"kind", "generation_attempt"}, {"where", where}, {"limit", 1}, {"columns", {"id"}}};
 }
 

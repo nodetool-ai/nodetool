@@ -7,7 +7,9 @@
  * daemon again when none listens. The link sends `daemon.status` at an
  * interval: an answer, also an error answer, proves the connection. A
  * failure of the client itself (`offline`, `timeout`, a failed start) does
- * not.
+ * not. The probe has priority 0, so the client sends it on the credit it
+ * keeps for that priority while other calls wait in the daemon, such as
+ * `secrets.get` calls while the master key waits for a keychain prompt.
  */
 import { ClientErrorCode, DaemonError } from "@nodetool-ai/daemon-client";
 
@@ -17,7 +19,7 @@ export interface DaemonLinkClient {
     method: string,
     params?: unknown,
     payload?: Uint8Array,
-    options?: { signal?: AbortSignal; timeoutMs?: number }
+    options?: { signal?: AbortSignal; timeoutMs?: number; priority?: 0 | 1 | 2 }
   ): Promise<{ result: unknown; payload?: Uint8Array }>;
   close(): Promise<void>;
 }
@@ -148,7 +150,7 @@ export class DaemonLink {
     const client = this.client;
     if (this.stopped || client === null) return;
     try {
-      await client.call("daemon.status", {}, undefined, { timeoutMs: this.probeTimeoutMs });
+      await client.call("daemon.status", {}, undefined, { timeoutMs: this.probeTimeoutMs, priority: 0 });
       this.served();
     } catch (error) {
       if (!isLinkFailure(error)) {

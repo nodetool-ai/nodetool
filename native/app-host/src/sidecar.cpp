@@ -181,10 +181,10 @@ QString sidecarToken() {
 }
 
 // UI thread only. The provider sidecar this process started, and the waiters
-// of a start. Owned by its QCoreApplication parent, found by its object name.
-// The QProcess, the poll timer, the network client and the health task are
-// members, so no callback of a start outlives the host. The token lives here
-// and in the sidecar's environment only.
+// of a start or of a check. Owned by its QCoreApplication parent, found by its
+// object name. The QProcess, the poll timer, the network client and the health
+// task are members, so no callback of a start outlives the host. The token
+// lives here and in the sidecar's environment only.
 class SidecarHost final : public QObject {
 public:
     explicit SidecarHost(QObject* parent)
@@ -196,6 +196,11 @@ public:
         connect(&m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             m_ready = false;
             if (!m_starting) return;
+            if (m_checking) {
+                // The sidecar whose port was closed has ended: its waiters get a new one.
+                replace();
+                return;
+            }
             settle(status == QProcess::CrashExit
                        ? QStringLiteral("The provider sidecar stopped. See %1.").arg(sidecarLogPath())
                        : QStringLiteral("The provider sidecar exited with code %1. See %2.").arg(code).arg(sidecarLogPath()));
@@ -218,9 +223,16 @@ public:
         return m_endpoint;
     }
 
-    void request(const QString& dataDir, QObject* context, SidecarDone done) {
+    // `unreachableToken`: a call could not connect to the endpoint of this token.
+    void request(const QString& dataDir, QObject* context, SidecarDone done, const QString& unreachableToken = {}) {
         const bool sameFolder = dataDir == m_dataDir;
-        if (sameFolder && m_ready && m_process.state() == QProcess::Running) {
+        const bool serving = sameFolder && m_ready && m_process.state() == QProcess::Running;
+        if (serving && !unreachableToken.isEmpty() && unreachableToken == m_endpoint.token) {
+            m_waiters.push_back({QPointer<QObject>(context), std::move(done)});
+            check();
+            return;
+        }
+        if (serving) {
             QMetaObject::invokeMethod(
                 this, [guard = QPointer<QObject>(context), done = std::move(done), endpoint = m_endpoint] {
                     if (guard) done(endpoint, {});
@@ -270,6 +282,28 @@ private:
         QTimer::singleShot(0, this, [self = QPointer<SidecarHost>(this), start = m_start, error] {
             if (self && self->m_start == start && self->m_starting) self->settle(error);
         });
+    }
+
+    // A call could not connect to the running sidecar, which may have closed
+    // its port before its exit. One GET /health decides: 200 keeps it, and
+    // any other answer replaces it.
+    void check() {
+        m_ready = false;
+        m_starting = true;
+        m_checking = true;
+        ++m_start;
+        m_elapsed.start();
+        pollHealth();
+    }
+
+    // Stops the sidecar that failed its check and starts a new one for the
+    // same waiters.
+    void replace() {
+        m_checking = false;
+        // Not starting while it stops, so `finished` does not end the waiters' start.
+        m_starting = false;
+        stopProcess();
+        start();
     }
 
     void start() {
@@ -329,6 +363,10 @@ private:
                                self->settle({});
                                return;
                            }
+                           if (self->m_checking) {
+                               self->replace();
+                               return;
+                           }
                            self->m_poll.start();
                        });
     }
@@ -337,6 +375,7 @@ private:
     // after the process stopped. A waiter may request again.
     void settle(const QString& error) {
         m_starting = false;
+        m_checking = false;
         m_poll.stop();
         if (!error.isEmpty()) {
             m_ready = false;
@@ -354,7 +393,10 @@ private:
     QString m_dataDir;
     SidecarEndpoint m_endpoint;
     bool m_ready = false;
+    // A start, or a check of the running sidecar, waits for /health.
     bool m_starting = false;
+    // The wait is a check (check()), not the start of a new process.
+    bool m_checking = false;
     quint64 m_start = 0;
     QProcess m_process;
     QTimer m_poll;
@@ -385,6 +427,15 @@ void requestSidecar(const QString& dataDir, QObject* context, SidecarDone done) 
         return;
     }
     host->request(dataDir, context, std::move(done));
+}
+
+void requestSidecarAfterFailure(const QString& dataDir, const QString& unreachableToken, QObject* context, SidecarDone done) {
+    SidecarHost* host = sidecarHost(true);
+    if (!host) {
+        done({}, QStringLiteral("The provider sidecar needs a running application."));
+        return;
+    }
+    host->request(dataDir, context, std::move(done), unreachableToken);
 }
 
 std::optional<SidecarEndpoint> readySidecar(const QString& dataDir) {

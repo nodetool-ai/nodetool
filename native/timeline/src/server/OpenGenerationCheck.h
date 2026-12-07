@@ -19,8 +19,10 @@ class TimelineHost;
 // provider_status is unknown, queued or running, with limit 1, on the daemon
 // connection of `host`. When that answer is empty, sends a second one for
 // rows whose provider_status is succeeded and whose next_check_at is set: the
-// save of their output is still due. When an answer has a row, starts the
-// provider sidecar for the host's data folder (requestSidecar). Returns at once.
+// save of their output is still due. Both lists take only fal attempts with an
+// open submission, the attempts the sidecar's recovery polls. When an answer
+// has a row, starts the provider sidecar for the host's data folder
+// (requestSidecar). Returns at once.
 //
 // Returns false, sends nothing and never calls `answered` when `host` is not
 // local, when the daemon does not own its database, when the daemon lacks

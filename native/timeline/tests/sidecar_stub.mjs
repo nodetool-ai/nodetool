@@ -12,6 +12,9 @@
 // each upgrade carried it as the bearer. NT_SIDECAR_STUB_MODE=exit makes it
 // fail before it listens. NT_SIDECAR_STUB_REFUSE_FIRST=1 answers the first
 // /trpc call with the sidecar's 401, as for a token of an earlier start.
+// The procedure `stub.exit` answers, then stops listening and exits with code 1
+// after NT_SIDECAR_STUB_EXIT_DELAY_MS (default 1500), as the sidecar does when
+// its daemon link gives up: the port is closed while the process still runs.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -142,6 +145,15 @@ const server = createServer((request, response) => {
     if (!bearer) return reply(401, { error: "Unauthorized" });
     if (process.env.NT_SIDECAR_STUB_REFUSE_FIRST === "1" && record.trpc.length === 1) {
       return reply(401, { error: "Unauthorized" });
+    }
+    if (name === "stub.exit") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ result: { data: null } }), () => {
+        server.close();
+        server.closeAllConnections();
+        setTimeout(() => process.exit(1), Number(process.env.NT_SIDECAR_STUB_EXIT_DELAY_MS ?? 1500));
+      });
+      return;
     }
     const routes = process.env.NT_SIDECAR_STUB_TRPC ? JSON.parse(readFileSync(process.env.NT_SIDECAR_STUB_TRPC, "utf8")) : {};
     if (!Object.hasOwn(routes, name)) {

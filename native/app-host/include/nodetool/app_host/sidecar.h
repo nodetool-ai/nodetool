@@ -58,6 +58,14 @@ using SidecarDone = std::function<void(const SidecarEndpoint& endpoint, const QS
 // daemon, else the daemon beside the executable or in ../Helpers.
 void requestSidecar(const QString& dataDir, QObject* context, SidecarDone done);
 
+// UI thread only. As requestSidecar, after a call to the endpoint with
+// `unreachableToken` could not connect. A sidecar closes its port before its
+// process ends, for example when its daemon link gives up, so the process can
+// still run. When that endpoint is still the current one, the host asks GET
+// /health once: 200 answers with the same endpoint, any other answer stops
+// the process and starts a new sidecar.
+void requestSidecarAfterFailure(const QString& dataDir, const QString& unreachableToken, QObject* context, SidecarDone done);
+
 // UI thread only. The endpoint of the sidecar of `dataDir` when it runs and
 // has answered GET /health, with no start. nullopt otherwise.
 std::optional<SidecarEndpoint> readySidecar(const QString& dataDir);

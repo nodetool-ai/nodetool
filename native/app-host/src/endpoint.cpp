@@ -112,23 +112,7 @@ public:
         return toEndpoint(*endpoint);
     }
 
-    void resolve(std::function<void(Result<Endpoint>)> done) override {
-        auto* app = QCoreApplication::instance();
-        if (!app) {
-            done(Error{Errc::SidecarFailed, "The provider sidecar needs a running application.",
-                       sidecarLogPath().toStdString()});
-            return;
-        }
-        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the sidecar host keeps the callback in its waiter list until it answers or `app` goes.
-        requestSidecar(m_qDataDir, app, [done = std::move(done)](const SidecarEndpoint& endpoint, const QString& error) {
-            if (!error.isEmpty()) {
-                qWarning().noquote() << "Provider sidecar:" << error;
-                done(Error{Errc::SidecarFailed, error.toStdString(), sidecarLogPath().toStdString()});
-                return;
-            }
-            done(toEndpoint(endpoint));
-        });
-    }
+    void resolve(std::function<void(Result<Endpoint>)> done) override { resolveAfter({}, std::move(done)); }
 
     Op<std::string> trpc(std::string procedure, std::string inputJson, bool mutation) override {
         Call call{std::move(procedure), std::move(inputJson), mutation, {}};
@@ -142,9 +126,34 @@ private:
         return {endpoint.url.toString(QUrl::RemoveUserInfo).toStdString(), endpoint.token.toStdString()};
     }
 
+    // UI thread. `unreachableToken`: the token of an endpoint the last try
+    // could not connect to, so the sidecar host checks that sidecar first.
+    void resolveAfter(const std::string& unreachableToken, std::function<void(Result<Endpoint>)> done) {
+        auto* app = QCoreApplication::instance();
+        if (!app) {
+            done(Error{Errc::SidecarFailed, "The provider sidecar needs a running application.",
+                       sidecarLogPath().toStdString()});
+            return;
+        }
+        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the sidecar host keeps the callback in its waiter list until it answers or `app` goes.
+        SidecarDone answer = [done = std::move(done)](const SidecarEndpoint& endpoint, const QString& error) {
+            if (!error.isEmpty()) {
+                qWarning().noquote() << "Provider sidecar:" << error;
+                done(Error{Errc::SidecarFailed, error.toStdString(), sidecarLogPath().toStdString()});
+                return;
+            }
+            done(toEndpoint(endpoint));
+        };
+        if (unreachableToken.empty()) {
+            requestSidecar(m_qDataDir, app, std::move(answer));
+        } else {
+            requestSidecarAfterFailure(m_qDataDir, QString::fromStdString(unreachableToken), app, std::move(answer));
+        }
+    }
+
     // UI thread.
-    void attempt(Call call, bool retry) {
-        resolve([weak = weak_from_this(), call = std::move(call), retry](Result<Endpoint> endpoint) mutable {
+    void attempt(Call call, bool retry, const std::string& unreachableToken = {}) {
+        resolveAfter(unreachableToken, [weak = weak_from_this(), call = std::move(call), retry](Result<Endpoint> endpoint) mutable {
             if (call.out.stopToken().stop_requested()) return;
             const auto self = weak.lock();
             if (!self) {
@@ -176,7 +185,7 @@ private:
         request.timeout = kCallTimeout;
         const std::stop_token stop = call.out.stopToken();
         auto op = client().send(std::move(request), stop);
-        (void)std::move(op).forward([weak = weak_from_this(), call = std::move(call), retry](
+        (void)std::move(op).forward([weak = weak_from_this(), call = std::move(call), retry, token = endpoint.token](
                                         Result<net::Response> response) mutable {
             // The sidecar refuses a stale token before any route, with HTTP 401 and no tRPC error code.
             const bool refused = response && response.value().head.status == 401;
@@ -188,9 +197,11 @@ private:
             }
             if (!result && retry && retryable(result.error()) && !call.out.stopToken().stop_requested()) {
                 // A restarted sidecar has a new port and token: ask again from the event loop.
-                later([weak, call = std::move(call)]() mutable {
+                // A sidecar that closed its port can still run: the host checks it first.
+                std::string unreachable = result.error().code == Errc::Offline ? std::move(token) : std::string();
+                later([weak, call = std::move(call), unreachable = std::move(unreachable)]() mutable {
                     if (const auto self = weak.lock()) {
-                        self->attempt(std::move(call), false);
+                        self->attempt(std::move(call), false, unreachable);
                     } else {
                         call.out.complete(hostClosed());
                     }

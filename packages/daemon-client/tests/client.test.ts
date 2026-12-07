@@ -375,6 +375,39 @@ describe("DaemonClient against a fake daemon", () => {
     expect((await second).result).toBe("b");
   });
 
+  // Requests that wait in the daemon, such as secrets.get while the master key
+  // loads behind a keychain prompt, must not hold every request credit: the
+  // sidecar's liveness probe would never leave the client.
+  it("keeps the last request credit for a priority 0 request", async () => {
+    const seen: string[] = [];
+    const daemon = await fake({
+      limits: { maxRequests: 4 },
+      onRequest: (request, connection) => {
+        seen.push(request.method);
+        if (request.method === "daemon.status") connection.respond(request.id, "up");
+      }
+    });
+    const client = await connect(daemon);
+    for (let index = 0; index < 6; index += 1) {
+      client.call("secrets.get", { name: `KEY_${index}` }).catch(() => undefined);
+    }
+    await until(() => seen.length >= 3);
+    expect((await client.call("daemon.status", {}, undefined, { priority: 0, timeoutMs: 1000 })).result).toBe("up");
+    // The requests of default priority use the other credits and wait for a response to free one.
+    expect(seen.filter((method) => method === "secrets.get")).toHaveLength(3);
+  });
+
+  it("uses every request credit for any priority when the daemon allows one request", async () => {
+    const seen: number[] = [];
+    const daemon = await fake({ limits: { maxRequests: 1 }, onRequest: (request) => seen.push(request.priority) });
+    const client = await connect(daemon);
+    const background = client.call("one", {}, undefined, { priority: 2 });
+    await until(() => seen.length === 1);
+    daemon.connections[0].respond(1, "a");
+    expect((await background).result).toBe("a");
+    expect(seen).toEqual([2]);
+  });
+
   it("rejects connect with missing_capability when the daemon refuses a want", async () => {
     const daemon = await fake({
       goodbye: { code: "unsupported", message: "this daemon lacks rows.generic.v1", retryable: false, data: { capability: "rows.generic.v1" } }

@@ -15,6 +15,7 @@
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
 
+#include <nodetool/app_host/endpoint.h>
 #include <nodetool/daemon/client.h>
 
 #include <QFile>
@@ -29,9 +30,12 @@
 #include <QUuid>
 #include <QtTest>
 
+#include <chrono>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -56,6 +60,27 @@ std::filesystem::path pathOf(const QString& folder) {
     const QByteArray u8 = folder.toUtf8();
     return std::filesystem::path(
         std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+}
+
+// Sends one procedure through `resolver` and runs the event loop until it
+// answers. nullopt when no answer came in time.
+std::optional<nodetool::Result<std::string>> trpcAndWait(nodetool::app::EndpointResolver& resolver, std::string procedure,
+                                                         bool mutation) {
+    // Shared with the continuation, which runs on the thread that completes the call.
+    auto answer = std::make_shared<std::promise<nodetool::Result<std::string>>>();
+    auto future = answer->get_future();
+    (void)resolver.trpc(std::move(procedure), "{}", mutation).forward([answer](nodetool::Result<std::string> result) {
+        answer->set_value(std::move(result));
+    });
+    const bool done = QTest::qWaitFor(
+        [&future] { return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }, kStartWaitMs);
+    if (!done) return std::nullopt;
+    return future.get();
+}
+
+QString textOf(const std::optional<nodetool::Result<std::string>>& answer) {
+    if (!answer) return QStringLiteral("no answer");
+    return QString::fromStdString(answer->has_value() ? answer->value() : "error: " + answer->error().message);
 }
 
 // Loads a timeline with the document id "timeline" and one video track into `model`.
@@ -106,19 +131,20 @@ class SidecarTest : public QObject {
 
     QString dataDir() const { return QFileInfo(m_data->path()).canonicalFilePath(); }
 
-    // Stores one generation with one attempt whose provider_status is
-    // `providerStatus` and whose next_check_at is `nextCheckAt` (null when
-    // empty), through the daemon connection of the open host.
-    bool putGeneration(const char* providerStatus, const char* nextCheckAt = nullptr) {
+    // Stores one generation with one attempt of `provider` whose
+    // provider_status is `providerStatus` and whose next_check_at is
+    // `nextCheckAt` (null when empty), through the daemon connection of the
+    // open host. The submission was accepted, as every stored attempt's is.
+    bool putGeneration(const char* providerStatus, const char* nextCheckAt = nullptr, const char* provider = "fal_ai") {
         const auto client = m_host->appHost()->daemonClient();
         if (!client) return false;
         const auto newId = [] { return QUuid::createUuid().toString(QUuid::Id128).toStdString(); };
         const std::string generation = newId();
-        const nlohmann::json prediction = {{"id", generation}, {"provider", "fal_ai"}, {"model", "fal-ai/video"},
+        const nlohmann::json prediction = {{"id", generation}, {"provider", provider}, {"model", "fal-ai/video"},
                                            {"lifecycle_owner", "durable"}, {"status", "running"}, {"created_at", kCreated},
                                            {"parameters", {{"prompt", "a red fox"}}}};
         nlohmann::json attempt = {{"id", newId()}, {"generation_id", generation}, {"attempt_number", 1},
-                                  {"provider", "fal_ai"}, {"provider_status", providerStatus},
+                                  {"provider", provider}, {"submission_status", "accepted"}, {"provider_status", providerStatus},
                                   {"created_at", kCreated}, {"updated_at", kCreated}};
         if (nextCheckAt) attempt["next_check_at"] = nextCheckAt;
         for (const auto& [kind, row] : {std::pair{"prediction", prediction}, std::pair{"generation_attempt", attempt}}) {
@@ -223,6 +249,46 @@ private slots:
 
         nt::server::stopSidecar();
         QVERIFY(!nt::server::sidecarRunning());
+    }
+
+    // A sidecar that stops listening and then exits on its own, as after its
+    // daemon link gave up, is replaced: the retry of the next call starts a new
+    // sidecar instead of sending to the closed port again.
+    void exitedSidecarIsReplaced() {
+        const QByteArray previousDaemon = qgetenv("NODETOOL_DAEMON_PATH");
+        const auto restore = qScopeGuard([previousDaemon] {
+            qputenv("NODETOOL_DAEMON_PATH", previousDaemon);
+            qunsetenv("NT_SIDECAR_STUB_TRPC");
+        });
+        qputenv("NODETOOL_DAEMON_PATH", "/opt/nodetool/nodetool-daemon");
+        const QString routes = QDir(m_scratch.path()).filePath("trpc.json");
+        QFile file(routes);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"stub.echo":"ok"})");
+        file.close();
+        qputenv("NT_SIDECAR_STUB_TRPC", routes.toUtf8());
+        QTemporaryDir data;
+        const QString dir = QFileInfo(data.path()).absoluteFilePath();
+        const auto resolver = nodetool::app::sidecarResolver(dir.toStdString());
+
+        QCOMPARE(textOf(trpcAndWait(*resolver, "stub.echo", false)), QStringLiteral("\"ok\""));
+        const int firstPid = readRecord(m_record).value("pid").toInt();
+        const auto before = nt::server::readySidecar(dir);
+        QVERIFY(before.has_value());
+        if (!before) QFAIL("no sidecar endpoint");
+        const QString firstToken = before->token;
+
+        // The stub stops listening and exits 1.5 s later.
+        QCOMPARE(textOf(trpcAndWait(*resolver, "stub.exit", true)), QStringLiteral("null"));
+        QVERIFY(nt::server::sidecarRunning());
+
+        // The next call meets the closed port. Its retry reaches a new sidecar.
+        QCOMPARE(textOf(trpcAndWait(*resolver, "stub.echo", false)), QStringLiteral("\"ok\""));
+        QVERIFY(readRecord(m_record).value("pid").toInt() != firstPid);
+        const auto after = nt::server::readySidecar(dir);
+        QVERIFY(after.has_value());
+        if (!after) QFAIL("no sidecar endpoint after the replacement");
+        QVERIFY(after->token != firstToken);
     }
 
     // Opening a local timeline and binding the features starts nothing (R3).
@@ -365,6 +431,23 @@ private slots:
         QCOMPARE(checkAndWait(context), std::optional<bool>(false));
 
         for (const char* status : {"succeeded", "failed", "cancelled", "unresolved"}) QVERIFY(putGeneration(status));
+        QCOMPARE(checkAndWait(context), std::optional<bool>(false));
+        QTest::qWait(300);
+        QVERIFY(!nt::server::sidecarRunning());
+        QVERIFY(!QFile::exists(m_record));
+    }
+
+    // The sidecar's recovery polls fal attempts only (listDueGenerationAttempts
+    // of packages/daemon-store). The unfinished attempts of another provider,
+    // and their outputs, start nothing.
+    void unpolledAttemptsStartNothing() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("unfinished generations|sidecar for recovery")));
+        QVERIFY(openHost(true));
+        QVERIFY(putGeneration("unknown", nullptr, "comfy_cloud"));
+        QVERIFY(putGeneration("running", nullptr, "comfy_cloud"));
+        QVERIFY(putGeneration("succeeded", "2026-12-06T10:05:00.000Z", "comfy_cloud"));
+        QObject context;
         QCOMPARE(checkAndWait(context), std::optional<bool>(false));
         QTest::qWait(300);
         QVERIFY(!nt::server::sidecarRunning());
