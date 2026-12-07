@@ -5,6 +5,7 @@
 #include "aiassist/AssistantCommands.h"
 #include "chat/TimelineChatHost.h"
 #include "mcp/TimelineMcpJson.h"
+#include "mcp/TimelineMcpModels.h"
 #include "model/TimelineModel.h"
 
 #include <QCoreApplication>
@@ -16,7 +17,9 @@
 #include <QUndoCommand>
 #include <QUndoStack>
 
+#include <array>
 #include <exception>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -29,6 +32,8 @@ namespace core = nodetool::mcp;
 
 constexpr std::string_view kTimelinePrefix = "ui_timeline_";
 constexpr const char* kAppTitle = "NodeTool Timeline";
+// The arguments of a direct tool that bind() reads: every tool but the ui_* ones takes them.
+constexpr std::array<std::string_view, 2> kBinding{"project", "timeline_id"};
 
 // The text of a string field, or empty for a missing or other value.
 std::string textField(const Json& object, const char* key) {
@@ -121,6 +126,7 @@ TimelineMcpHost::TimelineMcpHost(const QString& app, TimelineModel& model, Dispa
         m_ui = std::make_unique<TimelineMcpUi>();
         for (const auto& tool : TimelineMcpUi::tools()) direct.push_back(tool);
     }
+    for (const auto& tool : direct) m_directSchemas[tool.value("name", std::string())] = tool.value("inputSchema", Json::object());
     m_tools = std::make_unique<core::CodeTools>(
         m_catalog, m_surface, m_limits, m_runner.get(), std::move(direct),
         [this](const std::string& name, Json arguments, core::ToolProvider::CallDone done) { callDirect(name, std::move(arguments), std::move(done)); },
@@ -348,8 +354,22 @@ void TimelineMcpHost::readGeneration(const std::string& generationId, std::funct
 }
 
 void TimelineMcpHost::callDirect(const std::string& name, Json arguments, core::ToolProvider::CallDone done) {
+    const bool uiTool = m_ui && TimelineMcpUi::handles(name);
+    // The one argument check of the direct tools, as the code runner's is of
+    // the guest commands. The model tools check their own arguments, and
+    // find_model reads `provider` as its hint.
+    if (!TimelineMcpModels::handles(name)) {
+        const auto schema = m_directSchemas.find(name);
+        auto conformed = core::conformArguments(name, schema != m_directSchemas.end() ? *schema : Json::object(), std::move(arguments),
+                                                uiTool ? std::span<const std::string_view>() : std::span<const std::string_view>(kBinding));
+        if (const auto* refused = std::get_if<std::string>(&conformed)) {
+            done(core::errorResult(*refused));
+            return;
+        }
+        arguments = std::get<Json>(std::move(conformed));
+    }
     // The ui_* tools work on the windows and need no open timeline.
-    if (m_ui && TimelineMcpUi::handles(name)) {
+    if (uiTool) {
         m_ui->callTool(name, std::move(arguments), std::move(done));
         return;
     }

@@ -321,6 +321,44 @@ private slots:
         QVERIFY2(text(answer).contains("is not open"), qPrintable(text(answer)));
         QVERIFY(!window.host->callRunning());
     }
+
+    void unknownArgumentsAreRefusedAndBothSpellingsWork() {
+        Window window(m_app);
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        // A guest command: the wrong key throws before the command runs.
+        auto answer = client.code(2, "return await timeline.capture_frame({ timeMs: 2000 });");
+        QVERIFY(isError(answer));
+        QVERIFY2(text(answer).contains("timeline.capture_frame does not take timeMs. Its arguments: at_ms, width. Did you mean at_ms?"),
+                 qPrintable(text(answer)));
+        QVERIFY(window.held.empty());
+        // snake_case reaches the camelCase name of the assistant's schema, and help shows snake_case.
+        answer = client.code(3, "await timeline.add_marker({ time_ms: 300, label: 'snake' });\n"
+                                "return Object.keys(timeline.help('add_marker').parameters.properties);");
+        QVERIFY2(!isError(answer), qPrintable(text(answer)));
+        QVERIFY2(text(answer).contains("\"time_ms\"") && !text(answer).contains("timeMs"), qPrintable(text(answer)));
+        QCOMPARE(window.model.markers().size(), 1);
+        QCOMPARE(window.model.markers().front().toMap().value("timeMs").toDouble(), 300.0);
+
+        // A direct tool refuses the same way.
+        const auto direct = [&client](int id, const char* name, const QJsonObject& arguments) {
+            return client.call(id, "tools/call", {{"name", name}, {"arguments", arguments}});
+        };
+        answer = direct(4, "view_image", {{"timeMs", 1}});
+        QVERIFY(isError(answer));
+        QCOMPARE(text(answer), QStringLiteral("view_image does not take timeMs. Its arguments: asset_id, time. Did you mean time?"));
+        // The arguments the binding reads pass: the check let the call reach the store.
+        answer = direct(5, "view_image", {{"time", 1}, {"project", "Test Project"}, {"timeline_id", window.timelineId()}});
+        QVERIFY(isError(answer));
+        QVERIFY2(text(answer).contains("cannot capture a timeline frame"), qPrintable(text(answer)));
+        // camelCase reaches a snake_case name of a direct tool.
+        answer = direct(6, "generate_text", {{"provider", "fake"}, {"model", "fake-model"}, {"prompt", "Hi."}, {"maxTokens", 0}});
+        QVERIFY(isError(answer));
+        QCOMPARE(text(answer), QStringLiteral("max_tokens must be a positive integer."));
+        // The model tools check their own arguments: find_model still reads `provider` as its hint.
+        answer = direct(7, "find_model", {{"capability", "text_to_image"}, {"provider", "fal_ai"}});
+        QVERIFY2(!text(answer).contains("does not take") && !text(answer).contains("has no argument"), qPrintable(text(answer)));
+    }
 };
 
 QTEST_MAIN(TestTimelineMcp)

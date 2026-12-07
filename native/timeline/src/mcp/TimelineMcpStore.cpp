@@ -63,6 +63,9 @@ constexpr const char* kHostClosed = "The project closed before the command finis
 constexpr const char* kNeedsServer = "This needs a NodeTool server.";
 constexpr const char* kOpNeedsServer = "This op needs a NodeTool server";
 constexpr const char* kLoraNeedsServer = "lora and palette need a NodeTool server: this app's store cannot write them.";
+// The schema text of the two arguments, which the Node tools of the same name take.
+constexpr const char* kLoraArgument = "A trained LoRA ref. It needs a NodeTool server: this app refuses it.";
+constexpr const char* kPaletteArgument = "A style palette. It needs a NodeTool server: this app refuses it.";
 
 // The long side of an image that view_image answers.
 constexpr int kMaxImageSide = 1568;
@@ -771,6 +774,8 @@ std::vector<Spec> specs() {
                  {"description", prop("string", "Longer notes. Not put in prompts.")},
                  {"voice_id", Json{{"type", {"string", "null"}}, {"description", "Character voice id for speech."}}},
                  {"tags", Json{{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Labels for the library."}}},
+                 {"lora", Json{{"type", {"object", "null"}}, {"description", kLoraArgument}}},
+                 {"palette", Json{{"type", {"array", "null"}}, {"description", kPaletteArgument}}},
                  {"project_id", prop("string", "The project of the entity. Omit for the open project.")}},
                 {"asset_id", "kind", "name", "descriptor"}),
          kCreate, {}},
@@ -785,6 +790,8 @@ std::vector<Spec> specs() {
                  {"description", prop("string", "New notes.")},
                  {"voice_id", Json{{"type", {"string", "null"}}, {"description", "New voice id, or null to clear it."}}},
                  {"tags", Json{{"type", {"array", "null"}}, {"items", {{"type", "string"}}}, {"description", "Replacement labels, or null to clear them."}}},
+                 {"lora", Json{{"type", {"object", "null"}}, {"description", kLoraArgument}}},
+                 {"palette", Json{{"type", {"array", "null"}}, {"description", kPaletteArgument}}},
                  {"project_id", prop("string", "Move the entity to this project. \"default\" takes it out of every project.")}},
                 {"entity_id"}),
          kChange, {}},

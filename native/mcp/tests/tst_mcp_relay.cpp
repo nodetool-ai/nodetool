@@ -200,7 +200,9 @@ mcp::CommandCatalog catalog() {
     mcp::CommandCatalog out;
     out.add("timeline",
             Json::array({Json{{"name", "ui_timeline_get_state"}, {"description", "Read the timeline."}},
-                         Json{{"name", "ui_timeline_add_marker"}, {"description", "Add a marker."}},
+                         Json{{"name", "ui_timeline_add_marker"},
+                              {"description", "Add a marker."},
+                              {"parameters", {{"type", "object"}, {"properties", {{"timeMs", {{"type", "number"}}}}}}}},
                          Json{{"name", "ui_timeline_slow"}, {"description", "Never replies."}}}),
             "ui_timeline_", classify, "timeline_id");
     return out;

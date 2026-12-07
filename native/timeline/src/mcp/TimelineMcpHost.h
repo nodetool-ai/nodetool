@@ -126,6 +126,8 @@ private:
     TimelineMcpGenerate m_generate;
     // The ui_* tools. Null unless NT_UI_CONTROL is "1".
     std::unique_ptr<TimelineMcpUi> m_ui;
+    // The inputSchema of each direct tool by its name, for the argument check.
+    nodetool::mcp::Json m_directSchemas = nodetool::mcp::Json::object();
     std::optional<Call> m_call;
     QMetaObject::Connection m_undoWatch;
     std::filesystem::path m_dir;
