@@ -4,8 +4,10 @@
 #include "ui/ThumbnailDiskCache.h"
 #include "ui/TimelineViewState.h"
 #include "media/LeaseIo.h"
+#include "preview/VideoFrameNormalize.h"
 
 #include <QDateTime>
+#include <QTransform>
 #include <QBuffer>
 #include <QImageReader>
 #include <QFile>
@@ -659,15 +661,22 @@ std::vector<Thumbnail> extractThumbnailsFrom(const StreamInput& path, int count,
     double durationSec = st->duration > 0 ? st->duration * av_q2d(st->time_base) : -1;
     if (durationSec <= 0 && format->duration > 0) durationSec = double(format->duration) / AV_TIME_BASE;
     if (durationSec <= 0 || codec->width <= 0 || codec->height <= 0) return thumbs;
-    // The picture's aspect, as the video element reports it (square pixels).
-    const double aspect = double(codec->height) / double(codec->width);
-    const int height = std::max(1, static_cast<int>(std::lround(width * aspect)));
+    const int cwRot = nt::video::streamCwRotationDeg(st->codecpar);
+    const bool swapDims = cwRot == 90 || cwRot == 270;
+    const int dispW = swapDims ? codec->height : codec->width;
+    const int dispH = swapDims ? codec->width : codec->height;
+    // The picture's upright display aspect (square pixels).
+    const double aspect = double(dispH) / double(dispW);
+    const int dispOutW = width;
+    const int dispOutH = std::max(1, static_cast<int>(std::lround(width * aspect)));
+    const int scaleW = swapDims ? dispOutH : dispOutW;
+    const int scaleH = swapDims ? dispOutW : dispOutH;
 
     PacketPtr packet(av_packet_alloc());
     FramePtr frame(av_frame_alloc());
     FramePtr best(av_frame_alloc());
-    // native-rules #6: raw SwsContext freed by hand with sws_freeContext, no RAII wrapper
-    SwsContext* sws = nullptr;
+    struct SwsFree { void operator()(SwsContext* s) const noexcept { sws_freeContext(s); } };
+    std::unique_ptr<SwsContext, SwsFree> sws;
     const double startSec = st->start_time != AV_NOPTS_VALUE ? st->start_time * av_q2d(st->time_base) : 0.0;
     bool started = false;
     bool draining = false;
@@ -717,13 +726,29 @@ std::vector<Thumbnail> extractThumbnailsFrom(const StreamInput& path, int count,
             av_frame_move_ref(best.get(), frame.get());
         }
         if (!best->buf[0] || (cancel && cancel->load())) return {};
-        sws = sws_getCachedContext(sws, best->width, best->height, static_cast<AVPixelFormat>(best->format), width, height,
-                                  AV_PIX_FMT_RGB32, SWS_BILINEAR, nullptr, nullptr, nullptr);
-        if (!sws) return {};
-        QImage image(width, height, QImage::Format_RGB32);
-        uint8_t* dst[4] = {image.bits(), nullptr, nullptr, nullptr};
-        int dstStride[4] = {static_cast<int>(image.bytesPerLine()), 0, 0, 0};
-        sws_scale(sws, best->data, best->linesize, 0, best->height, dst, dstStride);
+        const auto trc = best->color_trc != AVCOL_TRC_UNSPECIFIED ? best->color_trc : st->codecpar->color_trc;
+        const auto cs = best->colorspace != AVCOL_SPC_UNSPECIFIED ? best->colorspace : st->codecpar->color_space;
+        const auto primaries = best->color_primaries != AVCOL_PRI_UNSPECIFIED ? best->color_primaries : st->codecpar->color_primaries;
+        const auto fmt = static_cast<AVPixelFormat>(best->format);
+        const bool full = best->color_range == AVCOL_RANGE_JPEG || fmt == AV_PIX_FMT_YUVJ420P;
+        QImage image;
+        if (nt::video::isHdrTransfer(trc)) {
+            auto sdr = nt::video::toneMapHdrToRgb0(*best, sws, cs, trc, primaries, full, scaleW, scaleH);
+            if (!sdr) return {};
+            image = QImage(sdr->data[0], scaleW, scaleH, sdr->linesize[0], QImage::Format_RGBX8888)
+                        .convertToFormat(QImage::Format_RGB32);
+        } else {
+            sws.reset(sws_getCachedContext(sws.release(), best->width, best->height, fmt, scaleW, scaleH,
+                                           AV_PIX_FMT_RGB32, SWS_BILINEAR, nullptr, nullptr, nullptr));
+            if (!sws) return {};
+            image = QImage(scaleW, scaleH, QImage::Format_RGB32);
+            uint8_t* dst[4] = {image.bits(), nullptr, nullptr, nullptr};
+            int dstStride[4] = {static_cast<int>(image.bytesPerLine()), 0, 0, 0};
+            sws_scale(sws.get(), best->data, best->linesize, 0, best->height, dst, dstStride);
+        }
+        if (cwRot == 90 || cwRot == 180 || cwRot == 270) {
+            image = image.transformed(QTransform().rotate(cwRot));
+        }
         return image;
     };
 
@@ -739,7 +764,6 @@ std::vector<Thumbnail> extractThumbnailsFrom(const StreamInput& path, int count,
         if (image.isNull()) break;
         thumbs.push_back({clamped, std::move(image)});
     }
-    sws_freeContext(sws);
     return thumbs;
 }
 

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -447,6 +448,13 @@ public:
         if (m_raw != nullptr) (void)sqlite3_bind_int64(m_raw, ++m_index, value);
         return *this;
     }
+    Statement& realOrNull(const std::optional<double>& value) {
+        if (m_raw != nullptr) {
+            if (value) (void)sqlite3_bind_double(m_raw, ++m_index, *value);
+            else (void)sqlite3_bind_null(m_raw, ++m_index);
+        }
+        return *this;
+    }
     // SQLITE_ROW, SQLITE_DONE or an error code.
     int step() { return m_raw == nullptr ? SQLITE_ERROR : sqlite3_step(m_raw); }
     bool row() { return step() == SQLITE_ROW; }
@@ -809,6 +817,7 @@ struct GapStore::Shared {
     GapOutcome discard(const GapRequest& request);
     GapOutcome localPath(const GapRequest& request) const;
     GapOutcome replaceBytes(const GapRequest& request);
+    GapOutcome rescanAssets(const GapRequest& request);
     GapOutcome assignDocument(const GapRequest& request);
     GapOutcome createProject(const GapRequest& request);
     GapOutcome renameBase(const GapRequest& request);
@@ -854,6 +863,7 @@ GapOutcome GapStore::Shared::run(const GapRequest& request) {
     if (request.method == "assets.discard") return discard(request);
     if (request.method == "assets.localPath") return localPath(request);
     if (request.method == "assets.replaceBytes") return replaceBytes(request);
+    if (request.method == "assets.rescan") return rescanAssets(request);
     if (request.method == "projects.assignDocument") return assignDocument(request);
     if (request.method == "projects.create") return createProject(request);
     if (request.method == "documents.rename") return renameBase(request);
@@ -1078,6 +1088,14 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     const Ordered sent = params.contains("metadata") && params["metadata"].is_object()
                              ? Ordered::parse(params["metadata"].dump(), nullptr, false)
                              : Ordered::object();
+    std::optional<double> duration;
+    if (const auto it = params.find("duration"); it != params.end() && it->is_number()) {
+        const double value = it->get<double>();
+        if (std::isfinite(value) && value >= 0.0) duration = value;
+    } else if (const auto metaDur = sent.find("duration"); metaDur != sent.end() && metaDur->is_number()) {
+        const double value = metaDur->get<double>();
+        if (std::isfinite(value) && value >= 0.0) duration = value;
+    }
     const std::string metadata = withFingerprint(sent, placed, hashes->partial).dump();
     const std::string now = nowIso();
     const std::string parentId = stringOf(params, "parentId");
@@ -1086,10 +1104,11 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
         return value.empty() ? std::optional<std::string>() : std::optional<std::string>(value);
     };
     Statement insert(db.get(),
-                     "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, "
-                     "metadata, workflow_id, job_id, favorite, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
+                     "INSERT INTO nodetool_assets (id, user_id, project_id, parent_id, name, content_type, workspace_path, size, duration, "
+                     "metadata, workflow_id, job_id, favorite, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)");
     insert.text(handle.handle).text(handle.userId).text(handle.projectId).text(parentId.empty() ? handle.userId : parentId)
         .text(handle.name).text(handle.contentType).text(handle.target).integer(static_cast<std::int64_t>(placed.size))
+        .realOrNull(duration)
         .text(metadata).textOrNull(optional("workflowId")).textOrNull(optional("jobId")).text(now).text(now);
     if (!insert.done()) {
         // No row names the file, so the file this call published leaves again,
@@ -1195,16 +1214,116 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
         }
     }
     const auto placed = factsOf(target).value_or(*staged);
-    const std::string metadata = withFingerprint(metadataOf(row->metadata), placed, hashes->partial).dump();
+    Ordered merged = metadataOf(row->metadata);
+    if (!merged.is_object()) merged = Ordered::object();
+    if (params.contains("metadata") && params["metadata"].is_object()) {
+        const Ordered incoming = Ordered::parse(params["metadata"].dump(), nullptr, false);
+        if (incoming.is_object()) {
+            for (const auto& [k, v] : incoming.items()) merged[k] = v;
+        }
+    }
+    std::optional<double> duration;
+    if (const auto it = params.find("duration"); it != params.end() && it->is_number()) {
+        const double value = it->get<double>();
+        if (std::isfinite(value) && value >= 0.0) duration = value;
+    } else if (const auto metaDur = merged.find("duration"); metaDur != merged.end() && metaDur->is_number()) {
+        const double value = metaDur->get<double>();
+        if (std::isfinite(value) && value >= 0.0) duration = value;
+    }
+    const std::string metadata = withFingerprint(merged, placed, hashes->partial).dump();
     // New bytes are a new version: updated_at moves forward even inside one millisecond.
     const std::string updatedAt = nextIsoAfter(row->updatedAt);
-    Statement update(db.get(), "UPDATE nodetool_assets SET size = ?, metadata = ?, content_hash = NULL, updated_at = ? "
-                               "WHERE id = ? AND user_id = ?");
-    const bool written = update.integer(static_cast<std::int64_t>(placed.size)).text(metadata).text(updatedAt).text(id).text(request.userId).done();
+    bool written = false;
+    if (duration) {
+        Statement update(db.get(), "UPDATE nodetool_assets SET size = ?, duration = ?, metadata = ?, content_hash = NULL, updated_at = ? "
+                                   "WHERE id = ? AND user_id = ?");
+        written = update.integer(static_cast<std::int64_t>(placed.size)).realOrNull(duration).text(metadata).text(updatedAt)
+                      .text(id).text(request.userId).done();
+    } else {
+        Statement update(db.get(), "UPDATE nodetool_assets SET size = ?, metadata = ?, content_hash = NULL, updated_at = ? "
+                                   "WHERE id = ? AND user_id = ?");
+        written = update.integer(static_cast<std::int64_t>(placed.size)).text(metadata).text(updatedAt).text(id).text(request.userId).done();
+    }
     dropHandleFiles(handle.journal, handle.staging);
     handles.erase(found);
     if (!written) return failed(refuse(ErrorCode::Internal, "the asset row was not written"));
     return assetOutcome(id, row->projectId, wire::Change::Updated, updatedAt, request.userId);
+}
+
+// assets.rescan: reconcile indexed project asset rows against the files on disk,
+// updating size/fingerprint when files changed in place and optionally pruning missing rows.
+GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
+    const Json& params = request.params;
+    const std::string projectId = stringOf(params, "projectId");
+    if (projectId.empty()) return failed(refuse(ErrorCode::Validation, "assets.rescan needs a projectId"));
+    if (!Limit::of(params).covers(request.userId, projectId)) return failed(outsideScope("Project " + projectId));
+    const auto folder = folderOf(db.get(), request.userId, projectId);
+    if (!folder) return failed(refuse(ErrorCode::NotFound, "This project has no folder on this computer."));
+    const bool pruneMissing = params.contains("pruneMissing") && params["pruneMissing"].is_boolean() && params["pruneMissing"].get<bool>();
+
+    struct Entry {
+        std::string id;
+        std::string workspacePath;
+        std::int64_t size = 0;
+        std::string metadata;
+        std::string updatedAt;
+    };
+    std::vector<Entry> rows;
+    {
+        Statement q(db.get(),
+                    "SELECT id, workspace_path, COALESCE(size, 0), COALESCE(metadata, '{}'), COALESCE(updated_at, '') "
+                    "FROM nodetool_assets WHERE user_id = ? AND project_id = ? AND workspace_path IS NOT NULL AND content_type != 'folder'");
+        q.text(request.userId).text(projectId);
+        while (q.row()) {
+            Entry e;
+            e.id = q.columnText(0);
+            e.workspacePath = q.columnText(1);
+            try { e.size = std::stoll(q.columnText(2)); } catch (...) { e.size = 0; }
+            e.metadata = q.columnText(3);
+            e.updatedAt = q.columnText(4);
+            if (!e.id.empty() && !e.workspacePath.empty()) rows.push_back(std::move(e));
+        }
+    }
+
+    int updated = 0;
+    int missing = 0;
+    int pruned = 0;
+    GapOutcome out;
+    for (const auto& entry : rows) {
+        const auto stored = pathUnder(folder->folder, entry.workspacePath);
+        const auto file = stored ? fileInside(folder->folder, *stored) : std::nullopt;
+        const auto facts = file ? factsOf(*file) : std::nullopt;
+        if (!facts || !facts->regular) {
+            ++missing;
+            if (pruneMissing) {
+                Statement del(db.get(), "DELETE FROM nodetool_assets WHERE id = ? AND user_id = ?");
+                if (del.text(entry.id).text(request.userId).done()) {
+                    ++pruned;
+                    out.events.push_back(eventOf("asset", entry.id, projectId, wire::Change::Deleted, nowIso(), request.userId));
+                }
+            }
+            continue;
+        }
+        const Ordered meta = metadataOf(entry.metadata);
+        std::int64_t storedMtime = -1;
+        if (meta.is_object() && meta.contains("project_file") && meta["project_file"].is_object() &&
+            meta["project_file"].contains("mtime_ms") && meta["project_file"]["mtime_ms"].is_number()) {
+            storedMtime = static_cast<std::int64_t>(meta["project_file"]["mtime_ms"].get<double>());
+        }
+        if (static_cast<std::int64_t>(facts->size) == entry.size && storedMtime == facts->mtimeMs) continue;
+        const auto hashes = hashesOf(*file, facts->size);
+        if (!hashes) continue;
+        const std::string nextMeta = withFingerprint(meta, *facts, hashes->partial).dump();
+        const std::string updatedAt = nextIsoAfter(entry.updatedAt);
+        Statement up(db.get(), "UPDATE nodetool_assets SET size = ?, metadata = ?, content_hash = NULL, updated_at = ? "
+                               "WHERE id = ? AND user_id = ?");
+        if (up.integer(static_cast<std::int64_t>(facts->size)).text(nextMeta).text(updatedAt).text(entry.id).text(request.userId).done()) {
+            ++updated;
+            out.events.push_back(eventOf("asset", entry.id, projectId, wire::Change::Updated, updatedAt, request.userId));
+        }
+    }
+    out.result = {{"updated", updated}, {"missing", missing}, {"pruned", pruned}, {"total", static_cast<int>(rows.size())}};
+    return out;
 }
 
 // projects.assignDocument for an entity (packages/models/src/project-membership.ts).
@@ -1445,6 +1564,7 @@ GapStore::~GapStore() { (void)shutdown(std::chrono::steady_clock::now() + std::c
 bool GapStore::serves(std::string_view method) noexcept {
     return method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" ||
            method == "assets.discard" || method == "assets.localPath" || method == "assets.replaceBytes" ||
+           method == "assets.rescan" ||
            method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal" ||
            method == "projects.assignDocument" || method == "projects.create" || method == "documents.rename";
 }
@@ -1455,6 +1575,7 @@ std::string GapStore::keyOf(std::string_view method, const nlohmann::json& param
         method == "assets.relinkExternal") {
         return "asset:" + stringOf(params, "id");
     }
+    if (method == "assets.rescan") return "asset:rescan:" + stringOf(params, "projectId");
     // Two folders of one name in one directory: the second sees the first.
     if (method == "assets.createFolder") return "asset:folder:" + stringOf(params, "projectId");
     // A discard runs under the key of the import of its handle, so the two are ordered.

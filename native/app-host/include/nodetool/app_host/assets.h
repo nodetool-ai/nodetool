@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -40,6 +41,7 @@ struct AssetImport {
     std::string parentId;     // empty: the root of the library
     std::string workflowId;   // empty: none
     std::string metadata;     // a JSON object as text, such as the generation-context mark. Empty: none.
+    std::optional<double> duration;  // media duration in seconds when known
 };
 
 // The answer of an import. Immutable value.

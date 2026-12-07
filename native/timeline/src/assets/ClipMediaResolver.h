@@ -42,6 +42,7 @@ public:
     // True with a Host or a server to read media from.
     bool configured() const;
     bool busy() const { return !m_thread.isNull(); }
+    bool hasPendingMedia() const { return m_dirty || busy() || !m_requests.empty(); }
     // The QML engine whose installed Host comes before the active Host.
     void setEngine(QQmlEngine* engine);
     void setHostForTest(std::shared_ptr<nt::server::TimelineHost> host);
@@ -55,6 +56,9 @@ public:
     void resolvePending();
     // Resolves the clip's media again, also when it has media.
     void resolveClip(const QString& clipId);
+
+signals:
+    void mediaIdle();
 
 private:
     friend class TestAssetBrowser;
@@ -134,6 +138,9 @@ private:
     bool m_adoptLoaded = false;
     // The placeholder clips whose audio extraction started.
     QSet<QString> m_extracting;
+    // Shared settled snapshot per undo command token so sibling clips in a batched
+    // command accumulate their audio settlements instead of overwriting each other.
+    QHash<quint64, QJsonObject> m_commandDocuments;
     QHash<QString, AudioSettlement> m_settlements;
     std::optional<QJsonObject> m_placement;
     bool m_reconciling = false;

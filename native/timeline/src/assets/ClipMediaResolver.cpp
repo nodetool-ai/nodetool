@@ -155,6 +155,7 @@ QSet<ClipMediaResolver::ClipAsset> ClipMediaResolver::assetClips() const {
 void ClipMediaResolver::documentReplaced() {
     refreshTarget();
     m_settlements.clear();
+    m_commandDocuments.clear();
     m_extracting.clear();
     m_seen.clear();
     // The model binds the document's media plan after this signal. The next look reads it.
@@ -236,7 +237,7 @@ void ClipMediaResolver::scan(Look look) {
     const auto generation = model->documentGeneration();
     const auto last = model->lastCommand();
     // Collect first: a request that cannot start settles at once and replaces the rows.
-    struct Audio { QJsonObject source; QString clipId; QString createdTrackId; };
+    struct Audio { QJsonObject source; QString clipId; quint64 token; QString createdTrackId; };
     std::vector<const nt::Clip*> media;
     std::vector<Audio> audio;
     for (const auto& row : model->timeline().clips) {
@@ -247,15 +248,18 @@ void ClipMediaResolver::scan(Look look) {
             if (!hasMedia(row) && resolvable(node.mediaTypeOr()) && !m_seen.contains({id, assetId})) { media.push_back(&row); }
             continue;
         }
-        // The audio placeholder of a placed video, which the newest command added.
-        if (last.token == 0 || node.mediaTypeOr() != u"audio" || node.statusOr() != u"generating" ||
-            m_extracting.contains(id) || hasClip(last.before, id)) {
+        // The audio placeholder of a placed video, either added by the newest command or
+        // left in "generating" state when a saved document is reopened.
+        if (node.mediaTypeOr() != u"audio" || node.statusOr() != u"generating" || m_extracting.contains(id)) {
             continue;
         }
-        auto source = linkedAudioSource(row, last.before);
+        const bool fromLastCommand = last.token != 0 && !hasClip(last.before, id);
+        if (!fromLastCommand && look != Look::All) { continue; }
+        auto source = linkedAudioSource(row, fromLastCommand ? last.before : nt::schema::Root{});
         if (source.isEmpty()) { continue; }
         const auto trackId = node.trackIdOr();
-        audio.push_back({std::move(source), id, hasTrack(last.before, trackId) ? QString{} : trackId});
+        audio.push_back({std::move(source), id, fromLastCommand ? last.token : 0,
+                         fromLastCommand && !hasTrack(last.before, trackId) ? trackId : QString{}});
     }
     // A placement resolves its picture before it extracts its audio, so the media goes first.
     if (look == Look::LinkedAudio && audio.empty()) { return; }
@@ -265,11 +269,17 @@ void ClipMediaResolver::scan(Look look) {
         m_seen.insert({row->node.get().idOr(), assetId});
         queueMedia({{"id", assetId}}, model->clipObject(*row) /* json-boundary: queueMedia stores the clip JSON in a media request */, generation);
     }
-    if (audio.empty()) { return; }
+    if (audio.empty()) {
+        if (!hasPendingMedia()) { emit mediaIdle(); }
+        return;
+    }
     const auto captured = model->documentObject();  // json-boundary: settleLinkedAudio takes a JSON document
     for (const auto& item : audio) {
+        if (item.token != 0 && !m_commandDocuments.contains(item.token)) {
+            m_commandDocuments.insert(item.token, captured);
+        }
         m_extracting.insert(item.clipId);
-        queueLinkedAudio(item.source, item.clipId, generation, last.token, captured, item.createdTrackId);
+        queueLinkedAudio(item.source, item.clipId, generation, item.token, captured, item.createdTrackId);
     }
 }
 
@@ -375,25 +385,40 @@ void ClipMediaResolver::reconcileLinkedAudio() {
             ++it;
             continue;
         }
-        const auto settled = nt::assets::settleLinkedAudio(it->capturedDocument, it->payload);
-        if (model->settleCommand(it->token, settled)) {
-            it = m_settlements.erase(it);
-            continue;
+        if (it->token != 0) {
+            auto docIt = m_commandDocuments.find(it->token);
+            const QJsonObject& base = docIt != m_commandDocuments.end() ? docIt.value() : it->capturedDocument;
+            const auto settled = nt::assets::settleLinkedAudio(base, it->payload);
+            if (model->settleCommand(it->token, settled)) {
+                if (docIt != m_commandDocuments.end()) { docIt.value() = settled; }
+                it = m_settlements.erase(it);
+                continue;
+            }
         }
         ++it;
     }
-    // A later placement's captured document can still contain earlier placeholders.
+    // A later placement's captured document can still contain earlier placeholders,
+    // and recovered placeholders on loaded documents have token 0.
     // Patch them after every command settlement has finished replacing it.
     auto current = model->documentObject();  // json-boundary: settleLinkedAudio and settleDocument take and return a JSON document
-    for (auto it = m_settlements.cbegin(); it != m_settlements.cend(); ++it) {
+    bool patchedCurrent = false;
+    for (auto it = m_settlements.begin(); it != m_settlements.end();) {
         const auto clips = current.value("clips").toArray();
         const bool generating = std::any_of(clips.begin(), clips.end(), [&it](const QJsonValue& value) {
             const auto clip = value.toObject();
             return clip.value("id").toString() == it.key() && clip.value("status").toString() == "generating";
         });
-        if (generating) { current = nt::assets::settleLinkedAudio(current, it->payload); }
+        if (generating) {
+            current = nt::assets::settleLinkedAudio(current, it->payload);
+            patchedCurrent = true;
+        }
+        if (it->token == 0) {
+            it = m_settlements.erase(it);
+        } else {
+            ++it;
+        }
     }
-    model->settleDocument(current);
+    if (patchedCurrent) { model->settleDocument(current); }
 }
 
 void ClipMediaResolver::request(std::function<Result(RequestContext&)> work, std::function<void(const Result&)> done) {
@@ -426,7 +451,11 @@ void ClipMediaResolver::request(std::function<Result(RequestContext&)> work, std
         self->m_thread.clear();
         if (worker) { worker->deleteLater(); }
         if (done) { done(*result); }
-        if (!self || self->busy() || self->m_requests.empty()) { return; }
+        if (!self || self->busy()) { return; }
+        if (self->m_requests.empty()) {
+            if (!self->hasPendingMedia()) { emit self->mediaIdle(); }
+            return;
+        }
         auto next = std::move(self->m_requests.front());
         self->m_requests.pop_front();
         self->request(std::move(next.work), std::move(next.done));

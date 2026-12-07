@@ -117,6 +117,7 @@ constexpr std::array kRules{
     MethodRule{"assets.stage", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
     MethodRule{"assets.import", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
     MethodRule{"assets.replaceBytes", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.rescan", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     // The end of a handle that reached no import (G1): whoever may stage may discard.
     MethodRule{"assets.discard", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
     // The Library writes of assets.manage.v1. A new folder adds to the project, as an import does.

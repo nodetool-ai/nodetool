@@ -37,6 +37,10 @@ void TimelineMcpRoutes::run(const QString& tool, QVariantMap args, std::function
     if (args.value(QStringLiteral("timeline_id")).toString().isEmpty()) {
         args.insert(QStringLiteral("timeline_id"), m_chatHost.context().value(QStringLiteral("timeline_id")));
     }
+    if (tool == u"ui_timeline_list_commands" && !args.contains(QStringLiteral("compact")) &&
+        args.value(QStringLiteral("filter")).toString().trimmed().isEmpty()) {
+        args.insert(QStringLiteral("compact"), true);
+    }
     const QString callId = QStringLiteral("mcp-%1").arg(++m_nextCall);
     if (nt::aiassist::AssistantCommands::handles(tool)) {
         auto result = m_commands.execute(tool, args, callId);

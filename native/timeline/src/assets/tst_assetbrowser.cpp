@@ -1075,6 +1075,97 @@ private slots:
         }
         QCOMPARE(model.undoStack()->count(), later ? 2 : 1);
     }
+    void batchedLinkedAudioSettlesAllClips() {
+        const auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
+            "tracks":[{"id":"v","type":"video","index":0},{"id":"a","type":"audio","index":1}],"clips":[]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) { return; }
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+        const auto before = model.documentObject();
+        auto& clipMedia = *ClipMediaResolver::attach(model, m_testCache.root());
+        clipMedia.m_target = nt::server::SaveTarget{};
+        QThread occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
+
+        // Fold 3 video + linked audio pairs into one undo entry (as TimelineMcpHost::closeMacro does).
+        QJsonArray clips;
+        for (int i = 0; i < 3; ++i) {
+            const QString n = QString::number(i + 1);
+            clips.append(QJsonObject{{"id", "vid-" + n}, {"trackId", "v"}, {"name", "v" + n},
+                {"startMs", i * 2000}, {"durationMs", 2000}, {"mediaType", "video"},
+                {"currentAssetId", "asset-v" + n}, {"linkId", "link-" + n}, {"status", "generated"}});
+            clips.append(QJsonObject{{"id", "aud-" + n}, {"trackId", "a"}, {"name", "a" + n},
+                {"startMs", i * 2000}, {"durationMs", 2000}, {"mediaType", "audio"},
+                {"sourceType", "imported"}, {"linkId", "link-" + n}, {"status", "generating"}});
+        }
+        auto after = before;
+        after.insert("clips", clips);
+        QVERIFY(model.applyEdit(QStringLiteral("assistant.foldedCommand"), {{QStringLiteral("document"), after}}) != 0);
+
+        // Expect 3 video media requests followed by 3 linked audio extraction requests; settle the 3 audio ones.
+        QCOMPARE(clipMedia.m_requests.size(), std::size_t{6});
+        auto requests = std::move(clipMedia.m_requests);
+        clipMedia.m_requests.clear();
+        clipMedia.m_thread.clear();
+        clipMedia.m_target.reset();
+        for (std::size_t i = 0; i < 3; ++i) {
+            ClipMediaResolver::Result result;
+            result.settlement = {{"outcome", "audio"},
+                {"asset", QJsonObject{{"id", QStringLiteral("wav-%1").arg(static_cast<int>(i + 1))}, {"duration", 2.0}}}};
+            requests[3 + i].done(result);
+        }
+
+        // Every single audio clip in the batch must be settled (not only the last one).
+        for (int i = 0; i < 3; ++i) {
+            const auto* clip = model.findClip(QStringLiteral("aud-%1").arg(i + 1));
+            QVERIFY(clip != nullptr);
+            QCOMPARE(clip->node.get().statusOr(), QStringLiteral("generated"));
+            QCOMPARE(clip->node.get().currentAssetIdOr(), QStringLiteral("wav-%1").arg(i + 1));
+        }
+        model.undoStack()->undo();
+        QCOMPARE(model.documentObject(), before);
+        model.undoStack()->redo();
+        for (int i = 0; i < 3; ++i) {
+            const auto* clip = model.findClip(QStringLiteral("aud-%1").arg(i + 1));
+            QVERIFY(clip != nullptr);
+            QCOMPARE(clip->node.get().statusOr(), QStringLiteral("generated"));
+            QCOMPARE(clip->node.get().currentAssetIdOr(), QStringLiteral("wav-%1").arg(i + 1));
+        }
+    }
+    void reopenedGeneratingAudioRecovers() {
+        const auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
+            "tracks":[{"id":"v","type":"video","index":0},{"id":"a","type":"audio","index":1}],
+            "clips":[
+                {"id":"vid-1","trackId":"v","name":"v1","startMs":0,"durationMs":2000,"mediaType":"video","currentAssetId":"asset-v1","linkId":"link-1","status":"generated"},
+                {"id":"aud-1","trackId":"a","name":"a1","startMs":0,"durationMs":2000,"mediaType":"audio","sourceType":"imported","linkId":"link-1","status":"generating"}
+            ]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) { return; }
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+        auto& clipMedia = *ClipMediaResolver::attach(model, m_testCache.root());
+        clipMedia.m_target = nt::server::SaveTarget{};
+        QThread occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
+
+        clipMedia.resolvePending();
+        QVERIFY(!clipMedia.m_requests.empty());
+        auto completion = std::move(clipMedia.m_requests.back().done);
+        clipMedia.m_requests.clear();
+        clipMedia.m_thread.clear();
+        clipMedia.m_target.reset();
+
+        ClipMediaResolver::Result result;
+        result.settlement = {{"outcome", "audio"}, {"asset", QJsonObject{{"id", "recovered-wav"}, {"duration", 2.0}}}};
+        completion(result);
+        const auto* clip = model.findClip(QStringLiteral("aud-1"));
+        QVERIFY(clip != nullptr);
+        QCOMPARE(clip->node.get().statusOr(), QStringLiteral("generated"));
+        QCOMPARE(clip->node.get().currentAssetIdOr(), QStringLiteral("recovered-wav"));
+    }
     void queuedImportsKeepDestination_data() {
         QTest::addColumn<QString>("folder");
         QTest::addColumn<QString>("project");
