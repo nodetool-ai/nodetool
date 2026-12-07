@@ -85,6 +85,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Games     | `/api/games/{id}/build-executable` | `POST`            | Session auth                     | NDJSON                      | Compile the desktop app project with cargo on this machine; `403` on a cloud profile, `503` without cargo |
 | Timelines | `/api/timelines/{id}/export-zip`   | `GET`             | Session auth                     | streaming                   | One sequence and the bytes of every asset its clips name, as a zip; `404` when the caller does not own it |
 | Timelines | `/api/timelines/{id}/export-premiere` | `GET`          | Session auth                     | streaming                   | One sequence as a Premiere Pro XML (xmeml) plus its media and an export report, as a zip; `404` when the caller does not own it |
+| Timelines | `/api/timelines/{id}/export-fcpxml` | `GET`           | Session auth                     | streaming                   | One sequence as an FCPXML 1.10 file plus its media and an export report, as a zip; `404` when the caller does not own it |
 | Timelines | `/api/timelines/{id}/export-media` | `GET`             | Session auth                     | streaming                   | Every clip's media file plus `clips.csv`, as a zip; `404` when the caller does not own it |
 | Timelines | `/api/timelines/import-zip`       | `POST`            | Session auth                     | no                          | Multipart upload of such a zip, or of a zip holding a Premiere Pro XML and its media; stores the assets and creates a new timeline pointing at them |
 | Providers | `/api/fal/credits`                | `GET`             | Session auth                     | no                          | The server's fal.ai account balance; `204` when no `FAL_API_KEY` is configured |
@@ -950,6 +951,18 @@ relative `media/<file>` paths. The response carries
 percent-encoded JSON (`clipsExported`, `warnings`, and `omitted` for messages
 that did not fit the header, which stay in `export-report.txt`), and is named
 `<timeline name>-premiere.zip` by the same rule as above.
+
+`GET /api/timelines/{id}/export-fcpxml` writes the same package for Final Cut
+Pro and DaVinci Resolve. The zip holds `<timeline name>.fcpxml` (FCPXML 1.10),
+`media/`, and `export-report.txt`, and the response carries the same
+`x-nodetool-export-warnings` and `x-nodetool-export-report` headers. It is
+named `<timeline name>-fcpxml.zip`.
+
+```bash
+curl "http://localhost:7777/api/timelines/<timeline_id>/export-fcpxml" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -o my-cut-fcpxml.zip
+```
 
 `GET /api/timelines/{id}/export-media` packs only the media: the original file
 of every video, image, and audio clip under `media/`, named as in the Premiere
