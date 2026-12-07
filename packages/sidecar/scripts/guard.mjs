@@ -43,6 +43,52 @@ export function packageNameOf(specifier) {
   return specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0];
 }
 
+/** The module an addon import resolves to: a proxy that throws at every use. */
+function throwingModule(name) {
+  return `
+    const fail = () => { throw new Error("not available in the sidecar: " + ${name}); };
+    const proxy = new Proxy(fail, {
+      get(_target, prop) {
+        if (prop === "__esModule") return false;
+        if (prop === "default") return proxy;
+        if (prop === Symbol.toPrimitive || prop === "then") return undefined;
+        return new Proxy(fail, { apply: fail, construct: fail, get: fail });
+      },
+      apply: fail,
+      construct: fail
+    });
+    module.exports = proxy;`;
+}
+
+/** An optional addon its importer loads in a try block: the load itself fails, and the importer falls back. */
+function failingLoad(name) {
+  return `throw new Error("not available in the sidecar: " + ${name});`;
+}
+
+/**
+ * The esbuild plugin that resolves each import of {@link NATIVE_ADDONS},
+ * {@link LOAD_FAILING} and every `.node` file to a stub, so the bundle ships
+ * no native addon (R4). tests/tier1-smoke.test.ts bundles with it.
+ */
+export function nativeAddonStubs() {
+  return {
+    name: "native-addons",
+    setup(b) {
+      b.onResolve({ filter: /.*/ }, (args) => {
+        const root = packageNameOf(args.path);
+        if (NATIVE_ADDONS.has(root) || LOAD_FAILING.has(root) || args.path.endsWith(".node")) {
+          return { path: args.path, namespace: "native-addon" };
+        }
+        return undefined;
+      });
+      b.onLoad({ filter: /.*/, namespace: "native-addon" }, (args) => {
+        const name = JSON.stringify(args.path);
+        return { loader: "js", contents: LOAD_FAILING.has(packageNameOf(args.path)) ? failingLoad(name) : throwingModule(name) };
+      });
+    }
+  };
+}
+
 /** Whether the package in `dir` with `manifest` builds or loads a native addon. */
 export function isNativeAddonPackage(dir, manifest) {
   if (manifest.gypfile || manifest.napi || existsSync(join(dir, "binding.gyp"))) return true;
