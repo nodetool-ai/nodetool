@@ -386,6 +386,70 @@ private slots:
         QVERIFY(!controller.error().isEmpty());
         QCOMPARE(timeline.undoStack()->count(), 1);
     }
+    void applyRecordsTheTakeOfTheClip() {
+        // The store records which take the clip plays (attach_generation), once
+        // the transport is ready: the applied take by its generation, a recorded
+        // take by its request id, and a take no generation made with neither.
+        QTemporaryDir cache; TestHttpServer http;
+        const auto assetId = QString(32, QLatin1Char('a'));
+        QFile audioFixture(QFileInfo(QString::fromUtf8(__FILE__)).dir().filePath("../../tests/fuzz/corpus/media_probe/tiny.wav"));
+        QVERIFY(audioFixture.open(QIODevice::ReadOnly));
+        const auto bytes = audioFixture.readAll(); QVERIFY(!bytes.isEmpty());
+        http.setFile("/media.wav", ServedFile(bytes));
+        http.setJson([assetId, bytes](const QByteArray&, const QUrl&) {
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{{"id", assetId}, {"name", "sound.wav"},
+                {"content_type", "audio/wav"}, {"duration", 4}, {"size", bytes.size()}, {"get_url", "/media.wav"}}}}}}).toJson(QJsonDocument::Compact);
+        });
+        QWebSocketServer socket(QStringLiteral("fixture"), QWebSocketServer::NonSecureMode);
+        QVERIFY(socket.listen(QHostAddress::LocalHost, 0));
+        QPointer<QWebSocket> peer; QList<QJsonObject> attached;
+        connect(&socket, &QWebSocketServer::newConnection, this, [&] {
+            peer = socket.nextPendingConnection();
+            peer->setParent(&socket);
+            connect(peer, &QWebSocket::textMessageReceived, this, [&](const QString& text) {
+                const auto message = QJsonDocument::fromJson(text.toUtf8()).object();
+                if (message.value("command") == "set_mode") peer->sendTextMessage(R"({"message":"Mode set to text"})");
+                else if (message.value("command") == "attach_generation") attached.append(message.value("data").toObject());
+            });
+        });
+        const auto parsed = nt::parseTimelineJson(R"({"id":"timeline","name":"Test","fps":30,"width":1920,"height":1080,"durationMs":0,"tracks":[{"id":"track","type":"audio","index":0}],"clips":[{"id":"clip","trackId":"track","name":"sound","startMs":0,"durationMs":4000,"mediaType":"audio","sourceType":"generated","bindingKind":"text-to-audio","provider":"test","model":"model","prompt":"sound","status":"draft","locked":false,"versions":[]}],"markers":[]})");
+        QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
+        TimelineModel timeline; timeline.setTimeline(*parsed.timeline);
+        GenerationController controller(m_testCache.root()); controller.setTimeline(&timeline);
+        controller.m_target = nt::server::SaveTarget{http.base(), {}, "timeline", cache.path() + "/server/user/timelines"};
+        const auto generationId = QString(32, QLatin1Char('b'));
+        controller.m_candidates = QJsonArray{QJsonObject{{"id", "request"}, {"requestId", "request"}, {"generationId", generationId},
+            {"clipId", "clip"}, {"assetId", assetId}, {"provider", "test"}, {"model", "model"}, {"prompt", "sound"},
+            {"durationMs", 4000}, {"status", "success"}, {"startedAt", "2026-01-01T00:00:00Z"}}};
+        // With no transport, the record waits.
+        controller.apply("clip", "request");
+        QTRY_COMPARE(timeline.clipsJson().first().toObject().value("currentAssetId").toString(), assetId);
+        QTRY_VERIFY(!controller.m_resolving && !controller.m_worker);
+        QCOMPARE(controller.m_appliedTakes.size(), 1);
+        // The transport opens on the socket fixture; the assets stay on the HTTP fixture.
+        const auto assets = controller.m_target;
+        controller.m_target = nt::server::SaveTarget{QUrl(QStringLiteral("http://127.0.0.1:%1").arg(socket.serverPort())), {}, "timeline", cache.path()};
+        controller.open(); QTRY_VERIFY(controller.ready());
+        controller.m_target = assets;
+        QTRY_COMPARE(attached.size(), 1);
+        QCOMPARE(attached.first(), (QJsonObject{{"target_type", "timeline_clip"}, {"target_id", "clip"},
+            {"generation_id", generationId}, {"selected", true}}));
+        QVERIFY(controller.m_appliedTakes.isEmpty());
+
+        // A recorded take names the request that made it. A take no generation
+        // made names neither, so the store only clears the selection of the clip.
+        controller.recordAppliedTake("clip", QJsonObject{{"id", "take"}, {"requestId", "old-request"}});
+        controller.recordAppliedTake("clip", QJsonObject{{"id", "baseline"}, {"assetId", "original"}});
+        controller.recordAppliedTake("clip", QJsonObject{{"id", "edit"}, {"mediaEdit", QJsonObject{{"requestId", "edit-request"}}}});
+        controller.recordAppliedTake("clip", QJsonObject{{"id", "run"}, {"requestId", "job"}, {"operation", "workflow"}});
+        QTRY_COMPARE(attached.size(), 5);
+        QCOMPARE(attached.at(1).value("request_id").toString(), QString("old-request"));
+        for (const int index : {2, 4}) {
+            QVERIFY(!attached.at(index).contains("request_id") && !attached.at(index).contains("generation_id"));
+            QVERIFY(attached.at(index).value("selected").toBool());
+        }
+        QCOMPARE(attached.at(3).value("request_id").toString(), QString("edit-request"));
+    }
     void submitMediaEditAndRecover() {
         QTemporaryDir cache; QWebSocketServer server(QStringLiteral("fixture"), QWebSocketServer::NonSecureMode);
         QVERIFY(server.listen(QHostAddress::LocalHost, 0));

@@ -83,7 +83,7 @@ const handleText = (socket, text) => {
   save();
   if (message.command === "set_mode") {
     sendJson(socket, { message: "Mode set to text" });
-  } else if (!["generate_media", "lookup_generations", "cancel_generation", "generate_text", "transcribe_audio"].includes(message.command)) {
+  } else if (!["generate_media", "lookup_generations", "cancel_generation", "attach_generation", "generate_text", "transcribe_audio"].includes(message.command)) {
     sendJson(socket, { type: "error", request_id: message.request_id, error: "This needs a NodeTool server." });
   }
 };

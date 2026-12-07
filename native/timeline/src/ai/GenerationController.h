@@ -111,6 +111,11 @@ private:
     void startWorkflowCost();
     void setError(const QString& error);
     void resolve(const QString& clipId, const QString& takeId, bool apply, const QString& timing = {});
+    // Tell the store which take the clip now plays (attach_generation): the
+    // take's generation becomes attached and selected, every other take of
+    // the clip loses the selection. Queued until the transport is ready.
+    void recordAppliedTake(const QString& clipId, const QJsonObject& take);
+    void flushAppliedTakes();
     QJsonObject candidate(const QString& clipId, const QString& takeId) const;
     QPointer<TimelineModel> m_timeline;
     QPointer<QThread> m_workflowInputWorker;
@@ -134,6 +139,9 @@ private:
     int m_reconnectAttempts = 0;
     QJsonObject m_job;
     QJsonArray m_candidates;
+    // attach_generation payloads not sent yet: the transport was not ready.
+    // Dropped when the timeline or its target changes.
+    QList<QJsonObject> m_appliedTakes;
     quint64 m_lastTakesRevision = 0;
     struct CandidatesCache {
         QJsonArray candidates;

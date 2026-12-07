@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <limits>
 #include <cmath>
+#include <utility>
 
 namespace {
 QString id() { return QUuid::createUuid().toString(QUuid::Id128); }
@@ -101,7 +102,7 @@ GenerationController::GenerationController(QObject* parent) : TimelineMediaConsu
     connect(this, &GenerationController::changed, this, &GenerationController::candidatesChanged);
     connect(&m_transport, &nt::ai::GenerationTransport::readyChanged, this, [this] {
         emit changed();
-        if (m_transport.ready()) { m_reconnect.stop(); m_reconnectAttempts = 0; }
+        if (m_transport.ready()) { m_reconnect.stop(); m_reconnectAttempts = 0; flushAppliedTakes(); }
         if (m_transport.ready() && !m_job.isEmpty() && busy()) {
             if (m_job.value("operation") == "workflow") recoverWorkflow();
             else { lookup(); m_poll.start(); }
@@ -155,6 +156,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) return;
     if (m_timeline) disconnect(m_timeline, nullptr, this, nullptr);
     m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
+    m_appliedTakes.clear();
     m_timeline = timeline;
     ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
     ++m_workflowInputsRevision; m_workflowInputClipId.clear(); m_workflowInputWorkflowId.clear();
@@ -198,6 +200,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
         });
         connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
             m_transport.close(); m_poll.stop(); m_reconnect.stop(); m_reconnectAttempts = 0; m_workflow->reset();
+            m_appliedTakes.clear();
             m_generation = m_timeline->documentGeneration();
             m_lastTakesRevision = m_timeline->takesRevision();
             ++m_workflowCostRevision; m_workflowCostHasInputs = false; m_workflowCostPending = false;
@@ -979,6 +982,37 @@ void GenerationController::receive(const QJsonObject& message) {
     save(); emit changed();
 }
 void GenerationController::setError(const QString& error) { m_error = error; emit changed(); }
+namespace {
+// The request id that started a take: a candidate's own, else the one its
+// recorded edit, line delivery or extension keeps. Empty for a take no
+// generate_media call made, such as the original media.
+QString takeRequestId(const QJsonObject& take) {
+    for (const auto& value : {take.value("requestId"), take.value("mediaEdit").toObject().value("requestId"),
+                              take.value("lineDelivery").toObject().value("requestId"),
+                              take.value("paramOverridesSnapshot").toObject().value("extension").toObject().value("requestId")}) {
+        if (!value.toString().isEmpty()) return value.toString();
+    }
+    return {};
+}
+}  // namespace
+void GenerationController::recordAppliedTake(const QString& clipId, const QJsonObject& take) {
+    QJsonObject data{{"target_type", "timeline_clip"}, {"target_id", clipId}, {"selected", true}};
+    // A workflow run is no generate_media call: its take names no generation,
+    // so the store only clears the selection of the clip.
+    if (take.value("operation") != "workflow") {
+        const auto generationId = take.value("generationId").toString();
+        const auto requestId = takeRequestId(take);
+        if (!generationId.isEmpty()) data.insert("generation_id", generationId);
+        else if (!requestId.isEmpty()) data.insert("request_id", requestId);
+    }
+    m_appliedTakes.append(data);
+    flushAppliedTakes();
+}
+void GenerationController::flushAppliedTakes() {
+    if (!m_transport.ready()) return;
+    // The reply is not read: a take the store does not know changes nothing.
+    for (const auto& data : std::exchange(m_appliedTakes, {})) m_transport.send("attach_generation", data, id());
+}
 bool GenerationController::save() {
     if (!canonicalizeTarget()) return false;
     QDir().mkpath(m_target->backupDir);
@@ -1378,6 +1412,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                             extensionSnapshot.value("direction").toString(), extensionSnapshot.value("addedSourceDurationMs").toDouble(), timing, lockedTracks);
                         if (!extended.ok()) { controller->setError(extended.error); return; }
                         model->registerMedia(media); model->commitEdit("Apply extension", model->clipsJson() /* json-boundary: commitEdit */, extended.clips);
+                        controller->recordAppliedTake(clipId, take);
                         emit controller->changed(); return;
                     }
                     const auto applied = nt::ai::applyTake(clip, version.value("id").toString());
@@ -1405,6 +1440,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     clips.replace(i, appliedClip);
                     model->registerMedia(media);
                     model->commitEdit("Apply generated take", model->clipsJson() /* json-boundary: commitEdit */, clips);
+                    controller->recordAppliedTake(clipId, take);
                 }
                 emit controller->changed(); return;
             }
