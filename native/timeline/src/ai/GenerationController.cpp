@@ -518,7 +518,7 @@ void GenerationController::submit(const QString& mode, const QString& provider, 
     emit clipInserted(clipId);
     m_generation = m_timeline->documentGeneration();
     m_job = {{"requestId", requestId}, {"clipId", clipId}, {"mode", mode}, {"provider", provider}, {"model", model},
-             {"prompt", prompt.trimmed()}, {"durationMs", duration * 1000}, {"clip", clip},
+             {"prompt", prompt.trimmed()}, {"durationMs", duration * 1000}, {"clip", clip}, {"autoApply", true},
              {"startedAt", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)}};
     m_state = "pending"; m_error.clear();
     if (!save()) { m_state = "failed"; emit changed(); return; }
@@ -986,6 +986,8 @@ void GenerationController::receive(const QJsonObject& message) {
             break;
         }
     } else return;
+    QString autoApplyClipId;
+    QString autoApplyTakeId;
     if (m_state == "completed") {
         const auto assets = outcome.value("asset_ids").toArray();
         if (assets.isEmpty() || assets.first().toString().isEmpty()) { m_state = "failed"; m_error = "Generation returned no asset."; }
@@ -1000,10 +1002,22 @@ void GenerationController::receive(const QJsonObject& message) {
                 if (previous.value("id") == candidate.value("id")) { known = true; break; }
             }
             if (!known) m_candidates.append(candidate);
+            if (m_job.value("autoApply").toBool() && m_timeline) {
+                const auto clipId = m_job.value("clipId").toString();
+                const auto rawClip = clipJson(*m_timeline, clipId);
+                if (!rawClip.isEmpty() && rawClip.value("status").toString() == "draft" &&
+                    rawClip.value("currentAssetId").toString().isEmpty()) {
+                    autoApplyClipId = clipId;
+                    autoApplyTakeId = candidate.value("id").toString();
+                }
+            }
         }
     }
     if (!busy()) m_poll.stop();
     save(); emit changed();
+    if (!autoApplyClipId.isEmpty() && !autoApplyTakeId.isEmpty()) {
+        apply(autoApplyClipId, autoApplyTakeId);
+    }
 }
 void GenerationController::setError(const QString& error) { m_error = error; emit changed(); }
 namespace {

@@ -51,6 +51,7 @@ public:
     // preferred project (or Personal).
     void resetProjectSelection();
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE QString createProject(const QString& name, const QString& location = {});
     Q_INVOKABLE QVariantMap createTimeline();
     // New music project (docs/MUSIC-MODE.md section 15): a sequence named
     // "Untitled music" with the music object, the tempo and key, and four role
@@ -70,7 +71,9 @@ public:
 signals:
     void changed();
     void openRequested(const QString& source);
+    void timelineRenamed(const QString& id, const QString& name);
 private:
+    QVariantMap createProjectRecord(const QString& name, const QString& location);
     bool begin();
     void finish(const QString& error = {});
     void reloadDocuments();

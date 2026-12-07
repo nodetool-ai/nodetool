@@ -25,7 +25,13 @@ import { SPACING } from "./spacing";
 export interface PageLayoutProps
   extends Pick<
     PageHeaderProps,
-    "icon" | "subtitle" | "actions" | "docsTopic" | "docsUrl" | "docsLabel"
+    | "icon"
+    | "subtitle"
+    | "actions"
+    | "docsTopic"
+    | "docsUrl"
+    | "docsLabel"
+    | "hideSubtitleOnMobile"
   > {
   /** Header title. Without it no header renders. */
   title?: string;

@@ -49,7 +49,7 @@ function(nt_server_tests)
     set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_timeline_host SOURCES src/server/tst_timeline_host.cpp
         INCLUDES tests
-        LIBS timeline_server Qt6::Qml Qt6::WebSockets Qt6::Test)
+        LIBS timeline_server gr_sqlite Qt6::Qml Qt6::WebSockets Qt6::Test)
     set_tests_properties(tst_timeline_host PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # T6: the provider sidecar of a local timeline, with tests/sidecar_stub.mjs

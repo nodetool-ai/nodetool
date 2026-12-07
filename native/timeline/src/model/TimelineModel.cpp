@@ -1190,6 +1190,14 @@ quint64 TimelineModel::commitRoot(const QString& text, const Root& before, const
     return token;
 }
 
+bool TimelineModel::setName(const QString& name) {
+    if (m_readOnly || !m_root) { return false; }
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty() || trimmed == m_root->nameOr()) { return false; }
+    Document doc = m_root->withName(trimmed);
+    return commitRoot(QStringLiteral("Rename timeline"), m_root, std::make_shared<const Document>(std::move(doc))) != 0;
+}
+
 bool TimelineModel::moveClip(const QString& clipId, double startMs) {
     if (m_readOnly) { return false; }
     const auto* clip = findSchemaClip(clipId);

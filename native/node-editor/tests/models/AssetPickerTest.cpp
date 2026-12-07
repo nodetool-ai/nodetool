@@ -44,6 +44,10 @@ class AssetPickerTest final : public QObject {
   return nullptr;
  }
 private slots:
+ void qmlDiskCacheUsesOnlyAheadOfTimeCompilation() {
+  QCOMPARE(qgetenv("QML_DISK_CACHE"), QByteArray("aot"));
+  QVERIFY(!qEnvironmentVariableIsSet("QML_FORCE_DISK_CACHE"));
+ }
  void typedSelectionUploadAndIsolation() {
   const QString id = "abcdef0123456789abcdef0123456789";
   QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));

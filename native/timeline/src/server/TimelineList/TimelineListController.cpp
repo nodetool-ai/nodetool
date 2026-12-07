@@ -535,6 +535,74 @@ QVariantMap TimelineListController::createTimeline() {
     return parseBytes(result.value().body).object().toVariantMap();
 }
 
+QVariantMap TimelineListController::createProjectRecord(const QString& name, const QString& location) {
+    QJsonObject input{{QStringLiteral("name"), name}};
+    if (!location.isEmpty()) {
+        input.insert(QStringLiteral("location"), location);
+    }
+    const std::string encoded = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
+    nodetool::rows::Project created;
+    if (m_host->session()) {
+        const auto project = awaitOnUi(
+            m_host->session()->callTrpc("projects.create", encoded, true, nodetool::Priority::Interactive));
+        if (!project) {
+            finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
+            return {};
+        }
+        auto decoded = nodetool::rows::decodeProject(project.value());
+        if (!decoded) {
+            finish(QStringLiteral("Could not create the project folder: invalid server response."));
+            return {};
+        }
+        created = std::move(decoded).value();
+    } else if (m_host->supports("projects.create")) {
+        const auto project = awaitOnUi(m_host->call("projects.create", encoded));
+        if (!project) {
+            finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
+            return {};
+        }
+        auto decoded = nodetool::rows::decodeProject(project.value());
+        if (!decoded) {
+            finish(QStringLiteral("Could not create the project folder: invalid server response."));
+            return {};
+        }
+        created = std::move(decoded).value();
+    } else {
+        finish(QStringLiteral("Could not create the project folder: no host backend."));
+        return {};
+    }
+    if (created.id.empty()) {
+        finish(QStringLiteral("Could not create the project folder: invalid server response."));
+        return {};
+    }
+    return projectToVariantMap(created);
+}
+
+QString TimelineListController::createProject(const QString& name, const QString& location) {
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        finish(QStringLiteral("Enter a name for the project."));
+        return {};
+    }
+    if (!canCreateProject()) {
+        finish(QStringLiteral("Creating projects is not supported in this library."));
+        return {};
+    }
+    if (!begin()) {
+        return {};
+    }
+    const QVariantMap mapped = createProjectRecord(trimmed, location.trimmed());
+    const QString createdId = mapped.value(QStringLiteral("id")).toString();
+    if (createdId.isEmpty()) {
+        return {};
+    }
+    m_projects.push_back(mapped);
+    m_projectId = createdId;
+    reloadDocuments();
+    finish(m_error);
+    return createdId;
+}
+
 QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& values) {
     const auto settings = nt::music::musicProjectSettings(values);
     if (const auto refusal = nt::music::musicProjectRefusal(settings); !refusal.isEmpty()) {
@@ -568,47 +636,12 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
         return {};
     }
     if (!newProjectName.isEmpty()) {
-        QJsonObject input{{QStringLiteral("name"), newProjectName}};
-        if (!newProjectLocation.isEmpty()) {
-            input.insert(QStringLiteral("location"), newProjectLocation);
-        }
-        const std::string encoded = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
-        nodetool::rows::Project createdProject;
-        if (m_host->session()) {
-            const auto project = awaitOnUi(
-                m_host->session()->callTrpc("projects.create", encoded, true, nodetool::Priority::Interactive));
-            if (!project) {
-                finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
-                return {};
-            }
-            auto decoded = nodetool::rows::decodeProject(project.value());
-            if (!decoded) {
-                finish(QStringLiteral("Could not create the project folder: invalid server response."));
-                return {};
-            }
-            createdProject = std::move(decoded).value();
-        } else if (m_host->supports("projects.create")) {
-            const auto project = awaitOnUi(m_host->call("projects.create", encoded));
-            if (!project) {
-                finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
-                return {};
-            }
-            auto decoded = nodetool::rows::decodeProject(project.value());
-            if (!decoded) {
-                finish(QStringLiteral("Could not create the project folder: invalid server response."));
-                return {};
-            }
-            createdProject = std::move(decoded).value();
-        } else {
-            finish(QStringLiteral("Could not create the project folder: no host backend."));
-            return {};
-        }
-        target = QString::fromStdString(createdProject.id);
+        const QVariantMap created = createProjectRecord(newProjectName, newProjectLocation);
+        target = created.value(QStringLiteral("id")).toString();
         if (target.isEmpty()) {
-            finish(QStringLiteral("Could not create the project folder: invalid server response."));
             return {};
         }
-        m_projects.push_back(projectToVariantMap(createdProject));
+        m_projects.push_back(created);
     }
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
     const QJsonObject createInput{
@@ -695,6 +728,7 @@ bool TimelineListController::renameTimeline(const QString& id, const QString& na
     }
     reloadDocuments();
     finish(m_error);
+    emit timelineRenamed(id, trimmed);
     return true;
 }
 

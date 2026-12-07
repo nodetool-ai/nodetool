@@ -62,6 +62,7 @@ const AssetExplorer: React.FC = memo(() => {
       title={t("explorer.title")}
       subtitle={t("explorer.subtitle")}
       docsTopic="assets"
+      hideSubtitleOnMobile
       padded={false}
       actions={<StorageAnalytics assets={folderFiles} />}
     >

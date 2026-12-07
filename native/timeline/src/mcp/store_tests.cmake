@@ -16,7 +16,7 @@ function(nt_mcp_store_tests)
     target_compile_options(tst_timeline_mcp_store PRIVATE ${NT_WARNINGS})
     target_include_directories(tst_timeline_mcp_store PRIVATE ${story_src})
     target_link_libraries(tst_timeline_mcp_store PRIVATE nodetool_mcp timeline_core timeline_decode timeline_server
-        nodetool_media_store Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test PkgConfig::FFMPEG)
+        nodetool_media_store gr_sqlite Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test PkgConfig::FFMPEG)
     set(store_env "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     if(TARGET nodetool-daemon)
         add_dependencies(tst_timeline_mcp_store nodetool-daemon)

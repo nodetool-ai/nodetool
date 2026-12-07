@@ -31,7 +31,7 @@ function(nt_assets_tests)
     set_tests_properties(assets_import_server PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 360)
     qt_add_executable(tst_assetbrowser src/assets/tst_assetbrowser.cpp src/assets/AssetPanels.cpp)
     set_target_properties(tst_assetbrowser PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(tst_assetbrowser PRIVATE timeline_core timeline_decode timeline_server
+    target_link_libraries(tst_assetbrowser PRIVATE timeline_core timeline_decode timeline_server gr_sqlite
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
     nt_add_timeline_qml(tst_assetbrowser OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_assetbrowser_qml/NodeTool/Timeline)
     set(assetbrowser_env "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

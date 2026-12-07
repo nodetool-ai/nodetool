@@ -119,7 +119,7 @@ std::string show(const Color& color) {
     return "(" + std::to_string(color[0]) + "," + std::to_string(color[1]) + "," + std::to_string(color[2]) + "," + std::to_string(color[3]) + ")";
 }
 
-bool near(const Color& got, const Color& want, int tolerance = 1) {
+bool colorNear(const Color& got, const Color& want, int tolerance = 1) {
     for (std::size_t i = 0; i < 4; ++i) {
         if (std::abs(got.at(i) - want.at(i)) > tolerance) return false;
     }
@@ -128,7 +128,7 @@ bool near(const Color& got, const Color& want, int tolerance = 1) {
 
 void requireColor(const sketchrender::Image& image, int x, int y, const Color& want, const std::string& what, int tolerance = 1) {
     const Color got = at(image, x, y);
-    require(near(got, want, tolerance), what + ": pixel " + std::to_string(x) + "," + std::to_string(y) + " is " + show(got) + ", not " + show(want));
+    require(colorNear(got, want, tolerance), what + ": pixel " + std::to_string(x) + "," + std::to_string(y) + " is " + show(got) + ", not " + show(want));
 }
 
 bool contains(const std::string& text, const std::string& part) {

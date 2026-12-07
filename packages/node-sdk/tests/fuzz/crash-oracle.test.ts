@@ -31,6 +31,8 @@ import {
 } from "../../src/graph-validation.js";
 import {
   analyzeCodeBody,
+  analyzeNodetoolSurface,
+  analyzeNodetoolSurfaceFromCode,
   collectBoundNames,
   dynamicModuleAccess,
   exportedNames,
@@ -347,7 +349,8 @@ function analyzerFacts(code: string): string {
       parse: parsed,
       inputs: inferredCodeInputNames(code),
       outputs: inferredCodeOutputNames(code),
-      bound: collectBoundNames(code)
+      bound: collectBoundNames(code),
+      surface: analyzeNodetoolSurfaceFromCode(code)
     });
   }
   const { statements } = parsed;
@@ -374,7 +377,9 @@ function analyzerFacts(code: string): string {
     free: freeIdentifiers(statements),
     bound: collectBoundNames(code),
     inputs: inferredCodeInputNames(code),
-    outputs: inferredCodeOutputNames(code)
+    outputs: inferredCodeOutputNames(code),
+    surface: analyzeNodetoolSurface(statements),
+    surfaceFromCode: analyzeNodetoolSurfaceFromCode(code)
   });
 }
 
