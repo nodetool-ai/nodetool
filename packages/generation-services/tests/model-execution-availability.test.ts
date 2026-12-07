@@ -3,7 +3,7 @@ import type { UnifiedModel } from "@nodetool-ai/protocol";
 import {
   resolveModelExecutionAvailability,
   type ProviderExecutionInfo
-} from "../src/model-execution-availability.js";
+} from "../src/model-catalog.js";
 
 const providers = new Map<string, ProviderExecutionInfo>([
   [

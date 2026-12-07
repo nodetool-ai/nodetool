@@ -21,7 +21,7 @@ import { getExistingDownloadManager } from "@nodetool-ai/huggingface";
 import {
   resolveModelExecutionAvailability,
   type ProviderExecutionInfo
-} from "../model-execution-availability.js";
+} from "@nodetool-ai/generation-services";
 
 type CatalogProjectionOptions = {
   downloadingRepoIds?: ReadonlySet<string>;

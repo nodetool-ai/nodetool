@@ -325,6 +325,18 @@ bool Catalog::needsProviderSetup() const {
     }
     return knownUnconfigured;
 }
+void Catalog::setPending() {
+    ++m_revision;
+    m_loading = true;
+    m_error.clear();
+    emit changed();
+}
+void Catalog::setUnavailable(const QString& error) {
+    ++m_revision;
+    m_loading = false;
+    m_error = error;
+    emit changed();
+}
 void Catalog::reload() {
     const auto revision = ++m_revision;
     if (!m_query || m_identity.isEmpty()) {

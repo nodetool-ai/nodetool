@@ -55,6 +55,7 @@ Item {
     // Shows the form: the AI panel holds it, so reveal that panel.
     function openReview() {
         generation.open()
+        catalog.activate()
         const editor = editorAbove()
         if (editor && editor.dockCanvas) editor.dockCanvas.revealPanel("ai")
         reviewRequested()

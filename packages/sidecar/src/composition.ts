@@ -1,7 +1,7 @@
 /**
  * The composition of the sidecar (sidecar.md section 4.1): the loopback host,
- * the daemon link, the daemon store, the tier 1 handlers on that store, and
- * the polling pass of the recovery worker. The handlers and the worker are
+ * the daemon link, the daemon store, the tier 1 handlers on that store, the
+ * feature routes of routes/, and the polling pass of the recovery worker. The handlers and the worker are
  * the files the full server runs. The sidecar passes no webhook inbox, no
  * public URL and no callback token encryption, so recovery uses the lease
  * and the poll (section 4.4).
@@ -28,6 +28,7 @@ import type { SidecarConfig } from "./config.js";
 import { DaemonLink, type DaemonLinkClient, type DaemonLinkOptions } from "./daemon-link.js";
 import { startHost, type SidecarHost } from "./host.js";
 import type { Redactor } from "./redact.js";
+import { isTrpcPath, routeTable, serveTrpc, type RouteContext } from "./routes/index.js";
 import { SidecarSession } from "./session.js";
 import { sidecarStoreOf } from "./store.js";
 import { wholeSourceWindow } from "./video-window.js";
@@ -76,6 +77,19 @@ function logError(message: string, error: unknown): void {
   log.warn(`${message}: ${messageOf(error)}`);
 }
 
+/** A key of `userId` from the daemon's secrets, or null. Later log lines hide its value. */
+export function storeSecret(
+  store: ProcessingContextModelInterfaces,
+  userId: string,
+  redactor?: Redactor
+): (key: string) => Promise<string | null> {
+  return async (key) => {
+    const value = (await store.getSecret?.({ userId, key })) ?? null;
+    redactor?.add(value);
+    return value;
+  };
+}
+
 /**
  * The provider resolver: each key comes from the daemon's secrets, then the
  * environment. With `falOrigin`, fal calls go to that loopback fal of a test.
@@ -86,11 +100,7 @@ export function providerResolver(
   falOrigin?: string
 ): (providerId: string, userId: string) => Promise<BaseProvider> {
   return async (providerId, userId) => {
-    const secret = async (key: string): Promise<string | null> => {
-      const value = (await store.getSecret?.({ userId, key })) ?? null;
-      redactor?.add(value);
-      return value;
-    };
+    const secret = storeSecret(store, userId, redactor);
     if (providerId === FAL_PROVIDER_ID && falOrigin) {
       return new FalProvider({ FAL_API_KEY: (await secret("FAL_API_KEY")) ?? "" }, { origin: falOrigin });
     }
@@ -122,6 +132,7 @@ export function generationHost(
 interface Connected {
   store: ProcessingContextModelInterfaces;
   resolveProvider: (providerId: string, userId: string) => Promise<BaseProvider>;
+  routes: RouteContext;
 }
 
 /**
@@ -189,7 +200,11 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
   const onConnected = (client: DaemonLinkClient): void => {
     const store = storeOf(client, ownerId);
     const falOrigin = options.config.falOrigin;
-    connected = { store, resolveProvider: providerResolver(store, options.redactor, falOrigin) };
+    connected = {
+      store,
+      resolveProvider: providerResolver(store, options.redactor, falOrigin),
+      routes: { store, userId: ownerId, secret: storeSecret(store, ownerId, options.redactor) }
+    };
     const worker = createGenerationRecoveryWorker(store, {
       userId: ownerId,
       ...(falOrigin && { provider: createFalRecoveryQueueProvider(store, { origin: falOrigin }) })
@@ -211,11 +226,17 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
     log: (message) => log.info(message)
   });
 
+  const routes = routeTable();
   const host: SidecarHost = await startHost({
     port: options.config.port,
     token: options.config.token,
     healthy: () => link.healthy,
     onConnection,
+    serveHttp: (request, response, url) => {
+      if (!isTrpcPath(url)) return false;
+      void serveTrpc(request, response, url, routes, connected?.routes ?? null, logError);
+      return true;
+    },
     log: (message) => log.warn(message)
   });
   log.info(`Listening on 127.0.0.1:${host.port}`);

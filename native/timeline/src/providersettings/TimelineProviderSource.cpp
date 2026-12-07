@@ -52,9 +52,12 @@ ProviderBackends backendsOf(const std::shared_ptr<nt::server::TimelineHost>& hos
     out.settings = host->settings();
     out.secrets = host->secrets();
     out.localMode = host->isLocal();
-    if (auto session = host->session()) {
-        out.call = [session = std::move(session)](std::string procedure, std::string input, bool mutation) {
-            return session->callTrpc(std::move(procedure), std::move(input), mutation);
+    // The Providers group of the host's Services: the server, or the provider
+    // sidecar of a local project. Local mode reads its catalog from the
+    // settings and secrets above and does not call it yet.
+    if (const auto services = host->appHost()->services(); services && services->providers()) {
+        out.call = [providers = services->providers()](std::string procedure, std::string input, bool mutation) {
+            return providers->call(std::move(procedure), std::move(input), mutation);
         };
     }
     return out;

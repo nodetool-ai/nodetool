@@ -1,7 +1,9 @@
 /**
  * The loopback HTTP host of the sidecar (contract D). `GET /health` needs no
  * token. Everything else needs `Authorization: Bearer <token>`: a `/ws`
- * upgrade without it, or with another token, gets HTTP 401 and no upgrade.
+ * upgrade without it, or with another token, gets HTTP 401 and no upgrade,
+ * and another request gets 401. The feature routes (routes/) answer the
+ * authorized requests they name.
  */
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -21,6 +23,11 @@ export interface HostOptions {
   healthy(): boolean;
   /** A new authorized `/ws` connection. The host closes it in {@link SidecarHost.close}. */
   onConnection(socket: WebSocket): void;
+  /**
+   * An authorized HTTP request other than `/health`. Returns true when it
+   * answers the request, false for a 404.
+   */
+  serveHttp?(request: IncomingMessage, response: ServerResponse, url: URL): boolean;
   log(message: string): void;
 }
 
@@ -41,8 +48,12 @@ export function hasToken(header: string | string[] | undefined, token: string): 
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+function urlOf(request: IncomingMessage): URL {
+  return new URL(request.url ?? "/", "http://127.0.0.1");
+}
+
 function pathOf(request: IncomingMessage): string {
-  return new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+  return urlOf(request).pathname;
 }
 
 function answer(response: ServerResponse, status: number, body: unknown): void {
@@ -82,6 +93,7 @@ export function startHost(options: HostOptions): Promise<SidecarHost> {
       answer(response, 401, { error: "Unauthorized" });
       return;
     }
+    if (options.serveHttp?.(request, response, urlOf(request))) return;
     answer(response, 404, { error: "Not found" });
   });
 

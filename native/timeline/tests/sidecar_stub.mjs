@@ -3,12 +3,17 @@
 // `--data-dir <folder>`, PORT, NODETOOL_SIDECAR_TOKEN and NODETOOL_DAEMON_PATH,
 // GET /health without the token, and /ws with the bearer token in text mode.
 //
+// GET or POST /trpc/<name> answers from the JSON file NT_SIDECAR_STUB_TRPC,
+// `{ "<name>": <data> }`, as `{"result":{"data":<data>}}` when the bearer token
+// matches. A name not in the file answers the sidecar's NOT_FOUND error.
+//
 // It writes what it saw to the JSON file NT_SIDECAR_STUB_RECORD after each
 // event. It never writes the token: only its length, its form, and whether
 // each upgrade carried it as the bearer. NT_SIDECAR_STUB_MODE=exit makes it
-// fail before it listens.
+// fail before it listens. NT_SIDECAR_STUB_REFUSE_FIRST=1 answers the first
+// /trpc call with the sidecar's 401, as for a token of an earlier start.
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const token = process.env.NODETOOL_SIDECAR_TOKEN ?? "";
@@ -23,6 +28,7 @@ const record = {
   healthRequests: 0,
   upgrades: [],
   commands: [],
+  trpc: [],
 };
 const save = () => {
   if (process.env.NT_SIDECAR_STUB_RECORD) {
@@ -122,6 +128,28 @@ const server = createServer((request, response) => {
     response.writeHead(ready ? 200 : 503, { "content-type": "application/json" });
     response.end(JSON.stringify(ready ? { ok: true, service: "nodetool-sidecar" } : { ok: false }));
     return;
+  }
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (url.pathname.startsWith("/trpc/")) {
+    const name = decodeURIComponent(url.pathname.slice("/trpc/".length));
+    const bearer = request.headers.authorization === `Bearer ${token}`;
+    record.trpc.push({ name, method: request.method, bearer, input: url.searchParams.get("input") });
+    save();
+    const reply = (status, body) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(body));
+    };
+    if (!bearer) return reply(401, { error: "Unauthorized" });
+    if (process.env.NT_SIDECAR_STUB_REFUSE_FIRST === "1" && record.trpc.length === 1) {
+      return reply(401, { error: "Unauthorized" });
+    }
+    const routes = process.env.NT_SIDECAR_STUB_TRPC ? JSON.parse(readFileSync(process.env.NT_SIDECAR_STUB_TRPC, "utf8")) : {};
+    if (!Object.hasOwn(routes, name)) {
+      return reply(404, {
+        error: { message: "This needs a NodeTool server.", code: -32004, data: { code: "NOT_FOUND", httpStatus: 404, path: name } },
+      });
+    }
+    return reply(200, { result: { data: routes[name] } });
   }
   response.writeHead(404);
   response.end();

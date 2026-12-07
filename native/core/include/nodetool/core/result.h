@@ -21,7 +21,9 @@ namespace nodetool {
 enum class Errc : std::uint8_t {
     NotFound, Conflict, NotGranted, Invalid, Cancelled, Timeout, Offline, Unauthorized,
     SignedOut, WrongServer, SchemaMismatch, Busy, Corrupt, Unsupported, WrongThread,
-    ServerOwnsFolder, Internal
+    ServerOwnsFolder, Internal,
+    // The provider sidecar did not start or stopped. Error::subject holds the path of sidecar.log.
+    SidecarFailed
 };
 
 // Immutable after handoff.

@@ -1,0 +1,199 @@
+/**
+ * The provider and model list of the model picker: `models.providers`,
+ * `settings.providerCatalog`, `models.rankedKeys` and the `models.*ByProvider`
+ * queries, with the full server's names and output shapes
+ * (packages/websocket/src/trpc/routers/models.ts and settings.ts). A provider
+ * is available when its keys resolve from the daemon's secret store, then the
+ * environment, as `isProviderConfigured` decides on the server.
+ *
+ * The sidecar has no custom providers (they live in the database rows the
+ * server reads) and no Hugging Face cache scan: a local model with an adapter
+ * and no files reported is listed as needing a download.
+ */
+import { createLogger, settingCatalog } from "@nodetool-ai/config";
+import {
+  providerExecutionMap,
+  resolveModelExecutionAvailability,
+  toUnifiedLanguageModel,
+  toUnifiedModel
+} from "@nodetool-ai/generation-services";
+import { rankedModelKeys } from "@nodetool-ai/model-pricing";
+import { isCustomProviderId, type UnifiedModel } from "@nodetool-ai/protocol";
+import {
+  getProvider,
+  getRegisteredProvider,
+  isProviderConfigured,
+  listRegisteredProviderIds,
+  type BaseProvider
+} from "@nodetool-ai/runtime";
+
+import { TrpcRouteError, type RouteContext, type TrpcRoute } from "./trpc.js";
+
+const log = createLogger("nodetool.sidecar.models");
+
+type Secret = RouteContext["secret"];
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Run `fn`, and answer `fallback` when it throws, as the server's safeProviderCall. */
+async function safeProviderCall<T>(label: string, provider: string, fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    log.warn(`${label} failed`, { provider, error: messageOf(error) });
+    return fallback;
+  }
+}
+
+/** The provider when its keys resolve, else null, as the server's instantiateProvider. */
+async function instantiateProvider(providerId: string, secret: Secret): Promise<BaseProvider | null> {
+  if (!(await isProviderConfigured(providerId, secret))) return null;
+  try {
+    return await getProvider(providerId, secret);
+  } catch (error) {
+    log.warn("Provider instantiation failed", { provider: providerId, error: messageOf(error) });
+    return null;
+  }
+}
+
+/** The `provider` of a `*ByProvider` input. */
+function providerOf(input: unknown, name: string): string {
+  const provider = typeof input === "object" && input !== null ? (input as { provider?: unknown }).provider : undefined;
+  if (typeof provider !== "string" || provider.length === 0) {
+    throw new TrpcRouteError("BAD_REQUEST", `${name} needs a provider.`);
+  }
+  return provider;
+}
+
+/** How a `*ByProvider` query lists and finishes the models of one provider. */
+interface ByProvider {
+  name: string;
+  list(instance: BaseProvider): Promise<UnifiedModel[]>;
+  /** `always`: resolve execution for every list. `adapter`: only when a model has an adapter. */
+  execution?: "always" | "adapter";
+}
+
+const BY_PROVIDER: readonly ByProvider[] = [
+  {
+    name: "models.llmByProvider",
+    execution: "adapter",
+    list: async (instance) => {
+      const models = await instance.getAvailableLanguageModels();
+      const tools = await Promise.all(models.map((m) => instance.hasToolSupport(m.id).catch(() => null)));
+      return models.map((m, i) => toUnifiedLanguageModel(m, tools[i]));
+    }
+  },
+  {
+    name: "models.imageByProvider",
+    execution: "adapter",
+    list: async (instance) => (await instance.getAvailableImageModels()).map((m) => toUnifiedModel(m, "image_model"))
+  },
+  {
+    name: "models.videoByProvider",
+    list: async (instance) => (await instance.getAvailableVideoModels()).map((m) => toUnifiedModel(m, "video_model"))
+  },
+  {
+    name: "models.ttsByProvider",
+    execution: "always",
+    list: async (instance) => (await instance.getAvailableTTSModels()).map((m) => toUnifiedModel(m, "tts_model"))
+  },
+  {
+    name: "models.asrByProvider",
+    execution: "always",
+    list: async (instance) => (await instance.getAvailableASRModels()).map((m) => toUnifiedModel(m, "asr_model"))
+  },
+  {
+    name: "models.musicByProvider",
+    list: async (instance) => (await instance.getAvailableMusicModels()).map((m) => toUnifiedModel(m, "music_model"))
+  },
+  {
+    name: "models.audioToAudioByProvider",
+    list: async (instance) =>
+      (await instance.getAvailableAudioToAudioModels()).map((m) => toUnifiedModel(m, "audio_to_audio_model"))
+  },
+  {
+    name: "models.embeddingByProvider",
+    execution: "always",
+    list: async (instance) =>
+      (await instance.getAvailableEmbeddingModels()).map((m) => toUnifiedModel(m, "embedding_model"))
+  },
+  {
+    name: "models.rerankByProvider",
+    execution: "always",
+    list: async (instance) => (await instance.getAvailableRerankModels()).map((m) => toUnifiedModel(m, "rerank_model"))
+  },
+  {
+    name: "models.model3dByProvider",
+    list: async (instance) => (await instance.getAvailable3DModels()).map((m) => toUnifiedModel(m, "model_3d_model"))
+  }
+];
+
+function byProviderRoute(spec: ByProvider): TrpcRoute {
+  return {
+    name: spec.name,
+    kind: "query",
+    async handle(input, { secret }) {
+      const provider = providerOf(input, spec.name);
+      const models = await safeProviderCall(
+        spec.name,
+        provider,
+        async () => {
+          const instance = await instantiateProvider(provider, secret);
+          return instance ? spec.list(instance) : [];
+        },
+        [] as UnifiedModel[]
+      );
+      const resolve = spec.execution === "always" || (spec.execution === "adapter" && models.some((m) => m.adapter));
+      return resolve ? resolveModelExecutionAvailability(models, providerExecutionMap([provider])) : models;
+    }
+  };
+}
+
+/** `models.providers`: each provider whose keys resolve, with its capabilities. */
+async function providers(secret: Secret) {
+  const ids = listRegisteredProviderIds().filter((id) => !isCustomProviderId(id));
+  const instances = await Promise.all(
+    ids.map(async (providerId) => ({ providerId, instance: await instantiateProvider(providerId, secret) }))
+  );
+  return instances.flatMap(({ providerId, instance }) => {
+    if (!instance) return [];
+    const metadata = getRegisteredProvider(providerId)?.metadata;
+    return [
+      {
+        provider: providerId,
+        capabilities: instance.getCapabilities(),
+        access: metadata?.access ?? "remote_api",
+        display_name: metadata?.displayName ?? providerId
+      }
+    ];
+  });
+}
+
+/** `settings.providerCatalog`: every registered provider, whether its keys resolve, and the keys it accepts. */
+async function providerCatalog(secret: Secret) {
+  const visibleKeys = new Set(settingCatalog().map((definition) => definition.envVar));
+  const result: Array<{ provider: string; name: string; configured: boolean; keys: string[] }> = [];
+  for (const provider of listRegisteredProviderIds()) {
+    const registration = getRegisteredProvider(provider);
+    if (!registration || isCustomProviderId(provider)) continue;
+    const keys = [...new Set([...Object.keys(registration.kwargs), ...Object.keys(registration.optionalKwargs)])].filter(
+      (key) => visibleKeys.has(key)
+    );
+    result.push({
+      provider,
+      name: registration.metadata.displayName,
+      configured: await isProviderConfigured(provider, secret),
+      keys
+    });
+  }
+  return result;
+}
+
+export const modelRoutes: readonly TrpcRoute[] = [
+  { name: "models.providers", kind: "query", handle: (_input, { secret }) => providers(secret) },
+  { name: "settings.providerCatalog", kind: "query", handle: (_input, { secret }) => providerCatalog(secret) },
+  { name: "models.rankedKeys", kind: "query", handle: async () => rankedModelKeys() },
+  ...BY_PROVIDER.map(byProviderRoute)
+];

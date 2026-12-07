@@ -16,3 +16,4 @@ export * from "./lifecycle.js";
 export * from "./recovery-worker.js";
 export * from "./recovery-adapters.js";
 export * from "./handlers/index.js";
+export * from "./model-catalog.js";

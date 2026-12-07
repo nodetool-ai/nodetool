@@ -14,6 +14,7 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
@@ -524,6 +525,11 @@ std::shared_ptr<nodetool::Secrets> AppHost::secrets() const noexcept {
     return m_secrets;
 }
 
+std::shared_ptr<const Services> AppHost::services() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_services;
+}
+
 std::shared_ptr<nodetool::daemon::Client> AppHost::daemonClient() const noexcept {
     std::scoped_lock lock(m_shutdownMutex);
     return m_daemon;
@@ -650,6 +656,27 @@ bool AppHost::holdsWriterLock() const noexcept {
     std::scoped_lock lock(m_shutdownMutex);
     return (m_datastore && m_datastore->holdsWriterLock()) || m_fallbackWriterLock.isLocked();
 }
+
+namespace {
+
+// The Services of a local host. The provider sidecar reads the database
+// through the daemon, so a host whose process opened the database itself
+// has no endpoint (sidecar.md, section 4.1).
+std::shared_ptr<const Services> localServices(const AppHost& host) {
+    const QString dataDir = QDir(QString::fromStdU16String(host.dataDir().u16string())).absolutePath();
+    auto endpoints = host.usesDaemon()
+                         ? sidecarResolver(dataDir.toStdString())
+                         : noResolver(nodetool::Error{
+                               nodetool::Errc::Unsupported,
+                               "This feature needs the NodeTool daemon in a local project. Set NODETOOL_DAEMON=1 and "
+                               "open the project again.",
+                               "NODETOOL_DAEMON"});
+    return std::make_shared<const Services>(
+        providersClient(std::move(endpoints)),
+        (QStringLiteral("local") + QChar(0x1f) + dataDir + QChar(0x1f) + host.userId()).toStdString());
+}
+
+}  // namespace
 
 nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions options) {
     const std::string userId = options.userId.empty() ? std::string("1") : options.userId;
@@ -1108,6 +1135,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::move(secretNames), std::move(options.secretChecker), std::move(options.keychainFactory));
     }
 
+    host->m_services = localServices(*host);
     return host;
 }
 
@@ -1216,6 +1244,9 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openRemote(RemoteOptions opt
         host->m_media = shareMediaStore(std::move(openedMedia).value());
     }
 
+    host->m_services = std::make_shared<const Services>(
+        providersClient(serverResolver(session)),
+        (host->m_baseUrl.toString(QUrl::RemoveUserInfo) + QChar(0x1f) + host->m_token).toStdString());
     return host;
 }
 
@@ -1229,6 +1260,7 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     std::shared_ptr<nodetool::daemon::Client> daemonHandle;
     nodetool::datastore::WriterLock fallbackLock;
     std::shared_ptr<nodetool::session::ServerSession> sessionHandle;
+    std::shared_ptr<const Services> servicesHandle;
     bool ownsSession = false;
     {
         std::scoped_lock lock(m_shutdownMutex);
@@ -1236,6 +1268,7 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
             return nodetool::ShutdownStatus::Complete;
         }
         m_shutdownDone = true;
+        servicesHandle = std::move(m_services);
         secretsHandle = std::move(m_secrets);
         settingsHandle = std::move(m_settings);
         mediaHandle = std::move(m_media);
@@ -1249,6 +1282,8 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     }
 
     nodetool::ShutdownStatus status = nodetool::ShutdownStatus::Complete;
+    // A panel that still holds a group keeps it: its calls end with the session or the sidecar.
+    servicesHandle.reset();
     secretsHandle.reset();
     settingsHandle.reset();
     // MediaStore is wrapped via shareMediaStore so active playback/reader consumers keep it

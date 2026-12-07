@@ -37,6 +37,7 @@ This package depends only on `NodeTool.UiPrimitives` and core Qt 6 Quick librari
 - State properties: `mode` (default `"video"`), `modelScope` (`"local"` or `"worker"`), `search`, `group` (`"All"`, `"Favorites"`, `"Recent"`, or a provider id), `providers`, `cloudProviders`, `localProviders`, `results` (`QAbstractItemModel*`), `models`, `selectedModel`, `selectedModelId`, `selectedProvider`, `selectedModelType`, `constraints`, `selectionAvailable`, `loaded`, `loading`, `error`, `loadingText`, `failedProviderCount`, `needsProviderSetup`, `showAddKeyRow`, `hasDownloads`.
 - Invokables: `reload()`, `prepareOpen()`, `selectModel(id, provider)`, `clearSelection()`, `toggleFavorite(id, provider)`, `setDefault(id, provider)`, `providerLabel(provider)`, `hasAvailable(id, provider)`, `listsModel(id, provider)`, `hasAnyAvailable()`, `firstModelId()`, `firstModelProvider()`, `modelDetails(id, provider)`, `providerKeyMissing(provider)`, `providerSecret(provider)`, `missingKeyWarning(provider)`, `providerHasModels(provider)`, `fieldLabel(modelType, value, provider)`, `requestDownload(id, provider)`, `cancelDownload(id)`, `resultAt(index)`.
 - Signals: `changed()`, `selectionCommitted(QString id, QString provider)`.
+- Host hooks: `reload()` is virtual, so a host that finds its server first (the timeline's `ModelCatalogController`) takes every reload, also those of `setMode`. The protected `setPending()` and `setUnavailable(error)` show the loading state while the host waits for its server and the reason when it finds none.
 
 ### `ResultModel` roles
 

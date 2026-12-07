@@ -33,6 +33,7 @@
     "@nodetool-ai/daemon-client": "*",
     "@nodetool-ai/daemon-store": "*",
     "@nodetool-ai/generation-services": "*",
+    "@nodetool-ai/model-pricing": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/runtime": "*",
     "msgpackr": "^1.11.2",

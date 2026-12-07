@@ -11,7 +11,7 @@ set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC OFF)
 set(CMAKE_AUTORCC OFF)
 
-find_package(Qt6 REQUIRED COMPONENTS Core)
+find_package(Qt6 REQUIRED COMPONENTS Core Network)
 
 # Each dependency is added once, by whichever project reaches it first.
 macro(_app_host_add target dir)
@@ -42,20 +42,29 @@ _app_host_add(nodetool_secrets secrets)
 find_package(Threads REQUIRED)
 _app_host_add(nodetool_daemon_client daemon)
 
-# The shared host composition (D2 of docs/plans/native-apps/node-editor-migration.md).
-add_library(nodetool_app_host STATIC src/app_host.cpp)
+# The shared host composition (D2 of docs/plans/native-apps/node-editor-migration.md),
+# with its Services (services.h): the endpoint resolver, the provider sidecar
+# start (QProcess) and the typed group clients.
+add_library(nodetool_app_host STATIC src/app_host.cpp src/endpoint.cpp src/providers.cpp src/sidecar.cpp)
 target_include_directories(nodetool_app_host PUBLIC include)
 target_compile_features(nodetool_app_host PUBLIC cxx_std_20)
 target_link_libraries(nodetool_app_host
     PUBLIC nodetool_core nodetool_datastore nodetool_documents nodetool_rows nodetool_media_store
-           nodetool_settings nodetool_secrets nodetool_server_session Qt6::Core
-    PRIVATE nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server)
+           nodetool_settings nodetool_secrets nodetool_server_session nodetool_net Qt6::Core
+    PRIVATE nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server Qt6::Network)
 if(TARGET nodetool_daemon_client)
     target_link_libraries(nodetool_app_host PUBLIC nodetool_daemon_client)
     target_compile_definitions(nodetool_app_host PUBLIC NODETOOL_APP_HOST_DAEMON=1)
 endif()
 if(NOT MSVC)
     target_compile_options(nodetool_app_host PRIVATE -Wall -Wextra)
+endif()
+
+# The scripted Providers of app and panel tests (services_fake.h).
+add_library(nodetool_app_host_services_fake STATIC src/services_fake.cpp)
+target_link_libraries(nodetool_app_host_services_fake PUBLIC nodetool_app_host)
+if(NOT MSVC)
+    target_compile_options(nodetool_app_host_services_fake PRIVATE -Wall -Wextra)
 endif()
 
 # Builds nodetool-daemon with `target` and puts it, with the nodetool-migrate

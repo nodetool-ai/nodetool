@@ -133,6 +133,8 @@ inline QString errcToCode(nodetool::Errc code) {
         case nodetool::Errc::WrongThread:
         case nodetool::Errc::Internal:
             return QStringLiteral("INTERNAL_SERVER_ERROR");
+        case nodetool::Errc::SidecarFailed:
+            return QStringLiteral("SERVICE_UNAVAILABLE");
     }
     return QStringLiteral("ERROR");
 }

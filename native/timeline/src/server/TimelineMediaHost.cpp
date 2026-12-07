@@ -14,6 +14,7 @@ namespace nt::server {
 namespace {
 
 constexpr QLatin1StringView kActiveHostObjectName("nt-active-timeline-host");
+constexpr QLatin1StringView kActiveHostSignalsName("nt-active-host-signals");
 
 // UI thread only. Owned by QCoreApplication::instance().
 class ActiveTimelineHostHolder final : public QObject {
@@ -38,6 +39,11 @@ struct ServerMediaState {
     // Shared with consumers that outlive this cached handle.
     std::shared_ptr<TimelineHost> host;
 
+    ServerMediaState() = default;
+    ServerMediaState(const ServerMediaState&) = delete;
+    ServerMediaState& operator=(const ServerMediaState&) = delete;
+    ServerMediaState(ServerMediaState&&) = delete;
+    ServerMediaState& operator=(ServerMediaState&&) = delete;
     ~ServerMediaState() {
         if (host) {
             retireTimelineHostAsync(std::move(host));
@@ -51,17 +57,33 @@ bool matchesTarget(const TimelineHost& host, const SaveTarget& target) {
     return host.isLocal() || hostMatchesRemoteTarget(host, target.server, target.token, target.expectedInstance);
 }
 
+ActiveHostSignals* activeHostSignals() {
+    auto* app = QCoreApplication::instance();
+    if (!app) { return nullptr; }
+    Q_ASSERT(QThread::isMainThread());
+    if (auto* existing = app->findChild<ActiveHostSignals*>(kActiveHostSignalsName, Qt::FindDirectChildrenOnly)) {
+        return existing;
+    }
+    auto* created = new ActiveHostSignals(app);  // NOLINT(cppcoreguidelines-owning-memory): parented to QCoreApplication
+    created->setObjectName(kActiveHostSignalsName);
+    return created;
+}
+
 void setActiveTimelineHost(std::shared_ptr<TimelineHost> host) {
     auto* app = QCoreApplication::instance();
     if (!app) { return; }
     Q_ASSERT(QThread::isMainThread());
     if (auto* existing = app->findChild<QObject*>(kActiveHostObjectName, Qt::FindDirectChildrenOnly)) {
-        static_cast<ActiveTimelineHostHolder*>(existing)->setHost(std::move(host));
+        auto* holder = static_cast<ActiveTimelineHostHolder*>(existing);
+        if (holder->host() == host) { return; }
+        holder->setHost(std::move(host));
+        emit activeHostSignals()->servicesChanged();
         return;
     }
     if (!host) { return; }
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to QCoreApplication
     new ActiveTimelineHostHolder(std::move(host), app);
+    emit activeHostSignals()->servicesChanged();
 }
 
 std::shared_ptr<TimelineHost> activeTimelineHost() {
