@@ -459,6 +459,23 @@ private slots:
     void firstListWaitsForTheEndpointAndTellsTheClient() {
         // A name of its own, as short as m_app: a socket path has a length limit.
         const QString app = QStringLiteral("tst-mcp-first-") + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        struct ToolsCacheCleanup {
+            explicit ToolsCacheCleanup(const QString& appName) {
+                if (auto folder = nodetool::mcp::privateFolder(false)) {
+                    path = folder.value() / (appName.toStdString() + ".tools.json");
+                }
+            }
+            ~ToolsCacheCleanup() noexcept {
+                if (!path.empty()) {
+                    std::error_code error;
+                    std::filesystem::remove(path, error);
+                }
+            }
+            ToolsCacheCleanup(const ToolsCacheCleanup&) = delete;
+            ToolsCacheCleanup& operator=(const ToolsCacheCleanup&) = delete;
+            std::filesystem::path path;
+        };
+        const ToolsCacheCleanup cleanup(app);
         auto providers = std::make_shared<nodetool::app::fake::FakeProviders>();
         providers->setReady(false);
         providers->setMcp(scriptedEndpoint(std::make_shared<std::vector<nodetool::mcp::Json>>()));
@@ -474,10 +491,6 @@ private slots:
             const QStringList names = toolNames(client.call(2, "tools/list"));
             for (const QString& name : forwardedTools()) QVERIFY2(names.contains(name), qPrintable(names.join(", ")));
             QVERIFY(client.awaitNotification(QStringLiteral("notifications/tools/list_changed")));
-        }
-        if (auto folder = nodetool::mcp::privateFolder(false)) {
-            std::error_code error;
-            std::filesystem::remove(folder.value() / (app.toStdString() + ".tools.json"), error);
         }
     }
 };

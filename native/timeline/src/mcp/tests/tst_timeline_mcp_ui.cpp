@@ -6,6 +6,8 @@
 // meanwhile.
 #include "mcp/TimelineMcpUi.h"
 
+#include "nodetool/mcp/local.h"
+
 #include <QElapsedTimer>
 #include <QImage>
 #include <QJsonArray>
@@ -20,6 +22,7 @@
 #include <QUuid>
 #include <QtTest>
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -180,6 +183,12 @@ private slots:
         m_server.reset();
         m_root.reset();
         m_engine.reset();
+        if (!m_app.isEmpty()) {
+            if (auto folder = nodetool::mcp::privateFolder(false)) {
+                std::error_code error;
+                std::filesystem::remove(folder.value() / (m_app.toStdString() + ".tools.json"), error);
+            }
+        }
     }
 
     void enabledFollowsTheEnvironment() {
