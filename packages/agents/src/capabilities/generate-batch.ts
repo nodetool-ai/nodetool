@@ -31,6 +31,7 @@ const DEFAULT_ESTIMATE_SECONDS: Record<BatchTool, number> = {
   edit_image: 25,
   generate_video: 120,
   animate_image: 120,
+  generate_video_from_references: 120,
   generate_speech: 15,
   generate_music: 60
 };

@@ -652,7 +652,7 @@ export interface Shot {
   duration_source?: ShotDurationSource;
   /**
    * How this shot's clip is produced. Defaults to {@link ShotRenderMode}
-   * `"keyframe"`.
+   * `"reference"`.
    */
   render_mode?: ShotRenderMode;
   /**
@@ -702,16 +702,19 @@ export type ShotDurationSource = "audio" | "manual";
 /**
  * Where a shot's clip comes from.
  *
- * `"keyframe"` (the default) renders a still first and animates it with
- * image_to_video. The still is the cheap iteration unit and the anchor that
- * holds a character, a palette and a lighting setup steady from shot to shot.
+ * `"reference"` (the default) generates the clip with reference_to_video from
+ * the reference images of the shot's entities: character sheets, products,
+ * locations, the style frame. A shot whose entities carry no reference image
+ * renders with text_to_video instead. The shot's still is never an input: it
+ * is the board's picture of the shot, for review only. A still used as a
+ * start frame pins the clip to that one composition and yields a near-static
+ * video.
  *
- * `"direct"` skips the still and generates the clip from the prompt with
- * text_to_video. Worth it where first-frame conditioning is the wrong trade:
- * first-frame latents bias the sampler toward the reference appearance, so
- * heavy-motion shots come out stiffer than the same model's text_to_video, and
- * the native-audio models (dialogue, synced sound) are weakest on their
- * image path.
+ * `"direct"` generates the clip from the prompt with text_to_video and ignores
+ * the references.
+ *
+ * `"keyframe"` animates the selected still with image_to_video. It is kept for
+ * boards that set it explicitly and is never chosen by default.
  */
 export type ShotRenderMode = "keyframe" | "direct" | "reference";
 
@@ -719,9 +722,9 @@ export type ShotRenderMode = "keyframe" | "direct" | "reference";
 export const shotRenderMode = (
   shot: Pick<Shot, "render_mode">
 ): ShotRenderMode =>
-  shot.render_mode === "direct" || shot.render_mode === "reference"
+  shot.render_mode === "direct" || shot.render_mode === "keyframe"
     ? shot.render_mode
-    : "keyframe";
+    : "reference";
 
 /** The provider tasks a board's clip model must support for its shot modes. */
 export function requiredVideoTasksForShots(

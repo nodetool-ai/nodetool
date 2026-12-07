@@ -84,14 +84,17 @@ Call them only inside a render the user has already authorized.
    nothing, no matter what the shots say. An id in a shot's own `entity_ids` is
    added to the board cast when the board is read.
 4. **Pin the models.** `find_model` with `capability` `text_to_image`, then
-   `image_to_video` or `text_to_video`; write both through
+   `reference_to_video` (or `text_to_video` for a board with no cast images);
+   write both through
    `{op: "set_board", image_model, video_model}`. There is no default — an unset
    model fails the render rather than spending on a model nobody chose.
 5. **Direct.** One `{op: "add_shot", ...}` per shot. Report the shot count and
    selected models. Continue to the stages authorized by the request. A board-only
    request ends here. Honor any checkpoint the user requested.
 6. **Stills.** `render_storyboard_stills {storyboard_id}` — omit `targets` for every
-   shot that still needs one. Cap 24 shots per call.
+   shot that still needs one. Cap 24 shots per call. Stills are the board's
+   picture of each shot, for review. They never go to the video model (§ Stills
+   are not video inputs).
 7. **Take selection, when requested.** Every render keeps the old still in
    `keyframe_versions` and the old clip in `clip_versions`, and makes the new one
    selected. `edit_storyboard` → `{op: "select_version", target, kind: "keyframe"|"clip",
@@ -128,7 +131,7 @@ The prompt is assembled from named fields, comma-joined, not from the whole shot
 | `camera.movement`, `camera.equipment` | — | yes | yes |
 | board `style` | yes | — | yes |
 
-A keyframe-mode clip animates a still that already carries framing, lens,
+A legacy keyframe-mode clip animates a still that already carries framing, lens,
 lighting and style, so the clip prompt leaves them out. Write camera direction
 into the `camera` object, not into `action` as well. `dialogue`, `notes`,
 `duration_seconds`, `end_state`, `sound` and `graphics` never enter a per-shot
@@ -151,10 +154,10 @@ message*; it never becomes shot text.
   reference image. Never invent a logo.
 - Give every shot a stable `slug` (`1a`, `2a`, …) at `add_shot` time. Headless targets
   accept it, and "fix 3a" then means one shot.
-- Render mode is per shot. `keyframe` (default) is cheaper to iterate and holds a look
-  steady. `direct` skips the still — worth it for heavy motion, where first-frame
-  conditioning stiffens the result, and for native-audio video models, which are
-  weakest on their image path.
+- Render mode is per shot. `reference` (default) generates the clip from the
+  reference images of the shot's entities, so cast, product and look hold from
+  shot to shot. A shot whose entities have no reference image renders from the
+  prompt. `direct` always renders from the prompt. Do not set `keyframe`.
 - A native-audio model writes the sound per clip, so a board of one clip per shot
   cuts the audio at every join. Before rendering, load the `video-audio-continuity`
   system skill through `load_skill`: either the whole piece is one shot
@@ -228,6 +231,23 @@ cast and the grade, with the entity and board ids in `resources`. `share_result`
 `read_shared` are **run-scoped and discarded**; they are for passing values inside one
 turn, not for locking a look across sessions.
 
+## Stills are not video inputs
+
+A still is the board's picture of a shot: something to review, pick and cut
+against. It is never an input to video generation. A still sent as the start
+frame or as a reference pins the clip to one composition, and the model returns
+a near-static video. Video generation receives only reference images: character
+sheets, products, locations and the style frame, held on the board's entities.
+
+- Shots default to `render_mode: "reference"`. Leave it unset or set
+  `reference`. Use `direct` only for a shot with nothing to reference.
+- Before clips, give every character, product and location entity a clean
+  reference image. That image, not a still, is what keeps a face or a label
+  steady.
+- A one take sends entity images by default. Leave `reference_source` unset.
+- Outside a board, generate clips with `generate_video_from_references` and pass
+  the reference images, never a frame you rendered for the shot.
+
 ## Follow-ups this loop already handles
 
 ```
@@ -238,8 +258,10 @@ New still on 2a. Keep the old take.
 revise_storyboard_clip 5a: darker, add rain, same blocking.
 Add a reaction shot after 3a and re-slug from there. Do not re-render 1a-3a.
 Collapse 8, 9 and 10 into one 8s shot, keeping the lean-in as the last second.
-The face drifted on 4a. Select still take 2, then regenerate the clip.
-The label is unreadable on 2a. New macro still, then a clip from it.
+The face drifted on 4a. Give the character entity a cleaner sheet, then
+  regenerate the clip.
+The label is unreadable on 2a. Add a label close-up to the product entity's
+  reference images, then regenerate the clip.
 Cut it. Assemble, validate, narration on its own track, mute Shot Audio on 1-6.
 ```
 
@@ -274,7 +296,7 @@ Work with no editor open. Shot `target` = shot id, 0-based index as a string, or
 | `derive_shot_from_clip` | `timeline_id`, `clip_id`, `frame_count?` (1-8, default 3), `action?` — a new reference-mode shot after the source shot, conditioned on frames of that clip. Renders nothing |
 | `extract_script_from_storyboard` | `storyboard_id`, `name?`, `relink?` |
 | `delete_storyboard` | `storyboard_id` |
-| `get_storyboard_one_take` | `storyboard_id` → `prompt` (the creator's), `compiled` (REFS, STEPS, AUDIO from the board), `full_prompt`, references with `[Image N]` (the shot stills, in shot order), shot windows, duration, `settings` (stored `duration_seconds`, `aspect_ratio`, `resolution`, `model`), `effective` (after board fallbacks), warnings |
+| `get_storyboard_one_take` | `storyboard_id` → `prompt` (the creator's), `compiled` (REFS, STEPS, AUDIO from the board), `full_prompt`, references with `[Image N]` (the entity images by default, the shot stills only with `reference_source: "stills"`), shot windows, duration, `settings` (stored `duration_seconds`, `aspect_ratio`, `resolution`, `model`), `effective` (after board fallbacks), warnings |
 | `update_storyboard_one_take` | `storyboard_id`, `prompt?`, `duration_seconds?`, `aspect_ratio?`, `resolution?`, `model?` `{provider, id, name?}` (null clears one), `shots?` `[{shot_id, end_state?, sound?}]`, `expected_revision?` |
 
 Render limits: **24 shots per call**, `concurrency` default 3, max 8.
@@ -283,8 +305,8 @@ Omitting `targets` selects every shot that still needs that step. For stills tha
 every shot with no keyframe that is not set to render directly; for clips, every shot
 with no picture — its own or one it is covered by (§ Fusing shots). A `keyframe`-mode
 shot that reaches `render_storyboard_clips` with no
-still is reported in the results, not rendered — render its still first, or set its
-`render_mode` to `direct`. Each render appends to `keyframe_versions` /
+still is reported in the results, not rendered — set its `render_mode` to
+`reference`. Each render appends to `keyframe_versions` /
 `clip_versions` and makes the new one selected.
 
 #### `edit_storyboard` ops
@@ -317,9 +339,8 @@ an SVG for a simple sketch, diagram or layout frame. To change it, read the
 markup with `read_asset` on the shot's `keyframe_asset_id` from `get_storyboard`
 and send `edit_keyframe_svg`, or send a new `svg`. A sketch still keeps its
 `keyframe_sketch_id`: edit the sketch with `edit_sketch`, then add it again to
-re-render. Every edit adds a version, so the previous still stays a take. SVG
-and sketch stills animate like generated ones, because an SVG is rendered to
-PNG before a model reads it.
+re-render. Every edit adds a version, so the previous still stays a take. Like
+generated stills, these are for review and never reach the video model.
 
 `set_entities` is accepted as an alias of `set_board`, and a few other near-miss
 names resolve the same way; an unknown op is refused.
@@ -337,13 +358,13 @@ a `media_strategy: "still_motion_graphics"` shot does the same to
 `end_state` (the picture the shot ends on) and `sound` (what is heard) are one-take
 cues; `update_storyboard_one_take` sets them too.
 
-A one take sends the shot stills as `[Image N]` by default. A still fixes the
-framing and pose of one instant, so for an action shot the model holds that instant
-instead of playing the action: a still of a splash at its peak renders as a shoe
-hovering over frozen water. For a board with action, set `reference_source:
-"entities"` on `update_storyboard_one_take`. The take then sends the reference
-image of each board entity the shots use, and the shot text sets framing and
-motion. Give the cast and the location entities clean reference images first.
+A one take sends the reference image of each board entity the shots use as
+`[Image N]` (`reference_source: "entities"`, the default), and the shot text sets
+framing and motion. Give the cast and the location entities clean reference
+images first. Do not set `reference_source: "stills"`: a still fixes the framing
+and pose of one instant, so the model holds that instant instead of playing the
+action. A still of a splash at its peak renders as a shoe hovering over frozen
+water.
 
 `camera` is `{framing?, lens?, angle?, movement?, equipment?}`.
 
@@ -707,8 +728,9 @@ LOOP
 
 WRITING THE SHOTS
 The still prompt is action, camera framing, angle and lens, the scene
-lighting and the board style. A keyframe clip prompt is motion, action,
-camera movement and equipment; a direct clip gets all of these. Write camera
+lighting and the board style. A clip prompt gets all of these plus motion,
+camera movement and equipment. Stills are for review only: the clip is
+generated from the entity reference images, never from the still. Write camera
 direction into the camera object once, not into action as well.
 Name entities in plain text — "Nova reaches for the bottle", never "@Nova".
 Entities season a shot when their name appears in its action, motion, dialogue,
@@ -724,8 +746,8 @@ LOCKS
 - Slugs stay stable. "Fix 3a" edits 3a and renders 3a.
 - UGC: handheld phone, grain, natural audio, no score, no beauty filter.
   Hero: locked grade in the style, smooth camera, score allowed.
-- render_mode "keyframe" (default) for anything where the look must hold;
-  "direct" for heavy motion or a native-audio video model.
+- render_mode "reference" (default): clips come from the entity reference
+  images. Never set "keyframe" and never send a still to the video model.
 
 MEMORY
 memory_save the style, the cast and the grade, with the entity and board ids in
