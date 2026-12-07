@@ -1,7 +1,6 @@
 #include "mcp/TimelineMcpGenerate.h"
 
 #include "ai/GenerationTransport.h"
-#include "aiassist/AssistDocument.h"
 #include "server/GenerationTarget.h"
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
@@ -13,6 +12,7 @@
 
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
 #include <QTimer>
@@ -51,9 +51,8 @@ constexpr const char* kRecordNeedsLocal = "NodeTool Timeline reads generation re
 constexpr const char* kRecordNeedsDaemon =
     "NodeTool Timeline reads generation records only through the NodeTool document daemon (NODETOOL_DAEMON=1).";
 
-// Media tools place a clip and wait for its take. Text tools send one tier 1 command and answer
-// its text. Cancel stops a generation.
-enum class Kind : std::uint8_t { Image, Video, Speech, VideoEdit, Music, Animate, References, ImageEdit, Text, Transcribe, Cancel };
+// Media tools place a clip and wait for its take. Cancel stops a generation.
+enum class Kind : std::uint8_t { Image, Video, Speech, VideoEdit, Music, Animate, References, ImageEdit, Cancel };
 
 // One generation tool. Immutable, any thread.
 struct Tool {
@@ -61,10 +60,10 @@ struct Tool {
     Kind kind;
     std::string_view capability;  // the Node provider capability it mirrors
     std::string_view media;       // the `type` of its results
-    const char* clipKind;         // the kind of ui_timeline_generate_clip; null for the clip edit and the text tools
+    const char* clipKind;         // the kind of ui_timeline_generate_clip; null for the clip edit and cancel
 };
 
-constexpr std::array<Tool, 11> kTools{{
+constexpr std::array<Tool, 9> kTools{{
     {"generate_image", Kind::Image, "text_to_image", "image", "text-to-image"},
     {"generate_video", Kind::Video, "text_to_video", "video", "text-to-video"},
     {"generate_speech", Kind::Speech, "text_to_speech", "audio", "text-to-audio"},
@@ -73,8 +72,6 @@ constexpr std::array<Tool, 11> kTools{{
     {"animate_image", Kind::Animate, "image_to_video", "video", "image-to-video"},
     {"generate_video_from_references", Kind::References, "reference_to_video", "video", "text-to-video"},
     {"edit_image", Kind::ImageEdit, "image_to_image", "image", "image-to-image"},
-    {"generate_text", Kind::Text, "generate_message", "text", nullptr},
-    {"transcribe_audio", Kind::Transcribe, "automatic_speech_recognition", "transcription", nullptr},
     {"cancel_generation", Kind::Cancel, "", "", nullptr},
 }};
 
@@ -92,7 +89,7 @@ const Tool& toolNamed(std::string_view name) {
 }
 
 // True for a tool that places a clip and waits for its take.
-bool placesMedia(const Tool& tool) { return tool.kind != Kind::Text && tool.kind != Kind::Transcribe && tool.kind != Kind::Cancel; }
+bool placesMedia(const Tool& tool) { return tool.kind != Kind::Cancel; }
 
 std::string text(const Json& object, const char* key) {
     const auto it = object.find(key);
@@ -245,7 +242,7 @@ Json idList(const char* description) {
 }
 
 // What a tool's schema carries besides its own properties.
-enum class Shape : std::uint8_t { Media, Text, Plain };
+enum class Shape : std::uint8_t { Media, Plain };
 
 Json toolObject(const Tool& tool, const char* title, std::string description, Json properties, Json required, Shape shape = Shape::Media) {
     if (shape != Shape::Plain) {
@@ -330,22 +327,17 @@ struct Job {
 #endif
 };
 
-// One text or cancel call: generate_text, transcribe_audio or cancel_generation. Each sends tier 1
-// commands over State::transport and answers from their replies. UI thread only. Held by value in
-// State::calls.
+// One cancel_generation call. It sends tier 1 commands over State::transport and answers from
+// their replies. UI thread only. Held by value in State::calls.
 struct Call {
     const Tool* tool = nullptr;
     Json target;
-    std::string provider;
-    std::string model;
     core::ToolProvider::CallDone done;
     bool finished = false;  // answered: the entry waits for its queued removal
     QString command;        // the tier 1 command to send next
     QJsonObject data;       // its data
     QString requestId;      // the RPC request id of the command in flight; empty while none is
     bool waiting = false;   // the command waits for the transport to connect
-    QString clipId;         // transcribe_audio: the clip whose asset it reads
-    QString assetId;        // transcribe_audio: the asset it reads
     QString cancelRequest;  // cancel_generation: the request id to cancel
     std::string generationId;  // cancel_generation: the generation id it was given
     QString cancelOutcome;     // cancel_generation: the outcome of the cancel_generation command
@@ -848,30 +840,6 @@ struct TimelineMcpGenerate::State {
     void answered(std::uint64_t id, const QJsonObject& result) {
         Call* call = findCall(id);
         if (!call) return;
-        if (call->tool->kind == Kind::Text) {
-            const QJsonValue limit = call->data.value(QStringLiteral("max_tokens"));
-            finishCall(id, TimelineMcpGenerate::textAnswer(textBase(*call), result,
-                                                           limit.isDouble() ? std::optional<qint64>(limit.toInteger()) : std::nullopt));
-            return;
-        }
-        if (call->tool->kind == Kind::Transcribe) {
-            const QString transcript = result.value(QStringLiteral("text")).toString();
-            Json words = Json::array();
-            for (const QJsonValue& value : result.value(QStringLiteral("words")).toArray()) {
-                const QJsonObject word = value.toObject();
-                words.push_back(Json{{"word", word.value(QStringLiteral("word")).toString().toStdString()},
-                                     {"start_ms", word.value(QStringLiteral("startMs")).toDouble()},
-                                     {"end_ms", word.value(QStringLiteral("endMs")).toDouble()}});
-            }
-            Json body = textBase(*call);
-            body["text"] = transcript.toStdString();
-            body["full_length"] = transcript.size();
-            body["words"] = std::move(words);
-            body["asset_id"] = call->assetId.toStdString();
-            if (!call->clipId.isEmpty()) body["clip_id"] = call->clipId.toStdString();
-            answerCall(id, body);
-            return;
-        }
         // cancel_generation: the cancel reply, then the lookup that reads the status.
         if (call->command == QLatin1String("cancel_generation")) {
             for (const QJsonValue& value : result.value(QStringLiteral("generations")).toArray()) {
@@ -914,56 +882,10 @@ struct TimelineMcpGenerate::State {
         answerCall(id, body);
     }
 
-    static Json textBase(const Call& call) {
-        return Json{{"type", std::string(call.tool->media)}, {"provider", call.provider}, {"model", call.model}, {"target", call.target}};
-    }
-
     static Json cancelBase(const Call& call) {
         return Json{{"request_id", call.cancelRequest.toStdString()},
                     {"generation_id", call.generationId.empty() ? Json() : Json(call.generationId)},
                     {"target", call.target}};
-    }
-
-    // transcribe_audio of a clip: the asset the clip shows.
-    void transcribeClip(std::uint64_t id) {
-        if (findCall(id)) run(id, QStringLiteral("ui_timeline_get_state"), {}, &State::clipRead);
-    }
-
-    void clipRead(std::uint64_t id, const QVariantMap& reply) {
-        Call* call = findCall(id);
-        if (!call) return;
-        if (!reply.value(QStringLiteral("ok")).toBool()) {
-            const QString error = reply.value(QStringLiteral("error")).toString();
-            failCall(id, error.isEmpty() ? "NodeTool Timeline could not read the timeline." : error.toStdString());
-            return;
-        }
-        const QVariantList clips = reply.value(QStringLiteral("clips")).toList();
-        QStringList ids;
-        for (const QVariant& value : clips) ids.append(value.toMap().value(QStringLiteral("id")).toString());
-        const auto resolved = nt::aiassist::resolveId(call->clipId, ids);
-        if (!resolved) {
-            failCall(id, "Clip " + call->clipId.toStdString() + " is missing or ambiguous on the open timeline.");
-            return;
-        }
-        for (const QVariant& value : clips) {
-            const QVariantMap clip = value.toMap();
-            if (clip.value(QStringLiteral("id")).toString() != *resolved) continue;
-            const QString media = clip.value(QStringLiteral("mediaType")).toString();
-            if (media != QLatin1String("audio") && media != QLatin1String("video")) {
-                failCall(id, "Clip " + resolved->toStdString() + " is not an audio or video clip.");
-                return;
-            }
-            const QString asset = clip.value(QStringLiteral("currentAssetId")).toString();
-            if (asset.isEmpty()) {
-                failCall(id, "Clip " + resolved->toStdString() + " shows no asset yet.");
-                return;
-            }
-            call->clipId = *resolved;
-            call->assetId = asset;
-            call->data.insert(QStringLiteral("asset_id"), asset);
-            send(id);
-            return;
-        }
     }
 
     // cancel_generation by generation id: its request id from the generation record.
@@ -1063,83 +985,23 @@ struct TimelineMcpGenerate::State {
 
     void failCall(std::uint64_t id, const std::string& message) { finishCall(id, core::errorResult(message)); }
 
-    // Starts one text or cancel call.
+    // Starts one cancel call.
     void startCall(const Tool& tool, Json arguments, const Json& target, core::ToolProvider::CallDone done) {
         Call call;
         call.tool = &tool;
         call.target = target;
-        if (tool.kind == Kind::Cancel) {
-            call.cancelRequest = qtext(arguments, "request_id").trimmed();
-            call.generationId = QString::fromStdString(text(arguments, "generation_id")).trimmed().toStdString();
-            if (call.cancelRequest.isEmpty() && call.generationId.empty()) {
-                done(core::errorResult("Pass generation_id or request_id: the ids a generate tool returned."));
-                return;
-            }
-        } else {
-            auto [model, modelProvider] = modelOf(arguments);
-            std::string provider = text(arguments, "provider");
-            if (provider.empty()) provider = std::move(modelProvider);
-            if (provider.empty() || model.empty()) {
-                done(core::errorResult(kPickModel));
-                return;
-            }
-            call.provider = std::move(provider);
-            call.model = std::move(model);
-            call.data = QJsonObject{{QStringLiteral("provider"), QString::fromStdString(call.provider)},
-                                    {QStringLiteral("model"), QString::fromStdString(call.model)}};
-            if (tool.kind == Kind::Text) {
-                const std::string prompt = text(arguments, "prompt");
-                if (blank(prompt)) {
-                    done(core::errorResult("Pass a nonempty prompt."));
-                    return;
-                }
-                call.command = QStringLiteral("generate_text");
-                call.data.insert(QStringLiteral("prompt"), QString::fromStdString(prompt));
-                if (const std::string system = text(arguments, "system"); !blank(system)) {
-                    call.data.insert(QStringLiteral("system"), QString::fromStdString(system));
-                }
-                if (const auto it = arguments.find("max_tokens"); it != arguments.end() && !it->is_null()) {
-                    if (!it->is_number_integer() || it->get<std::int64_t>() <= 0) {
-                        done(core::errorResult("max_tokens must be a positive integer."));
-                        return;
-                    }
-                    call.data.insert(QStringLiteral("max_tokens"), static_cast<qint64>(it->get<std::int64_t>()));
-                }
-            } else {
-                const std::string file = text(arguments, "input_file");
-                call.clipId = qtext(arguments, "clip_id");
-                if (file.empty() == call.clipId.isEmpty()) {
-                    done(core::errorResult("Pass input_file, an audio asset id or asset:// URI, or clip_id, an audio or video clip. Pass one of them."));
-                    return;
-                }
-                if (!file.empty()) {
-                    const std::string asset = assetIdOf(file);
-                    if (asset.empty()) {
-                        done(core::errorResult("input_file must be an audio asset id or an asset:// URI. The timeline reads no workspace files."));
-                        return;
-                    }
-                    call.assetId = QString::fromStdString(asset);
-                    call.data.insert(QStringLiteral("asset_id"), call.assetId);
-                }
-                call.command = QStringLiteral("transcribe_audio");
-                if (const std::string language = text(arguments, "language"); !blank(language)) {
-                    call.data.insert(QStringLiteral("language"), QString::fromStdString(language));
-                }
-            }
+        call.cancelRequest = qtext(arguments, "request_id").trimmed();
+        call.generationId = QString::fromStdString(text(arguments, "generation_id")).trimmed().toStdString();
+        if (call.cancelRequest.isEmpty() && call.generationId.empty()) {
+            done(core::errorResult("Pass generation_id or request_id: the ids a generate tool returned."));
+            return;
         }
         call.done = std::move(done);
         const std::uint64_t id = nextId++;
         const bool byGeneration = call.cancelRequest.isEmpty();
-        const bool fromClip = call.assetId.isEmpty();
         calls.emplace(id, std::move(call));
-        if (tool.kind == Kind::Cancel) {
-            if (byGeneration) cancelByGeneration(id);
-            else cancelRequest(id);
-        } else if (tool.kind == Kind::Transcribe && fromClip) {
-            transcribeClip(id);
-        } else {
-            send(id);
-        }
+        if (byGeneration) cancelByGeneration(id);
+        else cancelRequest(id);
     }
 };
 
@@ -1197,12 +1059,6 @@ nodetool::mcp::Json TimelineMcpGenerate::directTools() {
                               {"duration_ms", prop("number", "The length of the new clip in milliseconds. Default 5000.")}},
                          "The image clip to change: its id or first 12 characters. Pass clip_id or input_file."),
         kVideoTrack);
-    Json generateText{{"prompt", prop("string", "The user prompt.")},
-                      {"system", prop("string", "An optional system instruction.")},
-                      {"max_tokens", prop("integer", "The most output tokens. Default: the model's.")}};
-    Json transcribe{{"input_file", prop("string", "The audio as an asset: its full asset id or asset:// URI. Pass input_file or clip_id.")},
-                    {"clip_id", prop("string", "An audio or video clip on the timeline: its id or first 12 characters. Its asset is read.")},
-                    {"language", prop("string", "An optional ISO 639-1 language hint, such as en.")}};
     Json cancel{{"generation_id", prop("string", "The generation_id a generate tool returned.")},
                 {"request_id", prop("string", "The request_id a generate tool returned. Pass generation_id or request_id.")}};
     constexpr const char* kReview =
@@ -1256,17 +1112,6 @@ nodetool::mcp::Json TimelineMcpGenerate::directTools() {
                                "removes the new clips.") +
                        pick("image_to_image") + kReview,
                    std::move(editImage), Json::array({"provider", "model", "prompt"})),
-        toolObject(toolNamed("generate_text"), "Generate text",
-                   std::string("Run one language-model call and answer its text. It changes no clip and makes no asset. This spends "
-                               "provider credits.") +
-                       pick("generate_message"),
-                   std::move(generateText), Json::array({"provider", "model", "prompt"}), Shape::Text),
-        toolObject(toolNamed("transcribe_audio"), "Transcribe audio",
-                   std::string("Transcribe audio to text with a provider model: input_file, an audio asset, or clip_id, an audio or "
-                               "video clip on the timeline. Answers the text and its words with their times in milliseconds. It "
-                               "changes no clip. This spends provider credits.") +
-                       pick("automatic_speech_recognition"),
-                   std::move(transcribe), Json::array({"provider", "model"}), Shape::Text),
         toolObject(toolNamed("cancel_generation"), "Cancel generation",
                    "Stop a running generation by the generation_id or request_id that a generate tool returned. The timeline's own "
                    "running generation stops through its generation controller, any other through the generation service. Answers "
@@ -1274,20 +1119,6 @@ nodetool::mcp::Json TimelineMcpGenerate::directTools() {
                    "generation that had already ended. The draft clip of a stopped generation stays on the timeline.",
                    std::move(cancel), Json::array(), Shape::Plain),
     });
-}
-
-Json TimelineMcpGenerate::textAnswer(Json body, const QJsonObject& reply, std::optional<qint64> maxTokens) {
-    const QString text = reply.value(QStringLiteral("text")).toString();
-    if (text.trimmed().isEmpty()) {
-        // The generate_text reply carries no finish reason and no token count, only {text, data}.
-        const std::string model = body.value("provider", std::string()) + "/" + body.value("model", std::string());
-        const std::string budget = maxTokens ? "the whole max_tokens of " + std::to_string(*maxTokens) : std::string("its whole default output budget");
-        const std::string fix = maxTokens ? "Raise max_tokens or leave it out" : "Pass a max_tokens larger than the model's default";
-        return core::errorResult("The model " + model + " returned no text. A reasoning model can spend " + budget +
-                                 " on reasoning before it writes the answer. " + fix + ", then retry.");
-    }
-    body["text"] = text.toStdString();
-    return core::jsonResult(body);
 }
 
 bool TimelineMcpGenerate::handles(const std::string& name) { return toolOf(name) != nullptr; }

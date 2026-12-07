@@ -2,14 +2,12 @@
 
 #include "nodetool/mcp/code.h"
 
-#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
 
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 
 namespace nt::mcp {
@@ -25,11 +23,12 @@ namespace nt::mcp {
 //   animate_image, generate_video_from_references, edit_image. Each takes
 //   optional placement arguments, and `background: true` answers at once with
 //   a generation_id and the hint to call await_generation.
-// - Text tools send one tier 1 command over their own GenerationTransport and
-//   answer its text: generate_text, transcribe_audio.
 // - cancel_generation stops the controller's running job through
 //   GenerationController::cancel(), or any other request through the
-//   generation service's cancel_generation command.
+//   generation service's cancel_generation command, over its own
+//   GenerationTransport.
+// generate_text and transcribe_audio are the server's own tools, which
+// TimelineMcpProxy forwards to the host's MCP endpoint.
 //
 // UI thread only. Replies of the timeline commands, of the generation reads
 // and of the transport arrive on the UI thread; replies after destruction are
@@ -53,16 +52,10 @@ public:
     static nodetool::mcp::Json directTools();
     // True for a name of directTools().
     static bool handles(const std::string& name);
-    // The CallToolResult of generate_text: `body` ({type, provider, model,
-    // target}) with the reply's text, or an error result when the text is
-    // empty, which a reasoning model gives when its reasoning spends the whole
-    // `maxTokens` budget. Free of state, for its test.
-    static nodetool::mcp::Json textAnswer(nodetool::mcp::Json body, const QJsonObject& reply, std::optional<qint64> maxTokens);
 
     // Runs one tool for the target {project, project_name, timeline_id} and
     // answers a CallToolResult. A media tool's last block carries
-    // {generation_id, target, asset_id?, clip_id?, take_id?}, a text tool's
-    // {type, provider, model, text, target}, cancel_generation's
+    // {generation_id, target, asset_id?, clip_id?, take_id?}, cancel_generation's
     // {request_id, generation_id, status, cancelled, target}.
     void callDirect(const std::string& name, nodetool::mcp::Json arguments, const nodetool::mcp::Json& target,
                     nodetool::mcp::ToolProvider::CallDone done);

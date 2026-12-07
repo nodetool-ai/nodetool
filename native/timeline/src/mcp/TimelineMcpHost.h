@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mcp/TimelineMcpGenerate.h"
+#include "mcp/TimelineMcpProxy.h"
 #include "mcp/TimelineMcpStore.h"
 #include "mcp/TimelineMcpUi.h"
 
@@ -26,7 +27,8 @@ class TimelineModel;
 namespace nt::mcp {
 
 // The timeline's MCP server: execute_code over the editor's commands, the
-// store namespaces and the direct tools, served on this process's local
+// store namespaces, the direct tools and the provider tools it forwards to
+// the host's MCP endpoint (TimelineMcpProxy), served on this process's local
 // endpoint for nodetool-mcp-relay (docs: the timeline's MCP server design).
 //
 // UI thread only. The code runner's worker thread and the endpoint's IO
@@ -98,6 +100,11 @@ private:
     void dispatchCommand(const nodetool::mcp::Command& command, nodetool::mcp::Json arguments, const nodetool::mcp::Json& target,
                          const nodetool::mcp::CodeRunner::Reply& reply);
     void callDirect(const std::string& name, nodetool::mcp::Json arguments, nodetool::mcp::ToolProvider::CallDone done);
+    // Forwards one provider tool after the check that a given project and timeline are this window's.
+    void callProxied(const std::string& name, nodetool::mcp::Json arguments, nodetool::mcp::ToolProvider::CallDone done);
+    // Writes <app>.tools.json: the tools of m_tools, then the forwarded ones,
+    // which the next start restores from its "proxied" list.
+    void saveToolsCache();
     // Runs a ui_timeline_* command for the generation tools, paid ones included.
     void runTimelineTool(const QString& tool, QVariantMap args, std::function<void(QVariantMap)> reply);
     void readGeneration(const std::string& generationId, std::function<void(nodetool::mcp::Json)> done);
@@ -122,6 +129,9 @@ private:
     nodetool::mcp::CodeSurface m_surface;
     // Borrowed by m_tools, so declared before it.
     const nodetool::mcp::CommandCatalog m_catalog;
+    // The forwarded provider tools. Declared before m_store, whose Services
+    // it reads before they move there.
+    std::unique_ptr<TimelineMcpProxy> m_proxy;
     TimelineMcpStore m_store;
     TimelineMcpGenerate m_generate;
     // The ui_* tools. Null unless NT_UI_CONTROL is "1".
@@ -138,6 +148,10 @@ private:
     // which borrow it, and before the QObject base.
     std::unique_ptr<nodetool::mcp::CodeRunner> m_runner;
     std::unique_ptr<nodetool::mcp::CodeTools> m_tools;
+    // The tools the sessions serve: m_tools and the forwarded ones. Borrowed
+    // by m_sessions, so declared before it.
+    class ServedTools;
+    std::unique_ptr<ServedTools> m_served;
     std::unique_ptr<nodetool::mcp::AppPresence> m_presence;
     // Owns the endpoint's IO thread and one session per connection. Declared
     // last, so it is destroyed first.

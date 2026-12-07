@@ -6,6 +6,9 @@
 #include "chat/TimelineChatHost.h"
 #include "mcp/TimelineMcpJson.h"
 #include "model/TimelineModel.h"
+#include "server/TimelineHost.h"
+
+#include <nodetool/app_host/app_host.h>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -54,7 +57,53 @@ std::optional<core::CommandHints> classifyTimeline(std::string_view tool) {
     return core::CommandHints{false, true, false};
 }
 
+// The provider group of the open project's host, or the one `services` names.
+TimelineMcpProxy::ProvidersGetter providersOf(const TimelineMcpStore::Services& services) {
+    return [host = services.host, providers = services.providers]() -> std::shared_ptr<nodetool::app::Providers> {
+        std::shared_ptr<const nodetool::app::Services> catalog;
+        if (providers) {
+            catalog = providers();
+        } else if (const auto open = host ? host() : nullptr) {
+            catalog = open->appHost()->services();
+        }
+        return catalog ? catalog->providers() : nullptr;
+    };
+}
+
 }  // namespace
+
+// The tools of the app's sessions: CodeTools, then the provider tools the
+// proxy forwards. UI thread only, the host's: LocalSessions calls it there.
+// Borrows the host, which owns it and destroys it after the sessions.
+class TimelineMcpHost::ServedTools final : public core::ToolProvider {
+public:
+    explicit ServedTools(TimelineMcpHost& host) : m_host(host) {}
+
+    void listTools(ToolsDone done) override {
+        m_host.m_proxy->refreshIfReady();
+        const Json forwarded = m_host.m_proxy->tools();
+        // NOLINTNEXTLINE(bugprone-exception-escape): the closure's implicit move moves a Json and a std::function, which do not throw
+        m_host.m_tools->listTools([forwarded, done = std::move(done)](std::variant<Json, core::RpcError> listed) {
+            if (auto* tools = std::get_if<Json>(&listed)) {
+                for (const auto& tool : forwarded) tools->push_back(tool);
+            }
+            done(std::move(listed));
+        });
+    }
+    void callTool(const std::string& name, Json arguments, CallDone done) override {
+        m_host.m_proxy->refreshIfReady();
+        if (TimelineMcpProxy::handles(name)) {
+            m_host.callProxied(name, std::move(arguments), std::move(done));
+            return;
+        }
+        m_host.m_tools->callTool(name, std::move(arguments), std::move(done));
+    }
+    Json resources() const override { return m_host.m_tools->resources(); }
+    Json readResource(const std::string& uri) const override { return m_host.m_tools->readResource(uri); }
+
+private:
+    TimelineMcpHost& m_host;
+};
 
 const QStringList& TimelineMcpHost::paidTools() {
     // AssistantSession sends these to a provider or the Director, and the
@@ -99,6 +148,7 @@ TimelineMcpHost::TimelineMcpHost(const QString& app, TimelineModel& model, Dispa
       m_limits(limits),
       m_surface{"timeline", kAppTitle, "nodetool-" + m_app},
       m_catalog(buildCatalog()),
+      m_proxy(std::make_unique<TimelineMcpProxy>(providersOf(services))),
       m_store(std::move(services)),
       // The generation tools are a member: they call back only while they live.
       m_generate(TimelineMcpGenerate::Services{
@@ -130,6 +180,8 @@ TimelineMcpHost::TimelineMcpHost(const QString& app, TimelineModel& model, Dispa
         m_catalog, m_surface, m_limits, m_runner.get(), std::move(direct),
         [this](const std::string& name, Json arguments, core::ToolProvider::CallDone done) { callDirect(name, std::move(arguments), std::move(done)); },
         "NodeTool Timeline could not start its code runner. Restart the app, then retry.", std::move(hooks));
+    m_served = std::make_unique<ServedTools>(*this);
+    connect(m_proxy.get(), &TimelineMcpProxy::toolsChanged, this, &TimelineMcpHost::saveToolsCache);
 
     connect(&m_model, &TimelineModel::documentReplaced, this, [this] {
         // The new document cleared the undo stack, the call's macro with it.
@@ -137,6 +189,8 @@ TimelineMcpHost::TimelineMcpHost(const QString& app, TimelineModel& model, Dispa
         refreshPresence();
     });
     connect(&m_model, &TimelineModel::projectIdChanged, this, &TimelineMcpHost::refreshPresence);
+    // Another project can have another endpoint, with tools of its own.
+    connect(&m_model, &TimelineModel::projectIdChanged, m_proxy.get(), &TimelineMcpProxy::refreshIfReady);
     if (auto* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         connect(gui, &QGuiApplication::applicationStateChanged, this, &TimelineMcpHost::refreshPresence);
         connect(gui, &QGuiApplication::focusWindowChanged, this, &TimelineMcpHost::refreshPresence);
@@ -169,15 +223,17 @@ void TimelineMcpHost::listen() {
         return;
     }
     m_dir = folder.value();
-    if (auto cached = core::writeToolsCache(m_dir, m_app, m_tools->cache()); !cached) {
-        qWarning().noquote() << "MCP: the tools cache was not written:" << QString::fromStdString(cached.error().message);
+    // The forwarded tools of the last run stay listed until the endpoint lists them again.
+    if (const Json previous = core::readToolsCache(m_dir, m_app); previous.is_object()) {
+        m_proxy->restore(previous.value("proxied", Json::array()));
     }
+    saveToolsCache();
     const std::string instance = core::processInstance(m_app);
     const core::Endpoint endpoint = core::endpointIn(m_dir, instance);
     auto sessions = std::make_unique<core::LocalSessions>(
         core::ServerInfo{"nodetool-" + m_app, QCoreApplication::applicationVersion().toStdString(),
                          "Call execute_code with `return await timeline.help()` first to see what the app can do."},
-        *m_tools, [this](std::function<void()> task) { post(std::move(task)); });
+        *m_served, [this](std::function<void()> task) { post(std::move(task)); });
     if (auto listened = sessions->listen(endpoint); !listened) {
         qWarning().noquote() << "MCP: the endpoint does not listen:" << QString::fromStdString(listened.error().message);
         return;
@@ -185,6 +241,17 @@ void TimelineMcpHost::listen() {
     m_sessions = std::move(sessions);
     m_presence = std::make_unique<core::AppPresence>(m_dir, instance, endpoint);
     refreshPresence();
+    m_proxy->refreshIfReady();
+}
+
+void TimelineMcpHost::saveToolsCache() {
+    if (m_dir.empty()) return;
+    Json cache = m_tools->cache();
+    for (const auto& tool : m_proxy->tools()) cache["tools"].push_back(tool);
+    cache["proxied"] = m_proxy->tools();
+    if (auto cached = core::writeToolsCache(m_dir, m_app, cache); !cached) {
+        qWarning().noquote() << "MCP: the tools cache was not written:" << QString::fromStdString(cached.error().message);
+    }
 }
 
 QString TimelineMcpHost::openTimelineId() const {
@@ -350,6 +417,19 @@ void TimelineMcpHost::readGeneration(const std::string& generationId, std::funct
     if (!m_store.dispatch(*command, Json{{key, generationId}}, target, done)) {
         done(refusal("NodeTool Timeline cannot read generation records."));
     }
+}
+
+void TimelineMcpHost::callProxied(const std::string& name, Json arguments, core::ToolProvider::CallDone done) {
+    // The endpoint checks the arguments. A project or timeline_id that names
+    // another window refuses here, as for the other tools; with no open
+    // timeline there is nothing to compare.
+    if (arguments.is_object() && m_model.hasDocument()) {
+        if (const auto bound = bind(arguments); std::holds_alternative<std::string>(bound)) {
+            done(core::errorResult(std::get<std::string>(bound)));
+            return;
+        }
+    }
+    m_proxy->callTool(name, std::move(arguments), std::move(done));
 }
 
 void TimelineMcpHost::callDirect(const std::string& name, Json arguments, core::ToolProvider::CallDone done) {

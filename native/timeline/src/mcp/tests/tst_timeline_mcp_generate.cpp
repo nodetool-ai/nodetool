@@ -16,7 +16,6 @@
 #include <nodetool/daemon/client.h>
 
 #include <QBuffer>
-#include <QDataStream>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -68,24 +67,6 @@ QByteArray pngBytes() {
     QBuffer buffer(&bytes);
     buffer.open(QIODevice::WriteOnly);
     image.save(&buffer, "PNG");
-    return bytes;
-}
-
-// Half a second of 16-bit mono silence at 16 kHz, as a WAV file.
-QByteArray wavBytes() {
-    constexpr quint32 kRate = 16000;
-    constexpr quint32 kSamples = kRate / 2;
-    const quint32 data = kSamples * 2;
-    QByteArray bytes;
-    QDataStream out(&bytes, QIODevice::WriteOnly);
-    out.setByteOrder(QDataStream::LittleEndian);
-    out.writeRawData("RIFF", 4);
-    out << quint32(36 + data);
-    out.writeRawData("WAVEfmt ", 8);
-    out << quint32(16) << quint16(1) << quint16(1) << kRate << quint32(kRate * 2) << quint16(2) << quint16(16);
-    out.writeRawData("data", 4);
-    out << data;
-    bytes.append(QByteArray(static_cast<qsizetype>(data), '\0'));
     return bytes;
 }
 
@@ -513,8 +494,11 @@ private slots:
             }
             QVERIFY(nt::mcp::TimelineMcpGenerate::handles(tool.value("name", "")));
         }
-        QCOMPARE(names, (media + QStringList{"generate_text", "transcribe_audio", "cancel_generation"}));
+        QCOMPARE(names, (media + QStringList{"cancel_generation"}));
         QVERIFY(!nt::mcp::TimelineMcpGenerate::handles("generate_3d"));
+        // The server's own text tools, which TimelineMcpProxy forwards.
+        QVERIFY(!nt::mcp::TimelineMcpGenerate::handles("generate_text"));
+        QVERIFY(!nt::mcp::TimelineMcpGenerate::handles("transcribe_audio"));
     }
 
     // generate_music puts a music clip on a new audio track with the take: the clip carries the
@@ -650,73 +634,6 @@ private slots:
         const QJsonObject clip = clipJson(editor, field(body, "clip_id"));
         QCOMPARE(clip.value("bindingKind").toString(), QStringLiteral("text-to-video"));
         QCOMPARE(clip.value("referenceImageIds").toArray(), QJsonArray{image});
-    }
-
-    // generate_text answers the model's text and touches no clip.
-    void generatesText() {
-        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
-        Editor editor(m_cache.root());
-        const QJsonObject saved = savedTimeline();
-        QVERIFY2(!saved.isEmpty(), "the project or the timeline was not saved");
-        QVERIFY(editor.load(saved));
-        const int undoBefore = editor.undoIndex();
-
-        const Answer answer = call(editor, "generate_text",
-                                   Json{{"provider", kFake}, {"model", "fake-model"}, {"prompt", "Name a color."}, {"system", "Answer in one word."}});
-        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
-        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
-        QCOMPARE(field(answer.body, "type"), QStringLiteral("text"));
-        QCOMPARE(field(answer.body, "provider"), QString::fromLatin1(kFake));
-        QCOMPARE(field(answer.body, "model"), QStringLiteral("fake-model"));
-        QCOMPARE(field(answer.body, "text"), QStringLiteral("Hello, this is a fake response!"));
-        QVERIFY(editor.model.timeline().clips.empty());
-        QCOMPARE(editor.undoIndex(), undoBefore);
-    }
-
-    // A reasoning model can spend its whole budget before it writes: an empty text is an error
-    // that says so. The sidecar's fake provider always writes, so this checks the answer alone.
-    void anEmptyTextIsAnError() {
-        const Json base{{"type", "text"}, {"provider", "openrouter"}, {"model", "deepseek/deepseek-v4-flash"}, {"target", Json::object()}};
-        const auto message = [](const Json& result) { return QString::fromStdString(result["content"][0]["text"].get<std::string>()); };
-        Json result = nt::mcp::TimelineMcpGenerate::textAnswer(base, QJsonObject{{"text", ""}, {"data", QJsonValue()}}, 200);
-        QVERIFY(result.value("isError", false));
-        QCOMPARE(message(result),
-                 QStringLiteral("The model openrouter/deepseek/deepseek-v4-flash returned no text. A reasoning model can spend the whole "
-                                "max_tokens of 200 on reasoning before it writes the answer. Raise max_tokens or leave it out, then retry."));
-        result = nt::mcp::TimelineMcpGenerate::textAnswer(base, QJsonObject{{"text", " \n"}}, std::nullopt);
-        QVERIFY(result.value("isError", false));
-        QVERIFY2(message(result).contains("Pass a max_tokens larger than the model's default"), qPrintable(message(result)));
-        result = nt::mcp::TimelineMcpGenerate::textAnswer(base, QJsonObject{{"text", "Blue"}}, 200);
-        QVERIFY(!result.value("isError", true));
-        const Json body = Json::parse(result["content"][0]["text"].get<std::string>());
-        QCOMPARE(body.value("text", ""), std::string("Blue"));
-        QCOMPARE(body.value("model", ""), std::string("deepseek/deepseek-v4-flash"));
-    }
-
-    // transcribe_audio answers the text of an audio asset, or of the asset an audio clip shows.
-    void transcribesAudio() {
-        if (!m_skip.isEmpty()) QSKIP(qPrintable(m_skip));
-        const QString projectId = newProject();
-        const QString audio = importAsset(projectId, "line.wav", "audio/wav", wavBytes());
-        QVERIFY(!audio.isEmpty());
-        const QJsonObject line{{"id", "clip-line"}, {"trackId", "track-a"}, {"name", "line"}, {"startMs", 0}, {"durationMs", 500},
-                               {"inPointMs", 0}, {"outPointMs", 500}, {"currentAssetId", audio}, {"mediaType", "audio"},
-                               {"sourceType", "imported"}, {"status", "generated"}, {"locked", false}, {"versions", QJsonArray{}}};
-        Editor editor(m_cache.root());
-        QVERIFY(editor.load(savedTimelineIn(projectId, QJsonArray{line})));
-
-        Answer answer = call(editor, "transcribe_audio", Json{{"provider", kFake}, {"model", "fake-asr"}, {"input_file", audio.toStdString()}});
-        QVERIFY2(answer.arrived, qPrintable(sidecarLog()));
-        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
-        QCOMPARE(field(answer.body, "type"), QStringLiteral("transcription"));
-        QCOMPARE(field(answer.body, "text"), QStringLiteral("fake transcript"));
-        QCOMPARE(field(answer.body, "asset_id"), audio);
-
-        answer = call(editor, "transcribe_audio", Json{{"provider", kFake}, {"model", "fake-asr"}, {"clip_id", "clip-line"}, {"language", "en"}});
-        QVERIFY2(!answer.isError, qPrintable(answer.text + "\n" + sidecarLog()));
-        QCOMPARE(field(answer.body, "text"), QStringLiteral("fake transcript"));
-        QCOMPARE(field(answer.body, "clip_id"), QStringLiteral("clip-line"));
-        QCOMPARE(field(answer.body, "asset_id"), audio);
     }
 
     // cancel_generation stops the timeline's running generation through its controller, and
@@ -924,12 +841,6 @@ private slots:
         answer = call(editor, "generate_video_from_references", Json{{"provider", kFake}, {"model", "fake-r2v"}, {"prompt", "walk"}});
         QVERIFY(answer.isError);
         QVERIFY2(answer.text.contains(QStringLiteral("reference_files")), qPrintable(answer.text));
-        answer = call(editor, "generate_text", Json{{"provider", kFake}, {"model", "fake-model"}});
-        QVERIFY(answer.isError);
-        QVERIFY2(answer.text.contains(QStringLiteral("prompt")), qPrintable(answer.text));
-        answer = call(editor, "transcribe_audio", Json{{"provider", kFake}, {"model", "fake-asr"}});
-        QVERIFY(answer.isError);
-        QVERIFY2(answer.text.contains(QStringLiteral("input_file")), qPrintable(answer.text));
         answer = call(editor, "cancel_generation", Json::object());
         QVERIFY(answer.isError);
         QVERIFY2(answer.text.contains(QStringLiteral("request_id")), qPrintable(answer.text));

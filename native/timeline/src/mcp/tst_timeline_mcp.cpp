@@ -13,6 +13,8 @@
 
 #include "nodetool/mcp/local.h"
 
+#include <nodetool/app_host/services_fake.h>
+
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -23,6 +25,7 @@
 #include <QUuid>
 #include <QtTest>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -123,7 +126,7 @@ QJsonObject targetBlock(const QJsonObject& answer) {
 // as a command that answers later. Test thread only.
 class Window {
 public:
-    explicit Window(const QString& app) : chatHost(model, clock) {
+    explicit Window(const QString& app, nt::mcp::TimelineMcpStore::Services services = {}) : chatHost(model, clock) {
         model.setTimeline(nt::Timeline{});
         nodetool::mcp::CodeLimits limits;
         limits.deadline = 3s;
@@ -138,7 +141,7 @@ public:
                 reply(chatHost.execute(tool, args));
             },
             [] { return nt::mcp::TimelineMcpHost::ProjectInfo{QStringLiteral("p-test"), QStringLiteral("Test Project")}; },
-            nt::mcp::TimelineMcpStore::Services{}, limits);
+            std::move(services), limits);
     }
     QString timelineId() const { return chatHost.context().value(QStringLiteral("timeline_id")).toString(); }
 
@@ -351,13 +354,65 @@ private slots:
         answer = direct(5, "view_image", {{"time", 1}, {"project", "Test Project"}, {"timeline_id", window.timelineId()}});
         QVERIFY(isError(answer));
         QVERIFY2(text(answer).contains("cannot capture a timeline frame"), qPrintable(text(answer)));
-        // camelCase reaches a snake_case name of a direct tool.
-        answer = direct(6, "generate_text", {{"provider", "fake"}, {"model", "fake-model"}, {"prompt", "Hi."}, {"maxTokens", 0}});
+        // A forwarded provider tool takes the endpoint's own check. With no project open, it says so.
+        answer = direct(6, "find_model", {{"capability", "text_to_image"}, {"provider", "fal_ai"}});
         QVERIFY(isError(answer));
-        QCOMPARE(text(answer), QStringLiteral("max_tokens must be a positive integer."));
-        // The model tools check their own arguments: find_model still reads `provider` as its hint.
-        answer = direct(7, "find_model", {{"capability", "text_to_image"}, {"provider", "fal_ai"}});
-        QVERIFY2(!text(answer).contains("does not take") && !text(answer).contains("has no argument"), qPrintable(text(answer)));
+        QVERIFY2(text(answer).contains("No project is open in NodeTool Timeline"), qPrintable(text(answer)));
+    }
+
+    // `nodetool mcp install --timeline` clients list the tools through the
+    // relay, which reads the tools cache. The provider tools that the host's
+    // MCP endpoint lists are in it with the endpoint's own schemas, under
+    // their own names, and a call through the relay reaches the endpoint.
+    void relayListsAndCallsTheForwardedProviderTools() {
+        const QStringList forwarded{"find_model", "list_providers", "list_models", "generate_text", "transcribe_audio"};
+        auto providers = std::make_shared<nodetool::app::fake::FakeProviders>();
+        auto calls = std::make_shared<std::vector<nodetool::mcp::Json>>();
+        providers->setMcp([forwarded, calls](const nodetool::app::McpRequest& request) -> nodetool::Result<nodetool::app::McpAnswer> {
+            using nodetool::mcp::Json;
+            const Json message = Json::parse(request.body);
+            const std::string method = message.value("method", std::string());
+            if (method == "notifications/initialized") return nodetool::app::McpAnswer{202, {}, {}, {}};
+            Json result = Json::object();
+            if (method == "initialize") {
+                result = Json{{"protocolVersion", "2025-06-18"}, {"capabilities", Json::object()}};
+            } else if (method == "tools/list") {
+                result["tools"] = Json::array();
+                for (const QString& name : forwarded) {
+                    result["tools"].push_back(Json{{"name", name.toStdString()},
+                                                   {"description", "The server's " + name.toStdString() + "."},
+                                                   {"inputSchema", {{"type", "object"}, {"properties", {{"capability", {{"type", "string"}}}}}}}});
+                }
+            } else if (method == "tools/call") {
+                calls->push_back(message.at("params"));
+                result = Json{{"content", Json::array({Json{{"type", "text"}, {"text", "found"}}})}};
+            }
+            return nodetool::app::McpAnswer{200, "application/json", {}, Json{{"jsonrpc", "2.0"}, {"id", message.at("id")}, {"result", result}}.dump()};
+        });
+        nt::mcp::TimelineMcpStore::Services services;
+        services.providers = [providers] { return nodetool::app::fake::services(providers); };
+        Window window(m_app, std::move(services));
+        RelayClient client(m_app);
+        QVERIFY(client.start());
+        QJsonArray tools;
+        const auto listed = [&client, &tools, &forwarded](int id) {
+            tools = client.call(id, "tools/list").value("result").toObject().value("tools").toArray();
+            QStringList names;
+            for (const auto& tool : std::as_const(tools)) names.append(tool.toObject().value("name").toString());
+            return std::ranges::all_of(forwarded, [&names](const QString& name) { return names.contains(name); });
+        };
+        int id = 2;
+        QTRY_VERIFY_WITH_TIMEOUT(listed(id++), 10000);
+        for (const auto& tool : std::as_const(tools)) {
+            const QJsonObject object = tool.toObject();
+            if (!forwarded.contains(object.value("name").toString())) continue;
+            QCOMPARE(object.value("description").toString(), QStringLiteral("The server's %1.").arg(object.value("name").toString()));
+        }
+        const auto answer = client.call(100, "tools/call", {{"name", "find_model"}, {"arguments", QJsonObject{{"capability", "text_to_image"}}}});
+        QVERIFY2(!isError(answer), qPrintable(text(answer)));
+        QCOMPARE(text(answer), QStringLiteral("found"));
+        QCOMPARE(calls->size(), std::size_t{1});
+        QCOMPARE(calls->front().at("arguments"), (nodetool::mcp::Json{{"capability", "text_to_image"}}));
     }
 };
 

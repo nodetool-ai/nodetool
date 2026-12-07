@@ -5,7 +5,6 @@
 #include "mcp/TimelineMcpStore.h"
 #include "server/TimelineHost.h"
 
-#include <nodetool/app_host/services_fake.h>
 #include <nodetool/daemon/client.h>
 #include <nodetool/mcp/commands.h>
 
@@ -235,7 +234,7 @@ private slots:
         const Json tools = nt::mcp::TimelineMcpStore::directTools();
         std::vector<std::string> names;
         for (const auto& tool : tools) names.push_back(tool.value("name", std::string()));
-        QCOMPARE(names, (std::vector<std::string>{"upload_asset", "view_image", "await_generation", "list_providers", "find_model", "list_models"}));
+        QCOMPARE(names, (std::vector<std::string>{"upload_asset", "view_image", "await_generation"}));
     }
 
     void refusesWithoutLocalHost() {
@@ -453,28 +452,6 @@ private slots:
         QCOMPARE(byPrefix.at("generations").at(0).value("clip_id", std::string()), clip);
 
         QVERIFY(!errorOf(run("generations", "list", Json{{"status", "done"}})).empty());
-    }
-
-    // The model tools answer through the store from the catalog it is given.
-    void findsModelsThroughTheStore() {
-        auto providers = std::make_shared<nodetool::app::fake::FakeProviders>();
-        providers->setProviders({{"fal_ai", "FAL", "remote_api", {"text_to_image"}}});
-        providers->setProviderCatalog({{"fal_ai", "FAL", true, {"FAL_API_KEY"}}});
-        providers->setModels(nodetool::app::ModelKind::Image, "fal_ai",
-                             {nodetool::app::ModelInfo{"fal-ai/flux/schnell", "fal_ai", "FLUX.1 [schnell]", "image_model", std::nullopt, {}}});
-        nt::mcp::TimelineMcpStore::Services services;
-        services.host = [this] { return m_host; };
-        services.providers = [providers] { return nodetool::app::fake::services(providers); };
-        nt::mcp::TimelineMcpStore store(std::move(services));
-        std::optional<Json> result;
-        store.callDirect("find_model", Json{{"capability", "text_to_image"}}, m_target,
-                         [&result](std::variant<Json, nodetool::mcp::RpcError> reply) {
-                             if (auto* json = std::get_if<Json>(&reply)) result = std::move(*json);
-                         });
-        QVERIFY(waitFor([&result] { return result.has_value(); }));
-        QVERIFY2(!result->value("isError", false), result->dump().c_str());
-        QCOMPARE(textOf(*result).at("ref"),
-                 (Json{{"type", "image_model"}, {"provider", "fal_ai"}, {"id", "fal-ai/flux/schnell"}, {"name", "FLUX.1 [schnell]"}}));
     }
 
     void writesEntitiesAndStoryboards() {

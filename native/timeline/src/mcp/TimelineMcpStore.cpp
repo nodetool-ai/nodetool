@@ -1,7 +1,6 @@
 #include "mcp/TimelineMcpStore.h"
 
 #include "StoryDrafts.h"
-#include "mcp/TimelineMcpModels.h"
 #include "preview/FfmpegSource.h"
 #include "server/TimelineHost.h"
 #include "ui/MediaPreviews.h"
@@ -1971,13 +1970,7 @@ struct TimelineMcpStore::State {
 TimelineMcpStore::TimelineMcpStore(Services services, QObject* parent)
     : QObject(parent),
       m_services(std::move(services)),
-      m_state(std::make_unique<State>(*this)),
-      m_models(std::make_unique<TimelineMcpModels>(
-          [host = m_services.host, providers = m_services.providers]() -> std::shared_ptr<const nodetool::app::Services> {
-              if (providers) return providers();
-              const auto open = host ? host() : nullptr;
-              return open ? open->appHost()->services() : nullptr;
-          })) {}
+      m_state(std::make_unique<State>(*this)) {}
 
 TimelineMcpStore::~TimelineMcpStore() = default;
 
@@ -2043,7 +2036,6 @@ nodetool::mcp::Json TimelineMcpStore::directTools() {
                      {"generation_id"})},
              {"annotations", annotations(true)}},
     });
-    for (const auto& tool : TimelineMcpModels::directTools()) tools.push_back(tool);
     return tools;
 }
 
@@ -2092,7 +2084,6 @@ void TimelineMcpStore::callDirect(const std::string& name, nodetool::mcp::Json a
     if (name == "upload_asset") m_state->uploadAsset(args, target, done);
     else if (name == "view_image") m_state->viewImage(args, target, done);
     else if (name == "await_generation") m_state->awaitGeneration(args, done);
-    else if (TimelineMcpModels::handles(name)) m_models->callDirect(name, args, done);
     else done(nodetool::mcp::errorResult("Unknown tool: " + name + "."));
 }
 
