@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import BugReportIcon from "@mui/icons-material/BugReport";
 import FolderOpenRoundedIcon from "@mui/icons-material/FolderOpenRounded";
 import FolderZipRoundedIcon from "@mui/icons-material/FolderZipRounded";
+import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
 import MovieFilterOutlinedIcon from "@mui/icons-material/MovieFilterOutlined";
 import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
@@ -48,6 +49,7 @@ import {
   exportApplicationProject,
   importApplicationBundle
 } from "../../utils/applicationBundle";
+import { DISCORD_INVITE_URL } from "../../config/constants";
 import type { Workflow, WorkflowList } from "../../stores/ApiTypes";
 
 const WORKSPACE_PATH = "/workspace";
@@ -492,6 +494,15 @@ const HelpCommands = memo(function HelpCommands() {
         }
       >
         <BugReportIcon /> {t("screens4_4.globalCommands.reportBug")}
+      </Command.Item>
+      <Command.Item
+        onSelect={() =>
+          runCommandAndClose(() => {
+            window.open(DISCORD_INVITE_URL, "_blank", "noopener,noreferrer");
+          })
+        }
+      >
+        <ForumOutlinedIcon /> {t("screens4_4.globalCommands.joinDiscord")}
       </Command.Item>
     </Command.Group>
   );

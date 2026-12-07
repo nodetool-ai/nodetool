@@ -27,17 +27,44 @@
           }
         },
         {
-          "type": "Columns",
+          "type": "Stepper",
           "props": {
-            "id": "cols-the-brief",
-            "gap": 24,
-            "left": [
+            "id": "steps",
+            "binding": "var:step",
+            "steps": [
               {
-                "type": "Container",
+                "value": "the-brief",
+                "title": "The brief"
+              }
+            ],
+            "allowBack": true
+          }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "step-the-brief",
+            "variant": "plain",
+            "visibleWhen": {
+              "binding": "var:step",
+              "op": "eq",
+              "value": "the-brief"
+            },
+            "content": [
+              {
+                "type": "Heading",
                 "props": {
-                  "id": "panel-the-brief",
-                  "title": "The brief",
-                  "content": [
+                  "id": "heading-the-brief",
+                  "text": "The brief",
+                  "level": "2"
+                }
+              },
+              {
+                "type": "Columns",
+                "props": {
+                  "id": "cols-the-brief",
+                  "gap": 24,
+                  "left": [
                     {
                       "type": "TextInput",
                       "props": {
@@ -120,17 +147,8 @@
                         }
                       }
                     }
-                  ]
-                }
-              }
-            ],
-            "right": [
-              {
-                "type": "Container",
-                "props": {
-                  "id": "panel-the-brief-results",
-                  "title": "Results",
-                  "content": [
+                  ],
+                  "right": [
                     {
                       "type": "WorkflowSteps",
                       "props": {
@@ -220,6 +238,21 @@
                     }
                   ]
                 }
+              },
+              {
+                "type": "Divider",
+                "props": {
+                  "id": "divider-the-brief"
+                }
+              },
+              {
+                "type": "Columns",
+                "props": {
+                  "id": "nav-the-brief",
+                  "gap": 16,
+                  "left": [],
+                  "right": []
+                }
               }
             ]
           }
@@ -227,6 +260,7 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "compare",
@@ -238,7 +272,19 @@
       }
     ],
     "resources": [],
-    "variables": []
+    "variables": [
+      {
+        "id": "step",
+        "name": "Step",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "default": "the-brief",
+        "scope": "instance",
+        "persist": false
+      }
+    ]
   },
   "workflows": [
     {

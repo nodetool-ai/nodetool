@@ -91,6 +91,10 @@ export const PRICING_TIERS: Record<string, PricingTier> = {
   //   Meshy:  https://www.meshy.ai/pricing
   //   Rodin:  https://hyperhuman.deemos.com/rodin
   // "Preview" = shape-only (fast); "Textured" = preview + refine (PBR textures).
+  // https://docs.meshy.ai/en/api/pricing — 20 credits for mesh only, 30 with textures.
+  // https://www.meshy.ai/pricing — estimate at $20 per 1,000 Pro credits.
+  meshyLatestMeshTier: { costType: CostType.TASK_BASED, perTask: 0.4 },
+  meshyLatestTexturedTier: { costType: CostType.TASK_BASED, perTask: 0.6 },
   meshy4TextPreviewTier: { costType: CostType.TASK_BASED, perTask: 0.42 },
   meshy4TextTexturedTier: { costType: CostType.TASK_BASED, perTask: 1.47 },
   meshy4ImageTier: { costType: CostType.TASK_BASED, perTask: 0.42 },
@@ -120,6 +124,9 @@ export const MODEL_TO_TIER: Record<string, string> = {
   "openai:tts-1": "ttsHd",
   "openai:tts-1-hd": "ttsUltraHd",
   // Meshy 3D generation — text tier is textured (preview + refine); image is single-step
+  "meshy:latest": "meshyLatestTexturedTier",
+  "meshy:latest-preview": "meshyLatestMeshTier",
+  "meshy:latest-image": "meshyLatestTexturedTier",
   "meshy:meshy-4": "meshy4TextTexturedTier",
   "meshy:meshy-4-preview": "meshy4TextPreviewTier",
   "meshy:meshy-4-image": "meshy4ImageTier",

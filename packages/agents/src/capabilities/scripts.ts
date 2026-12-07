@@ -1022,12 +1022,19 @@ const OP_KEYS: Record<ScriptOpName, readonly string[]> = {
  */
 const OP_ALIASES: Record<ScriptOpName, Readonly<Record<string, string>>> = {
   set_setup: { seconds: "length_seconds", length: "length_seconds" },
-  add_speaker: { speaker: "name", speaker_name: "name" },
+  add_speaker: {
+    speaker: "name",
+    speaker_name: "name",
+    voice_id: "voice",
+    voiceId: "voice"
+  },
   set_speaker: { id: "target", speaker: "target", speaker_id: "target" },
   set_speaker_voice: {
     id: "target",
     speaker: "target",
-    speaker_id: "target"
+    speaker_id: "target",
+    voice_id: "voice",
+    voiceId: "voice"
   },
   remove_speaker: { id: "target", speaker: "target", speaker_id: "target" },
   add_section: { name: "title" },
@@ -1183,7 +1190,12 @@ function flattenVoiceArg(
   args: Record<string, unknown>
 ): Record<string, unknown> {
   const nested = args["voice"];
-  if (!isRecord(nested)) return args;
+  if (!isRecord(nested)) {
+    // `voice_id` beside provider and model names the same voice as `voice`.
+    if (isString(nested)) return args;
+    const alias = [args["voice_id"], args["voiceId"]].find((v) => isString(v));
+    return alias === undefined ? args : { ...args, voice: alias };
+  }
   const { voice: _nested, ...rest } = args;
   const flat: Record<string, unknown> = { ...rest };
   for (const key of ["provider", "model", "settings"]) {

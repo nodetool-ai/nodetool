@@ -20,7 +20,7 @@ def coarse_connections(root):
         # Mask literals and comments without treating URL slashes as comments.
         text = re.sub(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*[\s\S]*?\*/""",
                       lambda _: ' ',
-                      path.read_text())
+                      path.read_text(encoding='utf-8'))
         aliases = dict(re.findall(
             r'\b(\w+)\s*=\s*&\s*TimelineModel\s*::\s*(timelineChanged|clipsChanged)\b', text))
         signals = []
@@ -157,7 +157,7 @@ def update_budget(path, scenario, counters, base, allow_new=False):
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX)
-        budget = loads(path.read_text())
+        budget = loads(path.read_text(encoding='utf-8'))
         if base is not None:
             ratchet(budget, base, allow_new)
         check(counters, budget['scenarios'][scenario])
@@ -190,15 +190,15 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     connections_path = Path(__file__).with_name('coarse-connections.json')
-    check_connections(root, loads(connections_path.read_text()))
+    check_connections(root, loads(connections_path.read_text(encoding='utf-8')))
     if args.agent and args.scenario not in ("model_change", "note_patch"):
         parser.error("--agent requires --scenario model_change or note_patch")
     if args.history and (args.scenario != 'note_patch' or args.agent):
         parser.error('--history requires --scenario note_patch without --agent')
-    budget = loads(args.budget.read_text())
+    budget = loads(args.budget.read_text(encoding='utf-8'))
     for ceilings in budget['scenarios'].values():
         check(ceilings, ceilings)
-    base = loads(args.base_budget.read_text()) if args.base_budget else budget
+    base = loads(args.base_budget.read_text(encoding='utf-8')) if args.base_budget else budget
     if base is not None:
         ratchet(budget, base, args.allow_new_budget)
     frames = {'playback': 120, 'scroll': 120, 'zoom': 120, 'clip_drag': 90, 'note_drag': 60, 'model_change': 40, 'note_patch': 40,

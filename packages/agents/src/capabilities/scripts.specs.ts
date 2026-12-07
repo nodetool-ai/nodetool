@@ -61,7 +61,11 @@ export const VOICE_SCRIPT_LINES_SCHEMA: JsonSchema = {
     voice: {
       type: "string",
       description:
-        "Voice id for the override. Required when provider/model are passed."
+        "Voice for the override: a preset voice name or any voice id the provider accepts. Required when provider/model are passed."
+    },
+    voice_id: {
+      type: "string",
+      description: "Same as `voice`. Used when `voice` is not set."
     },
     speed: {
       type: "number",

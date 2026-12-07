@@ -122,6 +122,7 @@ const SOURCE_PROVIDERS = {
   "toapis-provider.ts": "toapis",
   "kling-provider.ts": "kling",
   "bfl-provider.ts": "bfl",
+  "giky-provider.ts": "giky",
   "openrouter-provider.ts": "openrouter",
   "requesty-provider.ts": "requesty",
   "opper-provider.ts": "opper",

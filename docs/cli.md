@@ -1,16 +1,34 @@
 ---
 layout: page
-title: "NodeTool CLI"
-description: "The `nodetool` command-line interface — manage servers, workflows, jobs, assets, and secrets from your terminal."
+title: "NodeTool CLI: Run AI Workflows and Agents from the Terminal"
+description: "Install the nodetool CLI from npm to run AI workflows, call LLMs, start a server and manage jobs, assets and secrets from a terminal or CI job."
 ---
 
-
+The `nodetool` CLI is an npm package that runs NodeTool workflows, LLM calls, agents and servers from a terminal or a CI job, with no editor open. It needs Node.js 22 or later and only the API key of the provider you use:
 
 ```bash
-npx --package=@nodetool-ai/cli nodetool --help
+npm install -g @nodetool-ai/cli
+export OPENAI_API_KEY=...
+nodetool text "Write a haiku about rivers"   # one LLM call
+nodetool nodes --example > flow.json         # input -> template -> LLM -> output
+nodetool run flow.json --params '{"topic":"rivers"}'
 ```
 
-The `nodetool` CLI runs servers, workflows, jobs, assets, and secrets from a terminal. Every sub-command has its own `--help`.
+## Common tasks
+
+| Task | Command | Feature |
+|---|---|---|
+| Call an LLM once | [`nodetool text`](#nodetool-text-prompt) | built in |
+| Run a JSON workflow | [`nodetool run`](#nodetool-run-dsl-file) | built in |
+| Start an authenticated server | [`nodetool serve`](#nodetool-serve) | built in |
+| Write a workflow in TypeScript | [`nodetool workflows init`](#nodetool-workflows-init-name), then [`nodetool run file.ts`](#nodetool-run-dsl-file) | `cli-workflow` |
+| Check a workflow before running it | [`nodetool validate`](#nodetool-validate-workflow_id_or_file) | built in |
+| Chat in the terminal | [`nodetool chat`](#nodetool-chat) | `cli-chat` |
+| Run an agent on a task | [`nodetool agent`](#nodetool-agent) | `cli-chat` |
+| Serve NodeTool tools to Claude Code or Codex | [`nodetool mcp`](#nodetool-mcp) | `cli-mcp` |
+| Generate an image or video | [`nodetool generate`](#nodetool-generate-provider-model-prompt) | `cli-workflow` |
+
+Install a feature with `nodetool packs add <feature> --yes`. Every command has its own `--help`.
 
 ## Installation
 

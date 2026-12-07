@@ -98,6 +98,7 @@ import {
   streamedMediaOf,
   type StreamedMediaSlot
 } from "../streamed-media.js";
+import { resellerVoiceList, vendorVoice } from "./tts-voice.js";
 import { probeDurationSec } from "../media/probe.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
 import { detectImageMime } from "./image-mime.js";
@@ -423,7 +424,7 @@ function setOutpaintPadding(
 }
 
 /**
- * Put the requested voice in an endpoint's `voice` or `speaker` field. A voice
+ * Put the requested voice in an endpoint's `voice`, `speaker` or `voice_id` field. A voice
  * the endpoint does not list fails before the paid request, with the list. A
  * required voice field with no voice requested gets its default or first value.
  */
@@ -435,22 +436,24 @@ function setVoiceField(
 ): void {
   const field = b.fieldFor(name);
   if (!field) {
-    b.set(name, voice);
+    b.set(name, vendorVoice(modelId, voice));
     return;
   }
   const choices = field.enumValues ?? [];
   if (voice) {
-    if (choices.length > 0) {
-      const match = choices.find((c) => c.toLowerCase() === voice.toLowerCase());
-      if (!match) {
-        throw new Error(
-          `${modelId} has no voice "${voice}". Use --voice with one of: ${choices.join(", ")}`
-        );
-      }
-      b.set(name, match);
+    if (choices.length === 0) {
+      // A free-form voice field takes any voice id. ElevenLabs endpoints get
+      // the id for a NodeTool voice name or a retired Default voice.
+      b.set(name, vendorVoice(modelId, voice));
       return;
     }
-    b.set(name, voice);
+    const match = choices.find((c) => c.toLowerCase() === voice.toLowerCase());
+    if (!match) {
+      throw new Error(
+        `${modelId} has no voice "${voice}". Use one of: ${choices.join(", ")}`
+      );
+    }
+    b.set(name, match);
     return;
   }
   if (!field.required) return;
@@ -1233,7 +1236,12 @@ export class FalProvider extends BaseProvider {
   }
 
   override async getAvailableTTSModels(): Promise<TTSModel[]> {
-    return loadTTSModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai");
+    return loadTTSModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai").map(
+      (model) => {
+        const voices = resellerVoiceList(model.id, model.voices);
+        return voices ? { ...model, voices } : model;
+      }
+    );
   }
 
   /**
@@ -1537,6 +1545,11 @@ export class FalProvider extends BaseProvider {
     }
     for (const name of ["voice", "speaker"]) {
       setVoiceField(b, modelId, name, params.voice);
+    }
+    // Kling TTS names its voice field `voice_id`. Only an endpoint that
+    // declares it gets it, so unknown endpoints keep the two fields above.
+    if (b.declares("voice_id")) {
+      setVoiceField(b, modelId, "voice_id", params.voice);
     }
     if (params.speed != null) b.set("speed", params.speed);
     b.set("language", params.language).set("instructions", params.instructions);

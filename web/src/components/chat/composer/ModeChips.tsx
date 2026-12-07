@@ -20,7 +20,6 @@ import GraphicEqIcon from "@mui/icons-material/GraphicEq";
 import LayersIcon from "@mui/icons-material/Layers";
 import MovieIcon from "@mui/icons-material/Movie";
 import MovieFilterIcon from "@mui/icons-material/MovieFilter";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
 import SpeedIcon from "@mui/icons-material/Speed";
 import TuneIcon from "@mui/icons-material/Tune";
 import ReplayIcon from "@mui/icons-material/Replay";
@@ -47,6 +46,7 @@ import type { MusicModel, VideoModel } from "../../../stores/ApiTypes";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import ModelChip, { type ModelPickerHandle } from "./ModelChip";
 import OptionChip from "./OptionChip";
+import VoiceChip from "./VoiceChip";
 import { type MediaOption } from "./MediaOptionMenu";
 import { MediaPresetChip } from "./MediaSettingChips";
 import {
@@ -655,22 +655,20 @@ function ExtendModeChips({ openModelPickerRef }: ClusterProps) {
   );
 }
 
+const capitalize = (voice: string): string =>
+  voice.charAt(0).toUpperCase() + voice.slice(1);
+
 function AudioModeChips({ openModelPickerRef }: ClusterProps) {
   const { t } = useTranslation();
   const params = useMediaGenerationStore((s) => s.audio);
   const setParams = useMediaGenerationStore((s) => s.setAudioParams);
   const addRecentModel = useModelPreferencesStore((s) => s.addRecent);
-  const voiceOptions = useMemo<MediaOption<string>[]>(() => {
-    const fromModel = params.model?.voices ?? [];
-    const merged = Array.from(
-      new Set(fromModel.length > 0 ? fromModel : DEFAULT_TTS_VOICES)
-    );
-    return merged.map((id) => ({
-      id,
-      label: id.charAt(0).toUpperCase() + id.slice(1),
-      icon: <RecordVoiceOverIcon fontSize="small" />
-    }));
-  }, [params.model]);
+  // With no model chosen the store's default voices apply. A chosen model
+  // offers its own presets, and any model takes a typed voice id.
+  const presetVoices = useMemo(
+    () => (params.model ? (params.model.voices ?? []) : DEFAULT_TTS_VOICES),
+    [params.model]
+  );
 
   return (
     <>
@@ -681,22 +679,16 @@ function AudioModeChips({ openModelPickerRef }: ClusterProps) {
         picker={{
           kind: "tts",
           onPick: (model) => {
-            setParams(audioModelPatch(model, params.voice));
+            setParams(audioModelPatch(model, params.voice, presetVoices));
             addRecentModel(recentModelEntry(model));
           }
         }}
       />
-      <OptionChip
-        menu="option"
-        icon={<RecordVoiceOverIcon fontSize="small" />}
-        label={
-          params.voice
-            ? params.voice.charAt(0).toUpperCase() + params.voice.slice(1)
-            : t("i18n-next54.composer.voiceLabel")
-        }
+      <VoiceChip
         header={t("i18n-next54.composer.voiceLabel")}
         value={params.voice}
-        options={voiceOptions}
+        voices={presetVoices}
+        formatLabel={capitalize}
         onChange={(voice) => setParams({ voice })}
       />
       <OptionChip

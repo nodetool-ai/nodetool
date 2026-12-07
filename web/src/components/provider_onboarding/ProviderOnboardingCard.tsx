@@ -169,7 +169,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
   );
   // Probing before storing catches a typo or a revoked key here instead of
   // halfway through the person's first run.
-  const entry = useProviderKeyEntry(provider.secretKey, handleSaved);
+  const entry = useProviderKeyEntry(provider.secretKey, handleSaved, "provider_setup");
   const { reset: resetEntry } = entry;
 
   // `validateSecret` never rejects: a failed probe is a result.

@@ -65,6 +65,7 @@ const ToggleGroupInternal: React.FC<ToggleGroupProps> = ({
   segmented = false,
   fullWidth = false,
   sx,
+  className,
   children,
   ...props
 }) => {
@@ -120,6 +121,8 @@ const ToggleGroupInternal: React.FC<ToggleGroupProps> = ({
     <ToggleButtonGroup
       size={compact || segmented ? "small" : size}
       fullWidth={fullWidth}
+      // mobile.css grows the segmented pill to the phone touch height.
+      className={segmented ? `toggle-group-segmented${className ? ` ${className}` : ""}` : className}
       sx={{
         ...(compact &&
           !segmented && {

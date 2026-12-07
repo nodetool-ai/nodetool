@@ -340,6 +340,47 @@ describe("script voice tools", () => {
     });
   });
 
+  it("takes the override's voice from voice_id", async () => {
+    const row = await makeScript([line({ id: "l1", speakerId: "sp1", text: "Line" })]);
+    const { context, textToSpeechEncoded } = ctx();
+
+    await toolForCapabilityName("voice_script_lines").process(context, {
+      script_id: row.id,
+      targets: ["0"],
+      provider: "kie",
+      model: "elevenlabs/text-to-speech-turbo-2-5",
+      voice_id: "myClonedVoiceId01"
+    });
+
+    expect(textToSpeechEncoded.mock.calls[0][0]).toMatchObject({
+      model: "elevenlabs/text-to-speech-turbo-2-5",
+      voice: "myClonedVoiceId01"
+    });
+  });
+
+  it("sends a speaker's typed voice id to the provider", async () => {
+    const row = await makeScript(
+      [line({ id: "l1", speakerId: "sp1", text: "Line" })],
+      [
+        {
+          id: "sp1",
+          name: "Narrator",
+          voice: { provider: "fal_ai", model: "fal-ai/elevenlabs/tts/eleven-v3", voice: "myClonedVoiceId01" }
+        }
+      ]
+    );
+    const { context, textToSpeechEncoded } = ctx();
+
+    await toolForCapabilityName("voice_script_lines").process(context, {
+      script_id: row.id
+    });
+
+    expect(textToSpeechEncoded.mock.calls[0][0]).toMatchObject({
+      model: "fal-ai/elevenlabs/tts/eleven-v3",
+      voice: "myClonedVoiceId01"
+    });
+  });
+
   it("rejects a half-specified voice override", async () => {
     const row = await makeScript([line({ id: "l1", speakerId: "sp1" })]);
     const result = (await toolForCapabilityName("voice_script_lines").process(ctx().context, {

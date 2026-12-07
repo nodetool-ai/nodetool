@@ -129,6 +129,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Alibaba Model Studio Wan, Qwen-Image and Qwen TTS result downloads | `packages/runtime/src/providers/alibaba-provider.ts` | provider response |
 | Kling AI video and image result downloads | `packages/runtime/src/providers/kling-provider.ts` | provider response |
 | Black Forest Labs FLUX image and video result downloads | `packages/runtime/src/providers/bfl-provider.ts` | provider response |
+| Giky Seedance video result downloads | `packages/runtime/src/providers/giky-provider.ts` | provider response |
 | BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
 | Topaz result downloads and video part uploads | `packages/runtime/src/providers/topaz-provider.ts` | provider response |

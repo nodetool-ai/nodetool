@@ -54,8 +54,8 @@ describe("MeshyProvider", () => {
     const p = createProvider();
     const models = await p.getAvailable3DModels();
     expect(models.length).toBe(MESHY_3D_MODELS.length);
-    expect(models.map((m) => m.id)).toContain("meshy-4");
-    expect(models.map((m) => m.id)).toContain("meshy-4-image");
+    expect(models.map((m) => m.id)).toContain("latest");
+    expect(models.map((m) => m.id)).toContain("latest-image");
     for (const m of models) {
       expect(m.provider).toBe("meshy");
       expect(m.outputFormats).toContain("glb");
@@ -144,13 +144,14 @@ describe("MeshyProvider", () => {
 
     // Submit was the first call; verify body shape
     const [submitUrl, submitInit] = fetchMock.mock.calls[0]!;
-    expect(submitUrl).toBe("https://api.meshy.ai/v2/text-to-3d");
+    expect(submitUrl).toBe("https://api.meshy.ai/openapi/v2/text-to-3d");
     expect(submitInit.method).toBe("POST");
     expect(submitInit.headers.Authorization).toBe("Bearer test-key");
     const submittedBody = JSON.parse(submitInit.body);
     expect(submittedBody).toMatchObject({
       mode: "preview",
       prompt: "A futuristic spaceship",
+      ai_model: "latest",
       negative_prompt: "blurry",
       art_style: "realistic",
       seed: 7
@@ -250,7 +251,7 @@ describe("MeshyProvider", () => {
     const p = new MeshyProvider();
     await expect(
       p.imageTo3D(new Uint8Array([1, 2, 3]), {
-        model: MESHY_3D_MODELS[2]!
+        model: MESHY_3D_MODELS[1]!
       })
     ).rejects.toThrow(/API key is not configured/);
   });
@@ -258,7 +259,7 @@ describe("MeshyProvider", () => {
   it("imageTo3D throws when image is empty", async () => {
     const p = createProvider();
     await expect(
-      p.imageTo3D(new Uint8Array(), { model: MESHY_3D_MODELS[2]! })
+      p.imageTo3D(new Uint8Array(), { model: MESHY_3D_MODELS[1]! })
     ).rejects.toThrow(/image must not be empty/);
   });
 
@@ -282,7 +283,7 @@ describe("MeshyProvider", () => {
     ]);
     const p = createProvider();
     const out = await p.imageTo3D(png, {
-      model: MESHY_3D_MODELS[2]!,
+      model: MESHY_3D_MODELS[1]!,
       outputFormat: "glb"
     });
     expect(out).toEqual(meshBytes);
@@ -304,7 +305,7 @@ describe("MeshyProvider", () => {
 
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
     const p = createProvider();
-    await p.imageTo3D(jpeg, { model: MESHY_3D_MODELS[2]! });
+    await p.imageTo3D(jpeg, { model: MESHY_3D_MODELS[1]! });
     const submittedBody = JSON.parse(fetchMock.mock.calls[0]![1].body);
     expect(submittedBody.image_url).toMatch(/^data:image\/jpeg;base64,/);
   });
@@ -338,7 +339,7 @@ describe("MeshyProvider", () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
-  it("textTo3D skips refine when enableTextures is false", async () => {
+  it("textTo3D skips refine and uses latest for saved Meshy model IDs", async () => {
     const previewBytes = new Uint8Array([0xaa, 0xbb]);
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ result: "preview-task" }))
@@ -347,11 +348,12 @@ describe("MeshyProvider", () => {
 
     const p = createProvider();
     const out = await p.textTo3D({
-      model: MESHY_3D_MODELS[0]!,
+      model: { ...MESHY_3D_MODELS[0]!, id: "meshy-4" },
       prompt: "x",
       enableTextures: false
     });
     expect(out).toEqual(previewBytes);
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).ai_model).toBe("latest");
     // Only 3 fetches: submit, poll, download — no refine
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });

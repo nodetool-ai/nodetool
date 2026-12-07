@@ -159,6 +159,7 @@ import { newDocumentId } from "../../lib/newDocumentId";
 import { newStoryboardSetupDocument } from "../setup/storyboard/useStoryboardSetupFlow";
 import { stageChatTurn } from "../chat/pendingChatTurn";
 import { noteStarterSelected } from "../../lib/analytics";
+import { homeEntryForCard, noteHomeStartUsed } from "../../lib/funnelAnalytics";
 import {
   openCreateSession,
   referencesFromAttachments,
@@ -688,6 +689,7 @@ const NewProjectSurface = ({
   // prompt and the creation cards. Skills and Studios wait in the one
   // "More ways to start" fold on every Home.
   const simpleHome = showFirstRun;
+  const homeState = simpleHome ? "first_run" : "returning";
   // A first run opens with the first task already in the one prompt box,
   // selected, so Send asks it and typing replaces it (UX review, Home F3).
   const firstTaskPrompt = t("firstRun.firstTask.prompt");
@@ -788,6 +790,9 @@ const NewProjectSurface = ({
 
   const handleToggleStarter = useCallback(
     (name: string) => {
+      if (starter?.name !== name) {
+        noteHomeStartUsed("skill_chip", homeState);
+      }
       const next = toggleStarterInPrompt(
         prompt,
         starter?.name ?? null,
@@ -796,7 +801,7 @@ const NewProjectSurface = ({
       pendingCaretRef.current = next.length;
       setPrompt(next);
     },
-    [prompt, starter]
+    [homeState, prompt, starter]
   );
 
   useLayoutEffect(() => {
@@ -888,6 +893,7 @@ const NewProjectSurface = ({
     if (text.length === 0 || starting || isUploading) {
       return;
     }
+    noteHomeStartUsed("prompt", homeState);
     // The first chat turn needs a model; route key-less users
     // through provider onboarding first and resume the start once connected.
     if (providerReadiness.loading) {
@@ -993,6 +999,7 @@ const NewProjectSurface = ({
     flowRef,
     getFileContents,
     hasConfiguredProvider,
+    homeState,
     isUploading,
     providerReadiness.loading,
     openTab,
@@ -1652,9 +1659,10 @@ const NewProjectSurface = ({
       if (pendingFlow !== null || starting || isUploading) {
         return;
       }
+      noteHomeStartUsed("file_action", homeState);
       runDestinationFlow(flow);
     },
-    [isUploading, pendingFlow, runDestinationFlow, starting]
+    [homeState, isUploading, pendingFlow, runDestinationFlow, starting]
   );
   // Asking about the files needs words to send; write them in the box and
   // leave the send to the person.
@@ -1799,7 +1807,8 @@ const NewProjectSurface = ({
     t
   ]);
 
-  const handleCreationCard = (id: string): void => {
+  // A creation card or a Studio that leads to one. Studios report themselves.
+  const openCreationCard = (id: string): void => {
     if (id === COMFY_CARD_ID) {
       void startComfyWorkflow();
       return;
@@ -1817,6 +1826,21 @@ const NewProjectSurface = ({
       return;
     }
     handleEntryCard(id);
+  };
+
+  const handleCreationCard = (id: string): void => {
+    const entry = homeEntryForCard(id);
+    if (entry) {
+      noteHomeStartUsed(entry, homeState);
+    }
+    openCreationCard(id);
+  };
+
+  const handleToggleMoreFlows = (): void => {
+    if (!showMoreFlows) {
+      noteHomeStartUsed("more_ways", homeState);
+    }
+    setShowMoreFlows((shown) => !shown);
   };
 
   // A skill studio picks its starter, as the starter pill does, but never
@@ -2747,7 +2771,7 @@ const NewProjectSurface = ({
                 primary={creationCards.primary}
                 more={creationCards.more}
                 expanded={showMoreFlows}
-                onToggleExpanded={() => setShowMoreFlows((shown) => !shown)}
+                onToggleExpanded={handleToggleMoreFlows}
                 onSelect={handleCreationCard}
                 moreAfter={
                   // One fold holds every other way to start: the creation
@@ -2812,7 +2836,11 @@ const NewProjectSurface = ({
                   )}
                 </FlexColumn>
                     )}
-                    <StartStudios onSkill={handleStudioSkill} onFlow={handleCreationCard} />
+                    <StartStudios
+                      onSkill={handleStudioSkill}
+                      onFlow={openCreationCard}
+                      onOpen={() => noteHomeStartUsed("studio", homeState)}
+                    />
                   </>
                 }
               />

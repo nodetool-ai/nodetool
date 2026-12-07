@@ -897,11 +897,13 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     [shots]
   );
 
+  // Stills are the board's picture of each shot, for review. Only a legacy
+  // keyframe-mode clip reads one; every other clip renders without it.
   const pendingStills = useMemo(
     () =>
       shots.filter(
         (s) =>
-          shotRenderMode(s) === "keyframe" &&
+          shotRenderMode(s) !== "direct" &&
           !s.keyframe &&
           (s.status === "planned" || s.status === "failed")
       ),
@@ -909,7 +911,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   );
 
   const hasIncompleteStills = shots.some(
-    (s) => shotRenderMode(s) === "keyframe" && !s.keyframe
+    (s) => shotRenderMode(s) !== "direct" && !s.keyframe
   );
 
   const pendingClips = useMemo(

@@ -17,10 +17,7 @@ import {
   patternFromText,
   type WavetableMidiInstrument
 } from "@nodetool-ai/timeline";
-import {
-  FrontendToolRegistry,
-  type FrontendToolState
-} from "../../../lib/tools/frontendTools";
+import { runFrontendTool as runTool } from "../../../test-utils/frontendToolState";
 import "../../../lib/tools/builtin/timeline";
 import {
   createTimelineInstance,
@@ -74,11 +71,6 @@ jest.mock("../useModel3DBake", () => ({
 }));
 
 const SEQ_ID = "seq-sq43-instr";
-const toolCtx = {
-  getState: () => ({}) as FrontendToolState,
-  abortSignal: new AbortController().signal
-};
-
 interface MockAssetRow {
   id: string;
   name: string;
@@ -164,15 +156,6 @@ function installMockAssetStore(seed?: {
   }) as typeof fetch;
 
   return { storedAssets, storedTextByUrl };
-}
-
-async function runTool(
-  name: string,
-  args: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-  const tool = FrontendToolRegistry.get(name);
-  if (!tool) throw new Error(`Tool not registered: ${name}`);
-  return (await tool.execute(args as never, toolCtx)) as Record<string, unknown>;
 }
 
 describe("SQ43 step pattern saved instrument (web tools, browser library & single undo)", () => {

@@ -10,14 +10,14 @@ import type {
   UnifiedModel
 } from "../../stores/ApiTypes";
 import { trpc } from "../../lib/trpc";
-import Select from "../inputs/Select";
 import { useQuery } from "@tanstack/react-query";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import CuratedModelSelect from "./curated/CuratedModelSelect";
 import { useInStudio } from "../../studio/StudioContext";
 import { STUDIO_VOICES } from "../../studio/curatedModels";
-import { SPACING, getSpacingPx } from "../ui_primitives";
+import { Autocomplete, SPACING, getSpacingPx } from "../ui_primitives";
 import { isString } from "../../utils/typePredicates";
+import { voiceForNewModel } from "../../utils/ttsVoice";
 
 interface TTSModelSelectProps {
   /** Only these providers' models are offered. */
@@ -102,6 +102,7 @@ const TTSModelSelect: React.FC<TTSModelSelectProps> = ({
 
   const handleDialogModelSelect = useCallback(
     (model: TTSModel) => {
+      const nextVoices = model.voices ?? [];
       const modelToPass = {
         type: "tts_model" as const,
         id: model.id,
@@ -112,8 +113,13 @@ const TTSModelSelect: React.FC<TTSModelSelectProps> = ({
         languages: model.languages ?? undefined,
         sample_rate: model.sample_rate ?? null,
         requires_reference_text: model.requires_reference_text ?? false,
-        selected_voice:
-          model.voices && model.voices.length > 0 ? model.voices[0] : ""
+        // With no model chosen yet, the voice is a seeded id (a script cast
+        // entry's voice_id), never a preset of some other model.
+        selected_voice: voiceForNewModel(
+          selectedVoice,
+          modelId ? availableVoices : [],
+          nextVoices
+        )
       };
       onChange(modelToPass);
       addRecent({
@@ -123,7 +129,7 @@ const TTSModelSelect: React.FC<TTSModelSelectProps> = ({
       });
       setAnchorEl(null);
     },
-    [onChange, addRecent]
+    [onChange, addRecent, selectedVoice, availableVoices, modelId]
   );
 
   const handleVoiceChange = useCallback(
@@ -158,17 +164,12 @@ const TTSModelSelect: React.FC<TTSModelSelectProps> = ({
       value
     ]
   );
-  const capabilities =
-    currentSelectedModelDetails?.capabilities ??
-    (typeof value === "object" ? value.capabilities : undefined);
-  // Capability-aware models opt in explicitly. Values produced by older
-  // providers have no capability list, so retain their established picker.
-  const hasVoices =
-    availableVoices.length > 0 &&
-    (!Array.isArray(capabilities) || capabilities.includes("preset_voice"));
-  const voiceOptions = useMemo(
-    () => availableVoices.map((voice) => ({ value: voice, label: voice })),
-    [availableVoices]
+  const handleVoiceInput = useCallback(
+    (_event: React.SyntheticEvent, newValue: string | null) => {
+      const next = (newValue ?? "").trim();
+      if (next !== selectedVoice) handleVoiceChange(next);
+    },
+    [handleVoiceChange, selectedVoice]
   );
 
   const containerStyle = useMemo(() => ({
@@ -203,13 +204,25 @@ const TTSModelSelect: React.FC<TTSModelSelectProps> = ({
         onClick={handleClick}
       />
 
-      {hasVoices && (
-        <Select
-          options={voiceOptions}
+      {/* Every model takes a voice: a preset from its list, or any voice id
+          the provider accepts (a cloned or voice-library voice), typed in. */}
+      {modelId && (
+        <Autocomplete<string, false, true>
+          freeSolo
+          autoSelect
+          options={availableVoices}
           value={selectedVoice || availableVoices[0] || ""}
-          onChange={handleVoiceChange}
-          placeholder={t("tts.selectVoice")}
+          onChange={handleVoiceInput}
+          placeholder={
+            availableVoices.length > 0
+              ? t("tts.selectVoice")
+              : t("tts.voiceIdHint")
+          }
+          helperText={
+            availableVoices.length > 0 ? t("tts.voiceIdHint") : undefined
+          }
           label={resolvedVoiceLabel}
+          compact
         />
       )}
 

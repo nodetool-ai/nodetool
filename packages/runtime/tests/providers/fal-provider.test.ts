@@ -735,6 +735,45 @@ describe("FalProvider — TTS", () => {
 
     vi.unstubAllGlobals();
   });
+
+  it("sends free voice ids to ElevenLabs and Kling's voice_id field", async () => {
+    const subscribeMock = vi.fn().mockResolvedValue({
+      data: { audio: { url: "https://fal.ai/out.mp3" } }
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers(),
+        arrayBuffer: () => Promise.resolve(new Uint8Array([0xff, 0xfb]).buffer)
+      })
+    );
+    const p = createProvider("key");
+    (p as any)._client = { subscribe: subscribeMock };
+    const inputFor = async (model: string, voice: string) => {
+      subscribeMock.mockClear();
+      await p.textToSpeechEncoded({ text: "hi", model, voice });
+      return subscribeMock.mock.calls[0][1].input as Record<string, unknown>;
+    };
+
+    expect((await inputFor("fal-ai/elevenlabs/tts/eleven-v3", "myClonedVoice01")).voice)
+      .toBe("myClonedVoice01");
+    // A NodeTool voice name and a retired Default voice become ElevenLabs ids.
+    expect((await inputFor("fal-ai/elevenlabs/tts/eleven-v3", "Elara")).voice)
+      .toBe("WQP7cQUF5aAS6Axh5yaa");
+    expect((await inputFor("fal-ai/elevenlabs/tts/multilingual-v2", "Roger")).voice)
+      .toBe("gOupLcAkjEnguROwi4oS");
+    expect((await inputFor("fal-ai/kling-video/v1/tts", "AOT")).voice_id).toBe("AOT");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the NodeTool ElevenLabs voices and Kling's voice_id presets", async () => {
+    const models = await createProvider("key").getAvailableTTSModels();
+    const byId = new Map(models.map((m) => [m.id, m]));
+    expect(byId.get("fal-ai/elevenlabs/tts/eleven-v3")?.voices).toContain("Elara");
+    expect(byId.get("fal-ai/kling-video/v1/tts")?.voices).toContain("AOT");
+  });
 });
 
 describe("FalProvider — music", () => {

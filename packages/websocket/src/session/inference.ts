@@ -355,6 +355,24 @@ export class DirectInferenceHandler {
   }
 }
 
+/** Capability a storyboard clip is guarded against for a given request. */
+function generationCapability(req: DirectMediaGenerationRequest): Parameters<typeof assertStoryboardClipGenerationAllowed>[3] {
+  switch (req.mode) {
+    case "video":
+      return req.capability ?? (req.sourceAssetId ? "image_to_video" : "text_to_video");
+    case "video_edit":
+    case "video_extend":
+      return "video_to_video";
+    case "image_edit":
+    case "inpaint":
+    case "upscale":
+    case "outpaint":
+      return "image_to_image";
+    default:
+      return "text_to_image";
+  }
+}
+
 /** Resolve protection from authorized persisted documents, never client-reported policy. */
 export async function assertTimelineGenerationAllowed(userId: string, req: DirectMediaGenerationRequest, resolvedReferenceIds: readonly string[] = []): Promise<void> {
   const context = req.timelineContext ?? (req.sourceContext ? { sequenceId: req.sourceContext.sequenceId, sourceClipId: req.sourceContext.clipId } : undefined);
@@ -384,12 +402,10 @@ export async function assertTimelineGenerationAllowed(userId: string, req: Direc
     ...(req.referenceVideos ?? []).map(ref => referenceAssetId(ref, "video"))
   ]);
   const referencedClips = clips.filter(clip => clip.currentAssetId && referencedAssets.has(clip.currentAssetId));
+  const capability = generationCapability(req);
   for (const clip of [source, target, ...referencedClips]) {
-    if (!clip?.storyboardBoardId) { continue; }
-    const capability = req.mode === "video" ? (req.capability ?? (req.sourceAssetId ? "image_to_video" : "text_to_video"))
-      : req.mode === "video_edit" || req.mode === "video_extend" ? "video_to_video"
-      : req.mode === "image_edit" || req.mode === "inpaint" || req.mode === "upscale" || req.mode === "outpaint" ? "image_to_image"
-      : "text_to_image";
-    await assertStoryboardClipGenerationAllowed(userId, sequence.project_id, clip, capability);
+    if (clip?.storyboardBoardId) {
+      await assertStoryboardClipGenerationAllowed(userId, sequence.project_id, clip, capability);
+    }
   }
 }

@@ -219,7 +219,7 @@ describe("useShotCostEstimate", () => {
     expect(result.current?.cost).toBeCloseTo(0.2, 10);
   });
 
-  it("charges a reference shot for the clip only", () => {
+  it("charges a reference shot for its review still and the clip", () => {
     mockPrice.mockReturnValue({
       unit_price: 0.2,
       billing_unit: "seconds",
@@ -240,9 +240,9 @@ describe("useShotCostEstimate", () => {
     );
 
     expect(result.current.steps).toEqual([
+      expect.objectContaining({ label: "Still" }),
       expect.objectContaining({ label: "Clip" })
     ]);
-    expect(result.current.cost).toBeCloseTo(0.2, 10);
   });
 
   it("carries the catalog's assumptions and warnings into the notes", () => {

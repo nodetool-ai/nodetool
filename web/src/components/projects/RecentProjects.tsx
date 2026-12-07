@@ -30,6 +30,7 @@ import {
   TYPOGRAPHY
 } from "../ui_primitives";
 import { relativeTime } from "../../utils/formatDateAndTime";
+import { noteHomeStartUsed } from "../../lib/funnelAnalytics";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
 import type { ProjectDetail } from "./projectStatus";
 import StartSection, {
@@ -156,9 +157,17 @@ const RecentProjects = () => {
     [summaries.data, openProjectId]
   );
 
-  const handleOpen = useResumeProject();
+  const resumeProject = useResumeProject();
+  const handleOpen = useCallback(
+    (detail: ProjectDetail) => {
+      noteHomeStartUsed("recent_project", "returning");
+      resumeProject(detail);
+    },
+    [resumeProject]
+  );
 
   const handleViewAll = useCallback(() => {
+    noteHomeStartUsed("all_projects", "returning");
     openTab({
       type: "project-list",
       ref: PROJECT_LIST_REF,

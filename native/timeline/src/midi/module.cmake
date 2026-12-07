@@ -76,6 +76,8 @@ nt_qml_files(qml/instruments/ModalSynthPanel.qml)
 function(nt_midi_tests)
     add_library(nt_mutex_probe SHARED src/midi/MutexProbe.cpp src/midi/MutexProbe.h)
     target_include_directories(nt_mutex_probe PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/midi")
+    # MSVC writes no import library for a DLL without exports.
+    set_target_properties(nt_mutex_probe PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
     qt_add_executable(tst_jucedropout
         src/midi/tst_jucedropout.cpp
         src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp

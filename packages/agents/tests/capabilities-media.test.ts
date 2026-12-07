@@ -19,7 +19,12 @@ import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { createLocalWorkspace } from "@nodetool-ai/runtime";
 import { parseWavBytes, readWavHeader } from "@nodetool-ai/audio-nodes";
 import { toolFromCapability } from "../src/capabilities/adapters.js";
-import { DEFAULT_UNDERSTAND_VIDEO_TOKENS } from "../src/capabilities/media.specs.js";
+import {
+  BATCH_GENERATION_TOOLS,
+  DEFAULT_UNDERSTAND_VIDEO_TOKENS,
+  animateImageSpec,
+  videoFromReferencesSpec
+} from "../src/capabilities/media.specs.js";
 import { UNGATED, createCapabilityRun } from "../src/capabilities/invoke.js";
 import {
   capabilityCategoryFor,
@@ -969,6 +974,38 @@ describe("generate_speech delivery direction", () => {
   });
 });
 
+describe("generate_speech voice id", () => {
+  it("sends voice_id as the voice when voice is not set, and voice wins when both are", async () => {
+    const textToSpeechEncoded = vi.fn(async (_req: { params: Record<string, unknown> }) => ({
+      data: new Uint8Array([1, 2, 3]),
+      mimeType: "audio/mpeg"
+    }));
+    const context = withGenerationSeam({
+      userId: "user-1",
+      textToSpeechEncoded,
+      hasModelInterface: (name: string) => name === "createAsset",
+      createAsset: async () => ({ id: "speech-asset" })
+    }) as unknown as ProcessingContext;
+
+    await asTool(generateSpeech).process(context, {
+      provider: "kie",
+      model: "elevenlabs/text-to-speech-turbo-2-5",
+      text: "hello",
+      voice_id: "myClonedVoiceId01"
+    });
+    await asTool(generateSpeech).process(context, {
+      provider: "kie",
+      model: "elevenlabs/text-to-speech-turbo-2-5",
+      text: "hello",
+      voice: "Elara",
+      voice_id: "myClonedVoiceId01"
+    });
+
+    expect(textToSpeechEncoded.mock.calls[0][0].params["voice"]).toBe("myClonedVoiceId01");
+    expect(textToSpeechEncoded.mock.calls[1][0].params["voice"]).toBe("Elara");
+  });
+});
+
 describe("generate_speech streaming PCM content", () => {
   function streamingContext(pieces: readonly { samples?: Int16Array; sampleRate?: number }[]) {
     const createAsset = vi.fn(async (_args: { content: Uint8Array; contentType: string }) => ({ id: "speech-asset" }));
@@ -1353,6 +1390,21 @@ describe("animate_image takes its shape from the still", () => {
  * rejects a video handed over as an image with an opaque error, so the split
  * is the contract worth pinning.
  */
+describe("shot clips come from reference images, not stills", () => {
+  it("steers film, trailer and ad shots away from animate_image", () => {
+    expect(animateImageSpec.description).toContain("Do not use it for the shots of a film, trailer or ad");
+    expect(animateImageSpec.description).toContain("generate_video_from_references");
+  });
+
+  it("tells generate_video_from_references never to take a shot still", () => {
+    expect(videoFromReferencesSpec.description).toContain("never a still rendered for the shot");
+  });
+
+  it("lets generate_batch fan out generate_video_from_references", () => {
+    expect(BATCH_GENERATION_TOOLS).toContain("generate_video_from_references");
+  });
+});
+
 describe("generate_video_from_references", () => {
   /** A PNG header, and an MP4 `ftyp` box. Nothing decodes either. */
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

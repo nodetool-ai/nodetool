@@ -421,6 +421,9 @@ public:
     bool setParameter(std::string_view name, double value) noexcept override {
         return inner_->setParameter(name, value);
     }
+    bool setAutomatedParameter(std::string_view name, double value) noexcept override {
+        return inner_->setAutomatedParameter(name, value);
+    }
     int latencySamples() const noexcept override { return inner_->latencySamples(); }
     void setBypassed(bool bypassed) noexcept override { inner_->setBypassed(bypassed); }
     bool bypassed() const noexcept override { return inner_->bypassed(); }
@@ -451,7 +454,7 @@ private:
     void apply(double time) noexcept {
         for (const auto& p : parameters_) {
             const double value = p.ramp.valueAt(time, 0.0);
-            inner_->setParameter(p.name, p.gain ? 20.0 * std::log10(std::max(value, 1e-300)) : value);
+            inner_->setAutomatedParameter(p.name, p.gain ? 20.0 * std::log10(std::max(value, 1e-300)) : value);
         }
     }
 

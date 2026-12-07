@@ -27,17 +27,44 @@
           }
         },
         {
-          "type": "Columns",
+          "type": "Stepper",
           "props": {
-            "id": "cols-vary-it",
-            "gap": 24,
-            "left": [
+            "id": "steps",
+            "binding": "var:step",
+            "steps": [
               {
-                "type": "Container",
+                "value": "vary-it",
+                "title": "Vary it"
+              }
+            ],
+            "allowBack": true
+          }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "step-vary-it",
+            "variant": "plain",
+            "visibleWhen": {
+              "binding": "var:step",
+              "op": "eq",
+              "value": "vary-it"
+            },
+            "content": [
+              {
+                "type": "Heading",
                 "props": {
-                  "id": "panel-vary-it",
-                  "title": "Vary it",
-                  "content": [
+                  "id": "heading-vary-it",
+                  "text": "Vary it",
+                  "level": "2"
+                }
+              },
+              {
+                "type": "Columns",
+                "props": {
+                  "id": "cols-vary-it",
+                  "gap": 24,
+                  "left": [
                     {
                       "type": "ModelSelect",
                       "props": {
@@ -121,17 +148,8 @@
                         ]
                       }
                     }
-                  ]
-                }
-              }
-            ],
-            "right": [
-              {
-                "type": "Container",
-                "props": {
-                  "id": "panel-vary-it-results",
-                  "title": "Results",
-                  "content": [
+                  ],
+                  "right": [
                     {
                       "type": "WorkflowSteps",
                       "props": {
@@ -161,6 +179,21 @@
                     }
                   ]
                 }
+              },
+              {
+                "type": "Divider",
+                "props": {
+                  "id": "divider-vary-it"
+                }
+              },
+              {
+                "type": "Columns",
+                "props": {
+                  "id": "nav-vary-it",
+                  "gap": 16,
+                  "left": [],
+                  "right": []
+                }
               }
             ]
           }
@@ -168,6 +201,7 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "edit",
@@ -179,7 +213,19 @@
       }
     ],
     "resources": [],
-    "variables": []
+    "variables": [
+      {
+        "id": "step",
+        "name": "Step",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "default": "vary-it",
+        "scope": "instance",
+        "persist": false
+      }
+    ]
   },
   "workflows": [
     {

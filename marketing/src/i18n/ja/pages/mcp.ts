@@ -6,9 +6,9 @@ const INSTALL = "npx -y --package=@nodetool-ai/cli-mcp nodetool-mcp install";
 export const mcp: LocalizedPageContent = {
   route: "/mcp",
   name: "MCPサーバー",
-  title: "クリエイティブMCPサーバー | Claude Code、Codex、Cursorにスタジオを · NodeTool",
+  title: "画像・動画生成のMCPサーバー（Claude Code対応） | NodeTool",
   description:
-    "NodeToolは、オープンソースのMCPサーバーとして動きます。Claude Code、Codex、OpenCode、Cursor、Claude Desktopに追加すると、エージェントが画像、動画、音声、音楽を生成し、編集できる絵コンテ、タイムライン、ワークフローに入れられます。",
+    "NodeToolはオープンソースのMCPサーバーです。Claude Code、Codex、Cursor、Claude Desktopに追加すると、エージェントが画像、動画、音声、音楽を生成し、絵コンテやタイムラインで編集できます。",
   hero: {
     kicker: "クリエイティブMCPサーバー",
     h1: "コーディングエージェントに、スタジオを渡す。",

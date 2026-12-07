@@ -909,7 +909,7 @@ export abstract class BaseProvider {
   }
 
   /**
-   * 3D **generation** models exposed by this provider (e.g. Meshy's `meshy-4`,
+   * 3D **generation** models exposed by this provider (e.g. Meshy's `latest`,
    * Rodin's `rodin-regular`). Override on providers that can synthesize 3D
    * assets from text and/or images.
    */

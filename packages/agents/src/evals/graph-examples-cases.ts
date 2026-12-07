@@ -1411,14 +1411,13 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "description": "Directed Film to Timeline",
     "split": "dev",
     "referenceExample": "nodetool-base/Directed Film to Timeline",
-    "objective": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- Brief (string)\n\nIt ends in output nodes named exactly: film.",
-    "goal": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing. Every named output (film) holds the result the description promises for the given inputs.",
+    "objective": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- Brief (string)\n\nIt ends in output nodes named exactly: film.",
+    "goal": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing. Every named output (film) holds the result the description promises for the given inputs.",
     "inputs": {
       "Brief": "A lighthouse keeper discovers the beam of her lamp has started bending toward something beneath the waves — and tonight it refuses to point anywhere else."
     },
     "needsModelProviders": true,
     "modelKinds": [
-      "image_model",
       "language_model",
       "video_model"
     ],
@@ -1426,12 +1425,11 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "nodetool.control.Collect",
       "nodetool.creative.Director",
       "nodetool.creative.ScreenplayShots",
-      "nodetool.image.TextToImage",
       "nodetool.input.StringInput",
       "nodetool.output.Output",
       "nodetool.timeline.AddClips",
       "nodetool.timeline.RenderTimeline",
-      "nodetool.video.ImageToVideo"
+      "nodetool.video.TextToVideo"
     ],
     "expectGraph": {
       "requiredInputNames": [

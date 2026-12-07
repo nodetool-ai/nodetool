@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { Bars3Icon, ChevronDownIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { track } from "../lib/analytics";
 import { useGithubStars, formatStars } from "../lib/useGithubStars";
+import { DISCORD_URL } from "../lib/community";
+import DiscordMark from "./DiscordMark";
 import { EDITIONS } from "../data/editions";
 import AnnouncementBar from "./AnnouncementBar";
 import {
@@ -89,6 +91,8 @@ const ENGLISH_HEADER = {
   skip: "Skip to content",
   star: "Star on GitHub",
   starLabel: "Star NodeTool on GitHub",
+  discord: "Join the Discord",
+  discordLabel: "Join the NodeTool Discord",
   openMenu: "Open menu",
   closeMenu: "Close menu",
   menu: "Site menu",
@@ -432,6 +436,17 @@ export default function SiteHeader() {
                 </div>
               )}
               <a
+                href={DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => track("Join Discord", { placement: "header" })}
+                className="hidden md:inline-flex items-center justify-center rounded-xl border border-slate-700 bg-slate-900/70 p-2 text-slate-100 transition-all hover:border-slate-500 hover:bg-slate-800/70 focus-ring"
+                aria-label={copy.discordLabel}
+                title={copy.discordLabel}
+              >
+                <DiscordMark className="h-5 w-5" />
+              </a>
+              <a
                 href={GITHUB_URL}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -520,6 +535,16 @@ export default function SiteHeader() {
               className="block px-3 py-3 text-base font-medium text-slate-200 hover:bg-slate-800/60 hover:text-white rounded-lg transition-colors focus-ring"
             >
               {copy.star}
+            </a>
+            <a
+              href={DISCORD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-nav="close"
+              onClick={() => track("Join Discord", { placement: "mobile-menu" })}
+              className="block px-3 py-3 text-base font-medium text-slate-200 hover:bg-slate-800/60 hover:text-white rounded-lg transition-colors focus-ring"
+            >
+              {copy.discord}
             </a>
           </div>
         </div>

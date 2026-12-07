@@ -19,7 +19,9 @@ async function assetBytes(assetId: string): Promise<Uint8Array> {
   if (!url) {
     throw new Error(`Asset ${assetId} has no download URL.`);
   }
-  const response = await fetch(url);
+  // A set is saved in place under the same URL, so a cached copy would merge
+  // into an older set and the save below would drop the newer edits.
+  const response = await fetch(url, { cache: "no-cache" });
   if (!response.ok) {
     throw new Error(`Could not read asset ${assetId} (HTTP ${response.status}).`);
   }

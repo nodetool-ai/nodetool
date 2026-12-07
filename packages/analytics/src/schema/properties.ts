@@ -236,3 +236,106 @@ export const COMMAND_CATEGORIES = [
   "other"
 ] as const;
 export type CommandCategory = (typeof COMMAND_CATEGORIES)[number];
+
+/**
+ * A way to start on Home: the prompt's send, a skill chip, a creation card
+ * (by kind), a Studio, the "More ways to start" fold, an action offered for
+ * attached files, or the returning Home's recent work. Never which project,
+ * document or skill.
+ */
+export const HOME_ENTRIES = [
+  "prompt",
+  "skill_chip",
+  "card_image",
+  "card_video",
+  "card_storyboard",
+  "card_app",
+  "card_workflow",
+  "card_script",
+  "card_speech",
+  "card_game",
+  "card_entity",
+  "card_model3d",
+  "card_examples",
+  "card_blank_document",
+  "card_comfy",
+  "studio",
+  "more_ways",
+  "file_action",
+  "recent_project",
+  "all_projects",
+  "recent_document",
+  "recent_chat",
+  "project_files"
+] as const;
+export type HomeEntry = (typeof HOME_ENTRIES)[number];
+
+/** Home before the first result (the first-run starters) or after it. */
+export const HOME_STATES = ["first_run", "returning"] as const;
+export type HomeState = (typeof HOME_STATES)[number];
+
+/**
+ * Why the provider setup dialog opened: a feature needed a provider that is
+ * not connected, a provider refused the saved credential during a run, or the
+ * person opened it to look (no feature named).
+ */
+export const PROVIDER_SETUP_TRIGGERS = ["blocked", "auth_failure", "browse"] as const;
+export type ProviderSetupTrigger = (typeof PROVIDER_SETUP_TRIGGERS)[number];
+
+/** The model capability the provider setup dialog was filtered to, or `any`. */
+export const PROVIDER_CAPABILITIES = [
+  "generate_message",
+  "text_to_image",
+  "text_to_speech",
+  "automatic_speech_recognition",
+  "text_to_music",
+  "audio_to_audio",
+  "lip_sync",
+  "text_to_video",
+  "generate_embedding",
+  "text_to_3d",
+  "image_to_3d",
+  "any"
+] as const;
+export type ProviderCapability = (typeof PROVIDER_CAPABILITIES)[number];
+
+/**
+ * The provider whose key was saved, from a fixed list of well-known
+ * providers. Any other key, including custom and service keys, is `other`.
+ */
+export const KEY_PROVIDERS = [
+  "openai",
+  "anthropic",
+  "gemini",
+  "google_vertex",
+  "azure_openai",
+  "groq",
+  "mistral",
+  "deepseek",
+  "xai",
+  "openrouter",
+  "together",
+  "cerebras",
+  "minimax",
+  "kimi",
+  "dashscope",
+  "huggingface",
+  "replicate",
+  "fal",
+  "kie",
+  "elevenlabs",
+  "meshy",
+  "kling",
+  "bfl",
+  "comfy",
+  "runpod",
+  "other"
+] as const;
+export type KeyProvider = (typeof KEY_PROVIDERS)[number];
+
+/**
+ * Where a provider key was saved: the provider setup dialog, Settings → API
+ * keys, a key an assistant asked for in chat, or the GPU worker setup.
+ */
+export const KEY_SURFACES = ["provider_setup", "settings", "chat_request", "worker_setup"] as const;
+export type KeySurface = (typeof KEY_SURFACES)[number];

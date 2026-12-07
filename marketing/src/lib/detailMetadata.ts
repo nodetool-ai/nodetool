@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { Storyboard } from "@/data/storyboards";
+import { STORYBOARD_SEO_KIND } from "@/data/storyboardSeo";
 import type { AdRecipe } from "@/data/adLibrary";
 import type { RecipeEntry } from "@/data/recipes";
 import { DEFAULT_OG_IMAGES, shareImages } from "@/lib/defaultOgImage";
@@ -36,18 +37,36 @@ function urls(locale: Locale | null, route: string) {
   };
 }
 
+/**
+ * English storyboard pages name the kind of film in the title and lead the
+ * description with "AI storyboard example", so a result says what the page is
+ * and not only the story's name. Translations keep their labels.
+ */
+function englishStoryboardSnippet(board: Storyboard): { title: string; description: string } | null {
+  const kind = STORYBOARD_SEO_KIND[board.slug];
+  if (!kind) {
+    return null;
+  }
+  return {
+    title: `${board.title}: ${kind} AI storyboard example | NodeTool`,
+    description: `AI storyboard example: ${board.description} ${board.shots.length} shots and the finished film, ready to edit in NodeTool.`,
+  };
+}
+
 export function storyboardMetadata(locale: Locale | null, english: Storyboard): Metadata {
   const board = localizedStoryboard(locale, english);
-  const title = fmt(storyboardLabels(locale).metaTitle, { title: board.title });
+  const snippet = locale ? null : englishStoryboardSnippet(english);
+  const title = snippet?.title ?? fmt(storyboardLabels(locale).metaTitle, { title: board.title });
+  const description = snippet?.description ?? board.description;
   const { url, languages, ...og } = urls(locale, board.route);
   return {
     title: locale ? { absolute: title } : title,
-    description: board.description,
+    description,
     alternates: { canonical: url, languages },
     ...localeKeywords(locale),
     openGraph: {
       title,
-      description: board.description,
+      description,
       url,
       type: "video.other",
       images: [`${BASE_URL}${board.video.poster.src}`],
