@@ -2261,9 +2261,8 @@ export const SURFACES: SurfaceEntry[] = [
     title: "Provider sidecar of the native apps",
     harnesses: ["sidecar"],
     // The sidecar bundles generation-services, daemon-store and daemon-client
-    // from source. Those packages keep their own surfaces; a change there
-    // reaches the sidecar's suites through `npm run test:affected`.
-    paths: ["packages/sidecar/"]
+    // from source. daemon-store sits here too so its vitest configs are claimed.
+    paths: ["packages/sidecar/", "packages/daemon-store/"]
   },
   {
     id: "live-browser",
@@ -3687,6 +3686,7 @@ export const SURFACES: SurfaceEntry[] = [
     harnesses: ["native-host"],
     paths: [
       "native/core/",
+      "native/datastore/",
       "native/net/",
       "native/qt-bridge/",
       "native/media-store/",
