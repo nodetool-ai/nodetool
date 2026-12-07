@@ -250,7 +250,16 @@ Item {
         visible: false
         width: parent ? parent.width : 0
         height: formColumn.implicitHeight
-        onVisibleChanged: if (!visible) generation.stopPreview()
+        // The AI panel's tab shows the form without openReview(): open the
+        // generation connection and the catalog here too, or Generate stays off.
+        onVisibleChanged: {
+            if (visible) {
+                generation.open()
+                catalog.activate()
+            } else {
+                generation.stopPreview()
+            }
+        }
         ColumnLayout {
             id: formColumn
             width: parent.width
