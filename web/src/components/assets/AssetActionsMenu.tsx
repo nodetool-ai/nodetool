@@ -27,6 +27,7 @@ import {
   Divider,
   EditorButton,
   TruncatedText,
+  CONTROL,
   SPACING
 } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
@@ -192,7 +193,16 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   );
 
   return (
-    <Box className="asset-menu" sx={{ width: "100%" }}>
+    <Box
+      className="asset-menu"
+      sx={{
+        width: "100%",
+        // The compact Favorites chip is 24px tall, too small to hit with a finger.
+        "@media (pointer: coarse)": {
+          "& .MuiChip-root": { height: CONTROL.height.md }
+        }
+      }}
+    >
       {isFullscreenAssets ? (
         <FlexRow
           className="asset-menu-toolbar"
@@ -296,7 +306,15 @@ const SidebarOptionsRow: React.FC<{ children: React.ReactNode }> = ({
     align="center"
     gap={SPACING.sm}
     wrap
-    sx={{ px: SPACING.micro, py: SPACING.xs }}
+    sx={{
+      px: SPACING.micro,
+      py: SPACING.xs,
+      // On a phone-width grid the search gets its own full-width row instead
+      // of a 240px field with the view options squeezed beside it.
+      "@container (max-width: 520px)": {
+        "& .asset-search-input-container": { maxWidth: "none !important" }
+      }
+    }}
   >
     {children}
   </FlexRow>
