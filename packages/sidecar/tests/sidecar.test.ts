@@ -1,7 +1,8 @@
 // The process interface of contract D with a fake daemon: the token rule,
-// the health answers, set_mode, an unknown command, lookup_generations and
-// SIGTERM.
+// the health answers, set_mode, an unknown command, lookup_generations,
+// SIGTERM and the end of stdin.
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 
 import { pack, unpack } from "msgpackr";
 import { afterEach, describe, expect, it } from "vitest";
@@ -86,13 +87,18 @@ class Client {
 
 const bearer = { Authorization: `Bearer ${TOKEN}` };
 
-function fakeProcess(argv: string[], env: Record<string, string>): ProcessLike & { exits: number[]; emit(signal: string): void } {
+function fakeProcess(
+  argv: string[],
+  env: Record<string, string>,
+  stdin?: PassThrough
+): ProcessLike & { exits: number[]; emit(signal: string): void } {
   const events = new EventEmitter();
   const exits: number[] = [];
   return {
     argv,
     env,
     exits,
+    ...(stdin && { stdin: () => stdin }),
     on: (signal, handler) => events.on(signal, handler),
     exit: (status) => {
       exits.push(status);
@@ -114,6 +120,14 @@ describe("the token rule", () => {
     });
     expect(readConfig(["--data-dir", "relative"], { PORT: "4000", NODETOOL_SIDECAR_TOKEN: TOKEN }).ok).toBe(false);
     expect(readConfig(argv, { PORT: "port", NODETOOL_SIDECAR_TOKEN: TOKEN }).ok).toBe(false);
+  });
+
+  it("reads --exit-on-stdin-close", () => {
+    const env = { PORT: "4000", NODETOOL_SIDECAR_TOKEN: TOKEN };
+    expect(readConfig(["--data-dir", "/tmp/data", "--exit-on-stdin-close"], env)).toEqual({
+      ok: true,
+      config: { dataDir: "/tmp/data", port: 4000, token: TOKEN, exitOnStdinClose: true }
+    });
   });
 
   it("exits with status 2 before it listens when the token is too short", async () => {
@@ -291,6 +305,42 @@ describe("SIGTERM", () => {
     expect(Date.now() - started).toBeLessThan(5_000);
     await closed;
     await expect(healthStatus(port)).rejects.toThrow();
+  });
+});
+
+describe("the end of stdin", () => {
+  const portAndEnv = async (): Promise<{ port: number; env: Record<string, string> }> => {
+    const port = await freePort();
+    return { port, env: { PORT: String(port), NODETOOL_SIDECAR_TOKEN: TOKEN } };
+  };
+
+  it("stops listening and exits with status 0 within the deadline with --exit-on-stdin-close", async () => {
+    const { port, env } = await portAndEnv();
+    const stdin = new PassThrough();
+    const proc = fakeProcess(["--data-dir", "/tmp/data", "--exit-on-stdin-close"], env, stdin);
+    expect(await main(proc, { connectDaemon: async () => new FakeDaemon(), link: FAST_LINK })).not.toBeNull();
+    await waitFor(async () => (await healthStatus(port)) === 200);
+    const started = Date.now();
+    // The app's end of the pipe closes when the app exits, whatever the cause.
+    stdin.end();
+    await waitFor(() => proc.exits.length > 0, STOP_DEADLINE_MS + 500);
+    expect(proc.exits).toEqual([0]);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await expect(healthStatus(port)).rejects.toThrow();
+  });
+
+  it("keeps serving after the end of stdin without --exit-on-stdin-close", async () => {
+    const { port, env } = await portAndEnv();
+    const stdin = new PassThrough();
+    const proc = fakeProcess(["--data-dir", "/tmp/data"], env, stdin);
+    expect(await main(proc, { connectDaemon: async () => new FakeDaemon(), link: FAST_LINK })).not.toBeNull();
+    await waitFor(async () => (await healthStatus(port)) === 200);
+    stdin.end();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(proc.exits).toEqual([]);
+    expect(await healthStatus(port)).toBe(200);
+    proc.emit("SIGTERM");
+    await waitFor(() => proc.exits.length > 0, STOP_DEADLINE_MS + 500);
   });
 });
 

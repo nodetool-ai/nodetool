@@ -6,6 +6,7 @@ void main({
   env: process.env,
   on: (signal, handler) => process.on(signal, handler),
   exit: (status) => process.exit(status),
+  stdin: () => process.stdin,
   stdout: process.stdout,
   stderr: process.stderr
 });

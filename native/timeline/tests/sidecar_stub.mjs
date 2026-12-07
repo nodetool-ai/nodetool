@@ -15,6 +15,9 @@
 // The procedure `stub.exit` answers, then stops listening and exits with code 1
 // after NT_SIDECAR_STUB_EXIT_DELAY_MS (default 1500), as the sidecar does when
 // its daemon link gives up: the port is closed while the process still runs.
+// With --exit-on-stdin-close it exits when its stdin closes, as the sidecar
+// does when the app is gone. The record's `ended` names what ended it:
+// "SIGTERM", "SIGINT" or "stdin".
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -184,12 +187,18 @@ server.on("upgrade", (request, socket) => {
   readFrames(socket);
 });
 
-const stop = () => {
+const stop = (reason) => {
+  record.ended = reason;
+  save();
   server.close();
   process.exit(0);
 };
-process.on("SIGTERM", stop);
-process.on("SIGINT", stop);
+process.on("SIGTERM", () => stop("SIGTERM"));
+process.on("SIGINT", () => stop("SIGINT"));
+if (process.argv.includes("--exit-on-stdin-close")) {
+  for (const event of ["end", "close", "error"]) process.stdin.once(event, () => stop("stdin"));
+  process.stdin.resume();
+}
 
 server.listen(record.port, "127.0.0.1", () => {
   console.log(`stub sidecar: listening on 127.0.0.1:${record.port}`);

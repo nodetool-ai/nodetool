@@ -73,6 +73,7 @@
 #include "server/projectfolder/ProjectFolderState.h"
 #include "account/CloudTimelineSaver.h"
 #include "nodetool/account/account_session.h"
+#include <nodetool/app_host/quit_signals.h>
 #include "nodetool/account/qt/AccountServers.h"
 #include "runtime/ChatSession.h"
 #include <QtQml/QQmlExtensionPlugin>
@@ -794,6 +795,9 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("nodetool-timeline"));
     app.setApplicationVersion(QStringLiteral(NT_APP_VERSION));
+    // SIGTERM and SIGINT end app.exec() with 0: aboutToQuit stops the provider
+    // sidecar, and the save of unsaved edits after exec() runs.
+    nodetool::app::quitOnTerminationSignals(app);
     nt::StillImageSource::prepareImagePlugins();
     // NT_UI_CONTROL=1 (a test harness): the ui_* MCP tools answer from here
     // on, so the startup Timelines window can be driven too. The editor's MCP

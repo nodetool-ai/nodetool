@@ -277,7 +277,9 @@ sets `XDG_DATA_HOME`, so the app, the daemon and the sidecar use
 `DIR/nodetool` and a master key of that folder. Without it they use the real
 data folder. The preferences are always `build/ui-drive/preferences.ini`.
 `call` spawns `nodetool-mcp-relay --app timelineui` for one `tools/call`.
-`stop` ends only the PID that `start` wrote.
+`stop` ends only the PID that `start` wrote, with SIGTERM, which the app takes
+as a quit. It then checks the processes the app started, such as the provider
+sidecar, and exits with 1 and names each one that still runs.
 
 With `NT_UI_CONTROL=1` (`src/mcp/TimelineMcpUi.h`), the MCP server also lists
 `ui_tree`, `ui_screenshot`, `ui_click`, `ui_type`, `ui_key`, `ui_scroll`,

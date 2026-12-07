@@ -1,12 +1,16 @@
 #pragma once
 
 // Starts the provider sidecar (docs/plans/native-apps/sidecar.md, section
-// 4.1): `node sidecar.mjs --data-dir <folder>` with a free loopback port and
-// sidecar.log in the app's local data folder. It starts at the first call of
-// a local host that needs it (rule R3), never at the open. It stops with
-// stopSidecar() or the application's quit. Each start makes a new token of
-// 64 hex characters, which stays in this process's memory: it goes only into
-// the sidecar's environment and into the bearer header of the calls.
+// 4.1): `node sidecar.mjs --data-dir <folder> --exit-on-stdin-close` with a
+// free loopback port and sidecar.log in the app's local data folder. It starts
+// at the first call of a local host that needs it (rule R3), never at the
+// open. It stops with stopSidecar() or the application's quit
+// (quit_signals.h makes SIGTERM and SIGINT a quit). Its stdin is a pipe whose
+// write end only this process holds. The pipe closes when this process ends
+// for any reason, a crash or SIGKILL included, and the sidecar then exits by
+// itself. Each start makes a new token of 64 hex characters, which stays in
+// this process's memory: it goes only into the sidecar's environment and into
+// the bearer header of the calls.
 //
 // The app's backend folder holds sidecar.mjs and the Node binary in
 // runtime/node (runtime/node.exe on Windows): Contents/Resources/backend on

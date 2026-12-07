@@ -1,7 +1,8 @@
 /**
  * The program of the sidecar: `node sidecar.mjs --data-dir <folder>` with
  * `PORT`, `NODETOOL_SIDECAR_TOKEN` and `NODETOOL_DAEMON_PATH` in the
- * environment (contract D of step T6). SIGTERM or SIGINT ends it within 5 s.
+ * environment (contract D of step T6). SIGTERM or SIGINT ends it within 5 s,
+ * and so does the end of stdin with `--exit-on-stdin-close`.
  */
 import { createLogger } from "@nodetool-ai/config";
 import { DaemonClient } from "@nodetool-ai/daemon-client";
@@ -22,6 +23,8 @@ export interface ProcessLike {
   env: Readonly<Record<string, string | undefined>>;
   on(signal: "SIGTERM" | "SIGINT", handler: () => void): unknown;
   exit(status: number): void;
+  /** The standard input, opened only with `--exit-on-stdin-close`. */
+  stdin?: () => NodeJS.ReadableStream;
   stdout?: NodeJS.WriteStream;
   stderr?: NodeJS.WriteStream;
 }
@@ -82,10 +85,10 @@ export async function main(proc: ProcessLike, overrides: MainOverrides = {}): Pr
   }
 
   let stopping = false;
-  const onSignal = (signal: string): void => {
+  const onSignal = (reason: string): void => {
     if (stopping) return;
     stopping = true;
-    log.info(`Stopping on ${signal}`);
+    log.info(`Stopping on ${reason}`);
     const deadline = setTimeout(() => proc.exit(0), STOP_DEADLINE_MS);
     deadline.unref();
     void sidecar
@@ -98,5 +101,14 @@ export async function main(proc: ProcessLike, overrides: MainOverrides = {}): Pr
   };
   proc.on("SIGTERM", () => onSignal("SIGTERM"));
   proc.on("SIGINT", () => onSignal("SIGINT"));
+  if (config.exitOnStdinClose && proc.stdin) {
+    // The app holds the other end of this pipe. The end of stdin means the app is gone.
+    const stdin = proc.stdin();
+    const closed = (): void => onSignal("the end of stdin");
+    stdin.once("end", closed);
+    stdin.once("close", closed);
+    stdin.once("error", closed);
+    stdin.resume();
+  }
   return sidecar;
 }

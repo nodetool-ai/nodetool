@@ -334,9 +334,12 @@ private:
         env.insert(QStringLiteral("NODETOOL_DAEMON_PATH"), daemon);
         env.insert(QStringLiteral("NODE_COMPILE_CACHE"), QDir(appData).filePath(QStringLiteral("sidecar-compile-cache")));
         QString error;
-        if (!backend::launch(m_process, program.node, {program.script, QStringLiteral("--data-dir"), m_dataDir}, env,
-                             QFileInfo(program.script).absolutePath(), sidecarLogPath(),
-                             QStringLiteral("The provider sidecar"), &error)) {
+        // launch() leaves stdin a pipe whose write end m_process holds. When this
+        // process ends, the pipe closes and the sidecar exits on the end of stdin.
+        const QStringList arguments = {program.script, QStringLiteral("--data-dir"), m_dataDir,
+                                       QStringLiteral("--exit-on-stdin-close")};
+        if (!backend::launch(m_process, program.node, arguments, env, QFileInfo(program.script).absolutePath(),
+                             sidecarLogPath(), QStringLiteral("The provider sidecar"), &error)) {
             failLater(error);
             return;
         }

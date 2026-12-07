@@ -3,6 +3,9 @@
 // tier 1 calls to it. The sidecar is tests/sidecar_stub.mjs, which follows
 // contract D and records its arguments, its environment and the commands it
 // receives. The local hosts use the real daemon of NODETOOL_DAEMON_PATH.
+//
+// With NT_SIDECAR_TEST_HOST_DATA_DIR set, this executable is a stand-in app
+// (runSidecarHost) that a case starts and then signals or kills.
 #include "TestAssetCacheRoot.h"
 #include "ai/GenerationController.h"
 #include "aiassist/AssistantSession.h"
@@ -16,6 +19,7 @@
 #include "server/TimelineMediaHost.h"
 
 #include <nodetool/app_host/endpoint.h>
+#include <nodetool/app_host/quit_signals.h>
 #include <nodetool/daemon/client.h>
 
 #include <QFile>
@@ -23,6 +27,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QStandardPaths>
@@ -30,7 +35,10 @@
 #include <QUuid>
 #include <QtTest>
 
+#include <cerrno>
 #include <chrono>
+#include <csignal>
+#include <cstdio>
 #include <filesystem>
 #include <future>
 #include <memory>
@@ -38,10 +46,28 @@
 #include <string>
 #include <string_view>
 
+#if !defined(Q_OS_WIN)
+#include <sys/types.h>
+#endif
+
 namespace {
 
 constexpr int kStartWaitMs = 30000;
 constexpr const char* kCreated = "2026-12-06T10:00:00.000Z";
+// Names the data folder of the stand-in app and makes this executable run as one.
+constexpr const char* kHostDataDir = "NT_SIDECAR_TEST_HOST_DATA_DIR";
+
+// The arguments the app passes to the sidecar of `dataDir` (contract D).
+QJsonArray sidecarArgs(const QString& dataDir) {
+    return QJsonArray{"--data-dir", dataDir, "--exit-on-stdin-close"};
+}
+
+#if !defined(Q_OS_WIN)
+// True while the process `pid` exists.
+bool processRuns(qint64 pid) {
+    return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+}
+#endif
 
 QJsonObject readRecord(const QString& path) {
     QFile file(path);
@@ -92,6 +118,27 @@ bool loadTimeline(TimelineModel& model) {
     if (!parsed.timeline) return false;
     model.setTimeline(*parsed.timeline);
     return true;
+}
+
+// The stand-in app: it quits on SIGTERM and SIGINT as the timeline does
+// (main.cpp), starts the sidecar of the folder in kHostDataDir, prints "ready"
+// once the sidecar answers, and runs until a signal ends it.
+int runSidecarHost(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    QStandardPaths::setTestModeEnabled(true);
+    nodetool::app::quitOnTerminationSignals(app);
+    QObject context;
+    nt::server::requestSidecar(qEnvironmentVariable(kHostDataDir), &context,
+                               [](const nt::server::SidecarEndpoint&, const QString& error) {
+                                   if (!error.isEmpty()) {
+                                       std::fprintf(stderr, "sidecar host: %s\n", qPrintable(error));
+                                       QCoreApplication::exit(2);
+                                       return;
+                                   }
+                                   std::printf("ready\n");
+                                   std::fflush(stdout);
+                               });
+    return app.exec();
 }
 
 }  // namespace
@@ -221,7 +268,7 @@ private slots:
         QVERIFY(nt::server::sidecarRunning());
 
         const QJsonObject record = readRecord(m_record);
-        QCOMPARE(record.value("args").toArray(), (QJsonArray{"--data-dir", data.path()}));
+        QCOMPARE(record.value("args").toArray(), sidecarArgs(data.path()));
         QCOMPARE(first.url, QUrl(QStringLiteral("http://127.0.0.1:%1").arg(record.value("port").toInt())));
         QVERIFY(record.value("port").toInt() > 0);
         QCOMPARE(record.value("tokenLength").toInt(), 64);
@@ -291,6 +338,71 @@ private slots:
         QVERIFY(after->token != firstToken);
     }
 
+    // The sidecar ends with the app that started it. SIGTERM and SIGINT are a
+    // normal quit, whose aboutToQuit stops the sidecar with SIGTERM. After
+    // SIGKILL nothing in the app runs, and the sidecar exits when its stdin
+    // pipe closes.
+    void sidecarEndsWithApp_data() {
+#if defined(Q_OS_WIN)
+        QSKIP("POSIX signals only");
+#else
+        QTest::addColumn<int>("signalNumber");
+        QTest::addColumn<bool>("quits");
+        QTest::addColumn<QString>("ended");
+        QTest::newRow("SIGTERM") << int(SIGTERM) << true << QStringLiteral("SIGTERM");
+        QTest::newRow("SIGINT") << int(SIGINT) << true << QStringLiteral("SIGTERM");
+        QTest::newRow("SIGKILL") << int(SIGKILL) << false << QStringLiteral("stdin");
+#endif
+    }
+
+    void sidecarEndsWithApp() {
+#if !defined(Q_OS_WIN)
+        QFETCH(int, signalNumber);
+        QFETCH(bool, quits);
+        QFETCH(QString, ended);
+        QTemporaryDir data;
+        QProcess app;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QString::fromLatin1(kHostDataDir), data.path());
+        env.insert(QStringLiteral("NODETOOL_DAEMON_PATH"), QStringLiteral("/opt/nodetool/nodetool-daemon"));
+        app.setProcessEnvironment(env);
+        app.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        qint64 sidecar = 0;
+        const auto cleanup = qScopeGuard([&app, &sidecar] {
+            if (app.state() != QProcess::NotRunning) {
+                app.kill();
+                app.waitForFinished();
+            }
+            // A sidecar that outlived its app in a failing run.
+            if (sidecar > 0 && processRuns(sidecar)) ::kill(static_cast<pid_t>(sidecar), SIGKILL);
+        });
+        app.start(QCoreApplication::applicationFilePath(), {});
+        QVERIFY2(app.waitForStarted(), qPrintable(app.errorString()));
+        QByteArray output;
+        (void)QTest::qWaitFor([&app, &output] {
+            output += app.readAllStandardOutput();
+            return output.contains("ready\n") || app.state() == QProcess::NotRunning;
+        }, kStartWaitMs);
+        QVERIFY2(output.contains("ready\n"), output.constData());
+        const QJsonObject started = readRecord(m_record);
+        sidecar = started.value("pid").toInteger();
+        QVERIFY(sidecar > 0);
+        QVERIFY(processRuns(sidecar));
+
+        QCOMPARE(::kill(static_cast<pid_t>(app.processId()), signalNumber), 0);
+        QVERIFY(app.waitForFinished(15000));
+        if (quits) {
+            QCOMPARE(app.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(app.exitCode(), 0);
+        } else {
+            QCOMPARE(app.exitStatus(), QProcess::CrashExit);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!processRuns(sidecar), 5000);
+        QCOMPARE(readRecord(m_record).value("ended").toString(), ended);
+        QCOMPARE(started.value("args").toArray(), sidecarArgs(data.path()));
+#endif
+    }
+
     // Opening a local timeline and binding the features starts nothing (R3).
     void nothingStartsBeforeFirstCall() {
         if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
@@ -308,7 +420,7 @@ private slots:
         controller.open();
         QTRY_VERIFY_WITH_TIMEOUT(controller.ready(), kStartWaitMs);
         QVERIFY(nt::server::sidecarRunning());
-        QCOMPARE(readRecord(m_record).value("args").toArray(), (QJsonArray{"--data-dir", dataDir()}));
+        QCOMPARE(readRecord(m_record).value("args").toArray(), sidecarArgs(dataDir()));
     }
 
     // A sidecar that exits during its start reaches the feature with the log path.
@@ -410,7 +522,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(nt::server::sidecarRunning() && readRecord(m_record).value("healthRequests").toInt() > 0,
                                  kStartWaitMs);
         const QJsonObject started = readRecord(m_record);
-        QCOMPARE(started.value("args").toArray(), (QJsonArray{"--data-dir", dataDir()}));
+        QCOMPARE(started.value("args").toArray(), sidecarArgs(dataDir()));
 
         TimelineModel timeline;
         QVERIFY(loadTimeline(timeline));
@@ -471,7 +583,7 @@ private slots:
         QCOMPARE(checkAndWait(context), std::optional<bool>(true));
         QTRY_VERIFY_WITH_TIMEOUT(nt::server::sidecarRunning() && readRecord(m_record).value("healthRequests").toInt() > 0,
                                  kStartWaitMs);
-        QCOMPARE(readRecord(m_record).value("args").toArray(), (QJsonArray{"--data-dir", dataDir()}));
+        QCOMPARE(readRecord(m_record).value("args").toArray(), sidecarArgs(dataDir()));
     }
 
     // A server project and an in-process owner send no list and start nothing.
@@ -495,5 +607,12 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(SidecarTest)
+int main(int argc, char** argv) {
+    if (qEnvironmentVariableIsSet(kHostDataDir)) return runSidecarHost(argc, argv);
+    QCoreApplication app(argc, argv);
+    SidecarTest test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "tst_sidecar.moc"

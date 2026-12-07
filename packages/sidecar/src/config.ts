@@ -11,6 +11,13 @@ export const MIN_TOKEN_LENGTH = 32;
 /** The exit status of a start with a bad argument or environment. */
 export const CONFIG_EXIT_STATUS = 2;
 
+/**
+ * The argument that makes the sidecar exit when its stdin closes. The app
+ * passes it and holds the other end of that pipe, which closes when the app
+ * ends for any reason, a crash or SIGKILL included.
+ */
+export const EXIT_ON_STDIN_CLOSE = "--exit-on-stdin-close";
+
 export interface SidecarConfig {
   /** The data folder whose daemon the sidecar uses. */
   dataDir: string;
@@ -20,6 +27,8 @@ export interface SidecarConfig {
   token: string;
   /** A loopback fal queue for tests, from NODETOOL_SIDECAR_FAL_ORIGIN. Unset in an app. */
   falOrigin?: string;
+  /** Exit when stdin closes ({@link EXIT_ON_STDIN_CLOSE}). */
+  exitOnStdinClose?: true;
 }
 
 export type ConfigResult =
@@ -52,9 +61,9 @@ function argument(argv: readonly string[], name: string): string | undefined {
 }
 
 /**
- * Read `--data-dir`, `PORT`, `NODETOOL_SIDECAR_TOKEN` and the optional
- * `NODETOOL_SIDECAR_FAL_ORIGIN`. The message of a refusal names the value
- * that is wrong, never the token itself.
+ * Read `--data-dir`, the optional `--exit-on-stdin-close`, `PORT`,
+ * `NODETOOL_SIDECAR_TOKEN` and the optional `NODETOOL_SIDECAR_FAL_ORIGIN`. The
+ * message of a refusal names the value that is wrong, never the token itself.
  */
 export function readConfig(
   argv: readonly string[],
@@ -76,9 +85,15 @@ export function readConfig(
   if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65_535) {
     return { ok: false, message: "PORT must be a port number from 1 to 65535" };
   }
+  const base: SidecarConfig = {
+    dataDir,
+    port,
+    token,
+    ...(argv.includes(EXIT_ON_STDIN_CLOSE) && { exitOnStdinClose: true })
+  };
   const rawFalOrigin = env["NODETOOL_SIDECAR_FAL_ORIGIN"];
   if (rawFalOrigin === undefined || rawFalOrigin === "") {
-    return { ok: true, config: { dataDir, port, token } };
+    return { ok: true, config: base };
   }
   const falOrigin = loopbackOrigin(rawFalOrigin);
   if (falOrigin === null) {
@@ -87,5 +102,5 @@ export function readConfig(
       message: "NODETOOL_SIDECAR_FAL_ORIGIN must be an http origin on 127.0.0.1 or [::1]"
     };
   }
-  return { ok: true, config: { dataDir, port, token, falOrigin } };
+  return { ok: true, config: { ...base, falOrigin } };
 }

@@ -19,7 +19,9 @@
 //
 // call prints the text blocks of the result and writes each image block to
 // <state>/shots/, printing its path. An error result exits with 1.
-// list prints the tools. stop ends only the process that start started.
+// list prints the tools. stop ends only the process that start started. After
+// the app exits, stop checks the processes the app started, such as the
+// provider sidecar, and exits with 1 when one still runs.
 //
 // The process serves the MCP app name "timelineui", so the relay of the
 // normal app (--app timeline) never reaches it. The app does not build here:
@@ -301,6 +303,31 @@ async function list() {
   }
 }
 
+// The direct children of `pid` with their command lines. The daemon is not
+// one of them: it starts in its own session. Empty on Windows, which has no ps.
+function childrenOf(pid) {
+  if (process.platform === "win32") {
+    return [];
+  }
+  const result = spawnSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,command="], { encoding: "utf8" });
+  if (result.status !== 0) {
+    return [];
+  }
+  return result.stdout.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    return match && Number(match[2]) === pid ? [{ pid: Number(match[1]), command: match[3] }] : [];
+  });
+}
+
+// True while `child` runs the same command, so a reused PID never counts.
+function stillRuns(child) {
+  if (!alive(child.pid)) {
+    return false;
+  }
+  const result = spawnSync("ps", ["-ww", "-p", String(child.pid), "-o", "command="], { encoding: "utf8" });
+  return result.status === 0 && result.stdout.trim() === child.command;
+}
+
 async function stop() {
   const state = readState();
   if (!state) {
@@ -308,6 +335,7 @@ async function stop() {
     return;
   }
   if (runsTimeline(state.pid)) {
+    const children = childrenOf(state.pid);
     process.kill(state.pid, "SIGTERM");
     const deadline = Date.now() + 10000;
     while (runsTimeline(state.pid) && Date.now() < deadline) {
@@ -317,6 +345,15 @@ async function stop() {
       process.kill(state.pid, "SIGKILL");
     }
     console.log(`Stopped nodetool-timeline (PID ${state.pid}).`);
+    // A sidecar exits within 5 s of the end of its stdin, which closes with the app.
+    const childDeadline = Date.now() + 6000;
+    while (children.some(stillRuns) && Date.now() < childDeadline) {
+      await sleep(200);
+    }
+    for (const child of children.filter(stillRuns)) {
+      console.error(`Still running after the app exited: PID ${child.pid}: ${child.command}`);
+      process.exitCode = 1;
+    }
   } else {
     console.log(`nodetool-timeline (PID ${state.pid}) was not running.`);
   }
