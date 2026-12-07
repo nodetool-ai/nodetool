@@ -356,24 +356,46 @@ Rectangle {
             }
         }
     }
+    property bool newProjectOpen: false
+    property string newProjectError: ""
     Item {
         id: projectSelector
         width: parent.width
-        height: root.controller && root.controller.projects.length > 1 ? Ui.Metrics.compact + Ui.Metrics.md * 2 : 0
+        height: root.controller && (root.controller.projects.length > 0 || root.controller.canCreateProject) ? Ui.Metrics.compact + Ui.Metrics.md * 2 : 0
         visible: height > 0
         Ui.Select {
             objectName: "timelineListProjectSelect"
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: createProjectButton.visible ? createProjectButton.left : parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             anchors.leftMargin: Ui.Metrics.lg
-            anchors.rightMargin: Ui.Metrics.lg
+            anchors.rightMargin: createProjectButton.visible ? Ui.Metrics.xs : Ui.Metrics.lg
             anchors.topMargin: Ui.Metrics.md
             anchors.bottomMargin: Ui.Metrics.md
             density: Ui.EditorButton.Compact
             options: root.controller ? root.controller.projects.map(project => ({label: project.name, value: project.id})) : []
             value: root.controller ? root.controller.projectId : ""
             accessibleName: "Project"
-            enabled: !!root.controller && !root.controller.busy
+            enabled: !!root.controller && !root.controller.busy && root.controller.projects.length > 0
             onValueCommitted: value => { if (root.controller) root.controller.projectId = value }
+        }
+        ProjectSettingsDialog.TimelineListButton {
+            id: createProjectButton
+            objectName: "createProjectButton"
+            anchors.right: parent.right
+            anchors.rightMargin: Ui.Metrics.lg
+            anchors.verticalCenter: parent.verticalCenter
+            iconName: "createNewFolder"
+            accessibleLabel: "New project"
+            description: "Create a new project folder"
+            visible: !!root.controller && root.controller.canCreateProject
+            enabled: !!root.controller && !root.controller.busy && root.controller.canCreateProject
+            onClicked: {
+                root.newProjectError = ""
+                newProjectNameField.text = ""
+                root.newProjectOpen = true
+            }
         }
         Ui.Separator { anchors.bottom: parent.bottom; width: parent.width }
     }
@@ -438,6 +460,53 @@ Rectangle {
                 root.controller.openTimeline(created.id)
             } else {
                 musicDialog.error = root.controller.error
+            }
+        }
+    }
+    ProjectSettingsDialog.TimelineListDialog {
+        id: newProjectDialog
+        objectName: "newProjectDialog"
+        title: "New project"
+        returnFocusTo: createProjectButton
+        confirmText: "Create"
+        confirmEnabled: newProjectNameField.text.trim() !== ""
+        visible: root.newProjectOpen
+        busy: root.controller ? root.controller.busy : false
+        onConfirmed: {
+            if (!root.controller) return
+            const created = root.controller.createProject(newProjectNameField.text)
+            if (created.id) {
+                root.newProjectOpen = false
+                root.newProjectError = ""
+            } else {
+                root.newProjectError = root.controller.error || "Could not create the project."
+            }
+        }
+        onCancelled: {
+            root.newProjectOpen = false
+            root.newProjectError = ""
+        }
+        content: Column {
+            width: parent ? parent.width : 0
+            spacing: Ui.Metrics.sm
+            Ui.TextField {
+                id: newProjectNameField
+                objectName: "newProjectNameField"
+                width: parent.width
+                placeholderText: "Project name"
+                accessibleName: "Project name"
+                density: Ui.EditorButton.Compact
+                onVisibleChanged: { if (visible) forceActiveFocus() }
+                Keys.onReturnPressed: { if (root.newProjectOpen && text.trim() !== "") newProjectDialog.confirmed() }
+                Keys.onEnterPressed: { if (root.newProjectOpen && text.trim() !== "") newProjectDialog.confirmed() }
+            }
+            Ui.Text {
+                width: parent.width
+                visible: root.newProjectError !== ""
+                text: root.newProjectError
+                tone: Ui.Text.Error
+                role: Ui.Typography.SansCaption
+                wrapMode: Text.WordWrap
             }
         }
     }

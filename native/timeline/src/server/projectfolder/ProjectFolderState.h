@@ -57,6 +57,7 @@ class ProjectFolderState : public QObject {
     // The AutosaveController of the open server timeline, or null.
     Q_PROPERTY(QObject* autosave READ autosave WRITE setAutosave NOTIFY autosaveChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY changed)
+    Q_PROPERTY(bool canSwitchProject READ canSwitchProject NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
     // The project the server answered for: Personal for a loose timeline.
@@ -108,6 +109,7 @@ public:
     QObject* autosave() const { return m_autosave; }
     void setAutosave(QObject* autosave);
     bool configured() const { return m_target.has_value(); }
+    bool canSwitchProject() const { return m_target.has_value() || m_files != nullptr; }
     bool busy() const { return m_busy; }
     bool loaded() const { return m_loaded; }
     QString projectId() const { return m_projectId; }

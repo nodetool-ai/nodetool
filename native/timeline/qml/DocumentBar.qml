@@ -29,7 +29,8 @@ Rectangle {
     // Synchronize open the review sheet.
     property ProjectFolderState projectFolder: null
     readonly property bool hasProjectBadge: projectFolder !== null && projectFolder.projectName !== ""
-    readonly property bool canSwitchProject: projectFolder !== null && projectFolder.configured
+    readonly property bool canSwitchProject: projectFolder !== null && projectFolder.canSwitchProject
+    property bool editingTitle: false
     signal openTimelinesRequested()
     // Controls after Undo and Redo, such as the layout menu.
     default property alias leading: leadingRow.data
@@ -77,13 +78,41 @@ Rectangle {
             visible: documentProjectButton.visible
         }
         Ui.Text {
+            id: documentTitle
             objectName: "documentTitle"
             anchors.verticalCenter: parent.verticalCenter
+            visible: !bar.editingTitle
             width: Math.min(implicitWidth, bar.width / 2)
             elide: Text.ElideRight
             text: bar.timeline.name
             role: Ui.Typography.SansLabel
             tone: Ui.Text.Primary
+            HoverHandler { cursorShape: !bar.timeline.readOnly ? Qt.IBeamCursor : Qt.ArrowCursor }
+            TapHandler {
+                enabled: !bar.timeline.readOnly
+                onTapped: {
+                    documentTitleEdit.text = bar.timeline.name
+                    bar.editingTitle = true
+                    documentTitleEdit.forceActiveFocus()
+                    documentTitleEdit.selectAll()
+                }
+            }
+        }
+        Ui.TextField {
+            id: documentTitleEdit
+            objectName: "documentTitleEdit"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: bar.editingTitle
+            width: Math.min(Math.max(160, documentTitle.implicitWidth + Ui.Metrics.xl), bar.width / 2)
+            density: Ui.EditorButton.Compact
+            value: bar.timeline.name
+            accessibleName: "Timeline name"
+            onValueCommitted: value => {
+                if (!bar.editingTitle) return
+                bar.editingTitle = false
+                bar.timeline.setName(value)
+            }
+            onEditCanceled: bar.editingTitle = false
         }
         SaveStatus {
             anchors.verticalCenter: parent.verticalCenter
