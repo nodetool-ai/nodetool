@@ -1,7 +1,8 @@
 /**
  * The provider and model list of the model picker: `models.providers`,
- * `settings.providerCatalog`, `models.rankedKeys` and the `models.*ByProvider`
- * queries, with the full server's names and output shapes
+ * `settings.providerCatalog`, `settings.providerCredits`, `models.rankedKeys`
+ * and the `models.*ByProvider` queries, with the full server's names and
+ * output shapes
  * (packages/websocket/src/trpc/routers/models.ts and settings.ts). A provider
  * is available when its keys resolve from the daemon's secret store, then the
  * environment, as `isProviderConfigured` decides on the server.
@@ -26,11 +27,17 @@ import {
 } from "@nodetool-ai/generation-services";
 import { rankedModelKeys } from "@nodetool-ai/model-pricing";
 import { isCustomProviderId, type UnifiedModel } from "@nodetool-ai/protocol";
+import { providerCreditsInput, type ProviderCreditsOutput } from "@nodetool-ai/protocol/api-schemas/settings.js";
 import {
+  creditAccountFor,
   getProvider,
+  getProviderSecretKey,
   getRegisteredProvider,
+  hasCreditEndpoint,
   isProviderConfigured,
   listRegisteredProviderIds,
+  readProviderCredit,
+  resolveCredentialValue,
   type BaseProvider
 } from "@nodetool-ai/runtime";
 
@@ -217,12 +224,54 @@ async function providerCatalog(secret: Secret) {
   return result;
 }
 
+/**
+ * `settings.providerCredits`: the known credit of each provider whose key
+ * resolves, as the server answers it. A provider with a balance endpoint is
+ * asked, and the answer is cached for ten minutes unless `refresh`. Any other
+ * provider reports only a payment refusal that a provider call recorded. The
+ * cache is the runtime's, keyed by provider and key, so the provider
+ * instances that the sidecar builds for each call all write to it.
+ */
+async function providerCredits(input: unknown, secret: Secret): Promise<ProviderCreditsOutput> {
+  const parsed = providerCreditsInput.safeParse(input ?? undefined);
+  if (!parsed.success) {
+    throw new TrpcRouteError("BAD_REQUEST", "settings.providerCredits takes { refresh?: boolean, provider?: string }.");
+  }
+  const only = parsed.data?.provider;
+  const rows = await Promise.all(
+    listRegisteredProviderIds().map(async (provider) => {
+      if ((only && provider !== only) || isCustomProviderId(provider)) return null;
+      const secretKey = getProviderSecretKey(provider);
+      const value = secretKey ? await resolveCredentialValue(secretKey, secret) : undefined;
+      if (!value) return null;
+      // Region settings such as KIMI_REGION pick the balance host.
+      const settings: Record<string, string> = {};
+      if (hasCreditEndpoint(provider)) {
+        for (const key of Object.keys(getRegisteredProvider(provider)?.optionalKwargs ?? {})) {
+          const setting = (await secret(key))?.trim();
+          if (setting) settings[key] = setting;
+        }
+      }
+      const credit = await readProviderCredit(creditAccountFor(provider, value, { settings }), {
+        refresh: parsed.data?.refresh === true
+      });
+      return { provider, supported: hasCreditEndpoint(provider), credit };
+    })
+  );
+  return rows.filter((row) => row !== null);
+}
+
 export const modelRoutes: readonly TrpcRoute[] = [
   { name: "models.providers", kind: "query", handle: (_input, { secret }) => providers(keychainAware(secret)) },
   {
     name: "settings.providerCatalog",
     kind: "query",
     handle: (_input, { secret }) => providerCatalog(keychainAware(secret))
+  },
+  {
+    name: "settings.providerCredits",
+    kind: "query",
+    handle: (input, { secret }) => providerCredits(input, keychainAware(secret))
   },
   { name: "models.rankedKeys", kind: "query", handle: async () => rankedModelKeys() },
   ...BY_PROVIDER.map(byProviderRoute)
