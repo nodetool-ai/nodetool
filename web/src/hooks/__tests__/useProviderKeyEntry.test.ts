@@ -21,7 +21,7 @@ beforeEach(() => {
 
 const typed = (value: string, hasSecretKey = true) => {
   const hook = renderHook(() =>
-    useProviderKeyEntry(hasSecretKey ? "GROQ_API_KEY" : undefined, onSaved)
+    useProviderKeyEntry(hasSecretKey ? "GROQ_API_KEY" : undefined, onSaved, "provider_setup")
   );
   act(() => hook.result.current.setValue(value));
   return hook;

@@ -145,6 +145,9 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | `cut_exported` | web, desktop | `documentKind` (`timeline`, `storyboard`), `format` (`video`, `asset`, `project_zip`, `premiere_xml`, `fcpxml`, `media_zip`), `viewport`. Sent when the file reaches the person, not when the export starts |
 | `share_link_created` | web, desktop | `documentKind` (`workflow`, `storyboard`, `script`, `timeline`, `sketch`, `application`, `jsscript`), `role` (`viewer`, `editor`, `public`), `viewport` |
 | `editor_mode_set` | web, desktop | `documentKind` (`sketch`, `image`, `timeline`), `mode` (`simple`, `expert`), `viewport`. Sent when the person switches editors, not for the stored choice a tab opens with |
+| `home_start_used` | web, desktop | `entry` (`prompt` when send is pressed, `skill_chip`, a creation card such as `card_image` or `card_blank_document`, `studio`, `more_ways`, `file_action`, `recent_project`, `all_projects`, `recent_document`, `recent_chat`, `project_files`), `homeState` (`first_run`, `returning`), `viewport`. Once per entry and Home state per session |
+| `provider_setup_opened` | web, desktop | `trigger` (`blocked`, `auth_failure`, `browse`), `capability` (the model capability the dialog was filtered to, or `any`), `viewport`. Every open |
+| `provider_key_saved` | web, desktop | `provider` (one of about 25 well-known providers, any other key is `other`), `surface` (`provider_setup`, `settings`, `chat_request`, `worker_setup`), `viewport`. Sent after the server stored the key |
 | `workflow_run` | web, desktop, CLI | `executionMode`, `nodeCountBucket` |
 | `workflow_run_succeeded` | web, desktop, CLI | adds `durationBucket` |
 | `workflow_run_failed` | web, desktop, CLI | adds `durationBucket`, `errorCategory` |
@@ -262,6 +265,50 @@ Read the result with these limits:
   combination of version, platform and viewport cannot single out a person.
 - The query groups `viewport` out. Add `p ->> 'viewport'` to the select and
   group to see what phones and tablets use.
+
+## Reading the Home and provider funnels
+
+`home_start_used` is sent once per entry and Home state per session, so its
+count over `app_started` is the share of sessions that used that way to start.
+Entries that stay near zero on `returning` Home are the removal candidates for
+the subtraction studies. `homeState` separates the first-run Home (before the
+first result) from the returning one, which show different controls.
+
+```sql
+-- PostgreSQL. Share of GUI sessions that used each way to start on Home.
+WITH window_rows AS (
+  SELECT * FROM nodetool_analytics_daily
+  WHERE day >= to_char(CURRENT_DATE - 28, 'YYYY-MM-DD')
+),
+sessions AS (
+  SELECT client_type, SUM(count) AS n
+  FROM window_rows WHERE event = 'app_started'
+  GROUP BY client_type
+)
+SELECT w.client_type,
+       p ->> 'homeState' AS home_state,
+       p ->> 'entry' AS entry,
+       SUM(w.count) AS used,
+       ROUND(SUM(w.count)::numeric / s.n, 3) AS share
+FROM window_rows w
+CROSS JOIN LATERAL (SELECT w.properties::jsonb AS p) props
+JOIN sessions s USING (client_type)
+WHERE w.event = 'home_start_used'
+GROUP BY w.client_type, home_state, entry, s.n
+HAVING SUM(w.count) >= 20
+ORDER BY w.client_type, home_state, share DESC;
+```
+
+The provider funnel compares `provider_setup_opened` with
+`provider_key_saved` whose `surface` is `provider_setup`, per day and client
+type. The difference approximates dialogs closed without a saved key. It is
+an approximation: one open can save two keys, and a sign-in with a ChatGPT or
+Claude subscription saves no key and is not counted. Group the opens by
+`trigger` and `capability` to see which blocked feature sends people there
+most, and which of them end without a key.
+
+The same limits as surface usage apply: opted-in users only, report per
+`client_type`, and a minimum count before publishing a figure.
 
 ## Configuration
 
