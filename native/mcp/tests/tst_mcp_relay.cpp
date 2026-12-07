@@ -5,6 +5,9 @@
 #include "nodetool/mcp/code.h"
 #include "nodetool/mcp/local.h"
 #include "nodetool/mcp/relay.h"
+#if defined(NODETOOL_MCP_HAS_SIDECAR)
+#include "nodetool/mcp/sidecar.h"
+#endif
 
 #include <chrono>
 #include <condition_variable>
@@ -27,6 +30,7 @@
 #include <fcntl.h>
 #include <io.h>
 #else
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -435,6 +439,198 @@ void appThatClosesEndsTheCall() {
 #endif
 }
 
+#if defined(NODETOOL_MCP_HAS_SIDECAR) && !defined(_WIN32)
+std::filesystem::path findNodeExecutable() {
+    if (const char* env = std::getenv("NODETOOL_NODE"); env != nullptr && env[0] != '\0') {
+        const std::filesystem::path candidate(env);
+        if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+    }
+    const char* pathEnv = std::getenv("PATH");
+    if (pathEnv == nullptr) return {};
+    const std::string_view all(pathEnv);
+    std::size_t start = 0;
+    while (start <= all.size()) {
+        const std::size_t end = all.find(':', start);
+        const std::string_view dir = end == std::string_view::npos ? all.substr(start) : all.substr(start, end - start);
+        if (!dir.empty()) {
+            const std::filesystem::path candidate = std::filesystem::path(dir) / "node";
+            if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+        }
+        if (end == std::string_view::npos) break;
+        start = end + 1;
+    }
+    return {};
+}
+
+// F33: with no app open, SidecarTools spawns the provider sidecar, merges the
+// five provider tools into tools/list, forwards provider tool calls (stripping
+// routing arguments), recovers once if the sidecar exits, and stops the child
+// when the relay closes.
+void sidecarServesProviderToolsWithoutApp() {
+    const std::filesystem::path node = findNodeExecutable();
+    if (node.empty()) return;
+
+    OwnerLoop loop;
+    const Place place;
+    const std::filesystem::path sandbox = place.dir / (place.app + "-sidecar");
+    struct Cleanup {
+        explicit Cleanup(std::filesystem::path d) : dir(std::move(d)) {}
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(dir, ec);
+        }
+        Cleanup(const Cleanup&) = delete;
+        Cleanup& operator=(const Cleanup&) = delete;
+        std::filesystem::path dir;
+    } cleanup(sandbox);
+    const std::filesystem::path dataDir = sandbox / "data";
+    std::filesystem::create_directories(dataDir);
+    const std::filesystem::path script = sandbox / "stub-sidecar.mjs";
+    {
+        std::ofstream out(script);
+        out << R"JS(
+import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const token = process.env.NODETOOL_SIDECAR_TOKEN || "";
+const port = Number(process.env.PORT || "0");
+const idx = process.argv.indexOf("--data-dir");
+const dataDir = idx >= 0 ? process.argv[idx + 1] : "";
+if (!token || token.length < 32 || !port || !dataDir || !process.argv.includes("--exit-on-stdin-close")) {
+  process.exit(2);
+}
+writeFileSync(join(dataDir, "sidecar.pid"), String(process.pid));
+
+const tools = [
+  { name: "find_model", description: "live find_model", inputSchema: { type: "object", properties: {} } },
+  { name: "list_providers", description: "live list_providers", inputSchema: { type: "object", properties: {} } },
+  { name: "list_models", description: "live list_models", inputSchema: { type: "object", properties: {} } },
+  { name: "generate_text", description: "live generate_text", inputSchema: { type: "object", properties: {} } },
+  { name: "transcribe_audio", description: "live transcribe_audio", inputSchema: { type: "object", properties: {} } },
+  { name: "not_a_provider_tool", description: "filtered", inputSchema: { type: "object", properties: {} } },
+];
+
+const server = createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (req.headers.authorization !== `Bearer ${token}`) {
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "unauthorized" }));
+    return;
+  }
+  if (req.method === "POST" && req.url === "/mcp") {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    let result;
+    if (msg.method === "tools/list") {
+      result = { tools };
+    } else if (msg.method === "tools/call") {
+      result = {
+        content: [{ type: "text", text: JSON.stringify({ name: msg.params.name, arguments: msg.params.arguments, pid: process.pid }) }],
+      };
+    } else {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "unknown" } }));
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+
+server.listen(port, "127.0.0.1");
+const stop = () => server.close(() => process.exit(0));
+process.on("SIGTERM", stop);
+process.stdin.once("end", stop);
+process.stdin.once("close", stop);
+process.stdin.resume();
+)JS";
+    }
+    const std::filesystem::path fakeDaemon = sandbox / "nodetool-daemon";
+    {
+        std::ofstream out(fakeDaemon);
+        out << "#!/bin/sh\nexit 0\n";
+    }
+    require(::chmod(fakeDaemon.c_str(), 0700) == 0, "chmod fake daemon");
+
+    // Seed a cached tool list with a stale find_model so merge replacement is verified too.
+    require(static_cast<bool>(mcp::writeToolsCache(
+                place.dir, place.app,
+                Json{{"tools", Json::array({Json{{"name", "execute_code"}, {"description", "cached code"}},
+                                            Json{{"name", "find_model"}, {"description", "stale find_model"}}})},
+                     {"resources", Json::array()},
+                     {"contents", Json::object()}})),
+            "write tools cache");
+
+    pid_t lastPid = -1;
+    {
+        mcp::SidecarConfig config;
+        config.dataDir = dataDir;
+        config.sidecarScript = script;
+        config.nodeBinary = node;
+        config.daemonBinary = fakeDaemon;
+        mcp::SidecarTools local(mcp::CachedTools(place.dir, place.app, testSurface()), std::move(config));
+        Client client(loop, place, local);
+
+        const Json listed = client.call(1, "tools/list");
+        const Json& tools = listed["result"]["tools"];
+        require(tools.is_array() && tools.size() == 6, "expected execute_code + 5 provider tools: " + listed.dump());
+        bool sawLiveFindModel = false;
+        for (const auto& tool : tools) {
+            const std::string name = tool.value("name", std::string());
+            require(name != "not_a_provider_tool", "non-provider tool leaked from sidecar: " + listed.dump());
+            if (name == "find_model") {
+                require(tool.value("description", std::string()) == "live find_model",
+                        "stale cached find_model was not replaced by live schema: " + tool.dump());
+                sawLiveFindModel = true;
+            }
+        }
+        require(sawLiveFindModel, "find_model missing from tools/list");
+
+        const Json found = client.call(
+            2, "tools/call",
+            {{"name", "find_model"}, {"arguments", {{"capability", "text_to_image"}, {"project", "Alpha"}, {"timeline_id", "tl1"}}}});
+        require(found["result"].value("isError", false) == false, "find_model failed: " + found.dump());
+        const Json echoed = Json::parse(text(found));
+        require(echoed.at("name") == "find_model", "wrong tool name: " + echoed.dump());
+        require(echoed.at("arguments") == Json{{"capability", "text_to_image"}}, "routing args were not stripped: " + echoed.dump());
+        const pid_t firstPid = echoed.at("pid").get<pid_t>();
+        require(firstPid > 0, "missing sidecar pid");
+
+        const Json appCall = callCode(client, 3, "return 1;");
+        require(appCall["result"].value("isError", false) == true && text(appCall) == kOffline,
+                "app tool without open app must return offline message: " + appCall.dump());
+
+        // Simulate a sidecar crash: the next provider call restarts it once and succeeds.
+        require(::kill(firstPid, SIGKILL) == 0, "kill stub sidecar");
+        const auto waitDead = std::chrono::steady_clock::now() + 5s;
+        while (::kill(firstPid, 0) == 0 && std::chrono::steady_clock::now() < waitDead) {
+            std::this_thread::sleep_for(20ms);
+        }
+        const Json recovered = client.call(4, "tools/call", {{"name", "generate_text"}, {"arguments", {{"prompt", "hi"}}}});
+        require(recovered["result"].value("isError", false) == false, "generate_text after crash failed: " + recovered.dump());
+        const Json recoveredBody = Json::parse(text(recovered));
+        lastPid = recoveredBody.at("pid").get<pid_t>();
+        require(lastPid > 0 && lastPid != firstPid, "sidecar was not restarted with a new pid");
+    }
+
+    // Destroying SidecarTools must stop the spawned sidecar child process.
+    const auto waitExit = std::chrono::steady_clock::now() + 5s;
+    while (lastPid > 0 && ::kill(lastPid, 0) == 0 && std::chrono::steady_clock::now() < waitExit) {
+        std::this_thread::sleep_for(20ms);
+    }
+    require(lastPid > 0 && ::kill(lastPid, 0) != 0, "sidecar child process survived relay exit");
+}
+#endif
+
 }  // namespace
 
 int main() try {
@@ -445,6 +641,9 @@ int main() try {
         {"relayPicksTheApp", relayPicksTheApp},
         {"relayListsTheAppsToolsAndPassesListChanged", relayListsTheAppsToolsAndPassesListChanged},
         {"appThatClosesEndsTheCall", appThatClosesEndsTheCall},
+#if defined(NODETOOL_MCP_HAS_SIDECAR) && !defined(_WIN32)
+        {"sidecarServesProviderToolsWithoutApp", sidecarServesProviderToolsWithoutApp},
+#endif
     };
     int failed = 0;
     for (const auto& [name, run] : cases) {

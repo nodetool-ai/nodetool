@@ -1,10 +1,14 @@
 // nodetool-mcp-relay: the stdio MCP server that an MCP client starts. It
 // relays each tool call to a running app process of the same user, and
-// answers on its own while none runs. Ships beside the app, in
-// Contents/Helpers on macOS, so a client config names a stable path.
+// serves the five provider tools through the local provider sidecar while
+// no app runs. Ships beside the app, in Contents/Helpers on macOS, so a
+// client config names a stable path.
 //
-//   nodetool-mcp-relay [--app timeline] [--title "NodeTool Timeline"]
+//   nodetool-mcp-relay [--app timeline] [--title "NodeTool Timeline"] [--data-dir DIR] [--no-sidecar]
 #include "nodetool/mcp/relay.h"
+#if defined(NODETOOL_MCP_HAS_SIDECAR)
+#include "nodetool/mcp/sidecar.h"
+#endif
 
 #include <cstdio>
 #include <exception>
@@ -15,17 +19,24 @@
 int main(int argc, char** argv) try {
     namespace mcp = nodetool::mcp;
     namespace transport = nodetool::daemon::transport;
+    namespace wire = nodetool::daemon::wire;
     transport::useUtf8Paths();
     const std::vector<std::string> args = transport::utf8Arguments(argc, argv);
     std::string app = "timeline";
     std::string title = "NodeTool Timeline";
+    std::filesystem::path dataDir;
+    bool useSidecar = true;
     for (std::size_t i = 1; i < args.size(); ++i) {
         if (args[i] == "--app" && i + 1 < args.size()) {
             app = args[++i];
         } else if (args[i] == "--title" && i + 1 < args.size()) {
             title = args[++i];
+        } else if (args[i] == "--data-dir" && i + 1 < args.size()) {
+            dataDir = wire::pathFromUtf8(args[++i]);
+        } else if (args[i] == "--no-sidecar") {
+            useSidecar = false;
         } else if (args[i] == "--help") {
-            std::fputs("nodetool-mcp-relay [--app timeline] [--title \"NodeTool Timeline\"]\n", stdout);
+            std::fputs("nodetool-mcp-relay [--app timeline] [--title \"NodeTool Timeline\"] [--data-dir DIR] [--no-sidecar]\n", stdout);
             return 0;
         } else {
             std::fprintf(stderr, "nodetool-mcp-relay: unknown argument %s\n", args[i].c_str());
@@ -43,13 +54,25 @@ int main(int argc, char** argv) try {
                       ". A sandbox can block it: run this MCP server outside the client's sandbox.";
     }
     const mcp::CodeSurface surface{app, title, "nodetool-" + app};
-    mcp::CachedTools local(dir, app, surface, unavailable);
     mcp::RelayOptions options;
     options.dir = dir;
     options.app = app;
     options.appTitle = title;
     options.info = {"nodetool-" + app, NODETOOL_MCP_VERSION,
                     "Call execute_code with `return await " + app + ".help()` first to see what the app can do."};
+#if defined(NODETOOL_MCP_HAS_SIDECAR)
+    if (useSidecar) {
+        mcp::SidecarConfig sidecar;
+        sidecar.dataDir = std::move(dataDir);
+        mcp::SidecarTools local(mcp::CachedTools(dir, app, surface, unavailable), std::move(sidecar), unavailable);
+        options.local = &local;
+        return mcp::runRelay(options);
+    }
+#else
+    (void)dataDir;
+    (void)useSidecar;
+#endif
+    mcp::CachedTools local(dir, app, surface, unavailable);
     options.local = &local;
     return mcp::runRelay(options);
 } catch (const std::exception& error) {

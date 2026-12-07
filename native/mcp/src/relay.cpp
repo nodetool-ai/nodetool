@@ -40,16 +40,28 @@ std::ptrdiff_t readInput(int fd, std::span<char> buffer) {
 #endif
 }
 
-// The lines the input thread read. Thread-safe: `mutex` guards `lines` and
-// `ended`. Shared by the relay loop and the input thread, because the thread
-// can still wait in read(2) when the loop leaves on a failure, and it then
-// runs on alone and must find its queue and its wake pipe.
+// The lines the input thread read and async callbacks from local providers
+// (such as SidecarTools workers). Thread-safe: `mutex` guards `lines`, `tasks`
+// and `ended`. Shared by the relay loop, the input thread and async local
+// completions, because the input thread can still wait in read(2) when the
+// loop leaves on a failure and async workers can finish after exit.
 struct Inbox {
     std::mutex mutex;
     std::deque<std::string> lines;
+    std::deque<std::function<void()>> tasks;
     bool ended = false;
-    // Written by the input thread, read by the loop. Never replaced.
+    // Set once on the relay thread before any worker starts.
+    std::thread::id relayThread;
+    // Written by the input thread or async workers, read by the loop. Never replaced.
     transport::WakePipe wake;
+
+    void post(std::function<void()> task) {
+        {
+            const std::lock_guard lock(mutex);
+            tasks.push_back(std::move(task));
+        }
+        transport::wake(wake.write.get());
+    }
 };
 
 void readLoop(const std::shared_ptr<Inbox>& inbox, int fd) {
@@ -96,16 +108,18 @@ std::string describeRecord(const AppRecord& app) {
 // client. Borrows the client's transport, which outlives it.
 class AppLinks : public ToolProvider {
 public:
-    AppLinks(const RelayOptions& options, Transport& client) : m_options(options), m_local(*options.local), m_client(client) {}
+    AppLinks(const RelayOptions& options, Transport& client, std::shared_ptr<Inbox> inbox)
+        : m_options(options), m_local(*options.local), m_client(client), m_inbox(std::move(inbox)) {}
 
     // The tools the focused app lists now, the provider tools it forwards
-    // among them. The local provider (the cache an app wrote) answers while
-    // no app can be asked, and when the app gives no list.
+    // among them. The local provider (the cache an app wrote, merged with
+    // live sidecar provider tools) answers while no app can be asked, and
+    // when the app gives no list.
     void listTools(ToolsDone done) override {
         std::string problem;
         Link* link = chosen(std::string(), problem);
         if (link == nullptr) {
-            m_local.listTools(std::move(done));
+            m_local.listTools(wrapDone(std::move(done)));
             return;
         }
         request(*link, "tools/list", Json::object(), Waiter{std::move(done), true});
@@ -119,7 +133,7 @@ public:
         Link* link = chosen(project, problem);
         if (link == nullptr) {
             if (problem.empty()) {
-                m_local.callTool(name, std::move(arguments), std::move(done));
+                m_local.callTool(name, std::move(arguments), wrapDone(std::move(done)));
             } else {
                 done(errorResult(problem));
             }
@@ -200,7 +214,7 @@ private:
             if (tools != nullptr) {
                 waiter.done(*tools);
             } else {
-                m_local.listTools(std::move(waiter.done));
+                m_local.listTools(wrapDone(std::move(waiter.done)));
             }
             return;
         }
@@ -330,9 +344,26 @@ private:
         settle(std::move(waiter), &message);
     }
 
+    // Ensures local provider completions from background threads run on the
+    // relay thread, while synchronous completions on the relay thread run inline.
+    CallDone wrapDone(CallDone done) const {
+        const std::shared_ptr<Inbox> inbox = m_inbox;
+        auto shared = std::make_shared<CallDone>(std::move(done));
+        return [inbox, shared = std::move(shared)](std::variant<Json, RpcError> outcome) mutable {
+            if (std::this_thread::get_id() == inbox->relayThread) {
+                (*shared)(std::move(outcome));
+                return;
+            }
+            auto payload = std::make_shared<std::variant<Json, RpcError>>(std::move(outcome));
+            inbox->post([shared = std::move(shared), payload = std::move(payload)]() mutable { (*shared)(std::move(*payload)); });
+        };
+    }
+
     const RelayOptions& m_options;
     ToolProvider& m_local;
     Transport& m_client;
+    // Shared with the relay loop and async local completions so late callbacks post safely.
+    std::shared_ptr<Inbox> m_inbox;
     std::uint64_t m_nextId = 1;
     std::vector<std::unique_ptr<Link>> m_links;
 };
@@ -375,11 +406,12 @@ int runRelay(const RelayOptions& options) {
     auto wake = transport::makeWakePipe();
     if (!wake) return 1;
     auto inbox = std::make_shared<Inbox>();
+    inbox->relayThread = std::this_thread::get_id();
     inbox->wake = std::move(wake).value();
     std::thread reader([inbox, fd = options.input] { readLoop(inbox, fd); });
 
     OutputTransport output(options.output);
-    AppLinks apps(options, output);
+    AppLinks apps(options, output, inbox);
     ServerInfo info = options.info;
     // AppLinks passes the app's notifications/tools/list_changed on.
     info.toolsListChanged = true;
@@ -388,11 +420,18 @@ int runRelay(const RelayOptions& options) {
     std::vector<transport::PollItem> items;
     while (true) {
         std::deque<std::string> lines;
+        std::deque<std::function<void()>> tasks;
         bool ended = false;
         {
             const std::lock_guard lock(inbox->mutex);
             lines.swap(inbox->lines);
+            tasks.swap(inbox->tasks);
             ended = inbox->ended;
+        }
+        for (auto& task : tasks) task();
+        if (output.failed()) {
+            status = 1;
+            break;
         }
         for (const auto& line : lines) session.receive(line);
         if (output.failed()) {
