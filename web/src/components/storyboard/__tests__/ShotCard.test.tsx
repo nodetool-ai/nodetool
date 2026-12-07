@@ -165,9 +165,14 @@ describe("ShotCard retry", () => {
     );
   });
 
-  it("disables the clip button until the shot has a still", () => {
-    renderCard(makeShot({ status: "planned" }));
+  it("disables a keyframe-mode shot's clip button until it has a still", () => {
+    renderCard(makeShot({ status: "planned", render_mode: "keyframe" }));
     expect(screen.getByRole("button", { name: "Render clip" })).toBeDisabled();
+  });
+
+  it("enables a default-mode shot's clip button without a still", () => {
+    renderCard(makeShot({ status: "planned" }));
+    expect(screen.getByRole("button", { name: "Render clip" })).toBeEnabled();
   });
 
   it("retries the still when no job state says which step failed", async () => {

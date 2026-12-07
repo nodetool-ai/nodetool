@@ -111,7 +111,7 @@ const ref = async ([chosen, capability]) => {
 const [imageModel, videoModel, musicModel] = await Promise.all(
   [
     [inputs.image_model, "text_to_image"],
-    [inputs.video_model, "image_to_video"],
+    [inputs.video_model, "reference_to_video"],
     [null, "text_to_music"]
   ].map(ref)
 );
@@ -121,7 +121,7 @@ const answer = await run_agent({
   model: picked.ref || picked,
   max_turns: 40,
   tools: ["generate_batch", "generate_music", "media_probe", "media_edit"],
-  system: "You are a trailer director. Decide, say what you decided in one or two sentences, then act with your tools. Use only the asset URIs your tools return.",
+  system: "You are a trailer director. Decide, say what you decided in one or two sentences, then act with your tools. Use only the asset URIs your tools return. Never send a shot still to a video model: clips are generated from reference images.",
   prompt: [
     "Direct a teaser trailer from start to finish.",
     "Premise: " + premise,
@@ -130,9 +130,9 @@ const answer = await run_agent({
     "",
     "1. Write the beat sheet: hook, escalation, turn and title card, with timings.",
     "2. Write the numbered shot list: subject, framing, camera move and duration. Repeat the visual style in every shot prompt. Allow no on-screen text.",
-    "3. Make every still in one generate_batch call: one generate_image request per shot, at 16:9, with " + imageModel + ". Label each request with its shot.",
-    "4. Animate every still in one more generate_batch call: one animate_image request per still, with " + videoModel + ".",
-    "5. Keep each clip to the duration in your shot list.",
+    "3. Make the reference images in one generate_batch call, with " + imageModel + ": one style frame, one character sheet per recurring character, and one image per key location or prop. Plain, well-lit, no on-screen text. These are references, not shots.",
+    "4. Make every clip in one more generate_batch call: one generate_video_from_references request per shot, with " + videoModel + ", aspect_ratio 16:9 and duration_seconds from your shot list. reference_files holds the style frame and the references of who and what is in that shot. The prompt describes the action and the camera move, not the subjects.",
+    "5. Never pass a shot still to a video request, as a start frame or as a reference: a still pins the clip to one composition and comes back near-static.",
     "6. Call media_edit with operation concat, the clip asset URIs in shot order, and output_file cut.mp4. Check it with media_probe.",
     "7. Call generate_music for a bed as long as the cut, with " + musicModel + ". Then call media_edit with operation add_audio and output_file trailer.mp4.",
     "8. Submit the asset URI of the final file and your notes.",
@@ -193,8 +193,8 @@ const TRAILER_TASK = directorTask({
   values: "premise, style, shots (3 to 10), imageModel and videoModel",
   steps: [
     "Write the beat sheet (hook, escalation, turn, title card, with timings) and the numbered shot list (subject, framing, camera move, duration). Repeat the visual style in every shot prompt. No on-screen text.",
-    "Make every still in one generate_batch call: one generate_image request per shot at 16:9 with imageModel.",
-    "Animate every still in one more generate_batch call: one animate_image request per still with videoModel, each clip as long as its shot.",
+    "Make the reference images in one generate_batch call with imageModel: one style frame, one character sheet per recurring character, and one image per key location or prop. These are references, not shots.",
+    "Make every clip in one more generate_batch call: one generate_video_from_references request per shot with videoModel, at 16:9, as long as its shot. reference_files holds the style frame and the references of who and what is in the shot. The prompt describes the action and the camera move. Never pass a shot still as a start frame or reference: it comes back near-static.",
     "Concatenate the clips in shot order with media_edit (output_file cut.mp4) and check the length with media_probe.",
     "Make a music bed as long as the cut with generate_music, then lay it under the cut with media_edit add_audio (output_file trailer.mp4)."
   ],
@@ -206,9 +206,8 @@ const FILM_TASK = directorTask({
   values: "brief, style, shots (3 to 8), imageModel and videoModel",
   steps: [
     "Write the direction document in Markdown: title, logline, characters, style bible, numbered shot list (subject, framing, motion, 4 s each), narration script and music cue.",
-    "Make one style frame with generate_image at 16:9 with imageModel. Every keyframe must match it.",
-    "Make every keyframe in one generate_batch call: one edit_image request per shot with the style frame as input_file, at 16:9.",
-    "Animate every keyframe in one more generate_batch call: one animate_image request per keyframe with videoModel.",
+    "Make the reference images in one generate_batch call with imageModel: one style frame at 16:9 and one character sheet per character, in that style. These are references, not shots.",
+    "Make every clip in one more generate_batch call: one generate_video_from_references request per shot with videoModel, at 16:9, 4 s each. reference_files holds the style frame and the sheets of the characters in the shot. The prompt describes the action and the camera move. Never pass a shot still as a start frame or reference: it comes back near-static.",
     "Concatenate the clips in shot order with media_edit (output_file cut.mp4) and check the length with media_probe.",
     "Voice the narration with generate_speech, shorter than the cut, and make a music bed as long as the cut with generate_music.",
     "Mix the narration, then the music, onto the cut with media_edit add_audio. Name the final file film.mp4."
@@ -229,11 +228,10 @@ const ref = async ([chosen, capability]) => {
   const { provider, id } = hit.ref || hit;
   return "provider " + provider + ", model " + id;
 };
-const [imageModel, editModel, videoModel, voiceModel, musicModel] = await Promise.all(
+const [imageModel, videoModel, voiceModel, musicModel] = await Promise.all(
   [
     [inputs.image_model, "text_to_image"],
-    [null, "image_to_image"],
-    [inputs.video_model, "image_to_video"],
+    [inputs.video_model, "reference_to_video"],
     [null, "text_to_speech"],
     [null, "text_to_music"]
   ].map(ref)
@@ -244,7 +242,7 @@ const answer = await run_agent({
   model: picked.ref || picked,
   max_turns: 50,
   tools: ["generate_image", "generate_batch", "generate_speech", "generate_music", "media_probe", "media_edit"],
-  system: "You are a film director. Decide, say what you decided in one or two sentences, then act with your tools. Use only the asset URIs your tools return.",
+  system: "You are a film director. Decide, say what you decided in one or two sentences, then act with your tools. Use only the asset URIs your tools return. Never send a shot still to a video model: clips are generated from reference images.",
   prompt: [
     "Direct a narrated, scored short film from start to finish.",
     "Brief: " + brief,
@@ -252,9 +250,9 @@ const answer = await run_agent({
     "Number of shots: " + shots,
     "",
     "1. Write the direction document in Markdown: title, logline, characters, style bible, numbered shot list (subject, framing, motion, 4s each), narration script and music cue.",
-    "2. Make one style frame with generate_image at 16:9, with " + imageModel + ". Every keyframe must match it.",
-    "3. Make every keyframe in one generate_batch call: one edit_image request per shot, with the style frame as input_file, at 16:9, with " + editModel + ". Label each request with its shot.",
-    "4. Animate every keyframe in one more generate_batch call: one animate_image request per keyframe, with input_file set to the keyframe and " + videoModel + ".",
+    "2. Make the reference images in one generate_batch call, with " + imageModel + ": one style frame at 16:9 and one character sheet per character, in that style. These are references, not shots.",
+    "3. Make every clip in one more generate_batch call: one generate_video_from_references request per shot, with " + videoModel + ", aspect_ratio 16:9 and duration_seconds 4. reference_files holds the style frame and the sheets of the characters in that shot. The prompt describes the action and the camera move, not the subjects. Label each request with its shot.",
+    "4. Never pass a shot still to a video request, as a start frame or as a reference: a still pins the clip to one composition and comes back near-static.",
     "5. Call media_edit with operation concat, the clip asset URIs in shot order, and output_file cut.mp4. Check its length with media_probe.",
     "6. Voice the narration with generate_speech, with " + voiceModel + ". Keep it shorter than the cut.",
     "7. Call generate_music for a bed as long as the cut, with " + musicModel + ".",
@@ -740,11 +738,11 @@ export const EXAMPLE_APPS = withChatAgentTasks([
           { number: { variable: "shots" }, label: "Number of shots", min: 3, max: 8 },
           { model: { variable: "agentModel" }, op: "produce", label: "Agent model", modelKind: "language_model" },
           { model: { variable: "imageModel" }, op: "produce", label: "Image model", modelKind: "image_model", task: "text_to_image" },
-          { model: { variable: "videoModel" }, op: "produce", label: "Video model", modelKind: "video_model", task: "image_to_video" },
+          { model: { variable: "videoModel" }, op: "produce", label: "Video model", modelKind: "video_model", task: "reference_to_video" },
           { run: ["produce"], label: "Shoot my film", disabledWhen: "produce" }
         ],
         results: [
-          { transcript: "produce", label: "What the director is doing", placeholder: "Direction, keyframes, clips, narration and the cut appear here." },
+          { transcript: "produce", label: "What the director is doing", placeholder: "Direction, references, clips, narration and the cut appear here." },
           { error: "produce", label: "Film production failed" },
           { showVar: "direction", as: "Markdown", label: "Direction document", demo: "## THE BENDING LIGHT\n\n**Logline** — A keeper follows her own beam to the thing it will no longer stop pointing at." },
           { showVar: "film", as: "Video", label: "Finished film", demo: VIDEO },
@@ -1092,7 +1090,7 @@ export const EXAMPLE_APPS = withChatAgentTasks([
     tagline: "Give an agent your premise and watch it direct, cut and score the teaser.",
     description:
       "One agent writes the beats and the shot list, renders every shot, cuts them together and lays a score under the cut. You see each decision and tool call as it happens.",
-    note: "💸 One run spends one image and one video generation per shot, one music generation, and the agent's own model turns.",
+    note: "💸 One run spends a few reference images, one video generation per shot, one music generation, and the agent's own model turns.",
     workflows: {},
     scripts: { direct: DIRECT_TRAILER_SCRIPT },
     variables: [
@@ -1148,7 +1146,7 @@ export const EXAMPLE_APPS = withChatAgentTasks([
           { number: { variable: "shots" }, label: "Number of shots", min: 3, max: 10 },
           { model: { variable: "agentModel" }, op: "direct", label: "Agent model", modelKind: "language_model" },
           { model: { variable: "imageModel" }, op: "direct", label: "Image model", modelKind: "image_model", task: "text_to_image" },
-          { model: { variable: "videoModel" }, op: "direct", label: "Video model", modelKind: "video_model", task: "image_to_video" },
+          { model: { variable: "videoModel" }, op: "direct", label: "Video model", modelKind: "video_model", task: "reference_to_video" },
           { run: ["direct"], label: "Direct the teaser", disabledWhen: "direct" }
         ],
         results: [

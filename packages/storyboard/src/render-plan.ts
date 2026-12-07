@@ -343,8 +343,15 @@ export function planShotRenders(
           }
         }
         if (mode === "reference" && referenceImages.length === 0) {
-          preflightError =
-            "Reference mode requires at least one resolved reference image.";
+          if (options.mode === undefined && shot.render_mode === undefined) {
+            // The default mode with nothing to reference: generate from the
+            // prompt. The record keeps "reference", so adding a reference
+            // image later makes the clip stale.
+            mode = "direct";
+          } else {
+            preflightError =
+              "Reference mode requires at least one resolved reference image.";
+          }
         }
       } catch (error) {
         preflightError = error instanceof Error ? error.message : String(error);

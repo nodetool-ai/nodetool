@@ -7206,13 +7206,13 @@ export const templateEntries: TemplateEntry[] = [
   {
     "route": "/templates/directed-film-to-timeline",
     "title": "Directed Film to Timeline — NodeTool AI Workflow Template",
-    "description": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
+    "description": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
     "priority": 0.6,
     "changeFrequency": "monthly",
     "indexable": true,
     "slug": "directed-film-to-timeline",
     "name": "Directed Film to Timeline",
-    "summary": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
+    "summary": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
     "tags": [
       "video",
       "generation",
@@ -7241,11 +7241,6 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       },
       {
-        "type": "nodetool.video.ImageToVideo",
-        "label": "Image To Video",
-        "count": 1
-      },
-      {
         "type": "nodetool.output.Output",
         "label": "Output",
         "count": 1
@@ -7266,12 +7261,12 @@ export const templateEntries: TemplateEntry[] = [
         "count": 1
       },
       {
-        "type": "nodetool.image.TextToImage",
-        "label": "Text To Image",
+        "type": "nodetool.video.TextToVideo",
+        "label": "Text To Video",
         "count": 1
       }
     ],
-    "nodeCount": 9,
+    "nodeCount": 8,
     "thumbnail": "/templates/directed-film-to-timeline.jpg",
     "graph": {
       "nodes": [
@@ -7310,21 +7305,12 @@ export const templateEntries: TemplateEntry[] = [
           "width": 280
         },
         {
-          "id": "keyframe",
-          "type": "nodetool.image.TextToImage",
-          "title": "Text To Image",
-          "x": 1180,
-          "y": 483,
-          "width": 320
-        },
-        {
           "id": "animate",
-          "type": "nodetool.video.ImageToVideo",
-          "title": "Image To Video",
-          "x": 1600,
+          "type": "nodetool.video.TextToVideo",
+          "title": "Text To Video",
+          "x": 1180,
           "y": 523,
-          "width": 330,
-          "subtitle": "Animate this scene with subtle, cinematic motion. Preserve the framing, subjects, and grade of the reference image. No jump cuts, no morphi…"
+          "width": 330
         },
         {
           "id": "clips_collect",
@@ -7373,20 +7359,6 @@ export const templateEntries: TemplateEntry[] = [
           "target": "shots",
           "targetHandle": "screenplay",
           "color": "dict"
-        },
-        {
-          "source": "shots",
-          "sourceHandle": "shot_prompt",
-          "target": "keyframe",
-          "targetHandle": "prompt",
-          "color": "string"
-        },
-        {
-          "source": "keyframe",
-          "sourceHandle": "output",
-          "target": "animate",
-          "targetHandle": "image",
-          "color": "image"
         },
         {
           "source": "shots",

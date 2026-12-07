@@ -11,9 +11,9 @@ describe("requiredVideoTasksForShots", () => {
     ])).toEqual(["image_to_video", "text_to_video", "reference_to_video"]);
   });
 
-  it("treats legacy shots as keyframes", () => {
-    expect(requiredVideoTasksForShots([{}, { render_mode: "reference" }]))
-      .toEqual(["image_to_video", "reference_to_video"]);
+  it("treats shots without a mode as reference shots", () => {
+    expect(requiredVideoTasksForShots([{}, { render_mode: "keyframe" }]))
+      .toEqual(["reference_to_video", "image_to_video"]);
   });
 
   it("does not require a task for an empty board", () => {

@@ -146,12 +146,12 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
   const referenceOptions = useMemo(
     () => [
       {
-        value: "stills",
-        label: t("screens4_13.storyboard.oneTake.referenceStills")
-      },
-      {
         value: "entities",
         label: t("screens4_13.storyboard.oneTake.referenceEntities")
+      },
+      {
+        value: "stills",
+        label: t("screens4_13.storyboard.oneTake.referenceStills")
       }
     ],
     [t]

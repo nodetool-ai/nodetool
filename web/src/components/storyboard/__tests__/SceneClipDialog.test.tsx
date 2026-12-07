@@ -113,6 +113,8 @@ const seed = (): void => {
     name: "Seedance"
   });
   shots.forEach((shot) => store.upsertShot(BOARD, shot));
+  // Most tests here pick stills; the entity default has its own test.
+  store.setOneTake(BOARD, { prompt: "", reference_source: "stills" });
 };
 
 const renderDialog = (
@@ -212,6 +214,15 @@ describe("SceneClipDialog", () => {
     );
     expect(screen.getByTestId("scene-clip-summary")).toHaveTextContent(
       "1 of 9 images"
+    );
+  });
+
+  it("sends no stills when the board sets no reference source", () => {
+    useStoryboardStore.getState().setOneTake(BOARD, { prompt: "" });
+    renderDialog();
+    expect(screen.getByTestId("scene-clip-still-s2")).toHaveAttribute(
+      "aria-pressed",
+      "false"
     );
   });
 

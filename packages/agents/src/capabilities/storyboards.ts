@@ -1086,7 +1086,7 @@ const renderStoryboardClips: CapabilityExport = {
         note:
           skipped.length > 0
             ? "No selected shot's clip is stale."
-            : 'No shot is ready for a clip. A keyframe-mode shot needs a still first (render_storyboard_stills), or set its render_mode to "direct" — or pass mode: "direct" here — to render straight from the prompt. Name shots explicitly with `targets` to override the selection.'
+            : 'No shot is ready for a clip. A keyframe-mode shot needs a still, so set its render_mode to "reference" — or pass mode: "reference" here — to render from the entity reference images. Name shots explicitly with `targets` to override the selection.'
       };
     }
     const forbiddenClip = chosen.find((shot) => shot.production?.media_strategy === "still_motion_graphics");
