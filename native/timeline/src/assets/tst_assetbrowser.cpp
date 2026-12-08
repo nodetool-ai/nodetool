@@ -2799,7 +2799,7 @@ int main(int argc, char** argv) {
         TimelineModel replacement;
         if (scenario == "undo") { model.undoStack()->undo(); }
         if (scenario == "replace") {
-            auto fresh = nt::parseTimelineJson(model.documentJson());
+            auto fresh = nt::parseTimelineJson(before);
             model.setTimeline(std::move(*fresh.timeline));
         }
         if (scenario == "switch") { browser.setTimeline(&replacement); }
@@ -2819,6 +2819,7 @@ int main(int argc, char** argv) {
         }
         QTimer::singleShot(60000, &loop, &QEventLoop::quit);
         if (isBusy()) { loop.exec(); }
+        const bool finished = !isBusy();
         const auto after = model.documentJson();
         const auto runtimePaths = [&model] {
             QJsonArray runtime;
@@ -2838,7 +2839,7 @@ int main(int argc, char** argv) {
         model.undoStack()->redo();
         const QJsonObject report{{"runtime", runtime}, {"runtimeRedone", runtimePaths()},
             {"redoneDocument", model.documentObject()}, {"accepted", accepted}, {"deferred", deferred},  // json-boundary: whole-document comparison
-            {"finished", !isBusy()}, {"undoCount", undoCount}, {"undone", undone},
+            {"finished", finished}, {"undoCount", undoCount}, {"undone", undone}, {"replacementClips", replacement.clipCount()},
             {"redone", model.documentJson() == after}, {"unchangedAfterAction", afterAction == after}, {"document", QJsonDocument::fromJson(after).object()}};
         std::printf("%s\n", QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
         return 0;

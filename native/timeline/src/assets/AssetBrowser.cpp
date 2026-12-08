@@ -286,14 +286,14 @@ void AssetBrowser::resetDocumentState() {
         m_cachedHost.reset();
         m_cachedHostKey.clear();
     }
-    if (m_activeQueryCancel) {
-        m_activeQueryCancel->store(true);
-    }
     m_thumbnails.clear(); m_originals.clear(); m_details.clear();
     emit thumbnailsChanged();
     const auto project = projectId();
     const QUrl server = m_target ? m_target->server : QUrl{};
     if (m_libraryProject != project || m_libraryServer != server) {
+        if (m_activeQueryCancel) {
+            m_activeQueryCancel->store(true);
+        }
         m_libraryProject = project;
         m_libraryServer = server;
         m_folderId.clear();

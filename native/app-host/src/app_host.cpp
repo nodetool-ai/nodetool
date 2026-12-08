@@ -434,20 +434,39 @@ QString formatWriterLockError(const nodetool::Error& error, const std::filesyste
                : QString::fromStdString(error.message);
 }
 
+namespace {
+thread_local bool g_inRetirementThread = false;
+
+struct ScopedRetirementThread {
+    bool previous = g_inRetirementThread;
+    ScopedRetirementThread() { g_inRetirementThread = true; }
+    ~ScopedRetirementThread() { g_inRetirementThread = previous; }
+};
+}  // namespace
+
 std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::MediaStore> store) {
     return {store.release(), [](nodetool::MediaStore* raw) {
         std::unique_ptr<nodetool::MediaStore> owned(raw);
-        if (!QCoreApplication::instance()) { return; }
+        if (g_inRetirementThread) {
+            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            return;
+        }
+        auto* app = QCoreApplication::instance();
+        if (!app || QCoreApplication::closingDown()) {
+            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            return;
+        }
         // Shutdown joins the lanes, so it runs on its own thread, never on
         // the UI, render or audio thread that drops the last reference.
         auto* thread = QThread::create([owned = std::move(owned)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+            ScopedRetirementThread scope;
             (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
             owned.reset();
         });
         QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-        thread->moveToThread(QCoreApplication::instance()->thread());
+        thread->moveToThread(app->thread());
         // The application joins a shutdown that is still running before main returns.
-        QObject::connect(QCoreApplication::instance(), &QObject::destroyed, thread, [thread] { thread->wait(); },
+        QObject::connect(app, &QObject::destroyed, thread, [thread] { thread->wait(); },
                          Qt::DirectConnection);
         thread->start();
     }};
@@ -456,11 +475,14 @@ std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::
 namespace detail {
 void runOffUiThread(std::function<void()> job) {
     auto* app = QCoreApplication::instance();
-    if (!app) {
+    if (g_inRetirementThread || !app || QCoreApplication::closingDown()) {
         job();
         return;
     }
-    auto* thread = QThread::create(std::move(job));  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+    auto* thread = QThread::create([job = std::move(job)]() mutable {  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+        ScopedRetirementThread scope;
+        job();
+    });
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->moveToThread(app->thread());
     QObject::connect(app, &QObject::destroyed, thread, [thread] { thread->wait(); }, Qt::DirectConnection);

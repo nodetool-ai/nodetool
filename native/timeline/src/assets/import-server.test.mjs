@@ -107,7 +107,10 @@ try {
     const audible = await session.upload(server, path.join(native, 'fixtures/media/flash-beep-720p30.mov'), 'video/quicktime');
     for (const scenario of ['queued', 'undo', 'replace', 'switch', 'delete', 'failure', 'proxy-fallback']) {
       const input = { ...audible, duration: 2 };
-      if (scenario === 'failure') { delete input.get_url; }
+      if (scenario === 'failure') {
+        input.id = 'ffffffffffffffffffffffffffffffff';
+        delete input.get_url;
+      }
       if (scenario === 'proxy-fallback') {
         input.proxy_status = 'ready';
         input.proxy_url = '/api/storage/does-not-exist.mp4?v=missing';
@@ -119,10 +122,13 @@ try {
       const dropped = JSON.parse(stdout);
       assert.equal(dropped.accepted, true);
       assert.equal(dropped.finished, true);
-      if (scenario === 'queued' || scenario === 'failure' || scenario === 'proxy-fallback') {
+      if (scenario === 'queued' || scenario === 'switch' || scenario === 'failure' || scenario === 'proxy-fallback') {
         const audio = dropped.document.clips.find(clip => clip.mediaType === 'audio');
         assert.equal(audio.status, scenario === 'failure' ? 'failed' : 'generated');
         assert.equal(dropped.undoCount, 1);
+        if (scenario === 'switch') {
+          assert.equal(dropped.replacementClips, 0, 'switching the browser must leave the other timeline untouched');
+        }
         if (scenario === 'proxy-fallback') {
           const video = dropped.document.clips.find(clip => clip.currentAssetId === audible.id);
           const runtime = dropped.runtime.find(clip => clip.id === video.id);
