@@ -110,6 +110,7 @@ DXXXAudioProcessorEditor::DXXXAudioProcessorEditor(DXXXAudioProcessor& p)
     setActiveTab(0);
     syncUiFromProcessor();
 
+    setOpaque(true);
     setSize(1120, 740);
     startTimerHz(30);
 }
@@ -162,64 +163,80 @@ void DXXXAudioProcessorEditor::refreshFromEngineNow() {
 }
 
 void DXXXAudioProcessorEditor::timerCallback() {
+    if (!isShowing())
+        return;
+
     if (proc_.getPatchRevision() != lastSeenPatchRev_) {
         syncUiFromProcessor();
     }
 
     lcd_.refreshTelemetry();
+    keyboard_.pollHostNotes();
 
     bool playingBallad = proc_.isDemoPlaying() && proc_.getCurrentDemoSong() == dxxx::MidiDemoPlayer::DemoSong::DX7Ballad;
     bool playingGroove = proc_.isDemoPlaying() && proc_.getCurrentDemoSong() == dxxx::MidiDemoPlayer::DemoSong::NeoSoulRhodes;
-    demoBalladBtn_.setToggleState(playingBallad, juce::dontSendNotification);
-    demoGrooveBtn_.setToggleState(playingGroove, juce::dontSendNotification);
+    if (demoBalladBtn_.getToggleState() != playingBallad)
+        demoBalladBtn_.setToggleState(playingBallad, juce::dontSendNotification);
+    if (demoGrooveBtn_.getToggleState() != playingGroove)
+        demoGrooveBtn_.setToggleState(playingGroove, juce::dontSendNotification);
 
-    meterL_ = proc_.getEngine().getPeakLevelL();
-    meterR_ = proc_.getEngine().getPeakLevelR();
-    repaint(getWidth() - 48, 8, 40, 56);
+    const float rawL = proc_.getEngine().getPeakLevelL();
+    const float rawR = proc_.getEngine().getPeakLevelR();
+    const float nextL = rawL < 1.0e-4f ? 0.0f : rawL;
+    const float nextR = rawR < 1.0e-4f ? 0.0f : rawR;
+    if (nt::levelChanged(meterL_, nextL) || nt::levelChanged(meterR_, nextR)) {
+        meterL_ = nextL;
+        meterR_ = nextR;
+        repaint(getWidth() - 48, 8, 40, 56);
+    }
 }
 
 void DXXXAudioProcessorEditor::paint(juce::Graphics& g) {
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg) {
     juce::ColourGradient bgGrad(juce::Colour(0xFF1F1D22), 0.0f, 0.0f,
                                 juce::Colour(0xFF121114), 0.0f, static_cast<float>(getHeight()), false);
-    g.setGradientFill(bgGrad);
-    g.fillAll();
+    bg.setGradientFill(bgGrad);
+    bg.fillAll();
 
     auto headerRect = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(getWidth()), 68.0f);
-    g.setColour(juce::Colour(0xFF19181D));
-    g.fillRect(headerRect);
+    bg.setColour(juce::Colour(0xFF19181D));
+    bg.fillRect(headerRect);
 
     // Classic Yamaha DX7 turquoise pinstripe along header bottom
-    g.setColour(dxxx::Colors::TealAccent);
-    g.fillRect(0.0f, 65.5f, static_cast<float>(getWidth()), 2.5f);
+    bg.setColour(dxxx::Colors::TealAccent);
+    bg.fillRect(0.0f, 65.5f, static_cast<float>(getWidth()), 2.5f);
 
     // DXXX Brand Emblem
-    g.setColour(dxxx::Colors::TextPrimary);
-    g.setFont(juce::FontOptions(26.0f, juce::Font::bold));
-    g.drawText("DXXX", 16, 8, 96, 32, juce::Justification::centredLeft);
+    bg.setColour(dxxx::Colors::TextPrimary);
+    bg.setFont(juce::FontOptions(26.0f, juce::Font::bold));
+    bg.drawText("DXXX", 16, 8, 96, 32, juce::Justification::centredLeft);
 
-    g.setColour(dxxx::Colors::TealAccent);
-    g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("DIGITAL 6-OP FM SYNTHESIZER", 16, 40, 185, 16, juce::Justification::centredLeft);
+    bg.setColour(dxxx::Colors::TealAccent);
+    bg.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    bg.drawText("DIGITAL 6-OP FM SYNTHESIZER", 16, 40, 185, 16, juce::Justification::centredLeft);
+    });
 
-    // Stereo LED Peak Meter
-    auto drawMeter = [&](int x, float lvl) {
-        juce::Rectangle<float> bar(static_cast<float>(x), 12.0f, 9.0f, 46.0f);
-        g.setColour(dxxx::Colors::PanelInset);
-        g.fillRoundedRectangle(bar, 2.0f);
-        float norm = std::clamp(lvl * 1.15f, 0.0f, 1.0f);
-        int segs = 10;
-        int lit = static_cast<int>(std::round(norm * static_cast<float>(segs)));
-        for (int i = 0; i < segs; ++i) {
-            float sy = bar.getBottom() - 2.0f - static_cast<float>(i + 1) * 4.2f;
-            juce::Colour c = (i >= 8) ? dxxx::Colors::CoralAccent
-                           : (i >= 6) ? dxxx::Colors::AmberAccent
-                                      : dxxx::Colors::TealAccent;
-            g.setColour(i < lit ? c : c.withAlpha(0.12f));
-            g.fillRoundedRectangle(bar.getX() + 1.5f, sy, bar.getWidth() - 3.0f, 3.0f, 1.0f);
-        }
-    };
-    drawMeter(getWidth() - 34, meterL_);
-    drawMeter(getWidth() - 21, meterR_);
+    // Stereo LED Peak Meter (dynamic overlay)
+    if (g.getClipBounds().intersects(juce::Rectangle<int>(getWidth() - 48, 8, 40, 56))) {
+        auto drawMeter = [&](int x, float lvl) {
+            juce::Rectangle<float> bar(static_cast<float>(x), 12.0f, 9.0f, 46.0f);
+            g.setColour(dxxx::Colors::PanelInset);
+            g.fillRoundedRectangle(bar, 2.0f);
+            float norm = std::clamp(lvl * 1.15f, 0.0f, 1.0f);
+            int segs = 10;
+            int lit = static_cast<int>(std::round(norm * static_cast<float>(segs)));
+            for (int i = 0; i < segs; ++i) {
+                float sy = bar.getBottom() - 2.0f - static_cast<float>(i + 1) * 4.2f;
+                juce::Colour c = (i >= 8) ? dxxx::Colors::CoralAccent
+                               : (i >= 6) ? dxxx::Colors::AmberAccent
+                                          : dxxx::Colors::TealAccent;
+                g.setColour(i < lit ? c : c.withAlpha(0.12f));
+                g.fillRoundedRectangle(bar.getX() + 1.5f, sy, bar.getWidth() - 3.0f, 3.0f, 1.0f);
+            }
+        };
+        drawMeter(getWidth() - 34, meterL_);
+        drawMeter(getWidth() - 21, meterR_);
+    }
 }
 
 void DXXXAudioProcessorEditor::resized() {

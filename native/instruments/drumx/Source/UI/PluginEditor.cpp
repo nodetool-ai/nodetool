@@ -186,6 +186,7 @@ DrumXAudioProcessorEditor::DrumXAudioProcessorEditor(DrumXAudioProcessor& p)
     addAndMakeVisible(sequencer);
 
     selectVoice(0);
+    setOpaque(true);
     setResizable(true, true);
     setResizeLimits(980, 680, 1600, 1100);
     setSize(1160, 760);
@@ -232,6 +233,8 @@ void DrumXAudioProcessorEditor::rebindVoiceInspector() {
 }
 
 void DrumXAudioProcessorEditor::timerCallback() {
+    if (!isShowing())
+        return;
     syncVisualsForFrame();
 }
 
@@ -297,54 +300,55 @@ bool DrumXAudioProcessorEditor::keyPressed(const juce::KeyPress& key) {
 }
 
 void DrumXAudioProcessorEditor::paint(juce::Graphics& g) {
-    g.fillAll(Palette::bgChassis);
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg) {
+    bg.fillAll(Palette::bgChassis);
 
     // Header gradient bar
     auto header = getLocalBounds().removeFromTop(68).toFloat();
     juce::ColourGradient hdrGrad(juce::Colour(0xFF1A1F2B), 0.0f, 0.0f, Palette::bgChassis, 0.0f, header.getBottom(), false);
-    g.setGradientFill(hdrGrad);
-    g.fillRect(header);
-    g.setColour(Palette::border);
-    g.drawHorizontalLine(67, 0.0f, header.getWidth());
+    bg.setGradientFill(hdrGrad);
+    bg.fillRect(header);
+    bg.setColour(Palette::border);
+    bg.drawHorizontalLine(67, 0.0f, header.getWidth());
 
     // Brand Logo
-    g.setColour(Palette::accentCoral);
-    g.setFont(juce::FontOptions(24.0f, juce::Font::bold));
-    g.drawText("DRUM", 16, 11, 74, 28, juce::Justification::centredLeft);
-    g.setColour(Palette::accentAmber);
-    g.drawText("X", 84, 11, 24, 28, juce::Justification::centredLeft);
+    bg.setColour(Palette::accentCoral);
+    bg.setFont(juce::FontOptions(24.0f, juce::Font::bold));
+    bg.drawText("DRUM", 16, 11, 74, 28, juce::Justification::centredLeft);
+    bg.setColour(Palette::accentAmber);
+    bg.drawText("X", 84, 11, 24, 28, juce::Justification::centredLeft);
 
-    g.setColour(Palette::textMuted);
-    g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText(juce::String::fromUTF8("PHYSICAL MODELING  •  ZERO SAMPLES"), 17, 40, 210, 14, juce::Justification::centredLeft);
+    bg.setColour(Palette::textMuted);
+    bg.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+    bg.drawText(juce::String::fromUTF8("PHYSICAL MODELING  •  ZERO SAMPLES"), 17, 40, 210, 14, juce::Justification::centredLeft);
 
     // Preset labels above comboboxes
-    g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
-    g.drawText("KIT PRESET", kitSelector.getX(), 9, kitSelector.getWidth(), 12, juce::Justification::centredLeft);
-    g.drawText("GROOVE PATTERN", patternSelector.getX(), 9, patternSelector.getWidth(), 12, juce::Justification::centredLeft);
+    bg.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+    bg.drawText("KIT PRESET", kitSelector.getX(), 9, kitSelector.getWidth(), 12, juce::Justification::centredLeft);
+    bg.drawText("GROOVE PATTERN", patternSelector.getX(), 9, patternSelector.getWidth(), 12, juce::Justification::centredLeft);
 
     // Helper for drawing titled workstation panels
     auto drawSectionPanel = [&](juce::Rectangle<int> rect, const juce::String& title,
                                 const juce::String& subtitle, juce::Colour accent) {
         auto rf = rect.toFloat();
-        g.setColour(Palette::bgPanel);
-        g.fillRoundedRectangle(rf, 8.0f);
-        g.setColour(Palette::border);
-        g.drawRoundedRectangle(rf.reduced(0.5f), 8.0f, 1.0f);
+        bg.setColour(Palette::bgPanel);
+        bg.fillRoundedRectangle(rf, 8.0f);
+        bg.setColour(Palette::border);
+        bg.drawRoundedRectangle(rf.reduced(0.5f), 8.0f, 1.0f);
 
         auto hdr = rf.removeFromTop(24.0f);
-        g.setColour(accent);
-        g.fillRoundedRectangle(hdr.getX() + 10.0f, hdr.getY() + 8.0f, 4.0f, 12.0f, 2.0f);
+        bg.setColour(accent);
+        bg.fillRoundedRectangle(hdr.getX() + 10.0f, hdr.getY() + 8.0f, 4.0f, 12.0f, 2.0f);
 
-        g.setColour(Palette::textPrimary);
-        g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
-        g.drawText(title, static_cast<int>(hdr.getX() + 20), static_cast<int>(hdr.getY() + 4),
+        bg.setColour(Palette::textPrimary);
+        bg.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+        bg.drawText(title, static_cast<int>(hdr.getX() + 20), static_cast<int>(hdr.getY() + 4),
                    240, 18, juce::Justification::centredLeft);
 
         if (subtitle.isNotEmpty()) {
-            g.setColour(Palette::textMuted);
-            g.setFont(juce::FontOptions(9.5f));
-            g.drawText(subtitle, static_cast<int>(hdr.getX() + 10), static_cast<int>(hdr.getY() + 5),
+            bg.setColour(Palette::textMuted);
+            bg.setFont(juce::FontOptions(9.5f));
+            bg.drawText(subtitle, static_cast<int>(hdr.getX() + 10), static_cast<int>(hdr.getY() + 5),
                        static_cast<int>(hdr.getWidth() - 20), 16, juce::Justification::centredRight);
         }
     };
@@ -355,6 +359,7 @@ void DrumXAudioProcessorEditor::paint(juce::Graphics& g) {
                      juce::String::fromUTF8("MODAL MEMBRANE • EXCITER • ANALOG STRIP"), vAccent);
     drawSectionPanel(roomPanelRect, "ACOUSTIC ROOM", "8-CH FDN", Palette::accentCyan);
     drawSectionPanel(masterPanelRect, "MASTER FATNESS BUS", juce::String::fromUTF8("PUNCH • VCA GLUE • TAPE"), Palette::accentCoral);
+    }, static_cast<uint64_t>(selectedVoice));
 }
 
 void DrumXAudioProcessorEditor::resized() {

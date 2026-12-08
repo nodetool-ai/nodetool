@@ -5,6 +5,7 @@
 #include "DrumXLookAndFeel.h"
 #include "OscilloscopeComponent.h"
 #include "SequencerComponent.h"
+#include "nt/BackgroundCache.h"
 
 #include <array>
 #include <memory>
@@ -33,7 +34,7 @@ private:
         void resized() override;
         void mouseDown(const juce::MouseEvent& e) override;
 
-        void setSelected(bool sel) { selected = sel; repaint(); }
+        void setSelected(bool sel) { if (selected != sel) { selected = sel; repaint(); } }
         void setFlash(float f) { if (std::fabs(flash - f) > 0.01f) { flash = f; repaint(); } }
 
         std::function<void(int)> onSelect;
@@ -89,6 +90,7 @@ private:
 
     // Layout rects cached for panel frames
     juce::Rectangle<int> voicePanelRect, roomPanelRect, masterPanelRect;
+    nt::BackgroundCache bgCache_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DrumXAudioProcessorEditor)
 };

@@ -16,16 +16,31 @@ FretboardView::FretboardView(const GuitarTelemetry& telemetryRef)
 
 void FretboardView::refresh(int pickupPosIdx, int guitarBodyIdx)
 {
+    bool changed = (pickupPos != pickupPosIdx) || (guitarBody != guitarBodyIdx);
     pickupPos = pickupPosIdx;
     guitarBody = guitarBodyIdx;
+    bool anyActive = false;
     for (int s = 0; s < 6; ++s)
     {
-        frets[static_cast<size_t>(s)]    = telemetry.activeFret[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        midis[static_cast<size_t>(s)]    = telemetry.activeMidi[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        energies[static_cast<size_t>(s)] = telemetry.stringEnergy[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        phases[static_cast<size_t>(s)]   = telemetry.stringPhase[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        gates[static_cast<size_t>(s)]    = telemetry.stringGate[static_cast<size_t>(s)].load(std::memory_order_relaxed);
+        const auto idx = static_cast<size_t>(s);
+        const int f = telemetry.activeFret[idx].load(std::memory_order_relaxed);
+        const int m = telemetry.activeMidi[idx].load(std::memory_order_relaxed);
+        const float e = telemetry.stringEnergy[idx].load(std::memory_order_relaxed);
+        const float p = telemetry.stringPhase[idx].load(std::memory_order_relaxed);
+        const bool g = telemetry.stringGate[idx].load(std::memory_order_relaxed);
+        if (f != frets[idx] || m != midis[idx] || g != gates[idx])
+            changed = true;
+        if (e > 1.0e-4f || g)
+            anyActive = true;
+        frets[idx] = f;
+        midis[idx] = m;
+        energies[idx] = e > 1.0e-4f ? e : 0.0f;
+        phases[idx] = p;
+        gates[idx] = g;
     }
+    if (!changed && !anyActive && wasIdle)
+        return;
+    wasIdle = !anyActive;
     repaint();
 }
 

@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "ui/DispersionVisualizer.h"
 #include "ui/StringVisualizer.h"
+#include "nt/BackgroundCache.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 // On-screen keyboard with a vivid, fully opaque pressed-key highlight.
@@ -124,6 +125,11 @@ private:
 
     // On-screen MIDI keyboard
     PhysixHighlightKeyboard keyboard_;
+    nt::NoteMask lastKeyMask_;
+    bool lastPlaying_ = false;
+    bool lastMidiSustain_ = false;
+    bool stateInit_ = false;
+    juce::String lastIrName_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixPianoAudioProcessorEditor)
 };

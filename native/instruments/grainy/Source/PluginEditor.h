@@ -7,6 +7,7 @@
 #include "UI/AtmosphereXYPad.h"
 #include "UI/PulseGridView.h"
 #include "UI/StrataKeyboardView.h"
+#include "nt/BackgroundCache.h"
 
 namespace strata
 {
@@ -135,6 +136,10 @@ namespace strata
         juce::Rectangle<int> spaceCardBounds;
 
         std::unique_ptr<juce::FileChooser> fileChooser;
+        nt::BackgroundCache bgCache_;
+        nt::NoteMask lastKeyMask_;
+        float lastMeterL_ = -1.0f;
+        float lastMeterR_ = -1.0f;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(StrataAudioProcessorEditor)
     };

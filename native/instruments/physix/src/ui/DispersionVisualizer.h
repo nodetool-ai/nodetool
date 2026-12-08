@@ -17,10 +17,18 @@ class DispersionVisualizer final : public juce::Component
 public:
     void setState(double f0, double B, double courantLambda, int fdtdGridN, SynthesisParadigm activeParadigm)
     {
-        f0_       = std::max(27.5, f0);
-        B_        = std::max(0.0, B);
-        lambda_   = std::clamp(courantLambda, 0.25, 1.0);
-        gridN_    = std::max(6, fdtdGridN);
+        const double nextF0     = std::max(27.5, f0);
+        const double nextB      = std::max(0.0, B);
+        const double nextLambda = std::clamp(courantLambda, 0.25, 1.0);
+        const int    nextGridN  = std::max(6, fdtdGridN);
+        if (initialized_ && std::abs(f0_ - nextF0) < 1.0e-3 && std::abs(B_ - nextB) < 1.0e-7
+            && std::abs(lambda_ - nextLambda) < 1.0e-4 && gridN_ == nextGridN && paradigm_ == activeParadigm)
+            return;
+        initialized_ = true;
+        f0_       = nextF0;
+        B_        = nextB;
+        lambda_   = nextLambda;
+        gridN_    = nextGridN;
         paradigm_ = activeParadigm;
         repaint();
     }
@@ -146,6 +154,7 @@ private:
     double lambda_ = 0.94;
     int    gridN_  = 48;
     SynthesisParadigm paradigm_ = SynthesisParadigm::Hybrid;
+    bool   initialized_ = false;
 };
 
 } // namespace physix
