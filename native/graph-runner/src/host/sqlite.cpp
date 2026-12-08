@@ -6,6 +6,8 @@
 #include <sqlite-vec.h>
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <climits>
@@ -131,10 +133,31 @@ struct SandboxVfs {
 
 sqlite3_vfs* baseOf(sqlite3_vfs* v) { return static_cast<SandboxVfs*>(v->pAppData)->base; }
 
+std::string normalizePathForMatch(std::string s) {
+#if defined(_WIN32)
+  std::replace(s.begin(), s.end(), '\\', '/');
+  if (s.size() >= 2 && s[1] == ':' && std::isalpha(static_cast<unsigned char>(s[0]))) {
+    s[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])));
+  }
+#endif
+  return s;
+}
+
+bool isAbsoluteSqlPath(const char* name) {
+  if (name == nullptr || name[0] == '\0') return false;
+  if (name[0] == '/') return true;
+#if defined(_WIN32)
+  if (name[0] == '\\') return true;
+  if (std::isalpha(static_cast<unsigned char>(name[0])) && name[1] == ':' && (name[2] == '\\' || name[2] == '/')) return true;
+#endif
+  return false;
+}
+
 bool inside(sqlite3_vfs* v, const char* path) {
-  const std::string& root = static_cast<SandboxVfs*>(v->pAppData)->root;
-  if (root.empty() || path == nullptr) return false;
-  std::string p(path);
+  const std::string& rawRoot = static_cast<SandboxVfs*>(v->pAppData)->root;
+  if (rawRoot.empty() || path == nullptr) return false;
+  const std::string root = normalizePathForMatch(rawRoot);
+  const std::string p = normalizePathForMatch(path);
   const std::string prefix = root.back() == '/' ? root : root + "/";
   return p.rfind(prefix, 0) == 0 && p.find("/../") == std::string::npos;
 }
@@ -167,7 +190,7 @@ int vfsAccess(sqlite3_vfs* v, const char* name, int flags, int* out) {
 // database paths given to open() do, not against the process's directory.
 int vfsFullPathname(sqlite3_vfs* v, const char* name, int n, char* out) {
   const std::string& root = static_cast<SandboxVfs*>(v->pAppData)->root;
-  if (name != nullptr && name[0] != '/' && !root.empty()) {
+  if (name != nullptr && !isAbsoluteSqlPath(name) && !root.empty()) {
     const std::string joined = root + "/" + name;
     return baseOf(v)->xFullPathname(baseOf(v), joined.c_str(), n, out);
   }

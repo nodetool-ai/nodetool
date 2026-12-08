@@ -36,16 +36,22 @@ on:
       - "native/documents/**"
       - "native/rows/**"
       - "native/settings/**"
-      - "packages/document-services/**"
-      - "packages/service-module/**"
-      - "packages/models/**"
-      - "packages/config/**"
+      - "packages/document-services/src/**"
+      - "packages/document-services/package.json"
+      - "packages/service-module/src/**"
+      - "packages/service-module/package.json"
+      - "packages/models/src/**"
+      - "packages/models/package.json"
+      - "packages/config/src/**"
+      - "packages/config/package.json"
       - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
   push:
-    branches: [main, feat/host-native]
+    branches: [main]
     paths:
       - "native/daemon/**"
       - "native/datastore/**"
@@ -55,14 +61,20 @@ on:
       - "native/documents/**"
       - "native/rows/**"
       - "native/settings/**"
-      - "packages/document-services/**"
-      - "packages/service-module/**"
-      - "packages/models/**"
-      - "packages/config/**"
+      - "packages/document-services/src/**"
+      - "packages/document-services/package.json"
+      - "packages/service-module/src/**"
+      - "packages/service-module/package.json"
+      - "packages/models/src/**"
+      - "packages/models/package.json"
+      - "packages/config/src/**"
+      - "packages/config/package.json"
       - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
 
 permissions:
   contents: read
@@ -156,29 +168,35 @@ jobs:
       matrix:
         include:
           - name: Linux Release
+            slug: linux-release
             os: ubuntu-24.04
             build_type: Release
             cmake_args: ""
           - name: Linux ASan and UBSan
+            slug: linux-asan
             os: ubuntu-24.04
             build_type: RelWithDebInfo
             cmake_args: "-DNODETOOL_DAEMON_SANITIZE=ON"
           - name: Linux TSan
+            slug: linux-tsan
             os: ubuntu-24.04
             build_type: RelWithDebInfo
             cmake_args: "-DNODETOOL_DAEMON_TSAN=ON"
           - name: macOS Release
+            slug: macos-release
             os: macos-15
             build_type: Release
             cmake_args: ""
           # The runner's account is an elevated administrator, which the
           # other-owner case of tst_daemon_pipe_win needs.
           - name: Windows Release
+            slug: windows-release
             os: windows-2022
             build_type: Release
             cmake_args: ""
           # MSVC has AddressSanitizer with no leak detection.
           - name: Windows ASan
+            slug: windows-asan
             os: windows-2022
             build_type: RelWithDebInfo
             cmake_args: "-DNODETOOL_DAEMON_SANITIZE=ON"
@@ -240,26 +258,77 @@ jobs:
         if: runner.os == 'macOS'
         run: | # zizmor: ignore[github-env]
           # libvips and libwebp for the image adapter of the sketch file.
-          brew install ninja pkgconf ccache vips webp
+          brew install ninja pkgconf vips webp
           # vips-cpp.pc requires libarchive, which is keg-only. Without its .pc file
           # pkg-config returns no cflags for vips-cpp, and <vips/vips8> is not found.
           echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
 
-      # MSVC, and vcpkg's libvips and libwebp. The action also fetches Qt,
-      # FFmpeg, Tesseract and Wasmtime, which this project does not use, so
-      # that both Windows workflows share one vcpkg cache.
+      # The daemon only needs libvips, libwebp, curl, ninja, pkg-config, and MSVC on
+      # Windows — no Qt, FFmpeg, Wasmtime, HarfBuzz, FreeType, Tesseract or ICU.
+      - name: Cache key for vcpkg packages (Windows)
+        id: vcpkg-key
+        if: runner.os == 'Windows'
+        run: | # zizmor: ignore[github-env]
+          echo "key=native-vcpkg-vips-webp-curl-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "fallback-key=native-vcpkg-harfbuzz-freetype-vips-webp-tesseract-icu-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-binary"),readwrite" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/vcpkg-binary"
+
+      - name: Restore vcpkg packages (Windows)
+        id: vcpkg-cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-binary
+          key: ${{ steps.vcpkg-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.vcpkg-key.outputs.fallback-key }}
+
       - name: Install dependencies (Windows)
         if: runner.os == 'Windows'
-        uses: ./.github/actions/setup-native-timeline
-        env:
-          QT_VERSION: "6.12.0"
+        run: | # zizmor: ignore[github-env]
+          for attempt in 1 2 3 4 5; do
+            choco install -y ninja pkgconfiglite || true
+            if command -v pkg-config.exe >/dev/null; then break; fi
+            sleep 60
+          done
+          if ! command -v pkg-config.exe >/dev/null; then
+            echo "::error::Chocolatey could not install pkg-config"
+            exit 1
+          fi
+          vcpkg install "libvips[cplusplus,jpeg,png,webp]" libwebp curl --triplet x64-windows
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
 
-      - name: Restore compiler cache
+      - name: Save vcpkg packages (Windows)
+        if: runner.os == 'Windows' && github.event_name == 'push' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-binary
+          key: ${{ steps.vcpkg-key.outputs.key }}
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-daemon/${{ matrix.slug }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
+      - name: Restore compiler cache (fallback)
+        if: env.NT_COMPILER_LAUNCHER == 'ccache'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: daemon-ccache-${{ matrix.name }}-${{ github.sha }}
-          restore-keys: daemon-ccache-${{ matrix.name }}-
+          key: daemon-ccache-${{ matrix.slug }}-${{ github.sha }}
+          restore-keys: daemon-ccache-${{ matrix.slug }}-
 
       - name: Configure
         env:
@@ -268,19 +337,46 @@ jobs:
         run: |
           compilers=()
           if [[ "$RUNNER_OS" == Linux ]]; then
-            compilers=(-DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18)
+            compilers=(
+              -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+              -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld"
+            )
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
+            if [[ -z "$lld_link" ]]; then
+              for cand in \
+                "/c/Program Files/LLVM/bin/lld-link.exe" \
+                "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
+                if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
+              done
+            fi
+            if [[ -n "$lld_link" ]]; then
+              compilers+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
+            fi
           fi
           # EXTRA_CMAKE is unquoted on purpose: it holds zero or one -D option.
           # shellcheck disable=SC2086
           cmake -S native/daemon -B native/daemon/build -G Ninja \
             -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             "${compilers[@]}" $EXTRA_CMAKE
 
       - name: Build
         run: |
           jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
           cmake --build native/daemon/build --parallel "$jobs"
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
 
       - name: Test
         run: ctest --test-dir native/daemon/build --output-on-failure --no-tests=error --timeout 600

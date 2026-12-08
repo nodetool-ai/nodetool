@@ -733,8 +733,12 @@ void recover(sqlite3* db) {
         for (const auto& item : fs::directory_iterator(staging, ec)) entries.push_back(item.path());
         for (const fs::path& path : entries) {
             if (path.extension() != ".json") continue;
-            std::ifstream in(path);
-            const Json entry = Json::parse(in, nullptr, false);
+            Json entry;
+            {
+                // Close the journal stream before dropHandleFiles removes it (required on Windows).
+                std::ifstream in(path);
+                entry = Json::parse(in, nullptr, false);
+            }
             const fs::path stagingFile = fs::path(path).replace_extension(".part");
             const std::string state = stringOf(entry, "state");
             const std::string assetId = stringOf(entry, "assetId");

@@ -61,11 +61,14 @@ on:
       - "docker/ci-native/**"
       - "native/.clang-tidy"
       - "scripts/native-lint.mjs"
+      - "!**/*.md"
+      - "!native/**/docs/**"
+      - "!native/instruments/**/CMakeLists.original.cmake"
   # A pull request can restore only its own caches and its base branch's. This
   # run builds the base branch and saves its compiler caches, so the first run
   # of each pull request does not compile from scratch.
   push:
-    branches: [main, feat/native-timeline]
+    branches: [main]
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
@@ -104,6 +107,9 @@ on:
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
+      - "!native/instruments/**/CMakeLists.original.cmake"
 
 permissions:
   contents: read
@@ -297,14 +303,17 @@ jobs:
         uses: ./.github/actions/graph-runner-deps
 
       # sccache on the shared R2 bucket keeps every object across pull
-      # requests and branches. Without the R2 secrets (fork pull requests),
-      # ccache with the Actions cache takes over.
+      # requests and branches. Pushes and same-repo pull requests write to R2;
+      # schedule/dispatch runs read only. Fork pull requests have no R2 secrets
+      # and fall back to ccache with the Actions cache.
       - name: Select compiler cache
         id: sccache
         uses: ./.github/actions/native-compiler-cache
         with:
           r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
           key-prefix: native-timeline/${{ runner.os }}/release
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
 
       - name: Restore compiler cache
         id: compiler-cache
@@ -328,25 +337,44 @@ jobs:
         run: |
           query=native/timeline/build-ci/.cmake/api/v1/query
           mkdir -p "$query" && touch "$query/codemodel-v2" "$query/cmakeFiles-v1"
-          launcher=(-DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER")
+          launcher=(
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
+          )
           if [[ "$RUNNER_OS" == macOS ]]; then launcher+=(-DCMAKE_OBJCXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"); fi
-          # About 190 executables link the static timeline libraries. lld links them faster than GNU ld.
+          # About 200+ executables link the static timeline libraries. lld links them faster than GNU ld or MSVC link.exe.
           if [[ "$RUNNER_OS" == Linux ]]; then launcher+=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"); fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
+            if [[ -z "$lld_link" ]]; then
+              for cand in \
+                "/c/Program Files/LLVM/bin/lld-link.exe" \
+                "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
+                if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
+              done
+            fi
+            if [[ -n "$lld_link" ]]; then
+              lld_link_win=$(cygpath -m "$lld_link")
+              echo "Using lld-link: $lld_link_win"
+              launcher+=(-DCMAKE_LINKER="$lld_link_win")
+            fi
+            launcher+=(-DCMAKE_JOB_POOLS=link=2 -DCMAKE_JOB_POOL_LINK=link)
+          fi
           # setup-native-timeline sets WASMTIME_ROOT on Windows only.
           if [[ -n "${WASMTIME_ROOT:-}" ]]; then launcher+=(-DWASMTIME_ROOT="$WASMTIME_ROOT"); fi
           cmake -S native/timeline -B native/timeline/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$QT_PREFIX" "${launcher[@]}"
         env:
           # JUCE builds juceaide during configure, so sccache already needs the R2 key here.
-          AWS_ACCESS_KEY_ID: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+          AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
 
       - name: Build
         id: native-build
         env:
-          # Pushes write the shared R2 compiler cache. Other runs only read it.
-          AWS_ACCESS_KEY_ID: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+          # Pushes and same-repo PRs write the shared R2 compiler cache. Other runs only read it.
+          AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
         # One compile per core: 4 on the Linux and Windows runners, 3 on
         # macOS (no nproc there). -k 0 reports every failing file in one run,
         # not only the first.
@@ -546,17 +574,42 @@ jobs:
       # native/daemon/tests/tst_daemon_two_editors runs the real editors. This
       # leg has nodetool-timeline built; it builds the document editor preview
       # next to it, then configures the daemon project with both and runs its
-      # suites. native-daemon.yml runs the same suites without the editors.
-      - name: Daemon suites with both editors (Linux)
+      # suites. On pull requests, skip it unless daemon, document-editor, host,
+      # persistence, or server/startup paths changed.
+      - name: Check whether daemon two-editors suite is affected (Linux)
+        id: daemon-two-editors
         if: github.event_name != 'push' && runner.os == 'Linux'
+        run: |
+          set -uo pipefail
+          run=true
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
+            pattern='^(native/(daemon|document-editor|app-host|datastore|documents|rows|host-files|server-session|settings|secrets|protocol|core|ui_primitives|timeline/src/(server|app|projectfiles))/|\.github/workflows/native-timeline\.yml$|docker/ci-native/)'
+            if ! grep -qE "$pattern" <<< "$files"; then
+              run=false
+              echo "No daemon/editor integration path changed; skipping daemon_two_editors."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Daemon suites with both editors (Linux)
+        if: github.event_name != 'push' && runner.os == 'Linux' && steps.daemon-two-editors.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
         run: |
           set -euo pipefail
-          cmake -S native/document-editor -B native/document-editor/build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=OFF             -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
+          cmake -S native/document-editor -B native/document-editor/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"
           cmake --build native/document-editor/build --parallel "$(nproc)" --target nodetool-document-editor-preview
-          cmake -S native/daemon -B native/daemon/build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"             -DNODETOOL_DAEMON_TIMELINE_BIN="$GITHUB_WORKSPACE/native/timeline/build-ci/nodetool-timeline"             -DNODETOOL_DAEMON_DOCUMENT_EDITOR_BIN="$GITHUB_WORKSPACE/native/document-editor/build/nodetool-document-editor-preview"
+          cmake -S native/daemon -B native/daemon/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" \
+            -DNODETOOL_DAEMON_TIMELINE_BIN="$GITHUB_WORKSPACE/native/timeline/build-ci/nodetool-timeline" \
+            -DNODETOOL_DAEMON_DOCUMENT_EDITOR_BIN="$GITHUB_WORKSPACE/native/document-editor/build/nodetool-document-editor-preview"
           cmake --build native/daemon/build --parallel "$(nproc)"
           ctest --test-dir native/daemon/build --output-on-failure --no-tests=error --timeout 600 -R '^daemon_two_editors$'
 
@@ -702,6 +755,8 @@ jobs:
         with:
           r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
           key-prefix: native-timeline/${{ runner.os }}/${{ matrix.preset }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
       - name: Restore compiler cache
         id: compiler-cache
         if: env.NT_COMPILER_LAUNCHER == 'ccache'
@@ -727,14 +782,14 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
         env:
           # JUCE builds juceaide during configure, so sccache already needs the R2 key here.
-          AWS_ACCESS_KEY_ID: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+          AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
       - name: Build
         id: build
         env:
-          # Pushes write the shared R2 compiler cache. Other runs only read it.
-          AWS_ACCESS_KEY_ID: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ github.event_name == 'push' && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+          # Pushes and same-repo PRs write the shared R2 compiler cache. Other runs only read it.
+          AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
         run: bash "$GITHUB_WORKSPACE/.github/scripts/disk-usage.sh" nice -n 10 cmake --build --preset "${{ matrix.preset }}" -j "$(nproc)"
       - name: Show compiler cache statistics
         if: success() || failure()

@@ -611,12 +611,53 @@ void interop() {
     g.close();
 }
 
+void documentByFile() {
+    const Golden g = load("native-reads-doc-by-file");
+    const Json& ids = g.data.at("ids");
+    const std::string project = ids.at("a").at("projectId").get<std::string>();
+    const std::string timelineId = std::string(31, 'd') + "1";
+    {
+        auto client = connect(g.database);
+        Json body = {{"id", timelineId}, {"name", "Cut One"}};
+        (void)okValue(client->call("documents.create", {{"kind", "timeline"}, {"projectId", project}}, bytes(body.dump())).wait(),
+                      "documents.create timeline");
+        const std::string filePath = sqlText(g.database, "SELECT file_path FROM timeline_sequences WHERE id = '" + timelineId + "'");
+        require(!filePath.empty(), "created timeline has a project file_path");
+
+        const Reply found = okValue(client->call("projects.documentByFile", {{"id", project}, {"path", filePath}}).wait(),
+                                    "projects.documentByFile found");
+        const Json doc = Json::parse(text(found.payload));
+        require(doc.is_object(), "documentByFile answers an object");
+        require(doc.at("type") == "timeline" && doc.at("ref") == timelineId && doc.at("name") == "Cut One",
+                "documentByFile fields: " + doc.dump());
+        require(doc.at("file").at("path") == filePath && doc.at("file").at("state") == "ok" && doc.at("file").at("error").is_null(),
+                "documentByFile file state: " + doc.dump());
+
+        // Windows-style separators normalize to POSIX file_path.
+        std::string backslashPath = filePath;
+        std::replace(backslashPath.begin(), backslashPath.end(), '/', '\\');
+        const Reply norm = okValue(client->call("projects.documentByFile", {{"id", project}, {"path", backslashPath}}).wait(),
+                                   "projects.documentByFile normalized");
+        require(Json::parse(text(norm.payload)).at("ref") == timelineId, "normalized path resolves the same timeline");
+
+        const Reply missing = okValue(client->call("projects.documentByFile", {{"id", project}, {"path", "Timelines/NoSuch.timeline.json"}}).wait(),
+                                      "projects.documentByFile unlinked");
+        require(Json::parse(text(missing.payload)).is_null(), "unlinked path answers null");
+
+        const auto badProject = client->call("projects.documentByFile", {{"id", "no-such-project"}, {"path", filePath}}).wait();
+        require(!badProject && badProject.error().code == Errc::NotFound, "unknown project answers NotFound");
+        close(client);
+    }
+    stopDaemon(g.database);
+    g.close();
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"golden-reads", goldenReads}, {"golden-lifecycle", goldenLifecycle}, {"threads", threads},
                                  {"folders", folders}, {"workspace-rows", workspaceRows}, {"review-fixes", reviewFixes},
-                                 {"interop", interop}});
+                                 {"interop", interop}, {"document-by-file", documentByFile}});
 } catch (...) {
     return EXIT_FAILURE;
 }

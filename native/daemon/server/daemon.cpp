@@ -830,7 +830,7 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         acceptSave(conn, request, std::move(payload));
     } else if (rowgeneric::serves(method)) {
         acceptGenericWrite(conn, request, std::move(payload));
-    } else if (method == "documents.load" || method == "documents.versions" || method.starts_with("rows.")) {
+    } else if (method == "documents.load" || method == "documents.versions" || method == "projects.documentByFile" || method.starts_with("rows.")) {
         acceptRead(conn, request);
     } else if (settingsstore::serves(method)) {
         // All four run under the scheduler with the key `setting` (D12). The
@@ -1065,6 +1065,12 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
         if (id.empty()) return refuseWith(ErrorCode::Validation, method + " needs an id");
         job.procedure = method == "documents.versions" ? "versions.list" : "documents.load";
         job.input = Json{{"kind", job.kind}, {"id", id}}.dump();
+    } else if (method == "projects.documentByFile") {
+        const std::string path = stringOf(params, "path");
+        if (id.empty()) return refuseWith(ErrorCode::Validation, "projects.documentByFile needs an id");
+        if (path.empty()) return refuseWith(ErrorCode::Validation, "projects.documentByFile needs a path");
+        job.procedure = "projects.documentByFile";
+        job.input = Json{{"id", id}, {"path", path}}.dump();
     } else if (method == "rows.list" && rowgeneric::descriptor(job.kind) != nullptr) {
         // The read store checks kind, where, order, limit, cursor and columns (gap C14).
         job.procedure = std::string(rowgeneric::kListProcedure);

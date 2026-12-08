@@ -72,6 +72,7 @@
 
 class QThread;
 class TimelineModel;
+Q_MOC_INCLUDE("model/TimelineModel.h")
 class TestMusicJobs;
 class TestMusicWire;
 class TestMusicChrome;

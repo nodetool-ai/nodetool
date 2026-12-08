@@ -118,10 +118,10 @@ using DaemonCall = std::function<Op<Bytes>(std::string method, std::string param
 std::shared_ptr<Files> server(Call call, Upload upload = {});
 // The Remote group over a shared ServerSession, with its streaming upload.
 std::shared_ptr<Files> server(std::shared_ptr<session::ServerSession> session);
-// The Local group of the daemon's owner `userId`. The daemon has no methods
-// for the document files, a move or an upload yet, so documentFile,
-// documentByFile, relocate, restoreDocumentFile, move and upload are
-// Unsupported.
+// The Local group of the daemon's owner `userId`. Serves folder,
+// documentByFile, list and readText. The daemon has no methods for
+// documentFile, relocate, restoreDocumentFile, move or upload yet, so those
+// are Unsupported.
 std::shared_ptr<Files> local(DaemonCall call, std::string userId);
 
 // The id of the asset directory of `path` ("." is the root) in a project:

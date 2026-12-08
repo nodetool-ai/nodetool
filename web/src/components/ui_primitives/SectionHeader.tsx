@@ -127,7 +127,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
         )}
       </Box>
       {action && (
-        <Box sx={{ flexShrink: 0, ml: SPACING.xs }}>
+        <Box className="section-header-action" sx={{ flexShrink: 0, ml: SPACING.xs }}>
           {action}
         </Box>
       )}

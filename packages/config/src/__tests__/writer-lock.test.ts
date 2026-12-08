@@ -160,6 +160,8 @@ describe("writer.lock OS advisory lock", () => {
     expect(spec.args[1]).toBe("-NonInteractive");
     expect(spec.args[2]).toBe("-EncodedCommand");
     expect(spec.args).toHaveLength(4);
+    // Windows CreateProcessW hard command-line limit is 32,767 characters.
+    expect(spec.args[3]!.length).toBeLessThan(32000);
     expect(spec.args).not.toContain("-Command");
     expect(spec.args).not.toContain(lockPath);
     expect(spec.args).not.toContain(metadata);

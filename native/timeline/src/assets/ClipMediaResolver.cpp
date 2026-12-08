@@ -32,6 +32,12 @@ bool hasClip(const nt::schema::Root& root, const QString& id) {
     return root && std::ranges::any_of(root->clips, [&id](const auto& clip) { return clip.get().idOr() == id; });
 }
 
+bool clipWasGenerating(const nt::schema::Root& root, const QString& id) {
+    return root && std::ranges::any_of(root->clips, [&id](const auto& clip) {
+        return clip.get().idOr() == id && clip.get().statusOr() == u"generating" && clip.get().currentAssetIdOr().isEmpty();
+    });
+}
+
 bool hasTrack(const nt::schema::Root& root, const QString& id) {
     return root && std::ranges::any_of(root->tracks, [&id](const auto& track) { return track.get().idOr() == id; });
 }
@@ -248,14 +254,14 @@ void ClipMediaResolver::scan(Look look) {
             if (!hasMedia(row) && resolvable(node.mediaTypeOr()) && !m_seen.contains({id, assetId})) { media.push_back(&row); }
             continue;
         }
-        // The audio placeholder of a placed video, either added by the newest command or
-        // left in "generating" state when a saved document is reopened.
+        // The audio placeholder of a placed/generated/extracted video, either added or reset to
+        // "generating" by the newest command, or left in "generating" state when reopened.
         if (node.mediaTypeOr() != u"audio" || node.statusOr() != u"generating" || m_extracting.contains(id)) {
             continue;
         }
-        const bool fromLastCommand = last.token != 0 && !hasClip(last.before, id);
+        const bool fromLastCommand = last.token != 0 && (!hasClip(last.before, id) || !clipWasGenerating(last.before, id));
         if (!fromLastCommand && look != Look::All) { continue; }
-        auto source = linkedAudioSource(row, fromLastCommand ? last.before : nt::schema::Root{});
+        auto source = linkedAudioSource(row, nt::schema::Root{});
         if (source.isEmpty()) { continue; }
         const auto trackId = node.trackIdOr();
         audio.push_back({std::move(source), id, fromLastCommand ? last.token : 0,

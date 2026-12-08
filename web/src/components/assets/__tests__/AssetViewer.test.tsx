@@ -241,6 +241,39 @@ describe("AssetViewer", () => {
     expect(screen.getByTestId("media")).toHaveTextContent("a0");
   });
 
+  it("steps through the gallery with sideways swipes", () => {
+    renderViewer();
+    const swipe = (fromX: number, toX: number, toY = 100) => {
+      const media = screen.getByTestId("media");
+      fireEvent.touchStart(media, {
+        touches: [{ clientX: fromX, clientY: 100 }]
+      });
+      fireEvent.touchEnd(media, {
+        changedTouches: [{ clientX: toX, clientY: toY }]
+      });
+    };
+    swipe(300, 100);
+    expect(screen.getByTestId("media")).toHaveTextContent("a2");
+    // Too short, and mostly vertical: neither is a swipe.
+    swipe(300, 280);
+    swipe(300, 200, 400);
+    expect(screen.getByTestId("media")).toHaveTextContent("a2");
+    swipe(100, 300);
+    swipe(100, 300);
+    expect(screen.getByTestId("media")).toHaveTextContent("a0");
+  });
+
+  it("leaves a drag on a zoomed image to the image", () => {
+    renderViewer();
+    const media = screen.getByTestId("media");
+    media.setAttribute("data-zoomed", "true");
+    fireEvent.touchStart(media, { touches: [{ clientX: 300, clientY: 100 }] });
+    fireEvent.touchEnd(media, {
+      changedTouches: [{ clientX: 100, clientY: 100 }]
+    });
+    expect(screen.getByTestId("media")).toHaveTextContent("a1");
+  });
+
   it("jumps to a thumbnail", () => {
     renderViewer();
     const thumbs = screen.getAllByTestId("thumb");

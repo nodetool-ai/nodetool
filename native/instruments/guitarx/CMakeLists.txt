@@ -32,5 +32,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "GUITARX"
     )
     target_sources(GuitarX PRIVATE PluginEntry.cpp)
-    target_link_libraries(GuitarX PRIVATE nt_instrument_guitarx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(GuitarX PRIVATE nt_instrument_guitarx)
 endif()

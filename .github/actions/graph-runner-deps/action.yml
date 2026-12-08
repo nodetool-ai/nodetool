@@ -12,21 +12,38 @@ runs:
   # pull_request, push, schedule and workflow_dispatch only, and the values
   # written are paths under DEPS_PREFIX, not input from a pull request.
   steps:
+    # The native CI image bakes the pinned libraries into /opt/nt-graph-runner-deps
+    # with a .stamp file naming the versions. Only fall back to Actions cache
+    # and a source build if the prefix is missing or the versions moved ahead.
+    - name: Check preinstalled pinned dependencies
+      id: preinstalled
+      shell: bash
+      run: |
+        expected="vips${VIPS_VERSION}-webp${WEBP_VERSION}-tess${TESSERACT_VERSION}"
+        if [[ -f "$DEPS_PREFIX/.stamp" && "$(cat "$DEPS_PREFIX/.stamp")" == "$expected" ]]; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "Using preinstalled graph-runner deps ($expected) at $DEPS_PREFIX"
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+        fi
+
     # The job runs as the runner's user, so the cache restore below cannot
     # create a directory under /opt by itself.
     - name: Create the pinned dependency prefix
+      if: steps.preinstalled.outputs.found != 'true'
       shell: bash
       run: sudo mkdir -p "$DEPS_PREFIX" && sudo chown "$(id -u):$(id -g)" "$DEPS_PREFIX"
 
     - name: Restore pinned native dependencies
       id: deps-cache
+      if: steps.preinstalled.outputs.found != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ env.DEPS_PREFIX }}
         key: graph-runner-deps-ci-native-vips${{ env.VIPS_VERSION }}-webp${{ env.WEBP_VERSION }}-tess${{ env.TESSERACT_VERSION }}
 
     - name: Build pinned native dependencies
-      if: steps.deps-cache.outputs.cache-hit != 'true'
+      if: steps.preinstalled.outputs.found != 'true' && steps.deps-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         set -euo pipefail

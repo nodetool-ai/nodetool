@@ -950,6 +950,10 @@ const MobilePanelLeft: React.FC<{
         <FlexColumn
           sx={{
             height: "65vh",
+            // Below the sheet's tab rail there can be less than 65vh. The
+            // content shrinks to fit, or a grid's bottom row sits off screen.
+            minHeight: 0,
+            flexShrink: 1,
             overflow: "hidden",
             // The desktop panel pads its content; the sheet needs a gutter
             // too, or search fields and card grids meet the screen edge.

@@ -12,6 +12,7 @@ on:
       - "native/account-helper/**"
       - "electron/scripts/build-account-helper.mjs"
       - ".github/workflows/account-helper.yml"
+      - "!**/*.md"
   push:
     branches: [main]
     paths:
@@ -19,6 +20,7 @@ on:
       - "native/account-helper/**"
       - "electron/scripts/build-account-helper.mjs"
       - ".github/workflows/account-helper.yml"
+      - "!**/*.md"
 
 permissions:
   contents: read
@@ -28,34 +30,99 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ci-image:
+    uses: ./.github/workflows/ci-image.yml
+    with:
+      image: ci-native
+    permissions:
+      contents: read
+      packages: write
+
   build:
+    needs: ci-image
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-2022]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ matrix.os == 'ubuntu-latest' && needs.ci-image.outputs.image || '' }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
 
-      # libcurl backs the HTTP client the account library links (native/net).
-      - name: Install libsecret and libcurl (Linux)
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      # Ensure libsecret-1-dev is present if running an older ci-native image.
+      - name: Ensure libsecret-1-dev (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libsecret-1-dev libcurl4-openssl-dev
+          if ! pkg-config --exists libsecret-1; then
+            sudo apt-get update
+            sudo apt-get install -y libsecret-1-dev
+          fi
 
       # A static libcurl with the dynamic C runtime, so the helper stays one
-      # executable with no DLL beside it.
-      - name: Install libcurl (Windows)
+      # executable with no DLL beside it. Shares the vcpkg binary cache with
+      # native-ui-primitives.yml.
+      - name: Cache key for Windows libcurl (vcpkg)
+        id: vcpkg-curl-key
         if: runner.os == 'Windows'
         shell: bash
-        run: |
+        run: | # zizmor: ignore[github-env]
+          echo "key=native-vcpkg-curl-static-md-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-curl"),readwrite" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/vcpkg-curl"
+
+      - name: Restore Windows libcurl (vcpkg)
+        id: vcpkg-curl-cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-curl
+          key: ${{ steps.vcpkg-curl-key.outputs.key }}
+
+      - name: Install libcurl and Ninja (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: | # zizmor: ignore[github-env]
+          choco install -y ninja
+          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
           "$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md
+
+      - name: Save Windows libcurl (vcpkg)
+        if: runner.os == 'Windows' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && steps.vcpkg-curl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-curl
+          key: ${{ steps.vcpkg-curl-key.outputs.key }}
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: account-helper/${{ runner.os }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
 
       - name: Build and test
         if: runner.os != 'Windows'
@@ -70,3 +137,16 @@ jobs:
         run: |
           CMAKE_TOOLCHAIN_FILE="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake" \
             node electron/scripts/build-account-helper.mjs --test
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        shell: bash
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}

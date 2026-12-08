@@ -927,8 +927,7 @@ async function renderRoughCut(opts: {
   fps: number;
   audioSampleRate?: number;
 }): Promise<string> {
-  const { seq, clips, audioClips, assets, workDir, width, height, fps } = opts;
-  const suppressedLinkIds = extractedAudioLinkIds(seq);
+  const { clips, audioClips, assets, workDir, width, height, fps } = opts;
 
   const segments: ConcatSegment[] = [];
   for (const clip of clips) {
@@ -946,17 +945,14 @@ async function renderRoughCut(opts: {
       segments.push({ kind: "image", filePath: srcPath, durationSec });
       continue;
     }
-    // A linked audio-track clip supplies this video's sound in the mix;
-    // keeping the embedded copy too would double it.
-    const suppressEmbeddedAudio =
-      isString(clip.linkId) && suppressedLinkIds.has(clip.linkId);
+    // Picture tracks never carry audio directly; sound is mixed strictly from audio tracks.
     segments.push({
       kind: "video",
       filePath: srcPath,
       inSec: isPositiveNumber(clip.inPointMs) ? clip.inPointMs / 1000 : undefined,
       outSec: isPositiveNumber(clip.outPointMs) ? clip.outPointMs / 1000 : undefined,
       durationSec,
-      withAudio: !suppressEmbeddedAudio && (await probeHasAudio(srcPath))
+      withAudio: false
     });
   }
 

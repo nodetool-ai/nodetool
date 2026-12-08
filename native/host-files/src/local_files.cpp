@@ -74,7 +74,7 @@ public:
     ~LocalFiles() override { (void)m_lane->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }
 
     bool supports(std::string_view method) const override {
-        return method == "folder" || method == "list" || method == "readText";
+        return method == "folder" || method == "documentByFile" || method == "list" || method == "readText";
     }
 
     Op<std::optional<ProjectFolder>> folder(std::string projectId) override {
@@ -115,8 +115,16 @@ public:
     Op<std::optional<DocumentFile>> documentFile(std::string, std::string, std::string) override {
         return failed<std::optional<DocumentFile>>(unsupported("documentFile"));
     }
-    Op<std::optional<DocumentRef>> documentByFile(std::string, std::string) override {
-        return failed<std::optional<DocumentRef>>(unsupported("documentByFile"));
+    Op<std::optional<DocumentRef>> documentByFile(std::string projectId, std::string path) override {
+        using Answer = std::optional<DocumentRef>;
+        Completion<Answer> out;
+        auto result = out.operation();
+        daemonThen(m_call, "projects.documentByFile", Json{{"id", std::move(projectId)}, {"path", std::move(path)}}, out,
+                   [](const Json& doc, Completion<Answer> to) {
+                       if (!doc.is_object()) { to.complete(Answer()); return; }
+                       to.complete(Answer(DocumentRef{stringOf(doc, "type"), stringOf(doc, "ref"), stringOf(doc, "name")}));
+                   });
+        return result;
     }
     Op<ProjectFolder> relocate(std::string, std::string) override { return failed<ProjectFolder>(unsupported("relocate")); }
     Op<std::optional<DocumentFile>> restoreDocumentFile(std::string, std::string) override {

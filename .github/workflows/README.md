@@ -76,17 +76,18 @@ change a package it contains, and the nightly run tests `main` in full when a co
 watched package. Dispatch the workflow on a branch to test such a change
 before it merges.
 
-Native timeline compiles go through sccache on the Cloudflare R2 bucket
+Native builds go through sccache on the Cloudflare R2 bucket
 `nodetool-ci-compiler-cache` (`.github/actions/native-compiler-cache`). Pushes
-write with `NATIVE_CACHE_R2_WRITE_KEY_ID` and `NATIVE_CACHE_R2_WRITE_SECRET`.
-Pull requests, the nightly run and dispatches read with
+and same-repo pull requests write with `NATIVE_CACHE_R2_WRITE_KEY_ID` and
+`NATIVE_CACHE_R2_WRITE_SECRET`. Scheduled runs and dispatches read with
 `NATIVE_CACHE_R2_READ_KEY_ID` and `NATIVE_CACHE_R2_READ_SECRET`, an R2 token
-with object read permission only, so a pull request cannot change objects
-that `main` builds use. On Linux and macOS a local disk level sits in front
-of R2 so that sccache can skip the preprocessor on a hit. Its `preprocessor/`
-directory, which records the headers each file included, is saved to the
-Actions cache by pushes and restored by every run. Without these secrets, as
-in fork pull requests, the jobs fall back to ccache with the Actions cache.
+with object read permission only. On Linux and macOS a local disk level sits in
+front of R2 so that sccache can skip the preprocessor on a hit. Its
+`preprocessor/` directory, which records the headers each file included, is
+saved to the Actions cache by pushes and restored by every run. Without these
+secrets, as in fork pull requests, the jobs fall back to ccache with the Actions
+cache. Release builds (`native-timeline-release.yml`) disable compiler caching
+for supply-chain isolation.
 
 | Workflow | Purpose | Ring | Required today? |
 |---|---|---|---|

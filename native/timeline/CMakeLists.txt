@@ -444,7 +444,7 @@ if(NOT MSVC)
         TARGET_DIRECTORY timeline_audio PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 
-qt_add_executable(nodetool-timeline src/main.cpp ${NT_app})
+qt_add_executable(nodetool-timeline src/main.cpp)
 target_compile_definitions(nodetool-timeline PRIVATE NT_APP_VERSION="${PROJECT_VERSION}")
 add_subdirectory(../chat ${CMAKE_CURRENT_BINARY_DIR}/chat)
 # Local mode runs chat turns through the Host provider backend of
@@ -564,6 +564,48 @@ target_link_libraries(timeline_qml PUBLIC timeline_server)
 # The save banners are tested against the real AutosaveController (M2b).
 target_link_libraries(nodetool-timeline PRIVATE timeline_server)
 # The save harness needs TimelineModel, which the app's QML module compiles.
+
+# Compile the shared app registration sources once into an OBJECT library.
+# Every executable that consumes ${NT_app} receives the exact object files so
+# static registrars stay linked without compiling ~55 sources 33 times.
+set(_nt_app_sources "")
+set(_nt_app_objects "")
+foreach(_src IN LISTS NT_app)
+    if(_src MATCHES "^\\$<TARGET_OBJECTS:")
+        list(APPEND _nt_app_objects "${_src}")
+    else()
+        list(APPEND _nt_app_sources "${_src}")
+    endif()
+endforeach()
+add_library(timeline_app_objs OBJECT ${_nt_app_sources})
+target_compile_options(timeline_app_objs PRIVATE ${NT_WARNINGS})
+target_link_libraries(timeline_app_objs PRIVATE
+    timeline_qml timeline_core timeline_decode timeline_audio timeline_server
+    Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2
+    PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
+set(NT_app $<TARGET_OBJECTS:timeline_app_objs> ${_nt_app_objects})
+target_sources(nodetool-timeline PRIVATE ${NT_app})
+
+# Shared static libraries for headless unit tests that do not link timeline_qml
+# or nodetool_timeline_player, avoiding ~48x recompilation of TimelineModel,
+# TrackListModel, AutomationRecorder and PlaybackClock.
+add_library(timeline_model_shared STATIC
+    src/model/TimelineModel.h src/model/TimelineModel.cpp
+    src/model/TrackListModel.h src/model/TrackListModel.cpp
+    src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp)
+target_include_directories(timeline_model_shared PUBLIC
+    src/model src/audio/automation
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback)
+target_link_libraries(timeline_model_shared PUBLIC timeline_core timeline_audio Qt6::Gui Qt6::Qml)
+target_compile_options(timeline_model_shared PRIVATE ${NT_WARNINGS})
+
+add_library(timeline_playback_clock_shared STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp)
+target_include_directories(timeline_playback_clock_shared PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback)
+target_link_libraries(timeline_playback_clock_shared PUBLIC timeline_core timeline_audio Qt6::Core Qt6::Qml)
+target_compile_options(timeline_playback_clock_shared PRIVATE ${NT_WARNINGS})
 
 
 # Scene evaluation cost per frame (manual bench, not a ctest).
@@ -689,9 +731,34 @@ nt_isolate_test_preferences()
 # plugin of the project, so a test loses nothing. The app keeps its scan, and
 # so does a test that is itself a QML module: its scan writes the qt.conf
 # import paths that the tests in this folder share.
+set(_nt_shared_model_sources
+    src/model/TimelineModel.h src/model/TimelineModel.cpp
+    src/model/TrackListModel.h src/model/TrackListModel.cpp
+    src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp)
+set(_nt_shared_clock_sources
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp)
 get_property(NT_DIRECTORY_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(target IN LISTS NT_DIRECTORY_TARGETS)
     get_target_property(nt_target_type ${target} TYPE)
+    if(nt_target_type STREQUAL "EXECUTABLE")
+        get_target_property(_tgt_sources ${target} SOURCES)
+        get_target_property(_tgt_libs ${target} LINK_LIBRARIES)
+        if(_tgt_sources AND NOT _tgt_libs MATCHES "timeline_qml")
+            if("src/model/TimelineModel.cpp" IN_LIST _tgt_sources)
+                list(REMOVE_ITEM _tgt_sources ${_nt_shared_model_sources})
+                set_property(TARGET ${target} PROPERTY SOURCES "${_tgt_sources}")
+                target_link_libraries(${target} PRIVATE timeline_model_shared)
+            endif()
+        endif()
+        if(_tgt_sources AND NOT _tgt_libs MATCHES "timeline_qml|nodetool_timeline_player")
+            if("${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp" IN_LIST _tgt_sources)
+                list(REMOVE_ITEM _tgt_sources ${_nt_shared_clock_sources})
+                set_property(TARGET ${target} PROPERTY SOURCES "${_tgt_sources}")
+                target_link_libraries(${target} PRIVATE timeline_playback_clock_shared)
+            endif()
+        endif()
+    endif()
     if(target MATCHES "^tst_" AND nt_target_type STREQUAL "EXECUTABLE")
         get_target_property(nt_qml_uri ${target} QT_QML_MODULE_URI)
         if(NOT nt_qml_uri)

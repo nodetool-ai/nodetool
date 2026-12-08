@@ -9,8 +9,10 @@
 #include "ai/WorkflowGeneration.h"
 #include "audio/AppAudio.h"
 #include "app/EditRegistry.h"
+#include "assets/AssetDrop.h"
 #include "assets/AssetMedia.h"
 #include "assets/AssetDuration.h"
+#include "assets/librarypreview/PreviewDuration.h"
 #include "edit/ClipOps.h"
 #include "model/TimelineModel.h"
 #include "model/TimelineJson.h"
@@ -1318,6 +1320,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
         nt::server::TargetClient client(target);
         auto result = client.getAsset(assetId);
         nt::Clip media;
+        bool generatedHasAudio = false;
         double baselineDurationMs = 0;
         if ((take.value("operation") == "edit" || take.value("operation") == "extension" || take.value("operation") == "regenerate" || take.value("operation") == "line-delivery" || take.value("operation") == "workflow") && applyResult && !sourceClip.value("currentAssetId").toString().isEmpty()) {
             const auto sourceId = sourceClip.value("currentAssetId").toString();
@@ -1338,9 +1341,16 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     auto asset = result.data.toObject(); asset.insert("duration", facts.durationSec); result.data = asset;
                 }
             }
+            if (rawClip.value("mediaType") == "video") {
+                const std::string probePath = !media.audioPath.empty() ? media.audioPath
+                    : (!media.originalMediaPath.empty() ? media.originalMediaPath : media.mediaPath);
+                if (!probePath.empty()) {
+                    generatedHasAudio = nt::assets::probePreviewMedia(probePath).hasAudio;
+                }
+            }
         }
         if (!self) return;
-        QMetaObject::invokeMethod(self, [self, model, generation, take, sourceClip, rawClip, clipId, takeId, assetId, applyResult, generatedCandidate, result, media, baselineDurationMs, timing] {
+        QMetaObject::invokeMethod(self, [self, model, generation, take, sourceClip, rawClip, clipId, takeId, assetId, applyResult, generatedCandidate, result, media, generatedHasAudio, baselineDurationMs, timing] {
             if (!self) return;
             auto* const controller = self.data();
             controller->m_resolving = false;
@@ -1427,11 +1437,21 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                 }
                 const auto& document = model->timeline().document();
                 const auto trackType = neutralClip.value("mediaType") == "audio" ? QStringLiteral("audio") : QStringLiteral("video");
+                QJsonArray previewTracks{QJsonObject{{"id", "reviewTrack"}, {"type", trackType}, {"index", 0}, {"visible", true}, {"muted", false}}};
+                QJsonArray previewClips{neutralClip};
+                QJsonObject previewAudioClip;
+                if (neutralClip.value("mediaType") == "video" && generatedHasAudio) {
+                    previewTracks.append(QJsonObject{{"id", "reviewAudioTrack"}, {"type", "audio"}, {"index", 1}, {"visible", true}, {"muted", false}});
+                    previewAudioClip = neutralClip;
+                    previewAudioClip.insert("id", neutralClip.value("id").toString() + QStringLiteral("-audio"));
+                    previewAudioClip.insert("trackId", "reviewAudioTrack");
+                    previewAudioClip.insert("mediaType", "audio");
+                    previewClips.append(previewAudioClip);
+                }
                 QJsonObject previewDocument{{"id", "review"}, {"name", "Candidate review"},
                     {"fps", document.fpsOr()}, {"width", document.widthOr()}, {"height", document.heightOr()},
                     {"durationMs", neutralClip.value("durationMs")},
-                    {"tracks", QJsonArray{QJsonObject{{"id", "reviewTrack"}, {"type", trackType}, {"index", 0}, {"visible", true}, {"muted", false}}}},
-                    {"clips", QJsonArray{neutralClip}}};
+                    {"tracks", previewTracks}, {"clips", previewClips}};
                 const auto parsed = nt::parseTimelineJson(QJsonDocument(previewDocument).toJson(QJsonDocument::Compact));
                 if (parsed.timeline) {
                     controller->m_previewClock->pause(); controller->m_previewClock->seek(0);
@@ -1439,6 +1459,18 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     auto previewMedia = media;
                     previewMedia.node = nt::doc::clipNode(neutralClip);
                     controller->m_previewTimeline->registerMedia(previewMedia);
+                    if (!previewAudioClip.isEmpty()) {
+                        auto audioMedia = media;
+                        audioMedia.node = nt::doc::clipNode(previewAudioClip);
+                        audioMedia.mediaType = nt::MediaType::Audio;
+                        if (audioMedia.audioPath.empty()) {
+                            audioMedia.audioPath = !audioMedia.originalMediaPath.empty() ? audioMedia.originalMediaPath : audioMedia.mediaPath;
+                        }
+                        if (!audioMedia.media.audio) {
+                            audioMedia.media.audio = audioMedia.media.original ? audioMedia.media.original : audioMedia.media.picture;
+                        }
+                        controller->m_previewTimeline->registerMedia(audioMedia);
+                    }
                     controller->m_previewClock->setDurationMs(previewClip.value("durationMs").toDouble());
                     controller->m_loadedPreviewKey = key;
                 }
@@ -1592,7 +1624,23 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     }
                     clips.replace(i, appliedClip);
                     model->registerMedia(media);
-                    model->commitEdit("Apply generated take", model->clipsJson() /* json-boundary: commitEdit */, clips);
+                    if (appliedClip.value("mediaType") == "video" && generatedHasAudio) {
+                        model->applyEdit("Apply generated take", {}, nt::app::Edit(
+                            [clips, clipId](const nt::schema::Root& root, const QJsonObject&) -> nt::app::EditResult {
+                                if (!root) { return {}; }
+                                nt::schema::Rows<nt::schema::TimelineClip> replacedClips;
+                                for (const auto& value : clips) {
+                                    replacedClips = std::move(replacedClips).push_back(
+                                        nt::schema::Box<nt::schema::TimelineClip>(nt::schema::TimelineClip::fromJson(value.toObject())));
+                                }
+                                const auto withApplied = std::make_shared<const nt::schema::Document>(
+                                    root->withClips(std::move(replacedClips)));
+                                auto extracted = nt::assets::extractLinkedAudioEdit(withApplied, {clipId}, true);
+                                return extracted.root ? extracted : nt::app::EditResult{withApplied, {}};
+                            }));
+                    } else {
+                        model->commitEdit("Apply generated take", model->clipsJson() /* json-boundary: commitEdit */, clips);
+                    }
                 }
                 emit controller->changed(); return;
             }

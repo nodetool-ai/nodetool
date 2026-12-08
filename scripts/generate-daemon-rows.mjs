@@ -234,7 +234,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     } catch {
       // A missing header is drift.
     }
-    if (current !== text) {
+    if (current.replaceAll("\r\n", "\n") !== text) {
       console.error("native/daemon/server/row_descriptors.generated.h is out of date.");
       console.error("Run: node scripts/generate-daemon-rows.mjs");
       process.exit(1);

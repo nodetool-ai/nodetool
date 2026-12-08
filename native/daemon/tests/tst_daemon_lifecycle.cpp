@@ -62,7 +62,8 @@ void eightClientsFreshDatabase() {
         launches += client->stats().launches;
     }
     require(launches >= 1, "a client launched the daemon");
-    require(status(*started.clients.front()).at("connections").size() == 8, "one daemon holds the eight sessions");
+    require(waitFor([&] { return status(*started.clients.front()).at("connections").size() == 8; }),
+            "one daemon holds the eight sessions");
     const auto holder = okValue(datastore::WriterLock::readHolder(dir), "readHolder");
     require(holder.pid == welcome.daemon.pid && holder.appName == "nodetool-daemon" && holder.database == "nodetool.sqlite3" && !holder.draining,
             "the holder record names the daemon and its database");

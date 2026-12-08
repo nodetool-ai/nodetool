@@ -661,8 +661,9 @@ describe("PreviewArea", () => {
       }
     );
 
-    describe("a video clip with its own audio", () => {
+    describe("audio playback uses audio tracks only", () => {
       const videoTrack = { id: "video-track", type: "video", index: 0, visible: true };
+      const audioTrack = { id: "audio-track", type: "audio", index: 1, visible: true };
       const shot = {
         id: "shot",
         trackId: "video-track",
@@ -676,7 +677,7 @@ describe("PreviewArea", () => {
         volumeDb: -3
       };
 
-      it("is scheduled through the audio graph when it has no audio partner", async () => {
+      it("does not schedule a standalone video clip through the audio graph", async () => {
         jest.useFakeTimers();
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
         mockTracks = [videoTrack];
@@ -689,15 +690,13 @@ describe("PreviewArea", () => {
           await Promise.resolve();
         });
 
-        expect(mockScheduleClips).toHaveBeenCalledTimes(1);
-        const scheduled = mockScheduleClips.mock.calls[0][0];
-        expect(scheduled.map((c: { clip: { id: string } }) => c.clip.id)).toEqual(["shot"]);
+        expect(mockScheduleClips).not.toHaveBeenCalled();
       });
 
-      it("is not scheduled while an extracted-audio clip stands in for it", async () => {
+      it("schedules an extracted audio-track clip instead of its linked video clip", async () => {
         jest.useFakeTimers();
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-        mockTracks = [videoTrack, { id: "audio-track", type: "audio", index: 1, visible: true }];
+        mockTracks = [videoTrack, audioTrack];
         mockClips = [
           { ...shot, linkId: "L" },
           { ...shot, id: "partner", trackId: "audio-track", mediaType: "audio", linkId: "L" }
@@ -714,11 +713,19 @@ describe("PreviewArea", () => {
         expect(scheduled.map((c: { clip: { id: string } }) => c.clip.id)).toEqual(["partner"]);
       });
 
-      it("stops when its track is muted during playback", async () => {
+      it("stops the linked audio-track clip when removed during playback without falling back to the video clip", async () => {
         jest.useFakeTimers();
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-        mockTracks = [videoTrack];
-        mockClips = [shot];
+        const partner = {
+          ...shot,
+          id: "partner",
+          trackId: "audio-track",
+          mediaType: "audio",
+          linkId: "L"
+        };
+        const linkedShot = { ...shot, linkId: "L" };
+        mockTracks = [videoTrack, audioTrack];
+        mockClips = [linkedShot, partner];
         renderPreview();
 
         await user.click(screen.getByRole("button", { name: "Play" }));
@@ -729,14 +736,13 @@ describe("PreviewArea", () => {
 
         mockStopClips.mockClear();
         mockAddClips.mockClear();
-        mockTracks = [{ ...videoTrack, muted: true }];
         await act(async () => {
-          setMockClips([shot]);
+          setMockClips([linkedShot]);
           await Promise.resolve();
           await Promise.resolve();
         });
 
-        expect(mockStopClips).toHaveBeenCalledWith(["shot"]);
+        expect(mockStopClips).toHaveBeenCalledWith(["partner"]);
         expect(mockAddClips).not.toHaveBeenCalled();
       });
     });

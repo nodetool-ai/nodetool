@@ -1316,7 +1316,13 @@ export function buildWindowsLockSpawnSpec(
   lockPath: string,
   metadata: string
 ): SpawnSpec {
-  const encodedCommand = Buffer.from(WINDOWS_POWERSHELL_SCRIPT, "utf16le").toString(
+  // Trim indentation and blank lines so the UTF-16LE base64 -EncodedCommand
+  // stays well below Windows CreateProcessW's 32,767-character command line limit.
+  const compactScript = WINDOWS_POWERSHELL_SCRIPT.split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"))
+    .join("\n");
+  const encodedCommand = Buffer.from(compactScript, "utf16le").toString(
     "base64"
   );
   return {

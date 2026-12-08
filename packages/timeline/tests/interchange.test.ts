@@ -100,18 +100,16 @@ describe("exportInterchange", () => {
     expect(result.report.warnings).toEqual([]);
   });
 
-  it("places a video's own sound on a linked Premiere audio track", () => {
+  it("exports only explicit audio-track clips to Premiere XML (never synthetic embedded audio)", () => {
     const { xml } = exportInterchange({
       name: "Launch", width: 1280, height: 720, fps: 30, tracks,
       clips: [clip(), clip({ id: "music", trackId: "a1", name: "Music", mediaType: "audio", currentAssetId: "music.wav", versions: [] })]
     }, { target: "premiere_xml", resolveAsset });
 
     const audio = xml.slice(xml.indexOf("<audio><numOutputChannels>"));
-    // The embedded sound is A1 and reuses the video's file by id.
-    expect(audio.indexOf('<clipitem id="clipitem-2"><name>Hero &amp; title</name>')).toBeLessThan(audio.indexOf("<name>Music</name>"));
-    expect(audio).toContain('<file id="file-1"/><sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>');
-    const link = '<link><linkclipref>clipitem-1</linkclipref><mediatype>video</mediatype><trackindex>1</trackindex><clipindex>1</clipindex></link><link><linkclipref>clipitem-2</linkclipref><mediatype>audio</mediatype><trackindex>1</trackindex><clipindex>1</clipindex><groupindex>1</groupindex></link>';
-    expect(xml.split(link)).toHaveLength(3);
+    expect(audio).toContain("<name>Music</name>");
+    expect(audio).not.toContain("<name>Hero &amp; title</name>");
+    expect(xml.match(/<clipitem /g)).toHaveLength(2);
   });
 
   it("leaves a video's sound to its extracted audio clip and links the pair", () => {
@@ -165,18 +163,16 @@ describe("exportInterchange", () => {
     expect(result.xml).toContain("<parameterid>opacity</parameterid><name>opacity</name><valuemin>0</valuemin><valuemax>100</valuemax><value>50</value>");
     expect(result.xml).toContain("<parameterid>speed</parameterid><name>speed</name><valuemin>-100000</valuemin><valuemax>100000</valuemax><value>200</value>");
     expect(result.xml).toContain("<parameterid>level</parameterid><name>level</name><valuemin>0</valuemin><valuemax>3.98109</valuemax><value>0.501187</value>");
-    expect(result.xml).toMatch(/<clipitem id="clipitem-3"><name>Music<\/name><enabled>FALSE<\/enabled>/);
+    expect(result.xml).toMatch(/<clipitem id="clipitem-2"><name>Music<\/name><enabled>FALSE<\/enabled>/);
   });
 
-  it("reports a video whose embedded audio could not be checked", () => {
+  it("does not warn or synthesize embedded audio when a video has no audio-track partner", () => {
     const result = exportInterchange({
       name: "Launch", width: 1280, height: 720, fps: 30, tracks,
       clips: [clip()]
     }, { target: "premiere_xml", resolveAsset: (assetId) => ({ id: assetId, uri: `media/${assetId}` }) });
 
-    expect(result.report.warnings.map((warning) => warning.message)).toEqual([
-      "Hero & title: embedded audio could not be checked and was left out."
-    ]);
+    expect(result.report.warnings).toEqual([]);
     expect(result.xml.match(/<clipitem /g)).toHaveLength(1);
   });
 
