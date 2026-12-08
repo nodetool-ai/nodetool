@@ -8,6 +8,31 @@ namespace strata::ui
     {
     }
 
+    void PulseGridView::refreshIfNeeded()
+    {
+        const bool pulseActive = processor.getAPVTS().getRawParameterValue(ParamID::engineMode)->load() > 0.5f;
+        const bool hasVoices = processor.getActiveVoiceCount() > 0;
+        const int activeStep = (pulseActive && hasVoices) ? processor.getCurrentPulseStep() : -1;
+        bool changed = (pulseActive != lastPulseActive)
+            || (hasVoices != lastHasVoices)
+            || (activeStep != lastActiveStep);
+        for (int i = 0; i < 8; ++i)
+        {
+            const float val = processor.getAPVTS().getRawParameterValue(ParamID::pulseSteps[i])->load();
+            if (std::abs(val - lastSteps[static_cast<size_t>(i)]) > 1.0e-4f)
+            {
+                lastSteps[static_cast<size_t>(i)] = val;
+                changed = true;
+            }
+        }
+        if (!changed)
+            return;
+        lastPulseActive = pulseActive;
+        lastHasVoices = hasVoices;
+        lastActiveStep = activeStep;
+        repaint();
+    }
+
     void PulseGridView::paint(juce::Graphics& g)
     {
         const auto bounds = getLocalBounds().toFloat();

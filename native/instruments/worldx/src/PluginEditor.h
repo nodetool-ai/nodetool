@@ -4,6 +4,7 @@
 #include "ui/WorldControls.h"
 #include "ui/WorldKeyboard.h"
 #include "ui/WorldLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -83,6 +84,8 @@ private:
     juce::Rectangle<int> leftTopCard, leftBottomCard, rightTopCard, rightBottomCard;
 
     InstrumentType lastUiInstrument = InstrumentType::Count;
+    nt::BackgroundCache bgCache_;
+    uint64_t lastBgStateKey_ = ~uint64_t{0};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(WorldXAudioProcessorEditor)
 };

@@ -1,4 +1,5 @@
 #include "WorldControls.h"
+#include "nt/BackgroundCache.h"
 #include <cmath>
 
 namespace worldx::ui
@@ -223,8 +224,24 @@ void InstrumentTabBar::paint(juce::Graphics& g)
 // ============================================================================
 void AcousticVisualizer::updateData(const VisualizerSnapshot& snap, const SynthParams& params)
 {
+    const bool metaChanged = (currentParams.instrument != params.instrument)
+        || (currentParams.scale != params.scale)
+        || (currentParams.rootNote != params.rootNote)
+        || (snapshot.activeVoices != snap.activeVoices)
+        || (snapshot.lastNote != snap.lastNote)
+        || nt::levelChanged(snapshot.excitationLevel, snap.excitationLevel)
+        || nt::levelChanged(snapshot.jawariLevel, snap.jawariLevel)
+        || nt::levelChanged(snapshot.droneLevel, snap.droneLevel);
+    const bool silent = snap.activeVoices == 0
+        && snap.meterL < 1.0e-4f && snap.meterR < 1.0e-4f
+        && snap.excitationLevel < 1.0e-4f && snap.jawariLevel < 1.0e-4f && snap.droneLevel < 1.0e-4f
+        && nt::isAudioSilent(snap.waveform.data(), static_cast<int>(snap.waveform.size()))
+        && nt::isAudioSilent(snap.spectrum.data(), static_cast<int>(snap.spectrum.size()));
     snapshot = snap;
     currentParams = params;
+    if (!metaChanged && silent && wasIdle)
+        return;
+    wasIdle = silent;
     repaint();
 }
 
@@ -526,8 +543,12 @@ void AcousticVisualizer::paint(juce::Graphics& g)
 // ============================================================================
 void MasterMeter::setLevels(float left, float right)
 {
-    levelL = std::clamp(left, 0.0f, 1.0f);
-    levelR = std::clamp(right, 0.0f, 1.0f);
+    const float nextL = left < 1.0e-4f ? 0.0f : std::clamp(left, 0.0f, 1.0f);
+    const float nextR = right < 1.0e-4f ? 0.0f : std::clamp(right, 0.0f, 1.0f);
+    if (!nt::levelChanged(levelL, nextL) && !nt::levelChanged(levelR, nextR))
+        return;
+    levelL = nextL;
+    levelR = nextR;
     repaint();
 }
 

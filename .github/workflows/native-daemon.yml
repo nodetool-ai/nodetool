@@ -26,7 +26,9 @@ name: Native daemon
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/daemon/**"
       - "native/datastore/**"
@@ -80,7 +82,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-daemon-${{ github.ref }}
+  group: native-daemon-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -100,6 +102,7 @@ env:
 jobs:
   # The Linux legs run in the native CI image (docker/ci-native/).
   ci-image:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     uses: ./.github/workflows/ci-image.yml
     with:
       image: ci-native
@@ -110,6 +113,7 @@ jobs:
   # The package build output is platform-independent: one leg builds it.
   ts-dist:
     name: TypeScript package dist
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -142,16 +146,17 @@ jobs:
           if-no-files-found: error
 
   daemon:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.leg.name }}
     needs: [ci-image, ts-dist]
-    runs-on: ${{ matrix.os }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
+    runs-on: ${{ matrix.leg.os }}
     timeout-minutes: 90
     permissions:
       contents: read
       packages: read
     # An empty image runs the job on the runner itself (macOS).
     container:
-      image: ${{ matrix.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
+      image: ${{ matrix.leg.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -166,43 +171,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux Release
-            slug: linux-release
-            os: ubuntu-24.04
-            build_type: Release
-            cmake_args: ""
-          - name: Linux ASan and UBSan
-            slug: linux-asan
-            os: ubuntu-24.04
-            build_type: RelWithDebInfo
-            cmake_args: "-DNODETOOL_DAEMON_SANITIZE=ON"
-          - name: Linux TSan
-            slug: linux-tsan
-            os: ubuntu-24.04
-            build_type: RelWithDebInfo
-            cmake_args: "-DNODETOOL_DAEMON_TSAN=ON"
-          - name: macOS Release
-            slug: macos-release
-            os: macos-15
-            build_type: Release
-            cmake_args: ""
-          # The runner's account is an elevated administrator, which the
-          # other-owner case of tst_daemon_pipe_win needs.
-          - name: Windows Release
-            slug: windows-release
-            os: windows-2022
-            build_type: Release
-            cmake_args: ""
-          # MSVC has AddressSanitizer with no leak detection.
-          - name: Windows ASan
-            slug: windows-asan
-            os: windows-2022
-            build_type: RelWithDebInfo
-            cmake_args: "-DNODETOOL_DAEMON_SANITIZE=ON"
-            asan_options: "abort_on_error=1"
+        # Ordinary PR pushes run Linux Release only; merge_group, main, manual
+        # dispatch, and PRs labeled `full-matrix` run every OS and sanitizer leg.
+        leg: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '[{"name":"Linux Release","slug":"linux-release","os":"ubuntu-24.04","build_type":"Release","cmake_args":""},{"name":"Linux ASan and UBSan","slug":"linux-asan","os":"ubuntu-24.04","build_type":"RelWithDebInfo","cmake_args":"-DNODETOOL_DAEMON_SANITIZE=ON"},{"name":"Linux TSan","slug":"linux-tsan","os":"ubuntu-24.04","build_type":"RelWithDebInfo","cmake_args":"-DNODETOOL_DAEMON_TSAN=ON"},{"name":"macOS Release","slug":"macos-release","os":"macos-15","build_type":"Release","cmake_args":""},{"name":"Windows Release","slug":"windows-release","os":"windows-2022","build_type":"Release","cmake_args":""},{"name":"Windows ASan","slug":"windows-asan","os":"windows-2022","build_type":"RelWithDebInfo","cmake_args":"-DNODETOOL_DAEMON_SANITIZE=ON","asan_options":"abort_on_error=1"}]' || '[{"name":"Linux Release","slug":"linux-release","os":"ubuntu-24.04","build_type":"Release","cmake_args":""}]') }}
     env:
-      ASAN_OPTIONS: ${{ matrix.asan_options || 'detect_leaks=1:abort_on_error=1' }}
+      ASAN_OPTIONS: ${{ matrix.leg.asan_options || 'detect_leaks=1:abort_on_error=1' }}
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     defaults:
       run:
@@ -318,7 +291,7 @@ jobs:
         uses: ./.github/actions/native-compiler-cache
         with:
           r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
-          key-prefix: native-daemon/${{ matrix.slug }}
+          key-prefix: native-daemon/${{ matrix.leg.slug }}
           aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
           aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
 
@@ -327,13 +300,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: daemon-ccache-${{ matrix.slug }}-${{ github.sha }}
-          restore-keys: daemon-ccache-${{ matrix.slug }}-
+          key: daemon-ccache-${{ matrix.leg.slug }}-${{ github.sha }}
+          restore-keys: daemon-ccache-${{ matrix.leg.slug }}-
 
       - name: Configure
         env:
-          BUILD_TYPE: ${{ matrix.build_type }}
-          EXTRA_CMAKE: ${{ matrix.cmake_args }}
+          BUILD_TYPE: ${{ matrix.leg.build_type }}
+          EXTRA_CMAKE: ${{ matrix.leg.cmake_args }}
         run: |
           compilers=()
           if [[ "$RUNNER_OS" == Linux ]]; then
@@ -342,17 +315,27 @@ jobs:
               -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld"
             )
           elif [[ "$RUNNER_OS" == Windows ]]; then
-            lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
-            if [[ -z "$lld_link" ]]; then
-              for cand in \
-                "/c/Program Files/LLVM/bin/lld-link.exe" \
-                "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
-                if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
-              done
+            # MSVC /fsanitize=address needs MSVC link.exe to auto-link the ASan
+            # runtime libraries; use lld-link only on non-ASan builds.
+            if [[ "$EXTRA_CMAKE" != *"NODETOOL_DAEMON_SANITIZE=ON"* ]]; then
+              lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
+              if [[ -z "$lld_link" ]]; then
+                for cand in \
+                  "/c/Program Files/LLVM/bin/lld-link.exe" \
+                  "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
+                  if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
+                done
+              fi
+              if [[ -n "$lld_link" ]]; then
+                compilers+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
+              fi
             fi
-            if [[ -n "$lld_link" ]]; then
-              compilers+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
-            fi
+            # sccache breaks MSVC /Zi + /FS shared vc140.pdb writes (C1041) in
+            # RelWithDebInfo; embed debug info (/Z7) into each object instead.
+            compilers+=(
+              -DCMAKE_POLICY_DEFAULT_CMP0141=NEW
+              -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+            )
           fi
           # EXTRA_CMAKE is unquoted on purpose: it holds zero or one -D option.
           # shellcheck disable=SC2086

@@ -17,7 +17,9 @@ name: Native GPU preview
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/gpu-preview/**"
       - "native/graph-runner/cmake/gpu-device.cmake"
@@ -44,7 +46,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-gpu-preview-${{ github.ref }}
+  group: native-gpu-preview-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -54,6 +56,7 @@ jobs:
   # The Linux legs run in the native CI image (docker/ci-native/) instead of
   # installing their system packages with apt.
   ci-image:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     uses: ./.github/workflows/ci-image.yml
     with:
       image: ci-native
@@ -62,8 +65,9 @@ jobs:
       packages: write
 
   linux:
-    name: Linux Vulkan, ${{ matrix.name }}
+    name: Linux Vulkan, ${{ matrix.leg.name }}
     needs: ci-image
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -83,16 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Release
-            slug: release
-            sanitize: ""
-          - name: ASan and UBSan
-            slug: asan
-            sanitize: "address,undefined"
-          - name: TSan
-            slug: tsan
-            sanitize: "thread"
+        leg: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '[{"name":"Release","slug":"release","sanitize":""},{"name":"ASan and UBSan","slug":"asan","sanitize":"address,undefined"},{"name":"TSan","slug":"tsan","sanitize":"thread"}]' || '[{"name":"Release","slug":"release","sanitize":""}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -136,7 +131,7 @@ jobs:
         uses: ./.github/actions/native-compiler-cache
         with:
           r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
-          key-prefix: native-gpu-preview/Linux/${{ matrix.slug }}
+          key-prefix: native-gpu-preview/Linux/${{ matrix.leg.slug }}
           aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
           aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
 
@@ -147,7 +142,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" \
             -DNODETOOL_WGPU_NATIVE_DIR="$RUNNER_TEMP/wgpu-interop" \
-            -DNT_SANITIZE="${{ matrix.sanitize }}"
+            -DNT_SANITIZE="${{ matrix.leg.sanitize }}"
           cmake --build native/gpu-preview/build --parallel "$(nproc)"
 
       - name: Show compiler cache statistics
@@ -181,7 +176,7 @@ jobs:
             ctest --test-dir native/gpu-preview/build --output-on-failure
 
       - name: Run the demo
-        if: matrix.sanitize == ''
+        if: matrix.leg.sanitize == ''
         run: |
           VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
           QT_QPA_PLATFORM=xcb QSG_RHI_BACKEND=vulkan xvfb-run -a -s "-screen 0 1920x1080x24" \
@@ -196,6 +191,7 @@ jobs:
 
   macos:
     name: macOS Metal
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:

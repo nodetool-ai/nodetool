@@ -22,7 +22,7 @@ foreach(variant IN ITEMS strings brass percussion plucked)
         ${variant}/src/${prefix}Processor.cpp ${variant}/src/${prefix}Editor.cpp)
     target_include_directories(nt_instrument_physix_${variant} PRIVATE src)
     target_compile_definitions(nt_instrument_physix_${variant} PRIVATE
-        NT_JUCE_IN_PROCESS=1 createPluginFilter=nt_create_physix_${variant}
+        NT_JUCE_IN_PROCESS=${NT_JUCE_IN_PROCESS_VALUE} createPluginFilter=nt_create_physix_${variant}
         JucePlugin_Name="Physix ${prefix}"
         JucePlugin_WantsMidiInput=1 JucePlugin_ProducesMidiOutput=0
         JucePlugin_IsMidiEffect=0 JucePlugin_IsSynth=1)

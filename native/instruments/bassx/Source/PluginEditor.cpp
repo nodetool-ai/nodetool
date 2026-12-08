@@ -93,8 +93,9 @@ BassXAudioProcessorEditor::BassXAudioProcessorEditor(BassXAudioProcessor& p)
     makeKnob(kRoom,        IDs::roomMix,       "ROOM",        Palette::amber);
     makeKnob(kMaster,      IDs::masterGain,    "MASTER",      Palette::amberGlow, " dB");
 
+    setOpaque(true);
     setSize(1060, 720);
-    timerCallback(); // Populate fretboard & scope immediately on first frame
+    refreshDisplay(); // Populate fretboard & scope immediately on first frame
     startTimerHz(30);
 }
 
@@ -231,11 +232,18 @@ void BassXAudioProcessorEditor::resized()
     }
 }
 
-void BassXAudioProcessorEditor::timerCallback()
+void BassXAudioProcessorEditor::refreshDisplay()
 {
     presetBar.syncFromProcessor();
     const auto snap = processor.getTelemetry();
     const auto params = processor.readParameters();
     fretboard.updateFromTelemetry(snap, params.pluckPosition, params.pickupBlend);
     oscilloscope.update(snap);
+}
+
+void BassXAudioProcessorEditor::timerCallback()
+{
+    if (!isShowing())
+        return;
+    refreshDisplay();
 }

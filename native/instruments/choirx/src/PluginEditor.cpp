@@ -217,6 +217,7 @@ ChoirXAudioProcessorEditor::ChoirXAudioProcessorEditor(ChoirXAudioProcessor& pro
         }
     }
 
+    setOpaque(true);
     setSize(1180, 560);
     refreshVisualState();
     startTimerHz(30);
@@ -313,6 +314,9 @@ void ChoirXAudioProcessorEditor::timerCallback()
             keyboard->releaseAllComputerKeys();
     }
 
+    if (!isShowing())
+        return;
+
     refreshVisualState();
 }
 
@@ -343,7 +347,14 @@ void ChoirXAudioProcessorEditor::refreshVisualState()
     vowelPad->updateLivePosition(effVX, effVY);
     meter.updateLevels(dyn, synth.getPeakL(), synth.getPeakR());
     keyboard->setVoiceSection(sec);
-    keyboard->repaint();
+    const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+        return synth.isNoteActive(n);
+    });
+    if (!(keyMask == lastKeyMask_))
+    {
+        lastKeyMask_ = keyMask;
+        keyboard->repaint();
+    }
 
     // Update live 5-formant display
     static const char* kSecNames[] = { "AUTO SATB", "SOPRANO", "ALTO", "TENOR", "BASS", "BOYS", "SOLO" };
@@ -362,8 +373,13 @@ void ChoirXAudioProcessorEditor::refreshVisualState()
                           getF(ParamIDs::sustain), getF(ParamIDs::release),
                           getF(ParamIDs::legato) >= 0.5f);
 
-    // Repaint card headers (e.g. live vowel readout)
-    repaint(14, 62, 312, 26);
+    // Repaint vowel card header only when vowel readout changes
+    const juce::String activeVowel = vowelPad ? vowelPad->getActiveVowelSummary() : juce::String();
+    if (activeVowel != lastActiveVowel_)
+    {
+        lastActiveVowel_ = activeVowel;
+        repaint(14, 62, 312, 26);
+    }
 }
 
 void ChoirXAudioProcessorEditor::resized()
@@ -431,17 +447,19 @@ void ChoirXAudioProcessorEditor::resized()
 
 void ChoirXAudioProcessorEditor::paint(juce::Graphics& g)
 {
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg)
+    {
     // 1. Obsidian Slate Chassis
     juce::ColourGradient chassisGrad(Palette::bgChassisTop, 0.0f, 0.0f,
                                      Palette::bgChassisBot, 0.0f, static_cast<float>(getHeight()), false);
-    g.setGradientFill(chassisGrad);
-    g.fillAll();
+    bg.setGradientFill(chassisGrad);
+    bg.fillAll();
 
     // Top bar recessed band + burnished gold hairline rule
-    g.setColour(juce::Colour(0xFF10131B));
-    g.fillRect(0, 0, getWidth(), 54);
-    g.setColour(Palette::borderGold.withAlpha(0.65f));
-    g.fillRect(0.0f, 53.0f, static_cast<float>(getWidth()), 1.5f);
+    bg.setColour(juce::Colour(0xFF10131B));
+    bg.fillRect(0, 0, getWidth(), 54);
+    bg.setColour(Palette::borderGold.withAlpha(0.65f));
+    bg.fillRect(0.0f, 53.0f, static_cast<float>(getWidth()), 1.5f);
 
     // 2. CHOIRX Sculptural Wordmark & Cathedral Arch Emblem (left top bar)
     {
@@ -452,42 +470,55 @@ void ChoirXAudioProcessorEditor::paint(juce::Graphics& g)
         arch.quadraticTo(16.0f, 11.0f, 25.0f, 8.0f);
         arch.quadraticTo(34.0f, 11.0f, 34.0f, 22.0f);
         arch.lineTo(34.0f, 40.0f);
-        g.setColour(Palette::gold);
-        g.strokePath(arch, juce::PathStrokeType(1.8f));
+        bg.setColour(Palette::gold);
+        bg.strokePath(arch, juce::PathStrokeType(1.8f));
 
         // Inner vertical acoustic wave spine
-        g.setColour(Palette::crimson);
-        g.drawLine(25.0f, 16.0f, 25.0f, 37.0f, 1.5f);
-        g.setColour(Palette::goldBright);
-        g.fillEllipse(23.0f, 23.0f, 4.0f, 4.0f);
+        bg.setColour(Palette::crimson);
+        bg.drawLine(25.0f, 16.0f, 25.0f, 37.0f, 1.5f);
+        bg.setColour(Palette::goldBright);
+        bg.fillEllipse(23.0f, 23.0f, 4.0f, 4.0f);
 
-        g.setColour(Palette::goldBright);
-        g.setFont(juce::FontOptions(23.0f, juce::Font::bold));
-        g.drawText("CHOIRX", 44, 8, 138, 26, juce::Justification::centredLeft);
+        bg.setColour(Palette::goldBright);
+        bg.setFont(juce::FontOptions(23.0f, juce::Font::bold));
+        bg.drawText("CHOIRX", 44, 8, 138, 26, juce::Justification::centredLeft);
 
-        g.setColour(Palette::textMuted);
-        g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
-        g.drawText("SYMPHONIC VOCAL SYNTH", 45, 33, 145, 13, juce::Justification::centredLeft);
+        bg.setColour(Palette::textMuted);
+        bg.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+        bg.drawText("SYMPHONIC VOCAL SYNTH", 45, 33, 145, 13, juce::Justification::centredLeft);
     }
 
     // Top-bar micro section captions (above selectors)
-    g.setColour(Palette::textDim);
-    g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
-    g.drawText("PRESET", 196, 4, 266, 12, juce::Justification::centredLeft);
-    g.drawText("VOICE SECTION", 476, 4, 294, 12, juce::Justification::centredLeft);
-    g.drawText("ENSEMBLE SIZE", 784, 4, 232, 12, juce::Justification::centredLeft);
-    g.drawText("DYNAMICS / OUT", 1030, 3, 136, 11, juce::Justification::centredLeft);
+    bg.setColour(Palette::textDim);
+    bg.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+    bg.drawText("PRESET", 196, 4, 266, 12, juce::Justification::centredLeft);
+    bg.drawText("VOICE SECTION", 476, 4, 294, 12, juce::Justification::centredLeft);
+    bg.drawText("ENSEMBLE SIZE", 784, 4, 232, 12, juce::Justification::centredLeft);
+    bg.drawText("DYNAMICS / OUT", 1030, 3, 136, 11, juce::Justification::centredLeft);
 
-    // 3. Architectural Cards
-    const juce::String activeVowel = vowelPad ? ("VOWEL: " + vowelPad->getActiveVowelSummary()) : "";
-    drawCard(g, { 14, 62, 312, 372 }, "VOWEL MORPH", activeVowel);
-    drawCard(g, { 338, 62, 504, 372 }, "VOCAL TRACT & ENSEMBLE", "PURE DSP");
-    drawCard(g, { 854, 62, 312, 178 }, "ENVELOPE");
-    drawCard(g, { 854, 252, 312, 182 }, "CATHEDRAL SPACE", "8x8 FDN + SHIMMER");
+    // 3. Architectural Cards (vowel readout painted dynamically below)
+    drawCard(bg, { 14, 62, 312, 372 }, "VOWEL MORPH");
+    drawCard(bg, { 338, 62, 504, 372 }, "VOCAL TRACT & ENSEMBLE", "PURE DSP");
+    drawCard(bg, { 854, 62, 312, 178 }, "ENVELOPE");
+    drawCard(bg, { 854, 252, 312, 182 }, "CATHEDRAL SPACE", "8x8 FDN + SHIMMER");
 
     // Subtle divider between Row 1 (Vocal Tract) and Row 2 (Ensemble) in center card
-    g.setColour(Palette::borderSubtle.withAlpha(0.5f));
-    g.drawHorizontalLine(335, 354.0f, 826.0f);
+    bg.setColour(Palette::borderSubtle.withAlpha(0.5f));
+    bg.drawHorizontalLine(335, 354.0f, 826.0f);
+    });
+
+    // Dynamic vowel readout in top-right of Vowel Morph card header
+    const juce::Rectangle<int> vowelHdrRect(14, 62, 312, 26);
+    if (g.getClipBounds().intersects(vowelHdrRect))
+    {
+        const juce::String activeVowel = vowelPad ? ("VOWEL: " + vowelPad->getActiveVowelSummary()) : "";
+        if (activeVowel.isNotEmpty())
+        {
+            g.setColour(Palette::textMuted);
+            g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+            g.drawText(activeVowel, vowelHdrRect.reduced(12, 0), juce::Justification::centredRight);
+        }
+    }
 }
 
 } // namespace choirx

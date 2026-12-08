@@ -179,9 +179,6 @@ private:
     // Runs the placement edit. The timeline's ClipMediaResolver gives the new clips their media.
     bool applyDrop(const QJsonObject& payload, const QString& editName = "assets.dropAsset");
     void resetDocumentState();
-    void protectDocumentMedia();
-    void scheduleProtectDocumentMedia();
-    bool m_protectQueued = false;
     std::optional<nt::server::SaveTarget> m_target;
     std::shared_ptr<nt::server::TimelineHost> m_testHost;
     std::shared_ptr<nt::server::TimelineHost> m_cachedHost;

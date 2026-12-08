@@ -2,7 +2,9 @@ name: Native UI primitives
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/**"
       - ".github/workflows/native-ui-primitives.yml"
@@ -14,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-ui-primitives-${{ github.ref }}
+  group: native-ui-primitives-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -28,6 +30,7 @@ jobs:
   # native project, so they run for any native change. They need only Python.
   design:
     name: Design and dependency checks
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -46,11 +49,11 @@ jobs:
           python native/ui_primitives/tools/check_dependencies.py
           python native/ui_primitives/tools/check_performance.py
 
-  # The Qt legs build native/ui_primitives and the isolated chat host, which
-  # adds native/chat, native/model-picker, native/media-player, native/net,
-  # native/qt-bridge and native/core. A pull request that changes no file
-  # they build skips them. Manual runs and a failed diff run them.
+  # The Qt legs build native/ui_primitives and native/document-editor. A pull
+  # request that changes no file they build skips them. Manual runs and a
+  # failed diff run them.
   changes:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -69,7 +72,7 @@ jobs:
           set -uo pipefail
           qt=true
           if [[ "$EVENT" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
-            pattern='^(native/(ui_primitives|document-editor|chat|model-picker|media-player|net|qt-bridge|core)/|docker/ci-native/|\.github/workflows/native-ui-primitives\.yml$)'
+            pattern='^(native/(ui_primitives|document-editor)/|docker/ci-native/|\.github/workflows/native-ui-primitives\.yml$)'
             if ! grep -qE "$pattern" <<< "$files"; then
               qt=false
               echo "No file the Qt legs build changed."
@@ -108,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '["ubuntu-24.04","macos-15","windows-2022"]' || '["ubuntu-24.04"]') }}
     defaults:
       run:
         shell: bash
@@ -243,48 +246,12 @@ jobs:
           inspect(['dumpbin', '/DEPENDENTS', str(qt / 'bin/Qt6Core.dll')])
           PYTHON
 
-      # ChatClient links native/net, which needs libcurl. Windows has no
-      # system copy: a static libcurl with the dynamic C runtime, found
-      # through the vcpkg toolchain, which also resolves its zlib.
-      - name: Cache key for Windows libcurl (vcpkg)
-        id: vcpkg-curl-key
-        if: runner.os == 'Windows'
-        run: | # zizmor: ignore[github-env]
-          echo "key=native-vcpkg-curl-static-md-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
-          echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-curl"),readwrite" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/vcpkg-curl"
-
-      - name: Restore Windows libcurl (vcpkg)
-        id: vcpkg-curl-cache
-        if: runner.os == 'Windows'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vcpkg-curl
-          key: ${{ steps.vcpkg-curl-key.outputs.key }}
-
-      - name: Install libcurl (Windows)
-        if: runner.os == 'Windows'
-        run: | # zizmor: ignore[github-env]
-          "$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md
-          echo "VCPKG_TOOLCHAIN=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake" >> "$GITHUB_ENV"
-
-      - name: Save Windows libcurl (vcpkg)
-        if: runner.os == 'Windows' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && steps.vcpkg-curl-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vcpkg-curl
-          key: ${{ steps.vcpkg-curl-key.outputs.key }}
-
-      - name: Verify isolated module and chat hosts
+      - name: Verify isolated module host
         run: |
           jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
-          args=(--parallel "$jobs" --work-dir "$RUNNER_TEMP/isolated-ui")
-          if [[ -n "${VCPKG_TOOLCHAIN:-}" ]]; then
-            args+=(--cmake-arg="-DCMAKE_TOOLCHAIN_FILE=$VCPKG_TOOLCHAIN"
-                   --cmake-arg=-DVCPKG_TARGET_TRIPLET=x64-windows-static-md)
-          fi
           rm -rf "$RUNNER_TEMP/isolated-ui"
-          python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX" "${args[@]}"
+          python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX" \
+            --parallel "$jobs" --work-dir "$RUNNER_TEMP/isolated-ui"
 
       - name: Show compiler cache statistics
         if: success() || failure()

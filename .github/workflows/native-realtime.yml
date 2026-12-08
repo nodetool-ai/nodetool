@@ -2,7 +2,9 @@ name: Native realtime core
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/realtime/**"
       - "native/timeline-player/**"
@@ -34,11 +36,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-realtime-${{ github.ref }}
+  group: native-realtime-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ci-image:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     uses: ./.github/workflows/ci-image.yml
     with:
       image: ci-native
@@ -49,6 +52,7 @@ jobs:
   offline:
     name: Offline exports / ${{ matrix.mode }}
     needs: ci-image
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -68,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [release, sanitize]
+        mode: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '["release","sanitize"]' || '["release"]') }}
     env:
       ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1

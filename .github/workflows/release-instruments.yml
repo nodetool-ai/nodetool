@@ -22,13 +22,13 @@ concurrency:
 
 jobs:
   build:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    name: ${{ matrix.platform.name }} (${{ matrix.shard.id }})
+    runs-on: ${{ matrix.platform.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
+        platform:
           - os: macos-latest
             name: macOS
             # Universal binary: runs natively on Apple Silicon and Intel.
@@ -40,6 +40,15 @@ jobs:
           - os: windows-2022
             name: Windows
             cmake_args: ""
+        shard:
+          - id: a
+            targets: "Strata_All DreadX_All WorldX_All ChoirX_All Rhodex_All"
+          - id: b
+            targets: "DXXX_All DRUMX_All ImpactX_All JunoX_All MoogX_All"
+          - id: c
+            targets: "ProphetX_All BassX_All HammondX_All GuitarX_All"
+          - id: physix
+            targets: "PhysixPiano_All PhysixStrings_All PhysixBrass_All PhysixPercussion_All PhysixPlucked_All"
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,7 +93,7 @@ jobs:
       - name: Configure
         shell: bash
         env:
-          EXTRA_CMAKE: ${{ matrix.cmake_args }}
+          EXTRA_CMAKE: ${{ matrix.platform.cmake_args }}
         run: |
           set -euo pipefail
           extra=()
@@ -127,29 +136,13 @@ jobs:
 
       - name: Build plugins
         shell: bash
+        env:
+          BUILD_TARGETS: ${{ matrix.shard.targets }}
         run: |
           set -euo pipefail
           jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
-          cmake --build native/instruments/build-release --config Release --parallel "$jobs" --target \
-            Strata_All \
-            DreadX_All \
-            WorldX_All \
-            PhysixPiano_All \
-            PhysixStrings_All \
-            PhysixBrass_All \
-            PhysixPercussion_All \
-            PhysixPlucked_All \
-            ChoirX_All \
-            Rhodex_All \
-            DXXX_All \
-            DRUMX_All \
-            ImpactX_All \
-            JunoX_All \
-            MoogX_All \
-            ProphetX_All \
-            BassX_All \
-            HammondX_All \
-            GuitarX_All
+          # shellcheck disable=SC2086
+          cmake --build native/instruments/build-release --config Release --parallel "$jobs" --target $BUILD_TARGETS
 
       - name: Show compiler cache statistics
         if: (success() || failure()) && env.NT_COMPILER_LAUNCHER != ''
@@ -209,6 +202,8 @@ jobs:
 
       - name: Stage macOS bundles
         if: runner.os == 'macOS'
+        env:
+          SHARD_ID: ${{ matrix.shard.id }}
         run: |
           set -euo pipefail
           mkdir -p dist-stage dist-zips
@@ -226,36 +221,49 @@ jobs:
             ditto "${base}/Standalone/${product}.app"      "${stage}/${product}.app"
           }
 
-          stage_single "Strata"   "grainy"   "Strata"   "STRATA"
-          stage_single "DreadX"   "dreadx"   "DreadX"   "DREADX"
-          stage_single "WorldX"   "worldx"   "WorldX"   "WORLDX"
-          stage_single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
-          stage_single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
-          stage_single "DXXX"     "dxxx"     "DXXX"     "DXXX"
-          stage_single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
-          stage_single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
-          stage_single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
-          stage_single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
-          stage_single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
-          stage_single "BassX"    "bassx"    "BassX"    "BassX"
-          stage_single "HammondX" "hammondx" "HammondX" "HammondX B-3"
-          stage_single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
-
-          stage="dist-stage/Physix-macOS"
-          mkdir -p "$stage"
-          for entry in \
-            "PhysixPiano:Physix Piano" \
-            "PhysixStrings:Physix Strings" \
-            "PhysixBrass:Physix Brass" \
-            "PhysixPercussion:Physix Percussion" \
-            "PhysixPlucked:Physix Plucked"; do
-            target="${entry%%:*}"
-            product="${entry#*:}"
-            base="native/instruments/build-release/physix/${target}_artefacts/Release"
-            ditto "${base}/VST3/${product}.vst3"           "${stage}/${product}.vst3"
-            ditto "${base}/AU/${product}.component"        "${stage}/${product}.component"
-            ditto "${base}/Standalone/${product}.app"      "${stage}/${product}.app"
-          done
+          case "$SHARD_ID" in
+            a)
+              stage_single "Strata"   "grainy"   "Strata"   "STRATA"
+              stage_single "DreadX"   "dreadx"   "DreadX"   "DREADX"
+              stage_single "WorldX"   "worldx"   "WorldX"   "WORLDX"
+              stage_single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
+              stage_single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
+              ;;
+            b)
+              stage_single "DXXX"     "dxxx"     "DXXX"     "DXXX"
+              stage_single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
+              stage_single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
+              stage_single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
+              stage_single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
+              ;;
+            c)
+              stage_single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
+              stage_single "BassX"    "bassx"    "BassX"    "BassX"
+              stage_single "HammondX" "hammondx" "HammondX" "HammondX B-3"
+              stage_single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
+              ;;
+            physix)
+              stage="dist-stage/Physix-macOS"
+              mkdir -p "$stage"
+              for entry in \
+                "PhysixPiano:Physix Piano" \
+                "PhysixStrings:Physix Strings" \
+                "PhysixBrass:Physix Brass" \
+                "PhysixPercussion:Physix Percussion" \
+                "PhysixPlucked:Physix Plucked"; do
+                target="${entry%%:*}"
+                product="${entry#*:}"
+                base="native/instruments/build-release/physix/${target}_artefacts/Release"
+                ditto "${base}/VST3/${product}.vst3"           "${stage}/${product}.vst3"
+                ditto "${base}/AU/${product}.component"        "${stage}/${product}.component"
+                ditto "${base}/Standalone/${product}.app"      "${stage}/${product}.app"
+              done
+              ;;
+            *)
+              echo "::error::Unknown shard: $SHARD_ID"
+              exit 1
+              ;;
+          esac
 
       # Submit all staged bundles in one combined archive instead of 15 serial
       # Apple round-trips, then staple each bundle and emit per-instrument zips.
@@ -293,6 +301,8 @@ jobs:
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
+        env:
+          SHARD_ID: ${{ matrix.shard.id }}
         run: |
           set -euo pipefail
           mkdir -p dist-stage dist-zips
@@ -310,40 +320,55 @@ jobs:
             (cd dist-stage && zip -r "../dist-zips/${zip_name}-Linux.zip" "${zip_name}-Linux")
           }
 
-          package_single "Strata"   "grainy"   "Strata"   "STRATA"
-          package_single "DreadX"   "dreadx"   "DreadX"   "DREADX"
-          package_single "WorldX"   "worldx"   "WorldX"   "WORLDX"
-          package_single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
-          package_single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
-          package_single "DXXX"     "dxxx"     "DXXX"     "DXXX"
-          package_single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
-          package_single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
-          package_single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
-          package_single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
-          package_single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
-          package_single "BassX"    "bassx"    "BassX"    "BassX"
-          package_single "HammondX" "hammondx" "HammondX" "HammondX B-3"
-          package_single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
-
-          stage="dist-stage/Physix-Linux"
-          mkdir -p "$stage"
-          for entry in \
-            "PhysixPiano:Physix Piano" \
-            "PhysixStrings:Physix Strings" \
-            "PhysixBrass:Physix Brass" \
-            "PhysixPercussion:Physix Percussion" \
-            "PhysixPlucked:Physix Plucked"; do
-            target="${entry%%:*}"
-            product="${entry#*:}"
-            base="native/instruments/build-release/physix/${target}_artefacts/Release"
-            cp -R "${base}/VST3/${product}.vst3"     "${stage}/"
-            cp "${base}/Standalone/${product}"       "${stage}/"
-          done
-          (cd dist-stage && zip -r "../dist-zips/Physix-Linux.zip" "Physix-Linux")
+          case "$SHARD_ID" in
+            a)
+              package_single "Strata"   "grainy"   "Strata"   "STRATA"
+              package_single "DreadX"   "dreadx"   "DreadX"   "DREADX"
+              package_single "WorldX"   "worldx"   "WorldX"   "WORLDX"
+              package_single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
+              package_single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
+              ;;
+            b)
+              package_single "DXXX"     "dxxx"     "DXXX"     "DXXX"
+              package_single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
+              package_single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
+              package_single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
+              package_single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
+              ;;
+            c)
+              package_single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
+              package_single "BassX"    "bassx"    "BassX"    "BassX"
+              package_single "HammondX" "hammondx" "HammondX" "HammondX B-3"
+              package_single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
+              ;;
+            physix)
+              stage="dist-stage/Physix-Linux"
+              mkdir -p "$stage"
+              for entry in \
+                "PhysixPiano:Physix Piano" \
+                "PhysixStrings:Physix Strings" \
+                "PhysixBrass:Physix Brass" \
+                "PhysixPercussion:Physix Percussion" \
+                "PhysixPlucked:Physix Plucked"; do
+                target="${entry%%:*}"
+                product="${entry#*:}"
+                base="native/instruments/build-release/physix/${target}_artefacts/Release"
+                cp -R "${base}/VST3/${product}.vst3"     "${stage}/"
+                cp "${base}/Standalone/${product}"       "${stage}/"
+              done
+              (cd dist-stage && zip -r "../dist-zips/Physix-Linux.zip" "Physix-Linux")
+              ;;
+            *)
+              echo "::error::Unknown shard: $SHARD_ID"
+              exit 1
+              ;;
+          esac
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          SHARD_ID: ${{ matrix.shard.id }}
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path "dist-stage", "dist-zips" | Out-Null
@@ -357,43 +382,55 @@ jobs:
             Compress-Archive -Path $stage -DestinationPath "dist-zips/$zipName-Windows.zip" -Force
           }
 
-          Package-Single "Strata"   "grainy"   "Strata"   "STRATA"
-          Package-Single "DreadX"   "dreadx"   "DreadX"   "DREADX"
-          Package-Single "WorldX"   "worldx"   "WorldX"   "WORLDX"
-          Package-Single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
-          Package-Single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
-          Package-Single "DXXX"     "dxxx"     "DXXX"     "DXXX"
-          Package-Single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
-          Package-Single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
-          Package-Single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
-          Package-Single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
-          Package-Single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
-          Package-Single "BassX"    "bassx"    "BassX"    "BassX"
-          Package-Single "HammondX" "hammondx" "HammondX" "HammondX B-3"
-          Package-Single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
-
-          $stage = "dist-stage/Physix-Windows"
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          $physixTargets = @(
-            @("PhysixPiano",      "Physix Piano"),
-            @("PhysixStrings",    "Physix Strings"),
-            @("PhysixBrass",      "Physix Brass"),
-            @("PhysixPercussion", "Physix Percussion"),
-            @("PhysixPlucked",    "Physix Plucked")
-          )
-          foreach ($entry in $physixTargets) {
-            $target = $entry[0]
-            $product = $entry[1]
-            $base = "native/instruments/build-release/physix/${target}_artefacts/Release"
-            Copy-Item -Recurse "$base/VST3/$product.vst3" "$stage/"
-            Copy-Item "$base/Standalone/$product.exe"     "$stage/"
+          switch ($env:SHARD_ID) {
+            "a" {
+              Package-Single "Strata"   "grainy"   "Strata"   "STRATA"
+              Package-Single "DreadX"   "dreadx"   "DreadX"   "DREADX"
+              Package-Single "WorldX"   "worldx"   "WorldX"   "WORLDX"
+              Package-Single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
+              Package-Single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
+            }
+            "b" {
+              Package-Single "DXXX"     "dxxx"     "DXXX"     "DXXX"
+              Package-Single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
+              Package-Single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
+              Package-Single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
+              Package-Single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
+            }
+            "c" {
+              Package-Single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
+              Package-Single "BassX"    "bassx"    "BassX"    "BassX"
+              Package-Single "HammondX" "hammondx" "HammondX" "HammondX B-3"
+              Package-Single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
+            }
+            "physix" {
+              $stage = "dist-stage/Physix-Windows"
+              New-Item -ItemType Directory -Force -Path $stage | Out-Null
+              $physixTargets = @(
+                @("PhysixPiano",      "Physix Piano"),
+                @("PhysixStrings",    "Physix Strings"),
+                @("PhysixBrass",      "Physix Brass"),
+                @("PhysixPercussion", "Physix Percussion"),
+                @("PhysixPlucked",    "Physix Plucked")
+              )
+              foreach ($entry in $physixTargets) {
+                $target = $entry[0]
+                $product = $entry[1]
+                $base = "native/instruments/build-release/physix/${target}_artefacts/Release"
+                Copy-Item -Recurse "$base/VST3/$product.vst3" "$stage/"
+                Copy-Item "$base/Standalone/$product.exe"     "$stage/"
+              }
+              Compress-Archive -Path $stage -DestinationPath "dist-zips/Physix-Windows.zip" -Force
+            }
+            default {
+              throw "Unknown shard: $($env:SHARD_ID)"
+            }
           }
-          Compress-Archive -Path $stage -DestinationPath "dist-zips/Physix-Windows.zip" -Force
 
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: NodetoolInstruments-${{ matrix.name }}
+          name: NodetoolInstruments-${{ matrix.platform.name }}-${{ matrix.shard.id }}
           path: dist-zips/*.zip
           if-no-files-found: error
 

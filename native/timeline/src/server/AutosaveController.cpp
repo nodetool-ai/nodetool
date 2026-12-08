@@ -1017,16 +1017,28 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         if (!invoked || token == 0) {
             guard->m_earlierCopyError = QStringLiteral("The earlier copy made no change or could not be restored.");
         } else {
+            const auto updateUnavailableMediaError = [guard](const QJsonObject& report) {
+                if (!guard) { return; }
+                const auto missing = report.value("missingAssets").toArray();
+                const auto rejected = report.value("rejectedMedia").toArray();
+                const QString nextError = missing.isEmpty() && rejected.isEmpty() ? QString() :
+                    QStringLiteral("The document was restored, but %1 media file(s) could not be loaded. The affected clips show placeholders.")
+                        .arg(missing.size() + rejected.size());
+                if (guard->m_earlierCopyError != nextError) {
+                    guard->m_earlierCopyError = nextError;
+                    emit guard->stateChanged();
+                }
+            };
             if (result->timeline->pendingMedia) {
-                guard->m_restoredMedia = result->timeline->pendingMedia->bind(*target, [target](const nt::Clip& media) {
+                auto pending = result->timeline->pendingMedia;
+                guard->m_restoredMedia = pending->bind(*target, [target, pending, updateUnavailableMediaError](const nt::Clip& media) {
                     if (target) { sync::registerMedia(target.data(), media); }
+                    updateUnavailableMediaError(pending->report());
                 });
+                updateUnavailableMediaError(pending->report());
+            } else {
+                updateUnavailableMediaError(result->report);
             }
-            const auto missing = result->report.value("missingAssets").toArray();
-            const auto rejected = result->report.value("rejectedMedia").toArray();
-            guard->m_earlierCopyError = missing.isEmpty() && rejected.isEmpty() ? QString() :
-                QStringLiteral("The document was restored, but %1 media file(s) could not be loaded. The affected clips show placeholders.")
-                    .arg(missing.size() + rejected.size());
         }
         emit guard->stateChanged();
     }, Qt::QueuedConnection);

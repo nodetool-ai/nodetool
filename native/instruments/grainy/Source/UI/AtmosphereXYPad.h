@@ -19,12 +19,18 @@ namespace strata::ui
         void paint(juce::Graphics& g) override;
         void mouseDown(const juce::MouseEvent& e) override;
         void mouseDrag(const juce::MouseEvent& e) override;
-        void updateTrail();
+        bool updateTrail();
 
     private:
         void setFromMouse(juce::Point<float> pos);
 
         StrataAudioProcessor& processor;
         std::deque<juce::Point<float>> trail;
+        float lastBaseX = -1.0f;
+        float lastBaseY = -1.0f;
+        float lastEffX = -1.0f;
+        float lastEffY = -1.0f;
+        bool lastOrbitOn = false;
+        int settleFrames = 0;
     };
 }

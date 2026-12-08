@@ -176,9 +176,10 @@ MoogXAudioProcessorEditor::MoogXAudioProcessorEditor(MoogXAudioProcessor& p)
     setupAttachments();
     updatePresetCombo();
 
+    setOpaque(true);
     setSize(kEditorWidth, kEditorHeight);
     refreshVisualState();
-    startTimerHz(60);
+    startTimerHz(30);
 }
 
 MoogXAudioProcessorEditor::~MoogXAudioProcessorEditor()
@@ -332,6 +333,8 @@ void MoogXAudioProcessorEditor::refreshVisualState()
 
 void MoogXAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
     refreshVisualState();
 }
 
@@ -439,90 +442,92 @@ void MoogXAudioProcessorEditor::resized()
 
 void MoogXAudioProcessorEditor::paint(juce::Graphics& g)
 {
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg)
+    {
     const auto full = getLocalBounds().toFloat();
 
     // 1. Matte Charcoal Anodized Aluminum Chassis Base
     {
         juce::ColourGradient panelGrad(ui::palette::panelTop, 0.0f, static_cast<float>(kPanelY),
                                        ui::palette::panelBottom, 0.0f, static_cast<float>(kEditorHeight), false);
-        g.setGradientFill(panelGrad);
-        g.fillRect(full);
+        bg.setGradientFill(panelGrad);
+        bg.fillRect(full);
     }
 
     // 2. Iconic American Walnut Wood Cabinet (Side Cheeks, Top Cap, Mid Trim, Bottom Rail, Keyboard Cheek)
-    ui::MoogLookAndFeel::drawWalnutRect(g, { 0.0f, 0.0f, static_cast<float>(kCheekW), static_cast<float>(kEditorHeight) }, true);
-    ui::MoogLookAndFeel::drawWalnutRect(g, { static_cast<float>(kEditorWidth - kCheekW), 0.0f, static_cast<float>(kCheekW), static_cast<float>(kEditorHeight) }, true);
-    ui::MoogLookAndFeel::drawWalnutRect(g, { static_cast<float>(kCheekW), 0.0f, static_cast<float>(kEditorWidth - 2 * kCheekW), static_cast<float>(kTopWoodH) }, false);
-    ui::MoogLookAndFeel::drawWalnutRect(g, { static_cast<float>(kCheekW), static_cast<float>(kMidWoodY), static_cast<float>(kEditorWidth - 2 * kCheekW), static_cast<float>(kMidWoodH) }, false);
-    ui::MoogLookAndFeel::drawWalnutRect(g, { static_cast<float>(kCheekW), static_cast<float>(kEditorHeight - kBotWoodH), static_cast<float>(kEditorWidth - 2 * kCheekW), static_cast<float>(kBotWoodH) }, false);
-    ui::MoogLookAndFeel::drawWalnutRect(g, { static_cast<float>(kKbdDividerX), static_cast<float>(kDeckY), static_cast<float>(kKbdDividerW), static_cast<float>(kDeckH) }, true);
+    ui::MoogLookAndFeel::drawWalnutRect(bg, { 0.0f, 0.0f, static_cast<float>(kCheekW), static_cast<float>(kEditorHeight) }, true);
+    ui::MoogLookAndFeel::drawWalnutRect(bg, { static_cast<float>(kEditorWidth - kCheekW), 0.0f, static_cast<float>(kCheekW), static_cast<float>(kEditorHeight) }, true);
+    ui::MoogLookAndFeel::drawWalnutRect(bg, { static_cast<float>(kCheekW), 0.0f, static_cast<float>(kEditorWidth - 2 * kCheekW), static_cast<float>(kTopWoodH) }, false);
+    ui::MoogLookAndFeel::drawWalnutRect(bg, { static_cast<float>(kCheekW), static_cast<float>(kMidWoodY), static_cast<float>(kEditorWidth - 2 * kCheekW), static_cast<float>(kMidWoodH) }, false);
+    ui::MoogLookAndFeel::drawWalnutRect(bg, { static_cast<float>(kCheekW), static_cast<float>(kEditorHeight - kBotWoodH), static_cast<float>(kEditorWidth - 2 * kCheekW), static_cast<float>(kBotWoodH) }, false);
+    ui::MoogLookAndFeel::drawWalnutRect(bg, { static_cast<float>(kKbdDividerX), static_cast<float>(kDeckY), static_cast<float>(kKbdDividerW), static_cast<float>(kDeckH) }, true);
 
     // 3. Sleek Dark Top Studio Utility Strip (y = 10..50)
     {
         const auto utilRect = juce::Rectangle<float>(static_cast<float>(kCheekW), static_cast<float>(kUtilY),
                                                      static_cast<float>(kEditorWidth - 2 * kCheekW), static_cast<float>(kUtilH));
-        g.setColour(ui::palette::utilityBg);
-        g.fillRect(utilRect);
+        bg.setColour(ui::palette::utilityBg);
+        bg.fillRect(utilRect);
 
         // Brushed chrome accent trim separating utility bar from iconic Model D faceplate
-        g.setColour(juce::Colour(0xff4E525B));
-        g.drawLine(utilRect.getX(), utilRect.getBottom(), utilRect.getRight(), utilRect.getBottom(), 1.2f);
-        g.setColour(juce::Colours::black.withAlpha(0.75f));
-        g.drawLine(utilRect.getX(), utilRect.getBottom() + 1.5f, utilRect.getRight(), utilRect.getBottom() + 1.5f, 2.0f);
+        bg.setColour(juce::Colour(0xff4E525B));
+        bg.drawLine(utilRect.getX(), utilRect.getBottom(), utilRect.getRight(), utilRect.getBottom(), 1.2f);
+        bg.setColour(juce::Colours::black.withAlpha(0.75f));
+        bg.drawLine(utilRect.getX(), utilRect.getBottom() + 1.5f, utilRect.getRight(), utilRect.getBottom() + 1.5f, 2.0f);
 
         // Iconic MOOGX D vintage logo typography on left
-        g.setColour(ui::palette::silkscreen);
-        g.setFont(juce::Font(juce::FontOptions(19.0f).withStyle("Bold")));
-        g.drawText("MOOGX D", 34, kUtilY + 3, 118, 22, juce::Justification::centredLeft, false);
+        bg.setColour(ui::palette::silkscreen);
+        bg.setFont(juce::Font(juce::FontOptions(19.0f).withStyle("Bold")));
+        bg.drawText("MOOGX D", 34, kUtilY + 3, 118, 22, juce::Justification::centredLeft, false);
 
-        g.setColour(ui::palette::scopeTrace.withAlpha(0.9f));
-        g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-        g.drawText("CIRCUIT-MODELED ANALOG", 35, kUtilY + 25, 152, 12, juce::Justification::centredLeft, false);
+        bg.setColour(ui::palette::scopeTrace.withAlpha(0.9f));
+        bg.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+        bg.drawText("CIRCUIT-MODELED ANALOG", 35, kUtilY + 25, 152, 12, juce::Justification::centredLeft, false);
 
         // Compact utility labels
-        g.setColour(ui::palette::silkscreenDim);
-        g.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
-        g.drawText("MODE", 474, kUtilY + 13, 36, 14, juce::Justification::centredRight, false);
-        g.drawText("PRIO", 594, kUtilY + 13, 30, 14, juce::Justification::centredRight, false);
-        g.drawText("TRIG", 696, kUtilY + 13, 30, 14, juce::Justification::centredRight, false);
+        bg.setColour(ui::palette::silkscreenDim);
+        bg.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+        bg.drawText("MODE", 474, kUtilY + 13, 36, 14, juce::Justification::centredRight, false);
+        bg.drawText("PRIO", 594, kUtilY + 13, 30, 14, juce::Justification::centredRight, false);
+        bg.drawText("TRIG", 696, kUtilY + 13, 30, 14, juce::Justification::centredRight, false);
 
         // Divider before Studio FX strip
-        g.setColour(juce::Colour(0xff383B42));
-        g.drawLine(810.0f, static_cast<float>(kUtilY + 7), 810.0f, static_cast<float>(kUtilY + kUtilH - 7), 1.0f);
+        bg.setColour(juce::Colour(0xff383B42));
+        bg.drawLine(810.0f, static_cast<float>(kUtilY + 7), 810.0f, static_cast<float>(kUtilY + kUtilH - 7), 1.0f);
 
-        g.setColour(ui::palette::scopeTrace.withAlpha(0.85f));
-        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.drawText("FX", 818, kUtilY + 13, 20, 14, juce::Justification::centredLeft, false);
+        bg.setColour(ui::palette::scopeTrace.withAlpha(0.85f));
+        bg.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+        bg.drawText("FX", 818, kUtilY + 13, 20, 14, juce::Justification::centredLeft, false);
 
-        g.setColour(ui::palette::silkscreenDim);
-        g.setFont(juce::Font(juce::FontOptions(9.2f).withStyle("Bold")));
-        g.drawText("DELAY",  840, kUtilY + 13, 42, 14, juce::Justification::centredRight, false);
-        g.drawText("TIME",   944, kUtilY + 13, 32, 14, juce::Justification::centredRight, false);
-        g.drawText("FB",    1036, kUtilY + 13, 20, 14, juce::Justification::centredRight, false);
-        g.drawText("REVERB",1114, kUtilY + 13, 50, 14, juce::Justification::centredRight, false);
+        bg.setColour(ui::palette::silkscreenDim);
+        bg.setFont(juce::Font(juce::FontOptions(9.2f).withStyle("Bold")));
+        bg.drawText("DELAY",  840, kUtilY + 13, 42, 14, juce::Justification::centredRight, false);
+        bg.drawText("TIME",   944, kUtilY + 13, 32, 14, juce::Justification::centredRight, false);
+        bg.drawText("FB",    1036, kUtilY + 13, 20, 14, juce::Justification::centredRight, false);
+        bg.drawText("REVERB",1114, kUtilY + 13, 50, 14, juce::Justification::centredRight, false);
     }
 
     // 4. Subtle Brushed Anodized Horizontal Grain on Main Faceplate
-    g.setColour(juce::Colours::white.withAlpha(0.015f));
+    bg.setColour(juce::Colours::white.withAlpha(0.015f));
     for (int y = kPanelY; y < kPanelY + kPanelH; y += 3)
-        g.drawHorizontalLine(y, static_cast<float>(kCheekW), static_cast<float>(kEditorWidth - kCheekW));
+        bg.drawHorizontalLine(y, static_cast<float>(kCheekW), static_cast<float>(kEditorWidth - kCheekW));
 
     // 5. Iconic White Silkscreen Section Dividers & Headers
     const int divXs[4] = { kSecOscX, kSecMixX, kSecModX, kSecOutX };
-    g.setColour(ui::palette::dividerLine.withAlpha(0.72f));
+    bg.setColour(ui::palette::dividerLine.withAlpha(0.72f));
     for (int dx : divXs)
-        g.drawLine(static_cast<float>(dx), static_cast<float>(kPanelY + 8),
+        bg.drawLine(static_cast<float>(dx), static_cast<float>(kPanelY + 8),
                    static_cast<float>(dx), static_cast<float>(kPanelY + kPanelH - 8), 1.4f);
 
     // Header bar underline
-    g.setColour(ui::palette::dividerLine.withAlpha(0.42f));
-    g.drawLine(static_cast<float>(kCheekW + 10), static_cast<float>(kPanelY + 26),
+    bg.setColour(ui::palette::dividerLine.withAlpha(0.42f));
+    bg.drawLine(static_cast<float>(kCheekW + 10), static_cast<float>(kPanelY + 26),
                static_cast<float>(kEditorWidth - kCheekW - 10), static_cast<float>(kPanelY + 26), 1.0f);
 
     auto drawSectionTitle = [&](const juce::String& title, int x, int w) {
-        g.setColour(ui::palette::silkscreen);
-        g.setFont(juce::Font(juce::FontOptions(12.2f).withStyle("Bold")));
-        g.drawText(title, x, kPanelY + 5, w, 19, juce::Justification::centred, false);
+        bg.setColour(ui::palette::silkscreen);
+        bg.setFont(juce::Font(juce::FontOptions(12.2f).withStyle("Bold")));
+        bg.drawText(title, x, kPanelY + 5, w, 19, juce::Justification::centred, false);
     };
 
     drawSectionTitle("CONTROLLERS",     kSecCtrlX, kSecCtrlW);
@@ -533,71 +538,71 @@ void MoogXAudioProcessorEditor::paint(juce::Graphics& g)
 
     // Oscillator Bank Row Dividers & Row Badges (OSC 1, OSC 2, OSC 3)
     const int oscRowDivY[2] = { 207, 333 };
-    g.setColour(ui::palette::dividerLine.withAlpha(0.22f));
+    bg.setColour(ui::palette::dividerLine.withAlpha(0.22f));
     for (int ry : oscRowDivY)
-        g.drawLine(static_cast<float>(kSecOscX + 12), static_cast<float>(ry),
+        bg.drawLine(static_cast<float>(kSecOscX + 12), static_cast<float>(ry),
                    static_cast<float>(kSecOscX + kSecOscW - 12), static_cast<float>(ry), 1.0f);
 
     const char* oscTags[3] = { "OSC 1", "OSC 2", "OSC 3" };
     const int oscTagY[3] = { 188, 314, 440 };
-    g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    bg.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
     for (int i = 0; i < 3; ++i)
     {
         const auto badge = juce::Rectangle<float>(static_cast<float>(kSecOscX + 8), static_cast<float>(oscTagY[i]), 36.0f, 14.0f);
-        g.setColour(juce::Colour(0xff23262C));
-        g.fillRoundedRectangle(badge, 2.5f);
-        g.setColour(ui::palette::dividerLine.withAlpha(0.35f));
-        g.drawRoundedRectangle(badge, 2.5f, 0.8f);
-        g.setColour(ui::palette::scopeTrace.withAlpha(0.95f));
-        g.drawText(oscTags[i], badge, juce::Justification::centred, false);
+        bg.setColour(juce::Colour(0xff23262C));
+        bg.fillRoundedRectangle(badge, 2.5f);
+        bg.setColour(ui::palette::dividerLine.withAlpha(0.35f));
+        bg.drawRoundedRectangle(badge, 2.5f, 0.8f);
+        bg.setColour(ui::palette::scopeTrace.withAlpha(0.95f));
+        bg.drawText(oscTags[i], badge, juce::Justification::centred, false);
     }
 
     // Mixer subtle center guide lines
-    g.setColour(ui::palette::dividerLine.withAlpha(0.18f));
-    g.drawLine(static_cast<float>(kSecMixX + 12), 207.0f, static_cast<float>(kSecMixX + kSecMixW - 12), 207.0f, 1.0f);
-    g.drawLine(static_cast<float>(kSecMixX + 12), 333.0f, static_cast<float>(kSecMixX + kSecMixW - 12), 333.0f, 1.0f);
+    bg.setColour(ui::palette::dividerLine.withAlpha(0.18f));
+    bg.drawLine(static_cast<float>(kSecMixX + 12), 207.0f, static_cast<float>(kSecMixX + kSecMixW - 12), 207.0f, 1.0f);
+    bg.drawLine(static_cast<float>(kSecMixX + 12), 333.0f, static_cast<float>(kSecMixX + kSecMixW - 12), 333.0f, 1.0f);
 
     // Modifiers Sub-Section Divider: FILTER vs LOUDNESS CONTOUR
-    g.setColour(ui::palette::dividerLine.withAlpha(0.48f));
-    g.drawLine(static_cast<float>(kSecModX + 10), 346.0f, static_cast<float>(kSecModX + kSecModW - 10), 346.0f, 1.1f);
-    g.setColour(ui::palette::silkscreen);
-    g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-    g.drawText("LOUDNESS CONTOUR", kSecModX, 348, kSecModW, 15, juce::Justification::centred, false);
+    bg.setColour(ui::palette::dividerLine.withAlpha(0.48f));
+    bg.drawLine(static_cast<float>(kSecModX + 10), 346.0f, static_cast<float>(kSecModX + kSecModW - 10), 346.0f, 1.1f);
+    bg.setColour(ui::palette::silkscreen);
+    bg.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+    bg.drawText("LOUDNESS CONTOUR", kSecModX, 348, kSecModW, 15, juce::Justification::centred, false);
 
     // Output section scope caption + authentic vintage nameplate
-    g.setColour(ui::palette::silkscreenDim);
-    g.setFont(juce::Font(juce::FontOptions(8.6f).withStyle("Bold")));
-    g.drawText("WAVEFORM MONITOR", kSecOutX + 10, 169, 138, 12, juce::Justification::centred, false);
+    bg.setColour(ui::palette::silkscreenDim);
+    bg.setFont(juce::Font(juce::FontOptions(8.6f).withStyle("Bold")));
+    bg.drawText("WAVEFORM MONITOR", kSecOutX + 10, 169, 138, 12, juce::Justification::centred, false);
 
     // Vintage Brushed Metal Serial Plaque in bottom of Output section
     {
         const auto plaque = juce::Rectangle<float>(static_cast<float>(kSecOutX + 12), 392.0f, 134.0f, 62.0f);
         juce::ColourGradient metal(juce::Colour(0xff2B2E34), plaque.getX(), plaque.getY(),
                                    juce::Colour(0xff141619), plaque.getX(), plaque.getBottom(), false);
-        g.setGradientFill(metal);
-        g.fillRoundedRectangle(plaque, 4.0f);
+        bg.setGradientFill(metal);
+        bg.fillRoundedRectangle(plaque, 4.0f);
 
-        g.setColour(ui::palette::knobSilverMid.withAlpha(0.65f));
-        g.drawRoundedRectangle(plaque, 4.0f, 1.1f);
+        bg.setColour(ui::palette::knobSilverMid.withAlpha(0.65f));
+        bg.drawRoundedRectangle(plaque, 4.0f, 1.1f);
 
         // Corner rivets
-        g.setColour(ui::palette::knobSilverMid);
-        g.fillEllipse(plaque.getX() + 5.0f, plaque.getY() + 5.0f, 3.5f, 3.5f);
-        g.fillEllipse(plaque.getRight() - 8.5f, plaque.getY() + 5.0f, 3.5f, 3.5f);
-        g.fillEllipse(plaque.getX() + 5.0f, plaque.getBottom() - 8.5f, 3.5f, 3.5f);
-        g.fillEllipse(plaque.getRight() - 8.5f, plaque.getBottom() - 8.5f, 3.5f, 3.5f);
+        bg.setColour(ui::palette::knobSilverMid);
+        bg.fillEllipse(plaque.getX() + 5.0f, plaque.getY() + 5.0f, 3.5f, 3.5f);
+        bg.fillEllipse(plaque.getRight() - 8.5f, plaque.getY() + 5.0f, 3.5f, 3.5f);
+        bg.fillEllipse(plaque.getX() + 5.0f, plaque.getBottom() - 8.5f, 3.5f, 3.5f);
+        bg.fillEllipse(plaque.getRight() - 8.5f, plaque.getBottom() - 8.5f, 3.5f, 3.5f);
 
-        g.setColour(ui::palette::silkscreen);
-        g.setFont(juce::Font(juce::FontOptions(13.5f).withStyle("Bold")));
-        g.drawText("MOOGX D", plaque.withTrimmedTop(8.0f).withHeight(18.0f), juce::Justification::centred, false);
+        bg.setColour(ui::palette::silkscreen);
+        bg.setFont(juce::Font(juce::FontOptions(13.5f).withStyle("Bold")));
+        bg.drawText("MOOGX D", plaque.withTrimmedTop(8.0f).withHeight(18.0f), juce::Justification::centred, false);
 
-        g.setColour(ui::palette::scopeTrace);
-        g.setFont(juce::Font(juce::FontOptions(8.2f).withStyle("Bold")));
-        g.drawText("MODEL D SYNTHESIZER", plaque.withTrimmedTop(27.0f).withHeight(12.0f), juce::Justification::centred, false);
+        bg.setColour(ui::palette::scopeTrace);
+        bg.setFont(juce::Font(juce::FontOptions(8.2f).withStyle("Bold")));
+        bg.drawText("MODEL D SYNTHESIZER", plaque.withTrimmedTop(27.0f).withHeight(12.0f), juce::Justification::centred, false);
 
-        g.setColour(ui::palette::silkscreenDim);
-        g.setFont(juce::Font(juce::FontOptions(7.8f)));
-        g.drawText("ZERO-SAMPLE DSP  |  4x ZDF", plaque.withTrimmedTop(41.0f).withHeight(12.0f), juce::Justification::centred, false);
+        bg.setColour(ui::palette::silkscreenDim);
+        bg.setFont(juce::Font(juce::FontOptions(7.8f)));
+        bg.drawText("ZERO-SAMPLE DSP  |  4x ZDF", plaque.withTrimmedTop(41.0f).withHeight(12.0f), juce::Justification::centred, false);
     }
 
     // 6. Lower Left-Hand Controller Panel Backdrop (dark brushed anodized aluminum)
@@ -606,9 +611,10 @@ void MoogXAudioProcessorEditor::paint(juce::Graphics& g)
                                                    static_cast<float>(kLeftHandW), static_cast<float>(kDeckH));
         juce::ColourGradient lhGrad(juce::Colour(0xff1A1C20), lhRect.getX(), lhRect.getY(),
                                     juce::Colour(0xff111215), lhRect.getX(), lhRect.getBottom(), false);
-        g.setGradientFill(lhGrad);
-        g.fillRect(lhRect);
+        bg.setGradientFill(lhGrad);
+        bg.fillRect(lhRect);
     }
+    });
 }
 
 } // namespace moogx

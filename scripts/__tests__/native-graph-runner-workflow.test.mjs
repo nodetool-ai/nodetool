@@ -96,7 +96,10 @@ describe("native graph runner workflow", () => {
     const host = workflow.jobs.host;
     expect(host.needs).toEqual(["changes", "ci-image", "ts-dist", "host-select"]);
     expect(host.strategy.matrix.group).toBe("${{ fromJSON(needs.host-select.outputs.groups) }}");
-    expect(host.strategy.matrix.leg.map((leg) => leg.name)).toEqual(["Release", "ASan and UBSan", "TSan"]);
+    expect(host.strategy.matrix.leg).toContain('"name":"Release"');
+    expect(host.strategy.matrix.leg).toContain('"name":"ASan and UBSan"');
+    expect(host.strategy.matrix.leg).toContain('"name":"TSan"');
+    expect(host.strategy.matrix.leg).toContain("'full-matrix'");
     const step = (name) => host.steps.find((s) => s.name === name);
     const buildTestLint = step("Configure, build, test, and lint components").run;
     expect(buildTestLint).toContain('cmake -S "native/$COMPONENT" -B "native/$COMPONENT/build"');

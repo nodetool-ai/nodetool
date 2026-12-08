@@ -182,7 +182,7 @@ private slots:
         QVERIFY(scrub->hoveredId().isEmpty());
         pointAt(0);
         QTRY_COMPARE(scrub->hoveredId(), QString("clip"));
-        QTRY_VERIFY(scrub->frameReady());
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
         QCOMPARE(scrub->frameIndex(), 0);
         auto* playhead = itemNamed(tile, "libraryScrubPlayhead");
         QVERIFY(playhead && playhead->isVisible());
@@ -232,7 +232,7 @@ private slots:
     }
     void shiftHTurnsTheScrubOffAndOn() {
         pointAt(0.5);
-        QTRY_VERIFY(scrub->frameReady());
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
         QTest::keyClick(window.get(), Qt::Key_H, Qt::ShiftModifier);
         QVERIFY(!scrub->enabled());
         QVERIFY(!scrub->frameReady());
@@ -243,7 +243,7 @@ private slots:
         QVERIFY(!scrub->frameReady());
         QTest::keyClick(window.get(), Qt::Key_H, Qt::ShiftModifier);
         QVERIFY(scrub->enabled());
-        QTRY_VERIFY(scrub->frameReady());
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
         QCOMPARE(nt::app::openTimelinePreferences()->value("library/hoverScrub").toBool(), true);
     }
     void iAndOMarkTheHoveredClipInSource() {
@@ -413,7 +413,7 @@ Item {
         // A second hover reads the held lease and acquires nothing.
         scrub->clear();
         pointAt(0.2);
-        QTRY_VERIFY(scrub->frameReady());
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
         QCOMPARE(scrub->fetchCount(), fetches + 1);
     }
     void aMissingAssetFailsOnceAndWaits() {

@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "UI/RhodesLookAndFeel.h"
 #include "UI/ScopeVisualizer.h"
+#include "nt/BackgroundCache.h"
 
 #include <memory>
 #include <vector>
@@ -123,6 +124,8 @@ private:
     juce::Rectangle<int> preampRect;
     juce::Rectangle<int> tremRect, phaserRect, chorusRect, reverbRect;
     juce::Rectangle<int> keyboardRect;
+    nt::BackgroundCache bgCache_;
+    nt::NoteMask lastKeyMask_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(RhodexAudioProcessorEditor)
 };

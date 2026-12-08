@@ -15,11 +15,25 @@ public:
     }
 
     void updateTelemetry(float hornAngle, float drumAngle, float hornRpm, float drumRpm, bool bypassed) {
+        const int speedSel = apvts_.getRawParameterValue("leslie_speed") != nullptr
+            ? static_cast<int>(std::lround(apvts_.getRawParameterValue("leslie_speed")->load(std::memory_order_relaxed)))
+            : 1;
+        const bool changed = !initialized_
+            || bypassed_ != bypassed
+            || lastSpeedSel_ != speedSel
+            || (!bypassed && (std::abs(hornAngle_ - hornAngle) > 0.015f
+                              || std::abs(drumAngle_ - drumAngle) > 0.015f
+                              || std::abs(hornRpm_ - hornRpm) > 0.5f
+                              || std::abs(drumRpm_ - drumRpm) > 0.5f));
         hornAngle_ = hornAngle;
         drumAngle_ = drumAngle;
         hornRpm_ = hornRpm;
         drumRpm_ = drumRpm;
         bypassed_ = bypassed;
+        lastSpeedSel_ = speedSel;
+        if (!changed)
+            return;
+        initialized_ = true;
         repaint();
     }
 
@@ -168,6 +182,8 @@ private:
     float hornRpm_ = 48.0f;
     float drumRpm_ = 41.0f;
     bool bypassed_ = false;
+    int lastSpeedSel_ = -1;
+    bool initialized_ = false;
 };
 
 } // namespace hammondx

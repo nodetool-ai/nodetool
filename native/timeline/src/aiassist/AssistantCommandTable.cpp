@@ -209,6 +209,7 @@ QList<Command> buildAllowed() {
     actions(family("clipLabel.", markerColors()), clips);
     actions({"nudgeLeft", "nudgeRight", "nudgeLeftLarge", "nudgeRightLarge", "slideLeft", "slideRight"}, clips, selected);
     // Audio.
+    action("extractClipAudio", clips);
     actions({"clipVolumeUp", "clipVolumeDown", "clipVolumeUpMore", "clipVolumeDownMore"}, clips, selected);
     actions(family("audioRole.", {"dialogue", "music", "sfx", "ambience", "none"}), clips);
     for (const auto* id : {"matchLoudness", "duckMusic"}) {

@@ -2,7 +2,9 @@ name: Native game
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/game/**"
       - "packages/game-runtime/src/native*"
@@ -31,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-game-${{ github.ref }}
+  group: native-game-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -43,6 +45,7 @@ env:
 
 jobs:
   ci-image:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     uses: ./.github/workflows/ci-image.yml
     with:
       image: ci-native
@@ -52,6 +55,7 @@ jobs:
 
   ts-dist:
     name: TypeScript package dist
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -337,6 +341,7 @@ jobs:
 
   macos-metal-validation:
     name: macOS Metal GPU validation gate
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix') }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:

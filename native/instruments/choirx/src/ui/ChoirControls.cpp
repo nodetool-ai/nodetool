@@ -1,5 +1,6 @@
 #include "ui/ChoirControls.h"
 #include "ui/ChoirLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <algorithm>
 #include <cmath>
@@ -176,19 +177,29 @@ void VowelMorphPad::mouseDrag(const juce::MouseEvent& e) { setFromMouse(e.positi
 
 void VowelMorphPad::updateLivePosition(float effX, float effY)
 {
-    liveX = std::clamp(effX, 0.0f, 1.0f);
-    liveY = std::clamp(effY, 0.0f, 1.0f);
+    const float nextX = std::clamp(effX, 0.0f, 1.0f);
+    const float nextY = std::clamp(effY, 0.0f, 1.0f);
+    bool changed = !initialized
+        || std::abs(nextX - liveX) > 1.0e-4f
+        || std::abs(nextY - liveY) > 1.0e-4f;
+    liveX = nextX;
+    liveY = nextY;
 
     if (trail.empty() || trail.back().getDistanceFrom({ liveX, liveY }) > 0.004f)
     {
         trail.push_back({ liveX, liveY });
         if (trail.size() > 26)
             trail.pop_front();
+        changed = true;
     }
     else if (trail.size() > 1)
     {
         trail.pop_front();
+        changed = true;
     }
+    if (!changed)
+        return;
+    initialized = true;
     repaint();
 }
 
@@ -333,12 +344,33 @@ void FormantSpectrumDisplay::updateData(const FormantParams& fp,
                                         const juce::String& sectionText,
                                         float whisperAmt)
 {
+    bool metaChanged = (voiceCount != activeVoices)
+        || (badgeText != sectionText)
+        || (std::abs(whisper - whisperAmt) > 1.0e-3f);
+    if (!metaChanged)
+    {
+        for (int i = 0; i < 5; ++i)
+        {
+            if (std::abs(currentFormants.freqHz[i] - fp.freqHz[i]) > 0.5f
+                || std::abs(currentFormants.gainDb[i] - fp.gainDb[i]) > 0.05f)
+            {
+                metaChanged = true;
+                break;
+            }
+        }
+    }
+    const bool silent = activeVoices == 0
+        && nt::isAudioSilent(waveL.data(), static_cast<int>(waveL.size()))
+        && nt::isAudioSilent(waveR.data(), static_cast<int>(waveR.size()));
     currentFormants = fp;
     scopeL = waveL;
     scopeR = waveR;
     voiceCount = activeVoices;
     badgeText = sectionText;
     whisper = whisperAmt;
+    if (!metaChanged && silent && wasSilent)
+        return;
+    wasSilent = silent;
     repaint();
 }
 
@@ -508,6 +540,10 @@ void FormantSpectrumDisplay::paint(juce::Graphics& g)
 // ============================================================================
 void EnvelopePreview::updateAdsr(float a, float d, float s, float r, bool legatoOn)
 {
+    if (initialized && std::abs(atk - a) < 1.0e-4f && std::abs(dec - d) < 1.0e-4f
+        && std::abs(sus - s) < 1.0e-4f && std::abs(rel - r) < 1.0e-4f && legato == legatoOn)
+        return;
+    initialized = true;
     atk = a;
     dec = d;
     sus = s;
@@ -577,9 +613,14 @@ void EnvelopePreview::paint(juce::Graphics& g)
 // ============================================================================
 void DynamicsLevelMeter::updateLevels(float dynamicsVal, float peakL, float peakR)
 {
-    dyn = std::clamp(dynamicsVal, 0.0f, 1.0f);
-    lvlL = std::clamp(peakL, 0.0f, 1.0f);
-    lvlR = std::clamp(peakR, 0.0f, 1.0f);
+    const float nextDyn = std::clamp(dynamicsVal, 0.0f, 1.0f);
+    const float nextL = peakL < 1.0e-4f ? 0.0f : std::clamp(peakL, 0.0f, 1.0f);
+    const float nextR = peakR < 1.0e-4f ? 0.0f : std::clamp(peakR, 0.0f, 1.0f);
+    if (!nt::levelChanged(dyn, nextDyn) && !nt::levelChanged(lvlL, nextL) && !nt::levelChanged(lvlR, nextR))
+        return;
+    dyn = nextDyn;
+    lvlL = nextL;
+    lvlR = nextR;
     repaint();
 }
 

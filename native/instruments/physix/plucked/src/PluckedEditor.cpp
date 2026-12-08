@@ -134,6 +134,7 @@ PhysixPluckedAudioProcessorEditor::PhysixPluckedAudioProcessorEditor(PhysixPluck
 
     setResizable(true, true);
     setResizeLimits(920, 650, 1500, 960);
+    setOpaque(true);
     setSize(1060, 720);
     startTimerHz(30);
 }
@@ -272,29 +273,44 @@ void PhysixPluckedAudioProcessorEditor::resized()
 
 void PhysixPluckedAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
+
     const auto t = processor_.getTelemetrySnapshot();
     tensionVis_.setTelemetry(t);
     scopeVis_.setTelemetry(t);
 
     const juce::String noteName = juce::MidiMessage::getMidiNoteName(t.lastMidiNote, true, true, 4);
-    telemetryLabel_.setText("Voices: " + juce::String(t.activeVoices) + " | " + noteName
-                            + " | +" + juce::String(t.tensionGlideCents, 1) + "ct",
-                            juce::dontSendNotification);
+    const juce::String info = "Voices: " + juce::String(t.activeVoices) + " | " + noteName
+                            + " | +" + juce::String(t.tensionGlideCents, 1) + "ct";
+    if (telemetryLabel_.getText() != info)
+        telemetryLabel_.setText(info, juce::dontSendNotification);
 
     auto& mp = processor_.getMidiPlayer();
     const bool playing = mp.isPlaying();
-    playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
-    playPauseBtn_.setColour(juce::TextButton::buttonColourId,
-                            playing ? juce::Colour(0xffd97706) : juce::Colour(0xff0284c7));
+    if (!stateInit_ || playing != lastPlaying_)
+    {
+        lastPlaying_ = playing;
+        stateInit_ = true;
+        playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
+        playPauseBtn_.setColour(juce::TextButton::buttonColourId,
+                                playing ? juce::Colour(0xffd97706) : juce::Colour(0xff0284c7));
+    }
     const double pos = mp.getPlayheadSec();
     const double total = mp.getTotalLengthSec();
     if (!isSeeking_ && total > 0.001)
-        seekSlider_.setValue(std::clamp(pos / total, 0.0, 1.0), juce::dontSendNotification);
+    {
+        const double norm = std::clamp(pos / total, 0.0, 1.0);
+        if (std::abs(seekSlider_.getValue() - norm) > 1.0e-4)
+            seekSlider_.setValue(norm, juce::dontSendNotification);
+    }
 
     auto fmt = [](double s) -> juce::String
     {
         const int sec = std::max(0, static_cast<int>(std::floor(s)));
         return juce::String(sec / 60) + ":" + juce::String(sec % 60).paddedLeft('0', 2);
     };
-    timeLabel_.setText(fmt(pos) + " / " + fmt(total), juce::dontSendNotification);
+    const juce::String timeStr = fmt(pos) + " / " + fmt(total);
+    if (timeLabel_.getText() != timeStr)
+        timeLabel_.setText(timeStr, juce::dontSendNotification);
 }

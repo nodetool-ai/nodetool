@@ -4,7 +4,7 @@ class ShotPlanTest : public QObject {
     Q_OBJECT
 private slots:
     void renderUsesShotPromptAndStoredStill() {
-        const QJsonObject shot{{"id", "shot"}, {"action", "A person runs"}, {"motion", "Quickly"}, {"camera", QJsonObject{{"framing", "wide"}, {"movement", "pan"}}}, {"keyframe", QJsonObject{{"type", "image"}, {"asset_id", "still"}}}, {"duration_seconds", 4}};
+        const QJsonObject shot{{"id", "shot"}, {"render_mode", "keyframe"}, {"action", "A person runs"}, {"motion", "Quickly"}, {"camera", QJsonObject{{"framing", "wide"}, {"movement", "pan"}}}, {"keyframe", QJsonObject{{"type", "image"}, {"asset_id", "still"}}}, {"duration_seconds", 4}};
         const QJsonObject board{{"id", "board"}, {"document", QJsonObject{{"style", "Watercolor"}, {"aspectRatio", "9:16"}, {"shots", QJsonArray{shot}}}}};
         const auto plan = nt::aiassist::planShotRender(board, "shot", "video", {{"id", "model"}, {"provider", "provider"}, {"supported_tasks", QJsonArray{"image_to_video"}}});
         QVERIFY(plan.error.isEmpty());

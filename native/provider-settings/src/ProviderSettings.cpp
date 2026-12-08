@@ -24,7 +24,7 @@ constexpr LocalProviderMeta kLocalProviders[] = {
     {"OPENAI_API_KEY", "openai", "OpenAI", "API key for OpenAI models.", false},
     {"ANTHROPIC_API_KEY", "anthropic", "Anthropic", "API key for Anthropic Claude models.", false},
     {"GEMINI_API_KEY", "gemini", "Google Gemini", "API key for Google Gemini models.", false},
-    {"FAL_KEY", "fal", "Fal", "API key for Fal media generation.", false},
+    {"FAL_API_KEY", "fal", "Fal", "API key for Fal media generation.", false},
     {"REPLICATE_API_TOKEN", "replicate", "Replicate", "API token for Replicate models.", false},
     {"ELEVENLABS_API_KEY", "elevenlabs", "ElevenLabs", "API key for ElevenLabs voice and audio.", false},
     {"HF_TOKEN", "huggingface", "Hugging Face", "Access token for Hugging Face models.", false},

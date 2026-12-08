@@ -731,18 +731,27 @@ private slots:
         const auto migrateAndSeed = [](const QString& folder, const QString& timelineId) -> bool {
             nodetool::datastore::DatastoreOptions dsOpts;
             dsOpts.dataDir = toFsPath(folder);
-            // Discover shipped documents.bin from repo build output.
-            std::filesystem::path probe = toFsPath(QCoreApplication::applicationDirPath());
-            for (int depth = 0; depth < 6 && !probe.empty(); ++depth) {
-                const auto candidate = probe / "native" / "datastore" / "build" / "modules";
-                if (std::filesystem::is_regular_file(candidate / "documents.bin")) {
-                    dsOpts.writeModuleDir = candidate;
-                    break;
+            // Discover shipped documents.bin from build output.
+#ifdef NODETOOL_DATASTORE_MODULE_DIR
+            {
+                const std::filesystem::path builtDir(NODETOOL_DATASTORE_MODULE_DIR);
+                if (std::filesystem::is_regular_file(builtDir / "documents.bin")) {
+                    dsOpts.writeModuleDir = builtDir;
                 }
-                const auto candidate2 = probe / "datastore" / "build" / "modules";
-                if (std::filesystem::is_regular_file(candidate2 / "documents.bin")) {
-                    dsOpts.writeModuleDir = candidate2;
-                    break;
+            }
+#endif
+            std::filesystem::path probe = toFsPath(QCoreApplication::applicationDirPath());
+            for (int depth = 0; depth < 6 && dsOpts.writeModuleDir.empty() && !probe.empty(); ++depth) {
+                for (const auto& candidate : {
+                         probe / "documents" / "datastore" / "modules",
+                         probe / "modules",
+                         probe / "native" / "datastore" / "build" / "modules",
+                         probe / "datastore" / "build" / "modules",
+                     }) {
+                    if (std::filesystem::is_regular_file(candidate / "documents.bin")) {
+                        dsOpts.writeModuleDir = candidate;
+                        break;
+                    }
                 }
                 probe = probe.parent_path();
             }

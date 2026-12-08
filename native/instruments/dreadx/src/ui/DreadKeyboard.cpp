@@ -9,6 +9,7 @@ DreadKeyboard::DreadKeyboard(const dreadx::DreadEngine& engineRef,
       noteOnCallback(std::move(onNoteOn)),
       noteOffCallback(std::move(onNoteOff)) {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    setOpaque(true);
 }
 
 bool DreadKeyboard::isBlackKey(int midiNote) noexcept {

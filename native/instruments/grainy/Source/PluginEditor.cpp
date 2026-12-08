@@ -203,6 +203,7 @@ namespace strata
         addAndMakeVisible(keyboardView);
 
         syncModeButtons();
+        setOpaque(true);
         setSize(1180, 826);
         startTimerHz(30);
     }
@@ -224,8 +225,10 @@ namespace strata
     void StrataAudioProcessorEditor::syncModeButtons()
     {
         const bool isPulse = strataProc.getAPVTS().getRawParameterValue(ParamID::engineMode)->load() > 0.5f;
-        cloudModeBtn.setToggleState(!isPulse, juce::dontSendNotification);
-        pulseModeBtn.setToggleState(isPulse, juce::dontSendNotification);
+        if (cloudModeBtn.getToggleState() != !isPulse)
+            cloudModeBtn.setToggleState(!isPulse, juce::dontSendNotification);
+        if (pulseModeBtn.getToggleState() != isPulse)
+            pulseModeBtn.setToggleState(isPulse, juce::dontSendNotification);
     }
 
     void StrataAudioProcessorEditor::openSampleFileChooser()
@@ -257,12 +260,31 @@ namespace strata
             presetBox.setSelectedId(progId, juce::dontSendNotification);
 
         syncModeButtons();
-        xyPad.updateTrail();
-        waveformView.repaint();
-        xyPad.repaint();
-        pulseGrid.repaint();
-        keyboardView.repaint();
-        repaint(meterBounds);
+        if (xyPad.updateTrail())
+            xyPad.repaint();
+        waveformView.refreshIfNeeded();
+        pulseGrid.refreshIfNeeded();
+
+        const auto& hostHeld = strataProc.getHostHeldNotes();
+        const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+            return hostHeld[static_cast<size_t>(n)].load(std::memory_order_relaxed);
+        });
+        if (!(keyMask == lastKeyMask_))
+        {
+            lastKeyMask_ = keyMask;
+            keyboardView.repaint();
+        }
+
+        const float rawL = strataProc.getOutputLevelL();
+        const float rawR = strataProc.getOutputLevelR();
+        const float lvlL = rawL < 1.0e-6f ? 0.0f : std::clamp(std::sqrt(rawL), 0.0f, 1.0f);
+        const float lvlR = rawR < 1.0e-6f ? 0.0f : std::clamp(std::sqrt(rawR), 0.0f, 1.0f);
+        if (nt::levelChanged(lastMeterL_, lvlL) || nt::levelChanged(lastMeterR_, lvlR))
+        {
+            lastMeterL_ = lvlL;
+            lastMeterR_ = lvlR;
+            repaint(meterBounds);
+        }
     }
 
     bool StrataAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
@@ -277,6 +299,8 @@ namespace strata
 
     void StrataAudioProcessorEditor::timerCallback()
     {
+        if (!isShowing())
+            return;
         refreshVisuals();
     }
 
@@ -355,70 +379,74 @@ namespace strata
 
     void StrataAudioProcessorEditor::paint(juce::Graphics& g)
     {
+        bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bgG)
+        {
         // Deep obsidian cinematic canvas with subtle architectural top ambient light
         juce::ColourGradient bg(juce::Colour(0xFF0E121A), 590.0f, 0.0f,
                                 ui::Palette::bgCanvas, 590.0f, static_cast<float>(getHeight()), false);
-        g.setGradientFill(bg);
-        g.fillAll();
+        bgG.setGradientFill(bg);
+        bgG.fillAll();
 
         // Top Header Bar
-        g.setColour(ui::Palette::panelBg.withAlpha(0.92f));
-        g.fillRect(0, 0, getWidth(), 56);
-        g.setColour(ui::Palette::borderSubtle);
-        g.drawHorizontalLine(56, 0.0f, static_cast<float>(getWidth()));
+        bgG.setColour(ui::Palette::panelBg.withAlpha(0.92f));
+        bgG.fillRect(0, 0, getWidth(), 56);
+        bgG.setColour(ui::Palette::borderSubtle);
+        bgG.drawHorizontalLine(56, 0.0f, static_cast<float>(getWidth()));
 
         // Brand Wordmark: STRATA
-        g.setColour(ui::Palette::textPrimary);
-        g.setFont(juce::FontOptions(19.0f).withStyle("Bold"));
-        g.drawText("S T R A T A", 20, 10, 165, 22, juce::Justification::centredLeft);
+        bgG.setColour(ui::Palette::textPrimary);
+        bgG.setFont(juce::FontOptions(19.0f).withStyle("Bold"));
+        bgG.drawText("S T R A T A", 20, 10, 165, 22, juce::Justification::centredLeft);
 
-        g.setColour(ui::Palette::accentGold.withAlpha(0.85f));
-        g.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
-        g.drawText("CINEMATIC GRANULAR INSTRUMENT", 21, 33, 175, 14, juce::Justification::centredLeft);
+        bgG.setColour(ui::Palette::accentGold.withAlpha(0.85f));
+        bgG.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
+        bgG.drawText("CINEMATIC GRANULAR INSTRUMENT", 21, 33, 175, 14, juce::Justification::centredLeft);
 
         // Header subtle captions
-        g.setColour(ui::Palette::textMuted);
-        g.setFont(juce::FontOptions(8.0f).withStyle("Bold"));
-        g.drawText("PRESET", 232, 6, 120, 11, juce::Justification::centredLeft);
-        g.drawText("SOURCE MATERIAL", 482, 6, 140, 11, juce::Justification::centredLeft);
-        g.drawText("ENGINE", 756, 6, 120, 11, juce::Justification::centredLeft);
-
-        // Stereo output meter
-        drawStereoMeter(g, meterBounds);
+        bgG.setColour(ui::Palette::textMuted);
+        bgG.setFont(juce::FontOptions(8.0f).withStyle("Bold"));
+        bgG.drawText("PRESET", 232, 6, 120, 11, juce::Justification::centredLeft);
+        bgG.drawText("SOURCE MATERIAL", 482, 6, 140, 11, juce::Justification::centredLeft);
+        bgG.drawText("ENGINE", 756, 6, 120, 11, juce::Justification::centredLeft);
 
         // Pulse Meta Card (beside pulse step grid)
-        g.setColour(ui::Palette::panelBg);
-        g.fillRoundedRectangle(pulseMetaBounds.toFloat(), 6.0f);
-        g.setColour(ui::Palette::borderSubtle);
-        g.drawRoundedRectangle(pulseMetaBounds.toFloat().reduced(0.5f), 6.0f, 1.0f);
-        g.setColour(ui::Palette::textMuted);
-        g.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
-        g.drawText("PULSE RATE", pulseMetaBounds.getX() + 10, pulseMetaBounds.getY() + 7, 86, 12,
+        bgG.setColour(ui::Palette::panelBg);
+        bgG.fillRoundedRectangle(pulseMetaBounds.toFloat(), 6.0f);
+        bgG.setColour(ui::Palette::borderSubtle);
+        bgG.drawRoundedRectangle(pulseMetaBounds.toFloat().reduced(0.5f), 6.0f, 1.0f);
+        bgG.setColour(ui::Palette::textMuted);
+        bgG.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
+        bgG.drawText("PULSE RATE", pulseMetaBounds.getX() + 10, pulseMetaBounds.getY() + 7, 86, 12,
                    juce::Justification::centredLeft);
 
         // Atmosphere XY Card
-        drawCardFrame(g, xyCardBounds, "ATMOSPHERE XY", ui::Palette::accentGold);
+        drawCardFrame(bgG, xyCardBounds, "ATMOSPHERE XY", ui::Palette::accentGold);
 
         // Lower 4 Modular Rack Cards
-        drawCardFrame(g, grainCardBounds, "GRAIN CLOUD",     ui::Palette::accentGold);
-        drawCardFrame(g, toneCardBounds,  "TONE & ENVELOPE", ui::Palette::accentGold);
-        drawCardFrame(g, modCardBounds,   "MODULATION",      ui::Palette::accentCyan);
-        drawCardFrame(g, spaceCardBounds, "SPACE & TAPE",    ui::Palette::accentCyan);
+        drawCardFrame(bgG, grainCardBounds, "GRAIN CLOUD",     ui::Palette::accentGold);
+        drawCardFrame(bgG, toneCardBounds,  "TONE & ENVELOPE", ui::Palette::accentGold);
+        drawCardFrame(bgG, modCardBounds,   "MODULATION",      ui::Palette::accentCyan);
+        drawCardFrame(bgG, spaceCardBounds, "SPACE & TAPE",    ui::Palette::accentCyan);
 
         // Subtle inline captions for combo selectors inside cards
-        g.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
-        g.setColour(ui::Palette::textMuted);
-        g.drawText("WINDOW",    windowBox.getX() + 2,     windowBox.getY() - 12,     80, 11, juce::Justification::centredLeft);
-        g.drawText("SCALE",     scaleBox.getX() + 2,      scaleBox.getY() - 12,      80, 11, juce::Justification::centredLeft);
-        g.drawText("FILTER",    filterModeBox.getX() + 2, filterModeBox.getY() - 12, 80, 11, juce::Justification::centredLeft);
-        g.drawText("SUB OCT",   subOctBox.getX() + 2,     subOctBox.getY() - 12,     80, 11, juce::Justification::centredLeft);
-        g.drawText("TIME",      dlyTimeBox.getX() + 2,    dlyTimeBox.getY() - 12,    60, 11, juce::Justification::centredLeft);
+        bgG.setFont(juce::FontOptions(8.5f).withStyle("Bold"));
+        bgG.setColour(ui::Palette::textMuted);
+        bgG.drawText("WINDOW",    windowBox.getX() + 2,     windowBox.getY() - 12,     80, 11, juce::Justification::centredLeft);
+        bgG.drawText("SCALE",     scaleBox.getX() + 2,      scaleBox.getY() - 12,      80, 11, juce::Justification::centredLeft);
+        bgG.drawText("FILTER",    filterModeBox.getX() + 2, filterModeBox.getY() - 12, 80, 11, juce::Justification::centredLeft);
+        bgG.drawText("SUB OCT",   subOctBox.getX() + 2,     subOctBox.getY() - 12,     80, 11, juce::Justification::centredLeft);
+        bgG.drawText("TIME",      dlyTimeBox.getX() + 2,    dlyTimeBox.getY() - 12,    60, 11, juce::Justification::centredLeft);
 
         // Divider between LFO 1 and LFO 2 inside Modulation card
         const int modMidY = modCardBounds.getY() + 28 + (modCardBounds.getHeight() - 28) / 2;
-        g.setColour(ui::Palette::borderSubtle.withAlpha(0.65f));
-        g.drawHorizontalLine(modMidY, static_cast<float>(modCardBounds.getX() + 12),
+        bgG.setColour(ui::Palette::borderSubtle.withAlpha(0.65f));
+        bgG.drawHorizontalLine(modMidY, static_cast<float>(modCardBounds.getX() + 12),
                              static_cast<float>(modCardBounds.getRight() - 12));
+        });
+
+        // Dynamic stereo output meter (painted on top of cached chassis)
+        if (g.getClipBounds().intersects(meterBounds))
+            drawStereoMeter(g, meterBounds);
     }
 
     void StrataAudioProcessorEditor::resized()

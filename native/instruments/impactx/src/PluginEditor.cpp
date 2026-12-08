@@ -237,6 +237,7 @@ ImpactXAudioProcessorEditor::ImpactXAudioProcessorEditor(ImpactXAudioProcessor& 
     addAndMakeVisible(sequencerStrip_);
 
     selectPad(processor_.getSelectedPad());
+    setOpaque(true);
     setSize(1240, 760);
     refreshVisualState();
     startTimerHz(30);
@@ -388,18 +389,23 @@ void ImpactXAudioProcessorEditor::refreshVisualState()
     }
 
     const bool selAlt = processor_.apvts.getRawParameterValue(ImpactXAudioProcessor::padParamId(selectedPad_, "char"))->load() > 0.5f;
-    altModeBtn_.setToggleState(selAlt, juce::dontSendNotification);
-    if (selectedPad_ == 3)      altModeBtn_.setButtonText(selAlt ? "MODE: RIM/STICK" : "MODE: WAR TOMS");
-    else if (selectedPad_ == 5) altModeBtn_.setButtonText(selAlt ? "MODE: BRAKE DRUM" : "MODE: STEEL PIPE");
-    else if (selectedPad_ == 10) altModeBtn_.setButtonText(selAlt ? "MODE: TEMPO SYNC" : "MODE: FREE 1-4s");
-    else                        altModeBtn_.setButtonText(selAlt ? "MODE: ALT" : "MODE: STD");
+    if (altModeBtn_.getToggleState() != selAlt)
+        altModeBtn_.setToggleState(selAlt, juce::dontSendNotification);
+    juce::String altText;
+    if (selectedPad_ == 3)      altText = selAlt ? "MODE: RIM/STICK" : "MODE: WAR TOMS";
+    else if (selectedPad_ == 5) altText = selAlt ? "MODE: BRAKE DRUM" : "MODE: STEEL PIPE";
+    else if (selectedPad_ == 10) altText = selAlt ? "MODE: TEMPO SYNC" : "MODE: FREE 1-4s";
+    else                        altText = selAlt ? "MODE: ALT" : "MODE: STD";
+    if (altModeBtn_.getButtonText() != altText)
+        altModeBtn_.setButtonText(altText);
 
     sequencerStrip_.setState(selectedPad_, processor_.getStepPatternCopy(), snap.activeStep);
-    repaint();
 }
 
 void ImpactXAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
     refreshVisualState();
 }
 
@@ -545,26 +551,28 @@ void ImpactXAudioProcessorEditor::resized()
 
 void ImpactXAudioProcessorEditor::paint(juce::Graphics& g)
 {
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg)
+    {
     // Dark gunmetal steel chassis background
     juce::ColourGradient bgGrad(juce::Colour(0xFF13171F), 0.0f, 0.0f,
                                 juce::Colour(0xFF0A0C10), 0.0f, static_cast<float>(getHeight()), false);
-    g.setGradientFill(bgGrad);
-    g.fillAll();
+    bg.setGradientFill(bgGrad);
+    bg.fillAll();
 
     // Subtle brushed steel horizontal lines
-    g.setColour(juce::Colours::white.withAlpha(0.015f));
+    bg.setColour(juce::Colours::white.withAlpha(0.015f));
     for (int y = 0; y < getHeight(); y += 4)
-        g.drawHorizontalLine(y, 0.0f, static_cast<float>(getWidth()));
+        bg.drawHorizontalLine(y, 0.0f, static_cast<float>(getWidth()));
 
     auto drawPanel = [&](juce::Rectangle<int> rect, juce::Colour topAccent)
     {
         const auto rf = rect.toFloat();
-        g.setColour(ui::palette::kPanelDark);
-        g.fillRoundedRectangle(rf, 8.0f);
-        g.setColour(ui::palette::kBezelLine);
-        g.drawRoundedRectangle(rf, 8.0f, 1.1f);
-        g.setColour(topAccent.withAlpha(0.65f));
-        g.fillRoundedRectangle(rf.getX() + 14.0f, rf.getY(), rf.getWidth() - 28.0f, 2.0f, 1.0f);
+        bg.setColour(ui::palette::kPanelDark);
+        bg.fillRoundedRectangle(rf, 8.0f);
+        bg.setColour(ui::palette::kBezelLine);
+        bg.drawRoundedRectangle(rf, 8.0f, 1.1f);
+        bg.setColour(topAccent.withAlpha(0.65f));
+        bg.fillRoundedRectangle(rf.getX() + 14.0f, rf.getY(), rf.getWidth() - 28.0f, 2.0f, 1.0f);
     };
 
     drawPanel(topBarRect_, ui::palette::kEmberOrange);
@@ -576,16 +584,16 @@ void ImpactXAudioProcessorEditor::paint(juce::Graphics& g)
     // Top-left IMPACTX machined badge
     {
         auto b = topBarRect_.reduced(12, 8).removeFromLeft(182);
-        g.setColour(ui::palette::kEmberOrange);
-        g.fillRoundedRectangle(static_cast<float>(b.getX()), static_cast<float>(b.getY() + 3), 4.5f, static_cast<float>(b.getHeight() - 6), 2.0f);
+        bg.setColour(ui::palette::kEmberOrange);
+        bg.fillRoundedRectangle(static_cast<float>(b.getX()), static_cast<float>(b.getY() + 3), 4.5f, static_cast<float>(b.getHeight() - 6), 2.0f);
 
-        g.setColour(ui::palette::kTextPrimary);
-        g.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)));
-        g.drawText("IMPACTX", b.getX() + 12, b.getY(), 120, 24, juce::Justification::centredLeft, false);
+        bg.setColour(ui::palette::kTextPrimary);
+        bg.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)));
+        bg.drawText("IMPACTX", b.getX() + 12, b.getY(), 120, 24, juce::Justification::centredLeft, false);
 
-        g.setColour(ui::palette::kTungstenAmber);
-        g.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
-        g.drawText("CINEMATIC DSP ENGINE", b.getX() + 12, b.getY() + 23, 165, 14, juce::Justification::centredLeft, false);
+        bg.setColour(ui::palette::kTungstenAmber);
+        bg.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
+        bg.drawText("CINEMATIC DSP ENGINE", b.getX() + 12, b.getY() + 23, 165, 14, juce::Justification::centredLeft, false);
     }
 
     // Pad Row Category Headers
@@ -609,11 +617,11 @@ void ImpactXAudioProcessorEditor::paint(juce::Graphics& g)
         for (int row = 0; row < 3; ++row)
         {
             auto hdr = padArea.removeFromTop(rowHeaderH);
-            g.setColour(colours[row]);
-            g.fillEllipse(static_cast<float>(hdr.getX() + 2), static_cast<float>(hdr.getCentreY() - 3), 6.0f, 6.0f);
-            g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-            g.setColour(colours[row].brighter(0.15f));
-            g.drawText(titles[row], hdr.withTrimmedLeft(14), juce::Justification::centredLeft, false);
+            bg.setColour(colours[row]);
+            bg.fillEllipse(static_cast<float>(hdr.getX() + 2), static_cast<float>(hdr.getCentreY() - 3), 6.0f, 6.0f);
+            bg.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+            bg.setColour(colours[row].brighter(0.15f));
+            bg.drawText(titles[row], hdr.withTrimmedLeft(14), juce::Justification::centredLeft, false);
             padArea.removeFromTop(totalRowH + (row < 2 ? rowGap : 0));
         }
     }
@@ -624,17 +632,17 @@ void ImpactXAudioProcessorEditor::paint(juce::Graphics& g)
         const auto& info = kPadInfo[selectedPad_];
         const juce::String badge = "PAD " + juce::String(selectedPad_ + 1).paddedLeft('0', 2)
                                  + "  ·  " + info.shortName + "  (" + info.midiNoteName + ")";
-        g.setColour(ui::palette::kTungstenAmber);
-        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
-        g.drawText(badge, hdr.withTrimmedRight(208), juce::Justification::centredLeft, false);
+        bg.setColour(ui::palette::kTungstenAmber);
+        bg.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+        bg.drawText(badge, hdr.withTrimmedRight(208), juce::Justification::centredLeft, false);
     }
 
     // Master Slam Bus Header
     {
         auto hdr = masterPanelRect_.reduced(12, 8).removeFromTop(20);
-        g.setColour(ui::palette::kEmberOrange);
-        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-        g.drawText("MASTER SLAM BUS  //  8x8 FDN STAGE, PARALLEL SLAM & TRUE-PEAK LIMITER",
+        bg.setColour(ui::palette::kEmberOrange);
+        bg.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        bg.drawText("MASTER SLAM BUS  //  8x8 FDN STAGE, PARALLEL SLAM & TRUE-PEAK LIMITER",
                    hdr, juce::Justification::centredLeft, false);
     }
 
@@ -642,16 +650,17 @@ void ImpactXAudioProcessorEditor::paint(juce::Graphics& g)
     {
         auto hdr = sequencerPanelRect_.reduced(12, 8).removeFromTop(24);
         const auto& info = kPadInfo[selectedPad_];
-        g.setColour(ui::palette::kTungstenAmber);
-        g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
-        g.drawText("16-STEP OSTINATO  //  LANE: " + juce::String(info.shortName),
+        bg.setColour(ui::palette::kTungstenAmber);
+        bg.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+        bg.drawText("16-STEP OSTINATO  //  LANE: " + juce::String(info.shortName),
                    hdr.withWidth(320), juce::Justification::centredLeft, false);
 
-        g.setColour(ui::palette::kTextMuted);
-        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
-        g.drawText("MIDI: C2-B2 PADS  |  C3-C6 CHROMATIC  |  CLICK STEP TO CYCLE",
+        bg.setColour(ui::palette::kTextMuted);
+        bg.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        bg.drawText("MIDI: C2-B2 PADS  |  C3-C6 CHROMATIC  |  CLICK STEP TO CYCLE",
                    hdr.withTrimmedLeft(750), juce::Justification::centredRight, false);
     }
+    }, static_cast<uint64_t>(selectedPad_));
 }
 
 } // namespace impactx
