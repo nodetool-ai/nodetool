@@ -68,6 +68,8 @@ const sameArea = (a: PanelArea, b: PanelArea): boolean =>
  */
 const INTERACTIVE = "button, a, input, textarea, select, [role='button']";
 const isInteractive = (target: EventTarget): boolean => {
+  // SAFETY: pointer targets are elements. `instanceof` would fail for an
+  // element owned by another window, and `?.` covers non-element targets.
   const hit = (target as Element).closest?.(INTERACTIVE);
   return Boolean(hit) && !hit?.hasAttribute("data-drag-handle");
 };

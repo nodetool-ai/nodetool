@@ -3,6 +3,7 @@ import { trpc } from "../lib/trpc";
 import type { EmbeddingModel } from "../stores/ApiTypes";
 import { useEmbeddingProviders } from "./useProviders";
 import {
+  providerModels,
   useAggregatedProviderModels,
   type ModelsByProviderResult
 } from "./useModelsByProvider";
@@ -27,8 +28,7 @@ export const useEmbeddingModelsByProvider = (options?: {
 
   const fetchModels = useCallback(
     async (provider: string) =>
-      ((await trpc.models.embeddingByProvider.query({ provider })) ||
-        []) as EmbeddingModel[],
+      providerModels<EmbeddingModel>(await trpc.models.embeddingByProvider.query({ provider })),
     []
   );
 

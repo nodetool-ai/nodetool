@@ -198,6 +198,8 @@ export function buildExecutionTreeState(
 
     switch (eventType) {
       case "planning_update": {
+        // SAFETY: the `planning_update` event type is the discriminant, and the agent
+        // stream emits this payload shape for it.
         const pu = content as PlanningUpdate;
         state.phase = "planning";
         if (pu.content) state.planningContent = pu.content;
@@ -213,6 +215,8 @@ export function buildExecutionTreeState(
       }
 
       case "log_update": {
+        // SAFETY: the `log_update` event type is the discriminant, and the agent
+        // stream emits this payload shape for it.
         const lu = content as {
           node_id?: string;
           content?: string;
@@ -227,6 +231,8 @@ export function buildExecutionTreeState(
       }
 
       case "task_update": {
+        // SAFETY: the `task_update` event type is the discriminant, and the agent
+        // stream emits this payload shape for it.
         const tu = content as TaskUpdate;
         const event = tu.event;
         const taskId = tu.task?.id ?? "";
@@ -237,10 +243,10 @@ export function buildExecutionTreeState(
           state.phase = "executing";
           // First declaration wins: a repeat carries the same plan.
           if (task) break;
-          const steps: StepState[] = (tu.task?.steps ?? []).map((s) => ({
+          const steps: StepState[] = (tu.task?.steps ?? []).map((s): StepState => ({
             id: s.id ?? "",
             name: s.instructions?.slice(0, 80) ?? s.id ?? "",
-            status: "waiting" as StepStatus,
+            status: "waiting",
             instructions: s.instructions ?? undefined,
             output: "",
             toolCalls: []
@@ -309,6 +315,8 @@ export function buildExecutionTreeState(
       }
 
       case "tool_call_update": {
+        // SAFETY: the `tool_call_update` event type is the discriminant, and the agent
+        // stream emits this payload shape for it.
         const tc = content as ToolCallUpdate;
         const stepId = tc.node_id ?? tc.step_id;
         const located = stepId ? stepIndex.get(stepId) : undefined;
@@ -344,6 +352,8 @@ export function buildExecutionTreeState(
       }
 
       case "step_result": {
+        // SAFETY: the `step_result` event type is the discriminant, and the agent
+        // stream emits this payload shape for it.
         const sr = content as StepResult;
         const stepId = sr.step?.id;
         const located = stepId ? stepIndex.get(stepId) : undefined;

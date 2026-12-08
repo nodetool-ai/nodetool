@@ -179,6 +179,7 @@ export const useOAuthConnection = (
       if (!response.ok) {
         throw new Error(`Failed to fetch ${config?.label} token`);
       }
+      // SAFETY: the tokens route answers with this JSON shape.
       return (await response.json()) as TokensResponse;
     },
     enabled: provider !== null,
@@ -273,6 +274,8 @@ export const useOAuthConnection = (
 
     try {
       const response = await restFetch(`/api/oauth/${provider}/start`);
+      // SAFETY: the start route answers with this JSON shape, or with a body
+      // that is not JSON, which the catch turns into null.
       const body = (await response.json().catch(() => null)) as
         | StartResponse
         | null;
@@ -347,6 +350,8 @@ export const useOAuthConnection = (
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ code: input })
         });
+        // SAFETY: the complete route answers with this JSON shape, or with a
+        // body that is not JSON, which the catch turns into null.
         const body = (await response.json().catch(() => null)) as
           | { detail?: string }
           | null;
@@ -412,6 +417,7 @@ export const useOAuthConnection = (
       if (!response.ok) {
         throw new Error("Could not check sign-in status");
       }
+      // SAFETY: the status route answers with this JSON shape.
       return (await response.json()) as { status: string };
     },
     enabled: provider === "openai" && isConnecting && !!loginState,
