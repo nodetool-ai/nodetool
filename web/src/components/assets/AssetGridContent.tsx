@@ -57,8 +57,11 @@ const styles = (theme: Theme) =>
       marginTop: getSpacingPx(SPACING.sm),
       overflow: "auto"
     },
+    // Room below the last row for the background context menu and drops.
+    // Padding also sets the list's smallest height: 14em kept the list taller
+    // than a phone sheet's grid area, so the bottom row was clipped.
     ".autosizer-list": {
-      paddingBottom: "14em"
+      paddingBottom: getSpacingPx(SPACING.xxxl)
     },
     ".content-type-header": {
       width: "100%",
