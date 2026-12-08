@@ -6,6 +6,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import ModelList from "../ModelList";
 import type { ModelRowBadge } from "../ModelList";
 import type { ModelSelectorModel } from "../../../utils/modelNormalization";
+import { useElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useModelAvailability", () => ({
   useModelAvailability: () => () => ({
@@ -29,25 +30,7 @@ const paidModel = {
   provider: "openrouter"
 } as ModelSelectorModel;
 
-const originalSize = {
-  offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"),
-  offsetHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")
-};
-
-beforeAll(() => {
-  Object.defineProperties(HTMLElement.prototype, {
-    offsetWidth: { configurable: true, value: 400 },
-    offsetHeight: { configurable: true, value: 400 }
-  });
-});
-
-afterAll(() => {
-  for (const [key, descriptor] of Object.entries(originalSize)) {
-    if (descriptor) {
-      Object.defineProperty(HTMLElement.prototype, key, descriptor);
-    }
-  }
-});
+useElementSize();
 
 describe("ModelList — row badge", () => {
   it("shows the badge only on the rows it returns one for", () => {

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { VirtualList, VirtualListHandle } from "../VirtualList";
+import { useElementSize } from "../../../test-utils/elementSize";
 
 type Row = { id: string; label: string };
 
@@ -17,29 +18,7 @@ const renderWithTheme = (component: React.ReactElement) =>
   render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
 
 describe("VirtualList", () => {
-  // jsdom reports every element as 0x0, and the virtualizer renders nothing
-  // when its scroll container has no measurable height. Give it one.
-  const sizedProps = {
-    offsetWidth: { configurable: true, value: 300 },
-    offsetHeight: { configurable: true, value: 300 }
-  };
-  const original = {
-    offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"),
-    offsetHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")
-  };
-
-  beforeAll(() => {
-    Object.defineProperties(HTMLElement.prototype, sizedProps);
-  });
-
-  afterAll(() => {
-    if (original.offsetWidth) {
-      Object.defineProperty(HTMLElement.prototype, "offsetWidth", original.offsetWidth);
-    }
-    if (original.offsetHeight) {
-      Object.defineProperty(HTMLElement.prototype, "offsetHeight", original.offsetHeight);
-    }
-  });
+  useElementSize(300, 300);
 
   it("renders one row per item", () => {
     renderWithTheme(

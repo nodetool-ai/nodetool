@@ -14,6 +14,7 @@ import {
   type LocalProviderInstallInfo
 } from "../../../hooks/useLocalProviderInstalls";
 import type { LanguageModel } from "../../../stores/ApiTypes";
+import { useElementSize } from "../../../test-utils/elementSize";
 
 jest.mock("../../../hooks/useProviders");
 jest.mock("../../../hooks/useLocalProviderInstalls");
@@ -63,23 +64,7 @@ const ui = (
   </QueryClientProvider>
 );
 
-const originalSize = {
-  offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"),
-  offsetHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")
-};
-beforeAll(() => {
-  Object.defineProperties(HTMLElement.prototype, {
-    offsetWidth: { configurable: true, value: 400 },
-    offsetHeight: { configurable: true, value: 400 }
-  });
-});
-afterAll(() => {
-  for (const [key, descriptor] of Object.entries(originalSize)) {
-    if (descriptor) {
-      Object.defineProperty(HTMLElement.prototype, key, descriptor);
-    }
-  }
-});
+useElementSize();
 
 beforeEach(() => {
   install.mockClear();
