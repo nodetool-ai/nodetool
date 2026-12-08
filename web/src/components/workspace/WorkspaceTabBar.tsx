@@ -3,6 +3,7 @@ import { css } from "@emotion/react";
 import React, {
   Fragment,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -82,9 +83,10 @@ const styles = (theme: Theme) =>
       display: "flex",
       alignItems: "center",
       gap: getSpacingPx(SPACING.sm),
-      minWidth: "120px",
+      // Tabs narrow before the strip scrolls, so more of them stay in view.
+      minWidth: "96px",
       maxWidth: "220px",
-      flex: "0 0 auto",
+      flex: "0 1 auto",
       padding: `0 ${getSpacingPx(SPACING.lg)}`,
       cursor: "pointer",
       color: theme.vars.palette.text.secondary,
@@ -311,6 +313,17 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   const homeIsActive = !activeTab || activeTab.type === "project-new";
 
   const newTabButtonRef = useRef<HTMLButtonElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  // The strip hides its scrollbar, so a tab opened past its right edge was
+  // active but out of sight. Bring the active tab into view whenever it or the
+  // number of tabs changes.
+  useEffect(() => {
+    const active = tabsRef.current?.querySelector<HTMLElement>(".tab.active");
+    if (active && typeof active.scrollIntoView === "function") {
+      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [activeTabId, tabs.length]);
   // In a store so Home's getting-started checklist can open the same menu.
   const menuOpen = useNewTabMenuStore((state) => state.open);
   const setMenuOpen = useNewTabMenuStore((state) => state.setOpen);
@@ -500,7 +513,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       className="workspace-tabbar"
     >
       <ProjectSelector />
-      <div className="tabs">
+      <div className="tabs" ref={tabsRef}>
         {visibleTabs.map((tab) => (
           <Fragment key={tab.id}>
             <WorkspaceTabItem

@@ -2624,35 +2624,101 @@ const NewProjectSurface = ({
                 <FlexRow
                   align="center"
                   gap={SPACING.sm}
-                  wrap
                   sx={{ px: SPACING.lg, pt: SPACING.md, pb: SPACING.lg }}
                 >
-                  <EditorButton
-                    variant="text"
-                    color="inherit"
-                    density="normal"
-                    startIcon={<AttachFileOutlinedIcon />}
-                    onClick={() => refInputRef.current?.click()}
-                    sx={composerPillSx}
+                  {/* On a phone the pills wrapped to two rows and pushed the
+                      send onto a third row of its own. There they share one
+                      row that scrolls sideways, and the send stays beside
+                      them. */}
+                  <FlexRow
+                    align="center"
+                    gap={SPACING.sm}
+                    className="composer-pills"
+                    sx={(theme) => ({
+                      flex: 1,
+                      minWidth: 0,
+                      flexWrap: "wrap",
+                      [theme.breakpoints.down("sm")]: {
+                        flexWrap: "nowrap",
+                        overflowX: "auto",
+                        scrollbarWidth: "none",
+                        "&::-webkit-scrollbar": { display: "none" },
+                        "& > *": { flexShrink: 0 },
+                        // The right edge fades so the cut-off pill reads as
+                        // more to scroll to. The end padding lets the last
+                        // pill clear the fade.
+                        pr: SPACING.xl,
+                        maskImage: `linear-gradient(to right, ${theme.vars.palette.background.default} calc(100% - ${SPACING_PX.xl}px), transparent)`
+                      }
+                    })}
                   >
-                    {droppedFiles.length === 0
-                      ? t("pass3_32.projects.home.attachFiles")
-                      : t("pass3_32.projects.home.attachedFileCountShort", { count: droppedFiles.length })}
-                  </EditorButton>
-                  <input
-                    ref={refInputRef}
-                    type="file"
-                    multiple
-                    aria-label={t("pass3_32.projects.home.attachFiles")}
-                    onChange={handleAttachFiles}
-                    style={{ display: "none" }}
-                  />
-                  {/* Nobody could say what "Entities · none" was
-                      (study-17-I4), so a first run without an entity does
-                      not show it. The "@" menu still reaches entities. */}
-                  {!(simpleHome && (entities ?? []).length === 0) && (
+                    <EditorButton
+                      variant="text"
+                      color="inherit"
+                      density="normal"
+                      startIcon={<AttachFileOutlinedIcon />}
+                      onClick={() => refInputRef.current?.click()}
+                      sx={composerPillSx}
+                    >
+                      {droppedFiles.length === 0
+                        ? t("pass3_32.projects.home.attachFiles")
+                        : t("pass3_32.projects.home.attachedFileCountShort", { count: droppedFiles.length })}
+                    </EditorButton>
+                    <input
+                      ref={refInputRef}
+                      type="file"
+                      multiple
+                      aria-label={t("pass3_32.projects.home.attachFiles")}
+                      onChange={handleAttachFiles}
+                      style={{ display: "none" }}
+                    />
+                    {/* Nobody could say what "Entities · none" was
+                        (study-17-I4), so a first run without an entity does
+                        not show it. The "@" menu still reaches entities. */}
+                    {!(simpleHome && (entities ?? []).length === 0) && (
+                      <Tooltip
+                        title={t("pass3_32.projects.home.entitiesHint")}
+                        placement="bottom"
+                        describeChild
+                      >
+                        <EditorButton
+                          variant="text"
+                          color="inherit"
+                          density="normal"
+                          startIcon={<PeopleAltOutlinedIcon />}
+                          onClick={() => setEntityPickerOpen(true)}
+                          sx={composerPillSx}
+                        >
+                          {selectedEntities.length === 0
+                            ? t("pass3_32.projects.home.entitiesNone")
+                            : t("pass3_32.projects.home.entitiesSelected", {
+                                entities: selectedEntities.map((entity) => entity.name).join(", ")
+                              })}
+                        </EditorButton>
+                      </Tooltip>
+                    )}
+                    <EditorButton
+                      ref={modelButtonRef}
+                      variant="text"
+                      color="inherit"
+                      density="normal"
+                      startIcon={<AutoAwesomeOutlinedIcon />}
+                      endIcon={<ExpandMoreIcon />}
+                      onClick={(event) => setModelAnchor(event.currentTarget)}
+                      sx={composerPillSx}
+                    >
+                      {isModelSelected(selectedModel)
+                        ? t("pass3_32.projects.home.selectedModel", {
+                            name: selectedModel?.name || selectedModel?.id
+                          })
+                        : t("pass3_32.projects.home.selectModel")}
+                    </EditorButton>
+                    {/* Off: the work files into the open project. On: the next
+                        send or card makes a project named after the prompt.
+                        A first run has one project, so the toggle waits. */}
+                    {!simpleHome && (
                     <Tooltip
-                      title={t("pass3_32.projects.home.entitiesHint")}
+                      title={t("pass3_32.projects.home.newProjectHint")}
                       placement="bottom"
                       describeChild
                     >
@@ -2660,68 +2726,27 @@ const NewProjectSurface = ({
                         variant="text"
                         color="inherit"
                         density="normal"
-                        startIcon={<PeopleAltOutlinedIcon />}
-                        onClick={() => setEntityPickerOpen(true)}
-                        sx={composerPillSx}
+                        aria-pressed={startInNewProject}
+                        startIcon={<CreateNewFolderOutlinedIcon />}
+                        onClick={() => setStartInNewProject((on) => !on)}
+                        sx={{
+                          ...composerPillSx,
+                          ...(startInNewProject && {
+                            color: "primary.main",
+                            borderColor: "primary.main",
+                            bgcolor: "action.selected",
+                            "&:hover": {
+                              color: "primary.main",
+                              bgcolor: "action.selected"
+                            }
+                          })
+                        }}
                       >
-                        {selectedEntities.length === 0
-                          ? t("pass3_32.projects.home.entitiesNone")
-                          : t("pass3_32.projects.home.entitiesSelected", {
-                              entities: selectedEntities.map((entity) => entity.name).join(", ")
-                            })}
+                        {t("pass3_32.projects.home.newProject")}
                       </EditorButton>
                     </Tooltip>
-                  )}
-                  <EditorButton
-                    ref={modelButtonRef}
-                    variant="text"
-                    color="inherit"
-                    density="normal"
-                    startIcon={<AutoAwesomeOutlinedIcon />}
-                    endIcon={<ExpandMoreIcon />}
-                    onClick={(event) => setModelAnchor(event.currentTarget)}
-                    sx={composerPillSx}
-                  >
-                    {isModelSelected(selectedModel)
-                      ? t("pass3_32.projects.home.selectedModel", {
-                          name: selectedModel?.name || selectedModel?.id
-                        })
-                      : t("pass3_32.projects.home.selectModel")}
-                  </EditorButton>
-                  {/* Off: the work files into the open project. On: the next
-                      send or card makes a project named after the prompt.
-                      A first run has one project, so the toggle waits. */}
-                  {!simpleHome && (
-                  <Tooltip
-                    title={t("pass3_32.projects.home.newProjectHint")}
-                    placement="bottom"
-                    describeChild
-                  >
-                    <EditorButton
-                      variant="text"
-                      color="inherit"
-                      density="normal"
-                      aria-pressed={startInNewProject}
-                      startIcon={<CreateNewFolderOutlinedIcon />}
-                      onClick={() => setStartInNewProject((on) => !on)}
-                      sx={{
-                        ...composerPillSx,
-                        ...(startInNewProject && {
-                          color: "primary.main",
-                          borderColor: "primary.main",
-                          bgcolor: "action.selected",
-                          "&:hover": {
-                            color: "primary.main",
-                            bgcolor: "action.selected"
-                          }
-                        })
-                      }}
-                    >
-                      {t("pass3_32.projects.home.newProject")}
-                    </EditorButton>
-                  </Tooltip>
-                  )}
-                  <Box sx={{ flex: 1 }} />
+                    )}
+                  </FlexRow>
                   {estimate && (
                     <Box
                       component="span"
