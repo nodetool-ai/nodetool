@@ -300,7 +300,8 @@ registerBuiltinProvider(
 registerBuiltinProvider(
   PROVIDER_IDS.OPENROUTER,
   () => import("./openrouter-provider.js").then((m) => m.OpenRouterProvider),
-  { OPENROUTER_API_KEY: "" }
+  { OPENROUTER_API_KEY: "" },
+  { OPENROUTER_VIDEO_MAX_RESOLUTION: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.REQUESTY,
