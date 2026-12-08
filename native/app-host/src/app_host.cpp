@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopedValueRollback>
 #include <QThread>
 #include <QUrl>
 
@@ -436,12 +437,6 @@ QString formatWriterLockError(const nodetool::Error& error, const std::filesyste
 
 namespace {
 thread_local bool g_inRetirementThread = false;
-
-struct ScopedRetirementThread {
-    bool previous = g_inRetirementThread;
-    ScopedRetirementThread() { g_inRetirementThread = true; }
-    ~ScopedRetirementThread() { g_inRetirementThread = previous; }
-};
 }  // namespace
 
 std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::MediaStore> store) {
@@ -459,7 +454,7 @@ std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::
         // Shutdown joins the lanes, so it runs on its own thread, never on
         // the UI, render or audio thread that drops the last reference.
         auto* thread = QThread::create([owned = std::move(owned)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
-            ScopedRetirementThread scope;
+            const QScopedValueRollback<bool> scope(g_inRetirementThread, true);
             (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
             owned.reset();
         });
@@ -480,7 +475,7 @@ void runOffUiThread(std::function<void()> job) {
         return;
     }
     auto* thread = QThread::create([job = std::move(job)]() mutable {  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
-        ScopedRetirementThread scope;
+        const QScopedValueRollback<bool> scope(g_inRetirementThread, true);
         job();
     });
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
