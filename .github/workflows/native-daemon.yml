@@ -353,6 +353,12 @@ jobs:
             if [[ -n "$lld_link" ]]; then
               compilers+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
             fi
+            # sccache breaks MSVC /Zi + /FS shared vc140.pdb writes (C1041) in
+            # RelWithDebInfo; embed debug info (/Z7) into each object instead.
+            compilers+=(
+              -DCMAKE_POLICY_DEFAULT_CMP0141=NEW
+              -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+            )
           fi
           # EXTRA_CMAKE is unquoted on purpose: it holds zero or one -D option.
           # shellcheck disable=SC2086
