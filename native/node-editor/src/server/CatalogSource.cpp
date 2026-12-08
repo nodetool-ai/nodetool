@@ -2,14 +2,17 @@
 
 #include "../run/RunController.h"
 
+#include <nodetool/graph_runner.h>
 #include <nodetool/qt/receiver.h>
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>    // json-boundary: catalog payload
 #include <QJsonDocument> // json-boundary: catalog wire codec
 #include <QPointer>
+#include <QSet>
 
 #include <utility>
 
@@ -108,17 +111,63 @@ void CatalogSource::loadRemote() {
 }
 
 void CatalogSource::loadSnapshot() {
+  const QString catalogPath = m_snapshotDir.isEmpty() ? defaultCatalogPath() : QString();
   const auto dir = m_snapshotDir.isEmpty() ? defaultSnapshotDir() : m_snapshotDir;
-  if (dir.isEmpty()) {
+  if (catalogPath.isEmpty() && dir.isEmpty()) {
     emit failed(QStringLiteral("Connect to a server first"));
     return;
   }
   const auto epoch = ++m_epoch;
-  const auto path = QDir(dir).filePath(QStringLiteral("types.json"));
-  m_load = m_lane->submit<QJsonObject>(nodetool::Priority::Interactive, [path](std::stop_token) -> nodetool::Result<QJsonObject> { // json-boundary: guest type snapshot decode
-                    QFile file(path);
+  const auto snapshotPath = dir.isEmpty() ? QString() : QDir(dir).filePath(QStringLiteral("types.json"));
+  // Grab the shared local runner on the UI thread only if we need types.json generated.
+  std::shared_ptr<gr::GraphRunner> runner;
+  if (catalogPath.isEmpty() && m_snapshotDir.isEmpty() && !snapshotPath.isEmpty() && !QFileInfo::exists(snapshotPath)) {
+    runner = RunController::localRunner();
+  }
+  m_load = m_lane->submit<QJsonObject>(nodetool::Priority::Interactive, [catalogPath, snapshotPath, runner = std::move(runner)](std::stop_token stop) -> nodetool::Result<QJsonObject> { // json-boundary: guest type snapshot decode
+                    if (!catalogPath.isEmpty()) {
+                      QFile file(catalogPath);
+                      if (file.open(QIODevice::ReadOnly) && file.size() <= kMaxSnapshotBytes) {
+                        auto parsed = parseNdjson(file.readAll());
+                        if (parsed) {
+                          // Merge any local guest-only node types missing from nodes.ndjson (e.g. nodetool.constant.Constant).
+                          if (!snapshotPath.isEmpty() && QFileInfo::exists(snapshotPath)) {
+                            QFile snapFile(snapshotPath);
+                            if (snapFile.open(QIODevice::ReadOnly) && snapFile.size() <= kMaxSnapshotBytes) {
+                              if (auto snap = parseSnapshot(snapFile.readAll())) {
+                                auto nodes = parsed.value().value(QLatin1String("nodes")).toArray();
+                                QSet<QString> seen;
+                                seen.reserve(nodes.size());
+                                for (const auto &entry : nodes) {
+                                  seen.insert(entry.toObject().value(QLatin1String("node_type")).toString());
+                                }
+                                for (const auto &entry : snap.value().value(QLatin1String("nodes")).toArray()) {
+                                  const auto type = entry.toObject().value(QLatin1String("node_type")).toString();
+                                  if (!type.isEmpty() && !seen.contains(type)) {
+                                    seen.insert(type);
+                                    nodes.append(entry);
+                                  }
+                                }
+                                parsed.value().insert(QLatin1String("nodes"), std::move(nodes));
+                              }
+                            }
+                          }
+                          return parsed;
+                        }
+                      }
+                    }
+                    if (!snapshotPath.isEmpty() && !QFileInfo::exists(snapshotPath) && runner) {
+                      for (int waited = 0; waited < 600 && !stop.stop_requested(); ++waited) {
+                        if (runner->waitUntilLoaded(100)) { break; }
+                        if (!runner->loadError().empty()) { break; }
+                      }
+                      if (stop.stop_requested()) {
+                        return nodetool::Error{nodetool::Errc::Cancelled, "Catalog snapshot load cancelled", {}};
+                      }
+                    }
+                    QFile file(snapshotPath);
                     if (!file.open(QIODevice::ReadOnly)) {
-                      return nodetool::Error{nodetool::Errc::NotFound, "No node type snapshot at " + path.toStdString(), {}};
+                      return nodetool::Error{nodetool::Errc::NotFound, "No node type snapshot at " + snapshotPath.toStdString(), {}};
                     }
                     if (file.size() > kMaxSnapshotBytes) {
                       return nodetool::Error{nodetool::Errc::Corrupt, "The node type snapshot is too large", {}};
@@ -189,11 +238,62 @@ nodetool::Result<QJsonObject> CatalogSource::parseSnapshot(const QByteArray &byt
   return QJsonObject{{"nodes", nodes}}; // json-boundary: catalog payload
 }
 
+nodetool::Result<QJsonObject> CatalogSource::parseNdjson(const QByteArray &bytes) { // json-boundary: node catalog ndjson decode
+  QJsonArray nodes;
+  qsizetype start = 0;
+  const qsizetype size = bytes.size();
+  while (start < size) {
+    qsizetype end = bytes.indexOf('\n', start);
+    if (end < 0) { end = size; }
+    const QByteArray line = bytes.mid(start, end - start).trimmed();
+    start = end + 1;
+    if (line.isEmpty()) { continue; }
+    QJsonParseError parse{}; // json-boundary: node catalog ndjson codec
+    const auto doc = QJsonDocument::fromJson(line, &parse); // json-boundary: node catalog ndjson codec
+    if (parse.error != QJsonParseError::NoError || !doc.isObject()) { continue; }
+    const auto obj = doc.object();
+    const auto meta = obj.value(QLatin1String("metadata")).isObject() ? obj.value(QLatin1String("metadata")).toObject() : obj;
+    if (!meta.value(QLatin1String("node_type")).toString().isEmpty()) {
+      nodes.append(meta);
+    }
+  }
+  if (nodes.isEmpty()) {
+    return nodetool::Error{nodetool::Errc::Corrupt, "The node catalog file has no valid entries", {}};
+  }
+  return QJsonObject{{"nodes", std::move(nodes)}}; // json-boundary: catalog payload
+}
+
 QString CatalogSource::defaultSnapshotDir() {
   const auto bundle = RunController::guestBundlePath();
   if (bundle.isEmpty()) { return {}; }
   const QFileInfo info(bundle);
   return info.dir().filePath(info.completeBaseName() + QStringLiteral(".assets"));
+}
+
+QString CatalogSource::defaultCatalogPath() {
+  const QString env = qEnvironmentVariable("NODETOOL_NODE_CATALOG_PATH").trimmed();
+  if (!env.isEmpty() && QFileInfo::exists(env)) { return env; }
+  QStringList roots;
+  if (QCoreApplication::instance()) {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    for (const auto *rel : {"node-catalog/nodes.ndjson", "../Resources/node-catalog/nodes.ndjson",
+                            "../share/nodetool/node-catalog/nodes.ndjson"}) {
+      const QString candidate = QDir(appDir).filePath(QLatin1String(rel));
+      if (QFileInfo::exists(candidate)) { return QFileInfo(candidate).canonicalFilePath(); }
+    }
+    roots.append(appDir);
+  }
+  const QString bundle = RunController::guestBundlePath();
+  if (!bundle.isEmpty()) { roots.append(QFileInfo(bundle).absolutePath()); }
+  for (const auto &root : roots) {
+    QDir dir(root);
+    for (int depth = 0; depth < 6; ++depth) {
+      const QString candidate = dir.filePath(QStringLiteral("packages/node-catalog/data/nodes.ndjson"));
+      if (QFileInfo::exists(candidate)) { return QFileInfo(candidate).canonicalFilePath(); }
+      if (!dir.cdUp()) { break; }
+    }
+  }
+  return {};
 }
 
 } // namespace nodetool::node_editor

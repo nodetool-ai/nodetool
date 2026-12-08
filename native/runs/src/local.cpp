@@ -367,6 +367,24 @@ std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle
     }
     // Runs act as the local user, so asset://<id> resolves to its key <user>/<id>.<ext>.
     options.context.userId = "1";
+    // Write the node type snapshot when missing or older than the bundle, so
+    // daemon-mode editors have the catalog without a separate compile step.
+    const std::filesystem::path assetsDir = gr::defaultBundleAssetsDir(bundle.string());
+    if (!assetsDir.empty() && std::filesystem::is_directory(assetsDir, ec)) {
+        const std::filesystem::path snapshot = assetsDir / "types.json";
+        bool writeSnapshot = !std::filesystem::exists(snapshot, ec);
+        if (!writeSnapshot) {
+            std::error_code bundleEc;
+            std::error_code snapEc;
+            const auto bundleTime = std::filesystem::last_write_time(bundle, bundleEc);
+            const auto snapTime = std::filesystem::last_write_time(snapshot, snapEc);
+            if (!bundleEc && !snapEc && bundleTime > snapTime) {
+                std::filesystem::remove(snapshot, ec);
+                writeSnapshot = true;
+            }
+        }
+        options.writeTypeSnapshot = writeSnapshot;
+    }
     options.gpu.enabled = true;
     // Image outputs stay in this process as pixels, behind the URI the sink returns.
     options.gpu.outputImages = std::move(imageSink);

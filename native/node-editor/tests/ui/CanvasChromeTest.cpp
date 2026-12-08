@@ -163,7 +163,7 @@ private slots:
     void panelBackgroundContainsInput_data() {
         QTest::addColumn<QString>("panel");
         QTest::addColumn<bool>("wheel");
-        for (const auto *name : {"ViewportIndicator", "Toolbar", "SelectionToolbar", "MiniMapControls", "node-info-overlay", "SetupGuide", "QueueOverlay", "editor-chat-overlay", "authored-controls-selected"}) {
+        for (const auto *name : {"ViewportIndicator", "Toolbar", "SelectionToolbar", "MiniMapControls", "node-info-overlay", "SetupGuide", "QueueOverlay", "authored-controls-selected"}) {
             QTest::newRow(qPrintable(QString(name) + "-click")) << QString(name) << false;
             QTest::newRow(qPrintable(QString(name) + "-wheel")) << QString(name) << true;
         }
@@ -189,7 +189,6 @@ private slots:
         QVERIFY(window.selectNode("selected"));
         QTRY_COMPARE(canvas.selection().count(), 1);
         if (panel == "node-info-overlay") { window.action("Node info"); }
-        if (panel == "editor-chat-overlay") { window.toggleChat(); }
         window.setMiniMapColorMode("type");
         window.setMiniMapVisible(true);
         test::OverlayProbe probe;

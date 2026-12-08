@@ -63,13 +63,6 @@ Rectangle {
             onActivated: root.panels.toggleBrowser()
         }
         RailEntry {
-            objectName: "rail-chats"
-            label: "Chats"
-            glyph: "forumOutlined"
-            active: root.panels.chatVisible
-            onActivated: root.panels.toggleChat()
-        }
-        RailEntry {
             objectName: "rail-files"
             label: "Files"
             glyph: "folderOutlined"

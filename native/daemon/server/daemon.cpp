@@ -1,10 +1,12 @@
 #include "daemon.h"
 
+#include "examples_store.h"
 #include "feed.h"
 #include "gap_store.h"
 #include "lifecycle_store.h"
 #include "migrate_helper.h"
 #include "read_store.h"
+#include "run_trace_reads.h"
 #include "save_store.h"
 #include "grants.h"
 #include "row_generic.h"
@@ -146,14 +148,15 @@ std::string_view textOf(std::span<const std::byte> bytes) noexcept {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-// A row's revision, camelCase or, for a workflow row, snake_case. `schemaVersion` may be null (Q11).
+// A row's revision, camelCase or, for a workflow row (wrapped in {role, workflow}), snake_case. `schemaVersion` may be null (Q11).
 Json revisionOf(const Json& row) {
-    std::string updatedAt = stringOf(row, "updatedAt");
-    if (updatedAt.empty()) updatedAt = stringOf(row, "updated_at");
+    const Json& target = (row.is_object() && row.contains("workflow") && row["workflow"].is_object()) ? row["workflow"] : row;
+    std::string updatedAt = stringOf(target, "updatedAt");
+    if (updatedAt.empty()) updatedAt = stringOf(target, "updated_at");
     Json version = nullptr;
-    if (row.is_object()) {
-        const auto it = row.contains("schemaVersion") ? row.find("schemaVersion") : row.find("schema_version");
-        if (it != row.end() && it->is_number_integer()) version = *it;
+    if (target.is_object()) {
+        const auto it = target.contains("schemaVersion") ? target.find("schemaVersion") : target.find("schema_version");
+        if (it != target.end() && it->is_number_integer()) version = *it;
     }
     return {{"updatedAt", std::move(updatedAt)}, {"schemaVersion", std::move(version)}};
 }
@@ -263,6 +266,8 @@ public:
         m_capabilities.emplace_back(wire::capability::kRowsWrite);
         // The row write store also runs the generic row writes, and the read store their lists (gap C14).
         m_capabilities.emplace_back(wire::capability::kRowsGeneric);
+        m_capabilities.emplace_back(wire::capability::kWorkflowExamples);
+        m_capabilities.emplace_back(wire::capability::kRunTraces);
     }
 
     int run();
@@ -830,8 +835,24 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         acceptSave(conn, request, std::move(payload));
     } else if (rowgeneric::serves(method)) {
         acceptGenericWrite(conn, request, std::move(payload));
-    } else if (method == "documents.load" || method == "documents.versions" || method == "projects.documentByFile" || method.starts_with("rows.")) {
+    } else if (method == "documents.load" || method == "documents.versions" || method == "projects.documentByFile" || method.starts_with("rows.") || runtraces::serves(method)) {
         acceptRead(conn, request);
+    } else if (method == "workflows.examples") {
+        respond(conn.id, request.id, Json::object(), bytesOf(examples::listExamples().dump()));
+    } else if (method == "workflows.example") {
+        auto loaded = examples::loadExample(stringOf(params, "package_name"), stringOf(params, "name"));
+        if (!loaded) {
+            refuse(conn.id, request.id, WireError::make(ErrorCode::NotFound, loaded.error().message));
+        } else {
+            respond(conn.id, request.id, Json::object(), bytesOf(loaded.value().dump()));
+        }
+    } else if (method == "workflows.exampleThumbnail") {
+        auto thumb = examples::readThumbnail(stringOf(params, "filename"));
+        if (!thumb) {
+            refuse(conn.id, request.id, WireError::make(ErrorCode::NotFound, thumb.error().message));
+        } else {
+            respond(conn.id, request.id, {{"content_type", thumb.value().contentType}}, std::move(thumb.value().bytes));
+        }
     } else if (settingsstore::serves(method)) {
         // All four run under the scheduler with the key `setting` (D12). The
         // C++ settings store reads the body as it was sent (7.3).
@@ -1071,6 +1092,9 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
         if (path.empty()) return refuseWith(ErrorCode::Validation, "projects.documentByFile needs a path");
         job.procedure = "projects.documentByFile";
         job.input = Json{{"id", id}, {"path", path}}.dump();
+    } else if (runtraces::serves(method)) {
+        job.procedure = method;
+        job.input = params.is_object() ? params.dump() : std::string("{}");
     } else if (method == "rows.list" && rowgeneric::descriptor(job.kind) != nullptr) {
         // The read store checks kind, where, order, limit, cursor and columns (gap C14).
         job.procedure = std::string(rowgeneric::kListProcedure);

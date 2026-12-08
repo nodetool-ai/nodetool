@@ -49,8 +49,10 @@ public:
 
     // Local mode (A7): the shared AppHost on a data folder, with no server.
     struct LocalOptions {
-        // Holds nodetool.sqlite3 and writer.lock. Empty uses the
-        // application's QStandardPaths::AppLocalDataLocation.
+        // Who owns the local database. Auto follows NODETOOL_DAEMON=1.
+        nodetool::app::LocalOwner owner = nodetool::app::LocalOwner::Auto;
+        // Holds nodetool.sqlite3 and writer.lock. Empty uses NODETOOL_DATA_DIR
+        // or the shared NodeTool data folder (~/.local/share/nodetool).
         QString dataDir;
         // Holds documents.bin, reads.bin and their manifests. Empty finds them
         // beside the executable, as the build stages them.

@@ -60,6 +60,23 @@ private slots:
     }
     QCOMPARE(calls, 2);
   }
+  void daemonModeSkipsBundledAndLocalhostServers() {
+    int calls = 0;
+    const auto live = [](const QUrl &) { return true; };
+    ServerStartOptions daemonOpts{};
+    daemonOpts.daemon = true;
+    daemonOpts.restored = true;
+    auto choice = chooseStart(daemonOpts, Bundled{QUrl("http://127.0.0.1:41234"), &calls}, live);
+    QCOMPARE(int(choice.backend), int(StartBackend::Local));
+    QVERIFY(choice.server.isEmpty());
+    QCOMPARE(calls, 0);
+    // Explicit --server still wins over daemon mode.
+    daemonOpts.given = QUrl("http://example.invalid:9");
+    choice = chooseStart(daemonOpts, Bundled{QUrl("http://127.0.0.1:41234"), &calls}, live);
+    QCOMPARE(int(choice.backend), int(StartBackend::Server));
+    QCOMPARE(choice.server, QUrl("http://example.invalid:9"));
+    QCOMPARE(calls, 0);
+  }
   // No server.mjs and no runtime/node: no server and no error.
   void missingBackendStartsNothing() {
     QTemporaryDir empty;

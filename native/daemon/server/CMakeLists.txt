@@ -17,6 +17,7 @@ add_library(nodetool_daemon_server STATIC
     daemon.cpp
     asset_directories.cpp
     asset_manage.cpp
+    examples_store.cpp
     gap_store.cpp
     grants.cpp
     lifecycle_store.cpp
@@ -26,6 +27,7 @@ add_library(nodetool_daemon_server STATIC
     row_write_projects.cpp
     row_write_store.cpp
     rows_write.cpp
+    run_trace_reads.cpp
     save_files.cpp
     save_json.cpp
     save_kinds.cpp

@@ -1,4 +1,5 @@
 #include "PanelBindings.h"
+#include "HostCall.h"
 
 #include <nodetool/qt/receiver.h>
 
@@ -30,7 +31,7 @@ const QString kClosed = QStringLiteral("The server connection closed.");
 
 void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHost> &host) {
     const auto origin = files.origin();
-    if (!host) {
+    if (!host || host->isLocal()) {
         files.setBackend(origin, {});
         return;
     }
@@ -97,7 +98,10 @@ void bindRunTrace(runtrace::RunTraceController &trace, const std::shared_ptr<Edi
             reply({}, kClosed);
             return;
         }
-        calls->add(live->rpc().query(procedure, input).then(calls->receiver, [reply = std::move(reply)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
+        auto op = (live->isLocal() && hasDaemon(live))
+                      ? daemonCallJson(live, procedure, input)
+                      : live->rpc().query(procedure, input);
+        calls->add(std::move(op).then(calls->receiver, [reply = std::move(reply)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
             if (!data) {
                 reply({}, message(data.error()));
             } else {

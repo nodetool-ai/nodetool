@@ -16,6 +16,21 @@ std::filesystem::path fsPath(const QString &path) {
     return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(utf8.constData()),
                                                static_cast<std::size_t>(utf8.size())));
 }
+// The data folder of the daemon, timeline, CLI and Electron
+// (getNodetoolDataDir in packages/config/src/paths.ts), so every native app
+// opens the same library.
+QString defaultNodetoolDataDir() {
+    const QString env = qEnvironmentVariable("NODETOOL_DATA_DIR").trimmed();
+    if (!env.isEmpty()) { return env; }
+#ifdef Q_OS_WIN
+    QString base = qEnvironmentVariable("APPDATA").trimmed();
+    if (base.isEmpty()) { base = QDir::home().filePath(QStringLiteral("AppData/Roaming")); }
+#else
+    QString base = qEnvironmentVariable("XDG_DATA_HOME").trimmed();
+    if (base.isEmpty() || QDir::isRelativePath(base)) { base = QDir::home().filePath(QStringLiteral(".local/share")); }
+#endif
+    return QDir(base).filePath(QStringLiteral("nodetool"));
+}
 // Whether `dir` holds the documents and reads module bundles.
 bool hasModules(const QString &dir) {
     if (dir.isEmpty()) { return false; }
@@ -90,21 +105,40 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::open(RemoteOptions opt
 }
 
 nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::openLocal(LocalOptions options) {
-    const QString dataDir = !options.dataDir.isEmpty()
-        ? options.dataDir
-        : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const QString dataDir = !options.dataDir.isEmpty() ? options.dataDir : defaultNodetoolDataDir();
     if (!QDir().mkpath(dataDir)) {
         return nodetool::Error{nodetool::Errc::Invalid, "cannot create the data folder", dataDir.toStdString()};
     }
-    const QString moduleDir = !options.moduleDir.isEmpty()
+    if (nodetool::app::resolveLocalOwner(options.owner) == nodetool::app::LocalOwner::Daemon) {
+        nodetool::app::LocalOptions appOptions;
+        appOptions.owner = nodetool::app::LocalOwner::Daemon;
+        appOptions.dataDir = fsPath(dataDir);
+        appOptions.userId = options.userId.toStdString();
+        appOptions.appName = "nodetool-node-editor";
+        appOptions.mediaRoots = std::move(options.mediaRoots);
+        appOptions.secretItems = std::move(options.secretItems);
+        auto opened = nodetool::app::AppHost::openLocal(std::move(appOptions));
+        if (!opened) {
+            return opened.error();
+        }
+        return share(std::make_unique<EditorHost>(PrivateTag{}, std::move(opened).value(),
+                                                  std::make_shared<std::atomic<bool>>(false), QUrl(), QString(),
+                                                  std::move(options.userId), nullptr));
+    }
+    QString moduleDir = !options.moduleDir.isEmpty()
         ? options.moduleDir
         : (QCoreApplication::instance() ? QCoreApplication::applicationDirPath() : QString());
+    if (!hasModules(moduleDir) && options.moduleDir.isEmpty() && !moduleDir.isEmpty()) {
+        const QString nested = QDir(moduleDir).filePath(QStringLiteral("modules"));
+        if (hasModules(nested)) { moduleDir = nested; }
+    }
     if (!hasModules(moduleDir)) {
         return nodetool::Error{nodetool::Errc::NotFound, "the documents and reads module bundles are missing",
                                moduleDir.toStdString()};
     }
     const auto local = [&](bool readOnly) {
         nodetool::app::LocalOptions appOptions;
+        appOptions.owner = nodetool::app::LocalOwner::InProcess;
         appOptions.dataDir = fsPath(dataDir);
         appOptions.userId = options.userId.toStdString();
         appOptions.appName = "nodetool-node-editor";

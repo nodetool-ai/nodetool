@@ -51,8 +51,13 @@ public:
   // The catalog from the bytes of types.json. Types whose flags list
   // `requires` cannot run in this process and are left out.
   static nodetool::Result<QJsonObject> parseSnapshot(const QByteArray &bytes); // json-boundary: guest type snapshot decode
+  // The catalog from packages/node-catalog/data/nodes.ndjson (one JSON record per line).
+  static nodetool::Result<QJsonObject> parseNdjson(const QByteArray &bytes); // json-boundary: node catalog ndjson decode
   // guest.assets/ beside the local runner's guest bundle, or empty.
   static QString defaultSnapshotDir();
+  // Full node catalog ndjson path (NODETOOL_NODE_CATALOG_PATH, packaged resources,
+  // or packages/node-catalog/data/nodes.ndjson), or empty.
+  static QString defaultCatalogPath();
 
 signals:
   void loaded(QJsonObject catalog); // json-boundary: catalog payload

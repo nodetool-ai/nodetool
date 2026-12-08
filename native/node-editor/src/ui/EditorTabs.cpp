@@ -159,8 +159,6 @@ void EditorWindow::newTab() {
   // Only a top-level window fills its background, and translucent dock dividers
   // would otherwise blend with the outer window.
   tab->setAutoFillBackground(true);
-  // A new tab starts its own conversation. Restored tabs clear this.
-  tab->chat_.setFreshThreadPending(true);
   tabs_.append(tab);
   tabStack_->addWidget(tab);
     // Cards warn about a missing provider key from the account's secrets.
@@ -186,6 +184,7 @@ void EditorWindow::newTab() {
       tab->localDetail_ = other->localDetail_;
       tab->bindHost(local);
       emit tab->localHostOpened(local);
+      tab->syncPackSetup();
       break;
     }
   }
@@ -564,20 +563,8 @@ bool EditorWindow::closeSurface(int index) {
     if (wasActive) {
         activeEditor_ = nullptr;
     }
-    if (tab->chat_.hasActiveTurns()) {
-        retainedChatHosts_.append(tab);
-        tab->hide();
-        connect(&tab->chat_, &nt::chat::ChatSession::stateChanged, tab, [tab] {
-            if (!tab->chat_.hasActiveTurns()) {
-                tab->deleteLater();
-            }
-        });
-        connect(&session_, &node_editor::WorkflowSession::serverChanged, tab,
-            [tab] { tab->chat_.disconnectFromServer(); });
-    } else {
-        // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
-        delete tab;
-    }
+    // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
+    delete tab;
     if (tabs_.isEmpty()) {
         newTab();
     } else if (wasActive) {
@@ -666,9 +653,9 @@ EditorWindow::SavedTabServers EditorWindow::savedTabServers() {
     }
     return servers;
 }
-void EditorWindow::restoreTabs() {
+void EditorWindow::restoreTabs(bool localOnly) {
     if (tabOwner_) {
-        tabOwner_->restoreTabs();
+        tabOwner_->restoreTabs(localOnly);
         return;
     }
     QSettings settings;
@@ -682,7 +669,6 @@ void EditorWindow::restoreTabs() {
         if (i)
             newTab();
         auto tab = activeEditor_;
-        tab->chat_.setFreshThreadPending(false);
         restored.append(tab);
         const auto entry = entries[i].toObject();
         tab->assignedProject_ = entry["project"].toString();
@@ -700,7 +686,9 @@ void EditorWindow::restoreTabs() {
         } else if (!path.isEmpty())
             tab->openFile(path);
         else if (!id.isEmpty()) {
-            tab->session_.connectToServer(origin, qEnvironmentVariable("NODETOOL_TOKEN"));
+            if (!localOnly && !origin.isEmpty()) {
+                tab->session_.connectToServer(origin, qEnvironmentVariable("NODETOOL_TOKEN"));
+            }
             tab->requestedWorkflow_ = id;
             tab->session_.openWorkflow(id);
         }

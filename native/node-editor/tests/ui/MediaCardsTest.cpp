@@ -631,9 +631,6 @@ private slots:
                 node("missing", "input.ImageInput", 4, 1, named("missing", ref("image", server.url().toString() + "/media/missing.png"))),
                 node("slow", "input.ImageInput", 5, 1, named("slow", ref("image", server.url().toString() + "/hold/slow.png"))),
             }}, {"edges", QJsonArray{}}}}}).ok);
-            if (host.window.chatVisible()) {
-                host.window.toggleChat();
-            }
             settle();
             host.view->setView(0.72, host.view->center());
             settle();
@@ -685,9 +682,6 @@ private slots:
             emit window.session()->serverChanged();
             if (window.catalogVisible()) {
                 window.action(QStringLiteral("Toggle nodes"));
-            }
-            if (window.chatVisible()) {
-                window.toggleChat();
             }
             settle();
             auto *view = &window.canvas();

@@ -573,9 +573,9 @@ private slots:
         QApplication::clipboard()->clear();
         auto *menu = contextOnNode(window, "plain");
         QVERIFY(menu);
-        QCOMPARE(layout(menu), (QStringList{"chat-about-node", "-", "copy", "cut", "copy-json", "duplicate", "duplicate-vertical", "run-node", "toggle-bypass",
+        QCOMPARE(layout(menu), (QStringList{"copy", "cut", "copy-json", "duplicate", "duplicate-vertical", "run-node", "toggle-bypass",
             "toggle-collapsed", "toggle-comment", "group-into-subgraph", "show-templates", "select-same-type", "-", "delete-node"}));
-        QCOMPARE(labels(menu), (QStringList{"Chat about node", "Copy", "Cut", "Copy node as JSON", "Duplicate", "Duplicate vertically", "Run node", "Disable node",
+        QCOMPARE(labels(menu), (QStringList{"Copy", "Cut", "Copy node as JSON", "Duplicate", "Duplicate vertically", "Run node", "Disable node",
             "Collapse node", "Delete comment", "Group into subgraph", "Show templates", "Select all Fixed nodes", "Delete node"}));
         QVERIFY(enabled(menu, "copy"));
         QVERIFY(enabled(menu, "toggle-comment"));
@@ -656,9 +656,9 @@ private slots:
         QCOMPARE(window.selectedCount(), 3);
         auto *menu = contextOnNode(window, "a");
         QVERIFY(menu);
-        QCOMPARE(layout(menu), (QStringList{"#Selection", "chat-about-selection", "-", "duplicate", "copy", "cut", "run-selected", "align", "arrange", "toggle-bypass",
+        QCOMPARE(layout(menu), (QStringList{"#Selection", "duplicate", "copy", "cut", "run-selected", "align", "arrange", "toggle-bypass",
             "collapse-expand", "surround-with-group", "group-into-subgraph", "-", "#Connected", "select-connected-all", "select-inputs", "select-outputs", "-", "delete"}));
-        QCOMPARE(labels(menu), (QStringList{"Chat about selection", "Duplicate", "Copy", "Cut", "Run selected", "Align", "Arrange", "Disable all", "Collapse / expand",
+        QCOMPARE(labels(menu), (QStringList{"Duplicate", "Copy", "Cut", "Run selected", "Align", "Arrange", "Disable all", "Collapse / expand",
             "Surround with group", "Group into subgraph", "Select all connected", "Select inputs", "Select outputs", "Delete"}));
         QVERIFY(enabled(menu, "copy"));
         QVERIFY(enabled(menu, "align"));

@@ -23,7 +23,6 @@
 #include "interfaces/RunState.h"
 #include "interfaces/Viewport.h"
 #include "interfaces/FirstWorkflowGuide.h"
-#include "interfaces/ChatWindow.h"
 #include "interfaces/WorkflowHeader.h"
 #include "server/SetupController.h"
 #include "server/StoryDocumentSource.h"
@@ -57,7 +56,6 @@
 #include "server/ProjectFolder.h"
 #include "ProjectFiles.h"
 #include "server/WorkflowVersions.h"
-#include "runtime/ChatSession.h"
 #include <QDateTime>
 #include <QJsonArray> // json-boundary: legacy catalog/command overloads
 #include "run/PreviewSourceAssets.h"
@@ -109,19 +107,22 @@ class EditorWindow final : public QMainWindow, private canvas::CanvasViewportHos
   Q_PROPERTY(bool catalogAtPointer READ catalogAtPointer NOTIFY catalogPlacementChanged)
   Q_PROPERTY(QString graphSummary READ graphSummary NOTIFY panelChanged)
 public:
-    nt::chat::ChatSession *chatSession();
-    Q_INVOKABLE void askAgent(const QString &message);
-    Q_SLOT void askRunAgent(const QString &runId, const QString &spanId = {});
     // A failure banner's Report: opens a prefilled bug report. `source` names the surface.
     Q_SLOT void reportError(const QString &source, const QString &text);
-    Q_SLOT void toggleChat();
-    // web/src/config/shortcuts.ts newChat and focusChatComposer, handled by
-    // ChatView.tsx. Both open the chat when it is closed.
-    void newChatConversation();
-    void focusChatComposer();
-    void beginChatGeometry();
-    void resetChatPosition();
-    void changeChatGeometry(int dx, int dy, int edges, bool finished);
+    // Stops an active external MCP/agent edit from the AgentEditingBanner button.
+    Q_SLOT void stopAgentEditing();
+    // Agent/MCP workflow tools (ui_* manifest) dispatched on the UI thread.
+    static QJsonArray agentToolManifest(); // json-boundary: MCP/agent tool schema manifest
+    void dispatchAgentTool(const QString &name, const QJsonObject &arguments, // json-boundary: MCP/agent tool JSON protocol
+                           std::function<void(QJsonObject)> reply);
+    // Shows or hides the "An agent is editing" banner on the active canvas.
+    void setAgentEditing(bool running, std::function<void()> onStop = {});
+    // The currently active EditorHost (remote or local), or null.
+    std::shared_ptr<node_editor::EditorHost> currentHost() const { return host_.lock(); }
+    // Open workflow tabs for MCP presence and routing.
+    QString workflowId() const;
+    QStringList openWorkflowIds() const;
+    EditorWindow *tabForWorkflow(const QString &id) const;
   explicit EditorWindow(QWidget *parent = nullptr, EditorWindowOptions options = {});
   ~EditorWindow() override;
   bool guideStarted() const { return guideStarted_; }
@@ -174,6 +175,7 @@ public:
     // Workspace tab indices count the tabs of the active project, as the web
     // tab bar shows them. See web/src/stores/WorkspaceTabsStore.ts.
     QString projectName() const;
+    QString activeProject() const;
     void dropTab(int source, int target, bool after);
     void showTabMenu(int index, const QPointF &global);
     void showProjectMenu(const QPointF &global);
@@ -201,7 +203,7 @@ public:
   // either the inspector or the canvas inline overlay.
   void showCodeEditorDialog(const QString &nodeId, const QString &name, const QString &draft,
                             const QString &nodeType, const QString &title, bool writable);
-  void restoreTabs();
+  void restoreTabs(bool localOnly = false);
   void persistTabs() const;
   // The server this launch started from the app package. It listens on a new
   // port at every launch, so a tab connected to it is saved as "bundled" and
@@ -296,7 +298,6 @@ public:
     QString documentSaveStatus() const;
     bool workflowRenamable() const;
     void renameWorkflow(const QString &name);
-    bool chatVisible() const;
     QVariantList notifications() const;
     int unreadNotifications() const;
     // Adds a notification for every tab. type is error, warning, info or success.
@@ -552,7 +553,6 @@ private:
     // (packages/project-services/src/workflow-file.ts). That file names
     // itself by its file name and holds no name field.
     bool projectWorkflowFile() const;
-    QString activeProject() const;
     void closeTabs(const QList<EditorWindow *> &targets, EditorWindow *keep);
     void installTabShortcuts();
     void harvestProjects(const QVariantList &projects);
@@ -714,8 +714,6 @@ private:
   QSize settledViewport_;
   int settledInspectorInset_ = 0;
   void showMoreMenu();
-  // Opens the chat with a draft that names the selected nodes (useChatAboutNodes.ts).
-  void chatAboutSelection();
   // Floats the selection toolbar over the selected card, or at the top center of
   // the canvas for a group, a comment or several nodes.
   void positionSelectionToolbar();
@@ -906,26 +904,14 @@ private:
   int runsTotal_ = 0, runsCurrent_ = 0;
   QString runsJob_;
   QDockWidget *inspectorDock_ = nullptr;
-    nt::chat::ChatSession chat_;
-    // What this tab's chat window (EditorChat.qml) asks of its frame. Owned by
-    // value, UI thread, destroyed with the tab.
-    node_editor::ChatWindow chatWindow_;
-    std::unique_ptr<CanvasOverlay> chatOverlay_;
-    bool chatVisible_ = false;
-    void initializeChat();
-    void initializeChatTools();
-    void syncChatContext();
-    void layoutChat(const QSize &available);
-    void ensureChatConnected();
-    QUrl chatOrigin_;
-    QString chatToken_;
-    bool chatConnected_ = false;
-
-    QRect chatGesture_;
-    bool chatGeometryActive_ = false;
-    QList<QPointer<EditorWindow>> retainedChatHosts_;
-    QPoint chatOffset_;
-    QSize chatSize_{420, 2000};
+  // Per-tab async tool account state (drops in-flight host calls on reconnect).
+  // Shared with pending async host callbacks so replies arriving after tab teardown drop safely.
+  struct AgentToolState;
+  std::shared_ptr<AgentToolState> agentTools_;
+  void initializeAgentTools();
+  std::unique_ptr<CanvasOverlay> agentBannerOverlay_;
+  bool agentEditing_ = false;
+  std::function<void()> stopAgentEdit_;
   std::unique_ptr<CanvasOverlay> toolbarOverlay_;
   std::unique_ptr<CanvasOverlay> queueOverlay_;
   // The dropped queue position, or nothing for the canvas's top-left corner.

@@ -150,10 +150,48 @@ private slots:
     void missingModulesFail() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         auto local = options(dir.path());
+        local.owner = nodetool::app::LocalOwner::InProcess;
         local.moduleDir = dir.filePath(QStringLiteral("none"));
         auto opened = EditorHost::openLocal(std::move(local));
         QVERIFY(!opened);
         QCOMPARE(opened.error().code, Errc::NotFound);
+    }
+
+    void daemonModeOpensCreatesListsAndSaves() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) {
+            QSKIP("NODETOOL_DAEMON_PATH is not set");
+        }
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        EditorHost::LocalOptions local;
+        local.owner = nodetool::app::LocalOwner::Daemon;
+        local.dataDir = dir.path();
+        // Daemon mode does not need in-process module bundles.
+        local.moduleDir = dir.filePath(QStringLiteral("none"));
+        auto opened = EditorHost::openLocal(std::move(local));
+        QVERIFY2(opened, opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        QVERIFY(host->isLocal());
+        QVERIFY(host->app().usesDaemon());
+        QVERIFY(!host->readOnly());
+
+        const QJsonObject body{{"name", "Daemon Workflow"},
+                               {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+        auto created = std::move(host->documents()->create(
+                                     documents::DocumentKind::Workflow,
+                                     rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact))))
+                           .wait();
+        QVERIFY2(created, created ? "" : created.error().message.c_str());
+        const QString id = QString::fromStdString(created.value().id);
+        QCOMPARE(workflowIds(*host), QStringList{id});
+
+        auto loaded = std::move(host->documents()->load(documents::DocumentKind::Workflow, id.toStdString())).wait();
+        QVERIFY2(loaded, loaded ? "" : loaded.error().message.c_str());
+        QVERIFY(text(loaded.value().body).contains(QStringLiteral("Daemon Workflow")));
+        QCOMPARE(host->shutdown(), ShutdownStatus::Complete);
     }
 };
 

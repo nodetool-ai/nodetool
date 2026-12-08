@@ -2,6 +2,7 @@
 
 #include "asset_directories.h"
 #include "row_generic.h"
+#include "run_trace_reads.h"
 
 #include "nodetool/daemon/wire/paths.h"
 
@@ -173,7 +174,29 @@ Json messageOf(const Row& row) {
                           {"agent_mode", "help_mode"});
 }
 
-Json projectOf(const Row& row) { return store::rowJson(row, {}); }
+Json projectOf(sqlite3* db, const Row& row) {
+    Json out = store::rowJson(row, {});
+    const std::string workspaceId = text(row, "workspace_id");
+    if (!workspaceId.empty()) {
+        Statement ws(db, "SELECT path, origin FROM nodetool_workspaces WHERE id = ? AND user_id = ? LIMIT 1");
+        ws.text(workspaceId);
+        ws.text(text(row, "user_id"));
+        if (ws.row()) {
+            const Row found = ws.all();
+            const std::string path = text(found, "path");
+            const std::string rawOrigin = text(found, "origin");
+            const std::string origin = rawOrigin == "adopted" ? "adopted" : "created";
+            std::error_code ec;
+            const bool accessible = !path.empty() && std::filesystem::is_directory(wire::pathFromUtf8(path), ec);
+            out["folder"] = Json{{"workspace_id", workspaceId},
+                                 {"path", path},
+                                 {"origin", origin},
+                                 {"is_accessible", accessible},
+                                 {"on_delete", origin == "adopted" ? "keep" : "trash"}};
+        }
+    }
+    return out;
+}
 
 Json scriptOf(const Kind& kind, const Row& row) {
     Json document = documentOf(kind, row);
@@ -474,7 +497,7 @@ std::optional<Json> entityOf(const Row& row) {
 }
 
 // The row as `get` of its kind answers it. An entity is read with entityOf.
-Json answerOf(const Kind& kind, const Row& row) {
+Json answerOf(sqlite3* db, const Kind& kind, const Row& row) {
     if (kind.prefix == "jsScripts") return jsScriptOf(kind, row);
     if (kind.prefix == "applications") return applicationOf(kind, row);
     if (kind.prefix == "assets") return assetOf(row);
@@ -482,7 +505,7 @@ Json answerOf(const Kind& kind, const Row& row) {
     if (kind.prefix == "jobs") return jobOf(row, true);
     if (kind.prefix == "threads") return threadOf(row);
     if (kind.prefix == "messages") return messageOf(row);
-    if (kind.prefix == "projects") return projectOf(row);
+    if (kind.prefix == "projects") return projectOf(db, row);
     if (kind.prefix == "workspaces") return store::rowJson(row, {}, {"is_default"});
     if (kind.prefix == "scripts") return scriptOf(kind, row);
     if (kind.prefix == "storyboards") return storyboardOf(kind, row);
@@ -874,7 +897,7 @@ Json listProjects(sqlite3* db, const Kind& kind, const std::string& userId, cons
     where.equals("user_id", userId);
     where.add("deleted_at IS NULL");
     where.add(archived ? "archived_at IS NOT NULL" : "archived_at IS NULL");
-    for (const Row& row : select(db, "*", kind.table, where, "ORDER BY updated_at DESC LIMIT 100")) out.push_back(projectOf(row));
+    for (const Row& row : select(db, "*", kind.table, where, "ORDER BY updated_at DESC LIMIT 100")) out.push_back(projectOf(db, row));
     return out;
 }
 
@@ -1016,7 +1039,7 @@ Json listWorkspaces(sqlite3* db, const Kind& kind, const std::string& userId, co
     where.equals("user_id", userId);
     Json out = Json::array();
     for (const Row& row : select(db, "*", kind.table, where, "ORDER BY created_at ASC, id ASC LIMIT 1000")) {
-        if (inScope(db, kind, scope, userId, row)) out.push_back(answerOf(kind, row));
+        if (inScope(db, kind, scope, userId, row)) out.push_back(answerOf(db, kind, row));
     }
     return out;
 }
@@ -1064,7 +1087,7 @@ Json get(sqlite3* db, const Kind& kind, const std::string& userId, const std::st
         throw outside(kind);
     }
     if (entity) return std::move(*entity);
-    Json answer = answerOf(kind, *row);
+    Json answer = answerOf(db, kind, *row);
     if (kind.prefix == "workflows") return {{"workflow", std::move(answer)}, {"role", "owner"}};
     return answer;
 }
@@ -1098,7 +1121,7 @@ Json getMany(sqlite3* db, const Kind& kind, const std::string& userId, const std
             if (auto entity = entityOf(it->second)) out.push_back(std::move(*entity));
             continue;
         }
-        out.push_back(answerOf(kind, it->second));
+        out.push_back(answerOf(db, kind, it->second));
     }
     return out;
 }
@@ -1205,6 +1228,7 @@ Json dispatch(sqlite3* db, const ReadRequest& request) {
     if (procedure == "projects.documentByFile") return documentByFile(db, request.userId, input, scope);
     if (procedure == "versions.list") return versions(db, request.userId, input, scope);
     if (procedure == rowgeneric::kListProcedure) return rowgeneric::list(db, request.userId, input, scope);
+    if (runtraces::serves(procedure)) return runtraces::run(db, request.userId, procedure, input);
     if (procedure == "documents.load") {
         const std::string type = store::stringOf(input, "kind");
         const Kind* kind = documentKind(type);
@@ -1292,7 +1316,7 @@ ReadStore::ReadStore(std::vector<std::unique_ptr<store::Worker>> workers) : m_wo
 
 bool ReadStore::serves(std::string_view procedure) {
     if (procedure == "documents.load" || procedure == "versions.list" || procedure == "workspaces.folders" ||
-        procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure) {
+        procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure || runtraces::serves(procedure)) {
         return true;
     }
     const std::size_t dot = procedure.find('.');

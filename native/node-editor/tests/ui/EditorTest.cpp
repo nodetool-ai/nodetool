@@ -693,7 +693,7 @@ private slots:
     QTest::qWait(50);
     auto panels = w.findChildren<QQuickWidget *>();
     const QStringList canvasPanels{"Toolbar", "SelectionToolbar", "ViewportIndicator", "MiniMapControls",
-                                   "SetupGuide", "QueueOverlay", "editor-chat-overlay",
+                                   "SetupGuide", "QueueOverlay", "agent-editing-banner-overlay",
                                    "node-info-overlay", "price-chip-overlay"};
     qsizetype quickPanels = 0;
     panels.removeAll(&w.canvas().quickWidget());

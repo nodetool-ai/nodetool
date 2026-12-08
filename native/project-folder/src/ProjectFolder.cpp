@@ -1,7 +1,8 @@
 #include "ProjectFolder.h"
 #include <QDesktopServices>
 #include <QFileInfo>
-#include <QJsonArray> // json-boundary: tRPC wire values
+#include <QJsonArray>    // json-boundary: tRPC wire values
+#include <QJsonDocument> // json-boundary: workspace_id extra decode
 #include <QPointer>
 #include <nodetool/rows/typed.h>
 
@@ -120,15 +121,38 @@ void ProjectFolder::refresh() {
     const auto personal = ("personal:" + self->m_user).toStdString();
     const auto key = self->m_key.toStdString();
     std::optional<ProjectInfo> found;
+    QString fallbackWorkspaceId;
     for (const auto &row : decoded.value().projects) {
       if (key.empty() ? (row.isPersonal || row.id == personal) : row.id == key) {
         found = projectOf(row);
+        if (!found->hasFolder) {
+          if (const auto wsIt = row.extras.find("workspace_id"); wsIt != row.extras.end() && !wsIt->second.isNull()) {
+            const auto wrapped = QByteArrayLiteral("[") + QByteArray::fromStdString(wsIt->second.raw) + QByteArrayLiteral("]");
+            const auto arr = QJsonDocument::fromJson(wrapped).array(); // json-boundary: workspace_id extra decode
+            if (!arr.isEmpty() && arr.first().isString()) { fallbackWorkspaceId = arr.first().toString(); }
+          }
+        }
         break;
       }
     }
     self->m_project = std::move(found);
     self->updateLock();
     emit self->changed();
+    if (self->m_project && !self->m_project->hasFolder && !fallbackWorkspaceId.isEmpty() && self->m_call) {
+      const QString projectId = self->m_project->id;
+      self->request("GET", QStringLiteral("workspaces.get"), QJsonObject{{"id", fallbackWorkspaceId}},
+          [self, epoch, projectId, fallbackWorkspaceId](QJsonValue data, QString error) { // json-boundary: tRPC wire values
+        if (!self || epoch != self->m_epoch || !error.isEmpty() || !data.isObject()) { return; }
+        if (!self->m_project || self->m_project->id != projectId) { return; }
+        const auto obj = data.toObject();
+        const QString path = obj.value(QLatin1String("path")).toString();
+        if (path.isEmpty()) { return; }
+        self->m_project->hasFolder = true;
+        self->m_project->folder = {path, fallbackWorkspaceId, QFileInfo(path).isDir()};
+        self->updateLock();
+        emit self->changed();
+      });
+    }
     self->loadDocuments();
   }));
 }

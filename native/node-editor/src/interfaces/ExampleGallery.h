@@ -54,7 +54,7 @@ public:
 
     // Null means no server: only the bundled examples show. Each call drops
     // the server rows and every reply in flight.
-    void setHost(const std::shared_ptr<EditorHost> &host) { setRest(restCall(host)); }
+    void setHost(const std::shared_ptr<EditorHost> &host);
     // The seam setHost uses.
     void setRest(RestCall rest);
     // The bundled examples: maps with resource, name, description and tags.

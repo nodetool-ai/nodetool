@@ -1,3 +1,4 @@
+#include "mcp/EditorMcpHost.h"
 #include "server/BundledServer.h"
 #include "ui/EditorWindow.h"
 #include "ui/QuickCanvas.h"
@@ -157,6 +158,7 @@ int main(int argc, char **argv) {
         name, QString("%1 path or value").arg(name), "value"));
   }
   parser.addOption(QCommandLineOption("offline", "Start without connecting to a server"));
+  parser.addOption(QCommandLineOption("data-dir", "Local data folder for the daemon database", "path"));
   parser.addOption(QCommandLineOption("guest-bundle", "Guest bundle (guest.js or guest.bin) for in-process runs", "path"));
   parser.process(app);
   if (parser.isSet("guest-bundle")) {
@@ -215,10 +217,16 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
   // reconnects to this launch's port (review F3). It starts whenever a
   // restored tab needs it, also beside tabs of a server the user chose
   // (review F24).
-  const auto saved = restore ? nodetool::EditorWindow::savedTabServers() : nodetool::EditorWindow::SavedTabServers{};
+  const QUrl givenServer = parser.isSet("server")
+      ? QUrl(parser.value("server"))
+      : QUrl(qEnvironmentVariable("NODETOOL_SERVER_URL"));
+  const bool useDaemon = givenServer.isEmpty() && !parser.isSet("offline") && !headless &&
+                         qEnvironmentVariable("NODETOOL_DAEMON") != QStringLiteral("0");
+  const auto saved = restore && !useDaemon
+      ? nodetool::EditorWindow::savedTabServers()
+      : nodetool::EditorWindow::SavedTabServers{};
   const nodetool::node_editor::ServerStartOptions start{
-      parser.isSet("server") ? QUrl(parser.value("server")) : QUrl(), parser.isSet("offline"), headless,
-      saved.own && !saved.bundled};
+      givenServer, parser.isSet("offline"), headless, saved.own && !saved.bundled, useDaemon};
   QUrl bundled;
   const auto choice = nodetool::node_editor::chooseStart(start, [&bundled] {
     QString error;
@@ -228,7 +236,7 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
   }, [](const QUrl &url) { return nodetool::node_editor::serverAnswers(url); });
   const auto server = choice.server;
   window.setBundledServer(bundled);
-  if (restore) window.restoreTabs();
+  if (restore) window.restoreTabs(choice.backend == nodetool::node_editor::StartBackend::Local);
   if (parser.isSet("open") && !window.openFile(parser.value("open"))) {
     return 2;
   }
@@ -242,8 +250,12 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
     window.session()->loadCatalog();
   }
   if (choice.backend == nodetool::node_editor::StartBackend::Local) {
-    // No server answers, so the editor holds the writer role itself (A7).
-    window.openLocal({});
+    nodetool::node_editor::EditorHost::LocalOptions localOpts;
+    localOpts.owner = useDaemon ? nodetool::app::LocalOwner::Daemon : nodetool::app::LocalOwner::Auto;
+    if (parser.isSet("data-dir")) {
+      localOpts.dataDir = parser.value("data-dir");
+    }
+    window.openLocal(std::move(localOpts));
   }
   if (parser.isSet("workflow")) {
     window.session()->openWorkflow(parser.value("workflow"));
@@ -287,6 +299,13 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
   if (qEnvironmentVariableIsSet(kSoftwareRetry)) {
     window.notify("warning", QCoreApplication::translate("EditorWindow",
         "The graphics renderer could not start. The editor is using software rendering."));
+  }
+  // Interactive launches expose the editor's MCP server on a local endpoint for
+  // nodetool-mcp-relay. Declared after `window` so it tears down first.
+  std::unique_ptr<nodetool::node_editor::mcp::EditorMcpHost> mcpHost;
+  if (!headless) {
+    mcpHost = std::make_unique<nodetool::node_editor::mcp::EditorMcpHost>(
+        QStringLiteral("node-editor"), window);
   }
   window.show();
   if (headless) {

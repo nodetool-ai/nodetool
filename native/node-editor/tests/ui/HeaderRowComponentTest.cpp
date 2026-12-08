@@ -73,7 +73,6 @@ private slots:
         QSignalSpy saved(&header, &WorkflowHeader::saveToServerRequested);
         QSignalSpy synced(&header, &WorkflowHeader::serverSyncRequested);
         QSignalSpy commands(&header, &WorkflowHeader::actionRequested);
-        QSignalSpy chat(&panels, &PanelLayout::toggleChatRequested);
         QSignalSpy miniMap(&panels, &PanelLayout::miniMapRequested);
         QSignalSpy inspector(&panels, &PanelLayout::toggleInspectorRequested);
 
@@ -88,15 +87,13 @@ private slots:
         QVERIFY(named(root, "header-undo")->isEnabled());
         QVERIFY(!named(root, "header-redo")->isEnabled());
         QVERIFY(named(root, "header-inspector")->property("active").toBool());
-        QVERIFY(!named(root, "header-chat")->property("active").toBool());
+        QVERIFY(!named(root, "header-chat"));
 
         click(view, named(root, "header-undo"));
         QTRY_COMPARE(undo.size(), 1);
         click(view, named(root, "header-redo"));
         QTest::qWait(20);
         QCOMPARE(redo.size(), 0);
-        click(view, named(root, "header-chat"));
-        QTRY_COMPARE(chat.size(), 1);
         click(view, named(root, "header-mini-map"));
         QTRY_COMPARE(miniMap.size(), 1);
         QCOMPARE(miniMap.first().first().toBool(), true);
@@ -137,7 +134,6 @@ private slots:
         PanelLayout panels;
         panels.setPanels({.library = true});
         QSignalSpy browser(&panels, &PanelLayout::toggleBrowserRequested);
-        QSignalSpy chat(&panels, &PanelLayout::toggleChatRequested);
         QSignalSpy files(&panels, &PanelLayout::toggleFilesRequested);
         QSignalSpy library(&panels, &PanelLayout::toggleLibraryRequested);
         QSignalSpy examples(&panels, &PanelLayout::toggleExamplesRequested);
@@ -153,8 +149,7 @@ private slots:
         QVERIFY(!button("rail-nodes")->property("active").toBool());
         click(view, button("rail-documents"));
         QTRY_COMPARE(browser.size(), 1);
-        click(view, button("rail-chats"));
-        QTRY_COMPARE(chat.size(), 1);
+        QVERIFY(!named(root, "rail-chats"));
         click(view, button("rail-files"));
         QTRY_COMPARE(files.size(), 1);
         click(view, button("rail-library"));

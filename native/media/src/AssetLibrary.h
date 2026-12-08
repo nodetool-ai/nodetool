@@ -49,6 +49,9 @@ public:
   void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call call, const QString &userId);
   // The server's base URL. mediaUrl resolves relative asset paths against it.
   void setBaseUrl(const QUrl &base) { base_ = base; }
+  // QML image provider name (e.g. "localasset") for local/daemon previews when
+  // rows lack a server-generated thumb_url. Empty disables synthetic URLs.
+  void setLocalPreviewProvider(const QString &provider) { localPreviewProvider_ = provider; }
   AssetListModel *assetModel() { return &model_; }
   bool configured() const { return rows_ != nullptr; }
   bool busy() const { return listing_; }
@@ -105,6 +108,7 @@ private:
   AssetListModel model_;
   // The host's base URL. mediaUrl resolves relative asset paths against it.
   QUrl base_;
+  QString localPreviewProvider_;
   QString user_, folder_, error_, relinkError_, project_, projectWorkspace_;
   QString search_, type_, tag_;
   bool favorites_ = false;

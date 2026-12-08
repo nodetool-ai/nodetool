@@ -172,10 +172,6 @@
   "native/node-editor/qml/DynamicPorts.qml": {
     "R1": 2
   },
-  "native/node-editor/qml/EditorChat.qml": {
-    "K11": 2,
-    "R1": 2
-  },
   "native/node-editor/qml/ExamplesPanel.qml": {
     "R1": 9,
     "R2": 2

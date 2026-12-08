@@ -52,7 +52,7 @@ public:
 
 private:
   // Runs `call` now, queues it while a host opens, or fails it with `offline`.
-  void whenHost(std::function<void()> call, std::function<void(QString)> fail);
+  void whenHost(bool needsRest, std::function<void()> call, std::function<void(QString)> fail);
   void rest(const QByteArray &method, const QString &path, const QJsonObject &body, const QString &emptyReply, ObjectDone done); // json-boundary: REST wire request
 
   TrpcCall m_trpc;
@@ -60,6 +60,7 @@ private:
   bool m_waiting = false;
   quint64 m_epoch = 0;
   struct Pending {
+    bool needsRest = true;
     std::function<void()> run;
     std::function<void(QString)> fail;
   };

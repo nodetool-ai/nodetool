@@ -123,7 +123,13 @@ void EditorWindow::initializePanels() {
     library_.setProjectWorkspace(projectFolder_.workspaceId());
     // Reveal needs the folder on this machine, as ProjectFolder::revealable says.
     projectFiles_.setProject(projectFolder_.projectId());
-    projectFiles_.setFolder(projectFolder_.workspaceId(), projectFolder_.revealable() ? projectFolder_.folderPath() : QString());
+    projectFiles_.setProjectName(projectFolder_.projectName());
+    const auto host = host_.lock();
+    if (host && host->isLocal() && projectFolder_.revealable()) {
+      projectFiles_.setLocalFolder(projectFolder_.folderPath());
+    } else {
+      projectFiles_.setFolder(projectFolder_.workspaceId(), projectFolder_.revealable() ? projectFolder_.folderPath() : QString());
+    }
     // The project lock decides whether the tab is read-only.
     versions_.setLockReason(projectFolder_.lock()->readOnly() ? projectFolder_.lock()->message() : QString());
     schedulePanelChanged();

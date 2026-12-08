@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
 
 // The workflow document bar under the tab bar: the save state,
-// Undo and Redo, the chat, mini-map and inspector
+// Undo and Redo, the mini-map and inspector
 // toggles, and the document commands as icon buttons. See web/src/components/workspace/WorkflowDocumentBar.tsx
 // and web/src/components/ui_primitives/DocumentBar.tsx.
 Rectangle {
@@ -154,14 +154,6 @@ Rectangle {
         }
         Row {
             spacing: Ui.Metrics.xs
-            HeaderButton {
-                objectName: "header-chat"
-                text: "Toggle conversation"
-                iconName: "forumOutlined"
-                active: root.panels.chatVisible
-                tooltip: active ? "Close chat" : "Open chat"
-                onClicked: root.panels.toggleChat()
-            }
             HeaderButton {
                 objectName: "header-mini-map"
                 text: "Mini map"

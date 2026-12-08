@@ -6,7 +6,8 @@
 #include <nodetool/core/result.h>
 
 #include <QByteArray>
-#include <QJsonValue> // json-boundary: tRPC and REST wire values
+#include <QJsonObject> // json-boundary: daemon RPC params
+#include <QJsonValue>  // json-boundary: tRPC and REST wire values
 #include <QString>
 
 #include <functional>
@@ -28,6 +29,11 @@ class EditorHost;
 // EditorHost.h, so including this header pulls in no AppHost namespaces.
 TrpcCall trpcCall(const std::shared_ptr<EditorHost> &host);
 RestCall restCall(const std::shared_ptr<EditorHost> &host);
+bool hasDaemon(const std::shared_ptr<EditorHost> &host);
+nodetool::Op<QByteArray> daemonCallBytes(const std::shared_ptr<EditorHost> &host, const QString &method,
+                                         const QJsonObject &params = {}, const QByteArray &payload = {}); // json-boundary: daemon RPC params
+nodetool::Op<QJsonValue> daemonCallJson(const std::shared_ptr<EditorHost> &host, const QString &method,
+                                        const QJsonObject &params = {}, const QByteArray &payload = {}); // json-boundary: daemon RPC wire values
 
 // The tasks of one controller. Receiver thread only. Delivered tasks are
 // dropped on the next add(), never inside their own callback. clear() and

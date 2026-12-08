@@ -88,6 +88,7 @@ QString RunController::guestBundlePath() {
       QCoreApplication::instance() ? pathOf(QCoreApplication::applicationDirPath()) : std::filesystem::path{});
   return bundle.empty() ? QString{} : QFile::decodeName(bundle.string().c_str());
 }
+std::shared_ptr<gr::GraphRunner> RunController::localRunner() { return sharedLocalRunner(); }
 std::size_t RunController::finishLocalRunJobs(std::chrono::steady_clock::time_point deadline) {
   return nodetool::runs::local::finishHostJobs(deadline);
 }

@@ -104,12 +104,15 @@ struct CodeLimits {
 
 // How the app shows itself to the guest and to the client. Value.
 struct CodeSurface {
-    // The guest object the description names first, such as "timeline".
+    // The guest object the description names first, such as "timeline" or "workflow".
     std::string primary;
     // The app in the tool description, such as "NodeTool Timeline".
     std::string appTitle;
     // The scheme of the commands resource, such as "nodetool-timeline".
     std::string resourceScheme;
+    // The target document routing argument and noun, such as "timeline_id"/"timeline" or "workflow_id"/"workflow".
+    std::string targetArg = "timeline_id";
+    std::string targetNoun = "timeline";
 };
 
 inline constexpr std::string_view kExecuteCodeTool = "execute_code";

@@ -54,6 +54,8 @@ public:
   static void setGuestBundlePath(const QString &path);
   // The guest bundle in-process runs load (runs::local::findGuestBundle), or empty.
   static QString guestBundlePath();
+  // Shared in-process GraphRunner for the guest bundle, or null. UI thread only.
+  static std::shared_ptr<gr::GraphRunner> localRunner();
   // runs::local::finishHostJobs: gives native host jobs of local runs until
   // `deadline`. Returns how many lane threads still run a job. While any
   // does, the caller ends the process with std::quick_exit.

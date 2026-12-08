@@ -36,6 +36,8 @@ Item {
         closePolicy: Basic.Popup.CloseOnEscape | Basic.Popup.CloseOnPressOutside
         width: Math.max(root.menuWidth, implicitWidth)
         onEntryTriggered: id => root.dispatch.choose(id)
-        onClosed: root.dispatch.choose("")
+        // Ui.ContextMenu dismisses synchronously before emitting entryTriggered,
+        // so defer the empty close notification to the next tick.
+        onClosed: Qt.callLater(() => { if (root.dispatch) root.dispatch.choose("") })
     }
 }

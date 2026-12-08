@@ -3311,14 +3311,14 @@ qml_callers = ["native/node-editor/qml/Inspector.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/EditorChat.qml"
-category = "pending"
-controls = ["Ui.Surface", "Timer", "ColumnLayout", "Item", "MouseArea", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.ToolbarIconButton", "Ui.Separator", "ChatPanel", "Ui.TextField", "Ui.Banner", "ListView", "Column", "NumberAnimation", "Ui.EditorButton", "Ui.Dialog", "Repeater"]
-signals = ["closeRequested", "reportRequested"]
-test_host = "native/node-editor/tests/ui/ChatWindowComponentTest.cpp"
-test_scope = "build/import"
+path = "native/node-editor/qml/AgentEditingBanner.qml"
+category = "chrome"
+controls = ["Ui.Banner"]
+signals = ["stopRequested"]
+test_host = "native/node-editor/tests/ui/EditorMcpTest.cpp"
+test_scope = "interaction"
 qml_callers = []
-replacement = "unreviewed"
+replacement = "NodeTool.UiPrimitives: Ui.Banner"
 
 [[file]]
 path = "native/node-editor/qml/EditorRoles.qml"

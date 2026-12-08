@@ -11,6 +11,7 @@
 #include <QJsonDocument> // json-boundary: HTTP/GraphRunner JSON wire codec
 #include <QPointer>
 #include "../host/EditorHost.h"
+#include "../host/RowJson.h"
 #include <nodetool/session/session.h>
 #include <nodetool/net/egress.h>
 #include <nodetool/qt/receiver.h>
@@ -19,6 +20,8 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include <algorithm>
+#include <optional>
+#include <stop_token>
 #include <utility>
 #include <QUuid>
 namespace nodetool::node_editor {
@@ -568,12 +571,110 @@ void WorkflowSession::providerCredits(const QString &provider, std::function<voi
 void WorkflowSession::falPricingEstimate(const QString &endpointId, std::function<void(QJsonObject, QString)> done) { // json-boundary: REST fal pricing wire response
   m_activity.falPricingEstimate(endpointId, std::move(done));
 }
+namespace {
+QString derivedGenerationStatus(const QJsonObject &row) { // json-boundary: daemon prediction row decode
+  const auto status = row.value(QLatin1String("status")).toString();
+  if (status == QLatin1String("interrupted")) { return status; }
+  if (row.value(QLatin1String("lifecycle_owner")).toString() != QLatin1String("durable")) {
+    static const QStringList kPublic{QStringLiteral("pending"), QStringLiteral("running"), QStringLiteral("recovering"),
+                                     QStringLiteral("completed"), QStringLiteral("failed"), QStringLiteral("cancelled"),
+                                     QStringLiteral("needs_attention"), QStringLiteral("interrupted")};
+    return kPublic.contains(status) ? status : QStringLiteral("pending");
+  }
+  const auto provider = row.value(QLatin1String("provider_status")).toString();
+  const auto output = row.value(QLatin1String("output_status")).toString();
+  const auto attachment = row.value(QLatin1String("attachment_status")).toString();
+  const auto submission = row.value(QLatin1String("submission_status")).toString();
+  if (output == QLatin1String("ready") &&
+      (provider == QLatin1String("failed") || provider == QLatin1String("cancelled") || status == QLatin1String("failed"))) {
+    return QStringLiteral("needs_attention");
+  }
+  if (provider == QLatin1String("succeeded") && output == QLatin1String("ready")) { return QStringLiteral("completed"); }
+  if (provider == QLatin1String("cancelled")) { return QStringLiteral("cancelled"); }
+  if (status == QLatin1String("cancelled")) { return provider == QLatin1String("succeeded") ? QStringLiteral("recovering") : QStringLiteral("cancelled"); }
+  if (status == QLatin1String("failed") || provider == QLatin1String("failed")) { return QStringLiteral("failed"); }
+  if (output == QLatin1String("unavailable") || output == QLatin1String("retrying") ||
+      (attachment == QLatin1String("retrying") && output == QLatin1String("pending")) ||
+      submission == QLatin1String("submission_unknown")) {
+    return QStringLiteral("needs_attention");
+  }
+  if (status == QLatin1String("needs_attention")) { return status; }
+  if (status == QLatin1String("completed") || provider == QLatin1String("succeeded")) { return QStringLiteral("recovering"); }
+  if (provider == QLatin1String("running") || provider == QLatin1String("queued") || submission == QLatin1String("submitted")) {
+    return QStringLiteral("running");
+  }
+  return row.value(QLatin1String("cancel_requested_at")).toString().isEmpty() ? QStringLiteral("pending") : QStringLiteral("running");
+}
+
+TrpcCall daemonActivityTrpc(const std::shared_ptr<EditorHost> &host) {
+  if (!hasDaemon(host)) { return {}; }
+  std::weak_ptr<EditorHost> weak = host;
+  return [weak](const QString &procedure, const QJsonValue &input, bool /*mutation*/) -> nodetool::Op<QJsonValue> { // json-boundary: daemon generations wire adapter
+    auto live = weak.lock();
+    if (!live) {
+      return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+    }
+    if (procedure != QLatin1String("generations.list")) {
+      return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "unsupported local activity call", {}});
+    }
+    const int limit = qBound(1, input.toObject().value(QLatin1String("limit")).toInt(100), 1000);
+    const QJsonObject params{
+        {"kind", QStringLiteral("prediction")},
+        {"order", QJsonArray{QJsonObject{{"column", QStringLiteral("created_at")}, {"direction", QStringLiteral("desc")}}}},
+        {"limit", limit},
+        {"columns", QJsonArray{QStringLiteral("id"), QStringLiteral("status"), QStringLiteral("lifecycle_owner"),
+                               QStringLiteral("submission_status"), QStringLiteral("provider_status"), QStringLiteral("output_status"),
+                               QStringLiteral("attachment_status"), QStringLiteral("cancel_requested_at"), QStringLiteral("provider"),
+                               QStringLiteral("model"), QStringLiteral("capability"), QStringLiteral("workflow_id"),
+                               QStringLiteral("asset_ids"), QStringLiteral("parameters"), QStringLiteral("created_at"),
+                               QStringLiteral("started_at"), QStringLiteral("completed_at"), QStringLiteral("error")}},
+    };
+    nodetool::Completion<QJsonValue> completion;
+    auto op = completion.operation();
+    auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+    auto call = daemonCallJson(live, QStringLiteral("rows.list"), params)
+                    .forward([completion, stopCall](nodetool::Result<QJsonValue> reply) mutable {
+                      if (!reply) { completion.complete(reply.error()); return; }
+                      const auto rows = reply.value().toObject().value(QLatin1String("rows")).toArray();
+                      QJsonArray generations;
+                      for (const auto &entry : rows) {
+                        const auto row = entry.toObject();
+                        const auto paramsObj = row.value(QLatin1String("parameters")).toObject();
+                        const auto started = row.value(QLatin1String("started_at")).toString();
+                        const auto created = row.value(QLatin1String("created_at")).toString();
+                        QJsonObject gen{
+                            {"generation_id", row.value(QLatin1String("id")).toString()},
+                            {"status", derivedGenerationStatus(row)},
+                            {"capability", row.value(QLatin1String("capability")).toString()},
+                            {"provider", row.value(QLatin1String("provider")).toString()},
+                            {"model", row.value(QLatin1String("model")).toString()},
+                            {"prompt", paramsObj.value(QLatin1String("prompt")).toString()},
+                            {"workflow_id", row.value(QLatin1String("workflow_id")).toString()},
+                            {"asset_ids", row.value(QLatin1String("asset_ids")).toArray()},
+                            {"generation_error", row.value(QLatin1String("error")).toString()},
+                            {"started_at", started.isEmpty() ? created : started},
+                            {"completed_at", row.value(QLatin1String("completed_at")).toString()},
+                        };
+                        generations.append(std::move(gen));
+                      }
+                      completion.complete(QJsonValue(QJsonObject{{"generations", std::move(generations)}})); // json-boundary: tRPC wire response
+                    });
+    stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+      if (auto state = call.lock()) { state->cancel(false); }
+    }));
+    return op;
+  };
+}
+} // namespace
+
 void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
   if (!host || !m_base.isEmpty()) { return; }
   m_localPending = false;
   m_host = std::move(host);
   m_hostError.clear();
-  m_activity.setCalls({}, {});
+  m_history.setHost(m_host);
+  m_activity.setCalls(daemonActivityTrpc(m_host), {});
+  m_catalogSource.expectHost(false);
   m_catalogSource.setRest({});
   if (!m_host->readOnly()) { m_store.setDocuments(m_host->documents()); }
   if (!m_pendingOpen.isEmpty()) {

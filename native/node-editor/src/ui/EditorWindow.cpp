@@ -11,6 +11,7 @@
 #include "InspectorClearance.h"
 #include "host/HostCall.h"
 #include "host/PanelBindings.h"
+#include "library/LocalAssetPreviews.h"
 #include <QDateTime>
 #include <QAbstractAnimation>
 #include <QEasingCurve>
@@ -20,6 +21,7 @@
 #include "layout/AutoLayout.h"
 #include "layout/SelectionLayout.h"
 #include <QMap>
+#include <QtQml/QQmlExtensionPlugin>
 #include <QTextBlock>
 #include <QDrag>
 #include <memory>
@@ -33,6 +35,15 @@
 #include "graph/CanvasDropController.h"
 #include "graph/NodeCreation.h"
 #include "graph/CompatibleNodePicker.h"
+
+Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_FilesPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ProjectFolderPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_WorkersPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_RunTracePlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_StoryboardPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ScriptPlugin)
 #include "graph/CompatibleNodePlacement.h"
 #include "graph/LineageLayer.h"
 #include "graph/NodeFocus.h"
@@ -211,8 +222,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
               metaObject()->method(metaObject()->indexOfMethod("showToolTip(QString)")));
     }
     newTab();
-    // The start-up tab resumes the workflow's conversation. Only tabs opened later start fresh.
-    activeEditor_->chat_.setFreshThreadPending(false);
     installTabShortcuts();
     installApplicationMenu();
     // Open as workflow rebuilds a recorded generation as the web's eject does.
@@ -365,7 +374,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   });
   connect(&workflowHeader_, &node_editor::WorkflowHeader::toolTipRequested, this, &EditorWindow::showToolTip);
   connect(&panelLayout_, &node_editor::PanelLayout::toggleBrowserRequested, this, [this] { action("Workflows"); });
-  connect(&panelLayout_, &node_editor::PanelLayout::toggleChatRequested, this, &EditorWindow::toggleChat);
   connect(&panelLayout_, &node_editor::PanelLayout::toggleLibraryRequested, this, [this] { action("Library"); });
   connect(&panelLayout_, &node_editor::PanelLayout::toggleExamplesRequested, this, [this] { action("Examples"); });
   connect(&panelLayout_, &node_editor::PanelLayout::toggleFilesRequested, this, [this] { action("Files"); });
@@ -384,7 +392,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&editorCommands_, &node_editor::EditorCommands::presentationRequested, this, &EditorWindow::presentation);
   connect(&selection_, &node_editor::Selection::nodeMenuRequested, this, &EditorWindow::showNodeMenu);
   connect(&runState_, &node_editor::RunState::authoredRequested, this, &EditorWindow::authoredAction);
-  connect(&runState_, &node_editor::RunState::agentRequested, this, [this](const QString &runId) { askRunAgent(runId); });
   connect(&viewport_, &node_editor::Viewport::commandRequested, this, &EditorWindow::userAction);
   connect(&viewport_, &node_editor::Viewport::popupRequested, this, &EditorWindow::showMiniMapPopup);
   connect(&viewport_, &node_editor::Viewport::colorModeRequested, this, &EditorWindow::setMiniMapColorMode);
@@ -408,14 +415,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     auto owner = tabOwner_ ? tabOwner_ : this;
     if (owner->tabsOrigin_ != origin || owner->tabsToken_ != token || owner->tabsUser_ != userId) {
       owner->tabsOrigin_ = origin; owner->tabsToken_ = token; owner->tabsUser_ = userId;
-        const auto retained = owner->retainedChatHosts_;
-        owner->retainedChatHosts_.clear();
-        for (const auto &host : retained) {
-            if (host) {
-                host->chat_.disconnectFromServer();
-                host->deleteLater();
-            }
-        }
       for (auto tab : owner->tabs_) {
         if (tab == this) { continue; }
         if (origin.isEmpty()) { tab->session_.disconnectFromServer(); }
@@ -702,8 +701,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
       if (documentEpoch == documentEpoch_ && credentialsEpoch == credentialsEpoch_ && document_.typedNode(id)) selectNode(id);
     });
   });
-  // The AI rows: the chat opens with a draft that names the new Code node.
-  connect(compatiblePicker_, &CompatibleNodePicker::codeRequested, this, [this](const QString &, const QString &draft) { askAgent(draft); });
   connect(&session_, &node_editor::WorkflowSession::serverChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   connect(this, &EditorWindow::documentEpochChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   canvasDrops_ = new CanvasDropController(model_, *canvas_, this);
@@ -949,7 +946,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   syncRuns();
   toolbarOverlay_ = canvasOverlay("Toolbar", {{"commands", QVariant::fromValue(&editorCommands_)},
                                         {"runs", QVariant::fromValue(&runState_)}}, 50);
-    initializeChat();
+  initializeAgentTools();
+  agentBannerOverlay_ = canvasOverlay("AgentEditingBanner", {}, 70);
+  agentBannerOverlay_->setObjectName("agent-editing-banner-overlay");
+  agentBannerOverlay_->hide();
+  if (auto *bannerRoot = agentBannerOverlay_->rootObject()) {
+    connect(bannerRoot, SIGNAL(stopRequested()), this, SLOT(stopAgentEditing()));
+  }
   queueOverlay_ = canvasOverlay("QueueOverlay", {{"runs", QVariant::fromValue(&runState_)},
                                           {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}, 40);
   connect(queueOverlay_->rootObject(), SIGNAL(expandedChanged()), this, SLOT(layoutOverlays()));
@@ -1307,15 +1310,7 @@ EditorWindow::~EditorWindow() {
     for (auto *dock : findChildren<QDockWidget *>()) {
         dock->disconnect(this);
     }
-    disconnect(this, &EditorWindow::panelChanged, this, &EditorWindow::syncChatContext);
-    disconnect(this, &EditorWindow::tabsChanged, this, &EditorWindow::syncChatContext);
-    disconnect(&document_, &node_editor::WorkflowDocument::changed, this, &EditorWindow::syncChatContext);
   if (!tabOwner_) {
-    for (const auto &host : retainedChatHosts_) {
-        // native-rules #2: naked delete of a member that also has a Qt parent, order managed by hand
-        delete host.data();
-    }
-    retainedChatHosts_.clear();
     const auto tabs = tabs_;
     // Owner panels forward to the active tab and must die before the tabs do.
     for (auto panel : findChildren<QQuickWidget *>()) {
@@ -1364,7 +1359,7 @@ EditorWindow::~EditorWindow() {
   if (priceChipOverlay_ && priceChipOverlay_->rootObject()) { priceChipOverlay_->rootObject()->disconnect(this); }
   miniMapPopup_.reset();
   setupGuide_.reset();
-  chatOverlay_.reset();
+  agentBannerOverlay_.reset();
   toolbarOverlay_.reset();
   queueOverlay_.reset();
   selectionOverlay_.reset();
@@ -1508,12 +1503,11 @@ void EditorWindow::showRunTrace() {
   dock->setTitleBarWidget(new QWidget(dock));
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  content->setInitialProperties({{"controller", QVariant::fromValue(&runTrace_)}});
+  content->setInitialProperties({{"controller", QVariant::fromValue(&runTrace_)}, {"agentAvailable", false}});
   content->setSource(QUrl("qrc:/qt/qml/NodeTool/RunTrace/RunTracePanel.qml"));
   dock->setWidget(content);
   if (content->rootObject()) {
     connect(content->rootObject(), SIGNAL(closeRequested()), dock, SLOT(close()));
-    connect(content->rootObject(), SIGNAL(askAgentRequested(QString,QString)), this, SLOT(askRunAgent(QString,QString)));
     connect(content->rootObject(), SIGNAL(reportRequested(QString,QString)), this, SLOT(reportError(QString,QString)));
   }
   connect(dock, &QDockWidget::visibilityChanged, &runTrace_, &runtrace::RunTraceController::setActive);
@@ -1822,10 +1816,13 @@ void EditorWindow::syncRuntimePreviews() {
 // connect, or in local mode (openLocal), and each runs the load it was asked
 // for while it had none.
 void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host) {
+  host_ = host;
   previewAssets_.setHost(host);
   assetPicker_.setHost(host);
   documentPicker_.setHost(host);
+  node_editor::bindProjectFiles(projectFiles_, host);
   node_editor::setProjectFolderHost(projectFolder_, host);
+  if (engine_) { node_editor::installLocalAssetPreviews(*engine_, host); }
   node_editor::setLibraryHost(library_, host);
   browser_.setHost(host);
   resourcePicker_.setHost(host);
@@ -1833,12 +1830,10 @@ void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host
   mediaResolver_.setHost(host);
   // Pack setup has no local backend, so it keeps its "Connect to a server" state (A7e).
   setup_.setHost(host && host->isLocal() ? nullptr : host);
-  node_editor::bindProjectFiles(projectFiles_, host);
   node_editor::bindRunTrace(runTrace_, host);
   // A trace panel opened before the host arrived loads now.
   if (host && traceVisible()) { runTrace_.refresh(); }
   modelPicker_.setHost(host);
-  host_ = host;
   exampleGallery_.setHost(host);
   if (examplesVisible()) { exampleGallery_.refresh(); }
   syncPackSetup();
@@ -1870,11 +1865,26 @@ void EditorWindow::localOpenDone(nodetool::Result<std::shared_ptr<node_editor::E
   }
   const auto host = std::move(opened).value();
   // A writer-lock failure opens read-only and names the other app (A7c).
-  localDetail_ = host->readOnly() ? host->writerLockError() : tr("Local data folder");
+  localDetail_ = host->readOnly()
+      ? host->writerLockError()
+      : (host->app().usesDaemon() ? tr("Local daemon") : tr("Local data folder"));
   localHost_ = host;
   bindHost(host);
   syncChrome();
   emit localHostOpened(host);
+  syncPackSetup();
+  if (generationsVisible()) { refreshGenerations(); }
+  if (tabOwner_) {
+    for (auto *tab : tabOwner_->tabs_) {
+      if (tab == this || !tab->session_.serverUrl().isEmpty() || tab->localHost_) { continue; }
+      tab->localHost_ = host;
+      tab->localDetail_ = localDetail_;
+      tab->bindHost(host);
+      tab->syncChrome();
+      emit tab->localHostOpened(host);
+      tab->syncPackSetup();
+    }
+  }
 }
 bool EditorWindow::browserVisible() const {
   if (!tabOwner_) { return activeEditor_->browserVisible(); } return browserDock_ && !browserDock_->isHidden(); }
@@ -2115,12 +2125,6 @@ void EditorWindow::renameWorkflow(const QString &name) {
     }
     renameTab(tabOwner_->visibleTabs().indexOf(this), name);
 }
-bool EditorWindow::chatVisible() const {
-    if (!tabOwner_) {
-        return activeEditor_->chatVisible();
-    }
-    return chatVisible_;
-}
 QString EditorWindow::graphSummary() const {
   if (!tabOwner_) { return activeEditor_->graphSummary(); }
   return tr("%1 nodes  ·  %2 edges").arg(document_.nodeCount()).arg(document_.typedEdges().size());
@@ -2182,10 +2186,7 @@ void EditorWindow::syncInspector() {
   emit inspectorSynced();
   if (browserVisible()) { return; }
   if (!inspectorDock_) { return; }
-  // The chat panel needs the room, so a select or an add does not open the
-  // inspector while the chat shows. The inspector button still opens it.
-  const bool show = !inspectorDismissed_ && (!selected_.isEmpty() || readOnly())
-                    && !(chatVisible_ && inspectorDock_->isHidden());
+  const bool show = !inspectorDismissed_ && (!selected_.isEmpty() || readOnly());
   inspectorDock_->setVisible(show);
   // A narrow window shows one side panel at a time and restores the catalog afterward.
   if (show && width() < narrowWindowWidth && catalogVisible()) {
@@ -2386,10 +2387,15 @@ void EditorWindow::layoutOverlays() {
   positionSelectionToolbar();
   if (auto root = toolbarOverlay_->rootObject()) { root->setProperty("compact", area.width() < compactToolbarWidth); }
   const auto toolbar = toolbarOverlay_->sizeHint();
-    if (chatOverlay_) {
-        layoutChat(QSize(area.width(), std::max(0, area.height() - toolbar.height() - 20)));
-        chatOverlay_->setVisible(chatVisible_);
+  if (agentBannerOverlay_) {
+    if (auto *bannerRoot = agentBannerOverlay_->rootObject()) {
+      bannerRoot->setProperty("maximumWidth", std::max(0, area.width() - 2 * 16));
     }
+    const auto bannerSize = agentBannerOverlay_->sizeHint();
+    agentBannerOverlay_->setGeometry(std::max(0, (area.width() - bannerSize.width()) / 2), 12,
+                                     std::min(bannerSize.width(), std::max(0, area.width() - 2 * 16)), bannerSize.height());
+    agentBannerOverlay_->setVisible(agentEditing_);
+  }
   toolbarOverlay_->setGeometry(std::max(0, (area.width() - toolbar.width()) / 2), std::max(0, area.height() - toolbar.height() - 20), toolbar.width(), toolbar.height());
   if (queueOverlay_ && queueOverlay_->rootObject()) {
     auto *queueRoot = queueOverlay_->rootObject();
@@ -3072,7 +3078,6 @@ void EditorWindow::syncChrome() {
   }
   workflowHeader_.setActions(enabled, source->instantUpdate_, mouseNavigation());
   panelLayout_.setPanels({.browser = browserVisible(),
-                          .chat = chatVisible(),
                           .files = filesVisible(),
                           .library = libraryVisible(),
                           .examples = examplesVisible(),
@@ -3534,12 +3539,6 @@ QRectF EditorWindow::unobstructedViewport() const {
     const auto bottom = selectionOverlay_->geometry().bottom() + 8.0;
     if (bottom < area.height() / 2) { area.setTop(bottom); }
   }
-  // The chat window floats over the canvas's right side. Fitting the graph beside
-  // it keeps an opened workflow's last nodes in sight (UX study 21).
-  if (chatOverlay_ && chatOverlay_->isVisible()) {
-    const auto chatLeft = canvas_->viewportWidget().mapFrom(&canvas_->hostWidget(), chatOverlay_->geometry().topLeft()).x() - 8.0;
-    if (chatLeft > area.left() + area.width() / 2) { area.setRight(chatLeft); }
-  }
   if (!toolbarOverlay_ || !toolbarOverlay_->isVisible()) { return area; }
   const auto toolbarTop = toolbarOverlay_->geometry().top() - 8.0;
   // On a very short canvas the toolbar has to overlap the graph.
@@ -3874,7 +3873,6 @@ void EditorWindow::action(const QString &name) {
   if (!tabOwner_) { activeEditor_->action(name); return; }
     ensureProjected();
   if (contextAction(name)) { return; }
-  if (name == "Chat about node") { chatAboutSelection(); return; }
   if (name == "Toggle collapse") {
     // useToggleCollapse.ts: the first card's next state drives the whole selection, in one undo step.
     if (readOnly()) { return; }

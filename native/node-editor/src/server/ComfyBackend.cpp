@@ -1,7 +1,9 @@
 #include "ComfyBackend.h"
 #include "host/EditorHost.h"
+#include "host/HostCall.h"
 #include "host/RowJson.h"
 #include <QDateTime>
+#include <QHash>
 #include <QJsonDocument> // json-boundary: REST JSON codec
 #include <QPointer>
 #include <QRandomGenerator>
@@ -325,21 +327,143 @@ ComfyBackend::ComfyBackend(QObject *parent) : QObject(parent) {
 
 ComfyBackend::~ComfyBackend() = default;
 
+QString comfyOutputHandle(const QString &classType, int outputIndex) {
+    static const QHash<QString, QStringList> kKnownOutputs{
+        {QStringLiteral("CheckpointLoaderSimple"), {QStringLiteral("MODEL"), QStringLiteral("CLIP"), QStringLiteral("VAE")}},
+        {QStringLiteral("CLIPTextEncode"), {QStringLiteral("CONDITIONING")}},
+        {QStringLiteral("EmptyLatentImage"), {QStringLiteral("LATENT")}},
+        {QStringLiteral("KSampler"), {QStringLiteral("LATENT")}},
+        {QStringLiteral("VAEDecode"), {QStringLiteral("IMAGE")}},
+        {QStringLiteral("VAEEncode"), {QStringLiteral("LATENT")}},
+        {QStringLiteral("LoadImage"), {QStringLiteral("IMAGE"), QStringLiteral("MASK")}},
+    };
+    const auto list = kKnownOutputs.value(classType);
+    if (outputIndex >= 0 && outputIndex < list.size()) { return list.at(outputIndex); }
+    return QStringLiteral("output_%1").arg(outputIndex);
+}
+
+// Converts a ComfyUI API prompt object into a NodeTool {nodes, edges} graph locally
+// when running on the daemon without a Node HTTP server.
+QJsonObject importComfyPromptLocal(const QJsonObject &prompt) { // json-boundary: ComfyUI prompt to graph
+    QHash<QString, QString> classById;
+    QHash<QString, QStringList> deps;
+    QStringList ids = prompt.keys();
+    std::sort(ids.begin(), ids.end());
+    for (const auto &id : ids) {
+        const auto spec = prompt.value(id).toObject();
+        classById.insert(id, spec.value(QLatin1String("class_type")).toString());
+        const auto inputs = spec.value(QLatin1String("inputs")).toObject();
+        for (auto it = inputs.begin(); it != inputs.end(); ++it) {
+            if (it.value().isArray()) {
+                const auto link = it.value().toArray();
+                if (link.size() >= 2 && link.at(0).isString()) {
+                    deps[id].append(link.at(0).toString());
+                }
+            }
+        }
+    }
+    QHash<QString, int> layer;
+    std::function<int(const QString &, QSet<QString> &)> depthOf = [&](const QString &id, QSet<QString> &visiting) -> int {
+        if (layer.contains(id)) { return layer.value(id); }
+        if (visiting.contains(id)) { return 0; }
+        visiting.insert(id);
+        int d = 0;
+        for (const auto &dep : deps.value(id)) {
+            if (classById.contains(dep)) { d = std::max(d, depthOf(dep, visiting) + 1); }
+        }
+        visiting.remove(id);
+        layer.insert(id, d);
+        return d;
+    };
+    QHash<int, int> rowCount;
+    QJsonArray nodes;
+    QJsonArray edges;
+    for (const auto &id : ids) {
+        QSet<QString> visiting;
+        const int col = depthOf(id, visiting);
+        const int row = rowCount[col]++;
+        const auto spec = prompt.value(id).toObject();
+        const auto classType = classById.value(id);
+        const auto inputs = spec.value(QLatin1String("inputs")).toObject();
+        QJsonObject data;
+        for (auto it = inputs.begin(); it != inputs.end(); ++it) {
+            if (it.value().isArray()) {
+                const auto link = it.value().toArray();
+                if (link.size() >= 2 && link.at(0).isString()) {
+                    const QString srcId = link.at(0).toString();
+                    const int outIdx = link.at(1).toInt();
+                    edges.append(QJsonObject{
+                        {"id", QStringLiteral("%1-%2-%3-%4").arg(srcId).arg(outIdx).arg(id, it.key())},
+                        {"source", srcId},
+                        {"sourceHandle", comfyOutputHandle(classById.value(srcId), outIdx)},
+                        {"target", id},
+                        {"targetHandle", it.key()},
+                        {"ui_properties", QJsonValue::Null},
+                    });
+                    continue;
+                }
+            }
+            data.insert(it.key(), it.value());
+        }
+        QJsonObject uiProps{
+            {"position", QJsonObject{{"x", col * 340}, {"y", row * 330}}},
+            {"width", 280},
+        };
+        const QString title = spec.value(QLatin1String("_meta")).toObject().value(QLatin1String("title")).toString();
+        if (!title.isEmpty()) { uiProps.insert(QStringLiteral("title"), title); }
+        nodes.append(QJsonObject{
+            {"id", id},
+            {"type", comfyPrefix + classType},
+            {"data", data},
+            {"dynamic_outputs", QJsonObject{}},
+            {"dynamic_properties", QJsonObject{}},
+            {"ui_properties", uiProps},
+        });
+    }
+    return QJsonObject{{"nodes", nodes}, {"edges", edges}};
+}
+
+RestCall comfyRestCall(const std::shared_ptr<EditorHost> &host) {
+    if (!host) { return {}; }
+    if (!host->isLocal()) { return restCall(host); }
+    if (!hasDaemon(host)) { return {}; }
+    std::weak_ptr<EditorHost> weak = host;
+    return [weak](const QByteArray &method, const QString &path, const QByteArray &body) -> nodetool::Op<QByteArray> {
+        auto live = weak.lock();
+        if (!live) {
+            return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+        }
+        if (method == "POST" && path == QLatin1String("/api/comfy/import-graph")) {
+            const auto payload = QJsonDocument::fromJson(body).object(); // json-boundary: REST import-graph payload
+            const auto graph = importComfyPromptLocal(payload.value(QLatin1String("workflow")).toObject());
+            nodetool::Completion<QByteArray> done;
+            done.complete(QJsonDocument(graph).toJson(QJsonDocument::Compact)); // json-boundary: graph JSON encode
+            return done.operation();
+        }
+        if (method == "POST" && path == QLatin1String("/api/workflows")) {
+            return daemonCallBytes(live, QStringLiteral("workflows.create"), {}, body);
+        }
+        return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Unsupported, "not available without a ComfyUI server", {}});
+    };
+}
+
 void ComfyBackend::setHost(const std::shared_ptr<EditorHost> &host) {
     const auto current = host_.lock();
-    if (host ? host == current : !trpc_) { return; }
+    if (host ? host == current : (!trpc_ && !rest_)) { return; }
     host_ = host;
     if (!host) { setServices(nullptr, nullptr, {}, {}); return; }
+    auto trpc = host->isLocal() ? TrpcCall{} : trpcCall(host);
+    auto rest = comfyRestCall(host);
     // Tabs on the same server and account each own a host. A switch between
     // them keeps the target and a rent in progress.
-    if (current && trpc_ && current->matches(host->baseUrl(), host->token(), host->userId())) {
+    if (current && (trpc_ || rest_) && current->matches(host->baseUrl(), host->token(), host->userId())) {
         settings_ = host->settings();
         secrets_ = host->secrets();
-        trpc_ = trpcCall(host);
-        rest_ = restCall(host);
+        trpc_ = std::move(trpc);
+        rest_ = std::move(rest);
         return;
     }
-    setServices(host->settings(), host->secrets(), trpcCall(host), restCall(host));
+    setServices(host->settings(), host->secrets(), std::move(trpc), std::move(rest));
 }
 
 void ComfyBackend::setServices(std::shared_ptr<nodetool::Settings> settings, std::shared_ptr<nodetool::Secrets> secrets,
@@ -366,7 +490,7 @@ void ComfyBackend::setServices(std::shared_ptr<nodetool::Settings> settings, std
     endRent();
     targetBeforeRent_ = {};
     emit changed();
-    if (trpc_) { refresh(); }
+    if (trpc_ || rest_) { refresh(); }
 }
 
 QVariantList ComfyBackend::workers() const {
@@ -464,6 +588,7 @@ void ComfyBackend::readSettings(std::function<void()> then) {
 
 void ComfyBackend::refresh() {
     readSettings();
+    if (!trpc_) { return; }
     loadWorkers();
     // A server without a worker manager offers no presets.
     trpc(QStringLiteral("worker.comfyPresets"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC wire decode

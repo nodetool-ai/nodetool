@@ -2,6 +2,7 @@
 #include "OutputValues.h"
 #include "LocalMediaStore.h"
 #include "host/EditorHost.h"
+#include "host/HostCall.h"
 #include <QBuffer>
 #include <QImage>
 #include <QImageWriter>
@@ -67,6 +68,13 @@ void MediaResolver::setHost(const std::shared_ptr<EditorHost> &host) {
   services.get = [weak, closed](const QString &path) -> nodetool::Op<QByteArray> {
     auto live = weak.lock();
     if (!live) { nodetool::Completion<QByteArray> done; done.complete(closed()); return done.operation(); }
+    constexpr QLatin1String kExampleThumbPrefix("/api/workflows/examples/thumbnails/");
+    if (live->isLocal() && hasDaemon(live) && path.startsWith(kExampleThumbPrefix)) {
+      const QUrl parsed(path);
+      const QString rawName = parsed.path().mid(kExampleThumbPrefix.size());
+      const QString filename = QUrl::fromPercentEncoding(rawName.toUtf8());
+      return daemonCallBytes(live, QStringLiteral("workflows.exampleThumbnail"), QJsonObject{{"filename", filename}}); // json-boundary: daemon RPC params
+    }
     return live->rpc().rest("GET", path);
   };
   services.fetchExternal = [weak, closed](const QString &url, qsizetype maxBytes) -> nodetool::Op<QByteArray> {

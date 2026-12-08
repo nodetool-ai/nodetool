@@ -11,11 +11,13 @@ import type {
 } from "@nodetool-ai/websocket/mcp-client-config";
 import { printTable } from "@nodetool-ai/cli-common/commands/output";
 import {
+  NATIVE_RELAY_TARGETS,
+  type NativeRelayTargetId,
   findRelay,
-  readTimelineEntry,
+  readNativeRelayEntry,
   relayLaunch,
-  removeTimelineEntry,
-  writeTimelineEntry
+  removeNativeRelayEntry,
+  writeNativeRelayEntry
 } from "./timeline-relay.js";
 
 const DEFAULT_HTTP_URL = "http://127.0.0.1:7777/mcp";
@@ -33,14 +35,15 @@ interface TargetOptions {
   antigravity?: boolean;
 }
 
-interface TimelineOptions {
+interface NativeRelayOptions {
   timeline?: boolean;
+  nodeEditor?: boolean;
   relay?: string;
 }
 
 type InstallOptions = LaunchOptions &
   TargetOptions &
-  TimelineOptions & { verify: boolean };
+  NativeRelayOptions & { verify: boolean };
 
 const loadConfig = () => import("@nodetool-ai/websocket/mcp-client-config");
 
@@ -84,12 +87,34 @@ function addLaunchOptions(command: Command): Command {
 
 const TIMELINE_HELP =
   "Register the native timeline app's MCP relay (entry nodetool-timeline) instead of the NodeTool server";
+const NODE_EDITOR_HELP =
+  "Register the native node editor's MCP relay (entry nodetool-node-editor) instead of the NodeTool server";
 
-function addTimelineOption(command: Command, verb: string): Command {
-  return command.option("--timeline", `${TIMELINE_HELP}. ${verb}`);
+function addNativeRelayOptions(command: Command, verb: string): Command {
+  return command
+    .option("--timeline", `${TIMELINE_HELP}. ${verb}`)
+    .option("--node-editor", `${NODE_EDITOR_HELP}. ${verb}`);
 }
 
-async function installTimeline(opts: InstallOptions): Promise<void> {
+function selectedNativeTarget(
+  opts: Pick<NativeRelayOptions, "timeline" | "nodeEditor">
+): NativeRelayTargetId | null | "conflict" {
+  if (opts.timeline && opts.nodeEditor) {
+    return "conflict";
+  }
+  if (opts.timeline) {
+    return "timeline";
+  }
+  if (opts.nodeEditor) {
+    return "node-editor";
+  }
+  return null;
+}
+
+async function installNativeRelay(
+  targetId: NativeRelayTargetId,
+  opts: InstallOptions
+): Promise<void> {
   const {
     MCP_CLIENT_IDS,
     MCP_CLIENT_LABELS,
@@ -97,10 +122,11 @@ async function installTimeline(opts: InstallOptions): Promise<void> {
     isMcpClientPresent,
     probeMcpLaunch
   } = await loadConfig();
+  const target = NATIVE_RELAY_TARGETS[targetId];
   const home = homedir();
   let relay: string;
   try {
-    relay = findRelay({ explicit: opts.relay, home });
+    relay = findRelay({ target: targetId, explicit: opts.relay, home });
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
@@ -118,8 +144,8 @@ async function installTimeline(opts: InstallOptions): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const launch = relayLaunch(relay);
-  console.log(`\nNodeTool Timeline MCP relay: ${describeLaunch(launch)}`);
+  const launch = relayLaunch(relay, targetId);
+  console.log(`\n${target.appTitle} MCP relay: ${describeLaunch(launch)}`);
   if (opts.verify) {
     console.log("Starting the relay to check it…");
     try {
@@ -138,7 +164,7 @@ async function installTimeline(opts: InstallOptions): Promise<void> {
   }
   const results = targets.map((id) => {
     try {
-      const path = writeTimelineEntry(id, relay, home);
+      const path = writeNativeRelayEntry(targetId, id, relay, home);
       return { target: MCP_CLIENT_LABELS[id], status: `Installed → ${path}` };
     } catch (error) {
       process.exitCode = 1;
@@ -149,7 +175,7 @@ async function installTimeline(opts: InstallOptions): Promise<void> {
   printTable(results);
   console.log(
     `\nNext:\n  1. Restart ${targets.map((id) => MCP_CLIENT_LABELS[id]).join(", ")} to load the relay.\n` +
-      "  2. Open NodeTool Timeline. The relay forwards tool calls to the running app.\n"
+      `  2. Open ${target.appTitle}. The relay forwards tool calls to the running app.\n`
   );
 }
 
@@ -181,14 +207,21 @@ export function registerMcpClientCommands(mcp: Command): void {
     )
   )
     .option("--timeline", TIMELINE_HELP)
+    .option("--node-editor", NODE_EDITOR_HELP)
     .option("--no-verify", "Write the config without starting the server first")
     .option(
       "--relay <path>",
-      "Path to nodetool-mcp-relay, with --timeline. Default: the NodeTool Timeline app, then a dev build in a checkout"
+      "Path to nodetool-mcp-relay, with --timeline or --node-editor. Default: the installed app, then a dev build in a checkout"
     )
     .action(async (opts: InstallOptions) => {
-      if (opts.timeline) {
-        await installTimeline(opts);
+      const nativeTarget = selectedNativeTarget(opts);
+      if (nativeTarget === "conflict") {
+        console.error("Choose either --timeline or --node-editor, not both.");
+        process.exitCode = 1;
+        return;
+      }
+      if (nativeTarget !== null) {
+        await installNativeRelay(nativeTarget, opts);
         return;
       }
       const {
@@ -253,7 +286,7 @@ export function registerMcpClientCommands(mcp: Command): void {
       );
     });
 
-  addTimelineOption(
+  addNativeRelayOptions(
     addTargetOptions(
       mcp
         .command("uninstall")
@@ -261,10 +294,19 @@ export function registerMcpClientCommands(mcp: Command): void {
       "Uninstall from"
     ),
     "Removes only that entry."
-  ).action(async (opts: TargetOptions & TimelineOptions) => {
+  ).action(async (opts: TargetOptions & NativeRelayOptions) => {
+    const nativeTarget = selectedNativeTarget(opts);
+    if (nativeTarget === "conflict") {
+      console.error("Choose either --timeline or --node-editor, not both.");
+      process.exitCode = 1;
+      return;
+    }
     const { MCP_CLIENT_IDS, MCP_CLIENT_LABELS, removeMcpClientEntry } =
       await loadConfig();
-    const remove = opts.timeline ? removeTimelineEntry : removeMcpClientEntry;
+    const remove =
+      nativeTarget !== null
+        ? (id: McpClientId, home: string) => removeNativeRelayEntry(nativeTarget, id, home)
+        : removeMcpClientEntry;
     const home = homedir();
     const selected = selectedTargets(opts);
     const targets = selected.length > 0 ? selected : [...MCP_CLIENT_IDS];
@@ -290,7 +332,14 @@ export function registerMcpClientCommands(mcp: Command): void {
     .description("Show where NodeTool is registered as an MCP server")
     .option("--check", "Start each registered server and list its tools")
     .option("--timeline", "List the nodetool-timeline relay entries instead")
-    .action(async (opts: { check?: boolean; timeline?: boolean }) => {
+    .option("--node-editor", "List the nodetool-node-editor relay entries instead")
+    .action(async (opts: { check?: boolean; timeline?: boolean; nodeEditor?: boolean }) => {
+      const nativeTarget = selectedNativeTarget(opts);
+      if (nativeTarget === "conflict") {
+        console.error("Choose either --timeline or --node-editor, not both.");
+        process.exitCode = 1;
+        return;
+      }
       const {
         MCP_CLIENT_IDS,
         MCP_CLIENT_LABELS,
@@ -305,7 +354,10 @@ export function registerMcpClientCommands(mcp: Command): void {
         let launch: McpLaunch | null = null;
         let status: string;
         try {
-          launch = (opts.timeline ? readTimelineEntry : readMcpClientEntry)(id, home);
+          launch =
+            nativeTarget !== null
+              ? readNativeRelayEntry(nativeTarget, id, home)
+              : readMcpClientEntry(id, home);
           status = launch
             ? "Installed"
             : isMcpClientPresent(id, home)
@@ -329,7 +381,11 @@ export function registerMcpClientCommands(mcp: Command): void {
           launch: launch ? describeLaunch(launch) : ""
         });
       }
-      console.log(opts.timeline ? "\nNodeTool Timeline MCP status\n" : "\nNodeTool MCP status\n");
+      const heading =
+        nativeTarget !== null
+          ? `\n${NATIVE_RELAY_TARGETS[nativeTarget].appTitle} MCP status\n`
+          : "\nNodeTool MCP status\n";
+      console.log(heading);
       printTable(rows);
       console.log();
     });
