@@ -1103,6 +1103,59 @@ Json getMany(sqlite3* db, const Kind& kind, const std::string& userId, const std
     return out;
 }
 
+// ---- projects.documentByFile ------------------------------------------------
+
+// Matches packages/models/src/document-file-state.ts: findDocumentByFile.
+Json documentByFile(sqlite3* db, const std::string& userId, const Json& input, const Scope& scope) {
+    const std::string requestedProjectId = store::stringOf(input, "id");
+    std::string path = store::stringOf(input, "path");
+    if (requestedProjectId.empty()) throw store::refuse(ErrorCode::Validation, "id is required");
+    if (path.empty()) throw store::refuse(ErrorCode::Validation, "path is required");
+    std::replace(path.begin(), path.end(), '\\', '/');
+
+    const Kind* projects = kindOf("projects");
+    const auto projectRow = rowOf(db, *projects, userId, requestedProjectId);
+    if (!projectRow) throw store::refuse(ErrorCode::NotFound, "project " + requestedProjectId + " not found");
+    if (!scope.all && !inScope(db, *projects, scope, userId, *projectRow)) throw outside(*projects);
+
+    const std::string projectId = text(*projectRow, "id");
+    std::vector<std::string> projectValues;
+    const std::string projectFilter = store::projectCondition("project_id", userId, projectId, projectValues);
+
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kTables{{
+        {"workflow", "nodetool_workflows"},
+        {"timeline", "timeline_sequences"},
+        {"storyboard", "storyboards"},
+        {"script", "scripts"},
+        {"application", "applications"},
+        {"jsscript", "js_scripts"},
+        {"sketch", "image_documents"},
+    }};
+    for (const auto& [type, table] : kTables) {
+        Statement query(db, "SELECT id, name, updated_at, file_path, file_error FROM " + std::string(table) +
+                                " WHERE user_id = ? AND file_path = ? AND " + projectFilter + " LIMIT 1");
+        query.text(userId).text(path);
+        for (const auto& value : projectValues) query.text(value);
+        if (query.row()) {
+            const Row row = query.all();
+            const std::string filePath = text(row, "file_path");
+            if (filePath.empty()) continue;
+            const auto fileError = savesql::optionalText(row, "file_error");
+            const std::string state = !fileError ? std::string("ok")
+                                                 : (*fileError == "File missing" ? std::string("missing") : std::string("invalid"));
+            return {
+                {"type", std::string(type)},
+                {"ref", text(row, "id")},
+                {"name", text(row, "name")},
+                {"updatedAt", text(row, "updated_at")},
+                {"file", {{"path", filePath}, {"state", state}, {"error", fileError ? Json(*fileError) : Json(nullptr)}}},
+            };
+        }
+        store::requireOk(db, query, "the read of " + std::string(table));
+    }
+    return nullptr;
+}
+
 // ---- versions.list ----------------------------------------------------------
 
 Json versions(sqlite3* db, const std::string& userId, const Json& input, const Scope& scope) {
@@ -1149,6 +1202,7 @@ Json dispatch(sqlite3* db, const ReadRequest& request) {
     if (!scope.valid) throw store::invalidScope();
     const std::string& procedure = request.procedure;
     if (procedure == "workspaces.folders") return {{"folders", store::workspaceFolders(db, request.userId)}};
+    if (procedure == "projects.documentByFile") return documentByFile(db, request.userId, input, scope);
     if (procedure == "versions.list") return versions(db, request.userId, input, scope);
     if (procedure == rowgeneric::kListProcedure) return rowgeneric::list(db, request.userId, input, scope);
     if (procedure == "documents.load") {
@@ -1238,7 +1292,7 @@ ReadStore::ReadStore(std::vector<std::unique_ptr<store::Worker>> workers) : m_wo
 
 bool ReadStore::serves(std::string_view procedure) {
     if (procedure == "documents.load" || procedure == "versions.list" || procedure == "workspaces.folders" ||
-        procedure == rowgeneric::kListProcedure) {
+        procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure) {
         return true;
     }
     const std::size_t dot = procedure.find('.');

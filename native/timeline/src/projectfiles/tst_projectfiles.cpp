@@ -529,6 +529,72 @@ private slots:
         QTRY_VERIFY(errorBanner->isVisible());
         QCOMPARE(model->timelineId(), QStringLiteral("t-second"));
     }
+    // A Local host folder without a remote server opens clicked timeline files instead of
+    // rejecting them as requiring a NodeTool server.
+    void clickingLocalHostTimelineFileOpensItInPlace() {
+        QTemporaryDir personal;
+        QVERIFY(personal.isValid());
+        QDir root(personal.path());
+        QVERIFY(root.mkpath("Timelines"));
+        QFile file(root.filePath("Timelines/cut.timeline.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"format":"nodetool.timeline","version":1,"id":"t-local-host","name":"Daemon Cut","fps":25,"width":1280,"height":720,"document":{"tracks":[],"clips":[]}})");
+        file.close();
+
+        auto group = std::make_shared<nodetool::files::FakeFiles>();
+        group->setUnsupported({"documentFile", "documentByFile", "relocate", "restoreDocumentFile", "move", "upload"});
+        group->setFolder("", {"personal:1", "Personal", "w1", personal.path().toStdString(), true});
+        group->setListing("w1", ".", {{"Timelines", "Timelines", 0, true, "1970-01-01T00:00:00.000Z"}});
+        group->setListing("w1", "Timelines", {{"cut.timeline.json", "Timelines/cut.timeline.json", 120, false, "2026-12-08T00:00:00.000Z"}});
+
+        auto* model = view->rootObject()->property("timeline").value<TimelineModel*>();
+        auto* clock = view->rootObject()->property("clock").value<PlaybackClock*>();
+        QVERIFY(model && clock);
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"t-initial","name":"Initial","fps":30,"width":640,"height":360,"tracks":[],"clips":[],"markers":[]})");
+        if (!parsed.timeline) { QFAIL("the timeline parses"); }
+        model->setTimeline(std::move(*parsed.timeline));
+
+        nt::server::TimelineSession session(*model, *clock, m_testCache.root());
+
+        auto* dock = qobject_cast<DockLayoutStore*>(view->rootObject()->property("dockStore").value<QObject*>());
+        QVERIFY(dock);
+        reveal(dock);
+        QTRY_VERIFY(item("projectFilesDock"));
+        auto* filesDock = item("projectFilesDock");
+        auto* source = filesDock->findChild<TimelineProjectFiles*>();
+        QVERIFY(source);
+        source->setSession(&session);
+
+        auto* folder = view->rootObject()->property("projectFolder").value<ProjectFolderState*>();
+        QVERIFY(folder);
+        folder->setFiles(group);
+        folder->refresh();
+        QTRY_VERIFY(folder->loaded());
+        QVERIFY(!folder->isLocalFolder());
+
+        auto* list = named(filesDock, "files-list");
+        QVERIFY(list);
+        const auto rowFor = [&](const QString& path) -> QQuickItem* {
+            auto* content = qobject_cast<QQuickItem*>(list->property("contentItem").value<QObject*>());
+            if (!content) { return nullptr; }
+            for (auto* child : content->childItems()) {
+                if (child->objectName() == u"files-row" && child->property("path").toString() == path) { return child; }
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY(rowFor("Timelines"));
+        clickItem(rowFor("Timelines"));
+        QTRY_VERIFY(rowFor("Timelines/cut.timeline.json"));
+        clickItem(rowFor("Timelines/cut.timeline.json"));
+
+        QTRY_COMPARE(model->timelineId(), QStringLiteral("t-local-host"));
+        QCOMPARE(model->canvasWidth(), 1280);
+        QCOMPARE(model->fps(), 25.0);
+        auto* errorBanner = named(filesDock, "files-open-error");
+        QVERIFY(errorBanner);
+        QVERIFY(!errorBanner->isVisible());
+    }
 
     void fileMediaKindClassifiesTrackMedia_data() {
         QTest::addColumn<QString>("name");

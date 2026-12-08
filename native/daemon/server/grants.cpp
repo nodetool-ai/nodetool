@@ -136,6 +136,7 @@ constexpr std::array kRules{
     MethodRule{"assets.deleteTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     MethodRule{"assets.restoreTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     // 7.6 Projects and other row writes
+    MethodRule{"projects.documentByFile", ProjectScoped, GrantRule::RowsRead, "project", ScopeRule::OperationInput},
     MethodRule{"projects.assignDocument", ProjectScoped, GrantRule::AssignDocument, {}, ScopeRule::OperationInput},
     MethodRule{"projects.create", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
     MethodRule{"projects.update", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},

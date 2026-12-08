@@ -22,6 +22,43 @@
 #include <QQmlEngine>
 #include <QSet>
 
+namespace {
+// `relativePath` under `folder`, or empty when it leaves the folder or is not a file.
+QString fileInFolder(const QString& folder, const QString& relativePath) {
+    if (folder.isEmpty() || relativePath.isEmpty() || QDir::isAbsolutePath(relativePath)) { return {}; }
+    const auto root = QDir::cleanPath(folder);
+    const auto path = QDir::cleanPath(root + u'/' + relativePath);
+    return path.startsWith(root + u'/') ? path : QString();
+}
+
+QString localFolderFile(const QString& folderPath, const QString& relativePath) {
+    if (folderPath.isEmpty()) { return {}; }
+    const QFileInfo root(folderPath);
+    const QString rootCanonical = root.canonicalFilePath();
+    if (!root.isDir() || rootCanonical.isEmpty()) { return {}; }
+    const QString candidate = fileInFolder(rootCanonical, relativePath);
+    if (candidate.isEmpty()) { return {}; }
+    const QFileInfo info(candidate);
+    const QString canonical = info.canonicalFilePath();
+    if (!info.isFile() || info.isShortcut() || canonical.isEmpty() || !canonical.startsWith(rootCanonical + u'/')) {
+        return {};
+    }
+    return canonical;
+}
+
+// The instance token a save to `server` expects, as TimelineProjectFiles::openFile pins it.
+QString expectedInstanceFor(const QUrl& server) {
+    if (const auto live = nt::server::serverSaveTarget();
+        live && live->server.adjusted(QUrl::StripTrailingSlash) == server.adjusted(QUrl::StripTrailingSlash)) {
+        return live->expectedInstance;
+    }
+    return qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+}
+
+// The pages of assets.list a folder lookup reads at most, as AssetBrowser::refresh bounds its own.
+constexpr int kMaxLookupPages = 50;
+}  // namespace
+
 TimelineProjectFiles::TimelineProjectFiles(QObject* parent)
     : QObject(parent), m_receiver(nodetool::qt::Receiver::create(this)) {
     // The tree has no group until a folder state gives one, so a fixture
@@ -106,8 +143,7 @@ void TimelineProjectFiles::openFile(const QString& relativePath) {
     if (!m_session || !m_session->canSwitchInPlace() || m_session->switching() || m_lookingUp || !m_folder) { return; }
     clearOpenError();
 
-    if (m_folder->isLocalFolder()) {
-        const QString localPath = m_files.resolveLocalFile(relativePath);
+    const auto openLocalPath = [this](const QString& localPath) {
         if (localPath.isEmpty()) {
             setOpenError(QStringLiteral("Could not locate this timeline file in the project folder."));
             return;
@@ -121,42 +157,80 @@ void TimelineProjectFiles::openFile(const QString& relativePath) {
                 emit openStateChanged();
             }
         }
+    };
+
+    if (m_folder->isLocalFolder()) {
+        openLocalPath(m_files.resolveLocalFile(relativePath));
         return;
     }
 
-    const auto& group = m_folder->files();
-    if (!group || !group->supports("documentByFile")) {
-        setOpenError(QStringLiteral("Timeline files open from the Files panel only with a NodeTool server."));
-        return;
-    }
     const QUrl server = m_folder->serverUrl();
     const QString projectId = m_folder->projectId();
-    if (!m_folder->configured() || !server.isValid() || server.isEmpty() || projectId.isEmpty()) {
+    const bool hasRemoteServer = m_folder->configured() && server.isValid() && !server.isEmpty();
+
+    std::shared_ptr<nt::server::TimelineHost> localHost;
+    if (!hasRemoteServer) {
+        auto host = nt::server::timelineHost(qmlEngine(this));
+        if (!host) { host = nt::server::activeTimelineHost(); }
+        if (host && host->isLocal()) { localHost = std::move(host); }
+    }
+
+    const QString fallbackLocalPath = hasRemoteServer ? QString{} : localFolderFile(m_folder->folderPath(), relativePath);
+    const auto& group = m_folder->files();
+    if (!group || !group->supports("documentByFile")) {
+        if (!fallbackLocalPath.isEmpty()) {
+            openLocalPath(fallbackLocalPath);
+            return;
+        }
+        setOpenError(QStringLiteral("Could not open this timeline file."));
+        return;
+    }
+    if ((!hasRemoteServer && !localHost) || projectId.isEmpty()) {
+        if (!fallbackLocalPath.isEmpty()) {
+            openLocalPath(fallbackLocalPath);
+            return;
+        }
         setOpenError(QStringLiteral("This project folder is not connected to a server."));
         return;
     }
-    const QString token = m_folder->serverToken();
-    QString expectedInstance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
-    if (const auto live = nt::server::serverSaveTarget();
-        live && live->server.adjusted(QUrl::StripTrailingSlash) == server.adjusted(QUrl::StripTrailingSlash)) {
-        expectedInstance = live->expectedInstance;
-    }
+    const QString token = hasRemoteServer ? m_folder->serverToken() : QString{};
+    const QString expectedInstance = hasRemoteServer ? expectedInstanceFor(server) : QString{};
 
     const quint64 generation = ++m_lookupGeneration;
     m_lookingUp = true;
     m_lookup = group->documentByFile(projectId.toStdString(), relativePath.toStdString())
-                   .then(m_receiver, [self = QPointer<TimelineProjectFiles>(this), generation, server, token, expectedInstance](
+                   .then(m_receiver, [self = QPointer<TimelineProjectFiles>(this), generation, hasRemoteServer,
+                                      localHost = std::move(localHost), server, token, expectedInstance,
+                                      fallbackLocalPath](
                                          nodetool::Result<std::optional<nodetool::DocumentRef>> answer) {
                        if (!self || generation != self->m_lookupGeneration) { return; }
                        self->m_lookingUp = false;
                        self->m_lookup = {};
+                       const auto tryFallbackLocal = [&]() -> bool {
+                           if (hasRemoteServer || fallbackLocalPath.isEmpty() || !self->m_session ||
+                               !self->m_session->canSwitchInPlace()) {
+                               return false;
+                           }
+                           self->m_awaitingSwitch = true;
+                           emit self->openStateChanged();
+                           if (!self->m_session->switchToLocalFile(fallbackLocalPath)) {
+                               if (self->m_awaitingSwitch) {
+                                   self->m_awaitingSwitch = false;
+                                   if (self->m_openError.isEmpty()) { self->m_openError = self->m_session->switchError(); }
+                                   emit self->openStateChanged();
+                               }
+                           }
+                           return true;
+                       };
                        if (!answer) {
+                           if (answer.error().code == nodetool::Errc::Unsupported && tryFallbackLocal()) { return; }
                            self->m_openError = QStringLiteral("Could not open timeline: %1").arg(QString::fromStdString(answer.error().message));
                            emit self->openStateChanged();
                            return;
                        }
                        const auto& document = answer.value();
                        if (!document || document->type != "timeline" || document->ref.empty()) {
+                           if (tryFallbackLocal()) { return; }
                            self->m_openError = QStringLiteral("This file is not linked to a timeline in this project.");
                            emit self->openStateChanged();
                            return;
@@ -167,8 +241,12 @@ void TimelineProjectFiles::openFile(const QString& relativePath) {
                        }
                        self->m_awaitingSwitch = true;
                        emit self->openStateChanged();
-                       if (!self->m_session->switchToServerTimeline(server, QString::fromStdString(document->ref), token, expectedInstance,
-                                                                    QString::fromStdString(document->name))) {
+                       const bool started = hasRemoteServer
+                           ? self->m_session->switchToServerTimeline(server, QString::fromStdString(document->ref), token,
+                                                                     expectedInstance, QString::fromStdString(document->name))
+                           : self->m_session->switchToHostTimeline(localHost, QString::fromStdString(document->ref),
+                                                                   QString::fromStdString(document->name));
+                       if (!started) {
                            if (self->m_awaitingSwitch) {
                                self->m_awaitingSwitch = false;
                                if (self->m_openError.isEmpty()) { self->m_openError = self->m_session->switchError(); }
@@ -231,28 +309,6 @@ void TimelineProjectFiles::syncFolder() {
     // Reveal needs the folder on this machine, as ProjectFolderState::canReveal says.
     m_files.setFolder(m_folder->workspaceId(), m_folder->canReveal() ? m_folder->folderPath() : QString());
 }
-
-namespace {
-// The instance token a save to `server` expects, as TimelineProjectFiles::openFile pins it.
-QString expectedInstanceFor(const QUrl& server) {
-    if (const auto live = nt::server::serverSaveTarget();
-        live && live->server.adjusted(QUrl::StripTrailingSlash) == server.adjusted(QUrl::StripTrailingSlash)) {
-        return live->expectedInstance;
-    }
-    return qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
-}
-
-// `relativePath` under `folder`, or empty when it leaves the folder or is not a file.
-QString fileInFolder(const QString& folder, const QString& relativePath) {
-    if (folder.isEmpty() || relativePath.isEmpty() || QDir::isAbsolutePath(relativePath)) { return {}; }
-    const auto root = QDir::cleanPath(folder);
-    const auto path = QDir::cleanPath(root + u'/' + relativePath);
-    return path.startsWith(root + u'/') ? path : QString();
-}
-
-// The pages of assets.list a folder lookup reads at most, as AssetBrowser::refresh bounds its own.
-constexpr int kMaxLookupPages = 50;
-}  // namespace
 
 void TimelineFileDrop::Worker::run() {
     nt::server::WorkerStopBridge stop;

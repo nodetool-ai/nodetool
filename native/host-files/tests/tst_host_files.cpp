@@ -70,17 +70,22 @@ void write(const fs::path& file, const std::string& text) {
     std::ofstream(file, std::ios::binary) << text;
 }
 
-// The daemon's rows: rows.get and rows.list of the kinds the group reads.
+// The daemon's rows: rows.get, rows.list and projects.documentByFile.
 struct FakeDaemon {
-    std::map<std::string, Json> projects;    // by id
-    std::map<std::string, Json> workspaces;  // by id
+    std::map<std::string, Json> projects;         // by id
+    std::map<std::string, Json> workspaces;       // by id
+    std::map<std::string, Json> documentsByFile;  // by "projectId path"
     std::vector<std::string> calls;
 
     files::DaemonCall call() {
         return [this](std::string method, std::string params) -> Op<Bytes> {
             const Json in = Json::parse(params);
             const std::string kind = in.value("kind", "");
-            calls.push_back(method + " " + kind);
+            calls.push_back(kind.empty() ? method : method + " " + kind);
+            if (method == "projects.documentByFile") {
+                const auto found = documentsByFile.find(in.value("id", "") + " " + in.value("path", ""));
+                return ready<Bytes>(bytesOf(found == documentsByFile.end() ? "null" : found->second.dump()));
+            }
             const auto& rows = kind == "project" ? projects : workspaces;
             if (method == "rows.get") {
                 const auto found = rows.find(in.value("id", ""));
@@ -204,16 +209,21 @@ void localFolder() {
 
 void localUnsupported() {
     Fixture f;
-    for (const char* method : {"documentFile", "documentByFile", "relocate", "restoreDocumentFile", "move", "upload"}) {
+    f.daemon.documentsByFile["p1 sub/clip.timeline.json"] = {{"type", "timeline"}, {"ref", "t1"}, {"name", "Clip"}};
+    for (const char* method : {"documentFile", "relocate", "restoreDocumentFile", "move", "upload"}) {
         require(!f.files->supports(method), std::string(method) + " is not served locally");
     }
-    for (const char* method : {"folder", "list", "readText"}) require(f.files->supports(method), std::string(method) + " is served");
+    for (const char* method : {"folder", "documentByFile", "list", "readText"}) {
+        require(f.files->supports(method), std::string(method) + " is served");
+    }
     auto moved = f.files->move("p1", "b.txt", false, "sub").wait();
     require(!moved && moved.error().code == Errc::Unsupported, "move is Unsupported");
     auto uploaded = f.files->upload("p1", (f.root.path() / "b.txt").string(), "text/plain", ".").wait();
     require(!uploaded && uploaded.error().code == Errc::Unsupported, "upload is Unsupported");
-    auto byFile = f.files->documentByFile("p1", "sub/clip.timeline.json").wait();
-    require(!byFile && byFile.error().code == Errc::Unsupported, "documentByFile is Unsupported");
+    const auto foundDoc = present(f.files->documentByFile("p1", "sub/clip.timeline.json").wait(), "documentByFile finds linked document");
+    require(foundDoc.type == "timeline" && foundDoc.ref == "t1" && foundDoc.name == "Clip", "documentByFile maps the document");
+    auto missingDoc = f.files->documentByFile("p1", "sub/other.timeline.json").wait();
+    require(missingDoc && !missingDoc.value().has_value(), "documentByFile returns nullopt for unlinked file");
     write(f.root.path() / "big.json", std::string(static_cast<std::size_t>(kMaxTextFileBytes) + 1, 'x'));
     auto big = f.files->readText("w1", "big.json").wait();
     require(!big && big.error().code == Errc::Invalid && big.error().message == "File too large", "readText refuses a large file");
