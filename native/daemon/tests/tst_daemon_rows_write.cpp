@@ -236,7 +236,19 @@ void replaceAll(std::string& text, const std::string& from, const std::string& t
 // generated id as "@hex", every time as "@time", every path under the folder of the run as "@root".
 Json masked(const Json& value, const Seeded& seeded) {
     std::string text = value.dump();
+    // JSON escapes Windows backslashes as "\\"; normalize rooted paths to forward slashes for cross-platform golden match.
+    std::string escapedRoot = seeded.root;
+    replaceAll(escapedRoot, "\\", "\\\\");
+    replaceAll(text, escapedRoot, "@root");
     replaceAll(text, seeded.root, "@root");
+    replaceAll(text, "@root\\\\", "@root/");
+    for (std::size_t at = text.find("@root/"); at != std::string::npos; at = text.find("@root/", at + 6)) {
+        const std::size_t end = text.find('"', at);
+        if (end == std::string::npos) break;
+        std::string segment = text.substr(at, end - at);
+        replaceAll(segment, "\\\\", "/");
+        text.replace(at, end - at, segment);
+    }
     std::vector<std::pair<std::string, std::string>> byLength(seeded.marks.begin(), seeded.marks.end());
     std::stable_sort(byLength.begin(), byLength.end(), [](const auto& a, const auto& b) { return a.second.size() > b.second.size(); });
     for (const auto& [mark, id] : byLength) replaceAll(text, id, mark);
@@ -508,6 +520,7 @@ void projects() {
     const fs::path home = f.work / "home";
     fs::create_directories(home / ".Trash");
     setEnv("HOME", home.string());
+    setEnv("PROJECTS_DIR", (f.work / "projects").string());
     unsetEnv("XDG_DATA_HOME");
     auto client = connect(f.database);
     auto other = connect(f.database, "2");
@@ -628,6 +641,7 @@ void interop() {
     const fs::path home = f.work / "home";
     fs::create_directories(home / ".Trash");
     setEnv("HOME", home.string());
+    setEnv("PROJECTS_DIR", (f.work / "projects").string());
     unsetEnv("XDG_DATA_HOME");
     const std::string assetId = f.users.at("1").at("assetId").get<std::string>();
     std::string threadId;
