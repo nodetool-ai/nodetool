@@ -58,28 +58,28 @@ jobs:
           ${{ matrix.cmake_args }}
 
       - name: Build plugins
-        run: |
-          cmake --build native/instruments/build-release --config Release --target \
-            Strata_All \
-            DreadX_All \
-            WorldX_All \
-            PhysixPiano_All \
-            PhysixStrings_All \
-            PhysixBrass_All \
-            PhysixPercussion_All \
-            PhysixPlucked_All \
-            ChoirX_All \
-            Rhodex_All \
-            DXXX_All \
-            DRUMX_All \
-            ImpactX_All \
-            JunoX_All \
-            MoogX_All \
-            ProphetX_All \
-            BassX_All \
-            HammondX_All \
-            GuitarX_All \
-            --parallel ${{ matrix.build_parallel }}
+        run: >
+          cmake --build native/instruments/build-release --config Release --target
+          Strata_All
+          DreadX_All
+          WorldX_All
+          PhysixPiano_All
+          PhysixStrings_All
+          PhysixBrass_All
+          PhysixPercussion_All
+          PhysixPlucked_All
+          ChoirX_All
+          Rhodex_All
+          DXXX_All
+          DRUMX_All
+          ImpactX_All
+          JunoX_All
+          MoogX_All
+          ProphetX_All
+          BassX_All
+          HammondX_All
+          GuitarX_All
+          --parallel ${{ matrix.build_parallel }}
 
       - name: Sign macOS bundles for distribution
         if: runner.os == 'macOS'
