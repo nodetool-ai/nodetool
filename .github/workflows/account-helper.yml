@@ -6,7 +6,10 @@ name: Account helper
 # (native/account/src/keychain_*.cpp). The desktop release builds the helper
 # the same way.
 on:
+  workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/account/**"
       - "native/account-helper/**"
@@ -26,11 +29,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: account-helper-${{ github.ref }}
+  group: account-helper-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   ci-image:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     uses: ./.github/workflows/ci-image.yml
     with:
       image: ci-native
@@ -40,10 +44,11 @@ jobs:
 
   build:
     needs: ci-image
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-2022]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '["ubuntu-latest","macos-latest","windows-2022"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read

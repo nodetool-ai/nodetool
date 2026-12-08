@@ -2,7 +2,9 @@ name: Native UI primitives
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/**"
       - ".github/workflows/native-ui-primitives.yml"
@@ -14,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-ui-primitives-${{ github.ref }}
+  group: native-ui-primitives-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -28,6 +30,7 @@ jobs:
   # native project, so they run for any native change. They need only Python.
   design:
     name: Design and dependency checks
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -50,6 +53,7 @@ jobs:
   # request that changes no file they build skips them. Manual runs and a
   # failed diff run them.
   changes:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -107,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '["ubuntu-24.04","macos-15","windows-2022"]' || '["ubuntu-24.04"]') }}
     defaults:
       run:
         shell: bash

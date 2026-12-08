@@ -18,9 +18,11 @@ name: Native timeline
 # instead, and only when a commit in the last day touched those packages.
 on:
   workflow_dispatch:
+  merge_group:
   schedule:
     - cron: "30 4 * * *"
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
@@ -115,7 +117,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-timeline-${{ github.ref }}
+  group: native-timeline-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   # A cancelled base branch build saves no cache, so only pull requests cancel.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -145,6 +147,7 @@ jobs:
   # Decides whether a scheduled run has anything new to test. Every other
   # event already passed its paths filter, so it always runs.
   changes:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -220,17 +223,17 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.target.name }}
     needs: [changes, ci-image, ts-dist]
     if: needs.changes.outputs.run == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.target.os }}
     timeout-minutes: 240
     permissions:
       contents: read
       packages: read
     # An empty image runs the job on the runner itself: macOS and Windows.
     container:
-      image: ${{ matrix.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
+      image: ${{ matrix.target.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -243,13 +246,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macOS
-            os: macos-15
-          - name: Linux
-            os: ubuntu-24.04
-          - name: Windows
-            os: windows-2022
+        # Ordinary PR pushes run Linux only; merge_group, main, schedule, manual
+        # dispatch, and PRs labeled `full-matrix` run macOS, Linux, and Windows.
+        target: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '[{"name":"macOS","os":"macos-15"},{"name":"Linux","os":"ubuntu-24.04"},{"name":"Windows","os":"windows-2022"}]' || '[{"name":"Linux","os":"ubuntu-24.04"}]') }}
     defaults:
       run:
         shell: bash
@@ -406,7 +405,7 @@ jobs:
           key: ${{ steps.sccache.outputs.preprocessor-key }}
 
       - name: Verify TypeScript automation parity
-        if: github.event_name != 'push' && matrix.os == 'ubuntu-24.04'
+        if: github.event_name != 'push' && matrix.target.os == 'ubuntu-24.04'
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -670,9 +669,10 @@ jobs:
   sanitizers:
     name: Linux ${{ matrix.preset }}
     # Base branch runs only build and seed the compiler caches, as the build
-    # job does. Pull requests restore them and run the checks.
+    # job does. Pull requests run sanitizers on merge_group, main, schedule,
+    # dispatch, or with the `full-matrix` label.
     needs: [changes, ci-image, ts-dist]
-    if: needs.changes.outputs.run == 'true'
+    if: ${{ needs.changes.outputs.run == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:

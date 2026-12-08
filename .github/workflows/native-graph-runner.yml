@@ -28,9 +28,11 @@ name: Native graph runner
 
 on:
   workflow_dispatch:
+  merge_group:
   schedule:
     - cron: "50 3 * * *"
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/graph-runner/**"
       - "native/account/**"
@@ -110,7 +112,7 @@ permissions:
 concurrency:
   # The event is part of the group so a queued push run and the nightly run
   # never replace each other: a group keeps only one pending run.
-  group: native-graph-runner-${{ github.event_name }}-${{ github.ref }}
+  group: native-graph-runner-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -128,6 +130,7 @@ jobs:
   # Decides whether a scheduled run has anything new to test. Every other
   # event already passed its paths filter, so it always runs.
   changes:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -210,7 +213,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.leg.name }}
     needs: [changes, ci-image, ts-dist, host-select]
     if: needs.changes.outputs.run == 'true' && needs.host-select.outputs.run_runner == 'true'
     runs-on: ubuntu-24.04
@@ -235,19 +238,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Release
-            slug: release
-            flags: ""
-            build_type: Release
-          - name: ASan and UBSan
-            slug: asan
-            flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
-            build_type: RelWithDebInfo
-          - name: TSan
-            slug: tsan
-            flags: "-fsanitize=thread"
-            build_type: RelWithDebInfo
+        # Ordinary PR pushes run Release only; merge_group, main, schedule,
+        # dispatch, and PRs labeled `full-matrix` also run ASan/UBSan and TSan.
+        leg: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '[{"name":"Release","slug":"release","flags":"","build_type":"Release"},{"name":"ASan and UBSan","slug":"asan","flags":"-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined","build_type":"RelWithDebInfo"},{"name":"TSan","slug":"tsan","flags":"-fsanitize=thread","build_type":"RelWithDebInfo"}]' || '[{"name":"Release","slug":"release","flags":"","build_type":"Release"}]') }}
     # Job level, so the runner's compile step in "Build guest bundle and shader
     # catalog" gets the same options as the tests.
     env:
@@ -299,7 +292,7 @@ jobs:
         uses: ./.github/actions/native-compiler-cache
         with:
           r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
-          key-prefix: native-graph-runner/Linux/${{ matrix.slug }}
+          key-prefix: native-graph-runner/Linux/${{ matrix.leg.slug }}
           aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
           aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
 
@@ -308,14 +301,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: graph-runner-ccache-${{ matrix.name }}-${{ github.sha }}
-          restore-keys: graph-runner-ccache-${{ matrix.name }}-
+          key: graph-runner-ccache-${{ matrix.leg.name }}-${{ github.sha }}
+          restore-keys: graph-runner-ccache-${{ matrix.leg.name }}-
 
       - name: Configure
         working-directory: native/graph-runner
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          SAN_FLAGS: ${{ matrix.flags }}
+          SAN_FLAGS: ${{ matrix.leg.flags }}
         run: |
           # The File API query makes the configure write the target model the
           # test selection reads.
@@ -323,7 +316,7 @@ jobs:
           # GCC 13 stops with an internal compiler error in catalog_support.cpp.
           cmake -S . -B build -G Ninja \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
-            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.leg.build_type }} \
             -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
             -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld $SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld $SAN_FLAGS" \
@@ -365,7 +358,7 @@ jobs:
           echo "VK_DRIVER_FILES=$driver" >> "$GITHUB_ENV"
 
       - name: Check Linux signal-effect parity
-        if: matrix.name == 'Release'
+        if: matrix.leg.name == 'Release'
         working-directory: native/graph-runner
         run: |
           # Match the ephemeral-runner setup in .github/actions/chromium-sandbox.
@@ -378,7 +371,7 @@ jobs:
             --only nodetool.audio.realtime.Streaming --check 2>&1 | tee build/audio-parity.log
 
       - name: Save Linux signal-effect parity results
-        if: ${{ !cancelled() && matrix.name == 'Release' }}
+        if: ${{ !cancelled() && matrix.leg.name == 'Release' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audio-signal-parity
@@ -389,13 +382,13 @@ jobs:
 
       # Catch private-driver tracking regressions before the long host suite.
       - name: Check private realtime GPU mutex tracking
-        if: matrix.name == 'TSan'
+        if: matrix.leg.name == 'TSan'
         run: |
           env -u DISPLAY ctest --test-dir native/graph-runner/build \
             -R '^realtime-offline-(gpu|render-export)$' --no-tests=error --output-on-failure
 
       - name: Check provider job-state ordering
-        if: matrix.name == 'Release'
+        if: matrix.leg.name == 'Release'
         run: |
           ctest --test-dir native/graph-runner/build -R '^gr_provider_job_state_tests$' \
             --repeat until-fail:20 --no-tests=error --output-on-failure
@@ -403,7 +396,7 @@ jobs:
       - name: Verify realtime command dispatch
         # Match the unfiltered private CTests, including their serial TSan driver.
         env:
-          RT_SANITIZER: ${{ matrix.name }}
+          RT_SANITIZER: ${{ matrix.leg.name }}
         run: |
           if [[ "$RT_SANITIZER" == 'TSan' ]]; then
             export LP_NUM_THREADS=0 MESA_SHADER_CACHE_DISABLE=true
@@ -455,14 +448,14 @@ jobs:
       # runner has no Qt, so clazy does not run here. The node editor lint
       # below covers native/node-editor/.
       - name: Lint changed C++ (clang-tidy)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.name == 'ASan and UBSan' && steps.native_build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.leg.name == 'ASan and UBSan' && steps.native_build.outcome == 'success' }}
         run: |
           node scripts/native-lint.mjs --build native/graph-runner/build --no-clazy --base HEAD^1 \
             --paths native/graph-runner/ native/jobs/ native/kernels/ native/realtime/
 
       - name: Install Qt 6.12
         id: editor_qt
-        if: ${{ !cancelled() && matrix.name == 'Release' && steps.native_build.outcome == 'success' && needs.host-select.outputs.run_editor == 'true' }}
+        if: ${{ !cancelled() && matrix.leg.name == 'Release' && steps.native_build.outcome == 'success' && needs.host-select.outputs.run_editor == 'true' }}
         run: | # zizmor: ignore[github-env]
           if [[ -d /opt/qt/6.12.0/gcc_64 ]]; then
             qt_prefix=/opt/qt/6.12.0/gcc_64
@@ -475,7 +468,7 @@ jobs:
           echo "CMAKE_PREFIX_PATH=$qt_prefix" >> "$GITHUB_ENV"
 
       - name: Build and test the audio examples in the editor
-        if: ${{ !cancelled() && matrix.name == 'Release' && steps.editor_qt.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.leg.name == 'Release' && steps.editor_qt.outcome == 'success' }}
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
@@ -505,7 +498,7 @@ jobs:
       # The build above compiles only some targets, so the script first builds
       # the objects it analyzes, which creates their moc headers.
       - name: Lint changed node editor C++ (clang-tidy, clazy)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.name == 'Release' && steps.editor_qt.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.leg.name == 'Release' && steps.editor_qt.outcome == 'success' }}
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
         run: |
@@ -613,19 +606,9 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.host-select.outputs.groups) }}
-        leg:
-          - name: Release
-            slug: release
-            flags: ""
-            build_type: Release
-          - name: ASan and UBSan
-            slug: asan
-            flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
-            build_type: RelWithDebInfo
-          - name: TSan
-            slug: tsan
-            flags: "-fsanitize=thread"
-            build_type: RelWithDebInfo
+        # Ordinary PR pushes run Release only; merge_group, main, schedule,
+        # dispatch, and PRs labeled `full-matrix` also run ASan/UBSan and TSan.
+        leg: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '[{"name":"Release","slug":"release","flags":"","build_type":"Release"},{"name":"ASan and UBSan","slug":"asan","flags":"-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined","build_type":"RelWithDebInfo"},{"name":"TSan","slug":"tsan","flags":"-fsanitize=thread","build_type":"RelWithDebInfo"}]' || '[{"name":"Release","slug":"release","flags":"","build_type":"Release"}]') }}
     env:
       ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1

@@ -283,13 +283,12 @@ TestCase {
         compare(ctrl.snapshotsMode, true)
         tryCompare(snapViewer, "visible", true)
         tryCompare(snapList, "visible", true)
-        wait(20)
 
         const canvas = findChild(editor, "documentBlockCanvas")
         const rightCol = findChild(editor, "documentRightColumn")
-        verify(canvas.width >= 350, "3-panel canvas.width=" + canvas.width)
-        verify(snapViewer.width >= 350, "3-panel snapViewer.width=" + snapViewer.width)
-        verify(rightCol.width <= Ui.Metrics.panelWidth + 1, "3-panel rightCol.width=" + rightCol.width)
+        tryVerify(function() { return canvas.width >= 350 }, 2000, "3-panel canvas.width=" + canvas.width)
+        tryVerify(function() { return snapViewer.width >= 350 }, 2000, "3-panel snapViewer.width=" + snapViewer.width)
+        tryVerify(function() { return rightCol.width <= Ui.Metrics.panelWidth + 1 }, 2000, "3-panel rightCol.width=" + rightCol.width)
 
         const row1Btn = findChild(editor, "snapshotSelectButton_1")
         verify(row1Btn !== null)
