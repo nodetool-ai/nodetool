@@ -45,8 +45,21 @@ function bodyOf(fetchFn: ReturnType<typeof routedFetch>, url: string) {
 
 const BASE = "https://openrouter.ai/api/v1";
 
+/** The `/videos/models` row a node run looks up for VIDEO_MODEL. */
+const VEO_LISTING = {
+  data: [
+    {
+      id: "google/veo-3.1",
+      name: "Google: Veo 3.1",
+      supported_durations: [4, 6, 8],
+      supported_resolutions: ["720p", "1080p"]
+    }
+  ]
+};
+
 function videoRoutes(status: Record<string, unknown>) {
   return {
+    [`${BASE}/videos/models`]: () => json(VEO_LISTING),
     [`${BASE}/videos`]: () =>
       json({ id: "job 1", polling_url: "https://evil.example/poll", status: "pending" }, 202),
     [`${BASE}/videos/job%201`]: () => json(status),
@@ -189,6 +202,7 @@ describe("OpenRouterProvider video", () => {
 
   it("names the status when submission is rejected", async () => {
     const fetchFn = routedFetch({
+      [`${BASE}/videos/models`]: () => json(VEO_LISTING),
       [`${BASE}/videos`]: () => json({ error: "bad duration" }, 400)
     });
     const provider = makeProvider(fetchFn);
@@ -212,5 +226,79 @@ describe("OpenRouterProvider video", () => {
     await expect(
       provider.textToVideo({ model: VIDEO_MODEL, prompt: "x" })
     ).rejects.toThrow("OpenRouter video job job 1 failed");
+  });
+
+  it("rounds a duration up to one the listed model offers", async () => {
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    const controller = new AbortController();
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      durationSeconds: 5,
+      signal: controller.signal
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(6);
+    const listing = fetchFn.mock.calls.find(
+      ([u]) => String(u) === `${BASE}/videos/models`
+    );
+    expect(listing?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("falls back to the longest offered duration", async () => {
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      durationSeconds: 12
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(8);
+  });
+
+  it("uses the model's own durations without a listing", async () => {
+    const fetchFn = routedFetch(videoRoutes({ status: "completed" }));
+    await makeProvider(fetchFn).textToVideo({
+      model: { ...VIDEO_MODEL, durations: [5, 10] },
+      prompt: "x",
+      durationSeconds: 7
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(10);
+    expect(fetchFn.mock.calls.map(([u]) => String(u))).not.toContain(
+      `${BASE}/videos/models`
+    );
+  });
+
+  it("sends the requested duration when the listing fails", async () => {
+    const fetchFn = routedFetch({
+      ...videoRoutes({ status: "completed" }),
+      [`${BASE}/videos/models`]: () => json({ error: "down" }, 503)
+    });
+    await makeProvider(fetchFn).textToVideo({
+      model: VIDEO_MODEL,
+      prompt: "x",
+      durationSeconds: 5
+    });
+    expect(bodyOf(fetchFn, `${BASE}/videos`).duration).toBe(5);
+  });
+
+  it("stops before submit when the job is cancelled during the lookup", async () => {
+    const controller = new AbortController();
+    const fetchFn = routedFetch({
+      ...videoRoutes({ status: "completed" }),
+      [`${BASE}/videos/models`]: () => {
+        controller.abort();
+        throw new DOMException("aborted", "AbortError");
+      }
+    });
+    await expect(
+      makeProvider(fetchFn).textToVideo({
+        model: VIDEO_MODEL,
+        prompt: "x",
+        durationSeconds: 5,
+        signal: controller.signal
+      })
+    ).rejects.toThrow();
+    expect(fetchFn.mock.calls.map(([u]) => String(u))).not.toContain(
+      `${BASE}/videos`
+    );
   });
 });
