@@ -818,9 +818,12 @@ registerBuiltinProvider(PROVIDER_IDS.MESHY, MeshyProvider, {
 registerBuiltinProvider(PROVIDER_IDS.RODIN, RodinProvider, {
   RODIN_API_KEY: ""
 });
-registerBuiltinProvider(PROVIDER_IDS.OPENROUTER, OpenRouterProvider, {
-  OPENROUTER_API_KEY: ""
-});
+registerBuiltinProvider(
+  PROVIDER_IDS.OPENROUTER,
+  OpenRouterProvider,
+  { OPENROUTER_API_KEY: "" },
+  { OPENROUTER_VIDEO_MAX_RESOLUTION: "" }
+);
 registerBuiltinProvider(PROVIDER_IDS.REQUESTY, RequestyProvider, {
   REQUESTY_API_KEY: ""
 });
