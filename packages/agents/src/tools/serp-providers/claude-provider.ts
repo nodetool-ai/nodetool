@@ -33,9 +33,6 @@ export type ClaudeSearchRunner = (args: {
   signal?: AbortSignal;
 }) => Promise<{ text: string; sources: ReadonlyArray<{ title: string; url: string }> }>;
 
-/** Whether the Claude Code CLI can be found. */
-export type ClaudeCliCheck = () => Promise<boolean>;
-
 async function defaultRunner(cliPath: string | null): Promise<ClaudeSearchRunner> {
   const { ClaudeAgentProvider, runNativeWebSearch } = await import(
     "@nodetool-ai/runtime"
