@@ -278,7 +278,7 @@ export class SelectTool implements ToolHandler {
             ) {
               return;
             }
-            // Overlay is layer-sized with origin set — combineMasks handles the placement.
+            // Overlay is layer-sized with origin set — combineSelections handles the placement.
             const overlay: Selection = {
               width: activeCanvas.width,
               height: activeCanvas.height,
