@@ -24,13 +24,22 @@
       "visible": true,
       "locked": false,
       "muted": false
+    },
+    {
+      "id": "a2",
+      "name": "Linked Audio",
+      "type": "audio",
+      "index": 2,
+      "visible": true,
+      "locked": false,
+      "muted": false
     }
   ],
   "clips": [
     {
       "id": "proxied",
       "trackId": "v",
-      "name": "picture from a proxy with no audio, sound from the original",
+      "name": "picture from a proxy with no audio",
       "startMs": 0,
       "durationMs": 3000,
       "inPointMs": 500,
@@ -39,10 +48,26 @@
       "status": "generated",
       "locked": false,
       "versions": [],
+      "linkId": "proxied-link",
       "mediaPath": "media/numbered-a-1080p30.mp4",
       "width": 1920,
       "height": 1080,
-      "opacity": 1.0,
+      "opacity": 1.0
+    },
+    {
+      "id": "proxied-audio",
+      "trackId": "a2",
+      "name": "sound from original beside a silent proxy",
+      "startMs": 0,
+      "durationMs": 3000,
+      "inPointMs": 500,
+      "mediaType": "audio",
+      "sourceType": "imported",
+      "status": "generated",
+      "locked": false,
+      "versions": [],
+      "linkId": "proxied-link",
+      "mediaPath": "media/numbered-a-1080p30.mp4",
       "audioPath": "media/tone-lr-48k-stereo.wav",
       "volumeDb": -3,
       "fadeInMs": 200

@@ -82,13 +82,13 @@ describe("Premiere XML import", () => {
     expect(result.tracks.map((track) => [track.name, track.type, track.index, track.locked])).toEqual([
       ["V2", "video", 0, false],
       ["V1", "video", 1, true],
-      ["A2", "audio", 2, false]
+      ["A1", "audio", 2, false]
     ]);
     const byName = new Map(result.clips.map((imported) => [imported.name, imported]));
-    // The shot's own sound came back folded into the shot, not as a second clip.
+    // Video clips export picture only (no synthetic embedded audio clip).
     expect(result.clips).toHaveLength(3);
     expect(byName.get("Logo")).toMatchObject({ mediaType: "image", currentAssetId: "asset:logo.png", startMs: 501, opacity: 0.5 });
-    expect(byName.get("Shot")).toMatchObject({ mediaType: "video", startMs: 0, durationMs: 4004, inPointMs: 1000, speedMultiplier: 2, volumeDb: -6 });
+    expect(byName.get("Shot")).toMatchObject({ mediaType: "video", startMs: 0, durationMs: 4004, inPointMs: 1000, speedMultiplier: 2 });
     expect(byName.get("Shot")!.muted).toBeUndefined();
     expect(byName.get("Music")).toMatchObject({ mediaType: "audio", muted: true, startMs: 1001 });
     expect(result.markers).toEqual([{ id: expect.any(String), timeMs: 2002, label: "Beat" }]);

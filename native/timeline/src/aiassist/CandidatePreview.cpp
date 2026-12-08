@@ -131,9 +131,21 @@ bool CandidatePreview::start(const PendingPreview& request) {
         const double resolvedDuration = facts.durationMs > 0 ? facts.durationMs : durationMs > 0 ? durationMs : mediaType == "image" ? 5000 : 0;
         raw.insert("durationMs", resolvedDuration);
         clip.insert("durationMs", resolvedDuration);
-        raw.insert("clips", QJsonArray{clip});
+        QJsonArray clips{clip};
+        QJsonObject audioClip;
+        if (mediaType == "video" && facts.hasAudio) {
+            auto tracks = raw.value("tracks").toArray();
+            tracks.append(QJsonObject{{"id", "reviewAudioTrack"}, {"type", "audio"}, {"index", 1}});
+            raw.insert("tracks", tracks);
+            audioClip = clip;
+            audioClip.insert("id", "reviewAudioClip");
+            audioClip.insert("trackId", "reviewAudioTrack");
+            audioClip.insert("mediaType", "audio");
+            clips.append(audioClip);
+        }
+        raw.insert("clips", clips);
         if (!self || QThread::currentThread()->isInterruptionRequested()) { return; }
-        QMetaObject::invokeMethod(self, [self, model, generation, serial, raw, media, result, local, mediaType, resolvedDuration, readable = facts.readable]() {
+        QMetaObject::invokeMethod(self, [self, model, generation, serial, raw, media, audioClip, result, local, mediaType, resolvedDuration, readable = facts.readable]() {
             if (!self || self->m_serial != serial || self->m_timeline != model || !model || model->documentGeneration() != generation) { return; }
             const auto path = mediaType == "audio" ? media.audioPath : media.mediaPath;
             if (!readable || resolvedDuration <= 0 || (!local && !result.ok()) || path.empty() || !QFileInfo::exists(QString::fromStdString(path))) { self->m_error = "Media could not be loaded. Retry the preview."; emit self->changed(); return; }
@@ -141,6 +153,18 @@ bool CandidatePreview::start(const PendingPreview& request) {
             if (!parsed.timeline) { self->m_error = parsed.error; emit self->changed(); return; }
             self->m_preview->setTimeline(*parsed.timeline);
             self->m_preview->registerMedia(media);
+            if (!audioClip.isEmpty()) {
+                nt::Clip audioMedia = media;
+                audioMedia.node = nt::doc::clipNode(audioClip);
+                audioMedia.mediaType = nt::MediaType::Audio;
+                if (audioMedia.audioPath.empty()) {
+                    audioMedia.audioPath = !audioMedia.originalMediaPath.empty() ? audioMedia.originalMediaPath : audioMedia.mediaPath;
+                }
+                if (!audioMedia.media.audio) {
+                    audioMedia.media.audio = audioMedia.media.original ? audioMedia.media.original : audioMedia.media.picture;
+                }
+                self->m_preview->registerMedia(audioMedia);
+            }
             self->m_clock->setDurationMs(resolvedDuration); self->m_clock->seek(0);
             self->m_error.clear(); self->m_ready = true; emit self->changed();
         }, Qt::QueuedConnection);

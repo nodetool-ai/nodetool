@@ -684,26 +684,8 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRat
     bool soloed = false;  // `soundTrackSoloed`
     for (const Track& t : tl.tracks) soloed = soloed || (isSoundTrack(t) && t.solo);
 
-    // `videoClipsWithOwnAudio`: video clips with no extracted-audio partner.
-    if (!soloed) {
-        std::set<std::string> extracted;  // `extractedAudioLinkIds`
-        for (const Clip& c : tl.clips) {
-            const Track* t = tl.findTrack(c.trackId);
-            if (t && t->type == TrackType::Audio && c.mediaType == MediaType::Audio && !c.linkId.empty()) {
-                extracted.insert(c.linkId);
-            }
-        }
-        for (const Clip& c : tl.clips) {
-            const Track* t = tl.findTrack(c.trackId);
-            if (!t || (t->type != TrackType::Video && t->type != TrackType::Overlay) || t->muted) continue;
-            if (c.muted || c.mediaType != MediaType::Video || !hasEffectiveAsset(c) || c.durationMs <= 0.0) continue;
-            if (!c.linkId.empty() && extracted.count(c.linkId)) continue;
-            if (c.startMs + c.durationMs <= 0.0) continue;
-            VoicePlan v = voiceFor(c);
-            v.videoOwnAudio = true;
-            plan.voices.push_back(std::move(v));
-        }
-    }
+    // Picture tracks never play embedded audio directly (Premiere/Resolve model):
+    // sound comes exclusively from clips on audio and MIDI tracks.
 
     // `isPlayableAudioClip` on an audible audio or midi track.
     for (const Clip& c : tl.clips) {

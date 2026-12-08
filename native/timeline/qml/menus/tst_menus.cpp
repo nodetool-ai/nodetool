@@ -1585,7 +1585,7 @@ private slots:
             "Insert", "Overwrite", "Append to End", "---", "Remix…", "Revert Remix", "---",
             "Enable", "Link", "Group", "Ungroup", "Lock", "---", "Keyframes", "---", "Takes", "---", "Reveal in Library"};
         QTest::newRow("video-options") << "Clip > Video Options" << QStringList{"Frame Hold Options…", "Add Frame Hold", "Insert Frame Hold Segment…", "---", "Fit to Frame", "Fill Frame"};
-        QTest::newRow("audio-options") << "Clip > Audio Options" << QStringList{"Audio Gain…", "Match Loudness", "Duck Music Under Dialogue"};
+        QTest::newRow("audio-options") << "Clip > Audio Options" << QStringList{"Audio Gain…", "Extract Audio", "Match Loudness", "Duck Music Under Dialogue"};
         QTest::newRow("audio-role") << "Clip > Audio Role" << QStringList{"Dialogue", "Music", "SFX", "Ambience", "No Role"};
         QTest::newRow("keyframes") << "Clip > Keyframes" << QStringList{"Add or Remove Keyframe", "Next Keyframe", "Previous Keyframe"};
         QTest::newRow("takes") << "Clip > Takes" << QStringList{"Show Takes in the Program Monitor", "Record Take Switches"};
