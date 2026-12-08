@@ -700,9 +700,9 @@ TestCase {
             mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton, Qt.NoModifier, 0)
         }
         copySection("toolCode_00000000000000000000000000000003", "Copy code")
-        compare(testDriver.clipboardText(), "console.log(2);")
+        tryVerify(function() { return testDriver.clipboardText() === "console.log(2);"; })
         copySection("toolResult_00000000000000000000000000000003", "Copy result")
-        compare(testDriver.clipboardText(), JSON.stringify({stdout: "2\n"}, null, 4) + "\n")
+        tryVerify(function() { return testDriver.clipboardText() === JSON.stringify({stdout: "2\n"}, null, 4) + "\n"; })
         wait(80)
         const directory = testDriver.screenshotDirectory()
         if (directory) grabImage(panel).save(directory + "/persisted-tools.png")

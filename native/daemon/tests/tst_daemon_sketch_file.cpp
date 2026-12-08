@@ -389,7 +389,8 @@ void composites() {
     // The composite is the layer alone, without its opacity.
     // Windows vcpkg libvips is built without librsvg; verify SVG pixels whenever the SVG loader is available.
     std::string svgProbeError;
-    if (sketchrender::decode(svg, svgProbeError).has_value()) {
+    const bool svgSupported = sketchrender::decode(svg, svgProbeError).has_value();
+    if (svgSupported) {
         requireColor(shape, 2, 14, {255, 0, 0, 255}, "the rectangle of the SVG is drawn");
     }
 #if !defined(_WIN32)
@@ -425,7 +426,9 @@ void composites() {
     // The merged image has every layer, the vector layer at half opacity.
     const sketchrender::Image merged = pixels(entry(archive, "mergedimage.png"));
     requireColor(merged, 14, 14, {0, 0, 0, 0}, "nothing is drawn where no layer is");
-    requireColor(merged, 2, 14, {255, 0, 0, 128}, "the vector layer is in the merged image at its opacity");
+    if (svgSupported) {
+        requireColor(merged, 2, 14, {255, 0, 0, 128}, "the vector layer is in the merged image at its opacity");
+    }
     requireColor(merged, 13, 2, {0, 0, 255, 255}, "the warped raster is in the merged image");
 
     std::string error;
