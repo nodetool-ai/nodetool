@@ -3,6 +3,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "DX7LookAndFeel.h"
 #include "../DSP/SynthEngine.h"
+#include "nt/BackgroundCache.h"
 #include <array>
 
 namespace dxxx {
@@ -26,7 +27,14 @@ public:
 
     void refreshTelemetry() {
         engine_.copyScopeBuffer(scope_);
-        activeVoices_ = engine_.getActiveVoiceCount();
+        const int nextVoices = engine_.getActiveVoiceCount();
+        const bool silent = nextVoices == 0
+            && nt::isAudioSilent(scope_.data(), static_cast<int>(scope_.size()));
+        const bool changed = (activeVoices_ != nextVoices);
+        activeVoices_ = nextVoices;
+        if (!changed && silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -111,6 +119,7 @@ private:
     int algorithm_ = 5;
     int feedback_ = 6;
     int activeVoices_ = 0;
+    bool wasSilent_ = false;
 };
 
 } // namespace dxxx

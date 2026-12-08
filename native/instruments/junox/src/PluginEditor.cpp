@@ -199,6 +199,7 @@ JunoXAudioProcessorEditor::JunoXAudioProcessorEditor(JunoXAudioProcessor& proc)
     addAndMakeVisible(keyboard);
 
     syncRadioButtonGroups();
+    setOpaque(true);
     setSize(1180, 560);
     startTimerHz(30);
 }
@@ -222,22 +223,26 @@ void JunoXAudioProcessorEditor::loadPresetIndex(int index)
 void JunoXAudioProcessorEditor::syncRadioButtonGroups()
 {
     auto& apvts = junoProcessor.getApvts();
+    auto setIfChanged = [](juce::Button& b, bool want) {
+        if (b.getToggleState() != want)
+            b.setToggleState(want, juce::dontSendNotification);
+    };
 
     if (auto* pRange = apvts.getRawParameterValue(ParamIDs::dcoRange))
     {
         const int r = static_cast<int>(std::lround(pRange->load()));
-        dcoRange16Btn.setToggleState(r == 0, juce::dontSendNotification);
-        dcoRange8Btn.setToggleState(r == 1, juce::dontSendNotification);
-        dcoRange4Btn.setToggleState(r == 2, juce::dontSendNotification);
+        setIfChanged(dcoRange16Btn, r == 0);
+        setIfChanged(dcoRange8Btn, r == 1);
+        setIfChanged(dcoRange4Btn, r == 2);
     }
 
     if (auto* pChorus = apvts.getRawParameterValue(ParamIDs::chorusMode))
     {
         const int c = static_cast<int>(std::lround(pChorus->load()));
-        chorusOffBtn.setToggleState(c == 0, juce::dontSendNotification);
-        chorus1Btn.setToggleState(c == 1, juce::dontSendNotification);
-        chorus2Btn.setToggleState(c == 2, juce::dontSendNotification);
-        chorus12Btn.setToggleState(c == 3, juce::dontSendNotification);
+        setIfChanged(chorusOffBtn, c == 0);
+        setIfChanged(chorus1Btn, c == 1);
+        setIfChanged(chorus2Btn, c == 2);
+        setIfChanged(chorus12Btn, c == 3);
     }
 }
 
@@ -303,10 +308,17 @@ void JunoXAudioProcessorEditor::refreshVisualState()
     if (vcaModeSwitch)     vcaModeSwitch->syncFromParam();
     if (transposeSwitch)   transposeSwitch->syncFromParam();
 
-    timerCallback();
+    updateLiveVisuals();
 }
 
 void JunoXAudioProcessorEditor::timerCallback()
+{
+    if (!isShowing())
+        return;
+    updateLiveVisuals();
+}
+
+void JunoXAudioProcessorEditor::updateLiveVisuals()
 {
     syncRadioButtonGroups();
 
@@ -634,75 +646,96 @@ void JunoXAudioProcessorEditor::drawSectionPanel(juce::Graphics& g,
 
 void JunoXAudioProcessorEditor::paint(juce::Graphics& g)
 {
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg)
+    {
     const auto totalBounds = getLocalBounds().toFloat();
 
     // 1. Brushed charcoal-slate aluminum front panel
     juce::ColourGradient chassisGrad(juce::Colour(0xFF23272E), 0.0f, 0.0f,
                                      juce::Colour(0xFF171A1F), 0.0f, totalBounds.getBottom(), false);
-    g.setGradientFill(chassisGrad);
-    g.fillRect(totalBounds);
+    bg.setGradientFill(chassisGrad);
+    bg.fillRect(totalBounds);
 
     // Subtle horizontal brushed-metal micro-lines
-    g.setColour(juce::Colours::white.withAlpha(0.015f));
+    bg.setColour(juce::Colours::white.withAlpha(0.015f));
     for (int y = 0; y < getHeight(); y += 3)
-        g.drawHorizontalLine(y, 26.0f, static_cast<float>(getWidth() - 26));
+        bg.drawHorizontalLine(y, 26.0f, static_cast<float>(getWidth() - 26));
 
     // 2. Walnut wood end cheeks
-    drawWoodCheek(g, { 0.0f, 0.0f, 26.0f, totalBounds.getHeight() }, true);
-    drawWoodCheek(g, { totalBounds.getWidth() - 26.0f, 0.0f, 26.0f, totalBounds.getHeight() }, false);
+    drawWoodCheek(bg, { 0.0f, 0.0f, 26.0f, totalBounds.getHeight() }, true);
+    drawWoodCheek(bg, { totalBounds.getWidth() - 26.0f, 0.0f, 26.0f, totalBounds.getHeight() }, false);
 
     // 3. Top Nameplate & Iconic Roland Racing Stripes
     {
         // JUNO-X 60 bold retro nameplate
-        g.setColour(Palette::silkscreen);
-        g.setFont(juce::FontOptions(24.0f, juce::Font::bold));
-        g.drawText("JUNO-X", 36, 12, 118, 28, juce::Justification::centredLeft);
+        bg.setColour(Palette::silkscreen);
+        bg.setFont(juce::FontOptions(24.0f, juce::Font::bold));
+        bg.drawText("JUNO-X", 36, 12, 118, 28, juce::Justification::centredLeft);
 
         // Signature red "60" badge
-        g.setColour(Palette::rolandRed);
-        g.fillRoundedRectangle(152.0f, 14.0f, 44.0f, 24.0f, 3.0f);
-        g.setColour(juce::Colours::white);
-        g.setFont(juce::FontOptions(18.0f, juce::Font::bold));
-        g.drawText("60", 152, 14, 44, 24, juce::Justification::centred);
+        bg.setColour(Palette::rolandRed);
+        bg.fillRoundedRectangle(152.0f, 14.0f, 44.0f, 24.0f, 3.0f);
+        bg.setColour(juce::Colours::white);
+        bg.setFont(juce::FontOptions(18.0f, juce::Font::bold));
+        bg.drawText("60", 152, 14, 44, 24, juce::Justification::centred);
 
-        g.setColour(Palette::silkscreenDim);
-        g.setFont(juce::FontOptions(8.4f, juce::Font::bold));
-        g.drawText("POLYPHONIC SYNTHESIZER  |  IR3109 + MN3009", 36, 44, 226, 14, juce::Justification::centredLeft);
+        bg.setColour(Palette::silkscreenDim);
+        bg.setFont(juce::FontOptions(8.4f, juce::Font::bold));
+        bg.drawText("POLYPHONIC SYNTHESIZER  |  IR3109 + MN3009", 36, 44, 226, 14, juce::Justification::centredLeft);
 
         // Mini red/blue badge accent bar under logo
-        g.setColour(Palette::rolandRed);
-        g.fillRect(36.0f, 61.0f, 110.0f, 3.0f);
-        g.setColour(Palette::rolandBlue);
-        g.fillRect(148.0f, 61.0f, 104.0f, 3.0f);
+        bg.setColour(Palette::rolandRed);
+        bg.fillRect(36.0f, 61.0f, 110.0f, 3.0f);
+        bg.setColour(Palette::rolandBlue);
+        bg.fillRect(148.0f, 61.0f, 104.0f, 3.0f);
 
         // Patch Memory Header Micro-Label
-        g.setColour(Palette::silkscreenDim);
-        g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
-        g.drawText("PATCH MEMORY", 270, 65, 276, 12, juce::Justification::centredLeft);
-        g.drawText("ANALOG MONITOR", 562, 66, 152, 12, juce::Justification::centred);
+        bg.setColour(Palette::silkscreenDim);
+        bg.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+        bg.drawText("PATCH MEMORY", 270, 65, 276, 12, juce::Justification::centredLeft);
+        bg.drawText("ANALOG MONITOR", 562, 66, 152, 12, juce::Justification::centred);
 
         // Calibration box subtle divider
-        g.setColour(juce::Colour(0xFF323843));
-        g.drawVerticalLine(722, 14.0f, 74.0f);
+        bg.setColour(juce::Colour(0xFF323843));
+        bg.drawVerticalLine(722, 14.0f, 74.0f);
 
         // Twin Roland racing stripe separator across full panel width!
-        g.setColour(Palette::rolandRed);
-        g.fillRect(26.0f, 83.0f, static_cast<float>(getWidth() - 52), 2.5f);
-        g.setColour(Palette::rolandBlue);
-        g.fillRect(26.0f, 86.5f, static_cast<float>(getWidth() - 52), 2.5f);
+        bg.setColour(Palette::rolandRed);
+        bg.fillRect(26.0f, 83.0f, static_cast<float>(getWidth() - 52), 2.5f);
+        bg.setColour(Palette::rolandBlue);
+        bg.fillRect(26.0f, 86.5f, static_cast<float>(getWidth() - 52), 2.5f);
     }
 
     // 4. Eight Iconic Juno-60 Module Sections
-    drawSectionPanel(g, arpBounds,    "ARPEGGIO", Palette::rolandBlue, Palette::rolandBlue);
-    drawSectionPanel(g, lfoBounds,    "LFO",      Palette::rolandBlue, Palette::rolandRed);
-    drawSectionPanel(g, dcoBounds,    "DCO",      Palette::rolandRed,  Palette::rolandRed);
-    drawSectionPanel(g, hpfBounds,    "HPF",      Palette::rolandBlue, Palette::rolandBlue);
-    drawSectionPanel(g, vcfBounds,    "VCF",      Palette::rolandRed,  Palette::rolandRed);
-    drawSectionPanel(g, vcaBounds,    "VCA",      Palette::rolandBlue, Palette::rolandBlue);
-    drawSectionPanel(g, envBounds,    "ENV",      Palette::rolandRed,  Palette::rolandRed);
-    drawSectionPanel(g, chorusBounds, "CHORUS",   Palette::rolandBlue, Palette::rolandRed);
+    drawSectionPanel(bg, arpBounds,    "ARPEGGIO", Palette::rolandBlue, Palette::rolandBlue);
+    drawSectionPanel(bg, lfoBounds,    "LFO",      Palette::rolandBlue, Palette::rolandRed);
+    drawSectionPanel(bg, dcoBounds,    "DCO",      Palette::rolandRed,  Palette::rolandRed);
+    drawSectionPanel(bg, hpfBounds,    "HPF",      Palette::rolandBlue, Palette::rolandBlue);
+    drawSectionPanel(bg, vcfBounds,    "VCF",      Palette::rolandRed,  Palette::rolandRed);
+    drawSectionPanel(bg, vcaBounds,    "VCA",      Palette::rolandBlue, Palette::rolandBlue);
+    drawSectionPanel(bg, envBounds,    "ENV",      Palette::rolandRed,  Palette::rolandRed);
+    drawSectionPanel(bg, chorusBounds, "CHORUS",   Palette::rolandBlue, Palette::rolandRed);
 
-    // Live blinking red LFO LED embedded in LFO header right corner
+    // 5. Bottom Deck: Bender Panel & Vintage Red Keybed Felt Strip
+    drawSectionPanel(bg, benderPanelBounds, "DCO / VCF BENDER", juce::Colour(0xFF39414F), juce::Colour(0xFF39414F));
+
+    // Recessed black keybed frame + authentic crimson red felt strip above keys!
+    bg.setColour(juce::Colour(0xFF0A0B0E));
+    bg.fillRoundedRectangle(253.0f, 391.0f, 899.0f, 161.0f, 3.0f);
+    bg.setColour(juce::Colour(0xFF9E1F1A)); // Iconic vintage Roland red felt strip!
+    bg.fillRect(256.0f, 392.0f, 893.0f, 3.5f);
+
+    // 6. Crisp Silkscreen Control Labels
+    for (const auto& lbl : controlLabels)
+    {
+        bg.setColour(lbl.colour);
+        bg.setFont(juce::FontOptions(lbl.fontSize, juce::Font::bold));
+        bg.drawFittedText(lbl.text, lbl.bounds, juce::Justification::centred, 1);
+    }
+    });
+
+    // Live blinking red LFO LED embedded in LFO header right corner (painted over cache)
+    if (g.getClipBounds().intersects(lfoBounds.withHeight(24)))
     {
         const float lx = static_cast<float>(lfoBounds.getRight() - 14);
         const float ly = static_cast<float>(lfoBounds.getY() + 10);
@@ -710,23 +743,6 @@ void JunoXAudioProcessorEditor::paint(juce::Graphics& g)
         g.fillEllipse(lx - 4.0f, ly - 4.0f, 8.0f, 8.0f);
         g.setColour(Palette::ledRedOn.withAlpha(0.18f + 0.82f * lfoLedBrightness));
         g.fillEllipse(lx - 3.0f, ly - 3.0f, 6.0f, 6.0f);
-    }
-
-    // 5. Bottom Deck: Bender Panel & Vintage Red Keybed Felt Strip
-    drawSectionPanel(g, benderPanelBounds, "DCO / VCF BENDER", juce::Colour(0xFF39414F), juce::Colour(0xFF39414F));
-
-    // Recessed black keybed frame + authentic crimson red felt strip above keys!
-    g.setColour(juce::Colour(0xFF0A0B0E));
-    g.fillRoundedRectangle(253.0f, 391.0f, 899.0f, 161.0f, 3.0f);
-    g.setColour(juce::Colour(0xFF9E1F1A)); // Iconic vintage Roland red felt strip!
-    g.fillRect(256.0f, 392.0f, 893.0f, 3.5f);
-
-    // 6. Crisp Silkscreen Control Labels
-    for (const auto& lbl : controlLabels)
-    {
-        g.setColour(lbl.colour);
-        g.setFont(juce::FontOptions(lbl.fontSize, juce::Font::bold));
-        g.drawFittedText(lbl.text, lbl.bounds, juce::Justification::centred, 1);
     }
 }
 

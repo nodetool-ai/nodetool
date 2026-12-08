@@ -7,6 +7,7 @@
 #include "ui/ProphetControls.h"
 #include "ui/ProphetKeyboard.h"
 #include "ui/ProphetLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <memory>
 #include <vector>
@@ -129,6 +130,9 @@ private:
 
     // Section rectangles computed in resized() and painted in paint()
     juce::Rectangle<float> secPolyMod, secWheelMod, secOscA, secOscB, secMixer, secFilter, secAmp, secControllers;
+    nt::BackgroundCache bgCache_;
+    nt::NoteMask lastKeyMask_;
+    int lastPresetIdx_ = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ProphetXAudioProcessorEditor)
 };

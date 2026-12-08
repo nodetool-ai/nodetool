@@ -2,28 +2,118 @@
 #include "host/sqlite.h"
 #include "host/sqlite_schema_guard_internal.h"
 
+#include <nlohmann/json.hpp>
 #include <sqlite-vec.h>
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <csignal>
+#include <unistd.h>
+#endif
 
 namespace gr::host {
 namespace {
 
 namespace fs = std::filesystem;
 using Args = const std::vector<js::Value>&;
+
+// --- managed databases --------------------------------------------------------
+//
+// One process owns a NodeTool database: the holder of the `writer.lock` beside
+// it, whose record names the database it serves
+// (docs/plans/native-apps/daemon.md, D2 and section 10). No guest opens that
+// database, its `-wal`, its `-shm` or its `-journal` while another process is
+// the holder, whatever directory grant covers the file. A record without a
+// `database` field excludes nothing. The lock itself is not probed, because a
+// probe would take it for a moment and a starting owner would lose it. A
+// holder is a live process other than this one that the record names. A
+// crashed holder leaves its record, and its dead pid excludes nothing.
+
+bool otherLiveProcess(long long pid) {
+  if (pid <= 0) return false;
+#if defined(_WIN32)
+  if (static_cast<DWORD>(pid) == ::GetCurrentProcessId()) return false;
+  const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+  if (process == nullptr) return ::GetLastError() == ERROR_ACCESS_DENIED;
+  DWORD code = 0;
+  const bool alive = ::GetExitCodeProcess(process, &code) != 0 && code == STILL_ACTIVE;
+  ::CloseHandle(process);
+  return alive;
+#else
+  if (pid == static_cast<long long>(::getpid())) return false;
+  return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
+}
+
+struct ManagedHolder {
+  long long pid = 0;
+  std::string appName;
+};
+
+// The other process that serves the file at `path`, when there is one.
+// `owner` is HostOptions::sqliteOwnerPid: a holder with that id counts as this
+// process, because it started this process to open its database.
+std::optional<ManagedHolder> managedBy(const fs::path& path, long long owner) {
+  const fs::path dir = path.parent_path();
+  std::ifstream in(dir / "writer.lock", std::ios::binary);
+  if (!in) return std::nullopt;
+  std::string text(4096, '\0');
+  in.read(text.data(), static_cast<std::streamsize>(text.size()));
+  text.resize(static_cast<std::size_t>(in.gcount()));
+  const auto record = nlohmann::json::parse(text, nullptr, false);
+  if (!record.is_object()) return std::nullopt;
+  const auto database = record.find("database");
+  const auto pid = record.find("pid");
+  if (database == record.end() || !database->is_string() || database->get<std::string>().empty()) return std::nullopt;
+  if (pid == record.end() || !pid->is_number_integer()) return std::nullopt;
+  // The record names a file in the lock's folder, never a path.
+  const fs::path served = dir / fs::path(database->get<std::string>()).filename();
+  const auto same = [&served](const fs::path& candidate) {
+    if (candidate == served) return true;
+    // Another spelling on a case-insensitive volume, or a hard link.
+    std::error_code ec;
+    return fs::equivalent(candidate, served, ec) && !ec;
+  };
+  bool matches = same(path);
+  for (const char* suffix : {"-wal", "-shm", "-journal"}) {
+    if (matches) break;
+    const std::string name = path.filename().string();
+    const std::string_view tail(suffix);
+    if (name.size() > tail.size() && name.ends_with(tail)) {
+      matches = same(dir / name.substr(0, name.size() - tail.size()));
+    }
+  }
+  if (owner > 0 && pid->get<long long>() == owner) return std::nullopt;
+  if (!matches || !otherLiveProcess(pid->get<long long>())) return std::nullopt;
+  const auto app = record.find("appName");
+  return ManagedHolder{pid->get<long long>(), app != record.end() && app->is_string() ? app->get<std::string>() : ""};
+}
 
 // --- sandbox VFS ------------------------------------------------------------
 //
@@ -38,20 +128,48 @@ struct SandboxVfs {
   sqlite3_vfs* base = nullptr;
   std::string root;
   std::string name;
+  long long owner = 0;  // HostOptions::sqliteOwnerPid
 };
 
 sqlite3_vfs* baseOf(sqlite3_vfs* v) { return static_cast<SandboxVfs*>(v->pAppData)->base; }
 
+std::string normalizePathForMatch(std::string s) {
+#if defined(_WIN32)
+  std::replace(s.begin(), s.end(), '\\', '/');
+  if (s.size() >= 2 && s[1] == ':' && std::isalpha(static_cast<unsigned char>(s[0]))) {
+    s[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])));
+  }
+#endif
+  return s;
+}
+
+bool isAbsoluteSqlPath(const char* name) {
+  if (name == nullptr || name[0] == '\0') return false;
+  if (name[0] == '/') return true;
+#if defined(_WIN32)
+  if (name[0] == '\\') return true;
+  if (std::isalpha(static_cast<unsigned char>(name[0])) && name[1] == ':' && (name[2] == '\\' || name[2] == '/')) return true;
+#endif
+  return false;
+}
+
 bool inside(sqlite3_vfs* v, const char* path) {
-  const std::string& root = static_cast<SandboxVfs*>(v->pAppData)->root;
-  if (root.empty() || path == nullptr) return false;
-  std::string p(path);
+  const std::string& rawRoot = static_cast<SandboxVfs*>(v->pAppData)->root;
+  if (rawRoot.empty() || path == nullptr) return false;
+  const std::string root = normalizePathForMatch(rawRoot);
+  const std::string p = normalizePathForMatch(path);
   const std::string prefix = root.back() == '/' ? root : root + "/";
   return p.rfind(prefix, 0) == 0 && p.find("/../") == std::string::npos;
 }
 
 int vfsOpen(sqlite3_vfs* v, sqlite3_filename name, sqlite3_file* file, int flags, int* outFlags) {
   if (name != nullptr && !inside(v, name)) {
+    file->pMethods = nullptr;
+    return SQLITE_PERM;
+  }
+  // Every named file SQLite opens comes through here: the main database, an
+  // ATTACH, the write-ahead log and the journals.
+  if (name != nullptr && managedBy(fs::path(name), static_cast<SandboxVfs*>(v->pAppData)->owner)) {
     file->pMethods = nullptr;
     return SQLITE_PERM;
   }
@@ -72,7 +190,7 @@ int vfsAccess(sqlite3_vfs* v, const char* name, int flags, int* out) {
 // database paths given to open() do, not against the process's directory.
 int vfsFullPathname(sqlite3_vfs* v, const char* name, int n, char* out) {
   const std::string& root = static_cast<SandboxVfs*>(v->pAppData)->root;
-  if (name != nullptr && name[0] != '/' && !root.empty()) {
+  if (name != nullptr && !isAbsoluteSqlPath(name) && !root.empty()) {
     const std::string joined = root + "/" + name;
     return baseOf(v)->xFullPathname(baseOf(v), joined.c_str(), n, out);
   }
@@ -94,19 +212,20 @@ int vfsCurrentTimeInt64(sqlite3_vfs* v, sqlite3_int64* out) {
 
 // One registered VFS per granted directory, kept for the life of the process
 // (SQLite holds a pointer to it, and other runners may share it).
-const char* sandboxVfs(const std::string& root) {
+const char* sandboxVfs(const std::string& root, long long owner) {
   // native-rules #14: process-wide mutex for the VFS registry
   static std::mutex mutex;
   // native-rules #14: process-wide VFS registry, never destroyed
-  static std::map<std::string, std::unique_ptr<SandboxVfs>> registered;
+  static std::map<std::pair<std::string, long long>, std::unique_ptr<SandboxVfs>> registered;
   std::lock_guard<std::mutex> lock(mutex);
-  auto it = registered.find(root);
+  auto it = registered.find({root, owner});
   if (it != registered.end()) return it->second->name.c_str();
   sqlite3_vfs* base = sqlite3_vfs_find(nullptr);
   if (base == nullptr || base->iVersion < 2) throw std::runtime_error("SQLITE_ERROR: no usable SQLite VFS");
   auto s = std::make_unique<SandboxVfs>();
   s->base = base;
   s->root = root;
+  s->owner = owner;
   s->name = "nodetool-sandbox-" + std::to_string(registered.size());
   sqlite3_vfs& v = s->vfs;
   v.iVersion = 2;
@@ -127,7 +246,7 @@ const char* sandboxVfs(const std::string& root) {
     throw std::runtime_error(std::string("SQLITE_ERROR: cannot register the sandbox VFS: ") + sqlite3_errstr(rc));
   }
   const char* name = s->name.c_str();
-  registered.emplace(root, std::move(s));
+  registered.emplace(std::pair{root, owner}, std::move(s));
   return name;
 }
 
@@ -186,6 +305,25 @@ std::string codeName(int code) {
 
 // --- state -------------------------------------------------------------------
 
+// The busy wait of a connection that another thread may interrupt: SQLite's
+// own busy timeout sleeps through sqlite3_interrupt, this one stops.
+// Owned by State, destroyed after its connection closes.
+struct BusyWait {
+  sqlite3* db = nullptr;
+  int timeoutMs = 0;
+  std::chrono::steady_clock::time_point since;
+};
+
+int busyWait(void* arg, int count) {
+  auto* wait = static_cast<BusyWait*>(arg);
+  const auto now = std::chrono::steady_clock::now();
+  if (count == 0) wait->since = now;
+  if (sqlite3_is_interrupted(wait->db)) return 0;
+  if (now - wait->since >= std::chrono::milliseconds(wait->timeoutMs)) return 0;
+  sqlite3_sleep(count < 10 ? 1 : 5);
+  return 1;
+}
+
 struct Statement {
   // native-rules #6: raw sqlite3_stmt finalized by hand
   sqlite3_stmt* handle = nullptr;
@@ -199,15 +337,23 @@ struct State {
   std::string root;      // canonical granted directory, or empty
   std::string given;     // the granted directory as named, lexically normal
   std::string vfs;       // sandbox VFS name
+  long long owner = 0;   // HostOptions::sqliteOwnerPid
   SqliteSchemaGuard schemaGuard;
+  bool queryOnly = false;
+  // Shared with the embedder, which interrupts from another thread.
+  std::shared_ptr<SqliteConnections> connections;
   // native-rules #6: raw sqlite3 handles closed by hand in the destructor
   std::unordered_map<int, sqlite3*> dbs;
   std::unordered_map<int, Statement> statements;
+  std::unordered_map<sqlite3*, std::unique_ptr<BusyWait>> busyWaits;
   int next = 1;
 
   ~State() {
     for (auto& [id, s] : statements) sqlite3_finalize(s.handle);
-    for (auto& [id, db] : dbs) sqlite3_close_v2(db);
+    for (auto& [id, db] : dbs) {
+      if (connections) connections->remove(db);
+      sqlite3_close_v2(db);
+    }
   }
 
   sqlite3* db(int id) {
@@ -231,12 +377,23 @@ struct State {
         ++s;
       }
     }
+    if (connections) connections->remove(it->second);
     sqlite3_close_v2(it->second);
+    busyWaits.erase(it->second);
     dbs.erase(it);
   }
 };
 
 bool memoryName(const std::string& name) { return name.empty() || name == ":memory:"; }
+
+std::string pathToUtf8(const fs::path& path) {
+  const auto u8 = path.u8string();
+  return {reinterpret_cast<const char*>(u8.data()), u8.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+}
+
+fs::path pathFromUtf8(std::string_view utf8) {
+  return fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+}
 
 // Resolves a guest database path inside the granted directory, or throws.
 std::string resolvePath(const State& state, const std::string& filename) {
@@ -245,8 +402,8 @@ std::string resolvePath(const State& state, const std::string& filename) {
          "database files are not granted to this runner, only \":memory:\" (cannot open " + filename + ")");
   }
   if (filename.rfind("file:", 0) == 0) fail("SQLITE_CANTOPEN", "URI filenames are not supported: " + filename);
-  const fs::path root(state.root);
-  fs::path p(filename);
+  const fs::path root = pathFromUtf8(state.root);
+  fs::path p = pathFromUtf8(filename);
   if (p.is_relative()) p = root / p;
   p = p.lexically_normal();
   const auto outsideOf = [](const fs::path& dir, const fs::path& candidate) {
@@ -256,7 +413,7 @@ std::string resolvePath(const State& state, const std::string& filename) {
   const auto outside = [&](const fs::path& candidate) { return outsideOf(root, candidate); };
   // The directory as named can sit below a symlink, such as /var -> /private/var
   // on macOS. The canonical check below still refuses a link that leaves it.
-  const bool outsideGiven = state.given.empty() || outsideOf(fs::path(state.given), p);
+  const bool outsideGiven = state.given.empty() || outsideOf(pathFromUtf8(state.given), p);
   if (outside(p) && outsideGiven) fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
   std::error_code ec;
   const fs::path real = fs::weakly_canonical(p, ec);
@@ -266,7 +423,7 @@ std::string resolvePath(const State& state, const std::string& filename) {
   if (!fs::is_directory(real.parent_path(), ec)) {
     fail("TypeError", "Cannot open database because the directory does not exist");
   }
-  return real.string();
+  return pathToUtf8(real);
 }
 
 // --- value conversion ----------------------------------------------------------
@@ -366,6 +523,14 @@ js::Value fnDirectory(State& st, js::Engine& e, Args) {
   return st.root.empty() ? e.null() : e.string(st.root);
 }
 
+// Keeps PRAGMA query_only on: the guest may read it but not set it.
+int queryOnlyAuthorizer(void*, int action, const char* name, const char* value, const char*, const char*) {
+  if (action == SQLITE_PRAGMA && name != nullptr && sqlite3_stricmp(name, "query_only") == 0 && value != nullptr) {
+    return SQLITE_DENY;
+  }
+  return SQLITE_OK;
+}
+
 js::Value fnOpen(State& st, js::Engine& e, Args a) {
   const std::string filename = e.toString(a.at(0));
   const bool readonly = e.toBoolean(a.at(1));
@@ -373,6 +538,13 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
   const int timeout = toInt(e, a.at(3));
   const bool memory = memoryName(filename);
   const std::string path = memory ? filename : resolvePath(st, filename);
+  if (!memory) {
+    if (const auto holder = managedBy(pathFromUtf8(path), st.owner)) {
+      fail("SQLITE_CANTOPEN", "database is served by another process (" +
+                                  (holder->appName.empty() ? std::string("unknown app") : holder->appName) + ", PID " +
+                                  std::to_string(holder->pid) + ") and opens only through it: " + filename);
+    }
+  }
   const int flags = (readonly ? SQLITE_OPEN_READONLY
                               : mustExist ? SQLITE_OPEN_READWRITE
                                           : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) |
@@ -391,7 +563,13 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
     fail(codeName(code), message);
   }
   sqlite3_extended_result_codes(db.get(), 1);
-  sqlite3_busy_timeout(db.get(), timeout);
+  if (st.connections) {
+    auto wait = std::make_unique<BusyWait>(BusyWait{db.get(), timeout, {}});
+    sqlite3_busy_handler(db.get(), busyWait, wait.get());
+    st.busyWaits[db.get()] = std::move(wait);
+  } else {
+    sqlite3_busy_timeout(db.get(), timeout);
+  }
   sqlite3_db_config(db.get(), SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
   if (!memory && shouldGuardSqlitePath(path, st.schemaGuard)) {
     const SqliteSchemaCheckResult check = checkSqliteSchemaVersion(db.get(), st.schemaGuard);
@@ -399,6 +577,11 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
       fail("SQLITE_SCHEMA", check.code + ": " + check.message);
     }
   }
+  if (st.queryOnly && !memory) {
+    if (sqlite3_exec(db.get(), "PRAGMA query_only = ON", nullptr, nullptr, nullptr) != SQLITE_OK) dbError(db.get());
+    sqlite3_set_authorizer(db.get(), queryOnlyAuthorizer, nullptr);
+  }
+  if (st.connections) st.connections->add(db.get());
   const int id = st.next++;
   st.dbs[id] = db.release();
   return e.number(id);
@@ -584,19 +767,23 @@ void installSqlite(js::Engine& engine, const js::Value& object, const HostOption
   auto state = std::make_shared<State>();
   if (!options.sqliteDirectory.empty()) {
     std::error_code ec;
-    const fs::path root = fs::canonical(options.sqliteDirectory, ec);
+    const fs::path dirPath = pathFromUtf8(options.sqliteDirectory);
+    const fs::path root = fs::canonical(dirPath, ec);
     if (!ec && fs::is_directory(root, ec)) {
-      state->root = root.string();
-      fs::path named = fs::path(options.sqliteDirectory).lexically_normal();
+      state->root = pathToUtf8(root);
+      fs::path named = dirPath.lexically_normal();
       if (!named.has_filename()) named = named.parent_path();
-      if (named.is_absolute()) state->given = named.string();
+      if (named.is_absolute()) state->given = pathToUtf8(named);
     } else {
       std::fprintf(stderr, "[sqlite] granted directory %s does not exist; in-memory only\n",
                    options.sqliteDirectory.c_str());
     }
   }
-  state->vfs = sandboxVfs(state->root);
+  state->owner = options.sqliteOwnerPid;
+  state->vfs = sandboxVfs(state->root, state->owner);
   state->schemaGuard = options.sqliteSchemaGuard;
+  state->queryOnly = options.sqliteQueryOnly;
+  state->connections = options.sqliteConnections;
 
   const auto add = [&](const char* name, unsigned arity, Fn fn) {
     engine.set(object, name, engine.function(name, arity, [state, fn](js::Engine& e, Args a) {
@@ -617,3 +804,22 @@ void installSqlite(js::Engine& engine, const js::Value& object, const HostOption
 }
 
 }  // namespace gr::host
+
+namespace gr {
+
+void SqliteConnections::add(void* db) {
+  std::lock_guard lock(mutex_);
+  open_.insert(db);
+}
+
+void SqliteConnections::remove(void* db) {
+  std::lock_guard lock(mutex_);
+  open_.erase(db);
+}
+
+void SqliteConnections::interruptAll() noexcept {
+  std::lock_guard lock(mutex_);
+  for (void* db : open_) sqlite3_interrupt(static_cast<sqlite3*>(db));
+}
+
+}  // namespace gr

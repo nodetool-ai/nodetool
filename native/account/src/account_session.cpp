@@ -170,7 +170,7 @@ SessionRecordRead AccountSession::repairLocked() {
   return read;
 }
 
-Credential AccountSession::credentialForRequest() {
+Credential AccountSession::credentialForRequest(std::stop_token stop) {
   if (options_.credentialAllowed && !options_.credentialAllowed()) {
     return {CredentialStatus::SignedOut, {}};
   }
@@ -188,7 +188,7 @@ Credential AccountSession::credentialForRequest() {
       }
     }
   }
-  switch (refresh()) {
+  switch (refresh({}, stop)) {
   case RefreshOutcome::Adopted:
   case RefreshOutcome::Refreshed: {
     // Compare once more: a sign-out that landed during the refresh changed
@@ -211,8 +211,8 @@ Credential AccountSession::credentialForRequest() {
   return {CredentialStatus::Offline, {}};
 }
 
-Authorization AccountSession::authorizeRequest() {
-  const Credential credential = credentialForRequest();
+Authorization AccountSession::authorizeRequest(std::stop_token stop) {
+  const Credential credential = credentialForRequest(stop);
   Authorization out;
   out.status = credential.status;
   if (credential.status != CredentialStatus::Ready) {
@@ -233,11 +233,16 @@ Authorization AccountSession::authorizeRequest() {
   return out;
 }
 
-RefreshOutcome AccountSession::refresh(std::string_view rejectedAccessToken) {
+RefreshOutcome AccountSession::refresh(std::string_view rejectedAccessToken, std::stop_token stop) {
   if (options_.credentialAllowed && !options_.credentialAllowed()) {
     return RefreshOutcome::SignedOut;
   }
-  const std::lock_guard operation(operationMutex_);
+  std::unique_lock operation(operationMutex_, std::defer_lock);
+  while (!operation.try_lock_for(std::chrono::milliseconds(5))) {
+    if (stop.stop_requested()) {
+      return RefreshOutcome::Offline;
+    }
+  }
   if (endpointMismatch_) {
     // The refresh token never goes to a server the session did not sign in
     // to.
@@ -245,8 +250,8 @@ RefreshOutcome AccountSession::refresh(std::string_view rejectedAccessToken) {
   }
   for (int attempt = 0; attempt < kRefreshAttempts; ++attempt) {
     // Step 1.
-    const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout);
-    if (!lock) {
+    const auto lock = AccountLock::acquire(lockPath(), options_.lockTimeout, stop);
+    if (!lock || stop.stop_requested()) {
       return RefreshOutcome::Offline;
     }
     SessionRecordRead read = repairLocked();
@@ -269,7 +274,12 @@ RefreshOutcome AccountSession::refresh(std::string_view rejectedAccessToken) {
       return RefreshOutcome::Adopted;
     }
     // Step 4.
-    const TokenResult result = endpoint_.refresh(record->refreshToken);
+    const TokenResult result = endpoint_.refreshUntilStopped(record->refreshToken, stop);
+    if (stop.stop_requested()) {
+      // The server may have rotated the refresh token. The lost-rotation
+      // rule accepts the stored one once more.
+      return RefreshOutcome::Offline;
+    }
     // Step 5: a sign-out intervened. Its tokens are never stored.
     if (readGenerationFile(generationPath()) != before || signOutMarker() > before.generation) {
       continue;

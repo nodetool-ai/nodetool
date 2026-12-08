@@ -24,6 +24,7 @@ import nodePath from "node:path";
 import { z } from "zod";
 import { withCacheBuster } from "@nodetool-ai/project-services/example-thumbnail";
 import {
+  DocumentMutations,
   Workflow,
   WorkflowVersion,
   WorkflowCollaborator,
@@ -45,19 +46,30 @@ import { listExampleRecipes } from "../../lib/example-recipes.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router, publicProcedure } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { throwApiError, withApiRefusal } from "../error-formatter.js";
+import {
+  throwApiError,
+  withApiRefusal,
+  withDocumentRefusal
+} from "../error-formatter.js";
+import {
+  getWorkflow,
+  listWorkflows,
+  terminalMediaOutputNodes,
+  workflowRole,
+  type WorkflowRole
+} from "@nodetool-ai/document-services/reads/workflows";
+import { documentSaver, documentSaveHost } from "../../lib/document-save-host.js";
 import {
   acceptedSchemaVersion,
   isDocumentSaveRefusal,
   keepBeforeRestore,
-  revisionToKeep,
   writerOf
 } from "../../lib/document-save-rules.js";
 import {
   createWorkflow,
   deleteWorkflow,
   syncTriggerRegistrations,
-  updateWorkflow,
+  saveWorkflow,
   WorkflowServiceError
 } from "../../lib/workflow-service.js";
 import {
@@ -107,6 +119,7 @@ import {
 import {
   listOutput,
   updateInput,
+  updateOutput,
   autosaveInput,
   autosaveOutput,
   workflowResponse,
@@ -140,31 +153,12 @@ async function runWorkflowService<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } catch (error) {
     if (error instanceof WorkflowServiceError) {
-      throwApiError(error.code, error.message);
+      throwApiError(error.code, error.message, undefined, {
+        currentUpdatedAt: error.currentUpdatedAt
+      });
     }
     throw error;
   }
-}
-
-/**
- * The caller's effective role on a workflow:
- *   owner  — workflows.user_id
- *   editor — collaborator grant with role "editor"
- *   viewer — collaborator grant with role "viewer", or public access
- *   null   — no access (surfaced as WORKFLOW_NOT_FOUND, never FORBIDDEN,
- *            so private workflow ids are not probeable)
- */
-type WorkflowRole = "owner" | "editor" | "viewer";
-
-async function resolveWorkflowRole(
-  workflow: WorkflowModel,
-  userId: string
-): Promise<WorkflowRole | null> {
-  if (workflow.user_id === userId) return "owner";
-  const grant = await WorkflowCollaborator.findFor(workflow.id, userId);
-  if (grant) return grant.role;
-  if (workflow.access === "public") return "viewer";
-  return null;
 }
 
 /**
@@ -190,7 +184,7 @@ async function requireWorkflowRole(
   if (!workflow) {
     throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
   }
-  const role = await resolveWorkflowRole(workflow, userId);
+  const role = await workflowRole(workflow, userId);
   const rank = { viewer: 1, editor: 2, owner: 3 } satisfies Record<
     WorkflowRole,
     number
@@ -245,37 +239,15 @@ const OUTPUT_NODE_MEDIA_TYPES: Record<string, "image" | "video" | "audio"> = {
   "nodetool.output.AudioOutput": "audio"
 };
 
-function findTerminalMediaOutputNodes(
-  workflow: WorkflowModel
-): Array<{ id: string; type: string; data?: Record<string, unknown> }> {
-  const graph = safeGraph(workflow.id, workflow.graph);
-  const nodes = (graph?.nodes ?? []) as Array<{
-    id: string;
-    type: string;
-    data?: Record<string, unknown>;
-  }>;
-  const edges = (graph?.edges ?? []) as Array<{ source?: string }>;
-  const terminalOutputNodeIds = new Set(
-    nodes
-      .filter((n) => Object.hasOwn(OUTPUT_NODE_MEDIA_TYPES, n.type))
-      .map((n) => n.id)
-  );
-  for (const edge of edges) {
-    const sourceId = edge.source;
-    if (sourceId && terminalOutputNodeIds.has(sourceId)) {
-      terminalOutputNodeIds.delete(sourceId);
-    }
-  }
-  return nodes.filter((n) => terminalOutputNodeIds.has(n.id));
-}
-
-function hasTerminalMediaOutput(workflow: WorkflowModel): boolean {
-  return findTerminalMediaOutputNodes(workflow).length > 0;
-}
-
 // ── Rate-limit tracking for autosave ───────────────────────────────────────
 const lastAutosaveTime = new Map<string, number>();
 const AUTOSAVE_RATE_LIMIT_MS = 30_000;
+
+const saveWorkflowDocument = documentSaver({
+  ...documentSaveHost,
+  allowPublic: (userId) => requirePermission(userId, "share_public"),
+  workflowSaved: syncTriggerRegistrations
+});
 
 // Entries older than the rate-limit window can never rate-limit again, so drop
 // them. Without this the map grows one permanent entry per workflow ever
@@ -538,22 +510,10 @@ export const workflowsRouter = router({
     .input(listInput)
     .output(listOutput)
     .query(async ({ ctx, input }) => {
-      const [workflows, cursor] = await Workflow.paginate(ctx.userId, {
-        limit: input.limit,
-        runMode: input.run_mode,
-        tag: input.tag,
-        projectId: input.project_id,
-        startKey: input.cursor
-      });
-      let filtered = workflows;
-      if (input.mediaOutput) {
-        filtered = filtered.filter((w) => hasTerminalMediaOutput(w));
-      }
+      const page = await listWorkflows(ctx.userId, input);
       return {
-        workflows: filtered.map((w) => toWorkflowResponse(w)),
-        // mediaOutput filtering happens in memory after DB pagination, so cursor
-        // pagination is intentionally disabled for this mode.
-        next: input.mediaOutput ? null : cursor || null
+        workflows: page.workflows.map((w) => toWorkflowResponse(w)),
+        next: page.next
       };
     }),
 
@@ -562,12 +522,11 @@ export const workflowsRouter = router({
     .input(getInput)
     .output(workflowResponse)
     .query(async ({ ctx, input }) => {
-      const { workflow } = await requireWorkflowRole(
-        input.id,
-        ctx.userId,
-        "viewer"
-      );
-      return toWorkflowResponse(workflow);
+      const found = await getWorkflow(ctx.userId, input.id, "viewer");
+      if (!found) {
+        throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
+      }
+      return toWorkflowResponse(found.workflow);
     }),
 
   // ── create (POST /api/workflows) ─────────────────────────────────────────
@@ -594,15 +553,22 @@ export const workflowsRouter = router({
   // ── update (PUT /api/workflows/:id) ──────────────────────────────────────
   update: protectedProcedure
     .input(updateInput)
-    .output(workflowResponse)
+    .output(updateOutput)
     .mutation(async ({ ctx, input }) => {
-      const workflow = await runWorkflowService(() =>
-        updateWorkflow(ctx.userId, input.id, {
+      const saved = await runWorkflowService(() =>
+        saveWorkflow(ctx.userId, input.id, {
           ...input,
           legacy_client: ctx.clientProtocol == null
         })
       );
-      return toWorkflowResponse(workflow);
+      return {
+        ...toWorkflowResponse(saved.workflow),
+        ...(saved.replayed && {
+          updated_at: saved.updatedAt,
+          schema_version: saved.schemaVersion,
+          replayed: true as const
+        })
+      };
     }),
 
   // ── delete (DELETE /api/workflows/:id) ───────────────────────────────────
@@ -610,8 +576,10 @@ export const workflowsRouter = router({
     .input(deleteInput)
     .output(deleteOutput)
     .mutation(async ({ ctx, input }) => {
+      // The rate limit is keyed by the full id, and `input.id` can be short.
+      const id = (await Workflow.get<Workflow>(input.id))?.id ?? input.id;
       await runWorkflowService(() => deleteWorkflow(ctx.userId, input.id));
-      lastAutosaveTime.delete(input.id);
+      lastAutosaveTime.delete(id);
       return { ok: true as const };
     }),
 
@@ -620,7 +588,7 @@ export const workflowsRouter = router({
     .input(autosaveInput)
     .output(autosaveOutput)
     .mutation(async ({ ctx, input }) => {
-      const { workflow, role } = await requireWorkflowRole(
+      const { workflow } = await requireWorkflowRole(
         input.id,
         ctx.userId,
         "editor"
@@ -630,12 +598,19 @@ export const workflowsRouter = router({
       const { policy: retentionPolicy } = await getStorageRetentionSettings(
         ctx.userId
       );
-      const maxVersions = retentionPolicy.maxAutosavesPerWorkflow;
 
       // Rate-limit
       if (!force) {
-        const last = lastAutosaveTime.get(input.id);
-        if (last !== undefined && Date.now() - last < AUTOSAVE_RATE_LIMIT_MS) {
+        const last = lastAutosaveTime.get(workflow.id);
+        if (
+          last !== undefined &&
+          Date.now() - last < AUTOSAVE_RATE_LIMIT_MS &&
+          // A repeat of a committed save is answered, whatever the rate. The
+          // lookup comes after the limit was seen, because an overlapping
+          // delivery commits its save before it sets the limit.
+          (input.mutation_id === undefined ||
+            !(await DocumentMutations.find("workflow", workflow.id, input.mutation_id)))
+        ) {
           return {
             version: null,
             message: "Autosave skipped (rate limited)",
@@ -646,99 +621,51 @@ export const workflowsRouter = router({
         }
       }
 
-      const fields: Parameters<typeof Workflow.updateFieldsIfUnchanged>[2] = {
-        graph: input.graph,
-        schema_version: withApiRefusal(
-          () =>
-            acceptedSchemaVersion(
-              "workflow",
-              workflow.schema_version,
-              input.schema_version,
-              ctx.clientProtocol == null
-            ),
-          isDocumentSaveRefusal
-        ),
-        last_writer_instance: writerOf(ctx.userId, input.editing_instance)
-      };
-      if (input.name !== undefined) fields.name = input.name;
-      // `description` and `save_type` describe the version row this autosave
-      // creates (e.g. "Before execution" on a checkpoint), never the workflow.
-      // Only the owner can change visibility; editors keep it as-is.
-      if (
-        role === "owner" &&
-        (input.access === "public" || input.access === "private")
-      ) {
-        if (input.access === "public" && workflow.access !== "public") {
-          await requirePermission(ctx.userId, "share_public");
-        }
-        fields.access = input.access;
-      }
-      const toAdmit = await checkAttach(
-        "workflow",
-        { id: workflow.id, user_id: workflow.user_id, before: workflow.graph ?? null },
-        ctx.userId,
-        input.graph
+      const saved = await withDocumentRefusal(() =>
+        saveWorkflowDocument({
+          kind: "workflow",
+          id: workflow.id,
+          body: {
+            graph: input.graph,
+            ...(input.name !== undefined && { name: input.name }),
+            // `description` and `save_type` describe the version row this
+            // autosave creates (e.g. "Before execution" on a checkpoint),
+            // never the workflow.
+            ...((input.access === "public" || input.access === "private") && {
+              access: input.access
+            }),
+            version: {
+              saveType: input.save_type === "checkpoint" ? "checkpoint" : "autosave",
+              description: input.description,
+              maxAutosaves: retentionPolicy.maxAutosavesPerWorkflow
+            }
+          },
+          baseUpdatedAt: input.expected_updated_at,
+          mutationId: input.mutation_id,
+          editingInstance: input.editing_instance,
+          schemaVersion: input.schema_version,
+          legacyClient: ctx.clientProtocol == null
+        }, { userId: ctx.userId })
       );
-      const savedWorkflow = await Workflow.updateFieldsIfUnchanged(
-        input.id,
-        input.expected_updated_at ?? workflow.updated_at,
-        fields,
-        undefined,
-        revisionToKeep("workflow", workflow, {
-          writer: fields.last_writer_instance ?? null,
-          base: input.expected_updated_at
-        })
-      );
-      if (!savedWorkflow) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Workflow was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-      await publishSave("workflow", savedWorkflow, toAdmit);
-      await syncTriggerRegistrations(savedWorkflow);
-      recordAutosave(input.id, Date.now());
-
-      const saveType =
-        input.save_type === "checkpoint" ? "checkpoint" : "autosave";
-      let version: {
-        id: string;
-        version: number;
-        workflow_id: string;
-        save_type: string;
-        created_at?: string | null;
-      } | null = null;
-
-      try {
-        const nextVer = await WorkflowVersion.nextVersion(input.id);
-        const wv = new WorkflowVersion({
-          workflow_id: input.id,
-          user_id: ctx.userId,
-          graph: input.graph,
-          version: nextVer,
-          save_type: saveType,
-          name: savedWorkflow.name,
-          description: input.description ?? savedWorkflow.description
-        });
-        await wv.save();
-        version = {
-          id: wv.id,
-          version: wv.version,
-          workflow_id: wv.workflow_id,
-          save_type: wv.save_type ?? saveType,
-          created_at: (wv.created_at as string | undefined) ?? null
-        };
-        await WorkflowVersion.pruneOldAutosaves(input.id, maxVersions);
-      } catch {
-        // non-fatal — version table may not exist
-      }
-
+      if (!saved.replayed) recordAutosave(workflow.id, Date.now());
+      const version = saved.snapshot;
       return {
-        version,
+        version: version && {
+          id: version.id,
+          version: version.version,
+          workflow_id: version.workflow_id,
+          save_type: version.save_type,
+          created_at: version.created_at ?? null
+        },
         message: "Autosaved successfully",
         skipped: false,
-        updated_at: savedWorkflow.updated_at ?? null,
-        etag: savedWorkflow.getEtag()
+        updated_at: saved.updatedAt ?? null,
+        etag: saved.row.getEtag(),
+        project_id: saved.projectId,
+        ...(saved.schemaVersion > 0 && {
+          schema_version: saved.schemaVersion
+        }),
+        ...(saved.replayed && { replayed: true })
       };
     }),
 
@@ -813,7 +740,7 @@ export const workflowsRouter = router({
         throwApiError(ApiErrorCode.WORKFLOW_NOT_FOUND, "Workflow not found");
       }
 
-      const outputs = findTerminalMediaOutputNodes(workflow).map((n) => ({
+      const outputs = terminalMediaOutputNodes(workflow).map((n) => ({
         id: n.id,
         type: n.type,
         mediaType: OUTPUT_NODE_MEDIA_TYPES[n.type] as
@@ -979,7 +906,7 @@ export const workflowsRouter = router({
         const parent = (await Workflow.get(
           version.workflow_id
         )) as WorkflowModel | null;
-        const role = parent ? await resolveWorkflowRole(parent, ctx.userId) : null;
+        const role = parent ? await workflowRole(parent, ctx.userId) : null;
         const allowed =
           role === "owner" ||
           (role === "editor" && version.user_id === ctx.userId);

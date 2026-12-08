@@ -1,4 +1,5 @@
 #include "GuitarControls.h"
+#include "nt/BackgroundCache.h"
 
 namespace guitarx
 {
@@ -29,9 +30,15 @@ void StudioKnob::syncFromParam()
     if (state != nullptr && attachedParamId.isNotEmpty())
     {
         if (auto* v = state->getRawParameterValue(attachedParamId))
-            slider.setValue(static_cast<double>(v->load(std::memory_order_relaxed)), juce::dontSendNotification);
+        {
+            const double next = static_cast<double>(v->load(std::memory_order_relaxed));
+            if (std::abs(slider.getValue() - next) > 1.0e-5)
+            {
+                slider.setValue(next, juce::dontSendNotification);
+                repaint();
+            }
+        }
     }
-    repaint();
 }
 
 void StudioKnob::resized()
@@ -125,6 +132,9 @@ void SegmentedChoice::resized()
 
 void SegmentedChoice::setSelectedIndex(int idx)
 {
+    if (selectedIdx == idx)
+        return;
+    selectedIdx = idx;
     for (int i = 0; i < buttons.size(); ++i)
         buttons[i]->setToggleState(i == idx, juce::dontSendNotification);
 }
@@ -169,9 +179,15 @@ void StompHeader::syncFromParam()
     if (state != nullptr && attachedParamId.isNotEmpty())
     {
         if (auto* v = state->getRawParameterValue(attachedParamId))
-            toggleButton.setToggleState(v->load(std::memory_order_relaxed) > 0.5f, juce::dontSendNotification);
+        {
+            const bool next = v->load(std::memory_order_relaxed) > 0.5f;
+            if (toggleButton.getToggleState() != next)
+            {
+                toggleButton.setToggleState(next, juce::dontSendNotification);
+                repaint();
+            }
+        }
     }
-    repaint();
 }
 
 void StompHeader::resized()
@@ -238,8 +254,15 @@ void ScopeAndMeter::refresh()
         const int idx = (wp + i) % GuitarTelemetry::kScopeSize;
         scopeCopy[static_cast<size_t>(i)] = telemetry.scopeSamples[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
     }
-    peakL = clampf(telemetry.peakL.load(std::memory_order_relaxed), 0.0f, 1.0f);
-    peakR = clampf(telemetry.peakR.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float nextL = clampf(telemetry.peakL.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float nextR = clampf(telemetry.peakR.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const bool silent = nextL < 1.0e-4f && nextR < 1.0e-4f
+        && nt::isAudioSilent(scopeCopy.data(), GuitarTelemetry::kScopeSize);
+    peakL = silent ? 0.0f : nextL;
+    peakR = silent ? 0.0f : nextR;
+    if (silent && wasSilent)
+        return;
+    wasSilent = silent;
     repaint();
 }
 

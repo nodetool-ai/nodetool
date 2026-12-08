@@ -5,7 +5,7 @@
  * imports graph authoring and document conversion services).
  */
 
-import { getDefaultAssetsPath } from "@nodetool-ai/config";
+import { getDefaultAssetsPath } from "@nodetool-ai/config/paths";
 import {
   assetFileNameCandidates,
   getAssetFileName,
@@ -13,9 +13,9 @@ import {
 } from "@nodetool-ai/protocol";
 import {
   assetKeyCandidates,
-  assetObjectKey,
-  type StorageAdapter
-} from "@nodetool-ai/storage";
+  assetObjectKey
+} from "@nodetool-ai/storage/storage-keys";
+import type { StorageAdapter } from "@nodetool-ai/storage";
 
 /**
  * `getAssetFileName` is the legacy key shape (no owner prefix). It stays
@@ -41,7 +41,10 @@ export function videoProxyFileNames(assetId: string): string[] {
 const EXTENSION_TO_INFERRED_TYPE: Record<string, string> = {
   mp3: "audio/mpeg",
   wav: "audio/wav",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
   ogg: "audio/ogg",
+  opus: "audio/opus",
   flac: "audio/x-flac",
   m4a: "audio/x-m4a",
   aac: "audio/aac",

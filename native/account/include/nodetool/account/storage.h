@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -98,10 +99,10 @@ std::filesystem::path accountDir(const std::filesystem::path& dataDir, std::stri
 // its destructor.
 class AccountLock {
 public:
-  // Waits at most `timeout`. Returns nullopt on timeout, or when the file
-  // cannot be opened.
+  // Waits at most `timeout`. Returns nullopt on timeout, on a stop, or when
+  // the file cannot be opened.
   static std::optional<AccountLock> acquire(const std::filesystem::path& path,
-                                            std::chrono::milliseconds timeout);
+                                            std::chrono::milliseconds timeout, std::stop_token stop = {});
   AccountLock(AccountLock&& other) noexcept;
   AccountLock& operator=(AccountLock&& other) noexcept;
   AccountLock(const AccountLock&) = delete;

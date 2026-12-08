@@ -173,7 +173,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(state, "actionTriggered"));
         settle();
         QVERIFY(item("transcriptRequestError")->isVisible());
-        QVERIFY(item("transcriptRequestError")->property("text").toString().contains("server"));
+        QVERIFY(item("transcriptRequestError")->property("text").toString().contains("project timeline"));
         // Words only on a reversed clip say why they are missing.
         raw = document();
         clips = raw.value("clips").toArray();

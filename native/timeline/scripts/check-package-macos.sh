@@ -27,6 +27,9 @@ cp -R "$src_app" "$tmp/"
 app="$tmp/$(basename "$src_app")"
 bin="$app/Contents/MacOS/nodetool-timeline"
 fail=()
+# The output of the probes below.
+out="$tmp/out"
+mkdir -p "$out"
 
 # 1. Load commands.
 machos=()
@@ -68,7 +71,7 @@ fi
 # turn an early grep exit into a miss; a failed strings run is a failure.
 gpl_config=""
 ffmpeg_libs=0
-for f in "$app/Contents/Frameworks"/lib{avcodec,avformat,avutil,swscale,swresample}*.dylib; do
+for f in "$app/Contents/Frameworks"/lib{avcodec,avformat,avutil,avfilter,swscale,swresample}*.dylib; do
     [[ -f "$f" ]] || continue
     ffmpeg_libs=$((ffmpeg_libs + 1))
     if ! strings "$f" > "$tmp/strings.txt"; then
@@ -77,7 +80,7 @@ for f in "$app/Contents/Frameworks"/lib{avcodec,avformat,avutil,swscale,swresamp
     fi
     if grep -q -e "--enable-gpl" -e "--enable-nonfree" "$tmp/strings.txt"; then gpl_config+="$(basename "$f") "; fi
 done
-[[ $ffmpeg_libs == 5 ]] || fail+=("expected 5 FFmpeg libraries, found $ffmpeg_libs")
+[[ $ffmpeg_libs == 6 ]] || fail+=("expected 6 FFmpeg libraries, found $ffmpeg_libs")
 [[ -z "$gpl_config" ]] || fail+=("configured with --enable-gpl or --enable-nonfree: $gpl_config")
 
 # Full licence texts and the source information (review F8).
@@ -115,12 +118,52 @@ signature=$(echo "$sig" | awk -F= '/^Signature=/{print $2}')
 team=$(echo "$sig" | awk -F= '/^TeamIdentifier=/{print $2}')
 [[ "$signature" == "adhoc" && ( -z "$team" || "$team" == "not set" ) ]] || fail+=("the bundle is identity-signed")
 codesign --verify --deep --strict "$app" 2> /dev/null || fail+=("the ad-hoc signature does not verify")
+# The daemon (daemon.md 6.2). --deep does not reach Contents/Helpers on every
+# macOS version, so the daemon is verified by path.
+daemon="$app/Contents/Helpers/nodetool-daemon"
+[[ -x "$daemon" ]] || fail+=("Contents/Helpers/nodetool-daemon is missing")
+codesign --verify --strict "$daemon" 2> /dev/null || fail+=("the signature of the daemon does not verify")
+# The service modules of the in-process store, which the app uses while
+# NODETOOL_DAEMON is not set. The daemon reads neither.
+for module in documents reads; do
+    [[ -s "$app/Contents/Resources/modules/$module.bin" && -s "$app/Contents/Resources/modules/$module.manifest.json" ]] ||
+        fail+=("Contents/Resources/modules has no $module module")
+done
+# The migration helper and its bundle (daemon.md section 8). With no argument
+# the helper prints its usage and exits with 2. A library that does not load
+# ends it with another status.
+migrate="$app/Contents/Helpers/nodetool-migrate"
+[[ -x "$migrate" ]] || fail+=("Contents/Helpers/nodetool-migrate is missing")
+codesign --verify --strict "$migrate" 2> /dev/null || fail+=("the signature of nodetool-migrate does not verify")
+[[ -s "$app/Contents/Resources/modules/migrate.bin" ]] || fail+=("Contents/Resources/modules has no migrate.bin")
+# The LGPL ffmpeg CLI helper the provider sidecar calls for audio/video codecs.
+ffmpeg_helper="$app/Contents/Helpers/ffmpeg"
+[[ -x "$ffmpeg_helper" ]] || fail+=("Contents/Helpers/ffmpeg is missing")
+codesign --verify --strict "$ffmpeg_helper" 2> /dev/null || fail+=("the signature of Contents/Helpers/ffmpeg does not verify")
+if [[ -x "$ffmpeg_helper" ]]; then
+    "$ffmpeg_helper" -L > "$out/ffmpeg-license.txt" 2>&1 || fail+=("Contents/Helpers/ffmpeg -L failed")
+    grep -q "GNU Lesser General Public" "$out/ffmpeg-license.txt" || fail+=("Contents/Helpers/ffmpeg does not report LGPL")
+    grep -q -e "--enable-gpl" -e "--enable-nonfree" "$out/ffmpeg-license.txt" && fail+=("Contents/Helpers/ffmpeg was configured with GPL or nonfree")
+fi
+# The provider sidecar of local chat.
+[[ -s "$app/Contents/Resources/modules/provider-sidecar.mjs" ]] || fail+=("Contents/Resources/modules has no provider-sidecar.mjs")
+# The provider sidecar of local timelines (BundledServer.h): one ES module
+# beside the Node runtime, and no native addon anywhere in the backend.
+backend="$app/Contents/Resources/backend"
+[[ -s "$backend/sidecar.mjs" ]] || fail+=("Contents/Resources/backend has no sidecar.mjs")
+[[ -x "$backend/runtime/node" ]] || fail+=("Contents/Resources/backend has no runtime/node")
+addons=$(find "$backend" -type f -name '*.node' 2> /dev/null | head -5)
+[[ -z "$addons" ]] || fail+=("Contents/Resources/backend holds a native addon: ${addons//$'\n'/, }")
+migrate_status=0
+"$migrate" > "$out/migrate-usage.txt" 2>&1 || migrate_status=$?
+[[ "$migrate_status" == 2 ]] || fail+=("nodetool-migrate exited with $migrate_status, not with its usage status 2")
+# No daemon serves a fresh folder, so `status` starts none and reports that.
+"$daemon" status --database "$out/daemon-probe/nodetool.sqlite3" > "$out/daemon-status.txt" 2>&1
+grep -q "Killed\|Library not loaded\|image not found" "$out/daemon-status.txt" && fail+=("the daemon does not load")
 if xcrun stapler validate "$app" > /dev/null 2>&1; then fail+=("a notarization ticket is stapled"); fi
 
 # 4. Headless runs of the copy. QQuickRenderControl writes images without a
 # desktop window; its macOS QRhi requires Cocoa QPA. Audio mode is none.
-out="$tmp/out"
-mkdir -p "$out"
 dry=$("$bin" fixtures/av-sync.json --audio-dry-run 2> /dev/null)
 [[ "$dry" == "audio mode: system" ]] || fail+=("--audio-dry-run printed '$dry'")
 dry_auto=$("$bin" fixtures/av-sync.json --stills="$out/x" --still-frames=1 --audio-dry-run 2> /dev/null)

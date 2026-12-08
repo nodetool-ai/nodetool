@@ -57,21 +57,32 @@ struct FastNoiseRng
     }
 };
 
-// Accurate Padé approximation of tanh(x) for OTA differential-pair saturation
+inline double flushDenormal(double x) noexcept
+{
+    return (std::abs(x) < 1.0e-20) ? 0.0 : x;
+}
+
+inline float flushDenormal(float x) noexcept
+{
+    return (std::abs(x) < 1.0e-20f) ? 0.0f : x;
+}
+
+// Accurate C1-smooth monotonic Padé approximation of tanh(x) for OTA differential-pair saturation.
+// Clamped at ±3.0 where f(±3) = ±1.0 and f'(±3) = 0.0 (zero overshoot, zero discontinuity).
 inline double fastTanh(double x) noexcept
 {
-    if (x < -4.5) return -1.0;
-    if (x > 4.5)  return 1.0;
+    if (x <= -3.0) return -1.0;
+    if (x >= 3.0)  return 1.0;
     const double x2 = x * x;
-    return x * (27.0 + x2) / (27.0 + 9.0 * x2);
+    return std::clamp(x * (27.0 + x2) / (27.0 + 9.0 * x2), -1.0, 1.0);
 }
 
 inline float fastTanh(float x) noexcept
 {
-    if (x < -4.5f) return -1.0f;
-    if (x > 4.5f)  return 1.0f;
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f)  return 1.0f;
     const float x2 = x * x;
-    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+    return std::clamp(x * (27.0f + x2) / (27.0f + 9.0f * x2), -1.0f, 1.0f);
 }
 
 // Derivative sech^2(x) consistent with tanh
@@ -160,7 +171,7 @@ struct OnePoleSmoother
 
     inline double process() noexcept
     {
-        current += coeff * (target - current);
+        current = flushDenormal(current + coeff * (target - current));
         return current;
     }
 };

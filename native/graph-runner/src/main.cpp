@@ -3,6 +3,7 @@
 //
 //   nodetool-graph-runner run --bundle <guest.js|guest.bin> --graph <graph.json> [--params '<json>'] [--repeat <n>] [--job-summary]
 //                             [--sqlite-dir <dir> [--models-db <file>]]
+//                             [--data-dir <dir> [--user <id>]]
 //                             [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]
 //                             [--secrets <file.json>] [--allow-http] [--allow-media]
 //                             [--media-encoder <name>]...
@@ -27,6 +28,15 @@
 // inside that directory (ContextOptions::modelOptionsJson databasePath), so
 // context.createAsset can save media outputs into --asset-dir.
 //
+// --data-dir names a NodeTool data folder whose database a daemon owns
+// (docs/plans/native-apps/daemon.md, section 10). The runner connects to the
+// daemon of <dir>/nodetool.sqlite3 through the client library, starting
+// nodetool-daemon when none runs (NODETOOL_DAEMON_PATH, or the executable
+// beside this one), and every model method of the run is a daemon request
+// (HostOptions::modelCall) as --user, "1" by default. No model database opens
+// in this process, so --data-dir and --models-db exclude each other. Needs a
+// build with NODETOOL_GRAPH_RUNNER_DAEMON.
+//
 // --host-threads sets the thread count of each process lane that runs native
 // host jobs (HostOptions::cpuThreads, ioThreads and networkThreads). 0 runs
 // them inline on the runner thread (HostOptions::inlineHostJobs). Without the
@@ -37,9 +47,14 @@
 // under a live job.
 #include "nodetool/graph_runner.h"
 #include "nodetool/host_lanes.h"
+#include "nodetool/module_runtime.h"
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
 #include "nodetool/realtime/live_bench.h"
 #include "nodetool/realtime/offline.h"
+#endif
+
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+#include "nodetool/daemon/model_call.h"
 #endif
 
 #include <nlohmann/json.hpp>
@@ -56,6 +71,7 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 #if defined(_WIN32)
@@ -88,6 +104,7 @@ int usage(const char* message) {
                "  nodetool-graph-runner run --bundle <guest.js|guest.bin> --graph "
                "<graph.json> [--params '<json>'] [--repeat <n>] [--job-summary]\n"
                "      [--sqlite-dir <dir> [--models-db <file>]]\n"
+               "      [--data-dir <dir> [--user <id>]]\n"
                "      [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>]\n"
                "      [--secrets <file.json>] [--allow-http] [--allow-media]\n"
                "      [--media-encoder <name>]...\n"
@@ -242,6 +259,121 @@ int main(int argc, char** argv) {
     if (a.rfind("--", 0) != 0 || i + 1 >= argc) return usage(("bad argument " + a).c_str());
     flags[a.substr(2)] = argv[++i];
   }
+  if (command == "module-serve") {
+    // One module instance for tests and benchmarks: each stdin line is
+    // {"procedure", "input", "user"?}, each stdout line its end with the
+    // call's time and the heap after it. Grants follow the manifest's needs:
+    // --database, and --folder for a folders need. `ms` ends at the call's
+    // end, `settledMs` when the work after it is done, which the line waits
+    // for. --exit-after-reply 1 prints the first end and exits at once, as a
+    // crash after the reply would.
+    std::string manifestText, bundle;
+    if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
+    if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
+    const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
+    int status = 0;
+    gr::runOnModuleStack([&] {
+      const auto manifest = gr::ModuleManifest::parse(manifestText);
+      gr::ModuleGrants grants;
+      if (!manifest.db.empty()) grants.db = gr::SqliteGrant{flags["database"], manifest.db == "read"};
+      if (!manifest.folders.empty() && flags.count("folder")) grants.folders.emplace_back(flags["folder"]);
+      const auto start = std::chrono::steady_clock::now();
+      auto loaded = gr::ModuleRuntime::load(bytecode, manifestText, grants);
+      if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+        std::fprintf(stderr, "module-serve: load: %s\n", error->message.c_str());
+        status = 1;
+        return;
+      }
+      auto runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+      const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      runtime->collectIfIdle();
+      std::printf("%s\n", nlohmann::json{{"startMs", startMs}, {"heapBytes", runtime->heapBytes()}}.dump().c_str());
+      std::fflush(stdout);
+      std::string line;
+      while (std::getline(std::cin, line)) {
+        if (line.empty()) continue;
+        const auto request = nlohmann::json::parse(line);
+        std::optional<gr::ModuleEnd> end;
+        double ms = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto since = [&t0] {
+          return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        };
+        const auto lineOf = [](const std::optional<gr::ModuleEnd>& end, nlohmann::json out) {
+          if (!end) out["ok"] = false, out["code"] = "Internal", out["message"] = "no end";
+          else if (end->ok) out["ok"] = true, out["value"] = nlohmann::json::parse(end->json);
+          else out["ok"] = false, out["code"] = end->code, out["message"] = end->message,
+               out["error"] = end->json.empty() ? nlohmann::json() : nlohmann::json::parse(end->json);
+          return out.dump();
+        };
+        const bool exitAfterReply = flags["exit-after-reply"] == "1";
+        runtime->start(request.at("procedure").get<std::string>(), {request.value("user", std::string("u1")), {}},
+                       request.at("input").dump(), {}, [&](gr::ModuleEnd e) {
+                         ms = since();
+                         end = std::move(e);
+                         if (!exitAfterReply) return;
+                         std::printf("%s\n", lineOf(end, {{"ms", ms}}).c_str());
+                         std::fflush(stdout);
+                         std::_Exit(0);
+                       });
+        runtime->pump();
+        const double settledMs = since();
+        runtime->collectIfIdle();
+        std::printf("%s\n", lineOf(end, {{"ms", ms}, {"settledMs", settledMs}, {"heapBytes", runtime->heapBytes()}}).c_str());
+        std::fflush(stdout);
+      }
+    });
+    return status;
+  }
+  if (command == "module-check") {
+    // The CI check of a service module (service-modules.md, "The CI check"):
+    // load with grants that match the needs, call each procedure with its
+    // fixture, and load again with the db need removed. Prints one JSON line.
+    std::string manifestText, fixturesText, bundle;
+    if (!readFile(flags["manifest"], manifestText)) return usage("cannot read --manifest");
+    if (!readFile(flags["fixtures"], fixturesText)) return usage("cannot read --fixtures");
+    if (!readFile(flags["bytecode"], bundle)) return usage("cannot read --bytecode");
+    const std::vector<uint8_t> bytecode(bundle.begin(), bundle.end());
+    int status = 0;
+    gr::runOnModuleStack([&] {
+      const auto fail = [&](const std::string& message) {
+        std::fprintf(stderr, "module-check: %s\n", message.c_str());
+        status = 1;
+      };
+      gr::ModuleGrants grants;
+      // --folder: a write module, with a writable database and the folder.
+      const bool write = flags.count("folder") > 0;
+      grants.db = gr::SqliteGrant{flags["database"], !write};
+      if (write) grants.folders = {flags["folder"]};
+      const auto start = std::chrono::steady_clock::now();
+      auto loaded = gr::ModuleRuntime::load(bytecode, manifestText, grants);
+      if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) return fail("load: " + error->message);
+      auto runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+      const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+      runtime->collectIfIdle();
+      const size_t heap = runtime->heapBytes();
+      const auto fixtures = nlohmann::json::parse(fixturesText);
+      size_t ran = 0;
+      for (const auto& procedure : runtime->manifest().procedures) {
+        if (!fixtures.contains(procedure.name)) { fail("no fixture for " + procedure.name); continue; }
+        std::optional<gr::ModuleEnd> end;
+        runtime->start(procedure.name, {fixtures.value("$user", std::string("u1")), {}},
+                       fixtures[procedure.name].dump(), {}, [&end](gr::ModuleEnd e) { end = std::move(e); });
+        runtime->pump();
+        if (!end || !end->ok) fail(procedure.name + ": " + (end ? end->code + " " + end->message : "no end"));
+        ++ran;
+      }
+      if (ran == 0) fail("ran no procedure");
+      runtime.reset();
+      auto without = gr::ModuleRuntime::load(bytecode, manifestText, {});
+      const auto* refused = std::get_if<gr::ModuleLoadError>(&without);
+      if (!refused || refused->code != gr::ModuleLoadErrc::NeedNotGranted) fail("a load without the db grant was not refused");
+      std::printf("{\"module\":\"%s\",\"procedures\":%zu,\"startMs\":%.0f,\"heapBytes\":%zu}\n",
+                  manifestText.empty() ? "" : nlohmann::json::parse(manifestText).value("name", std::string()).c_str(),
+                  ran, startMs, heap);
+    });
+    return status;
+  }
   if (!flags.count("bundle")) return usage("--bundle is required");
 
   if (command == "compile") {
@@ -298,6 +430,33 @@ int main(int argc, char** argv) {
   if (flags.count("models-db")) {
     if (host.sqliteDirectory.empty()) return usage("--models-db needs --sqlite-dir");
     host.context.modelOptionsJson = nlohmann::json{{"databasePath", flags["models-db"]}}.dump();
+  }
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+  // Declared before the runner, which borrows the connection for its runs.
+  // Shared with the model call, which holds it weakly.
+  std::shared_ptr<nodetool::daemon::Client> daemon;
+#endif
+  if (flags.count("data-dir")) {
+    if (flags.count("models-db")) return usage("--data-dir and --models-db name two owners of the model database");
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+    nodetool::daemon::ConnectOptions connect;
+    connect.database = std::filesystem::path(absolute(flags["data-dir"])) / "nodetool.sqlite3";
+    connect.userId = flags.count("user") ? flags["user"] : std::string("1");
+    connect.appName = "nodetool-graph-runner";
+    connect.want = {"documents.core.v1", "rows.read.v1"};
+    auto connected = nodetool::daemon::Client::connect(std::move(connect));
+    if (!connected) {
+      std::fprintf(stderr, "error: cannot reach the daemon of --data-dir: %s\n", connected.error().message.c_str());
+      return 1;
+    }
+    daemon = std::move(connected).value();
+    host.context.userId = std::string(daemon->userId());
+    host.modelCall = nodetool::daemon::modelCall(daemon);
+#else
+    return usage("--data-dir needs a build with NODETOOL_GRAPH_RUNNER_DAEMON");
+#endif
+  } else if (flags.count("user")) {
+    return usage("--user needs --data-dir");
   }
   if (flags.count("workspace")) {
     host.workspaceDir = absolute(flags["workspace"]);
@@ -368,6 +527,10 @@ int main(int argc, char** argv) {
     }
   }
   const int exitStatus = status == "completed" ? 0 : 1;
+#ifdef NODETOOL_GRAPH_RUNNER_DAEMON
+  // After the runner: no run holds a model call now.
+  if (daemon) (void)daemon->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+#endif
   const gr::HostShutdown lanes =
       gr::shutdownHostLanes(std::chrono::steady_clock::now() + kLaneShutdownGrace);
   if (lanes.status == gr::HostShutdownStatus::TimedOut) {

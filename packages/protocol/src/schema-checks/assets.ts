@@ -40,5 +40,5 @@ function p26(v: any, iss: RawIssue[]): any { if (typeof v !== "object" || v === 
 function p27(v: any, iss: RawIssue[]): any { if (!Array.isArray(v)) { iss.push({ expected: "array", code: "invalid_type", input: v, inst: undefined }); } else { const n61 = v.length; const o62 = new Array(n61); for (let i63 = 0; i63 < n61; i63++) { let x64 = v[i63]; const f65 = iss.length; x64 = p0(x64, iss); if (iss.length > f65) prefix(iss, f65, i63); o62[i63] = x64; } v = o62; }  return v; }
 function p28(v: any, iss: RawIssue[]): any { if (v !== null) { if (typeof v !== "string") iss.push({ expected: "string", code: "invalid_type", input: v, inst: undefined }); }  return v; }
 
-export const assetResponse: SchemaCheck<z.input<typeof source.assetResponse>, z.output<typeof source.assetResponse>> = schemaCheck(p0);
-export const listOutput: SchemaCheck<z.input<typeof source.listOutput>, z.output<typeof source.listOutput>> = schemaCheck(p26);
+export const assetResponse: SchemaCheck<z.input<typeof source.assetResponse>, z.output<typeof source.assetResponse>> = /* @__PURE__ */ schemaCheck(p0);
+export const listOutput: SchemaCheck<z.input<typeof source.listOutput>, z.output<typeof source.listOutput>> = /* @__PURE__ */ schemaCheck(p26);

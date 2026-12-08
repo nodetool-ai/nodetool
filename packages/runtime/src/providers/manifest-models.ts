@@ -15,7 +15,7 @@ import type {
   TTSModel,
   VideoModel
 } from "./types.js";
-import { isNumber } from "@nodetool-ai/protocol";
+import { isNumber } from "@nodetool-ai/protocol/guest";
 
 // Stryker disable next-line StringLiteral: logger name is diagnostic, not asserted.
 const log = createLogger("nodetool.runtime.providers.manifest-models");

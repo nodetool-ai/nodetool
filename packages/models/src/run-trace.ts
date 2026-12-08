@@ -9,7 +9,7 @@ import {
   type StoredRunTraceUpdate, type TraceRecord
 } from "@nodetool-ai/protocol";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase } from "./db.js";
+import { getDatabase } from "./db-runtime.js";
 import { collectSecretValues, redactErrorText, redactErrorTrace } from "./error-trace-redaction.js";
 import type { runSpans, runTraces } from "./schema/run-traces.js";
 

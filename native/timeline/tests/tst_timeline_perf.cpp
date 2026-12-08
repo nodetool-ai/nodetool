@@ -25,7 +25,7 @@
 #include "model/LaneClipModel.h"
 #include "markers/MarkerWindowModel.h"
 #include "playback/PlaybackClock.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "server/TimelineAssetCacheContext.h"
 #include "ui/TimelineGestureArea.h"
 #include "ui/TimelineViewState.h"

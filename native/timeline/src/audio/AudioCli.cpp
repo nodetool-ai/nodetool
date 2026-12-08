@@ -36,32 +36,40 @@ void printJson(const QJsonObject& o) {
 }
 
 // Frames where a click starts: the first frame at or above `threshold` after
-// at least `quietFrames` frames below 1e-3 on both channels. Up to two
-// frames between them may lie in [1e-3, threshold): a click that starts
-// between two samples has an interpolated first sample below the threshold.
+// at least `quietFrames` frames below 1e-3 on both channels. Up to 32 frames
+// between them may lie in [0, threshold): windowed-sinc resampling of a
+// sub-sample click produces pre-ringing (which may cross zero) before the edge.
 std::vector<std::int64_t> detectOnsets(const std::vector<float>& stereo, double threshold, std::int64_t quietFrames) {
     std::vector<std::int64_t> onsets;
-    std::int64_t quiet = quietFrames;  // the current run of frames below 1e-3
-    std::int64_t quietBefore = 0;      // the run that ended before the current edge
-    std::int64_t edge = 0;             // frames in [1e-3, threshold) since it ended
-    bool armed = true;                 // no frame at or above the threshold since the quiet run
+    std::int64_t quiet = quietFrames;  // current consecutive run of frames below 1e-3
+    std::int64_t edge = 0;             // frames since the last full quiet run ended
+    bool armed = true;                 // saw at least quietFrames below 1e-3 since last onset
+    bool inEdge = false;
     const auto frames = static_cast<std::int64_t>(stereo.size() / 2);
     for (std::int64_t f = 0; f < frames; ++f) {
         const double a = std::max(std::abs(stereo[2 * f]), std::abs(stereo[2 * f + 1]));
         if (a < 1e-3) {
             ++quiet;
-            edge = 0;
-            if (quiet >= quietFrames) armed = true;
+            if (quiet >= quietFrames) {
+                armed = true;
+                inEdge = false;
+                edge = 0;
+            } else if (inEdge) {
+                ++edge;
+            }
             continue;
         }
-        if (quiet > 0) quietBefore = quiet;
         quiet = 0;
         if (a < threshold) {
-            ++edge;
+            if (armed) {
+                inEdge = true;
+                ++edge;
+            }
             continue;
         }
-        if (armed && quietBefore >= quietFrames && edge <= 2) onsets.push_back(f);
+        if (armed && edge <= 32) onsets.push_back(f);
         armed = false;
+        inEdge = false;
         edge = 0;
     }
     return onsets;
@@ -258,8 +266,14 @@ int avSyncCli(int argc, char** argv) {
             // that tick so the measured frames use the same buffer.
             if (cb.hostTimeNs == after.hostTimeNs && cb.framesAtStart == after.framesAtStart) {
                 const auto reading = playback::audibleTimeline(cb, dev, tickNow);
+                const auto liveStats = engine.stats();
+                // recording() is captured after masterLimiter/PDC and before device output latency,
+                // while dev.outputLatencySec includes both. Add internal DSP latency back so the
+                // sample index matches the recorded frame audible at tickNow.
+                const double recordedAudibleFrames = reading.audibleFrames +
+                    static_cast<double>(liveStats.pdcLatencyFrames + liveStats.masterLimiterLatencyFrames);
                 const auto command = engine.feed().command.load();
-                samples.push_back({reading.audibleFrames, clockMs, dev.generation,
+                samples.push_back({recordedAudibleFrames, clockMs, dev.generation,
                                    reading.held || cb.cur().seekSeq != command.seekSeq, cb.cur().frame});
             }
         }

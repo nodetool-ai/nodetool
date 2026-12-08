@@ -1,4 +1,5 @@
 import { eq, desc, and, sql } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import type {
   SketchDocumentLike,
   LayerWorkflowBinding
@@ -11,7 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { imageDocuments } from "./schema/image-documents.js";
 import { ImageDocumentVersion } from "./image-document-version.js";
 import { removeDocumentSharing } from "./document-sharing.js";
@@ -21,6 +22,7 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
+import { DocumentMutations } from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -151,6 +153,7 @@ export class ImageDocument extends DBModel {
   override async delete(): Promise<void> {
     await imageDocumentFiles.deleting(this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("sketch", this.id);
       return this;
     });
   }
@@ -303,7 +306,7 @@ export class ImageDocument extends DBModel {
       .from(imageDocuments)
       .where(
         and(
-          eq(imageDocuments.project_id, projectId),
+          projectScopeCondition(imageDocuments.project_id, userId, projectId),
           eq(imageDocuments.user_id, userId)
         )
       )

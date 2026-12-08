@@ -1,0 +1,64 @@
+{
+  "name": "@nodetool-ai/sidecar",
+  "version": "0.8.21",
+  "description": "The provider sidecar of the native apps: the tier 1 generation commands on the daemon store, served on loopback",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "nodetool-sidecar": "dist/sidecar.mjs"
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "bundle": "node scripts/bundle.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "test:loopback": "node ../../scripts/run-vitest.mjs run --config vitest.loopback.config.ts",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "@nodetool-ai/config": "*",
+    "@nodetool-ai/daemon-client": "*",
+    "@nodetool-ai/daemon-store": "*",
+    "@nodetool-ai/generation-services": "*",
+    "@nodetool-ai/model-pricing": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/runtime": "*",
+    "msgpackr": "^1.11.2",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@nodetool-ai/agents": "*",
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.18.1",
+    "esbuild": "^0.28.1",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nodetool-ai/nodetool.git",
+    "directory": "packages/sidecar"
+  },
+  "homepage": "https://nodetool.ai",
+  "bugs": {
+    "url": "https://github.com/nodetool-ai/nodetool/issues"
+  },
+  "files": [
+    "dist"
+  ]
+}

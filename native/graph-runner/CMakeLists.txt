@@ -23,95 +23,37 @@ if(NOT TARGET nodetool_kernels)
   add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../kernels ${CMAKE_CURRENT_BINARY_DIR}/kernels)
 endif()
 
-include(FetchContent)
-
-# QuickJS-ng v0.18.0, pinned by commit. Always a static library, so a host
-# that enables BUILD_SHARED_LIBS still ships without a separate libqjs.
-set(BUILD_SHARED_LIBS OFF)
-set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(quickjs
-  GIT_REPOSITORY https://github.com/quickjs-ng/quickjs.git
-  GIT_TAG d7215b0ad3fc2c562e8317fd9bca058fd4863804
-  EXCLUDE_FROM_ALL)
-
-FetchContent_Declare(nlohmann_json
-  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
-  URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
-  EXCLUDE_FROM_ALL)
-
-# SQLite 3.53.2, the version better-sqlite3 12.11.1 bundles, and the
-# sqlite-vec 0.1.9 extension, the version the sqlite-vec npm package ships.
-# Both compile into the runner (src/host/sqlite.cpp), so node code that uses
-# better-sqlite3 and sqlite-vec runs on the same engine as on the server.
-FetchContent_Declare(sqlite_amalgamation
-  URL https://www.sqlite.org/2026/sqlite-amalgamation-3530200.zip
-  URL_HASH SHA256=8a310d0a16c7a90cacd4c884e70faa51c902afed2a89f63aaa0126ab83558a32
-  EXCLUDE_FROM_ALL)
-FetchContent_Declare(sqlite_vec
-  URL https://github.com/asg017/sqlite-vec/releases/download/v0.1.9/sqlite-vec-0.1.9-amalgamation.tar.gz
-  URL_HASH SHA256=3acd67cb4aff080c7050926fd3cf8227905fe5b7ee3829d8ee5024ab1283cf61
-  EXCLUDE_FROM_ALL)
-
-FetchContent_MakeAvailable(quickjs nlohmann_json sqlite_amalgamation sqlite_vec)
-# QuickJS-ng casts js_realloc to DynBufReallocFunc*. The cast is safe on every
-# supported ABI, but Clang's -fsanitize=function aborts on the call. The check
-# stays on for the project's own code.
-if(CMAKE_C_COMPILER_ID MATCHES "Clang")
-  target_compile_options(qjs PRIVATE -fno-sanitize=function)
+# The shared HTTP / egress client (native/net) behind the http capability
+# (src/host/http.cpp). Optional: when libcurl is absent or HTTP is disabled,
+# the runner builds cleanly with the disabled-fetch implementation in http.cpp.
+option(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP "Enable HTTP host capability via nodetool_net" ON)
+set(GR_HTTP_ENABLED OFF)
+if(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP)
+  find_package(CURL QUIET)
+  if(CURL_FOUND)
+    if(NOT TARGET nodetool_net)
+      if(DEFINED BUILD_TESTING)
+        set(_gr_saved_build_testing "${BUILD_TESTING}")
+      endif()
+      set(BUILD_TESTING OFF)
+      add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+      if(DEFINED _gr_saved_build_testing)
+        set(BUILD_TESTING "${_gr_saved_build_testing}")
+        unset(_gr_saved_build_testing)
+      else()
+        unset(BUILD_TESTING)
+      endif()
+    endif()
+    set(GR_HTTP_ENABLED ON)
+  endif()
 endif()
 
-# SQLite with better-sqlite3's compile options (deps/defines.gypi), so
-# queries behave as on the server, minus its SQLITE_OMIT_* options, which the
-# amalgamation does not support. Extension loading is compiled out: the only
-# extension a guest can load is the built-in sqlite-vec.
-add_library(gr_sqlite STATIC
-  ${sqlite_amalgamation_SOURCE_DIR}/sqlite3.c
-  ${sqlite_vec_SOURCE_DIR}/sqlite-vec.c)
-target_include_directories(gr_sqlite PUBLIC
-  ${sqlite_amalgamation_SOURCE_DIR} ${sqlite_vec_SOURCE_DIR})
-target_compile_definitions(gr_sqlite PUBLIC SQLITE_CORE SQLITE_VEC_STATIC)
-target_compile_definitions(gr_sqlite PRIVATE
-  HAVE_USLEEP=1
-  SQLITE_DEFAULT_CACHE_SIZE=-16000
-  SQLITE_DEFAULT_FOREIGN_KEYS=1
-  SQLITE_DEFAULT_MEMSTATUS=0
-  SQLITE_DEFAULT_WAL_SYNCHRONOUS=1
-  SQLITE_DQS=0
-  SQLITE_ENABLE_COLUMN_METADATA
-  SQLITE_ENABLE_DBSTAT_VTAB
-  SQLITE_ENABLE_FTS3
-  SQLITE_ENABLE_FTS3_PARENTHESIS
-  SQLITE_ENABLE_FTS4
-  SQLITE_ENABLE_FTS5
-  SQLITE_ENABLE_GEOPOLY
-  SQLITE_ENABLE_MATH_FUNCTIONS
-  SQLITE_ENABLE_PERCENTILE
-  SQLITE_ENABLE_RTREE
-  SQLITE_ENABLE_STAT4
-  SQLITE_ENABLE_UPDATE_DELETE_LIMIT
-  SQLITE_LIKE_DOESNT_MATCH_BLOBS
-  SQLITE_OMIT_LOAD_EXTENSION
-  SQLITE_SOUNDEX
-  SQLITE_THREADSAFE=2
-  SQLITE_TRACE_SIZE_LIMIT=32
-  SQLITE_USE_URI=0)
-set_target_properties(gr_sqlite PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(NOT MSVC)
-  # Third-party C: keep its warnings out of the runner's build output.
-  target_compile_options(gr_sqlite PRIVATE -w)
-endif()
+# QuickJS, SQLite, gr_js and the image adapter gr_host_image: the libraries a
+# program links without the kernel (cmake/base-libs.cmake).
+include(cmake/base-libs.cmake)
 
-# The image and gpu host capabilities: stb, and wgpu-native unless
-# NODETOOL_GRAPH_RUNNER_GPU is OFF.
+# The gpu host capability: wgpu-native unless NODETOOL_GRAPH_RUNNER_GPU is OFF.
 include(cmake/host-image-gpu.cmake)
-include(cmake/host-image-vips.cmake)
-
-# Engine-neutral interface plus the QuickJS backend. Only this target sees
-# QuickJS headers.
-add_library(gr_js STATIC src/js/quickjs_engine.cpp)
-target_include_directories(gr_js PUBLIC src)
-target_link_libraries(gr_js PRIVATE qjs)
 
 # The kernel: graph, correlation analysis, inboxes, actors, runner, and the
 # guest protocol. Depends on src/js/engine.h only.
@@ -150,6 +92,8 @@ add_library(gr_kernel STATIC
   src/host/sqlite_schema_guard.cpp
   src/host/paths.cpp
   src/host/files.cpp
+  src/host/folders.cpp
+  src/host/module_hash.cpp
   src/host/file_jobs.cpp
   src/host/assets.cpp
   src/host/asset_destinations.cpp
@@ -159,8 +103,17 @@ add_library(gr_kernel STATIC
   src/host/timers.cpp
   src/host/kernels.cpp)
 target_include_directories(gr_kernel PUBLIC src include)
+# nodetool::FolderRoots (native/core/include/nodetool/core/folder_roots.h),
+# which nodetool/module_runtime.h names gr::FolderRoots. The header is
+# standard library only, so the include path is enough and nodetool_core is
+# not linked.
+set(GR_CORE_INCLUDE_DIR ${CMAKE_CURRENT_LIST_DIR}/../core/include)
+target_include_directories(gr_kernel PUBLIC ${GR_CORE_INCLUDE_DIR})
+if(NOT WIN32)
+  target_sources(gr_kernel PRIVATE src/host/folders_posix.cpp)
+endif()
 if(WIN32)
-  target_sources(gr_kernel PRIVATE src/host/platform_fs_windows.cpp)
+  target_sources(gr_kernel PRIVATE src/host/platform_fs_windows.cpp src/host/folders_windows.cpp)
   target_compile_definitions(gr_kernel PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
   target_link_libraries(gr_kernel PRIVATE ntdll bcrypt ws2_32)
   if(BUILD_TESTING)
@@ -171,6 +124,15 @@ include(cmake/host-media.cmake)
 include(cmake/host-code-media.cmake)
 target_link_libraries(gr_kernel PUBLIC nodetool_jobs nlohmann_json::nlohmann_json Threads::Threads)
 include(src/host/canvas.cmake)
+if(APPLE AND NOT ICU_ROOT)
+  foreach(_gr_icu_prefix IN ITEMS "/opt/homebrew/opt/icu4c" "/usr/local/opt/icu4c")
+    if(EXISTS "${_gr_icu_prefix}/include/unicode/uversion.h")
+      set(ICU_ROOT "${_gr_icu_prefix}")
+      list(PREPEND CMAKE_PREFIX_PATH "${_gr_icu_prefix}")
+      break()
+    endif()
+  endforeach()
+endif()
 find_package(ICU REQUIRED COMPONENTS i18n uc)
 target_link_libraries(gr_kernel PRIVATE ICU::i18n ICU::uc)
 target_link_libraries(gr_kernel PRIVATE qjs gr_sqlite nodetool_kernels ${CMAKE_DL_LIBS})
@@ -179,19 +141,17 @@ include(cmake/host-ocr.cmake)
 include(cmake/webassembly.cmake)
 include(cmake/runtime-assets.cmake)
 
-# libcurl backs the http capability (src/host/http.cpp). Without it the
-# runner builds, and fetching a URL fails with a message saying so.
-find_package(CURL QUIET)
-if(CURL_FOUND)
+# nodetool_net backs the http capability (src/host/http.cpp) when enabled and libcurl is found.
+if(GR_HTTP_ENABLED)
   target_compile_definitions(gr_kernel PRIVATE GR_HAVE_CURL)
-  target_link_libraries(gr_kernel PUBLIC CURL::libcurl)
+  target_link_libraries(gr_kernel PRIVATE nodetool_net)
 endif()
 target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
 # The library hosts link: one worker thread with a loaded guest. Its public
 # header (include/nodetool/graph_runner.h) exposes no engine or JSON types.
-add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_jobs.cpp)
-target_include_directories(nodetool_graph_runner PUBLIC include)
+add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_jobs.cpp src/module_runtime.cpp)
+target_include_directories(nodetool_graph_runner PUBLIC include ${GR_CORE_INCLUDE_DIR})
 target_link_libraries(nodetool_graph_runner PRIVATE gr_kernel gr_js Threads::Threads)
 
 # The CLI and the tests build only when this is the top-level project.
@@ -206,6 +166,35 @@ if(PROJECT_IS_TOP_LEVEL)
   nodetool_stage_graph_runner_runtime(nodetool-graph-runner)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
                         nlohmann_json::nlohmann_json)
+  # --data-dir: the runner reaches a NodeTool daemon through the client library
+  # (docs/plans/native-apps/daemon.md, section 10). The client needs the
+  # service interfaces only, so their local and server backends stay off.
+  # The daemon has no Windows transport before S2.
+  option(NODETOOL_GRAPH_RUNNER_DAEMON "Let nodetool-graph-runner use a NodeTool daemon with --data-dir" ON)
+  if(NODETOOL_GRAPH_RUNNER_DAEMON AND NOT WIN32)
+    set(_gr_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    if(NOT TARGET nodetool_core)
+      add_subdirectory(../core nodetool-core EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_documents)
+      set(NODETOOL_DOCUMENTS_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
+      set(NODETOOL_DOCUMENTS_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+      add_subdirectory(../documents nodetool-documents EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_rows)
+      set(NODETOOL_ROWS_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
+      set(NODETOOL_ROWS_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+      add_subdirectory(../rows nodetool-rows EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_daemon_wire)
+      add_subdirectory(../daemon/wire nodetool-daemon-wire EXCLUDE_FROM_ALL)
+    endif()
+    add_subdirectory(../daemon/client nodetool-daemon-client EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_gr_saved_build_testing}")
+    target_link_libraries(nodetool-graph-runner PRIVATE nodetool_daemon_client)
+    target_compile_definitions(nodetool-graph-runner PRIVATE NODETOOL_GRAPH_RUNNER_DAEMON=1)
+  endif()
   if(NODETOOL_GRAPH_RUNNER_REALTIME)
     target_link_libraries(nodetool-graph-runner PRIVATE nodetool_realtime_offline nodetool_realtime_live)
     target_compile_definitions(nodetool-graph-runner PRIVATE NODETOOL_GRAPH_RUNNER_REALTIME=1)
@@ -224,7 +213,7 @@ if(PROJECT_IS_TOP_LEVEL)
   add_executable(gr_state_tests unittests/execution_state.cpp)
   target_link_libraries(gr_state_tests PRIVATE gr_kernel gr_js)
   add_executable(gr_unittests unittests/main.cpp)
-  target_link_libraries(gr_unittests PRIVATE gr_kernel gr_js)
+  target_link_libraries(gr_unittests PRIVATE nodetool_graph_runner gr_kernel gr_js)
   add_test(NAME gr_unittests COMMAND gr_unittests)
   # The run mailbox, settlers, cancellation snapshot and scheduling modes
   # (docs/plans/graph-runner-async-host.md, rollout step 1).
@@ -250,8 +239,8 @@ if(PROJECT_IS_TOP_LEVEL)
   # fs/promises, file handles, asset writes and fetches as native jobs
   # (rollout step 5). Fetches reach only a loopback server of the test.
   add_executable(gr_files_async_tests unittests/files_async.cpp)
-  target_link_libraries(gr_files_async_tests PRIVATE gr_kernel gr_js nodetool_jobs_test_support Threads::Threads)
-  if(CURL_FOUND)
+  target_link_libraries(gr_files_async_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_jobs_test_support Threads::Threads)
+  if(GR_HTTP_ENABLED)
     target_compile_definitions(gr_files_async_tests PRIVATE GR_HAVE_CURL)
   endif()
   add_test(NAME gr_files_async_tests COMMAND gr_files_async_tests)
@@ -279,11 +268,11 @@ if(PROJECT_IS_TOP_LEVEL)
 
   # The host capabilities (src/host/), called from JavaScript.
   add_executable(gr_host_tests unittests/host.cpp)
-  target_link_libraries(gr_host_tests PRIVATE gr_kernel gr_js nodetool_kernels)
+  target_link_libraries(gr_host_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_kernels)
   # The address table fixture shared with packages/runtime-core/src/safe-url.ts.
   target_compile_definitions(gr_host_tests PRIVATE
     GR_IP_LITERAL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/runtime-core/tests/fixtures/ip-literals.json")
-  if(CURL_FOUND)
+  if(GR_HTTP_ENABLED)
     target_compile_definitions(gr_host_tests PRIVATE GR_HAVE_CURL)
   endif()
   add_test(NAME gr_host_tests COMMAND gr_host_tests)
@@ -333,7 +322,7 @@ if(PROJECT_IS_TOP_LEVEL)
   # The sqlite capability. When the repository's esbuild is installed, the
   # test also runs the better-sqlite3 wrapper tests, bundled at build time.
   add_executable(gr_sqlite_tests unittests/sqlite.cpp)
-  target_link_libraries(gr_sqlite_tests PRIVATE gr_kernel gr_js)
+  target_link_libraries(gr_sqlite_tests PRIVATE nodetool_graph_runner gr_kernel gr_js)
   # Shared SQLite schema version guard (Decision D4).
   add_executable(gr_sqlite_schema_guard_tests unittests/sqlite_schema_guard.cpp)
   target_link_libraries(gr_sqlite_schema_guard_tests PRIVATE gr_kernel gr_js gr_sqlite)
@@ -343,6 +332,31 @@ if(PROJECT_IS_TOP_LEVEL)
   target_link_libraries(gr_runner_call_tests PRIVATE nodetool_graph_runner gr_sqlite
                         nlohmann_json::nlohmann_json Threads::Threads)
   add_test(NAME gr_runner_call_tests COMMAND gr_runner_call_tests)
+  # gr::ModuleRuntime: manifest, grants, query_only, cancel and shutdown.
+  add_executable(tst_module_runtime unittests/module_runtime.cpp)
+  target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite Threads::Threads)
+  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest passthrough afterreply settled)
+    add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
+    set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
+  endforeach()
+  # gr::FolderRoots and the root cache of the files and folders capabilities
+  # (daemon.md D13): generations, confinement, replace against snapshot.
+  add_executable(tst_folder_roots unittests/folder_roots.cpp src/host/paths.cpp)
+  target_include_directories(tst_folder_roots PRIVATE include src ${GR_CORE_INCLUDE_DIR})
+  target_link_libraries(tst_folder_roots PRIVATE Threads::Threads)
+  foreach(case IN ITEMS basic confine reserved threads)
+    add_test(NAME folder_roots_${case} COMMAND tst_folder_roots ${case})
+    set_tests_properties(folder_roots_${case} PROPERTIES TIMEOUT 60)
+  endforeach()
+  # QuickJS FolderLockOps adapter and module-serve save/settings/sketch checks.
+  if(GR_NODE_EXECUTABLE)
+    add_test(NAME gr_documents_folder_lock_ops_tests
+      COMMAND "${GR_NODE_EXECUTABLE}" --test
+        "${CMAKE_CURRENT_SOURCE_DIR}/guest/modules/documents/folder-lock-ops.test.mjs")
+    set_tests_properties(gr_documents_folder_lock_ops_tests PROPERTIES
+      ENVIRONMENT "NODETOOL_GRAPH_RUNNER=$<TARGET_FILE:nodetool-graph-runner>;NODETOOL_GRAPH_RUNNER_BIN=$<TARGET_FILE:nodetool-graph-runner>"
+      TIMEOUT 180)
+  endif()
   find_program(GR_ESBUILD esbuild
     HINTS "${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/.bin" NO_DEFAULT_PATH)
   if(GR_ESBUILD)
@@ -372,6 +386,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_custom_target(gr_process_test_bundle ALL
       COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-process-memfs.mjs" "${GR_PROCESS_TEST}"
       VERBATIM)
+    add_dependencies(gr_env_tests gr_process_test_bundle)
     add_test(NAME gr_env_tests COMMAND gr_env_tests "${NODETOOL_GUEST_BUNDLE}" "${GR_PROCESS_TEST}")
   else()
     add_test(NAME gr_env_tests COMMAND gr_env_tests "${NODETOOL_GUEST_BUNDLE}")
@@ -557,6 +572,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_custom_target(gr_render_test_bundle ALL
       COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-render.mjs" "${GR_RENDER_TEST}"
       VERBATIM)
+    add_dependencies(gr_gpu_tests gr_render_test_bundle)
   endif()
   add_test(NAME gr_gpu_tests COMMAND gr_gpu_tests "${NODETOOL_GPU_CATALOG}" "${GR_RENDER_TEST}")
   set(_lavapipe /usr/share/vulkan/icd.d/lvp_icd.json)

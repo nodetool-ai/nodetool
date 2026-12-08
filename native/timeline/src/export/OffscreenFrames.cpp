@@ -10,6 +10,7 @@
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <rhi/qrhi.h>
 #include <algorithm>
 #include <stdexcept>
@@ -41,23 +42,29 @@ struct OffscreenFrames::Impl {
     PlaybackClock clock;
     QQuickRenderControl control;
     QQuickWindow window{&control};
-    // Qt owns the compositor. It must die before the render target and QRhi.
+    // Destroy the compositor before the render target and QRhi.
     std::unique_ptr<QRhiTexture> texture;
     std::unique_ptr<QRhiRenderBuffer> depth;
     std::unique_ptr<QRhiRenderPassDescriptor> pass;
     std::unique_ptr<QRhiTextureRenderTarget> target;
-    PreviewCompositor* compositor = nullptr;
+    std::unique_ptr<PreviewCompositor> compositor;
     void initialize(TimelineModel& model, nt::WorkingFormat format) {
         const QSize size(model.canvasWidth(), model.canvasHeight());
         nt::hw::prepareWindow(&window);
         window.resize(size);
         clock.setDurationMs(std::max(model.contentEndMs(), model.durationMs()) + 1000.0 / model.fps());
-        compositor = new PreviewCompositor(window.contentItem());
+        compositor = std::make_unique<PreviewCompositor>(nullptr, nullptr);
+        compositor->setParentItem(window.contentItem());
         compositor->setWorkingFormat(format);
         compositor->setTimeline(&model);
         compositor->setClock(&clock);
         compositor->setSize(size);
         if (!control.initialize()) {
+            // QT_QUICK_BACKEND=software, or a process on the offscreen platform that did not call
+            // nt::hw::selectRenderControlSceneGraph() before its first window.
+            if (window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+                throw std::runtime_error("Frame rendering needs Qt Quick's QRhi scene graph, but this process uses the software scene graph");
+            }
             throw std::runtime_error("QQuickRenderControl could not create a QRhi for export");
         }
         auto* rhi = control.rhi();
@@ -79,11 +86,7 @@ struct OffscreenFrames::Impl {
         window.setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(target.get()));
     }
     ~Impl() {
-        // Destroy the item before the target, window and render control, in
-        // that order. The render control owns the QRhi and must die last.
-        // native-rules #3: compositor has a QQuickItem parent and is also deleted by hand here
-        // native-rules #2: naked delete of an item that Qt also owns through its parent
-        delete compositor;
+        compositor.reset();
         window.setRenderTarget({});
     }
 };

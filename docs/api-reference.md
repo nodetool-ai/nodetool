@@ -110,7 +110,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Extension | `/api/extension/download`         | `GET`             | Session auth                     | no                          | The built Chrome extension as a zip; `404` when the server has no build |
 | Workflow WS | `/ws`                           | WebSocket         | Session auth. Bearer header or `api_key` query | yes                         | Workflow execution, chat, job control, live editor tools, and live updates (MessagePack or JSON) |
 | Download WS | `/ws/download`                  | WebSocket         | Session auth. Off in production                | yes                         | Model/file downloads |
-| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place. A request with the header `x-nodetool-local-paths: 1` gets the same path as `local_path` on each asset from `assets.get`, `assets.list` and `assets.recursive` |
+| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place. A request with the header `x-nodetool-local-paths: 1` gets the same path as `local_path` on each asset from `assets.get`, `assets.list` and `assets.recursive`. tRPC `assets.resolve` answers, for up to 200 asset ids, the original, the preview proxy and the thumbnail of each with URL, content type, size and `updated_at`. It adds local paths only where `storage.localPaths` answers them, and an unknown or unreadable id is an error for that id alone. Every response with file bytes has a strong `ETag`. `If-Match` answers `412` when the file changed, `If-None-Match` answers `304` when it did not, and `Range` with an `If-Range` of another version answers the full file |
 | Account   | `/api/account/export`             | `GET`             | An authenticated identity, even in Local mode | no                  | Everything this server holds about the caller, as one JSON download |
 | Account   | `/api/account`                    | `DELETE`          | An authenticated identity, even in Local mode | no                  | Erase the caller's data. The body must be `{"confirm": "DELETE MY ACCOUNT"}` |
 | Files     | `/api/files/local`                | `GET`, `HEAD`     | Session auth                                   | streaming                   | One local file by absolute path, with `Range` support, for `file://` previews. `403` when `NODETOOL_ENV=production` |
@@ -139,7 +139,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Admin     | `/admin/secrets/import`           | `POST`            | Session auth                                   | no                          | Stub — always `501`. Bulk secret import is not part of the standalone server |
 | Health    | `/health`                         | `GET`             | none                                           | no                          | JSON: `{status, timestamp, uptime, turns, jobs, services}`. `503` when the database check fails or the server is draining |
 | Health    | `/api/health`                     | `GET`             | none                                           | no                          | JSON: `{version, uptime}` |
-| Liveness  | `/ready`                          | `GET`             | none                                           | no                          | Always `200` with `{status:"ok"}` |
+| Liveness  | `/ready`                          | `GET`             | none                                           | no                          | Always `200` with `{status:"ok"}`. A local server also answers the [shared folder proof](api-server.md#shared-folder-proof) |
 
 > **Session auth** means the request must carry a credential unless Local mode trusts the caller. Rows marked `none` skip session auth. The server does not read an `AUTH_PROVIDER` variable. The mode comes from `SUPABASE_URL` and `SUPABASE_KEY`, as described in [Authentication](authentication.md). The SDK discovery routes (`capabilities`, `models`, `node-types`) also skip session auth unless the server enforces auth or the SDK authentication flag is set. The workflow routes (`workflows`, `workflow-interfaces`) read the caller's library and always need session auth.
 
@@ -155,7 +155,7 @@ Credentials a client can present:
 | SSO session token | `nts_` | Everything, in SSO mode. Expires after `OIDC_SESSION_TTL_SECONDS` |
 | Access token minted in Settings → MCP | `ntk_` | Everything, in every mode. A failed check falls through to the mode's own rules |
 | MCP OAuth access token | `nta_` | `/mcp` only. Refused with `invalid_token` anywhere else |
-| Desktop session token | `ntd_` | Everything except `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
+| Desktop session token | `ntd_` | Everything, including `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
 | Deployed app session | `nda_` | `/ws` only, confined to one app |
 | Delegated token from a messaging bridge | `ndt_` | Everything, for the linked user. Only when `NODETOOL_INTEGRATION_TOKEN` is set. See [Linking an External Messaging Account](#linking-an-external-messaging-account) |
 | `SERVER_AUTH_TOKEN` | none | Everything, as user `1`, in Local mode only |
@@ -203,7 +203,7 @@ Procedures by router. Nested routers appear as a dotted path.
 |---|---|---|
 | `agentAccess` | `mcpConnection`, `listTokens`, `getOauthRequest`, `listOauthGrants` | `createToken`, `revokeToken`, `approveOauthRequest`, `denyOauthRequest`, `revokeOauthGrant` |
 | `applications` | `list`, `get`, `versions`, `released`, `releasedDocument`, `deployment`, `budget`, `usage`, `invocations` | `create`, `update`, `delete`, `publish`, `deploy`, `undeploy`, `setBudget`, `beginInvocation`, `settleInvocation`, `release` |
-| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
+| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search`, `resolve` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
 | `codeGen` | — | `generate` |
 | `collections` | `list` | `create`, `update`, `delete` |
 | `costs` | `dashboard` | — |

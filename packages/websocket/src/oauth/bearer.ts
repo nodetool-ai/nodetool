@@ -5,7 +5,7 @@
  * are the rules served.
  *
  * - `nta_` (MCP access): `/mcp` only, `authenticateMcpAccessToken`.
- * - `ntd_` (native access): every route except `/mcp`.
+ * - `ntd_` (native access): every route, including `/mcp`.
  * - `ntr_` (refresh) and `nth_` (native revocation handle): never a bearer
  *   credential, refused everywhere.
  *

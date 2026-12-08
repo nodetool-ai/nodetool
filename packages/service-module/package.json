@@ -1,0 +1,81 @@
+{
+  "name": "@nodetool-ai/service-module",
+  "version": "0.8.21",
+  "description": "Typed service modules that run in Node and in the native Host",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./index": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./guest": {
+      "nodetool-dev": "./src/guest.ts",
+      "types": "./dist/guest.d.ts",
+      "import": "./dist/guest.js",
+      "default": "./dist/guest.js"
+    },
+    "./node-client": {
+      "nodetool-dev": "./src/node-client.ts",
+      "types": "./dist/node-client.d.ts",
+      "import": "./dist/node-client.js",
+      "default": "./dist/node-client.js"
+    },
+    "./run-call": {
+      "nodetool-dev": "./src/run-call.ts",
+      "types": "./dist/run-call.d.ts",
+      "import": "./dist/run-call.js",
+      "default": "./dist/run-call.js"
+    },
+    "./types": {
+      "nodetool-dev": "./src/types.ts",
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js",
+      "default": "./dist/types.js"
+    }
+  },
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "zod": "^4.0.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nodetool-ai/nodetool.git",
+    "directory": "packages/service-module"
+  },
+  "homepage": "https://nodetool.ai",
+  "bugs": {
+    "url": "https://github.com/nodetool-ai/nodetool/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "keywords": [
+    "nodetool"
+  ]
+}

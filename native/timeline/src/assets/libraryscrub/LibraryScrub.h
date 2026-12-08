@@ -1,5 +1,4 @@
 #pragma once
-#include "server/AssetCache.h"
 
 class QQmlEngine;
 class QJSEngine;
@@ -9,9 +8,10 @@ class QJSEngine;
 //
 // - The pictures are the thumbnail atlas of MediaPreviewCache: 24 frames spread over the clip, decoded
 //   off the GUI thread, two files at once, the cache's memory budget. Nothing decodes on a pointer move.
-// - The Library lists remote assets. After a short dwell on a tile, one worker thread fetches the asset's
-//   proxy (else its original) into the asset cache, once. A tile the pointer has left before the dwell
-//   ends costs nothing.
+// - The Library lists remote assets. After a short dwell on a tile, one worker thread acquires the
+//   asset's picture (its proxy, else its original) from the Host media store, at Interactive priority.
+//   The scrub holds the lease while the frames decode from it. A tile the pointer has left before the
+//   dwell ends costs nothing.
 // - The tile under the pointer is the hovered asset. `I` and `O` mark it in Source at the hovered time
 //   without opening it, and a press on it opens it in Source at that time. Shift+H turns the scrub off,
 //   as does the "Scrub clips in the Library" preference.
@@ -19,7 +19,7 @@ class QJSEngine;
 
 #include "SourceViewerState.h"
 #include "ui/MediaPreviews.h"
-#include "server/AssetCache.h"
+#include "server/TimelineHostContext.h"
 #include <QHash>
 #include <QObject>
 #include <QPointer>
@@ -31,6 +31,8 @@ class QJSEngine;
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <functional>
+#include <map>
+#include <stop_token>
 #include <memory>
 #include <optional>
 
@@ -50,7 +52,7 @@ class LibraryScrub : public QObject {
     Q_PROPERTY(bool frameReady READ frameReady NOTIFY readyChanged)
     Q_PROPERTY(int frameIndex READ frameIndex NOTIFY positionChanged)
 public:
-    explicit LibraryScrub(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
+    explicit LibraryScrub(nt::server::MediaHostSource host, QObject* parent = nullptr);
     static LibraryScrub* create(QQmlEngine* engine, QJSEngine*);
     ~LibraryScrub() override;
     bool enabled() const { return m_enabled; }
@@ -97,13 +99,15 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    const nt::server::AssetCacheRoot m_cache;
+    const nt::server::MediaHostSource m_host;
+    // Stopped in the destructor, so a waiting worker returns at once.
+    std::stop_source m_stop;
     SourceViewerState* source();
     void settle();
     void release();
     void acquire();
     void startFetch();
-    void received(const QString& id, const QString& path, nt::server::AssetCache::Lease lease);
+    void received(const QString& id, std::optional<nodetool::MediaLease> lease);
     bool pointerKey(QKeyEvent* event);
     static bool scrubbable(const QVariantMap& asset);
 
@@ -120,9 +124,8 @@ private:
     QPointer<SourceViewerState> m_source;
     QPointer<QThread> m_worker;
     QVariantMap m_wanted;
-    QHash<QString, QString> m_paths;
-    QHash<QString, nt::server::AssetCache::Lease> m_leases;
-    QList<QString> m_pathOrder;
+    // Pinned pictures by asset id, the most recent last in m_leaseOrder.
+    std::map<QString, nodetool::MediaLease> m_leases;
     QList<QString> m_leaseOrder;
     QHash<QString, qint64> m_failedAtMs;
     int m_fetches = 0;

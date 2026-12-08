@@ -10,8 +10,9 @@
  * Integration code (registries, runtime context, Python bridge) — exercised by
  * running the suite, not by unit tests.
  */
-import { getDefaultAssetsPath, getDefaultDbPath } from "@nodetool-ai/config";
-import { getSecret, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { getDefaultAssetsPath } from "@nodetool-ai/config";
+import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
+import { getSecret } from "@nodetool-ai/models";
 import { ExecutionSession, toRawGraphInput } from "@nodetool-ai/execution";
 import type { GraphRunner, GraphRunOutput } from "@nodetool-ai/agents";
 import type { ProcessingMessage } from "@nodetool-ai/protocol";
@@ -158,9 +159,7 @@ function triggerEventFor(
 }
 
 async function openLocalDb(): Promise<void> {
-  const dbPath = getDefaultDbPath();
-  await migrateSqliteDb(dbPath);
-  initDb(dbPath);
+  await setupLocalDb({ unlockSecrets: false });
 }
 
 /**

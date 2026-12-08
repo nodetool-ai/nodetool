@@ -31,5 +31,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "DREADX"
     )
     target_sources(DreadX PRIVATE PluginEntry.cpp)
-    target_link_libraries(DreadX PRIVATE nt_instrument_dreadx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(DreadX PRIVATE nt_instrument_dreadx)
 endif()

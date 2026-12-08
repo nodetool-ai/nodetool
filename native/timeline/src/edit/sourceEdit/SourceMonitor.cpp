@@ -6,17 +6,22 @@
 #include "model/TimelineJson.h"
 #include "preview/FfmpegSource.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+#include "server/WorkerStopBridge.h"
+#include <nodetool/rows/rows.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QThread>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <utility>
 
-SourceMonitor::SourceMonitor(const nt::server::AssetCacheRoot& cache, QObject* parent) : QObject(parent), m_model(new TimelineModel(this)),
-    m_clock(new PlaybackClock(this)), m_protection(std::make_shared<nt::assets::MediaProtection>(cache)),
+SourceMonitor::SourceMonitor(QString cacheDir, QObject* parent) : QObject(parent), m_model(new TimelineModel(this)),
+    m_clock(new PlaybackClock(this)), m_protection(std::make_shared<nt::assets::MediaProtection>(std::move(cacheDir))),
     m_silent(std::make_shared<const nt::Timeline>()) {
     connect(m_clock, &PlaybackClock::playingChanged, this, [this] {
         if (m_clock->playing()) {
@@ -30,6 +35,7 @@ SourceMonitor::SourceMonitor(const nt::server::AssetCacheRoot& cache, QObject* p
     connect(m_clock, &PlaybackClock::rateChanged, this, &SourceMonitor::updateAudio);
 }
 SourceMonitor::~SourceMonitor() {
+    if (m_openStop) { m_openStop->request_stop(); }
     if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); }
     m_clock->pause(); m_audio.reset();
 }
@@ -52,6 +58,7 @@ void SourceMonitor::setProgramClock(PlaybackClock* clock) {
 }
 void SourceMonitor::close() {
     ++m_serial; m_clock->pause(); m_audio.reset(); m_model->close();
+    if (m_openStop) { m_openStop->request_stop(); }
     if (m_worker) { m_worker->requestInterruption(); }
     m_pending.reset(); m_protection->reset({});
     m_ready = false; m_busy = false; m_error.clear(); m_mediaType.clear();
@@ -70,7 +77,8 @@ void SourceMonitor::startOpen(const Request& request) {
     m_hasVideo = m_mediaType == "video";
     m_hasAudio = m_mediaType == "video" || m_mediaType == "audio";
     const auto target = nt::server::serverSaveTarget();
-    if (!request.local && !target) { m_error = "Connect to a server to preview this asset."; emit changed(); return; }
+    const auto activeHost = nt::server::activeTimelineHost();
+    if (!request.local && !target && !activeHost) { m_error = "Connect to a server to preview this asset."; emit changed(); return; }
     if (m_mediaType != "video" && m_mediaType != "audio" && m_mediaType != "image") {
         m_error = "This file could not be opened."; emit changed(); return;
     }
@@ -80,9 +88,17 @@ void SourceMonitor::startOpen(const Request& request) {
     const auto protection = m_protection;
     const auto generation = protection->generation();
     const auto type = m_mediaType;
+    // Shared between the UI thread (close/~SourceMonitor) and the worker's stop bridge.
+    auto openStop = std::make_shared<std::stop_source>();
+    m_openStop = openStop;
+    const std::stop_token openToken = openStop->get_token();
     const QPointer<SourceMonitor> self(this);
-    auto* worker = QThread::create([self, request, target, serial, protection, generation, type] {
-        const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
+    auto* worker = QThread::create([self, request, target, activeHost, serial, protection, generation, type, openToken] {
+        nt::server::WorkerStopBridge stopBridge(openToken);
+        const auto stopToken = stopBridge.token();
+        const auto interrupted = [stopToken] {
+            return stopToken.stop_requested() || QThread::currentThread()->isInterruptionRequested();
+        };
         auto asset = QJsonObject::fromVariantMap(request.asset);
         QJsonObject clip{{"id", "sourceClip"}, {"trackId", "sourceTrack"}, {"name", asset.value("name").toString("Source")},
             {"mediaType", type}, {"sourceType", "imported"}, {"status", "generated"}, {"startMs", 0},
@@ -94,14 +110,44 @@ void SourceMonitor::startOpen(const Request& request) {
             media.mediaPath = request.mediaPath.toStdString(); media.audioPath = request.audioPath.toStdString();
             protection->protect(request.mediaPath, generation); protection->protect(request.audioPath, generation);
         } else if (!interrupted()) {
-            nt::server::ServerClient client(target->server, target->token, 10000);
-            client.setExpectedInstance(target->expectedInstance);
-            const auto result = client.getAsset(asset.value("id").toString());
-            if (result.ok() && !interrupted()) {
-                const auto fetched = result.data.toObject();
-                for (auto it = fetched.begin(); it != fetched.end(); ++it) { asset.insert(it.key(), it.value()); }
-
-                media = nt::assets::resolveDroppedMedia(client, asset, clip, *protection, generation);
+            std::shared_ptr<nt::server::TimelineHost> host = activeHost;
+            bool ownsHost = false;
+            const bool activeMatches = host && (host->isLocal() || !target ||
+                                                (nt::server::matchesTarget(*host, *target) && host->media() != nullptr));
+            if (!activeMatches && target) {
+                nt::server::RemoteHostOptions opts;
+                opts.baseUrl = target->server;
+                opts.token = target->token;
+                opts.expectedInstance = target->expectedInstance;
+                opts.cacheRoot = protection->cachePath();
+                if (auto opened = nt::server::TimelineHost::openRemote(std::move(opts))) {
+                    host = std::move(opened).value();
+                    ownsHost = true;
+                }
+            }
+            const auto rows = host ? host->rows() : nullptr;
+            const auto mediaStore = host ? host->media() : nullptr;
+            if (rows && mediaStore && !interrupted()) {
+                const auto assetId = asset.value("id").toString();
+                const auto rowRes =
+                    rows->get(nodetool::rows::Kind::Asset, assetId.toStdString(), nodetool::Priority::Interactive)
+                        .wait(stopToken);
+                if (rowRes && !interrupted()) {
+                    const auto view = rowRes.value().view();
+                    const auto fetched = QJsonDocument::fromJson(
+                        QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()))).object();
+                    for (auto it = fetched.begin(); it != fetched.end(); ++it) { asset.insert(it.key(), it.value()); }
+                    media = nt::assets::resolveDroppedMedia(*mediaStore, asset, clip, protection->cachePath(), stopToken);
+                    // Bind leases to `mediaStore` (wrapped via shareMediaStore) so retiring `host`
+                    // never cancels active SourceMonitor playback leases.
+                    nt::assets::bindClipLeasesToStore(media, mediaStore);
+                    protection->pinLease(media.media.picture, generation);
+                    protection->pinLease(media.media.audio, generation);
+                    protection->pinLease(media.media.original, generation);
+                }
+            }
+            if (ownsHost && host) {
+                nt::server::retireTimelineHostAsync(std::move(host));
             }
         }
         if (interrupted()) { return; }
@@ -128,13 +174,33 @@ void SourceMonitor::startOpen(const Request& request) {
             self->m_frameRate = fps; self->m_durationMs = duration; self->m_frameSize = facts.size;
             if (type != "image") {
                 clip.insert("durationMs", duration); clip.insert("width", facts.size.width()); clip.insert("height", facts.size.height());
+                QJsonArray tracks{QJsonObject{{"id", "sourceTrack"}, {"type", type == "audio" ? "audio" : "video"}, {"index", 0}}};
+                QJsonArray clips{clip};
+                QJsonObject audioClip;
+                if (type == "video" && hasAudio && !self->m_audioPath.isEmpty()) {
+                    tracks.append(QJsonObject{{"id", "sourceAudioTrack"}, {"type", "audio"}, {"index", 1}});
+                    audioClip = clip;
+                    audioClip.insert("id", "sourceAudioClip");
+                    audioClip.insert("trackId", "sourceAudioTrack");
+                    audioClip.insert("mediaType", "audio");
+                    clips.append(audioClip);
+                }
                 const QJsonObject raw{{"id", "source"}, {"name", "Source"}, {"fps", fps}, {"width", facts.size.width()},
-                    {"height", facts.size.height()}, {"durationMs", duration}, {"clips", QJsonArray{clip}},
-                    {"tracks", QJsonArray{QJsonObject{{"id", "sourceTrack"}, {"type", type == "audio" ? "audio" : "video"}, {"index", 0}}}}};
+                    {"height", facts.size.height()}, {"durationMs", duration}, {"clips", clips}, {"tracks", tracks}};
                 auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
                 if (!parsed.timeline) { self->m_error = "This file could not be opened."; emit self->changed(); return; }
                 self->m_model->setTimeline(std::move(*parsed.timeline));
                 self->m_model->registerMedia(media);
+                if (!audioClip.isEmpty()) {
+                    nt::Clip audioMedia = media;
+                    audioMedia.node = nt::doc::clipNode(audioClip);
+                    audioMedia.mediaType = nt::MediaType::Audio;
+                    audioMedia.audioPath = self->m_audioPath.toStdString();
+                    if (!audioMedia.media.audio) {
+                        audioMedia.media.audio = audioMedia.media.original ? audioMedia.media.original : audioMedia.media.picture;
+                    }
+                    self->m_model->registerMedia(audioMedia);
+                }
                 self->m_clock->setDurationMs(duration); self->m_clock->setFps(fps);
                 self->seek(request.cueMs);
             }

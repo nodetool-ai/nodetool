@@ -10,7 +10,7 @@
  * Node only: every function here loads a native addon.
  */
 
-export { hasEncoder, hasFilter } from "./codecs.js";
+export { hasEncoder, hasFilter, hasNativeMedia } from "./codecs.js";
 export {
   packetTimes,
   probeDurationSec,

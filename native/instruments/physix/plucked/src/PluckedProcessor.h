@@ -1,10 +1,10 @@
 #pragma once
 
 #include "dsp/PluckedSynth.h"
+#include "../../src/dsp/DspSafety.h"
 #include "../../src/dsp/MidiFilePlayer.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
-#include <mutex>
 
 class PhysixPluckedAudioProcessor final : public juce::AudioProcessor
 {
@@ -51,9 +51,25 @@ private:
     physix::MidiFilePlayer             midiPlayer_;
     physix_plucked::PluckedSynth       synth_;
 
-    mutable std::mutex               telemetryMutex_;
-    physix_plucked::PluckedTelemetry latestTelemetry_;
-    int                              currentPresetIndex_ = 0;
+    static_assert(std::atomic<float>::is_always_lock_free, "APVTS atomic<float> must be lock-free");
+    std::atomic<float>* pInstrument_       = nullptr;
+    std::atomic<float>* pPalmMute_         = nullptr;
+    std::atomic<float>* pPluckPosition_    = nullptr;
+    std::atomic<float>* pPlectrumHardness_ = nullptr;
+    std::atomic<float>* pTensionMod_       = nullptr;
+    std::atomic<float>* pFretBuzz_         = nullptr;
+    std::atomic<float>* pStringBright_     = nullptr;
+    std::atomic<float>* pDecayScale_       = nullptr;
+    std::atomic<float>* pStiffness_        = nullptr;
+    std::atomic<float>* pSympatheticMix_   = nullptr;
+    std::atomic<float>* pBodyMix_          = nullptr;
+    std::atomic<float>* pBodySize_         = nullptr;
+    std::atomic<float>* pRoomMix_          = nullptr;
+    std::atomic<float>* pMasterGain_       = nullptr;
+
+    physix::MidiFilePlayer::BlockEvents                      midiPlayerEvents_{};
+    physix_rt::TripleBuffer<physix_plucked::PluckedTelemetry> telemetryBuffer_{};
+    int                                                      currentPresetIndex_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixPluckedAudioProcessor)
 };

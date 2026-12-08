@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../DSP/DrumEngine.h"
 #include "DrumXLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 namespace drumx::ui {
 
@@ -13,9 +14,20 @@ public:
 
     void tick() {
         engine.copyScopeData(scopeL.data(), scopeR.data(), kDrawSamples);
-        peakL = engine.getMeterPeakL();
-        peakR = engine.getMeterPeakR();
-        grDb = engine.getGainReductionDb();
+        const float nextL = engine.getMeterPeakL() < 1.0e-4f ? 0.0f : engine.getMeterPeakL();
+        const float nextR = engine.getMeterPeakR() < 1.0e-4f ? 0.0f : engine.getMeterPeakR();
+        const float nextGr = engine.getGainReductionDb() < 0.05f ? 0.0f : engine.getGainReductionDb();
+        const bool silent = nextL == 0.0f && nextR == 0.0f && nextGr == 0.0f
+            && nt::isAudioSilent(scopeL.data(), kDrawSamples)
+            && nt::isAudioSilent(scopeR.data(), kDrawSamples);
+        const bool meterChanged = nt::levelChanged(peakL, nextL) || nt::levelChanged(peakR, nextR)
+            || std::abs(grDb - nextGr) > 0.05f;
+        peakL = nextL;
+        peakR = nextR;
+        grDb = nextGr;
+        if (!meterChanged && silent && wasSilent)
+            return;
+        wasSilent = silent;
         repaint();
     }
 
@@ -110,6 +122,7 @@ private:
     std::array<float, kDrawSamples> scopeL{};
     std::array<float, kDrawSamples> scopeR{};
     float peakL = 0.0f, peakR = 0.0f, grDb = 0.0f;
+    bool wasSilent = false;
 };
 
 } // namespace drumx::ui

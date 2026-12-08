@@ -84,7 +84,8 @@ Ui.Surface {
     implicitWidth: TimelineMetrics.mixerStripWidth; implicitHeight: 300
     AutomationController { id: previewController; timeline: root.previewTimeline; trackId: root.previewTrackId; master: root.previewMaster }
     AutomationController { id: controller; timeline: root.timeline; trackId: root.trackId; master: root.master }
-    Rectangle { x: 1; y: 0; width: parent.width-2; height: TimelineMetrics.mixerAccentBarHeight; color: root.accent; radius: Ui.Metrics.micro }
+    // The track colour bar sits inside the one-pixel strip border.
+    Rectangle { x: Ui.Metrics.border; y: Ui.Metrics.border; width: parent.width-2*Ui.Metrics.border; height: TimelineMetrics.mixerAccentBarHeight; color: root.accent; radius: Ui.Metrics.micro }
     TapHandler { onTapped: root.selectRequested() }
     Connections { target: root.timeline; function onDocumentReplaced() { view.cancelGesture() } }
     AutomationReadout { id: volumeReading; timeline: root.timeline; trackId: root.trackId; target: ({kind:"mixer",param:"volumeDb"}); clock: root.visible && root.metering && root.recorder ? root.recorder.clock : null }

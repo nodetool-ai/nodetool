@@ -1,10 +1,7 @@
-#include "server/TimelineAssetCacheContext.h"
 #include "LibraryScrub.h"
-#include "LibraryScrubSource.h"
 #include "SourceViewerState.h"
 #include "app/Preferences/PreferencesSettings.h"
 #include "assets/AssetClip.h"
-#include "server/ServerSource.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -17,8 +14,7 @@
 
 namespace {
 constexpr int kDwellMs = 150;
-constexpr qsizetype kMaxPaths = 256;
-// Files kept in the cache while a tile may still show them.
+// Pictures kept pinned while a tile may still show them.
 constexpr qsizetype kMaxLeases = 8;
 constexpr qint64 kRetryAfterMs = 30000;
 const QString kPreference = QStringLiteral("library/hoverScrub");
@@ -37,10 +33,10 @@ bool insideSource(const QQuickItem* item) {
 
 LibraryScrub* LibraryScrub::create(QQmlEngine* engine, QJSEngine*) {
     // The QML engine owns the singleton.
-    return new LibraryScrub(nt::server::TimelineAssetCacheContext::require(engine), engine);
+    return new LibraryScrub(nt::server::mediaHost(engine), engine);
 }
 
-LibraryScrub::LibraryScrub(const nt::server::AssetCacheRoot& cache, QObject* parent) : QObject(parent), m_cache(cache) {
+LibraryScrub::LibraryScrub(nt::server::MediaHostSource host, QObject* parent) : QObject(parent), m_host(std::move(host)) {
     m_enabled = nt::app::openTimelinePreferences()->value(kPreference, true).toBool();
     m_dwell.setSingleShot(true);
     m_dwell.setInterval(kDwellMs);
@@ -51,6 +47,7 @@ LibraryScrub::LibraryScrub(const nt::server::AssetCacheRoot& cache, QObject* par
 }
 
 LibraryScrub::~LibraryScrub() {
+    m_stop.request_stop();
     if (auto* app = QCoreApplication::instance()) { app->removeEventFilter(this); }
     nt::ui::MediaPreviewCache::instance().unsubscribe(this);
 }
@@ -167,16 +164,21 @@ void LibraryScrub::acquire() {
         }
         return;
     }
-    QString path = m_path;
-    if (path.isEmpty()) {
-        path = m_resolver ? m_resolver(m_asset) : m_paths.value(id);
+    std::shared_ptr<const nt::ui::ThumbnailSet> set;
+    if (m_resolver) {
+        const QString path = m_path.isEmpty() ? m_resolver(m_asset) : m_path;
+        if (path.isEmpty()) { return; }
+        m_path = path;
+        set = nt::ui::MediaPreviewCache::instance().thumbnails(path, QStringLiteral("video"), this);
+    } else {
+        const auto lease = m_leases.find(id);
+        if (lease == m_leases.end()) {
+            startFetch();
+            return;
+        }
+        m_path = nt::ui::leaseMediaKey(lease->second);
+        set = nt::ui::MediaPreviewCache::instance().thumbnails(lease->second, QStringLiteral("video"), this);
     }
-    if (path.isEmpty()) {
-        if (!m_resolver) { startFetch(); }
-        return;
-    }
-    m_path = path;
-    auto set = nt::ui::MediaPreviewCache::instance().thumbnails(path, QStringLiteral("video"), this);
     if (set == m_set) { return; }
     m_set = std::move(set);
     emit readyChanged();
@@ -190,46 +192,35 @@ void LibraryScrub::startFetch() {
     if (const auto failed = m_failedAtMs.constFind(id); failed != m_failedAtMs.constEnd() && now - failed.value() < kRetryAfterMs) {
         return;
     }
-    const auto target = nt::server::serverSaveTarget();
-    const auto cacheRoot = m_cache;
-    if (!target) { return; }
+    auto host = m_host ? m_host() : nullptr;
+    if (!host) { return; }
     ++m_fetches;
     const QPointer<LibraryScrub> self(this);
-    const auto listed = QJsonObject::fromVariantMap(m_asset);
-    auto* worker = QThread::create([self, listed, target, id, cacheRoot] {
-        const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
-        nt::assets::ScrubSource found;
-        nt::server::ServerClient client(target->server, target->token, 10000);
-        client.setExpectedInstance(target->expectedInstance);
-        const auto answer = client.getAsset(id);
-        if (answer.ok() && !interrupted()) {
-            auto asset = listed;
-            const auto fetched = answer.data.toObject();
-            for (auto it = fetched.begin(); it != fetched.end(); ++it) { asset.insert(it.key(), it.value()); }
-            found = nt::assets::fetchScrubSource(client, cacheRoot, asset, interrupted);
-        }
-        if (!self) { return; }
-        QMetaObject::invokeMethod(self, [self, id, found] { if (self) { self->received(id, found.path, found.lease); } },
-                                  Qt::QueuedConnection);
+    auto* worker = QThread::create([self, media = std::move(host), id, stop = m_stop.get_token()] {
+        namespace h = nodetool;
+        auto acquired = media->acquire({h::MediaRef::Kind::Asset, id.toStdString()},
+                                       {h::MediaUse::Picture, h::Priority::Interactive}).wait(stop);
+        // A queued functor must be copyable, so the move-only lease rides in a shared holder.
+        auto lease = std::make_shared<std::optional<h::MediaLease>>();
+        if (acquired) { lease->emplace(std::move(acquired).value()); }
+        QMetaObject::invokeMethod(qApp, [self, id, lease] {
+            if (self) { self->received(id, std::move(*lease)); }
+        }, Qt::QueuedConnection);
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     m_worker = worker;
     worker->start();
 }
 
-void LibraryScrub::received(const QString& id, const QString& path, nt::server::AssetCache::Lease lease) {
+void LibraryScrub::received(const QString& id, std::optional<nodetool::MediaLease> lease) {
     m_worker.clear();
-    if (path.isEmpty()) {
+    if (!lease) {
         m_failedAtMs.insert(id, QDateTime::currentMSecsSinceEpoch());
     } else {
-        m_paths.insert(id, path);
-        m_pathOrder.removeAll(id);
-        m_pathOrder.append(id);
-        while (m_pathOrder.size() > kMaxPaths) { m_paths.remove(m_pathOrder.takeFirst()); }
-        m_leases.insert(id, std::move(lease));
+        m_leases.insert_or_assign(id, std::move(*lease));
         m_leaseOrder.removeAll(id);
         m_leaseOrder.append(id);
-        while (m_leaseOrder.size() > kMaxLeases) { m_leases.remove(m_leaseOrder.takeFirst()); }
+        while (m_leaseOrder.size() > kMaxLeases) { m_leases.erase(m_leaseOrder.takeFirst()); }
     }
     // The pointer may have moved on to a clip that waited for this worker.
     acquire();

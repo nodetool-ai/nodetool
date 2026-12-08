@@ -24,7 +24,7 @@
  */
 
 import * as acorn from "acorn";
-import { SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL } from "@nodetool-ai/protocol";
+import { SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL } from "@nodetool-ai/protocol/guest";
 import { isRecord } from "./utils/type-guards.js";
 
 /** Guest global holding `{ [nodeId]: { line, column } }`. */

@@ -349,6 +349,8 @@ exclude:
   - game-engine/screenshots.md
   # Internal reference for compiled Zod schema checks under packages/protocol.
   - schema-checks.md
+  # Internal native architecture overview citing excluded plans and native/ source.
+  - native-architecture.md
 
 # Custom theme settings
 # Using custom futuristic dark theme located in _layouts, _includes, and assets

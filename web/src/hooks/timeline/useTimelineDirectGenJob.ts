@@ -647,23 +647,32 @@ export function landProductionDirectGen(
   }
 }
 
+/**
+ * Put an edit's output on its clip as a take. Returns the id of that take, or
+ * null when the clip is not open. Server recovery can add the output first,
+ * under the generation id, so a take that holds the asset is the edit's take.
+ */
 const applyMediaEditCandidate = (
   timeline: TimelineStoreHandle,
   clipId: string,
   requestId: string,
   request: MediaEditRequest,
   assetId: string
-): boolean => {
+): string | null => {
   const state = timeline.getState();
   if (state.sequenceId !== request.sourceContext.sequenceId) {
-    return false;
+    return null;
   }
   const current = state.clips.find(
     (clip) => clip.id === request.sourceContext.clipId && clip.id === clipId
   );
   if (!current) {
     useDirectGenPendingStore.getState().markEditOrphaned(requestId);
-    return false;
+    return null;
+  }
+  const landed = current.versions?.find((take) => take.assetId === assetId);
+  if (landed) {
+    return landed.id;
   }
   const next = composeGenerativeTakePatch(current, "restyle", {
     assetId,
@@ -678,7 +687,7 @@ const applyMediaEditCandidate = (
   if (next !== current) {
     writeGenerationState(timeline, clipId, { versions: next.versions });
   }
-  return true;
+  return requestId;
 };
 
 /**
@@ -689,14 +698,14 @@ const applyMediaEditCandidate = (
 const activateReplacingEdit = (
   timeline: TimelineStoreHandle,
   clipId: string,
-  requestId: string
+  takeId: string
 ): void => {
-  const refusal = timeline.getState().applyTake(clipId, requestId);
+  const refusal = timeline.getState().applyTake(clipId, takeId);
   if (refusal) {
     useNotificationStore.getState().addNotification({
       type: "warning",
       content: `The edit was added as a take but could not replace the clip: ${refusal}`,
-      dedupeKey: `timeline-media-edit-replace-${requestId}`
+      dedupeKey: `timeline-media-edit-replace-${takeId}`
     });
   }
 };
@@ -762,19 +771,19 @@ export function landMediaEdit(
   // destination separately. The request snapshot is authoritative, and the
   // explicit comparison prevents a stale adapter from redirecting a result.
   if (sequenceId !== null && sequenceId !== destinationSequenceId) return;
-  const landed = applyMediaEditCandidate(
+  const takeId = applyMediaEditCandidate(
     timeline,
     clipId,
     requestId,
     request,
     assetId
   );
-  if (!landed) return;
+  if (!takeId) return;
   if (
     useDirectGenPendingStore.getState().editSettlements[requestId]
       ?.replaceOnLand
   ) {
-    activateReplacingEdit(timeline, clipId, requestId);
+    activateReplacingEdit(timeline, clipId, takeId);
   }
   announceGenerationFinished({
     requestId,
@@ -1033,17 +1042,17 @@ const recoverSettledMediaEdits = (
     // only when it is new to the document, so a take the creator already
     // switched away from is not switched back.
     const alreadyLanded = (current.versions ?? []).some(
-      (version) => version.id === settlement.requestId
+      (version) => version.assetId === assetId
     );
-    const landed = applyMediaEditCandidate(
+    const takeId = applyMediaEditCandidate(
       timeline,
       settlement.clipId,
       settlement.requestId,
       settlement.mediaEdit,
       assetId
     );
-    if (landed && !alreadyLanded && settlement.replaceOnLand) {
-      activateReplacingEdit(timeline, settlement.clipId, settlement.requestId);
+    if (takeId && !alreadyLanded && settlement.replaceOnLand) {
+      activateReplacingEdit(timeline, settlement.clipId, takeId);
     }
   }
 };

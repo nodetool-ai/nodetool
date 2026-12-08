@@ -28,15 +28,19 @@ public:
     {
         sr = std::max(8000.0, sampleRate);
         osSr = sr * static_cast<double>(kOversample);
-        rng.seed(noiseSeed);
+        initialSeed = noiseSeed;
+        // SR-invariant 4th-order Butterworth decimation LPF at 0.43 * sr (0.1075 * osSr)
+        designDecimationFilter(sr * 0.43, osSr);
         reset();
     }
 
     void reset() noexcept
     {
+        rng.seed(initialSeed);
         s1 = s2 = s3 = s4 = 0.0;
         prevInput = 0.0;
-        aaState = 0.0;
+        decBiquad[0].reset();
+        decBiquad[1].reset();
     }
 
     // Process one audio sample with 4x oversampling
@@ -121,9 +125,10 @@ public:
             const double y3 = tickStage(y2,   s3, G, stageDrive, invStageDrive);
             const double y4 = tickStage(y3,   s4, G, stageDrive, invStageDrive);
 
-            // Simple 1-pole anti-aliasing decimation filter at oversampled rate
-            aaState += 0.55 * (y4 - aaState);
-            outAccum = aaState;
+            // SR-invariant 4th-order Butterworth anti-aliasing decimation filter at 4x rate
+            double dec = decBiquad[0].process(y4);
+            dec = decBiquad[1].process(dec);
+            outAccum = dec;
         }
 
         prevInput = inNow;
@@ -131,7 +136,6 @@ public:
         s2 = flushDenormal(s2);
         s3 = flushDenormal(s3);
         s4 = flushDenormal(s4);
-        aaState = flushDenormal(aaState);
 
         // Normalize output gain slightly between Rev 2 and Rev 3 so switching feels level-matched
         const double outGain = (rev == Revision::Rev2_SSM2040) ? 0.96 : 1.06;
@@ -152,12 +156,48 @@ private:
         return y;
     }
 
+    struct DecimBiquad
+    {
+        double b0 = 1.0, b1 = 0.0, b2 = 0.0;
+        double a1 = 0.0, a2 = 0.0;
+        double z1 = 0.0, z2 = 0.0;
+
+        void reset() noexcept { z1 = z2 = 0.0; }
+
+        inline double process(double x) noexcept
+        {
+            const double y = b0 * x + z1;
+            z1 = flushDenormal(b1 * x - a1 * y + z2);
+            z2 = flushDenormal(b2 * x - a2 * y);
+            return y;
+        }
+    };
+
+    void designDecimationFilter(double cutoffHz, double fs) noexcept
+    {
+        constexpr double qs[2] = { 0.541196100146197, 1.3065629648763766 };
+        const double w0 = kTwoPi * cutoffHz / fs;
+        const double cosW = std::cos(w0);
+        const double sinW = std::sin(w0);
+        for (int i = 0; i < 2; ++i)
+        {
+            const double alpha = sinW / (2.0 * qs[i]);
+            const double a0 = 1.0 + alpha;
+            decBiquad[i].b0 = ((1.0 - cosW) * 0.5) / a0;
+            decBiquad[i].b1 = (1.0 - cosW) / a0;
+            decBiquad[i].b2 = ((1.0 - cosW) * 0.5) / a0;
+            decBiquad[i].a1 = (-2.0 * cosW) / a0;
+            decBiquad[i].a2 = (1.0 - alpha) / a0;
+        }
+    }
+
     double sr = 48000.0;
     double osSr = 192000.0;
+    uint32_t initialSeed = 0x20403320u;
 
     double s1 = 0.0, s2 = 0.0, s3 = 0.0, s4 = 0.0;
     double prevInput = 0.0;
-    double aaState = 0.0;
+    DecimBiquad decBiquad[2];
     FastRng rng;
 };
 

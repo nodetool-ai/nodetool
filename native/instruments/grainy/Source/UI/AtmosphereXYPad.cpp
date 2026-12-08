@@ -8,13 +8,31 @@ namespace strata::ui
     {
     }
 
-    void AtmosphereXYPad::updateTrail()
+    bool AtmosphereXYPad::updateTrail()
     {
+        const float bx = processor.getAPVTS().getRawParameterValue(ParamID::xyX)->load();
+        const float by = processor.getAPVTS().getRawParameterValue(ParamID::xyY)->load();
+        const bool orbitOn = processor.getAPVTS().getRawParameterValue(ParamID::orbitEnable)->load() > 0.5f;
         const float ex = processor.getEffectiveXY_X();
         const float ey = processor.getEffectiveXY_Y();
+        const bool moved = std::abs(ex - lastEffX) > 1.0e-4f || std::abs(ey - lastEffY) > 1.0e-4f
+            || std::abs(bx - lastBaseX) > 1.0e-4f || std::abs(by - lastBaseY) > 1.0e-4f
+            || orbitOn != lastOrbitOn;
+        if (moved)
+            settleFrames = 28;
+        if (!moved && settleFrames <= 0)
+            return false;
+        if (!moved)
+            --settleFrames;
+        lastBaseX = bx;
+        lastBaseY = by;
+        lastEffX = ex;
+        lastEffY = ey;
+        lastOrbitOn = orbitOn;
         trail.emplace_back(ex, ey);
         while (trail.size() > 28)
             trail.pop_front();
+        return true;
     }
 
     void AtmosphereXYPad::paint(juce::Graphics& g)

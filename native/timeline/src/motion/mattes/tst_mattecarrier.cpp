@@ -5,8 +5,8 @@
 #include "playback/PlaybackClock.h"
 #include "preview/layers/TestStill.h"
 #include "preview/FfmpegSource.h"
-#include "preview/FrameCache.h"
 #include "preview/RetireQueue.h"
+#include "preview/PreviewCompositor.h"
 #include <QScopeGuard>
 extern "C" {
 #include <libavutil/frame.h>
@@ -53,6 +53,27 @@ nt::Timeline fixture(bool carrier) {
 class TestMatteCarrier : public QObject {
     Q_OBJECT
 private slots:
+    void monitorsShareOneWindowBudget() {
+        QQuickWindow first, second;
+        PreviewCompositor program(first.contentItem()), source(first.contentItem()), other(second.contentItem());
+        PreviewCompositor uncached(first.contentItem(), {});
+        QVERIFY(!uncached.frameCache());
+        QVERIFY(program.frameCache());
+        QCOMPARE(program.frameCache()->budgetBytes(), nt::FrameCache::kDefaultBudgetBytes);
+        QCOMPARE(program.frameCache(), source.frameCache());
+        QVERIFY(other.frameCache() && program.frameCache() != other.frameCache());
+        source.setParentItem(second.contentItem());
+        QCOMPARE(source.frameCache(), other.frameCache());
+        auto held = std::make_shared<nt::DecodedFrame>();
+        program.frameCache()->insert("first", 0., held, 1, -1.);
+        QCOMPARE(held.use_count(), 2L);
+        first.sceneGraphInvalidated();
+        QCOMPARE(held.use_count(), 1L);
+        program.frameCache()->insert("last", 0., held, 1, -1.);
+        program.setParentItem(nullptr);
+        QCOMPARE(held.use_count(), 1L);
+    }
+
     void queuedVideoUploadOwnsPixels_data() {
         QTest::addColumn<bool>("withRetireQueue");
         QTest::newRow("owned-upload") << false;
@@ -92,7 +113,6 @@ private slots:
         if (withRetireQueue) {
             decoded.reset();
             source.takeDecoder().reset();
-            nt::FrameCache::shared().eraseSource(document.clips[0].mediaPath);
             QVERIFY2(!lifetime.expired(), "Queued upload lost its decoded frame before submission");
         } else {
             // Without a retire queue, the upload must own bytes before storage is recycled.

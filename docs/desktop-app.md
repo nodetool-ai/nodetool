@@ -56,7 +56,7 @@ Locations come from the app's code. Replace `~` with your home folder.
 |------|-----------------|---------|
 | Project folders: workflows, timelines, documents, generated media, uploads | `~/NodeTool/<project name>/`, or where you chose. See [Project folders](workspaces.md) | `%USERPROFILE%\NodeTool\<project name>\` |
 | Personal project folder | `~/.local/share/nodetool/workspaces/` | `%APPDATA%\nodetool\workspaces\` |
-| Database, thumbnails, and vector store | `~/.local/share/nodetool/` (or `$XDG_DATA_HOME/nodetool/`) | `%APPDATA%\nodetool\` |
+| Database, thumbnails, vector store, and `server.instance.json` while the server runs | `~/.local/share/nodetool/` (or `$XDG_DATA_HOME/nodetool/`) | `%APPDATA%\nodetool\` |
 | App settings (`settings.yaml`) | `~/.config/nodetool/` | `%APPDATA%\nodetool\` |
 | Log file | `~/.local/share/nodetool/logs/nodetool.log` | `%LOCALAPPDATA%\nodetool\logs\nodetool.log` |
 | Vaults | `~/.local/share/nodetool/vaults/<id>/` | `%LOCALAPPDATA%\nodetool\vaults\<id>\` |

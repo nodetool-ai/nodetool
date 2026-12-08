@@ -84,12 +84,15 @@ private slots:
     void resolvesAudioPathAgainstFixtureDir() {
         const auto r = nt::loadTimelineFile(QStringLiteral(NT_FIXTURES_DIR "/audio-proxy.json"));
         QVERIFY2(r.timeline.has_value(), qPrintable(r.error));
+        QCOMPARE(r.timeline->clips.size(), static_cast<std::size_t>(3));
         const nt::Clip& proxied = r.timeline->clips[0];
         QVERIFY(QString::fromStdString(proxied.mediaPath).endsWith(QStringLiteral("fixtures/media/numbered-a-1080p30.mp4")));
-        const QString audio = QString::fromStdString(proxied.audioPath);
+        QVERIFY(proxied.audioPath.empty());
+        const nt::Clip& proxiedAudio = r.timeline->clips[1];
+        const QString audio = QString::fromStdString(proxiedAudio.audioPath);
         QVERIFY(QFileInfo(audio).isAbsolute());
         QVERIFY(audio.endsWith(QStringLiteral("fixtures/media/tone-lr-48k-stereo.wav")));
-        const nt::Clip& audioOnly = r.timeline->clips[1];
+        const nt::Clip& audioOnly = r.timeline->clips[2];
         QVERIFY(audioOnly.mediaPath.empty());
         QVERIFY(QString::fromStdString(audioOnly.audioPath).endsWith(QStringLiteral("fixtures/media/tone-220-48k-mono.wav")));
     }

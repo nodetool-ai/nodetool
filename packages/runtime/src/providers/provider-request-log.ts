@@ -13,7 +13,7 @@
  */
 
 import { createLogger, createTraceTextRedactor, redactTraceText, safeProcessEnv, type Logger } from "@nodetool-ai/config";
-import { isNumber, isObjectLike, isString } from "@nodetool-ai/protocol";
+import { isNumber, isObjectLike, isString } from "@nodetool-ai/protocol/guest";
 import { getRunTraceScope, recordTraceEvent } from "../run-trace-context.js";
 
 const log = createLogger("nodetool.runtime.provider.request");

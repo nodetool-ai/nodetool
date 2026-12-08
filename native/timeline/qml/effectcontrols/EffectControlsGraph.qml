@@ -38,7 +38,11 @@ Column {
     }
     function yOf(value) { return plot.height - (value - lo) / Math.max(1e-9, hi - lo) * plot.height }
     function valueAtY(y) { return lo + (plot.height - y) / Math.max(1, plot.height) * (hi - lo) }
-    readonly property var curveColors: [Ui.Theme.accentPrimary, Ui.Theme.statusWarning]
+    // Bright inks on the panel surface, so a thin curve reads in both schemes. Velocity keeps the warning ink.
+    readonly property var curveColors: [Ui.Theme.statusInfo, Ui.Theme.accentSecondary]
+    // A Canvas keeps the colors it painted with, so a theme change paints again.
+    readonly property string themeKey: Ui.Theme.surfacePanel + "|" + Ui.Theme.textPrimary + "|" + Ui.Theme.statusInfo
+    onThemeKeyChanged: { plot.requestPaint(); velocity.requestPaint() }
     objectName: "effectControlsGraph_" + rowId
     onGraphChanged: { plot.requestPaint(); velocity.requestPaint() }
     onKeyedChanged: plot.requestPaint()
@@ -55,7 +59,7 @@ Column {
         width: root.width
         height: Ui.Metrics.touch * 2.5
         Column {
-            x: Ui.Metrics.xxxl + Ui.Metrics.md
+            x: root.panel.rowLabelX
             anchors.verticalCenter: parent.verticalCenter
             spacing: Ui.Metrics.micro
             Ui.Text {
@@ -111,7 +115,7 @@ Column {
                 ctx.reset()
                 ctx.fillStyle = Ui.Theme.surfacePanel
                 ctx.fillRect(0, 0, width, height)
-                ctx.strokeStyle = Ui.Theme.borderSubtle
+                ctx.strokeStyle = Ui.Theme.borderControl
                 ctx.lineWidth = Ui.Metrics.border
                 ctx.beginPath()
                 for (let g = 1; g < 4; ++g) {
@@ -163,6 +167,9 @@ Column {
                     }
                 }
                 ctx.fill()
+                ctx.strokeStyle = Ui.Theme.surfacePanel
+                ctx.lineWidth = Ui.Metrics.border
+                ctx.stroke()
             }
             Repeater {
                 model: Math.max(0, (root.keyList || []).length - 1)
@@ -230,7 +237,7 @@ Column {
         width: root.width
         height: Ui.Metrics.touch * 1.5
         Ui.Text {
-            x: Ui.Metrics.xxxl + Ui.Metrics.md
+            x: root.panel.rowLabelX
             anchors.verticalCenter: parent.verticalCenter
             text: "Velocity"
             role: Ui.Typography.SansCaption

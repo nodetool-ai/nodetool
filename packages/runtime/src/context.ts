@@ -2,7 +2,10 @@ import type { AppRunContext, AppRunCostAccount, AppRunDocumentRef } from "./run-
 import { getRunTraceScope, type RunTraceScope } from "./run-trace-context.js";
 import { traceStorageAdapter } from "./traced-storage.js";
 import { CostLedger } from "@nodetool-ai/runtime-core/cost-ledger";
-import type { GenerationHost } from "./node-context/context-host.js";
+import type {
+  GenerationHost,
+  GenerationStreamAssetArgs
+} from "./node-context/context-host.js";
 import * as generation from "./node-context/generation.js";
 import { waitForRetry } from "./node-context/generation.js";
 import * as messageMedia from "./node-context/message-media.js";
@@ -83,6 +86,7 @@ import type {
   NodeContextTypes,
   PersistedRecordLike,
   ProcessingContextModelInterfaces,
+  StagedAssetImport,
   ThreadMessagesResultLike
 } from "@nodetool-ai/runtime-core";
 import {
@@ -113,20 +117,11 @@ import {
 // lazily so this module loads in browser / Edge runtimes. `resolveWorkspacePath`
 // and the `randomUUID` fallback both degrade gracefully when these are
 // unavailable.
-/**
- * ProcessingContext variable key carrying the provider/model the currently
- * running agent loop is itself talking to. Every loop that executes tools
- * (chat turns, `StepExecutor` sub-agents) stamps it, so a tool that launches
- * another harness inherits the caller's model by default instead of demanding
- * one or falling back to a server env default.
- */
-export const ACTIVE_MODEL_CONTEXT_KEY = "active_agent_model";
-
-/** The value stored under {@link ACTIVE_MODEL_CONTEXT_KEY}. */
-export interface ActiveModelSelection {
-  provider: string;
-  model: string;
-}
+export {
+  ACTIVE_MODEL_CONTEXT_KEY,
+  mediaResolverFor,
+  type ActiveModelSelection
+} from "./active-model.js";
 
 const nodeCrypto =
   getNodeBuiltinSync<typeof import("node:crypto")>("node:crypto");
@@ -385,6 +380,15 @@ export interface GenerationRequest extends ProviderPredictionRequest {
      * (`shot.png`, `shot-2.png`).
      */
     path?: string;
+    /**
+     * Stream each provider result download straight into its asset, where
+     * the provider and the host support it, instead of holding the file in
+     * memory. Set it only when the call returns the provider's media output
+     * unchanged and the caller reads the saved `assets`: a streamed result
+     * reaches `output` as an empty marker buffer, not as bytes. Ignored with
+     * `path`.
+     */
+    stream?: boolean;
   };
   /** Caller-side cancellation, chained with `cancel_generation`'s. */
   signal?: AbortSignal;
@@ -447,6 +451,35 @@ export interface GenerationRunOptions {
   /** Awaitable host hooks at the provider queue acceptance/binding boundary. */
   onProviderRequestAccepted?: GenerationReceiptScopeOptions["onProviderRequestAccepted"];
   onProviderRequestBound?: GenerationReceiptScopeOptions["onProviderRequestBound"];
+  /**
+   * The asset identity of media output `mediaIndex`, asked just before the
+   * seam saves it. `providerResult` is the result the provider recorded
+   * before its downloads, and `mediaIndex` counts the media the seam saves,
+   * in the order of `assetIds`. Null: the store picks a new id.
+   */
+  generationOutputAsset?: (input: {
+    readonly generationId: string;
+    readonly request: GenerationRequest;
+    readonly providerResult: unknown;
+    readonly mediaIndex: number;
+  }) => GenerationOutputAsset | null;
+}
+
+/**
+ * How a durable host names the asset of one generation output, so the live
+ * save and a recovery save of the same output make one asset.
+ */
+export interface GenerationOutputAsset {
+  /**
+   * The id a replay finds again. A store that accepts it saves the asset
+   * under it. A store that stages imports ignores it and calls `onStaged`.
+   */
+  readonly id: string;
+  /**
+   * Record the staged import on the output under the attempt lease, before
+   * the store publishes it. When it throws, nothing is published.
+   */
+  readonly onStaged: (staged: StagedAssetImport) => Promise<void>;
 }
 
 /** Host-owned durable lifecycle callbacks injected into a context. */
@@ -456,6 +489,7 @@ export type GenerationLifecycleHooks = Pick<
   | "onProviderRequestAccepted"
   | "onProviderRequestBound"
   | "onGenerationTerminal"
+  | "generationOutputAsset"
 >;
 
 /**
@@ -2809,6 +2843,33 @@ export class ProcessingContext implements RuntimeNodeContext {
   }
 
   /**
+   * Save an asset from a stream of bytes through the port's
+   * `createAssetFromStream`, without holding the file in memory. The
+   * generation seam calls it for a result it streams (`persist.stream`).
+   */
+  async createAssetFromStream(
+    args: GenerationStreamAssetArgs
+  ): Promise<unknown> {
+    const fn = this.requireModelInterface("createAssetFromStream");
+    recordInvocationAsset();
+    return fn({
+      userId: this.userId,
+      workflowId: this.workflowId,
+      jobId: this.jobId,
+      projectId: this.projectId,
+      name: args.name,
+      contentType: args.contentType,
+      stream: args.stream,
+      parentId: args.parentId,
+      nodeId: args.nodeId,
+      metadata: args.metadata,
+      ...(args.signal && { signal: args.signal }),
+      ...(args.id !== undefined && { id: args.id }),
+      ...(args.onStaged && { onStaged: args.onStaged })
+    });
+  }
+
+  /**
    * Replace an owned asset's bytes, keeping its id. Null when the asset is
    * missing or belongs to someone else.
    */
@@ -4251,20 +4312,3 @@ export class ProcessingContext implements RuntimeNodeContext {
   }
 }
 
-/**
- * The media resolver to hand `BaseProvider.generateLoop`, or undefined when
- * this context cannot dereference one.
- *
- * `view_image` answers with an `asset://` reference and the loop turns it into
- * pixels for the one request that needs them, so every host that drives a tool
- * loop passes this. A partial context — a test double, a host object built
- * from a subset of the interface — has no method to call, and the loop then
- * sends the reference through untouched rather than throwing mid-turn.
- */
-export function mediaResolverFor(
-  context: Pick<ProcessingContext, "resolveMessageMediaUris"> | undefined | null
-): ((messages: Message[]) => Promise<Message[]>) | undefined {
-  if (!context || !isCallable(context.resolveMessageMediaUris))
-    return undefined;
-  return (messages) => context.resolveMessageMediaUris(messages);
-}

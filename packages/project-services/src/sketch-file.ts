@@ -35,7 +35,7 @@ import {
   ImageDocument,
   ImageDocumentVersion,
   setImageDocumentFileSync
-} from "@nodetool-ai/models";
+} from "@nodetool-ai/models/documents";
 import {
   DOCUMENT_FILE_VERSION,
   documentFileSync,
@@ -45,7 +45,7 @@ import {
   type DocumentFileContent,
   type DocumentFileFailure
 } from "./document-file-sync.js";
-import { unzipBounded } from "./timeline-bundle.js";
+import { unzipBounded } from "./unzip-bounded.js";
 
 /** The directory sketch files are written in. */
 export const SKETCH_FILE_DIRECTORY = "Sketches";
@@ -663,6 +663,8 @@ export const sketchFileAdapter: DocumentFileAdapter<
     ImageDocument.listForProjects(userId, projectIds),
 
   exists: (id) => ImageDocument.existsExactly(id),
+
+  load: (id) => ImageDocument.get<ImageDocument>(id),
 
   async snapshot(row, reason = "before-import") {
     // For a replaced file the row is a copy that carries the file's fields,

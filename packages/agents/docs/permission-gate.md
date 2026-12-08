@@ -7,8 +7,9 @@ Paths are relative to `packages/agents/` unless they name another package.
 ## Where the permission gate is set
 
 One ladder decides every actionable call. `decidePermission`
-(`tools/tool-permissions.ts`) reads a mode and a category, `invokeCapability`
-(`capabilities/invoke.ts`) runs the sequence around it (read-class fast path,
+(`tools/tool-permissions.ts`) reads a mode and a category, `invokeGated`
+(`capabilities/invoke-gate.ts`, traced by `invokeCapability` in
+`capabilities/invoke.ts`) runs the sequence around it (read-class fast path,
 mode decision, session allow-set, approval round trip), and `gateLegacyTools`
 (`capabilities/legacy-tools.ts`) is the door a `Tool` walks through it. What
 differs between hosts is who answers when the ladder asks.

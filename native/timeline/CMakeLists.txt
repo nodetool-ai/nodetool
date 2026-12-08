@@ -15,7 +15,7 @@ include(cmake/Sanitizers.cmake)
 
 # GuiPrivate carries the include path of the semi-public QRhi API (<rhi/qrhi.h>).
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Svg Core Gui GuiPrivate Qml Quick QuickPrivate QuickControls2 ShaderTools Test QuickTest)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Svg Core Gui GuiPrivate Qml Quick QuickPrivate QuickControls2 ShaderTools Test QuickTest Network WebSockets)
 # QRhi through GuiPrivate is only compatible within one Qt minor version, so
 # the build accepts the tested 6.12 only.
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.13)
@@ -68,14 +68,42 @@ include(../cmake/Immer.cmake)
 # falls back to the repository's fonts in a build tree.
 set(NT_PLAYER_FONTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../packages/timeline/fonts")
 # The player's TimelinePlayer.qml uses NodeTool.UiPrimitives, so add it first.
+# Add nodetool_documents (local + server) and nodetool_rows (local + server)
+# before timeline-player so TimelineHost has both local datastore and shared
+# remote ServerSession backends, and timeline-player reuses nodetool_documents_server.
+if(NOT TARGET nodetool_documents_local)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENTS_BUILD_SERVER ON CACHE BOOL "" FORCE)
+    add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+if(NOT TARGET nodetool_rows_local)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_ROWS_BUILD_LOCAL ON CACHE BOOL "" FORCE)
+    set(NODETOOL_ROWS_BUILD_SERVER ON CACHE BOOL "" FORCE)
+    add_subdirectory(../rows ${CMAKE_CURRENT_BINARY_DIR}/rows EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
 if(NOT TARGET nodetool_ui_primitives)
     add_subdirectory(../ui_primitives ${CMAKE_CURRENT_BINARY_DIR}/ui_primitives)
+endif()
+if(NOT TARGET nodetool_dock)
+    add_subdirectory(../dock ${CMAKE_CURRENT_BINARY_DIR}/dock EXCLUDE_FROM_ALL)
+endif()
+# The Activity panel (NodeTool.Activity). Its timeline sources live in src/activity.
+if(NOT TARGET nodetool_activity)
+    add_subdirectory(../activity ${CMAKE_CURRENT_BINARY_DIR}/activity EXCLUDE_FROM_ALL)
 endif()
 if(NOT TARGET nodetool_timeline_scene)
     add_subdirectory(../timeline-player ${CMAKE_CURRENT_BINARY_DIR}/timeline-player)
 endif()
 get_target_property(NT_UI_IMPORT_PATH nodetool_ui_primitives BINARY_DIR)
 get_target_property(NT_PLAYER_IMPORT_PATH nodetool_timeline_player BINARY_DIR)
+get_target_property(NT_DOCK_IMPORT_PATH nodetool_dock BINARY_DIR)
+get_target_property(NT_ACTIVITY_IMPORT_PATH nodetool_activity BINARY_DIR)
 get_target_property(NT_PLAYER_DECODE_DEFINITIONS nodetool_timeline_decode INTERFACE_COMPILE_DEFINITIONS)
 # The startup registrars of the standard preview hooks: each executable that
 # renders with those hooks compiles them in (timeline-player README).
@@ -137,12 +165,10 @@ function(nt_tests callback)
     set_property(GLOBAL APPEND PROPERTY NT_test_callbacks ${callback})
 endfunction()
 set(NT_MODULES
-    qml/dock/module.cmake
     qml/menus/module.cmake
     src/account/module.cmake
     src/activity/local/module.cmake
     src/activity/module.cmake
-    src/activity/ui/module.cmake
     src/ai/catalog/module.cmake
     src/ai/module.cmake
     src/aiassist/module.cmake
@@ -166,6 +192,7 @@ set(NT_MODULES
     src/chat/module.cmake
     src/color/module.cmake
     src/colorpanel/module.cmake
+    src/dock/module.cmake
     src/edit/audioroles/module.cmake
     src/edit/clipaudio/module.cmake
     src/edit/clipboard/module.cmake
@@ -187,6 +214,7 @@ set(NT_MODULES
     src/export/module.cmake
     src/interchange/module.cmake
     src/markers/module.cmake
+    src/mcp/module.cmake
     src/midi/module.cmake
     src/model/hooks/module.cmake
     src/model/module.cmake
@@ -244,9 +272,120 @@ set(NT_MODULES
 foreach(module IN LISTS NT_MODULES)
     include(${module})
 endforeach()
-foreach(group core decode audio app ops qml qml_files qml_resources qml_includes server bench_scene)
+foreach(group core decode audio app mcp ops qml qml_files qml_resources qml_includes server bench_scene)
     get_property(NT_${group} GLOBAL PROPERTY NT_${group})
 endforeach()
+
+if(NOT TARGET nodetool_settings)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../settings ${CMAKE_CURRENT_BINARY_DIR}/settings EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+if(NOT TARGET nodetool_secrets)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../secrets ${CMAKE_CURRENT_BINARY_DIR}/secrets EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+if(NOT TARGET nodetool_app_host)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../app-host ${CMAKE_CURRENT_BINARY_DIR}/app-host EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+# The app's MCP server: execute_code on gr_js, the local endpoint and the
+# nodetool-mcp-relay helper. Its tst_mcp_* suites build here.
+add_subdirectory(../mcp ${CMAKE_CURRENT_BINARY_DIR}/mcp)
+# The provider settings dialog (NodeTool.ProviderSettings). Its timeline source
+# lives in src/providersettings.
+if(NOT TARGET nodetool_provider_settings)
+    add_subdirectory(../provider-settings ${CMAKE_CURRENT_BINARY_DIR}/provider-settings EXCLUDE_FROM_ALL)
+endif()
+get_target_property(NT_PROVIDER_SETTINGS_IMPORT_PATH nodetool_provider_settings BINARY_DIR)
+
+option(NT_TIMELINE_SERVER_TESTS_ONLY "Configure the headless Host migration tests" OFF)
+if(NT_TIMELINE_SERVER_TESTS_ONLY)
+    # Module callbacks below wire the application and its audio registrars.
+    cmake_language(DEFER GET_CALL_IDS application_calls)
+    foreach(call IN LISTS application_calls)
+        cmake_language(DEFER CANCEL_CALL ${call})
+    endforeach()
+    add_subdirectory(../script ${CMAKE_CURRENT_BINARY_DIR}/script)
+    add_library(timeline_core STATIC ${NT_core})
+    qt_extract_metatypes(timeline_core)
+    target_include_directories(timeline_core PUBLIC src)
+    target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core nodetool_script_authoring)
+    target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
+    add_library(timeline_decode STATIC ${NT_decode})
+    target_link_libraries(timeline_decode PUBLIC timeline_core nodetool_timeline_decode Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG)
+    add_library(timeline_server STATIC ${NT_server})
+    target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server
+        nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
+        nodetool_protocol_rows nodetool_protocol_timeline
+        nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
+        Qt6::Network Qt6::WebSockets)
+    target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
+    foreach(test IN ITEMS tst_autosave)
+        nt_qt_test(${test} LIBS timeline_server Qt6::Test)
+        set_tests_properties(${test} PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endforeach()
+    nt_qt_test(tst_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test)
+    set_tests_properties(tst_autosavehost PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # T6 timing: the 0.2 ms p99 budget, outside the default run (ctest -L benchmark).
+    nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test
+        SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH)
+    set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_sync_tests()
+    nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
+    set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_timelinemedia LIBS nodetool_timeline_player_server Qt6::Test)
+    nt_qt_test(tst_timeline_host SOURCES src/server/tst_timeline_host.cpp
+        INCLUDES tests
+        LIBS timeline_server Qt6::Qml Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_timeline_host PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_ai_transport SOURCES src/ai/tst_generationtransport.cpp
+        LIBS timeline_server Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_ai_transport PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_ai_workflow SOURCES src/ai/tst_workflowgeneration.cpp
+        LIBS timeline_server Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_ai_workflow PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_bundledserver SOURCES src/server/TimelineList/tst_bundledserver.cpp
+        LIBS timeline_server Qt6::Gui Qt6::Test)
+    set_tests_properties(tst_bundledserver PROPERTIES TIMEOUT 120 LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set(_nt_server_model_sources
+        src/model/TimelineModel.h src/model/TimelineModel.cpp
+        src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
+        src/model/TrackListModel.h src/model/TrackListModel.cpp
+        src/midi/BassSynth.cpp
+        src/midi/BassSynthPresets.cpp
+        src/midi/modal/ModalDsp.cpp
+        src/midi/modal/ModalPresets.cpp
+        src/midi/MultisampleSampler.cpp
+        src/midi/WavetableTables.cpp
+        src/midi/WavetableSynth.cpp
+        src/midi/WavetablePresets.cpp
+        src/audio/vst/VstHostClient.cpp
+        src/audio/vst/VstLiveChannel.cpp
+        src/audio/vst/VstAudioStages.cpp)
+    nt_qt_test(tst_assistantsession
+        SOURCES src/aiassist/tst_assistantsession.cpp
+            src/aiassist/AssistantSession.h src/aiassist/AssistantSession.cpp
+            ${_nt_server_model_sources}
+        INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/../vst-host/source"
+        LIBS timeline_core timeline_server nodetool_timeline_audio Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    set_tests_properties(tst_assistantsession PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_cloudtimelinesaver
+        SOURCES src/account/tst_cloudtimelinesaver.cpp
+            src/account/CloudTimelineSaver.h src/account/CloudTimelineSaver.cpp
+            ${_nt_server_model_sources}
+        INCLUDES tests "${CMAKE_CURRENT_SOURCE_DIR}/../vst-host/source"
+        LIBS timeline_core timeline_server nodetool_account_qt nodetool_timeline_audio Qt6::Qml Qt6::Gui Qt6::Network Qt6::Test)
+    set_tests_properties(tst_cloudtimelinesaver PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    return()
+endif()
 
 include(src/app/QmlDiscovery.cmake)
 
@@ -258,6 +397,10 @@ if(NOT TARGET nodetool_media)
 endif()
 if(NOT TARGET nodetool_files)
     add_subdirectory(../files ${CMAKE_CURRENT_BINARY_DIR}/files)
+endif()
+# The Files group of the host: the project folder and its files, Remote or Local.
+if(NOT TARGET nodetool_host_files)
+    add_subdirectory(../host-files ${CMAKE_CURRENT_BINARY_DIR}/host-files)
 endif()
 if(NOT TARGET nodetool_entities)
     add_subdirectory(../entities ${CMAKE_CURRENT_BINARY_DIR}/entities)
@@ -273,7 +416,7 @@ include(../cmake/Immer.cmake)
 add_library(timeline_core STATIC ${NT_core})
 qt_extract_metatypes(timeline_core)
 target_include_directories(timeline_core PUBLIC src)
-target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene immer Qt6::Core nodetool_script_authoring)
+target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene nodetool_timeline_media_io immer Qt6::Core nodetool_script_authoring)
 target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
 
 # The timeline's decode code over nodetool_timeline_decode: export
@@ -296,10 +439,13 @@ if(NOT MSVC)
         TARGET_DIRECTORY timeline_audio PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 
-qt_add_executable(nodetool-timeline src/main.cpp ${NT_app})
+qt_add_executable(nodetool-timeline src/main.cpp)
 target_compile_definitions(nodetool-timeline PRIVATE NT_APP_VERSION="${PROJECT_VERSION}")
 add_subdirectory(../chat ${CMAKE_CURRENT_BINARY_DIR}/chat)
-target_link_libraries(nodetool-timeline PRIVATE nodetool_chat nodetool_chatplugin)
+# Local mode runs chat turns through the Host provider backend of
+# native/chat-local. Only the app links it.
+add_subdirectory(../chat-local ${CMAKE_CURRENT_BINARY_DIR}/chat-local)
+target_link_libraries(nodetool-timeline PRIVATE nodetool_chat nodetool_chatplugin nodetool_chat_local)
 # The edit operations one call at a time, for scripts/op-conformance.mjs.
 # Core only: no GUI, so a call starts in milliseconds.
 qt_add_executable(timeline-ops ${NT_ops})
@@ -314,6 +460,27 @@ set_target_properties(nodetool-timeline PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUND
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION} MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 include(../account/cmake/MacCodeSign.cmake)
 nodetool_macos_dev_sign(nodetool-timeline "ai.nodetool.timeline")
+# nodetool-daemon and its modules beside the app, where its client looks for
+# them (docs/plans/native-apps/daemon.md 6.2). The package scripts copy both into the bundle.
+if(COMMAND nodetool_app_host_ship_daemon)
+    nodetool_app_host_ship_daemon(nodetool-timeline)
+endif()
+# The provider sidecar of local chat, in the same `modules` folder.
+nodetool_chat_local_ship_sidecar(nodetool-timeline)
+# The app's MCP server (src/mcp), and nodetool-mcp-relay beside the app, which
+# the package scripts copy into Contents/Helpers like the daemon.
+target_sources(nodetool-timeline PRIVATE ${NT_mcp})
+target_link_libraries(nodetool-timeline PRIVATE nodetool_mcp_code nodetool_mcp_local)
+nodetool_mcp_ship_relay(nodetool-timeline)
+# The provider sidecar of local timelines (docs/plans/native-apps/sidecar.md,
+# step T6): packages/sidecar/dist/sidecar.mjs. The package scripts copy it to
+# backend/sidecar.mjs. A development run names it in NT_SIDECAR_SCRIPT.
+find_program(NT_NPM npm)
+add_custom_target(nodetool_sidecar_bundle
+    COMMAND ${CMAKE_COMMAND} -DNT_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.. -DNT_NPM=${NT_NPM}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/SidecarBundle.cmake
+    COMMENT "Bundling the provider sidecar (packages/sidecar/dist/sidecar.mjs)"
+    VERBATIM)
 target_compile_options(nodetool-timeline PRIVATE ${NT_WARNINGS})
 target_link_libraries(nodetool-timeline PRIVATE
     ${NT_APP_PLATFORM_LIBS} timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
@@ -331,7 +498,7 @@ qt_add_qml_module(timeline_qml
     # TimelineModel. The QML files import it.
     DEPENDENCIES NodeTool.TimelinePlayer
     # Where qmlcachegen and qmllint find that module's qmldir and types.
-    IMPORT_PATH ${NT_PLAYER_IMPORT_PATH} ${NT_UI_IMPORT_PATH}
+    IMPORT_PATH ${NT_PLAYER_IMPORT_PATH} ${NT_UI_IMPORT_PATH} ${NT_DOCK_IMPORT_PATH} ${NT_ACTIVITY_IMPORT_PATH} ${NT_PROVIDER_SETTINGS_IMPORT_PATH}
     QML_FILES ${NT_qml_files}
     RESOURCES ${NT_qml_resources}
     SOURCES ${NT_qml})
@@ -339,7 +506,7 @@ list(REMOVE_DUPLICATES NT_qml_includes)
 target_include_directories(timeline_qml PUBLIC src/model src/playback src/preview src/ui src/edit ${NT_qml_includes})
 target_link_libraries(timeline_qml PRIVATE Qt6::QuickPrivate)
 target_link_libraries(timeline_qml PUBLIC nt_juce_editor nt_fablesynth_ui)
-target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio
+target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio nodetool_dock nodetool_activity nodetool_provider_settings
     nodetool_model_picker nodetool_media nodetool_files nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
 
 function(nt_add_timeline_qml target)
@@ -355,6 +522,9 @@ function(nt_add_timeline_qml target)
     list(REMOVE_ITEM host_sources ${NT_qml})
     set_property(TARGET ${target} PROPERTY SOURCES "${host_sources}")
     nodetool_use_ui_primitives(${target})
+    nodetool_use_dock(${target})
+    nodetool_use_activity(${target})
+    nodetool_use_provider_settings(${target})
     target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,timeline_qml>"
         nodetool_timeline_playerplugin nodetool_model_pickerplugin nodetool_mediaplugin nodetool_filesplugin nodetool_entitiesplugin nodetool_storyboardplugin nodetool_chatplugin)
 endfunction()
@@ -378,14 +548,59 @@ target_link_libraries(nodetool-timeline PRIVATE timeline_audio)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
 add_library(timeline_server STATIC ${NT_server})
-target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_account_server_token Qt6::Network Qt6::WebSockets
-    nodetool_timeline_player_server)
+target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
+    nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
+    nodetool_protocol_rows nodetool_protocol_timeline
+    nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
+    nodetool_timeline_player_server nodetool_host_files nodetool_qt_bridge)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.
 target_link_libraries(timeline_qml PUBLIC timeline_server)
 # The save banners are tested against the real AutosaveController (M2b).
 target_link_libraries(nodetool-timeline PRIVATE timeline_server)
 # The save harness needs TimelineModel, which the app's QML module compiles.
+
+# Compile the shared app registration sources once into an OBJECT library.
+# Every executable that consumes ${NT_app} receives the exact object files so
+# static registrars stay linked without compiling ~55 sources 33 times.
+set(_nt_app_sources "")
+set(_nt_app_objects "")
+foreach(_src IN LISTS NT_app)
+    if(_src MATCHES "^\\$<TARGET_OBJECTS:")
+        list(APPEND _nt_app_objects "${_src}")
+    else()
+        list(APPEND _nt_app_sources "${_src}")
+    endif()
+endforeach()
+add_library(timeline_app_objs OBJECT ${_nt_app_sources})
+target_compile_options(timeline_app_objs PRIVATE ${NT_WARNINGS})
+target_link_libraries(timeline_app_objs PRIVATE
+    timeline_qml timeline_core timeline_decode timeline_audio timeline_server
+    Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2
+    PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
+set(NT_app $<TARGET_OBJECTS:timeline_app_objs> ${_nt_app_objects})
+target_sources(nodetool-timeline PRIVATE ${NT_app})
+
+# Shared static libraries for headless unit tests that do not link timeline_qml
+# or nodetool_timeline_player, avoiding ~48x recompilation of TimelineModel,
+# TrackListModel, AutomationRecorder and PlaybackClock.
+add_library(timeline_model_shared STATIC
+    src/model/TimelineModel.h src/model/TimelineModel.cpp
+    src/model/TrackListModel.h src/model/TrackListModel.cpp
+    src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp)
+target_include_directories(timeline_model_shared PUBLIC
+    src/model src/audio/automation
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback)
+target_link_libraries(timeline_model_shared PUBLIC timeline_core timeline_audio Qt6::Gui Qt6::Qml)
+target_compile_options(timeline_model_shared PRIVATE ${NT_WARNINGS})
+
+add_library(timeline_playback_clock_shared STATIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp)
+target_include_directories(timeline_playback_clock_shared PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback)
+target_link_libraries(timeline_playback_clock_shared PUBLIC timeline_core timeline_audio Qt6::Core Qt6::Qml)
+target_compile_options(timeline_playback_clock_shared PRIVATE ${NT_WARNINGS})
 
 
 # Scene evaluation cost per frame (manual bench, not a ctest).
@@ -504,13 +719,59 @@ nt_isolate_test_preferences()
 
 # Each test can include the scratch-document helpers of
 # timeline-player/tests/TestDocument.h, the one test-only helper header.
+# Tests also skip Qt's configure-time QML import scan. Qt's executable
+# finalizer runs qmlimportscanner for each target that links Qt6::Qml, about
+# 3 s each, so every configure spent minutes on the tests. The scan only
+# links static QML plugins. This Qt is shared and the tests import no static
+# plugin of the project, so a test loses nothing. The app keeps its scan, and
+# so does a test that is itself a QML module: its scan writes the qt.conf
+# import paths that the tests in this folder share.
+set(_nt_shared_model_sources
+    src/model/TimelineModel.h src/model/TimelineModel.cpp
+    src/model/TrackListModel.h src/model/TrackListModel.cpp
+    src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp)
+set(_nt_shared_clock_sources
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp)
 get_property(NT_DIRECTORY_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(target IN LISTS NT_DIRECTORY_TARGETS)
     get_target_property(nt_target_type ${target} TYPE)
+    if(nt_target_type STREQUAL "EXECUTABLE")
+        get_target_property(_tgt_sources ${target} SOURCES)
+        get_target_property(_tgt_libs ${target} LINK_LIBRARIES)
+        if(_tgt_sources AND NOT _tgt_libs MATCHES "timeline_qml")
+            if("src/model/TimelineModel.cpp" IN_LIST _tgt_sources)
+                list(REMOVE_ITEM _tgt_sources ${_nt_shared_model_sources})
+                set_property(TARGET ${target} PROPERTY SOURCES "${_tgt_sources}")
+                target_link_libraries(${target} PRIVATE timeline_model_shared)
+            endif()
+        endif()
+        if(_tgt_sources AND NOT _tgt_libs MATCHES "timeline_qml|nodetool_timeline_player")
+            if("${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp" IN_LIST _tgt_sources)
+                list(REMOVE_ITEM _tgt_sources ${_nt_shared_clock_sources})
+                set_property(TARGET ${target} PROPERTY SOURCES "${_tgt_sources}")
+                target_link_libraries(${target} PRIVATE timeline_playback_clock_shared)
+            endif()
+        endif()
+    endif()
     if(target MATCHES "^tst_" AND nt_target_type STREQUAL "EXECUTABLE")
+        get_target_property(nt_qml_uri ${target} QT_QML_MODULE_URI)
+        if(NOT nt_qml_uri)
+            set_target_properties(${target} PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+        endif()
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/tests")
     endif()
 endforeach()
+
+if(TARGET datastore_write_module_bundle)
+    foreach(ds_test IN ITEMS tst_timeline_host tst_timelinelistclient tst_assetbrowser tst_entitylibrary)
+        if(TARGET ${ds_test})
+            add_dependencies(${ds_test} datastore_write_module_bundle datastore_read_module_bundle)
+            target_compile_definitions(${ds_test} PRIVATE
+                NODETOOL_DATASTORE_MODULE_DIR="${NODETOOL_DATASTORE_MODULE_DIR}")
+        endif()
+    endforeach()
+endif()
 
 # Scratch scripts need kernel-owned process trees on Windows.
 if(WIN32)

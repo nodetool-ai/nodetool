@@ -161,9 +161,25 @@ QVariantList AssistController::scriptRows() const {
         row.insert("scriptId", scriptId);
         row.insert("draftDirty", row.value("kind") == "line" && drafts.contains(id));
         row.insert("draftRemove", drafts.value(id).remove);
+        // The length of the current take, so a reader does not search the takes. 0 with no current take.
+        double currentTakeMs = 0;
+        const auto currentTakeId = row.value("currentTakeId");
+        for (const auto& take : row.value("takes").toArray()) {
+            if (take.toObject().value("id") == currentTakeId) { currentTakeMs = take.toObject().value("durationMs").toDouble(); break; }
+        }
+        if (row.value("kind") == "line") { row.insert("currentTakeMs", currentTakeMs); }
         rows[i] = row;
     }
     return rows.toVariantList();
+}
+QString AssistController::neighbourScriptLine(const QString& lineId, int step) const {
+    QStringList lines;
+    for (const auto& value : scriptRows()) {
+        const auto row = value.toMap();
+        if (row.value("kind") == "line" && !row.value("draftOrphan").toBool()) { lines.append(row.value("id").toString()); }
+    }
+    const auto index = lines.indexOf(lineId);
+    return index < 0 ? QString() : lines.value(index + step);
 }
 QVariantMap AssistController::scriptHeader() const { return nt::script::scriptPanelHeader(QJsonObject::fromVariantMap(m_result.toMap())).toVariantMap(); }
 QUrl AssistController::scriptEditorUrl() const {
@@ -295,7 +311,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
     if (!transport) {
         if (const auto target = nt::server::serverSaveTarget()) {
             transport = [target](bool write, const QString& procedure, const QJsonObject& input) {
-                nt::server::ServerClient server(target->server, target->token);
+                nt::server::SessionRpcClient server(target->server, target->token);
                 server.setExpectedInstance(target->expectedInstance);
                 return write ? server.mutate(procedure, input) : server.query(procedure, input);
             };
@@ -323,7 +339,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             const auto protection = mediaProtection();
             const auto mediaGeneration = protection->generation();
             mediaResolver = [target, protection, mediaGeneration](const QJsonObject& raw) {
-                nt::server::ServerClient server(target->server, target->token);
+                nt::server::SessionRpcClient server(target->server, target->token);
                 const auto asset = server.getAsset(raw.value("currentAssetId").toString());
                 if (!asset.ok()) { return nt::Clip{}; }
 
@@ -367,7 +383,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
             return;
         }
-        nt::server::QueryResult response;
+        nt::server::RpcResult response;
         if (procedure == "storyboards.assembleNative") {
             auto board = input.value("board").toObject();
             QJsonObject script;

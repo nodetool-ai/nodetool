@@ -67,6 +67,7 @@ namespace ParamIds
     inline constexpr const char* ampMid          = "ampMid";
     inline constexpr const char* ampTreble       = "ampTreble";
     inline constexpr const char* ampPresence     = "ampPresence";
+    inline constexpr const char* ampNoise        = "ampNoise";
     inline constexpr const char* feedback        = "feedback";
     inline constexpr const char* cabModel        = "cabModel";
     inline constexpr const char* master          = "master";
@@ -106,6 +107,7 @@ struct GuitarParameters
     float ampMid = 0.50f;     // 0..1
     float ampTreble = 0.62f;  // 0..1
     float ampPresence = 0.50f;// 0..1
+    float ampNoise = 0.5f;    // 0..1 pickup hum + hiss into the amp (raised by the amp gain)
     float feedback = 0.0f;    // 0..1
     int cabModel = 0;         // 0..3
     float master = 0.75f;     // 0..1

@@ -157,7 +157,7 @@ function(nt_midi_tests)
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
     nt_add_timeline_qml(tst_stepsequencerui OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_stepsequencerui_qml/NodeTool/Timeline)
     add_test(NAME tst_stepsequencerui COMMAND tst_stepsequencerui)
-    set_tests_properties(tst_stepsequencerui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    set_tests_properties(tst_stepsequencerui PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endfunction()
 nt_tests(nt_midi_tests)
 

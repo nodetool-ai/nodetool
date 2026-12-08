@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PercussionProcessor.h"
+#include "nt/BackgroundCache.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class ModalSpectrumVisualizer final : public juce::Component
@@ -8,7 +9,12 @@ class ModalSpectrumVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_perc::PercTelemetry& t)
     {
+        const bool silent = t.activeVoices == 0 && t.energyLevel < 1.0e-4f
+            && nt::isAudioSilent(t.modeEnergies.data(), static_cast<int>(t.modeEnergies.size()));
         telemetry_ = t;
+        if (silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -91,6 +97,7 @@ public:
 
 private:
     physix_perc::PercTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class PercScopeVisualizer final : public juce::Component
@@ -98,7 +105,12 @@ class PercScopeVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_perc::PercTelemetry& t)
     {
+        const bool silent = t.activeVoices == 0 && t.energyLevel < 1.0e-4f
+            && nt::isAudioSilent(t.scopeSamples.data(), static_cast<int>(t.scopeSamples.size()));
         telemetry_ = t;
+        if (silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -143,6 +155,7 @@ public:
 
 private:
     physix_perc::PercTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class PhysixPercussionAudioProcessorEditor final : public juce::AudioProcessorEditor,
@@ -193,6 +206,8 @@ private:
     bool               isSeeking_ = false;
 
     juce::MidiKeyboardComponent keyboard_;
+    bool lastPlaying_ = false;
+    bool stateInit_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixPercussionAudioProcessorEditor)
 };

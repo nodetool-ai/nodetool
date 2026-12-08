@@ -324,7 +324,21 @@ jobs:
             },
             {
               "check": "test-packages-websocket",
-              "command": "npx turbo run test --filter=@nodetool-ai/websocket $TURBO_AFFECTED",
+              "command": "npx turbo run test --filter=@nodetool-ai/websocket $TURBO_AFFECTED -- --shard=1/2",
+              "shard": "1",
+              "shards": "2",
+              "mobile-deps": "false",
+              "is-test": "true",
+              "fetch-depth": "0",
+              "timeout": 30,
+              "when": "packages_websocket",
+              "jest-cache": ""
+            },
+            {
+              "check": "test-packages-websocket",
+              "command": "npx turbo run test --filter=@nodetool-ai/websocket $TURBO_AFFECTED -- --shard=2/2",
+              "shard": "2",
+              "shards": "2",
               "mobile-deps": "false",
               "is-test": "true",
               "fetch-depth": "0",

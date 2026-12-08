@@ -47,12 +47,20 @@ export function assetToClip(
 
   // A glTF has no duration of its own — the model plays for as long as the
   // clip is on screen — so a 3D clip takes the 3D default rather than the
-  // imported-media one.
+  // imported-media one. Non-positive durations (e.g. still images reporting 0)
+  // also fall back to the default media clip duration, matching native AssetClip.
+  const rawDuration =
+    asset.duration ??
+    (asset.metadata as { duration?: unknown } | null)?.duration;
+  const durationSec =
+    typeof rawDuration === "number" && Number.isFinite(rawDuration) && rawDuration > 0
+      ? rawDuration
+      : null;
   const durationMs =
     mediaType === "model3d"
       ? DEFAULT_MODEL3D_CLIP_DURATION_MS
-      : asset.duration !== null && asset.duration !== undefined
-        ? Math.round(asset.duration * 1000)
+      : durationSec !== null
+        ? Math.round(durationSec * 1000)
         : DEFAULT_MEDIA_CLIP_DURATION_MS;
 
   // Thumbnail: for video assets check metadata.thumbnails array

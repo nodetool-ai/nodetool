@@ -92,6 +92,9 @@ available. Keep the dynamic `DBModel` metadata boundary explicit.
 `DBModel.create()` emits one `CREATED` notification after persistence.
 `save()` and `update()` emit `UPDATED`, and `delete()` emits `DELETED`.
 The observer receives the same model instance used by resource broadcasting.
+Inside `withHeldEffects` a write sends no notification and writes no project
+file. Only `saveDocument` in `document-services` uses it, and does both after
+its commit.
 
 Await portable queries. Drizzle builders may call `.get()`, `.run()`, or `.all()`
 only inside a branch narrowed to SQLite. The compiler-backed AST audit in

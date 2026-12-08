@@ -229,6 +229,7 @@ private slots:
         QCOMPARE(effects.size(), 1);
         QCOMPARE(effects[0].toObject()["type"].toString(), QString("gain"));
         const auto id = effects[0].toObject()["id"].toString();
+        e.showPanel("effectControls");
         QTRY_VERIFY(findItem(effectControls, "audioEffectKnob-" + id + "-gainDb"));
         auto* knob = findItem(effectControls, "audioEffectKnob-" + id + "-gainDb");
         QVERIFY(QMetaObject::invokeMethod(knob, "gestureStarted"));

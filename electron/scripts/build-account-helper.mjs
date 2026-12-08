@@ -42,8 +42,26 @@ const configure = [
   "-DCMAKE_BUILD_TYPE=Release",
   `-DNODETOOL_ACCOUNT_HELPER_TESTS=${test ? "ON" : "OFF"}`,
 ];
+if (!fs.existsSync(path.join(BUILD_DIR, "CMakeCache.txt")) && (process.env.CMAKE_GENERATOR === "Ninja" || (process.platform !== "win32" && spawnSync("ninja", ["--version"], { stdio: "ignore" }).status === 0))) {
+  configure.push("-G", "Ninja");
+}
+if (process.env.NT_COMPILER_LAUNCHER) {
+  configure.push(
+    `-DCMAKE_C_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`,
+    `-DCMAKE_CXX_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`,
+    `-DCMAKE_OBJCXX_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`,
+  );
+}
+if (process.platform === "linux" && spawnSync("ld.lld", ["--version"], { stdio: "ignore" }).status === 0) {
+  configure.push("-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld");
+}
 if (process.platform === "darwin") {
   configure.push("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0");
+}
+// The vcpkg toolchain file takes its triplet from a CMake variable, not from
+// the environment variable the vcpkg tool reads.
+if (process.env.CMAKE_TOOLCHAIN_FILE && process.env.VCPKG_DEFAULT_TRIPLET) {
+  configure.push(`-DVCPKG_TARGET_TRIPLET=${process.env.VCPKG_DEFAULT_TRIPLET}`);
 }
 run("cmake", configure);
 run("cmake", ["--build", BUILD_DIR, "--config", "Release", "--parallel"]);

@@ -1,6 +1,6 @@
 #include "ai/catalog/EntityReferenceController.h"
 #include "ai/catalog/ModelCatalog.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QHash>
 #include <QPointer>
@@ -76,7 +76,7 @@ void EntityReferenceController::reload() {
     const auto project = m_projectId;
     const QPointer<EntityReferenceController> guard(this);
     auto* worker = QThread::create([guard, server, token, timelineId, project, revision] {
-        nt::server::ServerClient client(server, token);
+        nt::server::SessionRpcClient client(server, token);
         QString scopedProject = project;
         QString error;
         if (scopedProject.isEmpty() && !timelineId.isEmpty()) {

@@ -6,6 +6,7 @@
 #include "TubePreamp.h"
 #include "LeslieSimulator.h"
 #include "SpringReverb.h"
+#include <cmath>
 
 namespace hammondx {
 
@@ -43,12 +44,27 @@ public:
     void setParams(const HammondEngineParams& params);
 
     // Direct manual MIDI routing (channel 1=Upper, 2=Lower, 3=Pedals, or auto-split on ch 1)
+    // Velocity <= 0 is treated as Note-Off.
     void handleMidiNoteOn(int midiChannel, int midiNote, float velocity);
     void handleMidiNoteOff(int midiChannel, int midiNote);
     void allNotesOff();
 
-    // Process one stereo output frame
+    // Process one stereo output frame or block
     StereoFrame processSample() noexcept;
+    void processBlock(float* outL, float* outR, int numSamples) noexcept;
+
+    // Exact C1-continuous master ceiling curve (slope = 1.0 on both sides of +/- 0.92, ceiling = 1.0)
+    static inline float softCeilingCurve(float x) noexcept {
+        constexpr float kThresh = 0.92f;
+        constexpr float kKnee = 0.08f;
+        if (x > kThresh)  return  kThresh + kKnee * std::tanh((x - kThresh) / kKnee);
+        if (x < -kThresh) return -kThresh + kKnee * std::tanh((x + kThresh) / kKnee);
+        return x;
+    }
+
+    // Latency & verification helpers
+    static constexpr int getLatencySamples() noexcept { return TubePreamp::getLatencySamples(); }
+    int getLeslieMaxCabinetTapSamples() const noexcept { return leslie_.getMaxCabinetTapSamples(); }
 
     // Telemetry for UI
     float getHornAngle() const noexcept { return leslie_.getHornAngle(); }
@@ -66,9 +82,12 @@ private:
 
     HammondEngineParams params_{};
 
-    // Subtle safety soft-limiter at master output so extreme 9-drawbar + max drive chords stay musical
     float masterGainSmoothed_ = 0.82f;
     float smoothCoeff_ = 0.002f;
+
+    // Stereo-linked ADAA1 soft-ceiling state
+    double limPrevExcess_ = 0.0;
+    double limPrevF1_ = 0.0;
 };
 
 } // namespace hammondx

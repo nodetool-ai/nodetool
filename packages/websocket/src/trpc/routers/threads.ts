@@ -7,12 +7,16 @@
  */
 
 import { Thread, Message, Memory, Project } from "@nodetool-ai/models";
-import type { Thread as ThreadModel } from "@nodetool-ai/models";
 import { ApiErrorCode } from "../../error-codes.js";
 import { chatTurnRegistry } from "../../chat-turn-registry.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
+import {
+  getThread,
+  listThreads,
+  toThreadResponse
+} from "@nodetool-ai/document-services/reads/threads";
 import {
   listInput,
   createInput,
@@ -21,8 +25,7 @@ import {
   deleteInput,
   deleteOutput,
   summarizeInput,
-  summarizeOutput,
-  type ThreadResponse
+  summarizeOutput
 } from "@nodetool-ai/protocol/api-schemas/threads.js";
 import {
   listOutput,
@@ -38,20 +41,6 @@ import {
 const THREAD_TITLE_MAX_LEN = 60;
 /** Length of visible text when a title is truncated (max - "...".length). */
 const THREAD_TITLE_TRUNC_LEN = THREAD_TITLE_MAX_LEN - 3;
-
-function toThreadResponse(thread: ThreadModel): ThreadResponse {
-  return {
-    id: thread.id,
-    user_id: thread.user_id,
-    project_id: thread.project_id,
-    workflow_id: thread.workflow_id ?? null,
-    title: thread.title,
-    kind: thread.kind,
-    created_at: thread.created_at,
-    updated_at: thread.updated_at,
-    etag: thread.getEtag()
-  };
-}
 
 /**
  * Derive a short title from a thread's messages. Port of the legacy
@@ -118,31 +107,18 @@ export const threadsRouter = router({
       // The chat list filters by project, and nothing asks for the loose
       // bucket. Claim loose threads for Personal first, as documents.index does.
       await Project.migrateToPersonal(ctx.userId);
-      const page: Parameters<typeof Thread.paginate>[1] = {
-        limit: input.limit,
-        startKey: input.cursor,
-        reverse: input.reverse
-      };
-      if (input.project_id !== undefined) page.projectId = input.project_id;
-      if (input.workflow_id !== undefined) {
-        page.workflowId = input.workflow_id;
-      }
-      const [threads, cursor] = await Thread.paginate(ctx.userId, page);
-      return {
-        threads: threads.map((t) => toThreadResponse(t)),
-        next: cursor || null
-      };
+      return listThreads(ctx.userId, input);
     }),
 
   get: protectedProcedure
     .input(getInput)
     .output(threadResponse)
     .query(async ({ ctx, input }) => {
-      const thread = await Thread.find(ctx.userId, input.id);
+      const thread = await getThread(ctx.userId, input.id);
       if (!thread) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Thread not found");
       }
-      return toThreadResponse(thread);
+      return thread;
     }),
 
   update: protectedProcedure

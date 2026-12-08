@@ -3,6 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../PluginProcessor.h"
 #include "RhodesLookAndFeel.h"
+#include "nt/BackgroundCache.h"
 
 #include <array>
 #include <cmath>
@@ -18,11 +19,26 @@ public:
 
     void refreshFromProcessor() {
         processor.copyScopeBuffer(bufL, bufR);
-        lampL = processor.getLampL();
-        lampR = processor.getLampR();
-        voices = processor.getActiveVoices();
-        sustain = processor.isSustainPedalDown();
-        tremOn = processor.isTremoloEnabled();
+        const float nextLampL = processor.getLampL();
+        const float nextLampR = processor.getLampR();
+        const int nextVoices = processor.getActiveVoices();
+        const bool nextSustain = processor.isSustainPedalDown();
+        const bool nextTremOn = processor.isTremoloEnabled();
+        const bool silent = nextVoices == 0
+            && nt::isAudioSilent(bufL.data(), RhodexAudioProcessor::kScopeSize)
+            && nt::isAudioSilent(bufR.data(), RhodexAudioProcessor::kScopeSize);
+        const bool lampsChanged = nextTremOn
+            && (std::abs(nextLampL - lampL) > 0.02f || std::abs(nextLampR - lampR) > 0.02f);
+        const bool metaChanged = (voices != nextVoices) || (sustain != nextSustain)
+            || (tremOn != nextTremOn) || lampsChanged;
+        lampL = nextLampL;
+        lampR = nextLampR;
+        voices = nextVoices;
+        sustain = nextSustain;
+        tremOn = nextTremOn;
+        if (!metaChanged && silent && wasSilent)
+            return;
+        wasSilent = silent;
         repaint();
     }
 
@@ -131,6 +147,7 @@ private:
     int voices = 0;
     bool sustain = false;
     bool tremOn = true;
+    bool wasSilent = false;
 };
 
 // ==============================================================================
@@ -139,8 +156,12 @@ private:
 class StereoLedMeter : public juce::Component {
 public:
     void setLevels(float l, float r) {
-        levelL = l;
-        levelR = r;
+        const float nextL = l < 1.0e-4f ? 0.0f : l;
+        const float nextR = r < 1.0e-4f ? 0.0f : r;
+        if (!nt::levelChanged(levelL, nextL) && !nt::levelChanged(levelR, nextR))
+            return;
+        levelL = nextL;
+        levelR = nextR;
         repaint();
     }
 

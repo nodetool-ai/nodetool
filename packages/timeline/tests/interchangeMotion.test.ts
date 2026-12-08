@@ -238,10 +238,10 @@ describe("Audio Levels and Pan export", () => {
     expect(messages(result)).toEqual(["Music: volume above +12 dB was limited to +12 dB, the most Premiere's Audio Levels holds."]);
   });
 
-  it("puts a video's own fade on its sound", () => {
+  it("does not synthesize embedded audio fade keyframes for a standalone video clip", () => {
     const { xml } = run([clip({ fadeOutMs: 1000 })], { resolve: asset({ hasAudio: true }) });
     const sound = xml.slice(xml.indexOf("<audio><numOutputChannels>"));
-    expect(block(sound, "level")).toContain("<keyframe><when>0</when><value>1</value></keyframe><keyframe><when>30</when><value>1</value></keyframe><keyframe><when>60</when><value>0</value></keyframe>");
+    expect(sound).not.toContain("<clipitem ");
   });
 });
 

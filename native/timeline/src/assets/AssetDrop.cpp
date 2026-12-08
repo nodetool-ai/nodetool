@@ -2,12 +2,77 @@
 #include "assets/AssetClip.h"
 #include "edit/EditActions.h"
 #include "edit/StructureEdits.h"
+#include <QHash>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QSet>
 #include <algorithm>
 #include <cmath>
 
 namespace nt::assets {
+namespace {
+// Extension to MIME type for every file a track takes from a drop.
+const QHash<QString, QString>& fileContentTypes() {
+    static const QHash<QString, QString> types{
+        {"mp4", "video/mp4"},        {"mov", "video/quicktime"},   {"mkv", "video/x-matroska"},
+        {"webm", "video/webm"},      {"m4v", "video/x-m4v"},       {"avi", "video/x-msvideo"},
+        {"mts", "video/mp2t"},       {"mxf", "video/mxf"},         {"png", "image/png"},
+        {"jpg", "image/jpeg"},       {"jpeg", "image/jpeg"},       {"webp", "image/webp"},
+        {"gif", "image/gif"},        {"bmp", "image/bmp"},         {"tif", "image/tiff"},
+        {"tiff", "image/tiff"},      {"heic", "image/heic"},       {"avif", "image/avif"},
+        {"wav", "audio/wav"},        {"mp3", "audio/mpeg"},        {"aac", "audio/aac"},
+        {"m4a", "audio/mp4"},        {"flac", "audio/flac"},       {"ogg", "audio/ogg"},
+        {"opus", "audio/opus"},      {"aif", "audio/aiff"},        {"aiff", "audio/aiff"},
+    };
+    return types;
+}
+}  // namespace
+
+QString fileContentType(const QString& name) {
+    const auto base = name.section(u'/', -1);
+    const auto dot = base.lastIndexOf(u'.');
+    if (dot <= 0) { return {}; }
+    return fileContentTypes().value(base.mid(dot + 1).toLower());
+}
+
+QString fileMediaKind(const QString& name) { return fileContentType(name).section(u'/', 0, 0); }
+
+std::optional<ProjectFileRef> parseProjectFileDrag(const QString& text) {
+    const auto drag = QJsonDocument::fromJson(text.toUtf8()).object();  // json-boundary: QMimeData drag payload decode
+    if (drag.value("type").toString() != u"project-file") { return std::nullopt; }
+    const auto payload = drag.value("payload").toObject();
+    ProjectFileRef file{payload.value("projectId").toString(), payload.value("path").toString(),
+                        payload.value("directoryId").toString()};
+    if (file.projectId.isEmpty() || file.path.isEmpty() || file.directoryId.isEmpty() || file.path.size() > 4096 ||
+        file.directoryId.size() > 8192) {
+        return std::nullopt;
+    }
+    return file;
+}
+
+namespace {
+QString normalizeWorkspacePath(QString path) {
+    path.replace(u'\\', u'/');
+    while (path.startsWith(u"./")) { path.remove(0, 2); }
+    while (path.startsWith(u'/')) { path.remove(0, 1); }
+    return path;
+}
+}  // namespace
+
+QJsonObject projectFileAsset(const QJsonArray& assets, const ProjectFileRef& file) {
+    const auto targetPath = normalizeWorkspacePath(file.path);
+    for (const auto& value : assets) {
+        const auto asset = value.toObject();
+        if (asset.value("id").toString().isEmpty()) { continue; }
+        const auto rawPath = asset.value("workspace_path").toString();
+        if (!rawPath.isEmpty() ? normalizeWorkspacePath(rawPath) == targetPath
+                               : asset.value("name").toString() == file.name()) {
+            return asset;
+        }
+    }
+    return {};
+}
+
 QJsonObject settleLinkedAudio(QJsonObject raw, const QJsonObject& payload) {
     auto clips = raw.value("clips").toArray();
     const auto id = payload.value("audioClipId").toString();
@@ -145,7 +210,7 @@ nt::app::EditResult dropAssetEdit(const nt::schema::Root& root, const QJsonObjec
     // The clip is built from the asset of the payload: a boundary, decoded once.
     auto video = st::Clip::fromJson(*videoJson);
     auto work = st::workOf(root);
-    if (mediaType == "video" && target->typeOr() == "video") {
+    if (mediaType == "video" && (target->typeOr() == "video" || target->typeOr() == "overlay")) {
         const auto linkId = nt::edit::newId();
         video = st::withLinkId(std::move(video), linkId);
         const auto duration = video.durationMsOr();
@@ -206,5 +271,98 @@ nt::app::EditResult dropAssetEdit(const nt::schema::Root& root, const QJsonObjec
         }
     }
     return {st::materialize(withTracks, resolved), {}};
+}
+
+nt::app::EditResult extractLinkedAudioEdit(const nt::schema::Root& root, const QStringList& videoClipIds,
+                                           bool resetExisting) {
+    if (!root || videoClipIds.isEmpty()) { return {}; }
+    const QSet<QString> requested(videoClipIds.begin(), videoClipIds.end());
+    std::vector<TrackBox> tracks(root->tracks.begin(), root->tracks.end());
+    QSet<QString> audioTrackIds;
+    for (const auto& track : tracks) {
+        if (track->typeOr() == u"audio") { audioTrackIds.insert(track->idOr()); }
+    }
+    auto work = st::workOf(root);
+    bool changed = false;
+
+    const auto findLinkedAudioIndex = [&](const QString& linkId) -> std::optional<std::size_t> {
+        if (linkId.isEmpty()) { return std::nullopt; }
+        for (std::size_t j = 0; j < work.size(); ++j) {
+            const auto& row = work[j].get();
+            if (row.linkIdOr() == linkId && row.mediaTypeOr() == u"audio" && audioTrackIds.contains(row.trackIdOr())) {
+                return j;
+            }
+        }
+        return std::nullopt;
+    };
+
+    const std::size_t initialCount = work.size();
+    for (std::size_t i = 0; i < initialCount; ++i) {
+        auto video = work[i].get();
+        if (!requested.contains(video.idOr()) || video.mediaTypeOr() != u"video" || video.currentAssetIdOr().isEmpty()) {
+            continue;
+        }
+        QString linkId = video.linkIdOr();
+        if (const auto existingIdx = findLinkedAudioIndex(linkId)) {
+            if (!resetExisting) { continue; }
+            auto audio = work[*existingIdx].get()
+                             .withStatus(nt::schema::TimelineClipStatus::Generating)
+                             .withStartMs(video.startMsOr())
+                             .withDurationMs(video.durationMsOr());
+            audio.inPointMs = video.inPointMs;
+            audio.outPointMs = video.outPointMs;
+            audio.editCold([&](auto& cold) {
+                cold.currentAssetId.reset();
+                cold.speedMultiplier = video.speedMultiplier();
+            });
+            audio.extras.remove(QStringLiteral("currentAssetId"));
+            work[*existingIdx] = st::ClipBox(std::move(audio));
+            changed = true;
+            continue;
+        }
+        if (linkId.isEmpty()) {
+            linkId = nt::edit::newId();
+            video = st::withLinkId(std::move(video), linkId);
+            work[i] = st::ClipBox(video);
+        }
+        const double start = video.startMsOr();
+        const double duration = video.durationMsOr();
+        QSet<QString> occupied;
+        for (const auto& entry : work) {
+            const double cs = entry->startMsOr();
+            if (cs < start + duration && cs + entry->durationMsOr() > start) { occupied.insert(entry->trackIdOr()); }
+        }
+        QString audioTrack;
+        for (const auto& track : tracks) {
+            if (track->typeOr() != u"audio" || track->lockedOr()) { continue; }
+            if (!occupied.contains(track->idOr())) { audioTrack = track->idOr(); break; }
+        }
+        if (audioTrack.isEmpty()) {
+            const auto track = freshTrack(QStringLiteral("audio"), QStringLiteral("Audio"), tracks.size());
+            audioTrack = track->idOr();
+            tracks.push_back(track);
+            audioTrackIds.insert(audioTrack);
+        }
+        auto audio = st::newClip(nt::edit::newId())
+                         .withTrackId(audioTrack)
+                         .withName(video.nameOr() + QStringLiteral(" (audio)"))
+                         .withStartMs(start)
+                         .withDurationMs(duration)
+                         .withMediaType(nt::schema::TimelineClipMediaType::Audio)
+                         .withSourceType(nt::schema::TimelineClipSourceType::Imported)
+                         .withStatus(nt::schema::TimelineClipStatus::Generating);
+        audio.inPointMs = video.inPointMs;
+        audio.outPointMs = video.outPointMs;
+        if (const auto spd = video.speedMultiplier()) {
+            audio.editCold([spd](auto& cold) { cold.speedMultiplier = spd; });
+        }
+        work.emplace_back(st::withLinkId(std::move(audio), linkId));
+        changed = true;
+    }
+    if (!changed) { return {}; }
+    nt::schema::Rows<TimelineTrack> trackRows;
+    for (const auto& track : tracks) { trackRows = std::move(trackRows).push_back(track); }
+    const auto withTracks = std::make_shared<const nt::schema::Document>(root->withTracks(std::move(trackRows)));
+    return {st::materialize(withTracks, work), {}};
 }
 }

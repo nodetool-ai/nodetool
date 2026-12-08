@@ -7,13 +7,10 @@
  */
 import { describe, it, expect } from "vitest";
 import { RECOMMENDED_MODELS } from "@nodetool-ai/runtime";
-import { rankedForTask } from "@nodetool-ai/model-pricing";
+import { rankedForTask, rankedModelKeys } from "@nodetool-ai/model-pricing";
 import type { ModelRankingsArtifact } from "@nodetool-ai/model-pricing";
 import type { UnifiedModel } from "@nodetool-ai/protocol";
-import {
-  mergeRankedRecommendations,
-  rankedModelKeys
-} from "../src/models-api.js";
+import { mergeRankedRecommendations } from "../src/models-api.js";
 
 const EMPTY_ARTIFACT: ModelRankingsArtifact = {
   schemaVersion: 1,

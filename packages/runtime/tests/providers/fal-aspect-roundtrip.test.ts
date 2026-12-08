@@ -56,7 +56,7 @@ describe("FAL aspect-ratio round-trip", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new Uint8Array([0x89, 0x50]).buffer)
+        get body() { return new Response(new Uint8Array([0x89, 0x50])).body; }
       })
     );
   });

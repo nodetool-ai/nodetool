@@ -1,11 +1,12 @@
 #include "music/MusicBounce.h"
 
 #include "assets/AssetImport.h"
+#include "server/WorkerStopBridge.h"
 #include "assets/AssetWav.h"
 #include "audio/AudioEngine.h"
 #include "model/DocumentEdit.h"
 #include "music/MusicTime.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 
 #include <QFileInfo>
 #include <QJsonArray>
@@ -228,15 +229,27 @@ bool MusicBounce::start(Job job) {
         if (!job.wavPath.isEmpty()) {
             result.wavPath = path;
         }
-        if (job.upload) {
-            nt::server::ServerClient client(job.upload->server, job.upload->token);
-            client.setExpectedInstance(job.upload->expectedInstance);
+        if (job.assets || job.upload) {
+            nt::server::WorkerStopBridge stop;
+            auto assets = job.assets;
+            if (!assets && job.upload) {
+                assets = nt::assets::serverAssets(job.upload->server, job.upload->token, job.upload->expectedInstance);
+            }
+            if (!assets) {
+                result.error = QStringLiteral("Could not upload the context bounce: no asset host available.");
+                post(std::move(result));
+                return;
+            }
             auto metadata = job.metadata;
             metadata.insert("generation_context", "music");
             metadata.insert("bounce", job.kind == BounceKind::Mix ? QStringLiteral("mix") : QStringLiteral("dry"));
             metadata.insert("start_frame", static_cast<qint64>(job.startFrame));
             metadata.insert("frames", static_cast<qint64>(job.frames));
-            const auto imported = nt::assets::importFile(client, path, QJsonObject{{"metadata", metadata}});
+            QJsonObject fields{{"metadata", metadata}};
+            if (!job.projectId.isEmpty()) {
+                fields.insert("project_id", job.projectId);
+            }
+            const auto imported = nt::assets::importFile(*assets, path, fields, stop.token());
             if (interrupted()) {
                 result.cancelled = true;
                 result.error = QStringLiteral("The bounce was cancelled.");

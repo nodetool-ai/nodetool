@@ -3,17 +3,22 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_core/juce_core.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace physix
 {
 
-// Sample-accurate, real-time-safe MIDI file & built-in demo player.
-// Merges all tracks from a Standard MIDI File (SMF), converts timestamps to seconds,
-// and injects NoteOn, NoteOff, and Sustain Pedal (CC64) messages directly into processBlock.
+// Sample-accurate, lock-free & allocation-free MIDI file & built-in demo player.
+// Control thread loads/builds immutable SequenceSnapshots and publishes them via an atomic pointer
+// (retaining previous snapshots off-thread so the audio thread never locks, allocates, or deletes).
+// Audio thread reads due events into a fixed-capacity BlockEvents array with zero SpinLock and
+// zero MidiBuffer heap allocations.
 class MidiFilePlayer
 {
 public:
@@ -23,6 +28,40 @@ public:
         NocturneSketch  = 1,
         DynamicEtude    = 2
     };
+
+    enum class EventKind : uint8_t
+    {
+        NoteOn      = 0,
+        NoteOff     = 1,
+        SustainCC64 = 2,
+        AllNotesOff = 3
+    };
+
+    struct BlockEvent
+    {
+        int       sampleOffset = 0;
+        EventKind kind         = EventKind::NoteOff;
+        int       noteOrCCVal  = 0;
+        float     velocity01   = 0.0f;
+    };
+
+    static constexpr int kMaxBlockEvents = 256;
+
+    struct BlockEvents
+    {
+        std::array<BlockEvent, kMaxBlockEvents> events{};
+        int count = 0;
+
+        void clear() noexcept { count = 0; }
+        void push(const BlockEvent& ev) noexcept
+        {
+            if (count < kMaxBlockEvents)
+                events[static_cast<size_t>(count++)] = ev;
+        }
+    };
+
+    static_assert(std::atomic<bool>::is_always_lock_free, "MidiFilePlayer bool atomics must be lock-free");
+    static_assert(std::atomic<double>::is_always_lock_free, "MidiFilePlayer double atomics must be lock-free");
 
     MidiFilePlayer()
     {
@@ -47,48 +86,18 @@ public:
             if (const auto* track = midiFile.getTrack(t))
                 seq->addSequence(*track, 0.0);
         }
-        // Ensure at identical timestamps: NoteOff -> CC64 off -> CC64 on -> NoteOn
-        // so legato repeated notes never cancel each other out.
-        struct EventOrder
-        {
-            static int priority(const juce::MidiMessage& m) noexcept
-            {
-                if (m.isNoteOff()) return 0;
-                if (m.isController() && m.getControllerNumber() == 64 && m.getControllerValue() < 64) return 1;
-                if (m.isController() && m.getControllerNumber() == 64) return 2;
-                if (m.isNoteOn()) return 3;
-                return 4;
-            }
-        };
 
-        auto ordered = std::make_shared<juce::MidiMessageSequence>();
-        std::vector<juce::MidiMessage> msgs;
-        msgs.reserve(static_cast<size_t>(seq->getNumEvents()));
-        for (int i = 0; i < seq->getNumEvents(); ++i)
-            if (const auto* e = seq->getEventPointer(i))
-                msgs.push_back(e->message);
-
-        std::stable_sort(msgs.begin(), msgs.end(), [](const juce::MidiMessage& a, const juce::MidiMessage& b)
-        {
-            const double dt = a.getTimeStamp() - b.getTimeStamp();
-            if (std::abs(dt) > 1.0e-7)
-                return dt < 0.0;
-            return EventOrder::priority(a) < EventOrder::priority(b);
-        });
-
-        for (const auto& m : msgs)
-            ordered->addEvent(m);
-
-        setSequence(std::move(ordered), file.getFileNameWithoutExtension());
+        publishFromSequence(*seq, file.getFileNameWithoutExtension());
         return true;
     }
 
     void loadCustomSequence(std::shared_ptr<juce::MidiMessageSequence> seq, const juce::String& title)
     {
-        if (!seq) return;
+        if (!seq)
+            return;
         seq->updateMatchedPairs();
         seq->sort();
-        setSequence(std::move(seq), title);
+        publishFromSequence(*seq, title);
     }
 
     void loadBuiltInDemo(BuiltInDemo demo)
@@ -109,17 +118,16 @@ public:
         if (demo == BuiltInDemo::PreludeArpeggio)
         {
             title = "Demo: Prelude Arpeggio (C Maj)";
-            // Bach-inspired 4-bar harmonic progression: C -> Dm7/C -> G7/B -> C -> Am7 -> D7 -> G -> C
             struct Chord { int notes[5]; };
             const std::vector<Chord> chords = {
-                {{ 48, 52, 55, 60, 64 }}, // C
-                {{ 48, 50, 57, 62, 65 }}, // Dm7/C
-                {{ 47, 50, 55, 62, 65 }}, // G7/B
-                {{ 48, 52, 55, 60, 64 }}, // C
-                {{ 48, 52, 57, 64, 69 }}, // Am/C
-                {{ 48, 50, 54, 57, 62 }}, // D7/C
-                {{ 47, 50, 55, 62, 67 }}, // G/B
-                {{ 48, 52, 55, 60, 64 }}  // C
+                {{ 48, 52, 55, 60, 64 }},
+                {{ 48, 50, 57, 62, 65 }},
+                {{ 47, 50, 55, 62, 65 }},
+                {{ 48, 52, 55, 60, 64 }},
+                {{ 48, 52, 57, 64, 69 }},
+                {{ 48, 50, 54, 57, 62 }},
+                {{ 47, 50, 55, 62, 67 }},
+                {{ 48, 52, 55, 60, 64 }}
             };
 
             const double step = 0.16;
@@ -139,7 +147,6 @@ public:
                 }
                 addSustain(false, t - 0.03);
             }
-            // Final warm C major chord
             addSustain(true, t);
             for (int n : { 36, 48, 55, 60, 64, 72 })
                 addNote(n, 0.74f, t, 2.2);
@@ -153,12 +160,12 @@ public:
 
             struct Bar { int bass; int mid1; int mid2; int mel[3]; };
             const std::vector<Bar> bars = {
-                { 39, 51, 55, { 70, 75, 74 } }, // Eb
-                { 43, 55, 58, { 75, 72, 70 } }, // Gm
-                { 36, 48, 55, { 68, 70, 72 } }, // Cm
-                { 41, 53, 56, { 70, 68, 67 } }, // Fm
-                { 34, 46, 53, { 65, 68, 70 } }, // Bb7
-                { 39, 51, 55, { 75, 74, 75 } }  // Eb
+                { 39, 51, 55, { 70, 75, 74 } },
+                { 43, 55, 58, { 75, 72, 70 } },
+                { 36, 48, 55, { 68, 70, 72 } },
+                { 41, 53, 56, { 70, 68, 67 } },
+                { 34, 46, 53, { 65, 68, 70 } },
+                { 39, 51, 55, { 75, 74, 75 } }
             };
 
             for (const auto& b : bars)
@@ -185,8 +192,6 @@ public:
         {
             title = "Demo: Dynamic Etude (Bass to Treble)";
             double t = 0.05;
-            // Ascending piano octaves from pp to ff to showcase Hunt-Crossley hammer brightness
-            // and bass-to-treble Euler-Bernoulli inharmonicity
             const int notes[] = { 28, 35, 40, 47, 52, 59, 64, 71, 76, 83, 88, 95 };
             addSustain(true, t);
             for (int i = 0; i < 12; ++i)
@@ -198,13 +203,11 @@ public:
             addSustain(false, t + 0.25);
             t += 0.40;
 
-            // Descending staccato (damped) run to showcase damper muting
             for (int i = 11; i >= 0; --i)
             {
                 addNote(notes[i], 0.78f, t, 0.14);
                 t += 0.20;
             }
-            // Final resonant bass + treble chord
             addSustain(true, t);
             for (int n : { 28, 40, 47, 52, 56, 64, 76 })
                 addNote(n, 0.88f, t, 2.0);
@@ -213,168 +216,256 @@ public:
 
         seq->updateMatchedPairs();
         seq->sort();
-        setSequence(std::move(seq), title);
+        publishFromSequence(*seq, title);
     }
 
-    void play()
+    void play() noexcept
     {
-        if (totalLengthSec_.load() <= 0.0)
+        if (totalLengthSec_.load(std::memory_order_relaxed) <= 0.0)
             return;
-        if (playheadSec_.load() >= totalLengthSec_.load() - 0.01)
+        if (playheadSec_.load(std::memory_order_relaxed) >= totalLengthSec_.load(std::memory_order_relaxed) - 0.01)
             seek(0.0);
-        playing_.store(true);
+        playing_.store(true, std::memory_order_release);
     }
 
-    void pause()
+    void pause() noexcept
     {
-        playing_.store(false);
-        pendingAllNotesOff_.store(true);
+        playing_.store(false, std::memory_order_release);
+        pendingAllNotesOff_.store(true, std::memory_order_release);
     }
 
-    void stop()
+    void stop() noexcept
     {
-        playing_.store(false);
+        playing_.store(false, std::memory_order_release);
         seek(0.0);
-        pendingAllNotesOff_.store(true);
+        pendingAllNotesOff_.store(true, std::memory_order_release);
     }
 
-    void seek(double seconds)
+    void seek(double seconds) noexcept
     {
-        const double clamped = std::clamp(seconds, 0.0, std::max(0.0, totalLengthSec_.load()));
-        const juce::SpinLock::ScopedLockType lock(seqLock_);
-        playheadSec_.store(clamped);
-        nextEventIdx_ = findEventIndexAt(clamped);
-        pendingAllNotesOff_.store(true);
+        const double total   = std::max(0.0, totalLengthSec_.load(std::memory_order_relaxed));
+        const double clamped = std::clamp(seconds, 0.0, total);
+        pendingSeekSec_.store(clamped, std::memory_order_relaxed);
+        hasPendingSeek_.store(true, std::memory_order_release);
+        playheadSec_.store(clamped, std::memory_order_relaxed);
+        pendingAllNotesOff_.store(true, std::memory_order_release);
     }
 
-    void setLooping(bool shouldLoop) noexcept { looping_.store(shouldLoop); }
-    void setTempoScale(double scale) noexcept { tempoScale_.store(std::clamp(scale, 0.25, 2.5)); }
+    void setLooping(bool shouldLoop) noexcept { looping_.store(shouldLoop, std::memory_order_relaxed); }
+    void setTempoScale(double scale) noexcept { tempoScale_.store(std::clamp(scale, 0.25, 2.5), std::memory_order_relaxed); }
 
-    bool   isPlaying() const noexcept      { return playing_.load(); }
-    bool   isLooping() const noexcept      { return looping_.load(); }
-    double getPlayheadSec() const noexcept { return playheadSec_.load(); }
-    double getTotalLengthSec() const noexcept { return totalLengthSec_.load(); }
-    double getTempoScale() const noexcept  { return tempoScale_.load(); }
+    bool   isPlaying() const noexcept      { return playing_.load(std::memory_order_acquire); }
+    bool   isLooping() const noexcept      { return looping_.load(std::memory_order_relaxed); }
+    double getPlayheadSec() const noexcept { return playheadSec_.load(std::memory_order_relaxed); }
+    double getTotalLengthSec() const noexcept { return totalLengthSec_.load(std::memory_order_relaxed); }
+    double getTempoScale() const noexcept  { return tempoScale_.load(std::memory_order_relaxed); }
 
     juce::String getTrackName() const
     {
-        const juce::SpinLock::ScopedLockType lock(seqLock_);
+        std::lock_guard<std::mutex> lock(controlMutex_);
         return trackName_;
     }
 
-    // Called from the audio thread in processBlock
-    void processBlock(juce::MidiBuffer& outMidi, int numSamples, double sampleRate)
+    // Wait-free, allocation-free audio-thread event extractor into fixed-capacity BlockEvents.
+    void processBlock(BlockEvents& outEvents, int numSamples, double sampleRate) noexcept
     {
-        if (pendingAllNotesOff_.exchange(false))
+        outEvents.clear();
+
+        if (numSamples <= 0 || sampleRate <= 0.0)
+            return;
+
+        if (pendingAllNotesOff_.exchange(false, std::memory_order_acq_rel))
         {
-            // Reset the previous playback before same-sample incoming notes.
-            juce::MidiBuffer resetMidi;
-            resetMidi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), 0);
-            resetMidi.addEvent(juce::MidiMessage::allNotesOff(1), 0);
-            resetMidi.addEvents(outMidi, 0, numSamples, 0);
-            outMidi.swapWith(resetMidi);
+            outEvents.push({ 0, EventKind::SustainCC64, 0, 0.0f });
+            outEvents.push({ 0, EventKind::AllNotesOff, 0, 0.0f });
         }
 
-        if (!playing_.load() || sampleRate <= 0.0 || numSamples <= 0)
+        const SequenceSnapshot* snap = publishedSnap_.load(std::memory_order_acquire);
+        if (snap != activeSnap_)
+        {
+            activeSnap_   = snap;
+            nextEventIdx_ = 0;
+        }
+
+        if (hasPendingSeek_.exchange(false, std::memory_order_acq_rel))
+        {
+            const double seekSec = pendingSeekSec_.load(std::memory_order_relaxed);
+            playheadSec_.store(seekSec, std::memory_order_relaxed);
+            nextEventIdx_ = findEventIndexAt(activeSnap_, seekSec);
+        }
+
+        if (!playing_.load(std::memory_order_acquire) || activeSnap_ == nullptr)
             return;
 
-        const juce::SpinLock::ScopedTryLockType lock(seqLock_);
-        if (!lock.isLocked() || !sequence_)
-            return;
-
-        const double scale      = tempoScale_.load();
-        const double blockDur   = (static_cast<double>(numSamples) / sampleRate) * scale;
-        const double startSec   = playheadSec_.load();
-        const double endSec     = startSec + blockDur;
-        const double totalSec   = totalLengthSec_.load();
-        const int    numEvents  = sequence_->getNumEvents();
+        const double scale     = tempoScale_.load(std::memory_order_relaxed);
+        const double blockDur  = (static_cast<double>(numSamples) / sampleRate) * scale;
+        const double startSec  = playheadSec_.load(std::memory_order_relaxed);
+        const double endSec    = startSec + blockDur;
+        const double totalSec  = activeSnap_->totalLengthSec;
+        const size_t numEvents = activeSnap_->events.size();
 
         while (nextEventIdx_ < numEvents)
         {
-            const auto* holder = sequence_->getEventPointer(nextEventIdx_);
-            if (holder == nullptr)
-            {
-                ++nextEventIdx_;
-                continue;
-            }
-
-            const double eventTime = holder->message.getTimeStamp();
-            if (eventTime >= endSec)
+            const auto& ev = activeSnap_->events[nextEventIdx_];
+            if (ev.timeSec >= endSec)
                 break;
 
-            if (eventTime >= startSec)
+            // Block event array full: leave the rest for the next block so no note-off is lost.
+            if (outEvents.count >= kMaxBlockEvents)
             {
-                const auto& msg = holder->message;
-                if (msg.isNoteOnOrOff() || (msg.isController() && msg.getControllerNumber() == 64))
-                {
-                    const int sampleOffset = std::clamp(
-                        static_cast<int>(std::round(((eventTime - startSec) / scale) * sampleRate)),
-                        0, numSamples - 1);
-                    outMidi.addEvent(msg, sampleOffset);
-                }
+                overflowCarry_ = true;
+                break;
+            }
+
+            // Events carried over from a full block are late by design: play them at offset 0.
+            if (overflowCarry_ || ev.timeSec >= startSec)
+            {
+                const int sampleOffset = std::clamp(
+                    static_cast<int>(std::round(((ev.timeSec - startSec) / scale) * sampleRate)),
+                    0, numSamples - 1);
+                outEvents.push({ sampleOffset, ev.kind, ev.noteOrCCVal, ev.velocity01 });
             }
             ++nextEventIdx_;
         }
 
+        if (nextEventIdx_ < numEvents && outEvents.count >= kMaxBlockEvents)
+        {
+            // Overflowed: keep time moving, finish the remaining events next block.
+            playheadSec_.store(endSec, std::memory_order_relaxed);
+            return;
+        }
+        overflowCarry_ = false;
+
+        if (endSec >= totalSec && outEvents.count > kMaxBlockEvents - 2)
+        {
+            // No room for the end-of-sequence sustain and all-notes-off events: retry next block.
+            playheadSec_.store(endSec, std::memory_order_relaxed);
+            return;
+        }
+
         if (endSec >= totalSec)
         {
-            outMidi.addEvent(juce::MidiMessage::controllerEvent(1, 64, 0), numSamples - 1);
-            outMidi.addEvent(juce::MidiMessage::allNotesOff(1), numSamples - 1);
+            outEvents.push({ numSamples - 1, EventKind::SustainCC64, 0, 0.0f });
+            outEvents.push({ numSamples - 1, EventKind::AllNotesOff, 0, 0.0f });
 
-            if (looping_.load() && totalSec > 0.01)
+            if (looping_.load(std::memory_order_relaxed) && totalSec > 0.01)
             {
-                playheadSec_.store(0.0);
+                playheadSec_.store(0.0, std::memory_order_relaxed);
                 nextEventIdx_ = 0;
             }
             else
             {
-                playheadSec_.store(totalSec);
-                playing_.store(false);
+                playheadSec_.store(totalSec, std::memory_order_relaxed);
+                playing_.store(false, std::memory_order_release);
             }
         }
         else
         {
-            playheadSec_.store(endSec);
+            playheadSec_.store(endSec, std::memory_order_relaxed);
         }
     }
 
 private:
-    void setSequence(std::shared_ptr<juce::MidiMessageSequence> seq, const juce::String& name)
+    struct TimedEvent
     {
-        const double endTime = seq ? (seq->getEndTime() + 0.5) : 0.0;
-        {
-            const juce::SpinLock::ScopedLockType lock(seqLock_);
-            sequence_     = std::move(seq);
-            trackName_    = name;
-            nextEventIdx_ = 0;
-        }
-        totalLengthSec_.store(std::max(0.0, endTime));
-        playheadSec_.store(0.0);
-        pendingAllNotesOff_.store(true);
+        double    timeSec     = 0.0;
+        EventKind kind        = EventKind::NoteOff;
+        int       noteOrCCVal = 0;
+        float     velocity01  = 0.0f;
+    };
+
+    struct SequenceSnapshot
+    {
+        std::vector<TimedEvent> events;
+        double                  totalLengthSec = 0.0;
+    };
+
+    static int eventPriority(const TimedEvent& e) noexcept
+    {
+        if (e.kind == EventKind::NoteOff) return 0;
+        if (e.kind == EventKind::SustainCC64 && e.noteOrCCVal < 64) return 1;
+        if (e.kind == EventKind::SustainCC64) return 2;
+        if (e.kind == EventKind::NoteOn) return 3;
+        return 4;
     }
 
-    int findEventIndexAt(double sec) const
+    static size_t findEventIndexAt(const SequenceSnapshot* snap, double sec) noexcept
     {
-        if (!sequence_)
+        if (snap == nullptr || snap->events.empty())
             return 0;
-        const int n = sequence_->getNumEvents();
-        for (int i = 0; i < n; ++i)
-        {
-            if (const auto* e = sequence_->getEventPointer(i))
-                if (e->message.getTimeStamp() >= sec)
-                    return i;
-        }
-        return n;
+        auto it = std::lower_bound(
+            snap->events.begin(), snap->events.end(), sec,
+            [](const TimedEvent& e, double t) noexcept { return e.timeSec < t; });
+        return static_cast<size_t>(std::distance(snap->events.begin(), it));
     }
 
-    mutable juce::SpinLock                     seqLock_;
-    std::shared_ptr<juce::MidiMessageSequence> sequence_;
-    juce::String                               trackName_;
-    int                                        nextEventIdx_ = 0;
+    void publishFromSequence(const juce::MidiMessageSequence& seq, const juce::String& name)
+    {
+        auto snap = std::make_unique<SequenceSnapshot>();
+        snap->totalLengthSec = std::max(0.0, seq.getEndTime() + 0.5);
+        snap->events.reserve(static_cast<size_t>(seq.getNumEvents()));
+
+        for (int i = 0; i < seq.getNumEvents(); ++i)
+        {
+            if (const auto* e = seq.getEventPointer(i))
+            {
+                const auto& m = e->message;
+                if (m.isNoteOn())
+                {
+                    snap->events.push_back({ m.getTimeStamp(), EventKind::NoteOn, m.getNoteNumber(), m.getFloatVelocity() });
+                }
+                else if (m.isNoteOff())
+                {
+                    snap->events.push_back({ m.getTimeStamp(), EventKind::NoteOff, m.getNoteNumber(), 0.0f });
+                }
+                else if (m.isController() && m.getControllerNumber() == 64)
+                {
+                    snap->events.push_back({ m.getTimeStamp(), EventKind::SustainCC64, m.getControllerValue(), 0.0f });
+                }
+            }
+        }
+
+        std::stable_sort(snap->events.begin(), snap->events.end(), [](const TimedEvent& a, const TimedEvent& b)
+        {
+            const double dt = a.timeSec - b.timeSec;
+            if (std::abs(dt) > 1.0e-7)
+                return dt < 0.0;
+            return eventPriority(a) < eventPriority(b);
+        });
+
+        const double totalSec = snap->totalLengthSec;
+        const SequenceSnapshot* rawPtr = snap.get();
+
+        {
+            std::lock_guard<std::mutex> lock(controlMutex_);
+            retiredSnapshots_.push_back(std::move(snap));
+            trackName_ = name;
+        }
+
+        totalLengthSec_.store(totalSec, std::memory_order_relaxed);
+        playheadSec_.store(0.0, std::memory_order_relaxed);
+        pendingSeekSec_.store(0.0, std::memory_order_relaxed);
+        hasPendingSeek_.store(true, std::memory_order_release);
+        publishedSnap_.store(rawPtr, std::memory_order_release);
+        pendingAllNotesOff_.store(true, std::memory_order_release);
+    }
+
+    // Control-thread-only synchronization (NEVER touched on the audio thread!)
+    mutable std::mutex                             controlMutex_;
+    std::vector<std::unique_ptr<SequenceSnapshot>> retiredSnapshots_;
+    juce::String                                   trackName_;
+
+    // Audio-thread lock-free state
+    std::atomic<const SequenceSnapshot*> publishedSnap_{ nullptr };
+    const SequenceSnapshot*              activeSnap_   = nullptr;
+    size_t                               nextEventIdx_ = 0;
+    bool                                 overflowCarry_ = false;
 
     std::atomic<bool>   playing_{ false };
     std::atomic<bool>   looping_{ true };
     std::atomic<bool>   pendingAllNotesOff_{ false };
+    std::atomic<bool>   hasPendingSeek_{ false };
+    std::atomic<double> pendingSeekSec_{ 0.0 };
     std::atomic<double> playheadSec_{ 0.0 };
     std::atomic<double> totalLengthSec_{ 0.0 };
     std::atomic<double> tempoScale_{ 1.0 };

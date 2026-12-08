@@ -1,5 +1,5 @@
 #include "ai/WorkflowCost.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "../../tests/TestHttpServer.h"
 #include <QJsonDocument>
 #include <QtTest>
@@ -33,8 +33,10 @@ private slots:
     void scratchRequest() {
         TestHttpServer http;
         http.setFile("/api/sdk/v1/preflight", ServedFile(R"({"version":1,"level":"static","workflow_id":"wf","cost":{"amount":0.25,"currency":"USD","confidence":"estimate","unknown_cost_nodes":[]}})"));
-        nt::server::ServerClient client(http.base(), "fixture-token");
-        const auto result = nt::ai::estimateWorkflowCost(client, "wf", {{"prompt", "example"}});
+        const auto result = runOnTestWorker([&] {
+            nt::server::SessionRpcClient client(http.base(), "fixture-token");
+            return nt::ai::estimateWorkflowCost(client, "wf", {{"prompt", "example"}});
+        });
         QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
         QCOMPARE(result.label, QStringLiteral("$0.25"));
         const auto requests = http.requests();
@@ -57,15 +59,19 @@ private slots:
         http.setFile("/ready", ServedFile("{}"));
         http.setFile("/api/sdk/v1/preflight", ServedFile("{}"));
         http.setInstanceSecret("right-instance");
-        nt::server::ServerClient client(http.base());
-        client.setExpectedInstance("wrong-instance");
-        const auto result = nt::ai::estimateWorkflowCost(client, "wf");
+        const auto result = runOnTestWorker([&] {
+            nt::server::SessionRpcClient client(http.base());
+            client.setExpectedInstance("wrong-instance");
+            return nt::ai::estimateWorkflowCost(client, "wf");
+        });
         QVERIFY(!result.error.isEmpty());
         QCOMPARE(http.countRequests("POST", "/api/sdk/v1/preflight"), 0);
         http.setFile("/api/sdk/v1/preflight", ServedFile(R"({"version":1,"level":"static","workflow_id":"wf","cost":{"amount":0.25,"currency":"USD","confidence":"estimate","unknown_cost_nodes":[]}})"));
-        nt::server::ServerClient matching(http.base());
-        matching.setExpectedInstance("right-instance");
-        const auto allowed = nt::ai::estimateWorkflowCost(matching, "wf");
+        const auto allowed = runOnTestWorker([&] {
+            nt::server::SessionRpcClient matching(http.base());
+            matching.setExpectedInstance("right-instance");
+            return nt::ai::estimateWorkflowCost(matching, "wf");
+        });
         QVERIFY2(allowed.error.isEmpty(), qPrintable(allowed.error));
         QCOMPARE(allowed.label, QStringLiteral("$0.25"));
         QCOMPARE(http.countRequests("POST", "/api/sdk/v1/preflight"), 1);

@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { textDocumentVersions } from "./schema/text-document-versions.js";
 
 export type TextDocumentSaveType =

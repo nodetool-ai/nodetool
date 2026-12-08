@@ -11,7 +11,7 @@ Column {
     property string clipId: ""
     property double generation: 0
     signal patch(var patch)
-    spacing: Ui.Metrics.micro
+    spacing: InspectorTokens.rowSpacing
     InspectorRow {
         visible: root.effect.type === "filter"
         width: parent.width

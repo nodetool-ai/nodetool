@@ -261,6 +261,15 @@ private slots:
         row("generate bad kind", "generateClip", {{"kind", "x"}, {"prompt", "p"}, {"id", "n"}});
         row("generate bad start", "generateClip", {{"kind", "text-to-audio"}, {"prompt", "p"}, {"id", "n"}, {"startMs", -1}});
         row("generate bad field", "generateClip", {{"kind", "text-to-audio"}, {"prompt", "p"}, {"id", "n"}, {"voice", 1}});
+        row("generate music", "generateClip", {{"kind", "text-to-music"}, {"prompt", "calm piano"}, {"id", "n5"}});
+        row("generate image to video asset", "generateClip", {{"kind", "image-to-video"}, {"prompt", "move"}, {"id", "n6"}, {"sourceAssetId", "img1"}, {"sourceId", "s6"}, {"startMs", 500}});
+        row("generate image to image no source", "generateClip", {{"kind", "image-to-image"}, {"prompt", "p"}, {"id", "n7"}});
+        row("generate image to video audio source", "generateClip", {{"kind", "image-to-video"}, {"prompt", "p"}, {"id", "n7"}, {"sourceClipId", "t1"}});
+        row("generate image to video both sources", "generateClip", {{"kind", "image-to-video"}, {"prompt", "p"}, {"id", "n7"}, {"sourceClipId", "t1"}, {"sourceAssetId", "img1"}, {"sourceId", "s7"}});
+        row("generate text source", "generateClip", {{"kind", "text-to-video"}, {"prompt", "p"}, {"id", "n7"}, {"sourceAssetId", "img1"}, {"sourceId", "s7"}});
+        row("generate references", "generateClip", {{"kind", "text-to-video"}, {"prompt", "p"}, {"id", "n8"}, {"referenceImageIds", QJsonArray{"r1"}}, {"referenceEntityIds", QJsonArray{"e1"}}});
+        row("generate image references", "generateClip", {{"kind", "text-to-image"}, {"prompt", "p"}, {"id", "n9"}, {"referenceImageIds", QJsonArray{"r1"}}});
+        row("generate bad references", "generateClip", {{"kind", "text-to-video"}, {"prompt", "p"}, {"id", "n9"}, {"referenceImageIds", QJsonArray{""}}});
         // binding
         row("binding", "assistant.ui_timeline_set_clip_binding", {{"clipId", "gen"}, {"prompt", "new"}, {"width", 512}, {"strength", 0.5}, {"numInferenceSteps", 28.5}});
         row("binding same", "assistant.ui_timeline_set_clip_binding", {{"clipId", "gen"}, {"prompt", "old"}});

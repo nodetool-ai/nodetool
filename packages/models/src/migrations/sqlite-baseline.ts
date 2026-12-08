@@ -802,20 +802,27 @@ function getCreateTableStatementsSql(): string {
     .join(";\n");
 }
 
-function getCreateIndexStatementsSql(): string {
+function getCreateIndexStatementsSql(
+  options: { skipLegacyWorkflowCollaboratorIndex?: boolean } = {}
+): string {
   return getCreateSchemaSql()
     .split(";")
     .map((statement) => statement.trim())
     .filter(
       (statement) =>
-        statement.startsWith("CREATE INDEX") ||
-        statement.startsWith("CREATE UNIQUE INDEX")
+        (statement.startsWith("CREATE INDEX") ||
+          statement.startsWith("CREATE UNIQUE INDEX")) &&
+        !(
+          options.skipLegacyWorkflowCollaboratorIndex &&
+          statement.includes('"idx_wcol_workflow_user"')
+        )
     )
     .join(";\n");
 }
 
 function repairApplicationConstraintDuplicates(
-  sqlite: Database.Database
+  sqlite: Database.Database,
+  assertAlive?: () => void
 ): void {
   // The indexes are what the repair exists for, so their presence is the
   // record that it already ran. Without this the two scans below run on every
@@ -832,8 +839,10 @@ function repairApplicationConstraintDuplicates(
     .all() as { name: string }[];
   if (existing.length === 2) return;
 
+  assertAlive?.();
   const revokedAt = new Date().toISOString();
   const repair = sqlite.transaction(() => {
+    assertAlive?.();
     sqlite
       .prepare(
         `UPDATE application_deployments AS deployment
@@ -854,6 +863,7 @@ function repairApplicationConstraintDuplicates(
             )`
       )
       .run(revokedAt);
+    assertAlive?.();
     sqlite
       .prepare(
         `UPDATE application_invocations AS invocation
@@ -873,8 +883,67 @@ function repairApplicationConstraintDuplicates(
           )`
       )
       .run();
+    assertAlive?.();
   });
   repair();
+}
+
+function repairOAuthCredentialDuplicates(
+  sqlite: Database.Database,
+  assertAlive?: () => void
+): void {
+  const existing = sqlite
+    .prepare(
+      `SELECT 1 FROM sqlite_master
+        WHERE type = 'index'
+          AND name = 'idx_oauth_user_provider_account'`
+    )
+    .get();
+  if (existing) return;
+
+  assertAlive?.();
+  // Deduplicate deterministically using SQLite ROW_NUMBER() so legacy rows with
+  // NULL updated_at/created_at timestamps are still collapsed before creating
+  // the unique index (`A1R5-4`).
+  sqlite
+    .prepare(
+      `DELETE FROM nodetool_oauth_credentials
+        WHERE rowid IN (
+          SELECT rowid
+            FROM (
+              SELECT rowid,
+                     ROW_NUMBER() OVER (
+                       PARTITION BY user_id, provider, account_id
+                       ORDER BY updated_at DESC, created_at DESC, id DESC, rowid DESC
+                     ) AS rn
+                FROM nodetool_oauth_credentials
+               WHERE user_id IS NOT NULL
+                 AND provider IS NOT NULL
+                 AND account_id IS NOT NULL
+            )
+           WHERE rn > 1
+        )`
+    )
+    .run();
+  assertAlive?.();
+}
+
+const baselineAliveGuards = new WeakMap<Database.Database, () => void>();
+
+/**
+ * Associate a synchronous liveness check with a SQLite connection so
+ * `applySqliteBaseline(sqlite)` enforces writer-lock ownership without changing
+ * the historical `20261001_000000` migration source string (`A1R5-16`).
+ */
+export function registerSqliteBaselineAliveGuard(
+  sqlite: Database.Database,
+  assertAlive: (() => void) | null
+): void {
+  if (assertAlive === null) {
+    baselineAliveGuards.delete(sqlite);
+  } else {
+    baselineAliveGuards.set(sqlite, assertAlive);
+  }
 }
 
 /** Compatibility columns are pinned to the baseline, never the live Drizzle schema. */
@@ -912,10 +981,23 @@ export const TABLE_COLUMNS: Record<string, Record<string, string>> = (() => {
   }
 })();
 
-/** Apply the historical additive repair and identity constraints atomically. */
-export function applySqliteBaseline(sqlite: Database.Database): void {
+/**
+ * Apply the historical additive repair and identity constraints atomically.
+ *
+ * When `assertAlive` is provided, it is checked both during the transaction and
+ * immediately BEFORE the transaction commits so losing `writer.lock`
+ * mid-baseline throws and rolls back cleanly (`A1R4-2`).
+ */
+export function applySqliteBaseline(
+  sqlite: Database.Database,
+  assertAlive?: () => void
+): void {
+  const checkAlive = assertAlive ?? baselineAliveGuards.get(sqlite);
+  checkAlive?.();
   sqlite.transaction(() => {
+    checkAlive?.();
     sqlite.exec(getCreateTableStatementsSql());
+    checkAlive?.();
     for (const [table, columns] of Object.entries(TABLE_COLUMNS)) {
       const existing = new Set(
         (
@@ -924,13 +1006,36 @@ export function applySqliteBaseline(sqlite: Database.Database): void {
       );
       for (const [name, definition] of Object.entries(columns)) {
         if (!existing.has(name)) {
+          checkAlive?.();
           sqlite.exec(
             `ALTER TABLE "${table}" ADD COLUMN "${name}" ${definition}`
           );
         }
       }
     }
-    repairApplicationConstraintDuplicates(sqlite);
-    sqlite.exec(getCreateIndexStatementsSql());
+    checkAlive?.();
+    repairApplicationConstraintDuplicates(sqlite, checkAlive);
+    checkAlive?.();
+    repairOAuthCredentialDuplicates(sqlite, checkAlive);
+    checkAlive?.();
+    // Later sharing-grant migration intentionally replaced `idx_wcol_workflow_user`
+    // with `idx_wcol_workflow_user_invitation` + `idx_wcol_workflow_user_share`.
+    // Never recreate the superseded index if the newer partial index already exists.
+    const hasPostBaselineSharingGrantIndex = Boolean(
+      sqlite
+        .prepare(
+          `SELECT 1 FROM sqlite_master
+            WHERE type = 'index'
+              AND name = 'idx_wcol_workflow_user_invitation'`
+        )
+        .get()
+    );
+    sqlite.exec(
+      getCreateIndexStatementsSql({
+        skipLegacyWorkflowCollaboratorIndex: hasPostBaselineSharingGrantIndex
+      })
+    );
+    // Final synchronous ownership check IMMEDIATELY before commit (A1R4-2).
+    checkAlive?.();
   })();
 }

@@ -8,8 +8,10 @@ const dir = fs.mkdtempSync(path.join(scratchBase, 'nt-export-png-'));
 try {
   const doc = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/av-sync.json')));
   Object.assign(doc, { width: 64, height: 48, fps: 3, durationMs: 1000 });
-  Object.assign(doc.clips[0], { startMs: 0, durationMs: 1000, inPointMs: 0,
-    mediaPath: path.join(root, 'fixtures', doc.clips[0].mediaPath) });
+  for (const clip of doc.clips) {
+    Object.assign(clip, { startMs: 0, durationMs: 1000, inPointMs: 0,
+      mediaPath: path.join(root, 'fixtures', clip.mediaPath) });
+  }
   const fixture = path.join(dir, 'short.json');
   fs.writeFileSync(fixture, JSON.stringify(doc));
   const archive = path.join(dir, 'sequence.zip');

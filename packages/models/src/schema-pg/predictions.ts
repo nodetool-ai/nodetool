@@ -97,7 +97,13 @@ export const predictions = pgTable(
      * the server's own key or no key at all. Null on rows written before this
      * column existed, and those count as "server" against a quota.
      */
-    key_source: text("key_source")
+    key_source: text("key_source"),
+    /**
+     * The write count of the daemon (sidecar-contracts.md, contract B): a
+     * put stores 0 and each patch adds 1, so an `expect` on it fences a
+     * read. The Drizzle store leaves it alone.
+     */
+    row_version: integer("row_version").notNull().default(0)
   },
   (table) => [
     index("idx_predictions_user_id").on(table.user_id),

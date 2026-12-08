@@ -7,7 +7,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { assets } from "./schema/assets.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projectBlobs } from "./schema/project-blobs.js";

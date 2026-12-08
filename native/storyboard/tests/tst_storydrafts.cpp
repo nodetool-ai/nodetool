@@ -186,6 +186,38 @@ private slots:
         QVERIFY(!patchBoard(source, "aspectRatio", "wide").ok());
         QVERIFY(!patchBoard(source, "shots", QJsonArray{}).ok());
     }
+    void assignShotMediaSetsKeyframeOrClipAndDeduplicatesVersions() {
+        const QJsonObject source{{"id", "board"}, {"document", QJsonObject{{"shots", QJsonArray{QJsonObject{
+            {"id", "s"}, {"status", "planned"}}}}}}};
+        const auto withStill = assignShotMedia(source, "s", "image", "img-1", "asset://img-1");
+        QVERIFY2(withStill.ok(), qPrintable(withStill.error));
+        auto s = shot(withStill.resource);
+        QCOMPARE(s.value("status").toString(), QString("keyframe_ready"));
+        QCOMPARE(s.value("keyframe").toObject().value("asset_id").toString(), QString("img-1"));
+        QCOMPARE(s.value("keyframe").toObject().value("uri").toString(), QString("asset://img-1"));
+        QCOMPARE(s.value("keyframe_versions").toArray().size(), 1);
+        // Dropping a second still appends it; dropping the first again does not duplicate versions.
+        const auto withStill2 = assignShotMedia(withStill.resource, "s", "image", "img-2", "asset://img-2");
+        QVERIFY(withStill2.ok());
+        QCOMPARE(shot(withStill2.resource).value("keyframe").toObject().value("asset_id").toString(), QString("img-2"));
+        QCOMPARE(shot(withStill2.resource).value("keyframe_versions").toArray().size(), 2);
+        const auto withStill1Again = assignShotMedia(withStill2.resource, "s", "image", "img-1", "asset://img-1");
+        QVERIFY(withStill1Again.ok());
+        QCOMPARE(shot(withStill1Again.resource).value("keyframe").toObject().value("asset_id").toString(), QString("img-1"));
+        QCOMPARE(shot(withStill1Again.resource).value("keyframe_versions").toArray().size(), 2);
+        // Dropping a video sets clip and advances status to rendered; a later still keeps rendered.
+        const auto withClip = assignShotMedia(withStill1Again.resource, "s", "video", "vid-1", "asset://vid-1");
+        QVERIFY(withClip.ok());
+        QCOMPARE(shot(withClip.resource).value("status").toString(), QString("rendered"));
+        QCOMPARE(shot(withClip.resource).value("clip").toObject().value("asset_id").toString(), QString("vid-1"));
+        QCOMPARE(shot(withClip.resource).value("clip_versions").toArray().size(), 1);
+        const auto stillAfterClip = assignShotMedia(withClip.resource, "s", "image", "img-3", "asset://img-3");
+        QVERIFY(stillAfterClip.ok());
+        QCOMPARE(shot(stillAfterClip.resource).value("status").toString(), QString("rendered"));
+        QVERIFY(!assignShotMedia(source, "s", "audio", "aud-1", "asset://aud-1").ok());
+        QVERIFY(!assignShotMedia(source, "s", "image", "", "").ok());
+        QVERIFY(!assignShotMedia(source, "missing", "image", "img-1", "asset://img-1").ok());
+    }
     void storyboardQmlComponentsLoadWithoutTimeline() {
         QQmlEngine engine;
         for (const char* type : {"StoryboardBoard", "ShotCard", "ShotMediaViewer", "ShotEditor", "LinkDocumentDialog"}) {

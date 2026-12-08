@@ -15,6 +15,7 @@ namespace gr::host {
 
 // Each defined in src/host/<name>.cpp.
 void installFiles(js::Engine&, const js::Value&, const HostOptions&);
+void installFolders(js::Engine&, const js::Value&, const HostOptions&);
 void installAssets(js::Engine&, const js::Value&, const HostOptions&);
 void installPackageAssets(js::Engine&, const js::Value&, const HostOptions&);
 void installBundleAssets(js::Engine&, const js::Value&, const HostOptions&);
@@ -31,6 +32,7 @@ const std::vector<Capability>& capabilities() {
       {"sqlite", installSqlite},
       {"sandbox", [](js::Engine& e, const js::Value& o, const HostOptions& options) { installSandbox(e, o, options.context.cancelled); }},
       {"files", installFiles},
+      {"folders", installFolders, nullptr, nullptr, true},
       {"assets", installAssets},
       {"secrets", installSecrets},
       {"http", installHttp},

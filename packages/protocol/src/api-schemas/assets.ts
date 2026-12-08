@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SearchField } from "../search-metadata.js";
+import { LOCAL_PATHS_MAX_REFS } from "./storage.js";
 
 // ── Asset response ───────────────────────────────────────────────
 // Mirrors `toAssetResponse` in the legacy http-api.ts handler. `get_url`
@@ -435,3 +436,62 @@ export const byFilenameInput = z.object({
   filename: z.string().min(1)
 });
 export type ByFilenameInput = z.infer<typeof byFilenameInput>;
+
+// ── resolve ──────────────────────────────────────────────────────
+// The files behind a batch of assets, for a native client that resolves the
+// media of a document before it plays: the original, the proxy and the
+// thumbnail of each asset. Local paths follow the rules of storage.localPaths.
+
+/** Most asset ids one resolve call answers: the storage.localPaths batch limit. */
+export const RESOLVE_MAX_ASSET_IDS = LOCAL_PATHS_MAX_REFS;
+
+export const resolveInput = z.object({
+  asset_ids: z.array(z.string().min(1)).min(1).max(RESOLVE_MAX_ASSET_IDS)
+});
+export type ResolveInput = z.infer<typeof resolveInput>;
+
+/** One file of an asset. */
+export const resolvedAssetFile = z.object({
+  /** The URL that serves the file, or null when the server cannot build one. */
+  url: z.string().nullable(),
+  content_type: z.string(),
+  /** Bytes: the local file's size when `path` is set, else the stored size, else null. */
+  size: z.number().nullable(),
+  /** The asset row's `updated_at`, which versions every file of the asset. */
+  updated_at: z.string(),
+  /** The local file, on a local server with file storage only. */
+  path: z.string().nullable(),
+  /** The local file's modification time in epoch milliseconds, or null without `path`. */
+  modified_at: z.number().nullable()
+});
+export type ResolvedAssetFile = z.infer<typeof resolvedAssetFile>;
+
+export const resolvedAsset = z.object({
+  /** The id as the caller sent it. */
+  asset_id: z.string(),
+  /** Null when `error` is set. */
+  original: resolvedAssetFile.nullable(),
+  /** A video's preview proxy. `url` and `path` are null until `status` is `ready`. */
+  proxy: resolvedAssetFile.extend({ status: videoProxyStatus }).nullable(),
+  /** Null for an asset kind without a thumbnail. */
+  thumbnail: resolvedAssetFile.nullable(),
+  /**
+   * Why this id has no files. `NOT_FOUND` covers an unknown id and one the
+   * caller may not read. `INVALID_INPUT` is a folder or an ambiguous short
+   * id. `OFFLINE` is an asset whose original file is missing: a linked file
+   * that cannot be read, or a project file the reconciler found missing.
+   */
+  error: z
+    .object({
+      code: z.enum(["NOT_FOUND", "INVALID_INPUT", "OFFLINE"]),
+      message: z.string()
+    })
+    .nullable()
+});
+export type ResolvedAsset = z.infer<typeof resolvedAsset>;
+
+export const resolveOutput = z.object({
+  /** One entry per input id, in input order. */
+  assets: z.array(resolvedAsset)
+});
+export type ResolveOutput = z.infer<typeof resolveOutput>;

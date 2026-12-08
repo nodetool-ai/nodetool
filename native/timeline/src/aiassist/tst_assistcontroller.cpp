@@ -57,7 +57,7 @@ private slots:
         QJsonObject input;
         controller.setCall([&](bool write, const QString& procedure, const QJsonObject& payload) {
             if (write) { called = procedure; input = payload; }
-            return nt::server::QueryResult{QJsonObject{{"id", "script"}, {"updatedAt", "next"}}, {}};
+            return nt::server::RpcResult{QJsonObject{{"id", "script"}, {"updatedAt", "next"}}, {}};
         });
         QVERIFY(!controller.saveScript({{"id", "script"}, {"document", QJsonObject{}}}));
         QVERIFY(controller.saveScript({{"id", "script"}, {"document", QJsonObject{{"sections", QJsonArray{}}}}, {"updatedAt", "revision"}}));
@@ -93,7 +93,7 @@ private slots:
         controller.setModel(&model);
         const QJsonObject script{{"id", "script"}, {"timelineId", "sequence"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"sections", QJsonArray{}}}}};
         controller.setCall([script](bool, const QString& procedure, const QJsonObject&) {
-            return nt::server::QueryResult{procedure == "scripts.list" ? QJsonValue(QJsonArray{script}) : QJsonValue(script), {}};
+            return nt::server::RpcResult{procedure == "scripts.list" ? QJsonValue(QJsonArray{script}) : QJsonValue(script), {}};
         });
         QVERIFY(controller.saveScript(script));
         QTRY_VERIFY(!controller.busy());
@@ -145,7 +145,7 @@ private slots:
         });
         controller.setCall([&](bool write, const QString& procedure, const QJsonObject& input) {
             if (write && procedure == "storyboards.update") { linkedInput = input; }
-            return nt::server::QueryResult{board, {}};
+            return nt::server::RpcResult{board, {}};
         });
         QVERIFY(controller.assembleStoryboard(board));
         QTRY_VERIFY(!controller.busy());
@@ -177,10 +177,10 @@ private slots:
         controller.setCall([release, started, writes, board](bool write, const QString& procedure, const QJsonObject&) {
             if (!write && procedure == "scripts.get") {
                 started->store(true); release->acquire();
-                return nt::server::QueryResult{QJsonObject{{"id", "script"}, {"document", QJsonObject{{"sections", QJsonArray{}}}}}, {}};
+                return nt::server::RpcResult{QJsonObject{{"id", "script"}, {"document", QJsonObject{{"sections", QJsonArray{}}}}}, {}};
             }
             if (write && procedure == "storyboards.update") { writes->fetch_add(1); }
-            return nt::server::QueryResult{board, {}};
+            return nt::server::RpcResult{board, {}};
         });
         QVERIFY(controller.assembleStoryboard(board));
         QTRY_VERIFY(started->load());
@@ -207,7 +207,7 @@ private slots:
             if (write) { calls->append(procedure); }
             auto result = created;
             if (procedure == "scripts.update") { *linkedInput = input; result.insert("timelineId", input.value("timelineId")); }
-            return nt::server::QueryResult{result, {}};
+            return nt::server::RpcResult{result, {}};
         });
         QVERIFY(controller.createLinkedScript()); QTRY_VERIFY(!controller.busy());
         QCOMPARE(*calls, (QStringList{"scripts.create", "scripts.update"}));
@@ -241,7 +241,7 @@ private slots:
         TimelineModel model; model.setTimeline(load("sequence"));
         const QJsonObject resource{{"id", "script"}, {"updatedAt", "revision"}, {"timelineId", "sequence"}, {"document", QJsonObject{{"cast", QJsonArray{}}, {"sections", QJsonArray{}}}}};
         AssistController controller(m_testCache.root()); controller.setProperty("documentOnly", true); controller.setModel(&model);
-        controller.setCall([resource](bool, const QString&, const QJsonObject&) { return nt::server::QueryResult{resource, {}}; });
+        controller.setCall([resource](bool, const QString&, const QJsonObject&) { return nt::server::RpcResult{resource, {}}; });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         model.setTimeline(load("sequence"));
         QCOMPARE(controller.result().toMap().value("id").toString(), QString("script"));
@@ -261,9 +261,9 @@ private slots:
         const auto fail = std::make_shared<std::atomic_bool>(true);
         AssistController controller(m_testCache.root()); controller.setModel(&model);
         controller.setCall([resource, fail](bool write, const QString&, const QJsonObject& input) {
-            if (write && fail->load()) { return nt::server::QueryResult{{}, {"A newer script revision exists", "CONFLICT", {}, 409}}; }
+            if (write && fail->load()) { return nt::server::RpcResult{{}, {"A newer script revision exists", "CONFLICT", {}, 409}}; }
             if (write) { resource->insert("document", input.value("document")); resource->insert("updatedAt", "next"); }
-            return nt::server::QueryResult{*resource, {}};
+            return nt::server::RpcResult{*resource, {}};
         });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         QVERIFY(controller.patchScriptLine("line", "Typed retained")); QTRY_VERIFY(!controller.busy());
@@ -294,7 +294,7 @@ private slots:
             auto result = source;
             if (write) { writes->fetch_add(1); started->store(true); release->acquire(); result.insert("document", input.value("document")); result.insert("updatedAt", "next"); }
             else { result.insert("id", input.value("id")); }
-            return nt::server::QueryResult{result, {}};
+            return nt::server::RpcResult{result, {}};
         });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         controller.setScriptLineDraft("script", "line", "Submitted");
@@ -319,7 +319,7 @@ private slots:
         // native-rules #1: std::shared_ptr with no justification comment
         const auto source = std::make_shared<QJsonObject>(QJsonObject{{"id", "script"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"sections", QJsonArray{section}}}}});
         AssistController controller(m_testCache.root()); controller.setModel(&model);
-        controller.setCall([source](bool, const QString&, const QJsonObject&) { return nt::server::QueryResult{*source, {}}; });
+        controller.setCall([source](bool, const QString&, const QJsonObject&) { return nt::server::RpcResult{*source, {}}; });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         controller.setScriptLineDraft("script", "line", "Keep this draft");
         source->insert("document", QJsonObject{{"sections", QJsonArray{}}});
@@ -348,7 +348,7 @@ private slots:
                 resource->insert("document", input.value("document"));
                 resource->insert("updatedAt", QString::number(writes->fetch_add(1) + 1));
             }
-            return nt::server::QueryResult{*resource, {}};
+            return nt::server::RpcResult{*resource, {}};
         });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         QVERIFY(controller.addScriptLine()); QTRY_VERIFY(!controller.busy());
@@ -392,7 +392,7 @@ private slots:
         auto started = std::make_shared<std::atomic_bool>(false);
         controller.setCall([release, started](bool, const QString&, const QJsonObject&) {
             started->store(true); release->acquire();
-            return nt::server::QueryResult{QJsonObject{{"id", "old"}}, {}};
+            return nt::server::RpcResult{QJsonObject{{"id", "old"}}, {}};
         });
         QVERIFY(controller.openScript("script"));
         QTRY_VERIFY(started->load());

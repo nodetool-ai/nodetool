@@ -26,6 +26,7 @@ __pycache__
 build/
 # CMake build trees of native projects (native/account/build-qt was committed once).
 native/*/build-*/
+native/*/*/build-*/
 native/*/cmake-build-*/
 coverage/
 dist/

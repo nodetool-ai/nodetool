@@ -1,12 +1,14 @@
 #include "server/SaveCli.h"
-#include "server/ServerIdentity/ServerIdentity.h"
 
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -14,11 +16,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QThread>
 #include <QTimer>
 #include <QUndoStack>
 
+#include <chrono>
 #include <cstdio>
+#include <cstring>
+#include <optional>
 
 namespace nt::server {
 namespace {
@@ -58,10 +64,35 @@ bool setClipField(TimelineModel& model, const QString& spec, QString* error) {
     return false;
 }
 
+constexpr char kLocalTimelinePrefix[] = "local://timeline/";
+
+bool hasLocalSource(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strncmp(argv[i], kLocalTimelinePrefix, sizeof(kLocalTimelinePrefix) - 1) == 0) { return true; }
+    }
+    return false;
+}
+
 }  // namespace
 
-int saveCli(int argc, char** argv) {
+int saveCli(int argc, char** argv, const LocalSaveOpener& openLocal) {
     QCoreApplication app(argc, argv);
+    // The local form: the startup factory opens the host before the parser
+    // reads argv, because a folder that a server owns changes the source there.
+    // Declared before the AutosaveController below, which must go first.
+    std::shared_ptr<TimelineHost> localHost;
+    const auto closeLocalHost = qScopeGuard([&localHost] {
+        if (!localHost) { return; }
+        (void)localHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+        clearActiveTimelineHost();
+    });
+    LocalSaveHost localOpen;
+    const bool localSource = openLocal && hasLocalSource(argc, argv);
+    if (localSource) {
+        localOpen = openLocal();
+        localHost = localOpen.host;
+        if (localHost) { setActiveTimelineHost(localHost); }
+    }
     QCommandLineParser parser;
     parser.addPositionalArgument(QStringLiteral("source"), QStringLiteral("--server URL --timeline ID"));
     const QCommandLineOption saveOpt(QStringLiteral("save"), QStringLiteral("Load, edit, save, print JSON"));
@@ -77,8 +108,14 @@ int saveCli(int argc, char** argv) {
     const QCommandLineOption writeWaitOpt("wait-before-write", "After identity proof, wait until FILE exists", "FILE");
     parser.addOptions({saveOpt, moveOpt, fieldOpt, waitOpt, autoOpt, reportOpt, writeWaitOpt});
     parser.process(app);
-    const auto target = serverSaveTarget();
-    if (parser.positionalArguments().size() != 1 || !target) {
+    if (parser.positionalArguments().size() != 1) {
+        std::fprintf(stderr, "usage: nodetool-timeline --server URL --timeline ID --save [edits]\n"
+                             "       nodetool-timeline --data-dir DIR --timeline ID --save [edits]\n");
+        return 2;
+    }
+    const QString source = parser.positionalArguments().first();
+    auto target = serverSaveTarget();
+    if (!target && !localSource) {
         std::fprintf(stderr, "usage: nodetool-timeline --server URL --timeline ID --save [edits]\n");
         return 2;
     }
@@ -95,11 +132,38 @@ int saveCli(int argc, char** argv) {
         return code;
     };
 
+    if (localSource && !localHost && !localOpen.retargeted) {
+        out.insert(QStringLiteral("error"), localOpen.error);
+        out.insert(QStringLiteral("code"), localOpen.code);
+        std::fprintf(stderr, "error: %s: %s\n", qPrintable(localOpen.code), qPrintable(localOpen.error));
+        return finish(1);
+    }
     const AssetCacheRoot assetCache(timelineCacheDirectory());
-    const auto loaded = loadTimelineSource(parser.positionalArguments().first(), assetCache);
+    const auto loaded = loadTimelineSource(source, assetCache);
     if (!loaded.timeline) {
         out.insert(QStringLiteral("error"), loaded.error);
         return finish(1);
+    }
+    const auto localDocuments = localHost ? localHost->documents() : nullptr;
+    if (localHost) {
+        // The target TimelineSession builds for a local host.
+        SaveTarget local;
+        local.timelineId = source.sliced(qsizetype(sizeof(kLocalTimelinePrefix) - 1));
+        local.backupDir = QDir(assetCache.path()).filePath(localAutosaveSubdir(*localHost) + QStringLiteral("/timelines"));
+        local.host = localHost;
+        target = std::move(local);
+        if (localDocuments) {
+            const auto instance = localDocuments->instanceId();
+            out.insert(QStringLiteral("instance"), QString::fromUtf8(instance.data(), qsizetype(instance.size())));
+        }
+        out.insert(QStringLiteral("daemon"), localHost->appHost()->usesDaemon());
+    } else if (!target) {
+        // A server that owns the folder: the load made its label the save target.
+        target = serverSaveTarget();
+        if (!target) {
+            out.insert(QStringLiteral("error"), QStringLiteral("no save target for %1").arg(source));
+            return finish(1);
+        }
     }
     const QString base = loaded.timeline->document().updatedAtOr();
     TimelineModel model;
@@ -128,7 +192,7 @@ int saveCli(int argc, char** argv) {
     out.insert(QStringLiteral("edits"), model.undoStack()->count());
 
     if (parser.isSet(waitOpt)) {
-        printLine(QJsonObject{{QStringLiteral("loaded"), base}});
+        printLine(QJsonObject{{QStringLiteral("loaded"), base}, {QStringLiteral("instance"), out.value(u"instance")}});
         QElapsedTimer waited;
         waited.start();
         while (!QFileInfo::exists(parser.value(waitOpt))) {
@@ -140,22 +204,6 @@ int saveCli(int argc, char** argv) {
         }
     }
 
-    if (parser.isSet(writeWaitOpt)) {
-        identity::setBeforeWriteHook([file = parser.value(writeWaitOpt)]() -> QString {
-            printLine(QJsonObject{{QStringLiteral("beforeWrite"), file}});
-            QElapsedTimer waited;
-            waited.start();
-            while (!QFileInfo::exists(file)) {
-                if (waited.elapsed() >= 120000) {
-                    return QStringLiteral("timed out waiting for %1").arg(file);
-                }
-                QEventLoop loop;
-                QTimer::singleShot(20, &loop, &QEventLoop::quit);
-                loop.exec();
-            }
-            return {};
-        });
-    }
     SaveResult r;
     if (parser.isSet(autoOpt)) {
         // The debounced save: the edits above started the 750 ms timer.
@@ -163,7 +211,6 @@ int saveCli(int argc, char** argv) {
         QObject::connect(&save, &AutosaveController::saved, &loop, [&](const QString& updatedAt) {
             r.ok = true;
             r.updatedAt = updatedAt;
-            r.stripped = save.stripped();
             loop.quit();
         });
         QObject::connect(&save, &AutosaveController::conflictDetected, &loop, [&]() {
@@ -175,18 +222,28 @@ int saveCli(int argc, char** argv) {
         QTimer::singleShot(10000, &loop, &QEventLoop::quit);
         loop.exec();
         out.insert(QStringLiteral("autosaveAfterMs"), static_cast<double>(t.elapsed()));
+        r.unknownFields = save.unknownFields();
         if (!r.ok && !r.conflict) r.error = save.lastError().isEmpty() ? QStringLiteral("no autosave") : save.lastError();
     } else {
         r = save.saveNow();
     }
-    identity::setBeforeWriteHook({});
     out.insert(QStringLiteral("ok"), r.ok);
     out.insert(QStringLiteral("conflict"), r.conflict);
     out.insert(QStringLiteral("updatedAt"), r.updatedAt);
-    out.insert(QStringLiteral("stripped"), QJsonArray::fromStringList(r.stripped));
+    out.insert(QStringLiteral("unknownFields"), QJsonArray::fromStringList(r.unknownFields));
     out.insert(QStringLiteral("dirtyAfter"), save.dirty());
     if (!r.error.isEmpty()) out.insert(QStringLiteral("error"), r.error);
     if (!r.keptCopy.isEmpty()) out.insert(QStringLiteral("keptCopy"), r.keptCopy);
+    if (r.conflict && localDocuments) {
+        // SaveResult carries no revision of the other writer, so the row is
+        // read once more. The main thread is not a backend thread.
+        const auto current = localDocuments
+                                 ->load(nodetool::documents::DocumentKind::Timeline, target->timelineId.toStdString())
+                                 .wait();
+        if (current) {
+            out.insert(QStringLiteral("currentUpdatedAt"), QString::fromStdString(current.value().revision.updatedAt));
+        }
+    }
     // The document as this client holds it now, for the round-trip check.
     out.insert(QStringLiteral("document"), documentForSave(model.root()));
     return finish(r.ok ? 0 : r.conflict ? 3 : 1);

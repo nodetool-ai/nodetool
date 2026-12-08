@@ -8,7 +8,7 @@
  */
 import { and, eq, isNull } from "drizzle-orm";
 
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { DocumentCollaborator, DocumentShare } from "./document-sharing.js";
 import {
   documentCollaborators,

@@ -3,6 +3,7 @@
   "version": "0.8.21",
   "description": "Shared document services for NodeTool hosts",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": "24.22.1"
   },
@@ -16,7 +17,9 @@
   "dependencies": {
     "@nodetool-ai/models": "*",
     "@nodetool-ai/protocol": "*",
-    "@nodetool-ai/runtime": "*"
+    "@nodetool-ai/service-module": "*",
+    "@nodetool-ai/runtime": "*",
+    "zod": "^4.0.0"
   },
   "devDependencies": {
     "typescript": "npm:@typescript/typescript6@6.0.2",
@@ -27,7 +30,176 @@
     ".": {
       "nodetool-dev": "./src/index.ts",
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./index": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./access": {
+      "nodetool-dev": "./src/access.ts",
+      "types": "./dist/access.d.ts",
+      "import": "./dist/access.js",
+      "default": "./dist/access.js"
+    },
+    "./app-document-saves": {
+      "nodetool-dev": "./src/app-document-saves.ts",
+      "types": "./dist/app-document-saves.d.ts",
+      "import": "./dist/app-document-saves.js",
+      "default": "./dist/app-document-saves.js"
+    },
+    "./chat-module": {
+      "nodetool-dev": "./src/chat-module.ts",
+      "types": "./dist/chat-module.d.ts",
+      "import": "./dist/chat-module.js",
+      "default": "./dist/chat-module.js"
+    },
+    "./contract": {
+      "nodetool-dev": "./src/contract.ts",
+      "types": "./dist/contract.d.ts",
+      "import": "./dist/contract.js",
+      "default": "./dist/contract.js"
+    },
+    "./document-kinds": {
+      "nodetool-dev": "./src/document-kinds.ts",
+      "types": "./dist/document-kinds.d.ts",
+      "import": "./dist/document-kinds.js",
+      "default": "./dist/document-kinds.js"
+    },
+    "./lifecycle": {
+      "nodetool-dev": "./src/lifecycle.ts",
+      "types": "./dist/lifecycle.d.ts",
+      "import": "./dist/lifecycle.js",
+      "default": "./dist/lifecycle.js"
+    },
+    "./rows-write-module": {
+      "nodetool-dev": "./src/rows-write-module.ts",
+      "types": "./dist/rows-write-module.d.ts",
+      "import": "./dist/rows-write-module.js",
+      "default": "./dist/rows-write-module.js"
+    },
+    "./module": {
+      "nodetool-dev": "./src/module.ts",
+      "types": "./dist/module.d.ts",
+      "import": "./dist/module.js",
+      "default": "./dist/module.js"
+    },
+    "./node-host": {
+      "nodetool-dev": "./src/node-host.ts",
+      "types": "./dist/node-host.d.ts",
+      "import": "./dist/node-host.js",
+      "default": "./dist/node-host.js"
+    },
+    "./reads": {
+      "nodetool-dev": "./src/reads/index.ts",
+      "types": "./dist/reads/index.d.ts",
+      "import": "./dist/reads/index.js",
+      "default": "./dist/reads/index.js"
+    },
+    "./reads/index": {
+      "nodetool-dev": "./src/reads/index.ts",
+      "types": "./dist/reads/index.d.ts",
+      "import": "./dist/reads/index.js",
+      "default": "./dist/reads/index.js"
+    },
+    "./reads/assets": {
+      "nodetool-dev": "./src/reads/assets.ts",
+      "types": "./dist/reads/assets.d.ts",
+      "import": "./dist/reads/assets.js",
+      "default": "./dist/reads/assets.js"
+    },
+    "./reads/image-documents": {
+      "nodetool-dev": "./src/reads/image-documents.ts",
+      "types": "./dist/reads/image-documents.d.ts",
+      "import": "./dist/reads/image-documents.js",
+      "default": "./dist/reads/image-documents.js"
+    },
+    "./reads/jobs": {
+      "nodetool-dev": "./src/reads/jobs.ts",
+      "types": "./dist/reads/jobs.d.ts",
+      "import": "./dist/reads/jobs.js",
+      "default": "./dist/reads/jobs.js"
+    },
+    "./reads/messages": {
+      "nodetool-dev": "./src/reads/messages.ts",
+      "types": "./dist/reads/messages.d.ts",
+      "import": "./dist/reads/messages.js",
+      "default": "./dist/reads/messages.js"
+    },
+    "./reads/projects": {
+      "nodetool-dev": "./src/reads/projects.ts",
+      "types": "./dist/reads/projects.d.ts",
+      "import": "./dist/reads/projects.js",
+      "default": "./dist/reads/projects.js"
+    },
+    "./reads/scope": {
+      "nodetool-dev": "./src/reads/scope.ts",
+      "types": "./dist/reads/scope.d.ts",
+      "import": "./dist/reads/scope.js",
+      "default": "./dist/reads/scope.js"
+    },
+    "./reads/scripts": {
+      "nodetool-dev": "./src/reads/scripts.ts",
+      "types": "./dist/reads/scripts.d.ts",
+      "import": "./dist/reads/scripts.js",
+      "default": "./dist/reads/scripts.js"
+    },
+    "./reads/shared-assets": {
+      "nodetool-dev": "./src/reads/shared-assets.ts",
+      "types": "./dist/reads/shared-assets.d.ts",
+      "import": "./dist/reads/shared-assets.js",
+      "default": "./dist/reads/shared-assets.js"
+    },
+    "./reads/storyboards": {
+      "nodetool-dev": "./src/reads/storyboards.ts",
+      "types": "./dist/reads/storyboards.d.ts",
+      "import": "./dist/reads/storyboards.js",
+      "default": "./dist/reads/storyboards.js"
+    },
+    "./reads/threads": {
+      "nodetool-dev": "./src/reads/threads.ts",
+      "types": "./dist/reads/threads.d.ts",
+      "import": "./dist/reads/threads.js",
+      "default": "./dist/reads/threads.js"
+    },
+    "./reads/timelines": {
+      "nodetool-dev": "./src/reads/timelines.ts",
+      "types": "./dist/reads/timelines.d.ts",
+      "import": "./dist/reads/timelines.js",
+      "default": "./dist/reads/timelines.js"
+    },
+    "./reads/workflows": {
+      "nodetool-dev": "./src/reads/workflows.ts",
+      "types": "./dist/reads/workflows.d.ts",
+      "import": "./dist/reads/workflows.js",
+      "default": "./dist/reads/workflows.js"
+    },
+    "./refs": {
+      "nodetool-dev": "./src/refs.ts",
+      "types": "./dist/refs.d.ts",
+      "import": "./dist/refs.js",
+      "default": "./dist/refs.js"
+    },
+    "./save": {
+      "nodetool-dev": "./src/save.ts",
+      "types": "./dist/save.d.ts",
+      "import": "./dist/save.js",
+      "default": "./dist/save.js"
+    },
+    "./save-rules": {
+      "nodetool-dev": "./src/save-rules.ts",
+      "types": "./dist/save-rules.d.ts",
+      "import": "./dist/save-rules.js",
+      "default": "./dist/save-rules.js"
+    },
+    "./settings-module": {
+      "nodetool-dev": "./src/settings-module.ts",
+      "types": "./dist/settings-module.d.ts",
+      "import": "./dist/settings-module.js",
+      "default": "./dist/settings-module.js"
     }
   },
   "license": "MIT",

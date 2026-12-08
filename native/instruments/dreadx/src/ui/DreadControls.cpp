@@ -1,4 +1,5 @@
 #include "DreadControls.h"
+#include "nt/BackgroundCache.h"
 #include <cmath>
 
 namespace dreadx::ui {
@@ -131,10 +132,19 @@ void DreadChaosOrb::setParamNormalized(float v) {
     }
 }
 
-void DreadChaosOrb::advanceVisual(float dtSeconds) {
-    visualPhase += dtSeconds * (0.85f + engine.getEffectiveDread() * 2.4f);
-    if (visualPhase > 1000.0f) visualPhase -= 1000.0f;
+void DreadChaosOrb::advanceVisual(float dtSeconds, bool forceRepaint) {
     engine.copyScope(scopeL.data(), scopeR.data(), dreadx::DreadEngine::kScopeSize);
+    const float effDread = std::max(getParamNormalized(), engine.getEffectiveDread());
+    const bool silent = engine.getMeterL() < 1.0e-4f && engine.getMeterR() < 1.0e-4f
+        && nt::isAudioSilent(scopeL.data(), dreadx::DreadEngine::kScopeSize)
+        && nt::isAudioSilent(scopeR.data(), dreadx::DreadEngine::kScopeSize);
+    const bool dreadChanged = std::abs(effDread - lastRenderedDread) > 1.0e-3f;
+    if (!forceRepaint && silent && wasSilent && !dreadChanged)
+        return;
+    visualPhase += dtSeconds * (0.85f + effDread * 2.4f);
+    if (visualPhase > 1000.0f) visualPhase -= 1000.0f;
+    lastRenderedDread = effDread;
+    wasSilent = silent;
     repaint();
 }
 
@@ -447,8 +457,12 @@ DreadOutputMeter::DreadOutputMeter(const dreadx::DreadEngine& engineRef)
     : engine(engineRef) {}
 
 void DreadOutputMeter::refresh() {
-    levelL = engine.getMeterL();
-    levelR = engine.getMeterR();
+    const float nextL = engine.getMeterL() < 1.0e-4f ? 0.0f : engine.getMeterL();
+    const float nextR = engine.getMeterR() < 1.0e-4f ? 0.0f : engine.getMeterR();
+    if (!nt::levelChanged(levelL, nextL) && !nt::levelChanged(levelR, nextR))
+        return;
+    levelL = nextL;
+    levelR = nextR;
     repaint();
 }
 

@@ -14,7 +14,30 @@ void setNormalizedParam(juce::AudioProcessorValueTreeState& apvts, const char* i
 DreadXAudioProcessor::DreadXAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "DREADX_STATE", createParameterLayout()) {
+    cacheParameterPointers();
     setCurrentProgram(0);
+}
+
+void DreadXAudioProcessor::cacheParameterPointers() noexcept {
+    using namespace dreadx;
+    paramPtrs.mode          = apvts.getRawParameterValue(ParamIds::mode);
+    paramPtrs.dread         = apvts.getRawParameterValue(ParamIds::dread);
+    paramPtrs.droneHold     = apvts.getRawParameterValue(ParamIds::droneHold);
+    paramPtrs.layerMetal    = apvts.getRawParameterValue(ParamIds::layerMetal);
+    paramPtrs.layerDrone    = apvts.getRawParameterValue(ParamIds::layerDrone);
+    paramPtrs.layerTexture  = apvts.getRawParameterValue(ParamIds::layerTexture);
+    paramPtrs.bowPressure   = apvts.getRawParameterValue(ParamIds::bowPressure);
+    paramPtrs.sloshWarp     = apvts.getRawParameterValue(ParamIds::sloshWarp);
+    paramPtrs.dissonance    = apvts.getRawParameterValue(ParamIds::dissonance);
+    paramPtrs.metallicDecay = apvts.getRawParameterValue(ParamIds::metallicDecay);
+    paramPtrs.tapeCorrupt   = apvts.getRawParameterValue(ParamIds::tapeCorrupt);
+    paramPtrs.abyssSize     = apvts.getRawParameterValue(ParamIds::abyssSize);
+    paramPtrs.ghostShift    = apvts.getRawParameterValue(ParamIds::ghostShift);
+    paramPtrs.fxMix         = apvts.getRawParameterValue(ParamIds::fxMix);
+    paramPtrs.abyssFreeze   = apvts.getRawParameterValue(ParamIds::abyssFreeze);
+    paramPtrs.textureType   = apvts.getRawParameterValue(ParamIds::textureType);
+    paramPtrs.attack        = apvts.getRawParameterValue(ParamIds::attack);
+    paramPtrs.masterGain    = apvts.getRawParameterValue(ParamIds::masterGain);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout DreadXAudioProcessor::createParameterLayout() {
@@ -99,30 +122,53 @@ juce::AudioProcessorValueTreeState::ParameterLayout DreadXAudioProcessor::create
 dreadx::DreadParams DreadXAudioProcessor::readCurrentParams() const noexcept {
     using namespace dreadx;
     DreadParams p;
-    auto raw = [this](const char* id) noexcept -> float {
-        auto* v = apvts.getRawParameterValue(id);
-        return v ? v->load(std::memory_order_relaxed) : 0.0f;
+    auto load = [](const std::atomic<float>* v, float fallback = 0.0f) noexcept -> float {
+        return v ? v->load(std::memory_order_relaxed) : fallback;
     };
 
-    p.mode          = static_cast<int>(std::lround(raw(ParamIds::mode)));
-    p.dread         = raw(ParamIds::dread);
-    p.droneHold     = raw(ParamIds::droneHold) > 0.5f;
-    p.layerMetal    = raw(ParamIds::layerMetal);
-    p.layerDrone    = raw(ParamIds::layerDrone);
-    p.layerTexture  = raw(ParamIds::layerTexture);
-    p.bowPressure   = raw(ParamIds::bowPressure);
-    p.sloshWarp     = raw(ParamIds::sloshWarp);
-    p.dissonance    = raw(ParamIds::dissonance);
-    p.metallicDecay = raw(ParamIds::metallicDecay);
-    p.tapeCorrupt   = raw(ParamIds::tapeCorrupt);
-    p.abyssSize     = raw(ParamIds::abyssSize);
-    p.ghostShift    = raw(ParamIds::ghostShift);
-    p.fxMix         = raw(ParamIds::fxMix);
-    p.abyssFreeze   = raw(ParamIds::abyssFreeze) > 0.5f;
-    p.textureType   = static_cast<int>(std::lround(raw(ParamIds::textureType)));
-    p.attack        = raw(ParamIds::attack);
-    p.masterGain    = raw(ParamIds::masterGain);
+    p.mode          = static_cast<int>(std::lround(load(paramPtrs.mode)));
+    p.dread         = load(paramPtrs.dread, 0.42f);
+    p.droneHold     = load(paramPtrs.droneHold) > 0.5f;
+    p.layerMetal    = load(paramPtrs.layerMetal, 0.92f);
+    p.layerDrone    = load(paramPtrs.layerDrone, 0.44f);
+    p.layerTexture  = load(paramPtrs.layerTexture, 0.32f);
+    p.bowPressure   = load(paramPtrs.bowPressure, 0.62f);
+    p.sloshWarp     = load(paramPtrs.sloshWarp, 0.78f);
+    p.dissonance    = load(paramPtrs.dissonance, 0.48f);
+    p.metallicDecay = load(paramPtrs.metallicDecay, 0.78f);
+    p.tapeCorrupt   = load(paramPtrs.tapeCorrupt, 0.24f);
+    p.abyssSize     = load(paramPtrs.abyssSize, 0.76f);
+    p.ghostShift    = load(paramPtrs.ghostShift, 0.52f);
+    p.fxMix         = load(paramPtrs.fxMix, 0.50f);
+    p.abyssFreeze   = load(paramPtrs.abyssFreeze) > 0.5f;
+    p.textureType   = static_cast<int>(std::lround(load(paramPtrs.textureType)));
+    p.attack        = load(paramPtrs.attack, 0.22f);
+    p.masterGain    = load(paramPtrs.masterGain, 0.88f);
     return p;
+}
+
+void DreadXAudioProcessor::handleMidiMessage(const juce::MidiMessage& msg) noexcept {
+    if (msg.isNoteOn()) {
+        engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+    } else if (msg.isNoteOff()) {
+        engine.noteOff(msg.getNoteNumber());
+    } else if (msg.isController()) {
+        const int cc = msg.getControllerNumber();
+        if (cc == 1) {
+            engine.setModWheel(static_cast<float>(msg.getControllerValue()) / 127.0f);
+        } else if (cc == 64) {
+            engine.setSustainPedal(msg.getControllerValue() >= 64);
+        } else if (cc == 120) {
+            engine.allSoundOff();
+        } else if (cc == 123) {
+            engine.allNotesOff();
+        }
+    } else if (msg.isPitchWheel()) {
+        const float norm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
+        engine.setPitchBend(norm * 2.0f);
+    } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
+        engine.allNotesOff();
+    }
 }
 
 void DreadXAudioProcessor::applyPresetToAPVTS(const dreadx::DreadParams& p) {
@@ -148,6 +194,7 @@ void DreadXAudioProcessor::applyPresetToAPVTS(const dreadx::DreadParams& p) {
 }
 
 void DreadXAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+    setLatencySamples(0);
     engine.prepare(sampleRate, samplesPerBlock);
     engine.setParams(readCurrentParams());
 }
@@ -157,73 +204,69 @@ void DreadXAudioProcessor::releaseResources() {
 }
 
 bool DreadXAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    const auto& out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
 void DreadXAudioProcessor::injectUiNoteOn(int midiNote, float velocity) {
-    const juce::SpinLock::ScopedLockType sl(uiMidiLock);
-    pendingUiMidi.addEvent(juce::MidiMessage::noteOn(1, midiNote, velocity), 0);
+    uiMidiQueue.push({ midiNote, velocity, true });
 }
 
 void DreadXAudioProcessor::injectUiNoteOff(int midiNote) {
-    const juce::SpinLock::ScopedLockType sl(uiMidiLock);
-    pendingUiMidi.addEvent(juce::MidiMessage::noteOff(1, midiNote), 0);
+    uiMidiQueue.push({ midiNote, 0.0f, false });
 }
 
 void DreadXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
 
-#if !NT_JUCE_IN_PROCESS
-    // Merge virtual UI keyboard events
-    {
-        const juce::SpinLock::ScopedTryLockType sl(uiMidiLock);
-        if (sl.isLocked() && !pendingUiMidi.isEmpty()) {
-            midiMessages.addEvents(pendingUiMidi, 0, buffer.getNumSamples(), 0);
-            pendingUiMidi.clear();
-        }
+    // Drain lock-free SPSC virtual UI keyboard events directly into engine (zero locks, zero allocs)
+    DreadUiMidiEvent uiEv;
+    while (uiMidiQueue.pop(uiEv)) {
+        if (uiEv.isOn)
+            engine.noteOn(uiEv.note, uiEv.velocity);
+        else
+            engine.noteOff(uiEv.note);
     }
 
-#endif
-
-    buffer.clear();
     engine.setParams(readCurrentParams());
 
+    const int numChannels = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
+    buffer.clear();
+
+    if (numChannels == 0 || numSamples == 0) {
+        for (const auto metadata : midiMessages)
+            handleMidiMessage(metadata.getMessage());
+        return;
+    }
+
     float* outL = buffer.getWritePointer(0);
-    float* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : outL;
+    float* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
 
     int samplePos = 0;
     for (const auto metadata : midiMessages) {
         const int eventPos = std::clamp(metadata.samplePosition, samplePos, numSamples);
         if (eventPos > samplePos) {
-            engine.process(outL + samplePos, outR + samplePos, eventPos - samplePos);
+            engine.process(outL + samplePos,
+                           outR ? (outR + samplePos) : nullptr,
+                           eventPos - samplePos);
             samplePos = eventPos;
         }
-
-        const auto msg = metadata.getMessage();
-        if (msg.isNoteOn()) {
-            engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
-        } else if (msg.isNoteOff()) {
-            engine.noteOff(msg.getNoteNumber());
-        } else if (msg.isController() && msg.getControllerNumber() == 1) {
-            engine.setModWheel(static_cast<float>(msg.getControllerValue()) / 127.0f);
-        } else if (msg.isPitchWheel()) {
-            const float norm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
-            engine.setPitchBend(norm * 2.0f);
-        } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
-            engine.allNotesOff();
-        }
+        handleMidiMessage(metadata.getMessage());
     }
 
     if (samplePos < numSamples) {
-        engine.process(outL + samplePos, outR + samplePos, numSamples - samplePos);
+        engine.process(outL + samplePos,
+                       outR ? (outR + samplePos) : nullptr,
+                       numSamples - samplePos);
     }
 }
 
 void DreadXAudioProcessor::setCurrentProgram(int index) {
     const auto& presets = dreadx::getFactoryPresets();
-    currentProgramIndex = std::clamp(index, 0, dreadx::kNumPresets - 1);
-    applyPresetToAPVTS(presets[static_cast<size_t>(currentProgramIndex)].params);
+    const int clamped = std::clamp(index, 0, dreadx::kNumPresets - 1);
+    currentProgramIndex.store(clamped, std::memory_order_relaxed);
+    applyPresetToAPVTS(presets[static_cast<size_t>(clamped)].params);
 }
 
 const juce::String DreadXAudioProcessor::getProgramName(int index) {
@@ -234,7 +277,8 @@ const juce::String DreadXAudioProcessor::getProgramName(int index) {
 
 void DreadXAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
-    state.setProperty("programIndex", currentProgramIndex, nullptr);
+    state.setProperty("schemaVersion", 1, nullptr);
+    state.setProperty("programIndex", currentProgramIndex.load(std::memory_order_relaxed), nullptr);
     if (auto xml = state.createXml()) {
         copyXmlToBinary(*xml, destData);
     }
@@ -244,7 +288,11 @@ void DreadXAudioProcessor::setStateInformation(const void* data, int sizeInBytes
     if (auto xml = getXmlFromBinary(data, sizeInBytes)) {
         if (xml->hasTagName(apvts.state.getType())) {
             auto tree = juce::ValueTree::fromXml(*xml);
-            currentProgramIndex = static_cast<int>(tree.getProperty("programIndex", 0));
+            const int schemaVersion = static_cast<int>(tree.getProperty("schemaVersion", 1));
+            (void) schemaVersion;
+            const int idx = std::clamp(static_cast<int>(tree.getProperty("programIndex", 0)),
+                                       0, dreadx::kNumPresets - 1);
+            currentProgramIndex.store(idx, std::memory_order_relaxed);
             apvts.replaceState(tree);
         }
     }

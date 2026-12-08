@@ -168,6 +168,17 @@ const ATLASCLOUD_CALLBACK_SUITES =
   "npm run test --workspace=packages/websocket -- atlascloud-webhook";
 
 /**
+ * The provider sidecar of the native apps (packages/sidecar/README.md):
+ * its unit suites with a fake daemon, the bundle, and the bundle check that
+ * fails on a native addon or a package that owns data (rules R1 and R4). The
+ * loopback suite needs a built nodetool-daemon and stays manual.
+ */
+const SIDECAR_CHECKS =
+  "npm run test --workspace=packages/sidecar && " +
+  "npm run bundle --workspace=packages/sidecar && " +
+  "npm run check:bundle --workspace=packages/sidecar";
+
+/**
  * The 3D-clip suites: the render session `model3d` layers draw through in the
  * browser, the headless pre-pass that draws them for
  * `preview_timeline_frame`, and the blockout path (a set built from
@@ -1483,6 +1494,15 @@ export const HARNESSES: HarnessEntry[] = [
     selfcheck: { command: ATLASCLOUD_CALLBACK_SUITES, cost: "cheap" }
   },
   {
+    id: "sidecar",
+    title: "Provider sidecar of the native apps (tier 1 commands, bundle and dependency guard)",
+    command: SIDECAR_CHECKS,
+    kind: "static",
+    capabilities: ["no-db"],
+    docs: "packages/sidecar/README.md § Design rules",
+    selfcheck: { command: SIDECAR_CHECKS, cost: "cheap" }
+  },
+  {
     id: "graph-resources",
     title:
       "Graph resources (recast, fill, retarget, slot prompts — pure suites plus fake-mode runs of the shipped examples)",
@@ -1938,11 +1958,11 @@ export const HARNESSES: HarnessEntry[] = [
   },
   {
     id: "native-host",
-    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
-    command: "ctest --test-dir native/host/build --output-on-failure",
+    title: "Flat native Host domain modules (core, net, qt-bridge, media-store, documents, rows, providers, secrets, settings)",
+    command: "npm run test:affected:native",
     kind: "execution",
     capabilities: ["no-db", "interact"],
-    docs: "native/host/README.md"
+    docs: "native/AGENTS.md"
   },
   {
     id: "native-guest-contract",
@@ -2218,6 +2238,8 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/execution/src/generation-lifecycle.ts",
       "packages/execution/src/generation-recovery-worker.ts",
       "packages/execution/src/fal-output-decoder.ts",
+      "packages/execution/src/generation-store.ts",
+      "packages/generation-services/",
       "packages/models/src/durable-generation.ts",
       "packages/models/src/schema/generation-",
       "packages/models/src/schema-pg/generation-",
@@ -2233,6 +2255,14 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/cli-workflow/src/commands/generations.ts",
       "packages/cli-workflow/src/commands/generations-preview.ts"
     ]
+  },
+  {
+    id: "sidecar",
+    title: "Provider sidecar of the native apps",
+    harnesses: ["sidecar"],
+    // The sidecar bundles generation-services, daemon-store and daemon-client
+    // from source. daemon-store sits here too so its vitest configs are claimed.
+    paths: ["packages/sidecar/", "packages/daemon-store/"]
   },
   {
     id: "live-browser",
@@ -2548,7 +2578,8 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/agents/src/capabilities/timeline-clip-frames.ts",
       "packages/agents/tests/timeline-headless-media-parity.test.ts",
       "packages/runtime/src/trim-video-window.ts",
-      "packages/websocket/src/timeline-generation-recovery.ts",
+      "packages/generation-services/src/recovery-adapters.ts",
+      "packages/websocket/tests/generation-clip-edit-recovery.test.ts",
       "packages/websocket/src/lib/media.ts",
       "packages/websocket/tests/generation-recovery-media.test.ts",
       "packages/timeline/src/extension.ts",
@@ -3613,8 +3644,8 @@ export const SURFACES: SurfaceEntry[] = [
       "native/graph-runner/guest/",
       "packages/agents/src/", "packages/app-runtime/src/", "packages/asset-services/src/",
       "packages/audio-nodes/src/", "packages/automation-nodes/src/", "packages/browser/src/",
-      "packages/code-nodes/src/", "packages/core-nodes/src/", "packages/data-nodes/src/",
-      "packages/database-sqlite/src/", "packages/document-nodes/src/",
+      "packages/code-nodes/src/", "packages/core-nodes/src/", "packages/daemon-store/src/",
+      "packages/data-nodes/src/", "packages/database-sqlite/src/", "packages/document-nodes/src/",
       "packages/document-processing/src/", "packages/execution/src/",
       "packages/execution-core/src/", "packages/game-nodes/src/", "packages/game-runtime/src/",
       "packages/gpu/src/", "packages/image-editor/src/", "packages/image-nodes/src/",
@@ -3651,13 +3682,25 @@ export const SURFACES: SurfaceEntry[] = [
   },
   {
     id: "native-host",
-    title: "Native Host Qt/QML and C++20 module (NodeTool.Host)",
+    title: "Flat native Host domain modules (C++20 and Qt bridge)",
     harnesses: ["native-host"],
-    paths: ["native/host/"],
+    paths: [
+      "native/core/",
+      "native/datastore/",
+      "native/net/",
+      "native/qt-bridge/",
+      "native/media-store/",
+      "native/documents/",
+      "native/rows/",
+      "native/providers/",
+      "native/secrets/",
+      "native/settings/",
+      "packages/service-module/"
+    ],
     gap:
-      "Run the native host check with CMake, Ninja, a C++20 compiler and Qt 6.12 development libraries " +
-      "(Core, Qml, Quick, Network, WebSockets, Test). The dedicated native-graph-runner workflow builds " +
-      "and tests it under Release, ASan+UBSan and TSan, while the root gate lists this check as manual work."
+      "Run the affected native domain module checks with CMake, Ninja, a C++20 compiler and Qt 6.12 development libraries " +
+      "(for qt-bridge). The dedicated native-graph-runner workflow builds and tests each affected module under Release, " +
+      "ASan+UBSan and TSan, while the root gate lists this check as manual work."
   },
   {
     id: "native-ui-primitives",
@@ -3738,6 +3781,11 @@ export const UNCLAIMED_PATHS: Record<string, string> = {
     "editor work, kept out of the gate on purpose. Its runner needs a Qt " +
     "build and Chromium. `npm run test:affected` runs its census check and " +
     "unit tests for a diff here (PATH_CHECKS in scripts/test-affected.mjs).",
+  "packages/daemon-client/":
+    "The Node client of the nodetool-daemon wire protocol. No harness " +
+    "drives it: `npm run test:affected` runs its unit tests, and its " +
+    "`test:loopback` suite needs a built daemon. The native daemon suites " +
+    "check the same wire fixtures (tst_daemon_wire).",
   "packages/sdk/":
     "Generated TypeScript client re-exporting the tRPC/WebSocket surface; " +
     "has no test script of its own (build + lint only) — exercised " +

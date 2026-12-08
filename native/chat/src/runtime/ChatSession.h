@@ -9,9 +9,11 @@
 #include <QSet>
 #include <QSettings>
 #include <QTimer>
+#include <functional>
 #include <map>
 #include <memory>
 namespace nt::chat {
+// GUI thread only.
 class ChatSession : public QObject {
   Q_OBJECT
 public:
@@ -151,11 +153,17 @@ public:
     Q_INVOKABLE void selectVersion(const QString &messageId, int index);
     bool hasActiveTurns() const;
   Q_INVOKABLE void createThread(const QString &draft = {});
+  // Runs asynchronously before send() dispatches a user turn; pass null to clear.
+  // The completion callback must run on this object's GUI thread.
+  void setBeforeSendHook(std::function<void(std::function<void(bool ok)>)> hook);
   Q_INVOKABLE void send();
   Q_INVOKABLE void stop();
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void loadMore();
   Q_INVOKABLE void connectToServer(const QUrl &, const QString &token = {});
+  // Runs the session against an in-process backend instead of a server.
+  // The backend must outlive the session. A server connection replaces it.
+  void connectToBackend(ChatBackend *backend);
   Q_INVOKABLE void useServerDefaultModel();
   Q_INVOKABLE void openProviderSettings();
   Q_INVOKABLE void disconnectFromServer();
@@ -195,6 +203,10 @@ public:
   Q_INVOKABLE void setHostTools(const QVariantList &tools);
   bool sendHostRequest(const QString &command, const QJsonObject &data,
                        const QString &requestId);
+  Q_INVOKABLE QString generateText(const QString &provider, const QString &model,
+                                   const QString &system, const QVariantList &messages,
+                                   int maxTokens = 2000);
+  Q_INVOKABLE void cancelGenerateText(const QString &requestId);
   Q_PROPERTY(QVariantMap hostContext MEMBER m_hostContext NOTIFY stateChanged)
   void applyEvent(const QJsonObject &);
   void importHistory(const QString &, const QJsonArray &, bool prepend = false);
@@ -205,6 +217,8 @@ signals:
   void resourceRequested(QString uri);
   void hostToolRequested(QString id, QString name, QVariantMap args);
   void hostResponseReceived(QJsonObject response);
+  void documentProposalReceived(QVariantMap proposal);
+  void textGenerated(QString requestId, QString text, QString error);
     void assetsChanged();
     void resolvedMediaChanged();
     // A send was refused because the selected mode has no model picked.
@@ -247,6 +261,8 @@ private:
   // Sends `content` as `threadId`'s next user turn with the
   // composer's model, mode and host context. False when nothing was sent.
   bool dispatch(const QJsonArray &content, const QString &threadId);
+  void finishSend(const QString &threadId, const QJsonArray &content,
+                  const QString &draft, const QVariantList &attachments);
   void fail(const QString &);
   // Tells the server the selected thread's project, "default" when none.
   void syncOpenProject();
@@ -289,6 +305,10 @@ private:
   QHash<QString, QJsonObject> m_actions, m_hostCalls;
   QHash<QString, QJsonObject> m_hostResults;
   QHash<QString, quint64> m_hostRequests;
+  QHash<QString, quint64> m_generateTextRequests;
+  std::function<void(std::function<void(bool ok)>)> m_beforeSendHook;
+  bool m_beforeSendPending = false;
+  quint64 m_beforeSendToken = 0;
   QList<QString> m_historyOrder;
   QVariantList m_hostTools;
   QVariantMap m_hostContext;

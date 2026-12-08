@@ -48,6 +48,15 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
     return this.db;
   }
 
+  /**
+   * Synchronous ownership/liveness check invoked inside synchronous SQLite
+   * helpers such as `applySqliteBaseline`. No-op on the unguarded base adapter;
+   * overridden by `AbortableSQLiteMigrationAdapter`.
+   */
+  assertAliveSync(): void {
+    // no-op for unguarded adapter
+  }
+
   async execute(sql: string, params?: SqlParams): Promise<void> {
     if (params && params.length > 0) {
       const result = this.db.prepare(sql).run(...params);

@@ -29,7 +29,7 @@ Read with `pkg-config --modversion` and `pacman -Q` on this machine.
 | cairo | 1.18.6 | `1.18.6` in gitlab.freedesktop.org/cairo/cairo |
 | pango and pangocairo | 1.58.2 | `1.58.2` in gitlab.gnome.org/GNOME/pango |
 | fontconfig, freetype, glib | 2.18.3, 2.15.0, 2.90.1 | not read |
-| stb_image_write | v1.16 at commit `d14d46f6` (pinned in `cmake/host-image-gpu.cmake`) | same commit in github.com/nothings/stb |
+| stb_image_write | v1.16 at commit `d14d46f6` (pinned in `cmake/base-libs.cmake`) | same commit in github.com/nothings/stb |
 
 The libcurl build has no c-ares in its dynamic link list (`ldd`) and
 `curl -V` reports `AsynchDNS`, so name resolution uses the threaded resolver.

@@ -129,7 +129,7 @@ void ProjectFiles::setFolder(const QString &workspaceId, const QString &localPat
   beginResetModel();
   m_rows.clear();
   endResetModel();
-  if (hasFolder() && !m_origin.isEmpty()) {
+  if (hasFolder() && connected()) {
     m_listings.insert(Root, {});
     m_rootTicket = list(Root);
   }
@@ -215,7 +215,7 @@ QString ProjectFiles::revealLabel() {
 
 bool ProjectFiles::loading() const {
   if (m_folderResolving) { return true; }
-  if (!hasFolder() || (!m_localOnly && m_origin.isEmpty())) { return false; }
+  if (!hasFolder() || !connected()) { return false; }
   const auto root = m_listings.constFind(Root);
   return root == m_listings.cend() || root->state == Listing::Loading;
 }
@@ -249,7 +249,7 @@ QVariant ProjectFiles::data(const QModelIndex &index, int role) const {
   // Only image rows load a picture. The others leave the Image source empty.
   case ThumbnailUrlRole:
     if (row.kind != QLatin1String("image")) { return QUrl(); }
-    return m_localOnly ? localFileUrl(row.path) : downloadUrl(m_origin, m_workspace, row.path);
+    return pictureUrl(row.path);
   case SelectedRole: return !row.placeholder && row.path == m_selected;
   default: return {};
   }
@@ -343,19 +343,22 @@ QString ProjectFiles::timelineSummary(const QJsonObject &timeline) {
 
 QUrl ProjectFiles::previewImageUrl() const {
   if (m_preview.kind != QLatin1String("image")) { return {}; }
-  return m_localOnly ? localFileUrl(m_preview.path) : downloadUrl(m_origin, m_workspace, m_preview.path);
+  return pictureUrl(m_preview.path);
+}
+
+QUrl ProjectFiles::pictureUrl(const QString &relativePath) const {
+  // An Image request carries no Authorization header, so a file on this
+  // machine loads from disk and only the others from the server.
+  if (m_localOnly) { return localFileUrl(relativePath); }
+  if (const auto file = localFileOnDisk(relativePath); !file.isEmpty()) { return QUrl::fromLocalFile(file); }
+  return downloadUrl(m_origin, m_workspace, relativePath);
 }
 
 QUrl ProjectFiles::previewMediaUrl() const {
   static const QSet<QString> playable{"video", "audio", "model3d"};
   if (!playable.contains(m_preview.kind)) { return {}; }
   if (m_localOnly) { return localFileUrl(m_preview.path); }
-  if (!m_localPath.isEmpty() && QFileInfo(m_localPath).isDir()) {
-    const auto file = QDir(m_localPath).filePath(QDir::cleanPath(m_preview.path));
-    if (QFileInfo(file).canonicalFilePath().startsWith(QFileInfo(m_localPath).canonicalFilePath() + '/')) {
-      return QUrl::fromLocalFile(file);
-    }
-  }
+  if (const auto file = localFileOnDisk(m_preview.path); !file.isEmpty()) { return QUrl::fromLocalFile(file); }
   return downloadUrl(m_origin, m_workspace, m_preview.path);
 }
 
@@ -388,7 +391,7 @@ void ProjectFiles::updatePreview() {
   const bool reread = next.kind == QLatin1String("timeline") && (next.path != m_preview.path || next.size != m_preview.size);
   m_preview = next;
   m_timelineTicket = 0;
-  if (reread && next.size <= TimelineLimit && (m_localOnly || !m_origin.isEmpty())) {
+  if (reread && next.size <= TimelineLimit && connected()) {
     m_timelineTicket = ++m_nextTicket;
     requestTimeline(m_timelineTicket, next.path);
   }
@@ -632,7 +635,7 @@ void ProjectFiles::reveal(const QString &path) {
 }
 
 void ProjectFiles::refresh() {
-  if (!hasFolder() || (!m_localOnly && m_origin.isEmpty())) { return; }
+  if (!hasFolder() || !connected()) { return; }
   if (!m_refreshTickets.isEmpty()) {
     m_refreshAgain = true;
     return;
@@ -794,6 +797,20 @@ QUrl ProjectFiles::localFileUrl(const QString &relativePath) const {
   return resolved.isEmpty() ? QUrl() : QUrl::fromLocalFile(resolved);
 }
 
+QString ProjectFiles::localFileOnDisk(const QString &relativePath) const {
+  if (m_localOnly) {
+    const auto resolved = resolveLocalEntry(relativePath, false);
+    return QFileInfo(resolved).isFile() ? resolved : QString();
+  }
+  if (m_localPath.isEmpty() || relativePath.contains('\\') || QDir::isAbsolutePath(relativePath)) { return {}; }
+  const QFileInfo root(m_localPath);
+  if (!root.isDir()) { return {}; }
+  const QString path = QDir(m_localPath).filePath(QDir::cleanPath(relativePath));
+  const QFileInfo file(path);
+  const auto canonical = file.canonicalFilePath();
+  return file.isFile() && canonical.startsWith(root.canonicalFilePath() + '/') ? path : QString();
+}
+
 QJsonArray ProjectFiles::listLocalDirectory(const QString &relativePath, QString &error) const {
   const QString dirPath = resolveLocalEntry(relativePath, true);
   if (dirPath.isEmpty()) {
@@ -938,6 +955,12 @@ QVariantMap ProjectFiles::dragData(int row) const {
     data.insert(DragMime, QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "project-file"}, {"payload", payload}})
                                                 .toJson(QJsonDocument::Compact)));
   }
+  if (!entry.isDir) {
+    // RFC 2483: one URL per line, each line ends with CRLF.
+    if (const auto file = localFileOnDisk(entry.path); !file.isEmpty()) {
+      data.insert(UriListMime, QString::fromUtf8(QUrl::fromLocalFile(file).toEncoded()) + QStringLiteral("\r\n"));
+    }
+  }
   return data;
 }
 
@@ -960,7 +983,7 @@ bool ProjectFiles::canMoveInto(const QString &source, const QString &directory) 
 }
 
 bool ProjectFiles::moveEntry(const QString &source, const QString &directory) {
-  if (m_localOnly || m_origin.isEmpty() || m_project.isEmpty() || !canMoveInto(source, directory)) { return false; }
+  if (!canChangeFiles() || m_project.isEmpty() || !canMoveInto(source, directory)) { return false; }
   const int row = indexOfPath(source);
   if (row < 0 || m_rows.at(row).placeholder) { return false; }
   requestMove(source, m_rows.at(row).isDir, directory);
@@ -968,7 +991,7 @@ bool ProjectFiles::moveEntry(const QString &source, const QString &directory) {
 }
 
 int ProjectFiles::copyIn(const QList<QUrl> &urls, const QString &directory) {
-  if (m_localOnly || m_origin.isEmpty() || m_project.isEmpty()) { return 0; }
+  if (!canChangeFiles() || m_project.isEmpty()) { return 0; }
   int started = 0;
   for (const auto &url : urls) {
     if (!url.isLocalFile() || !QFileInfo(url.toLocalFile()).isFile()) { continue; }
@@ -977,6 +1000,10 @@ int ProjectFiles::copyIn(const QList<QUrl> &urls, const QString &directory) {
   }
   return started;
 }
+
+bool ProjectFiles::connected() const { return m_localOnly || !m_origin.isEmpty(); }
+
+bool ProjectFiles::canChangeFiles() const { return !m_localOnly && !m_origin.isEmpty(); }
 
 void ProjectFiles::changeFinished(const QString &workspaceId, const QString &error) {
   if (workspaceId != m_workspace) { return; }

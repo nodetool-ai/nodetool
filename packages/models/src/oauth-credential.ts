@@ -6,7 +6,7 @@
 
 import { eq, and, desc } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { oauthCredentials } from "./schema/oauth-credentials.js";
 import {
   encrypt,

@@ -12,7 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { jsScripts } from "./schema/js-scripts.js";
 import { JsScriptVersion } from "./js-script-version.js";
 import { removeDocumentSharing } from "./document-sharing.js";
@@ -21,6 +21,7 @@ import {
   etagWithoutFileState,
   type DocumentFileFields
 } from "./document-file-binding.js";
+import { DocumentMutations } from "./document-mutations.js";
 import type {
   DocumentFileLocation,
   DocumentFileSync
@@ -81,6 +82,7 @@ export class JsScript extends DBModel {
   override async delete(): Promise<void> {
     await jsScriptFiles.deleting(this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("jsscript", this.id);
       return this;
     });
   }

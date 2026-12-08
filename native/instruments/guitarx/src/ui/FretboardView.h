@@ -36,6 +36,7 @@ private:
     std::array<float, 6> energies{};
     std::array<float, 6> phases{};
     std::array<bool, 6> gates{};
+    bool wasIdle = false;
 };
 
 } // namespace guitarx

@@ -4,7 +4,7 @@
 
 import { eq, and, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { runInboxMessages } from "./schema/run-inbox-messages.js";
 
 export class RunInboxMessage extends DBModel {

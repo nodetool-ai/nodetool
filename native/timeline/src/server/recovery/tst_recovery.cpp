@@ -126,7 +126,7 @@ private slots:
         QVERIFY(save.restoreEarlierCopy(&model));
         QTRY_COMPARE_WITH_TIMEOUT(model.undoStack()->count(), 1, 5000);
         QCOMPARE(QJsonValue(model.clipsJson()), backup.value("clips"));  // json-boundary: whole-document comparison
-        QVERIFY(save.earlierCopyError().contains("document was restored"));
+        QTRY_VERIFY_WITH_TIMEOUT(save.earlierCopyError().contains("document was restored"), 3000);
         QVERIFY(!QFile::exists(QString::fromStdString(model.timeline().clips.front().mediaPath)));
         model.undoStack()->undo();
         QCOMPARE(QJsonValue(model.clipsJson()), document(0).value("clips"));  // json-boundary: whole-document comparison

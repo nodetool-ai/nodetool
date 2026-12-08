@@ -10,7 +10,13 @@ Item {
     property string ariaLabel: ""
     property bool disabled: false
     property bool allowEmpty: false
-    property bool grow: false
+    // In an InspectorRow a growing input fills the control column.
+    property bool grow: true
+    // A fixed-width reading, such as a hex color, uses tabular monospace digits.
+    property bool monospace: false
+    // A color swatch inset at the leading edge of a text input.
+    property bool swatch: false
+    property color swatchColor: "transparent"
     property real minWidth: InspectorTokens.rowControlMinWidth
     property var scrub: null
     property string size: "small"
@@ -117,7 +123,10 @@ Item {
         value: root.value
         suffix: root.unit
         placeholderText: root.placeholder
-        horizontalAlignment: TextInput.AlignRight
+        role: root.monospace ? Ui.Typography.MonoLabel : Ui.Typography.SansLabel
+        swatch: root.swatch
+        swatchColor: root.swatchColor
+        horizontalAlignment: root.swatch ? TextInput.AlignLeft : TextInput.AlignRight
         onValuePreviewed: next => { root.draft = next; root.typed = true }
         onValueCommitted: next => {
             if (root.allowEmpty || next.trim() !== "") root.commit(next)

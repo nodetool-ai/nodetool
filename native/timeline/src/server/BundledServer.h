@@ -17,10 +17,21 @@
 // holds a lock, then stops the server. So a window opened from the owner
 // keeps its server after the owner's window closes, and the AppImage mount
 // that holds the server stays mounted while the server runs.
+//
+// The provider sidecar starts in nodetool_app_host (nodetool/app_host/sidecar.h),
+// which every native app shares. The names below keep its functions in this
+// namespace for the timeline's callers.
+
+#include <nodetool/app_host/sidecar.h>
 
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+
+#include <functional>
+#include <optional>
+
+class QObject;
 
 namespace nt::server {
 
@@ -32,8 +43,17 @@ namespace nt::server {
 QUrl startBundledServer(QString* error);
 
 // Stops the server this process started, once no window it opened still
-// uses it. Call after the last save: the save needs the server.
+// uses it, and the provider sidecar this process started. Call after the
+// last save: the save needs the server.
 void stopBundledServer();
+
+using nodetool::app::readySidecar;
+using nodetool::app::requestSidecar;
+using nodetool::app::SidecarDone;
+using nodetool::app::SidecarEndpoint;
+using nodetool::app::sidecarLogPath;
+using nodetool::app::sidecarRunning;
+using nodetool::app::stopSidecar;
 
 // For a process started by the owner of a bundled server: holds this
 // process's lock in NT_BUNDLED_SERVER_USERS until the process exits, so the

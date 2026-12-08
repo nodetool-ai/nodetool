@@ -14,7 +14,7 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction, forUpdate } from "./db.js";
+import { getPortableDb, getDbType, type DbTransaction, forUpdate } from "./db-runtime.js";
 import {
   applicationBudgets,
   applicationInvocations

@@ -1,9 +1,9 @@
-import type { Chunk, ProviderId, ProviderSession } from "@nodetool-ai/protocol";
+import type { Chunk, ProviderId, ProviderSession } from "@nodetool-ai/protocol/guest";
 
 // Provider identifiers are owned by @nodetool-ai/protocol (the base dependency
 // for the whole monorepo). Re-exported here so existing runtime importers keep
 // resolving `ProviderId`/`PROVIDER_IDS` from `./types.js`.
-export { PROVIDER_IDS } from "@nodetool-ai/protocol";
+export { PROVIDER_IDS } from "@nodetool-ai/protocol/guest";
 export type { ProviderId };
 // `ProviderSession` is the cross-provider continuation token. It lives in
 // @nodetool-ai/protocol so the persistence layer (@nodetool-ai/models) can

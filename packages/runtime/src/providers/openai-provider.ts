@@ -5,7 +5,7 @@ import OpenAI, { toFile } from "openai";
 // pulls its native binding into anything that re-exports this provider —
 // notably the Electron main bundle, where Vite/Rollup can't resolve sharp's
 // dynamic require for `@img/sharp-*.node` and the app crashes at launch.
-import type { Chunk } from "@nodetool-ai/protocol";
+import type { Chunk } from "@nodetool-ai/protocol/guest";
 import { createLogger, importHidden } from "@nodetool-ai/config";
 import {
   BaseProvider,
@@ -16,19 +16,20 @@ import {
 } from "./base-provider.js";
 import { openAIContextExceeded } from "./context-exceeded.js";
 import { hashSystemPrompt } from "./provider-session.js";
-import { sniffAudioMime } from "./audio-mime.js";
+import { sniffAudioMime, sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
 import type {
   RunBudget,
   TurnBudget,
   TurnReservationHandle
 } from "../turn-budget.js";
 
-/** Extension for each mime `sniffAudioMime` can return; anything else is mp3. */
+/** Extension for each mime `sniffSpeechAudioMimeOrNull` can return; anything else is mp3. */
 const AUDIO_MIME_EXT: Record<string, string> = {
   "audio/wav": "wav",
   "audio/ogg": "ogg",
   "audio/flac": "flac",
-  "audio/mpeg": "mp3"
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a"
 };
 import {
   extractResponsesImages,
@@ -48,7 +49,7 @@ import {
   isRecord,
   isString,
   supportsReasoningEffort
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import {
   isProviderMessageEvent,
   isProviderSessionUpdate,
@@ -2425,7 +2426,7 @@ export class OpenAIProvider extends BaseProvider {
     // made OpenAI reject anything that was not MP3 with "400 Audio file might
     // be corrupted or unsupported" — which is every clip coming through
     // `nodetool.video.ExtractAudio`, since that writes PCM WAV.
-    const audioMime = sniffAudioMime(audioPart);
+    const audioMime = sniffSpeechAudioMimeOrNull(audioPart) ?? "audio/mpeg";
     const audioName = `audio.${AUDIO_MIME_EXT[audioMime] ?? "mp3"}`;
     const fileLike =
       typeof File !== "undefined"

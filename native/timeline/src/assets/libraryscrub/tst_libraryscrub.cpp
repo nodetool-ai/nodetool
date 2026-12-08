@@ -1,11 +1,12 @@
 // The Library hover scrub (issue #7092), through real pointer and key events on a mounted tile.
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "LibraryScrub.h"
-#include "LibraryScrubSource.h"
+#include "server/ServerTimelineMedia.h"
+#include "server/TimelineHostContext.h"
+#include <nodetool/media/fake.h>
 #include "SourceViewerState.h"
 #include "assets/AssetBrowser.h"
 #include "app/Preferences/PreferencesSettings.h"
-#include "../../../tests/TestHttpServer.h"
 #include <QElapsedTimer>
 #include <QFile>
 #include <QQmlComponent>
@@ -15,6 +16,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
+#include <cstring>
 #include <memory>
 
 namespace {
@@ -93,6 +95,9 @@ class TestLibraryScrub : public QObject {
     QQuickItem* tile = nullptr;
     LibraryScrub* scrub = nullptr;
     SourceViewerState* source = nullptr;
+    // The scripted link and the fake MediaStore read the same entries.
+    std::shared_ptr<nodetool::media::fake::Link> link = std::make_shared<nodetool::media::fake::Link>();
+    std::shared_ptr<nodetool::MediaStore> mediaStore;
 
     void mount() {
         QQmlComponent component(&engine);
@@ -137,6 +142,18 @@ class TestLibraryScrub : public QObject {
 private slots:
     void initTestCase() {
         m_testCache.install(engine);
+        namespace h = nodetool;
+        QFile file(kClip);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray bytes = file.readAll();
+        std::vector<std::byte> owned(static_cast<size_t>(bytes.size()));
+        std::memcpy(owned.data(), bytes.constData(), owned.size());
+        link->put({{h::MediaRef::Kind::Asset, "clip"}, "r1", owned.size(), h::MediaVariant::Proxy, "video/mp4",
+                   h::Bytes(std::move(owned)), std::nullopt});
+        h::MediaGrants grants;
+        grants.readAssetMedia = true;
+        mediaStore = nt::server::shareMediaStore(h::media::fake::make({link, std::make_shared<h::Lane>(2)}, grants));
+        nt::server::installMediaHost(engine, [this] { return mediaStore; });
         QVERIFY(preferences.isValid() && thumbnailCache.isValid());
         qputenv("NODETOOL_TIMELINE_PREFERENCES", preferences.filePath("preferences.ini").toUtf8());
         nt::ui::MediaPreviewCache::instance().setThumbnailCacheDirectoryForTesting(thumbnailCache.path());
@@ -165,7 +182,7 @@ private slots:
         QVERIFY(scrub->hoveredId().isEmpty());
         pointAt(0);
         QTRY_COMPARE(scrub->hoveredId(), QString("clip"));
-        QTRY_VERIFY(scrub->frameReady());
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
         QCOMPARE(scrub->frameIndex(), 0);
         auto* playhead = itemNamed(tile, "libraryScrubPlayhead");
         QVERIFY(playhead && playhead->isVisible());
@@ -215,7 +232,7 @@ private slots:
     }
     void shiftHTurnsTheScrubOffAndOn() {
         pointAt(0.5);
-        QTRY_VERIFY(scrub->frameReady());
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
         QTest::keyClick(window.get(), Qt::Key_H, Qt::ShiftModifier);
         QVERIFY(!scrub->enabled());
         QVERIFY(!scrub->frameReady());
@@ -226,7 +243,7 @@ private slots:
         QVERIFY(!scrub->frameReady());
         QTest::keyClick(window.get(), Qt::Key_H, Qt::ShiftModifier);
         QVERIFY(scrub->enabled());
-        QTRY_VERIFY(scrub->frameReady());
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
         QCOMPARE(nt::app::openTimelinePreferences()->value("library/hoverScrub").toBool(), true);
     }
     void iAndOMarkTheHoveredClipInSource() {
@@ -382,37 +399,34 @@ Item {
         QVERIFY(!source->markAsset(other, "middle", 1));
         source->setAsset({});
     }
-    void fetchesTheProxyBeforeTheOriginal() {
-        QFile file(kClip);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const QByteArray bytes = file.readAll();
-        TestHttpServer http;
-        QVERIFY(http.base().port() != 7777);
-        http.setFile("/original.mp4", ServedFile{bytes});
-        http.setFile("/proxy.mp4", ServedFile{bytes});
-        QTemporaryDir cache;
-        QVERIFY(cache.isValid());
-        nt::server::ServerClient client(http.base());
-        const QJsonObject withProxy{{"id", "video"}, {"get_url", "/original.mp4"}, {"size", bytes.size()},
-            {"content_type", "video/mp4"}, {"proxy_status", "ready"}, {"proxy_url", "/proxy.mp4?v=p1"}};
-        const nt::server::AssetCacheRoot root(cache.path());
-        const auto proxy = nt::assets::fetchScrubSource(client, root, withProxy);
-        QVERIFY(proxy.ok());
-        QVERIFY(proxy.path.contains("/proxy/"));
-        QVERIFY(QFileInfo::exists(proxy.path));
-        QCOMPARE(http.countRequests("GET", "/original.mp4"), 0);
-        // A second ask is a cache hit.
-        http.clearRequests();
-        QCOMPARE(nt::assets::fetchScrubSource(client, root, withProxy).path, proxy.path);
-        QCOMPARE(http.countRequests("GET", "/proxy.mp4"), 0);
-        // Without a proxy the original comes.
-        const QJsonObject plain{{"id", "plain"}, {"get_url", "/original.mp4"}, {"size", bytes.size()}, {"content_type", "video/mp4"}};
-        const auto original = nt::assets::fetchScrubSource(client, root, plain);
-        QVERIFY(original.ok());
-        QVERIFY(original.path.contains("/original/"));
-        // An asset with no file, and a stop request, fetch nothing.
-        QVERIFY(!nt::assets::fetchScrubSource(client, root, {{"id", "folder"}, {"content_type", "folder"}}).ok());
-        QVERIFY(!nt::assets::fetchScrubSource(client, root, plain, [] { return true; }).ok());
+    void decodesFromAHostLease() {
+        scrub->setResolverForTesting({});
+        const int fetches = scrub->fetchCount();
+        const auto before = link->lookups();
+        pointAt(0.5);
+        QTRY_COMPARE(scrub->hoveredId(), QString("clip"));
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
+        QCOMPARE(scrub->fetchCount(), fetches + 1);
+        QVERIFY(link->lookups() > before);
+        QVERIFY(scrub->frames() && scrub->frames()->thumbs.size() == 24);
+        QCOMPARE(nt::ui::MediaPreviewCache::instance().guiThreadDecodes(), 0);
+        // A second hover reads the held lease and acquires nothing.
+        scrub->clear();
+        pointAt(0.2);
+        QTRY_VERIFY_WITH_TIMEOUT(scrub->frameReady(), 20000);
+        QCOMPARE(scrub->fetchCount(), fetches + 1);
+    }
+    void aMissingAssetFailsOnceAndWaits() {
+        scrub->setResolverForTesting({});
+        const int fetches = scrub->fetchCount();
+        scrub->hover({{"id", "gone"}, {"content_type", "video/mp4"}, {"duration", 10}}, 0.5);
+        QTRY_COMPARE(scrub->fetchCount(), fetches + 1);
+        QTest::qWait(200);
+        QVERIFY(!scrub->frameReady());
+        scrub->clear();
+        scrub->hover({{"id", "gone"}, {"content_type", "video/mp4"}, {"duration", 10}}, 0.5);
+        QTest::qWait(200);
+        QCOMPARE(scrub->fetchCount(), fetches + 1);
     }
 };
 

@@ -49,6 +49,27 @@ export function sniffAudioMimeOrNull(bytes: Uint8Array): string | null {
   return null;
 }
 
+/**
+ * As {@link sniffAudioMimeOrNull}, plus an ISO BMFF file (an `ftyp` box) as
+ * `audio/mp4`: the container a speech-to-text upload takes as m4a. Elsewhere
+ * that container mostly holds video, so only a transcription upload reads it
+ * as audio.
+ */
+export function sniffSpeechAudioMimeOrNull(bytes: Uint8Array): string | null {
+  const audio = sniffAudioMimeOrNull(bytes);
+  if (audio) return audio;
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return "audio/mp4";
+  }
+  return null;
+}
+
 /** As {@link sniffAudioMimeOrNull}, defaulting to the common TTS encoding. */
 export function sniffAudioMime(bytes: Uint8Array): string {
   return sniffAudioMimeOrNull(bytes) ?? "audio/mpeg";

@@ -22,3 +22,8 @@ race:nt::audio::AudioEngine::Impl::onNotification
 # Test report V-TSAN-2 in baseline.md, unowned: latch wait's acquire can occur in uninstrumented libstdc++.
 # native-rules #15: suppresses a race report in a project test instead of fixing it
 race:TstCpuUsage::nativeQueryKeepsThreadIdentity
+# Qt's queued call stores the functor in a block that QMetaObject::invokeMethod
+# allocates, and the receiving thread reads it after Qt's uninstrumented event
+# queue lock. This matches races on that block only, through its allocation stack.
+# native-rules #15: race suppression for an uninstrumented library
+race:invokeMethodCallableHelper

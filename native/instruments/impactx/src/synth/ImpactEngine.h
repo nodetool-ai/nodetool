@@ -42,9 +42,28 @@ public:
     static constexpr int kPadPolyphony = 4;
     static constexpr int kChromaPolyphony = 6;
 
+    ImpactEngine() noexcept
+    {
+        applyPreset(0);
+    }
+
+    int getLatencySamples() const noexcept { return masterBus_.getLatencySamples(); }
+
+    void setTelemetryEnabled(bool enabled) noexcept
+    {
+        telemetryEnabled_.store(enabled, std::memory_order_relaxed);
+    }
+
     void prepare(float sampleRate) noexcept
     {
         sr_ = std::max(sampleRate, 8000.0f);
+        paramSmoothCoeff_ = std::exp(-1.0f / (0.010f * sr_));
+        flashDecayPerSample_ = std::exp(-1.0f / (0.19f * sr_));
+        meterDecayPerSample_ = std::exp(-1.0f / (0.22f * sr_));
+        rmsAlphaPerSample_ = 1.0f - std::exp(-1.0f / (0.050f * sr_));
+        specAtk_ = 1.0f - std::exp(-1.0f / (0.0014f * sr_));
+        specRel_ = 1.0f - std::exp(-1.0f / (0.038f * sr_));
+
         for (int p = 0; p < 4; ++p)
             for (int v = 0; v < kPadPolyphony; ++v)
                 taikoVoices_[p][v].prepare(sr_);
@@ -83,7 +102,9 @@ public:
             specEnv_[b] = 0.0f;
         }
 
-        applyPreset(0);
+        // Preserve user parameters & pattern across prepare(); only sync reverb for new sample rate!
+        updateReverbParams();
+        reset();
     }
 
     void reset() noexcept
@@ -109,9 +130,43 @@ public:
         reverb_.reset();
         masterBus_.reset();
         sequencer_.reset();
+        for (auto& sf : specFilters_) sf.reset();
         padFlash_.fill(0.0f);
         specEnv_.fill(0.0f);
-        peakHoldL_ = peakHoldR_ = rmsAccL_ = rmsAccR_ = 0.0f;
+        specPeak_ = 0.0f;
+        waveRingL_.fill(0.0f);
+        waveRingR_.fill(0.0f);
+        waveWriteIdx_ = 0;
+        waveDecim_ = 0;
+        peakHoldL_ = peakHoldR_ = rmsSqL_ = rmsSqR_ = rmsAccL_ = rmsAccR_ = 0.0f;
+        triggerCounter_ = 0;
+        taikoCursor_.fill(0);
+        metalCursor_.fill(0);
+        subCursor_ = braaamCursor_ = chromaSubCursor_ = chromaBowedCursor_ = riserCursor_ = whooshCursor_ = 0;
+        smoothInit_ = false;
+    }
+
+    // Soft All-Notes-Off: releases all active voices smoothly without killing reverb/bus tail
+    void allNotesOff() noexcept
+    {
+        for (int p = 0; p < 4; ++p)
+            for (int v = 0; v < kPadPolyphony; ++v)
+                taikoVoices_[p][v].quickRelease();
+        for (int p = 0; p < 4; ++p)
+            for (int v = 0; v < kPadPolyphony; ++v)
+                metalVoices_[p][v].quickRelease();
+        for (int v = 0; v < kPadPolyphony; ++v)
+        {
+            subDropVoices_[v].quickRelease();
+            riserVoices_[v].quickRelease();
+            whooshVoices_[v].quickRelease();
+        }
+        for (int v = 0; v < kChromaPolyphony; ++v)
+        {
+            braaamVoices_[v].release();
+            chromaSubVoices_[v].quickRelease();
+            chromaBowedVoices_[v].quickRelease();
+        }
     }
 
     void applyPreset(int presetIndex) noexcept
@@ -318,223 +373,247 @@ public:
         }
     }
 
-    void processBlock(float* outL, float* outR, int numSamples) noexcept
+    void processSample(float& outL, float& outR) noexcept
     {
-        if (master_.stageSpace != cachedSpace_ || std::fabs(master_.stageSize - cachedStageSize_) > 0.002f)
+        if (master_.stageSpace != cachedSpace_ || std::fabs(master_.stageSize - cachedStageSize_) > 0.0005f)
             updateReverbParams();
 
         bool anySolo = false;
         for (int p = 0; p < kNumPads; ++p)
             if (pads_[p].soloed)
+            {
                 anySolo = true;
+                break;
+            }
 
-        std::array<float, kNumPads> padGain{};
-        std::array<float, kNumPads> padSend{};
-        for (int p = 0; p < kNumPads; ++p)
+        if (!smoothInit_)
         {
-            const bool audible = anySolo ? pads_[p].soloed : !pads_[p].muted;
-            padGain[p] = audible ? (pads_[p].level * 0.72f) : 0.0f;
-            padSend[p] = pads_[p].stageSend * 0.85f;
+            for (int p = 0; p < kNumPads; ++p)
+            {
+                const bool audible = anySolo ? pads_[p].soloed : !pads_[p].muted;
+                smPadGain_[p] = audible ? (pads_[p].level * 0.72f) : 0.0f;
+                smPadSend_[p] = pads_[p].stageSend * 0.85f;
+            }
+            smStageMix_ = dsp::clampf(master_.stageMix, 0.0f, 1.0f);
+            smoothInit_ = true;
+        }
+        else
+        {
+            const float oneMinus = 1.0f - paramSmoothCoeff_;
+            for (int p = 0; p < kNumPads; ++p)
+            {
+                const bool audible = anySolo ? pads_[p].soloed : !pads_[p].muted;
+                const float tgtGain = audible ? (pads_[p].level * 0.72f) : 0.0f;
+                const float tgtSend = pads_[p].stageSend * 0.85f;
+                smPadGain_[p] = dsp::flushDenormal(smPadGain_[p] + oneMinus * (tgtGain - smPadGain_[p]));
+                smPadSend_[p] = dsp::flushDenormal(smPadSend_[p] + oneMinus * (tgtSend - smPadSend_[p]));
+            }
+            smStageMix_ = dsp::flushDenormal(smStageMix_ + oneMinus * (dsp::clampf(master_.stageMix, 0.0f, 1.0f) - smStageMix_));
         }
 
-        const float flashDecay = std::exp(-static_cast<float>(numSamples) / (0.19f * sr_));
-        const float meterDecay = std::exp(-static_cast<float>(numSamples) / (0.22f * sr_));
-        peakHoldL_ *= meterDecay;
-        peakHoldR_ *= meterDecay;
-        float blockSqL = 0.0f;
-        float blockSqR = 0.0f;
+        // Advance built-in 16-step cinematic ostinato sequencer
+        sequencer_.processSample(master_.sequencerPlaying, master_.bpm, master_.intensity,
+                                 [this](int pad, float vel) noexcept { triggerPad(pad, vel); });
 
-        for (int s = 0; s < numSamples; ++s)
+        float dryL = 0.0f, dryR = 0.0f;
+        float sendL = 0.0f, sendR = 0.0f;
+
+        auto accumulatePad = [&](int p, float vL, float vR) noexcept
         {
-            // Advance built-in 16-step cinematic ostinato sequencer
-            sequencer_.processSample(master_.sequencerPlaying, master_.bpm, master_.intensity,
-                                     [this](int pad, float vel) noexcept { triggerPad(pad, vel); });
+            const float g = smPadGain_[p];
+            if (g <= 1.0e-6f)
+                return;
+            const float sL = vL * g;
+            const float sR = vR * g;
+            dryL += sL;
+            dryR += sR;
+            const float rSend = smPadSend_[p];
+            sendL += sL * rSend;
+            sendR += sR * rSend;
+        };
 
-            float dryL = 0.0f, dryR = 0.0f;
-            float sendL = 0.0f, sendR = 0.0f;
-
-            auto accumulatePad = [&](int p, float vL, float vR) noexcept
+        // War Drums (Pads 0..3)
+        for (int p = 0; p < 4; ++p)
+        {
+            float pL = 0.0f, pR = 0.0f;
+            for (int v = 0; v < kPadPolyphony; ++v)
             {
-                const float g = padGain[p];
-                if (g <= 0.0f)
-                    return;
-                const float sL = vL * g;
-                const float sR = vR * g;
-                dryL += sL;
-                dryR += sR;
-                const float rSend = padSend[p];
-                sendL += sL * rSend;
-                sendR += sR * rSend;
-            };
-
-            // War Drums (Pads 0..3)
-            for (int p = 0; p < 4; ++p)
-            {
-                float pL = 0.0f, pR = 0.0f;
-                for (int v = 0; v < kPadPolyphony; ++v)
+                if (taikoVoices_[p][v].isActive())
                 {
-                    if (taikoVoices_[p][v].isActive())
-                    {
-                        float vl = 0.0f, vr = 0.0f;
-                        taikoVoices_[p][v].processSample(vl, vr);
-                        pL += vl;
-                        pR += vr;
-                    }
+                    float vl = 0.0f, vr = 0.0f;
+                    taikoVoices_[p][v].processSample(vl, vr);
+                    pL += vl;
+                    pR += vr;
                 }
-                accumulatePad(p, pL, pR);
             }
+            accumulatePad(p, pL, pR);
+        }
 
-            // Metals (Pads 4..7)
-            for (int m = 0; m < 4; ++m)
+        // Metals (Pads 4..7)
+        for (int m = 0; m < 4; ++m)
+        {
+            float pL = 0.0f, pR = 0.0f;
+            for (int v = 0; v < kPadPolyphony; ++v)
             {
-                float pL = 0.0f, pR = 0.0f;
-                for (int v = 0; v < kPadPolyphony; ++v)
+                if (metalVoices_[m][v].isActive())
                 {
-                    if (metalVoices_[m][v].isActive())
-                    {
-                        float vl = 0.0f, vr = 0.0f;
-                        metalVoices_[m][v].processSample(vl, vr);
-                        pL += vl;
-                        pR += vr;
-                    }
+                    float vl = 0.0f, vr = 0.0f;
+                    metalVoices_[m][v].processSample(vl, vr);
+                    pL += vl;
+                    pR += vr;
                 }
-                if (m == 3)
-                {
-                    for (int v = 0; v < kChromaPolyphony; ++v)
-                    {
-                        if (chromaBowedVoices_[v].isActive())
-                        {
-                            float vl = 0.0f, vr = 0.0f;
-                            chromaBowedVoices_[v].processSample(vl, vr);
-                            pL += vl;
-                            pR += vr;
-                        }
-                    }
-                }
-                accumulatePad(4 + m, pL, pR);
             }
-
-            // Pad 8: Sub Drop (+ chromatic sub voices)
+            if (m == 3)
             {
-                float pL = 0.0f, pR = 0.0f;
-                for (int v = 0; v < kPadPolyphony; ++v)
-                {
-                    if (subDropVoices_[v].isActive())
-                    {
-                        float vl = 0.0f, vr = 0.0f;
-                        subDropVoices_[v].processSample(vl, vr);
-                        pL += vl;
-                        pR += vr;
-                    }
-                }
                 for (int v = 0; v < kChromaPolyphony; ++v)
                 {
-                    if (chromaSubVoices_[v].isActive())
+                    if (chromaBowedVoices_[v].isActive())
                     {
                         float vl = 0.0f, vr = 0.0f;
-                        chromaSubVoices_[v].processSample(vl, vr);
+                        chromaBowedVoices_[v].processSample(vl, vr);
                         pL += vl;
                         pR += vr;
                     }
                 }
-                accumulatePad(8, pL, pR);
             }
+            accumulatePad(4 + m, pL, pR);
+        }
 
-            // Pad 9: Hybrid Braaam (pad + chromatic polyphony)
+        // Pad 8: Sub Drop (+ chromatic sub voices)
+        {
+            float pL = 0.0f, pR = 0.0f;
+            for (int v = 0; v < kPadPolyphony; ++v)
             {
-                float pL = 0.0f, pR = 0.0f;
-                for (int v = 0; v < kChromaPolyphony; ++v)
+                if (subDropVoices_[v].isActive())
                 {
-                    if (braaamVoices_[v].isActive())
-                    {
-                        float vl = 0.0f, vr = 0.0f;
-                        braaamVoices_[v].processSample(vl, vr);
-                        pL += vl;
-                        pR += vr;
-                    }
+                    float vl = 0.0f, vr = 0.0f;
+                    subDropVoices_[v].processSample(vl, vr);
+                    pL += vl;
+                    pR += vr;
                 }
-                accumulatePad(9, pL, pR);
             }
-
-            // Pad 10: Cinematic Riser
+            for (int v = 0; v < kChromaPolyphony; ++v)
             {
-                float pL = 0.0f, pR = 0.0f;
-                for (int v = 0; v < kPadPolyphony; ++v)
+                if (chromaSubVoices_[v].isActive())
                 {
-                    if (riserVoices_[v].isActive())
-                    {
-                        float vl = 0.0f, vr = 0.0f;
-                        riserVoices_[v].processSample(vl, vr);
-                        pL += vl;
-                        pR += vr;
-                    }
+                    float vl = 0.0f, vr = 0.0f;
+                    chromaSubVoices_[v].processSample(vl, vr);
+                    pL += vl;
+                    pR += vr;
                 }
-                accumulatePad(10, pL, pR);
             }
+            accumulatePad(8, pL, pR);
+        }
 
-            // Pad 11: Whoosh / Pass-By
+        // Pad 9: Hybrid Braaam (pad + chromatic polyphony)
+        {
+            float pL = 0.0f, pR = 0.0f;
+            for (int v = 0; v < kChromaPolyphony; ++v)
             {
-                float pL = 0.0f, pR = 0.0f;
-                for (int v = 0; v < kPadPolyphony; ++v)
+                if (braaamVoices_[v].isActive())
                 {
-                    if (whooshVoices_[v].isActive())
-                    {
-                        float vl = 0.0f, vr = 0.0f;
-                        whooshVoices_[v].processSample(vl, vr);
-                        pL += vl;
-                        pR += vr;
-                    }
+                    float vl = 0.0f, vr = 0.0f;
+                    braaamVoices_[v].processSample(vl, vr);
+                    pL += vl;
+                    pR += vr;
                 }
-                accumulatePad(11, pL, pR);
             }
+            accumulatePad(9, pL, pR);
+        }
 
-            // Scoring Stage 8x8 Householder FDN Reverb Return
-            float wetL = 0.0f, wetR = 0.0f;
-            reverb_.processSample(sendL, sendR, wetL, wetR);
+        // Pad 10: Cinematic Riser
+        {
+            float pL = 0.0f, pR = 0.0f;
+            for (int v = 0; v < kPadPolyphony; ++v)
+            {
+                if (riserVoices_[v].isActive())
+                {
+                    float vl = 0.0f, vr = 0.0f;
+                    riserVoices_[v].processSample(vl, vr);
+                    pL += vl;
+                    pR += vr;
+                }
+            }
+            accumulatePad(10, pL, pR);
+        }
 
-            float mixL = dryL + wetL * (master_.stageMix * 0.95f);
-            float mixR = dryR + wetR * (master_.stageMix * 0.95f);
+        // Pad 11: Whoosh / Pass-By
+        {
+            float pL = 0.0f, pR = 0.0f;
+            for (int v = 0; v < kPadPolyphony; ++v)
+            {
+                if (whooshVoices_[v].isActive())
+                {
+                    float vl = 0.0f, vr = 0.0f;
+                    whooshVoices_[v].processSample(vl, vr);
+                    pL += vl;
+                    pR += vr;
+                }
+            }
+            accumulatePad(11, pL, pR);
+        }
 
-            // Master Slam Bus (Sub Weight + Transient Shaper + Parallel Slam Comp + Transformer + True-Peak Limiter)
-            masterBus_.processSample(mixL, mixR, master_);
+        // Scoring Stage 8x8 Householder FDN Reverb Return
+        float wetL = 0.0f, wetR = 0.0f;
+        reverb_.processSample(sendL, sendR, wetL, wetR);
 
-            outL[s] = mixL;
-            outR[s] = mixR;
+        float mixL = dryL + wetL * (smStageMix_ * 0.95f);
+        float mixR = dryR + wetR * (smStageMix_ * 0.95f);
 
-            // Update telemetry buffers
-            const float absL = std::fabs(mixL);
-            const float absR = std::fabs(mixR);
-            if (absL > peakHoldL_) peakHoldL_ = absL;
-            if (absR > peakHoldR_) peakHoldR_ = absR;
-            blockSqL += mixL * mixL;
-            blockSqR += mixR * mixR;
+        // Master Slam Bus (ZDF-SVF Sub Weight + Transient Shaper + SC-HPF Soft-Knee Slam Comp + ADAA1 Transformer + DC + O(1) Lookahead Limiter)
+        masterBus_.processSample(mixL, mixR, master_);
 
+        outL = mixL;
+        outR = mixR;
+
+        // Per-sample SR-invariant telemetry (block-size invariant!)
+        const float absL = std::fabs(mixL);
+        const float absR = std::fabs(mixR);
+        peakHoldL_ = dsp::flushDenormal(std::max(absL, peakHoldL_ * meterDecayPerSample_));
+        peakHoldR_ = dsp::flushDenormal(std::max(absR, peakHoldR_ * meterDecayPerSample_));
+        rmsSqL_ = dsp::flushDenormal(rmsSqL_ + rmsAlphaPerSample_ * (mixL * mixL - rmsSqL_));
+        rmsSqR_ = dsp::flushDenormal(rmsSqR_ + rmsAlphaPerSample_ * (mixR * mixR - rmsSqR_));
+        for (int p = 0; p < kNumPads; ++p)
+            padFlash_[p] = dsp::flushDenormal(padFlash_[p] * flashDecayPerSample_);
+
+        if (telemetryEnabled_.load(std::memory_order_relaxed))
+        {
             // Decimate waveform every 4 samples so 256 points span ~21 ms of rich cinematic waves
             if ((waveDecim_++ & 3) == 0)
             {
                 waveRingL_[waveWriteIdx_] = mixL;
                 waveRingR_[waveWriteIdx_] = mixR;
-                waveWriteIdx_ = (waveWriteIdx_ + 1) % TelemetrySnapshot::kWavePoints;
+                waveWriteIdx_ = static_cast<int>(static_cast<unsigned>(waveWriteIdx_ + 1) & static_cast<unsigned>(TelemetrySnapshot::kWavePoints - 1));
             }
 
-            // 24-band live log spectrum analyzer
-            const float mono = 0.5f * (mixL + mixR);
-            for (int b = 0; b < TelemetrySnapshot::kSpectrumBands; ++b)
+            // Gate 24-band live log spectrum analyzer when idle to save CPU
+            if (absL + absR > 1.0e-6f || specPeak_ > 1.0e-5f)
             {
-                const float bandOut = std::fabs(specFilters_[b].process(mono, dsp::SvfFilter::Type::BandPass));
-                const float coeff = (bandOut > specEnv_[b]) ? 0.015f : 0.00055f;
-                specEnv_[b] = dsp::flushDenormal(specEnv_[b] + coeff * (bandOut - specEnv_[b]));
+                const float mono = 0.5f * (mixL + mixR);
+                float maxSpec = 0.0f;
+                for (int b = 0; b < TelemetrySnapshot::kSpectrumBands; ++b)
+                {
+                    const float bandOut = std::fabs(specFilters_[b].process(mono, dsp::SvfFilter::Type::BandPass));
+                    const float coeff = (bandOut > specEnv_[b]) ? specAtk_ : specRel_;
+                    specEnv_[b] = dsp::flushDenormal(specEnv_[b] + coeff * (bandOut - specEnv_[b]));
+                    if (specEnv_[b] > maxSpec) maxSpec = specEnv_[b];
+                }
+                specPeak_ = maxSpec;
             }
         }
+    }
 
-        for (int p = 0; p < kNumPads; ++p)
-            padFlash_[p] = dsp::flushDenormal(padFlash_[p] * flashDecay);
-
-        const float invN = 1.0f / static_cast<float>(std::max(1, numSamples));
-        const float instRmsL = std::sqrt(blockSqL * invN);
-        const float instRmsR = std::sqrt(blockSqR * invN);
-        rmsAccL_ = dsp::lerpf(rmsAccL_, instRmsL, 0.35f);
-        rmsAccR_ = dsp::lerpf(rmsAccR_, instRmsR, 0.35f);
+    void processBlock(float* outL, float* outR, int numSamples) noexcept
+    {
+        for (int s = 0; s < numSamples; ++s)
+        {
+            float l = 0.0f, r = 0.0f;
+            processSample(l, r);
+            outL[s] = l;
+            outR[s] = r;
+        }
+        rmsAccL_ = std::sqrt(std::max(0.0f, rmsSqL_));
+        rmsAccR_ = std::sqrt(std::max(0.0f, rmsSqR_));
     }
 
     TelemetrySnapshot captureTelemetry() const noexcept
@@ -561,6 +640,17 @@ public:
 
 private:
     float sr_ = 48000.0f;
+    float paramSmoothCoeff_ = 0.997f;
+    float flashDecayPerSample_ = 0.9999f;
+    float meterDecayPerSample_ = 0.9999f;
+    float rmsAlphaPerSample_ = 0.0004f;
+    float specAtk_ = 0.015f;
+    float specRel_ = 0.00055f;
+    bool smoothInit_ = false;
+    std::array<float, kNumPads> smPadGain_{};
+    std::array<float, kNumPads> smPadSend_{};
+    float smStageMix_ = 0.35f;
+
     int currentPreset_ = 0;
     int selectedPad_ = 0;
     uint32_t triggerCounter_ = 0;
@@ -599,14 +689,17 @@ private:
     ImpactSequencer sequencer_;
 
     // Telemetry state
+    std::atomic<bool> telemetryEnabled_{ false };
     std::array<float, TelemetrySnapshot::kWavePoints> waveRingL_{};
     std::array<float, TelemetrySnapshot::kWavePoints> waveRingR_{};
     int waveWriteIdx_ = 0;
     int waveDecim_ = 0;
     std::array<dsp::SvfFilter, TelemetrySnapshot::kSpectrumBands> specFilters_{};
     std::array<float, TelemetrySnapshot::kSpectrumBands> specEnv_{};
+    float specPeak_ = 0.0f;
     std::array<float, kNumPads> padFlash_{};
     float peakHoldL_ = 0.0f, peakHoldR_ = 0.0f;
+    float rmsSqL_ = 0.0f, rmsSqR_ = 0.0f;
     float rmsAccL_ = 0.0f, rmsAccR_ = 0.0f;
 };
 

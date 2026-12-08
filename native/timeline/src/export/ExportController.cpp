@@ -137,7 +137,7 @@ void ExportController::start(const QString& output, const QString& format, bool 
         m_timeline->name(), nt::assets::MediaProtection::leasePaths(cacheRoot(), m_timeline->resolvedMediaPaths()));
 }
 bool ExportController::startSnapshot(const QJsonObject& raw, const QString& output, const nt::exporting::Settings& settings,
-                                     const QString& label, std::vector<nt::server::AssetCache::Lease> leases) {
+                                     const QString& label, std::vector<nt::server::AssetCacheRoot::Lease> leases) {
     if (running()) { return false; }
     m_error.clear();
     m_pending.clear();

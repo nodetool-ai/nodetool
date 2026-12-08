@@ -35,6 +35,7 @@ export { WEB_SEARCH_TOOL_NAME } from "guest-real:@nodetool-ai/runtime/providers/
 export {
   detectImageMime,
   extForImageMime,
+  IMAGE_MIME_TO_EXT,
   isSvgBytes,
   sniffImageMime,
   SVG_MIME
@@ -79,7 +80,14 @@ async function fetchHttpOrNull(uri) {
   }
 }
 
-export { isToolCall, isProviderStop } from "guest-real:@nodetool-ai/runtime/providers/types.js";
+export {
+  isToolCall,
+  isProviderStop,
+  isProviderMessageEvent,
+  isProviderSessionUpdate
+} from "guest-real:@nodetool-ai/runtime/providers/types.js";
+export { ACTIVE_MODEL_CONTEXT_KEY, mediaResolverFor } from "guest-real:@nodetool-ai/runtime/active-model.js";
+export { countTokens } from "guest-real:@nodetool-ai/runtime/token-counter.js";
 export { generateStructured } from "guest-real:@nodetool-ai/runtime/providers/structured-output.js";
 export { runNativeWebSearch } from "guest-real:@nodetool-ai/runtime/providers/native-web-search.js";
 export { parseWithTypeCoercion } from "@nodetool-ai/protocol/zod-schema";

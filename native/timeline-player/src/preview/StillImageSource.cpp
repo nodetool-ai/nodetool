@@ -1,6 +1,7 @@
 #include "preview/StillImageSource.h"
 
 #include <QImageReader>
+#include <QIODevice>
 
 #include <atomic>
 #include <mutex>
@@ -16,50 +17,80 @@ struct StillImageSource::Decode {
 };
 
 namespace {
-QSize orientedSize(QImageReader& reader) {
-    reader.setAutoTransform(true);
+// Image decode thread only. QImageReader can probe and seek the same open file.
+class ImageDevice final : public QIODevice {
+public:
+    ImageDevice(const nodetool::MediaLease& lease, std::stop_token stop)
+        : m_reader(lease.openReader()), m_stop(stop) {
+        if (m_reader) open(ReadOnly);
+    }
+    qint64 size() const override { return m_reader ? static_cast<qint64>(m_reader->size()) : 0; }
+
+    bool seek(qint64 offset) override {
+        if (!QIODevice::seek(offset)) return false;
+        m_offset = offset;
+        return true;
+    }
+
+private:
+    qint64 readData(char* data, qint64 length) override {
+        if (!m_reader) return -1;
+        if (length <= 0) return 0;
+        auto n = m_reader->read(m_offset, std::as_writable_bytes(std::span(data, static_cast<size_t>(length))), m_stop);
+        if (!n) return -1;
+        m_offset += n.value();
+        return static_cast<qint64>(n.value());
+    }
+    qint64 writeData(const char*, qint64) override { return -1; }
+    std::unique_ptr<nodetool::ByteReader> m_reader;
+    std::stop_token m_stop;
+    std::uint64_t m_offset = 0;
+};
+} // namespace
+
+QSize StillImageSource::imageSize(const LeasedInput& input, std::stop_token stop) {
+    ImageDevice device(input.lease, stop);
+    QImageReader reader(&device, QByteArray::fromStdString(input.extension));
+    if (!reader.canRead()) return {};
     QSize size = reader.size();
     if (reader.transformation() & QImageIOHandler::TransformationRotate90) size.transpose();
     return size;
 }
-}  // namespace
 
-bool StillImageSource::canRead(const QString& path) {
-    QImageReader reader(path);
-    return reader.canRead() && reader.size().isValid();
+QImage StillImageSource::readImage(const LeasedInput& input, std::stop_token stop) {
+    ImageDevice device(input.lease, stop);
+    QImageReader imageReader(&device, QByteArray::fromStdString(input.extension));
+    imageReader.setAutoTransform(true);
+    return imageReader.read().convertToFormat(QImage::Format_RGBA8888_Premultiplied);
 }
 
-StillImageSource::StillImageSource(const QString& path, std::shared_ptr<void> mediaLeases,
+void StillImageSource::prepareImagePlugins() {
+    [[maybe_unused]] static const auto plugins = QImageReader::supportedImageFormats();
+}
+
+StillImageSource::StillImageSource(LeasedInput input, QSize size, std::shared_ptr<void> pins,
                                    std::function<void()> beforeRead)
-    : m_decode(std::make_shared<Decode>()) {
-    // A reader that cannot open its file instantiates every image format
-    // plugin. Doing that on the detached worker races with the plugin
-    // teardown at exit (ThreadSanitizer). Instantiate them here, once.
-    [[maybe_unused]] static const QList<QByteArray> plugins = QImageReader::supportedImageFormats();
-    QImageReader reader(path);
-    m_size = orientedSize(reader);
-    // The thread owns its share of the result, so closing the clip never
-    // waits for a decode.
-    std::thread([decode = m_decode, path, mediaLeases = std::move(mediaLeases),
-                 beforeRead = std::move(beforeRead)] {
-        // The source can go away while the worker is still reading.
-        (void)mediaLeases;
-        if (beforeRead) {
-            beforeRead();
-        }
-        QImageReader worker(path);
-        // EXIF orientation, as the browser applies it.
-        worker.setAutoTransform(true);
-        QImage image = worker.read().convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    : m_decode(std::make_shared<Decode>()), m_size(size) {
+    prepareImagePlugins();
+    m_worker = std::jthread([decode = m_decode, input = std::move(input), pins = std::move(pins),
+                             beforeRead = std::move(beforeRead)](std::stop_token stop) mutable {
+        if (beforeRead) beforeRead();
+        auto image = readImage(input, stop);
         {
             std::lock_guard lock(decode->mutex);
             decode->image = std::move(image);
         }
         decode->done = true;
-    }).detach();
+    });
 }
 
+// The stop ends a read in progress, so the join waits for at most one read call.
 StillImageSource::~StillImageSource() = default;
+
+std::jthread StillImageSource::retireWorker() {
+    m_worker.request_stop();
+    return std::move(m_worker);
+}
 
 LayerFrame StillImageSource::frameAt(const FrameContext& ctx, double) {
     LayerFrame frame;

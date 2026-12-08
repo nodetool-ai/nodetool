@@ -2,6 +2,7 @@ function(nt_library_data_tests)
     qt_add_executable(tst_librarydata
         src/assets/librarydata/tst_librarydata.cpp
         src/assets/AssetBrowser.h src/assets/AssetBrowser.cpp
+        src/assets/ClipMediaResolver.h src/assets/ClipMediaResolver.cpp
         src/model/TimelineModel.h src/model/TimelineModel.cpp
         src/audio/automation/AutomationRecorder.h
         src/audio/automation/AutomationRecorder.cpp

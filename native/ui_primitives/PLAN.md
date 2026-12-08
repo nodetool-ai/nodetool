@@ -492,7 +492,7 @@ signals manually is insufficient evidence of interaction behavior.
 
 Primitive owner paths: `native/ui_primitives/qml/overlays/`, presentation
 modules needed for tabs/panel headers, and their tests/gallery cases.
-Shell owner paths: `native/timeline/qml/dock/*.qml`,
+Shell owner paths: `native/dock/qml/*.qml`,
 `native/timeline/qml/Preferences/*.qml`,
 `native/timeline/qml/{ProjectSettingsDialog,ExportVideoDialog,PasteAttributesDialog}.qml`,
 `native/timeline/qml/providersettings/`, `qml/menus/`,
@@ -500,7 +500,7 @@ Shell owner paths: `native/timeline/qml/dock/*.qml`,
 and manifest-listed context menus/popovers in `qml/Tracks/`, `qml/preview/`,
 `qml/Inspector/`, and `qml/mixer/EffectDevicePopover.qml`.
 
-Replace presentation while leaving DockLayout.js, DockLayoutStore, docking
+Replace presentation while leaving the dock policies, DockLayoutStore, docking
 controllers, stable panel hosting, persistence, command routing, export logic,
 and provider credential handling in place. Give generic dialogs and dock
 headers their own semantic metrics. Keep Script, Storyboard, and Assistant

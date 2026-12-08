@@ -1,6 +1,7 @@
 #include "nodetool/graph_runner.h"
 
 #include "host/capabilities.h"
+#include "host/model_call_grants.h"
 #include "host/provider_job_grants.h"
 #include "js/engine.h"
 #include "kernel/actor.h"
@@ -82,6 +83,9 @@ constexpr auto kCancelGrace = std::chrono::milliseconds(500);
 // sent right after a load or a run then starts at once instead of waiting
 // for the whole spare load.
 constexpr auto kSpareIdleDelay = std::chrono::milliseconds(1000);
+// Service calls that leave the heap 1.25 times its collected size start a
+// collection only after the queue stays empty this long.
+constexpr auto kCollectIdleDelay = std::chrono::milliseconds(100);
 // Types the guest has but the kernel rejects (README: what A1 does not
 // support). Controlled node classes are excluded at load time.
 const std::set<std::string> kRejectedTypes = {};
@@ -278,6 +282,10 @@ struct GraphRunner::Impl {
   void load(bool asSpare = false);
   void runJob(Job& job);
   void runServiceCall(ServiceCall& call);
+  // Worker thread only: whether service calls grew the heap past the bound
+  // since the last collection, and the collection itself.
+  bool wantsIdleCollect();
+  void collectWhenIdle();
   bool isStopping() const;
   bool interruptRequested();
 
@@ -312,6 +320,14 @@ struct GraphRunner::Impl {
   // runner lacks (the guest's `requires` flag), with the reason.
   std::map<std::string, std::string> unavailable;
   int loads = 0;
+  // Collections after service calls. Guarded by `mutex`.
+  int idleCollections = 0;
+  // Worker thread only. A service call ran since the last idle collection.
+  bool callsSinceCollect = false;
+  // Worker thread only. The heap after the last collection of
+  // `collectedEngine`, which is compared by address only.
+  const js::Engine* collectedEngine = nullptr;
+  size_t collectedHeapBytes = 0;
   // The worker thread's loop while the worker runs. cancel() and teardown
   // wake it when it sleeps until a timer is due.
   Loop* workerLoop = nullptr;
@@ -413,6 +429,7 @@ void GraphRunner::Impl::load(bool asSpare) {
       return std::string("null");
     };
     host::grantProviderJobs(options, guestOptions.context, [run = currentRun] { return run->get(); });
+    host::grantModelCall(options, guestOptions.context);
     const auto grantedCancellation = options.context.cancelled;
     // native-rules #12: lambda captures raw this and is stored in guest options, runs later
     guestOptions.context.cancelled = [this, grantedCancellation] {
@@ -522,6 +539,15 @@ void GraphRunner::Impl::work() {
       if (wantsSpare() && !changed.wait_for(lock, kSpareIdleDelay, [this, &hasWork] { return stopping || hasWork(); })) {
         lock.unlock();
         load(true);
+        lock.lock();
+      }
+      // A call's garbage would wait for the next threshold collection, which a
+      // large heap sets far above its live size. Collect it while no call
+      // waits: a collection cannot be interrupted once it starts.
+      if (!hasWork() && !stopping && wantsIdleCollect() &&
+          !changed.wait_for(lock, kCollectIdleDelay, [this, &hasWork] { return stopping || hasWork(); })) {
+        lock.unlock();
+        collectWhenIdle();
         lock.lock();
       }
       changed.wait(lock, [this, &hasWork] { return stopping || hasWork(); });
@@ -814,6 +840,11 @@ void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
   bool unknownState = false;
   ServiceCallResult outcome;
   const std::string runLabel = "service:" + std::to_string(call.id);
+  if (context->engine.get() != collectedEngine) {
+    // The first call on a context: the loaded heap is the bound's base.
+    collectedEngine = context->engine.get();
+    collectedHeapBytes = context->engine->heapBytes();
+  }
   {
     Guest& guest = *context->guest;
     js::Engine& engine = *context->engine;
@@ -978,6 +1009,20 @@ void GraphRunner::Impl::runServiceCall(ServiceCall& call) {
     context.reset();
   }
   deliver(std::move(outcome));
+  if (context) callsSinceCollect = true;
+}
+
+bool GraphRunner::Impl::wantsIdleCollect() {
+  if (!callsSinceCollect || !context || context->engine.get() != collectedEngine) return false;
+  return context->engine->heapBytes() > collectedHeapBytes + collectedHeapBytes / 4;
+}
+
+void GraphRunner::Impl::collectWhenIdle() {
+  context->engine->collectGarbage();
+  collectedHeapBytes = context->engine->heapBytes();
+  callsSinceCollect = false;
+  std::lock_guard lock(mutex);
+  ++idleCollections;
 }
 
 std::shared_ptr<AdmissionLedger> newAdmissionLedger(AdmissionLimits limits) {
@@ -1219,10 +1264,14 @@ int GraphRunner::contextLoads() const {
   return impl_->loads;
 }
 
+int GraphRunner::idleCollections() const {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->idleCollections;
+}
+
 std::vector<uint8_t> compileBundle(const std::string& source, const std::string& filename) {
   auto engine = js::createQuickJsEngine();
-  Guest guest(*engine);
-  return guest.compile(source, filename);
+  return Guest::compile(*engine, source, filename);
 }
 
 bool isBundleBytecode(const std::vector<uint8_t>& bundle) { return Guest::isBytecode(bundle); }

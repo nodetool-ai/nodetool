@@ -6,11 +6,19 @@ name: Native timeline release
 # commit of the calling run. A ref input would let the restored caches of
 # setup-native-timeline meet a checkout chosen by a caller (CodeQL cache
 # poisoning), so release.yaml skips it when the release builds another commit.
+# A manual run builds the commit of the chosen branch and keeps the packages
+# as workflow artifacts for 7 days. It publishes no release.
 on:
   workflow_call:
     inputs:
       version:
         description: NodeTool release version without the leading v. It names the downloads.
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without the leading v, for example 0.8.21-preview.1. It names the downloads.
         required: true
         type: string
 
@@ -36,8 +44,30 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: python3 native/timeline/scripts/release-version.py "$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
 
+  ci-image:
+    uses: ./.github/workflows/ci-image.yml
+    with:
+      image: ci-native
+    permissions:
+      contents: read
+      packages: write
+
   package:
-    needs: version
+    needs: [version, ci-image]
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ matrix.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
     strategy:
       fail-fast: false
       matrix:
@@ -76,18 +106,47 @@ jobs:
           mkdir -p release-assets
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
       - uses: ./.github/actions/setup-native-timeline
+      - name: Point at preinstalled graph-runner deps (Linux)
+        if: runner.os == 'Linux'
+        run: | # zizmor: ignore[github-env]
+          if [[ -d /opt/nt-graph-runner-deps ]]; then
+            echo "PKG_CONFIG_PATH=/opt/nt-graph-runner-deps/lib/pkgconfig:/opt/nt-graph-runner-deps/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+            echo "LD_LIBRARY_PATH=/opt/nt-graph-runner-deps/lib:/opt/nt-graph-runner-deps/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          fi
+      - name: Install dependencies and build the packages
+        # Before every CMake build: the service modules of the in-process
+        # store, migrate.bin and the provider sidecar are bundled by CMake from packages/*/dist
+        # with esbuild from node_modules. The package with server bundles the
+        # backend from the same built packages and their native modules.
+        run: |
+          npm ci
+          npm run build:packages
       # Release packaging builds only the app once per platform. The full test
       # suite belongs to native-timeline.yml, to bound runtime and runner disk use.
       - name: Build app (Windows and Linux)
         if: runner.os != 'macOS'
         run: |
+          linker=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            linker=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld")
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
+            if [[ -z "$lld_link" ]]; then
+              for cand in \
+                "/c/Program Files/LLVM/bin/lld-link.exe" \
+                "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
+                if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
+              done
+            fi
+            if [[ -n "$lld_link" ]]; then
+              linker+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
+            fi
+          fi
           cmake -S native/timeline -B native/timeline/build-ci -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
-          bash .github/scripts/disk-usage.sh cmake --build native/timeline/build-ci --target nodetool-timeline --parallel 3
-      - name: Install backend dependencies
-        # The package with server bundles the backend, which needs the
-        # workspace packages and their native modules.
-        run: npm ci
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+            -DNT_COMPILER_CACHE=OFF "${linker[@]}"
+          jobs=$(nproc 2>/dev/null || echo 4)
+          bash .github/scripts/disk-usage.sh cmake --build native/timeline/build-ci --target nodetool-timeline --parallel "$jobs"
       - name: Install Apple certificate
         if: runner.os == 'macOS'
         env:
@@ -138,6 +197,14 @@ jobs:
           rm -rf "$build/NodeTool Timeline.app"
           mv "$build/NodeTool Timeline (with server).app" "$build/NodeTool Timeline.app"
           native/timeline/scripts/sign-macos.sh "$build/NodeTool Timeline.app"
+          # The daemon ships in Contents/Helpers. The service modules of the
+          # in-process store ship in Contents/Resources/modules.
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/provider-sidecar.mjs"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
+          # nodetool-migrate ships beside the daemon, with migrate.bin in the modules folder.
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/migrate.bin"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-migrate"
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           ditto -c -k --sequesterRsrc --keepParent "$build/NodeTool Timeline.app" "release-assets/$asset"
           mkdir "$RUNNER_TEMP/release-extracted"
@@ -164,6 +231,21 @@ jobs:
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           7z a "release-assets/$asset" ./native/timeline/build-ci/package-windows-with-server/*
           7z x -o"$RUNNER_TEMP/release-extracted" "release-assets/$asset"
+          # The daemon sits beside the app (daemon.md 6.2), and so do the
+          # service modules of the in-process store. With no command the
+          # daemon prints its usage and exits with 2. A missing DLL ends it
+          # with another status before that.
+          test -s "$RUNNER_TEMP/release-extracted/modules/documents.bin"
+          # The provider sidecar of local chat.
+          test -s "$RUNNER_TEMP/release-extracted/modules/provider-sidecar.mjs"
+          status=0
+          "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
+          [[ "$status" == 2 ]] || { echo "error: nodetool-daemon.exe exited with $status" >&2; exit 1; }
+          # The migration helper and its bundle, by the same test.
+          test -s "$RUNNER_TEMP/release-extracted/modules/migrate.bin"
+          status=0
+          "$RUNNER_TEMP/release-extracted/nodetool-migrate.exe" || status=$?
+          [[ "$status" == 2 ]] || { echo "error: nodetool-migrate.exe exited with $status" >&2; exit 1; }
           python native/timeline/scripts/smoke-package.py "$RUNNER_TEMP/release-extracted/nodetool-timeline.exe" \
             --package "$RUNNER_TEMP/release-extracted" --version "$APP_VERSION"
           node scripts/smoke-backend-bundle.mjs "$RUNNER_TEMP/release-extracted/backend"

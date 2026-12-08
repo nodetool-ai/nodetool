@@ -84,6 +84,7 @@ export * from "./game-migration.js";
 export * from "./game-slot-prompt.js";
 export * from "./game-asset-catalog.js";
 export * from "./asset-generation.js";
+export * from "./generation-status.js";
 export * from "./search-metadata.js";
 export * from "./production-authoring.js";
 export * from "./ai-video-production.js";
@@ -101,6 +102,7 @@ export {
 export * from "./nodetool-models.js";
 export * from "./token-providers.js";
 export * from "./predicates.js";
+export * from "./stripped-paths.js";
 export * from "./workflow-plan.js";
 export * from "./game-design.js";
 export * from "./native-game-templates.js";

@@ -1,9 +1,11 @@
 #include "DX7Tables.h"
 #include <algorithm>
+#include <mutex>
 
 namespace dxxx {
 
-bool DX7Tables::sInitialized = false;
+std::atomic<bool> DX7Tables::sInitialized{false};
+static std::once_flag sDx7TablesOnceFlag;
 std::array<float, DX7Tables::kSinTableSize> DX7Tables::sSinTable{};
 std::array<float, DX7Tables::kSinTableSize> DX7Tables::sSinTable14Bit{};
 std::array<int, 100> DX7Tables::sOutLevelTable{};
@@ -44,29 +46,31 @@ static constexpr float kPitchEgTable[100] = {
 };
 
 void DX7Tables::initialize() {
-    if (sInitialized) return;
+    if (sInitialized.load(std::memory_order_acquire)) return;
 
-    constexpr double kTwoPi = 6.283185307179586476925286766559;
-    for (int i = 0; i < kSinTableSize; ++i) {
-        double s = std::sin(kTwoPi * static_cast<double>(i) / static_cast<double>(kSinTableSize));
-        sSinTable[i] = static_cast<float>(s);
-        // 14-bit signed quantization (8191 steps) mimics YM21280 OPS wave ROM precision
-        sSinTable14Bit[i] = static_cast<float>(std::round(s * 8191.0) / 8191.0);
-    }
+    std::call_once(sDx7TablesOnceFlag, []() {
+        constexpr double kTwoPi = 6.283185307179586476925286766559;
+        for (int i = 0; i < kSinTableSize; ++i) {
+            double s = std::sin(kTwoPi * static_cast<double>(i) / static_cast<double>(kSinTableSize));
+            sSinTable[i] = static_cast<float>(s);
+            // 14-bit signed quantization (8191 steps) mimics YM21280 OPS wave ROM precision
+            sSinTable14Bit[i] = static_cast<float>(std::round(s * 8191.0) / 8191.0);
+        }
 
-    // Internal level scale: 0..4095, where each 32 units = 0.375 dB, 512 units = 6.02 dB (1 bit)
-    // Authentic DX7: level 0..19 mapped via kLevelLutLow, 20..99 mapped as 28 + level (total 0..127 -> * 32 = 0..4064)
-    for (int i = 0; i < 100; ++i) {
-        int scaled = (i < 20) ? kLevelLutLow[i] : (28 + i); // max at 99 is 127
-        sOutLevelTable[i] = scaled * 32; // 0 .. 4064
-    }
+        // Internal level scale: 0..4095, where each 32 units = 0.375 dB, 512 units = 6.02 dB (1 bit)
+        // Authentic DX7: level 0..19 mapped via kLevelLutLow, 20..99 mapped as 28 + level (total 0..127 -> * 32 = 0..4064)
+        for (int i = 0; i < 100; ++i) {
+            int scaled = (i < 20) ? kLevelLutLow[i] : (28 + i); // max at 99 is 127
+            sOutLevelTable[i] = scaled * 32; // 0 .. 4064
+        }
 
-    for (int i = 0; i < 100; ++i) {
-        double norm = static_cast<double>(i) / 99.0;
-        sExpCurveTable[i] = static_cast<float>(std::pow(norm, 2.2));
-    }
+        for (int i = 0; i < 100; ++i) {
+            double norm = static_cast<double>(i) / 99.0;
+            sExpCurveTable[i] = static_cast<float>(std::pow(norm, 2.2));
+        }
 
-    sInitialized = true;
+        sInitialized.store(true, std::memory_order_release);
+    });
 }
 
 float DX7Tables::fastSin(uint32_t phase24, bool quantize14Bit) {

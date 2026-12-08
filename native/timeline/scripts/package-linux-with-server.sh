@@ -15,6 +15,8 @@ dir=native/timeline/build-ci/AppDir-with-server
 rm -rf "$dir"
 cp -a "$plain" "$dir"
 NT_SERVER_LOG_DIR=native/timeline/build-ci native/timeline/scripts/stage-server.sh "$dir/usr/share/nodetool-timeline/backend"
+# stage-server.sh replaced the backend folder: stage the provider sidecar again.
+NT_SIDECAR_LOG_DIR=native/timeline/build-ci native/timeline/scripts/stage-sidecar.sh "$dir/usr/share/nodetool-timeline/backend"
 export APPIMAGE_EXTRACT_AND_RUN=1 LDAI_OUTPUT=nodetool-timeline-with-server-linux-x64.AppImage
 "$RUNNER_TEMP/linuxdeploy" --appdir "$dir" --output appimage
 ls -la "$LDAI_OUTPUT"

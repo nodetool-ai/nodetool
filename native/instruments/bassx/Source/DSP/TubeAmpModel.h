@@ -21,22 +21,65 @@ public:
         sampleRate = sr;
         osRate = sr * kOversample;
 
-        // Clean 2-stage Butterworth anti-aliasing filters at 0.44 * Nyquist of base rate
+        // Clean 2-stage Butterworth anti-aliasing filters at 0.43 * Nyquist of base rate
         const double aaCutoff = std::min(19500.0, sr * 0.43);
         upFilter1.configure(Biquad::Type::LowPass, osRate, aaCutoff, 0.541);
         upFilter2.configure(Biquad::Type::LowPass, osRate, aaCutoff, 1.307);
         downFilter1.configure(Biquad::Type::LowPass, osRate, aaCutoff, 0.541);
         downFilter2.configure(Biquad::Type::LowPass, osRate, aaCutoff, 1.307);
 
+        // Matched 4x linear phase/latency alignment path for DarkGrit clean sub band
+        lowUpFilter1.configure(Biquad::Type::LowPass, osRate, aaCutoff, 0.541);
+        lowUpFilter2.configure(Biquad::Type::LowPass, osRate, aaCutoff, 1.307);
+        lowDownFilter1.configure(Biquad::Type::LowPass, osRate, aaCutoff, 0.541);
+        lowDownFilter2.configure(Biquad::Type::LowPass, osRate, aaCutoff, 1.307);
+
         interstageHPF.prepare(osRate, 24.0);
         postTubeDC.prepare(osRate, 12.0);
+        ironDC.prepare(sr, 8.0);
         ironSplitLP.configure(Biquad::Type::LowPass, sr, 175.0, 0.707);
         biAmpLowLP.configure(Biquad::Type::LowPass, sr, 165.0, 0.707);
         biAmpHighHP.configure(Biquad::Type::HighPass, sr, 165.0, 0.707);
 
+        // SR-invariant iron flux lag (~3.3 kHz) and cathode bias envelope (0.65 ms atk / 20.8 ms rel)
+        ironFluxAlpha = 1.0 - std::exp(-kTwoPi * 3300.0 / sr);
+        biasAtkAlpha  = 1.0 - std::exp(-1.0 / (osRate * 0.00065));
+        biasRelAlpha  = 1.0 - std::exp(-1.0 / (osRate * 0.0208));
+
+        driveSmoother.prepare(sr, 12.0);
+        driveSeeded = false;
+
+        // Measure exact 4x filter chain latency in base-rate samples for host PDC
+        {
+            Biquad u1 = upFilter1, u2 = upFilter2, d1 = downFilter1, d2 = downFilter2;
+            u1.reset(); u2.reset(); d1.reset(); d2.reset();
+            double peakVal = 0.0;
+            int peakIdx = 1;
+            for (int n = 0; n < 32; ++n)
+            {
+                const double x = (n == 0) ? 1.0 : 0.0;
+                double y = 0.0;
+                for (int k = 0; k < kOversample; ++k)
+                {
+                    const double upIn = (k == 0) ? (x * static_cast<double>(kOversample)) : 0.0;
+                    const double f = d2.process(d1.process(u2.process(u1.process(upIn))));
+                    if (k == kOversample - 1)
+                        y = f;
+                }
+                if (std::fabs(y) > peakVal)
+                {
+                    peakVal = std::fabs(y);
+                    peakIdx = n;
+                }
+            }
+            latencySamples = std::max(1, peakIdx);
+        }
+
         lastHash = 0;
         reset();
     }
+
+    int getLatencySamples() const noexcept { return latencySamples; }
 
     void reset() noexcept
     {
@@ -44,8 +87,13 @@ public:
         upFilter2.reset();
         downFilter1.reset();
         downFilter2.reset();
+        lowUpFilter1.reset();
+        lowUpFilter2.reset();
+        lowDownFilter1.reset();
+        lowDownFilter2.reset();
         interstageHPF.reset();
         postTubeDC.reset();
+        ironDC.reset();
         ironSplitLP.reset();
         biAmpLowLP.reset();
         biAmpHighHP.reset();
@@ -57,19 +105,34 @@ public:
         ultraHiShelf.reset();
         biasEnv = 0.0;
         ironFlux = 0.0;
+        driveSmoother.reset(0.0);
+        driveSeeded = false;
     }
 
     inline double process(double x, const BassParameters& params) noexcept
     {
         updateToneStackIfNeeded(params);
 
-        const double drive = clampd(static_cast<double>(params.ampDrive), 0.0, 1.0);
+        const double targetDrive = clampd(static_cast<double>(params.ampDrive), 0.0, 1.0);
+        if (!driveSeeded)
+        {
+            driveSmoother.reset(targetDrive);
+            driveSeeded = true;
+        }
+        else
+        {
+            driveSmoother.setTarget(targetDrive);
+        }
+        const double drive = driveSmoother.next();
 
         // DarkGrit uses pro studio bi-amp architecture: sub <165Hz stays ultra-tight & clean
-        // while upper harmonics >165Hz get full tube overdrive grind (complementary zero-notch split)!
+        // while upper harmonics >165Hz get full tube overdrive grind.
+        // The clean sub band runs through a matched 4x linear Butterworth chain so its phase and
+        // group delay match tubeOut identically (zero crossover comb-filtering!).
         double lowClean = 0.0;
         double tubeInput = x;
-        if (params.ampModel == AmpModel::DarkGrit)
+        const bool isDarkGrit = (params.ampModel == AmpModel::DarkGrit);
+        if (isDarkGrit)
         {
             lowClean = biAmpLowLP.process(x);
             tubeInput = x - lowClean;
@@ -77,6 +140,7 @@ public:
 
         // 4x Oversampled nonlinear tube stages (zero harsh aliasing!)
         double tubeOut = 0.0;
+        double lowCleanAligned = 0.0;
         for (int i = 0; i < kOversample; ++i)
         {
             // Zero-stuffing upsampling with gain compensation (* kOversample)
@@ -86,11 +150,20 @@ public:
             const double filtered = downFilter2.process(downFilter1.process(shaped));
             if (i == kOversample - 1)
                 tubeOut = filtered;
+
+            if (isDarkGrit)
+            {
+                const double lowUpIn = (i == 0) ? (lowClean * static_cast<double>(kOversample)) : 0.0;
+                const double lowOs = lowUpFilter2.process(lowUpFilter1.process(lowUpIn));
+                const double lowFilt = lowDownFilter2.process(lowDownFilter1.process(lowOs));
+                if (i == kOversample - 1)
+                    lowCleanAligned = lowFilt;
+            }
         }
 
         double sig = tubeOut;
-        if (params.ampModel == AmpModel::DarkGrit)
-            sig = lowClean * 1.12 + tubeOut * 0.92;
+        if (isDarkGrit)
+            sig = lowCleanAligned * 1.12 + tubeOut * 0.92;
 
         // Iron Output Transformer Low-End Magnetic Core Saturation (<175 Hz):
         // Generates lush, warm 2nd & 3rd low-end harmonics that make bass sound HUGE & FAT!
@@ -99,13 +172,13 @@ public:
         const double ironAmt = (params.ampModel == AmpModel::ModernClean)
                                ? (0.12 + 0.18 * drive)
                                : (0.28 + 0.55 * drive);
-        // Subtle hysteretic flux lag + warm asymmetric iron curve
-        ironFlux = flushDenormal(ironFlux * 0.65 + lowBand * 0.35);
+        // SR-invariant hysteretic flux lag + warm asymmetric iron curve
+        ironFlux = flushDenormal(ironFlux + ironFluxAlpha * (lowBand - ironFlux));
         const double satLow = fastTanh((lowBand + 0.12 * ironFlux) * (1.0 + 1.6 * ironAmt))
                             / (1.0 + 0.85 * ironAmt);
-        // Subtle 2nd harmonic warmth on sub band (DC-balanced)
+        // Subtle 2nd harmonic warmth on sub band followed immediately by dedicated DC blocker
         const double evenHarm = 0.06 * ironAmt * (lowBand * lowBand - 0.15 * ironFlux * ironFlux);
-        sig = satLow + evenHarm + highBand;
+        sig = ironDC.process(satLow + evenHarm + highBand);
 
         // Authentic Amp Tone Stack (Bass / Mid / Treble + SVT Ultra-Lo & Ultra-Hi!)
         sig = bassShelf.process(sig);
@@ -128,9 +201,9 @@ public:
 private:
     inline double processTubeStagesOS(double x, AmpModel model, double drive) noexcept
     {
-        // Dynamic grid-current cathode bias shift (authentic 12AX7 tube compression/asymmetry!)
+        // Dynamic grid-current cathode bias shift (SR-invariant 12AX7 tube compression/asymmetry!)
         const double ax = std::fabs(x);
-        const double envAlpha = (ax > biasEnv) ? 0.008 : 0.00025;
+        const double envAlpha = (ax > biasEnv) ? biasAtkAlpha : biasRelAlpha;
         biasEnv = flushDenormal(biasEnv + envAlpha * (ax - biasEnv));
 
         double preGain = 1.0;
@@ -172,11 +245,12 @@ private:
                 break;
         }
 
-        // Stage 1: Asymmetric 12AX7 Triode (soft positive grid conduction, rounder negative cutoff)
+        // Stage 1: Asymmetric 12AX7 Triode (DC-operating-point balanced so silence has zero startup pop!)
         const double v1In = x * preGain + asymBias;
-        const double v1 = (v1In >= 0.0)
+        const double v1Zero = fastTanh(asymBias * 0.92);
+        const double v1 = ((v1In >= 0.0)
                           ? fastTanh(v1In * 0.92)
-                          : fastTanh(v1In * 1.15) * 0.88;
+                          : fastTanh(v1In * 1.15) * 0.88) - v1Zero;
         const double v1Ac = interstageHPF.process(v1);
 
         // Stage 2: Push-Pull 6550 Power Tube Stage (warm symmetric odd-harmonic glue)
@@ -230,8 +304,11 @@ private:
 
     Biquad upFilter1, upFilter2;
     Biquad downFilter1, downFilter2;
+    Biquad lowUpFilter1, lowUpFilter2;
+    Biquad lowDownFilter1, lowDownFilter2;
     DCBlocker interstageHPF;
     DCBlocker postTubeDC;
+    DCBlocker ironDC;
 
     Biquad ironSplitLP;
     Biquad biAmpLowLP;
@@ -242,6 +319,12 @@ private:
 
     double biasEnv = 0.0;
     double ironFlux = 0.0;
+    double ironFluxAlpha = 0.35;
+    double biasAtkAlpha = 0.008;
+    double biasRelAlpha = 0.00025;
+    ParamSmoother driveSmoother;
+    bool driveSeeded = false;
+    int latencySamples = 2;
     int lastHash = 0;
 };
 

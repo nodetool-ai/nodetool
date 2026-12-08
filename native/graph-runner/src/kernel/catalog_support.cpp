@@ -64,7 +64,10 @@ Task<std::optional<Json>> GuestCatalog::triggerEvent(const Node& node, Json even
   std::optional<Json> result;
   std::exception_ptr failure;
   try {
-    result = co_await guest_.callSettled(e.call(fn,e.undefined(),{e.string(node.id),e.string(dumpWire(event)),e.number(id)}));
+    // GCC 13 crashes on a braced argument list in a statement that awaits
+    // (GCC PR 109227), so the call is a statement of its own.
+    js::Value promise = e.call(fn,e.undefined(),{e.string(node.id),e.string(dumpWire(event)),e.number(id)});
+    result = co_await guest_.callSettled(std::move(promise));
   } catch (...) { failure = std::current_exception(); }
   guest_.unregisterIo(id);
   if (failure) std::rethrow_exception(failure);

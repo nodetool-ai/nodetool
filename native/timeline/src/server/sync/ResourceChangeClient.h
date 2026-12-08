@@ -1,17 +1,24 @@
 #pragma once
 
+#include <nodetool/net/websocket.h>
+#include <nodetool/session/session.h>
+
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QObject>
 #include <QTimer>
 #include <QUrl>
-#include <QWebSocket>
 
 #include <functional>
+#include <memory>
 #include <optional>
 
 namespace nt::server::sync {
 
-// The open server timeline's /ws connection. UI thread only.
+// The open server timeline's /ws connection.
+// Thread affinity: UI thread only. The owned nodetool::net::WebSocket runs I/O
+// on its own worker thread and hands events back to the UI thread through
+// Qt::QueuedConnection guarded by m_socketGeneration and QPointer.
 //
 // It reports changes of its one resource (`changed`), and the project
 // folder pushes of the project it has open: `workspacefile` (files of a
@@ -32,6 +39,10 @@ public:
     State state() const { return m_state; }
     QString reason() const { return m_reason; }
     bool connected() const { return m_state == State::Connected; }
+
+    // Shares the remote ServerSession's net::Client and egress defaults.
+    void setSession(std::shared_ptr<nodetool::session::ServerSession> session);
+    const std::shared_ptr<nodetool::session::ServerSession>& session() const noexcept { return m_session; }
 
     void setRandomSource(std::function<double()> source);
     void setReconnectRefreshDelay(std::function<int()> source);
@@ -57,9 +68,12 @@ signals:
 
 private:
     void open();
+    void abortSocket();
     void receivedInbound();
     void modeAcknowledged();
     void scheduleRefresh();
+    void handleTextMessage(const QString& text);
+    void handleBinaryMessage(const QByteArray& bytes);
     void disconnected(int code, const QString& reason);
     void setState(State state, const QString& reason = {});
     void sendOpenProject();
@@ -68,7 +82,13 @@ private:
     QString m_id;
     QString m_token;
     QString m_resourceType;
-    QWebSocket m_socket;
+    // Shared across Documents, Rows, MediaStore, and ResourceChangeClient so all
+    // remote traffic shares one ServerSession and underlying net::Client.
+    std::shared_ptr<nodetool::session::ServerSession> m_session;
+    // Shared weakly with WebSocket worker callbacks to post safely onto the UI thread.
+    std::shared_ptr<nodetool::Receiver> m_receiver;
+    nodetool::net::WebSocket m_socket;
+    quint64 m_socketGeneration = 0;
     QTimer m_reconnectTimer;
     QTimer m_refreshTimer;
     QTimer m_modeAckTimer;
@@ -80,7 +100,6 @@ private:
     bool m_everConnected = false;
     bool m_modeAcknowledged = false;
     bool m_reconnectRefresh = false;
-    bool m_handshakeUnauthorized = false;
     int m_heartbeatInterval = 45000;
     int m_heartbeatTimeout = 10000;
     int m_backoffBase = 1000;

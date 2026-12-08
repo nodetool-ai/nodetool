@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BrassProcessor.h"
+#include "nt/BackgroundCache.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class BrassPhaseVisualizer final : public juce::Component
@@ -8,7 +9,15 @@ class BrassPhaseVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_brass::BrassTelemetry& t)
     {
+        const bool metaChanged = (std::abs(telemetry_.borePressure - t.borePressure) > 0.01f)
+            || (std::abs(telemetry_.lipDisplacement - t.lipDisplacement) > 0.01f);
+        const bool silent = t.activeVoices == 0
+            && nt::isAudioSilent(t.pressureHistory.data(), static_cast<int>(t.pressureHistory.size()))
+            && nt::isAudioSilent(t.lipHistory.data(), static_cast<int>(t.lipHistory.size()));
         telemetry_ = t;
+        if (!metaChanged && silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -68,6 +77,7 @@ public:
 
 private:
     physix_brass::BrassTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class BellScopeVisualizer final : public juce::Component
@@ -75,7 +85,12 @@ class BellScopeVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_brass::BrassTelemetry& t)
     {
+        const bool silent = t.activeVoices == 0
+            && nt::isAudioSilent(t.scopeSamples.data(), static_cast<int>(t.scopeSamples.size()));
         telemetry_ = t;
+        if (silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -112,6 +127,7 @@ public:
 
 private:
     physix_brass::BrassTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class PhysixBrassAudioProcessorEditor final : public juce::AudioProcessorEditor,
@@ -162,6 +178,8 @@ private:
     bool               isSeeking_ = false;
 
     juce::MidiKeyboardComponent keyboard_;
+    bool lastPlaying_ = false;
+    bool stateInit_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixBrassAudioProcessorEditor)
 };

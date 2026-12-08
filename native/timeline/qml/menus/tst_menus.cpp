@@ -211,7 +211,7 @@ private slots:
     }
     void conflictDoesNotDuplicateManualError() {
         QQmlComponent component(view->engine());
-        component.setData("import QtQuick\nimport NodeTool.Timeline\nSaveBanners { manualError: \"conflict\"; autosave: QtObject { property bool conflict: true; property var stripped: []; property string lastError: \"conflict\" } }", QUrl());
+        component.setData("import QtQuick\nimport NodeTool.Timeline\nSaveBanners { manualError: \"conflict\"; autosave: QtObject { property bool conflict: true; property var unknownFields: []; property string lastError: \"conflict\" } }", QUrl());
         std::unique_ptr<QObject> banners(component.create());
         QVERIFY2(banners, qPrintable(component.errorString()));
         auto* error = banners->findChild<QObject*>("saveErrorBanner");
@@ -378,7 +378,7 @@ private slots:
     }
     void failedManualSaveConsumesShortcut() {
         QQmlComponent component(view->engine());
-        component.setData("import QtQml\nQtObject { property int calls: 0; property bool conflict: false; property var stripped: []; property string lastError: \"\"; function saveDocument() { ++calls; return {ok: false, error: \"Save rejected\"}; } }", QUrl());
+        component.setData("import QtQml\nQtObject { property int calls: 0; property bool conflict: false; property var unknownFields: []; property string lastError: \"\"; function saveDocument() { ++calls; return {ok: false, error: \"Save rejected\"}; } }", QUrl());
         std::unique_ptr<QObject> saver(component.create());
         QVERIFY2(saver, qPrintable(component.errorString()));
         QVERIFY(view->rootObject()->setProperty("saver", QVariant::fromValue(saver.get())));
@@ -1585,7 +1585,7 @@ private slots:
             "Insert", "Overwrite", "Append to End", "---", "Remix…", "Revert Remix", "---",
             "Enable", "Link", "Group", "Ungroup", "Lock", "---", "Keyframes", "---", "Takes", "---", "Reveal in Library"};
         QTest::newRow("video-options") << "Clip > Video Options" << QStringList{"Frame Hold Options…", "Add Frame Hold", "Insert Frame Hold Segment…", "---", "Fit to Frame", "Fill Frame"};
-        QTest::newRow("audio-options") << "Clip > Audio Options" << QStringList{"Audio Gain…", "Match Loudness", "Duck Music Under Dialogue"};
+        QTest::newRow("audio-options") << "Clip > Audio Options" << QStringList{"Audio Gain…", "Extract Audio", "Match Loudness", "Duck Music Under Dialogue"};
         QTest::newRow("audio-role") << "Clip > Audio Role" << QStringList{"Dialogue", "Music", "SFX", "Ambience", "No Role"};
         QTest::newRow("keyframes") << "Clip > Keyframes" << QStringList{"Add or Remove Keyframe", "Next Keyframe", "Previous Keyframe"};
         QTest::newRow("takes") << "Clip > Takes" << QStringList{"Show Takes in the Program Monitor", "Record Take Switches"};

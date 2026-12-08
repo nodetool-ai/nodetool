@@ -27,21 +27,23 @@ public:
     {
         sampleRate = std::max(8000.0, newSampleRate);
         invSampleRate = 1.0 / sampleRate;
-        rng.seed(noiseSeed);
+        initialSeed = noiseSeed;
 
         // Subtle analog output rounding on Sub & Noise (~13 kHz / ~11 kHz)
         subFilterCoeff = 1.0 - std::exp(-kTwoPi * std::min(13500.0, 0.42 * sampleRate) * invSampleRate);
         noiseFilterCoeff = 1.0 - std::exp(-kTwoPi * std::min(11500.0, 0.40 * sampleRate) * invSampleRate);
         sawDischargeCoeff = 1.0 - std::exp(-kTwoPi * std::min(17500.0, 0.45 * sampleRate) * invSampleRate);
-        dcBlockCoeff = 1.0 - (kTwoPi * 12.0 * invSampleRate);
+        dcBlockCoeff = std::exp(-kTwoPi * 12.0 * invSampleRate);
+        idleDecayCoeff = std::exp(-1.0 / (0.0022 * sampleRate));
 
         reset();
     }
 
     void reset() noexcept
     {
-        // Do NOT hard-zero phase on note-on unless freshly initialized;
-        // free-running DCO phase (or gently randomized) avoids robotic phasing in chords.
+        rng.seed(initialSeed);
+        phase = initialPhase;
+        subPhase = initialSubPhase;
         subFilterState = 0.0;
         noiseFilterState = 0.0;
         sawSlewState = 0.0;
@@ -51,10 +53,14 @@ public:
 
     void randomizePhase() noexcept
     {
-        phase = 0.5 * (static_cast<double>(rng.nextBipolar()) + 1.0);
-        subPhase = 0.5 * phase + (rng.nextBipolar() > 0.0f ? 0.5 : 0.0);
-        if (subPhase >= 1.0)
-            subPhase -= 1.0;
+        rng.seed(initialSeed ^ 0xA5A5A5A5ULL);
+        initialPhase = 0.5 * (static_cast<double>(rng.nextBipolar()) + 1.0);
+        initialSubPhase = 0.5 * initialPhase + (rng.nextBipolar() > 0.0f ? 0.5 : 0.0);
+        if (initialSubPhase >= 1.0)
+            initialSubPhase -= 1.0;
+        phase = initialPhase;
+        subPhase = initialSubPhase;
+        rng.seed(initialSeed);
     }
 
     struct Params
@@ -99,12 +105,12 @@ public:
             saw += rcCurvature;
 
             // Gentle analog discharge-transistor slew rounding (~17.5 kHz)
-            sawSlewState += sawDischargeCoeff * (saw - sawSlewState);
+            sawSlewState = flushDenormal(sawSlewState + sawDischargeCoeff * (saw - sawSlewState));
             mix += 0.45 * sawSlewState;
         }
         else
         {
-            sawSlewState *= 0.99;
+            sawSlewState = flushDenormal(sawSlewState * idleDecayCoeff);
         }
 
         // 2. Comparator-Derived Pulse / PWM Wave (phase-locked to sawtooth reset!)
@@ -137,24 +143,24 @@ public:
             sub -= polyBlep(subFall, subDt);
 
             // Subtle analog RC rounding on sub square
-            subFilterState += subFilterCoeff * (sub - subFilterState);
+            subFilterState = flushDenormal(subFilterState + subFilterCoeff * (sub - subFilterState));
             mix += 0.42 * p.subLevel * subFilterState;
         }
         else
         {
-            subFilterState *= 0.99;
+            subFilterState = flushDenormal(subFilterState * idleDecayCoeff);
         }
 
         // 4. Warm Transistor White Noise
         if (p.noiseLevel > 1.0e-5)
         {
             const double rawNoise = static_cast<double>(rng.nextBipolar());
-            noiseFilterState += noiseFilterCoeff * (rawNoise - noiseFilterState);
+            noiseFilterState = flushDenormal(noiseFilterState + noiseFilterCoeff * (rawNoise - noiseFilterState));
             mix += 0.38 * p.noiseLevel * noiseFilterState;
         }
 
         // Gentle AC-coupling DC blocker (like the Juno-60 DCO->HPF coupling cap)
-        const double dcOut = mix - dcPrevIn + dcBlockCoeff * dcPrevOut;
+        const double dcOut = flushDenormal(mix - dcPrevIn + dcBlockCoeff * dcPrevOut);
         dcPrevIn = mix;
         dcPrevOut = dcOut;
 
@@ -167,11 +173,15 @@ private:
 
     double phase = 0.0;
     double subPhase = 0.0;
+    double initialPhase = 0.0;
+    double initialSubPhase = 0.0;
+    uint64_t initialSeed = 0x1982060ULL;
 
     double subFilterCoeff = 0.5;
     double noiseFilterCoeff = 0.5;
     double sawDischargeCoeff = 0.8;
     double dcBlockCoeff = 0.998;
+    double idleDecayCoeff = 0.99;
 
     double subFilterState = 0.0;
     double noiseFilterState = 0.0;
