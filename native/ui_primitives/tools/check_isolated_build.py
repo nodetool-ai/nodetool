@@ -225,6 +225,8 @@ def main():
     parser.add_argument('--qt-prefix', type=Path, required=True)
     parser.add_argument('--cmake-arg', action='append', default=[],
                         help='another argument for the chat configure, such as a toolchain that provides libcurl')
+    parser.add_argument('--with-chat', action='store_true',
+                        help='also build and test the standalone native/chat host')
     parser.add_argument('--work-dir', type=Path)
     parser.add_argument('--parallel', default='2')
     parser.add_argument('--keep', action='store_true')
@@ -239,9 +241,12 @@ def main():
     try:
         env = restricted_environment(work, qt_prefix)
         verify_stage(work, 'module', ('ui_primitives',), 'native/ui_primitives', qt_prefix, env, args.parallel)
-        verify_stage(work, 'chat', NATIVE_SOURCES, 'native/chat', qt_prefix, env, args.parallel, args.cmake_arg)
+        if args.with_chat:
+            verify_stage(work, 'chat', NATIVE_SOURCES, 'native/chat', qt_prefix, env, args.parallel, args.cmake_arg)
+            print('Isolated native module/gallery and chat/model-picker builds and tests passed.')
+        else:
+            print('Isolated native module/gallery build and tests passed.')
         success = True
-        print('Isolated native module/gallery and chat/model-picker builds and tests passed.')
         return 0
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         print(error, file=sys.stderr)
