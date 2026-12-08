@@ -28,6 +28,7 @@ class MediaProtection;
 class ClipGestureController;
 class PlaybackClock;
 class TimelineModel;
+Q_MOC_INCLUDE("model/TimelineModel.h")
 
 // What the number keys do on one timeline: switch or cut while stopped, and cut
 // live during a recording pass. Keeps the media of the takes it can reach.

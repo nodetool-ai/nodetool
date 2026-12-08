@@ -44,8 +44,30 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: python3 native/timeline/scripts/release-version.py "$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
 
+  ci-image:
+    uses: ./.github/workflows/ci-image.yml
+    with:
+      image: ci-native
+    permissions:
+      contents: read
+      packages: write
+
   package:
-    needs: version
+    needs: [version, ci-image]
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ matrix.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +106,13 @@ jobs:
           mkdir -p release-assets
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
       - uses: ./.github/actions/setup-native-timeline
+      - name: Point at preinstalled graph-runner deps (Linux)
+        if: runner.os == 'Linux'
+        run: | # zizmor: ignore[github-env]
+          if [[ -d /opt/nt-graph-runner-deps ]]; then
+            echo "PKG_CONFIG_PATH=/opt/nt-graph-runner-deps/lib/pkgconfig:/opt/nt-graph-runner-deps/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+            echo "LD_LIBRARY_PATH=/opt/nt-graph-runner-deps/lib:/opt/nt-graph-runner-deps/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          fi
       - name: Install dependencies and build the packages
         # Before every CMake build: the service modules of the in-process
         # store, migrate.bin and the provider sidecar are bundled by CMake from packages/*/dist
@@ -97,9 +126,27 @@ jobs:
       - name: Build app (Windows and Linux)
         if: runner.os != 'macOS'
         run: |
+          linker=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            linker=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld")
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
+            if [[ -z "$lld_link" ]]; then
+              for cand in \
+                "/c/Program Files/LLVM/bin/lld-link.exe" \
+                "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
+                if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
+              done
+            fi
+            if [[ -n "$lld_link" ]]; then
+              linker+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
+            fi
+          fi
           cmake -S native/timeline -B native/timeline/build-ci -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX"
-          bash .github/scripts/disk-usage.sh cmake --build native/timeline/build-ci --target nodetool-timeline --parallel 3
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+            -DNT_COMPILER_CACHE=OFF "${linker[@]}"
+          jobs=$(nproc 2>/dev/null || echo 4)
+          bash .github/scripts/disk-usage.sh cmake --build native/timeline/build-ci --target nodetool-timeline --parallel "$jobs"
       - name: Install Apple certificate
         if: runner.os == 'macOS'
         env:

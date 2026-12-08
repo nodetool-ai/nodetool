@@ -20,6 +20,7 @@ NATIVE_SOURCES = ('ui_primitives', 'chat', 'model-picker', 'media-player', 'net'
 BLOCKED_TOOLS = ('node', 'nodejs', 'npm', 'npx', 'yarn', 'pnpm')
 POSIX_TOOLS = (
     'cmake', 'ctest', 'ninja', 'c++', 'g++', 'gcc', 'cc', 'clang', 'clang++',
+    'sccache', 'ccache', 'lld', 'ld.lld',
     'ar', 'ranlib', 'ld', 'as', 'strip', 'objdump', 'dsymutil', 'xcrun', 'codesign',
     'install_name_tool', 'otool', 'xcode-select', 'lipo', 'ditto', 'xattr',
     'file', 'uname', 'sw_vers', 'xcodebuild', 'make', 'sh', 'bash',
@@ -179,9 +180,18 @@ def verify_stage(work, name, sources, source_dir, qt_prefix, env, parallel, cmak
     query = build / '.cmake/api/v1/query'
     query.mkdir(parents=True)
     (query / 'codemodel-v2').touch()
+    launcher = env.get('NT_COMPILER_LAUNCHER')
+    extra_args = list(cmake_args)
+    if launcher and shutil.which(launcher, path=env['PATH']):
+        extra_args.extend([
+            '-DCMAKE_C_COMPILER_LAUNCHER={}'.format(launcher),
+            '-DCMAKE_CXX_COMPILER_LAUNCHER={}'.format(launcher),
+        ])
+    if sys.platform.startswith('linux') and shutil.which('ld.lld', path=env['PATH']):
+        extra_args.append('-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld')
     run(['cmake', '-S', stage / source_dir, '-B', build, '-G', 'Ninja',
          '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=ON',
-         '-DCMAKE_PREFIX_PATH={}'.format(qt_prefix), *cmake_args], env, stage, stage / 'configure.log')
+         '-DCMAKE_PREFIX_PATH={}'.format(qt_prefix), *extra_args], env, stage, stage / 'configure.log')
     validate_configured_inputs(stage, build, qt_prefix)
     run(['cmake', '--build', build, '--parallel', parallel], env, stage, stage / 'build.log')
     if name == 'module':

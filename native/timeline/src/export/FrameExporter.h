@@ -10,6 +10,8 @@
 #include <memory>
 #include <stop_token>
 
+Q_MOC_INCLUDE("model/TimelineModel.h")
+
 // UI thread only. Export workers hand results back by queued signals.
 class FrameExporter : public nt::server::TimelineCacheConsumer<QObject> {
     Q_OBJECT

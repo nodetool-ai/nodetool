@@ -131,7 +131,11 @@ jobs:
 
       - name: Install Qt (Linux and macOS)
         if: runner.os != 'Windows'
-        run: |
+        run: | # zizmor: ignore[github-env]
+          if [[ "$RUNNER_OS" == Linux && -d "/opt/qt/$QT_VERSION/gcc_64" ]]; then
+            echo "QT_PREFIX=/opt/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+            exit 0
+          fi
           python -m pip install aqtinstall==3.3.0
           if [[ "$RUNNER_OS" == macOS ]]; then
             python -m aqt install-qt mac desktop "$QT_VERSION" clang_64 -m qtwebsockets -O "$RUNNER_TEMP/qt"
@@ -156,11 +160,25 @@ jobs:
           # The offscreen FreeType backend does not discover Windows system fonts.
           echo "QT_QPA_FONTDIR=$WINDIR/Fonts" >> "$GITHUB_ENV"
 
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-ui-primitives/${{ runner.os }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
       - name: Configure and build without backend packages
         run: |
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          linker=()
+          if [[ "$RUNNER_OS" == Linux ]]; then linker=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"); fi
           cmake -S native/ui_primitives -B native/ui_primitives/build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=ON
-          cmake --build native/ui_primitives/build --parallel 2
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" -DBUILD_TESTING=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            "${linker[@]}"
+          cmake --build native/ui_primitives/build --parallel "$jobs"
           cmake --build native/ui_primitives/build --target nodetool_ui_primitives_qmllint
 
       - name: Test native controls
@@ -168,10 +186,15 @@ jobs:
 
       - name: Build and test document-editor (standalone)
         run: |
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          linker=()
+          if [[ "$RUNNER_OS" == Linux ]]; then linker=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"); fi
           cmake -S native/document-editor -B native/document-editor/build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
-            -DBUILD_TESTING=ON -DNODETOOL_DOCUMENT_EDITOR_BUILD_HOST=OFF
-          cmake --build native/document-editor/build --parallel 2
+            -DBUILD_TESTING=ON -DNODETOOL_DOCUMENT_EDITOR_BUILD_HOST=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            "${linker[@]}"
+          cmake --build native/document-editor/build --parallel "$jobs"
           ctest --test-dir native/document-editor/build -E markdown_blocks_oracle --output-on-failure
 
       - name: Diagnose Windows process startup
@@ -222,20 +245,57 @@ jobs:
       # ChatClient links native/net, which needs libcurl. Windows has no
       # system copy: a static libcurl with the dynamic C runtime, found
       # through the vcpkg toolchain, which also resolves its zlib.
+      - name: Cache key for Windows libcurl (vcpkg)
+        id: vcpkg-curl-key
+        if: runner.os == 'Windows'
+        run: | # zizmor: ignore[github-env]
+          echo "key=native-vcpkg-curl-static-md-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-curl"),readwrite" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/vcpkg-curl"
+
+      - name: Restore Windows libcurl (vcpkg)
+        id: vcpkg-curl-cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-curl
+          key: ${{ steps.vcpkg-curl-key.outputs.key }}
+
       - name: Install libcurl (Windows)
         if: runner.os == 'Windows'
-        run: |
+        run: | # zizmor: ignore[github-env]
           "$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md
           echo "VCPKG_TOOLCHAIN=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake" >> "$GITHUB_ENV"
 
+      - name: Save Windows libcurl (vcpkg)
+        if: runner.os == 'Windows' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && steps.vcpkg-curl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-curl
+          key: ${{ steps.vcpkg-curl-key.outputs.key }}
+
       - name: Verify isolated module and chat hosts
         run: |
-          args=()
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          args=(--parallel "$jobs" --work-dir "$RUNNER_TEMP/isolated-ui")
           if [[ -n "${VCPKG_TOOLCHAIN:-}" ]]; then
-            args=(--cmake-arg="-DCMAKE_TOOLCHAIN_FILE=$VCPKG_TOOLCHAIN"
-                  --cmake-arg=-DVCPKG_TARGET_TRIPLET=x64-windows-static-md)
+            args+=(--cmake-arg="-DCMAKE_TOOLCHAIN_FILE=$VCPKG_TOOLCHAIN"
+                   --cmake-arg=-DVCPKG_TARGET_TRIPLET=x64-windows-static-md)
           fi
+          rm -rf "$RUNNER_TEMP/isolated-ui"
           python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX" "${args[@]}"
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
 
       - name: Capture gallery and check flow bounds
         run: |

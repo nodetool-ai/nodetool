@@ -176,9 +176,37 @@ jobs:
       contents: read
       packages: write
 
+  # The TypeScript package build output is platform-independent: one leg builds it.
+  ts-dist:
+    name: TypeScript package dist
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node, install deps, build packages
+        uses: ./.github/actions/setup-build
+        with:
+          build-packages: "true"
+          package-media: "false"
+
+      - name: Upload package dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: graph-runner-packages-dist
+          path: packages/*/dist
+          retention-days: 1
+          if-no-files-found: error
+
   build:
     name: ${{ matrix.name }}
-    needs: [changes, ci-image]
+    needs: [changes, ci-image, ts-dist]
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -204,12 +232,15 @@ jobs:
       matrix:
         include:
           - name: Release
+            slug: release
             flags: ""
             build_type: Release
           - name: ASan and UBSan
+            slug: asan
             flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
             build_type: RelWithDebInfo
           - name: TSan
+            slug: tsan
             flags: "-fsanitize=thread"
             build_type: RelWithDebInfo
     # Job level, so the runner's compile step in "Build guest bundle and shader
@@ -239,17 +270,36 @@ jobs:
           echo "LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/lsan.supp" >> "$GITHUB_ENV"
           echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/tsan.supp" >> "$GITHUB_ENV"
 
-      # The guest bundle reads the node packages' dist/ output.
-      - name: Set up and build backend packages
+      # The guest bundle reads the node packages' dist/ output built once by ts-dist.
+      - name: Set up backend dependencies
         uses: ./.github/actions/setup-build
         with:
+          build-packages: "false"
           package-media: "false"
+          turbo: "off"
+          cache: read-only
           free-disk: background
+
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: graph-runner-packages-dist
+          path: packages
 
       - name: Pinned native dependencies
         uses: ./.github/actions/graph-runner-deps
 
-      - name: Restore compiler cache
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-graph-runner/Linux/${{ matrix.slug }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
+      - name: Restore compiler cache (fallback)
+        if: env.NT_COMPILER_LAUNCHER == 'ccache'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
@@ -269,9 +319,9 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
-            -DCMAKE_EXE_LINKER_FLAGS="$SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$SAN_FLAGS" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld $SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld $SAN_FLAGS" \
             -DGR_TEST_TESSDATA=/usr/share/tesseract-ocr/5/tessdata \
             -DNODETOOL_GRAPH_RUNNER_REALTIME=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
@@ -280,7 +330,19 @@ jobs:
         working-directory: native/graph-runner
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: cmake --build build
+        run: cmake --build build --parallel "$(nproc)"
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
 
       - name: Build guest bundle and shader catalog
         working-directory: native/graph-runner
@@ -397,10 +459,15 @@ jobs:
         id: editor_qt
         if: ${{ !cancelled() && matrix.name == 'Release' && steps.native_build.outcome == 'success' }}
         run: | # zizmor: ignore[github-env]
-          pipx run aqtinstall install-qt linux desktop 6.12.0 linux_gcc_64 \
-            -m qtmultimedia qtwebsockets qtshadertools -O "$RUNNER_TEMP/qt"
-          echo "QT_PREFIX=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
-          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
+          if [[ -d /opt/qt/6.12.0/gcc_64 ]]; then
+            qt_prefix=/opt/qt/6.12.0/gcc_64
+          else
+            pipx run aqtinstall install-qt linux desktop 6.12.0 linux_gcc_64 \
+              -m qtmultimedia qtwebsockets qtshadertools -O "$RUNNER_TEMP/qt"
+            qt_prefix="$RUNNER_TEMP/qt/6.12.0/gcc_64"
+          fi
+          echo "QT_PREFIX=$qt_prefix" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$qt_prefix" >> "$GITHUB_ENV"
 
       - name: Build and test the audio examples in the editor
         if: ${{ !cancelled() && matrix.name == 'Release' && steps.editor_qt.outcome == 'success' }}
@@ -412,8 +479,9 @@ jobs:
           cmake -S native/node-editor -B native/node-editor/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DNODETOOL_NODE_EDITOR_RHI_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build native/node-editor/build --parallel 2 --target nodetool-node-editor \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld"
+          cmake --build native/node-editor/build --parallel "$(nproc)" --target nodetool-node-editor \
             node_editor_menus_tests node_editor_canvas_media_host_tests node_editor_media_ui_tests node_editor_local_run_tests \
             node_editor_composition_tests
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -440,11 +508,10 @@ jobs:
             --paths native/node-editor/
 
   # The flat native domain modules a change affects: each is a CMake project
-  # with its own ctest tests. A pull request
-  # lists only the components that build one of its changed files, as
-  # `npm run test:affected:native -- --components` selects them. A change to
-  # this workflow or to the selection scripts, a push, and the nightly and
-  # manual runs list every component.
+  # with its own ctest tests. Affected components are batched into at most two
+  # groups (standalone core modules and graph-runner/Qt modules) per sanitizer
+  # leg so a broad change spawns 6 jobs instead of 42 and shares one R2 sccache
+  # prefix across the whole workflow.
   host-select:
     needs: changes
     if: needs.changes.outputs.run == 'true'
@@ -453,7 +520,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      components: ${{ steps.select.outputs.components }}
+      groups: ${{ steps.select.outputs.groups }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -465,8 +532,9 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
+          package-manager-cache: false
 
-      - name: Select affected Host components
+      - name: Select affected Host component groups
         id: select
         run: |
           set -euo pipefail
@@ -477,20 +545,24 @@ jobs:
               .github/actions/graph-runner-deps scripts/test-affected-native.mjs scripts/test-affected.mjs)
             if [[ -n "$forced" ]]; then all=(--all); fi
           fi
-          components=$(node scripts/test-affected-native.mjs --components --json --base HEAD^1 "${all[@]}" \
-            | jq -c '[.[] | select(.name | IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings")) | .name]')
-          echo "Host components: $components"
-          echo "components=$components" >> "$GITHUB_OUTPUT"
+          selected=$(node scripts/test-affected-native.mjs --components --json --base HEAD^1 "${all[@]}" \
+            | jq -c '[.[] | select(.name | IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings"))]')
+          groups=$(jq -c '
+            def has_runner: (.dependsOn // []) | index("graph-runner") != null;
+            [
+              {name: "core-modules", components: [.[] | select(has_runner | not) | .name]},
+              {name: "runner-modules", components: [.[] | select(has_runner) | .name]}
+            ] | map(select((.components | length) > 0))
+          ' <<< "$selected")
+          echo "Host groups: $groups"
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
 
-  # One job per affected component and leg: configure the component's own
-  # project, build it, and run its ctest tests. Every leg runs each component
-  # under its sanitizer (native/AGENTS.md rule 15). The parts that build
-  # graph-runner (host/local, host/providers) also need its
-  # pinned dependencies and the backend packages its guest bundles read.
+  # One job per affected group and sanitizer leg: builds, tests and lints every
+  # component in the group while sharing the R2 sccache prefix with `build`.
   host:
-    name: ${{ matrix.component }} (${{ matrix.leg.name }})
-    needs: [changes, ci-image, host-select]
-    if: needs.changes.outputs.run == 'true' && needs.host-select.outputs.components != '[]'
+    name: ${{ matrix.group.name }} (${{ matrix.leg.name }})
+    needs: [changes, ci-image, ts-dist, host-select]
+    if: needs.changes.outputs.run == 'true' && needs.host-select.outputs.groups != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -510,22 +582,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ fromJSON(needs.host-select.outputs.components) }}
+        group: ${{ fromJSON(needs.host-select.outputs.groups) }}
         leg:
           - name: Release
+            slug: release
             flags: ""
             build_type: Release
           - name: ASan and UBSan
+            slug: asan
             flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
             build_type: RelWithDebInfo
           - name: TSan
+            slug: tsan
             flags: "-fsanitize=thread"
             build_type: RelWithDebInfo
     env:
       ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
       GR_TEST_TIME_SCALE: "2"
-      COMPONENT: ${{ matrix.component }}
+      COMPONENTS_JSON: ${{ toJSON(matrix.group.components) }}
     defaults:
       run:
         shell: bash
@@ -544,40 +619,28 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      # What the component's CMake files pull in: graph-runner (its pinned
-      # libraries and the backend packages its guest bundles read) and Qt.
-      - name: Inspect the component
+      - name: Inspect component group
         id: needs
         run: | # zizmor: ignore[github-env]
           set -euo pipefail
-          deps=$(node scripts/test-affected-native.mjs --components --json --all --project "$COMPONENT" | jq -r '.[0].dependsOn | join(" ")')
           runner=false
-          for dep in $deps; do [[ "$dep" == "graph-runner" ]] && runner=true; done
           qt=false
-          for dir in "native/$COMPONENT" $(for dep in $deps; do echo "native/$dep"; done); do
-            if grep -qs 'Qt6' "$dir/CMakeLists.txt"; then qt=true; fi
+          protocol=false
+          components=$(jq -r '.[]' <<< "$COMPONENTS_JSON")
+          for comp in $components; do
+            if [[ "$comp" == "protocol" ]]; then protocol=true; fi
+            deps=$(node scripts/test-affected-native.mjs --components --json --all --project "$comp" | jq -r '.[0].dependsOn | join(" ")')
+            for dep in $deps; do [[ "$dep" == "graph-runner" ]] && runner=true; done
+            for dir in "native/$comp" $(for dep in $deps; do echo "native/$dep"; done); do
+              if grep -qs 'Qt6' "$dir/CMakeLists.txt"; then qt=true; fi
+            done
           done
-          { echo "runner=$runner"; echo "qt=$qt"; } >> "$GITHUB_OUTPUT"
-          # The graph runner's suppressions, plus the component's own. In a
-          # container job the paths come from GITHUB_WORKSPACE.
-          supp="$RUNNER_TEMP/host-tsan.supp"
-          cat native/graph-runner/tools/tsan.supp > "$supp"
-          if [[ -f "native/$COMPONENT/tests/tsan.supp" ]]; then cat "native/$COMPONENT/tests/tsan.supp" >> "$supp"; fi
-          {
-            echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$supp"
-            echo "LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/lsan.supp"
-            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
-          } >> "$GITHUB_ENV"
+          { echo "runner=$runner"; echo "qt=$qt"; echo "protocol=$protocol"; } >> "$GITHUB_OUTPUT"
+          echo "LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/lsan.supp" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
-      - name: Set up and build backend packages
-        if: steps.needs.outputs.runner == 'true'
-        uses: ./.github/actions/setup-build
-        with:
-          package-media: "false"
-          free-disk: background
-
-      - name: Set up Node dependencies for protocol drift check
-        if: matrix.component == 'protocol' && matrix.leg.name == 'Release'
+      - name: Set up backend dependencies
+        if: steps.needs.outputs.runner == 'true' || (steps.needs.outputs.protocol == 'true' && matrix.leg.name == 'Release')
         uses: ./.github/actions/setup-build
         with:
           build-packages: "false"
@@ -586,8 +649,15 @@ jobs:
           cache: read-only
           free-disk: background
 
+      - name: Download TypeScript package dist
+        if: steps.needs.outputs.runner == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: graph-runner-packages-dist
+          path: packages
+
       - name: Check generated protocol C++ drift
-        if: matrix.component == 'protocol' && matrix.leg.name == 'Release'
+        if: steps.needs.outputs.protocol == 'true' && matrix.leg.name == 'Release'
         run: npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check
 
       - name: Pinned native dependencies
@@ -597,76 +667,112 @@ jobs:
       - name: Install Qt 6.12
         if: steps.needs.outputs.qt == 'true'
         run: | # zizmor: ignore[github-env]
-          pipx run aqtinstall install-qt linux desktop 6.12.0 linux_gcc_64 \
-            -m qtwebsockets -O "$RUNNER_TEMP/qt"
-          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
+          if [[ -d /opt/qt/6.12.0/gcc_64 ]]; then
+            qt_prefix=/opt/qt/6.12.0/gcc_64
+          else
+            pipx run aqtinstall install-qt linux desktop 6.12.0 linux_gcc_64 \
+              -m qtwebsockets -O "$RUNNER_TEMP/qt"
+            qt_prefix="$RUNNER_TEMP/qt/6.12.0/gcc_64"
+          fi
+          echo "CMAKE_PREFIX_PATH=$qt_prefix" >> "$GITHUB_ENV"
 
-      - name: Restore compiler cache
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-graph-runner/Linux/${{ matrix.leg.slug }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
+      - name: Restore compiler cache (fallback)
+        if: env.NT_COMPILER_LAUNCHER == 'ccache'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: host-ccache-${{ matrix.component }}-${{ matrix.leg.name }}-${{ github.sha }}
-          restore-keys: host-ccache-${{ matrix.component }}-${{ matrix.leg.name }}-
+          key: host-ccache-${{ matrix.group.name }}-${{ matrix.leg.slug }}-${{ github.sha }}
+          restore-keys: host-ccache-${{ matrix.group.name }}-${{ matrix.leg.slug }}-
 
-      - name: Configure
+      - name: Configure, build, test, and lint components
         env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
           SAN_FLAGS: ${{ matrix.leg.flags }}
           BUILD_TYPE: ${{ matrix.leg.build_type }}
           LEG_NAME: ${{ matrix.leg.name }}
         run: |
-          extra_cmake=()
-          if [[ "$COMPONENT" == "account" && "$LEG_NAME" == "TSan" ]]; then
-            extra_cmake=(-DNODETOOL_ACCOUNT_TSAN=ON)
-          fi
-          cmake -S "native/$COMPONENT" -B "native/$COMPONENT/build" -G Ninja \
-            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
-            -DCMAKE_EXE_LINKER_FLAGS="$SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$SAN_FLAGS" \
-            "${extra_cmake[@]}"
+          set -uo pipefail
+          failures=()
+          jobs=$(nproc)
+          for COMPONENT in $(jq -r '.[]' <<< "$COMPONENTS_JSON"); do
+            echo "::group::Component $COMPONENT ($LEG_NAME)"
+            comp_status=0
+            supp="$RUNNER_TEMP/host-tsan-$COMPONENT.supp"
+            cat native/graph-runner/tools/tsan.supp > "$supp"
+            if [[ -f "native/$COMPONENT/tests/tsan.supp" ]]; then cat "native/$COMPONENT/tests/tsan.supp" >> "$supp"; fi
+            export TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1:suppressions=$supp"
 
-      # The default target of each project builds its libraries and tests;
-      # graph-runner is added EXCLUDE_FROM_ALL, so only what links it builds.
-      - name: Build
-        id: component_build
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: cmake --build "native/$COMPONENT/build" --parallel 2
+            extra_cmake=()
+            if [[ "$COMPONENT" == "account" && "$LEG_NAME" == "TSan" ]]; then
+              extra_cmake=(-DNODETOOL_ACCOUNT_TSAN=ON)
+            fi
+            cmake -S "native/$COMPONENT" -B "native/$COMPONENT/build" -G Ninja \
+              -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+              -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+              -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+              -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
+              -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld $SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld $SAN_FLAGS" \
+              "${extra_cmake[@]}" || comp_status=$?
 
-      - name: Test
-        run: |
-          extra_ctest=()
-          if [[ "$COMPONENT" == "account" ]]; then
-            # Headless CI has no desktop keychain service; run account_http_tests
-            # and all other account suites without touching a platform keychain.
-            extra_ctest=(-E '^account_keychain_tests$')
-          fi
-          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-            ctest --test-dir "native/$COMPONENT/build" --output-on-failure --no-tests=error --timeout 300 "${extra_ctest[@]}"
+            if [[ "$comp_status" -eq 0 ]]; then
+              cmake --build "native/$COMPONENT/build" --parallel "$jobs" || comp_status=$?
+            fi
 
-      # clang-tidy, and clazy where the component uses Qt, on its changed
-      # translation units.
-      - name: Lint changed C++ (clang-tidy, clazy)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.leg.name == 'Release' && steps.component_build.outcome == 'success' }}
-        env:
-          CCACHE_DIR: ${{ runner.temp }}/ccache
-          QT_USED: ${{ steps.needs.outputs.qt }}
-        run: |
-          clazy=(--no-clazy)
-          if [[ "$QT_USED" == "true" ]]; then clazy=(--require-clazy); fi
-          lint_paths=("native/$COMPONENT/")
-          if [[ "$COMPONENT" == "protocol" ]]; then
-            # Generated protocol C++ is verified by generate-protocol-cpp.ts --check; lint handwritten sources only.
-            lint_paths=(
-              native/protocol/src/validation.cpp
-              native/protocol/src/refs.cpp
-              native/protocol/src/rules.cpp
-              native/protocol/include/nodetool/protocol/validation.h
-              native/protocol/include/nodetool/protocol/refs.h
-              native/protocol/include/nodetool/protocol/rules.h
-              native/protocol/tests/
-            )
+            if [[ "$comp_status" -eq 0 ]]; then
+              extra_ctest=()
+              if [[ "$COMPONENT" == "account" ]]; then
+                extra_ctest=(-E '^account_keychain_tests$')
+              fi
+              QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+                ctest --test-dir "native/$COMPONENT/build" --output-on-failure --no-tests=error --timeout 300 "${extra_ctest[@]}" || comp_status=$?
+            fi
+
+            if [[ "$comp_status" -eq 0 && "$GITHUB_EVENT_NAME" == "pull_request" && "$LEG_NAME" == "Release" ]]; then
+              deps=$(node scripts/test-affected-native.mjs --components --json --all --project "$COMPONENT" | jq -r '.[0].dependsOn | join(" ")')
+              comp_qt=false
+              for dir in "native/$COMPONENT" $(for dep in $deps; do echo "native/$dep"; done); do
+                if grep -qs 'Qt6' "$dir/CMakeLists.txt"; then comp_qt=true; fi
+              done
+              clazy=(--no-clazy)
+              if [[ "$comp_qt" == "true" ]]; then clazy=(--require-clazy); fi
+              lint_paths=("native/$COMPONENT/")
+              if [[ "$COMPONENT" == "protocol" ]]; then
+                lint_paths=(
+                  native/protocol/src/validation.cpp
+                  native/protocol/src/refs.cpp
+                  native/protocol/src/rules.cpp
+                  native/protocol/include/nodetool/protocol/validation.h
+                  native/protocol/include/nodetool/protocol/refs.h
+                  native/protocol/include/nodetool/protocol/rules.h
+                  native/protocol/tests/
+                )
+              fi
+              node scripts/native-lint.mjs --build "native/$COMPONENT/build" "${clazy[@]}" --base HEAD^1 \
+                --paths "${lint_paths[@]}" || comp_status=$?
+            fi
+
+            rm -rf "native/$COMPONENT/build"
+            echo "::endgroup::"
+            if [[ "$comp_status" -ne 0 ]]; then
+              echo "::error::Component $COMPONENT ($LEG_NAME) failed with status $comp_status"
+              failures+=("$COMPONENT")
+            fi
+          done
+          if [[ "${#failures[@]}" -gt 0 ]]; then
+            echo "::error::Failed components in $LEG_NAME: ${failures[*]}"
+            exit 1
           fi
-          node scripts/native-lint.mjs --build "native/$COMPONENT/build" "${clazy[@]}" --base HEAD^1 \
-            --paths "${lint_paths[@]}"
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
