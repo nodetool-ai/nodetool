@@ -27,5 +27,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "DRUMX"
     )
     target_sources(DRUMX PRIVATE PluginEntry.cpp)
-    target_link_libraries(DRUMX PRIVATE nt_instrument_drumx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(DRUMX PRIVATE nt_instrument_drumx)
 endif()

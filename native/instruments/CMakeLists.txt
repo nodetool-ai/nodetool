@@ -24,7 +24,12 @@ target_include_directories(nt_instruments_juce PUBLIC
 target_compile_definitions(nt_instruments_juce PUBLIC
     JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0
-    JUCE_REPORT_APP_USAGE=0 JUCE_MODAL_LOOPS_PERMITTED=0)
+    JUCE_REPORT_APP_USAGE=0 JUCE_MODAL_LOOPS_PERMITTED=0
+    JUCE_MODULE_AVAILABLE_juce_audio_utils=1
+    JUCE_MODULE_AVAILABLE_juce_audio_devices=1
+    JUCE_MODULE_AVAILABLE_juce_audio_formats=1
+    JUCE_MODULE_AVAILABLE_juce_dsp=1
+    JUCE_MODULE_AVAILABLE_juce_gui_extra=1)
 add_subdirectory(prophetx)
 add_subdirectory(rhodex)
 add_subdirectory(hammondx)

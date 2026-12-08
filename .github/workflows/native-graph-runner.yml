@@ -66,6 +66,8 @@ on:
       - ".github/actions/graph-runner-deps/**"
       - "native/.clang-tidy"
       - "scripts/native-lint.mjs"
+      - "!**/*.md"
+      - "!native/**/docs/**"
   push:
     branches: [main]
     paths:
@@ -99,6 +101,8 @@ on:
       - "packages/audio-nodes/src/nodes/realtime-audio.ts"
       - "native/realtime/**"
       - ".github/workflows/native-graph-runner.yml"
+      - "!**/*.md"
+      - "!native/**/docs/**"
 
 permissions:
   contents: read
@@ -176,11 +180,12 @@ jobs:
       contents: read
       packages: write
 
-  # The TypeScript package build output is platform-independent: one leg builds it.
+  # The TypeScript package build output is platform-independent: one leg builds it,
+  # only when graph-runner or a runner-dependent host module actually runs.
   ts-dist:
     name: TypeScript package dist
-    needs: changes
-    if: needs.changes.outputs.run == 'true'
+    needs: [changes, host-select]
+    if: needs.changes.outputs.run == 'true' && (needs.host-select.outputs.run_runner == 'true' || needs.host-select.outputs.needs_ts_dist == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -206,8 +211,8 @@ jobs:
 
   build:
     name: ${{ matrix.name }}
-    needs: [changes, ci-image, ts-dist]
-    if: needs.changes.outputs.run == 'true'
+    needs: [changes, ci-image, ts-dist, host-select]
+    if: needs.changes.outputs.run == 'true' && needs.host-select.outputs.run_runner == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -457,7 +462,7 @@ jobs:
 
       - name: Install Qt 6.12
         id: editor_qt
-        if: ${{ !cancelled() && matrix.name == 'Release' && steps.native_build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.name == 'Release' && steps.native_build.outcome == 'success' && needs.host-select.outputs.run_editor == 'true' }}
         run: | # zizmor: ignore[github-env]
           if [[ -d /opt/qt/6.12.0/gcc_64 ]]; then
             qt_prefix=/opt/qt/6.12.0/gcc_64
@@ -521,6 +526,9 @@ jobs:
       contents: read
     outputs:
       groups: ${{ steps.select.outputs.groups }}
+      run_runner: ${{ steps.select.outputs.run_runner }}
+      run_editor: ${{ steps.select.outputs.run_editor }}
+      needs_ts_dist: ${{ steps.select.outputs.needs_ts_dist }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -539,11 +547,27 @@ jobs:
         run: |
           set -euo pipefail
           all=(--all)
+          run_runner=true
+          run_editor=true
           if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             all=()
+            changed=$(git diff --name-only HEAD^1 HEAD)
             forced=$(git diff --name-only HEAD^1 HEAD -- .github/workflows/native-graph-runner.yml \
-              .github/actions/graph-runner-deps scripts/test-affected-native.mjs scripts/test-affected.mjs)
-            if [[ -n "$forced" ]]; then all=(--all); fi
+              .github/actions/graph-runner-deps .github/actions/native-compiler-cache docker/ci-native \
+              scripts/test-affected-native.mjs scripts/test-affected.mjs scripts/native-ci-test-selection.mjs \
+              native/.clang-tidy scripts/native-lint.mjs)
+            if [[ -n "$forced" ]]; then
+              all=(--all)
+            else
+              # Only run the full graph-runner build legs when graph-runner, its direct
+              # dependencies, its backend contract files, or node-editor changed.
+              if ! grep -qE '^(native/(graph-runner|core|jobs|kernels|net|realtime|daemon/(wire|client)|node-editor)/|packages/(runtime-core|models|models-core|database-sqlite|audio-nodes)/)' <<< "$changed"; then
+                run_runner=false
+              fi
+              if ! grep -qE '^(native/(node-editor|graph-runner|realtime|jobs|kernels|core|net|timeline-player|ui_primitives)/|packages/audio-nodes/)' <<< "$changed"; then
+                run_editor=false
+              fi
+            fi
           fi
           selected=$(node scripts/test-affected-native.mjs --components --json --base HEAD^1 "${all[@]}" \
             | jq -c '[.[] | select(.name | IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings"))]')
@@ -554,15 +578,21 @@ jobs:
               {name: "runner-modules", components: [.[] | select(has_runner) | .name]}
             ] | map(select((.components | length) > 0))
           ' <<< "$selected")
-          echo "Host groups: $groups"
-          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          needs_ts_dist=$(jq -r 'any(.[]; .name == "runner-modules")' <<< "$groups")
+          echo "Host groups: $groups (run_runner=$run_runner, run_editor=$run_editor, needs_ts_dist=$needs_ts_dist)"
+          {
+            echo "groups=$groups"
+            echo "run_runner=$run_runner"
+            echo "run_editor=$run_editor"
+            echo "needs_ts_dist=$needs_ts_dist"
+          } >> "$GITHUB_OUTPUT"
 
   # One job per affected group and sanitizer leg: builds, tests and lints every
   # component in the group while sharing the R2 sccache prefix with `build`.
   host:
     name: ${{ matrix.group.name }} (${{ matrix.leg.name }})
     needs: [changes, ci-image, ts-dist, host-select]
-    if: needs.changes.outputs.run == 'true' && needs.host-select.outputs.groups != '[]'
+    if: ${{ !cancelled() && needs.changes.outputs.run == 'true' && needs.ci-image.result == 'success' && needs.host-select.result == 'success' && (needs.ts-dist.result == 'success' || needs.ts-dist.result == 'skipped') && needs.host-select.outputs.groups != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:

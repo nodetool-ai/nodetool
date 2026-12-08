@@ -61,11 +61,14 @@ on:
       - "docker/ci-native/**"
       - "native/.clang-tidy"
       - "scripts/native-lint.mjs"
+      - "!**/*.md"
+      - "!native/**/docs/**"
+      - "!native/instruments/**/CMakeLists.original.cmake"
   # A pull request can restore only its own caches and its base branch's. This
   # run builds the base branch and saves its compiler caches, so the first run
   # of each pull request does not compile from scratch.
   push:
-    branches: [main, feat/native-timeline]
+    branches: [main]
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
@@ -104,6 +107,9 @@ on:
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
+      - "!native/instruments/**/CMakeLists.original.cmake"
 
 permissions:
   contents: read
@@ -568,9 +574,25 @@ jobs:
       # native/daemon/tests/tst_daemon_two_editors runs the real editors. This
       # leg has nodetool-timeline built; it builds the document editor preview
       # next to it, then configures the daemon project with both and runs its
-      # suites. native-daemon.yml runs the same suites without the editors.
-      - name: Daemon suites with both editors (Linux)
+      # suites. On pull requests, skip it unless daemon, document-editor, host,
+      # persistence, or server/startup paths changed.
+      - name: Check whether daemon two-editors suite is affected (Linux)
+        id: daemon-two-editors
         if: github.event_name != 'push' && runner.os == 'Linux'
+        run: |
+          set -uo pipefail
+          run=true
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
+            pattern='^(native/(daemon|document-editor|app-host|datastore|documents|rows|host-files|server-session|settings|secrets|protocol|core|ui_primitives|timeline/src/(server|app|projectfiles))/|\.github/workflows/native-timeline\.yml$|docker/ci-native/)'
+            if ! grep -qE "$pattern" <<< "$files"; then
+              run=false
+              echo "No daemon/editor integration path changed; skipping daemon_two_editors."
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Daemon suites with both editors (Linux)
+        if: github.event_name != 'push' && runner.os == 'Linux' && steps.daemon-two-editors.outputs.run == 'true'
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software

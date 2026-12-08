@@ -36,14 +36,20 @@ on:
       - "native/documents/**"
       - "native/rows/**"
       - "native/settings/**"
-      - "packages/document-services/**"
-      - "packages/service-module/**"
-      - "packages/models/**"
-      - "packages/config/**"
+      - "packages/document-services/src/**"
+      - "packages/document-services/package.json"
+      - "packages/service-module/src/**"
+      - "packages/service-module/package.json"
+      - "packages/models/src/**"
+      - "packages/models/package.json"
+      - "packages/config/src/**"
+      - "packages/config/package.json"
       - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
   push:
     branches: [main]
     paths:
@@ -55,14 +61,20 @@ on:
       - "native/documents/**"
       - "native/rows/**"
       - "native/settings/**"
-      - "packages/document-services/**"
-      - "packages/service-module/**"
-      - "packages/models/**"
-      - "packages/config/**"
+      - "packages/document-services/src/**"
+      - "packages/document-services/package.json"
+      - "packages/service-module/src/**"
+      - "packages/service-module/package.json"
+      - "packages/models/src/**"
+      - "packages/models/package.json"
+      - "packages/config/src/**"
+      - "packages/config/package.json"
       - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
 
 permissions:
   contents: read
@@ -251,13 +263,13 @@ jobs:
           # pkg-config returns no cflags for vips-cpp, and <vips/vips8> is not found.
           echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
 
-      # The daemon only needs libvips, libwebp, ninja, pkg-config, and MSVC on
+      # The daemon only needs libvips, libwebp, curl, ninja, pkg-config, and MSVC on
       # Windows — no Qt, FFmpeg, Wasmtime, HarfBuzz, FreeType, Tesseract or ICU.
       - name: Cache key for vcpkg packages (Windows)
         id: vcpkg-key
         if: runner.os == 'Windows'
         run: | # zizmor: ignore[github-env]
-          echo "key=native-vcpkg-vips-webp-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "key=native-vcpkg-vips-webp-curl-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
           echo "fallback-key=native-vcpkg-harfbuzz-freetype-vips-webp-tesseract-icu-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
           echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-binary"),readwrite" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/vcpkg-binary"
@@ -284,7 +296,7 @@ jobs:
             echo "::error::Chocolatey could not install pkg-config"
             exit 1
           fi
-          vcpkg install "libvips[cplusplus,jpeg,png,webp]" libwebp --triplet x64-windows
+          vcpkg install "libvips[cplusplus,jpeg,png,webp]" libwebp curl --triplet x64-windows
           vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
           echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
           echo "PKG_CONFIG_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"

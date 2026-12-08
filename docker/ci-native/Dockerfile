@@ -37,7 +37,7 @@ ARG FFMPEG_SHA256=b2751fccb6cc4c77708113cd78b561059b6fa904b24162fa0be2d60273d27b
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl xz-utils build-essential nasm pkg-config \
-      libmp3lame-dev libopenh264-dev libopus-dev libvpx-dev libva-dev \
+      zlib1g-dev libmp3lame-dev libopenh264-dev libopus-dev libvpx-dev libva-dev \
  && rm -rf /var/lib/apt/lists/*
 RUN set -eux; \
     mkdir -p /tmp/ffmpeg/src /tmp/ffmpeg/obj /opt/nt-ffmpeg-lgpl; \
@@ -51,7 +51,7 @@ RUN set -eux; \
     cd /tmp/ffmpeg/obj; \
     "../src/ffmpeg-${FFMPEG_VERSION}/configure" --prefix=/opt/nt-ffmpeg-lgpl \
       --enable-shared --disable-static --disable-ffplay --disable-ffprobe \
-      --enable-libmp3lame --enable-libopenh264 --enable-libopus --enable-libvpx \
+      --enable-zlib --enable-libmp3lame --enable-libopenh264 --enable-libopus --enable-libvpx \
       --disable-doc --disable-avdevice --disable-network --enable-vaapi \
       --extra-cflags="$codec_cflags" --extra-ldflags="$codec_ldflags" \
       | tee /opt/nt-ffmpeg-lgpl/configure.log; \

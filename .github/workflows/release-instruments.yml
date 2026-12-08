@@ -14,12 +14,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-instruments-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -27,59 +32,130 @@ jobs:
           - os: macos-latest
             name: macOS
             # Universal binary: runs natively on Apple Silicon and Intel.
-            cmake_args: "-DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13"
-            build_parallel: "2"
+            cmake_args: "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13"
+          # Kept on ubuntu-22.04 so shipped Linux plugins keep glibc 2.35 compatibility.
           - os: ubuntu-22.04
             name: Linux
             cmake_args: ""
-            build_parallel: "2"
           - os: windows-2022
             name: Windows
             cmake_args: ""
-            build_parallel: "2"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Install Linux dependencies
+      - name: Install build tools (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            ninja-build lld \
             libasound2-dev libx11-dev libxext-dev libxinerama-dev \
             libxrandr-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev \
             libgl1-mesa-dev libcurl4-openssl-dev
 
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: choco install -y ninja
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      # Manual dispatches reuse the R2 compiler cache. Tagged releases stay
+      # cache-free for supply-chain isolation.
+      - name: Select compiler cache (dispatch only)
+        id: sccache
+        if: github.event_name == 'workflow_dispatch'
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: release-instruments/${{ runner.os }}
+          aws-access-key-id: ${{ secrets.NATIVE_CACHE_R2_WRITE_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.NATIVE_CACHE_R2_WRITE_SECRET }}
+
       - name: Configure
-        run: >
-          cmake -S native/instruments -B native/instruments/build-release
-          -DCMAKE_BUILD_TYPE=Release
-          -DNT_INSTRUMENTS_PLUGIN_FORMATS=ON
-          ${{ matrix.cmake_args }}
+        shell: bash
+        env:
+          EXTRA_CMAKE: ${{ matrix.cmake_args }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ -n "${NT_COMPILER_LAUNCHER:-}" ]]; then
+            extra+=(
+              -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
+              -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"
+            )
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              extra+=(-DCMAKE_OBJCXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER")
+            fi
+          else
+            extra+=(-DNT_COMPILER_CACHE=OFF)
+          fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            extra+=(
+              -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"
+              -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld"
+              -DCMAKE_MODULE_LINKER_FLAGS="-fuse-ld=lld"
+            )
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
+            if [[ -z "$lld_link" ]]; then
+              for cand in \
+                "/c/Program Files/LLVM/bin/lld-link.exe" \
+                "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
+                if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
+              done
+            fi
+            if [[ -n "$lld_link" ]]; then
+              extra+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
+            fi
+            extra+=(-DCMAKE_JOB_POOLS=link=2 -DCMAKE_JOB_POOL_LINK=link)
+          fi
+          # shellcheck disable=SC2086
+          cmake -S native/instruments -B native/instruments/build-release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNT_INSTRUMENTS_PLUGIN_FORMATS=ON \
+            "${extra[@]}" $EXTRA_CMAKE
 
       - name: Build plugins
-        run: >
-          cmake --build native/instruments/build-release --config Release --target
-          Strata_All
-          DreadX_All
-          WorldX_All
-          PhysixPiano_All
-          PhysixStrings_All
-          PhysixBrass_All
-          PhysixPercussion_All
-          PhysixPlucked_All
-          ChoirX_All
-          Rhodex_All
-          DXXX_All
-          DRUMX_All
-          ImpactX_All
-          JunoX_All
-          MoogX_All
-          ProphetX_All
-          BassX_All
-          HammondX_All
-          GuitarX_All
-          --parallel ${{ matrix.build_parallel }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
+          cmake --build native/instruments/build-release --config Release --parallel "$jobs" --target \
+            Strata_All \
+            DreadX_All \
+            WorldX_All \
+            PhysixPiano_All \
+            PhysixStrings_All \
+            PhysixBrass_All \
+            PhysixPercussion_All \
+            PhysixPlucked_All \
+            ChoirX_All \
+            Rhodex_All \
+            DXXX_All \
+            DRUMX_All \
+            ImpactX_All \
+            JunoX_All \
+            MoogX_All \
+            ProphetX_All \
+            BassX_All \
+            HammondX_All \
+            GuitarX_All
+
+      - name: Show compiler cache statistics
+        if: (success() || failure()) && env.NT_COMPILER_LAUNCHER != ''
+        continue-on-error: true
+        shell: bash
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
 
       - name: Sign macOS bundles for distribution
         if: runner.os == 'macOS'
@@ -131,13 +207,13 @@ jobs:
 
       # ---- Package (one zip per instrument per platform) ----
 
-      - name: Package (macOS)
+      - name: Stage macOS bundles
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
           mkdir -p dist-stage dist-zips
 
-          package_single() {
+          stage_single() {
             local zip_name="$1"
             local dir="$2"
             local target="$3"
@@ -148,23 +224,22 @@ jobs:
             ditto "${base}/VST3/${product}.vst3"           "${stage}/${product}.vst3"
             ditto "${base}/AU/${product}.component"        "${stage}/${product}.component"
             ditto "${base}/Standalone/${product}.app"      "${stage}/${product}.app"
-            ditto -c -k --keepParent "$stage" "dist-zips/${zip_name}-macOS.zip"
           }
 
-          package_single "Strata"   "grainy"   "Strata"   "STRATA"
-          package_single "DreadX"   "dreadx"   "DreadX"   "DREADX"
-          package_single "WorldX"   "worldx"   "WorldX"   "WORLDX"
-          package_single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
-          package_single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
-          package_single "DXXX"     "dxxx"     "DXXX"     "DXXX"
-          package_single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
-          package_single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
-          package_single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
-          package_single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
-          package_single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
-          package_single "BassX"    "bassx"    "BassX"    "BassX"
-          package_single "HammondX" "hammondx" "HammondX" "HammondX B-3"
-          package_single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
+          stage_single "Strata"   "grainy"   "Strata"   "STRATA"
+          stage_single "DreadX"   "dreadx"   "DreadX"   "DREADX"
+          stage_single "WorldX"   "worldx"   "WorldX"   "WORLDX"
+          stage_single "ChoirX"   "choirx"   "ChoirX"   "CHOIRX"
+          stage_single "Rhodex"   "rhodex"   "Rhodex"   "RHODEX"
+          stage_single "DXXX"     "dxxx"     "DXXX"     "DXXX"
+          stage_single "DRUMX"    "drumx"    "DRUMX"    "DRUMX"
+          stage_single "ImpactX"  "impactx"  "ImpactX"  "IMPACTX"
+          stage_single "JunoX"    "junox"    "JunoX"    "JUNO-X 60"
+          stage_single "MoogX"    "moogx"    "MoogX"    "MOOGX D"
+          stage_single "ProphetX" "prophetx" "ProphetX" "PROPHET-X 5"
+          stage_single "BassX"    "bassx"    "BassX"    "BassX"
+          stage_single "HammondX" "hammondx" "HammondX" "HammondX B-3"
+          stage_single "GuitarX"  "guitarx"  "GuitarX"  "GUITARX"
 
           stage="dist-stage/Physix-macOS"
           mkdir -p "$stage"
@@ -181,38 +256,39 @@ jobs:
             ditto "${base}/AU/${product}.component"        "${stage}/${product}.component"
             ditto "${base}/Standalone/${product}.app"      "${stage}/${product}.app"
           done
-          ditto -c -k --keepParent "$stage" "dist-zips/Physix-macOS.zip"
 
-      - name: Notarize and staple macOS bundles
+      # Submit all staged bundles in one combined archive instead of 15 serial
+      # Apple round-trips, then staple each bundle and emit per-instrument zips.
+      - name: Notarize, staple, and zip macOS bundles
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
-          for archive in dist-zips/*-macOS.zip; do
-            name="$(basename "$archive" .zip)"
-            result="$RUNNER_TEMP/${name}.notary.json"
-            submit_exit=0
-            xcrun notarytool submit "$archive" --wait --output-format json \
-              --keychain-profile "AC_PASSWORD" > "$result" || submit_exit=$?
-            cat "$result"
-            submission_id="$(jq -r '.id // empty' "$result")"
-            status="$(jq -r '.status // empty' "$result")"
-            if [[ "$submit_exit" -ne 0 || "$status" != "Accepted" ]]; then
-              if [[ -n "$submission_id" ]]; then
-                xcrun notarytool log "$submission_id" --keychain-profile "AC_PASSWORD" || true
-              fi
-              echo "::error::Notarization failed for ${name}: ${status:-unknown} (exit $submit_exit)"
-              exit 1
+          combined="$RUNNER_TEMP/all-instruments-macOS.zip"
+          ditto -c -k --keepParent dist-stage "$combined"
+          result="$RUNNER_TEMP/all-instruments.notary.json"
+          submit_exit=0
+          xcrun notarytool submit "$combined" --wait --output-format json \
+            --keychain-profile "AC_PASSWORD" > "$result" || submit_exit=$?
+          cat "$result"
+          submission_id="$(jq -r '.id // empty' "$result")"
+          status="$(jq -r '.status // empty' "$result")"
+          if [[ "$submit_exit" -ne 0 || "$status" != "Accepted" ]]; then
+            if [[ -n "$submission_id" ]]; then
+              xcrun notarytool log "$submission_id" --keychain-profile "AC_PASSWORD" || true
             fi
+            echo "::error::Notarization failed: ${status:-unknown} (exit $submit_exit)"
+            exit 1
+          fi
+          rm -f "$combined"
 
-            stage="dist-stage/${name}"
+          for stage in dist-stage/*-macOS; do
+            name="$(basename "$stage")"
             for bundle in "$stage"/*.vst3 "$stage"/*.component "$stage"/*.app; do
               xcrun stapler staple "$bundle"
               xcrun stapler validate "$bundle"
               codesign --verify --deep --strict --verbose=2 "$bundle"
             done
-
-            rm -f "$archive"
-            ditto -c -k --keepParent "$stage" "$archive"
+            ditto -c -k --keepParent "$stage" "dist-zips/${name}.zip"
           done
 
       - name: Package (Linux)
@@ -315,7 +391,7 @@ jobs:
           Compress-Archive -Path $stage -DestinationPath "dist-zips/Physix-Windows.zip" -Force
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: NodetoolInstruments-${{ matrix.name }}
           path: dist-zips/*.zip
@@ -326,14 +402,16 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/instruments-v')
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: artifacts/*.zip
           fail_on_unmatched_files: true

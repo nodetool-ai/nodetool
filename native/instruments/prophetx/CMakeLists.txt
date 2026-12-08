@@ -31,5 +31,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "PROPHET-X 5"
     )
     target_sources(ProphetX PRIVATE PluginEntry.cpp)
-    target_link_libraries(ProphetX PRIVATE nt_instrument_prophetx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(ProphetX PRIVATE nt_instrument_prophetx)
 endif()

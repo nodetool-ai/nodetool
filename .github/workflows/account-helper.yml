@@ -12,6 +12,7 @@ on:
       - "native/account-helper/**"
       - "electron/scripts/build-account-helper.mjs"
       - ".github/workflows/account-helper.yml"
+      - "!**/*.md"
   push:
     branches: [main]
     paths:
@@ -19,6 +20,7 @@ on:
       - "native/account-helper/**"
       - "electron/scripts/build-account-helper.mjs"
       - ".github/workflows/account-helper.yml"
+      - "!**/*.md"
 
 permissions:
   contents: read

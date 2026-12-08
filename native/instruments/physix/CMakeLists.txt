@@ -43,7 +43,7 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME                "Physix Piano"
     )
     target_sources(PhysixPiano PRIVATE PluginEntry.cpp)
-    target_link_libraries(PhysixPiano PRIVATE nt_instrument_physix juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(PhysixPiano PRIVATE nt_instrument_physix)
     juce_add_plugin(PhysixStrings
         COMPANY_NAME                "PhysixAudio"
         PLUGIN_MANUFACTURER_CODE    Phyx

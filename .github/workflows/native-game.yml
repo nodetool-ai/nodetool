@@ -34,6 +34,10 @@ concurrency:
   group: native-game-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 env:
   QT_VERSION: "6.12.0"
 
@@ -129,6 +133,7 @@ jobs:
       - name: Build installed browser profile
         run: |
           node native/game/browser/build.mjs --sdk "$RUNNER_TEMP/emsdk" --build-dir "$RUNNER_TEMP/game-wasm" --output-dir packages/game-renderer/dist
+          npm run build:native-browser --workspace=packages/game-renderer
           node scripts/check-native-game.mjs
       - name: Show compiler cache statistics
         if: success() || failure()

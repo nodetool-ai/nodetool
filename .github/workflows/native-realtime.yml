@@ -13,6 +13,8 @@ on:
       - "packages/gpu/**"
       - "packages/realtime-compiler/**"
       - ".github/workflows/native-realtime.yml"
+      - "!**/*.md"
+      - "!native/**/docs/**"
   push:
     branches: [main]
     paths:
@@ -25,6 +27,8 @@ on:
       - "packages/gpu/**"
       - "packages/realtime-compiler/**"
       - ".github/workflows/native-realtime.yml"
+      - "!**/*.md"
+      - "!native/**/docs/**"
 
 permissions:
   contents: read

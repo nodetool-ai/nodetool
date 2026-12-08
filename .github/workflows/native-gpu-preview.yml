@@ -26,6 +26,8 @@ on:
       - "native/graph-runner/unittests/gpu_share.cpp"
       - ".github/workflows/native-gpu-preview.yml"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
   push:
     branches: [main]
     paths:
@@ -35,6 +37,8 @@ on:
       - "native/graph-runner/third_party/wgpu-native/**"
       - "native/graph-runner/unittests/gpu_share.cpp"
       - ".github/workflows/native-gpu-preview.yml"
+      - "!**/*.md"
+      - "!native/**/docs/**"
 
 permissions:
   contents: read

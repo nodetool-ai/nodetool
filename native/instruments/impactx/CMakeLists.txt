@@ -30,5 +30,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "IMPACTX"
     )
     target_sources(ImpactX PRIVATE PluginEntry.cpp)
-    target_link_libraries(ImpactX PRIVATE nt_instrument_impactx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(ImpactX PRIVATE nt_instrument_impactx)
 endif()

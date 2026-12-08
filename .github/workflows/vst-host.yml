@@ -10,6 +10,7 @@ on:
       - ".github/workflows/vst-host.yml"
       - ".github/scripts/with-window-manager.sh"
       - "docker/ci-native/**"
+      - "!**/*.md"
   push:
     branches: [main]
     paths:
@@ -17,6 +18,7 @@ on:
       - "electron/scripts/build-vst-host.mjs"
       - ".github/workflows/vst-host.yml"
       - ".github/scripts/with-window-manager.sh"
+      - "!**/*.md"
 
 permissions:
   contents: read
