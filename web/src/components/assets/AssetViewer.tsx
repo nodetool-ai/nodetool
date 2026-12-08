@@ -84,6 +84,13 @@ import {
   ToolbarDivider
 } from "../ui_primitives";
 
+/** How far a finger has to travel sideways for a swipe to change the asset. */
+const SWIPE_MIN_PX = 40;
+
+// A drag that starts on these belongs to them: player controls, sliders,
+// the 3D view's orbit, and a zoomed image's pan.
+const SWIPE_EXCLUDED = "input, textarea, [role=slider], .controls, canvas, [data-zoomed=true]";
+
 const containerStyles = css({
   width: "100%",
   height: "100%",
@@ -107,8 +114,10 @@ const styles = (theme: Theme) =>
     },
     ".MuiPaper-root": {
       overflow: "hidden",
-      height: "100vh",
-      maxHeight: "100vh",
+      // dvh: a phone browser's 100vh reaches under its toolbar, which hid
+      // the filmstrip.
+      height: "100dvh",
+      maxHeight: "100dvh",
       width: "100vw",
       maxWidth: "100vw",
       zIndex: theme.zIndex.floating,
@@ -642,6 +651,41 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
     handleChangeAsset(Math.min(assetsToUse.length - 1, currentIndex + 1));
   }, [currentIndex, assetsToUse.length, handleChangeAsset]);
 
+  // On a touch screen a sideways swipe over the asset steps like the arrows.
+  // A mostly vertical drag is a scroll, not a swipe.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const handleTouchStart = useCallback((event: React.TouchEvent) => {
+    const touch = event.touches[0];
+    const excluded =
+      event.target instanceof Element &&
+      event.target.closest(SWIPE_EXCLUDED) !== null;
+    swipeStart.current =
+      event.touches.length === 1 && touch && !excluded
+        ? { x: touch.clientX, y: touch.clientY }
+        : null;
+  }, []);
+  const handleTouchEnd = useCallback(
+    (event: React.TouchEvent) => {
+      const start = swipeStart.current;
+      const touch = event.changedTouches[0];
+      swipeStart.current = null;
+      if (!start || !touch) {
+        return;
+      }
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy)) {
+        return;
+      }
+      if (dx < 0) {
+        handleNextAsset();
+      } else {
+        handlePrevAsset();
+      }
+    },
+    [handleNextAsset, handlePrevAsset]
+  );
+
   const strip = useMemo(
     () =>
       currentIndex === null || compareAssetB
@@ -777,7 +821,16 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
             />
           </div>
         ) : (
-          assetViewer
+          // display: contents keeps the viewer's own sizing; touch events
+          // still bubble through this wrapper.
+          <div
+            className="asset-swipe-area"
+            style={{ display: "contents" }}
+            onTouchStart={compareMode ? undefined : handleTouchStart}
+            onTouchEnd={compareMode ? undefined : handleTouchEnd}
+          >
+            {assetViewer}
+          </div>
         )}
         {navigation}
 

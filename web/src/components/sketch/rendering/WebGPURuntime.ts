@@ -42,8 +42,8 @@ import { Canvas2DRuntime } from "./Canvas2DRuntime";
 import { SketchLayerEffects } from "./SketchLayerEffects";
 import { checkerboardDocumentCellPx } from "../drawingUtils";
 import { getLayerGeometry } from "../transform/geometry/layerGeometry";
+import { combineSelections } from "@nodetool-ai/image-editor/raster.js";
 import {
-  combineMasks,
   trimSelectionMask,
   type SelectionCombineOp
 } from "../selection";
@@ -632,7 +632,7 @@ export class WebGPURuntime implements SketchRuntime {
       return this.currentSelection;
     }
     const base = op === "replace" ? null : this.currentSelection;
-    const nextSelection = trimSelectionMask(combineMasks(base, normalizedOverlay, op));
+    const nextSelection = trimSelectionMask(combineSelections(base, normalizedOverlay, op));
     this.setSelection(nextSelection);
     return nextSelection;
   }

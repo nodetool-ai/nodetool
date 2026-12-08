@@ -8,7 +8,6 @@ import type { Point, Selection } from "../types";
 import {
   MAX_SELECTION_FEATHER_RADIUS,
   cloneSelection,
-  combineSelections,
   ellipseSelection,
   emptySelection,
   featherSelectionInPlace,
@@ -33,14 +32,6 @@ export const ellipseSelectionMask = ellipseSelection;
 export const featherMaskAlpha = featherSelectionInPlace;
 
 export type SelectionCombineOp = "replace" | "add" | "subtract" | "intersect";
-
-export function combineMasks(
-  base: Selection | null,
-  overlay: Selection,
-  op: SelectionCombineOp
-): Selection {
-  return combineSelections(base, overlay, op);
-}
 
 const THRESH = 128;
 

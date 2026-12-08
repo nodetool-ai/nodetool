@@ -5,8 +5,6 @@
  * checkerboard and pixel-grid drawing helpers used across the sketch editor.
  */
 
-import { blendModeToCanvasOp } from "@nodetool-ai/gpu";
-import type { BlendMode } from "../types";
 
 // ─── Dirty-rect types ────────────────────────────────────────────────────────
 
@@ -30,14 +28,6 @@ export interface BlurTempCanvases {
 
 /** Shared with the headless renderer, which hydrates image references the same way. */
 export { fitImageRect } from "@nodetool-ai/image-editor/render.js";
-
-// ─── Blend mode mapping ──────────────────────────────────────────────────────
-
-export function blendModeToComposite(
-  mode: BlendMode
-): GlobalCompositeOperation {
-  return blendModeToCanvasOp(mode);
-}
 
 // ─── Checkerboard ────────────────────────────────────────────────────────────
 

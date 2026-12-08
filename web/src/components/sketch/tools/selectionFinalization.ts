@@ -16,10 +16,8 @@
 
 import type { Selection } from "../types";
 import type { SelectionCombineOp } from "../selection";
-import {
-  combineMasks,
-  trimSelectionMask
-} from "../selection";
+import { combineSelections } from "@nodetool-ai/image-editor/raster.js";
+import { trimSelectionMask } from "../selection";
 import { selectionCombineModeFromSnapshot, type ModifierSnapshot } from "./modifierIntent";
 
 interface SelectionCommitRuntime {
@@ -77,7 +75,7 @@ export function applySelectionFinalization(
   // snapshot only after the committed mask has been updated for history/export.
   const combined =
     runtime?.applySelectionOverlay?.(normalizedOverlay, op) ??
-    trimSelectionMask(combineMasks(base, normalizedOverlay, op));
+    trimSelectionMask(combineSelections(base, normalizedOverlay, op));
   onSelectionChange(combined);
   drawSelectionOverlay();
 

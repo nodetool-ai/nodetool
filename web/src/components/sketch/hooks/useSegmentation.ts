@@ -27,10 +27,8 @@ import {
   generateLayerId
 } from "../types";
 import { useSketchInstance } from "../../../stores/sketch/SketchInstance";
-import {
-  deserializeLayerData,
-  exportSelectedRasterLayer
-} from "../serialization";
+import { decodeSketchLayerData } from "@nodetool-ai/protocol/api-schemas/sketch.js";
+import { exportSelectedRasterLayer } from "../serialization";
 import {
   DEFAULT_SAM_MODEL_ID,
   getSegmentationService,
@@ -169,7 +167,7 @@ export function useSegmentation({
       sourceMetadata ?? masks.find((mask) => mask.sourceMetadata)?.sourceMetadata;
     const canvas = canvasRef.current;
     const currentLayerData = sourceImageDataUrl ?? canvas?.getLayerData(sourceLayerId) ?? null;
-    const decodedCurrentLayer = deserializeLayerData(
+    const decodedCurrentLayer = decodeSketchLayerData(
       currentLayerData,
       doc.canvas.width,
       doc.canvas.height
