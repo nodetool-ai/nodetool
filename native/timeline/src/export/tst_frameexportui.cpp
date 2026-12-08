@@ -54,9 +54,19 @@ class TestFrameExportUi : public WiringFixture {
                 ancestors.prepend(ancestor);
             }
             for (auto* ancestor : ancestors) { ancestor->ensurePolished(); }
-            return target->isVisible() && target->isEnabled() && target->window() == view.get()
-                && target->width() > 0 && target->height() > 0
-                && QRect(QPoint(), view->size()).contains(center(target));
+            if (!target->isVisible() || !target->isEnabled() || target->window() != view.get()
+                || target->width() <= 0 || target->height() <= 0) { return false; }
+            // Scroll any scrollable popup/panel ancestor so the target lies in its viewport.
+            bool inView = true;
+            for (auto* parent = target->parentItem(); parent; parent = parent->parentItem()) {
+                if (!parent->property("contentY").isValid()) { continue; }
+                const auto bounds = target->mapRectToItem(parent, QRectF(QPointF(), target->size()));
+                const auto offset = bounds.top() < 0 ? bounds.top() : std::max(0.0, bounds.bottom() - parent->height());
+                if (std::abs(offset) < 1) { continue; }
+                parent->setProperty("contentY", parent->property("contentY").toDouble() + offset);
+                inView = false;
+            }
+            return inView && QRect(QPoint(), view->size()).contains(center(target));
         })(), qPrintable("Not ready for pointer input: " + name));
         QTest::mouseClick(view.get(), Qt::LeftButton, Qt::NoModifier, center(target));
         QCoreApplication::processEvents();
@@ -163,7 +173,7 @@ private slots:
         const auto before = doc();
         clock.seek(2000);
         QTRY_VERIFY(item("exportFrameButton"));
-        click("exportFrameButton");
+        clickObject("exportFrameButton");
         QTRY_VERIFY(shown("exportFrameDialog"));
         QCOMPARE(exporter()->state(), QStringLiteral("capturing"));
         QVERIFY(shown("exportFrameNoLibrary"));
@@ -404,7 +414,7 @@ private slots:
         QCOMPARE(still.value("startMs").toDouble(), end);
         QCOMPARE(clock.time(), end);
         QCOMPARE(clipIds().size(), before.size() + 1);
-        QVERIFY2(shown("inspectorAiSection"), "image to video is on screen");
+        QTRY_VERIFY2(shown("generateForm") && shown("clipAiModel"), "image to video is on screen");
         QTRY_VERIFY2(item("clip-" + gestures()->selection().first()), "the new clip is scrolled into view");
         shoot("start-frame-inspector");
         view->rootObject()->forceActiveFocus();
@@ -575,6 +585,7 @@ private slots:
 
         // Playhead off the clip: the context menu does not reach for another track.
         loadVideo();
+        QTRY_VERIFY(item("clip-vid") && item("clip-vid")->width() > 0);
         clock.seek(4500);
         QTest::mouseClick(view.get(), Qt::RightButton, Qt::NoModifier, center(item("clip-vid")));
         QTRY_VERIFY(object("registryMenu-clip-frameHoldAdd"));

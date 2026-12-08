@@ -81,6 +81,23 @@ for(const test of cases) {
  tracks:[{id:'track',name:'Audio',type:test.trackType??'audio',index:0,visible:true,locked:false,effects:test.effects??[],automation:test.lanes}],
  clips:[{id:'clip',trackId:'track',mediaType:test.trackType==='video'?'video':'audio',status:'generated',startMs:0,durationMs:1000,inPointMs:0,currentAssetId:'source',mediaPath}],master:{volumeDb:0,limiter:false}}; // the web render has no master limiter
  const ref=await renderTimelineAudio({...doc,sampleRate:rate,resolveUrl:async()=>'p2:source'});
+ if(test.trackType==='video') {
+  if(ref!==null)throw Error('Expected picture track to produce no web audio');
+  const fixture=path.join(work,test.name+'.json'), output=path.join(work,test.name+'.f32');
+  fs.writeFileSync(fixture,JSON.stringify(doc));
+  execFileSync(binary,[fixture,output,String(rate)],{env:{...process.env,QT_QPA_PLATFORM:'offscreen'},timeout:15000});
+  const bytes=fs.readFileSync(output);
+  let max=0;
+  for(let i=0;i+4<=bytes.length;i+=4) {
+   const a=bytes.readFloatLE(i);
+   if(!Number.isFinite(a))throw Error('Non-finite sample');
+   if(Math.abs(a)>max)max=Math.abs(a);
+  }
+  const pass=max===0;
+  console.log(`${pass?'PASS':'FAIL'} ${test.name}: max=${max} (picture-only silence)`);
+  passed&&=pass;
+  continue;
+ }
  if(!ref)throw Error('Empty web render');
  const actualWeb=interleaved(ref);
  if(['pan','combined','filter-insert'].includes(test.name)) {

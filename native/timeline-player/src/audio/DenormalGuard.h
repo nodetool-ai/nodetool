@@ -31,6 +31,9 @@ public:
         constexpr unsigned int kFtzDazMask = 0x8000u;  // FTZ (bit 15); SSE1 lacks DAZ
 #endif
         saved_ = _mm_getcsr();
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
+        asm volatile("fnstcw %0" : "=m"(savedX87Cw_) : : "memory");
+#endif
         if ((saved_ & kFtzDazMask) != kFtzDazMask) {
             _mm_setcsr(saved_ | kFtzDazMask);
         }
@@ -69,6 +72,11 @@ public:
         constexpr unsigned int kStatusMask = 0x3Fu;
         const unsigned int current = _mm_getcsr();
         _mm_setcsr((saved_ & ~kStatusMask) | (current & kStatusMask));
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
+        // Restore the x87 control word too: glibc fegetround() reads x87 CW on x86_64,
+        // while fldcw preserves the x87 status word (sticky exception flags).
+        asm volatile("fldcw %0" : : "m"(savedX87Cw_) : "memory");
+#endif
 #elif defined(__aarch64__)
         // FPCR holds only control bits (sticky status flags live in FPSR). Always restore.
         asm volatile("msr fpcr, %0" : : "r"(saved_) : "memory");
@@ -90,6 +98,9 @@ public:
 private:
 #if defined(NT_HAS_X86_SSE_MXCSR)
     unsigned int saved_ = 0;
+#if (defined(__GNUC__) || defined(__clang__)) && (defined(__x86_64__) || defined(__i386__))
+    std::uint16_t savedX87Cw_ = 0;
+#endif
 #elif defined(__aarch64__) || defined(_M_ARM64)
     std::uint64_t saved_ = 0;
 #elif defined(__arm__) && defined(__VFP_FP__)

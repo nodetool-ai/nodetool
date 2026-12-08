@@ -317,7 +317,10 @@ def uuids(path):
     directory or a file without any)."""
     if not os.path.isfile(path):
         return frozenset()
-    out = subprocess.run(["otool", "-l", path], capture_output=True, text=True).stdout
+    try:
+        out = subprocess.run(["otool", "-l", path], capture_output=True, text=True).stdout
+    except FileNotFoundError:
+        return frozenset()
     return frozenset(re.findall(r"^\s+uuid ([0-9A-F-]{36})\s*$", out, re.M))
 
 

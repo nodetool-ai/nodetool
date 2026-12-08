@@ -235,10 +235,6 @@ void AssetBrowser::setTimeline(TimelineModel* model) {
     resetDocumentState();
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, &AssetBrowser::resetDocumentState);
-        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            if (!(changes.clipFieldsChanged({"mediaPath", "audioPath", "originalMediaPath", "generatedMattePath", "currentAssetId", "versions", "linkedAudioClipId", "linkedVideoClipId", "linkGroupId", "mediaType", "status"}))) { return; }
-            scheduleProtectDocumentMedia();
-        });
     }
     emit timelineChanged();
     emit libraryScopeChanged();
@@ -311,21 +307,6 @@ void AssetBrowser::resetDocumentState() {
     }
     emit libraryScopeChanged();
     mediaProtection()->reset(m_timeline ? m_timeline->resolvedMediaPaths() : QSet<QString>{});
-}
-
-void AssetBrowser::scheduleProtectDocumentMedia() {
-    // One lease swap after a burst of edits, not one per edit.
-    if (m_protectQueued) { return; }
-    m_protectQueued = true;
-    QTimer::singleShot(0, this, [this] {
-        m_protectQueued = false;
-        protectDocumentMedia();
-    });
-}
-
-void AssetBrowser::protectDocumentMedia() {
-    if (!m_timeline) { return; }
-    mediaProtection()->replaceCurrent(m_timeline->resolvedMediaPaths());
 }
 
 void AssetBrowser::request(std::function<Result(RequestContext&)> work,

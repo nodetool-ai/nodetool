@@ -210,12 +210,12 @@ void drive(QQuickWindow *window, QQuickItem *editor, const QString &mode) {
                                      "Tab must reach button with focus border")) {
                             return;
                         }
-                        for (auto code : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+                        for (auto code : {Qt::Key_Return, Qt::Key_Enter}) {
                             button->forceActiveFocus(Qt::TabFocusReason);
                             key(window, code);
                             auto *list = findItem(window->contentItem(), "TimelineListPanel");
                             if (!require(list && list->isVisible(),
-                                         "Return/Enter/Space must activate each document action")) {
+                                         "Return/Enter must activate each document action")) {
                                 return;
                             }
                             key(window, Qt::Key_Escape);

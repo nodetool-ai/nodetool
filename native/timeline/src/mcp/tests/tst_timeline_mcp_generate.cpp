@@ -255,7 +255,7 @@ QJsonObject timelineDocument(const QString& id, const QJsonArray& clips = {}) {
 // The clip `id` of the editor's timeline as JSON, or an empty object.
 QJsonObject clipJson(const Editor& editor, const QString& id) {
     const nt::Clip* clip = editor.model.findClip(id);
-    return clip ? editor.model.clipObject(*clip) : QJsonObject{};
+    return clip ? editor.model.clipObject(*clip) : QJsonObject{};  // json-boundary: MCP test helper returns JSON clip representation
 }
 
 QString trackType(const Editor& editor, const QString& id) {

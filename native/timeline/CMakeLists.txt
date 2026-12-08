@@ -296,7 +296,7 @@ if(NOT TARGET nodetool_app_host)
 endif()
 # The app's MCP server: execute_code on gr_js, the local endpoint and the
 # nodetool-mcp-relay helper. Its tst_mcp_* suites build here.
-add_subdirectory(../mcp ${CMAKE_CURRENT_BINARY_DIR}/mcp EXCLUDE_FROM_ALL)
+add_subdirectory(../mcp ${CMAKE_CURRENT_BINARY_DIR}/mcp)
 # The provider settings dialog (NodeTool.ProviderSettings). Its timeline source
 # lives in src/providersettings.
 if(NOT TARGET nodetool_provider_settings)
@@ -762,6 +762,16 @@ foreach(target IN LISTS NT_DIRECTORY_TARGETS)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/tests")
     endif()
 endforeach()
+
+if(TARGET datastore_write_module_bundle)
+    foreach(ds_test IN ITEMS tst_timeline_host tst_timelinelistclient tst_assetbrowser tst_entitylibrary)
+        if(TARGET ${ds_test})
+            add_dependencies(${ds_test} datastore_write_module_bundle datastore_read_module_bundle)
+            target_compile_definitions(${ds_test} PRIVATE
+                NODETOOL_DATASTORE_MODULE_DIR="${NODETOOL_DATASTORE_MODULE_DIR}")
+        endif()
+    endforeach()
+endif()
 
 # Scratch scripts need kernel-owned process trees on Windows.
 if(WIN32)

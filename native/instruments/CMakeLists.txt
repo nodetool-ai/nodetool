@@ -171,9 +171,8 @@ if(PROJECT_IS_TOP_LEVEL)
     set_tests_properties(silence_physix PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_test(NAME silence_worldx COMMAND tst_instruments worldx --silence)
     set_tests_properties(silence_worldx PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-endif()
 
-# Host tests share the JUCE instance. Reuse prebuilt fixtures for bundle-free runs.
+    # Host tests share the JUCE instance. Reuse prebuilt fixtures for bundle-free runs.
 option(NT_INSTRUMENTS_HOST_TESTS "Include VST host tests" OFF)
 if(NT_INSTRUMENTS_HOST_TESTS)
     set(VSTHOST_BUILD_TEST_PLUGINS OFF CACHE BOOL "Build bundled test fixtures")
@@ -330,3 +329,4 @@ foreach(fixes_case IN ITEMS dread_mix impact_telemetry drum_pedal rhodex_cab_swi
     add_test(NAME fixes_${fixes_case} COMMAND tst_instrument_fixes ${fixes_case})
     set_tests_properties(fixes_${fixes_case} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+endif()

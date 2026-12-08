@@ -21,6 +21,10 @@ nt_sources(core
     src/edit/Keymap.cpp
     src/edit/KeymapData.h
 )
+if(NOT MSVC)
+    set_source_files_properties(src/edit/MusicTypedClip.cpp src/edit/MusicSectionEdits.cpp
+        PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+endif()
 nt_sources(ops
     src/edit/OpCli.h
     src/edit/OpCli.cpp

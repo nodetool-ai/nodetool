@@ -269,6 +269,8 @@ struct TimelineMcpProxy::State {
                 if (answer.value().status == 404 && !reopened && session == s.generation && s.phase == Phase::Open) {
                     ++s.generation;
                     s.phase = Phase::Closed;
+                    s.sessionId.clear();
+                    s.protocolVersion.clear();
                     s.request(method, params, done, true);
                     return;
                 }

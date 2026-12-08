@@ -203,7 +203,7 @@ Ui.Surface {
                                 id: name
                                 anchors.left: parent.left
                                 anchors.right: row.showActions ? parent.right : time.left
-                                anchors.rightMargin: row.showActions ? actions.width + Ui.Metrics.xs : Ui.Metrics.md
+                                anchors.rightMargin: row.showActions && actionsLoader.item ? actionsLoader.item.width + Ui.Metrics.xs : Ui.Metrics.md
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: row.marker.label ? row.marker.label : "Marker"
                                 role: Ui.Typography.SansLabel
@@ -241,23 +241,26 @@ Ui.Surface {
                         radius: Ui.Metrics.radiusPill
                         color: panel.colorOf(row.marker)
                     }
-                    Row {
-                        id: actions
+                    Loader {
+                        id: actionsLoader
                         anchors.right: detail.right
                         y: detail.y + titleLine.y + (titleLine.height - height) / 2
-                        visible: row.showActions
-                        spacing: Ui.Metrics.micro
-                        Ui.ToolbarIconButton {
-                            objectName: row.pooled ? "" : "markerRowEdit_" + row.marker.id
-                            iconName: "editOutlined"
-                            accessibleName: "Edit " + (row.marker.label || "marker")
-                            onClicked: MarkerSession.requestEdit(row.marker.id)
-                        }
-                        Ui.ToolbarIconButton {
-                            objectName: row.pooled ? "" : "markerRowDelete_" + row.marker.id
-                            iconName: "deleteOutline"
-                            accessibleName: "Delete " + (row.marker.label || "marker")
-                            onClicked: panel.deleteOne(row.marker.id)
+                        active: row.showActions
+                        visible: active
+                        sourceComponent: Row {
+                            spacing: Ui.Metrics.micro
+                            Ui.ToolbarIconButton {
+                                objectName: row.pooled ? "" : "markerRowEdit_" + row.marker.id
+                                iconName: "editOutlined"
+                                accessibleName: "Edit " + (row.marker.label || "marker")
+                                onClicked: MarkerSession.requestEdit(row.marker.id)
+                            }
+                            Ui.ToolbarIconButton {
+                                objectName: row.pooled ? "" : "markerRowDelete_" + row.marker.id
+                                iconName: "deleteOutline"
+                                accessibleName: "Delete " + (row.marker.label || "marker")
+                                onClicked: panel.deleteOne(row.marker.id)
+                            }
                         }
                     }
                 }

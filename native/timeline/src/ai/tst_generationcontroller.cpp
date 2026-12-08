@@ -61,11 +61,11 @@ struct AttachStore {
 constexpr const char* kTakesTimeline = R"({"id":"timeline","name":"Test","fps":30,"width":1920,"height":1080,"durationMs":0,"tracks":[{"id":"track","type":"audio","index":0}],"clips":[{"id":"clip","trackId":"track","name":"sound","startMs":0,"durationMs":4000,"mediaType":"audio","sourceType":"generated","currentAssetId":"old","activeTakeId":"take","status":"generated","locked":false,"versions":[{"id":"take","assetId":"old","status":"success","durationMs":4000,"requestId":"old-request"},{"id":"extend","assetId":"extended","status":"success","durationMs":4000,"paramOverridesSnapshot":{"extension":{"requestId":"extend-request"}}},{"id":"baseline","assetId":"original","status":"success","durationMs":4000},{"id":"imported","assetId":"other","status":"success","durationMs":4000}]}],"markers":[]})";
 // Makes the first clip of `timeline` play `takeId`, as a take switch does.
 void switchTake(TimelineModel& timeline, const QString& takeId) {
-    auto clips = timeline.clipsJson();
+    auto clips = timeline.clipsJson();  // json-boundary: applyTake and commitEdit take JSON clip arrays
     const auto applied = nt::ai::applyTake(clips.first().toObject(), takeId);
     QVERIFY2(applied.error.isEmpty(), qPrintable(applied.error));
     clips.replace(0, applied.clip);
-    timeline.commitEdit("Switch take", timeline.clipsJson(), clips);
+    timeline.commitEdit("Switch take", timeline.clipsJson(), clips);  // json-boundary: commitEdit takes before/after JSON arrays
 }
 QJsonObject selection(const QString& clipId, const QString& key = {}, const QString& value = {}) {
     QJsonObject data{{"target_type", "timeline_clip"}, {"target_id", clipId}, {"selected", true}};
@@ -515,10 +515,10 @@ private slots:
         QCOMPARE(queued().size(), 5);
         QCOMPARE(queued().at(4), selection("clip", "generation_id", generationId));
         // A pasted clip plays its take: the record names the new clip.
-        auto clips = timeline.clipsJson();
+        auto clips = timeline.clipsJson();  // json-boundary: commitEdit takes before/after JSON clip arrays
         auto copy = clips.first().toObject(); copy.insert("id", "copy"); copy.insert("startMs", 8000);
         clips.append(copy);
-        timeline.commitEdit("Paste", timeline.clipsJson(), clips);
+        timeline.commitEdit("Paste", timeline.clipsJson(), clips);  // json-boundary: commitEdit takes before/after JSON clip arrays
         QCOMPARE(queued().size(), 6);
         QCOMPARE(queued().at(5), selection("copy", "generation_id", generationId));
         // The records go out in order once the transport is ready.

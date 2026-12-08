@@ -534,11 +534,11 @@ private slots:
         controller.setTimeline(&timeline);
         QTest::qWait(200);
         QVERIFY(!nt::server::sidecarRunning());
-        auto clips = timeline.clipsJson();
+        auto clips = timeline.clipsJson();  // json-boundary: applyTake and commitEdit take JSON clip arrays
         const auto applied = nt::ai::applyTake(clips.first().toObject(), "take");
         QVERIFY2(applied.error.isEmpty(), qPrintable(applied.error));
         clips.replace(0, applied.clip);
-        timeline.commitEdit("Switch take", timeline.clipsJson(), clips);
+        timeline.commitEdit("Switch take", timeline.clipsJson(), clips);  // json-boundary: commitEdit takes before/after JSON arrays
         QTRY_VERIFY_WITH_TIMEOUT(sawCommand(readRecord(m_record), "attach_generation"), kStartWaitMs);
         QVERIFY(nt::server::sidecarRunning());
         QVERIFY2(controller.error().isEmpty(), qPrintable(controller.error()));

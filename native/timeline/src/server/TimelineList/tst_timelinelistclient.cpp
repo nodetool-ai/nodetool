@@ -299,15 +299,25 @@ private slots:
 
         nodetool::datastore::DatastoreOptions dsOpts;
         dsOpts.dataDir = toFs(dir.path());
+#ifdef NODETOOL_DATASTORE_MODULE_DIR
+        {
+            const std::filesystem::path builtDir(NODETOOL_DATASTORE_MODULE_DIR);
+            if (std::filesystem::is_regular_file(builtDir / "documents.bin")) { dsOpts.writeModuleDir = builtDir; }
+        }
+#endif
         std::filesystem::path probe = toFs(QCoreApplication::applicationDirPath());
-        for (int depth = 0; depth < 6 && !probe.empty(); ++depth) {
-            const auto c1 = probe / "native" / "datastore" / "build" / "modules";
-            if (std::filesystem::is_regular_file(c1 / "documents.bin")) { dsOpts.writeModuleDir = c1; break; }
-            const auto c2 = probe / "datastore" / "build" / "modules";
-            if (std::filesystem::is_regular_file(c2 / "documents.bin")) { dsOpts.writeModuleDir = c2; break; }
+        for (int depth = 0; depth < 6 && dsOpts.writeModuleDir.empty() && !probe.empty(); ++depth) {
+            for (const auto& candidate : {
+                     probe / "documents" / "datastore" / "modules",
+                     probe / "modules",
+                     probe / "native" / "datastore" / "build" / "modules",
+                     probe / "datastore" / "build" / "modules",
+                 }) {
+                if (std::filesystem::is_regular_file(candidate / "documents.bin")) { dsOpts.writeModuleDir = candidate; break; }
+            }
             probe = probe.parent_path();
         }
-        QVERIFY2(!dsOpts.writeModuleDir.empty(), "Could not locate native/datastore/build/modules");
+        QVERIFY2(!dsOpts.writeModuleDir.empty(), "Could not locate datastore modules (documents.bin)");
         dsOpts.projectFolders = {dsOpts.dataDir};
         const auto migrated = nodetool::datastore::Datastore::migrateDatabase(dsOpts);
         QVERIFY2(migrated.has_value(), migrated ? "" : migrated.error().message.c_str());
@@ -342,9 +352,12 @@ private slots:
         const auto hostCleanup = qScopeGuard([&] { (void)host->shutdown(); });
 
         nt::server::TimelineListController list(host);
-        // AT-17: Shipped local write module does not expose create/remove/projects.create.
-        QVERIFY(!list.canCreateTimeline());
-        QVERIFY(!list.canDeleteTimeline());
+        // Local write module exposes documents.create/remove; projects.create requires the daemon.
+        QCOMPARE(list.canCreateTimeline(), host->supports("documents.create"));
+        QCOMPARE(list.canDeleteTimeline(), host->supports("documents.remove"));
+        QCOMPARE(list.canCreateProject(), host->supports("projects.create"));
+        QVERIFY(list.canCreateTimeline());
+        QVERIFY(list.canDeleteTimeline());
         QVERIFY(!list.canCreateProject());
 
         // AT-7: kind == "personal" is normalized and selected as default.
@@ -357,12 +370,15 @@ private slots:
         QCOMPARE(list.documents().first().toMap().value(QStringLiteral("id")).toString(),
                  QStringLiteral("tl-personal-1"));
 
-        // AT-17: Unsupported local actions are guarded cleanly.
-        QVERIFY(list.createTimeline().isEmpty());
-        QVERIFY(!list.error().isEmpty());
-        list.requestDelete(QStringLiteral("tl-personal-1"));
-        QVERIFY(list.deleteTarget().isEmpty());
-        QVERIFY(!list.confirmDelete());
+        // Local create and delete round-trip through the local datastore write module.
+        const QVariantMap created = list.createTimeline();
+        QVERIFY2(!created.isEmpty(), qPrintable(list.error()));
+        const QString createdId = created.value(QStringLiteral("id")).toString();
+        QVERIFY(!createdId.isEmpty());
+        list.requestDelete(createdId);
+        QCOMPARE(list.deleteTarget().value(QStringLiteral("id")).toString(), createdId);
+        QVERIFY2(list.confirmDelete(), qPrintable(list.error()));
+        QCOMPARE(list.documents().size(), 1);
 
         // AT-6: Local openTimeline emits local://timeline/<id>.
         QSignalSpy openedSpy(&list, &nt::server::TimelineListController::openRequested);

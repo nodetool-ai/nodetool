@@ -362,7 +362,7 @@ private slots:
         const auto clip = nt::assets::assetToClip(asset, "a", 0);
         QVERIFY(clip);
         if (arrival == "edit") {
-            QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{*clip}));
+            QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{*clip}));  // json-boundary: commitEdit takes JSON clip arrays
         } else {
             auto document = QJsonDocument::fromJson(model.documentJson()).object();
             document.insert("clips", QJsonArray{*clip});
@@ -394,11 +394,11 @@ private slots:
             return *nt::assets::assetToClip({{"id", assetId}, {"name", assetId}, {"content_type", "audio/wav"}, {"duration", 2}}, "a", 0);
         };
         auto first = clipOf("first");
-        QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{first}));
+        QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{first}));  // json-boundary: commitEdit takes JSON clip arrays
         QTRY_COMPARE(clipMedia.m_requests.size(), size_t(1));
         // Changes that keep the pair: a move, a marker, an undo and a redo, a second look.
         first.insert("startMs", 500);
-        QVERIFY(model.commitEdit("Move clip", model.clipsJson(), QJsonArray{first}));
+        QVERIFY(model.commitEdit("Move clip", model.clipsJson(), QJsonArray{first}));  // json-boundary: commitEdit takes JSON clip arrays
         QVERIFY(!model.addMarker(100, "m").isEmpty());
         model.undoStack()->undo();
         model.undoStack()->undo();
@@ -413,10 +413,10 @@ private slots:
         // A new pair resolves: another clip, and another asset on the first clip.
         auto second = clipOf("second");
         second.insert("startMs", 4000);
-        QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{first, second}));
+        QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{first, second}));  // json-boundary: commitEdit takes JSON clip arrays
         QTRY_COMPARE(clipMedia.m_requests.size(), size_t(2));
         first.insert("currentAssetId", "third");
-        QVERIFY(model.commitEdit("Swap asset", model.clipsJson(), QJsonArray{first, second}));
+        QVERIFY(model.commitEdit("Swap asset", model.clipsJson(), QJsonArray{first, second}));  // json-boundary: commitEdit takes JSON clip arrays
         QTRY_COMPARE(clipMedia.m_requests.size(), size_t(3));
         QCoreApplication::processEvents();
         QCOMPARE(clipMedia.m_requests.size(), size_t(3));
@@ -1026,7 +1026,7 @@ private slots:
         QVERIFY(parsed.timeline);
         TimelineModel model;
         model.setTimeline(*parsed.timeline);
-        const auto before = model.documentObject();  // json-boundary: whole-document comparison
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison  // json-boundary: whole-document comparison
         AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
         auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
@@ -1058,7 +1058,7 @@ private slots:
         if (scenario == "undone") { QCOMPARE(model.documentObject(), atSettlement); }  // json-boundary: whole-document comparison
         if (!later) {
             if (scenario != "undone") { model.undoStack()->undo(); }
-            QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison
+            QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison  // json-boundary: whole-document comparison
             model.undoStack()->redo();
         } else {
             QCOMPARE(model.documentObject().value("markers"), atSettlement.value("markers"));  // json-boundary: whole-document comparison
@@ -1082,7 +1082,7 @@ private slots:
         if (!parsed.timeline) { return; }
         TimelineModel model;
         model.setTimeline(*parsed.timeline);
-        const auto before = model.documentObject();
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison
         auto& clipMedia = *ClipMediaResolver::attach(model, m_testCache.root());
         clipMedia.m_target = nt::server::SaveTarget{};
         QThread occupiedWorker;
@@ -1125,7 +1125,7 @@ private slots:
             QCOMPARE(clip->node.get().currentAssetIdOr(), QStringLiteral("wav-%1").arg(i + 1));
         }
         model.undoStack()->undo();
-        QCOMPARE(model.documentObject(), before);
+        QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison
         model.undoStack()->redo();
         for (int i = 0; i < 3; ++i) {
             const auto* clip = model.findClip(QStringLiteral("aud-%1").arg(i + 1));
@@ -2234,15 +2234,25 @@ Item {
 
         nodetool::datastore::DatastoreOptions dsOpts;
         dsOpts.dataDir = toFs(dir.path());
+#ifdef NODETOOL_DATASTORE_MODULE_DIR
+        {
+            const std::filesystem::path builtDir(NODETOOL_DATASTORE_MODULE_DIR);
+            if (std::filesystem::is_regular_file(builtDir / "documents.bin")) { dsOpts.writeModuleDir = builtDir; }
+        }
+#endif
         std::filesystem::path probe = toFs(QCoreApplication::applicationDirPath());
-        for (int depth = 0; depth < 6 && !probe.empty(); ++depth) {
-            const auto c1 = probe / "native" / "datastore" / "build" / "modules";
-            if (std::filesystem::is_regular_file(c1 / "documents.bin")) { dsOpts.writeModuleDir = c1; break; }
-            const auto c2 = probe / "datastore" / "build" / "modules";
-            if (std::filesystem::is_regular_file(c2 / "documents.bin")) { dsOpts.writeModuleDir = c2; break; }
+        for (int depth = 0; depth < 6 && dsOpts.writeModuleDir.empty() && !probe.empty(); ++depth) {
+            for (const auto& candidate : {
+                     probe / "documents" / "datastore" / "modules",
+                     probe / "modules",
+                     probe / "native" / "datastore" / "build" / "modules",
+                     probe / "datastore" / "build" / "modules",
+                 }) {
+                if (std::filesystem::is_regular_file(candidate / "documents.bin")) { dsOpts.writeModuleDir = candidate; break; }
+            }
             probe = probe.parent_path();
         }
-        QVERIFY2(!dsOpts.writeModuleDir.empty(), "Could not locate native/datastore/build/modules");
+        QVERIFY2(!dsOpts.writeModuleDir.empty(), "Could not locate datastore modules (documents.bin)");
         dsOpts.projectFolders = {dsOpts.dataDir};
         const auto migrated = nodetool::datastore::Datastore::migrateDatabase(dsOpts);
         QVERIFY2(migrated.has_value(), migrated ? "" : migrated.error().message.c_str());
@@ -2795,12 +2805,20 @@ int main(int argc, char** argv) {
         if (scenario == "switch") { browser.setTimeline(&replacement); }
         if (scenario == "delete") { model.replaceClips({}); }
         const auto afterAction = model.documentJson();
+        auto* resolver = ClipMediaResolver::forTimeline(&model);
+        const auto isBusy = [&] {
+            return browser.busy() || (resolver && (resolver->busy() || resolver->hasPendingMedia()));
+        };
         QEventLoop loop;
-        QObject::connect(&browser, &AssetBrowser::stateChanged, &loop, [&] {
-            if (!browser.busy()) { loop.quit(); }
-        });
+        const auto maybeQuit = [&] {
+            if (!isBusy()) { loop.quit(); }
+        };
+        QObject::connect(&browser, &AssetBrowser::stateChanged, &loop, maybeQuit);
+        if (resolver) {
+            QObject::connect(resolver, &ClipMediaResolver::mediaIdle, &loop, maybeQuit);
+        }
         QTimer::singleShot(60000, &loop, &QEventLoop::quit);
-        if (browser.busy()) { loop.exec(); }
+        if (isBusy()) { loop.exec(); }
         const auto after = model.documentJson();
         const auto runtimePaths = [&model] {
             QJsonArray runtime;
@@ -2820,7 +2838,7 @@ int main(int argc, char** argv) {
         model.undoStack()->redo();
         const QJsonObject report{{"runtime", runtime}, {"runtimeRedone", runtimePaths()},
             {"redoneDocument", model.documentObject()}, {"accepted", accepted}, {"deferred", deferred},  // json-boundary: whole-document comparison
-            {"finished", !browser.busy()}, {"undoCount", undoCount}, {"undone", undone},
+            {"finished", !isBusy()}, {"undoCount", undoCount}, {"undone", undone},
             {"redone", model.documentJson() == after}, {"unchangedAfterAction", afterAction == after}, {"document", QJsonDocument::fromJson(after).object()}};
         std::printf("%s\n", QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
         return 0;

@@ -90,7 +90,7 @@ Basic.TextField {
     font.underline: !boxed && pointerHovered
     selectionColor: Theme.accentPrimary; selectedTextColor: Theme.textOnAccent
     cursorVisible: activeFocus && !dragging
-    text: displayValue
+    Component.onCompleted: text = displayValue
 
     function formatValue(v) {
         return NumberMath.formatDisplay(v, integer, minDecimals)
@@ -153,7 +153,10 @@ Basic.TextField {
     function commitValue(next) {
         editing = false
         if (editBaselineEmpty || next !== editBaseline) valueCommitted(next)
-        else editCanceled()
+        else {
+            text = displayValue
+            editCanceled()
+        }
     }
 
     function finishEdit() {
@@ -524,7 +527,7 @@ Basic.TextField {
             cursorPosition = Math.min(pos, text.length)
         }
         begin()
-        if (previewWhileTyping && isValidDraft()) valuePreviewed(parsedDraftValue)
+        if (previewWhileTyping && isValidDraft()) valuePreviewed(NumberMath.parseNumericText(text).value)
     }
     onDisplayValueChanged: if (!editing) text = displayValue
     onActiveFocusChanged: {

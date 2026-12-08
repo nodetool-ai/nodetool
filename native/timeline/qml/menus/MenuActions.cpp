@@ -139,7 +139,7 @@ const bool registered = [] {
         const auto ids = targets(gestures, context);
         if (ids.isEmpty()) { return false; }
         const IdSet requested(ids.begin(), ids.end());
-        const auto raw = gestures.timeline()->documentObject();  // json-boundary
+        const auto raw = gestures.timeline()->documentObject();  // json-boundary: extractClipAudioEdit takes and returns a JSON document
         const auto doc = structure::editDocument(raw);
         const auto editable = editableUserTargets(doc, requested, false, false);
         QStringList editableIds;
@@ -191,7 +191,7 @@ const bool registered = [] {
     nt::wiring::registerKeyAction({"closeGapAt", "Close gap", {}, [](ClipGestureController& gestures, const QVariantMap& context) {
         const auto trackId = context.value("trackId").toString();
         if (trackId.isEmpty()) { return false; }
-        const auto before = gestures.timeline()->clipsJson();
+        const auto before = gestures.timeline()->clipsJson();  // json-boundary: commitEdit takes JSON clip arrays
         const auto next = nt::targeting::closeGapAt(gestures.editDoc(), nt::targeting::TrackTargeting::current().state(),
                                                    trackId, context.value("timeMs").toDouble());
         gestures.timeline()->commitEdit("Close gap", before, structure::clipsToJson(next));
@@ -206,7 +206,7 @@ const bool registered = [] {
         const double at = context.value("timeMs").toDouble();
         if (!allowed || !std::isfinite(at) || at < 0) { return false; }
         const auto id = newId();
-        const auto before = gestures.timeline()->clipsJson();
+        const auto before = gestures.timeline()->clipsJson();  // json-boundary: commitEdit takes JSON clip arrays
         auto clips = before;
         clips.append(QJsonObject{{"id", id}, {"trackId", trackId}, {"name", "Text"}, {"startMs", at}, {"durationMs", 3000},
             {"mediaType", "text"}, {"sourceType", "imported"}, {"status", "generated"}, {"locked", false}, {"versions", QJsonArray{}},

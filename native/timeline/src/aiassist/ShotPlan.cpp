@@ -121,7 +121,7 @@ std::optional<double> linkedShotRenderSeconds(const QJsonObject& shot, const QJs
 }
 QString composeShotPrompt(const QJsonObject& board, const QJsonObject& shot, const QString& kind) {
     auto mode = shot.value("render_mode").toString();
-    if (mode != "direct" && mode != "reference") { mode = "keyframe"; }
+    if (mode != "direct" && mode != "keyframe") { mode = "reference"; }
     const auto camera = shot.value("camera").toObject();
     QStringList parts;
     const auto add = [&parts](const QString& text, const QString& suffix = {}) { if (!text.trimmed().isEmpty()) { parts.append(text.trimmed() + suffix); } };
@@ -157,7 +157,7 @@ ShotRenderPlan planShotRender(const QJsonObject& response, const QString& shotId
     for (const auto& value : entityLibrary) { const auto entity = value.toObject(); kinds.insert(entity.value("id").toString(), entity.value("kind").toString()); }
     for (const auto& value : board.value("entityIds").toArray()) { if (kinds.value(value.toString()) == "style") { styleEntityId = value; } }
     auto mode = plan.shot.value("render_mode").toString();
-    if (mode != "direct" && mode != "reference") { mode = "keyframe"; }
+    if (mode != "direct" && mode != "keyframe") { mode = "reference"; }
     const auto requirement = plan.shot.value("production").toObject();
     if (!requirement.value("protected_inputs").toArray().isEmpty()) { plan.error = "This generation route cannot prove protected source fidelity. Materialize protected assets and exact values as editable Timeline layers instead."; return plan; }
     const auto strategy = requirement.value("media_strategy").toString();
@@ -216,12 +216,22 @@ ShotRenderPlan planShotRender(const QJsonObject& response, const QString& shotId
         const auto append = [&assetIds, &seen](const QString& asset) { if (!asset.trimmed().isEmpty() && !seen.contains(asset)) { seen.insert(asset); assetIds.append(asset); } };
         if (mode == "reference") { for (const auto& asset : entityReferences) { append(asset.toString()); } }
         for (const auto& value : productionReferences) { append(value.toObject().value("asset_id").toString()); }
-        if (assetIds.isEmpty()) { plan.error = "Reference rendering needs persisted reference images."; return plan; }
-        QJsonArray images; for (const auto& asset : assetIds) { images.append(QJsonObject{{"type", "image"}, {"asset_id", asset}}); }
-        plan.request.insert("reference_images", images); plan.request.insert("capability", "reference_to_video"); plan.request.remove("source_asset_id");
-        task = "reference_to_video";
-        plan.renderInputs.insert("render_mode", "reference"); plan.renderInputs.remove("source_version_id");
-        plan.renderInputs.insert("reference_asset_ids", assetIds);
+        if (assetIds.isEmpty()) {
+            if (plan.shot.contains("render_mode") && plan.shot.value("render_mode").toString() == "reference") {
+                plan.error = "Reference rendering needs persisted reference images.";
+                return plan;
+            }
+            task = "text_to_video";
+            plan.renderInputs.insert("render_mode", "reference");
+            plan.renderInputs.remove("source_version_id");
+            plan.renderInputs.insert("reference_asset_ids", QJsonArray{});
+        } else {
+            QJsonArray images; for (const auto& asset : assetIds) { images.append(QJsonObject{{"type", "image"}, {"asset_id", asset}}); }
+            plan.request.insert("reference_images", images); plan.request.insert("capability", "reference_to_video"); plan.request.remove("source_asset_id");
+            task = "reference_to_video";
+            plan.renderInputs.insert("render_mode", "reference"); plan.renderInputs.remove("source_version_id");
+            plan.renderInputs.insert("reference_asset_ids", assetIds);
+        }
     }
     if (kind == "video") {
         QJsonArray entityIds; for (const auto& value : entities) { entityIds.append(value.toObject().value("id")); }

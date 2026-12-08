@@ -94,7 +94,7 @@ std::vector<std::string> defaultKnownSecretNames() {
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "GEMINI_API_KEY",
-        "FAL_KEY",
+        "FAL_API_KEY",
         "REPLICATE_API_TOKEN",
         "ELEVENLABS_API_KEY",
         "HF_TOKEN",
