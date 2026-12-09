@@ -329,14 +329,17 @@ void installWebAssembly(Engine& e, const Value& object, std::function<bool()> ca
   auto flag = std::make_shared<ContextFlag>();
   // Live instances, closed when the context goes. Weak: a collected instance closes itself.
   auto live = std::make_shared<std::vector<std::weak_ptr<State>>>();
-  auto bindFn = e.evaluateScript(
+  // Held via shared_ptr and cleared in addContextCleanup so the HostFunctionBox
+  // of `instantiate` does not retain a JSValue across JS_FreeContext.
+  auto bindFn = std::make_shared<Value>(e.evaluateScript(
       "(function() { const b = Function.prototype.bind; "
       "return function(fn, cb) { return b.call(fn, null, cb); }; })()",
-      "wasm-bind");
-  e.addContextCleanup([flag, live] {
+      "wasm-bind"));
+  e.addContextCleanup([flag, live, bindFn] {
     flag->closed = true;
     for (auto& w : *live) if (auto s = w.lock()) s->close();
     live->clear();
+    *bindFn = {};
   });
   e.set(object, "compile", e.function("compile", 1, [runtime, flag](Engine& en, const auto& args) {
     if (flag->closed) throw std::runtime_error("WebAssembly context is closed");
@@ -392,9 +395,9 @@ void installWebAssembly(Engine& e, const Value& object, std::function<bool()> ca
     wasmtime_extern_t item; char* name; size_t length;
     for (size_t i = 0; wasmtime_instance_export_nth(s->context(), &instance, i, &name, &length, &item); ++i) {
       Value value;
-      if (item.kind == WASMTIME_EXTERN_FUNC) value = function(life, item.of.func, bindFn, callbacks);
+      if (item.kind == WASMTIME_EXTERN_FUNC) value = function(life, item.of.func, *bindFn, callbacks);
       else if (item.kind == WASMTIME_EXTERN_MEMORY) value = memory(life, item.of.memory);
-      else if (item.kind == WASMTIME_EXTERN_TABLE) value = table(life, item.of.table, bindFn, callbacks);
+      else if (item.kind == WASMTIME_EXTERN_TABLE) value = table(life, item.of.table, *bindFn, callbacks);
       else throw std::runtime_error("Unsupported WebAssembly export");
       en.set(exports, std::string(name, length), value);
     }

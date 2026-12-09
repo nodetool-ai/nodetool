@@ -1066,15 +1066,15 @@ void rejectsOutOfRangeSeekAndBatchSec(Suite& t) {
   const std::string tone = quoted(h.path("tone.wav"));
   h.eval(
       "globalThis.badSeek = [];"
+      "globalThis.badBatch = [];"
       "for (const s of [1e20, 1e300]) {"
       "  try { media.openFilter({ inputs: [{ filePath: " + tone +
-      ", kind: 'audio', label: 'in', seekSec: s }], graph: '[in]anull[out]', output: 'out', outputKind: 'audio' }); }"
+      ", kind: 'audio', label: 'in', seekSec: s }], graph: '[in]aformat=sample_fmts=fltp:channel_layouts=mono[out]', output: 'out', outputKind: 'audio' }); }"
       "  catch (e) { badSeek.push(e.message); }"
       "}"
       "record('open', media.openFilter({ inputs: [{ filePath: " + tone +
-      ", kind: 'audio', label: 'in' }], graph: '[in]anull[out]', output: 'out', outputKind: 'audio' })"
+      ", kind: 'audio', label: 'in' }], graph: '[in]aformat=sample_fmts=fltp:channel_layouts=mono[out]', output: 'out', outputKind: 'audio' })"
       ".then((id) => {"
-      "  globalThis.badBatch = [];"
       "  for (const b of [NaN, Infinity, -Infinity, 1e20]) {"
       "    try { media.next(id, b); }"
       "    catch (e) { badBatch.push(e.message); }"
