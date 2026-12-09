@@ -509,13 +509,13 @@ jobs:
             cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
           fi
           if [[ "$NT_TEST_RENDER" != false ]]; then
-            # Limit lavapipe to one thread per process so N parallel render workers do not oversubscribe the runner.
-            # Windowed render tests each receive their own xvfb-run -d display via NT_ISOLATE_XVFB=ON; RUN_SERIAL tests still run alone.
-            LP_NUM_THREADS=1 QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -L '^golden$' "${sel[@]}" --no-tests=ignore -V \
+            # Two golden shards already saturate a 4-vCPU runner (llvmpipe + ffmpeg).
+            # Windowed render tests each receive their own Xvfb -displayfd display via NT_ISOLATE_XVFB=ON; RUN_SERIAL tests still run alone.
+            QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j 2 -L '^golden$' "${sel[@]}" --no-tests=ignore -V \
               | tee "$RUNNER_TEMP/render.log" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-golden.log" 2>/dev/null || true
-            LP_NUM_THREADS=1 QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
+            QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
               ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -L render -LE '^golden$' "${sel[@]}" --no-tests=ignore -V \
               | tee -a "$RUNNER_TEMP/render.log" || status=$?
             cat "$RUNNER_TEMP/failed-golden.log" "$RUNNER_TEMP/failed-non-render.log" >> "$failed" 2>/dev/null || true
