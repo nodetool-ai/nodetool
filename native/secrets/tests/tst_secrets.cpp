@@ -89,6 +89,28 @@ void server() {
     auto checked = store->check("OPENAI_API_KEY").wait();
     require(checked && checked.value().status == SecretCheck::Status::Invalid && checked.value().message == "rejected", "validate");
     require(store->source() == nullptr, "no key source on the server backend");
+
+    // F16: malformed or type-mismatched JSON fields must never throw nlohmann::json::type_error.
+    auto badStore = secrets::server([](std::string procedure, std::string, bool) {
+        if (procedure == "settings.secrets.list")
+            return ready<std::string>(std::string(R"({"secrets":[{"key":123,"is_configured":"yes"},{"key":"GOOD","is_configured":null}]})"));
+        if (procedure == "settings.secrets.validate")
+            return ready<std::string>(std::string(R"({"status":null,"message":42})"));
+        return ready<std::string>(std::string("[]"));
+    });
+    auto badListed = badStore->list().wait();
+    require(badListed && badListed.value().size() == 1 && badListed.value()[0].name == "GOOD" && !badListed.value()[0].configured,
+            "malformed list fields skipped/defaulted without throwing");
+    auto badChecked = badStore->check("GOOD").wait();
+    require(badChecked && badChecked.value().status == SecretCheck::Status::Unverifiable && badChecked.value().message.empty(),
+            "malformed validate fields defaulted without throwing");
+    auto arrayStore = secrets::server([](std::string, std::string, bool) {
+        return ready<std::string>(std::string("[]"));
+    });
+    auto arrayList = arrayStore->list().wait();
+    require(!arrayList && arrayList.error().code == Errc::Corrupt, "non-object list reply returns Corrupt");
+    auto arrayCheck = arrayStore->check("GOOD").wait();
+    require(!arrayCheck && arrayCheck.error().code == Errc::Corrupt, "non-object check reply returns Corrupt");
 }
 
 // Many threads set, list and read at once (TSan).

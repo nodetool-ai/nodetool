@@ -3,12 +3,15 @@
 #include "server/TimelineHost.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
 #include <memory>
+
+class QEventLoop;
 
 namespace nt::server {
 // UI thread only. Reads and writes timelines and project rows through TimelineHost
@@ -76,6 +79,7 @@ private:
     QVariantMap createProjectRecord(const QString& name, const QString& location);
     bool begin();
     void finish(const QString& error = {});
+    bool hostStillValid(quint64 expectedGeneration) const;
     void reloadDocuments();
     QVariantMap find(const QString& id) const;
     QUrl m_server;
@@ -89,5 +93,7 @@ private:
     QString m_error;
     bool m_busy = false;
     QVariantMap m_deleteTarget;
+    QPointer<QEventLoop> m_activeLoop;
+    quint64 m_hostGeneration = 0;
 };
 }

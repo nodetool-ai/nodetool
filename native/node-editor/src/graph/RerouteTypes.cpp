@@ -104,7 +104,8 @@ ForwardDisplayTypes resolveForwardDisplayTypes(
     const auto found = incoming.constFind(displayPortKey(it.key(), QStringLiteral("input_value")));
     if (found != incoming.cend()) {
       const auto &edge = found->get();
-      result.rerouteHandles[it.key()] = declared.value(displayPortKey(edge.source, edge.sourceHandle), QStringLiteral("any"));
+      const auto sourceKey = displayPortKey(edge.source, edge.sourceHandle);
+      result.rerouteHandles[it.key()] = result.sources.value(sourceKey, declared.value(sourceKey, QStringLiteral("any")));
     } else {
       result.rerouteHandles[it.key()] = QStringLiteral("any");
     }

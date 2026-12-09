@@ -40,7 +40,8 @@ public:
         bodyAir.reset();
         bodyWood.reset();
         bodyBridge.reset();
-        bowLp.reset();
+        bowLpL.reset();
+        bowLpR.reset();
         subLp.reset();
         dcL.reset();
         dcR.reset();
@@ -152,7 +153,9 @@ public:
             bodyAir.setParams(112.0f, 3.2f, sampleRate);
             bodyWood.setParams(248.0f + effPressure * 35.0f, 2.8f, sampleRate);
             bodyBridge.setParams(680.0f + effPressure * 520.0f + dread * 420.0f, 1.8f, sampleRate);
-            bowLp.setCutoff(900.0f + effPressure * 3200.0f + dread * 2100.0f, sampleRate);
+            const float bowCutoff = 900.0f + effPressure * 3200.0f + dread * 2100.0f;
+            bowLpL.setCutoff(bowCutoff, sampleRate);
+            bowLpR.setCutoff(bowCutoff, sampleRate);
             subLp.setCutoff(95.0f + dread * 45.0f, sampleRate);
         }
         ++filterUpdateCounter;
@@ -162,8 +165,8 @@ public:
                             + bodyWood.processBP(monoStr) * 0.48f
                             + bodyBridge.processBP(monoStr) * (0.28f + effPressure * 0.36f);
 
-        const float bodyL = bowLp.process(rawL * 0.48f + bodyRes * 0.62f);
-        const float bodyR = rawR * 0.42f + bodyRes * 0.62f;
+        const float bodyL = bowLpL.process(rawL * 0.48f + bodyRes * 0.62f);
+        const float bodyR = bowLpR.process(rawR * 0.42f + bodyRes * 0.62f);
 
         // --- Sub-Harmonic Infrasonic Rumble (24-65 Hz pulsing beats) ---
         float subFreq = baseFreq;
@@ -274,7 +277,7 @@ private:
     std::array<float, kShepardVoices> shepardTwinPhase{};
 
     TptSvf bodyAir, bodyWood, bodyBridge;
-    OnePoleLP bowLp, subLp;
+    OnePoleLP bowLpL, bowLpR, subLp;
     DCBlocker dcL, dcR;
     ChaosLFO chaos;
     FastRng rng;

@@ -56,6 +56,8 @@ Bytes bytesOf(const std::string& text) {
     return Bytes(std::move(out));
 }
 
+std::string dumpJson(const Json& value) { return value.dump(-1, ' ', false, Json::error_handler_t::replace); }
+
 const char* ruleName(ToolRule rule) { return rule == ToolRule::AlwaysAllow ? "always_allow" : "ask"; }
 
 Result<Json> parsed(const std::string& text) {
@@ -98,7 +100,7 @@ public:
     }
     Op<void> update(std::map<std::string, std::string> values) override {
         const Json input = {{"settings", values}};
-        return mapJson<void>(m_call("settings.update", input.dump(), Priority::Interactive),
+        return mapJson<void>(m_call("settings.update", dumpJson(input), Priority::Interactive),
                              [](Json, const std::string&) { return Result<void>(); });
     }
     Op<std::vector<std::string>> alwaysAllowed() override {
@@ -108,7 +110,7 @@ public:
     Op<std::vector<std::string>> setToolRule(std::string name, ToolRule rule) override {
         if (name.empty()) return failed<std::vector<std::string>>(Error{Errc::Invalid, "a tool rule needs a name", "name"});
         const Json input = {{"name", name}, {"rule", ruleName(rule)}};
-        return mapJson<std::vector<std::string>>(m_call("settings.setToolRule", input.dump(), Priority::Interactive),
+        return mapJson<std::vector<std::string>>(m_call("settings.setToolRule", dumpJson(input), Priority::Interactive),
                                                  [](Json json, const std::string&) { return namesOf(json); });
     }
 private:
@@ -117,11 +119,24 @@ private:
 
 // The always-allow names of a settings.toolPermissions reply.
 Result<std::vector<std::string>> namesOfGroups(const Json& json) {
-    if (!json.is_object() || !json.contains("groups")) return Error{Errc::Corrupt, "the reply has no groups", {}};
+    if (!json.is_object() || !json.contains("groups") || !json["groups"].is_array())
+        return Error{Errc::Corrupt, "the reply has no groups", {}};
     std::set<std::string> names;
-    for (const auto& group : json["groups"])
-        for (const auto& tool : group.value("tools", Json::array()))
-            if (tool.value("rule", std::string()) == "always_allow") names.insert(tool.value("name", std::string()));
+    for (const auto& group : json["groups"]) {
+        if (!group.is_object()) continue;
+        const auto toolsIt = group.find("tools");
+        if (toolsIt == group.end() || !toolsIt->is_array()) continue;
+        for (const auto& tool : *toolsIt) {
+            if (!tool.is_object()) continue;
+            const auto ruleIt = tool.find("rule");
+            if (ruleIt == tool.end() || !ruleIt->is_string() || ruleIt->get_ref<const std::string&>() != "always_allow")
+                continue;
+            const auto nameIt = tool.find("name");
+            if (nameIt != tool.end() && nameIt->is_string()) {
+                names.insert(nameIt->get_ref<const std::string&>());
+            }
+        }
+    }
     return std::vector<std::string>(names.begin(), names.end());
 }
 
@@ -135,7 +150,7 @@ public:
     }
     Op<void> update(std::map<std::string, std::string> values) override {
         const Json input = {{"settings", values}};
-        return mapJson<void>(m_call("settings.update", input.dump(), true), [](Json, const std::string&) { return Result<void>(); });
+        return mapJson<void>(m_call("settings.update", dumpJson(input), true), [](Json, const std::string&) { return Result<void>(); });
     }
     Op<std::vector<std::string>> alwaysAllowed() override {
         return mapJson<std::vector<std::string>>(m_call("settings.toolPermissions.list", "{}", false),
@@ -144,7 +159,7 @@ public:
     Op<std::vector<std::string>> setToolRule(std::string name, ToolRule rule) override {
         if (name.empty()) return failed<std::vector<std::string>>(Error{Errc::Invalid, "a tool rule needs a name", "name"});
         const Json input = {{"name", name}, {"rule", ruleName(rule)}};
-        return mapJson<std::vector<std::string>>(m_call("settings.toolPermissions.set", input.dump(), true),
+        return mapJson<std::vector<std::string>>(m_call("settings.toolPermissions.set", dumpJson(input), true),
                                                  [](Json json, const std::string&) { return namesOfGroups(json); });
     }
 private:
@@ -164,7 +179,7 @@ public:
             std::lock_guard lock(store->mutex);
             for (const auto& [key, value] : store->values)
                 rows.push_back({{"env_var", key}, {"value", value}, {"is_secret", false}});
-            return Result<Bytes>(bytesOf(Json{{"settings", rows}}.dump()));
+            return Result<Bytes>(bytesOf(dumpJson(Json{{"settings", rows}})));
         });
     }
     Op<void> update(std::map<std::string, std::string> values) override {

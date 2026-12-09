@@ -341,7 +341,8 @@ bool ownsProject(sqlite3* db, const std::string& userId, const std::string& proj
 class Write {
 public:
     Write(sqlite3* db, const fs::path& assetsDir, const GapRequest& request)
-        : m_db(db), m_assetsDir(assetsDir), m_userId(request.userId), m_params(request.params), m_scope(store::Scope::of(request.params)) {}
+        : m_db(db), m_assetsDir(assetsDir), m_userId(request.userId), m_params(request.params), m_scope(store::Scope::of(request.params)),
+          m_trusted(request.trusted) {}
 
     GapOutcome run(std::string_view method);
 
@@ -453,6 +454,7 @@ private:
     const std::string& m_userId;
     const Json& m_params;
     store::Scope m_scope;
+    bool m_trusted = false;
     GapOutcome m_out;
 };
 
@@ -1172,6 +1174,7 @@ std::string baseName(const std::string& path) {
 // takes another file of the folder, or a copy of a file outside it. An
 // external asset takes the new path. The id stays.
 GapOutcome Write::relink() {
+    if (!m_trusted) throw refuse(ErrorCode::GrantDenied, "assets.relinkExternal requires a trusted session");
     const auto id = optionalString("id");
     const auto path = optionalString("path");
     if (!id || id->empty() || !path) throw refuse(ErrorCode::Validation, "assets.relinkExternal needs an id and a path");

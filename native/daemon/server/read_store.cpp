@@ -676,7 +676,7 @@ Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const 
             if (c == '%' || c == '_' || c == '\\') pattern.push_back('\\');
             pattern.push_back(c);
         }
-        where.add("content_type LIKE ?");
+        where.add("content_type LIKE ? ESCAPE '\\'");
         where.values.emplace_back(pattern + "%");
     }
     if (const auto id = truthy(query, "workflow_id")) where.equals("workflow_id", *id);

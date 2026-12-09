@@ -301,9 +301,24 @@ void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         }
     }
 
+    auto handleMidi = [&](const juce::MidiMessage& msg) {
+        if (msg.isNoteOn()) {
+            int vIdx = drumx::DrumEngine::midiNoteToVoice(msg.getNoteNumber());
+            if (vIdx >= 0) {
+                engine.triggerVoice(vIdx, msg.getFloatVelocity());
+            }
+        } else if (msg.isAllSoundOff()) {
+            // CC120: silence voices, overheads, room and master tails.
+            engine.reset();
+        }
+    };
+
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     if (numSamples <= 0 || numChannels <= 0) {
+        for (const auto meta : midiMessages) {
+            handleMidi(meta.getMessage());
+        }
         midiMessages.clear();
         return;
     }
@@ -318,16 +333,7 @@ void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     for (int i = 0; i < numSamples; ++i) {
         // Sample-accurate MIDI triggering
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i) {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn()) {
-                int vIdx = drumx::DrumEngine::midiNoteToVoice(msg.getNoteNumber());
-                if (vIdx >= 0) {
-                    engine.triggerVoice(vIdx, msg.getFloatVelocity());
-                }
-            } else if (msg.isAllSoundOff()) {
-                // CC120: silence voices, overheads, room and master tails.
-                engine.reset();
-            }
+            handleMidi((*midiIt).getMessage());
             ++midiIt;
         }
 
@@ -343,13 +349,7 @@ void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     // Drain any MIDI events with samplePosition >= numSamples
     while (midiIt != midiEnd) {
-        const auto msg = (*midiIt).getMessage();
-        if (msg.isNoteOn()) {
-            int vIdx = drumx::DrumEngine::midiNoteToVoice(msg.getNoteNumber());
-            if (vIdx >= 0) engine.triggerVoice(vIdx, msg.getFloatVelocity());
-        } else if (msg.isAllSoundOff()) {
-            engine.reset();
-        }
+        handleMidi((*midiIt).getMessage());
         ++midiIt;
     }
 

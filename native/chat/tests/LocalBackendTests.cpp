@@ -270,6 +270,50 @@ private slots:
     QCOMPARE(session->connectionStatus(), QString("disconnected"));
     QVERIFY(!backend->send({{"command", "stop"}}));
   }
+  void switchingBackendsTearsDownSessionState() {
+    say("Hello on first backend");
+    waitIdle();
+    QCOMPARE(session->messages()->rowCount(), 2);
+    const QString firstThread = session->selectedThreadId();
+    QVERIFY(!firstThread.isEmpty());
+
+    auto second = std::make_unique<ScriptedChatBackend>();
+    QCOMPARE(second->loadScript(R"({"turns": [{"steps": [{"text": "Second backend reply"}]}]})"),
+             QString());
+    second->setTickInterval(1);
+    session->connectToBackend(second.get());
+    QCOMPARE(session->connectionStatus(), QString("connected"));
+    QTRY_COMPARE(session->selectedThreadId(), second->initialThreadId());
+    QVERIFY(session->selectedThreadId() != firstThread);
+    QCOMPARE(session->messages()->rowCount(), 0);
+
+    // Switching to nullptr tears down the active local backend session cleanly.
+    session->connectToBackend(nullptr);
+    QCOMPARE(session->connectionStatus(), QString("disconnected"));
+    QVERIFY(session->selectedThreadId().isEmpty());
+    QCOMPARE(session->messages()->rowCount(), 0);
+  }
+  void resolveImagePreservesNamedAssetIds() {
+    struct RecordingBackend final : ChatBackend {
+      QString requestedAssetId;
+      void open(Events) override {}
+      void close() override {}
+      void call(const QString &procedure, const QJsonObject &input, Reply reply) override {
+        if (procedure == "assets.get") {
+          requestedAssetId = input["id"].toString();
+          reply(QJsonObject{}, QStringLiteral("not found"));
+          return;
+        }
+        reply(QJsonObject{}, {});
+      }
+      bool send(const QJsonObject &) override { return true; }
+    } recorder;
+
+    ChatSession recordingSession;
+    recordingSession.connectToBackend(&recorder);
+    recordingSession.resolveImage(QStringLiteral("asset://personal:User_42"));
+    QCOMPARE(recorder.requestedAssetId, QStringLiteral("personal:User_42"));
+  }
 };
 QTEST_MAIN(LocalBackendTests)
 #include "LocalBackendTests.moc"

@@ -3,6 +3,7 @@
 #include "model/TimelineModel.h"
 #include "model/LaneClipModel.h"
 #include "edit/ClipGestureController.h"
+#include "edit/clipaudio/ClipAudio.h"
 #include "playback/PlaybackClock.h"
 #include <QGuiApplication>
 #include <QFile>
@@ -1138,6 +1139,51 @@ AudioGainDialog { clipIds: ["c", "silent"] })", QUrl());
         QTRY_VERIFY(!findItem(root, "audioSection"));
         gestures->setSelection({"c", "silent"});
         QTRY_VERIFY(!findItem(root, "audioSection"));
+    }
+
+    // F28: ClipAudio reverts uncommitted fade previews on beforeCommand, setTimeline, and destruction.
+    void fadePreviewRevertsOnBeforeCommandSetTimelineAndDestruction() {
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(fadedDocument());
+        QVERIFY(parsed.timeline);
+        model.setTimeline(*parsed.timeline);
+        const auto original = model.documentJson();
+
+        // 1. beforeCommand reverts uncommitted fade preview.
+        {
+            ClipAudio audio;
+            audio.setTimeline(&model);
+            audio.beginFade("c", "in");
+            audio.previewFade(1200.0);
+            QVERIFY(model.findClip("c"));
+            QCOMPARE(model.findClip("c")->fadeInMs, 1200.0);
+            QVERIFY(model.applyEdit("setClipAudio", {{"clipId", "c"}, {"field", "volumeDb"}, {"value", -3.0}}));
+            QCOMPARE(model.findClip("c")->fadeInMs, 600.0);
+            model.undoStack()->undo();
+            QCOMPARE(model.documentJson(), original);
+            model.undoStack()->clear();
+        }
+
+        // 2. setTimeline reverts uncommitted fade preview on previous timeline.
+        {
+            ClipAudio audio;
+            audio.setTimeline(&model);
+            audio.beginFade("c", "in");
+            audio.previewFade(1200.0);
+            QCOMPARE(model.findClip("c")->fadeInMs, 1200.0);
+            audio.setTimeline(nullptr);
+            QCOMPARE(model.documentJson(), original);
+        }
+
+        // 3. Destruction reverts uncommitted fade preview.
+        {
+            ClipAudio audio;
+            audio.setTimeline(&model);
+            audio.beginFade("c", "out");
+            audio.previewFade(1500.0);
+            QCOMPARE(model.findClip("c")->fadeOutMs, 1500.0);
+        }
+        QCOMPARE(model.documentJson(), original);
     }
 };
 int main(int argc, char** argv) {

@@ -300,10 +300,18 @@ public:
 
     Op<std::vector<SecretInfo>> list() override {
         return map<std::vector<SecretInfo>>(m_call("settings.secrets.list", "{}", false), [](Json json) -> Result<std::vector<SecretInfo>> {
+            if (!json.is_object()) return Error{Errc::Corrupt, "the server reply is not a JSON object", {}};
             std::vector<SecretInfo> out;
-            for (const auto& row : json.value("secrets", Json::array())) {
-                if (!row.is_object() || !row.contains("key")) continue;
-                out.push_back({row["key"].get<std::string>(), row.value("is_configured", false)});
+            const auto secrets = json.find("secrets");
+            if (secrets != json.end() && secrets->is_array()) {
+                for (const auto& row : *secrets) {
+                    if (!row.is_object()) continue;
+                    const auto key = row.find("key");
+                    if (key == row.end() || !key->is_string()) continue;
+                    const auto configured = row.find("is_configured");
+                    const bool isConfigured = configured != row.end() && configured->is_boolean() && configured->get<bool>();
+                    out.push_back({key->get<std::string>(), isConfigured});
+                }
             }
             return out;
         });
@@ -312,20 +320,26 @@ public:
         auto clean = trimmed(value);
         if (name.empty() || clean.empty()) return failed<void>(Error{Errc::Invalid, "a key needs a name and a value", "value"});
         const Json input = {{"key", name}, {"value", clean}};
-        return map<void>(m_call("settings.secrets.upsert", input.dump(), true), [](Json) { return Result<void>(); });
+        return map<void>(m_call("settings.secrets.upsert", input.dump(-1, ' ', false, Json::error_handler_t::replace), true),
+                         [](Json) { return Result<void>(); });
     }
     Op<void> remove(std::string name) override {
         const Json input = {{"key", name}};
-        return map<void>(m_call("settings.secrets.delete", input.dump(), true), [](Json) { return Result<void>(); });
+        return map<void>(m_call("settings.secrets.delete", input.dump(-1, ' ', false, Json::error_handler_t::replace), true),
+                         [](Json) { return Result<void>(); });
     }
     Op<SecretCheck> check(std::string name) override {
         const Json input = {{"key", name}};
-        return map<SecretCheck>(m_call("settings.secrets.validate", input.dump(), true), [](Json json) -> Result<SecretCheck> {
-            const auto status = json.value("status", std::string());
+        return map<SecretCheck>(m_call("settings.secrets.validate", input.dump(-1, ' ', false, Json::error_handler_t::replace), true),
+                                [](Json json) -> Result<SecretCheck> {
+            if (!json.is_object()) return Error{Errc::Corrupt, "the server reply is not a JSON object", {}};
+            const auto statusIt = json.find("status");
+            const std::string status = statusIt != json.end() && statusIt->is_string() ? statusIt->get<std::string>() : std::string();
+            const auto messageIt = json.find("message");
             SecretCheck out;
             out.status = status == "valid" ? SecretCheck::Status::Valid
                        : status == "invalid" ? SecretCheck::Status::Invalid : SecretCheck::Status::Unverifiable;
-            out.message = json.value("message", std::string());
+            out.message = messageIt != json.end() && messageIt->is_string() ? messageIt->get<std::string>() : std::string();
             return out;
         });
     }
@@ -338,7 +352,13 @@ private:
         link(std::move(call), out, [f = std::move(f)](Result<std::string> reply, Completion<T> done) {
             auto json = parsed(std::move(reply));
             if (!json) { done.complete(json.error()); return; }
-            done.complete(f(std::move(json).value()));
+            try {
+                done.complete(f(std::move(json).value()));
+            } catch (const std::exception& e) {
+                done.complete(Error{Errc::Corrupt, e.what(), {}});
+            } catch (...) {
+                done.complete(Error{Errc::Corrupt, "failed to decode server secret reply", {}});
+            }
         });
         return op;
     }

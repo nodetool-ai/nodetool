@@ -408,6 +408,46 @@ private slots:
         QVERIFY(nt::mcp::TimelineMcpProxy::handles("transcribe_audio"));
         QVERIFY(!nt::mcp::TimelineMcpProxy::handles("execute_code"));
     }
+
+    // F16: Malformed JSON tool entries (null/non-string name, non-object entries)
+    // in cached restore or endpoint tools/list responses must not throw.
+    void ignoresMalformedToolEntriesWithoutThrowing() {
+        auto proxy = makeProxy();
+        const Json malformedCache = Json::array({
+            nullptr,
+            42,
+            Json{{"name", nullptr}},
+            Json{{"name", 123}},
+            Json{{"name", "find_model"}, {"description", "Valid"}, {"inputSchema", {{"type", "object"}}}},
+        });
+        proxy->restore(malformedCache);
+        QCOMPARE(namesOf(proxy->tools()), (std::vector<std::string>{"find_model"}));
+
+        m_providers->setMcp([](const app::McpRequest& request) -> nodetool::Result<app::McpAnswer> {
+            const Json msg = Json::parse(request.body);
+            const std::string method = msg.value("method", std::string());
+            if (method == "initialize") {
+                return Endpoint::json(200, Json{{"jsonrpc", "2.0"}, {"id", msg.at("id")}, {"result", nullptr}}, "s-bad");
+            }
+            if (method == "notifications/initialized") {
+                return app::McpAnswer{202, {}, {}, {}};
+            }
+            if (method == "tools/list") {
+                const Json tools = Json::array({
+                    nullptr,
+                    Json{{"name", nullptr}},
+                    Json{{"name", 99}},
+                    Json{{"name", "list_providers"}, {"inputSchema", {{"type", "object"}}}},
+                });
+                return Endpoint::json(200, Json{{"jsonrpc", "2.0"}, {"id", msg.at("id")}, {"result", {{"tools", tools}}}});
+            }
+            return Endpoint::json(200, Json{{"jsonrpc", "2.0"}, {"id", msg.at("id")}, {"result", Json::object()}});
+        });
+        QSignalSpy changed(proxy.get(), &nt::mcp::TimelineMcpProxy::toolsChanged);
+        proxy->refreshIfReady();
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(namesOf(proxy->tools()), (std::vector<std::string>{"list_providers"}));
+    }
 };
 
 QTEST_MAIN(TestTimelineMcpProxy)

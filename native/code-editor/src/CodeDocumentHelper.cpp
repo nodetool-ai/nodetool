@@ -623,7 +623,8 @@ protected:
         }
 
         if (text.isEmpty()) {
-            setCurrentBlockState(kStateNormal);
+            const int prevState = previousBlockState();
+            setCurrentBlockState(prevState >= 0 ? prevState : kStateNormal);
             return;
         }
 

@@ -264,7 +264,7 @@ Attempt downloadOnce(QNetworkAccessManager& nam, const AssetCache::Decorate& dec
         a.bytes += chunk.size();
     });
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
+    if (!reply->isFinished()) loop.exec();
 
     // A body-less answer (an error status) never emits readyRead.
     if (!checked && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid()) {

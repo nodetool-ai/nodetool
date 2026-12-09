@@ -242,6 +242,7 @@ void setActiveServerTarget(const QUrl& server, const QString& timelineId, const 
 
 void clearActiveServerTarget() {
     loadedSource().reset();
+    args().active = false;
 }
 
 void writeLoaderReport(const QUrl& server, const QString& timelineId, const QJsonObject& report,
@@ -290,7 +291,7 @@ ParseResult loadTimelineSource(const QString& source, const AssetCacheRoot& cach
             result.error = QStringLiteral("Open a local datastore to load %1.").arg(source);
             return result;
         }
-        loadedSource().reset();
+        clearActiveServerTarget();
         ServerOpenOptions options;
         options.timelineId = timelineId;
         options.cacheRoot = cache;

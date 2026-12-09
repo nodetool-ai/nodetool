@@ -1,9 +1,12 @@
 #pragma once
+#include <nodetool/qt/receiver.h>
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <memory>
 
+// UI thread only. Background entity fetches post back through m_receiver.
 class EntityReferenceController : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -15,6 +18,7 @@ class EntityReferenceController : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     explicit EntityReferenceController(QObject* parent = nullptr);
+    ~EntityReferenceController() override;
     QString projectId() const { return m_projectId; }
     void setProjectId(const QString& id);
     QVariantList entities() const { return m_entities; }
@@ -37,4 +41,6 @@ private:
     QString m_error;
     bool m_loading = false;
     quint64 m_revision = 0;
+    // Shared with detached reload workers via weak_ptr so UI dispatch synchronizes with destruction.
+    std::shared_ptr<nodetool::qt::Receiver> m_receiver;
 };

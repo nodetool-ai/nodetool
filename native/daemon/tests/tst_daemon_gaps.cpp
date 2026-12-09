@@ -440,6 +440,105 @@ void replaceBytes() {
     finish(f);
 }
 
+// F11: startup recovery never deletes files outside the project folder, even
+// if a staging journal names an absolute path, a traversal path, or a symlink.
+void recoveryRefusesEscapingTarget() {
+    const Fixture f = makeFixture("gaps-recovery-escape");
+    const fs::path outsideAbs = f.dir / "outside-abs.txt";
+    const fs::path outsideRel = f.dir / "outside-rel.txt";
+    const fs::path outsideSym = f.dir / "outside-sym.txt";
+    writeFile(outsideAbs, "");
+    writeFile(outsideRel, "");
+    writeFile(outsideSym, "");
+    const fs::path staging = f.folder() / ".nodetool" / "staging";
+    fs::create_directories(staging);
+    fs::create_directories(f.folder() / "Imported");
+    const fs::path linkPath = f.folder() / "Imported" / "escape-link.txt";
+#if !defined(_WIN32)
+    fs::create_symlink(outsideSym, linkPath);
+#endif
+    const auto writeJournal = [&](const std::string& id, const std::string& target) {
+        const Json entry = {{"handle", id}, {"assetId", id}, {"state", "copying"}, {"target", target}};
+        writeFile(staging / (id + ".json"), entry.dump());
+    };
+    writeJournal(hex32(), outsideAbs.string());
+    writeJournal(hex32(), "../" + outsideRel.filename().string());
+#if !defined(_WIN32)
+    writeJournal(hex32(), "Imported/escape-link.txt");
+#endif
+    auto client = connect(f.database);
+    require(fs::exists(outsideAbs), "recovery kept absolute outside file");
+    require(fs::exists(outsideRel), "recovery kept relative traversal outside file");
+    require(fs::exists(outsideSym), "recovery kept symlinked outside file");
+    require(stagingEmpty(f), "recovery cleaned up the staging journals");
+    close(client);
+    finish(f);
+}
+
+// F11: assets.replaceBytes refuses workspace_path values that escape the project folder.
+void replaceBytesRefusesEscapingTarget() {
+    const Fixture f = makeFixture("gaps-replace-escape");
+    auto client = connect(f.database);
+    const Json staged = stage(*client, f, "Safe.txt", "initial");
+    const std::string id = staged.at("handle");
+    (void)okValue(client->call("assets.import", {{"handle", id}}).wait(), "import");
+    const fs::path outside = f.dir / "outside-victim.txt";
+    writeFile(outside, "untouched");
+
+    sql(f.database, "UPDATE nodetool_assets SET workspace_path = '../outside-victim.txt' WHERE id = '" + id + "'");
+    const Json nextRel = stage(*client, f, "Safe.txt", "overwrite");
+    const auto relRes = client->call("assets.replaceBytes", {{"id", id}, {"handle", nextRel.at("handle")}}).wait();
+    require(!relRes && relRes.error().code == Errc::Invalid, "traversal workspace_path rejected");
+    require(readFile(outside) == "untouched", "outside file untouched after traversal attempt");
+
+#if !defined(_WIN32)
+    const fs::path sym = f.folder() / "Imported" / "sym-victim.txt";
+    fs::create_symlink(outside, sym);
+    sql(f.database, "UPDATE nodetool_assets SET workspace_path = 'Imported/sym-victim.txt' WHERE id = '" + id + "'");
+    const Json nextSym = stage(*client, f, "Safe.txt", "overwrite-sym");
+    const auto symRes = client->call("assets.replaceBytes", {{"id", id}, {"handle", nextSym.at("handle")}}).wait();
+    require(!symRes && symRes.error().code == Errc::Invalid, "symlink workspace_path rejected");
+    require(readFile(outside) == "untouched", "outside file untouched after symlink attempt");
+#endif
+    close(client);
+    finish(f);
+}
+
+// F42 & F43: assets.rescan skips unchanged files via workspace_mtime, and
+// rows.list content_type LIKE escapes '_' and '%' with ESCAPE '\'.
+void rescanAndLikeEscape() {
+    const Fixture f = makeFixture("gaps-rescan-like");
+    auto client = connect(f.database);
+    const std::string project = f.users.at("1").at("projectId");
+    const Json staged = stage(*client, f, "Stable.txt", "stable-content");
+    const std::string id = staged.at("handle");
+    (void)okValue(client->call("assets.import", {{"handle", id}}).wait(), "import");
+
+    const Json scan1 = okValue(client->call("assets.rescan", {{"projectId", project}}).wait(), "rescan 1").result;
+    require(scan1.at("total").get<int>() >= 1 && scan1.at("updated").get<int>() == 0,
+            "unchanged file is not re-written on rescan: " + scan1.dump());
+
+    writeFile(imported(f, "Stable.txt"), "modified-content-longer");
+    const Json scan2 = okValue(client->call("assets.rescan", {{"projectId", project}}).wait(), "rescan 2").result;
+    require(scan2.at("updated").get<int>() == 1, "modified file is updated on rescan: " + scan2.dump());
+
+    const Json scan3 = okValue(client->call("assets.rescan", {{"projectId", project}}).wait(), "rescan 3").result;
+    require(scan3.at("updated").get<int>() == 0, "rescan after update skips unchanged file: " + scan3.dump());
+
+    // F43: '_' in content_type filter must match literal '_', not any single character.
+    const Reply wildcard = okValue(
+        client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"content_type", "text/p_ain"}}}}).wait(),
+        "list with underscore");
+    require(payloadOf(wildcard).at("assets").empty(), "escaped underscore does not match text/plain");
+    const Reply literal = okValue(
+        client->call("rows.list", {{"kind", "asset"}, {"query", {{"project_id", project}, {"content_type", "text/plain"}}}}).wait(),
+        "list literal");
+    require(!payloadOf(literal).at("assets").empty(), "literal content_type matches text/plain");
+
+    close(client);
+    finish(f);
+}
+
 // 7.1: documents.rename gives one `updated` event, and create and remove their own.
 void lifecycle() {
     const Fixture f = makeFixture("gaps-lifecycle");
@@ -1044,6 +1143,9 @@ int main(int argc, char** argv) try {
                      {"localPath", localPath},
                      {"outcomeUnknown", outcomeUnknown},
                      {"replaceBytes", replaceBytes},
+                     {"recoveryRefusesEscapingTarget", recoveryRefusesEscapingTarget},
+                     {"replaceBytesRefusesEscapingTarget", replaceBytesRefusesEscapingTarget},
+                     {"rescanAndLikeEscape", rescanAndLikeEscape},
                      {"lifecycle", lifecycle},
                      {"projects", projects},
                      {"nodeOracle", nodeOracle},

@@ -68,16 +68,30 @@ private:
 };
 
 template <class T>
-nodetool::Result<T> awaitOnUi(nodetool::Op<T> op, int timeoutMs = 30000) {
+nodetool::Result<T> awaitOnUi(QObject* owner, QPointer<QEventLoop>* activeLoopSlot, nodetool::Op<T> op,
+                              int timeoutMs = 30000) {
     struct AwaitState {
         QPointer<QEventLoop> loop;
         std::optional<nodetool::Result<T>> outcome;
     };
+    const QPointer<QObject> ownerGuard(owner);
     QEventLoop loop;
     // Shared between the UI event loop and queued completion callbacks so late
     // deliveries after timeout/return never touch destroyed stack frames.
     auto state = std::make_shared<AwaitState>();
     state->loop = &loop;
+    QPointer<QEventLoop> prevLoop;
+    if (activeLoopSlot) {
+        prevLoop = *activeLoopSlot;
+        *activeLoopSlot = &loop;
+    }
+    if (owner) {
+        QObject::connect(owner, &QObject::destroyed, &loop, [state] {
+            if (state->loop) {
+                state->loop->quit();
+            }
+        });
+    }
     auto receiver = std::make_shared<LoopReceiver>();
     QTimer timer;
     timer.setSingleShot(true);
@@ -105,6 +119,9 @@ nodetool::Result<T> awaitOnUi(nodetool::Op<T> op, int timeoutMs = 30000) {
     task = {};
     receiver->close();
     state->loop.clear();
+    if (ownerGuard && activeLoopSlot) {
+        *activeLoopSlot = prevLoop;
+    }
     if (!state->outcome) {
         return nodetool::Error{nodetool::Errc::Cancelled, "request cancelled", {}};
     }
@@ -275,6 +292,9 @@ TimelineListController::TimelineListController(QUrl server, QString token, QStri
 }
 
 TimelineListController::~TimelineListController() {
+    if (m_activeLoop) {
+        m_activeLoop->quit();
+    }
     if (m_host && m_ownsHostShutdown) {
         retireTimelineHostAsync(std::move(m_host));
     }
@@ -283,6 +303,10 @@ TimelineListController::~TimelineListController() {
 
 void TimelineListController::setHost(std::shared_ptr<TimelineHost> host) {
     if (m_host == host) { return; }
+    ++m_hostGeneration;
+    if (m_activeLoop) {
+        m_activeLoop->quit();
+    }
     if (m_host && m_ownsHostShutdown) {
         retireTimelineHostAsync(std::move(m_host));
     }
@@ -290,6 +314,10 @@ void TimelineListController::setHost(std::shared_ptr<TimelineHost> host) {
     m_ownsHostShutdown = false;
     m_server = (m_host && m_host->isRemote()) ? m_host->baseUrl() : QUrl{};
     emit changed();
+}
+
+bool TimelineListController::hostStillValid(quint64 expectedGeneration) const {
+    return m_hostGeneration == expectedGeneration && m_host && m_host->rows() && m_host->documents();
 }
 
 bool TimelineListController::canCreateTimeline() const {
@@ -318,9 +346,17 @@ bool TimelineListController::begin() {
         finish(QStringLiteral("Configure NODETOOL_SERVER_URL to load timelines."));
         return false;
     }
+    const QPointer<TimelineListController> self(this);
     m_error.clear();
     m_busy = true;
     emit changed();
+    if (!self) {
+        return false;
+    }
+    if (!m_host || !m_host->rows() || !m_host->documents()) {
+        finish(QStringLiteral("Configure NODETOOL_SERVER_URL to load timelines."));
+        return false;
+    }
     return true;
 }
 
@@ -380,11 +416,25 @@ QString TimelineListController::dateGroup(const QString& updatedAt) {
 }
 
 void TimelineListController::reloadDocuments() {
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
+    if (!m_host || !m_host->rows()) {
+        m_error = QStringLiteral("Host unavailable.");
+        return;
+    }
     nodetool::rows::ListOptions listOpts;
     listOpts.projectId = m_projectId.toStdString();
     const std::string query = nodetool::rows::serializeListOptions(nodetool::rows::Kind::Timeline, listOpts);
     const auto result = awaitOnUi(
+        this, &m_activeLoop,
         m_host->rows()->list(nodetool::rows::Kind::Timeline, query, nodetool::Priority::Interactive));
+    if (!self) {
+        return;
+    }
+    if (!hostStillValid(hostGen)) {
+        m_error = QStringLiteral("Host changed during request.");
+        return;
+    }
     if (!result) {
         m_error = describeHostError(result.error());
         return;
@@ -407,9 +457,19 @@ void TimelineListController::refresh() {
     if (!begin()) {
         return;
     }
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
     // Listing projects also resolves the user's Personal project, as on the web.
     const auto projectsRes = awaitOnUi(
+        this, &m_activeLoop,
         m_host->rows()->list(nodetool::rows::Kind::Project, "{}", nodetool::Priority::Interactive));
+    if (!self) {
+        return;
+    }
+    if (!hostStillValid(hostGen)) {
+        finish(QStringLiteral("Host changed during request."));
+        return;
+    }
     if (!projectsRes) {
         finish(describeHostError(projectsRes.error()));
         return;
@@ -440,7 +500,15 @@ void TimelineListController::refresh() {
         std::vector<nodetool::rows::Project> archivedProjects;
         if (auto sess = m_host->session()) {
             const auto archived =
-                awaitOnUi(sess->callTrpc("projects.archived", "{}", false, nodetool::Priority::Interactive));
+                awaitOnUi(this, &m_activeLoop,
+                          sess->callTrpc("projects.archived", "{}", false, nodetool::Priority::Interactive));
+            if (!self) {
+                return;
+            }
+            if (!hostStillValid(hostGen)) {
+                finish(QStringLiteral("Host changed during request."));
+                return;
+            }
             if (archived) {
                 if (auto decoded = nodetool::rows::decodeProjectPage(archived.value())) {
                     archivedProjects = std::move(decoded.value().projects);
@@ -448,8 +516,16 @@ void TimelineListController::refresh() {
             }
         } else if (auto rows = m_host->rows()) {
             const auto archived =
-                awaitOnUi(rows->list(nodetool::rows::Kind::Project, R"({"archived":true})",
+                awaitOnUi(this, &m_activeLoop,
+                          rows->list(nodetool::rows::Kind::Project, R"({"archived":true})",
                                      nodetool::Priority::Interactive));
+            if (!self) {
+                return;
+            }
+            if (!hostStillValid(hostGen)) {
+                finish(QStringLiteral("Host changed during request."));
+                return;
+            }
             if (archived) {
                 if (auto decoded = nodetool::rows::decodeProjectPage(archived.value())) {
                     archivedProjects = std::move(decoded.value().projects);
@@ -473,6 +549,9 @@ void TimelineListController::refresh() {
         return;
     }
     reloadDocuments();
+    if (!self) {
+        return;
+    }
     finish(m_error);
 }
 
@@ -517,6 +596,8 @@ QVariantMap TimelineListController::createTimeline() {
     if (m_projectId.isEmpty() || !begin()) {
         return {};
     }
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
     // The web sends only these fields. The server supplies size, rate and empty tracks.
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
     const QJsonObject input{
@@ -525,17 +606,34 @@ QVariantMap TimelineListController::createTimeline() {
         {QStringLiteral("projectId"), m_projectId},
     };
     const auto result = awaitOnUi(
+        this, &m_activeLoop,
         m_host->documents()->create(nodetool::documents::DocumentKind::Timeline, bytesOfJson(input)));
+    if (!self) {
+        return {};
+    }
+    if (!hostStillValid(hostGen)) {
+        finish(QStringLiteral("Host changed during request."));
+        return {};
+    }
     if (!result) {
         finish(describeHostError(result.error()));
         return {};
     }
     reloadDocuments();
+    if (!self) {
+        return {};
+    }
     finish(m_error);
     return parseBytes(result.value().body).object().toVariantMap();
 }
 
 QVariantMap TimelineListController::createProjectRecord(const QString& name, const QString& location) {
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
+    if (!m_host) {
+        finish(QStringLiteral("Could not create the project folder: no host backend."));
+        return {};
+    }
     QJsonObject input{{QStringLiteral("name"), name}};
     if (!location.isEmpty()) {
         input.insert(QStringLiteral("location"), location);
@@ -544,7 +642,15 @@ QVariantMap TimelineListController::createProjectRecord(const QString& name, con
     nodetool::rows::Project created;
     if (m_host->session()) {
         const auto project = awaitOnUi(
+            this, &m_activeLoop,
             m_host->session()->callTrpc("projects.create", encoded, true, nodetool::Priority::Interactive));
+        if (!self) {
+            return {};
+        }
+        if (!hostStillValid(hostGen)) {
+            finish(QStringLiteral("Host changed during request."));
+            return {};
+        }
         if (!project) {
             finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
             return {};
@@ -556,7 +662,14 @@ QVariantMap TimelineListController::createProjectRecord(const QString& name, con
         }
         created = std::move(decoded).value();
     } else if (m_host->supports("projects.create")) {
-        const auto project = awaitOnUi(m_host->call("projects.create", encoded));
+        const auto project = awaitOnUi(this, &m_activeLoop, m_host->call("projects.create", encoded));
+        if (!self) {
+            return {};
+        }
+        if (!hostStillValid(hostGen)) {
+            finish(QStringLiteral("Host changed during request."));
+            return {};
+        }
         if (!project) {
             finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
             return {};
@@ -591,7 +704,11 @@ QString TimelineListController::createProject(const QString& name, const QString
     if (!begin()) {
         return {};
     }
+    const QPointer<TimelineListController> self(this);
     const QVariantMap mapped = createProjectRecord(trimmed, location.trimmed());
+    if (!self) {
+        return {};
+    }
     const QString createdId = mapped.value(QStringLiteral("id")).toString();
     if (createdId.isEmpty()) {
         return {};
@@ -599,6 +716,9 @@ QString TimelineListController::createProject(const QString& name, const QString
     m_projects.push_back(mapped);
     m_projectId = createdId;
     reloadDocuments();
+    if (!self) {
+        return {};
+    }
     finish(m_error);
     return createdId;
 }
@@ -635,10 +755,19 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
     if ((newProjectName.isEmpty() && target.isEmpty()) || !begin()) {
         return {};
     }
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
     if (!newProjectName.isEmpty()) {
         const QVariantMap created = createProjectRecord(newProjectName, newProjectLocation);
+        if (!self) {
+            return {};
+        }
         target = created.value(QStringLiteral("id")).toString();
         if (target.isEmpty()) {
+            return {};
+        }
+        if (!hostStillValid(hostGen)) {
+            finish(QStringLiteral("Host changed during request."));
             return {};
         }
         m_projects.push_back(created);
@@ -650,7 +779,15 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
         {QStringLiteral("projectId"), target},
     };
     const auto created = awaitOnUi(
+        this, &m_activeLoop,
         m_host->documents()->create(nodetool::documents::DocumentKind::Timeline, bytesOfJson(createInput)));
+    if (!self) {
+        return {};
+    }
+    if (!hostStillValid(hostGen)) {
+        finish(QStringLiteral("Host changed during request."));
+        return {};
+    }
     if (!created) {
         finish(describeHostError(created.error()));
         return {};
@@ -668,7 +805,14 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
         saveReq.base.updatedAt = createdObj.value(u"updatedAt").toString().toStdString();
     }
     saveReq.body = bytesOfJson(QJsonObject{{QStringLiteral("document"), document}});
-    const auto updated = awaitOnUi(m_host->documents()->save(std::move(saveReq)));
+    const auto updated = awaitOnUi(this, &m_activeLoop, m_host->documents()->save(std::move(saveReq)));
+    if (!self) {
+        return {};
+    }
+    if (!hostStillValid(hostGen)) {
+        finish(QStringLiteral("Host changed during request."));
+        return {};
+    }
     if (!updated) {
         finish(describeHostError(updated.error()));
         return {};
@@ -676,6 +820,9 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
     // The list follows the timeline into its project, so openTimeline finds it.
     m_projectId = target;
     reloadDocuments();
+    if (!self) {
+        return {};
+    }
     finish(m_error);
     auto row = createdObj.toVariantMap();
     row.insert(QStringLiteral("projectId"), target);
@@ -689,11 +836,21 @@ bool TimelineListController::renameTimeline(const QString& id, const QString& na
     if (trimmed.isEmpty() || current.isEmpty() || trimmed == current.value(QStringLiteral("name")).toString() || !begin()) {
         return false;
     }
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
     const QJsonObject input{{QStringLiteral("id"), id}, {QStringLiteral("name"), trimmed}};
     const std::string encoded = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
     if (m_host->session()) {
         const auto result =
-            awaitOnUi(m_host->session()->callTrpc("timeline.update", encoded, true, nodetool::Priority::Interactive));
+            awaitOnUi(this, &m_activeLoop,
+                      m_host->session()->callTrpc("timeline.update", encoded, true, nodetool::Priority::Interactive));
+        if (!self) {
+            return false;
+        }
+        if (!hostStillValid(hostGen)) {
+            finish(QStringLiteral("Host changed during request."));
+            return false;
+        }
         if (!result) {
             finish(describeHostError(result.error()));
             return false;
@@ -701,15 +858,31 @@ bool TimelineListController::renameTimeline(const QString& id, const QString& na
     } else if (m_host->supports("documents.rename")) {
         const QJsonObject rename{{QStringLiteral("kind"), QStringLiteral("timeline")}, {QStringLiteral("id"), id}, {QStringLiteral("name"), trimmed}};
         const auto result =
-            awaitOnUi(m_host->call("documents.rename", QJsonDocument(rename).toJson(QJsonDocument::Compact).toStdString()));
+            awaitOnUi(this, &m_activeLoop,
+                      m_host->call("documents.rename", QJsonDocument(rename).toJson(QJsonDocument::Compact).toStdString()));
+        if (!self) {
+            return false;
+        }
+        if (!hostStillValid(hostGen)) {
+            finish(QStringLiteral("Host changed during request."));
+            return false;
+        }
         if (!result) {
             finish(describeHostError(result.error()));
             return false;
         }
     } else {
         const auto loaded = awaitOnUi(
+            this, &m_activeLoop,
             m_host->documents()->load(nodetool::documents::DocumentKind::Timeline, id.toStdString(),
                                       nodetool::Priority::Interactive));
+        if (!self) {
+            return false;
+        }
+        if (!hostStillValid(hostGen)) {
+            finish(QStringLiteral("Host changed during request."));
+            return false;
+        }
         if (!loaded) {
             finish(describeHostError(loaded.error()));
             return false;
@@ -720,14 +893,27 @@ bool TimelineListController::renameTimeline(const QString& id, const QString& na
         saveReq.mutationId = QUuid::createUuid().toString(QUuid::Id128).toStdString();
         saveReq.base = loaded.value().revision;
         saveReq.body = bytesOfJson(QJsonObject{{QStringLiteral("name"), trimmed}});
-        const auto saved = awaitOnUi(m_host->documents()->save(std::move(saveReq)));
+        const auto saved = awaitOnUi(this, &m_activeLoop, m_host->documents()->save(std::move(saveReq)));
+        if (!self) {
+            return false;
+        }
+        if (!hostStillValid(hostGen)) {
+            finish(QStringLiteral("Host changed during request."));
+            return false;
+        }
         if (!saved) {
             finish(describeHostError(saved.error()));
             return false;
         }
     }
     reloadDocuments();
+    if (!self) {
+        return false;
+    }
     finish(m_error);
+    if (!self) {
+        return false;
+    }
     emit timelineRenamed(id, trimmed);
     return true;
 }
@@ -757,14 +943,27 @@ bool TimelineListController::confirmDelete() {
     if (id.isEmpty() || !begin()) {
         return false;
     }
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
     const auto result = awaitOnUi(
+        this, &m_activeLoop,
         m_host->documents()->remove(nodetool::documents::DocumentKind::Timeline, id.toStdString()));
+    if (!self) {
+        return false;
+    }
+    if (!hostStillValid(hostGen)) {
+        finish(QStringLiteral("Host changed during request."));
+        return false;
+    }
     if (!result) {
         finish(describeHostError(result.error()));
         return false;
     }
     m_deleteTarget.clear();
     reloadDocuments();
+    if (!self) {
+        return false;
+    }
     finish(m_error);
     return true;
 }
@@ -773,9 +972,19 @@ QString TimelineListController::openTimeline(const QString& id) {
     if (m_busy || find(id).isEmpty() || !begin()) {
         return {};
     }
+    const QPointer<TimelineListController> self(this);
+    const quint64 hostGen = m_hostGeneration;
     const auto fetched = awaitOnUi(
+        this, &m_activeLoop,
         m_host->documents()->load(nodetool::documents::DocumentKind::Timeline, id.toStdString(),
                                   nodetool::Priority::Interactive));
+    if (!self) {
+        return {};
+    }
+    if (!hostStillValid(hostGen)) {
+        finish(QStringLiteral("Host changed during request."));
+        return {};
+    }
     if (!fetched) {
         finish(QStringLiteral("Could not open timeline: %1").arg(describeHostError(fetched.error())));
         return {};
@@ -791,7 +1000,6 @@ QString TimelineListController::openTimeline(const QString& id) {
         finish(QStringLiteral("Could not open timeline: %1").arg(parsed.error));
         return {};
     }
-    finish();
     QString label;
     if (m_host->isLocal()) {
         label = QStringLiteral("local://timeline/") + id;
@@ -799,6 +1007,10 @@ QString TimelineListController::openTimeline(const QString& id) {
         QUrl source = m_server;
         source.setFragment(QStringLiteral("timeline=") + id);
         label = source.toString();
+    }
+    finish();
+    if (!self) {
+        return label;
     }
     emit openRequested(label);
     return label;

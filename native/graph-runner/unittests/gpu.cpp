@@ -910,6 +910,25 @@ void computeGuest() {
   CHECK(e->toString(e->get(e->global(),"cancelled")) == "cancelled");
   e->releaseRunResources();
   CHECK(e->toNumber(e->call(e->get(host,"computeResourceCount"),e->undefined(),{})) == 0);
+  // F48: invalid map calls must not leak pendingCount (budget is 256).
+  e->evaluateScript(R"JS(globalThis.mapBudgetOk=false; (async()=>{
+    const a=await navigator.gpu.requestAdapter(); const d=await a.requestDevice();
+    const b=d.createBuffer({size:16,usage:9});
+    for (let i=0; i<300; ++i) {
+      let failed=false;
+      try { await b.mapAsync(1, 4, 8); } catch { failed=true; }
+      if (!failed) throw new Error('expected misaligned mapAsync to fail');
+    }
+    await b.mapAsync(1, 0, 16);
+    b.unmap();
+    globalThis.mapBudgetOk=true;
+  })())JS","f48-map-budget");
+  loop.setPump([&] { return e->drainJobs() > 0; });
+  loop.run();
+  loop.setPump(nullptr);
+  CHECK(e->toBoolean(e->get(e->global(),"mapBudgetOk")));
+  e->releaseRunResources();
+  CHECK(e->toNumber(e->call(e->get(host,"computeResourceCount"),e->undefined(),{})) == 0);
 }
 
 void adapterFallback() {

@@ -3,8 +3,10 @@
 
 #include <array>
 #include <cerrno>
+#include <cmath>
 #include <csignal>
 #include <ctime>
+#include <limits>
 #include <sys/time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
@@ -24,6 +26,11 @@ const char* platformName() {
 }
 
 bool processAlive(double value) {
+  if (!std::isfinite(value) || value < 1.0 ||
+      value > static_cast<double>(std::numeric_limits<pid_t>::max()) ||
+      value != std::floor(value)) {
+    return false;
+  }
   const auto pid = static_cast<pid_t>(value);
   return pid > 0 && (::kill(pid, 0) == 0 || errno == EPERM);
 }

@@ -1211,6 +1211,7 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
     if (const Scope scope = scopeOf(conn); !scope.all) input["scope"] = scope.toJson();
     job.input = input.dump();
     job.writerInstance = conn.hello.instance;
+    job.trusted = conn.grants.isTrusted();
     (void)m_scheduler.enqueue(std::move(job));
 }
 
@@ -1520,7 +1521,8 @@ void Daemon::releaseRunning() {
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
         if (!m_crashAtGap.empty() && m_running->method == m_crashAtGap) ::_exit(70);
 #endif
-        m_gap->submit(GapRequest{m_running->connection, m_running->method, m_running->userId, Json::parse(m_running->input, nullptr, false)},
+        m_gap->submit(GapRequest{m_running->connection, m_running->method, m_running->userId, Json::parse(m_running->input, nullptr, false),
+                                 m_running->trusted},
                       [mailbox = m_mailbox](GapOutcome outcome) {
                           mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onGapDone(std::move(outcome)); });
                       });

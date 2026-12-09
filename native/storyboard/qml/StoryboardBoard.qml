@@ -101,7 +101,7 @@ Item {
         return (mediaBrowser.details[id] || {}).name || ""
     }
     // A committed act: write it into the draft and save at once.
-    function commit(changed) { if (changed) workspace.save() }
+    function commit(changed) { if (changed) workspace.save(); return changed }
     function addShot(afterShotId) {
         const id = workspace.insertShot(afterShotId || "")
         if (id !== "") { selectedShotId = id; workspace.save() }

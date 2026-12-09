@@ -1019,7 +1019,14 @@ struct AudioEngine::Impl {
             const auto primeFrames = static_cast<std::int64_t>(std::ceil(minPrimeSpan)) + 1024;
             const std::int64_t limit = playing ? s.endFrame[i] : std::min(s.endFrame[i], ring.firstFrame() + primeFrames);
             const double needFrames = std::min(minPrimeSpan, static_cast<double>(s.endFrame[i] - ring.firstFrame()));
-            if (ring.writeEnd() < limit && src->position() != ring.writeEnd()) src->seek(ring.writeEnd());
+            if (ring.writeEnd() < limit && src->position() != ring.writeEnd()) {
+                if (!src->seek(ring.writeEnd())) {
+                    ring.markEnd(ring.writeEnd());
+                    s.failed[i].store(true, std::memory_order_relaxed);
+                    s.live[i].store(s.rings[i].get(), std::memory_order_release);
+                    continue;
+                }
+            }
             while (ring.writeEnd() < limit && ring.endFrame() == INT64_MAX) {
                 const std::int64_t want = std::min({ring.freeFrames(), kChunkFrames, limit - ring.writeEnd()});
                 if (want <= 0) break;
@@ -1786,7 +1793,10 @@ std::vector<float> renderOffline(const Timeline& timeline, int sampleRate, doubl
         const auto first = std::max<std::int64_t>(0, static_cast<std::int64_t>(std::floor(v.sourceFrameAt(from, sr))) - margin);
         const auto last = static_cast<std::int64_t>(std::ceil(v.sourceFrameAt(to, sr))) + margin;
         spans[i].resize(static_cast<std::size_t>(std::max<std::int64_t>(0, last - first)) * 2);
-        src->seek(first);
+        if (!src->seek(first)) {
+            if (report) report->push_back(v.clipId + ": cannot seek audio source");
+            continue;
+        }
         const std::int64_t got = src->read(spans[i].data(), last - first);
         pcm[i].linear = spans[i].data();
         pcm[i].linearFirst = first;

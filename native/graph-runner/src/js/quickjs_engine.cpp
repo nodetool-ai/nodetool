@@ -382,16 +382,26 @@ public:
   Value externalArrayBuffer(uint8_t* data, size_t size, std::shared_ptr<NativePayload> owner) override {
     own();
     if (externalBufferRoots_.size() >= 4096) throw JsError("Native buffer view limit exceeded");
-    auto retained = std::make_unique<std::shared_ptr<NativePayload>>(std::move(owner));
-    auto value = JS_NewArrayBuffer(ctx_, data, size, 0,
-      [](JSRuntime*, void* opaque, void*, size_t newSize) -> void* {
-        // native-rules #2: naked delete in an ArrayBuffer free callback
-        if (newSize == 0) delete static_cast<std::shared_ptr<NativePayload>*>(opaque);
-        return nullptr;
-      },
-      retained.get(), false);
-    check(value);
-    retained.release();
+    JSValue value = JS_UNDEFINED;
+    if (!data || size == 0) {
+      // QuickJS discards the custom realloc/free callback for null/empty buffers.
+      // No native pointer is exposed, so let `owner` release normally.
+      static constexpr uint8_t kEmpty = 0;
+      value = check(JS_NewArrayBufferCopy(ctx_, &kEmpty, 0));
+    } else {
+      auto retained = std::make_unique<std::shared_ptr<NativePayload>>(std::move(owner));
+      value = JS_NewArrayBuffer(ctx_, data, size, 0,
+        [](JSRuntime*, void* opaque, void*, size_t newSize) -> void* {
+          if (newSize == 0) {
+            std::unique_ptr<std::shared_ptr<NativePayload>> owned(
+                static_cast<std::shared_ptr<NativePayload>*>(opaque));
+          }
+          return nullptr;
+        },
+        retained.get(), false);
+      check(value);
+      retained.release();
+    }
     externalBuffers_.insert(JS_VALUE_GET_PTR(value));
     externalBufferRoots_.push_back(JS_DupValue(ctx_, value));
     return wrap(value);
@@ -413,14 +423,22 @@ public:
   }
   Value adoptBytes(std::unique_ptr<AdoptedBytes> bytes) override {
     own();
-    uint8_t* rawData = bytes->data();
-    const size_t rawSize = bytes->size();
-    // On failure the buffer was never made, and `bytes` still owns the data.
-    JSValue buffer = check(JS_NewArrayBuffer(ctx_, rawData, rawSize, 0, &adoptedRealloc, bytes.get(), false));
-    // The buffer owns it from here on: adoptedRealloc destroys it when the
-    // buffer is finalized or detached, also if the array below fails.
-    (void)bytes.release();
-    if (rawData && rawSize > 0) adoptedData_.insert(rawData);
+    uint8_t* rawData = bytes ? bytes->data() : nullptr;
+    const size_t rawSize = bytes ? bytes->size() : 0;
+    JSValue buffer = JS_UNDEFINED;
+    if (!rawData || rawSize == 0) {
+      // QuickJS discards the custom realloc/free callback when buf == nullptr
+      // (or empty), so create an empty buffer and let `bytes` destruct normally.
+      static constexpr uint8_t kEmpty = 0;
+      buffer = check(JS_NewArrayBufferCopy(ctx_, &kEmpty, 0));
+    } else {
+      // On failure the buffer was never made, and `bytes` still owns the data.
+      buffer = check(JS_NewArrayBuffer(ctx_, rawData, rawSize, 0, &adoptedRealloc, bytes.get(), false));
+      // The buffer owns it from here on: adoptedRealloc destroys it when the
+      // buffer is finalized or detached, also if the array below fails.
+      (void)bytes.release();
+      adoptedData_.insert(rawData);
+    }
     JSValueConst argv[] = {buffer};
     JSValue array = JS_NewTypedArray(ctx_, 1, argv, JS_TYPED_ARRAY_UINT8);
     JS_FreeValue(ctx_, buffer);

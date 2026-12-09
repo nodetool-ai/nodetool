@@ -130,6 +130,18 @@ private slots:
         helper.removeLink();
         QCOMPARE(helper.linkUrl(), QString());
         QCOMPARE(helper.toMarkdown(), QStringLiteral("Hello world"));
+
+        // Multi-styled link with 3+ fragments expands span backward across all fragments.
+        helper.loadFromMarkdown(QStringLiteral("See [**bold** *italic* tail](https://example.org/multi)."));
+        QCOMPARE(doc.toPlainText(), QStringLiteral("See bold italic tail."));
+        // Place caret inside the trailing fragment ("tail").
+        helper.setSelectionStart(18);
+        helper.setSelectionEnd(18);
+        helper.setCursorPosition(18);
+        QCOMPARE(helper.linkUrl(), QStringLiteral("https://example.org/multi"));
+        helper.removeLink();
+        QCOMPARE(helper.linkUrl(), QString());
+        QCOMPARE(helper.toMarkdown(), QStringLiteral("See **bold** *italic* tail."));
     }
 
     void markdownShortcuts() {

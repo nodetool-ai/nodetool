@@ -704,9 +704,13 @@ std::pair<int, int> BlockRichTextHelper::linkSpanAt(int pos) const {
     if (!block.isValid()) {
         return {-1, -1};
     }
-    QString targetUrl;
-    int spanStart = -1;
-    int spanEnd = -1;
+    struct FragSpan {
+        int start;
+        int end;
+        QString url;
+    };
+    std::vector<FragSpan> frags;
+    int hitIndex = -1;
     for (auto it = block.begin(); !it.atEnd(); ++it) {
         const QTextFragment frag = it.fragment();
         if (!frag.isValid()) {
@@ -715,33 +719,32 @@ std::pair<int, int> BlockRichTextHelper::linkSpanAt(int pos) const {
         const int fStart = frag.position();
         const int fEnd = fStart + frag.length();
         const QString url = styleFromCharFormat(frag.charFormat()).linkUrl;
-        if (targetUrl.isEmpty()) {
-            if (!url.isEmpty() && clamped >= fStart && clamped <= fEnd) {
-                targetUrl = url;
-                spanStart = fStart;
-                spanEnd = fEnd;
-            }
-        } else if (url == targetUrl && fStart == spanEnd) {
-            spanEnd = fEnd;
+        const int idx = static_cast<int>(frags.size());
+        frags.push_back(FragSpan{fStart, fEnd, url});
+        if (hitIndex < 0 && !url.isEmpty() && clamped >= fStart && clamped <= fEnd) {
+            hitIndex = idx;
+        }
+    }
+    if (hitIndex < 0) {
+        return {-1, -1};
+    }
+    const QString &targetUrl = frags[static_cast<std::size_t>(hitIndex)].url;
+    int spanStart = frags[static_cast<std::size_t>(hitIndex)].start;
+    int spanEnd = frags[static_cast<std::size_t>(hitIndex)].end;
+    for (int i = hitIndex - 1; i >= 0; --i) {
+        const auto &f = frags[static_cast<std::size_t>(i)];
+        if (f.url == targetUrl && f.end == spanStart) {
+            spanStart = f.start;
         } else {
             break;
         }
     }
-    if (targetUrl.isEmpty()) {
-        return {-1, -1};
-    }
-    // Walk backwards if adjacent fragments before fStart share targetUrl.
-    for (auto it = block.begin(); !it.atEnd(); ++it) {
-        const QTextFragment frag = it.fragment();
-        if (!frag.isValid()) {
-            continue;
-        }
-        const int fStart = frag.position();
-        const int fEnd = fStart + frag.length();
-        if (fEnd <= spanStart && styleFromCharFormat(frag.charFormat()).linkUrl == targetUrl) {
-            if (fEnd == spanStart) {
-                spanStart = fStart;
-            }
+    for (std::size_t i = static_cast<std::size_t>(hitIndex) + 1; i < frags.size(); ++i) {
+        const auto &f = frags[i];
+        if (f.url == targetUrl && f.start == spanEnd) {
+            spanEnd = f.end;
+        } else {
+            break;
         }
     }
     return {spanStart, spanEnd};

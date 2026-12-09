@@ -1,6 +1,7 @@
 #include "../support/OverlayProbe.h"
 #include "ui/CanvasSurface.h"
 #include "document/ChildPorts.h"
+#include "document/GroupIntoSubgraph.h"
 #include "canvas/CanvasStyle.h"
 #include "interfaces/RunState.h"
 #include "interfaces/StatusModel.h"
@@ -738,6 +739,60 @@ private slots:
         }
         QVERIFY(click(window, "close-canvas-1-1"));
     }
+  }
+  void groupIntoSubgraphClearsExternalParentAndFiltersLinks() {
+    const QJsonObject graphJson{
+        {"nodes",
+         QJsonArray{
+             QJsonObject{{"id", "outerGroup"},
+                         {"type", "nodetool.workflows.base_node.Group"},
+                         {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}},
+             QJsonObject{{"id", "innerGroup"},
+                         {"type", "nodetool.workflows.base_node.Group"},
+                         {"parent_id", "outerGroup"},
+                         {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 10}, {"y", 10}}}}}},
+             QJsonObject{{"id", "a"},
+                         {"type", "test.Node"},
+                         {"parent_id", "outerGroup"},
+                         {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 20}, {"y", 20}}}}}},
+             QJsonObject{{"id", "b"},
+                         {"type", "test.Node"},
+                         {"parent_id", "innerGroup"},
+                         {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 30}, {"y", 30}}}}}},
+             QJsonObject{{"id", "outside"},
+                         {"type", "test.Node"},
+                         {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 100}, {"y", 100}}}}}}}},
+        {"edges", QJsonArray{}},
+        {"links",
+         QJsonArray{
+             QJsonObject{{"id", "inner-link"}, {"source", "a"}, {"target", "b"}},
+             QJsonObject{{"id", "cross-link"}, {"source", "a"}, {"target", "outside"}},
+             QJsonObject{{"id", "outer-link"}, {"source", "outerGroup"}, {"target", "outside"}}}}};
+    const QJsonObject subNode{{"id", "sub1"},
+                              {"type", "nodetool.workflows.subgraph.Subgraph"},
+                              {"data", QJsonObject{}}};
+    const auto grouped = groupIntoSubgraph(graphJson, {"a", "innerGroup"}, subNode);
+
+    // Outer graph must load cleanly without dangling links.
+    WorkflowDocument outerDoc;
+    QVERIFY(outerDoc.load(QJsonObject{{"id", "outer"}, {"graph", grouped}}));
+    QVERIFY(!outerDoc.isReadOnly());
+    const auto outerLinks = grouped["links"].toArray();
+    QCOMPARE(outerLinks.size(), 1);
+    QCOMPARE(outerLinks[0].toObject()["id"].toString(), QString("outer-link"));
+
+    // Inner graph must load cleanly: a's external parent_id cleared, innerGroup's external parent_id cleared,
+    // b's internal parent_id preserved, and internal link moved inside.
+    const auto innerGraph = outerDoc.node("sub1")["data"].toObject()["graph"].toObject();
+    WorkflowDocument innerDoc;
+    QVERIFY(innerDoc.load(QJsonObject{{"id", "inner"}, {"graph", innerGraph}}));
+    QVERIFY(!innerDoc.isReadOnly());
+    QVERIFY(!innerDoc.node("a").contains("parent_id"));
+    QVERIFY(!innerDoc.node("innerGroup").contains("parent_id"));
+    QCOMPARE(innerDoc.node("b")["parent_id"].toString(), QString("innerGroup"));
+    const auto innerLinks = innerGraph["links"].toArray();
+    QCOMPARE(innerLinks.size(), 1);
+    QCOMPARE(innerLinks[0].toObject()["id"].toString(), QString("inner-link"));
   }
 };
 QTEST_MAIN(SubgraphTest)

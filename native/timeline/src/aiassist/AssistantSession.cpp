@@ -798,13 +798,14 @@ QJsonObject AssistantSession::normalizePlanningReferences(
   const auto generation = m_timeline->documentGeneration();
   const QPointer<TimelineModel> model = m_timeline;
   const QPointer<AssistantSession> self(this);
+  const std::weak_ptr<nodetool::Receiver> weakReceiver = m_receiver;
   const auto epoch = ++m_historyEpoch;
   const auto threadId = m_threadId;
   m_loadingHistory = true;
   emit changed();
-  auto *worker = QThread::create([self, model, generation, epoch, threadId,
-                                  transport, operation, original, originalRoot,
-                                  canonical, toolCallId]() {
+  auto *worker = QThread::create([self, weakReceiver, model, generation, epoch,
+                                  threadId, transport, operation, original,
+                                  originalRoot, canonical, toolCallId]() {
     PlanningResourceNormalizer resolver{transport, original};
     auto document = canonical.value("document").toObject(),
          arguments = canonical.value("arguments").toObject();
@@ -859,14 +860,10 @@ QJsonObject AssistantSession::normalizePlanningReferences(
         resolver.error = prepared.value("error").toString();
       }
     }
-    if (!self) {
-      return;
-    }
-    QMetaObject::invokeMethod(
-        self,
-        [self, model, generation, epoch, threadId, operation, original,
-         originalRoot, arguments, prepared, toolCallId,
-         error = resolver.error]() {
+    if (auto rx = weakReceiver.lock()) {
+      rx->post([self, model, generation, epoch, threadId, operation, original,
+                originalRoot, arguments, prepared, toolCallId,
+                error = resolver.error]() {
           if (!self) {
             return;
           }
@@ -928,8 +925,8 @@ QJsonObject AssistantSession::normalizePlanningReferences(
                              {"error", result.value("error")}});
           }
           emit self->changed();
-        },
-        Qt::QueuedConnection);
+        });
+    }
   });
   connect(worker, &QThread::finished, worker, &QObject::deleteLater);
   worker->start();
@@ -1644,12 +1641,14 @@ bool AssistantSession::queryHistory(const QString &procedure,
   const auto snapshot = m_timeline->documentObject(); // json-boundary: change check against the JSON snapshot
   const QPointer<TimelineModel> model = m_timeline;
   const QPointer<AssistantSession> guard(this);
+  const std::weak_ptr<nodetool::Receiver> weakReceiver = m_receiver;
   const auto epoch = ++m_historyEpoch;
   m_loadingHistory = true;
   m_error.clear();
   emit changed();
-  auto *worker = QThread::create([guard, model, generation, snapshot, epoch,
-                                  transport, procedure, input, append] {
+  auto *worker = QThread::create([guard, weakReceiver, model, generation,
+                                  snapshot, epoch, transport, procedure, input,
+                                  append] {
     auto resolvedInput = input;
     auto effectiveProcedure = procedure;
     nt::server::RpcResult response;
@@ -1697,13 +1696,9 @@ bool AssistantSession::queryHistory(const QString &procedure,
     } else {
       response = transport(procedure, input);
     }
-    if (!guard) {
-      return;
-    }
-    QMetaObject::invokeMethod(
-        guard,
-        [guard, model, generation, snapshot, epoch, response,
-         procedure = effectiveProcedure, input = resolvedInput, append] {
+    if (auto rx = weakReceiver.lock()) {
+      rx->post([guard, model, generation, snapshot, epoch, response,
+                procedure = effectiveProcedure, input = resolvedInput, append] {
           if (!guard || guard->m_historyEpoch != epoch) {
             return;
           }
@@ -1768,8 +1763,8 @@ bool AssistantSession::queryHistory(const QString &procedure,
             }
           }
           emit guard->changed();
-        },
-        Qt::QueuedConnection);
+        });
+    }
   });
   connect(worker, &QThread::finished, worker, &QObject::deleteLater);
   worker->start();

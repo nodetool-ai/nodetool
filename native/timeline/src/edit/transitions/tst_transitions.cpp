@@ -531,6 +531,73 @@ private slots:
         QVERIFY(output.contains("PASS:"));
         qInfo().noquote() << output;
     }
+
+    // F54: cancelGesture, setModel, documentReplaced, and destruction must not leave stale
+    // m_gesture or sticky m_cancelled that drops subsequent standalone commits.
+    void cancelAndModelSwitchDoNotDropStandaloneCommits() {
+        TimelineModel model;
+        load(model, fixture());
+        QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
+        model.undoStack()->clear();
+        const auto original = model.documentJson();
+
+        // 1. Explicit cancelGesture does not drop subsequent standalone commit.
+        {
+            TransitionController controller;
+            controller.setModel(&model);
+            controller.beginGesture("setTransitionDuration", {{"clipId", "cut-b"}, {"durationMs", 500}});
+            controller.preview({{"durationMs", 900}});
+            controller.cancelGesture();
+            QCOMPARE(model.documentJson(), original);
+            controller.commit("setTransitionDuration", {{"clipId", "cut-b"}, {"durationMs", 900}});
+            QCOMPARE(model.undoStack()->count(), 1);
+            QCOMPARE(transition(model).value("durationMs").toDouble(), 900.0);
+            model.undoStack()->undo();
+            model.undoStack()->clear();
+        }
+
+        // 2. Destruction reverts active preview.
+        {
+            TransitionController controller;
+            controller.setModel(&model);
+            controller.beginGesture("setTransitionDuration", {{"clipId", "cut-b"}, {"durationMs", 500}});
+            controller.preview({{"durationMs", 900}});
+            QCOMPARE(transition(model).value("durationMs").toDouble(), 900.0);
+        }
+        QCOMPARE(model.documentJson(), original);
+
+        // 3. setModel reverts old model preview and does not drop standalone commit on new model.
+        {
+            TimelineModel model2;
+            load(model2, fixture());
+            QVERIFY(model2.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
+            model2.undoStack()->clear();
+            TransitionController controller;
+            controller.setModel(&model);
+            controller.beginGesture("setTransitionDuration", {{"clipId", "cut-b"}, {"durationMs", 500}});
+            controller.preview({{"durationMs", 900}});
+            controller.setModel(&model2);
+            QCOMPARE(model.documentJson(), original);
+            controller.commit("setTransitionDuration", {{"clipId", "cut-b"}, {"durationMs", 900}});
+            QCOMPARE(model2.undoStack()->count(), 1);
+            QCOMPARE(transition(model2).value("durationMs").toDouble(), 900.0);
+        }
+
+        // 4. documentReplaced clears stale m_gesture; a subsequent idle replacement clears m_cancelled.
+        {
+            TransitionController controller;
+            controller.setModel(&model);
+            controller.beginGesture("setTransitionDuration", {{"clipId", "cut-b"}, {"durationMs", 500}});
+            controller.preview({{"durationMs", 900}});
+            load(model, fixture());
+            QVERIFY(model.applyEdit("setClipTransition", {{"clipId", "cut-b"}, {"mode", "wipe"}}));
+            model.undoStack()->clear();
+            // After beforeCommand ran while idle (from applyEdit), standalone commit must apply.
+            controller.commit("setTransitionDuration", {{"clipId", "cut-b"}, {"durationMs", 900}});
+            QCOMPARE(model.undoStack()->count(), 1);
+            QCOMPARE(transition(model).value("durationMs").toDouble(), 900.0);
+        }
+    }
 };
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);

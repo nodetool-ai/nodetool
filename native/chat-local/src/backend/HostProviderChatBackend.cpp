@@ -498,18 +498,22 @@ void HostProviderChatBackend::answerProviders(bool catalog, Reply reply) {
 }
 
 void HostProviderChatBackend::answerModels(const QString &provider, Reply reply) {
-  const auto answer = [this](const QString &id, const Reply &to) {
-    if (!m_modelsError.isEmpty()) {
-      to({}, m_modelsError);
+  const auto answer = [self = QPointer<HostProviderChatBackend>(this),
+                       generation = m_generation](const QString &id, const Reply &to) {
+    if (!self || generation != self->m_generation) {
+      return;
+    }
+    if (!self->m_modelsError.isEmpty()) {
+      to({}, self->m_modelsError);
       return;
     }
     // A reload reset the list after this answer was queued: wait for it.
-    if (!m_models) {
-      answerModels(id, to);
+    if (!self->m_models) {
+      self->answerModels(id, to);
       return;
     }
     QJsonArray rows;
-    for (const auto value : *m_models) {
+    for (const auto value : *self->m_models) {
       if (value.toObject()["provider"] == id) {
         rows.append(value);
       }
@@ -553,6 +557,9 @@ void HostProviderChatBackend::answerModels(const QString &provider, Reply reply)
         self->m_models = rows;
         const auto waiters = std::exchange(self->m_modelWaiters, {});
         for (const auto &[id, to] : waiters) {
+          if (!self || generation != self->m_generation) {
+            break;
+          }
           answer(id, to);
         }
       }));

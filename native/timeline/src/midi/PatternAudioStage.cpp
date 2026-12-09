@@ -412,6 +412,7 @@ public:
 
     bool drivesDeviceAutomation() const noexcept override { return true; }
     void prepare(double rate) override { inner_->prepare(rate); }
+    void prepare(double rate, int deviceBlockFrames) override { inner_->prepare(rate, deviceBlockFrames); }
     void reset() noexcept override {
         audio::BlockProcessor::reset();
         inner_->reset();

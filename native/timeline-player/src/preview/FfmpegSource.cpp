@@ -154,7 +154,9 @@ MediaFacts factsFor(AVFormatContext* fmt, AVStream* st) {
     const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(pixFmt);
     f.pixelFormat = desc ? desc->name : "unknown";
     if (const AVPacketSideData* sd =
-            av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX)) {
+            av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+        sd && sd->data && sd->size >= 9 * sizeof(int32_t)) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): FFmpeg display matrix is 9 int32_t values
         const double rot = av_display_rotation_get(reinterpret_cast<const int32_t*>(sd->data));
         f.rotationDeg = std::isnan(rot) ? 0.0 : rot;
     }
@@ -1629,6 +1631,10 @@ void FfmpegDecoder::run() {
             // the video fallback's I420 subsampling before keying and scaling.
             sws.reset(sws_getCachedContext(sws.release(), frm->width, frm->height, fmt, frm->width, frm->height,
                                            AV_PIX_FMT_RGB0, SWS_POINT, nullptr, nullptr, nullptr));
+            if (!sws) {
+                av_frame_unref(frm.get());
+                continue;
+            }
             if (!(desc->flags & AV_PIX_FMT_FLAG_RGB)) {
                 const int sourceSpace = matrixFor(cs, frm->height) == YuvMatrix::Bt709 ? SWS_CS_ITU709 : SWS_CS_ITU601;
                 sws_setColorspaceDetails(sws.get(), sws_getCoefficients(sourceSpace), full ? 1 : 0,
@@ -1671,6 +1677,10 @@ void FfmpegDecoder::run() {
             // range, which is what the planes are labelled.
             sws.reset(sws_getCachedContext(sws.release(), frm->width, frm->height, fmt, frm->width, frm->height,
                                            AV_PIX_FMT_YUV420P, SWS_BILINEAR, nullptr, nullptr, nullptr));
+            if (!sws) {
+                av_frame_unref(frm.get());
+                continue;
+            }
             const int srcSpace = matrixFor(cs, frm->height) == YuvMatrix::Bt709 ? SWS_CS_ITU709 : SWS_CS_ITU601;
             sws_setColorspaceDetails(sws.get(), sws_getCoefficients(srcSpace), full ? 1 : 0,
                                      sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16, 1 << 16);
@@ -1775,6 +1785,10 @@ FfmpegSource::~FfmpegSource() {
 
 void FfmpegSource::resetForClip(double targetSec, QSize nominalSize) {
     m_nominalSize = nominalSize;
+    m_uploaded = nullptr;
+    m_uploadedRef.reset();
+    m_wrapped = nullptr;
+    m_wrappedRef.reset();
     if (m_decoder) m_decoder->resetForClip(targetSec);
 }
 
@@ -1786,6 +1800,8 @@ std::unique_ptr<FfmpegDecoder> FfmpegSource::takeDecoder() {
     if (m_decoder) m_decoder->requestStop();
     m_uploaded = nullptr;
     m_uploadedRef.reset();
+    m_wrapped = nullptr;
+    m_wrappedRef.reset();
     return std::move(m_decoder);
 }
 
@@ -1840,15 +1856,18 @@ LayerFrame FfmpegSource::hardwareFrame(const FrameContext& ctx, const std::share
         std::shared_ptr<hw::FrameRef> ref = hw::wrapFrame(*ctx.interop, shown->frame, &error);
         if (!ref) {
             if (m_frameRef && ctx.retire) ctx.retire->retire(std::move(m_frameRef), m_lastUseFrame);
+            else m_frameRef.reset();
             m_wrapped = nullptr;
+            m_wrappedRef.reset();
             return importFailed(error);
         }
         m_importOk = true;
         // The replaced frame waits in the retire queue until no command
         // buffer that sampled it is in flight.
-        if (m_frameRef) ctx.retire->retire(std::move(m_frameRef), m_lastUseFrame);
+        if (m_frameRef && ctx.retire) ctx.retire->retire(std::move(m_frameRef), m_lastUseFrame);
         m_frameRef = ref;
         m_wrapped = shown.get();
+        m_wrappedRef = shown;
     }
     auto* ref = static_cast<hw::FrameRef*>(m_frameRef.get());
     m_lastUseFrame = ctx.frameNumber;

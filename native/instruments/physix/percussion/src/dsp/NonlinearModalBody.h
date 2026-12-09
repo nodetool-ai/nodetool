@@ -139,6 +139,7 @@ public:
 
     void trigger(int midiNote, double velocity01, const PercParams& p) noexcept
     {
+        const bool wasActive = active_;
         const double vel = std::clamp(velocity01, 0.02, 1.0);
         strikeVel_       = vel;
         midiNote_        = midiNote;
@@ -197,7 +198,7 @@ public:
 
         // Smooth anti-click retrigger/voice-steal: capture previous output into 5 ms decay residual
         // and reset modal states cleanly (no 55% instant step discontinuity!)
-        if (active_)
+        if (wasActive)
         {
             declickL_ += lastOutL_;
             declickR_ += lastOutR_;
@@ -516,7 +517,11 @@ public:
         // Check voice silence for automatic deactivation
         if (contactSamples_ >= contactLength_ && totalEnergy_ < 1.0e-9 && smoothEnergy_ < 1.0e-8
             && std::abs(declickL_) < 1.0e-7 && std::abs(declickR_) < 1.0e-7)
-            active_ = false;
+        {
+            active_   = false;
+            lastOutL_ = 0.0;
+            lastOutR_ = 0.0;
+        }
     }
 
     bool   isActive() const noexcept          { return active_; }

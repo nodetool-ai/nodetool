@@ -230,6 +230,26 @@ private slots:
         ctrl.undo();
         QCOMPARE(ctrl.blocks()->count(), 3);
         QCOMPARE(ctrl.blocks()->blockSourceAt(2), QStringLiteral("Three"));
+
+        // Removing all blocks clears multi-block selection so copy/delete never read OOB.
+        ctrl.setMultiBlockSelection(0, 2);
+        QCOMPARE(ctrl.hasMultiBlockSelection(), true);
+        ctrl.blocks()->removeBlockRange(0, 2);
+        QCOMPARE(ctrl.blocks()->count(), 0);
+        QCOMPARE(ctrl.hasMultiBlockSelection(), false);
+        QCOMPARE(ctrl.copyMultiBlockSelection(), QString());
+        ctrl.deleteMultiBlockSelection();
+
+        // Shrinking the model clamps multi-block selection end row.
+        ctrl.undo();
+        QCOMPARE(ctrl.blocks()->count(), 3);
+        ctrl.setMultiBlockSelection(0, 2);
+        ctrl.blocks()->removeBlockRange(2, 2);
+        QCOMPARE(ctrl.blocks()->count(), 2);
+        QCOMPARE(ctrl.hasMultiBlockSelection(), true);
+        QCOMPARE(ctrl.selectionStartRow(), 0);
+        QCOMPARE(ctrl.selectionEndRow(), 1);
+        QCOMPARE(ctrl.copyMultiBlockSelection(), QStringLiteral("One abc\n\nTwo"));
     }
 
     void outlineProjectionAndActiveTracking() {

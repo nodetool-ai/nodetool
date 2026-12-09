@@ -111,13 +111,29 @@ Result<Json> trpc(Result<Response> response) {
     return parsed["result"]["data"];
 }
 
+// Copyable stop-callback functor (no raw pointers).
+// Copies stop_source onto the stack before request_stop() so synchronous destruction of the
+// owning StopLink inside a downstream stop_callback never causes a use-after-free.
+struct ForwardStop {
+    std::stop_source target;
+    void operator()() const noexcept {
+        auto keepAlive = target;
+        keepAlive.request_stop();
+    }
+};
+
 // Thread-safe. One stop of either source stops the combined token.
+// source is declared before stop_callbacks so callbacks deregister before source is destroyed.
 struct StopLink {
     StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), std::function<void()>([this] { source.request_stop(); })),
-          second(std::move(b), std::function<void()>([this] { source.request_stop(); })) {}
+        : first(std::move(a), ForwardStop{source}),
+          second(std::move(b), ForwardStop{source}) {}
+    ~StopLink() = default;
+    StopLink(const StopLink&) = delete;
+    StopLink& operator=(const StopLink&) = delete;
+
     std::stop_source source;
-    std::stop_callback<std::function<void()>> first, second;
+    std::stop_callback<ForwardStop> first, second;
 };
 
 bool isUnreservedUrlChar(unsigned char c) noexcept {

@@ -88,6 +88,13 @@ std::variant<Json, std::string> responseOf(const app::McpAnswer& answer, std::ui
 
 std::string dump(const Json& message) { return message.dump(-1, ' ', false, Json::error_handler_t::replace); }
 
+std::optional<std::string_view> stringField(const Json& object, const char* key) {
+    if (!object.is_object()) return std::nullopt;
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_string()) return std::nullopt;
+    return it->get_ref<const std::string&>();
+}
+
 }  // namespace
 
 // The MCP session with the open project's endpoint, the tool list and the
@@ -150,7 +157,11 @@ struct TimelineMcpProxy::State {
             State& state = *self->m_state;
             // The Task ends after done; done may add tasks of its own.
             const auto finished = state.tasks.extract(key);
-            done(state, std::move(answer));
+            try {
+                done(state, std::move(answer));
+            } catch (const Json::exception& e) {
+                qWarning().noquote() << "MCP: malformed JSON in provider response:" << e.what();
+            }
         }));
     }
 
@@ -215,10 +226,12 @@ struct TimelineMcpProxy::State {
                 s.opened(std::string(kProjectChanged));
                 return;
             }
-            const Json result = message.value("result", Json::object());
-            const auto version = result.find("protocolVersion");
+            const auto resultIt = message.find("result");
+            const auto version = (resultIt != message.end() && resultIt->is_object())
+                                     ? stringField(*resultIt, "protocolVersion")
+                                     : std::nullopt;
             s.sessionId = answer.value().sessionId;
-            s.protocolVersion = version != result.end() && version->is_string() ? version->get<std::string>() : std::string(kProtocolVersion);
+            s.protocolVersion = version ? std::string(*version) : std::string(kProtocolVersion);
             s.post(*to, Json{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}},
                    [session](State& s, nodetool::Result<app::McpAnswer> answer) {
                        if (session != s.generation) return;
@@ -311,15 +324,17 @@ struct TimelineMcpProxy::State {
                 failed(error->message);
                 return;
             }
-            const Json result = message.value("result", Json::object());
-            if (const auto tools = result.find("tools"); tools != result.end() && tools->is_array()) {
-                for (const auto& tool : *tools) {
-                    if (tool.is_object() && handles(tool.value("name", std::string()))) found.push_back(tool);
+            if (const auto resultIt = message.find("result"); resultIt != message.end() && resultIt->is_object()) {
+                const Json& result = *resultIt;
+                if (const auto tools = result.find("tools"); tools != result.end() && tools->is_array()) {
+                    for (const auto& tool : *tools) {
+                        if (const auto name = stringField(tool, "name"); name && handles(*name)) found.push_back(tool);
+                    }
                 }
-            }
-            if (const auto next = result.find("nextCursor"); next != result.end() && next->is_string() && page + 1 < kMaxListPages) {
-                s.listPage(std::move(found), next->get<std::string>(), page + 1);
-                return;
+                if (const auto next = stringField(result, "nextCursor"); next && page + 1 < kMaxListPages) {
+                    s.listPage(std::move(found), std::string(*next), page + 1);
+                    return;
+                }
             }
             s.listing = false;
             s.listFailed = false;
@@ -334,7 +349,8 @@ struct TimelineMcpProxy::State {
     // The input properties of a listed tool, or null.
     const Json* propertiesOf(const std::string& name) const {
         for (const auto& tool : tools) {
-            if (tool.value("name", std::string()) != name) continue;
+            const auto toolName = stringField(tool, "name");
+            if (!toolName || *toolName != name) continue;
             const auto schema = tool.find("inputSchema");
             if (schema == tool.end() || !schema->is_object()) return nullptr;
             const auto properties = schema->find("properties");
@@ -357,7 +373,7 @@ void TimelineMcpProxy::restore(const Json& tools) {
     Json kept = Json::array();
     if (tools.is_array()) {
         for (const auto& tool : tools) {
-            if (tool.is_object() && handles(tool.value("name", std::string()))) kept.push_back(tool);
+            if (const auto name = stringField(tool, "name"); name && handles(*name)) kept.push_back(tool);
         }
     }
     if (kept == m_state->tools) return;
@@ -414,7 +430,8 @@ void TimelineMcpProxy::callTool(const std::string& name, Json arguments, core::T
                       done(std::move(*error));
                       return;
                   }
-                  done(message.value("result", Json::object()));
+                  const auto resultIt = message.find("result");
+                  done(resultIt != message.end() ? *resultIt : Json::object());
               });
 }
 
