@@ -85,10 +85,18 @@ function hasFileRef(value) {
   return false;
 }
 
+function stripTrailingSlashes(dir) {
+  let end = dir.length;
+  while (end > 0 && (dir[end - 1] === "/" || dir[end - 1] === "\\")) {
+    end -= 1;
+  }
+  return dir.slice(0, end);
+}
+
 async function dehydrateLargeBytes(value, scratchDir, spilledFiles) {
   if (value instanceof Uint8Array) {
     if (value.byteLength >= FILE_REF_THRESHOLD_BYTES) {
-      const base = scratchDir.replace(/[\\/]+$/, "");
+      const base = stripTrailingSlashes(scratchDir);
       const filePath = `${base}/bridge-${bridgeFileUuid()}.bin`;
       try {
         await writeFile(filePath, value);
@@ -134,7 +142,7 @@ async function hydrateFileRefs(value, scratchDir) {
       ? raw
       : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
     if (scratchDir) {
-      const prefix = `${scratchDir.replace(/[\\/]+$/, "")}/bridge-`;
+      const prefix = `${stripTrailingSlashes(scratchDir)}/bridge-`;
       if (filePath.startsWith(prefix) && filePath.endsWith(".bin")) {
         try { await unlink(filePath); } catch {}
       }

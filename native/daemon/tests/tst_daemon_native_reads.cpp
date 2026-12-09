@@ -94,9 +94,54 @@ void reportAll(const std::vector<std::string>& failures, std::size_t ran, std::s
     require(ran >= least, "the file holds " + std::to_string(ran) + " cases, fewer than " + std::to_string(least));
 }
 
+// The native daemon enriches project rows with `folder` metadata from
+// `nodetool_workspaces`, whereas document-services returns raw model rows.
+Json expectedProjectFolder(const Json& workspaces, const Json& project) {
+    if (!project.is_object()) return nullptr;
+    const auto wsIt = project.find("workspace_id");
+    const auto userIt = project.find("user_id");
+    if (wsIt == project.end() || !wsIt->is_string() || wsIt->get_ref<const std::string&>().empty() ||
+        userIt == project.end() || !userIt->is_string()) {
+        return nullptr;
+    }
+    const std::string& wsId = wsIt->get_ref<const std::string&>();
+    const std::string& userId = userIt->get_ref<const std::string&>();
+    for (const auto& ws : workspaces) {
+        if (ws.value("id", std::string()) == wsId && ws.value("user_id", std::string()) == userId) {
+            const std::string path = ws.value("path", std::string());
+            const std::string rawOrigin = ws.value("origin", std::string());
+            const std::string origin = rawOrigin == "adopted" ? "adopted" : "created";
+            std::error_code ec;
+            const bool accessible = !path.empty() && fs::is_directory(fs::path(path), ec);
+            return Json{{"workspace_id", wsId},
+                        {"path", path},
+                        {"origin", origin},
+                        {"is_accessible", accessible},
+                        {"on_delete", origin == "adopted" ? "keep" : "trash"}};
+        }
+    }
+    return nullptr;
+}
+
+Json enrichExpectedProjects(const std::string& procedure, const Json& workspaces, Json wantBody) {
+    if (procedure == "projects.get") {
+        if (const Json folder = expectedProjectFolder(workspaces, wantBody); !folder.is_null()) {
+            wantBody["folder"] = folder;
+        }
+    } else if ((procedure == "projects.getMany" || procedure == "projects.list") && wantBody.is_array()) {
+        for (auto& project : wantBody) {
+            if (const Json folder = expectedProjectFolder(workspaces, project); !folder.is_null()) {
+                project["folder"] = folder;
+            }
+        }
+    }
+    return wantBody;
+}
+
 // Every read case of the file, on a read-only connection.
 void goldenReads() {
     const Golden g = load("native-reads-golden");
+    const Json& workspaces = g.data.at("tables").at("nodetool_workspaces");
     std::string error;
     server::store::Db db = server::store::openDb(g.database, true, &error);
     require(db != nullptr, "open: " + error);
@@ -108,8 +153,9 @@ void goldenReads() {
         ++ran;
         if (item.contains("native")) ++differing;
         const Json& want = wanted(item);
+        const std::string procedure = item.at("procedure").get<std::string>();
         const server::ReadOutcome outcome = server::reads::run(
-            db.get(), {item.at("userId").get<std::string>(), item.at("procedure").get<std::string>(), item.at("input").dump()});
+            db.get(), {item.at("userId").get<std::string>(), procedure, item.at("input").dump()});
         const std::string name = item.at("name").get<std::string>();
         if (want.contains("error")) {
             const std::string code = outcome.error ? std::string(wire::toString(outcome.error->code)) : "no error";
@@ -121,7 +167,8 @@ void goldenReads() {
             continue;
         }
         const Json body = Json::parse(outcome.body, nullptr, false);
-        if (body != want.at("body")) failures.push_back(name + ":\n    wanted " + brief(want.at("body")) + "\n    got    " + brief(body));
+        const Json wantBody = enrichExpectedProjects(procedure, workspaces, want.at("body"));
+        if (body != wantBody) failures.push_back(name + ":\n    wanted " + brief(wantBody) + "\n    got    " + brief(body));
     }
     db.reset();
     g.close();

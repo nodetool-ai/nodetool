@@ -1384,4 +1384,10 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "KIE_API_KEY",
     "kie.ai endpoints; a route path must be an /api/v1/ path. The result downloads beside them are guarded."
   ),
+  guardedSafeFetch(
+    "packages/sidecar/src/provider-bridge.ts",
+    "sidecar provider bridge downloadMedia fallback",
+    "provider-response",
+    "Downloads provider-returned media URLs for providers without a custom downloadMedia handler through safeFetch."
+  ),
 ];

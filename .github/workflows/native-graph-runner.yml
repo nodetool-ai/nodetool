@@ -156,7 +156,7 @@ jobs:
             packages/sdk packages/runtime-core packages/protocol packages/document-services
             packages/project-services/src packages/service-module/src packages/config/src packages/asset-services/src packages/storage/src
             packages/runtime/src packages/chat/src packages/agents/src packages/websocket/src/trpc
-            packages/cli-workflow/tests/dual-cli-workflows packages/base-nodes/nodetool/examples
+            packages/cli-workflow/tests packages/base-nodes/nodetool/examples
             native/realtime .github/workflows/native-graph-runner.yml
         run: |
           set -euo pipefail
