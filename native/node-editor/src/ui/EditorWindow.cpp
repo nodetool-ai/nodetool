@@ -555,7 +555,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
         auto *root = qobject_cast<QQuickItem *>(surface.createWithInitialProperties(
             {{"controller", QVariant::fromValue(&dynamicPorts_)}, {"outputsOnly", true}}, engine_->rootContext()));
         if (!root) { qWarning() << surface.errorString(); dialog->deleteLater(); return; }
-        quick->setContent(surfaceUrl, &surface, root);
+        root->setParent(quick);
+        quick->setContent(surfaceUrl, nullptr, root);
         auto *layout = new QVBoxLayout(dialog);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->addWidget(quick);
@@ -4530,11 +4531,12 @@ void EditorWindow::resizeEvent(QResizeEvent *event) {
 }
 void EditorWindow::closeEvent(QCloseEvent *event) {
   auto owner = tabOwner_ ? tabOwner_ : this;
-    if (owner->activeEditor_) {
-        owner->activeEditor_->flushChild();
-    }
-  for (auto tab : owner->tabs_) {
-    if (tab->inlineChild_) { continue; }
+  if (owner->activeEditor_) {
+      owner->activeEditor_->flushChild();
+  }
+  const QList<QPointer<EditorWindow>> pending(owner->tabs_.cbegin(), owner->tabs_.cend());
+  for (const auto &tab : pending) {
+    if (!tab || tab->inlineChild_) { continue; }
     if (!tab->confirmTabClose()) { event->ignore(); return; }
   }
   owner->persistTabs();

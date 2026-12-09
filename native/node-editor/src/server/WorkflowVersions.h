@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QTimer>
 #include <functional>
+#include <optional>
 namespace nodetool::node_editor {
 class WorkflowVersions final : public QObject {
  Q_OBJECT
@@ -90,6 +91,7 @@ private:
     void selectVersionId(const QString &id);
  void request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done); // json-boundary: tRPC HTTP wire boundary
  void reset();
+ void finishRestore();
  WorkflowSession *m_session;
  WorkflowDocument *m_document;
  QNetworkAccessManager m_network;
@@ -110,6 +112,7 @@ private:
  SelectedVersion m_selected;
  quint64 m_epoch = 0;
  bool m_busy = false;
+ std::optional<bool> m_restoreAutosave;
  QString m_pendingLoad;
     std::function<QDateTime()> m_now = [] { return QDateTime::currentDateTimeUtc(); };
     QTimer m_clockTimer;
