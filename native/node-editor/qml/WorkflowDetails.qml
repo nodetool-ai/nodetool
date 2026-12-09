@@ -94,7 +94,7 @@ Rectangle {
             }
             Ui.Text {
                 objectName: "triggers-empty"
-                visible: root.metadata && root.controller.available && root.controller.triggers.length === 0
+                visible: root.metadata && root.controller.available && root.controller.triggerCount === 0
                 text: "No triggers in this workflow. Add a Schedule, Interval, File Watch, or Manual trigger node and save."
                 role: Ui.Typography.SansBody
                 tone: Ui.Text.Secondary
@@ -102,14 +102,23 @@ Rectangle {
                 wrapMode: Text.Wrap
             }
             Repeater {
-                model: root.metadata && root.controller.available ? root.controller.triggers : []
+                model: root.metadata && root.controller.available ? root.controller.triggers : null
                 Rectangle {
                     id: triggerCard
-                    required property var modelData
+                    required property string triggerId
+                    required property string nodeId
+                    required property string kindLabel
+                    required property string scheduleLabel
+                    required property bool triggerEnabled
+                    required property string disabledReason
+                    required property string nextFireAt
+                    required property string lastFiredAt
+                    required property string lastError
+                    required property int runCount
                     Layout.fillWidth: true
                     implicitHeight: cardBody.implicitHeight + Ui.Metrics.md * 2
                     color: Ui.Theme.surfaceCard
-                    border.color: triggerCard.modelData.disabled_reason || triggerCard.modelData.last_error
+                    border.color: triggerCard.disabledReason !== "" || triggerCard.lastError !== ""
                         ? Ui.Theme.statusError
                         : Ui.Theme.borderControl
                     border.width: Ui.Metrics.border
@@ -123,49 +132,49 @@ Rectangle {
                             Layout.fillWidth: true
                             spacing: Ui.Metrics.sm
                             Ui.Text {
-                                text: triggerCard.modelData.kind_label + " · " + triggerCard.modelData.node_id
+                                text: triggerCard.kindLabel + " · " + triggerCard.nodeId
                                 role: Ui.Typography.SansLabel
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                             }
                             Ui.Text {
-                                text: triggerCard.modelData.enabled
+                                text: triggerCard.triggerEnabled
                                     ? "Active"
-                                    : (triggerCard.modelData.disabled_reason ? "Disabled (" + triggerCard.modelData.disabled_reason + ")" : "Inactive")
+                                    : (triggerCard.disabledReason !== "" ? "Disabled (" + triggerCard.disabledReason + ")" : "Inactive")
                                 role: Ui.Typography.SansCaption
-                                tone: triggerCard.modelData.enabled
+                                tone: triggerCard.triggerEnabled
                                     ? Ui.Text.Success
-                                    : (triggerCard.modelData.disabled_reason ? Ui.Text.Error : Ui.Text.Secondary)
+                                    : (triggerCard.disabledReason !== "" ? Ui.Text.Error : Ui.Text.Secondary)
                             }
                         }
                         Ui.Text {
-                            visible: !!triggerCard.modelData.schedule_label
-                            text: triggerCard.modelData.schedule_label || ""
+                            visible: triggerCard.scheduleLabel !== ""
+                            text: triggerCard.scheduleLabel
                             role: Ui.Typography.SansCaption
                             tone: Ui.Text.Secondary
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                         }
                         Ui.Text {
-                            visible: !!triggerCard.modelData.next_fire_at
-                            text: "Next fire: " + root.controller.absoluteLabel(triggerCard.modelData.next_fire_at || "")
+                            visible: triggerCard.nextFireAt !== ""
+                            text: "Next fire: " + root.controller.absoluteLabel(triggerCard.nextFireAt)
                             role: Ui.Typography.SansCaption
                             tone: Ui.Text.Secondary
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                         }
                         Ui.Text {
-                            visible: (triggerCard.modelData.run_count || 0) > 0 || !!triggerCard.modelData.last_fired_at
-                            text: "Runs: " + (triggerCard.modelData.run_count || 0)
-                                + (triggerCard.modelData.last_fired_at ? " · Last fired: " + root.controller.absoluteLabel(triggerCard.modelData.last_fired_at) : "")
+                            visible: triggerCard.runCount > 0 || triggerCard.lastFiredAt !== ""
+                            text: "Runs: " + triggerCard.runCount
+                                + (triggerCard.lastFiredAt !== "" ? " · Last fired: " + root.controller.absoluteLabel(triggerCard.lastFiredAt) : "")
                             role: Ui.Typography.SansCaption
                             tone: Ui.Text.Secondary
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                         }
                         Ui.Text {
-                            visible: !!triggerCard.modelData.last_error
-                            text: triggerCard.modelData.last_error || ""
+                            visible: triggerCard.lastError !== ""
+                            text: triggerCard.lastError
                             role: Ui.Typography.SansCaption
                             tone: Ui.Text.Error
                             Layout.fillWidth: true
@@ -175,18 +184,18 @@ Rectangle {
                             Layout.fillWidth: true
                             spacing: Ui.Metrics.sm
                             Ui.EditorButton {
-                                objectName: "trigger-toggle-" + triggerCard.modelData.node_id
-                                text: triggerCard.modelData.enabled ? "Deactivate" : "Activate"
+                                objectName: "trigger-toggle-" + triggerCard.nodeId
+                                text: triggerCard.triggerEnabled ? "Deactivate" : "Activate"
                                 enabled: !root.controller.triggersBusy
-                                onClicked: triggerCard.modelData.enabled
-                                    ? root.controller.stopTrigger(triggerCard.modelData.id)
-                                    : root.controller.startTrigger(triggerCard.modelData.id)
+                                onClicked: triggerCard.triggerEnabled
+                                    ? root.controller.stopTrigger(triggerCard.triggerId)
+                                    : root.controller.startTrigger(triggerCard.triggerId)
                             }
                             Ui.EditorButton {
-                                objectName: "trigger-fire-" + triggerCard.modelData.node_id
+                                objectName: "trigger-fire-" + triggerCard.nodeId
                                 text: "Fire now"
-                                enabled: triggerCard.modelData.enabled && !root.controller.triggersBusy
-                                onClicked: root.controller.fireTrigger(triggerCard.modelData.id)
+                                enabled: triggerCard.triggerEnabled && !root.controller.triggersBusy
+                                onClicked: root.controller.fireTrigger(triggerCard.triggerId)
                             }
                         }
                     }

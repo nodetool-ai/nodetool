@@ -210,7 +210,8 @@ bool isFieldValueByte(char c) noexcept {
 }
 
 bool validExtraHeader(const std::pair<std::string, std::string>& header) {
-    const auto& [name, value] = header;
+    const std::string& name = header.first;
+    const std::string& value = header.second;
     if (name.empty() || !std::all_of(name.begin(), name.end(), isTokenChar)) return false;
     if (!std::all_of(value.begin(), value.end(), isFieldValueByte)) return false;
     // Credentials, framing and hop-by-hop headers stay with the session and the transport.

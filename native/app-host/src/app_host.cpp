@@ -977,10 +977,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             .userId = userId,
             .assetSearchRoots = std::move(assetSearchRoots),
             .canonicalRoots = canonicalRoots,
-        });
 #if defined(NODETOOL_APP_HOST_DAEMON)
-        resolveCfg->weakDaemon = host->m_daemon;
+            .weakDaemon = host->m_daemon,
 #endif
+        });
         mediaOpts.resolveAsset = [resolveCfg](
                                      const nodetool::MediaRef& ref, nodetool::MediaUse use,
                                      std::stop_token stop) -> nodetool::Result<nodetool::media::local::ResolvedFile> {

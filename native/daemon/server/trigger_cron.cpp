@@ -20,7 +20,7 @@ namespace nodetool::daemon::server::triggers {
 namespace {
 
 constexpr std::int64_t kMinuteMs = 60'000;
-constexpr std::int64_t kDayMs = 24 * 60 * kMinuteMs;
+constexpr std::int64_t kDayMs = std::int64_t{24} * 60 * kMinuteMs;
 constexpr int kMaxWalkMinutes = 4 * 366 * 24 * 60;  // 4 years covers leap years (Feb 29)
 constexpr int kMaxSlotWalk = 100'000;
 
@@ -460,9 +460,9 @@ struct CronPattern {
     bool hourWildcard = false;
 
     bool matchesDate(int month, int day, int dayOfWeek) const noexcept {
-        if (!months.test(static_cast<std::size_t>(month))) return false;
-        const bool domHit = dom.test(static_cast<std::size_t>(day));
-        const bool dowHit = dow.test(static_cast<std::size_t>(dayOfWeek));
+        if (month < 1 || month >= static_cast<int>(months.size()) || !months[static_cast<std::size_t>(month)]) return false;
+        const bool domHit = day >= 0 && day < static_cast<int>(dom.size()) && dom[static_cast<std::size_t>(day)];
+        const bool dowHit = dayOfWeek >= 0 && dayOfWeek < static_cast<int>(dow.size()) && dow[static_cast<std::size_t>(dayOfWeek)];
         if (domWildcard && dowWildcard) return true;
         if (domWildcard) return dowHit;
         if (dowWildcard) return domHit;
@@ -470,8 +470,10 @@ struct CronPattern {
     }
 
     bool matches(const DateTime& dt) const noexcept {
-        return minutes.test(static_cast<std::size_t>(dt.minute)) &&
-               hours.test(static_cast<std::size_t>(dt.hour)) &&
+        if (dt.minute < 0 || dt.minute >= static_cast<int>(minutes.size())) return false;
+        if (dt.hour < 0 || dt.hour >= static_cast<int>(hours.size())) return false;
+        return minutes[static_cast<std::size_t>(dt.minute)] &&
+               hours[static_cast<std::size_t>(dt.hour)] &&
                matchesDate(dt.month, dt.day, dt.dow);
     }
 };
@@ -789,9 +791,21 @@ std::optional<std::int64_t> nextCronFireMs(std::string_view expr, std::string_vi
 std::optional<std::int64_t> parseIsoMs(std::string_view iso) {
     const std::string s = trim(iso);
     if (s.size() < 19) return std::nullopt;
+    const auto parseDigits = [](std::string_view text, std::size_t pos, std::size_t count, int& out) -> bool {
+        if (pos + count > text.size()) return false;
+        int val = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const unsigned char c = static_cast<unsigned char>(text[pos + i]);
+            if (c < '0' || c > '9') return false;
+            val = val * 10 + static_cast<int>(c - '0');
+        }
+        out = val;
+        return true;
+    };
     int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
-    if (std::sscanf(s.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d", &year, &month, &day, &hour, &minute, &second) != 6 &&
-        std::sscanf(s.c_str(), "%4d-%2d-%2d %2d:%2d:%2d", &year, &month, &day, &hour, &minute, &second) != 6) {
+    const bool sepOk = s[4] == '-' && s[7] == '-' && (s[10] == 'T' || s[10] == ' ') && s[13] == ':' && s[16] == ':';
+    if (!sepOk || !parseDigits(s, 0, 4, year) || !parseDigits(s, 5, 2, month) || !parseDigits(s, 8, 2, day) ||
+        !parseDigits(s, 11, 2, hour) || !parseDigits(s, 14, 2, minute) || !parseDigits(s, 17, 2, second)) {
         return std::nullopt;
     }
     if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 60) {
@@ -815,7 +829,10 @@ std::optional<std::int64_t> parseIsoMs(std::string_view iso) {
         const int sign = s[pos] == '+' ? 1 : -1;
         ++pos;
         int tzh = 0, tzm = 0;
-        if (std::sscanf(s.c_str() + pos, "%2d:%2d", &tzh, &tzm) >= 1) {
+        if (parseDigits(s, pos, 2, tzh)) {
+            if (pos + 2 < s.size() && s[pos + 2] == ':') {
+                (void)parseDigits(s, pos + 3, 2, tzm);
+            }
             tzOffsetSec = sign * (tzh * 3600 + tzm * 60);
         }
     }
@@ -854,7 +871,7 @@ std::optional<ScheduleTiming> computeScheduleTiming(const ScheduleRowView& row) 
         const auto consider = [&](const std::optional<std::string>& iso) {
             if (!iso) return;
             if (const auto ms = parseIsoMs(*iso)) {
-                if (!anchor || *ms > *anchor) anchor = *ms;
+                if (!anchor || *ms > *anchor) anchor = ms;
             }
         };
         consider(row.createdAt);

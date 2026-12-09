@@ -9,7 +9,7 @@
 
 namespace nodetool::node_editor {
 namespace {
-const QString kOffline = QStringLiteral("Connect to a server first");
+QString offlineMessage() { return QStringLiteral("Connect to a server first"); }
 
 QString errorText(const nodetool::Error &error) {
   return QString::fromStdString(error.message.empty() ? std::string("Request failed") : error.message);
@@ -27,7 +27,7 @@ void ActivityReads::setCalls(TrpcCall trpc, RestCall rest) {
   for (auto &pending : std::exchange(m_pending, {})) {
     const bool ready = pending.needsRest ? bool(m_rest) : bool(m_trpc);
     if (ready) { pending.run(); }
-    else { pending.fail(kOffline); }
+    else { pending.fail(offlineMessage()); }
   }
 }
 
@@ -53,7 +53,7 @@ void ActivityReads::whenHost(bool needsRest, std::function<void()> call, std::fu
   } else if (m_waiting) {
     m_pending.push_back({needsRest, std::move(call), std::move(fail)});
   } else {
-    fail(kOffline);
+    fail(offlineMessage());
   }
 }
 
@@ -75,7 +75,7 @@ void ActivityReads::listGenerations(ArrayDone done) {
                         }));
       },
       [shared](const QString &message) {
-        (*shared)({}, message == kOffline ? QStringLiteral("Connect to a server to load generations.") : message);
+        (*shared)({}, message == offlineMessage() ? QStringLiteral("Connect to a server to load generations.") : message);
       });
 }
 

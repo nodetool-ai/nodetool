@@ -231,7 +231,7 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     const auto initialHost = session.host() ? session.host()
                                             : (session.serverUrl().isEmpty() && opener ? opener->session_.host() : nullptr);
     tab->storyId_ = id;
-    tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.userId(), tab);
+    tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.userId(), tab); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (tab)
     tab->storySource_->setHost(initialHost);
     // The host opens after the connect, so a load asked for before it runs then.
     connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
@@ -581,7 +581,7 @@ bool EditorWindow::closeSurface(int index) {
         activeEditor_ = nullptr;
     }
     // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
-    delete tab;
+    delete tab; // NOLINT(cppcoreguidelines-owning-memory): detached from tabStack_, synchronous teardown required
     if (tabs_.isEmpty()) {
         newTab();
         if (savedLocalHost && activeEditor_ && !activeEditor_->localHost_) {

@@ -82,7 +82,9 @@ class LiveAudioVisualizerTest : public QObject {
 private slots:
  void analysisToneAndSilence() {
   AudioVisualAnalysis analysis; QAudioFormat format; format.setSampleRate(24000); format.setChannelCount(1); format.setSampleFormat(QAudioFormat::Float);
-  auto bytes = QByteArray::fromBase64(tone().content->toLatin1());
+  const auto sample = tone();
+  if (!sample.content) { QFAIL("missing tone content"); return; }
+  auto bytes = QByteArray::fromBase64(sample.content->toLatin1());
   analysis.accept(bytes, format); const auto frame = analysis.analyze();
   QCOMPARE(frame.sequence, quint64(2048)); QCOMPARE(frame.sampleRate, 24000);
   const auto maximum = std::max_element(frame.spectrum.begin(), frame.spectrum.end());
@@ -212,7 +214,9 @@ private slots:
  }
  void sustainedAnalysisBound() {
   AudioVisualAnalysis analysis; QAudioFormat format; format.setSampleRate(24000); format.setChannelCount(1); format.setSampleFormat(QAudioFormat::Float);
-  const auto bytes = QByteArray::fromBase64(tone().content->toLatin1());
+  const auto sample = tone();
+  if (!sample.content) { QFAIL("missing tone content"); return; }
+  const auto bytes = QByteArray::fromBase64(sample.content->toLatin1());
   QElapsedTimer timer; timer.start();
   for (int i = 0; i < 1000; ++i) { analysis.accept(bytes, format); const auto frame = analysis.analyze(); QCOMPARE(frame.sequence, quint64(i + 1) * 2048); }
   qInfo() << "1000 analysis frames and 2048000 accepted mono frames, elapsed ms:" << timer.elapsed() << "fixed analysis bytes:" << sizeof(analysis);

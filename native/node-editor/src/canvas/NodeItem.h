@@ -26,7 +26,7 @@ public:
   NodeState &nodeState() { return state_; }
   const NodeState &nodeState() const { return state_; }
   // NodeGeometry::boundingRect: the card with its handles and badges.
-  QRectF boundingRect() const;
+  QRectF boundingRect() const override;
   QRectF sceneBoundingRect() const override;
   bool isSelected() const;
   void setSelected(bool selected);

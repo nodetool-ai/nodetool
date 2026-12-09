@@ -45,12 +45,14 @@ constexpr int kMaxFolderSuffix = 1000;
 
 // ---- small values ----------------------------------------------------------
 
-struct Refusal {
+struct Refusal : std::exception {
     WireError error;
+    explicit Refusal(WireError err) : error(std::move(err)) {}
+    const char* what() const noexcept override { return error.message.c_str(); }
 };
 
 Refusal refuse(ErrorCode code, std::string message, Json data = nullptr) {
-    return Refusal{WireError::make(code, std::move(message), std::move(data))};
+    return Refusal(WireError::make(code, std::move(message), std::move(data)));
 }
 
 // The `scope` input of an operation (5.4), as parseProjectScope of

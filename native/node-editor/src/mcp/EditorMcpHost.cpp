@@ -421,10 +421,11 @@ std::variant<Json, std::string> EditorMcpHost::beginCall(const Json &arguments) 
 }
 
 void EditorMcpHost::endCall() {
-    if (!m_call) {
+    auto taken = std::exchange(m_call, std::nullopt);
+    if (!taken) {
         return;
     }
-    const Call call = *std::exchange(m_call, std::nullopt);
+    const Call call = std::move(*taken);
     disconnect(m_undoWatch);
     if (call.macroOpen && call.tab && call.tab->document()) {
         closeMacro(*call.tab, call.undoIndex);

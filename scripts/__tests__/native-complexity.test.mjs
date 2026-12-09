@@ -157,9 +157,9 @@ describe("functionsInCppSource", () => {
     const src = readFileSync(join(root, "native/core/src/lane.cpp"), "utf8");
     const fns = byName(src, "native/core/src/lane.cpp");
     expect(fns["Lane::Lane"]).toBeDefined();
-    expect(fns["Lane::Lane"].line).toBe(36);
+    expect(fns["Lane::Lane"].line).toBe(38);
     expect(fns["Lane::enqueue"].complexity).toBe(5);
-    expect(fns["Lane::shutdown"].complexity).toBe(5);
+    expect(fns["Lane::shutdown"].complexity).toBe(6);
     expect(fns["Lane::liveThreads"].complexity).toBe(1);
   });
 
@@ -472,8 +472,8 @@ describe("functionsInCppSource", () => {
     // 1 + && + ?: = 3
     expect(fns.Stream.complexity).toBe(3);
 
-    const pcmSrc = readFileSync(join(root, "native/node-editor/src/media/PcmStream.cpp"), "utf8");
-    const pcmFns = byName(pcmSrc, "native/node-editor/src/media/PcmStream.cpp");
+    const pcmSrc = readFileSync(join(root, "native/output-views/src/PcmStream.cpp"), "utf8");
+    const pcmFns = byName(pcmSrc, "native/output-views/src/PcmStream.cpp");
     expect(pcmFns["PcmStream::PcmStream"]).toBeDefined();
     expect(pcmFns["PcmStream::PcmStream"].complexity).toBe(2);
   });

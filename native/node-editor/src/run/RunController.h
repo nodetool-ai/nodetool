@@ -49,6 +49,10 @@ public:
   // What a run message did to its tracked run.
   enum class Track { Untracked, Duplicate, Late, Lost, AwaitingReplay, Lifecycle, Progress };
   explicit RunController(QObject *parent = nullptr);
+  RunController(const RunController &) = delete;
+  RunController &operator=(const RunController &) = delete;
+  RunController(RunController &&) = delete;
+  RunController &operator=(RunController &&) = delete;
   ~RunController() override;
   // Guest bundle for in-process runs, from --guest-bundle. Set it before the
   // first controller is created.

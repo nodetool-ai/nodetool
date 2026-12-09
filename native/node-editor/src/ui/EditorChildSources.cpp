@@ -16,7 +16,8 @@ void EditorWindow::loadChildSource(const QString &nodeId, const QString &kind, c
         return;
     }
     const auto node = document_.typedNode(nodeId);
-    const auto picker = childPicker(node ? node->type : QString{});
+    if (!node) { return; }
+    const auto picker = childPicker(node->type);
     if (picker.property.isEmpty() || picker.kind != kind || sourceId.isEmpty() || readOnly()) { return; }
     if (!host_.lock()) {
         notify(QStringLiteral("error"), tr("Connect to a server to choose a %1.").arg(kind));
@@ -102,20 +103,20 @@ void EditorWindow::showComfyWorkflowDialog(const QString &nodeId) {
     const auto comfyNode = document_.typedNode(nodeId);
     if (readOnly() || !comfyNode || !comfySchemaNode(comfyNode->type) || !engine_) { return; }
     // A modal dialog over the editor, parented to this window and deleted on close.
-    auto *dialog = new QDialog(this);
+    auto *dialog = new QDialog(this); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (this) and WA_DeleteOnClose
     dialog->setObjectName(QStringLiteral("comfy-workflow-dialog-host"));
     dialog->setWindowTitle(tr("Load ComfyUI workflow"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setModal(true);
-    auto *quick = new QQuickWidget(engine_, dialog);
+    auto *quick = new QQuickWidget(engine_, dialog); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (dialog)
     // The loader is the QQuickWidget's child, so it outlives the root's bindings.
-    auto *loader = new node_editor::ComfyWorkflowLoader(quick);
+    auto *loader = new node_editor::ComfyWorkflowLoader(quick); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (quick)
     loader->setRest(node_editor::restCall(host_.lock()));
     quick->setResizeMode(QQuickWidget::SizeRootObjectToView);
     quick->setInitialProperties({{"loader", QVariant::fromValue(loader)}});
     quick->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/ComfyWorkflowDialog.qml")));
     if (!quick->rootObject()) { dialog->deleteLater(); return; }
-    auto *layout = new QVBoxLayout(dialog);
+    auto *layout = new QVBoxLayout(dialog); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (dialog)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(quick);
     const auto root = quick->rootObject();

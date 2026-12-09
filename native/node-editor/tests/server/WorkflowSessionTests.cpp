@@ -773,33 +773,34 @@ private slots:
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     QWebSocketServer wsServer("run socket", QWebSocketServer::NonSecureMode);
-    int wsConnections = 0;
-    int jobLists = 0;
-    bool jobExists = false;
-    QPointer<QWebSocket> peer;
-    connect(&wsServer, &QWebSocketServer::newConnection, this, [&] {
-      ++wsConnections;
-      peer = wsServer.nextPendingConnection();
-      peer->setParent(&wsServer);
+    // Shared between the test body and the nested server/socket callbacks.
+    auto wsConnections = std::make_shared<int>(0);
+    auto jobLists = std::make_shared<int>(0);
+    auto jobExists = std::make_shared<bool>(false);
+    auto peer = std::make_shared<QPointer<QWebSocket>>();
+    connect(&wsServer, &QWebSocketServer::newConnection, &wsServer, [wsServerPtr = &wsServer, wsConnections, peer] {
+      ++(*wsConnections);
+      *peer = wsServerPtr->nextPendingConnection();
+      (*peer)->setParent(wsServerPtr);
     });
-    connect(&server, &QTcpServer::newConnection, this, [&] {
-      auto *socket = server.nextPendingConnection();
-      connect(socket, &QTcpSocket::readyRead, this, [&, socket] {
+    connect(&server, &QTcpServer::newConnection, &server, [serverPtr = &server, wsServerPtr = &wsServer, jobLists, jobExists] {
+      auto *socket = serverPtr->nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, socket, [serverPtr, wsServerPtr, jobLists, jobExists, socket] {
         if (socket->property("handled").toBool()) { return; }
         const auto head = socket->peek(socket->bytesAvailable());
         const auto end = head.indexOf("\r\n\r\n");
         if (end < 0) { return; }
         socket->setProperty("handled", true);
         if (head.startsWith("GET /ws")) {
-          disconnect(socket, &QTcpSocket::readyRead, this, nullptr);
-          wsServer.handleConnection(socket);
+          disconnect(socket, &QTcpSocket::readyRead, socket, nullptr);
+          wsServerPtr->handleConnection(socket);
           return;
         }
-        socket->setParent(&server);
+        socket->setParent(serverPtr);
         QByteArray body = "[]";
         if (head.startsWith("GET /trpc/jobs.list")) {
-          ++jobLists;
-          body = !jobExists ? R"({"result":{"data":{"jobs":[]}}})"
+          ++(*jobLists);
+          body = !(*jobExists) ? R"({"result":{"data":{"jobs":[]}}})"
                                : R"({"result":{"data":{"jobs":[{"id":"j1","user_id":"1","job_type":"workflow","status":"running","workflow_id":"","name":"Run"}]}}})";
         }
         socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
@@ -814,18 +815,18 @@ private slots:
     QTRY_VERIFY(session.connected());
     QTRY_COMPARE(hosts.size(), 1);
     auto jobs = nodetool::activity::AccountJobs::acquire(base, {}, QStringLiteral("1"));
-    QTRY_VERIFY(jobLists >= 1);
+    QTRY_VERIFY(*jobLists >= 1);
     QTest::qWait(400);
-    const auto listsBefore = jobLists;
+    const auto listsBefore = *jobLists;
     QVERIFY(jobs->typedRows().isEmpty());
-    QVERIFY(peer);
-    jobExists = true;
-    peer->sendBinaryMessage(encodeMsgPack(QJsonObject{{"type", "resource_change"}, {"event", "created"},
+    QVERIFY(*peer);
+    *jobExists = true;
+    (*peer)->sendBinaryMessage(encodeMsgPack(QJsonObject{{"type", "resource_change"}, {"event", "created"},
       {"resource_type", "job"}, {"resource", QJsonObject{{"id", "j1"}, {"updated_at", "r1"}}}}));
     QTRY_COMPARE(jobs->typedRows().size(), 1);
-    QVERIFY(jobLists > listsBefore);
+    QVERIFY(*jobLists > listsBefore);
     QTest::qWait(300);
-    QCOMPARE(wsConnections, 1);
+    QCOMPARE(*wsConnections, 1);
     session.disconnectFromServer();
   }
   void tokenOverRemoteHttpShowsHostError() {

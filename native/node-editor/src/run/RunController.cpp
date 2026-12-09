@@ -193,7 +193,7 @@ void RunController::watchRunnerReady() {
     emit localReadyChanged();
     return;
   }
-  auto *poll = new QTimer(this);
+  auto *poll = new QTimer(this); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (this)
   poll->setInterval(100);
   connect(poll, &QTimer::timeout, this, [this, poll, runner = m_runner] {
     if (runner != m_runner) {
@@ -299,15 +299,19 @@ RunController::RunController(QObject *parent) : QObject(parent), m_receiver(node
 }
 
 RunController::~RunController() {
-  m_serverTasks.clear();
-  m_serverEvents = {};
-  m_serverLink = {};
-  m_localEvents = {};
-  m_tasks.clear();
-  // The facade's destructor shuts the backend down: it cancels every active
-  // job and waits up to 2 s for each one's last message.
-  m_local.reset();
-  for (const auto &id : std::as_const(m_inProcess)) { LocalMediaStore::instance().releaseRun(id); }
+  try {
+    m_serverTasks.clear();
+    m_serverEvents = {};
+    m_serverLink = {};
+    m_localEvents = {};
+    m_tasks.clear();
+    // The facade's destructor shuts the backend down: it cancels every active
+    // job and waits up to 2 s for each one's last message.
+    m_local.reset();
+    for (const auto &id : std::as_const(m_inProcess)) { LocalMediaStore::instance().releaseRun(id); }
+  } catch (...) {
+    qWarning("RunController::~RunController caught exception during cleanup");
+  }
 }
 
 void RunController::keep(nodetool::Task task) {

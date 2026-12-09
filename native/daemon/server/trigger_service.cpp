@@ -302,11 +302,16 @@ TriggerJobResult runGraphRunnerSubprocess(const TriggerJobSpec& spec, const std:
     const fs::path graphFile = tmpDir / ("trigger-" + spec.jobId + ".json");
     struct TempCleanup {
         fs::path path;
+        explicit TempCleanup(fs::path p) : path(std::move(p)) {}
+        TempCleanup(const TempCleanup&) = delete;
+        TempCleanup& operator=(const TempCleanup&) = delete;
+        TempCleanup(TempCleanup&&) = delete;
+        TempCleanup& operator=(TempCleanup&&) = delete;
         ~TempCleanup() {
             std::error_code removeEc;
             fs::remove(path, removeEc);
         }
-    } cleanup{graphFile};
+    } cleanup(graphFile);
 
     {
         std::ofstream out(graphFile, std::ios::binary | std::ios::trunc);
@@ -405,8 +410,10 @@ TriggerJobResult runGraphRunnerSubprocess(const TriggerJobSpec& spec, const std:
             const ssize_t n = ::read(fd, chunk.data(), chunk.size());
             if (n > 0) {
                 dst.append(chunk.data(), static_cast<std::size_t>(n));
-                if (dst.size() > 2 * 1024 * 1024) {
-                    dst.erase(0, dst.size() - 1024 * 1024);
+                constexpr std::size_t kMaxOutputBytes = std::size_t{2} * 1024 * 1024;
+                constexpr std::size_t kKeepOutputBytes = std::size_t{1024} * 1024;
+                if (dst.size() > kMaxOutputBytes) {
+                    dst.erase(0, dst.size() - kKeepOutputBytes);
                 }
             } else if (n == 0) {
                 openFlag = false;
@@ -845,10 +852,11 @@ struct TriggerService::Impl {
         // Bounds check before starting a run (expires_at, max_runs).
         const auto bounds = triggers::checkTriggerBounds(reg, currentMs);
         if (!bounds.allowed) {
-            (void)triggers::updateRegistrationColumns(db.get(), reg.id, Json{{"enabled", 0}, {"disabled_reason", *bounds.reason}});
+            const std::string reason = bounds.reason.value_or("disabled");
+            (void)triggers::updateRegistrationColumns(db.get(), reg.id, Json{{"enabled", 0}, {"disabled_reason", reason}});
             (void)triggers::markInputProcessed(db.get(), input.id, stamp);
             refreshEnabledFlag();
-            return {{}, false, wire::WireError::make(ErrorCode::Validation, "Trigger disabled: " + *bounds.reason)};
+            return {{}, false, wire::WireError::make(ErrorCode::Validation, "Trigger disabled: " + reason)};
         }
 
         const std::string policy = readConcurrencyPolicy(reg.configJson);
@@ -1101,6 +1109,7 @@ struct TriggerService::Impl {
                     task();
                 } catch (...) {
                     // Each RPC handler traps its own errors; never kill the worker thread.
+                    std::fprintf(stderr, "nodetool-daemon: unexpected exception in trigger task\n");
                 }
             }
 
@@ -1109,6 +1118,7 @@ struct TriggerService::Impl {
                     runSweepCycle();
                 } catch (...) {
                     // Transient DB or filesystem hiccup must not stop future sweeps.
+                    std::fprintf(stderr, "nodetool-daemon: unexpected exception in trigger sweep\n");
                 }
                 nextSweep = std::chrono::steady_clock::now() + options.sweepInterval;
             }

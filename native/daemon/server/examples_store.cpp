@@ -41,8 +41,8 @@ std::string percentEncodeComponent(std::string_view text) {
             out.push_back(static_cast<char>(ch));
         } else {
             out.push_back('%');
-            out.push_back(kHex[(ch >> 4U) & 0x0FU]);
-            out.push_back(kHex[ch & 0x0FU]);
+            out.push_back(kHex[(static_cast<unsigned>(ch) >> 4U) & 0x0FU]);
+            out.push_back(kHex[static_cast<unsigned>(ch) & 0x0FU]);
         }
     }
     return out;

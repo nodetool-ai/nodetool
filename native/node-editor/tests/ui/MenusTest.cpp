@@ -1373,11 +1373,11 @@ private slots:
         QQmlEngine engine;
         QDialog dialog;
         dialog.resize(680, 620);
-        auto *layout = new QVBoxLayout(&dialog);
+        auto *layout = new QVBoxLayout(&dialog); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (dialog)
         layout->setContentsMargins(0, 0, 0, 0);
-        auto *source = new LocalSource();
+        auto *source = new LocalSource(); // NOLINT(cppcoreguidelines-owning-memory): parented to dialog on next line
         source->setParent(&dialog);
-        auto *view = new QQuickWidget(&engine, &dialog);
+        auto *view = new QQuickWidget(&engine, &dialog); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (dialog)
         view->setResizeMode(QQuickWidget::SizeRootObjectToView);
         view->setInitialProperties({{"source", QVariant::fromValue<ProviderSettingsSource *>(source)}});
         view->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/ProviderSettingsHost.qml")));

@@ -587,6 +587,58 @@ void WorkflowVersions::triggerCall(const QString &method, const QJsonObject &par
  }));
 }
 
+WorkflowTriggersModel::WorkflowTriggersModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int WorkflowTriggersModel::rowCount(const QModelIndex &parent) const {
+ return parent.isValid() ? 0 : static_cast<int>(m_rows.size());
+}
+
+QVariant WorkflowTriggersModel::data(const QModelIndex &index, int role) const {
+ if (!index.isValid() || index.row() < 0 || index.row() >= static_cast<int>(m_rows.size())) { return {}; }
+ const auto &row = m_rows[static_cast<std::size_t>(index.row())];
+ switch (role) {
+  case TriggerIdRole: return row.id;
+  case NodeIdRole: return row.nodeId;
+  case KindLabelRole: return row.kindLabel;
+  case ScheduleLabelRole: return row.scheduleLabel;
+  case EnabledRole: return row.enabled;
+  case DisabledReasonRole: return row.disabledReason;
+  case NextFireAtRole: return row.nextFireAt;
+  case LastFiredAtRole: return row.lastFiredAt;
+  case LastErrorRole: return row.lastError;
+  case RunCountRole: return row.runCount;
+  default: return {};
+ }
+}
+
+QHash<int, QByteArray> WorkflowTriggersModel::roleNames() const {
+ return {
+     {TriggerIdRole, QByteArrayLiteral("triggerId")},
+     {NodeIdRole, QByteArrayLiteral("nodeId")},
+     {KindLabelRole, QByteArrayLiteral("kindLabel")},
+     {ScheduleLabelRole, QByteArrayLiteral("scheduleLabel")},
+     {EnabledRole, QByteArrayLiteral("triggerEnabled")},
+     {DisabledReasonRole, QByteArrayLiteral("disabledReason")},
+     {NextFireAtRole, QByteArrayLiteral("nextFireAt")},
+     {LastFiredAtRole, QByteArrayLiteral("lastFiredAt")},
+     {LastErrorRole, QByteArrayLiteral("lastError")},
+     {RunCountRole, QByteArrayLiteral("runCount")},
+ };
+}
+
+void WorkflowTriggersModel::setRows(std::vector<WorkflowTriggerRow> rows) {
+ beginResetModel();
+ m_rows = std::move(rows);
+ endResetModel();
+}
+
+void WorkflowTriggersModel::clear() {
+ if (m_rows.empty()) { return; }
+ beginResetModel();
+ m_rows.clear();
+ endResetModel();
+}
+
 void WorkflowVersions::loadTriggers() {
  if (!available() || m_id.isEmpty()) {
   m_triggers.clear();
@@ -594,29 +646,38 @@ void WorkflowVersions::loadTriggers() {
   return;
  }
  triggerCall(QStringLiteral("triggers.listByWorkflow"), {{QStringLiteral("workflowId"), m_id}}, false, [this](QJsonValue value) { // json-boundary: triggers.listByWorkflow wire value
-  QVariantList list;
+  std::vector<WorkflowTriggerRow> list;
   const auto items = value.toObject().value(QStringLiteral("triggers")).toArray();
+  list.reserve(static_cast<std::size_t>(items.size()));
   for (const auto &entry : items) {
-   auto map = entry.toObject().toVariantMap();
-   const auto kind = map.value(QStringLiteral("kind")).toString();
+   const auto obj = entry.toObject();
+   const auto kind = obj.value(QStringLiteral("kind")).toString();
    QString scheduleLabel;
-   const auto cronExpr = map.value(QStringLiteral("cron_expr")).toString();
-   const auto cronTz = map.value(QStringLiteral("cron_tz")).toString();
-   const auto intervalSec = map.value(QStringLiteral("interval_seconds")).toDouble();
+   const auto cronExpr = obj.value(QStringLiteral("cron_expr")).toString();
+   const auto cronTz = obj.value(QStringLiteral("cron_tz")).toString();
+   const auto intervalSec = obj.value(QStringLiteral("interval_seconds")).toDouble();
    if (!cronExpr.isEmpty()) {
     scheduleLabel = cronTz.isEmpty() ? cronExpr : QStringLiteral("%1 (%2)").arg(cronExpr, cronTz);
    } else if (intervalSec > 0.0) {
     scheduleLabel = tr("Every %1s").arg(QString::number(intervalSec));
    }
-   map.insert(QStringLiteral("schedule_label"), scheduleLabel);
-   map.insert(QStringLiteral("kind_label"),
-              kind == QLatin1String("schedule") ? tr("Schedule")
-              : kind == QLatin1String("file_watch") ? tr("File Watch")
-              : kind == QLatin1String("manual") ? tr("Manual")
-              : kind == QLatin1String("webhook") ? tr("Webhook") : kind);
-   list.append(map);
+   WorkflowTriggerRow row;
+   row.id = obj.value(QStringLiteral("id")).toString();
+   row.nodeId = obj.value(QStringLiteral("node_id")).toString();
+   row.kindLabel = kind == QLatin1String("schedule") ? tr("Schedule")
+                   : kind == QLatin1String("file_watch") ? tr("File Watch")
+                   : kind == QLatin1String("manual") ? tr("Manual")
+                   : kind == QLatin1String("webhook") ? tr("Webhook") : kind;
+   row.scheduleLabel = scheduleLabel;
+   row.enabled = obj.value(QStringLiteral("enabled")).toBool();
+   row.disabledReason = obj.value(QStringLiteral("disabled_reason")).toString();
+   row.nextFireAt = obj.value(QStringLiteral("next_fire_at")).toString();
+   row.lastFiredAt = obj.value(QStringLiteral("last_fired_at")).toString();
+   row.lastError = obj.value(QStringLiteral("last_error")).toString();
+   row.runCount = obj.value(QStringLiteral("run_count")).toInt();
+   list.push_back(std::move(row));
   }
-  m_triggers = std::move(list);
+  m_triggers.setRows(std::move(list));
  });
 }
 

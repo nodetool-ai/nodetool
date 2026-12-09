@@ -1,17 +1,60 @@
 #pragma once
 #include "WorkflowSession.h"
 #include "../document/WorkflowDocument.h"
+#include <QAbstractListModel>
 #include <QDateTime>
 #include <QTimer>
 #include "../host/HostCall.h"
 #include <nodetool/documents/documents.h>
 #include <nodetool/qt/receiver.h>
 #include <functional>
+#include <vector>
 namespace nodetool::node_editor {
+
+struct WorkflowTriggerRow {
+ QString id;
+ QString nodeId;
+ QString kindLabel;
+ QString scheduleLabel;
+ bool enabled = false;
+ QString disabledReason;
+ QString nextFireAt;
+ QString lastFiredAt;
+ QString lastError;
+ int runCount = 0;
+};
+
+class WorkflowTriggersModel final : public QAbstractListModel {
+ Q_OBJECT
+public:
+ enum Role {
+  TriggerIdRole = Qt::UserRole + 1,
+  NodeIdRole,
+  KindLabelRole,
+  ScheduleLabelRole,
+  EnabledRole,
+  DisabledReasonRole,
+  NextFireAtRole,
+  LastFiredAtRole,
+  LastErrorRole,
+  RunCountRole,
+ };
+ explicit WorkflowTriggersModel(QObject *parent = nullptr);
+ int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+ QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+ QHash<int, QByteArray> roleNames() const override;
+ void setRows(std::vector<WorkflowTriggerRow> rows);
+ void clear();
+ int count() const { return static_cast<int>(m_rows.size()); }
+private:
+ std::vector<WorkflowTriggerRow> m_rows;
+};
+
 class WorkflowVersions final : public QObject {
  Q_OBJECT
  Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
- Q_PROPERTY(QVariantList triggers READ triggers NOTIFY changed)
+ Q_PROPERTY(QAbstractListModel *triggers READ triggers CONSTANT)
+ Q_PROPERTY(int triggerCount READ triggerCount NOTIFY changed)
  Q_PROPERTY(bool triggersBusy READ triggersBusy NOTIFY changed)
  Q_PROPERTY(QString preview READ preview NOTIFY changed)
  Q_PROPERTY(QString error READ error NOTIFY changed)
@@ -71,7 +114,8 @@ public:
  Q_INVOKABLE void deleteSelected();
  WorkflowVersions(WorkflowSession *session, WorkflowDocument *document, QObject *parent = nullptr);
  QVariantList rows() const { return m_rows; }
- QVariantList triggers() const { return m_triggers; }
+ QAbstractListModel *triggers() { return &m_triggers; }
+ int triggerCount() const { return m_triggers.count(); }
  bool triggersBusy() const { return m_triggersBusy; }
  QString preview() const { return m_preview; }
  QString error() const { return m_error; }
@@ -120,7 +164,7 @@ private:
      bool valid = false;
  };
  QVariantList m_rows;
- QVariantList m_triggers;
+ WorkflowTriggersModel m_triggers;
  SelectedVersion m_selected;
  quint64 m_epoch = 0;
  bool m_busy = false;

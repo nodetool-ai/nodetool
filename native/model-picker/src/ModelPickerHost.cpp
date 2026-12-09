@@ -38,6 +38,11 @@ QString queryCacheKey(const QString& procedure, const QJsonValue& input) { // js
 
 class WebSocketDownload final : public DownloadSocket {
 public:
+    WebSocketDownload() = default;
+    WebSocketDownload(const WebSocketDownload&) = delete;
+    WebSocketDownload& operator=(const WebSocketDownload&) = delete;
+    WebSocketDownload(WebSocketDownload&&) = delete;
+    WebSocketDownload& operator=(WebSocketDownload&&) = delete;
     nodetool::Result<void> sendText(std::string_view text) override {
         std::shared_ptr<nodetool::net::WebSocket> socket;
         {
@@ -153,7 +158,7 @@ Catalog* Host::catalogFor(const QString& modelType, const QStringList& allowedPr
     const auto recommendations = detail::catalogRecommendationProcedure(nodeType, modelType);
     const auto key = QStringList{modelType, allowedProviders.join(','), tasks.join(','), recommendations, defaultContext}.join('|');
     if (auto* existing = m_catalogs.value(key)) return existing;
-    auto* catalog = new Catalog(this);
+    auto* catalog = new Catalog(this); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (this)
     catalog->setDefaultContext(defaultContext);
     catalog->setFilter(allowedProviders, tasks);
     catalog->setRecommendationProcedure(recommendations);

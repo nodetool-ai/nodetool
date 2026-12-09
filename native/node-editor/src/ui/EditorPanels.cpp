@@ -238,9 +238,17 @@ public:
       : QObject(popup), popup_(popup), onClosed_(std::move(onClosed)) {
     qApp->installEventFilter(this);
   }
+  NotificationPopupFilter(const NotificationPopupFilter &) = delete;
+  NotificationPopupFilter &operator=(const NotificationPopupFilter &) = delete;
+  NotificationPopupFilter(NotificationPopupFilter &&) = delete;
+  NotificationPopupFilter &operator=(NotificationPopupFilter &&) = delete;
   ~NotificationPopupFilter() override {
-    qApp->removeEventFilter(this);
-    notifyClosed();
+    try {
+      if (qApp) { qApp->removeEventFilter(this); }
+      notifyClosed();
+    } catch (...) {
+      qWarning("NotificationPopupFilter::~NotificationPopupFilter caught exception");
+    }
   }
 protected:
   bool eventFilter(QObject *object, QEvent *event) override {
@@ -255,9 +263,8 @@ protected:
       if (!popup_->frameGeometry().contains(pos)) {
         dismiss();
       }
-    } else if (object == popup_ && event->type() == QEvent::WindowDeactivate) {
-      dismiss();
-    } else if (event->type() == QEvent::ApplicationStateChange && qApp->applicationState() != Qt::ApplicationActive) {
+    } else if ((object == popup_ && event->type() == QEvent::WindowDeactivate) ||
+               (event->type() == QEvent::ApplicationStateChange && qApp && qApp->applicationState() != Qt::ApplicationActive)) {
       dismiss();
     }
     return false;

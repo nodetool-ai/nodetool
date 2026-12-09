@@ -68,6 +68,10 @@ public:
     using Rpc = std::function<nodetool::Op<QJsonValue>(const QString& procedure, const QJsonValue& input, bool mutation)>; // json-boundary: tRPC wire values
 
     explicit Host(QObject* parent = nullptr);
+    Host(const Host&) = delete;
+    Host& operator=(const Host&) = delete;
+    Host(Host&&) = delete;
+    Host& operator=(Host&&) = delete;
     ~Host() override;
 
     // Replaces the account. An empty `identity` or a null `rpc` disconnects.

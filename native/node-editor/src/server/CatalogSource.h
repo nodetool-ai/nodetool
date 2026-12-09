@@ -27,6 +27,10 @@ class CatalogSource final : public QObject {
   Q_OBJECT
 public:
   explicit CatalogSource(QObject *parent = nullptr);
+  CatalogSource(const CatalogSource &) = delete;
+  CatalogSource &operator=(const CatalogSource &) = delete;
+  CatalogSource(CatalogSource &&) = delete;
+  CatalogSource &operator=(CatalogSource &&) = delete;
   ~CatalogSource() override;
 
   // The REST call of the open host. Empty: no host. A load asked for while

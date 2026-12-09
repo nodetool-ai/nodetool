@@ -3317,6 +3317,8 @@ controls = ["Ui.Banner"]
 signals = ["stopRequested"]
 test_host = "native/node-editor/tests/ui/EditorMcpTest.cpp"
 test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Banner"
 
 [[file]]
 path = "native/node-editor/qml/ProviderSettingsHost.qml"
@@ -3326,7 +3328,7 @@ signals = ["finished"]
 test_host = "native/provider-settings/tests/tst_provider_settings_dialog.cpp"
 test_scope = "interaction"
 qml_callers = []
-replacement = "NodeTool.UiPrimitives: Ui.Banner"
+replacement = "NodeTool.ProviderSettings: ProviderSettingsDialog"
 
 [[file]]
 path = "native/node-editor/qml/EditorRoles.qml"

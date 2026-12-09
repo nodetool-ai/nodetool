@@ -19,13 +19,14 @@ class Tests : public QObject {
 private slots:
  void authenticatedTextRetryAndScope() {
   QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
-  int attempts = 0;
-  connect(&server, &QTcpServer::newConnection, this, [&] {
-   auto socket = server.nextPendingConnection();
-   connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+  // Shared between the test scope and the nested socket readyRead handler.
+  auto attempts = std::make_shared<int>(0);
+  connect(&server, &QTcpServer::newConnection, &server, [serverPtr = &server, attempts] {
+   auto socket = serverPtr->nextPendingConnection();
+   connect(socket, &QTcpSocket::readyRead, socket, [attempts, socket] {
     const auto request = socket->readAll();
     QVERIFY(request.toLower().contains("authorization: bearer text-account"));
-    if (++attempts == 1) { socket->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); }
+    if (++(*attempts) == 1) { socket->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); }
     else { socket->write("HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n# Saved text"); }
     socket->disconnectFromHost();
    });

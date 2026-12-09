@@ -67,11 +67,11 @@ QByteArray lastBody(const Fixture &server, const QByteArray &prefix) {
   for (const auto &request : server.requests) { if (request.startsWith(prefix)) { found = request; } }
   return found;
 }
-const QByteArray kList = "GET /trpc/workflows.list";
-const QByteArray kGet = "GET /trpc/workflows.get";
-const QByteArray kCreate = "POST /trpc/workflows.create";
-const QByteArray kUpdate = "POST /trpc/workflows.update";
-const QByteArray kDelete = "POST /trpc/workflows.delete";
+constexpr char kList[] = "GET /trpc/workflows.list";
+constexpr char kGet[] = "GET /trpc/workflows.get";
+constexpr char kCreate[] = "POST /trpc/workflows.create";
+constexpr char kUpdate[] = "POST /trpc/workflows.update";
+constexpr char kDelete[] = "POST /trpc/workflows.delete";
 class Tests final : public QObject {
   Q_OBJECT
 private slots:

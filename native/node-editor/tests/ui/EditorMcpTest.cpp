@@ -231,11 +231,13 @@ private slots:
 
         const auto *getGraph = catalog.find("workflow", "get_graph");
         QVERIFY(getGraph != nullptr);
+        if (!getGraph) { return; }
         QVERIFY(getGraph->hints.readOnly);
         QVERIFY(!getGraph->parameters.at("properties").contains("workflow_id"));
 
         const auto *addNode = catalog.find("workflow", "add_node");
         QVERIFY(addNode != nullptr);
+        if (!addNode) { return; }
         QVERIFY(!addNode->hints.readOnly);
     }
 

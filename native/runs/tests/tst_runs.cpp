@@ -834,9 +834,14 @@ void caseHubDropReenters() {
     struct Reenter {
         Runs* runs;
         std::shared_ptr<Receiver> on;
+        Reenter(Runs* r, std::shared_ptr<Receiver> recv) : runs(r), on(std::move(recv)) {}
+        Reenter(const Reenter&) = delete;
+        Reenter& operator=(const Reenter&) = delete;
+        Reenter(Reenter&&) = delete;
+        Reenter& operator=(Reenter&&) = delete;
         ~Reenter() { (void)runs->watch(on, [](const RunEvent&) {}); }
     };
-    auto reenter = std::make_shared<Reenter>(Reenter{h.runs.get(), receiver});
+    auto reenter = std::make_shared<Reenter>(h.runs.get(), receiver);
     auto sub = h.runs->watch(receiver, [reenter](const RunEvent&) {});
     reenter.reset();
     sub = {};

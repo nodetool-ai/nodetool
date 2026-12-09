@@ -51,7 +51,7 @@ EditorHost::LocalOptions options(const QString &dataDir) {
     local.secretItems = secrets::memoryItems();
     return local;
 }
-const QString kId = QStringLiteral("b1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6");
+QString kId() { return QStringLiteral("b1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"); }
 // Opens and migrates the data folder, then seeds one workflow row as the server would.
 bool prepare(const QString &dataDir) {
     auto opened = EditorHost::openLocal(options(dataDir));
@@ -62,7 +62,7 @@ bool prepare(const QString &dataDir) {
     const auto sql = QStringLiteral(
         "insert into nodetool_workflows (id, user_id, access, created_at, updated_at, name, graph) values "
         "('%1', '1', 'private', '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:00.000Z', 'Local', '{\"nodes\":[],\"edges\":[]}')")
-        .arg(kId).toUtf8();
+        .arg(kId()).toUtf8();
     char *error = nullptr;
     const bool ok = sqlite3_exec(db, sql.constData(), nullptr, nullptr, &error) == SQLITE_OK;
     if (!ok) { qWarning() << "seed failed:" << error; sqlite3_free(error); }
@@ -93,13 +93,13 @@ private slots:
         QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
         QSignalSpy opened(&session, &WorkflowSession::workflowOpened);
         session.expectLocalHost();
-        session.openWorkflow(kId);
+        session.openWorkflow(kId());
         QCOMPARE(errors.count(), 0);
         auto host = open(dir.path());
         QVERIFY(host);
         session.setLocalHost(host);
         QTRY_COMPARE(opened.count(), 1);
-        QCOMPARE(session.workflow()["id"].toString(), kId);
+        QCOMPARE(session.workflow()["id"].toString(), kId());
     }
 
     // An edit made while the local host opened keeps the local document over the queued load.
@@ -109,7 +109,7 @@ private slots:
         WorkflowSession session;
         QSignalSpy opened(&session, &WorkflowSession::workflowOpened);
         session.expectLocalHost();
-        session.openWorkflow(kId);
+        session.openWorkflow(kId());
         session.documentChanged();
         auto host = open(dir.path());
         QVERIFY(host);
@@ -124,7 +124,7 @@ private slots:
         connect(&session, &WorkflowSession::errorOccurred, [](const QString &m) { qWarning() << "session error:" << m; });
         QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
         session.expectLocalHost();
-        session.openWorkflow(kId);
+        session.openWorkflow(kId());
         session.failLocalHost(QStringLiteral("Local data folder did not open"));
         QCOMPARE(errors.count(), 1);
         QCOMPARE(errors.first().first().toString(), QStringLiteral("Local data folder did not open"));
@@ -143,7 +143,7 @@ private slots:
             QSignalSpy saved(&session, &WorkflowSession::saved);
             session.setAutosaveDelay(1);
             session.setLocalHost(host);
-            session.openWorkflow(kId);
+            session.openWorkflow(kId());
             QTRY_COMPARE(opened.count(), 1);
             // A save needs the revision the local load returns.
             QVERIFY2(session.serverBound(), "the local workflow load returned no revision");
@@ -164,7 +164,7 @@ private slots:
         connect(&session, &WorkflowSession::errorOccurred, [](const QString &m) { qWarning() << "session error:" << m; });
         QSignalSpy opened(&session, &WorkflowSession::workflowOpened);
         session.setLocalHost(host);
-        session.openWorkflow(kId);
+        session.openWorkflow(kId());
         QTRY_COMPARE(opened.count(), 1);
         QCOMPARE(nodeIds(session.workflow()), QStringList{QStringLiteral("n1")});
     }
@@ -186,9 +186,9 @@ private slots:
         QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
         QSignalSpy saved(&session, &WorkflowSession::saved);
         session.setLocalHost(host);
-        session.openWorkflow(kId);
+        session.openWorkflow(kId());
         QTRY_COMPARE(opened.count(), 1);
-        QCOMPARE(session.workflow()["id"].toString(), kId);
+        QCOMPARE(session.workflow()["id"].toString(), kId());
         const auto before = errors.count();
         session.documentChanged();
         session.save();
@@ -210,7 +210,7 @@ private slots:
         auto host = open(dir.path());
         QVERIFY(host);
         session.setLocalHost(host);
-        session.openWorkflow(kId);
+        session.openWorkflow(kId());
         QTRY_COMPARE(opened.count(), 1);
         versions.load(QStringLiteral("versions"));
         QTRY_VERIFY(!versions.busy());
@@ -229,7 +229,7 @@ private slots:
         QSignalSpy saved(&session, &WorkflowSession::saved);
         session.setAutosaveDelay(1);
         session.setLocalHost(host);
-        session.openWorkflow(kId);
+        session.openWorkflow(kId());
         QTRY_COMPARE(opened.count(), 1);
         session.openWorkflow(QStringLiteral("ffffffffffffffffffffffffffffffff"));
         QTRY_COMPARE(errors.count(), 1);
@@ -241,7 +241,7 @@ private slots:
         session.setSnapshot(edited);
         session.documentChanged();
         QTRY_VERIFY_WITH_TIMEOUT(saved.count() >= 1, 10000);
-        QCOMPARE(session.workflow()["id"].toString(), kId);
+        QCOMPARE(session.workflow()["id"].toString(), kId());
         QCOMPARE(opened.count(), 1);
     }
 

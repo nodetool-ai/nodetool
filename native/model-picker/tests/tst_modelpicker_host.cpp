@@ -10,10 +10,21 @@
 
 #include <nodetool/net/egress.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#endif
 
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -343,12 +354,12 @@ private slots:
 
     void callbackThatDestroysTheHostIsSafe() {
         FakeRpc rpc;
-        auto* host = new Host;
+        auto host = std::make_unique<Host>();
         host->configure("server/1", rpc.rpc(), {});
         bool called = false;
         host->query("models.missing", QJsonObject{}, [&](QJsonValue, QString) {
             called = true;
-            delete host;
+            host.reset();
         });
         QTRY_VERIFY(called);
         QTest::qWait(20);
