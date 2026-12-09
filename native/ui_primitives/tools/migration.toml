@@ -3317,6 +3317,14 @@ controls = ["Ui.Banner"]
 signals = ["stopRequested"]
 test_host = "native/node-editor/tests/ui/EditorMcpTest.cpp"
 test_scope = "interaction"
+
+[[file]]
+path = "native/node-editor/qml/ProviderSettingsHost.qml"
+category = "chrome"
+controls = ["ProviderSettingsDialog"]
+signals = ["finished"]
+test_host = "native/provider-settings/tests/tst_provider_settings_dialog.cpp"
+test_scope = "interaction"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Banner"
 

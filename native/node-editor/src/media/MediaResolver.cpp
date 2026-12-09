@@ -82,10 +82,8 @@ void MediaResolver::setHost(const std::shared_ptr<EditorHost> &host) {
     if (!live) { nodetool::Completion<QByteArray> done; done.complete(closed()); return done.operation(); }
     return live->rpc().fetchExternal(url, maxBytes);
   };
-  services.upload = [weak, closed](const QString &path, const QString &filePath, const QJsonObject &json) -> nodetool::Op<QByteArray> { // json-boundary: asset upload metadata
-    auto live = weak.lock();
-    if (!live) { nodetool::Completion<QByteArray> done; done.complete(closed()); return done.operation(); }
-    return live->rpc().upload(path, filePath, json);
+  services.upload = [weak](const QString &path, const QString &filePath, const QJsonObject &json) -> nodetool::Op<QByteArray> { // json-boundary: asset upload metadata
+    return uploadAsset(weak.lock(), path, filePath, json);
   };
   setServices(std::move(services));
 }
@@ -322,11 +320,11 @@ void MediaResolver::acquire(const QString &key, quint64 serial, int kind, const 
         auto completed = lease.value().whenComplete().wait(stop);
         if (!completed) { return completed.error(); }
       }
-      if (lease.value().size() > std::uint64_t(ItemLimit)) { return nodetool::Error{nodetool::Errc::Unsupported, "Media exceeds the 32 MiB preview limit", "too-large"}; }
       Stored stored;
       stored.contentType = QString::fromStdString(std::string(lease.value().contentType()));
       stored.path = QString::fromStdString(media->compatibilityPath(lease.value()).string());
       if (stored.path.isEmpty()) {
+        if (lease.value().size() > std::uint64_t(ItemLimit)) { return nodetool::Error{nodetool::Errc::Unsupported, "Media exceeds the 32 MiB preview limit", "too-large"}; }
         // The store names no file, so the bytes go to the resolver's cache.
         auto reader = lease.value().openReader();
         if (!reader) { return nodetool::Error{nodetool::Errc::Internal, "media lease has no reader", {}}; }
@@ -354,12 +352,22 @@ void MediaResolver::acquire(const QString &key, quint64 serial, int kind, const 
     const auto current = key;
     const auto at = serial;
     owner->stores_.remove(current);
-    if (!value && value.error().code == nodetool::Errc::NotGranted && refKind == nodetool::MediaRef::Kind::File && owner->services_.get) {
-      // A file outside the store's media roots is read through the server, as the web does.
-      QUrlQuery query;
-      query.addQueryItem("path", id);
-      owner->fetch({current, at, "/api/files/local?" + query.toString(QUrl::FullyEncoded), false, QFileInfo(id).suffix()});
-      return;
+    if (!value && value.error().code == nodetool::Errc::NotGranted && refKind == nodetool::MediaRef::Kind::File) {
+      if (owner->services_.origin.isEmpty() && QFileInfo(id).isFile()) {
+        // In local/daemon mode, regular local files (e.g. inside a project folder
+        // outside dataDir) can be adopted directly without an HTTP /api/files/local route.
+        Stored direct;
+        direct.path = id;
+        owner->adopt(current, at, std::move(direct));
+        return;
+      }
+      if (owner->services_.get) {
+        // A file outside the store's media roots is read through the server, as the web does.
+        QUrlQuery query;
+        query.addQueryItem("path", id);
+        owner->fetch({current, at, "/api/files/local?" + query.toString(QUrl::FullyEncoded), false, QFileInfo(id).suffix()});
+        return;
+      }
     }
     if (!value) {
       emit owner->failed(current, value.error().subject == "too-large" ? QStringLiteral("Media exceeds the 32 MiB preview limit")

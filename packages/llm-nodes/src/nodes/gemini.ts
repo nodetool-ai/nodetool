@@ -49,6 +49,7 @@ export interface GeminiEndpoint {
     signal?: AbortSignal
   ): Promise<Response>;
   mediaHeaders(uri: string): Promise<Record<string, string> | undefined>;
+  downloadMedia?(uri: string, signal?: AbortSignal): Promise<Uint8Array>;
 }
 
 /** The Gemini Developer API, authenticated with an AI Studio key. */
@@ -86,6 +87,25 @@ function isGeminiEndpoint(value: unknown): value is Omit<GeminiEndpoint, "label"
   );
 }
 
+function endpointFromProvider(
+  label: string,
+  provider: Omit<GeminiEndpoint, "label">
+): GeminiEndpoint {
+  const endpoint: GeminiEndpoint = {
+    label,
+    postModel: (model, method, body, signal) =>
+      provider.postModel(model, method, body, signal),
+    getVideoOperation: (model, operationName, signal) =>
+      provider.getVideoOperation(model, operationName, signal),
+    mediaHeaders: (uri) => provider.mediaHeaders(uri)
+  };
+  if (typeof provider.downloadMedia === "function") {
+    const download = provider.downloadMedia.bind(provider);
+    endpoint.downloadMedia = (uri, signal) => download(uri, signal);
+  }
+  return endpoint;
+}
+
 /**
  * A node's model: an enum id on the Gemini nodes, or a model picked from the
  * provider's own listing on the Vertex AI nodes.
@@ -103,7 +123,7 @@ type GeminiNodeClass = { geminiProvider?: string };
 
 /**
  * The endpoint a Gemini node uses: the AI Studio key by default, or the
- * registry provider a subclass names, which brings its own credentials.
+ * registry provider when credentials live behind `context.getProvider`.
  */
 async function geminiEndpoint(
   node: BaseNode,
@@ -111,7 +131,15 @@ async function geminiEndpoint(
   context?: ProcessingContext
 ): Promise<GeminiEndpoint> {
   const providerId = (node.constructor as GeminiNodeClass).geminiProvider;
-  if (!providerId) return apiKeyEndpoint(getGeminiApiKey(secrets), context);
+  if (!providerId) {
+    if (!secrets.GEMINI_API_KEY && context && typeof context.getProvider === "function") {
+      const provider = await context.getProvider(PROVIDER_IDS.GEMINI);
+      if (isGeminiEndpoint(provider)) {
+        return endpointFromProvider("Gemini API", provider);
+      }
+    }
+    return apiKeyEndpoint(getGeminiApiKey(secrets), context);
+  }
   if (!context) {
     throw new Error(`${providerId} nodes need a processing context`);
   }
@@ -119,14 +147,7 @@ async function geminiEndpoint(
   if (!isGeminiEndpoint(provider)) {
     throw new Error(`Provider ${providerId} does not serve Gemini requests`);
   }
-  return {
-    label: "Vertex AI",
-    postModel: (model, method, body, signal) =>
-      provider.postModel(model, method, body, signal),
-    getVideoOperation: (model, operationName, signal) =>
-      provider.getVideoOperation(model, operationName, signal),
-    mediaHeaders: (uri) => provider.mediaHeaders(uri)
-  };
+  return endpointFromProvider("Vertex AI", provider);
 }
 
 type MediaRefLike = { uri?: string; asset_id?: string | null; data?: unknown };
@@ -888,6 +909,10 @@ async function extractVideoFromResponse(
 
   const videoUri = video.uri as string | undefined;
   if (videoUri) {
+    if (typeof endpoint.downloadMedia === "function") {
+      const bytes = await endpoint.downloadMedia(videoUri, context?.signal);
+      return Buffer.from(bytes).toString("base64");
+    }
     const headers = await endpoint.mediaHeaders(videoUri);
     const dlRes = context?.host
       ? await context.host.io.fetch(videoUri, { headers })

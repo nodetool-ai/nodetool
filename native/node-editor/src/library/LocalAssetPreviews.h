@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <stop_token>
 #include <string>
 
@@ -32,9 +33,11 @@ public:
     LocalAssetPreviewProvider(const LocalAssetPreviewProvider &) = delete;
     LocalAssetPreviewProvider &operator=(const LocalAssetPreviewProvider &) = delete;
 
+    void setSources(MediaSource media, LocalPathSource localPath);
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
 
 private:
+    std::mutex m_sourcesMutex;
     MediaSource m_media;
     LocalPathSource m_localPath;
     QString m_cacheDirectory;

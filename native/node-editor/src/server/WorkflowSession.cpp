@@ -12,6 +12,7 @@
 #include <QPointer>
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
+#include <nodetool/app_host/services.h>
 #include <nodetool/session/session.h>
 #include <nodetool/net/egress.h>
 #include <nodetool/qt/receiver.h>
@@ -34,7 +35,10 @@ nodetool::activity::AccountJobsHost accountJobsHost(const std::shared_ptr<Editor
             auto live = weak.lock();
             return live && !live->revoked() ? live->rows() : nullptr;
           },
-          [call = trpcCall(host)](const QString &procedure, const QJsonObject &input) { // json-boundary: tRPC wire values
+          [weak, call = trpcCall(host)](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC/daemon wire values
+            if (auto live = weak.lock(); live && !live->revoked() && hasDaemon(live) && procedure == QLatin1String("jobs.cancel")) {
+              return daemonCallJson(live, procedure, input);
+            }
             return call(procedure, input, true);
           }};
 }
@@ -125,6 +129,7 @@ bool isNodeBypassed(const schema::GraphNode &node) {
 }
 } // namespace
 void WorkflowSession::setGuestBundlePath(const QString &path) { RunController::setGuestBundlePath(path); }
+void WorkflowSession::setDataDir(const QString &path) { RunController::setDataDir(path); }
 size_t WorkflowSession::finishLocalRunJobs(std::chrono::steady_clock::time_point deadline) {
   return RunController::finishLocalRunJobs(deadline);
 }
@@ -396,6 +401,7 @@ void WorkflowSession::disconnectFromServer() {
   }
   m_pendingOpen.clear();
   m_saveWhenHost = false;
+  m_saveAsWhenHost.clear();
   m_store.detach();
   m_store.setDocuments(nullptr);
   m_mergeConflicts.clear();
@@ -534,6 +540,7 @@ void WorkflowSession::openHost() {
                        self->m_catalogSource.failWaiting(self->m_hostError);
                        self->m_pendingOpen.clear();
                        self->m_saveWhenHost = false;
+                       self->m_saveAsWhenHost.clear();
                        if (self->m_accountJobs) { self->m_accountJobs->failWaiting(self->m_hostError); }
                        emit self->hostFailed(self->m_hostError);
                        return;
@@ -543,7 +550,8 @@ void WorkflowSession::openHost() {
                      self->m_activity.setCalls(trpcCall(self->m_host), restCall(self->m_host));
                      self->m_catalogSource.setRest(restCall(self->m_host));
                      self->m_store.setDocuments(self->m_host->documents());
-                     if (std::exchange(self->m_saveWhenHost, false)) { self->save(); }
+                     if (!self->m_saveAsWhenHost.isEmpty()) { self->saveAs(std::exchange(self->m_saveAsWhenHost, QString{})); }
+                     else if (std::exchange(self->m_saveWhenHost, false)) { self->save(); }
                      if (!self->m_pendingOpen.isEmpty()) {
                        // The edit count from the original request decides whether the load still applies.
                        self->m_opening = true;
@@ -665,6 +673,64 @@ TrpcCall daemonActivityTrpc(const std::shared_ptr<EditorHost> &host) {
     return op;
   };
 }
+
+// Routes GET /api/<provider>/credits to AppHost::services()->providers()->providerCredits()
+// in local/daemon mode so FAL/KIE price chips show live balances.
+RestCall daemonActivityRest(const std::shared_ptr<EditorHost> &host) {
+  std::weak_ptr<EditorHost> weak = host;
+  return [weak](const QByteArray &method, const QString &path, const QByteArray &) -> nodetool::Op<QByteArray> {
+    auto live = weak.lock();
+    if (!live) { return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+    if (method == "GET" && path.startsWith(QLatin1String("/api/")) && path.endsWith(QLatin1String("/credits"))) {
+      const QString wanted = path.mid(5, path.size() - 5 - 8).toLower();
+      const auto providers = live->app().services() ? live->app().services()->providers() : nullptr;
+      if (!providers) {
+        return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Unsupported, "provider service unavailable", {}});
+      }
+      nodetool::Completion<QByteArray> completion;
+      auto op = completion.operation();
+      auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+      auto call = providers->providerCredits().forward(
+          [completion, stopCall, wanted](nodetool::Result<std::vector<nodetool::app::ProviderCredit>> credits) mutable {
+            if (!credits) { completion.complete(credits.error()); return; }
+            auto matchesProvider = [&](const std::string &id) {
+              const QString lower = QString::fromStdString(id).toLower();
+              return lower == wanted || lower == wanted + QLatin1String("_ai") || lower.startsWith(wanted + QLatin1Char('_'));
+            };
+            for (const auto &entry : credits.value()) {
+              if (!matchesProvider(entry.id)) { continue; }
+              if (entry.credit && entry.credit->remaining.has_value()) {
+                QJsonObject out; // json-boundary: REST credits response
+                if (wanted == QLatin1String("kie")) {
+                  out.insert(QStringLiteral("credit_balance"), *entry.credit->remaining);
+                } else {
+                  out.insert(QStringLiteral("credit_balance"),
+                             QJsonObject{{"amount", *entry.credit->remaining},
+                                         {"currency", entry.credit->currency.empty()
+                                                          ? QStringLiteral("USD")
+                                                          : QString::fromStdString(entry.credit->currency)}}); // json-boundary: REST credits response
+                }
+                completion.complete(QJsonDocument(out).toJson(QJsonDocument::Compact)); // json-boundary: REST credits response
+                return;
+              }
+              QJsonObject out{{"unavailable", true},
+                              {"detail", entry.credit && !entry.credit->summary.empty()
+                                             ? QString::fromStdString(entry.credit->summary)
+                                             : QStringLiteral("Credits unavailable")}}; // json-boundary: REST credits response
+              completion.complete(QJsonDocument(out).toJson(QJsonDocument::Compact)); // json-boundary: REST credits response
+              return;
+            }
+            QJsonObject out{{"unavailable", true}, {"detail", QStringLiteral("No API key")}}; // json-boundary: REST credits response
+            completion.complete(QJsonDocument(out).toJson(QJsonDocument::Compact)); // json-boundary: REST credits response
+          });
+      stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+        if (auto state = call.lock()) { state->cancel(false); }
+      }));
+      return op;
+    }
+    return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Unsupported, "not available in local mode", {}});
+  };
+}
 } // namespace
 
 void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
@@ -672,8 +738,19 @@ void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
   m_localPending = false;
   m_host = std::move(host);
   m_hostError.clear();
+  m_runs.setLocalHost(m_host);
   m_history.setHost(m_host);
-  m_activity.setCalls(daemonActivityTrpc(m_host), {});
+  m_activity.setCalls(daemonActivityTrpc(m_host), daemonActivityRest(m_host));
+  if (!m_accountJobs && m_host->rows()) {
+    const auto accountEpoch = m_epoch;
+    m_accountJobs = nodetool::activity::AccountJobs::acquire(QUrl(QStringLiteral("local://daemon")), {}, m_host->userId());
+    connect(m_accountJobs.data(), &nodetool::activity::AccountJobs::changed, this, [this, accountEpoch] {
+      if (accountEpoch != m_epoch) { return; }
+      emit stateChanged();
+    });
+    m_accountJobs->addHost(accountJobsHost(m_host));
+    m_accountJobs->refresh(true);
+  }
   m_catalogSource.expectHost(false);
   m_catalogSource.setRest({});
   if (!m_host->readOnly()) { m_store.setDocuments(m_host->documents()); }
@@ -683,7 +760,8 @@ void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
     openWorkflow(std::exchange(m_pendingOpen, QString{}));
     m_openEdit = edit;
   }
-  if (std::exchange(m_saveWhenHost, false)) { save(); }
+  if (!m_saveAsWhenHost.isEmpty()) { saveAs(std::exchange(m_saveAsWhenHost, QString{})); }
+  else if (std::exchange(m_saveWhenHost, false)) { save(); }
   loadCatalog();
   emit stateChanged();
 }
@@ -694,6 +772,7 @@ void WorkflowSession::expectLocalHost() {
 void WorkflowSession::failLocalHost(const QString &message) {
   if (!std::exchange(m_localPending, false)) { return; }
   m_saveWhenHost = false;
+  m_saveAsWhenHost.clear();
   if (!std::exchange(m_pendingOpen, QString{}).isEmpty()) { emit errorOccurred(message); }
 }
 void WorkflowSession::openReadOnly(const QString &id) {
@@ -775,12 +854,20 @@ void WorkflowSession::storeOpened() {
 void WorkflowSession::syncStore() {
   const bool bound = !m_store.id().isEmpty();
   if (bound) {
-    if (m_id != m_store.id() || m_revision != m_store.revision()) {
+    const bool idChanged = m_id != m_store.id();
+    if (idChanged || m_revision != m_store.revision()) {
       workflow();
       m_id = m_store.id();
       m_revision = m_store.revision();
       m_workflow.insert("id", m_id);
       m_workflow.insert("updated_at", m_revision);
+      const auto stored = m_store.snapshot();
+      if ((idChanged || m_workflow.value("name").toString().isEmpty()) && !stored.value("name").toString().isEmpty()) {
+        m_workflow.insert("name", stored.value("name"));
+      }
+      if ((idChanged || m_workflow.value("project_id").toString().isEmpty()) && !stored.value("project_id").toString().isEmpty()) {
+        m_workflow.insert("project_id", stored.value("project_id"));
+      }
       emit workflowChanged();
     }
     m_dirty = m_store.dirty();
@@ -851,7 +938,15 @@ void WorkflowSession::save() {
       m_saveWhenHost = true;
       return;
     }
-    m_store.create(workflow());
+    auto body = workflow();
+    if (body.value("project_id").toString().isEmpty()) {
+      if (!m_openProject.isEmpty()) {
+        body.insert("project_id", m_openProject);
+      } else if (m_host && !m_host->userId().isEmpty()) {
+        body.insert("project_id", QStringLiteral("personal:") + m_host->userId());
+      }
+    }
+    m_store.create(body);
     return;
   }
   if (m_revision.isEmpty() || workflow()["id"].toString() != m_id) {
@@ -859,6 +954,34 @@ void WorkflowSession::save() {
     return;
   }
   m_store.save();
+}
+void WorkflowSession::saveAs(const QString &name) {
+  if (m_saving) {
+    return;
+  }
+  if (m_host && m_host->readOnly()) {
+    emit errorOccurred(m_host->writerLockError());
+    return;
+  }
+  const auto trimmed = name.trimmed();
+  if (trimmed.isEmpty()) {
+    emit errorOccurred(tr("Enter a workflow name"));
+    return;
+  }
+  if (!m_host && (m_hostOpen.pending() || m_localPending)) {
+    m_saveAsWhenHost = trimmed;
+    return;
+  }
+  auto body = workflow();
+  body.insert("name", trimmed);
+  if (body.value("project_id").toString().isEmpty()) {
+    if (!m_openProject.isEmpty()) {
+      body.insert("project_id", m_openProject);
+    } else if (m_host && !m_host->userId().isEmpty()) {
+      body.insert("project_id", QStringLiteral("personal:") + m_host->userId());
+    }
+  }
+  m_store.create(body);
 }
 void WorkflowSession::detachServerWorkflow() {
   m_pendingOpen.clear();

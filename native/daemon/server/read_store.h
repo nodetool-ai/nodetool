@@ -35,6 +35,7 @@ struct ReadRequest {
 struct ReadOutcome {
     std::optional<wire::WireError> error;
     std::string body;
+    std::string contentType;
 };
 
 namespace reads {

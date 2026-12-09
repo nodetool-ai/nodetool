@@ -342,7 +342,24 @@ RowWriteOutcome projectUpdate(const Call& call) {
             {name.value_or(text(*stored, "name")), kind.value_or(text(*stored, "kind")), updatedAt, id, call.userId});
     Statement query(call.db, "SELECT * FROM projects WHERE id = ? AND user_id = ?");
     if (!query.text(id).text(call.userId).row()) throw store::refuse(ErrorCode::Internal, "the project row was not read");
-    std::string reply = measured(call, store::rowJson(query.all(), {}));
+    Json project = store::rowJson(query.all(), {});
+    if (const auto wsId = project.find("workspace_id"); wsId != project.end() && wsId->is_string() && !wsId->get_ref<const std::string&>().empty()) {
+        Statement ws(call.db, "SELECT path, origin FROM nodetool_workspaces WHERE id = ? AND user_id = ? LIMIT 1");
+        if (ws.text(wsId->get<std::string>()).text(call.userId).row()) {
+            const Row found = ws.all();
+            const std::string path = text(found, "path");
+            const std::string rawOrigin = text(found, "origin");
+            const std::string origin = rawOrigin == "adopted" ? "adopted" : "created";
+            std::error_code ec;
+            const bool accessible = !path.empty() && std::filesystem::is_directory(wire::pathFromUtf8(path), ec);
+            project["folder"] = Json{{"workspace_id", *wsId},
+                                     {"path", path},
+                                     {"origin", origin},
+                                     {"is_accessible", accessible},
+                                     {"on_delete", origin == "adopted" ? "keep" : "trash"}};
+        }
+    }
+    std::string reply = measured(call, std::move(project));
     transaction.commit();
     RowWriteOutcome outcome = answered(std::move(reply));
     outcome.events.push_back(eventOf(id, wire::Change::Updated, updatedAt, call.userId));

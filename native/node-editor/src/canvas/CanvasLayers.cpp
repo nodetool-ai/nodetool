@@ -7,11 +7,14 @@
 #include <QPainter>
 #include <QPalette>
 #include <QQuickWindow>
+#include <QSGMaterial>
+#include <QSGMaterialShader>
+#include <QSGRectangleNode>
 #include <QSGRenderNode>
 #include <QSGRendererInterface>
-#include <QSGTextureMaterial>
-#include <QSGRectangleNode>
 #include <cmath>
+#include <cstring>
+#include <memory>
 
 namespace nodetool::canvas {
 namespace nm = node_metrics;
@@ -25,7 +28,6 @@ void GridItem::setTheme(const CanvasTheme &theme) {
   canvas_ = theme.canvas;
   grid_ = theme.grid;
   axis_ = axisMarkerColor(theme.canvas.lightnessF() < .5);
-  image_ = {};
   sync();
 }
 
@@ -35,53 +37,6 @@ void GridItem::sync() {
   viewportSize_ = viewport_.size();
   axisOrigin_ = viewport_.mapFromSceneF(QPointF(0, 0));
   update();
-}
-
-// The texture repeats in device pixels. Pixel u shows the scene point whose
-// device coordinate is u plus the view's fractional offset, so it is painted
-// with the transform QtNodes uses less a whole number of pixels. A period
-// that repeats on whole pixels within a few crosses gives an exact pattern.
-void GridItem::raster(double dpr, QPointF phase) {
-  ++rasters_;
-  imageZoom_ = zoom_;
-  imageDpr_ = dpr;
-  imagePhase_ = phase;
-  imageZooming_ = zooming_;
-  const auto gap = gridGap(zoom_);
-  const auto devicePeriod = gap * zoom_ * dpr;
-  int crosses = 1;
-  if (!zooming_) {
-    double error = 1;
-    for (int count = 1; count <= 8; ++count) {
-      const auto pixels = devicePeriod * count;
-      const auto off = std::abs(pixels - std::round(pixels));
-      if (off < error - 1e-9 && pixels <= 2048) {
-        crosses = count;
-        error = off;
-      }
-      if (error < 1e-6) { break; }
-    }
-  }
-  const auto side = std::max(1, int(std::round(devicePeriod * crosses)));
-  QImage image(side, side, QImage::Format_RGB32);
-  image.fill(canvas_);
-  QPainter painter(&image);
-  painter.setRenderHint(QPainter::Antialiasing, false);
-  painter.setPen(QPen(grid_, 0));
-  painter.setTransform(QTransform(zoom_ * dpr, 0, 0, zoom_ * dpr, -phase.x(), -phase.y()));
-  const auto half = node_metrics::gridCross / 2;
-  QVector<QLineF> lines;
-  // The crosses at both ends paint the arms that wrap around the edges.
-  for (int y = -1; y <= crosses; ++y) {
-    for (int x = -1; x <= crosses; ++x) {
-      const QPointF center(x * gap, y * gap);
-      lines.append({center - QPointF(half, 0), center + QPointF(half, 0)});
-      lines.append({center - QPointF(0, half), center + QPointF(0, half)});
-    }
-  }
-  painter.drawLines(lines);
-  painter.end();
-  image_ = std::move(image);
 }
 
 namespace {
@@ -144,40 +99,117 @@ private:
   View view_{};
 };
 
-// Render thread only. The scene graph owns the node, which owns a single
-// repeated texture and embeds its material and geometry.
-class RepeatingGridNode final : public QSGGeometryNode {
+// Render thread only. Procedural RHI grid material: evaluates exact scene
+// coordinates in the fragment shader with zero texture uploads or period
+// rounding, so zooming never causes the grid to drift or jump.
+struct GridUniforms {
+  float canvasColor[4]{};
+  float gridColor[4]{};
+  float originDev[2]{};
+  float periodDev = 25.0f;
+  float halfArmDev = 1.5f;
+  float dpr = 1.0f;
+  bool operator==(const GridUniforms &) const = default;
+};
+
+class GridMaterial;
+
+class GridShader final : public QSGMaterialShader {
 public:
-  RepeatingGridNode() {
+  GridShader() {
+    setShaderFileName(VertexStage, QStringLiteral(":/nodetool/nodeeditor/shaders/grid.vert.qsb"));
+    setShaderFileName(FragmentStage, QStringLiteral(":/nodetool/nodeeditor/shaders/grid.frag.qsb"));
+  }
+
+  bool updateUniformData(RenderState &state, QSGMaterial *newMaterial, QSGMaterial *) override;
+};
+
+class GridMaterial final : public QSGMaterial {
+public:
+  GridUniforms uniforms{};
+
+  QSGMaterialType *type() const override {
+    static QSGMaterialType tag; // immutable identity tag per Qt QSGMaterial contract
+    return &tag;
+  }
+
+  QSGMaterialShader *createShader(QSGRendererInterface::RenderMode) const override {
+    // Qt Quick takes ownership of the shader (QSGMaterial::createShader contract).
+    return std::make_unique<GridShader>().release();
+  }
+
+  int compare(const QSGMaterial *other) const override {
+    const auto *rhs = static_cast<const GridMaterial *>(other);
+    const auto cmp = [](float a, float b) { return a < b ? -1 : (a > b ? 1 : 0); };
+    for (int i = 0; i < 4; ++i) {
+      if (const int c = cmp(uniforms.canvasColor[i], rhs->uniforms.canvasColor[i])) { return c; }
+      if (const int c = cmp(uniforms.gridColor[i], rhs->uniforms.gridColor[i])) { return c; }
+    }
+    for (int i = 0; i < 2; ++i) {
+      if (const int c = cmp(uniforms.originDev[i], rhs->uniforms.originDev[i])) { return c; }
+    }
+    if (const int c = cmp(uniforms.periodDev, rhs->uniforms.periodDev)) { return c; }
+    if (const int c = cmp(uniforms.halfArmDev, rhs->uniforms.halfArmDev)) { return c; }
+    return cmp(uniforms.dpr, rhs->uniforms.dpr);
+  }
+};
+
+bool GridShader::updateUniformData(RenderState &state, QSGMaterial *newMaterial, QSGMaterial *) {
+  const auto *material = static_cast<const GridMaterial *>(newMaterial);
+  const GridUniforms &u = material->uniforms;
+  QByteArray *buffer = state.uniformData();
+  if (!buffer || buffer->size() < 120) { return false; }
+  // std140 layout matching grid.vert / grid.frag:
+  //   0: mat4 qt_Matrix (64)
+  //  64: vec4 canvasColor (16)
+  //  80: vec4 gridColor (16)
+  //  96: vec2 originDev (8)
+  // 104: float periodDev (4)
+  // 108: float halfArmDev (4)
+  // 112: float dpr (4)
+  // 116: float qt_Opacity (4)
+  if (state.isMatrixDirty()) {
+    const QMatrix4x4 matrix = state.combinedMatrix();
+    std::memcpy(buffer->data(), matrix.constData(), 64);
+  }
+  std::memcpy(buffer->data() + 64, u.canvasColor, 16);
+  std::memcpy(buffer->data() + 80, u.gridColor, 16);
+  std::memcpy(buffer->data() + 96, u.originDev, 8);
+  std::memcpy(buffer->data() + 104, &u.periodDev, 4);
+  std::memcpy(buffer->data() + 108, &u.halfArmDev, 4);
+  std::memcpy(buffer->data() + 112, &u.dpr, 4);
+  const float opacity = state.opacity();
+  std::memcpy(buffer->data() + 116, &opacity, 4);
+  return true;
+}
+
+// Render thread only. The scene graph owns the node, which embeds its quad
+// geometry and procedural GridMaterial.
+class ShaderGridNode final : public QSGGeometryNode {
+public:
+  ShaderGridNode() {
     setGeometry(&geometry_);
     setMaterial(&material_);
-    material_.setFiltering(QSGTexture::Nearest);
-    material_.setHorizontalWrapMode(QSGTexture::Repeat);
-    material_.setVerticalWrapMode(QSGTexture::Repeat);
   }
-  // offset is the whole device-pixel position of the view's origin in the
-  // repeating pattern.
-  void sync(QQuickWindow &window, const QImage &image, const QRectF &bounds, QPointF offset, double dpr) {
-    if (imageKey_ != image.cacheKey()) {
-      auto texture = std::unique_ptr<QSGTexture>(window.createTextureFromImage(image, QQuickWindow::TextureIsOpaque));
-      if (!texture) { return; }
-      material_.setTexture(texture.get());
-      texture_ = std::move(texture);
-      imageKey_ = image.cacheKey();
+
+  void sync(const QRectF &bounds, const GridUniforms &uniforms) {
+    if (bounds_ != bounds) {
+      // Pass item-local logical coordinates as texCoord so batching never
+      // alters vLocalPos in the vertex shader.
+      QSGGeometry::updateTexturedRectGeometry(&geometry_, bounds, bounds);
+      bounds_ = bounds;
+      markDirty(DirtyGeometry);
+    }
+    if (!(material_.uniforms == uniforms)) {
+      material_.uniforms = uniforms;
       markDirty(DirtyMaterial);
     }
-    const QSizeF side(image.size());
-    const QRectF coordinates(QPointF(offset.x() / side.width(), offset.y() / side.height()),
-                             QSizeF(bounds.width() * dpr / side.width(), bounds.height() * dpr / side.height()));
-    QSGGeometry::updateTexturedRectGeometry(&geometry_, bounds, coordinates);
-    markDirty(DirtyGeometry);
   }
 
 private:
   QSGGeometry geometry_{QSGGeometry::defaultAttributes_TexturedPoint2D(), 4};
-  QSGOpaqueTextureMaterial material_;
-  std::unique_ptr<QSGTexture> texture_;
-  qint64 imageKey_ = 0;
+  GridMaterial material_;
+  QRectF bounds_;
 };
 } // namespace
 
@@ -195,24 +227,44 @@ QSGNode *GridItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     static_cast<SoftwareGridNode *>(root->firstChild())->sync({canvas_, grid_, axis_, zoom_, scroll_, viewportSize_});
     return root.release();
   }
-  const auto dpr = view->effectiveDevicePixelRatio();
-  const auto device = QPointF(scroll_) * dpr;
-  const auto whole = QPointF(std::floor(device.x()), std::floor(device.y()));
-  const auto phase = device - whole;
-  if (image_.isNull() || imageZoom_ != zoom_ || imageDpr_ != dpr || imagePhase_ != phase || imageZooming_ != zooming_) {
-    raster(dpr, phase);
-  }
+  const double dpr = view->effectiveDevicePixelRatio();
+  const double gap = gridGap(zoom_);
+  const double period = std::max(1.0, gap * zoom_ * dpr);
+  // Wrap scroll offset modulo period in 64-bit double precision so the shader
+  // receives a small [0, period) phase and retains sub-pixel accuracy at any
+  // pan distance or zoom level.
+  const auto wrapPhase = [period](double value) {
+    const double mod = std::fmod(value, period);
+    return mod < 0.0 ? mod + period : mod;
+  };
+  GridUniforms uniforms{};
+  uniforms.canvasColor[0] = float(canvas_.redF());
+  uniforms.canvasColor[1] = float(canvas_.greenF());
+  uniforms.canvasColor[2] = float(canvas_.blueF());
+  uniforms.canvasColor[3] = 1.0f;
+  uniforms.gridColor[0] = float(grid_.redF());
+  uniforms.gridColor[1] = float(grid_.greenF());
+  uniforms.gridColor[2] = float(grid_.blueF());
+  uniforms.gridColor[3] = float(grid_.alphaF());
+  uniforms.originDev[0] = float(wrapPhase(double(scroll_.x()) * dpr));
+  uniforms.originDev[1] = float(wrapPhase(double(scroll_.y()) * dpr));
+  uniforms.periodDev = float(period);
+  uniforms.halfArmDev = float((nm::gridCross * 0.5) * zoom_ * dpr);
+  uniforms.dpr = float(dpr);
   if (!root) {
     root = std::make_unique<QSGNode>();
-    root->appendChildNode(std::make_unique<RepeatingGridNode>().release());
+    root->appendChildNode(std::make_unique<ShaderGridNode>().release());
     root->appendChildNode(view->createRectangleNode());
     root->appendChildNode(view->createRectangleNode());
   }
-  static_cast<RepeatingGridNode *>(root->firstChild())->sync(*view, image_, bounds, whole, dpr);
-  // Origin axes (web AxisMarker.tsx): 1px lines from (0, 0) running 80000
-  // screen pixels right and down.
-  const auto horizontal = QRectF(axisOrigin_.x(), std::floor(axisOrigin_.y()), axisMarkerLength, 1).intersected(bounds);
-  const auto vertical = QRectF(std::floor(axisOrigin_.x()), axisOrigin_.y(), 1, axisMarkerLength).intersected(bounds);
+  static_cast<ShaderGridNode *>(root->firstChild())->sync(bounds, uniforms);
+  // Origin axes (web AxisMarker.tsx): 1 device-pixel lines from (0, 0) running
+  // 80000 screen pixels right and down, matching paintGrid's cosmetic pen.
+  const double pixel = 1.0 / dpr;
+  const double axisX0 = std::floor(axisOrigin_.x() * dpr) / dpr;
+  const double axisY0 = std::floor(axisOrigin_.y() * dpr) / dpr;
+  const auto horizontal = QRectF(axisX0, axisY0, axisMarkerLength, pixel).intersected(bounds);
+  const auto vertical = QRectF(axisX0, axisY0, pixel, axisMarkerLength).intersected(bounds);
   auto *axisX = static_cast<QSGRectangleNode *>(root->childAtIndex(1));
   auto *axisY = static_cast<QSGRectangleNode *>(root->childAtIndex(2));
   axisX->setRect(horizontal);

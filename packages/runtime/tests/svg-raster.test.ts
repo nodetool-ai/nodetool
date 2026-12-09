@@ -117,6 +117,20 @@ describe("rasterizeSvg", () => {
     const huge = bytes(svg(`<!--${"x".repeat(9 * 1024 * 1024)}-->`));
     await expect(rasterizeSvg(huge)).rejects.toThrow(/limit for rasterization/);
   });
+
+  it("honors explicit width, height, and density options", async () => {
+    const rectSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50">' +
+      '<rect width="100" height="50" fill="#ff0000"/></svg>';
+    const out = await rasterizeSvg(bytes(rectSvg), {
+      width: 200,
+      height: 100,
+      density: 144
+    });
+    expect([...out.data.subarray(0, 8)]).toEqual(PNG_SIGNATURE);
+    expect(out.width).toBe(200);
+    expect(out.height).toBe(100);
+  });
 });
 
 describe("rasterizeSvgInput", () => {

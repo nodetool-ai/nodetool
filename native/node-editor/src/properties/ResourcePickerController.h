@@ -29,6 +29,9 @@ public:
  void setHost(const std::shared_ptr<EditorHost>& host);
  // The seam setHost uses. Tests pass nodetool_rows_fake and a scripted call.
  void setServices(std::shared_ptr<nodetool::rows::Rows> rows, Call call);
+ // Bundled portable families followed by installed system families, matching
+ // packages/timeline/src/fonts/list-node.ts for local mode `fonts.list`.
+ static QJsonObject localFontsReply(); // json-boundary: tRPC fonts.list reply
  Q_INVOKABLE void workflows(const QString& key, const QString& cursor = {});
     Q_INVOKABLE void verifyAsset(const QString& key, const QString& id);
     Q_INVOKABLE void createFolder(const QString& key, const QString& parentId, const QString& name);

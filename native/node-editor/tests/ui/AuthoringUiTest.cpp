@@ -253,6 +253,8 @@ private slots:
     auto browser = panel(window,"WorkflowBrowser"); QVERIFY(browser);
     auto service = window.workflowBrowser();
     QTRY_VERIFY(!service->loading() && !service->projectsLoading() && !service->rows().isEmpty());
+    click(browser,item(window,"open-create-workflow"));
+    QTRY_VERIFY(item(window,"new-workflow-name") && item(window,"new-workflow-name")->isVisible());
     type(browser,item(window,"new-workflow-name"),"Created through UI");
     click(browser,item(window,"create-workflow"));
     QTRY_COMPARE(window.workflowName(),QString("Created through UI"));
@@ -332,12 +334,7 @@ private slots:
     failFirstPage = false;
     click(browser,item(window,"browser-retry"));
     QTRY_VERIFY(item(window,"workflow-row-remote")); QTRY_VERIFY(!service->loading() && !service->projectsLoading());
-    auto project = item(window,"workflow-project"); QVERIFY(project);
-    QVERIFY(QMetaObject::invokeMethod(project,"valueCommitted",Q_ARG(QVariant,"project")));
-    QTRY_VERIFY(std::any_of(server.requests.cbegin(), server.requests.cend(), [](const QByteArray &request) {
-      return request.startsWith("GET /trpc/workflows.list") && QUrl::fromPercentEncoding(request.split(' ').value(1)).contains(R"("project_id":"project")");
-    }));
-    QTRY_VERIFY(!service->loading());
+    QVERIFY(!item(window,"workflow-project"));
     click(browser,item(window,"load-more-workflows"));
     QTRY_COMPARE(service->rows().size(),2);
     type(browser,item(window,"workflow-search"),"Second"); QTRY_COMPARE(service->rows().size(),1);
@@ -368,6 +365,13 @@ private slots:
     QTRY_VERIFY(!remoteService->loading());
     QTest::qWait(150);
     captureWindow(window,"workflow-browser");
+    // Switching the global project scopes the workflows panel to that project.
+    window.selectProject("project");
+    QCOMPARE(window.workflowBrowser()->projectId(), QStringLiteral("project"));
+    window.action("Open");
+    QTRY_VERIFY(std::any_of(server.requests.cbegin(), server.requests.cend(), [](const QByteArray &request) {
+      return request.startsWith("GET /trpc/workflows.list") && QUrl::fromPercentEncoding(request.split(' ').value(1)).contains(R"("project_id":"project")");
+    }));
   }
 };
 QTEST_MAIN(AuthoringUiTest)

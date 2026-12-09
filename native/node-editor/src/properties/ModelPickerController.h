@@ -61,6 +61,7 @@ private:
  nt::modelpicker::Host m_picker;
  void reset();
  Account m_account;
+ QString m_localIdentity;
  QString m_error;
 };
 }

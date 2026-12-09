@@ -89,6 +89,8 @@ import { FalProvider } from "./fal-provider.js";
 import { NodetoolProvider } from "./nodetool-provider.js";
 import { KieProvider } from "./kie-provider.js";
 import { ComfyCloudProvider } from "./comfy-cloud-provider.js";
+import { ComfyProvider, COMFY_PROVIDER_ID } from "./comfy-provider.js";
+import { BrowserProvider, BROWSER_PROVIDER_ID } from "./browser-provider.js";
 import { ElevenLabsProvider } from "./elevenlabs-provider.js";
 import { DeepgramProvider } from "./deepgram-provider.js";
 import { AssemblyAIProvider } from "./assemblyai-provider.js";
@@ -288,7 +290,12 @@ export type { ExtensionTab } from "./extension-tab.js";
 export { GeminiProvider };
 export { LlamaProvider };
 export { NodeLlamaCppProvider };
-export { StableDiffusionCppProvider };
+export {
+  StableDiffusionCppProvider,
+  type SdCppGeneratedImage,
+  type SdCppGenerateImageParams,
+  type SdCppGenerateImageResult
+} from "./sdcpp-provider.js";
 export {
   AceStepProvider,
   ACESTEP_BACKEND,
@@ -395,6 +402,44 @@ export { FalProvider };
 export { NodetoolProvider };
 export { KieProvider };
 export { ComfyCloudProvider };
+export {
+  ComfyProvider,
+  COMFY_PROVIDER_ID,
+  COMFY_CLOUD_ORIGIN as COMFY_PROVIDER_CLOUD_ORIGIN,
+  QueuedComfyJob,
+  cloudTransport,
+  v2Transport,
+  serverTransport,
+  connectComfyWorker,
+  fetchComfyWorkerObjectInfo,
+  bridgeTransport,
+  workerTransport,
+  fetchComfyCloudObjectInfo,
+  fetchComfyServerObjectInfo,
+  clearComfyProviderObjectInfoCache,
+  describeComfyError,
+  workerHttpOrigin as comfyWorkerHttpOrigin,
+  sniffComfyMedia,
+  type ComfyPrompt as ComfyProviderPrompt,
+  type ComfyAssetHandle as ComfyProviderAssetHandle,
+  type ComfyOutput as ComfyProviderOutput,
+  type ComfyJobError as ComfyProviderJobError,
+  type ComfyRunEvent as ComfyProviderRunEvent,
+  type ComfyJob as ComfyProviderJob,
+  type ComfyTransport as ComfyProviderTransport,
+  type ComfyLiveFrame as ComfyProviderLiveFrame,
+  type ComfyMediaInput,
+  type ComfyExecutionOutput,
+  type ComfyLogEntry,
+  type ComfyNodeStatusUpdate,
+  type ComfyProviderEvent,
+  type ComfyExecutionResult,
+  type ComfyWorkflowParams,
+  type ComfyCloudParams,
+  type ComfyWorkerParams,
+  type ComfyGraphTarget,
+  type ComfyGraphParams
+} from "./comfy-provider.js";
 export { comfyCloudFetch } from "./comfy-fetch.js";
 export {
   registerWebhookWait,
@@ -636,6 +681,11 @@ export type {
   ASRResult
 } from "./types.js";
 export {
+  openNodeWebSocket,
+  type ProviderWebSocket,
+  type ProviderWebSocketRequest
+} from "./openai-provider.js";
+export {
   runNativeWebSearch,
   type NativeWebSearchResult,
   type NativeWebSource
@@ -770,6 +820,22 @@ registerBuiltinProvider(PROVIDER_IDS.KIE, KieProvider, { KIE_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.COMFY_CLOUD, ComfyCloudProvider, {
   COMFY_API_KEY: ""
 });
+// Unified ComfyUI workflow execution provider (local server, Comfy Cloud,
+// and NodeTool ComfyUI workers). No required secrets because local servers
+// and workers need no API key; settings/secrets resolve optionally.
+registerBuiltinProvider(
+  COMFY_PROVIDER_ID,
+  ComfyProvider,
+  {},
+  {
+    COMFY_API_KEY: "",
+    COMFY_TARGET: "",
+    COMFY_SERVER_URL: "",
+    COMFY_WORKER_URL: "",
+    COMFY_WORKER_TOKEN: ""
+  },
+  { access: "local_service", displayName: "ComfyUI" }
+);
 registerBuiltinProvider(PROVIDER_IDS.ELEVENLABS, ElevenLabsProvider, {
   ELEVENLABS_API_KEY: ""
 });
@@ -1037,6 +1103,14 @@ if (!_cloudProfile) {
     { VLLM_API_KEY: "sk-no-key-required" },
     { access: "local_service", displayName: "vLLM" }
   );
+  // Headless Chromium/CDP browser service for screenshots and 3D glTF renders.
+  registerBuiltinProvider(
+    BROWSER_PROVIDER_ID,
+    BrowserProvider,
+    {},
+    { CHROME_PATH: "" },
+    { access: "local_service", displayName: "Browser (Chrome CDP)" }
+  );
 }
 
 // Explicit fake media works without credentials. Keep test chat models opt-in
@@ -1071,3 +1145,17 @@ if (_cloudProfile) {
 }
 export { objectTrackingRequestSchema, trackingRegionSchema, parseObjectTrackingResult } from "./object-tracking.js";
 export type { ObjectTrackingRequest, ObjectTrackingResult, ObjectTrackingParams, TrackingRegion } from "./object-tracking.js";
+export {
+  BrowserProvider,
+  BROWSER_PROVIDER_ID,
+  closeBrowserProviderRenderer
+} from "./browser-provider.js";
+export type {
+  BrowserScreenshotParams,
+  BrowserRenderModel3DParams,
+  BrowserProviderOptions,
+  BrowserViewport,
+  BrowserWaitUntil,
+  BrowserModel3DLightingPreset,
+  BrowserModel3DRenderPass
+} from "./browser-provider.js";

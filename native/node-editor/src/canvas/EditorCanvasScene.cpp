@@ -113,7 +113,7 @@ void EditorCanvasScene::animate() {
 CardItemState EditorCanvasScene::cardItem(const NodeItem &item, double zoom) const {
   return {
       .id = item.nodeId(),
-      .bounds = item.boundingRect(),
+      .bounds = item.rasterBounds(),
       .zoom = zoom,
       .selected = item.isSelected(),
       .hovered = item.nodeState().hovered(),

@@ -13,6 +13,7 @@ import {
 import type { RawData, WebSocket } from "ws";
 
 import type { Tier1Commands } from "./commands.js";
+import { ProviderWsBridge } from "./provider-bridge.js";
 
 const HEARTBEAT_MS = 25_000;
 
@@ -57,16 +58,19 @@ export class SidecarSession {
   private heartbeat: NodeJS.Timeout | undefined;
   private queue: Promise<void> = Promise.resolve();
   private commands: Tier1Commands | null = null;
+  private providerBridge: ProviderWsBridge | null = null;
 
   constructor(
     private readonly socket: WebSocket,
     private readonly makeCommands: (session: SidecarSession) => Tier1Commands,
-    private readonly logError: (message: string, error: unknown) => void
+    private readonly logError: (message: string, error: unknown) => void,
+    private readonly makeProviderBridge?: (session: SidecarSession) => ProviderWsBridge
   ) {}
 
   /** Start reading frames. Resolves when the socket has closed and every detached reply settled. */
   run(): Promise<void> {
     this.commands = this.makeCommands(this);
+    this.providerBridge = this.makeProviderBridge?.(this) ?? null;
     this.heartbeat = setInterval(() => {
       this.send({ type: "ping", ts: Date.now() / 1000 }).catch((error: unknown) => {
         this.logError("Failed to send heartbeat ping", error);
@@ -80,7 +84,7 @@ export class SidecarSession {
       this.socket.on("close", () => {
         clearInterval(this.heartbeat);
         void this.queue
-          .then(() => this.commands?.settled())
+          .then(() => Promise.allSettled([this.commands?.settled(), this.providerBridge?.closeAll()]))
           .finally(resolve);
       });
     });
@@ -137,6 +141,10 @@ export class SidecarSession {
         error: "invalid_message",
         message: "All messages must include a 'command' field. Use 'chat_message' command for chat."
       });
+      return;
+    }
+    if (this.providerBridge && ProviderWsBridge.handles(data.command)) {
+      this.providerBridge.handle(data);
       return;
     }
     const envelope = webSocketCommandEnvelopeSchema.safeParse(data);

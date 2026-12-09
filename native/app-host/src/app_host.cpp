@@ -107,6 +107,23 @@ std::vector<std::string> defaultKnownSecretNames() {
         "HIGGSFIELD_API_KEY_ID",
         "HIGGSFIELD_API_KEY_SECRET",
         "RUNPOD_API_KEY",
+        "MINIMAX_API_KEY",
+        "TOPAZ_API_KEY",
+        "REVE_API_KEY",
+        "ATLASCLOUD_API_KEY",
+        "TOGETHER_API_KEY",
+        "SERPAPI_API_KEY",
+        "MESHY_API_KEY",
+        "RODIN_API_KEY",
+        "TRELLIS_API_KEY",
+        "TRIPO_API_KEY",
+        "HUNYUAN3D_API_KEY",
+        "SHAP_E_API_KEY",
+        "POINT_E_API_KEY",
+        "APIFY_API_TOKEN",
+        "CALENDLY_API_TOKEN",
+        "COMFY_API_KEY",
+        "COMFY_WORKER_TOKEN",
     };
 }
 
@@ -571,12 +588,33 @@ namespace {
 // The capability that carries a method of AppHost::call (daemon.md 4.5). Empty: not a method of call.
 std::string_view capabilityOfMethod(std::string_view method) {
     if (method == "documents.create" || method == "documents.remove" || method == "documents.rename") { return "documents.lifecycle.v1"; }
-    if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes") {
+    if (method == "documents.versions") { return "documents.core.v1"; }
+    if (method == "documents.version" || method == "documents.createVersion" || method == "documents.renameVersion" ||
+        method == "documents.deleteVersion" || method == "documents.restoreVersion") {
+        return "documents.versions.v2";
+    }
+    if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes" ||
+        method == "assets.rescan") {
         return "assets.write.v1";
     }
+    if (method == "assets.localPath") { return "assets.localPath.v1"; }
     if (method == "assets.discard") { return "assets.discard.v1"; }
     if (method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal") { return "assets.manage.v1"; }
-    if (method == "projects.assignDocument" || method == "projects.create") { return "projects.write.v1"; }
+    if (method == "projects.assignDocument" || method == "projects.create" || method == "projects.update" ||
+        method == "projects.remove") {
+        return "projects.write.v1";
+    }
+    if (method == "projects.documentByFile") { return "rows.read.v1"; }
+    if (method == "workflows.create" || method == "workflows.remove") { return "rows.write.v1"; }
+    if (method == "workflows.examples" || method == "workflows.example" || method == "workflows.exampleThumbnail") {
+        return "workflows.examples.v1";
+    }
+    if (method == "runs.list" || method == "runs.get" || method == "runs.trace" || method == "runs.logs") { return "runs.traces.v1"; }
+    if (method == "triggers.listByWorkflow" || method == "triggers.running" || method == "triggers.start" || method == "triggers.stop" ||
+        method == "triggers.fire" || method == "jobs.triggersRunning" || method == "jobs.triggerStart" || method == "jobs.triggerStop" ||
+        method == "jobs.cancel") {
+        return "triggers.v1";
+    }
     return {};
 }
 
@@ -960,6 +998,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::string contentType;
             std::string fileNameHint;
             std::vector<fs::path> explicitPaths;
+            std::optional<fs::path> externalPath;
 
             if (auto rows = weakRows.lock()) {
                 auto store = weakStore.lock();
@@ -980,6 +1019,13 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                             }
                             contentType = obj.value(u"content_type").toString().toStdString();
                             fileNameHint = obj.value(u"name").toString().toStdString();
+                            if (const QString extRaw = obj.value(u"external_path").toString(); !extRaw.isEmpty()) {
+                                const fs::path extPath =
+                                    extRaw.startsWith(u"file://") ? toFsPath(QUrl(extRaw).toLocalFile()) : toFsPath(extRaw);
+                                if (extPath.is_absolute()) {
+                                    externalPath = extPath;
+                                }
+                            }
                             for (const char* key : {"local_path", "file_path", "source_path", "path", "get_url"}) {
                                 const QString raw = obj.value(QLatin1String(key)).toString();
                                 if (raw.isEmpty()) {
@@ -1050,6 +1096,17 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             for (const auto& explicitPath : explicitPaths) {
                 if (auto hit = checkVariant(explicitPath, nodetool::MediaVariant::Original, contentType)) {
                     return *hit;
+                }
+            }
+
+            // An external-linked asset explicitly points to a user file outside the
+            // data/project roots. Verify it is a regular file and serve it directly.
+            if (externalPath) {
+                std::error_code ec;
+                const fs::path canonical = fs::weakly_canonical(*externalPath, ec);
+                if (!ec && fs::is_regular_file(canonical, ec)) {
+                    std::string ct = contentType.empty() ? inferContentTypeFromExtension(canonical) : contentType;
+                    return nodetool::media::local::ResolvedFile{canonical, nodetool::MediaVariant::Original, std::move(ct)};
                 }
             }
 

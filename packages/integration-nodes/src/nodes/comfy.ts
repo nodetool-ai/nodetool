@@ -1,114 +1,49 @@
-import { randomUUID } from "node:crypto";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { comfyDynamicSlots } from "./comfy-schema.js";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
-import {
-  executeComfy,
-  uploadComfyFile,
-  loadMediaRefBytes,
-  WebsocketPythonBridge,
-  type PythonBridge,
-  type ComfyEvent,
-  type ComfyExecuteResult,
-  type ProcessingContext,
-  type ComfyNodeOutputs,
-  type ComfyFileOutput,
-  type ComfyProgressEvent
-} from "@nodetool-ai/runtime";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { ComfyCloudWorkflowNode } from "./comfy-cloud.js";
 import { ComfyCloudGraphNode } from "./comfy-graph-cloud.js";
 import {
-  extFromUri,
-  isMediaRef,
-  runComfyWorkflow,
-  sniffMedia,
-  stripTrailingSlashes,
-  workerHttpOrigin,
-  UPLOAD_DEFAULTS,
-  v2Transport,
-  type ComfyPrompt,
-  type ComfyTransport
+  collectComfyDynamicInputs,
+  requireComfyProvider,
+  streamComfyProviderCall,
+  type ComfyPrompt
 } from "./comfy-sdk.js";
-
-/**
- * Turn a user-supplied server address into an http(s) base URL: a bare
- * `host:port` gets `http://`, and trailing slashes are dropped. Mirrors
- * `normalizeBaseUrl` in the native executor so both APIs read the same prop
- * the same way.
- */
-function httpBaseUrl(address: string): string {
-  const withScheme = /^https?:\/\//i.test(address)
-    ? address
-    : `http://${address}`;
-  return stripTrailingSlashes(withScheme);
-}
 
 export { workerHttpOrigin } from "./comfy-sdk.js";
 
 /**
- * Run one prompt over a Comfy API v2 transport, enforcing the node's `timeout`
- * prop with a signal the way the Comfy Cloud node does, and reporting a
- * timeout as a timeout rather than as a bare abort.
+ * Parse a `workflow` prop into a ComfyUI API prompt object.
  */
-async function* streamComfyV2(
-  transport: ComfyTransport,
-  prompt: ComfyPrompt,
-  dynamicProps: Iterable<[string, unknown]>,
-  options: {
-    timeoutSeconds: number;
-    nodeId: string;
-    nodeName: string;
-    context?: ProcessingContext;
-    previews?: boolean;
-  }
-): AsyncGenerator<Record<string, unknown>> {
-  const { context, timeoutSeconds } = options;
-  const timeoutSignal = AbortSignal.timeout(timeoutSeconds * 1000);
-  const signal = context?.signal
-    ? AbortSignal.any([context.signal, timeoutSignal])
-    : timeoutSignal;
-
-  try {
-    yield* runComfyWorkflow(transport, prompt, dynamicProps, {
-      signal,
-      context,
-      nodeId: options.nodeId,
-      nodeName: options.nodeName,
-      previews: options.previews
-    });
-  } catch (err) {
-    if (timeoutSignal.aborted) {
+function parseWorkflowProp(value: unknown): ComfyPrompt {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return {};
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (err) {
       throw new Error(
-        `ComfyUI workflow did not finish within ${timeoutSeconds}s`
+        `ComfyUI workflow is not valid JSON: ${
+          err instanceof Error ? err.message : String(err)
+        }`
       );
     }
-    throw err;
   }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {};
+  }
+  return parsed as ComfyPrompt;
 }
 
 /**
  * Run a ComfyUI workflow on any ComfyUI server, with typed inputs/outputs
  * derived from the workflow.
  *
- * The workflow is supplied in ComfyUI's API ("prompt") format — a map of
- * node id to `{ class_type, inputs }`. Its `Load*` nodes and prompt text
- * become typed inputs and its `Save*` nodes streaming outputs, derived from
- * the `workflow` property by {@link comfyDynamicSlots} at graph hydration, so
- * a workflow set over the API wires the same way as one loaded in the editor.
- * Dynamic input handles are keyed
- * `"<comfyNodeId>:<field>"`; connected values are injected into the prompt
- * before submission (assets are uploaded to the ComfyUI server first).
- *
- * Outputs stream: this is a streaming-output node, so each save node's media
- * is emitted on a per-node slot keyed `"<comfyNodeId>:image|audio|video"` the
- * moment that node finishes — one item per file, so batches naturally produce
- * multiple outputs. A final `output` slot carries the raw ComfyUI history.
- *
- * Two APIs, selected by the `api` prop. `native` (the default) speaks
- * ComfyUI's own `/prompt` plus WebSocket protocol. `v2` speaks Comfy API v2
- * against `endpoint` as an HTTP origin, for a ComfyUI behind `comfy-api-proxy`
- * (port 8189) or a ComfyUI that serves `/api/v2` itself; its final `output`
- * slot carries the job manifest instead of ComfyUI history.
+ * Delegates all execution (both native `/prompt` + WebSocket and Comfy API v2)
+ * to `context.getProvider("comfy").runComfyWorkflow(...)` using plain JSON and
+ * `Uint8Array` media buffers.
  */
 export class ComfyWorkflowNode extends BaseNode {
   static readonly nodeType = "lib.comfy.RunWorkflow";
@@ -164,90 +99,6 @@ export class ComfyWorkflowNode extends BaseNode {
   declare timeout: number;
 
   /**
-   * Build the Comfy API v2 transport for the `v2` API. Split out so tests can
-   * inject a fake without a v2 server, the way {@link ComfyWorkerWorkflowNode}
-   * splits out `connectBridge`.
-   */
-  protected createTransport(baseUrl: string): ComfyTransport {
-    return v2Transport(baseUrl);
-  }
-
-  /**
-   * Parse the `workflow` prop into a ComfyUI prompt object. The prop holds a
-   * JSON string (API prompt format); a raw object is also accepted for
-   * backward compatibility with previously-saved graphs.
-   */
-  private parseWorkflow(value: unknown): ComfyPrompt {
-    let parsed: unknown = value;
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (!trimmed) return {};
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch (err) {
-        throw new Error(
-          `ComfyUI workflow is not valid JSON: ${
-            err instanceof Error ? err.message : String(err)
-          }`
-        );
-      }
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {};
-    }
-    return parsed as ComfyPrompt;
-  }
-
-  /**
-   * Inject a single dynamic input value into the prompt at
-   * `prompt[nodeId].inputs[field]`, uploading media refs to the ComfyUI server
-   * and substituting the stored filename.
-   */
-  private async injectInput(
-    prompt: ComfyPrompt,
-    endpoint: string,
-    handle: string,
-    value: unknown,
-    context?: ProcessingContext
-  ): Promise<void> {
-    const sep = handle.indexOf(":");
-    if (sep <= 0) return;
-    const nodeId = handle.slice(0, sep);
-    const field = handle.slice(sep + 1);
-    const node = prompt[nodeId];
-    if (!node || typeof node.inputs !== "object" || node.inputs === null) {
-      return;
-    }
-
-    if (isMediaRef(value)) {
-      const bytes = await loadMediaRefBytes(value, context);
-      if (!bytes) return;
-      const kind = value.type ?? "image";
-      const fallback = UPLOAD_DEFAULTS[kind] ?? UPLOAD_DEFAULTS.image;
-      const ext = extFromUri(value.uri) ?? fallback.ext;
-      const filename = `nodetool_${nodeId}_${field}.${ext}`;
-      const stored = await uploadComfyFile(
-        endpoint,
-        bytes,
-        filename,
-        fallback.mime
-      );
-      node.inputs[field] = stored;
-      return;
-    }
-
-    node.inputs[field] = value;
-  }
-
-  /** Build a single NodeTool media ref from one downloaded ComfyUI file. */
-  private fileToRef(
-    kind: "image" | "audio" | "video",
-    file: ComfyFileOutput
-  ) {
-    return { type: kind, uri: "", data: file.data, mimeType: file.mimeType };
-  }
-
-  /**
    * Buffered fallback for non-streaming consumers: drain the streaming output
    * and merge frames into a single record (slots with multiple files collapse
    * to an array).
@@ -275,230 +126,68 @@ export class ComfyWorkflowNode extends BaseNode {
       throw new Error("ComfyUI endpoint is required");
     }
 
-    const source = this.parseWorkflow(this.workflow);
+    const source = parseWorkflowProp(this.workflow);
     if (Object.keys(source).length === 0) {
       throw new Error(
         "ComfyUI workflow is required (API prompt format: { nodeId: { class_type, inputs } })"
       );
     }
 
-    if (this.api === "v2") {
-      yield* streamComfyV2(
-        this.createTransport(httpBaseUrl(endpoint)),
-        source,
-        this.dynamicProps,
-        {
-          timeoutSeconds: Math.max(1, this.timeout),
-          nodeId: this.__node_id,
-          nodeName: this.__node_name ?? "Run ComfyUI Workflow",
-          context
-        }
-      );
-      return;
-    }
+    const provider = await requireComfyProvider(context);
+    const { scalarInputs, mediaInputs } = await collectComfyDynamicInputs(
+      this.dynamicProps,
+      context,
+      {
+        strictMedia: this.api === "v2",
+        validNodeIds: new Set(Object.keys(source))
+      }
+    );
 
-    // Deep clone so injected inputs never mutate the stored workflow prop.
-    const prompt = JSON.parse(JSON.stringify(source)) as ComfyPrompt;
-
-    // Inject dynamic inputs (connected assets + exposed scalar params).
-    for (const [handle, value] of this.dynamicProps) {
-      if (value === undefined || value === null) continue;
-      await this.injectInput(prompt, endpoint, handle, value, context);
-    }
-
-    const timeoutMs = Math.max(1, this.timeout) * 1000;
-
-    const nodeCount = Object.keys(prompt).length;
     const nodeId = this.__node_id;
     const nodeName = this.__node_name ?? "Run ComfyUI Workflow";
-    const logLine = (
-      content: string,
-      severity: "info" | "warning" | "error" = "info"
-    ): void => {
-      context?.postMessage({
-        type: "log_update",
-        node_id: nodeId,
-        node_name: nodeName,
-        content,
-        severity
-      });
-    };
+    const timeoutSeconds = Math.max(1, this.timeout);
 
-    logLine(`Running ComfyUI workflow (${nodeCount} nodes) on ${endpoint}`);
-
-    const onProgress = (event: ComfyProgressEvent): void => {
-      switch (event.type) {
-        case "execution_start":
-          logLine("Execution started");
-          break;
-        case "execution_cached":
-          if (event.cached_nodes?.length) {
-            logLine(`Reused cache for ${event.cached_nodes.length} node(s)`);
-          }
-          break;
-        case "executing":
-          if (event.node) {
-            const cls = prompt[event.node]?.class_type ?? event.node;
-            logLine(`Executing ${cls} (#${event.node})`);
-          }
-          break;
-        case "progress":
-          if (
-            typeof event.progress === "number" &&
-            typeof event.total === "number" &&
-            event.total > 0
-          ) {
-            context?.postMessage({
-              type: "node_progress",
-              node_id: nodeId,
-              progress: event.progress,
-              total: event.total
-            });
-          }
-          break;
-        case "execution_error":
-          logLine(`ComfyUI error: ${event.error ?? "unknown"}`, "error");
-          break;
-        default:
-          break;
-      }
-    };
-
-    // Bridge the executor's onNodeOutput WS callback into this generator: each
-    // downloaded file becomes one queued frame that we yield to its node slot.
-    const queue: Array<Record<string, unknown>> = [];
-    let notify: (() => void) | null = null;
-    const wake = (): void => {
-      const fn = notify;
-      notify = null;
-      fn?.();
-    };
-
-    let fileCount = 0;
-    const onNodeOutput = (cnId: string, outs: ComfyNodeOutputs): void => {
-      const groups: Array<["image" | "audio" | "video", ComfyFileOutput[]]> = [
-        ["image", outs.images ?? []],
-        ["audio", outs.audio ?? []],
-        ["video", outs.video ?? []]
-      ];
-      for (const [kind, files] of groups) {
-        for (const file of files) {
-          fileCount += 1;
-          queue.push({ [`${cnId}:${kind}`]: this.fileToRef(kind, file) });
-        }
-      }
-      if (queue.length > 0) {
-        logLine(`Output from #${cnId}`);
-        wake();
-      }
-    };
-
-    let settledResult: Awaited<typeof result> | null = null;
-    const { result, cancel } = executeComfy(
-      prompt,
-      endpoint,
-      onProgress,
-      timeoutMs,
-      onNodeOutput
-    );
-
-    // Run-level cancellation: interrupt ComfyUI (POST /interrupt + WS close)
-    // rather than merely discarding the result, and wake the drain loop so it
-    // does not block on a notify that will never come.
-    const signal = context?.signal;
-    const onAbort = (): void => {
-      cancel();
-      wake();
-    };
-    if (signal) {
-      if (signal.aborted) {
-        onAbort();
-      } else {
-        signal.addEventListener("abort", onAbort, { once: true });
-      }
-    }
-
-    const done = result.then(
-      (r) => {
-        settledResult = r;
-        wake();
+    yield* streamComfyProviderCall({
+      signal: context?.signal,
+      invoke: (signal, onEvent) =>
+        provider.runComfyWorkflow({
+          endpoint,
+          api: this.api,
+          prompt: source,
+          scalarInputs,
+          mediaInputs,
+          timeoutSeconds,
+          signal,
+          onEvent
+        }),
+      onLog: (content, severity) => {
+        context?.postMessage({
+          type: "log_update",
+          node_id: nodeId,
+          node_name: nodeName,
+          content,
+          severity
+        });
       },
-      (err) => {
-        settledResult = {
-          status: "failed",
-          error: err instanceof Error ? err.message : String(err)
-        };
-        wake();
+      onProgress: (_targetNodeId, progress, total) => {
+        context?.postMessage({
+          type: "node_progress",
+          node_id: nodeId,
+          progress,
+          total
+        });
       }
-    );
-
-    // Drain streamed outputs as they arrive, until execution settles.
-    try {
-      while (settledResult === null || queue.length > 0) {
-        if (queue.length === 0) {
-          // An abort that the executor has not yet turned into a result must
-          // not park this loop on a notify nobody will fire.
-          if (signal?.aborted) break;
-          await new Promise<void>((resolve) => {
-            notify = resolve;
-          });
-          continue;
-        }
-        yield queue.shift() as Record<string, unknown>;
-      }
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      if (settledResult === null) {
-        cancel();
-      }
-    }
-
-    if (settledResult === null) {
-      const aborted = new Error("ComfyUI execution was canceled");
-      aborted.name = "AbortError";
-      logLine(aborted.message, "error");
-      throw aborted;
-    }
-    await done;
-
-    const res = settledResult as Awaited<typeof result>;
-    if (res.status !== "completed") {
-      logLine(res.error ?? "ComfyUI execution failed", "error");
-      throw new Error(res.error ?? "ComfyUI execution failed");
-    }
-
-    logLine(
-      `ComfyUI workflow completed (${fileCount} file${fileCount === 1 ? "" : "s"})`
-    );
-
-    // Final frame: raw ComfyUI history on the static `output` slot.
-    yield { output: res.raw_output ?? {} };
+    });
   }
 }
 
 /**
  * Run a ComfyUI workflow on a NodeTool worker that fronts a co-located,
- * loopback-only ComfyUI server (the `nodetool-worker-comfy` image). ComfyUI
- * itself is never exposed outside the worker.
+ * loopback-only ComfyUI server (the `nodetool-worker-comfy` image).
  *
- * Two paths, chosen by what the connected worker reports on
- * `worker.status.comfy`. The bridge is connected either way, because it is how
- * that status is read.
- *
- * - **API v2** (`comfy.api_v2: true`): the bridge is closed again and the
- *   workflow runs over the worker's Comfy API v2 routes, on the HTTP origin
- *   derived from `worker_url` and behind the same bearer token. Media inputs
- *   are uploaded as v2 assets. Outputs stream: each file is emitted the moment
- *   it lands, on a per-node slot keyed `"<comfyNodeId>:image|audio|video|
- *   text|file"`, and the final `output` slot carries the job manifest.
- * - **Bridge** (every worker image that predates v2): the node calls
- *   `comfy.execute` over the WebSocket bridge. Input media is sent as bridge
- *   blobs referenced from the workflow JSON via `"blob:<key>"` placeholders;
- *   the worker uploads them to ComfyUI before submitting. Generated files come
- *   back as output blobs, emitted as typed media refs (kind sniffed from the
- *   bytes) on their blob-key slots, plus a static `output` slot carrying the
- *   raw ComfyUI outputs — all in one final frame, since the bridge call is
- *   buffered.
+ * Delegates all execution (both worker API v2 and WebSocket bridge
+ * `comfy.execute`) to `context.getProvider("comfy").runComfyOnWorker(...)`
+ * using plain JSON and `Uint8Array` media buffers.
  */
 export class ComfyWorkerWorkflowNode extends BaseNode {
   static readonly nodeType = "lib.comfy.RunWorkflowOnWorker";
@@ -559,53 +248,6 @@ export class ComfyWorkerWorkflowNode extends BaseNode {
   declare previews: boolean;
 
   /**
-   * Connect a bridge to the worker. Split out so tests can inject a fake
-   * bridge without standing up a real WebSocket worker.
-   */
-  protected async connectBridge(): Promise<PythonBridge> {
-    const url = this.worker_url.trim();
-    const token = this.worker_token.trim();
-    const bridge = new WebsocketPythonBridge({
-      wsUrl: url,
-      workerToken: token || undefined,
-      // One-shot per node run — never keep reconnecting after we close.
-      autoRestart: false
-    });
-    await bridge.connect();
-    return bridge;
-  }
-
-  /**
-   * Build the Comfy API v2 transport for a worker that serves it. Split out
-   * alongside {@link connectBridge} so tests can inject a fake without a
-   * v2-capable worker.
-   */
-  protected createTransport(baseUrl: string, token?: string): ComfyTransport {
-    return v2Transport(baseUrl, token);
-  }
-
-  private parseWorkflow(value: unknown): ComfyPrompt {
-    let parsed: unknown = value;
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (!trimmed) return {};
-      try {
-        parsed = JSON.parse(trimmed);
-      } catch (err) {
-        throw new Error(
-          `ComfyUI workflow is not valid JSON: ${
-            err instanceof Error ? err.message : String(err)
-          }`
-        );
-      }
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return {};
-    }
-    return parsed as ComfyPrompt;
-  }
-
-  /**
    * Buffered fallback for non-streaming consumers: drain the streaming output
    * and merge frames into a single record (slots with multiple files collapse
    * to an array).
@@ -633,211 +275,60 @@ export class ComfyWorkerWorkflowNode extends BaseNode {
       throw new Error("Worker URL is required");
     }
 
-    const source = this.parseWorkflow(this.workflow);
+    const source = parseWorkflowProp(this.workflow);
     if (Object.keys(source).length === 0) {
       throw new Error(
         "ComfyUI workflow is required (API prompt format: { nodeId: { class_type, inputs } })"
       );
     }
 
-    const bridge = await this.connectBridge();
-    // The bridge is how we learn which path this worker supports. A worker
-    // serving API v2 is then driven over HTTP, so the bridge is closed again.
-    if (bridge.getComfyStatus()?.api_v2 === true) {
-      bridge.close();
-      const token = this.worker_token.trim();
-      yield* streamComfyV2(
-        this.createTransport(workerHttpOrigin(url), token || undefined),
-        source,
-        this.dynamicProps,
-        {
-          timeoutSeconds: Math.max(1, this.timeout),
-          nodeId: this.__node_id,
-          nodeName: this.__node_name ?? "Run ComfyUI Workflow (Worker)",
-          context,
-          previews: this.previews
-        }
-      );
-      return;
-    }
-
-    yield await this.runOverBridge(bridge, source, url, context);
-  }
-
-  /**
-   * The `comfy.execute` bridge path, for a worker image that does not serve
-   * API v2. Buffered: the worker returns every output blob at once, so this
-   * resolves to the single frame `genProcess` yields.
-   */
-  private async runOverBridge(
-    bridge: PythonBridge,
-    source: ComfyPrompt,
-    url: string,
-    context?: ProcessingContext
-  ): Promise<Record<string, unknown>> {
-    const nodeId = this.__node_id;
-    const nodeName = this.__node_name ?? "Run ComfyUI Workflow (Worker)";
-    const logLine = (
-      content: string,
-      severity: "info" | "warning" | "error" = "info"
-    ): void => {
-      context?.postMessage({
-        type: "log_update",
-        node_id: nodeId,
-        node_name: nodeName,
-        content,
-        severity
-      });
-    };
-
-    const signal = context?.signal;
-    const canceledError = (): Error => {
-      const err = new Error("ComfyUI worker execution was canceled");
-      err.name = "AbortError";
-      return err;
-    };
-
-    let result: ComfyExecuteResult;
-    try {
-      if (signal?.aborted) {
-        throw canceledError();
+    const provider = await requireComfyProvider(context);
+    const { scalarInputs, mediaInputs } = await collectComfyDynamicInputs(
+      this.dynamicProps,
+      context,
+      {
+        strictMedia: false,
+        validNodeIds: new Set(Object.keys(source))
       }
-
-      // Deep clone so injected inputs never mutate the stored workflow prop.
-      const prompt = JSON.parse(JSON.stringify(source)) as ComfyPrompt;
-
-      // Inject dynamic inputs. Media refs are sent as bridge blobs referenced
-      // from the workflow via "blob:<key>" placeholders; scalars go in directly.
-      const blobs: Record<string, Uint8Array> = {};
-      for (const [handle, value] of this.dynamicProps) {
-        if (value === undefined || value === null) continue;
-        const sep = handle.indexOf(":");
-        if (sep <= 0) continue;
-        const targetNodeId = handle.slice(0, sep);
-        const field = handle.slice(sep + 1);
-        const node = prompt[targetNodeId];
-        if (!node || typeof node.inputs !== "object" || node.inputs === null) {
-          continue;
-        }
-        if (isMediaRef(value)) {
-          const bytes = await loadMediaRefBytes(value, context);
-          if (!bytes) continue;
-          const key = `${targetNodeId}_${field}`;
-          blobs[key] = bytes;
-          node.inputs[field] = `blob:${key}`;
-        } else {
-          node.inputs[field] = value;
-        }
-      }
-
-      if (signal?.aborted) {
-        throw canceledError();
-      }
-
-      const onEvent = (event: ComfyEvent): void => {
-        switch (event.event) {
-          case "started":
-            logLine("Execution started");
-            break;
-          case "cached":
-            if (event.nodes?.length) {
-              logLine(`Reused cache for ${event.nodes.length} node(s)`);
-            }
-            break;
-          case "executing":
-            if (event.node) {
-              const cls = prompt[event.node]?.class_type ?? event.node;
-              logLine(`Executing ${cls} (#${event.node})`);
-            }
-            break;
-          case "progress":
-            if (
-              typeof event.value === "number" &&
-              typeof event.max === "number" &&
-              event.max > 0
-            ) {
-              context?.postMessage({
-                type: "node_progress",
-                node_id: nodeId,
-                progress: event.value,
-                total: event.max
-              });
-            }
-            break;
-          default:
-            break;
-        }
-      };
-
-      if (!bridge.supportsComfy()) {
-        throw new Error(
-          "The connected worker does not front a ComfyUI server " +
-            "(worker.status.comfy.enabled is not set). Deploy the " +
-            "nodetool-worker-comfy image."
-        );
-      }
-      const nodeCount = Object.keys(prompt).length;
-      logLine(`Running ComfyUI workflow (${nodeCount} nodes) on ${url}`);
-      const requestId = randomUUID();
-      const execPromise = bridge.comfyExecute(
-        prompt,
-        {
-          blobs: Object.keys(blobs).length > 0 ? blobs : undefined,
-          previews: this.previews,
-          timeout: Math.max(1, this.timeout)
-        },
-        onEvent,
-        requestId
-      );
-      if (signal) {
-        let onAbort: (() => void) | undefined;
-        try {
-          result = await new Promise<ComfyExecuteResult>((resolve, reject) => {
-            onAbort = () => {
-              bridge.cancelComfyExecute?.(requestId);
-              reject(canceledError());
-            };
-            if (signal.aborted) {
-              onAbort();
-              return;
-            }
-            signal.addEventListener("abort", onAbort, { once: true });
-            execPromise.then(resolve, reject);
-          });
-        } finally {
-          if (onAbort) signal.removeEventListener("abort", onAbort);
-          execPromise.catch(() => {
-            // Suppress late rejection after cancellation.
-          });
-        }
-      } else {
-        result = await execPromise;
-      }
-    } finally {
-      bridge.close();
-    }
-
-    const outputs: Record<string, unknown> = {};
-    const resultBlobs = result.blobs ?? {};
-    let fileCount = 0;
-    for (const [key, bytes] of Object.entries(resultBlobs)) {
-      if (!(bytes instanceof Uint8Array)) continue;
-      const { kind, mime } = sniffMedia(bytes);
-      fileCount += 1;
-      outputs[key] = {
-        type: kind,
-        uri: "",
-        data: Buffer.from(bytes).toString("base64"),
-        mimeType: mime
-      };
-    }
-
-    logLine(
-      `ComfyUI workflow completed (${fileCount} file${fileCount === 1 ? "" : "s"})`
     );
 
-    outputs.output = result.outputs ?? {};
-    return outputs;
+    const nodeId = this.__node_id;
+    const nodeName = this.__node_name ?? "Run ComfyUI Workflow (Worker)";
+    const token = this.worker_token.trim() || undefined;
+    const timeoutSeconds = Math.max(1, this.timeout);
+
+    yield* streamComfyProviderCall({
+      signal: context?.signal,
+      invoke: (signal, onEvent) =>
+        provider.runComfyOnWorker({
+          workerUrl: url,
+          workerToken: token,
+          prompt: source,
+          scalarInputs,
+          mediaInputs,
+          timeoutSeconds,
+          previews: this.previews,
+          signal,
+          onEvent
+        }),
+      onLog: (content, severity) => {
+        context?.postMessage({
+          type: "log_update",
+          node_id: nodeId,
+          node_name: nodeName,
+          content,
+          severity
+        });
+      },
+      onProgress: (_targetNodeId, progress, total) => {
+        context?.postMessage({
+          type: "node_progress",
+          node_id: nodeId,
+          progress,
+          total
+        });
+      }
+    });
   }
 }
 

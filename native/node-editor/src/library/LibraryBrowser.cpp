@@ -66,6 +66,9 @@ void setLibraryHost(LibraryBrowser &library, const std::shared_ptr<EditorHost> &
         if (method == "POST" && name == QLatin1String("assets.relinkExternal")) {
           return daemonCallJson(live, QStringLiteral("assets.relinkExternal"), input);
         }
+        if (method == "POST" && name == QLatin1String("assets.delete")) {
+          return daemonCallJson(live, QStringLiteral("assets.delete"), input);
+        }
       }
       return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "not available in local mode", {}});
     }

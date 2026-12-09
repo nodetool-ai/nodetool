@@ -442,6 +442,18 @@ void GraphRunner::Impl::load(bool asSpare) {
     guestMs = msSince(guestStart);
     const auto catalogStart = Clock::now();
     next->catalog = std::make_unique<GuestCatalog>(*next->guest);
+    const bool providersGranted = [](const HostOptions& opts) {
+      if (opts.fakeProviders || opts.providerJobs) return true;
+      auto hasProvider = [](const auto& map) {
+        for (const auto& [name, _] : map) {
+          if (name.starts_with("provider:") || name.starts_with("prediction:")) return true;
+        }
+        return false;
+      };
+      return hasProvider(opts.context.operations) || hasProvider(opts.context.asyncOperations) ||
+             hasProvider(opts.context.binaryAsyncOperations);
+    }(options);
+    const bool sqliteGranted = !options.sqliteDirectory.empty();
     for (const auto& type : next->catalog->types()) {
       if (kRejectedTypes.count(type)) continue;
       const auto describeStart = Clock::now();
@@ -455,6 +467,14 @@ void GraphRunner::Impl::load(bool asSpare) {
                     " (" + r.value("reason", std::string()) + ")";
         }
         missing[type] = std::move(reason);
+        continue;
+      }
+      if (flags->value("requires_provider", false) && !providersGranted) {
+        missing[type] = "a provider bridge (daemon sidecar or server)";
+        continue;
+      }
+      if (flags->value("requires_sqlite", false) && !sqliteGranted) {
+        missing[type] = "a SQLite directory (HostOptions::sqliteDirectory)";
         continue;
       }
       types.insert(type);

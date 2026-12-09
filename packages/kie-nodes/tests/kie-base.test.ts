@@ -431,4 +431,29 @@ describe("registerKieCostReconciler", () => {
     expect(reconciled).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("resolves the kie provider through context.getProvider when context is provided", async () => {
+    const fetchBillingCost = vi.fn(async () => ({ creditsConsumed: 12 }));
+    const getProvider = vi.fn(async () => ({ fetchBillingCost }));
+    registerKieCostReconciler();
+
+    const reconciler = getCostReconciler("kie")! as (input: {
+      requestId: string;
+      secrets?: Record<string, string>;
+      context?: { getProvider: typeof getProvider };
+    }) => Promise<unknown>;
+    const reconciled = await reconciler({
+      requestId: "task_ctx",
+      context: { getProvider }
+    });
+
+    expect(getProvider).toHaveBeenCalledWith("kie");
+    expect(fetchBillingCost).toHaveBeenCalledWith("task_ctx");
+    expect(reconciled).toEqual({
+      cost: 0.06,
+      currency: "USD",
+      quantity: 12,
+      unit_price: 0.005
+    });
+  });
 });

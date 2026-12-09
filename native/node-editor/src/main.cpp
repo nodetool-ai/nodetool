@@ -1,5 +1,6 @@
 #include "mcp/EditorMcpHost.h"
 #include "server/BundledServer.h"
+#include <nodetool/app_host/quit_signals.h>
 #include "ui/EditorWindow.h"
 #include "ui/QuickCanvas.h"
 #include <QApplication>
@@ -150,6 +151,7 @@ int main(int argc, char **argv) {
   }
   QApplication app(argc, argv);
   QCoreApplication::setApplicationName("nodetool-node-editor");
+  nodetool::app::quitOnTerminationSignals(app);
   QCommandLineParser parser;
   parser.addHelpOption();
   for (auto name : {"open", "save", "replay", "screenshot", "dump", "server",
@@ -163,6 +165,9 @@ int main(int argc, char **argv) {
   parser.process(app);
   if (parser.isSet("guest-bundle")) {
     nodetool::node_editor::WorkflowSession::setGuestBundlePath(parser.value("guest-bundle"));
+  }
+  if (parser.isSet("data-dir")) {
+    nodetool::node_editor::WorkflowSession::setDataDir(parser.value("data-dir"));
   }
   const bool softwareRetry = qEnvironmentVariableIsSet(kSoftwareRetry);
   const auto platform = QGuiApplication::platformName();
@@ -236,6 +241,14 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
   }, [](const QUrl &url) { return nodetool::node_editor::serverAnswers(url); });
   const auto server = choice.server;
   window.setBundledServer(bundled);
+  if (choice.backend == nodetool::node_editor::StartBackend::Local) {
+    nodetool::node_editor::EditorHost::LocalOptions localOpts;
+    localOpts.owner = useDaemon ? nodetool::app::LocalOwner::Daemon : nodetool::app::LocalOwner::Auto;
+    if (parser.isSet("data-dir")) {
+      localOpts.dataDir = parser.value("data-dir");
+    }
+    window.openLocal(std::move(localOpts));
+  }
   if (restore) window.restoreTabs(choice.backend == nodetool::node_editor::StartBackend::Local);
   if (parser.isSet("open") && !window.openFile(parser.value("open"))) {
     return 2;
@@ -248,14 +261,6 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
       window.session()->connectToServer(server, qEnvironmentVariable("NODETOOL_TOKEN"));
     }
     window.session()->loadCatalog();
-  }
-  if (choice.backend == nodetool::node_editor::StartBackend::Local) {
-    nodetool::node_editor::EditorHost::LocalOptions localOpts;
-    localOpts.owner = useDaemon ? nodetool::app::LocalOwner::Daemon : nodetool::app::LocalOwner::Auto;
-    if (parser.isSet("data-dir")) {
-      localOpts.dataDir = parser.value("data-dir");
-    }
-    window.openLocal(std::move(localOpts));
   }
   if (parser.isSet("workflow")) {
     window.session()->openWorkflow(parser.value("workflow"));

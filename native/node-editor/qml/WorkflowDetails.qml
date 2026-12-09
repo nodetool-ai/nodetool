@@ -85,6 +85,113 @@ Rectangle {
                     }
                 }
             }
+            Ui.Text {
+                visible: root.metadata && root.controller.available
+                text: "Triggers"
+                role: Ui.Typography.SansTitle
+                Layout.topMargin: Ui.Metrics.md
+                Layout.fillWidth: true
+            }
+            Ui.Text {
+                objectName: "triggers-empty"
+                visible: root.metadata && root.controller.available && root.controller.triggers.length === 0
+                text: "No triggers in this workflow. Add a Schedule, Interval, File Watch, or Manual trigger node and save."
+                role: Ui.Typography.SansBody
+                tone: Ui.Text.Secondary
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: root.metadata && root.controller.available ? root.controller.triggers : []
+                Rectangle {
+                    id: triggerCard
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: cardBody.implicitHeight + Ui.Metrics.md * 2
+                    color: Ui.Theme.surfaceCard
+                    border.color: triggerCard.modelData.disabled_reason || triggerCard.modelData.last_error
+                        ? Ui.Theme.statusError
+                        : Ui.Theme.borderControl
+                    border.width: Ui.Metrics.border
+                    radius: Ui.Metrics.radiusControl
+                    ColumnLayout {
+                        id: cardBody
+                        anchors.fill: parent
+                        anchors.margins: Ui.Metrics.md
+                        spacing: Ui.Metrics.xs
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Ui.Metrics.sm
+                            Ui.Text {
+                                text: triggerCard.modelData.kind_label + " · " + triggerCard.modelData.node_id
+                                role: Ui.Typography.SansLabel
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Ui.Text {
+                                text: triggerCard.modelData.enabled
+                                    ? "Active"
+                                    : (triggerCard.modelData.disabled_reason ? "Disabled (" + triggerCard.modelData.disabled_reason + ")" : "Inactive")
+                                role: Ui.Typography.SansCaption
+                                tone: triggerCard.modelData.enabled
+                                    ? Ui.Text.Success
+                                    : (triggerCard.modelData.disabled_reason ? Ui.Text.Error : Ui.Text.Secondary)
+                            }
+                        }
+                        Ui.Text {
+                            visible: !!triggerCard.modelData.schedule_label
+                            text: triggerCard.modelData.schedule_label || ""
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Secondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Ui.Text {
+                            visible: !!triggerCard.modelData.next_fire_at
+                            text: "Next fire: " + root.controller.absoluteLabel(triggerCard.modelData.next_fire_at || "")
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Secondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Ui.Text {
+                            visible: (triggerCard.modelData.run_count || 0) > 0 || !!triggerCard.modelData.last_fired_at
+                            text: "Runs: " + (triggerCard.modelData.run_count || 0)
+                                + (triggerCard.modelData.last_fired_at ? " · Last fired: " + root.controller.absoluteLabel(triggerCard.modelData.last_fired_at) : "")
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Secondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Ui.Text {
+                            visible: !!triggerCard.modelData.last_error
+                            text: triggerCard.modelData.last_error || ""
+                            role: Ui.Typography.SansCaption
+                            tone: Ui.Text.Error
+                            Layout.fillWidth: true
+                            wrapMode: Text.WrapAnywhere
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Ui.Metrics.sm
+                            Ui.EditorButton {
+                                objectName: "trigger-toggle-" + triggerCard.modelData.node_id
+                                text: triggerCard.modelData.enabled ? "Deactivate" : "Activate"
+                                enabled: !root.controller.triggersBusy
+                                onClicked: triggerCard.modelData.enabled
+                                    ? root.controller.stopTrigger(triggerCard.modelData.id)
+                                    : root.controller.startTrigger(triggerCard.modelData.id)
+                            }
+                            Ui.EditorButton {
+                                objectName: "trigger-fire-" + triggerCard.modelData.node_id
+                                text: "Fire now"
+                                enabled: triggerCard.modelData.enabled && !root.controller.triggersBusy
+                                onClicked: root.controller.fireTrigger(triggerCard.modelData.id)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -14,6 +14,7 @@
 #include <QJSEngine>
 #include <QJsonDocument> // json-boundary: chat tool JSON protocol and HTTP wire codec
 #include "host/HostCall.h"
+#include <nodetool/app_host/services.h>
 #include <nodetool/qt/receiver.h>
 #include <QPointer>
 #include <QRegularExpression>
@@ -646,16 +647,34 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                     fail("Invalid input: name");
                     return;
                 }
-                const auto rest = node_editor::restCall(host_.lock());
+                const auto liveHost = host_.lock();
+                const auto title = input["name"].toString().trimmed();
+                const QJsonObject body{{"name", title.isEmpty() ? QStringLiteral("New Workflow") : title}, // json-boundary: workflow creation wire request
+                                       {"access", "private"},
+                                       {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: workflow creation wire request
+                const auto epoch = account->epoch;
+                if (liveHost && liveHost->isLocal() && liveHost->documents()) {
+                    const auto bytes = node_editor::rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: documents.create workflow input
+                    account->tasks.add(
+                        liveHost->documents()
+                            ->create(nodetool::documents::DocumentKind::Workflow, bytes)
+                            .then(account->receiver, [account, epoch, openAndComplete, fail](nodetool::Result<nodetool::documents::DocumentEnvelope> made) {
+                                if (account->epoch != epoch) { return; }
+                                if (!made || made.value().id.empty()) {
+                                    fail("Could not create the workflow: " +
+                                         (made ? QStringLiteral("invalid reply") : QString::fromStdString(made.error().message).left(200)));
+                                    return;
+                                }
+                                const QString id = QString::fromStdString(made.value().id);
+                                openAndComplete(id, {{"ok", true}, {"workflow_id", id}, {"url", "workflow://" + id}});
+                            }));
+                    return;
+                }
+                const auto rest = node_editor::restCall(liveHost);
                 if (!rest) {
                     fail("Connect to a server to create a workflow");
                     return;
                 }
-                const auto title = input["name"].toString().trimmed();
-                const QJsonObject body{{"name", title.isEmpty() ? QStringLiteral("New Workflow") : title}, // json-boundary: REST workflow creation wire request
-                                       {"access", "private"},
-                                       {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: REST workflow creation wire request
-                const auto epoch = account->epoch;
                 account->tasks.add(rest("POST", QStringLiteral("/api/workflows"), QJsonDocument(body).toJson(QJsonDocument::Compact)) // json-boundary: REST wire codec
                     .then(account->receiver, [account, epoch, openAndComplete, fail](nodetool::Result<QByteArray> reply) {
                     if (account->epoch != epoch) {
@@ -871,13 +890,100 @@ void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &arg
                     fail("Invalid model kind");
                     return;
                 }
-                const auto trpc = node_editor::trpcCall(host_.lock());
+                const auto liveHost = host_.lock();
+                const auto epoch = account->epoch;
+                const auto limit = std::clamp(input["limit"].toInt(20), 1, 50);
+                if (liveHost && liveHost->isLocal()) {
+                    const auto providers = liveHost->app().services() ? liveHost->app().services()->providers() : nullptr;
+                    if (!providers) {
+                        fail("Provider service is unavailable");
+                        return;
+                    }
+                    using nodetool::app::ModelKind;
+                    ModelKind modelKind = ModelKind::Language;
+                    if (kind == "text_to_image" || kind == "image_to_image") { modelKind = ModelKind::Image; }
+                    else if (kind == "text_to_video" || kind == "image_to_video" || kind == "video_to_video" || kind == "reference_to_video") { modelKind = ModelKind::Video; }
+                    else if (kind == "text_to_speech") { modelKind = ModelKind::Speech; }
+                    else if (kind == "text_to_music") { modelKind = ModelKind::Music; }
+                    else if (kind == "audio_to_audio") { modelKind = ModelKind::AudioToAudio; }
+                    else if (kind == "speech_to_text") { modelKind = ModelKind::Transcription; }
+                    else if (kind == "embedding") { modelKind = ModelKind::Embedding; }
+
+                    const auto finishModels = [kind, limit, complete](const QJsonArray &all) {
+                        QJsonArray models; // json-boundary: chat tool JSON protocol
+                        for (const auto &entry : all) {
+                            const auto raw = entry.toObject();
+                            QJsonObject model; // json-boundary: chat tool JSON protocol
+                            for (const auto &key : {"type", "provider", "repo_id", "path", "downloaded", "description"}) {
+                                model[key] = raw.contains(key) ? raw[key] : QJsonValue(QJsonValue::Null); // json-boundary: chat tool JSON protocol
+                            }
+                            model["id"] = raw["id"].toString(raw["repo_id"].toString(raw["name"].toString()));
+                            model["name"] = raw["name"].toString(raw["id"].toString(raw["repo_id"].toString()));
+                            models.append(model);
+                            if (models.size() >= limit) { break; }
+                        }
+                        complete(QJsonObject{{"ok", true}, // json-boundary: chat tool JSON protocol
+                                             {"kind", kind},
+                                             {"count", models.size()},
+                                             {"models", models},
+                                             {"usage", "Pass the chosen entry directly as the node's "
+                                                       "`model` property: ui_update_node_data({ node_id, "
+                                                       "data: { properties: { model: <entry> } } })"}});
+                    };
+
+                    account->tasks.add(providers->listProviders().then(
+                        account->receiver, [account, epoch, providers, kind, modelKind, finishModels, fail](nodetool::Result<std::vector<nodetool::app::ProviderInfo>> listed) {
+                            if (account->epoch != epoch) { return; }
+                            if (!listed) {
+                                fail("Could not enumerate models");
+                                return;
+                            }
+                            std::vector<std::string> ids;
+                            const std::string kindStd = kind.toStdString();
+                            for (const auto &p : listed.value()) {
+                                const bool hasCap = p.capabilities.empty() ||
+                                                    std::find(p.capabilities.begin(), p.capabilities.end(), kindStd) != p.capabilities.end();
+                                if (hasCap) { ids.push_back(p.id); }
+                            }
+                            if (ids.empty()) {
+                                finishModels(QJsonArray{});
+                                return;
+                            }
+                            struct Collector {
+                                int remaining = 0;
+                                QJsonArray collected;
+                            };
+                            auto collector = std::make_shared<Collector>();
+                            collector->remaining = static_cast<int>(ids.size());
+                            for (const auto &pid : ids) {
+                                nodetool::app::ModelQuery mq;
+                                mq.kind = modelKind;
+                                mq.provider = pid;
+                                account->tasks.add(providers->listModels(std::move(mq)).then(
+                                    account->receiver, [account, epoch, collector, finishModels](nodetool::Result<std::vector<nodetool::app::ModelInfo>> result) {
+                                        if (account->epoch != epoch) { return; }
+                                        if (result) {
+                                            for (const auto &m : result.value()) {
+                                                if (!m.entry.isEmpty()) {
+                                                    collector->collected.append(m.entry);
+                                                } else {
+                                                    collector->collected.append(QJsonObject{{"id", QString::fromStdString(m.id)},
+                                                                                            {"name", QString::fromStdString(m.name)},
+                                                                                            {"provider", QString::fromStdString(m.provider)}}); // json-boundary: chat tool JSON protocol
+                                                }
+                                            }
+                                        }
+                                        if (--collector->remaining == 0) { finishModels(collector->collected); }
+                                    }));
+                            }
+                        }));
+                    return;
+                }
+                const auto trpc = node_editor::trpcCall(liveHost);
                 if (!trpc) {
                     fail("Connect to a server to search models");
                     return;
                 }
-                const auto epoch = account->epoch;
-                const auto limit = std::clamp(input["limit"].toInt(20), 1, 50);
                 account->tasks.add(trpc("models.availableForKind", QJsonObject{{"kind", kind}}, false)
                     .then(account->receiver, [account, epoch, kind, limit, complete, fail](nodetool::Result<QJsonValue> response) { // json-boundary: tRPC wire value
                         if (account->epoch != epoch) {

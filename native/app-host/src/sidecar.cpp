@@ -172,11 +172,26 @@ SidecarProgram sidecarProgram() {
     const QString developmentScript = qEnvironmentVariable("NT_SIDECAR_SCRIPT");
     SidecarProgram program;
     program.script = developmentScript.isEmpty() ? folder.filePath(QStringLiteral("sidecar.mjs")) : developmentScript;
+    bool devFallback = !developmentScript.isEmpty();
+    if (!QFileInfo(program.script).isFile() && developmentScript.isEmpty()) {
+        // In a repository dev build launched directly (without run.mjs), walk up
+        // from the executable directory to find packages/sidecar/dist/sidecar.mjs.
+        QDir probe(QCoreApplication::applicationDirPath());
+        for (int depth = 0; depth < 7; ++depth) {
+            const QString candidate = probe.filePath(QStringLiteral("packages/sidecar/dist/sidecar.mjs"));
+            if (QFileInfo(candidate).isFile()) {
+                program.script = candidate;
+                devFallback = true;
+                break;
+            }
+            if (!probe.cdUp()) { break; }
+        }
+    }
     program.node = qEnvironmentVariable("NODETOOL_NODE");
     if (program.node.isEmpty() && QFileInfo(folder.filePath(backend::nodeBinary())).isExecutable()) {
         program.node = folder.filePath(backend::nodeBinary());
     }
-    if (program.node.isEmpty() && !developmentScript.isEmpty()) {
+    if (program.node.isEmpty() && devFallback) {
         program.node = QStandardPaths::findExecutable(executableName(QStringLiteral("node")));
     }
     if (!QFileInfo(program.script).isFile()) {

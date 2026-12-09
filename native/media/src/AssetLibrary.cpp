@@ -138,7 +138,8 @@ void AssetLibrary::apply(QJsonArray assets, bool global) { // json-boundary: ass
       rows.removeIf([&](const QVariant &value) {
         const auto asset = value.toMap();
         if (!search.isEmpty() && !asset["name"].toString().contains(search, Qt::CaseInsensitive)) { return true; }
-        if (favorites_ && !asset["favorite"].toBool()) { return true; }
+        const bool isFavorite = asset["favorite"].toBool() || asset["metadata"].toMap()["favorite"].toBool();
+        if (favorites_ && !isFavorite) { return true; }
         if (!tag.isEmpty() && !asset["metadata"].toMap()["tags"].toStringList().contains(tag, Qt::CaseInsensitive)) { return true; }
         if (type_.isEmpty()) { return false; }
         auto kind = asset["content_type"] == "folder" ? QStringLiteral("folder") : mediaType(asset);

@@ -18,7 +18,7 @@ void EditorWindow::loadChildSource(const QString &nodeId, const QString &kind, c
     const auto node = document_.typedNode(nodeId);
     const auto picker = childPicker(node ? node->type : QString{});
     if (picker.property.isEmpty() || picker.kind != kind || sourceId.isEmpty() || readOnly()) { return; }
-    if (!remoteHost()) {
+    if (!host_.lock()) {
         notify(QStringLiteral("error"), tr("Connect to a server to choose a %1.").arg(kind));
         return;
     }

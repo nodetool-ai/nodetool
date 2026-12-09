@@ -66,7 +66,7 @@ void ContextCompletion::operator()(ContextResult result) {
 // --- ContextCompletionState ---------------------------------------------------
 
 ContextCompletionState::ContextCompletionState(std::string operation,
-                                               std::shared_ptr<const ContextOptions::AsyncCallback> owner,
+                                               std::shared_ptr<const ContextOptions::BinaryAsyncCallback> owner,
                                                std::shared_ptr<StopRelay> relay, JobDelivery delivery,
                                                nodetool::jobs::RunnerTracker::Ticket retention, RunIdentity run,
                                                uint64_t responseCap, nodetool::jobs::Reservation reservation)
@@ -127,18 +127,21 @@ std::string ContextCompletionState::missing() const {
 }
 
 void ContextCompletionState::complete(ContextResult result) {
-  if (result.ok && result.text.size() > responseCap_) {
+  const size_t total = result.totalBytes();
+  if (result.ok && total > responseCap_) {
     // More than the call reserved: only the size travels on.
-    const size_t oversized = result.text.size();
     std::string().swap(result.text);
-    settle(Phase::Value, JobOutcome::value(std::make_unique<ContextResponse>(oversized, nullptr)));
+    std::vector<ContextBlob>().swap(result.blobs);
+    settle(Phase::Value, JobOutcome::value(std::make_unique<ContextResponse>(total, nullptr)));
   } else if (result.ok) {
-    settle(Phase::Value, JobOutcome::value(std::make_unique<ContextResponse>(std::move(result.text))));
+    settle(Phase::Value,
+           JobOutcome::value(std::make_unique<ContextResponse>(std::move(result.text), std::move(result.blobs))));
   } else {
     // An error is bounded like a response: an oversized one is freed here
     // and only a short diagnostic travels on.
     std::string message = boundedError(result.text, responseCap_);
     std::string().swap(result.text);
+    std::vector<ContextBlob>().swap(result.blobs);
     settle(Phase::Error, JobOutcome::failure(std::move(message)));
   }
 }
@@ -182,13 +185,14 @@ namespace {
 // worker in inline mode).
 class ContextJob final : public nodetool::jobs::NativeJob {
 public:
-  ContextJob(std::string operation, std::string request, std::shared_ptr<const ContextOptions::AsyncCallback> callback,
+  ContextJob(std::string operation, ContextPayload request,
+             std::shared_ptr<const ContextOptions::BinaryAsyncCallback> callback,
              std::shared_ptr<StopRelay> relay, RunIdentity run, uint64_t responseCap)
       : operation_(std::move(operation)), request_(std::move(request)), callback_(std::move(callback)),
         relay_(std::move(relay)), run_(std::move(run)), responseCap_(responseCap) {}
 
   // The request it holds and the most response bytes it may retain.
-  nodetool::jobs::JobCost cost() const override { return {request_.size(), responseCap_, 0}; }
+  nodetool::jobs::JobCost cost() const override { return {request_.totalBytes(), responseCap_, 0}; }
 
   // Never called: start() takes the delivery.
   JobOutcome run(std::stop_token) override { return JobOutcome::failure("context jobs deliver through start()"); }
@@ -226,8 +230,8 @@ public:
 
 private:
   std::string operation_;
-  std::string request_;
-  std::shared_ptr<const ContextOptions::AsyncCallback> callback_;
+  ContextPayload request_;
+  std::shared_ptr<const ContextOptions::BinaryAsyncCallback> callback_;
   std::shared_ptr<StopRelay> relay_;
   RunIdentity run_;
   uint64_t responseCap_;
@@ -235,8 +239,8 @@ private:
 
 }  // namespace
 
-std::unique_ptr<nodetool::jobs::NativeJob> makeContextJob(std::string operation, std::string request,
-                                                          std::shared_ptr<const ContextOptions::AsyncCallback> callback,
+std::unique_ptr<nodetool::jobs::NativeJob> makeContextJob(std::string operation, ContextPayload request,
+                                                          std::shared_ptr<const ContextOptions::BinaryAsyncCallback> callback,
                                                           std::shared_ptr<StopRelay> relay, RunIdentity run,
                                                           uint64_t responseCap) {
   return std::make_unique<ContextJob>(std::move(operation), std::move(request), std::move(callback),

@@ -64,6 +64,7 @@ public:
     Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
 signals:
     void changed();
+    void providerSettingsRequested();
     void registryRefreshRequested();
 private:
     void sync();

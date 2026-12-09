@@ -25,7 +25,7 @@ if(BUILD_TESTING)
     # Apply after targets are declared, including in the components-only build.
     cmake_language(DEFER CALL node_editor_isolate_tests "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets QuickWidgets Qml Quick QuickControls2 Svg Multimedia Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets QuickWidgets Qml Quick QuickControls2 Svg Multimedia ShaderTools Test)
 # The editor does its network I/O through nodetool_net. Only tests that run
 # fake servers link the Qt network modules (A8).
 if(BUILD_TESTING)
@@ -46,6 +46,9 @@ set(NODETOOL_ACCOUNT_QT ON)
 add_subdirectory(../account account)
 add_subdirectory(../ui_primitives ui_primitives)
 add_subdirectory(../model-picker model-picker)
+if(NOT TARGET nodetool_provider_settings)
+    add_subdirectory(../provider-settings provider-settings EXCLUDE_FROM_ALL)
+endif()
 add_subdirectory(../media media)
 add_subdirectory(../files files)
 add_subdirectory(../workers workers)
@@ -126,7 +129,7 @@ qt_add_qml_module(node_editor_qml
     SOURCES src/qml/EditorQmlTypes.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
 # The generated type registrations include EditorQmlTypes.h by its bare name.
 target_include_directories(node_editor_qml PRIVATE src/qml)
-target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_output_views nodetool_output_viewsplugin nodetool_ui_primitives nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_output_views nodetool_output_viewsplugin nodetool_ui_primitives nodetool_provider_settings nodetool_provider_settingsplugin nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 if(NODETOOL_PARITY_HOST)
     add_subdirectory(../chat chat)
     add_subdirectory(../parity/host parity-host)
@@ -346,6 +349,11 @@ add_library(node_editor_core STATIC
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
  src/ui/CanvasOverlay.h src/ui/CanvasSurface.h
  src/ui/QuickCanvas.cpp src/ui/QuickCanvas.h)
+qt_add_shaders(node_editor_core "node_editor_canvas_shaders"
+    BATCHABLE
+    PREFIX "/nodetool/nodeeditor"
+    BASE src/canvas
+    FILES src/canvas/shaders/grid.vert src/canvas/shaders/grid.frag)
 target_include_directories(node_editor_core PUBLIC src third_party)
 target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
 find_package(PkgConfig REQUIRED)
@@ -376,6 +384,7 @@ if(NOT TARGET nodetool_sidecar_bundle)
 endif()
 target_link_libraries(nodetool-node-editor PRIVATE node_editor_core)
 nodetool_use_ui_primitives(nodetool-node-editor)
+nodetool_use_provider_settings(nodetool-node-editor)
 include(cmake/WindowsRuntime.cmake)
 # Local mode reads the module bundles beside the executable. Building them
 # needs node and the built packages (npm run build:packages).

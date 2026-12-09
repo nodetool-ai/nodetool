@@ -64,4 +64,14 @@ VipsInfo vipsMetadata(const std::vector<uint8_t>& bytes, const ImageSpec& spec);
 VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spec,
                          const std::vector<std::vector<uint8_t>>& overlays, uint64_t maxBytes);
 
+// Rasterizes a resource-free SVG buffer into PNG bytes via libvips
+// (vips_svgload_buffer) at `density` DPI. `width` and `height` are optional
+// target dimensions (0 preserves the SVG's rendered dimension). Fails when
+// libvips did not start, lacks svgload_buffer, the SVG references external
+// resources, or the PNG exceeds `maxBytes`.
+std::vector<uint8_t> vipsRasterizeSvg(const std::vector<uint8_t>& svgBytes,
+                                      int width = 0, int height = 0,
+                                      double density = 72.0,
+                                      uint64_t maxBytes = UINT64_MAX);
+
 }  // namespace gr::host

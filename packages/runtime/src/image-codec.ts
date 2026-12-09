@@ -208,9 +208,20 @@ const MAX_SVG_RASTER_SIDE = 4096;
  *   up so the result is worth looking at, defaulting to
  *   {@link SVG_FALLBACK_SIDE}.
  */
+export interface RasterizeSvgOptions {
+  minSide?: number;
+  maxSide?: number;
+  /** Target output pixel width. When set (alone or with `height`), resizes to these exact dimensions. */
+  width?: number;
+  /** Target output pixel height. When set (alone or with `width`), resizes to these exact dimensions. */
+  height?: number;
+  /** Explicit DPI for SVG decoding (72 is 1:1). Overrides the `minSide`-derived density when positive. */
+  density?: number;
+}
+
 export function rasterizeSvg(
   bytes: Uint8Array,
-  opts: { minSide?: number; maxSide?: number } = {}
+  opts: RasterizeSvgOptions = {}
 ): Promise<{ data: Uint8Array; width: number; height: number }> {
   return withTaskSpan(
     "cpu",
@@ -250,7 +261,7 @@ export async function rasterizeSvgInput(bytes: Uint8Array): Promise<Uint8Array> 
 
 async function rasterize(
   bytes: Uint8Array,
-  opts: { minSide?: number; maxSide?: number }
+  opts: RasterizeSvgOptions
 ): Promise<{ data: Uint8Array; width: number; height: number }> {
   if (bytes.byteLength > MAX_SVG_BYTES) {
     throw new Error(
@@ -273,24 +284,31 @@ async function rasterize(
   }
 
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const intrinsic = await sharp(buffer).metadata();
-  const srcSide = Math.max(intrinsic.width ?? 0, intrinsic.height ?? 0);
-  const targetSide = Math.min(
-    opts.minSide ?? SVG_FALLBACK_SIDE,
-    MAX_SVG_RASTER_SIDE
-  );
-  // librsvg scales the whole render by DPI, so a density is how an SVG is asked
-  // for more pixels than it declares; 72 is the 1:1 baseline. The density is
-  // left unbounded because what it produces is not: the render lands at
-  // `targetSide` however few units the document declares, so a `width="0.01"`
-  // document costs the same pixels as any other.
-  const density =
-    srcSide > 0 && srcSide < targetSide
-      ? Math.ceil((72 * targetSide) / srcSide)
-      : 72;
+  let density: number;
+  if (opts.density !== undefined && opts.density > 0) {
+    density = opts.density;
+  } else {
+    const intrinsic = await sharp(buffer).metadata();
+    const srcSide = Math.max(intrinsic.width ?? 0, intrinsic.height ?? 0);
+    const targetSide = Math.min(
+      opts.minSide ?? SVG_FALLBACK_SIDE,
+      MAX_SVG_RASTER_SIDE
+    );
+    // librsvg scales the whole render by DPI, so a density is how an SVG is asked
+    // for more pixels than it declares; 72 is the 1:1 baseline. The density is
+    // left unbounded because what it produces is not: the render lands at
+    // `targetSide` however few units the document declares, so a `width="0.01"`
+    // document costs the same pixels as any other.
+    density =
+      srcSide > 0 && srcSide < targetSide
+        ? Math.ceil((72 * targetSide) / srcSide)
+        : 72;
+  }
 
   let pipeline = sharp(buffer, { density, failOn: "none" });
-  if (opts.maxSide && opts.maxSide > 0) {
+  if (opts.width !== undefined || opts.height !== undefined) {
+    pipeline = pipeline.resize(opts.width, opts.height);
+  } else if (opts.maxSide && opts.maxSide > 0) {
     pipeline = pipeline.resize({
       width: opts.maxSide,
       height: opts.maxSide,

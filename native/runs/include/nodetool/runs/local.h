@@ -47,14 +47,22 @@ std::filesystem::path findGuestBundle(const std::filesystem::path& explicitPath,
 std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle,
                                              const std::filesystem::path& workspaceDir,
                                              const std::filesystem::path& assetDir,
-                                             std::function<std::string(gr::OutputImage)> imageSink);
+                                             std::function<std::string(gr::OutputImage)> imageSink,
+                                             std::function<void(gr::HostOptions&)> configureHost = {});
 
 // Value options.
 struct LocalOptions {
     std::unique_ptr<Engine> engine;
     // The local asset store. When set, a run whose nodes name an asset missing
-    // here is not admitted. Assets live at <assetDir>/1/<id>.<ext> or <assetDir>/<id>.<ext>.
+    // here is not admitted unless `assetLookup` resolves it. Assets live at
+    // <assetDir>/1/<id>.<ext> or <assetDir>/<id>.<ext>.
     std::filesystem::path assetDir;
+    // Optional fallback resolver (e.g. daemon assets.localPath) for project-folder
+    // assets that live outside `assetDir`.
+    std::function<bool(const std::string& assetId)> assetLookup;
+    // True when a local daemon owns project folders so pure-local graphs inside
+    // named projects can run without a remote server.
+    bool allowAnyProject = false;
     std::shared_ptr<Lane> work;
 };
 

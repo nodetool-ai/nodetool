@@ -10,7 +10,9 @@ Rectangle {
     id: root
     EditorRoles { id: roles }
     required property Notifications notifications
+    signal closeRequested()
     readonly property var entries: root.notifications.entries
+    focus: true
     color: Ui.Theme.surfaceOverlay
     border.color: Ui.Theme.borderControl
     border.width: Ui.Metrics.border
@@ -27,15 +29,26 @@ Rectangle {
             : type === "success" ? Ui.Theme.statusSuccess
             : type === "info" ? Ui.Theme.statusInfo : Ui.Theme.textDisabled
     }
-    Keys.onEscapePressed: Window.window.close()
-    Ui.Text {
+    Keys.onEscapePressed: root.closeRequested()
+    RowLayout {
         id: header
-        objectName: "notifications-header"
         x: root.pad
         y: root.pad
-        text: qsTr("Notifications")
-        role: Ui.Typography.SansLabel
-        Accessible.ignored: true
+        width: parent.width - root.pad * 2
+        spacing: Ui.Metrics.sm
+        Ui.Text {
+            objectName: "notifications-header"
+            text: qsTr("Notifications")
+            role: Ui.Typography.SansLabel
+            Layout.fillWidth: true
+            Accessible.ignored: true
+        }
+        Ui.ToolbarIconButton {
+            objectName: "notifications-close"
+            iconName: "close"
+            accessibleName: qsTr("Close notifications")
+            onClicked: root.closeRequested()
+        }
     }
     Ui.EmptyState {
         id: empty

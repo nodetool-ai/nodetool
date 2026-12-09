@@ -79,6 +79,9 @@ QVariantMap Catalog::modelDetails(const QString& id, const QString& provider) co
 void Catalog::setMutation(Mutation mutation) {
     m_mutation = std::move(mutation);
 }
+void Catalog::setBeforeRefresh(RefreshHook hook) {
+    m_beforeRefresh = std::move(hook);
+}
 void Catalog::setDownloadHandler(DownloadHandler handler) {
     m_downloadHandler = std::move(handler);
 }
@@ -163,11 +166,22 @@ bool Catalog::showAddKeyRow() const {
     return true;
 }
 void Catalog::prepareOpen() {
+    if (!m_identity.isEmpty()) {
+        loadPreferences();
+    }
     m_search.clear();
     if (m_group == "Favorites" || m_group == "Recent") {
         m_group = QStringLiteral("All");
     }
-    m_resetEmptyGroup = true;
+    if (m_loaded && !m_loading) {
+        const bool view = m_group == "All" || m_group == "Favorites" || m_group == "Recent";
+        if (!view && !providerHasModels(m_group)) {
+            m_group = QStringLiteral("All");
+        }
+        m_resetEmptyGroup = false;
+    } else {
+        m_resetEmptyGroup = true;
+    }
     present();
 }
 void Catalog::requestDownload(const QString& id, const QString& provider) {
@@ -246,6 +260,17 @@ QStringList Catalog::localProviders() const {
         if ((access == "in_process" || access == "local_service") && listed) result.append(id);
     }
     return result;
+}
+void Catalog::syncProviderLists() {
+    const auto nextCloud = cloudProviders();
+    const auto nextLocal = localProviders();
+    if (m_providers == m_lastProviders && nextCloud == m_cloudProviders && nextLocal == m_localProviders) {
+        return;
+    }
+    m_lastProviders = m_providers;
+    m_cloudProviders = nextCloud;
+    m_localProviders = nextLocal;
+    emit providersChanged();
 }
 QString Catalog::key(const QString& id, const QString& provider) { return provider + QChar(0x1f) + id; }
 // Favorites and recents belong to the account and span model types, as the
@@ -337,7 +362,15 @@ void Catalog::setUnavailable(const QString& error) {
     m_error = error;
     emit changed();
 }
+void Catalog::refresh() {
+    if (m_beforeRefresh) {
+        m_beforeRefresh();
+    }
+    m_nextReloadIsRefresh = true;
+    reload();
+}
 void Catalog::reload() {
+    const bool forceRefresh = std::exchange(m_nextReloadIsRefresh, false);
     const auto revision = ++m_revision;
     if (!m_query || m_identity.isEmpty()) {
         m_loading = false;
@@ -378,7 +411,7 @@ void Catalog::reload() {
         });
         return;
     }
-    m_query("models.providers", {}, [guard, revision](QJsonValue value, QString error) {
+    m_query("models.providers", {}, [guard, revision, forceRefresh](QJsonValue value, QString error) {
         if (!guard || revision != guard->m_revision) return;
         if (!error.isEmpty()) {
             guard->m_models.clear(); guard->m_providers.clear();
@@ -436,7 +469,11 @@ void Catalog::reload() {
             finish();
         });
         for (const auto& name : names) {
-            guard->m_query(detail::catalogProcedure(guard->m_mode), {{"provider", name}}, [guard, revision, name, accumulated, errors, finish](QJsonValue result, QString failure) {
+            QJsonObject queryInput{{"provider", name}};
+            if (forceRefresh) {
+                queryInput.insert(QStringLiteral("refresh"), true);
+            }
+            guard->m_query(detail::catalogProcedure(guard->m_mode), queryInput, [guard, revision, name, accumulated, errors, finish](QJsonValue result, QString failure) {
                 if (!guard || revision != guard->m_revision) return;
                 ++guard->m_loadedProviders;
                 if (failure.isEmpty()) {
@@ -667,6 +704,7 @@ void Catalog::present() {
     });
     appendRecommendedRows(rows, query);
     m_results.replace(std::move(rows));
+    syncProviderLists();
     emit changed();
 }
 // The minimal DownloadProgress of the web: a status or percentage label, the

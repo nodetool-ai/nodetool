@@ -109,6 +109,39 @@ function openAIImageUsage(
   };
 }
 
+const RELATIVE_API_ENDPOINT_RE = /^[a-zA-Z0-9][a-zA-Z0-9/_-]*$/;
+
+export type ProviderApiFormField =
+  | { name: string; value: string }
+  | { name: string; data: Uint8Array; filename: string; contentType?: string };
+
+export type ProviderApiPayload =
+  | { json: Record<string, unknown> }
+  | { form: ProviderApiFormField[] };
+
+export interface ProviderWebSocket {
+  readonly readyState: number;
+  send(data: string | Uint8Array): void;
+  close(): void;
+  on(event: "open", listener: () => void): this;
+  on(event: "message", listener: (data: Buffer | Uint8Array | string, isBinary?: boolean) => void): this;
+  on(event: "error", listener: (error: Error) => void): this;
+  on(event: "close", listener: () => void): this;
+}
+
+export type ProviderWebSocketRequest =
+  | { endpoint: "realtime"; model: string }
+  | { endpoint: "live" };
+
+/** Open a direct Node.js WebSocket (used on Node.js providers and legacy tests). */
+export async function openNodeWebSocket(
+  url: string,
+  headers: Record<string, string>
+): Promise<ProviderWebSocket> {
+  const { WebSocket } = await import("ws");
+  return new WebSocket(url, { headers }) as unknown as ProviderWebSocket;
+}
+
 interface OpenAIProviderOptions {
   client?: OpenAI;
   clientFactory?: (apiKey: string) => OpenAI;
@@ -456,6 +489,95 @@ export class OpenAIProvider extends BaseProvider {
    * override these methods with their own catalog; everyone else correctly
    * reports none.
    */
+  protected apiBaseUrl(): string {
+    return "https://api.openai.com/v1";
+  }
+
+  protected apiDefaultHeaders(): Record<string, string> {
+    return {};
+  }
+
+  /**
+   * POST to a relative REST endpoint under this provider's own base URL,
+   * authenticated with the provider's API key. Vendor-specific nodes use this
+   * so credentials never leave the provider host.
+   */
+  async postApi(
+    endpoint: string,
+    payload: ProviderApiPayload,
+    signal?: AbortSignal
+  ): Promise<Response> {
+    if (!RELATIVE_API_ENDPOINT_RE.test(endpoint) || endpoint.includes("..")) {
+      throw new Error(`Invalid provider API endpoint '${endpoint}'`);
+    }
+    const url = `${this.apiBaseUrl().replace(/\/+$/, "")}/${endpoint}`;
+    const headers: Record<string, string> = {
+      ...this.apiDefaultHeaders(),
+      Authorization: `Bearer ${this.apiKey}`
+    };
+    if ("json" in payload) {
+      headers["Content-Type"] = "application/json";
+      return this._fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload.json),
+        signal
+      });
+    }
+    const formData = new FormData();
+    for (const field of payload.form) {
+      if ("value" in field) {
+        formData.append(field.name, field.value);
+      } else {
+        const bytes = new Uint8Array(
+          field.data.buffer,
+          field.data.byteOffset,
+          field.data.byteLength
+        ).slice();
+        formData.append(
+          field.name,
+          new Blob([bytes], field.contentType ? { type: field.contentType } : undefined),
+          field.filename
+        );
+      }
+    }
+    return this._fetch(url, {
+      method: "POST",
+      headers,
+      body: formData,
+      signal
+    });
+  }
+
+  /**
+   * Open an authenticated WebSocket to one of OpenAI's fixed Realtime or
+   * GPT-Live endpoints. Credentials stay on the provider host.
+   */
+  async openWebSocket(
+    request: ProviderWebSocketRequest
+  ): Promise<ProviderWebSocket> {
+    if (this.provider !== PROVIDER_IDS.OPENAI) {
+      throw new Error(`Provider '${this.provider}' does not support OpenAI WebSocket sessions`);
+    }
+    if (request.endpoint === "live") {
+      return openNodeWebSocket("wss://api.openai.com/v1/live/sessions", {
+        Authorization: `Bearer ${this.apiKey}`
+      });
+    }
+    if (request.endpoint === "realtime") {
+      const model = typeof request.model === "string" ? request.model.trim() : "";
+      if (!model) throw new Error("Realtime WebSocket requires a model");
+      return openNodeWebSocket(
+        `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`,
+        {
+          Authorization: `Bearer ${this.apiKey}`,
+          "OpenAI-Beta": "realtime=v1"
+        }
+      );
+    }
+    throw new Error("Unsupported OpenAI WebSocket endpoint");
+  }
+
   protected servesOpenAICatalog(): boolean {
     return this.provider === PROVIDER_IDS.OPENAI;
   }

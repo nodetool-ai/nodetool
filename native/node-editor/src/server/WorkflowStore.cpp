@@ -254,6 +254,10 @@ void WorkflowStore::acknowledge(const QJsonObject &response) { // json-boundary:
 void WorkflowStore::create(const QJsonObject &snapshot) { // json-boundary: workflow snapshot
   if (!m_documents) { m_error = tr("Connect to a server to save the workflow."); emit failed(m_error); return; }
   if (m_saving) { return; }
+  m_autosave.stop();
+  m_watch = {};
+  m_conflict = m_deleted = false;
+  m_remote = {};
   auto body = snapshot;
   for (const auto *key : {"id", "updated_at", "etag", "expected_updated_at"}) { body.remove(QLatin1String(key)); }
   if (body.value("name").toString().isEmpty()) { body.insert("name", "New Workflow"); }
@@ -286,6 +290,12 @@ void WorkflowStore::create(const QJsonObject &snapshot) { // json-boundary: work
                    self->m_persisted = row;
                    self->m_snapshot.insert("id", self->m_id);
                    self->m_snapshot.insert("updated_at", self->m_revision);
+                   if (row.value("name").isString() && !row.value("name").toString().isEmpty()) {
+                     self->m_snapshot.insert("name", row.value("name"));
+                   }
+                   if (row.value("project_id").isString() && !row.value("project_id").toString().isEmpty()) {
+                     self->m_snapshot.insert("project_id", row.value("project_id"));
+                   }
                    if (edit == self->m_edit) { self->m_dirty = false; }
                    self->setState(self->m_dirty ? QStringLiteral("unsaved") : QStringLiteral("saved"));
                    self->watch();

@@ -6,7 +6,10 @@
 #include "PropertyFields.h"
 #include "host/EditorHost.h"
 #include "host/HostCall.h"
+#include "host/RowJson.h"
+#include <nodetool/app_host/services.h>
 #include <QCryptographicHash>
+#include <QJsonDocument> // json-boundary: sidecar provider JSON codec
 #include <QSettings>
 #include <QTimer>
 #include <limits>
@@ -17,7 +20,10 @@ ModelPickerController::ModelPickerController(QObject* parent) : QObject(parent),
  connect(&m_picker, &nt::modelpicker::Host::changed, this, &ModelPickerController::changed);
 }
 QString ModelPickerController::identity() const {
- return m_account.origin.isEmpty() ? QString{} : m_account.origin.toString() + QChar(0x1f) + m_account.userId;
+ if (!m_account.origin.isEmpty()) {
+  return m_account.origin.toString() + QChar(0x1f) + m_account.userId;
+ }
+ return m_localIdentity;
 }
 void ModelPickerController::reset() {
  m_recommendedKeys.clear();
@@ -25,6 +31,7 @@ void ModelPickerController::reset() {
  m_recommendationsLoaded = false;
  m_error.clear();
  m_account = {};
+ m_localIdentity.clear();
  m_picker.configure({}, {}, {});
 }
 void ModelPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
@@ -32,6 +39,55 @@ void ModelPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
  if (host && host->session()) {
   connectAccount({host->baseUrl(), host->token(), host->userId()}, trpcCall(host), host->session()->client());
   return;
+ }
+ if (host && host->isLocal()) {
+  const auto providers = host->app().services() ? host->app().services()->providers() : nullptr;
+  if (providers) {
+   m_localIdentity = QStringLiteral("local") + QChar(0x1f) + host->userId();
+   std::weak_ptr<nodetool::app::Providers> weakProviders = providers;
+   nt::modelpicker::Host::Rpc rpc = [weakProviders](const QString& procedure, const QJsonValue& input, bool mutation) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+    const auto live = weakProviders.lock();
+    if (!live) {
+     return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+    }
+    const std::string proc = procedure.toStdString();
+    if (!live->supports(proc)) {
+     // Repository pickers and recommended-model endpoints are not served by the local sidecar;
+     // return an empty array for list queries so catalogs finish loading instead of erroring.
+     if (proc == "models.recommended" || proc == "models.huggingfaceByType" || proc == "models.transformersJsByType" ||
+         proc == "models.ollama" || proc == "models.huggingfaceCacheStatus") {
+      nodetool::Completion<QJsonValue> done;
+      auto op = done.operation();
+      done.complete(proc == "models.huggingfaceCacheStatus" ? QJsonValue(QJsonObject{}) : QJsonValue(QJsonArray{}));
+      return op;
+     }
+     return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "not served by provider sidecar", proc});
+    }
+    const std::string inputJson = input.isObject()
+        ? QJsonDocument(input.toObject()).toJson(QJsonDocument::Compact).toStdString() // json-boundary: sidecar provider JSON codec
+        : (input.isArray() ? QJsonDocument(input.toArray()).toJson(QJsonDocument::Compact).toStdString() : std::string("{}")); // json-boundary: sidecar provider JSON codec
+    nodetool::Completion<QJsonValue> completion;
+    auto op = completion.operation();
+    auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+    auto inner = live->call(proc, inputJson, mutation).forward([completion, stopCall](nodetool::Result<std::string> reply) mutable {
+     if (!reply) { completion.complete(reply.error()); return; }
+     QJsonParseError err{};
+     const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(reply.value()), &err); // json-boundary: sidecar provider JSON codec
+     if (err.error != QJsonParseError::NoError) {
+      completion.complete(nodetool::Error{nodetool::Errc::Corrupt, "invalid JSON from provider sidecar", {}});
+      return;
+     }
+     if (doc.isArray()) { completion.complete(QJsonValue(doc.array())); }
+     else if (doc.isObject()) { completion.complete(QJsonValue(doc.object())); }
+     else { completion.complete(QJsonValue()); }
+    });
+    stopCall->emplace(completion.stopToken(), std::function<void()>([inner] {
+     if (auto state = inner.lock()) { state->cancel(false); }
+    }));
+    return op;
+   };
+   m_picker.configure(m_localIdentity, std::move(rpc), {});
+  }
  }
  if (m_document) { fillWorkflowDefaultsTyped(m_document, m_metadata); }
  emit changed();
@@ -245,6 +301,7 @@ void ModelPickerController::applyWorkflowDefaults() {
 }
 void ModelPickerController::openProviderSettings(const QString& provider) {
     if (m_account.origin.isEmpty()) {
+        emit providerSettingsRequested({}, provider);
         return;
     }
     const auto url = m_account.origin.resolved(QUrl(QStringLiteral("/settings?tab=1")));

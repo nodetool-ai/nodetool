@@ -32,6 +32,8 @@ constexpr size_t kMaxImageSpecDepth = 64;
 // storage.
 struct ImageSpec {
   enum class Format { Png, Webp, Raw };
+  enum class Fit { Fill, Contain, Cover };
+  enum class Kernel { Lanczos3, Nearest, Cubic, Mitchell, Lanczos2, Linear };
   struct Size {
     int width = 0;
     int height = 0;
@@ -55,6 +57,10 @@ struct ImageSpec {
   Color background;
   // `channels` unused.
   std::optional<Size> resize;
+  Fit resizeFit = Fit::Fill;
+  Kernel resizeKernel = Kernel::Lanczos3;
+  Color resizeBackground;
+  bool resizeHasBackground = false;
   std::optional<Rect> extract;
   bool greyscale = false;
   bool removeAlpha = false;
@@ -62,6 +68,8 @@ struct ImageSpec {
   Format format = Format::Png;
   bool webpLossless = false;
   int webpQuality = 80;
+  // SVG rasterization density in DPI.
+  double density = 72.0;
 };
 
 // Parses spec JSON into an ImageSpec without building a JSON tree, and

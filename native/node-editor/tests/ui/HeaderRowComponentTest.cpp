@@ -161,13 +161,8 @@ private slots:
         click(view, button("rail-panel"));
         QTRY_COMPARE(panel.size(), 1);
 
-        // Projects opens the project menu. Its tooltip text is the button's
-        // accessible name (ChromeParityTest checks it shown on hover).
-        QCOMPARE(button("rail-projects")->property("accessibleName").toString(), QString("Switch or create a project"));
-        QSignalSpy projects(&panels, &PanelLayout::projectsRequested);
-        QVERIFY(button("rail-projects")->isEnabled());
-        click(view, button("rail-projects"));
-        QTRY_COMPARE(projects.size(), 1);
+        // Projects moved to the top TabBar dropdown, so the rail has no Projects button.
+        QVERIFY(!named(root, "rail-projects"));
 
         panels.setPanels({.files = true});
         QTRY_VERIFY(button("rail-files")->property("active").toBool());

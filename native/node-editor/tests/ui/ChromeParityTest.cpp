@@ -317,10 +317,10 @@ private slots:
         EditorWindow window;
         show(window, fixture()["metadata"].toArray());
         auto *rail = panel(window, QStringLiteral("Rail"));
-        const QStringList names{"rail-projects", "rail-documents", "rail-files", "rail-library",
+        const QStringList names{"rail-documents", "rail-files", "rail-library",
                                 "rail-examples", "rail-nodes", "rail-theme", "rail-panel"};
-        const QStringList labels{"Projects", "Documents", "Files", "Library", "Examples", "Nodes", "Light", "Toggle panel"};
-        const QStringList icons{"toolProjects", "folderCopyOutlined", "folderOutlined", "collectionsOutlined",
+        const QStringList labels{"Documents", "Files", "Library", "Examples", "Nodes", "Light", "Toggle panel"};
+        const QStringList icons{"folderCopyOutlined", "folderOutlined", "collectionsOutlined",
                                 "exploreOutlined", "hub", "sunny", "code"};
         qreal previous = -1;
         for (int i = 0; i < names.size(); ++i) {
@@ -336,6 +336,7 @@ private slots:
         QVERIFY(find(rail->rootObject(), "rail-theme")->mapToItem(rail->rootObject(), QPointF()).y()
                 > find(rail->rootObject(), "rail-nodes")->mapToItem(rail->rootObject(), QPointF()).y() + 100);
         // The native entries the web does not have stay reachable elsewhere.
+        QVERIFY(!find(rail->rootObject(), "rail-projects"));
         QVERIFY(!find(rail->rootObject(), "rail-inspector"));
         QVERIFY(!find(rail->rootObject(), "rail-output"));
         QVERIFY(!find(rail->rootObject(), "rail-entities"));
@@ -351,7 +352,6 @@ private slots:
             {"rail-nodes", "Nodes"},
             {"rail-theme", "Switch to light mode"},
             {"rail-panel", "Toggle panel"},
-            {"rail-projects", "Switch or create a project"},
             {"rail-files", "Files"},
             {"rail-library", "Library"},
             {"rail-examples", "Examples"},
@@ -419,10 +419,6 @@ private slots:
         QVERIFY(find(filesPanel->rootObject(), "files-no-folder")->isVisible());
         click(filesPanel, find(filesPanel->rootObject(), "files-close"));
         QTRY_VERIFY(!window.filesVisible());
-        // Projects opens the project menu, as the tab strip's project selector does.
-        click(rail, entry("rail-projects"));
-        QTRY_VERIFY(entry_menu::host(window, "project-menu"));
-        entry_menu::host(window, "project-menu")->hide();
         // A disabled entry changes nothing.
         for (const auto *name : {"rail-library"}) {
             click(rail, entry(name));
@@ -664,7 +660,11 @@ private slots:
         QTRY_VERIFY(showsText(popup->rootObject(), QStringLiteral("Upload failed")));
         QTRY_VERIFY(!dot->isVisible());
         QCOMPARE(bell->property("accessibleName").toString(), QStringLiteral("Notifications, no unread notifications"));
-        popup->close();
+        // The close button inside the notifications popover dismisses it.
+        auto *closeNotifications = find(popup->rootObject(), QStringLiteral("notifications-close"));
+        QVERIFY(closeNotifications);
+        click(popup, closeNotifications);
+        QTRY_VERIFY(!panel(window, QStringLiteral("NotificationsPanel")));
 
         // Settings opens the settings page of the connected server.
         UrlCatcher catcher;

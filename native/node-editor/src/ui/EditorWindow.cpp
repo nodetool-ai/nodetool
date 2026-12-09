@@ -483,6 +483,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   // The trace queries once the new host opens (bindRunTrace).
   connect(&session_, &node_editor::WorkflowSession::serverChanged, &runTrace_, [this] { runTrace_.setQuery({}); });
   connect(&session_, &node_editor::WorkflowSession::serverChanged, &modelPicker_, [this] { modelPicker_.setHost(nullptr); });
+  connect(&modelPicker_, &node_editor::ModelPickerController::providerSettingsRequested, this, [this](const QUrl &url, const QString &) {
+    if (url.isEmpty()) { openSettings(); }
+  });
   // A new Connect revokes the old host without a null hostChanged.
   connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
     const auto origin = session_.serverUrl();
@@ -638,6 +641,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::documentOpenRequested, this, [this](const QString &kind, const QString &id) { openLinkedDocument(kind, id); });
   // The web opens provider onboarding at the key. Native opens the server's provider settings.
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::providerConnectRequested, this, [this] { packSetup()->openProviderSettings(); });
+  connect(packSetup(), &node_editor::PackSetup::providerSettingsRequested, this, [this] { openSettings(); });
   // The scene selects the card before it asks, so Run selected runs that node.
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::nodeRunRequested, this, [this](const QString &) { action(QStringLiteral("Run selected")); });
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::errorReportRequested, this, [this](const QString &resource) {
@@ -1274,7 +1278,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
           [this](const auto &) {
             if (!session_.dirty()) {
               document_.undoStack()->setClean();
-              message_ = tr("Saved to server");
+              file_.clear();
+              message_ = session_.host() && session_.host()->isLocal() ? tr("Saved") : tr("Saved to server");
               refresh();
             }
           });
@@ -1613,20 +1618,30 @@ QString EditorWindow::defaultSavePath() const {
   if (name.isEmpty()) { name = tr("Untitled workflow"); }
   return QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(name + QStringLiteral(".json"));
 }
+void EditorWindow::saveAs() {
+  if (!tabOwner_) { activeEditor_->saveAs(); return; }
+  const auto current = document_.snapshot()["name"].toString().trimmed();
+  const auto suggested = current.isEmpty() ? tr("New Workflow") : current;
+  bool ok = false;
+  const auto chosen = QInputDialog::getText(this, tr("Save As"), tr("Workflow name"), QLineEdit::Normal, suggested, &ok).trimmed();
+  if (!ok || chosen.isEmpty()) { return; }
+  session_.saveAs(chosen);
+}
 void EditorWindow::saveLocalCopyAs() {
   const auto snapshot = document_.snapshot();
   QWidget *owner = serverSyncDialog_ ? static_cast<QWidget *>(serverSyncDialog_.data()) : this;
-  const auto path = QFileDialog::getSaveFileName(owner, tr("Save As"), defaultSavePath(), tr("Workflow (*.json)"));
+  const auto title = serverSyncDialog_ ? tr("Save Local Copy") : tr("Export Workflow");
+  const auto path = QFileDialog::getSaveFileName(owner, title, defaultSavePath(), tr("Workflow (*.json)"));
   if (path.isEmpty()) { return; }
   const auto bytes = QJsonDocument(snapshot).toJson(); // json-boundary: local file save codec
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-    QMessageBox::warning(owner, tr("Save As"), file.errorString());
+    QMessageBox::warning(owner, title, file.errorString());
     return;
   }
-  // The menu's Save As names its file. The server sync dialog's copy still leaves the conflict open.
+  // Export writes a standalone .json file. The server sync dialog's copy leaves the conflict open.
   message_ = serverSyncDialog_ ? tr("Saved a local copy. Server changes remain unresolved.")
-                               : tr("Saved a copy to %1").arg(QDir::toNativeSeparators(path));
+                               : tr("Exported workflow to %1").arg(QDir::toNativeSeparators(path));
   schedulePanelChanged();
 }
 void EditorWindow::syncSourcePreviews() {
@@ -1825,11 +1840,12 @@ void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host
   if (engine_) { node_editor::installLocalAssetPreviews(*engine_, host); }
   node_editor::setLibraryHost(library_, host);
   browser_.setHost(host);
+  browser_.setScopeProject(browserProjectId());
   resourcePicker_.setHost(host);
   childSources_.setHost(host);
   mediaResolver_.setHost(host);
-  // Pack setup has no local backend, so it keeps its "Connect to a server" state (A7e).
-  setup_.setHost(host && host->isLocal() ? nullptr : host);
+  if (canvasDrops_) { canvasDrops_->setHost(host); }
+  setup_.setHost(host);
   node_editor::bindRunTrace(runTrace_, host);
   // A trace panel opened before the host arrived loads now.
   if (host && traceVisible()) { runTrace_.refresh(); }
@@ -1846,6 +1862,13 @@ void EditorWindow::openLocal(node_editor::EditorHost::LocalOptions options) {
   if (!tabOwner_) { activeEditor_->openLocal(std::move(options)); return; }
   localDetail_ = tr("Opening the local data folder");
   session_.expectLocalHost();
+  if (tabOwner_) {
+    for (auto *tab : tabOwner_->tabs_) {
+      if (tab && tab != this && tab->session_.serverUrl().isEmpty() && !tab->localHost_) {
+        tab->session_.expectLocalHost();
+      }
+    }
+  }
   syncChrome();
   localOpen_ = node_editor::EditorHost::openLocalAsync(std::move(options))
       .then(localReceiver_, [self = QPointer(this)](nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
@@ -1900,6 +1923,7 @@ void EditorWindow::loadBrowser() {
   // Favourites and view choices other tabs changed since the last load. Its
   // change signal must come before the project load is marked pending.
   browser_.restoreViewSettings();
+  browser_.setScopeProject(browserProjectId());
   browserLoadingProjects_ = true;
   browser_.loadProjects();
   projectFolder_.refresh();
@@ -3113,7 +3137,8 @@ void EditorWindow::syncRuns() {
   const auto *host = workflowHost();
   editorCommands_.setRunning(host->shownRunActive());
   runState_.jobs()->setQueue(host->shownQueue());
-  runState_.setConnected(host->session_.connected());
+  runState_.setConnected(host->session_.connected() ||
+                         (host->session_.serverUrl().isEmpty() && host->session_.localRunnerReady()));
   runState_.jobs()->setJobsError(host->session_.jobsError());
   runState_.setWorkflowId(host->session_.workflow()["id"].toString());
 }
@@ -3905,7 +3930,7 @@ void EditorWindow::action(const QString &name) {
   if (name == "Version history" || name == "Workflow metadata") {
     showWorkflowDetails(name == "Version history" ? "versions" : "metadata"); return;
   }
-    if (name == "Save" && inlineChild_ && childParent_) {
+    if ((name == "Save" || name == "Save As") && inlineChild_ && childParent_) {
         flushChild();
         childParent_->action(name);
         return;
@@ -3926,7 +3951,8 @@ void EditorWindow::action(const QString &name) {
   if (name == "Publish to cloud" || name == "Synchronize") { showTransferDialog(); return; }
   if (name == "Run trace") { showRunTrace(); return; }
   if (name == "Canvas uploads") { showCanvasDrops(); return; }
-  if (name == "Save local copy as") { saveLocalCopyAs(); return; }
+  if (name == "Save As") { saveAs(); return; }
+  if (name == "Export" || name == "Save local copy as") { saveLocalCopyAs(); return; }
   if (name == "Arrange selection") {
     MenuBuilder menu;
     for (auto it = selectionActions.cbegin(); it != selectionActions.cend(); ++it) {
@@ -4319,24 +4345,18 @@ void EditorWindow::action(const QString &name) {
     if (!p.isEmpty()) {
       openFileInTab(p);
     }
-  } else if (name == "Save" && session_.serverBound()) {
-    // A server workflow saves to the server, as closing its tab does. Save As keeps a local copy.
-    session_.save();
   } else if (name == "Save") {
-    auto p = file_.isEmpty()
-                 ? QFileDialog::getSaveFileName(this, tr("Save workflow"), defaultSavePath(),
-                                                tr("Workflow (*.json)"))
-                 : file_;
-    if (!p.isEmpty()) {
-      saveFile(p);
-    }
+    // Save persists the workflow to the daemon or server (creating it on first save).
+    // Save As creates a new workflow under a new name; Export writes a local .json file.
+    session_.save();
   } else if (name == "Run") {
     // The web saves a "Before execution" checkpoint and waits for its reply before it runs
     // (useFloatingToolbarActions.ts handleRun). The run reads the document after that wait.
-    session_.checkpointBeforeRun([this](bool documentUnchanged) {
-      if (!documentUnchanged) { return; }
-      const auto id = session_.run(document_.snapshot());
-      if (!id.isEmpty()) { run_ = id; }
+    QPointer<EditorWindow> self(this);
+    session_.checkpointBeforeRun([self](bool documentUnchanged) {
+      if (!self || !documentUnchanged) { return; }
+      const auto id = self->session_.run(self->document_.snapshot());
+      if (!id.isEmpty()) { self->run_ = id; }
     });
   } else if (name == "Stop") {
     QString latest;
@@ -4556,13 +4576,9 @@ bool EditorWindow::confirmOpen() {
       tr("Save changes before opening another workflow?"),
       QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
   if (choice == QMessageBox::Save) {
-    if (session_.serverBound()) {
-      // The server save answers later, so the open waits for the user to retry.
-      session_.save();
-      return false;
-    }
-    action("Save");
-    return document_.undoStack()->isClean();
+    // The daemon/server save answers later, so the open waits for the user to retry.
+    session_.save();
+    return false;
   }
   return choice == QMessageBox::Discard;
 }
@@ -4577,16 +4593,18 @@ void EditorWindow::presentation(const QVariantMap &roles) {
   QFont linkFont(roles.value("sans").toString());
   linkFont.setPixelSize(roles.value("captionSize", node_metrics::fontValue).toInt());
   lineage_->setTheme({color("secondary"), color("primary"), linkFont});
+  const auto chromeBg = color("chrome").isValid() ? color("chrome") : color("panel");
+  const auto chromeRule = color("chromeDivider").isValid() ? color("chromeDivider") : color("border");
   QPalette palette;
-  palette.setColor(QPalette::Window, color("panel"));
+  palette.setColor(QPalette::Window, chromeBg);
   palette.setColor(QPalette::WindowText, color("text"));
   palette.setColor(QPalette::Base, color("canvas"));
   palette.setColor(QPalette::Text, color("text"));
-  palette.setColor(QPalette::Button, color("panel"));
+  palette.setColor(QPalette::Button, chromeBg);
   palette.setColor(QPalette::ButtonText, color("text"));
   setPalette(palette);
   const auto css = [](const QColor &c) { return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alphaF()); };
-  dockHost_->setStyleSheet(QStringLiteral("QMainWindow::separator { background: %1; width: 1px; height: 1px; }").arg(css(color("border"))));
+  dockHost_->setStyleSheet(QStringLiteral("QMainWindow::separator { background: %1; width: 1px; height: 1px; }").arg(css(chromeRule)));
   const auto px = [&](const char *name) { return roles.value(name).toInt(); };
   // Menus render through Ui.ContextMenu. The QMenus left are the application
   // menu bar's and the Examples menu, and the native tooltip that
@@ -4636,8 +4654,11 @@ void EditorWindow::closeEvent(QCloseEvent *event) {
     if (owner->activeEditor_) {
         owner->activeEditor_->flushChild();
     }
-  for (auto tab : owner->tabs_) {
-    if (tab->inlineChild_) { continue; }
+  QList<QPointer<EditorWindow>> snapshot;
+  snapshot.reserve(owner->tabs_.size());
+  for (auto *tab : owner->tabs_) { snapshot.append(tab); }
+  for (const auto &tab : snapshot) {
+    if (!tab || tab->inlineChild_) { continue; }
     if (!tab->confirmTabClose()) { event->ignore(); return; }
   }
   owner->persistTabs();

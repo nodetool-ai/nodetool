@@ -11,6 +11,8 @@ namespace nodetool::node_editor {
 class WorkflowVersions final : public QObject {
  Q_OBJECT
  Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
+ Q_PROPERTY(QVariantList triggers READ triggers NOTIFY changed)
+ Q_PROPERTY(bool triggersBusy READ triggersBusy NOTIFY changed)
  Q_PROPERTY(QString preview READ preview NOTIFY changed)
  Q_PROPERTY(QString error READ error NOTIFY changed)
  Q_PROPERTY(bool busy READ busy NOTIFY changed)
@@ -69,6 +71,8 @@ public:
  Q_INVOKABLE void deleteSelected();
  WorkflowVersions(WorkflowSession *session, WorkflowDocument *document, QObject *parent = nullptr);
  QVariantList rows() const { return m_rows; }
+ QVariantList triggers() const { return m_triggers; }
+ bool triggersBusy() const { return m_triggersBusy; }
  QString preview() const { return m_preview; }
  QString error() const { return m_error; }
  bool busy() const { return m_busy; }
@@ -80,6 +84,10 @@ public:
  Q_INVOKABLE void inspect(int index);
  Q_INVOKABLE void restore(bool confirmDirty);
  Q_INVOKABLE void saveMetadata(const QVariantMap &patch);
+ Q_INVOKABLE void loadTriggers();
+ Q_INVOKABLE void startTrigger(const QString &id);
+ Q_INVOKABLE void stopTrigger(const QString &id);
+ Q_INVOKABLE void fireTrigger(const QString &id);
 signals:
  void changed();
  void clockChanged();
@@ -92,6 +100,7 @@ private:
     void reloadIfShowing(const QString &kind);
     void selectVersionId(const QString &id);
  void request(nodetool::documents::VersionCall call, QJsonObject input, std::function<void(QJsonObject)> done); // json-boundary: workflows.versions.* wire values
+ void triggerCall(const QString &method, const QJsonObject &params, bool mutation, std::function<void(QJsonValue)> done); // json-boundary: triggers.* / jobs.trigger* wire values
  void reset();
  WorkflowSession *m_session;
  WorkflowDocument *m_document;
@@ -111,9 +120,11 @@ private:
      bool valid = false;
  };
  QVariantList m_rows;
+ QVariantList m_triggers;
  SelectedVersion m_selected;
  quint64 m_epoch = 0;
  bool m_busy = false;
+ bool m_triggersBusy = false;
  QString m_pendingLoad;
     std::function<QDateTime()> m_now = [] { return QDateTime::currentDateTimeUtc(); };
     QTimer m_clockTimer;

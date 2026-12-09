@@ -52,7 +52,12 @@ export async function bundle() {
  * registry of packages/config (PACKAGE_RUNTIME_ASSETS).
  */
 export function isSidecarAsset(asset) {
-  return asset.path.endsWith("-manifest.json") || asset.path.endsWith("comfy-gpu-catalog.json") || asset.path === "preset-catalog.json";
+  return (
+    asset.path.endsWith("-manifest.json") ||
+    asset.path.endsWith("comfy-gpu-catalog.json") ||
+    asset.path === "preset-catalog.json" ||
+    asset.path === "render3d-page.js"
+  );
 }
 
 async function stageAssets() {

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 const [runner, bundle] = process.argv.slice(2);
 for (const [fixture, expected] of [["loop-feedback", { loop: 3 }], ["loop-nested", { outer: 3, inner: 6 }]]) {
-  const run = spawnSync(runner, ["run", "--bundle", bundle, "--graph", `native/graph-runner/tests/graphs/${fixture}.json`, "--job-summary"], { encoding: "utf8", timeout: 15000 });
+  const run = spawnSync(runner, ["run", "--no-daemon", "--bundle", bundle, "--graph", `native/graph-runner/tests/graphs/${fixture}.json`, "--job-summary"], { encoding: "utf8", timeout: 15000 });
   assert.equal(run.status, 0, run.stderr);
   const messages = run.stdout.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
   for (const [node, count] of Object.entries(expected)) {

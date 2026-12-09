@@ -54,6 +54,7 @@ public:
   // guest.js next to the executable are the fallbacks. NODETOOL_LOCAL_RUNNER=0
   // turns in-process runs off.
   static void setGuestBundlePath(const QString &path);
+  static void setDataDir(const QString &path);
   // Gives native host jobs of local runs until `deadline` to finish. They run
   // on the graph runner's process lanes, which outlive every runner. Call it
   // once every session, and with the last one the in-process runner, is
@@ -127,8 +128,8 @@ public:
   // The services of the connected server and account, or null before the
   // host opens, after a disconnect and when the open failed (D8).
   std::shared_ptr<EditorHost> host() const { return m_host; }
-  // True from openHost until the host opens or fails.
-  bool hostOpening() const { return m_hostOpen.pending(); }
+  // True from openHost/openLocal until the host opens or fails.
+  bool hostOpening() const { return m_hostOpen.pending() || m_localPending; }
   // Local mode (A7): binds the local host for workflow open and save, with no
   // hostChanged. Activity reads stay offline and the catalog comes from the
   // guest snapshot. A read-only host (writer lock held elsewhere) loads
@@ -143,6 +144,8 @@ public:
   Q_INVOKABLE void openWorkflow(const QString &id);
   Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot); // json-boundary: persisted workflow wire snapshot
   Q_INVOKABLE void save();
+  // Creates a new workflow on the daemon/server under `name` and binds this tab to it.
+  Q_INVOKABLE void saveAs(const QString &name);
   // Returns the client-generated job ID. Never automatically resubmits a run.
   QString runTyped(const schema::WorkflowResponse &snapshot,
                    const QJsonObject &params = {}); // json-boundary: dynamic run params map
@@ -269,6 +272,7 @@ private:
   bool m_localPending = false;
   // A load is in flight, started at edit m_openEdit.
   bool m_opening = false, m_saveWhenHost = false;
+  QString m_saveAsWhenHost;
   quint64 m_openEdit = 0;
   std::function<bool(const QJsonObject &)> m_graphApplier; // json-boundary: document replaceGraph command boundary
   QVariantList m_mergeConflicts;

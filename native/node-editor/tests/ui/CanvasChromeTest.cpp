@@ -436,9 +436,9 @@ private slots:
             const auto below = [&](const QString &resource) {
                 return scene.pixel(scene.item(resource)->scenePosition() + QPointF(103.7, scene.model.layout(scene.id(resource)).size.height() + 1.5));
             };
-            // SHADOW.sm shades the canvas just under an unselected Preview card, and not under a plain one.
+            // Node cards carry an elevation shadow over the canvas.
             QVERIFY2(distance(below("p"), scene.graph.scene().theme().canvas) > 3, "a Preview card carries a shadow");
-            QVERIFY2(distance(below("n"), scene.graph.scene().theme().canvas) < 3, "a plain unselected card carries none");
+            QVERIFY2(distance(below("n"), scene.graph.scene().theme().canvas) > 3, "a plain card carries an elevation shadow");
             scene.item("p")->setSelected(true);
             scene.item("o")->setSelected(true);
             const QColor preview = dark ? QColor("#d4d6db") : QColor("#27272a");

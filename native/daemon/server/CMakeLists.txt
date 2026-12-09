@@ -38,6 +38,9 @@ add_library(nodetool_daemon_server STATIC
     version_store.cpp
     secrets_store.cpp
     secrets_service.cpp
+    trigger_cron.cpp
+    trigger_store.cpp
+    trigger_service.cpp
     cli.cpp)
 target_include_directories(nodetool_daemon_server PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)

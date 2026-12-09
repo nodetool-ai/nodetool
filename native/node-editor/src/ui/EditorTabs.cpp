@@ -63,11 +63,25 @@ QString EditorWindow::projectKey() const {
     }
     return id;
 }
+QString EditorWindow::browserProjectId() const {
+    const auto key = projectKey();
+    if (!key.isEmpty()) {
+        return key;
+    }
+    if (const auto host = host_.lock(); host && !host->userId().isEmpty()) {
+        return QStringLiteral("personal:") + host->userId();
+    }
+    if (!session_.userId().isEmpty()) {
+        return QStringLiteral("personal:") + session_.userId();
+    }
+    return {};
+}
 void EditorWindow::syncOpenProject() {
     const auto key = projectKey();
     session_.setOpenProject(key);
     projectFolder_.setProject(key);
     projectFolder_.setDocument(session_.serverBound() ? document_.workflowId() : QString());
+    browser_.setScopeProject(browserProjectId());
 }
 QString EditorWindow::activeProject() const {
     const auto owner = tabOwner_ ? tabOwner_ : this;
@@ -213,14 +227,17 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     newTab();
     auto tab = activeEditor_;
     if (!tab || tab == opener) { return; }
-    const auto &session = opener ? opener->session_ : tab->session_;
+    const auto &session = tab->session_;
+    const auto initialHost = session.host() ? session.host()
+                                            : (session.serverUrl().isEmpty() && opener ? opener->session_.host() : nullptr);
     tab->storyId_ = id;
     tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.userId(), tab);
-    tab->storySource_->setHost(session.host());
+    tab->storySource_->setHost(initialHost);
     // The host opens after the connect, so a load asked for before it runs then.
     connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
+    connect(tab, &EditorWindow::localHostOpened, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
     connect(&session, &node_editor::WorkflowSession::hostFailed, tab->storySource_, &node_editor::StoryDocumentSource::failWaiting);
-    tab->storySource_->expectHost(session.hostOpening());
+    tab->storySource_->expectHost(session.hostOpening() || (session.serverUrl().isEmpty() && opener && opener->session_.hostOpening()));
     connect(&session, &node_editor::WorkflowSession::serverChanged, tab->storySource_,
             [source = tab->storySource_, &session] { source->expectHost(!session.serverUrl().isEmpty()); });
     const auto file = kind == "scripts" ? QStringLiteral("qrc:/qt/qml/NodeTool/Script/qml/ScriptDocumentEditor.qml")
@@ -487,13 +504,9 @@ bool EditorWindow::confirmTabClose(bool closeAfterSave) {
         QMetaObject::invokeMethod(storyWorkspace_, "save");
         return false;
     }
-    if (session_.serverBound()) {
-        closeAfterServerSave_ = closeAfterSave;
-        session_.save();
-        return false;
-    }
-    action("Save");
-    return !hasUnsavedChanges();
+    closeAfterServerSave_ = closeAfterSave;
+    session_.save();
+    return false;
 }
 bool EditorWindow::closeSurface(int index) {
     if (tabOwner_) {
@@ -558,6 +571,10 @@ bool EditorWindow::closeSurface(int index) {
     }
     index = tabs_.indexOf(tab);
     const bool wasActive = activeEditor_ == tab;
+    // Keep the shared local/daemon host alive when replacing the last tab so
+    // closing the last tab (or Close All Tabs) never drops the daemon session.
+    const auto savedLocalHost = tabs_.size() == 1 ? tab->localHost_ : nullptr;
+    const auto savedLocalDetail = tabs_.size() == 1 ? tab->localDetail_ : QString{};
     tabs_.removeAt(index);
     tabStack_->removeWidget(tab);
     if (wasActive) {
@@ -567,6 +584,14 @@ bool EditorWindow::closeSurface(int index) {
     delete tab;
     if (tabs_.isEmpty()) {
         newTab();
+        if (savedLocalHost && activeEditor_ && !activeEditor_->localHost_) {
+            activeEditor_->localHost_ = savedLocalHost;
+            activeEditor_->localDetail_ = savedLocalDetail;
+            activeEditor_->bindHost(savedLocalHost);
+            activeEditor_->syncChrome();
+            emit activeEditor_->localHostOpened(savedLocalHost);
+            activeEditor_->syncPackSetup();
+        }
     } else if (wasActive) {
         const auto next = fallback ? fallback : neighbour;
         activateSurface(next ? tabs_.indexOf(next) : qMin(index, int(tabs_.size()) - 1));
@@ -688,6 +713,8 @@ void EditorWindow::restoreTabs(bool localOnly) {
         else if (!id.isEmpty()) {
             if (!localOnly && !origin.isEmpty()) {
                 tab->session_.connectToServer(origin, qEnvironmentVariable("NODETOOL_TOKEN"));
+            } else if (localOnly) {
+                tab->session_.expectLocalHost();
             }
             tab->requestedWorkflow_ = id;
             tab->session_.openWorkflow(id);
@@ -946,7 +973,7 @@ void EditorWindow::showProjectMenu(const QPointF &global) {
     }
     owner->projectMenu_ = host->showEntryMenu(request);
     auto active = owner->activeEditor_;
-    if (active && !active->session_.serverUrl().isEmpty()) {
+    if (active && (!active->session_.serverUrl().isEmpty() || active->host_.lock())) {
         active->browser_.loadProjects();
     }
 }
@@ -1070,7 +1097,7 @@ void EditorWindow::openChild() {
                       ? data["workflow_id"].toString(snapshot["id"].toString())
                       : snapshot["workflow_id"].toString();
   if (key == "app_json" && graph.isEmpty() && id.isEmpty() &&
-      !data["app_id"].toString().isEmpty() && remoteHost()) {
+      !data["app_id"].toString().isEmpty() && host_.lock()) {
     const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
     const auto nodeId = selected_;
     message_ = tr("Loading app workflow…");
@@ -1185,7 +1212,7 @@ void EditorWindow::openChild() {
             child->childParent_.clear();
         }
     });
-  if (key != "graph" && !id.isEmpty() && remoteHost()) {
+  if (key != "graph" && !id.isEmpty() && host_.lock()) {
       child->requestedWorkflow_ = id;
       child->session_.openWorkflow(id);
   }
@@ -1265,7 +1292,7 @@ void nodetool::EditorWindow::syncPackSetup() {
 
 namespace nodetool {
 void EditorWindow::refreshChildReferences() {
-  if (!tabOwner_ || !remoteHost()) {
+  if (!tabOwner_ || !host_.lock()) {
     return;
   }
   const auto epoch = documentEpoch_, credentials = credentialsEpoch_;

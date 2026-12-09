@@ -10,28 +10,19 @@ import {
   type ComfyRunEvent,
   type ComfyTransport
 } from "@nodetool-ai/integration-nodes";
-import type {
-  PythonBridge,
-  ComfyEvent,
-  ComfyExecuteResult,
-  ProcessingContext
+import {
+  ComfyProvider,
+  type ComfyExecutionHandle,
+  type ComfyEvent,
+  type ComfyExecuteResult,
+  type ComfyNodeOutputs,
+  type ComfyProgressEvent,
+  type ProcessingContext,
+  type PythonBridge
 } from "@nodetool-ai/runtime";
 
-/**
- * A stand-in for `executeComfy` whose result never settles, so a test can
- * abort mid-run and observe the cancel handle being pulled.
- */
-const comfyExecutor = vi.hoisted(() => ({
-  cancelCalls: 0,
-  runCalls: 0,
-  emitInitialOutput: false,
-  loadMediaError: null as Error | null,
-  reset(): void {
-    comfyExecutor.cancelCalls = 0;
-    comfyExecutor.runCalls = 0;
-    comfyExecutor.emitInitialOutput = false;
-    comfyExecutor.loadMediaError = null;
-  }
+const mediaState = vi.hoisted(() => ({
+  loadMediaError: null as Error | null
 }));
 
 vi.mock("@nodetool-ai/runtime", async (importOriginal) => {
@@ -39,36 +30,12 @@ vi.mock("@nodetool-ai/runtime", async (importOriginal) => {
   return {
     ...actual,
     loadMediaRefBytes: async (...args: unknown[]) => {
-      if (comfyExecutor.loadMediaError) {
-        throw comfyExecutor.loadMediaError;
+      if (mediaState.loadMediaError) {
+        throw mediaState.loadMediaError;
       }
       return (actual.loadMediaRefBytes as (...a: unknown[]) => Promise<unknown>)(
         ...args
       );
-    },
-    executeComfy: (
-      _prompt: unknown,
-      _endpoint: unknown,
-      _onProgress: unknown,
-      _timeoutMs: unknown,
-      onNodeOutput?: (nodeId: string, outs: Record<string, unknown>) => void
-    ) => {
-      comfyExecutor.runCalls += 1;
-      if (comfyExecutor.emitInitialOutput) {
-        onNodeOutput?.("9", {
-          images: [
-            { filename: "out.png", data: "iVBORw0KGgo=", mimeType: "image/png" }
-          ]
-        });
-      }
-      return {
-        result: new Promise(() => {
-          // Never settles: the only way out of this run is cancellation.
-        }),
-        cancel: () => {
-          comfyExecutor.cancelCalls += 1;
-        }
-      };
     }
   };
 });
@@ -86,7 +53,6 @@ const samplePrompt = {
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** One finished image output, as the v2 transport reports it. */
 const v2Output: ComfyOutput = {
   nodeId: "9",
   name: "ComfyUI_00001_.png",
@@ -114,7 +80,6 @@ const scriptedJob: ComfyJob = {
   }
 };
 
-/** A transport that records what was submitted and replays {@link scriptedJob}. */
 function fakeTransport(submitted: ComfyPrompt[]): ComfyTransport {
   return {
     submit: async (graph) => {
@@ -123,6 +88,71 @@ function fakeTransport(submitted: ComfyPrompt[]): ComfyTransport {
     },
     assetFromBytes: (_bytes, filename) => ({ __asset: filename })
   };
+}
+
+class TestComfyProvider extends ComfyProvider {
+  readonly baseUrls: string[] = [];
+  readonly transportArgs: Array<[string, string | undefined]> = [];
+  readonly submitted: ComfyPrompt[] = [];
+  cancelCalls = 0;
+  runCalls = 0;
+  emitInitialOutput = false;
+  fakeBridge: PythonBridge | null = null;
+
+  protected override createV2Transport(
+    baseUrl: string,
+    token?: string
+  ): ComfyTransport {
+    this.baseUrls.push(baseUrl);
+    this.transportArgs.push([baseUrl, token]);
+    return fakeTransport(this.submitted);
+  }
+
+  protected override executeNativeComfy(
+    _prompt: ComfyPrompt,
+    _endpoint: string,
+    _onProgress: (event: ComfyProgressEvent) => void,
+    _timeoutMs: number,
+    onNodeOutput: (nodeId: string, outs: ComfyNodeOutputs) => void
+  ): ComfyExecutionHandle {
+    this.runCalls += 1;
+    if (this.emitInitialOutput) {
+      onNodeOutput("9", {
+        images: [
+          { filename: "out.png", data: "iVBORw0KGgo=", mimeType: "image/png" }
+        ]
+      });
+    }
+    return {
+      result: new Promise(() => {
+        // Never settles: the only way out of this run is cancellation.
+      }),
+      cancel: () => {
+        this.cancelCalls += 1;
+      }
+    };
+  }
+
+  protected override async connectWorkerBridge(): Promise<PythonBridge> {
+    if (!this.fakeBridge) {
+      throw new Error("fakeBridge not configured");
+    }
+    return this.fakeBridge;
+  }
+}
+
+function makeContext(
+  provider: ComfyProvider,
+  extra: Record<string, unknown> = {}
+): ProcessingContext {
+  return {
+    getProvider: async (id: string) => {
+      if (id !== "comfy") throw new Error(`Unexpected provider: ${id}`);
+      return provider;
+    },
+    postMessage: () => {},
+    ...extra
+  } as unknown as ProcessingContext;
 }
 
 function makeNode(props: Record<string, unknown> = {}): ComfyWorkflowNode {
@@ -134,17 +164,6 @@ function makeNode(props: Record<string, unknown> = {}): ComfyWorkflowNode {
     ...props
   });
   return node;
-}
-
-/** Records the v2 base URL the node derived, without a v2 server. */
-class TestDirectNode extends ComfyWorkflowNode {
-  readonly baseUrls: string[] = [];
-  readonly submitted: ComfyPrompt[] = [];
-
-  protected createTransport(baseUrl: string): ComfyTransport {
-    this.baseUrls.push(baseUrl);
-    return fakeTransport(this.submitted);
-  }
 }
 
 describe("ComfyWorkflowNode", () => {
@@ -169,28 +188,30 @@ describe("ComfyWorkflowNode", () => {
 
   it("throws when the endpoint is empty", async () => {
     const node = makeNode({ endpoint: "  " });
-    await expect(drain(node)).rejects.toThrow(/endpoint is required/i);
+    await expect(drain(node, makeContext(new TestComfyProvider()))).rejects.toThrow(
+      /endpoint is required/i
+    );
   });
 
   it("throws when the workflow is empty", async () => {
     const node = makeNode({ workflow: "" });
-    await expect(drain(node)).rejects.toThrow(/workflow is required/i);
+    await expect(drain(node, makeContext(new TestComfyProvider()))).rejects.toThrow(
+      /workflow is required/i
+    );
   });
 
   it("throws a helpful error when the workflow JSON is malformed", async () => {
     const node = makeNode({ workflow: "{not json" });
-    await expect(drain(node)).rejects.toThrow(/not valid JSON/i);
+    await expect(drain(node, makeContext(new TestComfyProvider()))).rejects.toThrow(
+      /not valid JSON/i
+    );
   });
 
   it("uses the native executor when `api` keeps its default", async () => {
-    comfyExecutor.reset();
+    const provider = new TestComfyProvider();
     const controller = new AbortController();
-    const context = {
-      signal: controller.signal,
-      postMessage: () => {}
-    } as unknown as ProcessingContext;
-    const node = new TestDirectNode();
-    (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
+    const context = makeContext(provider, { signal: controller.signal });
+    const node = makeNode({
       endpoint: "127.0.0.1:8188",
       workflow: JSON.stringify(samplePrompt)
     });
@@ -198,29 +219,27 @@ describe("ComfyWorkflowNode", () => {
     const pending = node.genProcess(context).next();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(comfyExecutor.runCalls).toBe(1);
-    expect(node.baseUrls).toEqual([]);
+    expect(provider.runCalls).toBe(1);
+    expect(provider.baseUrls).toEqual([]);
 
-    // The mocked executor never settles; abort so the run ends.
     controller.abort();
     await expect(pending).rejects.toThrow(/canceled/i);
   });
 
   it("runs over the v2 transport when `api` is v2, and never calls the executor", async () => {
-    comfyExecutor.reset();
-    const node = new TestDirectNode();
-    (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
+    const provider = new TestComfyProvider();
+    const node = makeNode({
       endpoint: "127.0.0.1:8189",
       workflow: JSON.stringify(samplePrompt),
       api: "v2",
       "3:seed": 99
     });
 
-    const frames = await drain(node);
+    const frames = await drain(node, makeContext(provider));
 
-    expect(node.baseUrls).toEqual(["http://127.0.0.1:8189"]);
-    expect(comfyExecutor.runCalls).toBe(0);
-    expect(node.submitted[0]["3"].inputs.seed).toBe(99);
+    expect(provider.baseUrls).toEqual(["http://127.0.0.1:8189"]);
+    expect(provider.runCalls).toBe(0);
+    expect(provider.submitted[0]["3"].inputs.seed).toBe(99);
     expect(frames[0]["9:image"]).toMatchObject({
       type: "image",
       mimeType: "image/png"
@@ -229,61 +248,73 @@ describe("ComfyWorkflowNode", () => {
   });
 
   it("cancels the ComfyUI execution when the run signal aborts", async () => {
-    comfyExecutor.reset();
+    const provider = new TestComfyProvider();
     const controller = new AbortController();
-    const context = {
-      signal: controller.signal,
-      postMessage: () => {}
-    } as unknown as ProcessingContext;
+    const context = makeContext(provider, { signal: controller.signal });
 
     const node = makeNode();
     const gen = node.genProcess(context);
     const pending = gen.next();
-    // Let the generator reach its drain loop before pulling the signal.
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     controller.abort();
-    expect(comfyExecutor.cancelCalls).toBe(1);
+    expect(provider.cancelCalls).toBe(1);
     await expect(pending).rejects.toThrow(/canceled/i);
   });
 
   it("cancels the ComfyUI execution when the consumer exits the generator early", async () => {
-    comfyExecutor.reset();
-    comfyExecutor.emitInitialOutput = true;
+    const provider = new TestComfyProvider();
+    provider.emitInitialOutput = true;
     const node = makeNode();
-    const gen = node.genProcess();
+    const gen = node.genProcess(makeContext(provider));
     const first = await gen.next();
     expect(first.done).toBe(false);
-    expect(comfyExecutor.runCalls).toBe(1);
+    expect(provider.runCalls).toBe(1);
 
-    // Consumer stops iterating early (e.g. break from for-await).
     await gen.return(undefined);
-    expect(comfyExecutor.cancelCalls).toBe(1);
+    expect(provider.cancelCalls).toBe(1);
+  });
+
+  it("replays buffered outputs and logs when bridged without live onEvent", async () => {
+    const messages: Array<Record<string, unknown>> = [];
+    const bridgedProvider = {
+      runComfyWorkflow: vi.fn(async () => ({
+        status: "completed",
+        outputs: [
+          {
+            slot: "9:image",
+            nodeId: "9",
+            name: "out.png",
+            id: "out-1",
+            kind: "image" as const,
+            mimeType: "image/png",
+            bytes: PNG
+          }
+        ],
+        rawOutput: { history: true },
+        logs: [{ content: "Done", severity: "info" as const }]
+      })),
+      runComfyOnCloud: vi.fn(),
+      runComfyOnWorker: vi.fn(),
+      runComfyGraph: vi.fn()
+    };
+    const context = {
+      getProvider: async () => bridgedProvider,
+      postMessage: (m: Record<string, unknown>) => messages.push(m)
+    } as unknown as ProcessingContext;
+
+    const frames = await drain(makeNode(), context);
+    expect(frames[0]["9:image"]).toMatchObject({
+      type: "image",
+      mimeType: "image/png",
+      data: Buffer.from(PNG).toString("base64")
+    });
+    expect(frames[1].output).toEqual({ history: true });
+    expect(messages).toContainEqual(
+      expect.objectContaining({ type: "log_update", content: "Done" })
+    );
   });
 });
-
-/**
- * A ComfyWorkerWorkflowNode wired to an injected fake bridge, so the happy path
- * can be exercised without a real WebSocket worker.
- */
-class TestWorkerNode extends ComfyWorkerWorkflowNode {
-  readonly transportArgs: Array<[string, string | undefined]> = [];
-  readonly submitted: ComfyPrompt[] = [];
-
-  constructor(
-    private readonly fakeBridge: PythonBridge,
-    public readonly capturedEvents: ComfyEvent[] = []
-  ) {
-    super();
-  }
-  protected async connectBridge(): Promise<PythonBridge> {
-    return this.fakeBridge;
-  }
-  protected createTransport(baseUrl: string, token?: string): ComfyTransport {
-    this.transportArgs.push([baseUrl, token]);
-    return fakeTransport(this.submitted);
-  }
-}
 
 function makeFakeBridge(
   overrides: Partial<PythonBridge> = {}
@@ -301,9 +332,12 @@ function makeFakeBridge(
       bridge.lastExecuteArgs = [prompt, options];
       onEvent?.({ event: "started", prompt_id: "p1" });
       onEvent?.({ event: "executing", prompt_id: "p1", node: "3" });
-      // A 1x1 PNG so sniffMedia classifies the output blob as an image.
       const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-      return { prompt_id: "p1", outputs: { "9": { images: [] } }, blobs: { "9_image": png } };
+      return {
+        prompt_id: "p1",
+        outputs: { "9": { images: [] } },
+        blobs: { "9_image": png }
+      };
     },
     close: () => {
       bridge.closed = true;
@@ -330,28 +364,38 @@ describe("ComfyWorkerWorkflowNode", () => {
   });
 
   it("throws when the worker URL is empty", async () => {
-    const node = new TestWorkerNode(makeFakeBridge());
+    const provider = new TestComfyProvider();
+    provider.fakeBridge = makeFakeBridge();
+    const node = new ComfyWorkerWorkflowNode();
     (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
       worker_url: "  ",
       workflow: JSON.stringify(samplePrompt)
     });
-    await expect(node.process()).rejects.toThrow(/worker url is required/i);
+    await expect(node.process(makeContext(provider))).rejects.toThrow(
+      /worker url is required/i
+    );
   });
 
   it("errors when the worker does not front ComfyUI, and still closes the bridge", async () => {
     const bridge = makeFakeBridge({ supportsComfy: () => false });
-    const node = new TestWorkerNode(bridge);
+    const provider = new TestComfyProvider();
+    provider.fakeBridge = bridge;
+    const node = new ComfyWorkerWorkflowNode();
     (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
       worker_url: "ws://host:7777/ws",
       workflow: JSON.stringify(samplePrompt)
     });
-    await expect(node.process()).rejects.toThrow(/does not front a ComfyUI/i);
+    await expect(node.process(makeContext(provider))).rejects.toThrow(
+      /does not front a ComfyUI/i
+    );
     expect(bridge.closed).toBe(true);
   });
 
   it("runs the workflow over the bridge and maps output blobs to media refs", async () => {
     const bridge = makeFakeBridge();
-    const node = new TestWorkerNode(bridge);
+    const provider = new TestComfyProvider();
+    provider.fakeBridge = bridge;
+    const node = new ComfyWorkerWorkflowNode();
     (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
       worker_url: "ws://host:7777/ws",
       workflow: JSON.stringify(samplePrompt),
@@ -359,26 +403,27 @@ describe("ComfyWorkerWorkflowNode", () => {
       previews: false
     });
 
-    const result = await node.process();
+    const result = await node.process(makeContext(provider));
 
     expect(bridge.closed).toBe(true);
-    // The image blob was sniffed as PNG and wrapped as an image media ref.
-    expect(result["9_image"]).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(result["9_image"]).toMatchObject({
+      type: "image",
+      mimeType: "image/png"
+    });
     expect(typeof (result["9_image"] as { data: string }).data).toBe("string");
-    // The raw ComfyUI outputs are on the static `output` slot.
     expect(result.output).toEqual({ "9": { images: [] } });
-    // Options were forwarded (timeout in seconds).
     const [, options] = bridge.lastExecuteArgs as [unknown, { timeout: number }];
     expect(options.timeout).toBe(120);
-    // No v2 transport was built: `api_v2` is absent from this worker's status.
-    expect(node.transportArgs).toEqual([]);
+    expect(provider.transportArgs).toEqual([]);
   });
 
   it("takes the v2 path when the worker reports comfy.api_v2", async () => {
     const bridge = makeFakeBridge({
       getComfyStatus: () => ({ enabled: true, api_v2: true })
     });
-    const node = new TestWorkerNode(bridge);
+    const provider = new TestComfyProvider();
+    provider.fakeBridge = bridge;
+    const node = new ComfyWorkerWorkflowNode();
     (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
       worker_url: "wss://abc-7777.proxy.runpod.net/ws",
       worker_token: "tok",
@@ -389,19 +434,16 @@ describe("ComfyWorkerWorkflowNode", () => {
     });
 
     const frames: Array<Record<string, unknown>> = [];
-    for await (const frame of node.genProcess()) {
+    for await (const frame of node.genProcess(makeContext(provider))) {
       frames.push(frame);
     }
 
-    // The bridge was only how the flag was read.
     expect(bridge.closed).toBe(true);
     expect(bridge.lastExecuteArgs).toEqual([]);
-    // ws → http, wss → https, path dropped.
-    expect(node.transportArgs).toEqual([
+    expect(provider.transportArgs).toEqual([
       ["https://abc-7777.proxy.runpod.net", "tok"]
     ]);
-    expect(node.submitted[0]["3"].inputs.seed).toBe(42);
-    // Outputs arrive on `<comfyNodeId>:<kind>` slots, not on blob keys.
+    expect(provider.submitted[0]["3"].inputs.seed).toBe(42);
     expect(frames[0]["9:image"]).toMatchObject({
       type: "image",
       uri: "",
@@ -419,20 +461,18 @@ describe("ComfyWorkerWorkflowNode", () => {
     const bridge = makeFakeBridge({
       comfyExecute: (_prompt, _options, _onEvent, requestId) =>
         new Promise(() => {
-          // Never resolves unless canceled.
           void requestId;
         }),
       cancelComfyExecute: (requestId: string) => {
         cancelCalls.push(requestId);
       }
     });
+    const provider = new TestComfyProvider();
+    provider.fakeBridge = bridge;
     const controller = new AbortController();
-    const context = {
-      signal: controller.signal,
-      postMessage: () => {}
-    } as unknown as ProcessingContext;
+    const context = makeContext(provider, { signal: controller.signal });
 
-    const node = new TestWorkerNode(bridge);
+    const node = new ComfyWorkerWorkflowNode();
     (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
       worker_url: "ws://host:7777/ws",
       workflow: JSON.stringify(samplePrompt),
@@ -448,11 +488,18 @@ describe("ComfyWorkerWorkflowNode", () => {
     expect(bridge.closed).toBe(true);
   });
 
-  it("closes the bridge when loading a dynamic media input fails before execution", async () => {
-    comfyExecutor.reset();
-    comfyExecutor.loadMediaError = new Error("asset storage unavailable");
-    const bridge = makeFakeBridge();
-    const node = new TestWorkerNode(bridge);
+  it("fails before connecting a worker bridge when loading a dynamic media input fails", async () => {
+    mediaState.loadMediaError = new Error("asset storage unavailable");
+    const connectSpy = vi.fn();
+    const provider = new TestComfyProvider();
+    provider.fakeBridge = makeFakeBridge();
+    const origConnect = provider["connectWorkerBridge"].bind(provider);
+    provider["connectWorkerBridge"] = async (...args) => {
+      connectSpy();
+      return origConnect(...args);
+    };
+
+    const node = new ComfyWorkerWorkflowNode();
     (node as unknown as { assign: (p: Record<string, unknown>) => void }).assign({
       worker_url: "ws://host:7777/ws",
       workflow: JSON.stringify(samplePrompt)
@@ -462,18 +509,23 @@ describe("ComfyWorkerWorkflowNode", () => {
       { type: "image", asset_id: "a".repeat(32) }
     );
 
-    await expect(node.process()).rejects.toThrow(/asset storage unavailable/i);
-    expect(bridge.closed).toBe(true);
-    comfyExecutor.reset();
+    try {
+      await expect(node.process(makeContext(provider))).rejects.toThrow(
+        /asset storage unavailable/i
+      );
+      expect(connectSpy).not.toHaveBeenCalled();
+    } finally {
+      mediaState.loadMediaError = null;
+    }
   });
 });
 
-/** Run genProcess to completion, collecting yielded frames. */
 async function drain(
-  node: ComfyWorkflowNode
+  node: ComfyWorkflowNode,
+  context: ProcessingContext
 ): Promise<Array<Record<string, unknown>>> {
   const frames: Array<Record<string, unknown>> = [];
-  for await (const frame of node.genProcess()) {
+  for await (const frame of node.genProcess(context)) {
     frames.push(frame);
   }
   return frames;

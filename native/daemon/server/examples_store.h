@@ -30,7 +30,10 @@ std::filesystem::path findAssetsDir(const std::filesystem::path& examplesDir);
 
 // Lightweight workflow example list matching GET /api/workflows/examples:
 // {"workflows": [...]}. Caches by directory path and mtime.
-nlohmann::json listExamples();
+nlohmann::json listExamples(std::string_view query = {});
+
+// Whether `procedure` is one of the workflows.examples* read methods.
+bool serves(std::string_view procedure) noexcept;
 
 // Loads one full example workflow JSON (including graph) by filename, slug,
 // display name, or id from the examples directory.

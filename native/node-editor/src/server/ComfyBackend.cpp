@@ -2,6 +2,7 @@
 #include "host/EditorHost.h"
 #include "host/HostCall.h"
 #include "host/RowJson.h"
+#include <nodetool/app_host/services.h>
 #include <QDateTime>
 #include <QHash>
 #include <QJsonDocument> // json-boundary: REST JSON codec
@@ -423,6 +424,28 @@ QJsonObject importComfyPromptLocal(const QJsonObject &prompt) { // json-boundary
     return QJsonObject{{"nodes", nodes}, {"edges", edges}};
 }
 
+nodetool::Op<QByteArray> sidecarBytesCall(const std::shared_ptr<EditorHost> &live, std::string procedure,
+                                          std::string inputJson, bool mutation) {
+    const auto services = live->app().services();
+    const auto providers = services ? services->providers() : nullptr;
+    if (!providers || !providers->supports(procedure)) {
+        return rowjson::failedOp<QByteArray>(
+            nodetool::Error{nodetool::Errc::Unsupported, "The provider sidecar is unavailable.", std::move(procedure)});
+    }
+    nodetool::Completion<QByteArray> out;
+    auto result = out.operation();
+    (void)providers->call(std::move(procedure), std::move(inputJson), mutation)
+        .forward([out](nodetool::Result<std::string> reply) mutable {
+            if (!reply) {
+                out.complete(reply.error());
+                return;
+            }
+            const auto &text = reply.value();
+            out.complete(QByteArray(text.data(), static_cast<qsizetype>(text.size())));
+        });
+    return result;
+}
+
 RestCall comfyRestCall(const std::shared_ptr<EditorHost> &host) {
     if (!host) { return {}; }
     if (!host->isLocal()) { return restCall(host); }
@@ -433,7 +456,31 @@ RestCall comfyRestCall(const std::shared_ptr<EditorHost> &host) {
         if (!live) {
             return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
         }
+        if (method == "GET" && path == QLatin1String("/api/comfy/nodes")) {
+            return sidecarBytesCall(live, "comfy.nodes", "{}", false);
+        }
+        if (method == "GET" && path == QLatin1String("/api/comfy/server-status")) {
+            return sidecarBytesCall(live, "comfy.serverStatus", "{}", false);
+        }
         if (method == "POST" && path == QLatin1String("/api/comfy/import-graph")) {
+            const auto services = live->app().services();
+            const auto providers = services ? services->providers() : nullptr;
+            if (providers && providers->supports("comfy.importGraph") && providers->ready()) {
+                nodetool::Completion<QByteArray> out;
+                auto result = out.operation();
+                (void)providers->call("comfy.importGraph", body.toStdString(), true)
+                    .forward([out, body](nodetool::Result<std::string> reply) mutable {
+                        if (reply) {
+                            const auto &text = reply.value();
+                            out.complete(QByteArray(text.data(), static_cast<qsizetype>(text.size())));
+                            return;
+                        }
+                        const auto payload = QJsonDocument::fromJson(body).object(); // json-boundary: REST import-graph payload
+                        const auto graph = importComfyPromptLocal(payload.value(QLatin1String("workflow")).toObject());
+                        out.complete(QJsonDocument(graph).toJson(QJsonDocument::Compact)); // json-boundary: graph JSON encode
+                    });
+                return result;
+            }
             const auto payload = QJsonDocument::fromJson(body).object(); // json-boundary: REST import-graph payload
             const auto graph = importComfyPromptLocal(payload.value(QLatin1String("workflow")).toObject());
             nodetool::Completion<QByteArray> done;

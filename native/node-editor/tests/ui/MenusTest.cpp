@@ -12,7 +12,13 @@
 #include <QDir>
 #include <QLineEdit>
 #include <QPainter>
+#include "ProviderSettingsSource.h"
+#include <nodetool/secrets/secrets.h>
+#include <nodetool/settings/settings.h>
 #include <QDialog>
+#include <QImage>
+#include <QSet>
+#include <QVBoxLayout>
 #include <QDockWidget>
 #include <QMimeData>
 #include <QDragEnterEvent>
@@ -932,7 +938,7 @@ private slots:
         auto *file = window.findChild<QMenu *>("application-menu-file");
         auto *edit = window.findChild<QMenu *>("application-menu-edit");
         QVERIFY(file && edit);
-        QCOMPARE(labels(file), (QStringList{"New Workflow", "New Comfy Workflow", "Open…", "Open Example", "Save", "Save As…", "Publish to Cloud…", "Synchronize…", "Settings…", "Close Tab", "Quit"}));
+        QCOMPARE(labels(file), (QStringList{"New Workflow", "New Comfy Workflow", "Open…", "Open Example", "Save", "Save As…", "Export…", "Publish to Cloud…", "Synchronize…", "Settings…", "Close Tab", "Quit"}));
         // A workflow outside a cloud-ready project on the bundled server cannot publish or synchronize.
         emit file->aboutToShow();
         QVERIFY(!entry(file, "Publish to Cloud…")->isEnabled());
@@ -1351,6 +1357,64 @@ private slots:
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             }
         }
+    }
+    void providerSettingsHostRendersDialog() {
+        struct LocalSource final : ProviderSettingsSource {
+            QString contextKey() const override { return QStringLiteral("local:test"); }
+            ProviderBackends backends() override {
+                return {
+                    std::shared_ptr<nodetool::Settings>(nodetool::settings::memory(nodetool::settings::memoryStore())),
+                    std::shared_ptr<nodetool::Secrets>(nodetool::secrets::local(nodetool::secrets::memoryItems(), {"OPENAI_API_KEY"})),
+                    {},
+                    true,
+                };
+            }
+        };
+        QQmlEngine engine;
+        QDialog dialog;
+        dialog.resize(680, 620);
+        auto *layout = new QVBoxLayout(&dialog);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto *source = new LocalSource();
+        source->setParent(&dialog);
+        auto *view = new QQuickWidget(&engine, &dialog);
+        view->setResizeMode(QQuickWidget::SizeRootObjectToView);
+        view->setInitialProperties({{"source", QVariant::fromValue<ProviderSettingsSource *>(source)}});
+        view->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/ProviderSettingsHost.qml")));
+        layout->addWidget(view);
+        QVERIFY2(view->status() == QQuickWidget::Ready,
+                 qPrintable(view->errors().isEmpty() ? QStringLiteral("not ready") : view->errors().first().toString()));
+        QVERIFY(view->errors().isEmpty());
+        auto *root = view->rootObject();
+        QVERIFY(root);
+        QCOMPARE(root->property("source").value<QObject *>(), source);
+        QSignalSpy finished(root, SIGNAL(finished()));
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        auto *sheet = root->findChild<QObject *>(QStringLiteral("providerSettingsDialog"));
+        QVERIFY(sheet);
+        QCOMPARE(sheet->property("source").value<QObject *>(), source);
+        QTRY_VERIFY(sheet->property("opened").toBool());
+        QVERIFY(sheet->property("width").toReal() >= 600.0);
+        QVERIFY(sheet->property("height").toReal() >= 550.0);
+        auto *controller = sheet->property("controller").value<QObject *>();
+        QVERIFY(controller);
+        QTRY_VERIFY(!controller->property("groups").toStringList().isEmpty());
+        QTRY_VERIFY(root->findChild<QQuickItem *>(QStringLiteral("cancelProviderSettings")));
+        QTRY_VERIFY(root->findChild<QQuickItem *>(QStringLiteral("saveProviderSettings")));
+        QTest::qWait(50);
+        const QImage frame = view->grabFramebuffer();
+        QVERIFY(!frame.isNull());
+        QVERIFY(frame.width() >= 600 && frame.height() >= 550);
+        QSet<QRgb> colors;
+        for (int y = 0; y < frame.height(); y += 4) {
+            for (int x = 0; x < frame.width(); x += 4) {
+                colors.insert(frame.pixel(x, y));
+            }
+        }
+        QVERIFY2(colors.size() > 10, qPrintable(QStringLiteral("Rendered frame looks blank (%1 distinct colors)").arg(colors.size())));
+        QVERIFY(QMetaObject::invokeMethod(sheet, "close"));
+        QTRY_COMPARE(finished.count(), 1);
     }
 };
 QTEST_MAIN(MenusTest)

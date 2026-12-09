@@ -42,8 +42,12 @@ Repeat repeatOf(std::string_view method) {
     if (method == "assets.import") return Repeat::Import;
     if (method == "documents.load" || method == "documents.versions" || method == "documents.version" || method == "settings.list" ||
         method == "settings.get" || method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
-        method == "secrets.get" || method == "assets.textVersions" || method == "assets.textVersion" || method == "rows.get" ||
-        method == "rows.getMany" || method == "rows.list" || method == "rows.loadDocument") {
+        method == "secrets.get" || method == "assets.textVersions" || method == "assets.textVersion" || method == "assets.localPath" ||
+        method == "projects.documentByFile" || method == "rows.get" || method == "rows.getMany" || method == "rows.list" ||
+        method == "rows.loadDocument" || method == "runs.list" || method == "runs.get" || method == "runs.trace" ||
+        method == "runs.logs" || method == "workflows.examples" || method == "workflows.example" ||
+        method == "workflows.exampleThumbnail" || method == "triggers.listByWorkflow" || method == "triggers.running" ||
+        method == "jobs.triggersRunning") {
         return Repeat::Read;
     }
     return Repeat::Write;

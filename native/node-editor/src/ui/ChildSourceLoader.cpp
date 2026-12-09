@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "../host/EditorHost.h"
+#include "../host/HostCall.h"
 #include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
@@ -17,6 +18,9 @@ void ChildSourceLoader::setHost(const std::shared_ptr<EditorHost> &host) {
     setServices(host->documents(), [weak](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
         auto live = weak.lock();
         if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+        if (live->isLocal() && procedure == QLatin1String("applications.get") && hasDaemon(live)) {
+            return daemonCallJson(live, QStringLiteral("rows.get"), QJsonObject{{"kind", "application"}, {"id", input.value("id")}}); // json-boundary: daemon RPC params
+        }
         return live->rpc().query(procedure, input);
     });
 }

@@ -239,6 +239,60 @@ describe("OllamaEmbeddingFunction", () => {
       "Ollama embedding failed (500)"
     );
   });
+
+  it("uses explicit baseUrl option without consulting secrets or env", async () => {
+    const fetchMock = mockFetch({ embeddings: [[1, 2]] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const ef = new OllamaEmbeddingFunction("nomic-embed-text", {
+      baseUrl: "http://custom-ollama:11434"
+    });
+    await ef.generate(["hello"]);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://custom-ollama:11434/api/embed",
+      expect.anything()
+    );
+  });
+
+  it("uses injected secretResolver instead of @nodetool-ai/models", async () => {
+    const fetchMock = mockFetch({ embeddings: [[0.5, 0.6]] });
+    vi.stubGlobal("fetch", fetchMock);
+    const resolver = vi.fn(async (key: string) =>
+      key === "OLLAMA_API_URL" ? "http://resolver-ollama:11434" : null
+    );
+
+    const ef = new OllamaEmbeddingFunction("nomic-embed-text", {
+      secretResolver: resolver
+    });
+    await ef.generate(["hello"]);
+
+    expect(resolver).toHaveBeenCalledWith("OLLAMA_API_URL", "1");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://resolver-ollama:11434/api/embed",
+      expect.anything()
+    );
+  });
+
+  it("falls back to OLLAMA_HOST when OLLAMA_API_URL is unset", async () => {
+    const prevHost = process.env.OLLAMA_HOST;
+    process.env.OLLAMA_HOST = "http://host-ollama:11434";
+    try {
+      const fetchMock = mockFetch({ embeddings: [[0.9]] });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const ef = new OllamaEmbeddingFunction("nomic-embed-text");
+      await ef.generate(["hello"]);
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://host-ollama:11434/api/embed",
+        expect.anything()
+      );
+    } finally {
+      if (prevHost === undefined) delete process.env.OLLAMA_HOST;
+      else process.env.OLLAMA_HOST = prevHost;
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

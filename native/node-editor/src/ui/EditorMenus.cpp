@@ -679,7 +679,7 @@ public:
         menu.item("duplicate", tr("Duplicate"), "queue", [this] { w.action("Duplicate"); }, {.shortcut = hint("Ctrl+D"), .reason = locked, .enabled = editable});
         menu.item("duplicate-vertical", tr("Duplicate vertically"), "south", [this] { w.action("Duplicate vertical"); },
             {.shortcut = hint("Ctrl+Shift+D"), .reason = locked, .enabled = editable});
-        const bool connected = w.session_.connected();
+        const bool connected = w.session_.connected() || w.session_.localRunnerReady();
         // useRunFromHere.ts reports isWorkflowRunning: false, so this entry never waits for another run.
         menu.item("run-node", tr("Run node"), "playArrow", [this] { w.action("Run selected"); },
             {.tooltip = tr("Run this node as its own job, using previous results as inputs"),
@@ -727,7 +727,7 @@ public:
             bypassedCount += node["ui_properties"].toObject()["bypassed"].toBool() ? 1 : 0;
         }
         const bool majorityBypassed = !ids.isEmpty() && bypassedCount >= ids.size() / 2.0;
-        const bool connected = w.session_.connected();
+        const bool connected = w.session_.connected() || w.session_.localRunnerReady();
         const bool running = w.runActive();
         menu.header(tr("Selection"));
         menu.item("duplicate", tr("Duplicate"), "queue", [this] { w.action("Duplicate"); }, {.shortcut = hint("Ctrl+D"), .reason = locked, .enabled = editable});
@@ -1463,9 +1463,11 @@ void EditorWindow::toggleCommandMenu() {
               {QStringLiteral("cancel workflow"), QStringLiteral("abort")});
     addAction(QStringLiteral("Save"), wf, QStringLiteral("saveOutlined"),
               {QStringLiteral("save workflow")});
-    addAction(QStringLiteral("Save local copy as"), wf, QStringLiteral("fileDownload"),
-              {QStringLiteral("save as"), QStringLiteral("download workflow json"), QStringLiteral("export")},
+    addAction(QStringLiteral("Save As"), wf, QStringLiteral("saveOutlined"),
+              {QStringLiteral("save as"), QStringLiteral("save copy"), QStringLiteral("duplicate")},
               {QStringLiteral("Ctrl+Shift+S")});
+    addAction(QStringLiteral("Export"), wf, QStringLiteral("fileDownload"),
+              {QStringLiteral("export workflow json"), QStringLiteral("download workflow json"), QStringLiteral("save local copy")});
     addCustom(QStringLiteral("workflow:new"), tr("New workflow"), wf, QStringLiteral("add"),
               {QStringLiteral("create"), QStringLiteral("new tab")}, {QStringLiteral("Ctrl+T")}, true, false,
               [hostOwner] { if (hostOwner) { hostOwner->newTab(); } });

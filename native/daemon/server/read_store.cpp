@@ -1,3 +1,4 @@
+#include "examples_store.h"
 #include "read_store.h"
 
 #include "asset_directories.h"
@@ -699,7 +700,7 @@ Json listAssets(sqlite3* db, const Kind& kind, const std::string& userId, const 
             if (c == '%' || c == '_' || c == '\\') pattern.push_back('\\');
             pattern.push_back(c);
         }
-        where.add("content_type LIKE ?");
+        where.add("content_type LIKE ? ESCAPE '\\'");
         where.values.emplace_back(pattern + "%");
     }
     if (const auto id = truthy(query, "workflow_id")) where.equals("workflow_id", *id);
@@ -751,13 +752,15 @@ Json listWorkflows(sqlite3* db, const Kind& kind, const std::string& userId, con
     else where.add("(run_mode = 'workflow' OR run_mode = 'layer' OR run_mode = 'clip' OR run_mode = 'comfy' OR run_mode IS NULL)");
     if (const auto cursor = truthy(query, "cursor")) {
         if (const auto row = cursorRow(db, kind, userId, *cursor)) {
-            where.add("updated_at < ?");
+            where.add("(updated_at < ? OR (updated_at = ? AND id < ?))");
             where.values.emplace_back(text(*row, "updated_at"));
+            where.values.emplace_back(text(*row, "updated_at"));
+            where.values.emplace_back(text(*row, "id"));
         }
     }
     const std::int64_t limit = limitOf(query, "limit", 50);
     const auto tag = truthy(query, "tag");
-    auto rows = select(db, "*", kind.table, where, "ORDER BY updated_at DESC LIMIT " + std::to_string(tag ? 10000 : limit + 1));
+    auto rows = select(db, "*", kind.table, where, "ORDER BY updated_at DESC, id DESC LIMIT " + std::to_string(tag ? 10000 : limit + 1));
     std::vector<Json> items;
     for (const Row& row : rows) {
         Json item = workflowOf(row);
@@ -827,12 +830,15 @@ Json listThreads(sqlite3* db, const Kind& kind, const std::string& userId, const
     if (project) where.project("project_id", userId, *project);
     if (const auto cursor = truthy(query, "cursor")) {
         if (const auto row = cursorRow(db, kind, userId, *cursor)) {
-            where.add(reverse ? "updated_at < ?" : "updated_at > ?");
+            where.add(reverse ? "(updated_at < ? OR (updated_at = ? AND id < ?))" : "(updated_at > ? OR (updated_at = ? AND id > ?))");
             where.values.emplace_back(text(*row, "updated_at"));
+            where.values.emplace_back(text(*row, "updated_at"));
+            where.values.emplace_back(text(*row, "id"));
         }
     }
     const std::int64_t limit = limitOf(query, "limit", 50);
-    auto rows = select(db, "*", kind.table, where, std::string("ORDER BY updated_at ") + (reverse ? "DESC" : "ASC") + " LIMIT " + std::to_string(limit + 1));
+    auto rows = select(db, "*", kind.table, where,
+                       std::string("ORDER BY updated_at ") + (reverse ? "DESC, id DESC" : "ASC, id ASC") + " LIMIT " + std::to_string(limit + 1));
     const std::string next = cut(rows, limit);
     Json threads = Json::array();
     for (const Row& row : rows) threads.push_back(threadOf(row));
@@ -932,6 +938,9 @@ Json listDocuments(sqlite3* db, const Kind& kind, const std::string& userId, con
         return out;
     }
     const auto timeline = stringField(query, "timelineId");
+    if (kind.prefix == "scripts" && timeline) {
+        where.equals("timeline_id", *timeline);
+    }
     for (const Row& row : select(db, "*", kind.table, where, "ORDER BY updated_at DESC LIMIT 50")) {
         Json item = {{"id", text(row, "id")},
                      {"projectId", store::answeredProject(userId, text(row, "project_id"))},
@@ -1208,10 +1217,13 @@ Json versions(sqlite3* db, const std::string& userId, const Json& input, const S
     // A release of an application may hold no user: the owner of the document was checked above.
     if (kind->prefix == "applications") where.add("(user_id = ? OR user_id IS NULL)"), where.values.emplace_back(userId);
     else where.equals("user_id", userId);
+    const bool includeGraph = input.contains("includeGraph") && input["includeGraph"].is_boolean() && input["includeGraph"].get<bool>();
     for (const Row& row : select(db, "*", table, where, "ORDER BY version DESC LIMIT " + std::to_string(limitOf(input, "limit", 100)))) {
-        Json item = store::rowJson(row, {"autosave_metadata", "capabilities"}, kind->prefix == "applications" ? std::initializer_list<std::string_view>{"released"} : std::initializer_list<std::string_view>{});
+        Json item = store::rowJson(row, includeGraph ? std::initializer_list<std::string_view>{"autosave_metadata", "capabilities", "graph"}
+                                                     : std::initializer_list<std::string_view>{"autosave_metadata", "capabilities"},
+                                   kind->prefix == "applications" ? std::initializer_list<std::string_view>{"released"} : std::initializer_list<std::string_view>{});
         item.erase("document");
-        item.erase("graph");
+        if (!includeGraph) item.erase("graph");
         item.erase("workflow_graphs");
         items.push_back(std::move(item));
     }
@@ -1281,14 +1293,37 @@ ReadOutcome run(sqlite3* db, const ReadRequest& request) {
         sqlite3* db;
         bool open;
     };
+    if (examples::serves(request.procedure)) {
+        const Json input = request.input.empty() ? Json::object() : Json::parse(request.input, nullptr, false);
+        if (!input.is_object()) return {wire::WireError::make(ErrorCode::Validation, "the input is not a JSON object"), {}, {}};
+        const auto mapError = [](const Error& err) -> wire::WireError {
+            ErrorCode code = ErrorCode::Internal;
+            if (err.code == Errc::Invalid) code = ErrorCode::Validation;
+            else if (err.code == Errc::NotFound) code = ErrorCode::NotFound;
+            else if (err.code == Errc::NotGranted) code = ErrorCode::GrantDenied;
+            return wire::WireError::make(code, err.message);
+        };
+        if (request.procedure == "workflows.examples") {
+            return {std::nullopt, examples::listExamples(store::stringOf(input, "query")).dump(), {}};
+        }
+        if (request.procedure == "workflows.example") {
+            auto loaded = examples::loadExample(store::stringOf(input, "package_name"), store::stringOf(input, "name"));
+            if (!loaded) return {mapError(loaded.error()), {}, {}};
+            return {std::nullopt, loaded.value().dump(), {}};
+        }
+        auto thumb = examples::readThumbnail(store::stringOf(input, "filename"));
+        if (!thumb) return {mapError(thumb.error()), {}, {}};
+        std::string raw(reinterpret_cast<const char*>(thumb.value().bytes.data()), thumb.value().bytes.size());
+        return {std::nullopt, std::move(raw), std::move(thumb.value().contentType)};
+    }
     try {
         const Snapshot snapshot(db);
-        if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}};
-        return {std::nullopt, dispatch(db, request).dump()};
+        if (!snapshot.open) return {wire::WireError::make(ErrorCode::Busy, "the read did not start"), {}, {}};
+        return {std::nullopt, dispatch(db, request).dump(), {}};
     } catch (Refusal& refusal) {
-        return {std::move(refusal.error), {}};
+        return {std::move(refusal.error), {}, {}};
     } catch (const Json::exception& error) {
-        return {wire::WireError::make(ErrorCode::Internal, std::string("the read failed: ") + error.what()), {}};
+        return {wire::WireError::make(ErrorCode::Internal, std::string("the read failed: ") + error.what()), {}, {}};
     }
 }
 
@@ -1316,7 +1351,8 @@ ReadStore::ReadStore(std::vector<std::unique_ptr<store::Worker>> workers) : m_wo
 
 bool ReadStore::serves(std::string_view procedure) {
     if (procedure == "documents.load" || procedure == "versions.list" || procedure == "workspaces.folders" ||
-        procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure || runtraces::serves(procedure)) {
+        procedure == "projects.documentByFile" || procedure == rowgeneric::kListProcedure || runtraces::serves(procedure) ||
+        examples::serves(procedure)) {
         return true;
     }
     const std::size_t dot = procedure.find('.');

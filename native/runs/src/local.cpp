@@ -6,12 +6,26 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <set>
 #include <system_error>
+#include <vector>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+#endif
 
 namespace nodetool::runs::local {
 namespace {
@@ -83,6 +97,8 @@ bool assetExists(const std::filesystem::path& root, const std::string& id) {
 // runner on the runner's own worker thread.
 struct Shared {
     std::filesystem::path assetDir;
+    std::function<bool(const std::string&)> assetLookup;
+    bool allowAnyProject = false;
     mutable std::mutex mutex;
     std::condition_variable_any finished;
     std::set<std::string> active;               // guarded by mutex: jobs before their last message
@@ -107,17 +123,18 @@ struct Shared {
                 std::lock_guard lock(mutex);
                 if (localAssets.contains(id)) continue;
             }
-            if (!assetExists(assetDir, id)) return false;
+            if (!assetExists(assetDir, id) && !(assetLookup && assetLookup(id))) return false;
             std::lock_guard lock(mutex);
             localAssets.insert(id);
         }
         return true;
     }
 
-    // Whether the engine runs `request` in this process: Personal's folder,
-    // a supported graph, and local assets.
+    // Whether the engine runs `request` in this process: Personal's folder
+    // (or any project when a local daemon manages project folders), a supported
+    // graph, and local assets.
     bool admits(const Engine& engine, const RunRequest& request, RunGraph* out) const {
-        if (!isPersonalProject(request.projectId) || !engine.ready()) return false;
+        if ((!allowAnyProject && !isPersonalProject(request.projectId)) || !engine.ready()) return false;
         auto graph = runGraph(request.graph.view());
         if (!graph) return false;
         if (!engine.canRun(graph.value().graph) || !assetsAreLocal(graph.value().graph)) return false;
@@ -325,9 +342,241 @@ private:
     ShutdownStatus m_status = ShutdownStatus::Complete;  // guarded by m_shared->mutex
 };
 
+std::string trimAscii(std::string value) {
+    auto isSpace = [](unsigned char c) { return std::isspace(c) != 0; };
+    value.erase(value.begin(), std::find_if_not(value.begin(), value.end(), isSpace));
+    value.erase(std::find_if_not(value.rbegin(), value.rend(), isSpace).base(), value.end());
+    return value;
+}
+
 std::string environment(const char* name) {
+#if defined(_WIN32)
+    char* raw = nullptr;
+    size_t len = 0;
+    if (_dupenv_s(&raw, &len, name) != 0 || raw == nullptr) return {};
+    const std::unique_ptr<char, decltype(&std::free)> owned(raw, &std::free);
+    return trimAscii(std::string(owned.get()));
+#else
     const char* value = std::getenv(name);  // NOLINT(concurrency-mt-unsafe): read once at backend setup
-    return value ? std::string(value) : std::string{};
+    return value ? trimAscii(std::string(value)) : std::string{};
+#endif
+}
+
+std::filesystem::path selfExecutableDir() {
+#if defined(_WIN32)
+    std::wstring buf(32768, L'\0');
+    const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+    if (n == 0 || n >= buf.size()) return {};
+    buf.resize(n);
+    return std::filesystem::path(buf).parent_path();
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    (void)_NSGetExecutablePath(nullptr, &size);
+    if (size == 0) return {};
+    std::string buf(size, '\0');
+    if (_NSGetExecutablePath(buf.data(), &size) != 0) return {};
+    return std::filesystem::path(buf.c_str()).parent_path();
+#else
+    std::error_code ec;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::filesystem::path{} : exe.parent_path();
+#endif
+}
+
+std::filesystem::path defaultDataDir() {
+    if (const std::string fromEnv = environment("NODETOOL_DATA_DIR"); !fromEnv.empty()) {
+        return std::filesystem::path(fromEnv);
+    }
+#if defined(_WIN32)
+    std::string base = environment("APPDATA");
+    if (base.empty()) {
+        std::string home = environment("USERPROFILE");
+        if (home.empty()) home = environment("HOME");
+        if (!home.empty()) base = (std::filesystem::path(home) / "AppData" / "Roaming").string();
+    }
+#else
+    std::string base = environment("XDG_DATA_HOME");
+    if (base.empty()) {
+        if (const std::string home = environment("HOME"); !home.empty()) {
+            base = (std::filesystem::path(home) / ".local" / "share").string();
+        }
+    }
+#endif
+    if (base.empty()) return {};
+    return std::filesystem::path(base) / "nodetool";
+}
+
+std::string verifiedExecutable(const std::filesystem::path& candidate) {
+    if (candidate.empty()) return {};
+    std::error_code ec;
+    const std::filesystem::path abs = std::filesystem::absolute(candidate, ec);
+    if (ec) return {};
+    const std::filesystem::path norm = abs.lexically_normal();
+    if (!std::filesystem::is_regular_file(norm, ec) || ec) return {};
+#ifndef _WIN32
+    if (::access(norm.c_str(), X_OK) != 0) return {};
+#endif
+    return norm.string();
+}
+
+std::string findExecutableOnPath(const std::string& name) {
+    const std::string pathEnv = environment("PATH");
+    if (pathEnv.empty()) return {};
+#if defined(_WIN32)
+    constexpr char kPathSep = ';';
+#else
+    constexpr char kPathSep = ':';
+#endif
+    std::size_t start = 0;
+    while (start <= pathEnv.size()) {
+        const std::size_t sep = pathEnv.find(kPathSep, start);
+        const std::string entry = trimAscii(
+            sep == std::string::npos ? pathEnv.substr(start) : pathEnv.substr(start, sep - start));
+        if (!entry.empty()) {
+            const std::filesystem::path dir(entry);
+            if (std::string found = verifiedExecutable(dir / name); !found.empty()) return found;
+#if defined(_WIN32)
+            if (!name.ends_with(".exe")) {
+                if (std::string found = verifiedExecutable(dir / (name + ".exe")); !found.empty()) return found;
+            }
+#endif
+        }
+        if (sep == std::string::npos) break;
+        start = sep + 1;
+    }
+    return {};
+}
+
+std::string discoverBlenderBinary(const std::filesystem::path& dataDir) {
+    if (const std::string fromEnv = environment("BLENDER_PATH"); !fromEnv.empty()) {
+        if (std::string found = verifiedExecutable(fromEnv); !found.empty()) return found;
+    }
+    if (!dataDir.empty()) {
+#if defined(__APPLE__)
+        const auto managed = dataDir / "blender" / "Blender.app" / "Contents" / "MacOS" / "Blender";
+#elif defined(_WIN32)
+        const auto managed = dataDir / "blender" / "blender.exe";
+#else
+        const auto managed = dataDir / "blender" / "blender";
+#endif
+        if (std::string found = verifiedExecutable(managed); !found.empty()) return found;
+    }
+    if (std::string found = findExecutableOnPath("blender"); !found.empty()) return found;
+#if defined(__APPLE__)
+    for (const char* p : {"/Applications/Blender.app/Contents/MacOS/Blender",
+                          "/opt/homebrew/bin/blender",
+                          "/usr/local/bin/blender"}) {
+        if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+    }
+    if (const std::string home = environment("HOME"); !home.empty()) {
+        const auto userApp =
+            std::filesystem::path(home) / "Applications" / "Blender.app" / "Contents" / "MacOS" / "Blender";
+        if (std::string found = verifiedExecutable(userApp); !found.empty()) return found;
+    }
+#elif defined(_WIN32)
+    for (const char* rootVar : {"ProgramFiles", "ProgramFiles(x86)"}) {
+        const std::string root = environment(rootVar);
+        if (root.empty()) continue;
+        const std::filesystem::path base = std::filesystem::path(root) / "Blender Foundation";
+        std::error_code ec;
+        if (!std::filesystem::is_directory(base, ec) || ec) continue;
+        std::vector<std::string> dirs;
+        for (std::filesystem::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+            const std::string name = it->path().filename().string();
+            if (name.starts_with("Blender")) dirs.push_back(name);
+        }
+        std::sort(dirs.rbegin(), dirs.rend());
+        for (const auto& name : dirs) {
+            if (std::string found = verifiedExecutable(base / name / "blender.exe"); !found.empty()) return found;
+        }
+    }
+#else
+    for (const char* p : {"/usr/bin/blender", "/usr/local/bin/blender", "/snap/bin/blender"}) {
+        if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+    }
+#endif
+    return {};
+}
+
+std::string discoverYtDlpBinary(const std::filesystem::path& dataDir) {
+    if (const std::string fromEnv = environment("YT_DLP_PATH"); !fromEnv.empty()) {
+        if (std::string found = verifiedExecutable(fromEnv); !found.empty()) return found;
+    }
+    if (!dataDir.empty()) {
+#if defined(_WIN32)
+        const auto managed = dataDir / "yt-dlp" / "yt-dlp.exe";
+#else
+        const auto managed = dataDir / "yt-dlp" / "yt-dlp";
+#endif
+        if (std::string found = verifiedExecutable(managed); !found.empty()) return found;
+    }
+    if (std::string found = findExecutableOnPath("yt-dlp"); !found.empty()) return found;
+#if defined(__APPLE__)
+    for (const char* p : {"/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/usr/bin/yt-dlp"}) {
+        if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+    }
+#elif defined(_WIN32)
+    if (const std::string localAppData = environment("LOCALAPPDATA"); !localAppData.empty()) {
+        const auto winget = std::filesystem::path(localAppData) / "Microsoft" / "WinGet" / "Links" / "yt-dlp.exe";
+        if (std::string found = verifiedExecutable(winget); !found.empty()) return found;
+    }
+#else
+    for (const char* p : {"/usr/local/bin/yt-dlp", "/usr/bin/yt-dlp", "/snap/bin/yt-dlp"}) {
+        if (std::string found = verifiedExecutable(p); !found.empty()) return found;
+    }
+#endif
+    return {};
+}
+
+std::string discoverTimelineBinary(const std::filesystem::path& bundleDir) {
+    if (const std::string fromEnv = environment("NODETOOL_TIMELINE_BIN"); !fromEnv.empty()) {
+        if (std::string found = verifiedExecutable(fromEnv); !found.empty()) return found;
+    }
+    for (const auto& dir : {selfExecutableDir(), bundleDir}) {
+        if (dir.empty()) continue;
+#if defined(_WIN32)
+        if (std::string found = verifiedExecutable(dir / "nodetool-timeline.exe"); !found.empty()) return found;
+#elif defined(__APPLE__)
+        for (const auto& candidate :
+             {dir / "nodetool-timeline",
+              dir / ".." / "Helpers" / "nodetool-timeline",
+              dir / "nodetool-timeline.app" / "Contents" / "MacOS" / "nodetool-timeline"}) {
+            if (std::string found = verifiedExecutable(candidate); !found.empty()) return found;
+        }
+#else
+        if (std::string found = verifiedExecutable(dir / "nodetool-timeline"); !found.empty()) return found;
+#endif
+    }
+    return findExecutableOnPath("nodetool-timeline");
+}
+
+void populateExecHostOptions(gr::HostOptions& options, const std::filesystem::path& bundleDir) {
+    const std::filesystem::path dataDir = defaultDataDir();
+    if (std::string blender = discoverBlenderBinary(dataDir); !blender.empty()) {
+        options.execPrograms.emplace("blender", std::move(blender));
+    }
+    if (std::string ytdlp = discoverYtDlpBinary(dataDir); !ytdlp.empty()) {
+        options.execPrograms.emplace("yt-dlp", std::move(ytdlp));
+    }
+    if (std::string timeline = discoverTimelineBinary(bundleDir); !timeline.empty()) {
+        options.execPrograms.emplace("nodetool-timeline", std::move(timeline));
+    }
+    if (options.execScratchDir.empty()) {
+        std::error_code ec;
+        std::filesystem::path scratch = !dataDir.empty() ? (dataDir / "scratch") : std::filesystem::path{};
+        if (!scratch.empty() &&
+            (std::filesystem::create_directories(scratch, ec), !ec || std::filesystem::is_directory(scratch, ec))) {
+            options.execScratchDir = scratch.lexically_normal().string();
+        } else {
+            const auto tmp = std::filesystem::temp_directory_path(ec);
+            if (!ec && !tmp.empty()) {
+                const auto fallback = tmp / "nodetool-exec-scratch";
+                if (std::filesystem::create_directories(fallback, ec), !ec || std::filesystem::is_directory(fallback, ec)) {
+                    options.execScratchDir = fallback.lexically_normal().string();
+                }
+            }
+        }
+    }
 }
 
 } // namespace
@@ -355,7 +604,8 @@ std::filesystem::path findGuestBundle(const std::filesystem::path& explicitPath,
 std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle,
                                              const std::filesystem::path& workspaceDir,
                                              const std::filesystem::path& assetDir,
-                                             std::function<std::string(gr::OutputImage)> imageSink) {
+                                             std::function<std::string(gr::OutputImage)> imageSink,
+                                             std::function<void(gr::HostOptions&)> configureHost) {
     std::error_code ec;
     if (bundle.empty() || !std::filesystem::exists(bundle, ec)) return {};
     gr::HostOptions options;
@@ -390,8 +640,10 @@ std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle
     options.gpu.outputImages = std::move(imageSink);
     options.allowMedia = true;
     options.mediaEncoders = {"libx264", "aac", "libmp3lame", "libopus"};
+    populateExecHostOptions(options, bundle.parent_path());
     // One admission ledger per runner, so its host jobs share one set of process limits.
     options.admissionLedger = gr::newAdmissionLedger();
+    if (configureHost) configureHost(options);
     // Shared: the runner's lanes and every backend over it hold it.
     return std::make_shared<gr::GraphRunner>(bundle.string(), std::move(options));
 }
@@ -399,6 +651,8 @@ std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle
 std::unique_ptr<Runs> make(LocalOptions options) {
     auto shared = std::make_shared<Shared>();
     shared->assetDir = std::move(options.assetDir);
+    shared->assetLookup = std::move(options.assetLookup);
+    shared->allowAnyProject = options.allowAnyProject;
     std::shared_ptr<Engine> engine = options.engine ? std::move(options.engine) : graphRunnerEngine(nullptr);
     auto work = options.work ? std::move(options.work) : std::make_shared<Lane>(1);
     return std::make_unique<LocalRuns>(std::move(shared), std::move(engine), std::move(work));

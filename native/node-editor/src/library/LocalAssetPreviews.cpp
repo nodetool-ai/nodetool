@@ -92,7 +92,9 @@ QImage coverScaled(const QImage &image, const QSize &requested) {
 QImage decodeImageFromReader(QImageReader &reader, int maxSide) {
     reader.setAutoTransform(true);
     const QSize natural = reader.size();
-    if (natural.isValid() && maxSide > 0 && (natural.width() > maxSide || natural.height() > maxSide)) {
+    const bool scalable = reader.format().compare("svg", Qt::CaseInsensitive) == 0 ||
+                          reader.format().compare("svgz", Qt::CaseInsensitive) == 0;
+    if (natural.isValid() && maxSide > 0 && (scalable || natural.width() > maxSide || natural.height() > maxSide)) {
         reader.setScaledSize(natural.scaled(maxSide, maxSide, Qt::KeepAspectRatio));
     }
     return fitInside(reader.read(), maxSide);
@@ -160,10 +162,12 @@ QImage decodeVideoPoster(const QString &path, int maxSide, const std::atomic<boo
     if (!frame || !packet) { return {}; }
 
     bool gotFrame = false;
-    int packetsRead = 0;
-    while (!cancelled && !gotFrame && packetsRead < 256 && av_read_frame(fmt.get(), packet.get()) >= 0) {
+    int videoPackets = 0;
+    int totalPackets = 0;
+    while (!cancelled && !gotFrame && videoPackets < 256 && totalPackets < 1024 && av_read_frame(fmt.get(), packet.get()) >= 0) {
+        ++totalPackets;
         if (packet->stream_index == streamIdx) {
-            ++packetsRead;
+            ++videoPackets;
             if (avcodec_send_packet(codec.get(), packet.get()) >= 0) {
                 if (avcodec_receive_frame(codec.get(), frame.get()) >= 0) { gotFrame = true; }
             }
@@ -187,6 +191,7 @@ QImage decodeVideoPoster(const QString &path, int maxSide, const std::atomic<boo
                                                               dstW, dstH, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr));
     if (!sws) { return {}; }
     QImage out(dstW, dstH, QImage::Format_RGBA8888);
+    if (out.isNull()) { return {}; }
     uint8_t *dstData[4] = {out.bits(), nullptr, nullptr, nullptr};
     int dstLinesize[4] = {static_cast<int>(out.bytesPerLine()), 0, 0, 0};
     sws_scale(sws.get(), frame->data, frame->linesize, 0, frame->height, dstData, dstLinesize);
@@ -228,37 +233,71 @@ QImage decodeAudioWaveform(const QString &path, int width, const std::atomic<boo
     if (!codec || avcodec_parameters_to_context(codec.get(), stream->codecpar) < 0) { return {}; }
     if (avcodec_open2(codec.get(), decoder, nullptr) < 0) { return {}; }
 
-    AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
-    SwrContext *rawSwr = nullptr;
-    if (swr_alloc_set_opts2(&rawSwr, &mono, AV_SAMPLE_FMT_FLT, 8000, &codec->ch_layout, codec->sample_fmt, codec->sample_rate, 0, nullptr) < 0 || !rawSwr) {
-        return {};
-    }
-    std::unique_ptr<SwrContext, SwrCloser> swr(rawSwr);
-    if (swr_init(swr.get()) < 0) { return {}; }
-
     std::unique_ptr<AVFrame, FrameCloser> frame(av_frame_alloc());
     std::unique_ptr<AVPacket, PacketCloser> packet(av_packet_alloc());
     if (!frame || !packet) { return {}; }
+
+    std::unique_ptr<SwrContext, SwrCloser> swr;
+    AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
+    auto ensureSwr = [&]() -> bool {
+        if (swr) { return true; }
+        const AVChannelLayout &inLayout = frame->ch_layout.nb_channels > 0 ? frame->ch_layout : codec->ch_layout;
+        const auto inFmt = frame->format >= 0 ? static_cast<AVSampleFormat>(frame->format) : codec->sample_fmt;
+        const int inRate = frame->sample_rate > 0 ? frame->sample_rate : codec->sample_rate;
+        if (inLayout.nb_channels <= 0 || inFmt == AV_SAMPLE_FMT_NONE || inRate <= 0) { return false; }
+        SwrContext *rawSwr = nullptr;
+        if (swr_alloc_set_opts2(&rawSwr, &mono, AV_SAMPLE_FMT_FLT, 8000, &inLayout, inFmt, inRate, 0, nullptr) < 0 || !rawSwr) {
+            return false;
+        }
+        swr.reset(rawSwr);
+        if (swr_init(swr.get()) < 0) {
+            swr.reset();
+            return false;
+        }
+        return true;
+    };
 
     std::vector<float> samples;
     samples.reserve(8192);
     constexpr std::size_t kMaxSamples = 240000;  // 30 s at 8 kHz
     std::vector<float> scratch;
-    while (!cancelled && samples.size() < kMaxSamples && av_read_frame(fmt.get(), packet.get()) >= 0) {
+    auto drainFrames = [&] {
+        while (!cancelled && samples.size() < kMaxSamples && avcodec_receive_frame(codec.get(), frame.get()) >= 0) {
+            if (!ensureSwr()) { continue; }
+            const int outCap = swr_get_out_samples(swr.get(), frame->nb_samples);
+            if (outCap <= 0) { continue; }
+            scratch.resize(static_cast<std::size_t>(outCap));
+            uint8_t *outPtr[1] = {reinterpret_cast<uint8_t *>(scratch.data())};
+            const int got = swr_convert(swr.get(), outPtr, outCap, const_cast<const uint8_t **>(frame->extended_data), frame->nb_samples);
+            if (got > 0) {
+                const std::size_t take = std::min<std::size_t>(static_cast<std::size_t>(got), kMaxSamples - samples.size());
+                samples.insert(samples.end(), scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(take));
+            }
+        }
+    };
+    int totalPackets = 0;
+    while (!cancelled && samples.size() < kMaxSamples && totalPackets < 4096 && av_read_frame(fmt.get(), packet.get()) >= 0) {
+        ++totalPackets;
         if (packet->stream_index == streamIdx && avcodec_send_packet(codec.get(), packet.get()) >= 0) {
-            while (!cancelled && samples.size() < kMaxSamples && avcodec_receive_frame(codec.get(), frame.get()) >= 0) {
-                const int outCap = swr_get_out_samples(swr.get(), frame->nb_samples);
-                if (outCap <= 0) { continue; }
-                scratch.resize(static_cast<std::size_t>(outCap));
+            drainFrames();
+        }
+        av_packet_unref(packet.get());
+    }
+    if (!cancelled && samples.size() < kMaxSamples) {
+        avcodec_send_packet(codec.get(), nullptr);
+        drainFrames();
+        if (swr && samples.size() < kMaxSamples) {
+            const int delayed = swr_get_out_samples(swr.get(), 0);
+            if (delayed > 0) {
+                scratch.resize(static_cast<std::size_t>(delayed));
                 uint8_t *outPtr[1] = {reinterpret_cast<uint8_t *>(scratch.data())};
-                const int got = swr_convert(swr.get(), outPtr, outCap, const_cast<const uint8_t **>(frame->extended_data), frame->nb_samples);
+                const int got = swr_convert(swr.get(), outPtr, delayed, nullptr, 0);
                 if (got > 0) {
                     const std::size_t take = std::min<std::size_t>(static_cast<std::size_t>(got), kMaxSamples - samples.size());
                     samples.insert(samples.end(), scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(take));
                 }
             }
         }
-        av_packet_unref(packet.get());
     }
     return drawWaveform(samples, width, width / 2);
 }
@@ -282,7 +321,15 @@ void storeCached(const QString &cacheDirectory, const QString &key, const QImage
     QDir().mkpath(cacheDirectory);
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) { return; }
-    if (image.save(&file, "PNG")) { (void)file.commit(); }
+    if (image.save(&file, "PNG") && file.commit()) {
+        // Bound disk cache size: keep at most 400 newest PNGs when count exceeds 500.
+        static std::atomic<int> writes{0};
+        if ((++writes % 64) == 0) {
+            QDir dir(cacheDirectory);
+            const auto entries = dir.entryInfoList(QStringList{QStringLiteral("*.png")}, QDir::Files, QDir::Time);
+            for (qsizetype i = 400; i < entries.size(); ++i) { QFile::remove(entries.at(i).absoluteFilePath()); }
+        }
+    }
 }
 
 QString fileVersionKey(const QString &path) {
@@ -396,13 +443,26 @@ LocalAssetPreviewProvider::~LocalAssetPreviewProvider() {
     m_pool.waitForDone();
 }
 
+void LocalAssetPreviewProvider::setSources(MediaSource media, LocalPathSource localPath) {
+    std::lock_guard<std::mutex> lock(m_sourcesMutex);
+    m_media = std::move(media);
+    m_localPath = std::move(localPath);
+}
+
 QQuickImageResponse *LocalAssetPreviewProvider::requestImageResponse(const QString &id, const QSize &requestedSize) {
     const QUrl url(QStringLiteral("image://") + QString::fromLatin1(kLocalPreviewProvider) + QLatin1Char('/') + id);
     Request request{url.path().mid(1).toStdString(), QUrlQuery(url).queryItemValue(QStringLiteral("kind")), requestedSize};
+    MediaSource media;
+    LocalPathSource localPath;
+    {
+        std::lock_guard<std::mutex> lock(m_sourcesMutex);
+        media = m_media;
+        localPath = m_localPath;
+    }
     auto control = std::make_shared<JobControl>();
     auto promise = std::make_shared<QPromise<PreviewResult>>();
     auto response = std::make_unique<PreviewResponse>(promise->future(), control);
-    m_pool.start([request = std::move(request), promise, control, media = m_media, localPath = m_localPath,
+    m_pool.start([request = std::move(request), promise, control, media = std::move(media), localPath = std::move(localPath),
                   directory = m_cacheDirectory, shutdown = m_shutdown.get_token()] {
         promise->start();
         const std::stop_callback onShutdown(shutdown, [control] { control->cancel(); });
@@ -414,7 +474,6 @@ QQuickImageResponse *LocalAssetPreviewProvider::requestImageResponse(const QStri
 
 void installLocalAssetPreviews(QQmlEngine &engine, std::weak_ptr<EditorHost> host, QString cacheDirectory) {
     const QString providerId = QString::fromLatin1(kLocalPreviewProvider);
-    engine.removeImageProvider(providerId);
     const auto live = host.lock();
     if (!live || !live->isLocal()) { return; }
     if (cacheDirectory.isEmpty()) {
@@ -438,6 +497,12 @@ void installLocalAssetPreviews(QQmlEngine &engine, std::weak_ptr<EditorHost> hos
         return found != result.end() && found->is_string() ? QString::fromStdString(found->get<std::string>()) : QString();
     };
 #endif
+    // Update the shared provider in place instead of removing it (which would call
+    // waitForDone() on the UI thread and break thumbnails in sibling tabs).
+    if (auto *existing = dynamic_cast<LocalAssetPreviewProvider *>(engine.imageProvider(providerId))) {
+        existing->setSources(std::move(media), std::move(localPath));
+        return;
+    }
     auto provider = std::make_unique<LocalAssetPreviewProvider>(std::move(media), std::move(localPath), std::move(cacheDirectory));
     engine.addImageProvider(providerId, provider.release());
 }

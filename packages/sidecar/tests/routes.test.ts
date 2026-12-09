@@ -7,6 +7,7 @@ import { getRegisteredProvider, type ProcessingContextModelInterfaces } from "@n
 
 import { NEEDS_SERVER_MESSAGE } from "../src/commands.js";
 import { startSidecar, type Sidecar } from "../src/composition.js";
+import { clearModelRouteCache } from "../src/routes/models.js";
 import { FakeDaemon, fakeStore, freePort, TOKEN } from "./fake-daemon.js";
 
 const FAST_LINK = { probeIntervalMs: 20, probeTimeoutMs: 20, retryMs: 20, giveUpAfterMs: 60_000 };
@@ -15,6 +16,7 @@ const bearer = { Authorization: `Bearer ${TOKEN}` };
 /** The secrets of the fake daemon store, by key. */
 const secrets = new Map<string, string>();
 const outbound: string[] = [];
+let mockFetch: ((url: URL, init?: RequestInit) => Promise<Response> | Response) | null = null;
 const realFetch = globalThis.fetch;
 let sidecar: Sidecar;
 
@@ -40,10 +42,11 @@ beforeAll(async () => {
   for (const name of Object.keys(process.env)) {
     if (/KEY|TOKEN|SECRET|PASSWORD/.test(name)) vi.stubEnv(name, "");
   }
-  // Any provider call that leaves loopback fails the test.
+  // Any provider call that leaves loopback fails the test unless mocked.
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname !== "127.0.0.1") {
+      if (mockFetch) return await mockFetch(url, init);
       outbound.push(url.href);
       throw new Error(`no network in this test: ${url.href}`);
     }
@@ -67,6 +70,8 @@ beforeAll(async () => {
 
 afterEach(() => {
   secrets.clear();
+  mockFetch = null;
+  clearModelRouteCache();
 });
 
 afterAll(async () => {
@@ -143,5 +148,80 @@ describe("the model picker routes", () => {
     const missing = await trpc("models.videoByProvider", {});
     expect(missing.status).toBe(400);
     expect(missing.body.error.data.code).toBe("BAD_REQUEST");
+  });
+
+  it("caches remote model lists by credential and invalidates when the key changes", async () => {
+    let fetchCount = 0;
+    const seenAuth: string[] = [];
+    mockFetch = (url, init) => {
+      expect(url.href).toBe("https://api.openai.com/v1/models");
+      fetchCount += 1;
+      const auth = new Headers(init?.headers).get("authorization") ?? "";
+      seenAuth.push(auth);
+      const id = auth.includes("key-2") ? "gpt-5-mini" : "gpt-5";
+      return new Response(JSON.stringify({ data: [{ id }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    };
+
+    secrets.set("OPENAI_API_KEY", "key-1");
+    // Concurrent and sequential queries with the same key share one upstream fetch.
+    const [first, second] = await Promise.all([
+      trpc("models.llmByProvider", { provider: "openai" }),
+      trpc("models.llmByProvider", { provider: "openai" })
+    ]);
+    const third = await trpc("models.llmByProvider", { provider: "openai" });
+
+    expect(fetchCount).toBe(1);
+    expect(seenAuth).toEqual(["Bearer key-1"]);
+    expect((first.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5"]);
+    expect((second.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5"]);
+    expect((third.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5"]);
+
+    // Explicit refresh bypasses the cache and updates it for subsequent calls.
+    const refreshed = await trpc("models.llmByProvider", { provider: "openai", refresh: true });
+    expect(fetchCount).toBe(2);
+    expect((refreshed.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5"]);
+    const afterRefresh = await trpc("models.llmByProvider", { provider: "openai" });
+    expect(fetchCount).toBe(2);
+    expect((afterRefresh.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5"]);
+
+    // Rotating the API key invalidates the cached list immediately.
+    secrets.set("OPENAI_API_KEY", "key-2");
+    const rotated = await trpc("models.llmByProvider", { provider: "openai" });
+    expect(fetchCount).toBe(3);
+    expect(seenAuth).toEqual(["Bearer key-1", "Bearer key-1", "Bearer key-2"]);
+    expect((rotated.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5-mini"]);
+
+    // Removing the key immediately returns an empty list without serving stale entries.
+    secrets.delete("OPENAI_API_KEY");
+    const removed = await trpc("models.llmByProvider", { provider: "openai" });
+    expect(removed.status).toBe(200);
+    expect(removed.body.result.data).toEqual([]);
+    expect(fetchCount).toBe(3);
+  });
+
+  it("does not cache failed remote model fetches", async () => {
+    let attempts = 0;
+    mockFetch = () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("temporary network failure");
+      return new Response(JSON.stringify({ data: [{ id: "gpt-5" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    };
+
+    secrets.set("OPENAI_API_KEY", "key-retry");
+    const failed = await trpc("models.llmByProvider", { provider: "openai" });
+    expect(failed.status).toBe(200);
+    expect(failed.body.result.data).toEqual([]);
+    expect(attempts).toBe(1);
+
+    const recovered = await trpc("models.llmByProvider", { provider: "openai" });
+    expect(recovered.status).toBe(200);
+    expect((recovered.body.result.data as Array<{ id: string }>).map((m) => m.id)).toEqual(["gpt-5"]);
+    expect(attempts).toBe(2);
   });
 });

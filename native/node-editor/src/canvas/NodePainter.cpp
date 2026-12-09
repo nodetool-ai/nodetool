@@ -565,6 +565,77 @@ void paintRow(QPainter *painter, const CanvasTheme &theme, const NodeLayout &lay
     }
   }
 }
+void paintPortLabels(QPainter *painter, const CardPaintState &state, const QRectF &paintClip) {
+  const auto &theme = state.theme;
+  const auto &layout = state.layout;
+  if (state.zoom <= zoomedOutThreshold || layout.collapsed || state.kind != CardKind::Node) { return; }
+  const double labelInset = double(nm::borderWidth + 10);
+  const double innerWidth = layout.size.width() - 2 * labelInset;
+  if (innerWidth <= 16.0) { return; }
+
+  const auto rightOccupiedAt = [&](double y) {
+    const double top = y - 7.0;
+    const double bottom = y + 7.0;
+    for (const auto &row : layout.rows) {
+      if (row.kind == NodeRowKind::Handle) { continue; }
+      if (!row.rect.isEmpty() && row.rect.right() > layout.size.width() * 0.55 &&
+          row.rect.top() < bottom && row.rect.bottom() > top) {
+        return true;
+      }
+      if ((row.kind == NodeRowKind::Field || row.kind == NodeRowKind::Multiline) &&
+          row.fieldY < bottom && row.fieldY + row.height > top) {
+        return true;
+      }
+      if ((row.kind == NodeRowKind::Number || row.kind == NodeRowKind::Toggle) &&
+          row.y < bottom && row.y + nm::rowHeight > top) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const auto leftHasContentAt = [&](double y) {
+    const double top = y - 10.0;
+    const double bottom = y + 10.0;
+    for (const auto &other : state.handles) {
+      if (!other.output && std::abs(other.position.y() - y) < 12.0) { return true; }
+    }
+    for (const auto &row : layout.rows) {
+      if (row.kind == NodeRowKind::Handle) { continue; }
+      if (!row.bare && row.y < bottom && row.y + nm::rowHeight > top) { return true; }
+    }
+    return false;
+  };
+
+  const auto rightHasOutputAt = [&](double y) {
+    for (const auto &other : state.handles) {
+      if (other.output && !other.label.isEmpty() && std::abs(other.position.y() - y) < 12.0) { return true; }
+    }
+    return false;
+  };
+
+  painter->save();
+  const QFont font = canvasFont(theme, nm::fontValue, QFont::Normal);
+  painter->setFont(font);
+  const QFontMetricsF metrics(font);
+  for (const auto &handle : state.handles) {
+    if (handle.label.isEmpty()) { continue; }
+    const double y = handle.position.y();
+    if (handle.output && rightOccupiedAt(y)) { continue; }
+    const bool sharedRow = handle.output ? leftHasContentAt(y) : rightHasOutputAt(y);
+    const double maxWidth = sharedRow ? (innerWidth - 12.0) * 0.5 : innerWidth;
+    if (maxWidth <= 8.0) { continue; }
+    const QRectF rect = handle.output
+                            ? QRectF(layout.size.width() - labelInset - maxWidth, y - nm::rowHeight / 2.0, maxWidth, nm::rowHeight)
+                            : QRectF(labelInset, y - nm::rowHeight / 2.0, maxWidth, nm::rowHeight);
+    if (!rect.intersects(paintClip)) { continue; }
+    painter->setPen(handle.hovered ? theme.textPrimary : theme.portLabel);
+    painter->drawText(rect, (handle.output ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
+                      metrics.elidedText(handle.label, Qt::ElideRight, int(maxWidth)));
+  }
+  painter->restore();
+}
+
 void paintHandles(QPainter *painter, const CardPaintState &state, const QRectF &paintClip) {
   const auto &theme = state.theme;
   if (state.zoom <= zoomedOutThreshold) { return; }
@@ -655,7 +726,8 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     painter->setBrush(background);
     painter->setPen(QPen(state.selected ? theme.primary : theme.rerouteBorder, nm::borderWidth));
     painter->drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), nm::rerouteHeight / 2, nm::rerouteHeight / 2);
-    paintHandles(painter, state, paintClip);
+    paintPortLabels(painter, state, paintClip);
+  paintHandles(painter, state, paintClip);
     painter->restore();
     return;
   }
@@ -808,15 +880,32 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
   if (zoomedOut) { painter->setOpacity(painter->opacity() * zoomedOutBodyOpacity); }
   const bool previewCard = layout.body == CardBody::Preview;
   const bool outputCard = layout.body == CardBody::Output;
-  // selectionStyles.ts: Preview and Output cards carry SHADOW.sm in every state, other cards when selected.
-  if ((state.selected || previewCard || outputCard) && !zoomedOut) {
-    // SHADOW.sm: 0 1px 3px, stacked outlines in place of a blur.
-    for (int spread = 3; spread >= 1; --spread) {
+  // Elevation drop shadow: 0 8px 24px rgba(0,0,0,0.45) rendered as soft stacked layers.
+  if (!zoomedOut && theme.selectionShadow.isValid() && theme.selectionShadow.alpha() > 0) {
+    const QColor cardFill = grouped && !loading ? theme.groupFill : theme.node;
+    const bool clipInterior = cardFill.alpha() < 255;
+    if (clipInterior) {
+      painter->save();
+      QPainterPath exterior;
+      exterior.setFillRule(Qt::OddEvenFill);
+      exterior.addRect(box.adjusted(-24, -16, 24, 32));
+      exterior.addRoundedRect(box, nm::radius, nm::radius);
+      painter->setClipPath(exterior, Qt::IntersectClip);
+    }
+    constexpr int layers = 5;
+    const double baseAlpha = theme.selectionShadow.alphaF() * (state.selected ? 1.15 : 1.0);
+    constexpr double weights[layers] = {0.08, 0.14, 0.20, 0.26, 0.32};
+    constexpr double spreads[layers] = {12.0, 9.0, 6.0, 3.5, 1.5};
+    constexpr double offsets[layers] = {8.0, 6.5, 5.0, 3.5, 2.0};
+    for (int i = 0; i < layers; ++i) {
       auto shade = theme.selectionShadow;
-      shade.setAlphaF(shade.alphaF() / 3.0);
-      paintSolidRoundedRect(painter, box.adjusted(-spread, 1 - spread, spread, 1 + spread), nm::radius + spread, shade,
+      shade.setAlphaF(std::min(1.0, baseAlpha * weights[i]));
+      const double s = spreads[i];
+      const double dy = offsets[i];
+      paintSolidRoundedRect(painter, box.adjusted(-s, dy - s, s, dy + s), nm::radius + s * 0.65, shade,
                             Qt::transparent, 0);
     }
+    if (clipInterior) { painter->restore(); }
   }
   auto borderColor = theme.divider;
   // selectionStyles.ts: a grouped card's hairline is the group header over 18 percent primary.
@@ -847,6 +936,30 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
                           edgeWidth);
   }
   if (disabled) { paintBypassStripes(painter, box, theme); }
+  // Distinct node header band: subtle tinted surface with a 1px bottom hairline divider.
+  if (!zoomedOut && box.width() > 2 * nm::borderWidth && box.height() > 2 * nm::borderWidth) {
+    const double innerBottom = layout.collapsed ? box.bottom() - nm::borderWidth
+                                                : std::min(box.bottom() - nm::borderWidth, double(nm::headerBandBottom));
+    const QRectF headerBand(box.left() + nm::borderWidth, box.top() + nm::borderWidth,
+                            box.width() - 2 * nm::borderWidth, std::max(0.0, innerBottom - (box.top() + nm::borderWidth)));
+    if (headerBand.height() > 0 && headerBand.adjusted(0, 0, 0, 2).intersects(paintClip)) {
+      painter->save();
+      QPainterPath innerClip;
+      innerClip.addRoundedRect(box.adjusted(nm::borderWidth, nm::borderWidth, -nm::borderWidth, -nm::borderWidth),
+                               nm::radius - nm::borderWidth, nm::radius - nm::borderWidth);
+      painter->setClipPath(innerClip, Qt::IntersectClip);
+      if (theme.nodeHeader.isValid() && theme.nodeHeader.alpha() > 0) {
+        painter->fillRect(headerBand, theme.nodeHeader);
+      }
+      if (!layout.collapsed && box.height() > nm::headerBandBottom + 2 && theme.nodeHeaderBorder.isValid() &&
+          theme.nodeHeaderBorder.alpha() > 0) {
+        painter->setPen(QPen(theme.nodeHeaderBorder, nm::borderWidth));
+        const double ruleY = headerBand.bottom() - 0.5;
+        painter->drawLine(QPointF(headerBand.left(), ruleY), QPointF(headerBand.right(), ruleY));
+      }
+      painter->restore();
+    }
+  }
   if (focused) {
     // BaseNode's "Focused" badge, centered 20 px above the card.
     const auto font = canvasFont(theme, nm::fontValue, QFont::DemiBold);
@@ -864,9 +977,11 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
   }
 
   const auto inset = double(nm::borderWidth + nm::padding);
+  const auto headerInsetX = double(nm::borderWidth + nm::headerPaddingX);
+  const double headerTop = layout.collapsed ? inset : double(nm::borderWidth) + (double(nm::headerBandBottom - nm::borderWidth) - nm::headerHeight) / 2.0;
   auto iconColor = theme.textSecondary;
-  iconColor.setAlphaF(0.65);
-  const QRectF iconBox(inset + 2, inset + 4, nm::iconSize, nm::iconSize);
+  iconColor.setAlphaF(0.75);
+  const QRectF iconBox(headerInsetX, headerTop + (nm::headerHeight - nm::iconSize) / 2.0, nm::iconSize, nm::iconSize);
   // nodes.zoomed.css hides the icon and sets the title to grey 200 at full opacity.
   if (!zoomedOut && iconBox.intersects(paintClip)) {
     if (layout.subgraph) {
@@ -875,7 +990,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
       paintCardIcon(painter, layout.typeIcon, layout.icon, iconBox, iconColor, state.icons);
     }
   }
-  const QRectF headerBox(inset, inset, layout.size.width() - 2 * inset, nm::headerHeight);
+  const QRectF headerBox(headerInsetX, headerTop, layout.size.width() - 2 * headerInsetX, nm::headerHeight);
   QFont chipFont;
   QString chipLabel;
   QRectF chip;
@@ -886,14 +1001,14 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
   }
   // The chip keeps its 6 px left margin (nodes.states.css .bypass-badge).
   const bool headerButton = !layout.headerAction.isEmpty() && !layout.collapsed && !zoomedOut;
-  const QRectF title(inset + nm::titleOffset, inset,
-                     layout.size.width() - 2 * inset - nm::titleOffset -
+  const QRectF title(inset + nm::titleOffset, headerTop,
+                     layout.size.width() - headerInsetX - (inset + nm::titleOffset) -
                          (disabled ? chip.width() + disabledChipMargin : 0) -
                          (headerButton ? layout.headerActionRect().width() : 0),
                      nm::headerHeight);
   if (title.intersects(paintClip)) {
     painter->setPen(zoomedOut ? theme.zoomedTitle : theme.textPrimary);
-    painter->setFont(canvasFont(theme, nm::fontTitle, QFont::Normal));
+    painter->setFont(canvasFont(theme, nm::fontTitle, zoomedOut ? QFont::Normal : QFont::Medium));
     // nodes.states.css: a bypassed title is drawn at 0.8 inside the card's own 0.8.
     const auto cardOpacity = painter->opacity();
     if (disabled && !zoomedOut) { painter->setOpacity(cardOpacity * nm::disabledOpacity); }
@@ -951,6 +1066,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
                       QObject::tr("Open subgraph"));
     painter->drawText(footer.adjusted(inset, 0, -32, 0), Qt::AlignRight | Qt::AlignVCenter, layout.childCount);
   }
+  paintPortLabels(painter, state, paintClip);
   paintHandles(painter, state, paintClip);
   auto runtime = state.runtime;
   // A collapsed strip keeps its status ring and drops the result body.

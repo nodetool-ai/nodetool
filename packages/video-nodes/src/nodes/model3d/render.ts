@@ -13,7 +13,7 @@
 
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { NODE_AND_BROWSER_PLATFORMS } from "@nodetool-ai/protocol";
-import { IS_NODE } from "@nodetool-ai/config";
+import { IS_NODE, importHidden } from "@nodetool-ai/config";
 import { bytesToBase64, resolveModelBytes } from "@nodetool-ai/nodes-utils";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 
@@ -22,6 +22,41 @@ import type { LightingPreset, Render3DOptions } from "./render3d-core.js";
 import type { Model3DRefLike } from "./types.js";
 
 const RENDERABLE_FORMATS = new Set(["", "glb", "gltf"]);
+const HEADLESS_RENDER_SPECIFIER =
+  "@nodetool-ai/video-nodes/nodes/model3d/render3d-headless";
+
+interface BrowserModel3DProvider {
+  renderModel3D?: (
+    params: Render3DOptions & {
+      glbBytes: Uint8Array;
+      signal?: AbortSignal;
+    }
+  ) => Promise<Uint8Array>;
+}
+
+interface HeadlessRenderModule {
+  renderGlbHeadless(
+    glb: Uint8Array,
+    options: Render3DOptions
+  ): Promise<Uint8Array>;
+}
+
+async function loadHeadlessRenderer(): Promise<HeadlessRenderModule | null> {
+  if (!IS_NODE) {
+    return null;
+  }
+  try {
+    const siblingUrl = new URL("./render3d-headless.js", import.meta.url).href;
+    const sibling = await importHidden<HeadlessRenderModule>(siblingUrl);
+    if (sibling?.renderGlbHeadless) {
+      return sibling;
+    }
+  } catch {
+    // Source-mode test runners (vitest) have `.ts` beside `render.ts`; fall
+    // through to the package subpath export.
+  }
+  return await importHidden<HeadlessRenderModule>(HEADLESS_RENDER_SPECIFIER);
+}
 
 /** Output handles RenderToImageNode.process() emits. */
 type RenderToImageNodeOutputs = {
@@ -113,13 +148,43 @@ export class RenderToImageNode extends BaseNode {
       transparent: this.transparent
     };
 
+    context?.signal?.throwIfAborted();
+
+    let browserProvider: BrowserModel3DProvider | null = null;
+    if (context && typeof context.getProvider === "function") {
+      try {
+        const candidate = (await context.getProvider("browser")) as
+          | BrowserModel3DProvider
+          | null
+          | undefined;
+        if (candidate && typeof candidate.renderModel3D === "function") {
+          browserProvider = candidate;
+        }
+      } catch (error) {
+        if (context.signal?.aborted) {
+          throw error;
+        }
+        // Fall through to environment-local renderers when no browser provider
+        // is registered or granted (e.g. direct unit tests or browser runner).
+      }
+    }
+
     let png: Uint8Array;
-    if (IS_NODE) {
-      // @vite-ignore keeps the headless driver (node:fs, chrome-launcher) out
-      // of browser bundles; esbuild still follows it for the server bundle.
-      const headless = (await import(
-        /* @vite-ignore */ "./render3d-headless.js"
-      )) as typeof import("./render3d-headless.js");
+    if (browserProvider?.renderModel3D) {
+      png = await browserProvider.renderModel3D({
+        glbBytes: bytes,
+        ...options,
+        signal: context?.signal
+      });
+    } else if (IS_NODE) {
+      // Loaded via importHidden so esbuild bundling the QuickJS guest never
+      // traces into render3d-headless.ts (chrome-launcher / node:* builtins).
+      const headless = await loadHeadlessRenderer();
+      if (!headless) {
+        throw new Error(
+          "RenderToImage requires a browser provider or headless Chromium renderer"
+        );
+      }
       png = await headless.renderGlbHeadless(bytes, options);
     } else {
       const core = await import("./render3d-core.js");

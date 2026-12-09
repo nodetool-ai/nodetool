@@ -465,6 +465,7 @@ private slots:
   // workflow browser, the asset library and the examples. FilesPanel.qml's
   // close button calls it by name.
   void toggleFiles();
+  void saveAs();
   void saveLocalCopyAs();
   // Documents/<workflow name>.json: where a file dialog for this tab starts.
   QString defaultSavePath() const;
@@ -546,6 +547,7 @@ private:
   void notifyTabs();
     QList<EditorWindow *> visibleTabs() const;
     QString projectKey() const;
+    QString browserProjectId() const;
     // Gives the session, the folder notice and the file banner the tab's
     // project and open workflow.
     void syncOpenProject();
@@ -897,6 +899,7 @@ private:
   QVariantList notifications_;
   QDateTime notificationsSeen_;
   QPointer<QQuickWidget> notificationPopup_;
+  qint64 notificationsClosedAtMs_ = 0;
   QVariantMap costEstimate_;
   QTimer *costTimer_ = nullptr;
   void requestCostEstimate();

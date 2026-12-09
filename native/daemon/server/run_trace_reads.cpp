@@ -159,10 +159,15 @@ Json publicRunRecord(const RunRow& run) {
                 {"event_count", run.eventCount}};
 }
 
+bool matchesParentId(std::string_view stored, std::string_view filter) {
+    if (stored == filter) return true;
+    return hex12(filter) && stored.starts_with(filter);
+}
+
 bool hasParent(const RunRow& run, std::string_view kind, std::string_view id) {
-    if (run.kind == kind && run.sourceId == id) return true;
+    if (run.kind == kind && matchesParentId(run.sourceId, id)) return true;
     for (const auto& entry : run.parents) {
-        if (entry.is_object() && strOf(entry, "kind") == kind && strOf(entry, "id") == id) return true;
+        if (entry.is_object() && strOf(entry, "kind") == kind && matchesParentId(strOf(entry, "id"), id)) return true;
     }
     return false;
 }
@@ -436,21 +441,44 @@ Json handleList(sqlite3* db, const std::string& userId, const Json& input) {
             params.emplace_back(cursorId);
         }
     }
-    sql += " ORDER BY started_at DESC, id DESC";
-    // When filtering by parent in JSON, scan up to a generous window to fill the page.
     const bool parentFilter = !workflowId.empty() || !appId.empty();
-    sql += parentFilter ? " LIMIT 1000" : (" LIMIT " + std::to_string(limit + 1));
-
-    const auto raw = queryRows(db, sql, params);
-
     std::vector<RunRow> matched;
     matched.reserve(static_cast<std::size_t>(limit) + 1);
-    for (const auto& r : raw) {
-        RunRow run = decodeRunRow(r);
-        if (!workflowId.empty() && !hasParent(run, "workflow", workflowId)) continue;
-        if (!appId.empty() && !hasParent(run, "app", appId)) continue;
-        matched.push_back(std::move(run));
-        if (matched.size() > static_cast<std::size_t>(limit)) break;
+    if (!parentFilter) {
+        sql += " ORDER BY started_at DESC, id DESC LIMIT " + std::to_string(limit + 1);
+        for (const auto& r : queryRows(db, sql, params)) {
+            matched.push_back(decodeRunRow(r));
+        }
+    } else {
+        // Scan in batches so older matching rows beyond the first 1000 are still reachable.
+        constexpr std::size_t kBatchSize = 500;
+        std::string batchStarted;
+        std::string batchId;
+        bool hasBatchCursor = false;
+        while (matched.size() <= static_cast<std::size_t>(limit)) {
+            std::string batchSql = sql;
+            std::vector<Cell> batchParams = params;
+            if (hasBatchCursor) {
+                batchSql += " AND (started_at < ? OR (started_at = ? AND id < ?))";
+                batchParams.emplace_back(batchStarted);
+                batchParams.emplace_back(batchStarted);
+                batchParams.emplace_back(batchId);
+            }
+            batchSql += " ORDER BY started_at DESC, id DESC LIMIT " + std::to_string(kBatchSize);
+            const auto raw = queryRows(db, batchSql, batchParams);
+            if (raw.empty()) break;
+            for (const auto& r : raw) {
+                RunRow run = decodeRunRow(r);
+                batchStarted = run.startedAt;
+                batchId = run.id;
+                hasBatchCursor = true;
+                if (!workflowId.empty() && !hasParent(run, "workflow", workflowId)) continue;
+                if (!appId.empty() && !hasParent(run, "app", appId)) continue;
+                matched.push_back(std::move(run));
+                if (matched.size() > static_cast<std::size_t>(limit)) break;
+            }
+            if (raw.size() < kBatchSize) break;
+        }
     }
 
     const bool hasMore = matched.size() > static_cast<std::size_t>(limit);
@@ -587,7 +615,27 @@ Json handleTrace(sqlite3* db, const std::string& userId, const Json& input) {
     const bool errorsOnly = boolOf(input, "errors_only", false);
 
     const RunRow run = resolveRun(db, userId, strOf(input, "id"));
-    const std::vector<SpanRow> rows = scopeSpans(run, loadSpans(db, userId, run, includeContent));
+    std::vector<SpanRow> rows = scopeSpans(run, loadSpans(db, userId, run, false));
+    if (includeContent && !focusSpanId.empty()) {
+        const auto contentRows = queryRows(
+            db,
+            "SELECT span_id, content FROM nodetool_run_spans WHERE user_id = ? AND trace_id = ? AND span_id = ? LIMIT 1",
+            {Cell(userId), Cell(run.traceId), Cell(focusSpanId)});
+        if (!contentRows.empty()) {
+            if (const auto c = savesql::optionalText(contentRows.front(), "content"); c && !c->empty()) {
+                Json parsed = Json::parse(*c, nullptr, false);
+                if (parsed.is_object()) {
+                    for (auto& row : rows) {
+                        if (row.spanId == focusSpanId) {
+                            row.content = std::move(parsed);
+                            row.hasContent = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
     const SpanTree tree = buildTree(rows);
 
     std::vector<OrderedSpan> entries = tree.ordered;
@@ -662,17 +710,15 @@ struct LogEntry {
 bool parseLogCursor(const std::string& cursor, double& timeMs, std::string& id) {
     const auto sep = cursor.find('\x1f');
     if (sep == std::string::npos || sep == 0 || sep + 1 >= cursor.size()) return false;
-    try {
-        timeMs = std::stod(cursor.substr(0, sep));
-    } catch (...) {
-        return false;
-    }
+    const Json parsed = Json::parse(cursor.substr(0, sep), nullptr, false);
+    if (!parsed.is_number()) return false;
+    timeMs = parsed.get<double>();
     id = cursor.substr(sep + 1);
     return true;
 }
 
 std::string encodeLogCursor(const LogEntry& entry) {
-    return std::to_string(entry.timeMs) + "\x1f" + entry.id;
+    return Json(entry.timeMs).dump() + "\x1f" + entry.id;
 }
 
 Json handleLogs(sqlite3* db, const std::string& userId, const Json& input) {
@@ -760,7 +806,7 @@ Json handleLogs(sqlite3* db, const std::string& userId, const Json& input) {
     out["run"] = publicRunRecord(run);
     out["logs"] = std::move(outLogs);
     out["next_cursor"] = hasMore ? Json(encodeLogCursor(logs[end - 1])) : Json(nullptr);
-    out["limited"] = false;
+    out["limited"] = newest && logs.size() > count;
     return out;
 }
 

@@ -509,12 +509,29 @@ struct AssetRow {
     std::string updatedAt;
 };
 
+bool isShortPrefix12(std::string_view id) noexcept {
+    if (id.size() != 12) return false;
+    return std::all_of(id.begin(), id.end(), [](unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
 std::optional<AssetRow> findAsset(sqlite3* db, const std::string& userId, const std::string& id) {
     Statement query(db, "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at "
                         "FROM nodetool_assets WHERE id = ? AND user_id = ?");
-    if (!query.text(id).text(userId).row()) return std::nullopt;
-    return AssetRow{query.columnText(0), query.columnText(1), query.columnText(2), query.columnText(3),
-                    query.column(4), query.column(5), query.column(6), query.columnText(7)};
+    if (query.text(id).text(userId).row()) {
+        return AssetRow{query.columnText(0), query.columnText(1), query.columnText(2), query.columnText(3),
+                        query.column(4), query.column(5), query.column(6), query.columnText(7)};
+    }
+    if (!isShortPrefix12(id)) return std::nullopt;
+    std::string upper = id;
+    upper.back() = static_cast<char>(upper.back() + 1);
+    Statement prefix(db, "SELECT id, project_id, name, content_type, metadata, workspace_path, external_path, updated_at "
+                         "FROM nodetool_assets WHERE user_id = ? AND id >= ? AND id < ? LIMIT 2");
+    prefix.text(userId).text(id).text(upper);
+    if (!prefix.row()) return std::nullopt;
+    AssetRow first{prefix.columnText(0), prefix.columnText(1), prefix.columnText(2), prefix.columnText(3),
+                   prefix.column(4), prefix.column(5), prefix.column(6), prefix.columnText(7)};
+    if (prefix.row()) throw refuse(ErrorCode::Conflict, "ambiguous 12-character asset id prefix");
+    return first;
 }
 
 Ordered metadataOf(const std::optional<std::string>& stored) {
@@ -849,7 +866,7 @@ std::string_view tableOf(std::string_view kind) noexcept {
     if (kind == "workflow") return "nodetool_workflows";
     if (kind == "script") return "scripts";
     if (kind == "storyboard") return "storyboards";
-    if (kind == "image_document") return "image_documents";
+    if (kind == "image_document" || kind == "sketch") return "image_documents";
     if (kind == "timeline") return "timeline_sequences";
     if (kind == "jsscript") return "js_scripts";
     if (kind == "application") return "applications";
@@ -1310,9 +1327,13 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
         }
         const Ordered meta = metadataOf(entry.metadata);
         std::int64_t storedMtime = -1;
-        if (meta.is_object() && meta.contains("project_file") && meta["project_file"].is_object() &&
-            meta["project_file"].contains("mtime_ms") && meta["project_file"]["mtime_ms"].is_number()) {
-            storedMtime = static_cast<std::int64_t>(meta["project_file"]["mtime_ms"].get<double>());
+        if (meta.is_object()) {
+            if (meta.contains("workspace_mtime") && meta["workspace_mtime"].is_number()) {
+                storedMtime = static_cast<std::int64_t>(meta["workspace_mtime"].get<double>());
+            } else if (meta.contains("project_file") && meta["project_file"].is_object() &&
+                       meta["project_file"].contains("mtime_ms") && meta["project_file"]["mtime_ms"].is_number()) {
+                storedMtime = static_cast<std::int64_t>(meta["project_file"]["mtime_ms"].get<double>());
+            }
         }
         if (static_cast<std::int64_t>(facts->size) == entry.size && storedMtime == facts->mtimeMs) continue;
         const auto hashes = hashesOf(*file, facts->size);
@@ -1509,14 +1530,28 @@ GapOutcome GapStore::Shared::createProject(const GapRequest& request) {
 GapOutcome GapStore::Shared::renameBase(const GapRequest& request) {
     const std::string_view table = tableOf(stringOf(request.params, "kind"));
     if (table.empty()) return failed(refuse(ErrorCode::Validation, "unknown document kind " + stringOf(request.params, "kind")));
+    const std::string id = stringOf(request.params, "id");
     const std::string sql = "SELECT updated_at FROM " + std::string(table) + " WHERE id = ? AND user_id = ?";
     Statement query(db.get(), sql.c_str());
-    if (!query.text(stringOf(request.params, "id")).text(request.userId).row()) {
-        return failed(refuse(ErrorCode::NotFound, "the document was not found"));
+    if (query.text(id).text(request.userId).row()) {
+        GapOutcome out;
+        out.baseUpdatedAt = query.columnText(0);
+        return out;
     }
-    GapOutcome out;
-    out.baseUpdatedAt = query.columnText(0);
-    return out;
+    if (isShortPrefix12(id)) {
+        std::string upper = id;
+        upper.back() = static_cast<char>(upper.back() + 1);
+        const std::string prefixSql = "SELECT updated_at FROM " + std::string(table) + " WHERE user_id = ? AND id >= ? AND id < ? LIMIT 2";
+        Statement prefix(db.get(), prefixSql.c_str());
+        prefix.text(request.userId).text(id).text(upper);
+        if (prefix.row()) {
+            GapOutcome out;
+            out.baseUpdatedAt = prefix.columnText(0);
+            if (prefix.row()) return failed(refuse(ErrorCode::Conflict, "ambiguous 12-character document id prefix"));
+            return out;
+        }
+    }
+    return failed(refuse(ErrorCode::NotFound, "the document was not found"));
 }
 
 // ---- lifetime --------------------------------------------------------------

@@ -67,12 +67,21 @@ run only when the pull request changes `native/ui_primitives`, `native/chat`,
 `native-graph-runner.yml` runs on a pull request or a push to `main` for its
 native paths and for the backend files its tests read as contracts: the host
 contract cases and fixtures in `packages/runtime-core`, the SQLite schema in
-`packages/models`, `packages/models-core` and `packages/database-sqlite`, and
-the realtime audio node. Other backend changes, such as `packages/protocol`,
-`packages/sdk` or the tRPC routers, reach the runner through its guest bundle
-and the server that `native/host` tests start. The Quality Gate's
-`native-guest-contract` selfcheck builds the bundle on pull requests that
-change a package it contains, and the nightly run tests `main` in full when a commit in the last day touched a
+`packages/models`, `packages/models-core` and `packages/database-sqlite`, the
+realtime audio node, and `packages/cli-workflow/tests/dual-cli-workflows*`.
+On every `Release` run it runs the fast CLI parity tier: stream conformance
+(`native/graph-runner/tools/conformance.mjs`), dual-CLI workflow parity
+(`dual-cli-workflows.test.ts` comparing Node.js `nodetool workflows run` and
+C++ `nodetool-graph-runner run`), and targeted Linux realtime-audio parity.
+On nightly runs, manual dispatches, and pull requests labeled `full-matrix`,
+the `Release` leg also runs the full parity tier: all-node parity
+(`native/graph-runner/parity/run.mjs --check`) and all shipped example
+workflows on the native CLI (`native/graph-runner/parity/examples.mjs --check`).
+Other backend changes, such as `packages/protocol`, `packages/sdk` or the tRPC
+routers, reach the runner through its guest bundle and the server that
+`native/host` tests start. The Quality Gate's `native-guest-contract` selfcheck
+builds the bundle on pull requests that change a package it contains, and the
+nightly run tests `main` in full when a commit in the last day touched a
 watched package. Dispatch the workflow on a branch to test such a change
 before it merges.
 

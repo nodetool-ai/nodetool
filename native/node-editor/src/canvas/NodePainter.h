@@ -9,6 +9,8 @@ namespace nodetool::canvas {
 struct HandlePaintState {
   QPointF position;
   QColor color;
+  QString label;
+  bool output = false;
   bool collect = false;
   bool hovered = false;
   bool focused = false;

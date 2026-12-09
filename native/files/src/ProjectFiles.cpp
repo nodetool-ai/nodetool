@@ -1,5 +1,6 @@
 #include "ProjectFiles.h"
 
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -11,6 +12,7 @@
 #include <QMetaObject>
 #include <QMimeDatabase>
 #include <QPointer>
+#include <QThreadPool>
 #include <algorithm>
 #include <memory>
 
@@ -751,16 +753,17 @@ void ProjectFiles::syncLocalWatch() {
   if (!toAdd.isEmpty()) { m_watcher.addPaths(toAdd); }
 }
 
-QString ProjectFiles::resolveLocalEntry(const QString &relativePath, bool requireDir) const {
-  if (!m_localOnly || m_localRootCanonical.isEmpty()) { return {}; }
+namespace {
+QString resolveLocalEntryInRoot(const QString &rootCanonical, const QString &relativePath, bool requireDir) {
+  if (rootCanonical.isEmpty()) { return {}; }
   if (relativePath.contains('\\') || QDir::isAbsolutePath(relativePath)) { return {}; }
   const QString cleaned = QDir::cleanPath(relativePath.isEmpty() ? QStringLiteral(".") : relativePath);
   if (cleaned == QLatin1String(Root)) {
-    return requireDir && QFileInfo(m_localRootCanonical).isDir() ? m_localRootCanonical : QString();
+    return requireDir && QFileInfo(rootCanonical).isDir() ? rootCanonical : QString();
   }
   const auto segments = cleaned.split('/', Qt::SkipEmptyParts);
   if (segments.isEmpty()) { return {}; }
-  QString current = m_localRootCanonical;
+  QString current = rootCanonical;
   for (qsizetype i = 0; i < segments.size(); ++i) {
     const auto &segment = segments.at(i);
     if (segment == QLatin1String(".") || segment == QLatin1String("..") || segment == QLatin1String(Reserved)) {
@@ -771,13 +774,15 @@ QString ProjectFiles::resolveLocalEntry(const QString &relativePath, bool requir
     // properties, so a shortcut is never resolved, listed or opened.
     if (!info.exists() || info.isShortcut()) { return {}; }
     const QString canonical = info.canonicalFilePath();
-    if (canonical.isEmpty() || !canonical.startsWith(m_localRootCanonical + '/')) { return {}; }
-    const QString rel = canonical.mid(m_localRootCanonical.size() + 1);
+    if (canonical.isEmpty() || !canonical.startsWith(rootCanonical + '/')) { return {}; }
+    const QString rel = canonical.mid(rootCanonical.size() + 1);
     for (const auto &part : rel.split('/', Qt::SkipEmptyParts)) {
       if (part == QLatin1String(Reserved)) { return {}; }
     }
     const bool isLast = i + 1 == segments.size();
     if (info.isDir()) {
+      // Guard against directory symlinks pointing to current or an ancestor (symlink loop).
+      if (canonical == rootCanonical || canonical == current || current.startsWith(canonical + '/')) { return {}; }
       if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { return {}; }
       current = canonical;
     } else {
@@ -786,6 +791,55 @@ QString ProjectFiles::resolveLocalEntry(const QString &relativePath, bool requir
     }
   }
   return requireDir ? current : QString();
+}
+
+QJsonArray listLocalDirectoryInRoot(const QString &rootCanonical, const QString &relativePath, QString &error) {
+  const QString dirPath = resolveLocalEntryInRoot(rootCanonical, relativePath, true);
+  if (dirPath.isEmpty()) {
+    error = QObject::tr("Directory not found");
+    return {};
+  }
+  const QDir dir(dirPath);
+  if (!dir.isReadable()) {
+    error = QObject::tr("Access denied");
+    return {};
+  }
+  QJsonArray result;
+  const auto entries = dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+  const bool isRoot = relativePath.isEmpty() || relativePath == QLatin1String(Root);
+  for (const auto &info : entries) {
+    const QString name = info.fileName();
+    if (name.isEmpty() || name == QLatin1String(Reserved) || info.isShortcut()) { continue; }
+    const QString canonical = info.canonicalFilePath();
+    if (canonical.isEmpty() || !canonical.startsWith(rootCanonical + '/')) { continue; }
+    const QString canonicalRel = canonical.mid(rootCanonical.size() + 1);
+    if (canonicalRel == QLatin1String(Reserved) || canonicalRel.startsWith(QLatin1String(".nodetool/"))
+        || canonicalRel.contains(QLatin1String("/.nodetool/")) || canonicalRel.endsWith(QLatin1String("/.nodetool"))) {
+      continue;
+    }
+    const bool isDir = info.isDir();
+    if (isDir) {
+      // Reject ancestor symlink loops pointing back to root, dirPath, or any ancestor of dirPath.
+      if (canonical == rootCanonical || canonical == dirPath || dirPath.startsWith(canonical + '/')) { continue; }
+      if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { continue; }
+    } else if (!info.isFile()) {
+      continue;
+    }
+    const QString entryPath = isRoot ? name : relativePath + '/' + name;
+    result.append(QJsonObject{
+        {"name", name},
+        {"path", entryPath},
+        {"is_dir", isDir},
+        {"size", isDir ? 0 : qint64(info.size())},
+    });
+  }
+  return result;
+}
+} // namespace
+
+QString ProjectFiles::resolveLocalEntry(const QString &relativePath, bool requireDir) const {
+  if (!m_localOnly) { return {}; }
+  return resolveLocalEntryInRoot(m_localRootCanonical, relativePath, requireDir);
 }
 
 QUrl ProjectFiles::localFileUrl(const QString &relativePath) const {
@@ -808,53 +862,25 @@ QString ProjectFiles::localFileOnDisk(const QString &relativePath) const {
 }
 
 QJsonArray ProjectFiles::listLocalDirectory(const QString &relativePath, QString &error) const {
-  const QString dirPath = resolveLocalEntry(relativePath, true);
-  if (dirPath.isEmpty()) {
-    error = tr("Directory not found");
-    return {};
-  }
-  const QDir dir(dirPath);
-  if (!dir.isReadable()) {
-    error = tr("Access denied");
-    return {};
-  }
-  QJsonArray result;
-  const auto entries = dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-  const bool isRoot = relativePath.isEmpty() || relativePath == QLatin1String(Root);
-  for (const auto &info : entries) {
-    const QString name = info.fileName();
-    if (name.isEmpty() || name == QLatin1String(Reserved) || info.isShortcut()) { continue; }
-    const QString canonical = info.canonicalFilePath();
-    if (canonical.isEmpty() || !canonical.startsWith(m_localRootCanonical + '/')) { continue; }
-    const QString canonicalRel = canonical.mid(m_localRootCanonical.size() + 1);
-    if (canonicalRel == QLatin1String(Reserved) || canonicalRel.startsWith(QLatin1String(".nodetool/"))
-        || canonicalRel.contains(QLatin1String("/.nodetool/")) || canonicalRel.endsWith(QLatin1String("/.nodetool"))) {
-      continue;
-    }
-    const bool isDir = info.isDir();
-    if (isDir && QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { continue; }
-    if (!isDir && !info.isFile()) { continue; }
-    const QString entryPath = isRoot ? name : relativePath + '/' + name;
-    result.append(QJsonObject{
-        {"name", name},
-        {"path", entryPath},
-        {"is_dir", isDir},
-        {"size", isDir ? 0 : qint64(info.size())},
-    });
-  }
-  return result;
+  return listLocalDirectoryInRoot(m_localRootCanonical, relativePath, error);
 }
 
 void ProjectFiles::requestListing(quint64 ticket, const QString &path) {
   if (m_localOnly) {
-    QString error;
-    const QJsonArray entries = listLocalDirectory(path, error);
-    QMetaObject::invokeMethod(
-        this,
-        [guard = QPointer<ProjectFiles>(this), ticket, entries, error] {
-          if (guard) { guard->receiveListing(ticket, entries, error); }
-        },
-        Qt::QueuedConnection);
+    const QString rootCanonical = m_localRootCanonical;
+    QPointer<ProjectFiles> guard(this);
+    QThreadPool::globalInstance()->start([guard, ticket, rootCanonical, path] {
+      QString error;
+      const QJsonArray entries = listLocalDirectoryInRoot(rootCanonical, path, error);
+      if (auto *app = QCoreApplication::instance()) {
+        QMetaObject::invokeMethod(
+            app,
+            [guard, ticket, entries, error] {
+              if (guard) { guard->receiveListing(ticket, entries, error); }
+            },
+            Qt::QueuedConnection);
+      }
+    });
     return;
   }
   if (!m_backend) { return; }

@@ -94,6 +94,9 @@ public:
   QStringList availableTags() const;
   QString currentId() const { return m_current; }
   void setProjectId(const QString &id);
+  // Updates the active project scope from the global project selector. Reloads
+  // only when the browser already has a host and has loaded or is loading.
+  void setScopeProject(const QString &id);
   void setSearch(const QString &text);
   void setSortBy(const QString &sortBy);
   void setFavoritesOnly(bool only);

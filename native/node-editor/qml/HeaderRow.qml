@@ -43,9 +43,12 @@ Rectangle {
         return ""
     }
     implicitHeight: roles.headerHeight
-    color: Ui.Theme.surfacePanel
+    color: roles.chrome
     EditorRoles {
         id: roles
+    }
+    function actionEnabled(name) {
+        return root.header.enabledActions.indexOf(name) >= 0
     }
 
     component HeaderButton: Ui.ToolbarIconButton {
@@ -53,14 +56,15 @@ Rectangle {
         accessibleName: tooltip
         implicitWidth: Ui.Metrics.compact
         implicitHeight: Ui.Metrics.compact
+        iconSize: Ui.Metrics.iconSm
         iconTone: Ui.Text.Secondary
-        iconColor: active ? Ui.Theme.accentPrimary : undefined
+        iconColor: !enabled ? undefined : active ? Ui.Theme.accentPrimary : hovered ? roles.toolbarIconHover : roles.toolbarIcon
     }
 
     component SlotDivider: Rectangle {
         implicitWidth: Ui.Metrics.border
-        implicitHeight: Ui.Metrics.iconSm
-        color: roles.divider
+        implicitHeight: Ui.Metrics.iconXs
+        color: roles.chromeDivider
     }
 
     Rectangle {
@@ -68,7 +72,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         height: Ui.Metrics.border
-        color: roles.divider
+        color: roles.chromeDivider
     }
 
     RowLayout {
@@ -82,37 +86,66 @@ Rectangle {
         anchors.verticalCenterOffset: -Ui.Metrics.border / 2
         spacing: Ui.Metrics.md
 
-        Row {
+        Ui.ListRow {
             id: saveState
             objectName: "header-save-state"
+            flat: true
             readonly property string state: root.saveStatus
-            spacing: Ui.Metrics.xs
-            Accessible.role: Accessible.StaticText
+            readonly property bool canQuickSave: root.saveStatus === "dirty"
+            enabled: canQuickSave
+            implicitWidth: saveRow.implicitWidth + (canQuickSave ? Ui.Metrics.sm : Ui.Metrics.none)
+            implicitHeight: Ui.Metrics.small
+            Accessible.role: canQuickSave ? Accessible.Button : Accessible.StaticText
             Accessible.name: root.saveLabel
+            onClicked: if (canQuickSave) root.header.runAction("Save")
             Rectangle {
-                objectName: "header-save-dot"
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.saveStatus !== "saving" && root.saveStatus !== "readOnly"
-                width: Ui.Metrics.md
-                height: Ui.Metrics.md
-                radius: Ui.Metrics.radiusPill
-                color: root.saveStatus === "saved" ? Ui.Theme.statusSuccess : root.saveStatus === "dirty" ? Ui.Theme.statusWarning : Ui.Theme.statusError
+                visible: saveState.canQuickSave && saveState.hovered
+                anchors.fill: parent
+                anchors.leftMargin: -Ui.Metrics.xs
+                anchors.rightMargin: -Ui.Metrics.xs
+                radius: Ui.Metrics.xs
+                color: roles.microButton
+                border.width: Ui.Metrics.border
+                border.color: roles.chromeDivider
             }
-            Ui.BusyIndicator {
+            Row {
+                id: saveRow
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                visible: root.saveStatus === "saving"
-                running: visible
-                width: Ui.Metrics.iconXs
-                height: Ui.Metrics.iconXs
-                accessibleName: root.saveLabel
-            }
-            Ui.Text {
-                objectName: "header-save-label"
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.saveLabel
-                role: Ui.Typography.SansCaption
-                tone: Ui.Text.Secondary
-                tight: true
+                spacing: Ui.Metrics.xs
+                Rectangle {
+                    objectName: "header-save-dot"
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.saveStatus !== "saving" && root.saveStatus !== "readOnly"
+                    width: Ui.Metrics.md
+                    height: Ui.Metrics.md
+                    radius: Ui.Metrics.radiusPill
+                    color: root.saveStatus === "saved" ? Ui.Theme.statusSuccess : root.saveStatus === "dirty" ? roles.tabModified : Ui.Theme.statusError
+                }
+                Ui.BusyIndicator {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.saveStatus === "saving"
+                    running: visible
+                    width: Ui.Metrics.iconXs
+                    height: Ui.Metrics.iconXs
+                    accessibleName: root.saveLabel
+                }
+                Ui.Text {
+                    objectName: "header-save-label"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.saveLabel
+                    role: Ui.Typography.SansCaption
+                    domainColor: saveState.canQuickSave && saveState.hovered ? roles.toolbarIconHover : roles.toolbarIcon
+                    tight: true
+                }
+                Ui.Text {
+                    visible: saveState.canQuickSave
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Qt.platform.os === "osx" ? "⌘S" : "Ctrl+S"
+                    role: Ui.Typography.MonoCaption
+                    tone: Ui.Text.Disabled
+                    tight: true
+                }
             }
         }
         Ui.EditorButton {
@@ -179,40 +212,64 @@ Rectangle {
             spacing: Ui.Metrics.xs
             HeaderButton {
                 objectName: "header-instant-update"
+                anchors.verticalCenter: parent.verticalCenter
                 text: "Instant update"
                 iconName: "autoFixHigh"
                 active: root.header.instantUpdate
-                enabled: root.header.enabledActions.indexOf("Instant Update: On") >= 0
+                enabled: root.actionEnabled("Instant Update: On")
                 tooltip: active ? "Instant update is on" : "Instant update is off"
                 onClicked: root.header.runAction(active ? "Instant Update: On" : "Instant Update: Off")
             }
             HeaderButton {
                 objectName: "header-navigation"
+                anchors.verticalCenter: parent.verticalCenter
                 visible: root.header.navigationSwitch
                 text: "Canvas navigation"
                 iconName: root.header.mouseNavigation ? "toolSelect" : "toolHand"
-                enabled: root.header.enabledActions.indexOf("Canvas navigation: Mouse") >= 0
+                enabled: root.actionEnabled("Canvas navigation: Mouse")
                 tooltip: root.header.mouseNavigation ? "Canvas navigation: Mouse" : "Canvas navigation: Trackpad"
                 onClicked: root.header.runAction(tooltip)
+            }
+            Item {
+                width: Ui.Metrics.md
+                height: Ui.Metrics.compact
+                SlotDivider {
+                    anchors.centerIn: parent
+                }
             }
             Repeater {
                 model: [
                     { name: "Share", icon: "link", id: "share" },
                     { name: "Workflow metadata", icon: "info", id: "metadata" },
                     { name: "Server sync", icon: "sync", id: "server-sync" },
-                    { name: "Canvas uploads", icon: "fileUpload", id: "uploads" },
-                    { name: "Command menu", icon: "search", id: "command-menu" }
+                    { name: "Canvas uploads", icon: "fileUpload", id: "uploads" }
                 ]
                 HeaderButton {
                     required property var modelData
                     objectName: "header-" + modelData.id
+                    anchors.verticalCenter: parent.verticalCenter
                     text: modelData.name
                     iconName: modelData.icon
-                    enabled: root.header.enabledActions.indexOf(modelData.name) >= 0
+                    enabled: root.actionEnabled(modelData.name)
                     // Share shows only on a cloud workflow the account owns.
                     visible: modelData.id !== "share" || enabled
                     onClicked: root.header.runAction(modelData.name)
                 }
+            }
+            Item {
+                width: Ui.Metrics.md
+                height: Ui.Metrics.compact
+                SlotDivider {
+                    anchors.centerIn: parent
+                }
+            }
+            HeaderButton {
+                objectName: "header-command-menu"
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Command menu"
+                iconName: "search"
+                enabled: root.actionEnabled("Command menu")
+                onClicked: root.header.runAction("Command menu")
             }
         }
     }

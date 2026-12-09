@@ -12,17 +12,22 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createLogger } from "@nodetool-ai/config";
 import {
-  BlenderExecutorError,
-  createPythonBridge,
-  executeBlender,
-  runHostBinary,
-  withSpan
+  IS_NODE,
+  createLogger,
+  importHidden,
+  safeProcessEnv
+} from "@nodetool-ai/config";
+import { runHostBinary } from "@nodetool-ai/runtime";
+import type {
+  BlenderExecutorOptions,
+  BlenderExecutorResult,
+  BlenderWorkerJob,
+  PythonBridge
 } from "@nodetool-ai/runtime";
-import type { PythonBridge } from "@nodetool-ai/runtime";
 
 import { resolveBlenderBinary } from "./blender-binary.js";
+import { EMBEDDED_BLENDER_OPS } from "./embedded-ops.js";
 import {
   blenderResultSchema,
   type BlenderJob,
@@ -30,6 +35,53 @@ import {
 } from "./job.js";
 
 const log = createLogger("nodetool.blender-nodes.runner");
+
+export interface SpanLike {
+  setAttribute(key: string, value: string | number | boolean): void;
+}
+
+interface NodeRuntimeHelpers {
+  createPythonBridge?: () => PythonBridge;
+  executeBlender?: (
+    bridge: PythonBridge,
+    job: BlenderWorkerJob,
+    inputs: Record<string, Uint8Array>,
+    options: BlenderExecutorOptions
+  ) => Promise<BlenderExecutorResult>;
+  withSpan?: <T>(
+    name: string,
+    attributes: Record<string, unknown>,
+    fn: (span: SpanLike | null) => Promise<T>
+  ) => Promise<T>;
+}
+
+let nodeRuntimePromise: Promise<NodeRuntimeHelpers | null> | null = null;
+
+function loadNodeRuntime(): Promise<NodeRuntimeHelpers | null> {
+  if (!IS_NODE) return Promise.resolve(null);
+  if (nodeRuntimePromise === null) {
+    nodeRuntimePromise = importHidden<NodeRuntimeHelpers>(
+      "@nodetool-ai/runtime"
+    ).catch(() => null);
+  }
+  return nodeRuntimePromise;
+}
+
+/**
+ * Wrap `fn` in an OTel span on Node.js when telemetry is available; pass
+ * through with `null` span in non-Node runtimes (QuickJS guest).
+ */
+export async function withOptionalSpan<T>(
+  name: string,
+  attributes: Record<string, unknown>,
+  fn: (span: SpanLike | null) => Promise<T>
+): Promise<T> {
+  const rt = await loadNodeRuntime();
+  if (typeof rt?.withSpan === "function") {
+    return rt.withSpan(name, attributes, fn);
+  }
+  return fn(null);
+}
 
 /** Per-output byte cap, overridable per call. */
 export const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
@@ -271,9 +323,12 @@ export class LocalBlenderRunner implements BlenderRunner {
       await mkdir(path.join(userDir, "scripts"), { recursive: true });
       await mkdir(path.join(userDir, "extensions"), { recursive: true });
       const env: Record<string, string> = {};
-      for (const key of ALLOWED_ENV_KEYS) {
-        const value = process.env[key];
-        if (value !== undefined) env[key] = value;
+      if (IS_NODE) {
+        const procEnv = safeProcessEnv();
+        for (const key of ALLOWED_ENV_KEYS) {
+          const value = procEnv[key];
+          if (value !== undefined) env[key] = value;
+        }
       }
       env["BLENDER_USER_CONFIG"] = path.join(userDir, "config");
       env["BLENDER_USER_SCRIPTS"] = path.join(userDir, "scripts");
@@ -283,6 +338,10 @@ export class LocalBlenderRunner implements BlenderRunner {
       // disagree about what blender_ops holds.
       env["PYTHONDONTWRITEBYTECODE"] = "1";
 
+      const runJobScript = IS_NODE
+        ? path.join(resolveOpScriptDir(), "run_job.py")
+        : await stageEmbeddedOpScripts(cwd);
+
       // Step 2: spawn through the bounded host binary runner.
       const argv = [
         "-b",
@@ -291,7 +350,7 @@ export class LocalBlenderRunner implements BlenderRunner {
         "--python-exit-code",
         String(PYTHON_EXIT_CODE),
         "--python",
-        path.join(resolveOpScriptDir(), "run_job.py"),
+        runJobScript,
         "--",
         "job.json"
       ];
@@ -316,10 +375,17 @@ export class LocalBlenderRunner implements BlenderRunner {
         // Cancellation rejects with the abort reason: pass it through
         // unwrapped so the node rejects with the abort reason.
         if (options.signal?.aborted) throw err;
+        const message = err instanceof Error ? err.message : String(err);
+        if (message.includes("timed out after")) {
+          throw new BlenderJobError(
+            "timeout",
+            `Blender render timed out after ${options.timeoutMs}ms. ` +
+              `Lower the samples, use EEVEE, or raise the timeout.`
+          );
+        }
         throw new BlenderJobError(
           "bad_result",
-          `Blender run failed before producing a result: ` +
-            `${err instanceof Error ? err.message : String(err)}`
+          `Blender run failed before producing a result: ${message}`
         );
       }
 
@@ -424,7 +490,7 @@ export class WorkerBlenderRunner implements BlenderRunner {
   async assertAvailable(
     options: { signal?: AbortSignal; timeoutMs?: number } = {}
   ): Promise<void> {
-    await withSpan(
+    await withOptionalSpan(
       "blender.worker.status",
       { "rpc.system": "websocket", "rpc.method": "worker.status" },
       () =>
@@ -448,11 +514,15 @@ export class WorkerBlenderRunner implements BlenderRunner {
         if (!bridge.supportsBlender()) {
           throw workerUnavailable();
         }
+        const rt = await loadNodeRuntime();
+        if (typeof rt?.executeBlender !== "function") {
+          throw workerUnavailable();
+        }
         const remainingTimeoutMs = Math.max(
           1,
           options.timeoutMs - (Date.now() - runStartedAt)
         );
-        const result = await executeBlender(bridge, job, inputs, {
+        const result = await rt.executeBlender(bridge, job, inputs, {
           timeoutMs: remainingTimeoutMs,
           signal: options.signal,
           onProgress: options.onProgress
@@ -466,7 +536,7 @@ export class WorkerBlenderRunner implements BlenderRunner {
         return { outputs: result.outputs, stats: result.stats };
       }, options.signal, Math.max(1, options.timeoutMs - (Date.now() - runStartedAt)));
     } catch (err) {
-      if (err instanceof BlenderExecutorError) {
+      if (isBlenderExecutorError(err)) {
         throw workerErrorToJobError(err);
       }
       throw err;
@@ -481,7 +551,7 @@ export class WorkerBlenderRunner implements BlenderRunner {
     const bridge =
       this.bridge ??
       workerBridgeFactoryForTesting?.() ??
-      createConfiguredWorkerBridge();
+      (await createConfiguredWorkerBridge());
     const ownsBridge = this.bridge === undefined;
     try {
       if (signal?.aborted) {
@@ -538,14 +608,27 @@ async function waitForAbort<T>(
   }
 }
 
-function createConfiguredWorkerBridge(): PythonBridge {
-  if (!process.env["NODETOOL_WORKER_URL"]?.trim()) {
+async function stageEmbeddedOpScripts(cwd: string): Promise<string> {
+  const opsRoot = path.join(cwd, "blender_ops");
+  await mkdir(path.join(opsRoot, "ops"), { recursive: true });
+  for (const [relPath, content] of Object.entries(EMBEDDED_BLENDER_OPS)) {
+    await writeFile(path.join(opsRoot, relPath), content, "utf8");
+  }
+  return path.join(opsRoot, "run_job.py");
+}
+
+async function createConfiguredWorkerBridge(): Promise<PythonBridge> {
+  if (!safeProcessEnv()["NODETOOL_WORKER_URL"]?.trim()) {
     throw new BlenderJobError(
       "bad_job",
       "WorkerBlenderRunner requires NODETOOL_WORKER_URL."
     );
   }
-  return createPythonBridge();
+  const rt = await loadNodeRuntime();
+  if (typeof rt?.createPythonBridge !== "function") {
+    throw workerUnavailable();
+  }
+  return rt.createPythonBridge();
 }
 
 function workerUnavailable(): BlenderJobError {
@@ -554,6 +637,16 @@ function workerUnavailable(): BlenderJobError {
     "The NodeTool worker at NODETOOL_WORKER_URL does not report Blender as " +
       "enabled. Install Blender on the worker, or unset NODETOOL_WORKER_URL " +
       "to run Blender locally."
+  );
+}
+
+function isBlenderExecutorError(
+  error: unknown
+): error is Error & { code: string } {
+  return (
+    error instanceof Error &&
+    error.name === "BlenderExecutorError" &&
+    typeof (error as { code?: unknown }).code === "string"
   );
 }
 
@@ -578,7 +671,7 @@ function isBlenderJobErrorCode(code: string): code is BlenderJobErrorCode {
   }
 }
 
-function workerErrorToJobError(error: BlenderExecutorError): BlenderJobError {
+function workerErrorToJobError(error: Error & { code: string }): BlenderJobError {
   if (isBlenderJobErrorCode(error.code)) {
     return new BlenderJobError(error.code, error.message);
   }
@@ -704,9 +797,9 @@ async function readCrashLog(
   cwd: string,
   runStartMs: number
 ): Promise<string | null> {
+  const env = safeProcessEnv();
   const tmpdir =
-    process.env["TMPDIR"] ?? process.env["TEMP"] ?? process.env["TMP"] ??
-    os.tmpdir();
+    env["TMPDIR"] ?? env["TEMP"] ?? env["TMP"] ?? os.tmpdir();
   for (const dir of [tmpdir, cwd]) {
     if (dir === undefined || dir === "") continue;
     let entries: string[];

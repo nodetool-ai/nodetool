@@ -29,6 +29,7 @@ import type { SidecarConfig } from "./config.js";
 import { DaemonLink, type DaemonLinkClient, type DaemonLinkOptions } from "./daemon-link.js";
 import { startHost, type SidecarHost } from "./host.js";
 import { isMcpPath, serveMcp, type McpContext } from "./mcp.js";
+import { ProviderWsBridge, type ProviderBridgeContext } from "./provider-bridge.js";
 import type { Redactor } from "./redact.js";
 import { isTrpcPath, routeTable, serveTrpc, type RouteContext } from "./routes/index.js";
 import { SidecarSession } from "./session.js";
@@ -152,6 +153,7 @@ interface Connected {
   resolveProvider: (providerId: string, userId: string) => Promise<BaseProvider>;
   routes: RouteContext;
   mcp: McpContext;
+  providerBridge: ProviderBridgeContext;
 }
 
 /**
@@ -170,7 +172,7 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
       socket.close(1013, "The sidecar is not connected to the daemon yet");
       return;
     }
-    const { store, resolveProvider } = connected;
+    const { store, resolveProvider, providerBridge } = connected;
     const aborts = new Set<AbortController>();
     const registerAbort = (controller: AbortController): (() => void) => {
       aborts.add(controller);
@@ -193,7 +195,8 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
           setMode: (mode) => self.setMode(mode),
           logError
         }),
-      logError
+      logError,
+      (self) => new ProviderWsBridge(providerBridge, (message) => self.send(message), logError)
     );
     // A dropped socket stops the text calls still waiting on a provider, as
     // on the full server. A `generate_media` keeps running, and the client
@@ -225,7 +228,8 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
       store,
       resolveProvider,
       routes: { store, userId: ownerId, secret },
-      mcp: { store, userId: ownerId, secret, resolveProvider }
+      mcp: { store, userId: ownerId, secret, resolveProvider },
+      providerBridge: { store, userId: ownerId, secret, resolveProvider }
     };
     const worker = createGenerationRecoveryWorker(store, {
       userId: ownerId,

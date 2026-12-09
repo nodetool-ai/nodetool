@@ -16,6 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildGpuCatalog } from "./gpu-catalog.mjs";
 import { canvasPlugins } from "./canvas-build.mjs";
+import { manifoldAssetPlugin } from "../bundle-assets-build.mjs";
 import { MODULES } from "../module-contract.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -50,16 +51,51 @@ function imageNodesDir() {
   }
 }
 
+function stripManifoldNodeBranches(source, filePath) {
+  let out = source;
+  out = out.replace(
+    /var ENVIRONMENT_IS_NODE=[^;]+;/,
+    "var ENVIRONMENT_IS_NODE=false;"
+  );
+  out = out.replace(
+    /if\(ENVIRONMENT_IS_NODE\)\{const\{createRequire\}=await import\("node:module"\);var require=createRequire\(import\.meta\.url\)\}/,
+    ""
+  );
+  out = out.replace(
+    /if\(ENVIRONMENT_IS_NODE\)\{var fs=require\("node:fs"\);[\s\S]*?quit_=\(status,toThrow\)=>\{process\.exitCode=status;throw toThrow\}\}else /,
+    ""
+  );
+  out = out.replace(/\bimport\.meta\.url\b/g, '""');
+  if (
+    /["']node:module["']/.test(out) ||
+    /\bcreateRequire\b/.test(out) ||
+    /\brequire\s*\(\s*["']node:/.test(out) ||
+    /\bimport\.meta\.url\b/.test(out)
+  ) {
+    throw new Error(
+      `manifold-3d: ${filePath} still references Node builtins or import.meta.url after stripping`
+    );
+  }
+  return out;
+}
+
 export function capabilityPlugins() {
   const nodesDir = imageNodesDir();
   let catalog = null;
   return [
     ...canvasPlugins(),
+    manifoldAssetPlugin(),
     {
       name: "host-capabilities",
       setup(b) {
         // The contract resolves it too; build scripts that bundle without the contract plugin rely on this.
         b.onResolve({ filter: /^@napi-rs\/canvas$/ }, () => ({ path: join(here, "..", MODULES["@napi-rs/canvas"].provider) }));
+        b.onResolve({ filter: /^manifold-3d$/ }, () => ({ path: join(here, "..", "shims", "manifold-3d.mjs") }));
+        b.onLoad({ filter: /[\\/]manifold-3d[\\/]manifold\.js$/ }, (args) => ({
+          contents: stripManifoldNodeBranches(readFileSync(args.path, "utf8"), args.path),
+          loader: "js",
+          resolveDir: dirname(args.path)
+        }));
         b.onResolve({ filter: /^\.\.?\/(lib\/)?audio-context\.js$/ }, (args) => {
           if (/[\\/]audio-nodes[\\/]/.test(args.importer)) return { path: join(here, 'offline-audio.mjs') };
         });

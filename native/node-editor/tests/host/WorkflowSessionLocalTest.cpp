@@ -9,13 +9,19 @@
 #include "library/LibraryBrowser.h"
 #include "library/LocalAssetPreviews.h"
 #include "media/MediaResolver.h"
+#include "properties/AssetPickerController.h"
+#include "properties/ModelPickerController.h"
 #include "server/ComfyBackend.h"
+#include "server/PackSetup.h"
 #include "server/ProjectFolder.h"
+#include "server/SetupController.h"
+#include "server/WorkflowBrowser.h"
 #include "server/WorkflowSession.h"
 #include "server/WorkflowVersions.h"
 
 #include <ProjectFiles.h>
 #include <RunTraceController.h>
+#include <nodetool/app_host/services.h>
 #include <nodetool/secrets/secrets.h>
 
 #include <QDir>
@@ -27,6 +33,8 @@
 #include <QQmlEngine>
 #include <QQuickImageResponse>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -530,11 +538,66 @@ private slots:
             QVERIFY(nodeTypes.contains(QStringLiteral("lib.svg.SVGToImage")));
         }
 
-        // --- G. New Comfy workflow creation in daemon mode ---
+        // --- G. New Comfy workflow creation & sidecar catalog/status in daemon mode ---
         {
+            const auto providers = host->app().services() ? host->app().services()->providers() : nullptr;
+            QVERIFY(providers != nullptr);
+            QVERIFY(providers->supports("comfy.nodes"));
+            QVERIFY(providers->supports("comfy.serverStatus"));
+            QVERIFY(providers->supports("comfy.importGraph"));
+
+            QTcpServer mockComfy;
+            QVERIFY(mockComfy.listen(QHostAddress::LocalHost, 0));
+            QObject::connect(&mockComfy, &QTcpServer::newConnection, &mockComfy, [&mockComfy] {
+                while (auto *sock = mockComfy.nextPendingConnection()) {
+                    QObject::connect(sock, &QTcpSocket::readyRead, sock, [sock] {
+                        const auto req = sock->readAll();
+                        const auto lineEnd = req.indexOf("\r\n");
+                        const auto line = lineEnd > 0 ? req.left(lineEnd) : req;
+                        const auto parts = line.split(' ');
+                        const QByteArray path = parts.size() >= 2 ? parts.at(1) : QByteArray{};
+                        QByteArray body = "{}";
+                        if (path == "/object_info") {
+                            body = R"({"KSampler":{"input":{"required":{"seed":["INT",{"default":0,"min":0,"max":100}]}},"output":["LATENT"],"output_name":["LATENT"],"name":"KSampler","display_name":"KSampler","category":"sampling"}})";
+                        } else if (path == "/system_stats") {
+                            body = R"({"system":{"comfyui_version":"0.3.68"},"devices":[{"name":"cuda:0 Test GPU"}]})";
+                        } else if (path == "/models/checkpoints") {
+                            body = R"(["sdxl_base.safetensors"])";
+                        } else if (path == "/models/diffusion_models" || path == "/models/loras") {
+                            body = R"([])";
+                        }
+                        const QByteArray resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                                                QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+                        sock->write(resp);
+                        sock->disconnectFromHost();
+                    });
+                    QObject::connect(sock, &QTcpSocket::disconnected, sock, &QObject::deleteLater);
+                }
+            });
+
             ComfyBackend comfy;
             comfy.setHost(host);
             QVERIFY(comfy.configured());
+            QTRY_VERIFY_WITH_TIMEOUT(comfy.ready(), 5000);
+
+            const QString mockUrl = QStringLiteral("http://127.0.0.1:%1").arg(mockComfy.serverPort());
+            comfy.selectServer(mockUrl);
+            QTRY_COMPARE_WITH_TIMEOUT(comfy.statusState(), QStringLiteral("connected"), 15000);
+            QVERIFY(comfy.statusText().contains(QStringLiteral("0.3.68")));
+
+            QVector<schema::NodeMetadata> comfyNodes;
+            QString comfyErr;
+            bool gotCatalog = false;
+            comfy.loadCatalogTyped([&](QVector<schema::NodeMetadata> records, QString err) {
+                comfyNodes = std::move(records);
+                comfyErr = std::move(err);
+                gotCatalog = true;
+            });
+            QTRY_VERIFY_WITH_TIMEOUT(gotCatalog, 15000);
+            QVERIFY2(comfyErr.isEmpty(), qPrintable(comfyErr));
+            QCOMPARE(comfyNodes.size(), 1);
+            QCOMPARE(comfyNodes.first().node_type, QStringLiteral("comfy.KSampler"));
+
             QSignalSpy created(&comfy, &ComfyBackend::workflowCreated);
             QSignalSpy failed(&comfy, &ComfyBackend::errorOccurred);
             comfy.createWorkflow(QStringLiteral("personal:1"));
@@ -549,6 +612,81 @@ private slots:
             QCOMPARE(wf["run_mode"].toString(), QStringLiteral("comfy"));
             QCOMPARE(wf["graph"].toObject()["nodes"].toArray().size(), 7);
             QCOMPARE(wf["graph"].toObject()["edges"].toArray().size(), 9);
+
+            // --- H. WorkflowBrowser rename on non-open daemon workflow (F7) ---
+            WorkflowBrowser browser;
+            browser.setHost(host);
+            QSignalSpy renamed(&browser, &WorkflowBrowser::renamed);
+            browser.renameWorkflow(comfyId, QStringLiteral("Renamed Comfy"));
+            QTRY_COMPARE_WITH_TIMEOUT(renamed.count(), 1, 5000);
+            QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+
+            // --- I. Workflow version history create/list/restore in daemon mode (F6) ---
+            auto createReq = QJsonDocument(QJsonObject{{"id", comfyId}, {"name", "v1-snap"}}).toJson(QJsonDocument::Compact);
+            auto createdVer = std::move(host->documents()->workflowVersions(
+                documents::VersionCall::Create,
+                Bytes(std::vector<std::byte>(reinterpret_cast<const std::byte *>(createReq.constData()),
+                                             reinterpret_cast<const std::byte *>(createReq.constData()) + createReq.size())))).wait();
+            QVERIFY2(createdVer, createdVer ? "" : createdVer.error().message.c_str());
+            const auto cvView = createdVer.value().view();
+            const auto cvObj = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(cvView.data()), qsizetype(cvView.size()))).object();
+            QVERIFY(!cvObj["id"].toString().isEmpty());
+            const int verNum = cvObj["version"].toInt();
+            QVERIFY(verNum >= 1);
+
+            auto listReq = QJsonDocument(QJsonObject{{"id", comfyId}}).toJson(QJsonDocument::Compact);
+            auto listedVer = std::move(host->documents()->workflowVersions(
+                documents::VersionCall::List,
+                Bytes(std::vector<std::byte>(reinterpret_cast<const std::byte *>(listReq.constData()),
+                                             reinterpret_cast<const std::byte *>(listReq.constData()) + listReq.size())))).wait();
+            QVERIFY2(listedVer, listedVer ? "" : listedVer.error().message.c_str());
+            const auto lvView = listedVer.value().view();
+            const auto lvArr = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(lvView.data()), qsizetype(lvView.size()))).object()["versions"].toArray();
+            QVERIFY(!lvArr.isEmpty());
+            QVERIFY(lvArr.first().toObject()["graph"].isObject());
+
+            auto restoreReq = QJsonDocument(QJsonObject{{"id", comfyId}, {"version", verNum}}).toJson(QJsonDocument::Compact);
+            auto restored = std::move(host->documents()->workflowVersions(
+                documents::VersionCall::Restore,
+                Bytes(std::vector<std::byte>(reinterpret_cast<const std::byte *>(restoreReq.constData()),
+                                             reinterpret_cast<const std::byte *>(restoreReq.constData()) + restoreReq.size())))).wait();
+            QVERIFY2(restored, restored ? "" : restored.error().message.c_str());
+            const auto rvView = restored.value().view();
+            const auto rvObj = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(rvView.data()), qsizetype(rvView.size()))).object();
+            QCOMPARE(rvObj["id"].toString(), comfyId);
+            QVERIFY(rvObj["graph"].isObject());
+            QVERIFY(!rvObj["updated_at"].toString().isEmpty());
+        }
+
+        // --- J. PackSetup (F16), SetupController (F26), AssetPicker upload+search (F5) ---
+        {
+            PackSetup packSetup;
+            packSetup.setHost(host);
+            QTRY_VERIFY_WITH_TIMEOUT(packSetup.secretsLoaded(), 5000);
+            QVERIFY2(packSetup.error().isEmpty(), qPrintable(packSetup.error()));
+
+            SetupController setup;
+            setup.setHost(host);
+            setup.browseTemplates();
+            QTRY_COMPARE_WITH_TIMEOUT(setup.state(), QStringLiteral("templates"), 5000);
+            QVERIFY(!setup.templates().isEmpty());
+
+            QImage img(16, 16, QImage::Format_RGBA8888);
+            img.fill(QColor(0x22, 0x88, 0xcc));
+            const QString uploadPath = dir.filePath(QStringLiteral("upload-test.png"));
+            QVERIFY(img.save(uploadPath, "PNG"));
+            AssetPickerController picker;
+            picker.setHost(host);
+            QSignalSpy uploaded(&picker, &AssetPickerController::uploaded);
+            QSignalSpy uploadFailed(&picker, &AssetPickerController::failed);
+            picker.upload(QStringLiteral("k1"), QStringLiteral("image"), QUrl::fromLocalFile(uploadPath));
+            QTRY_VERIFY_WITH_TIMEOUT(uploaded.count() == 1 || uploadFailed.count() > 0, 5000);
+            QVERIFY2(uploadFailed.isEmpty(), qPrintable(uploadFailed.isEmpty() ? QString() : uploadFailed.first().at(1).toString()));
+
+            QSignalSpy listed(&picker, &AssetPickerController::listed);
+            picker.search(QStringLiteral("k2"), QStringLiteral("image"), QStringLiteral("upload-test"));
+            QTRY_COMPARE_WITH_TIMEOUT(listed.count(), 1, 5000);
+            QVERIFY(!listed.first().at(1).toList().isEmpty());
         }
 
         QCOMPARE(host->shutdown(), ShutdownStatus::Complete);

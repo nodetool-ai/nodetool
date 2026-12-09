@@ -17,10 +17,12 @@ import type {
   StreamingInputs,
   StreamingOutputs
 } from "@nodetool-ai/node-sdk";
+import { IS_NODE } from "@nodetool-ai/config";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
   sniffImageMime,
   sniffAudioMime,
+  loadCanvas,
   loadMediaRefBytes,
   mapPromptAssetsToInputs,
   resolveEntities
@@ -2208,6 +2210,264 @@ export class SaturationVideoNode extends BaseNode {
   }
 }
 
+/** Parsed timed subtitle cue with non-empty text and finite bounds. */
+interface SubtitleCue {
+  text: string;
+  start: number;
+  end: number;
+}
+
+const SUBTITLE_OVERLAY_BATCH_SIZE = 24;
+let subtitleBundledFontsReady: Promise<void> | null = null;
+
+function parseSubtitleCues(chunks: unknown): SubtitleCue[] {
+  if (!Array.isArray(chunks)) return [];
+  const cues: SubtitleCue[] = [];
+  for (const chunk of chunks as SubtitleChunk[]) {
+    if (!chunk || typeof chunk !== "object") continue;
+    const text = String(chunk.text ?? chunk.content ?? "").trim();
+    if (!text) continue;
+    const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
+    const rawStart = Number(ts[0] ?? chunk.start ?? 0);
+    const start = Number.isFinite(rawStart) ? Math.max(0, rawStart) : 0;
+    const rawEnd = Number(ts[1] ?? chunk.end ?? start + 5);
+    const end = Number.isFinite(rawEnd) ? Math.max(start, rawEnd) : start + 5;
+    cues.push({ text, start, end });
+  }
+  return cues;
+}
+
+function formatFilterSeconds(seconds: number): string {
+  return String(Number(seconds.toFixed(6)));
+}
+
+function ffmpegColorToCss(color: string): string {
+  const [base, alphaPart] = color.split("@");
+  const hexMatch = /^0x([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(base ?? "");
+  if (hexMatch) {
+    const rgb = hexMatch[1]!;
+    const r = Number.parseInt(rgb.slice(0, 2), 16);
+    const g = Number.parseInt(rgb.slice(2, 4), 16);
+    const b = Number.parseInt(rgb.slice(4, 6), 16);
+    let alpha = hexMatch[2] ? Number.parseInt(hexMatch[2], 16) / 255 : 1;
+    if (alphaPart !== undefined) {
+      const parsed = alphaPart.startsWith("0x")
+        ? Number.parseInt(alphaPart.slice(2), 16) / 255
+        : Number(alphaPart);
+      if (Number.isFinite(parsed)) alpha = Math.max(0, Math.min(1, parsed));
+    }
+    return alpha < 1 ? `rgba(${r}, ${g}, ${b}, ${Number(alpha.toFixed(4))})` : `#${rgb}`;
+  }
+  if (base && /^[a-z]+$/i.test(base)) return base;
+  return "#FFFFFF";
+}
+
+function normalizeSubtitleFontWeight(weight: unknown): string {
+  const normalized = String(weight ?? "").trim().toLowerCase();
+  if (normalized === "bold" || /^[1-9]00$/.test(normalized)) return normalized;
+  return "";
+}
+
+function isDrawtextUnavailableError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /\bdrawtext\b|no such filter|filter is not granted/i.test(message);
+}
+
+async function ensureSubtitleBundledFonts(): Promise<void> {
+  subtitleBundledFontsReady ??= import("@nodetool-ai/timeline/fonts/node")
+    .then(({ registerBundledFonts }) => {
+      registerBundledFonts();
+    })
+    .catch(() => undefined);
+  await subtitleBundledFontsReady;
+}
+
+function wrapSubtitleLines(
+  measure: (text: string) => number,
+  text: string,
+  maxWidth: number
+): string[] {
+  const lines: string[] = [];
+  for (const rawParagraph of text.split(/\r?\n/)) {
+    const paragraph = rawParagraph.trim();
+    if (!paragraph) continue;
+    const words = paragraph.split(/\s+/);
+    let current = "";
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (measure(candidate) <= maxWidth) {
+        current = candidate;
+        continue;
+      }
+      if (current) {
+        lines.push(current);
+        current = "";
+      }
+      if (measure(word) <= maxWidth) {
+        current = word;
+        continue;
+      }
+      let chunk = "";
+      for (const ch of word) {
+        if (chunk && measure(chunk + ch) > maxWidth) {
+          lines.push(chunk);
+          chunk = ch;
+        } else {
+          chunk += ch;
+        }
+      }
+      current = chunk;
+    }
+    if (current) lines.push(current);
+  }
+  return lines.length > 0 ? lines : [text];
+}
+
+async function addSubtitlesCanvasOverlay(options: {
+  bytes: Uint8Array;
+  cues: SubtitleCue[];
+  fontSize: number;
+  fontColor: string;
+  fontName: string;
+  fontWeight: string;
+  align: string;
+  context?: ProcessingContext;
+}): Promise<Uint8Array> {
+  const { bytes, cues, fontSize, fontColor, fontName, fontWeight, align, context } = options;
+  const tempBase = context?.workspace
+    ? await context.workspace.scratchDir().catch(() => os.tmpdir())
+    : os.tmpdir();
+  const dir = await fs.mkdtemp(path.join(tempBase, "nodetool-subs-"));
+  try {
+    let currentVideoPath = path.join(dir, "input.mp4");
+    await fs.writeFile(currentVideoPath, bytes);
+
+    const streamInfo = await probeVideoStream(currentVideoPath).catch(() => null);
+    const videoWidth = Math.max(2, Math.round(streamInfo?.width || 1280));
+    const videoHeight = Math.max(2, Math.round(streamInfo?.height || 720));
+
+    const [{ createCanvas }] = await Promise.all([
+      loadCanvas(),
+      ensureSubtitleBundledFonts()
+    ]);
+
+    const cssColor = ffmpegColorToCss(fontColor);
+    const family =
+      fontName === "Sans"
+        ? "Inter, sans-serif"
+        : `"${fontName.replace(/"/g, "")}", Inter, sans-serif`;
+    const cssFont = `${fontWeight ? `${fontWeight} ` : ""}${fontSize}px ${family}`;
+
+    const scratchCanvas = createCanvas(1, 1);
+    const scratchCtx = scratchCanvas.getContext("2d");
+    if (!scratchCtx) {
+      throw new Error("Video processing failed: 2D canvas context is unavailable");
+    }
+    scratchCtx.font = cssFont;
+
+    const padX = Math.max(6, Math.round(fontSize * 0.45));
+    const padY = Math.max(4, Math.round(fontSize * 0.28));
+    const lineHeight = Math.max(fontSize + 4, Math.round(fontSize * 1.25));
+    const maxTextWidth = Math.max(fontSize * 2, Math.floor(videoWidth * 0.92) - padX * 2);
+    const strokeWidth = Math.max(1, Math.round(fontSize * 0.12));
+
+    const renderedCues: Array<{ pngPath: string; x: number; y: number; start: number; end: number }> = [];
+    for (let i = 0; i < cues.length; i++) {
+      const cue = cues[i]!;
+      const lines = wrapSubtitleLines(
+        (line) => scratchCtx.measureText(line).width,
+        cue.text,
+        maxTextWidth
+      );
+      let maxLineWidth = 0;
+      for (const line of lines) {
+        const w = scratchCtx.measureText(line).width;
+        if (w > maxLineWidth) maxLineWidth = w;
+      }
+
+      const boxWidth = Math.min(videoWidth, Math.max(2, Math.ceil(maxLineWidth + padX * 2 + strokeWidth * 2)));
+      const boxHeight = Math.min(videoHeight, Math.max(2, Math.ceil(lines.length * lineHeight + padY * 2)));
+
+      const canvas = createCanvas(boxWidth, boxHeight);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("Video processing failed: 2D canvas context is unavailable");
+      }
+
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      const radius = Math.min(8, Math.floor(boxHeight / 4));
+      if (typeof ctx.roundRect === "function" && radius > 0) {
+        ctx.beginPath();
+        ctx.roundRect(0, 0, boxWidth, boxHeight, radius);
+        ctx.fill();
+      } else {
+        ctx.fillRect(0, 0, boxWidth, boxHeight);
+      }
+
+      ctx.font = cssFont;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineJoin = "round";
+      ctx.lineWidth = strokeWidth;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+      ctx.fillStyle = cssColor;
+
+      const centerX = boxWidth / 2;
+      for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+        const baselineY = padY + lineHeight * (lineIdx + 0.5);
+        ctx.strokeText(lines[lineIdx]!, centerX, baselineY);
+        ctx.fillText(lines[lineIdx]!, centerX, baselineY);
+      }
+
+      const pngPath = path.join(dir, `sub_${i}.png`);
+      await fs.writeFile(pngPath, new Uint8Array(canvas.toBuffer("image/png")));
+
+      const x = Math.max(0, Math.round((videoWidth - boxWidth) / 2));
+      let y: number;
+      if (align === "top") {
+        y = Math.min(Math.max(0, videoHeight - boxHeight), Math.round(lineHeight));
+      } else if (align === "center") {
+        y = Math.max(0, Math.round((videoHeight - boxHeight) / 2));
+      } else {
+        const margin = Math.max(8, Math.round(fontSize * 0.8));
+        y = Math.max(0, Math.round(videoHeight - boxHeight - margin));
+      }
+
+      renderedCues.push({ pngPath, x, y, start: cue.start, end: cue.end });
+    }
+
+    for (let offset = 0, pass = 0; offset < renderedCues.length; offset += SUBTITLE_OVERLAY_BATCH_SIZE, pass += 1) {
+      const batch = renderedCues.slice(offset, offset + SUBTITLE_OVERLAY_BATCH_SIZE);
+      const steps: string[] = [];
+      for (let i = 0; i < batch.length; i++) {
+        const item = batch[i]!;
+        const inLabel = i === 0 ? "0:v" : `v${i}`;
+        const outLabel = `v${i + 1}`;
+        const start = formatFilterSeconds(item.start);
+        const end = formatFilterSeconds(item.end);
+        steps.push(
+          `[${inLabel}][${i + 1}:v]overlay=${item.x}:${item.y}:eof_action=repeat:shortest=0:enable='between(t,${start},${end})'[${outLabel}]`
+        );
+      }
+      const nextVideoPath = path.join(dir, `out_${pass}.mp4`);
+      await transformMedia({
+        inputs: [
+          { filePath: currentVideoPath },
+          ...batch.map((item) => ({ filePath: item.pngPath }))
+        ],
+        outPath: nextVideoPath,
+        video: { graph: steps.join(";"), output: `v${batch.length}` },
+        audio: COPY_AUDIO
+      });
+      currentVideoPath = nextVideoPath;
+    }
+
+    return new Uint8Array(await fs.readFile(currentVideoPath));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
 /** Output handles AddSubtitlesVideoNode.process() emits. */
 type AddSubtitlesVideoNodeOutputs = {
   output: VideoRef;
@@ -2284,8 +2544,9 @@ export class AddSubtitlesVideoNode extends BaseNode {
 
   async process(context?: ProcessingContext): Promise<AddSubtitlesVideoNodeOutputs> {
     const bytes = await videoBytesAsync(this.video, context);
-    const chunks = Array.isArray(this.chunks) ? this.chunks : [];
-    if (chunks.length === 0) return { output: videoRef(bytes) };
+    if (bytes.length === 0) return { output: videoRef(bytes) };
+    const cues = parseSubtitleCues(this.chunks);
+    if (cues.length === 0) return { output: videoRef(bytes) };
 
     const rawFontSize = Number(this.font_size ?? 24);
     const fontSize = Number.isFinite(rawFontSize) ? Math.max(1, rawFontSize) : 24;
@@ -2293,13 +2554,29 @@ export class AddSubtitlesVideoNode extends BaseNode {
     const fontColor = sanitizeFfmpegColor(fontColorObj?.value, "0xFFFFFF");
     // `||` (not `??`): the default font ref has name "", which must also
     // fall back rather than producing drawtext's font=''. Strip filtergraph-
-    // significant characters \u2014 a font family name never contains them, and
+    // significant characters — a font family name never contains them, and
     // leaving them in would let a crafted name break the -vf argument.
+    const fontObj = this.font as FontLike | undefined;
     const fontName =
-      String((this.font as { name?: string } | undefined)?.name || "Sans")
+      String(fontObj?.name || "Sans")
         .replace(/['\\:,;[\]%]/g, "")
         .trim() || "Sans";
+    const fontWeight = normalizeSubtitleFontWeight(fontObj?.weight);
     const align = String(this.align ?? "bottom");
+
+    if (!IS_NODE) {
+      const transformed = await addSubtitlesCanvasOverlay({
+        bytes,
+        cues,
+        fontSize,
+        fontColor,
+        fontName,
+        fontWeight,
+        align,
+        context
+      });
+      return { output: videoRef(transformed) };
+    }
 
     let yExpr: string;
     if (align === "top") {
@@ -2315,36 +2592,41 @@ export class AddSubtitlesVideoNode extends BaseNode {
     // `textfile=` option. Inline `text='...'` breaks on ordinary punctuation:
     // a comma or semicolon ends the filter, `[`/`]` are stream-label syntax,
     // and the two-level filtergraph escaping is easy to get subtly wrong. A
-    // file sidesteps all of it \u2014 arbitrary subtitle text stays literal.
+    // file sidesteps all of it — arbitrary subtitle text stays literal.
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-subs-"));
     try {
       const drawFilters: string[] = [];
-      let idx = 0;
-      for (const chunk of chunks as SubtitleChunk[]) {
-        const text = String(chunk.text ?? chunk.content ?? "").trim();
-        if (!text) continue;
-        const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
-        const rawStart = Number(ts[0] ?? chunk.start ?? 0);
-        const start = Number.isFinite(rawStart) ? rawStart : 0;
-        const rawEnd = Number(ts[1] ?? chunk.end ?? start + 5);
-        const end = Number.isFinite(rawEnd) ? rawEnd : start + 5;
+      for (let idx = 0; idx < cues.length; idx++) {
+        const cue = cues[idx]!;
         const textPath = path.join(dir, `sub_${idx}.txt`);
-        await fs.writeFile(textPath, text, "utf8");
-        idx += 1;
+        await fs.writeFile(textPath, cue.text, "utf8");
         drawFilters.push(
           `drawtext=textfile='${escapeFilterPath(textPath)}':expansion=none` +
             `:x=(w-text_w)/2:y=${yExpr}` +
             `:fontcolor=${fontColor}:fontsize=${fontSize}` +
             `:font='${fontName}'` +
-            `:enable='between(t,${start},${end})'`
+            `:enable='between(t,${cue.start},${cue.end})'`
         );
       }
 
-      if (drawFilters.length === 0) return { output: videoRef(bytes) };
-
       const vf = drawFilters.join(",");
-      const transformed = await mediaTransform(bytes, videoFilter(vf));
-      return { output: videoRef(transformed) };
+      try {
+        const transformed = await mediaTransform(bytes, videoFilter(vf));
+        return { output: videoRef(transformed) };
+      } catch (error) {
+        if (!isDrawtextUnavailableError(error)) throw error;
+        const transformed = await addSubtitlesCanvasOverlay({
+          bytes,
+          cues,
+          fontSize,
+          fontColor,
+          fontName,
+          fontWeight,
+          align,
+          context
+        });
+        return { output: videoRef(transformed) };
+      }
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
     }

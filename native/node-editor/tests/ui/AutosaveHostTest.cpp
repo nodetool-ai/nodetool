@@ -13,7 +13,7 @@ using namespace nodetool;
 class AutosaveHttp final : public QObject {
 public:
   QTcpServer server;
-  int writes = 0, puts = 0;
+  int writes = 0, puts = 0, creates = 0;
   // Runs when a request arrives, before its reply: an edit here lands while the request is in flight.
   std::function<void(const QByteArray &)> onRequest;
   QJsonObject workflow{{"id", "same-id"}, {"name", "Server copy"}, {"updated_at", "r1"},
@@ -38,7 +38,14 @@ public:
           const auto target = bytes.split(' ').value(1);
           if (onRequest) { onRequest(target); }
           QJsonObject result;
-          if (target == "/trpc/workflows.update") {
+          if (target == "/trpc/workflows.create") {
+            ++creates;
+            const auto body = QJsonDocument::fromJson(bytes.mid(end + 4, length)).object();
+            workflow = body;
+            workflow["id"] = QString("created-%1").arg(creates);
+            workflow["updated_at"] = QString("c%1").arg(creates);
+            result = node_editor::testtrpc::data(workflow);
+          } else if (target == "/trpc/workflows.update") {
             ++puts;
             const auto body = QJsonDocument::fromJson(bytes.mid(end + 4, length)).object();
             workflow["graph"] = body["graph"]; workflow["updated_at"] = QString("p%1").arg(puts);
@@ -209,6 +216,59 @@ private slots:
     QTRY_COMPARE(http.puts, 1); QTRY_VERIFY(!window.session()->saving());
     QVERIFY(!dialog); QVERIFY(window.localFilePath().isEmpty());
     QCOMPARE(http.workflow["graph"], graph); QVERIFY(!window.session()->dirty());
+  }
+  // Save (Ctrl+S) on a new unsaved workflow creates it on the server/daemon and binds it so a second Save updates it.
+  void saveOnUnsavedWorkflowCreatesOnServerAndUpdatesOnSecondSave() {
+    AutosaveHttp http; EditorWindow window;
+    window.session()->setAutosaveDelay(60000);
+    window.session()->connectToServer(http.url(), {});
+    QTRY_VERIFY(window.session()->host() != nullptr);
+    QVERIFY(!window.session()->serverBound());
+    QVERIFY(window.document()->load(QJsonObject{
+      {"name", "Fresh"},
+      {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{
+        {"id", "comment"}, {"type", "nodetool.workflows.base_node.Comment"},
+        {"data", QJsonObject{{"comment", "Draft"}}},
+        {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 10}, {"y", 10}}}}}}}},
+        {"edges", QJsonArray{}}}}}));
+    bool dialog = false;
+    QTimer watcher; watcher.setInterval(20);
+    connect(&watcher, &QTimer::timeout, &window, [&dialog] {
+      if (auto *modal = QApplication::activeModalWidget()) { dialog = true; modal->close(); }
+    });
+    watcher.start();
+    window.action("Save");
+    QTRY_COMPARE(http.creates, 1);
+    QTRY_VERIFY(!window.session()->saving());
+    QVERIFY(!dialog);
+    QVERIFY(window.localFilePath().isEmpty());
+    QVERIFY(window.session()->serverBound());
+    QCOMPARE(window.document()->snapshot()["id"].toString(), QString("created-1"));
+    QVERIFY(!window.session()->dirty());
+    // A subsequent edit + Save updates the created workflow instead of creating another or opening a file dialog.
+    QVERIFY(moveComment(window));
+    window.action("Save");
+    QTRY_COMPARE(http.puts, 1);
+    QTRY_VERIFY(!window.session()->saving());
+    QCOMPARE(http.creates, 1);
+    QVERIFY(!dialog);
+    QVERIFY(!window.session()->dirty());
+  }
+  // Save As creates a new workflow on the server/daemon under a new name and binds the tab to it.
+  void saveAsCreatesNewWorkflowUnderNewName() {
+    AutosaveHttp http; EditorWindow window;
+    window.session()->setAutosaveDelay(60000);
+    window.session()->connectToServer(http.url(), {});
+    window.session()->openWorkflow("same-id");
+    QTRY_VERIFY(window.session()->serverBound());
+    QTRY_COMPARE(window.document()->snapshot()["id"].toString(), QString("same-id"));
+    window.session()->saveAs(QStringLiteral("Branched Copy"));
+    QTRY_COMPARE(http.creates, 1);
+    QTRY_VERIFY(!window.session()->saving());
+    QCOMPARE(window.document()->snapshot()["id"].toString(), QString("created-1"));
+    QCOMPARE(window.document()->snapshot()["name"].toString(), QString("Branched Copy"));
+    QCOMPARE(http.workflow["name"].toString(), QString("Branched Copy"));
+    QVERIFY(!window.session()->dirty());
   }
 };
 QTEST_MAIN(AutosaveHostTest)

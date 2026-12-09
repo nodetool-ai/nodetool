@@ -13,27 +13,27 @@ class EditorCanvasScene;
 // UI thread only. EditorScene::drawBackground in viewport coordinates: the
 // canvas color, the crosses and the origin axes. The software renderer paints
 // them as QtNodes does, once per view, and copies the damaged region from
-// that image. The RHI renderer repeats a cross texture, painted at the view's
-// fractional device offset. GraphCanvas owns the item, which borrows the
-// viewport and keeps its own theme colors.
+// that image. The RHI renderer evaluates the exact scene lattice in a
+// procedural fragment shader with zero texture uploads or period rounding.
+// GraphCanvas owns the item, which borrows the viewport and keeps its own
+// theme colors.
 class GridItem final : public QQuickItem {
 public:
   GridItem(const CanvasViewport &viewport, QQuickItem *parent);
   void setTheme(const CanvasTheme &theme);
   // Re-reads the viewport after a pan, zoom or resize.
   void sync();
-  // While zooming, use a single-period cell texture instead of searching up to 8x.
-  void setZooming(bool zooming) { zooming_ = zooming; }
-  // Texture rasters of the RHI grid.
-  int rasterCount() const { return rasters_; }
+  // Kept for callers that track zoom state; the shader grid is exact at every
+  // zoom without a reduced-quality zoom mode.
+  void setZooming(bool) {}
+  // Texture rasters of the RHI grid (always 0 with the procedural shader).
+  int rasterCount() const { return 0; }
 
 protected:
   QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *data) override;
 
 private:
-  void raster(double dpr, QPointF phase);
   const CanvasViewport &viewport_;
-  QImage image_;
   QColor canvas_;
   QColor grid_;
   QColor axis_;
@@ -41,13 +41,6 @@ private:
   QPoint scroll_;
   QSizeF viewportSize_;
   QPointF axisOrigin_;
-  // The inputs of the RHI texture, and its side in device pixels.
-  double imageZoom_ = 0;
-  double imageDpr_ = 0;
-  QPointF imagePhase_;
-  bool zooming_ = false;
-  bool imageZooming_ = false;
-  int rasters_ = 0;
 };
 
 // UI thread only. A foreground primitive and its tiles, owned by GraphCanvas.

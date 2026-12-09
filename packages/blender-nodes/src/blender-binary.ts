@@ -13,20 +13,53 @@
  * changes, so tests pointing `BLENDER_PATH` at a fake re-resolve.
  */
 
-import { execFile } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 
-import { installedAppBinary } from "@nodetool-ai/config/app-binary-runtime";
-import { runtimeLocations } from "@nodetool-ai/config";
+import {
+  IS_NODE,
+  importHidden,
+  importNodeBuiltin,
+  safeProcessEnv
+} from "@nodetool-ai/config";
 import {
   type MissingRuntimePackageError,
   missingRuntimePackageError
 } from "@nodetool-ai/protocol";
-import { HostBinaryMissingError } from "@nodetool-ai/runtime";
+import { HostBinaryMissingError, runHostBinary } from "@nodetool-ai/runtime";
 
-const execFileAsync = promisify(execFile);
+type NodeChildProcessModule = typeof import("node:child_process");
+
+let childProcessPromise: Promise<NodeChildProcessModule | null> | null = null;
+
+function loadChildProcess(): Promise<NodeChildProcessModule | null> {
+  if (childProcessPromise === null) {
+    childProcessPromise = importNodeBuiltin<NodeChildProcessModule>(
+      "node:child_process"
+    );
+  }
+  return childProcessPromise;
+}
+
+async function execFileAsync(
+  file: string,
+  args: readonly string[],
+  options: { timeout: number; windowsHide: boolean }
+): Promise<{ stdout: string; stderr: string }> {
+  const cp = await loadChildProcess();
+  if (!cp) {
+    throw new HostBinaryMissingError(file);
+  }
+  return new Promise((resolve, reject) => {
+    cp.execFile(file, args, options, (err, stdout, stderr) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve({ stdout: String(stdout), stderr: String(stderr) });
+    });
+  });
+}
 
 /**
  * Minimum supported Blender version: 5.2 LTS. The ops use
@@ -118,10 +151,10 @@ function firstLine(text: string): string {
 }
 
 async function windowsCandidates(): Promise<string[]> {
-  const roots = [
-    process.env["ProgramFiles"],
-    process.env["ProgramFiles(x86)"]
-  ].filter((root): root is string => root !== undefined && root !== "");
+  const env = safeProcessEnv();
+  const roots = [env["ProgramFiles"], env["ProgramFiles(x86)"]].filter(
+    (root): root is string => root !== undefined && root !== ""
+  );
   const found: string[] = [];
   for (const root of roots) {
     const base = path.join(root, "Blender Foundation");
@@ -142,8 +175,26 @@ async function windowsCandidates(): Promise<string[]> {
 
 /** The Package Manager's Blender, or null on a host without one (Docker). */
 async function managedBlender(): Promise<string | null> {
+  if (!IS_NODE) return null;
   try {
-    return await installedAppBinary("blender", runtimeLocations().blender);
+    const [configMod, appBinaryMod] = await Promise.all([
+      importHidden<{ runtimeLocations?: () => { blender: string } }>(
+        "@nodetool-ai/config"
+      ),
+      importHidden<{
+        installedAppBinary?: (
+          id: string,
+          dir: string
+        ) => Promise<string | null>;
+      }>("@nodetool-ai/config/app-binary-runtime")
+    ]);
+    if (!configMod?.runtimeLocations || !appBinaryMod?.installedAppBinary) {
+      return null;
+    }
+    return await appBinaryMod.installedAppBinary(
+      "blender",
+      configMod.runtimeLocations().blender
+    );
   } catch {
     // An unknown NODETOOL_HOST has no runtime root; the other candidates remain.
     return null;
@@ -152,14 +203,15 @@ async function managedBlender(): Promise<string | null> {
 
 async function candidates(): Promise<string[]> {
   const list: string[] = [];
-  const envPath = process.env["BLENDER_PATH"];
+  const envPath = safeProcessEnv()["BLENDER_PATH"];
   if (envPath !== undefined && envPath !== "") list.push(envPath);
   const managed = await managedBlender();
   if (managed) list.push(managed);
   list.push("blender");
-  if (process.platform === "darwin") {
+  const platform = typeof process !== "undefined" ? process.platform : "";
+  if (platform === "darwin") {
     list.push("/Applications/Blender.app/Contents/MacOS/Blender");
-  } else if (process.platform === "win32") {
+  } else if (platform === "win32") {
     list.push(...(await windowsCandidates()));
   } else {
     list.push("/usr/bin/blender", "/snap/bin/blender");
@@ -172,7 +224,7 @@ let cached: { blenderPathEnv: string | undefined; binary: BlenderBinary } | null
 
 function missingError(failures: ProbeFailure[], configuredPath?: string | null): MissingRuntimePackageError {
   const err = missingRuntimePackageError("blender", "blender", new HostBinaryMissingError("blender"));
-  const envPath = process.env["BLENDER_PATH"];
+  const envPath = safeProcessEnv()["BLENDER_PATH"];
   const probeNote = failures
     .filter((f) => f.candidate === envPath || f.candidate === configuredPath)
     .map((f) => ` BLENDER_PATH=${JSON.stringify(f.candidate)} failed: ${f.detail}`)
@@ -182,13 +234,60 @@ function missingError(failures: ProbeFailure[], configuredPath?: string | null):
 }
 
 /**
+ * Probe the allowlisted `"blender"` program through the native host exec
+ * capability when running in the QuickJS guest (`!IS_NODE`).
+ */
+async function resolveGuestBlenderBinary(
+  configuredPath?: string | null
+): Promise<BlenderBinary> {
+  if (cached && cached.blenderPathEnv === undefined) return cached.binary;
+  let result: { stdout: string; stderr: string; exitCode: number };
+  try {
+    result = await runHostBinary("blender", ["--version"], {
+      cwd: "",
+      timeoutMs: 15000
+    });
+  } catch (err) {
+    if (err instanceof HostBinaryMissingError) {
+      throw missingRuntimePackageError("blender", "blender", err);
+    }
+    throw missingError(
+      [
+        {
+          candidate: "blender",
+          detail: firstLine(err instanceof Error ? err.message : String(err))
+        }
+      ],
+      configuredPath
+    );
+  }
+  const combined = `${result.stdout}\n${result.stderr}`;
+  const version = result.exitCode === 0 ? parseVersion(combined) : null;
+  if (!version) {
+    throw missingError(
+      [{ candidate: "blender", detail: firstLine(combined) }],
+      configuredPath
+    );
+  }
+  if (!isAtLeast(version, BLENDER_MIN_VERSION)) {
+    throw new BlenderVersionError(version.join("."));
+  }
+  const binary: BlenderBinary = { path: "blender", version };
+  cached = { blenderPathEnv: undefined, binary };
+  return binary;
+}
+
+/**
  * Resolve the Blender executable per D3. Cached per process; the cache is
  * invalidated when `BLENDER_PATH` changes.
  */
 export async function resolveBlenderBinary(options: {
   configuredPath?: string | null;
 } = {}): Promise<BlenderBinary> {
-  const blenderPathEnv = options.configuredPath ?? process.env["BLENDER_PATH"];
+  if (!IS_NODE) {
+    return resolveGuestBlenderBinary(options.configuredPath);
+  }
+  const blenderPathEnv = options.configuredPath ?? safeProcessEnv()["BLENDER_PATH"];
   if (cached && cached.blenderPathEnv === blenderPathEnv) return cached.binary;
 
   const failures: ProbeFailure[] = [];

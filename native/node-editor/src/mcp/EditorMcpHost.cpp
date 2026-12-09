@@ -237,6 +237,9 @@ EditorMcpHost::EditorMcpHost(const QString &app, EditorWindow &window, core::Cod
     connect(m_proxy.get(), &EditorMcpProxy::toolsChanged, this, &EditorMcpHost::forwardedToolsChanged);
     connect(&m_window, &EditorWindow::tabsChanged, this, &EditorMcpHost::refreshPresence);
     connect(&m_window, &EditorWindow::panelChanged, this, &EditorMcpHost::refreshPresence);
+    connect(&m_window, &EditorWindow::localHostOpened, this, [this](const std::shared_ptr<node_editor::EditorHost> &) {
+        if (m_proxy) { m_proxy->refreshIfReady(); }
+    });
     if (auto *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
         connect(gui, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState) { refreshPresence(); });
         connect(gui, &QGuiApplication::focusWindowChanged, this, [this](QWindow *) { refreshPresence(); });
@@ -362,7 +365,9 @@ std::variant<Json, std::string> EditorMcpHost::bind(const Json &arguments) const
     const ProjectInfo info = project();
     if (const std::string wantedProject = textField(arguments, "project"); !wantedProject.empty()) {
         const QString text = QString::fromStdString(wantedProject);
-        const bool matches = idMatches(text, info.id) || (!info.name.isEmpty() && text == info.name);
+        const bool isPersonalOpen = info.id.isEmpty() && info.name.compare(QLatin1String("Personal"), Qt::CaseInsensitive) == 0;
+        const bool personalAlias = isPersonalOpen && (text == QLatin1String("default") || text.startsWith(QLatin1String("personal:")));
+        const bool matches = idMatches(text, info.id) || (!info.name.isEmpty() && text == info.name) || personalAlias;
         if (!matches) {
             const std::string openProject = info.name.isEmpty() && info.id.isEmpty()
                                                 ? std::string("no project")
@@ -489,7 +494,12 @@ void EditorMcpHost::callDirect(const std::string &name, Json arguments, core::To
         QJsonObject args = qJsonObject(arguments);
         args.remove(QStringLiteral("project"));
         if (!args.contains(QStringLiteral("workflow_id")) || args[QStringLiteral("workflow_id")].toString().isEmpty()) {
-            args.insert(QStringLiteral("workflow_id"), QString::fromStdString(textField(std::get<Json>(bound), "workflow_id")));
+            const QString activeId = QString::fromStdString(textField(std::get<Json>(bound), "workflow_id"));
+            if (!activeId.isEmpty()) {
+                args.insert(QStringLiteral("workflow_id"), activeId);
+            } else {
+                args.remove(QStringLiteral("workflow_id"));
+            }
         }
         m_window.dispatchAgentTool(QStringLiteral("ui_run_workflow"), args, [done = std::move(done)](const QJsonObject &result) mutable {
             const Json json = mcpJson(result);

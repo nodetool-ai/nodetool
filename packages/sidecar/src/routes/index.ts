@@ -3,10 +3,12 @@
  * full server that the sidecar serves (rule R5). To add a feature, write
  * `routes/<area>.ts` with an exported `TrpcRoute[]` and spread it here.
  */
+import { comfyRoutes } from "./comfy.js";
 import { modelRoutes } from "./models.js";
+import { runtimeRoutes } from "./runtimes.js";
 import type { TrpcRoute } from "./trpc.js";
 
-export const TRPC_ROUTES: readonly TrpcRoute[] = [...modelRoutes];
+export const TRPC_ROUTES: readonly TrpcRoute[] = [...modelRoutes, ...comfyRoutes, ...runtimeRoutes];
 
 /** The routes by name. Two routes with one name are a programming error. */
 export function routeTable(routes: readonly TrpcRoute[] = TRPC_ROUTES): ReadonlyMap<string, TrpcRoute> {

@@ -134,6 +134,7 @@ struct CachedList {
     std::mutex mutex;
     fs::path dir;
     fs::file_time_type mtime{};
+    fs::file_time_type assetsMtime{};
     nlohmann::json result;
 };
 
@@ -189,21 +190,55 @@ fs::path findAssetsDir(const fs::path& examplesDir) {
     return {};
 }
 
-nlohmann::json listExamples() {
+bool serves(std::string_view procedure) noexcept {
+    return procedure == "workflows.examples" || procedure == "workflows.example" || procedure == "workflows.exampleThumbnail";
+}
+
+nlohmann::json listExamples(std::string_view query) {
     const fs::path examplesDir = findExamplesDir();
     if (examplesDir.empty()) {
         return nlohmann::json{{"workflows", nlohmann::json::array()}};
     }
+    const auto filterByQuery = [&](const nlohmann::json& all) -> nlohmann::json {
+        if (query.empty() || !all.is_object() || !all.contains("workflows") || !all["workflows"].is_array()) {
+            return all;
+        }
+        std::string needle(query);
+        std::transform(needle.begin(), needle.end(), needle.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        auto containsCi = [&](const std::string& hay) {
+            std::string lower = hay;
+            std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return lower.find(needle) != std::string::npos;
+        };
+        nlohmann::json matched = nlohmann::json::array();
+        for (const auto& wf : all["workflows"]) {
+            if (!wf.is_object()) continue;
+            bool hit = containsCi(wf.value("name", std::string())) || containsCi(wf.value("description", std::string())) ||
+                       containsCi(wf.value("package_name", std::string()));
+            if (!hit && wf.contains("tags") && wf["tags"].is_array()) {
+                for (const auto& t : wf["tags"]) {
+                    if (t.is_string() && containsCi(t.get<std::string>())) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (hit) matched.push_back(wf);
+        }
+        return nlohmann::json{{"workflows", std::move(matched)}};
+    };
+    const fs::path assetsDir = findAssetsDir(examplesDir);
     std::error_code ec;
     const auto mtime = fs::last_write_time(examplesDir, ec);
+    std::error_code assetsEc;
+    const auto assetsMtime = assetsDir.empty() ? fs::file_time_type{} : fs::last_write_time(assetsDir, assetsEc);
     {
         std::scoped_lock lock(cache().mutex);
-        if (cache().dir == examplesDir && !ec && cache().mtime == mtime && cache().result.is_object()) {
-            return cache().result;
+        if (cache().dir == examplesDir && !ec && cache().mtime == mtime && cache().assetsMtime == assetsMtime && cache().result.is_object()) {
+            return filterByQuery(cache().result);
         }
     }
 
-    const fs::path assetsDir = findAssetsDir(examplesDir);
     const std::string defaultPackage = wire::pathUtf8(examplesDir.filename());
     std::vector<fs::path> files;
     for (const auto& entry : fs::directory_iterator(examplesDir, ec)) {
@@ -284,9 +319,10 @@ nlohmann::json listExamples() {
         std::scoped_lock lock(cache().mutex);
         cache().dir = examplesDir;
         cache().mtime = mtime;
+        cache().assetsMtime = assetsMtime;
         cache().result = out;
     }
-    return out;
+    return filterByQuery(out);
 }
 
 Result<nlohmann::json> loadExample(std::string_view packageName, std::string_view exampleRef) {
@@ -295,16 +331,18 @@ Result<nlohmann::json> loadExample(std::string_view packageName, std::string_vie
         return Error{Errc::NotFound, "Workflow examples directory was not found", {}};
     }
     const std::string dirPackage = wire::pathUtf8(examplesDir.filename());
+    fs::path searchDir = examplesDir;
     if (!packageName.empty() && !dirPackage.empty() && packageName != dirPackage) {
-        // Look for a sibling package directory next to examplesDir.
-        const fs::path sibling = examplesDir.parent_path() / wire::pathFromUtf8(std::string(packageName));
-        if (isSafeFilename(packageName) && isDir(sibling)) {
-            if (const auto path = resolveExamplePath(sibling, exampleRef)) {
-                if (auto parsed = readJsonFile(*path)) return std::move(*parsed);
-            }
+        if (!isSafeFilename(packageName)) {
+            return Error{Errc::Invalid, "Invalid example package name: " + std::string(packageName), std::string(packageName)};
         }
+        const fs::path sibling = examplesDir.parent_path() / wire::pathFromUtf8(std::string(packageName));
+        if (!isDir(sibling)) {
+            return Error{Errc::NotFound, "Example package not found: " + std::string(packageName), std::string(packageName)};
+        }
+        searchDir = sibling;
     }
-    const auto path = resolveExamplePath(examplesDir, exampleRef);
+    const auto path = resolveExamplePath(searchDir, exampleRef);
     if (!path) {
         return Error{Errc::NotFound, "Example workflow not found: " + std::string(exampleRef), std::string(exampleRef)};
     }
@@ -320,22 +358,42 @@ Result<ThumbnailData> readThumbnail(std::string_view filename) {
         return Error{Errc::Invalid, "Invalid example thumbnail filename", std::string(filename)};
     }
     const fs::path examplesDir = findExamplesDir();
-    const fs::path assetsDir = findAssetsDir(examplesDir);
-    if (assetsDir.empty()) {
+    std::vector<fs::path> assetDirs;
+    if (const fs::path primary = findAssetsDir(examplesDir); !primary.empty()) {
+        assetDirs.push_back(primary);
+    }
+    // Also check sibling package asset folders next to the primary assets directory.
+    if (!assetDirs.empty()) {
+        std::error_code dirEc;
+        const fs::path parent = assetDirs.front().parent_path();
+        if (isDir(parent)) {
+            for (const auto& entry : fs::directory_iterator(parent, dirEc)) {
+                if (dirEc) break;
+                if (entry.is_directory(dirEc) && entry.path() != assetDirs.front()) {
+                    assetDirs.push_back(entry.path());
+                }
+            }
+        }
+    }
+    if (assetDirs.empty()) {
         return Error{Errc::NotFound, "Example thumbnails directory was not found", {}};
     }
     std::error_code ec;
-    const fs::path canonicalRoot = fs::weakly_canonical(assetsDir, ec);
-    if (ec || canonicalRoot.empty()) {
-        return Error{Errc::NotFound, "Example thumbnails directory was not found", {}};
+    fs::path canon;
+    for (const auto& assetsDir : assetDirs) {
+        const fs::path canonicalRoot = fs::weakly_canonical(assetsDir, ec);
+        if (ec || canonicalRoot.empty()) continue;
+        const fs::path candidate = canonicalRoot / wire::pathFromUtf8(std::string(filename));
+        if (!fs::is_regular_file(candidate, ec)) continue;
+        const fs::path resolved = fs::weakly_canonical(candidate, ec);
+        if (ec || resolved.parent_path() != canonicalRoot) {
+            return Error{Errc::NotGranted, "Example thumbnail path escapes assets directory", std::string(filename)};
+        }
+        canon = resolved;
+        break;
     }
-    const fs::path candidate = canonicalRoot / wire::pathFromUtf8(std::string(filename));
-    if (!fs::is_regular_file(candidate, ec)) {
+    if (canon.empty()) {
         return Error{Errc::NotFound, "Example thumbnail not found", std::string(filename)};
-    }
-    const fs::path canon = fs::weakly_canonical(candidate, ec);
-    if (ec || canon.parent_path() != canonicalRoot) {
-        return Error{Errc::NotGranted, "Example thumbnail path escapes assets directory", std::string(filename)};
     }
     const auto size = fs::file_size(canon, ec);
     if (ec || size > kMaxThumbnailBytes) {

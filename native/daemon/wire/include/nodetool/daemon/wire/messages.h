@@ -47,6 +47,8 @@ inline constexpr std::string_view kRowsGeneric = "rows.generic.v1";
 inline constexpr std::string_view kWorkflowExamples = "workflows.examples.v1";
 // Run traces and span logs (runs.list, runs.get, runs.trace, runs.logs).
 inline constexpr std::string_view kRunTraces = "runs.traces.v1";
+// Daemon-owned trigger scheduling, file-watching, and job dispatch.
+inline constexpr std::string_view kTriggers = "triggers.v1";
 } // namespace capability
 
 struct ProtocolRange {

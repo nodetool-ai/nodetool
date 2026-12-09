@@ -1672,6 +1672,56 @@ void modelCallGrantServesTheDaemonModelService(Suite& t) {
   CHECK(threw);
 }
 
+void binaryAsyncRoundTripsBlobs(Suite& t) {
+  gr::ThreadPoolExecutor io("io", 2);
+  gr::HostOptions options;
+  options.context.maxPayloadBytes = size_t{512} * 1024;
+  options.context.asyncOperations["text:only"] = [](std::string in, std::stop_token, ContextCompletion done) {
+    done(ContextResult::value(in));
+  };
+  options.context.binaryAsyncOperations["bin:echo"] = [](gr::host::ContextPayload req, std::stop_token,
+                                                         ContextCompletion done) {
+    // Invert every byte of the received blob and echo it back as a binary response.
+    if (req.blobs.size() != 1) {
+      done(ContextResult::error("expected 1 blob"));
+      return;
+    }
+    gr::host::ContextBlob out = std::move(req.blobs[0]);
+    for (uint8_t& b : out) b = static_cast<uint8_t>(b ^ 0xFFu);
+    done(ContextResult::value("{\"data\":{\"__blob\":0}}", {std::move(out)}));
+  };
+  Harness h(std::move(options), io);
+  CHECK(h.str("__host.context.has('bin:echo')") == "true");
+  CHECK(h.str("__host.context.isAsync('bin:echo')") == "true");
+  CHECK(h.str("__host.context.isBinary('bin:echo')") == "true");
+  CHECK(h.str("__host.context.isBinary('text:only')") == "false");
+  // Non-binary async grant rejects blobs.
+  CHECK(h.attempt("__host.context.callAsync('text:only', '{}', [new Uint8Array(4)])") ==
+        "error: ProcessingContext service 'text:only' is not granted for binary payloads");
+  // Oversized blob fails before copy.
+  CHECK(h.attempt("__host.context.callAsync('bin:echo', '{}', [new Uint8Array(600 * 1024)])") ==
+        "error: Context request size limit exceeded");
+  // 128 KiB blob (> kAdoptMinimum) round-trips through snapshotBytes + adoptBytes.
+  // Mutating the JS buffer immediately after submission must not affect the snapshot.
+  h.eval(R"(
+    const src = new Uint8Array(128 * 1024);
+    for (let i = 0; i < src.length; i++) src[i] = i & 0xff;
+    const p = __host.context.callAsync('bin:echo', '{"data":{"__blob":0}}', [src]);
+    src.fill(0);
+    p.then(
+      (res) => {
+        const out = res.blobs[0];
+        let ok = res.text === '{"data":{"__blob":0}}' && out instanceof Uint8Array && out.length === 128 * 1024;
+        for (let i = 0; ok && i < out.length; i++) if (out[i] !== ((i & 0xff) ^ 0xff)) ok = false;
+        log.push(ok ? 'ok:binary' : 'bad:binary');
+      },
+      (err) => log.push('err:' + err.message)
+    );
+  )");
+  CHECK(h.runUntil("log.length === 1") == RunExit::Done);
+  CHECK(h.logged() == std::vector<std::string>{"ok:binary"});
+}
+
 int main(int argc, char** argv) {
   Suite suite(argc > 1 ? argv[1] : "");
   const std::vector<std::pair<const char*, void (*)(Suite&)>> tests = {
@@ -1702,6 +1752,7 @@ int main(int argc, char** argv) {
       {"retainedCompletionOutlivesRunner", retainedCompletionOutlivesRunner},
       {"runnerDestroyedWhileStopCallbackBlocks", runnerDestroyedWhileStopCallbackBlocks},
       {"runnerReportsBothMaps", runnerReportsBothMaps},
+      {"binaryAsyncRoundTripsBlobs", binaryAsyncRoundTripsBlobs},
   };
   const char* only = std::getenv("GR_ASYNC_CONTEXT_ONLY");
   for (const auto& [name, fn] : tests) {

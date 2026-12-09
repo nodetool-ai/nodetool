@@ -14,10 +14,14 @@ import type { ImageRef, AudioRef } from "@nodetool-ai/node-sdk";
 import type { Chunk } from "@nodetool-ai/protocol";
 import {
   fetchExternalMedia,
+  loadMediaRefBytes,
+  openNodeWebSocket,
   readCredentialEnv,
   safeFetch,
   type HostFetchInit,
-  type ProcessingContext
+  type ProcessingContext,
+  type ProviderWebSocket,
+  type ProviderWebSocketRequest
 } from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { createLogger } from "@nodetool-ai/config";
@@ -29,6 +33,74 @@ import {
 
 const OPENAI_API_BASE = "https://api.openai.com/v1";
 const log = createLogger("nodetool.llm-nodes.openai");
+
+type OpenAIApiFormField =
+  | { name: string; value: string }
+  | { name: string; data: Uint8Array; filename: string; contentType?: string };
+
+type OpenAIApiPayload =
+  | { json: Record<string, unknown> }
+  | { form: OpenAIApiFormField[] };
+
+type OpenAIApiProvider = {
+  postApi(
+    endpoint: string,
+    payload: OpenAIApiPayload,
+    signal?: AbortSignal
+  ): Promise<Response>;
+};
+
+const WS_CONNECTING = 0;
+const WS_OPEN = 1;
+
+type OpenAIWebSocketProvider = {
+  openWebSocket(request: ProviderWebSocketRequest): Promise<ProviderWebSocket>;
+};
+
+function wsMessageText(data: Buffer | Uint8Array | string): string {
+  if (isString(data)) return data;
+  return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("utf8");
+}
+
+async function openOpenAISocket(
+  request: ProviderWebSocketRequest,
+  context?: ProcessingContext
+): Promise<ProviderWebSocket> {
+  if (context && isCallable(context.getProvider)) {
+    const provider = (await context.getProvider(
+      PROVIDER_IDS.OPENAI
+    )) as Partial<OpenAIWebSocketProvider>;
+    if (typeof provider.openWebSocket === "function") {
+      return provider.openWebSocket(request);
+    }
+  }
+  let apiKey = "";
+  if (context && isCallable(context.getSecret)) {
+    apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
+  }
+  if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
+  if (request.endpoint === "live") {
+    return openNodeWebSocket(LIVE_SESSIONS_URL, {
+      Authorization: `Bearer ${apiKey}`
+    });
+  }
+  return openNodeWebSocket(
+    `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(request.model)}`,
+    {
+      Authorization: `Bearer ${apiKey}`,
+      "OpenAI-Beta": "realtime=v1"
+    }
+  );
+}
+
+function waitForSocketOpen(ws: ProviderWebSocket): Promise<void> {
+  if (ws.readyState === WS_OPEN) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    ws.on("open", resolve);
+    ws.on("error", reject);
+  });
+}
 
 function getApiKey(secrets: Record<string, string>): string {
   const key = secrets.OPENAI_API_KEY || readCredentialEnv("OPENAI_API_KEY") || "";
@@ -52,6 +124,58 @@ function openaiFetch(
     return context.host.io.fetch(url, init);
   }
   return safeFetch(url, init);
+}
+
+async function openaiPost(
+  secrets: Record<string, string>,
+  endpoint: string,
+  payload: OpenAIApiPayload,
+  context?: ProcessingContext
+): Promise<Response> {
+  if (!secrets.OPENAI_API_KEY && context && typeof context.getProvider === "function") {
+    const provider = (await context.getProvider(PROVIDER_IDS.OPENAI)) as Partial<OpenAIApiProvider>;
+    if (typeof provider.postApi === "function") {
+      return provider.postApi(endpoint, payload, context.signal);
+    }
+  }
+  const apiKey = getApiKey(secrets);
+  if ("json" in payload) {
+    return openaiFetch(
+      `${OPENAI_API_BASE}/${endpoint}`,
+      {
+        method: "POST",
+        headers: authHeaders(apiKey),
+        body: JSON.stringify(payload.json)
+      },
+      context
+    );
+  }
+  const formData = new FormData();
+  for (const field of payload.form) {
+    if ("value" in field) {
+      formData.append(field.name, field.value);
+    } else {
+      const bytes = new Uint8Array(
+        field.data.buffer,
+        field.data.byteOffset,
+        field.data.byteLength
+      ).slice();
+      formData.append(
+        field.name,
+        new Blob([bytes], field.contentType ? { type: field.contentType } : undefined),
+        field.filename
+      );
+    }
+  }
+  return openaiFetch(
+    `${OPENAI_API_BASE}/${endpoint}`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: formData
+    },
+    context
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -84,7 +208,7 @@ export class EmbeddingNode extends BaseNode {
   declare chunk_size: number;
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const text = this.input;
     const model = modelIdOf(this.model);
     const chunkSize = this.chunk_size;
@@ -95,13 +219,10 @@ export class EmbeddingNode extends BaseNode {
     }
     if (chunks.length === 0) chunks.push("");
 
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/embeddings`,
-      {
-        method: "POST",
-        headers: authHeaders(apiKey),
-        body: JSON.stringify({ input: chunks, model })
-      },
+    const res = await openaiPost(
+      this._secrets,
+      "embeddings",
+      { json: { input: chunks, model } },
       context
     );
     if (!res.ok) {
@@ -162,21 +283,20 @@ export class WebSearchNode extends BaseNode {
   declare query: string;
 
   async process(context?: ProcessingContext): Promise<WebSearchNodeOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const query = this.query;
     if (!query) throw new Error("Search query cannot be empty");
 
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/responses`,
+    const res = await openaiPost(
+      this._secrets,
+      "responses",
       {
-        method: "POST",
-        headers: authHeaders(apiKey),
-        body: JSON.stringify({
+        json: {
           model: OPENAI_WEB_SEARCH_MODEL,
           tools: [{ type: "web_search" }],
           tool_choice: "required",
           input: query
-        })
+        }
       },
       context
     );
@@ -243,18 +363,15 @@ export class ModerationNode extends BaseNode {
   declare model: string;
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const text = this.input;
     const model = this.model;
     if (!text) throw new Error("Input text cannot be empty");
 
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/moderations`,
-      {
-        method: "POST",
-        headers: authHeaders(apiKey),
-        body: JSON.stringify({ input: text, model })
-      },
+    const res = await openaiPost(
+      this._secrets,
+      "moderations",
+      { json: { input: text, model } },
       context
     );
     if (!res.ok) {
@@ -343,7 +460,7 @@ export class CreateImageNode extends BaseNode {
   declare quality: string;
 
   async process(context?: ProcessingContext): Promise<CreateImageNodeOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -352,19 +469,18 @@ export class CreateImageNode extends BaseNode {
     const quality = this.quality;
     const background = this.background;
 
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/images/generations`,
+    const res = await openaiPost(
+      this._secrets,
+      "images/generations",
       {
-        method: "POST",
-        headers: authHeaders(apiKey),
-        body: JSON.stringify({
+        json: {
           prompt,
           model,
           n: 1,
           size,
           quality,
           background
-        })
+        }
       },
       context
     );
@@ -474,12 +590,12 @@ export class EditImageNode extends BaseNode {
   declare quality: string;
 
   async process(context?: ProcessingContext): Promise<EditImageNodeOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Edit prompt cannot be empty");
 
     const image = this.image;
-    if (!image || (!image.data && !image.uri)) {
+    if (!image || (!image.data && !image.uri && !image.asset_id)) {
       throw new Error("Input image is required");
     }
 
@@ -489,30 +605,34 @@ export class EditImageNode extends BaseNode {
 
     // gpt-image-1 always returns base64 and rejects `response_format`, so it
     // must not be sent (unlike the legacy dall-e-2 edits endpoint).
-    const formData = new FormData();
-    formData.append("prompt", prompt);
-    formData.append("model", model);
-    formData.append("size", size);
-    formData.append("quality", quality);
-
-    // Convert image ref to blob
-    const imageBlob = await refToBlob(image);
-    formData.append("image", imageBlob, "image.png");
+    const form: OpenAIApiFormField[] = [
+      { name: "prompt", value: prompt },
+      { name: "model", value: model },
+      { name: "size", value: size },
+      { name: "quality", value: quality },
+      {
+        name: "image",
+        data: await refToBytes(image, "image", context),
+        filename: "image.png",
+        contentType: "image/png"
+      }
+    ];
 
     // Optional mask
     const mask = this.mask;
-    if (mask && (mask.data || mask.uri)) {
-      const maskBlob = await refToBlob(mask);
-      formData.append("mask", maskBlob, "mask.png");
+    if (mask && (mask.data || mask.uri || mask.asset_id)) {
+      form.push({
+        name: "mask",
+        data: await refToBytes(mask, "image", context),
+        filename: "mask.png",
+        contentType: "image/png"
+      });
     }
 
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/images/edits`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: formData
-      },
+    const res = await openaiPost(
+      this._secrets,
+      "images/edits",
+      { form },
       context
     );
     if (!res.ok) {
@@ -582,31 +702,32 @@ export class ImageVariationNode extends BaseNode {
   async process(
     context?: ProcessingContext
   ): Promise<ImageVariationNodeOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const image = this.image;
-    if (!image || (!image.data && !image.uri)) {
+    if (!image || (!image.data && !image.uri && !image.asset_id)) {
       throw new Error("Input image is required");
     }
     const size = this.size;
 
     // The variations endpoint only supports dall-e-2, which requires the
     // `response_format` to request base64 output.
-    const formData = new FormData();
-    formData.append("model", "dall-e-2");
-    formData.append("n", "1");
-    formData.append("size", size);
-    formData.append("response_format", "b64_json");
-
-    const imageBlob = await refToBlob(image);
-    formData.append("image", imageBlob, "image.png");
-
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/images/variations`,
+    const form: OpenAIApiFormField[] = [
+      { name: "model", value: "dall-e-2" },
+      { name: "n", value: "1" },
+      { name: "size", value: size },
+      { name: "response_format", value: "b64_json" },
       {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: formData
-      },
+        name: "image",
+        data: await refToBytes(image, "image", context),
+        filename: "image.png",
+        contentType: "image/png"
+      }
+    ];
+
+    const res = await openaiPost(
+      this._secrets,
+      "images/variations",
+      { form },
       context
     );
     if (!res.ok) {
@@ -642,27 +763,34 @@ function audioRefFromB64(b64: string, contentType: string) {
   return { type: "audio", data: b64, content_type: contentType };
 }
 
-/** Convert an image/audio ref object to a Blob for multipart upload. */
-type MediaRefLike = { uri?: string; data?: unknown };
+/** Convert an image/audio ref object to raw bytes for multipart upload. */
+type MediaRefLike = { uri?: string; asset_id?: string | null; data?: unknown };
 
-async function refToBlob(ref: MediaRefLike): Promise<Blob> {
+async function refToBytes(
+  ref: MediaRefLike,
+  type: "image" | "audio",
+  context?: ProcessingContext
+): Promise<Uint8Array> {
+  if (ref.data instanceof Uint8Array) {
+    return ref.data;
+  }
   if (ref.data && isString(ref.data)) {
     const dataStr = ref.data;
-    // Handle data: URI
     if (dataStr.startsWith("data:")) {
       const commaIdx = dataStr.indexOf(",");
       const b64 = dataStr.slice(commaIdx + 1);
-      const buf = Buffer.from(b64, "base64");
-      return new Blob([buf]);
+      return new Uint8Array(Buffer.from(b64, "base64"));
     }
-    // Assume raw base64
-    const buf = Buffer.from(dataStr, "base64");
-    return new Blob([buf]);
+    return new Uint8Array(Buffer.from(dataStr, "base64"));
+  }
+  if (context && (ref.asset_id || (ref.uri && !/^https?:\/\//i.test(ref.uri)))) {
+    const bytes = await loadMediaRefBytes({ type, ...ref }, context);
+    if (bytes && bytes.length > 0) return bytes;
   }
   if (ref.uri && isString(ref.uri)) {
     // Workflow data — the media-ref egress policy decides.
     const r = await fetchExternalMedia(ref.uri);
-    return await r.blob();
+    return new Uint8Array(await r.arrayBuffer());
   }
   throw new Error("Cannot convert ref to blob: no data or uri");
 }
@@ -733,7 +861,7 @@ export class TextToSpeechNode extends BaseNode {
   declare instructions: string;
 
   async process(context?: ProcessingContext): Promise<TextToSpeechNodeOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const text = this.input;
     if (!text) throw new Error("Input text cannot be empty");
     const model = modelIdOf(this.model);
@@ -759,13 +887,10 @@ export class TextToSpeechNode extends BaseNode {
       body.speed = speed;
     }
 
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/audio/speech`,
-      {
-        method: "POST",
-        headers: authHeaders(apiKey),
-        body: JSON.stringify(body)
-      },
+    const res = await openaiPost(
+      this._secrets,
+      "audio/speech",
+      { json: body },
       context
     );
     if (!res.ok) {
@@ -823,26 +948,28 @@ export class TranslateNode extends BaseNode {
   declare temperature: number;
 
   async process(context?: ProcessingContext): Promise<TranslateNodeOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const audio = this.audio;
-    if (!audio || (!audio.data && !audio.uri)) {
+    if (!audio || (!audio.data && !audio.uri && !audio.asset_id)) {
       throw new Error("Audio input is required");
     }
     const temperature = this.temperature;
 
-    const audioBlob = await refToBlob(audio);
-    const formData = new FormData();
-    formData.append("file", audioBlob, "audio.mp3");
-    formData.append("model", "whisper-1");
-    formData.append("temperature", String(temperature));
-
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/audio/translations`,
+    const form: OpenAIApiFormField[] = [
       {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: formData
+        name: "file",
+        data: await refToBytes(audio, "audio", context),
+        filename: "audio.mp3",
+        contentType: "audio/mpeg"
       },
+      { name: "model", value: "whisper-1" },
+      { name: "temperature", value: String(temperature) }
+    ];
+
+    const res = await openaiPost(
+      this._secrets,
+      "audio/translations",
+      { form },
       context
     );
     if (!res.ok) {
@@ -1002,9 +1129,9 @@ export class TranscribeNode extends BaseNode {
   declare temperature: number;
 
   async process(context?: ProcessingContext): Promise<TranscribeNodeOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
     const audio = this.audio;
-    if (!audio || (!audio.data && !audio.uri)) {
+    if (!audio || (!audio.data && !audio.uri && !audio.asset_id)) {
       throw new Error("Audio input is required");
     }
 
@@ -1017,11 +1144,16 @@ export class TranscribeNode extends BaseNode {
     const isNewModel =
       model === "gpt-4o-transcribe" || model === "gpt-4o-mini-transcribe";
 
-    const audioBlob = await refToBlob(audio);
-    const formData = new FormData();
-    formData.append("file", audioBlob, "audio.mp3");
-    formData.append("model", model);
-    formData.append("temperature", String(temperature));
+    const form: OpenAIApiFormField[] = [
+      {
+        name: "file",
+        data: await refToBytes(audio, "audio", context),
+        filename: "audio.mp3",
+        contentType: "audio/mpeg"
+      },
+      { name: "model", value: model },
+      { name: "temperature", value: String(temperature) }
+    ];
 
     if (timestamps) {
       if (isNewModel) {
@@ -1029,27 +1161,26 @@ export class TranscribeNode extends BaseNode {
           "New transcription models do not support verbose_json timestamps"
         );
       }
-      formData.append("response_format", "verbose_json");
-      formData.append("timestamp_granularities[]", "segment");
-      formData.append("timestamp_granularities[]", "word");
+      form.push(
+        { name: "response_format", value: "verbose_json" },
+        { name: "timestamp_granularities[]", value: "segment" },
+        { name: "timestamp_granularities[]", value: "word" }
+      );
     } else {
-      formData.append("response_format", "json");
+      form.push({ name: "response_format", value: "json" });
     }
 
     if (language !== "auto_detect") {
-      formData.append("language", language);
+      form.push({ name: "language", value: language });
     }
     if (promptText) {
-      formData.append("prompt", promptText);
+      form.push({ name: "prompt", value: promptText });
     }
 
-    const res = await openaiFetch(
-      `${OPENAI_API_BASE}/audio/transcriptions`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: formData
-      },
+    const res = await openaiPost(
+      this._secrets,
+      "audio/transcriptions",
+      { form },
       context
     );
     if (!res.ok) {
@@ -1198,13 +1329,6 @@ export class RealtimeAgentNode extends BaseNode {
     outputs: StreamingOutputs,
     context?: ProcessingContext
   ): Promise<void> {
-    let apiKey = "";
-    if (context && isCallable(context.getSecret)) {
-      apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
-    }
-    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
-    if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
-
     const model = this.model;
     const voice = this.voice;
     const system = this.system;
@@ -1212,19 +1336,8 @@ export class RealtimeAgentNode extends BaseNode {
     const speed = this.speed;
     const wantAudio = voice !== "none";
 
-    const { WebSocket } = await import("ws");
-    const wsUrl = `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
-    const ws = new WebSocket(wsUrl, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "OpenAI-Beta": "realtime=v1"
-      }
-    });
-
-    await new Promise<void>((resolve, reject) => {
-      ws.on("open", resolve);
-      ws.on("error", reject);
-    });
+    const ws = await openOpenAISocket({ endpoint: "realtime", model }, context);
+    await waitForSocketOpen(ws);
 
     // Configure session
     ws.send(
@@ -1256,9 +1369,9 @@ export class RealtimeAgentNode extends BaseNode {
     });
 
     const consumerPromise = new Promise<void>((resolve, reject) => {
-      ws.on("message", async (data: Buffer | string) => {
+      ws.on("message", async (data: Buffer | Uint8Array | string) => {
         try {
-          const msg = JSON.parse(data.toString()) as Record<string, unknown>;
+          const msg = JSON.parse(wsMessageText(data)) as Record<string, unknown>;
           const msgType = String(msg.type ?? "");
 
           if (msgType === "response.text.delta") {
@@ -1330,7 +1443,7 @@ export class RealtimeAgentNode extends BaseNode {
 
         if (isString(chunk)) {
           // Raw base64 audio
-          if (chunk && ws.readyState === WebSocket.OPEN) {
+          if (chunk && ws.readyState === WS_OPEN) {
             ws.send(
               JSON.stringify({
                 type: "input_audio_buffer.append",
@@ -1350,7 +1463,7 @@ export class RealtimeAgentNode extends BaseNode {
 
         if (contentType === "audio") {
           // Audio chunk → append to audio buffer
-          if (ws.readyState === WebSocket.OPEN) {
+          if (ws.readyState === WS_OPEN) {
             ws.send(
               JSON.stringify({
                 type: "input_audio_buffer.append",
@@ -1360,7 +1473,7 @@ export class RealtimeAgentNode extends BaseNode {
           }
         } else {
           // Text chunk → create conversation item and trigger response
-          if (ws.readyState === WebSocket.OPEN) {
+          if (ws.readyState === WS_OPEN) {
             ws.send(
               JSON.stringify({
                 type: "conversation.item.create",
@@ -1377,7 +1490,7 @@ export class RealtimeAgentNode extends BaseNode {
       }
 
       // Commit any remaining audio buffer
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws.readyState === WS_OPEN) {
         ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
       }
 
@@ -1388,10 +1501,7 @@ export class RealtimeAgentNode extends BaseNode {
         new Promise<void>((resolve) => setTimeout(resolve, 10000))
       ]);
     } finally {
-      if (
-        ws.readyState === WebSocket.OPEN ||
-        ws.readyState === WebSocket.CONNECTING
-      ) {
+      if (ws.readyState === WS_OPEN || ws.readyState === WS_CONNECTING) {
         ws.close();
       }
       consumerDone = true;
@@ -1480,29 +1590,11 @@ export class RealtimeTranscriptionNode extends BaseNode {
     outputs: StreamingOutputs,
     context?: ProcessingContext
   ): Promise<void> {
-    let apiKey = "";
-    if (context && isCallable(context.getSecret)) {
-      apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
-    }
-    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
-    if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
-
     const model = this.model;
     const temperature = this.temperature;
 
-    const { WebSocket } = await import("ws");
-    const wsUrl = `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`;
-    const ws = new WebSocket(wsUrl, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "OpenAI-Beta": "realtime=v1"
-      }
-    });
-
-    await new Promise<void>((resolve, reject) => {
-      ws.on("open", resolve);
-      ws.on("error", reject);
-    });
+    const ws = await openOpenAISocket({ endpoint: "realtime", model }, context);
+    await waitForSocketOpen(ws);
 
     // Configure session for transcription only (no audio output)
     ws.send(
@@ -1532,9 +1624,9 @@ export class RealtimeTranscriptionNode extends BaseNode {
     let finalizeRequested = false;
 
     const consumerPromise = new Promise<void>((resolve, reject) => {
-      ws.on("message", async (data: Buffer | string) => {
+      ws.on("message", async (data: Buffer | Uint8Array | string) => {
         try {
-          const msg = JSON.parse(data.toString()) as Record<string, unknown>;
+          const msg = JSON.parse(wsMessageText(data)) as Record<string, unknown>;
           const msgType = String(msg.type ?? "");
 
           if (
@@ -1599,7 +1691,7 @@ export class RealtimeTranscriptionNode extends BaseNode {
         if (done) break;
         if (!audioB64) continue;
 
-        if (ws.readyState === WebSocket.OPEN) {
+        if (ws.readyState === WS_OPEN) {
           ws.send(
             JSON.stringify({
               type: "input_audio_buffer.append",
@@ -1611,7 +1703,7 @@ export class RealtimeTranscriptionNode extends BaseNode {
 
       // Commit remaining audio
       finalizeRequested = true;
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws.readyState === WS_OPEN) {
         ws.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
       }
 
@@ -1622,10 +1714,7 @@ export class RealtimeTranscriptionNode extends BaseNode {
         new Promise<void>((resolve) => setTimeout(resolve, 5000))
       ]);
     } finally {
-      if (
-        ws.readyState === WebSocket.OPEN ||
-        ws.readyState === WebSocket.CONNECTING
-      ) {
+      if (ws.readyState === WS_OPEN || ws.readyState === WS_CONNECTING) {
         ws.close();
       }
       consumerDone = true;
@@ -1788,13 +1877,6 @@ export class LiveAgentNode extends BaseNode {
     outputs: StreamingOutputs,
     context?: ProcessingContext
   ): Promise<void> {
-    let apiKey = "";
-    if (context && isCallable(context.getSecret)) {
-      apiKey = (await context.getSecret("OPENAI_API_KEY")) ?? "";
-    }
-    if (!apiKey) apiKey = readCredentialEnv("OPENAI_API_KEY") ?? "";
-    if (!apiKey) throw new Error("OPENAI_API_KEY is not configured");
-
     const backendModel = this.backend_model.trim();
     if (!backendModel) {
       throw new Error("Backend Model is required for GPT-Live delegation");
@@ -1808,12 +1890,9 @@ export class LiveAgentNode extends BaseNode {
       responses.tool_choice = "auto";
     }
 
-    const { WebSocket } = await import("ws");
-    const ws = new WebSocket(LIVE_SESSIONS_URL, {
-      headers: { Authorization: `Bearer ${apiKey}` }
-    });
+    const ws = await openOpenAISocket({ endpoint: "live" }, context);
     const send = (event: Record<string, unknown>): void => {
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
+      if (ws.readyState === WS_OPEN) ws.send(JSON.stringify(event));
     };
 
     let outputText = "";
@@ -1840,7 +1919,7 @@ export class LiveAgentNode extends BaseNode {
       resolveEnded();
     };
 
-    ws.on("open", () => {
+    const sendSessionStart = (): void => {
       send({
         type: "session.start",
         event_id: "event_start",
@@ -1854,7 +1933,12 @@ export class LiveAgentNode extends BaseNode {
           delegation: { type: "responses", responses }
         }
       });
-    });
+    };
+    if (ws.readyState === WS_OPEN) {
+      sendSessionStart();
+    } else {
+      ws.on("open", sendSessionStart);
+    }
 
     // Emits run sequentially so chunk order matches arrival order.
     let emitQueue = Promise.resolve();
@@ -1864,10 +1948,10 @@ export class LiveAgentNode extends BaseNode {
       });
     };
 
-    ws.on("message", (data: Buffer | string) => {
+    ws.on("message", (data: Buffer | Uint8Array | string) => {
       let msg: Record<string, unknown>;
       try {
-        msg = JSON.parse(data.toString()) as Record<string, unknown>;
+        msg = JSON.parse(wsMessageText(data)) as Record<string, unknown>;
       } catch {
         return;
       }
@@ -2004,7 +2088,7 @@ export class LiveAgentNode extends BaseNode {
       const drainStart = Date.now();
       while (
         !failure &&
-        ws.readyState === WebSocket.OPEN &&
+        ws.readyState === WS_OPEN &&
         Date.now() - drainStart < LIVE_MAX_DRAIN_MS &&
         (openDelegations.size > 0 ||
           Date.now() - lastActivity < LIVE_IDLE_CLOSE_MS)
@@ -2016,7 +2100,7 @@ export class LiveAgentNode extends BaseNode {
       clearInterval(silenceTimer);
       silenceTimer = undefined;
 
-      if (ws.readyState === WebSocket.OPEN) {
+      if (ws.readyState === WS_OPEN) {
         send({ type: "session.close" });
         let closeTimer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
@@ -2036,10 +2120,7 @@ export class LiveAgentNode extends BaseNode {
       if (failure) throw failure;
     } finally {
       if (silenceTimer) clearInterval(silenceTimer);
-      if (
-        ws.readyState === WebSocket.OPEN ||
-        ws.readyState === WebSocket.CONNECTING
-      ) {
+      if (ws.readyState === WS_OPEN || ws.readyState === WS_CONNECTING) {
         ws.close();
       }
     }

@@ -62,11 +62,47 @@ QJsonObject SetupController::statuses() const { // json-boundary: legacy JSON fa
     return result;
 }
 void SetupController::setHost(const std::shared_ptr<EditorHost> &host) {
-    if (!host) { setServices({}, nullptr, {}); return; }
-    setServices(host->baseUrl(), host->rows(), trpcCall(host));
+    if (!host) {
+        localMode_ = false;
+        setServices({}, nullptr, {}, false);
+        return;
+    }
+    localMode_ = host->isLocal();
+    const bool sidecarRuntimes = host->isLocal() && hasSidecarProcedure(host, QStringLiteral("runtimes.list"));
+    if (host->isLocal()) {
+        std::weak_ptr<EditorHost> weak = host;
+        TrpcCall localCall = [weak](const QString &procedure, const QJsonValue &input, bool mutation) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+            auto live = weak.lock();
+            if (!live) {
+                return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+            }
+            if (hasSidecarProcedure(live, procedure)) {
+                return sidecarCallJson(live, procedure, input, mutation);
+            }
+            if (procedure == QLatin1String("packs.listBuiltins")) {
+                nodetool::Completion<QJsonValue> done;
+                auto op = done.operation();
+                done.complete(QJsonValue(QJsonObject{{"packs", QJsonArray{}}})); // json-boundary: tRPC wire values
+                return op;
+            }
+            if (hasDaemon(live) && procedure == QLatin1String("workflows.examples")) {
+                return daemonCallJson(live, QStringLiteral("workflows.examples"), input.toObject());
+            }
+            if (hasDaemon(live) && procedure == QLatin1String("workflows.create")) {
+                return daemonCallJson(live, QStringLiteral("workflows.create"), {},
+                                      QJsonDocument(input.toObject()).toJson(QJsonDocument::Compact)); // json-boundary: daemon RPC payload
+            }
+            return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "not available in local mode", {}});
+        };
+        setServices(host->baseUrl(), host->rows(), std::move(localCall), sidecarRuntimes);
+        return;
+    }
+    setServices(host->baseUrl(), host->rows(), trpcCall(host), false);
 }
-void SetupController::setServices(QUrl origin, std::shared_ptr<nodetool::rows::Rows> rows, TrpcCall call) {
+void SetupController::setServices(QUrl origin, std::shared_ptr<nodetool::rows::Rows> rows, TrpcCall call, bool sidecarRuntimes) {
     stopProcess();
+    stopSidecarJob();
+    sidecarRuntimes_ = sidecarRuntimes;
     listProcess_.disconnect(this);
     listProcess_.kill();
     listProcess_.waitForFinished(1000);
@@ -144,7 +180,7 @@ void SetupController::request(const QString &route, const QJsonObject &body, // 
                    }));
 }
 void SetupController::refresh() {
-    if (installProcess_.state() != QProcess::NotRunning) {
+    if (installProcess_.state() != QProcess::NotRunning || !sidecarJobId_.isEmpty()) {
         return;
     }
     ++epoch_;
@@ -155,7 +191,9 @@ void SetupController::refresh() {
     loadRuntimes();
     request("listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
         packs_ = decodeSetupPacks(data["packs"].toArray());
-        state_ = "ready";
+        if (state_ == "loading") {
+            state_ = "ready";
+        }
     });
 }
 void SetupController::enable(const QString &id) {
@@ -185,6 +223,20 @@ void SetupController::enable(const QString &id) {
             });
 }
 void SetupController::cancel() {
+    if (sidecarRuntimes_ && (!sidecarJobId_.isEmpty() || state_ == "installing")) {
+        const auto jobId = sidecarJobId_;
+        ++epoch_;
+        stopSidecarJob();
+        if (call_) {
+            const QJsonObject body = jobId.isEmpty() ? QJsonObject{} : QJsonObject{{QStringLiteral("jobId"), jobId}}; // json-boundary: sidecar runtimes.cancel payload
+            tasks_.add(call_(QStringLiteral("runtimes.cancel"), body, true)
+                           .then(receiver_, [](nodetool::Result<QJsonValue>) {}));
+        }
+        state_ = "cancelled";
+        error_ = tr("Installation cancelled. The package may be partially installed. Refresh its status before retrying.");
+        emit changed();
+        return;
+    }
     if (installProcess_.state() != QProcess::NotRunning) {
         cancelled_ = true;
         queue_.clear();
@@ -250,6 +302,7 @@ bool safeRuntimeId(const QString &id) {
 }
 SetupController::~SetupController() {
     stopProcess();
+    stopSidecarJob();
     listProcess_.disconnect(this);
     listProcess_.kill();
     listProcess_.waitForFinished(1000);
@@ -287,14 +340,65 @@ void SetupController::releaseInstallScope() {
     }
 }
 bool SetupController::localServer() const {
+    if (localMode_ || sidecarRuntimes_) { return true; }
     const auto host = origin_.host().toLower();
     return (origin_.scheme() == "http" || origin_.scheme() == "https")
         && (host == "localhost" || nodetool::net::isLoopbackIpLiteral(host.toStdString()));
 }
 bool SetupController::canInstall() const {
-    return localServer() && !cli_.isEmpty();
+    return (localServer() && !cli_.isEmpty()) || sidecarRuntimes_;
+}
+void SetupController::applyRuntimeRows(const QJsonArray &packages) { // json-boundary: sidecar/CLI runtime rows decode
+    runtimes_.clear();
+    if (localServer()) {
+        statuses_.clear();
+    }
+    for (const auto &value : packages) {
+        const auto row = value.toObject();
+        const auto id = row["id"].toString();
+        if (!safeRuntimeId(id) || !row["installed"].isBool()) {
+            continue;
+        }
+        const bool installed = row["installed"].toBool();
+        const QString statusStr = installed ? QStringLiteral("installed") : QStringLiteral("missing");
+        auto fields = row.toVariantMap();
+        fields.insert(QStringLiteral("status"), statusStr);
+        if (!fields.contains(QStringLiteral("installCommand")) || fields.value(QStringLiteral("installCommand")).toString().isEmpty()) {
+            fields.insert(QStringLiteral("installCommand"), QStringLiteral("nodetool runtime add ") + id);
+        }
+        runtimes_.append({id, statusStr, installed, std::move(fields)});
+        if (localServer()) {
+            statuses_.insert(id, installed);
+        }
+    }
 }
 void SetupController::loadRuntimes(bool preserveState) {
+    if (sidecarRuntimes_ && call_) {
+        const auto epoch = epoch_;
+        tasks_.add(call_(QStringLiteral("runtimes.list"), QJsonObject{}, false)
+                       .then(receiver_, [self = QPointer(this), epoch, preserveState](nodetool::Result<QJsonValue> reply) { // json-boundary: sidecar runtimes.list wire value
+                           if (!self || epoch != self->epoch_) {
+                               return;
+                           }
+                           if (!reply || !reply.value().isObject() || !reply.value().toObject()["packages"].isArray()) {
+                               const QString reason = reply
+                                   ? QStringLiteral("invalid response")
+                                   : QString::fromStdString(reply.error().message);
+                               self->error_ = tr("Could not load local runtimes (%1).").arg(reason);
+                               if (!preserveState) {
+                                   self->state_ = "failed";
+                               }
+                               emit self->changed();
+                               return;
+                           }
+                           self->applyRuntimeRows(reply.value().toObject()["packages"].toArray());
+                           if (!preserveState && self->state_ == "loading") {
+                               self->state_ = "ready";
+                           }
+                           emit self->changed();
+                       }));
+        return;
+    }
     if (!cli_.isEmpty()) {
         if (listProcess_.state() != QProcess::NotRunning) {
             return;
@@ -311,26 +415,7 @@ void SetupController::loadRuntimes(bool preserveState) {
                 emit changed();
                 return;
             }
-            runtimes_.clear();
-            if (localServer()) {
-                statuses_.clear();
-            }
-            for (const auto &value : data["packages"].toArray()) {
-                const auto row = value.toObject();
-                const auto id = row["id"].toString();
-                if (!safeRuntimeId(id) || !row["installed"].isBool()) {
-                    continue;
-                }
-                const bool installed = row["installed"].toBool();
-                const QString statusStr = installed ? QStringLiteral("installed") : QStringLiteral("missing");
-                auto fields = row.toVariantMap();
-                fields.insert(QStringLiteral("status"), statusStr);
-                fields.insert(QStringLiteral("installCommand"), QStringLiteral("nodetool runtime add ") + id);
-                runtimes_.append({id, statusStr, installed, std::move(fields)});
-                if (localServer()) {
-                    statuses_.insert(id, installed);
-                }
-            }
+            applyRuntimeRows(data["packages"].toArray());
             emit changed();
         });
         connect(&listProcess_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -369,7 +454,7 @@ void SetupController::installAll() {
     startInstalls(ids);
 }
 void SetupController::startInstalls(const QStringList &ids) {
-    if (installProcess_.state() != QProcess::NotRunning || ids.isEmpty()) {
+    if (installProcess_.state() != QProcess::NotRunning || !sidecarJobId_.isEmpty() || ids.isEmpty()) {
         return;
     }
     for (const auto &id : ids) {
@@ -411,7 +496,116 @@ void SetupController::startInstalls(const QStringList &ids) {
     cancelled_ = false;
     progress_.clear();
     error_.clear();
+    if (sidecarRuntimes_ && call_) {
+        startSidecarInstalls(ids);
+        return;
+    }
     nextInstall();
+}
+void SetupController::stopSidecarJob() {
+    sidecarPollTimer_.stop();
+    sidecarPollTimer_.disconnect(this);
+    sidecarJobId_.clear();
+    releaseInstallScope();
+}
+void SetupController::startSidecarInstalls(const QStringList &ids) {
+    state_ = "installing";
+    for (auto &row : runtimes_) {
+        if (row.id == ids.first()) {
+            row.status = QStringLiteral("installing");
+            row.fields.insert(QStringLiteral("status"), row.status);
+        }
+    }
+    emit changed();
+    const auto epoch = epoch_;
+    const QJsonObject payload{{QStringLiteral("ids"), QJsonArray::fromStringList(ids)}}; // json-boundary: sidecar runtimes.install payload
+    tasks_.add(call_(QStringLiteral("runtimes.install"), payload, true)
+                   .then(receiver_, [self = QPointer(this), epoch](nodetool::Result<QJsonValue> reply) { // json-boundary: sidecar runtimes.install reply
+                       if (!self || epoch != self->epoch_) {
+                           return;
+                       }
+                       if (!reply || !reply.value().isObject()) {
+                           self->stopSidecarJob();
+                           self->state_ = "failed";
+                           self->error_ = tr("Could not start installation (%1).")
+                                              .arg(reply ? QStringLiteral("invalid response")
+                                                         : QString::fromStdString(reply.error().message));
+                           emit self->changed();
+                           return;
+                       }
+                       const auto job = reply.value().toObject();
+                       self->sidecarJobId_ = job["jobId"].toString();
+                       self->applySidecarJob(job);
+                   }));
+}
+void SetupController::pollSidecarJob() {
+    if (sidecarJobId_.isEmpty() || !call_) {
+        return;
+    }
+    const auto epoch = epoch_;
+    const auto jobId = sidecarJobId_;
+    tasks_.add(call_(QStringLiteral("runtimes.job"), QJsonObject{{QStringLiteral("jobId"), jobId}}, false)
+                   .then(receiver_, [self = QPointer(this), epoch, jobId](nodetool::Result<QJsonValue> reply) { // json-boundary: sidecar runtimes.job reply
+                       if (!self || epoch != self->epoch_ || jobId != self->sidecarJobId_) {
+                           return;
+                       }
+                       if (!reply || !reply.value().isObject()) {
+                           self->stopSidecarJob();
+                           self->state_ = "failed";
+                           self->error_ = tr("Lost connection while checking installation progress.");
+                           emit self->changed();
+                           return;
+                       }
+                       self->applySidecarJob(reply.value().toObject());
+                   }));
+}
+void SetupController::applySidecarJob(const QJsonObject &job) { // json-boundary: sidecar runtimes.job wire decode
+    progress_ = job["progress"].toString();
+    if (job["packages"].isArray()) {
+        applyRuntimeRows(job["packages"].toArray());
+    }
+    const auto currentId = job["currentId"].toString();
+    if (!currentId.isEmpty()) {
+        for (auto &row : runtimes_) {
+            if (row.id == currentId) {
+                row.status = QStringLiteral("installing");
+                row.fields.insert(QStringLiteral("status"), row.status);
+            }
+        }
+    }
+    const auto status = job["status"].toString();
+    if (status == QLatin1String("running")) {
+        state_ = "installing";
+        sidecarPollTimer_.setSingleShot(true);
+        sidecarPollTimer_.disconnect(this);
+        connect(&sidecarPollTimer_, &QTimer::timeout, this, &SetupController::pollSidecarJob);
+        sidecarPollTimer_.start(250);
+        emit changed();
+        return;
+    }
+    stopSidecarJob();
+    if (status == QLatin1String("succeeded")) {
+        state_ = "installed";
+        error_.clear();
+        emit registryRefreshRequested();
+        emit changed();
+        return;
+    }
+    if (status == QLatin1String("cancelled")) {
+        state_ = "cancelled";
+        error_ = job["error"].toString();
+        if (error_.isEmpty()) {
+            error_ = tr("Installation cancelled. The package may be partially installed. Refresh its status before retrying.");
+        }
+        emit changed();
+        return;
+    }
+    state_ = "failed";
+    error_ = job["error"].toString();
+    if (error_.isEmpty()) {
+        error_ = tr("Installation failed.");
+    }
+    emit changed();
 }
 void SetupController::readProgress() {
     progress_ += QString::fromUtf8(installProcess_.readAllStandardOutput());

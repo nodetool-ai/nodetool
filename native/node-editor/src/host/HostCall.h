@@ -30,10 +30,15 @@ class EditorHost;
 TrpcCall trpcCall(const std::shared_ptr<EditorHost> &host);
 RestCall restCall(const std::shared_ptr<EditorHost> &host);
 bool hasDaemon(const std::shared_ptr<EditorHost> &host);
+bool hasSidecarProcedure(const std::shared_ptr<EditorHost> &host, const QString &procedure);
+nodetool::Op<QJsonValue> sidecarCallJson(const std::shared_ptr<EditorHost> &host, const QString &procedure,
+                                         const QJsonValue &input = {}, bool mutation = false); // json-boundary: sidecar tRPC wire values
 nodetool::Op<QByteArray> daemonCallBytes(const std::shared_ptr<EditorHost> &host, const QString &method,
                                          const QJsonObject &params = {}, const QByteArray &payload = {}); // json-boundary: daemon RPC params
 nodetool::Op<QJsonValue> daemonCallJson(const std::shared_ptr<EditorHost> &host, const QString &method,
                                         const QJsonObject &params = {}, const QByteArray &payload = {}); // json-boundary: daemon RPC wire values
+nodetool::Op<QByteArray> uploadAsset(const std::shared_ptr<EditorHost> &host, const QString &path,
+                                     const QString &filePath, const QJsonObject &fields); // json-boundary: asset upload metadata
 
 // The tasks of one controller. Receiver thread only. Delivered tasks are
 // dropped on the next add(), never inside their own callback. clear() and

@@ -55,7 +55,8 @@ void GenerationHistory::fetch(const QString &getUrl,quint64 epoch,std::function<
   // through the public-address policy. Plain http:// on another origin is refused.
   QUrl url(getUrl);QString path;bool external=false;
   const auto port=[](const QUrl &value){return value.port(value.scheme()=="https"?443:80);};
-  if(url.isRelative() && url.path().startsWith("/api/") && !getUrl.startsWith("//")){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority);}
+  if(getUrl.startsWith(QLatin1String("asset://"))){path=getUrl;}
+  else if(url.isRelative() && url.path().startsWith("/api/") && !getUrl.startsWith("//")){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority);}
   else if(url.isValid() && !base_.isEmpty() && url.userInfo().isEmpty() && url.scheme()==base_.scheme() && url.host()==base_.host() && port(url)==port(base_)){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority|QUrl::RemoveFragment);}
   else if(url.isValid() && url.scheme()=="https" && !url.host().isEmpty() && url.userInfo().isEmpty()){path=url.toString(QUrl::RemoveFragment);external=true;}
   // A URL this client refuses, such as storage on a private address, skips that one asset
@@ -116,8 +117,42 @@ void GenerationHistory::setHost(const std::shared_ptr<EditorHost> &host){
   account_=account;
   std::weak_ptr<EditorHost> weak=host;
   setRows(host->rows(),host->userId(),[weak](const QString &target,bool external)->nodetool::Op<QByteArray>{
-    if(auto live=weak.lock()){return external?live->rpc().fetchExternal(target,ItemLimit+1):live->rpc().rest("GET",target);}
-    return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled,"host closed",{}});
+    auto live=weak.lock();
+    if(!live){return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled,"host closed",{}});}
+    if(!external && target.startsWith(QLatin1String("asset://")) && live->media()){
+      const std::string assetId=target.mid(8).toStdString();
+      auto media=live->media();
+      nodetool::Completion<QByteArray> completion;
+      auto op=completion.operation();
+      auto stopCall=std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+      auto call=media->acquire(nodetool::MediaRef{nodetool::MediaRef::Kind::Asset,assetId},
+                               {nodetool::MediaUse::Export,nodetool::Priority::Interactive})
+                    .forward([completion,stopCall](nodetool::Result<nodetool::MediaLease> lease) mutable {
+                      if(!lease){completion.complete(lease.error());return;}
+                      auto reader=lease.value().openReader();
+                      if(!reader){completion.complete(nodetool::Error{nodetool::Errc::Internal,"media lease has no reader",{}});return;}
+                      const auto total=reader->size();
+                      if(total>static_cast<std::uint64_t>(ItemLimit+1)){
+                        completion.complete(nodetool::Error{nodetool::Errc::Unsupported,"generation exceeds size limit",{}});
+                        return;
+                      }
+                      QByteArray bytes(static_cast<qsizetype>(total),Qt::Uninitialized);
+                      std::uint64_t offset=0;
+                      while(offset<total){
+                        auto got=reader->read(offset,std::span<std::byte>(reinterpret_cast<std::byte *>(bytes.data())+offset,total-offset),completion.stopToken());
+                        if(!got){completion.complete(got.error());return;}
+                        if(got.value()==0){break;}
+                        offset+=got.value();
+                      }
+                      bytes.resize(static_cast<qsizetype>(offset));
+                      completion.complete(std::move(bytes));
+                    });
+      stopCall->emplace(completion.stopToken(),std::function<void()>([call]{
+        if(auto state=call.lock()){state->cancel(false);}
+      }));
+      return op;
+    }
+    return external?live->rpc().fetchExternal(target,ItemLimit+1):live->rpc().rest("GET",target);
   },host->baseUrl());
 }
 void GenerationHistory::setRows(std::shared_ptr<nodetool::rows::Rows> rows,const QString &userId,Download download,const QUrl &base){
@@ -139,7 +174,8 @@ void GenerationHistory::hydrateNext(quint64 epoch){
   const auto asset=pending_.takeFirst();
   if(asset.offline){fail(tr("A generation asset is offline. Relink it or choose another generation."));return;}
   if(asset.contentType.startsWith("text/") || (asset.contentType.contains("json") && asset.hasJsonMetadata)){
-    fetch(asset.getUrl,epoch,[this,asset,epoch](const QByteArray &bytes){
+    const QString target = (base_.isEmpty() && !asset.id.isEmpty()) ? (QStringLiteral("asset://") + asset.id) : asset.getUrl;
+    fetch(target,epoch,[this,asset,epoch](const QByteArray &bytes){
       if (asset.hasSize && asset.size >= 0 && asset.size != bytes.size()) { fail(tr("Generation content changed or is incomplete. Refresh history to retry.")); return; }
       QJsonObject outputs; // json-boundary: dynamic node output map
       if(asset.contentType.startsWith("text/")){

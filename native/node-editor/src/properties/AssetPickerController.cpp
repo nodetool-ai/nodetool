@@ -5,9 +5,13 @@
 #include <QJsonObject> // json-boundary: asset rows
 #include <QMimeDatabase>
 #include <QTimer>
+#include <QUrlQuery>
 #include <memory>
+#include <optional>
+#include <stop_token>
 #include <utility>
 #include "../host/EditorHost.h"
+#include "../host/HostCall.h"
 #include "../host/RowJson.h"
 namespace nodetool::node_editor {
 AssetPickerController::AssetPickerController(QObject* parent) : QObject(parent) {}
@@ -61,11 +65,42 @@ void AssetPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
  m_user = host->userId();
  std::weak_ptr<EditorHost> weak = host;
  setRows(host->rows(), [weak](const QString& procedure, const QJsonValue& input) -> nodetool::Op<QJsonValue> {
-  if (auto live = weak.lock()) { return live->rpc().query(procedure, input); }
-  return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+  auto live = weak.lock();
+  if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+  if (live->isLocal() && procedure == QLatin1String("assets.search") && live->rows()) {
+   const auto obj = input.toObject();
+   const QString needle = obj.value(QLatin1String("query")).toString().trimmed();
+   QJsonObject listQuery{{"page_size", 1000}}; // json-boundary: list query
+   if (!obj.value(QLatin1String("content_type")).toString().isEmpty()) {
+    listQuery.insert(QStringLiteral("content_type"), obj.value(QLatin1String("content_type")));
+   }
+   nodetool::rows::ListOptions options;
+   options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+   nodetool::Completion<QJsonValue> completion;
+   auto op = completion.operation();
+   auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+   auto call = live->rows()->listPage(nodetool::rows::Kind::Asset, std::move(options))
+                   .forward([completion, stopCall, needle](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                    if (!page) { completion.complete(page.error()); return; }
+                    auto assets = rowjson::assets(page.value());
+                    if (!assets) { completion.complete(assets.error()); return; }
+                    QJsonArray filtered; // json-boundary: asset rows
+                    for (const auto& entry : assets.value()) {
+                     const auto asset = entry.toObject();
+                     if (needle.isEmpty() || asset.value(QLatin1String("name")).toString().contains(needle, Qt::CaseInsensitive)) {
+                      filtered.append(asset);
+                     }
+                    }
+                    completion.complete(QJsonValue(QJsonObject{{"assets", filtered}})); // json-boundary: tRPC wire response
+                   });
+   stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+    if (auto state = call.lock()) { state->cancel(false); }
+   }));
+   return op;
+  }
+  return live->rpc().query(procedure, input);
  }, host->baseUrl(), [weak](const QString& filePath, const QJsonObject& json) -> nodetool::Op<QByteArray> { // json-boundary: REST multipart metadata
-  if (auto live = weak.lock()) { return live->rpc().upload(QStringLiteral("/api/assets"), filePath, json); }
-  return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+  return uploadAsset(weak.lock(), QStringLiteral("/api/assets"), filePath, json);
  });
 }
 void AssetPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Query query, const QUrl& base, Upload upload) {
@@ -131,8 +166,24 @@ void AssetPickerController::describeRows(const QString& key, quint64 serial, con
   auto asset = rowjson::asset(row.value());
   if (!asset) { return; }
   auto object = asset.value();
-  if (!object.value("thumb_url").toString().isEmpty()) {
+  if (!object.value("thumb_url").toString().isEmpty() && !self->m_rowsBase.isEmpty()) {
    object.insert("thumb_url", self->m_rowsBase.resolved(QUrl(object.value("thumb_url").toString())).toString());
+  } else if (self->m_rowsBase.isEmpty()) {
+   const QString contentType = object.value(QLatin1String("content_type")).toString();
+   QString mediaKind;
+   if (contentType.startsWith(QLatin1String("image/"))) { mediaKind = QStringLiteral("image"); }
+   else if (contentType.startsWith(QLatin1String("video/"))) { mediaKind = QStringLiteral("video"); }
+   else if (contentType.startsWith(QLatin1String("audio/"))) { mediaKind = QStringLiteral("audio"); }
+   const QString assetId = object.value(QLatin1String("id")).toString();
+   if (!assetId.isEmpty() && !mediaKind.isEmpty()) {
+    QUrl preview(QStringLiteral("image://localasset/") + assetId);
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("kind"), mediaKind);
+    const QString rev = object.value(QLatin1String("updated_at")).toString();
+    if (!rev.isEmpty()) { query.addQueryItem(QStringLiteral("v"), rev); }
+    preview.setQuery(query);
+    object.insert(QStringLiteral("thumb_url"), preview.toString());
+   }
   }
   emit self->described(key, object.toVariantMap());
  });

@@ -31,6 +31,10 @@ struct ServeOptions {
     std::chrono::milliseconds stallTimeout{30000};
     // Step 4 of the exit (6.3).
     std::chrono::milliseconds writeWait{60000};
+    // Trigger scheduler & runner options (triggers.v1).
+    bool disableTriggers = false;
+    std::filesystem::path graphRunner;
+    std::chrono::milliseconds triggerSweepInterval{5000};
 };
 
 // The arguments after `serve`. Invalid: an unknown flag, a missing value or no --database.

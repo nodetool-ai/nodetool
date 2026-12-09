@@ -47,6 +47,10 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   topaz: "Image upscaling provider; generateMessage(s) always throws.",
   reve: "Image generation provider; generateMessage(s) always throws.",
   wangp: "Wan2GP video and image generation over MCP; generateMessage(s) always throws.",
+  comfy:
+    "ComfyUI workflow execution provider (local server, Comfy Cloud, worker); generateMessage(s) always throws.",
+  browser:
+    "Headless Chrome CDP provider for screenshots and 3D glTF renders; generateMessage(s) always throws.",
   stable_diffusion_cpp:
     "Local image generation through a spawned sd-server; generateMessage(s) always throws.",
   acestep:

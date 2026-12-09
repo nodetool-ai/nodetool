@@ -74,6 +74,190 @@ class Gradient {
     this.stops.push([offset, String(color)]);
   }
 }
+function radiusValue(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? Math.max(0, value) : 0;
+  if (value && typeof value === "object") {
+    const rx = Number(value.x ?? 0);
+    const ry = Number(value.y ?? 0);
+    const r = Math.min(Number.isFinite(rx) ? rx : 0, Number.isFinite(ry) ? ry : 0);
+    return Math.max(0, r);
+  }
+  return 0;
+}
+function normalizeRadii(radii) {
+  if (radii === undefined) return [0, 0, 0, 0];
+  if (!Array.isArray(radii)) {
+    const r = radiusValue(radii);
+    return [r, r, r, r];
+  }
+  if (radii.length === 0) return [0, 0, 0, 0];
+  const r0 = radiusValue(radii[0]);
+  if (radii.length === 1) return [r0, r0, r0, r0];
+  const r1 = radiusValue(radii[1]);
+  if (radii.length === 2) return [r0, r1, r0, r1];
+  const r2 = radiusValue(radii[2]);
+  if (radii.length === 3) return [r0, r1, r2, r1];
+  return [r0, r1, r2, radiusValue(radii[3])];
+}
+function emitRoundRect(target, x, y, w, h, radii = 0) {
+  const x0 = w < 0 ? x + w : x;
+  const y0 = h < 0 ? y + h : y;
+  const aw = Math.abs(w);
+  const ah = Math.abs(h);
+  let [tl, tr, br, bl] = normalizeRadii(radii);
+  const scale = Math.min(
+    1,
+    tl + tr > aw && tl + tr > 0 ? aw / (tl + tr) : 1,
+    bl + br > aw && bl + br > 0 ? aw / (bl + br) : 1,
+    tl + bl > ah && tl + bl > 0 ? ah / (tl + bl) : 1,
+    tr + br > ah && tr + br > 0 ? ah / (tr + br) : 1
+  );
+  tl *= scale;
+  tr *= scale;
+  br *= scale;
+  bl *= scale;
+  target.moveTo(x0 + tl, y0);
+  target.lineTo(x0 + aw - tr, y0);
+  if (tr > 0) target.arcTo(x0 + aw, y0, x0 + aw, y0 + tr, tr);
+  target.lineTo(x0 + aw, y0 + ah - br);
+  if (br > 0) target.arcTo(x0 + aw, y0 + ah, x0 + aw - br, y0 + ah, br);
+  target.lineTo(x0 + bl, y0 + ah);
+  if (bl > 0) target.arcTo(x0, y0 + ah, x0, y0 + ah - bl, bl);
+  target.lineTo(x0, y0 + tl);
+  if (tl > 0) target.arcTo(x0, y0, x0 + tl, y0, tl);
+  target.closePath();
+}
+function parseSvgPath(target, d) {
+  const tokens = String(d).match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens) return;
+  let i = 0;
+  let cmd = "";
+  let cx = 0, cy = 0, sx = 0, sy = 0;
+  let lastCx = 0, lastCy = 0, lastCmd = "";
+  const next = () => Number(tokens[i++]);
+  const hasNum = () => i < tokens.length && !/^[a-zA-Z]$/.test(tokens[i]);
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) cmd = tokens[i++];
+    const rel = cmd === cmd.toLowerCase();
+    const op = cmd.toUpperCase();
+    if (op === "Z") {
+      target.closePath();
+      cx = sx; cy = sy;
+      lastCmd = op;
+      continue;
+    }
+    if (!hasNum()) break;
+    if (op === "M") {
+      const x = next() + (rel ? cx : 0), y = next() + (rel ? cy : 0);
+      target.moveTo(x, y);
+      cx = sx = x; cy = sy = y;
+      cmd = rel ? "l" : "L";
+      lastCmd = op;
+    } else if (op === "L") {
+      const x = next() + (rel ? cx : 0), y = next() + (rel ? cy : 0);
+      target.lineTo(x, y);
+      cx = x; cy = y;
+      lastCmd = op;
+    } else if (op === "H") {
+      const x = next() + (rel ? cx : 0);
+      target.lineTo(x, cy);
+      cx = x;
+      lastCmd = op;
+    } else if (op === "V") {
+      const y = next() + (rel ? cy : 0);
+      target.lineTo(cx, y);
+      cy = y;
+      lastCmd = op;
+    } else if (op === "C") {
+      const x1 = next() + (rel ? cx : 0), y1 = next() + (rel ? cy : 0);
+      const x2 = next() + (rel ? cx : 0), y2 = next() + (rel ? cy : 0);
+      const x = next() + (rel ? cx : 0), y = next() + (rel ? cy : 0);
+      target.bezierCurveTo(x1, y1, x2, y2, x, y);
+      lastCx = x2; lastCy = y2; cx = x; cy = y;
+      lastCmd = op;
+    } else if (op === "S") {
+      const x1 = lastCmd === "C" || lastCmd === "S" ? 2 * cx - lastCx : cx;
+      const y1 = lastCmd === "C" || lastCmd === "S" ? 2 * cy - lastCy : cy;
+      const x2 = next() + (rel ? cx : 0), y2 = next() + (rel ? cy : 0);
+      const x = next() + (rel ? cx : 0), y = next() + (rel ? cy : 0);
+      target.bezierCurveTo(x1, y1, x2, y2, x, y);
+      lastCx = x2; lastCy = y2; cx = x; cy = y;
+      lastCmd = op;
+    } else if (op === "Q") {
+      const x1 = next() + (rel ? cx : 0), y1 = next() + (rel ? cy : 0);
+      const x = next() + (rel ? cx : 0), y = next() + (rel ? cy : 0);
+      target.quadraticCurveTo(x1, y1, x, y);
+      lastCx = x1; lastCy = y1; cx = x; cy = y;
+      lastCmd = op;
+    } else if (op === "T") {
+      const x1 = lastCmd === "Q" || lastCmd === "T" ? 2 * cx - lastCx : cx;
+      const y1 = lastCmd === "Q" || lastCmd === "T" ? 2 * cy - lastCy : cy;
+      const x = next() + (rel ? cx : 0), y = next() + (rel ? cy : 0);
+      target.quadraticCurveTo(x1, y1, x, y);
+      lastCx = x1; lastCy = y1; cx = x; cy = y;
+      lastCmd = op;
+    } else if (op === "A") {
+      next(); next(); next(); next(); next();
+      const x = next() + (rel ? cx : 0), y = next() + (rel ? cy : 0);
+      target.lineTo(x, y);
+      cx = x; cy = y;
+      lastCmd = op;
+    } else {
+      break;
+    }
+  }
+}
+export class Path2D {
+  constructor(source) {
+    this._ops = [];
+    if (source instanceof Path2D) {
+      this._ops = source._ops.map(([op, args]) => [op, [...args]]);
+    } else if (typeof source === "string" && source) {
+      parseSvgPath(this, source);
+    }
+  }
+  moveTo(x, y) { this._ops.push(["moveTo", [x, y]]); }
+  lineTo(x, y) { this._ops.push(["lineTo", [x, y]]); }
+  bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y) {
+    this._ops.push(["bezierCurveTo", [cp1x, cp1y, cp2x, cp2y, x, y]]);
+  }
+  quadraticCurveTo(cpx, cpy, x, y) {
+    this._ops.push(["quadraticCurveTo", [cpx, cpy, x, y]]);
+  }
+  arc(x, y, r, startAngle, endAngle, ccw = false) {
+    this._ops.push(["arc", [x, y, r, startAngle, endAngle, ccw]]);
+  }
+  arcTo(x1, y1, x2, y2, r) {
+    this._ops.push(["arcTo", [x1, y1, x2, y2, r]]);
+  }
+  ellipse(x, y, rx, ry, rotation, startAngle, endAngle, ccw = false) {
+    this._ops.push(["ellipse", [x, y, rx, ry, rotation, startAngle, endAngle, ccw]]);
+  }
+  rect(x, y, w, h) {
+    this._ops.push(["rect", [x, y, w, h]]);
+  }
+  roundRect(x, y, w, h, radii = 0) {
+    emitRoundRect(this, x, y, w, h, radii);
+  }
+  closePath() { this._ops.push(["closePath", []]); }
+  addPath(path, transform) {
+    if (!(path instanceof Path2D)) throw new TypeError("canvas: addPath requires a Path2D");
+    const cloned = path._ops.map(([op, args]) => [op, [...args]]);
+    if (transform && typeof transform === "object") {
+      const m = [
+        Number(transform.a ?? 1),
+        Number(transform.b ?? 0),
+        Number(transform.c ?? 0),
+        Number(transform.d ?? 1),
+        Number(transform.e ?? 0),
+        Number(transform.f ?? 0)
+      ];
+      this._ops.push(["addPath", [cloned, m]]);
+    } else {
+      this._ops.push(...cloned);
+    }
+  }
+}
 class Context2D {
   constructor(canvas) {
     this.canvas = canvas;
@@ -111,6 +295,51 @@ class Context2D {
   }
   arc(x, y, r, a, b, ccw = false) {
     this.ellipse(x, y, r, r, 0, a, b, ccw);
+  }
+  roundRect(x, y, w, h, radii = 0) {
+    emitRoundRect(this, x, y, w, h, radii);
+  }
+  _replayPath(path) {
+    this.beginPath();
+    const replay = (ops) => {
+      for (const [op, args] of ops) {
+        if (op === "addPath") {
+          const [subOps, matrix] = args;
+          if (matrix) {
+            this.save();
+            this.transform(...matrix);
+            replay(subOps);
+            this.restore();
+          } else {
+            replay(subOps);
+          }
+        } else {
+          this[op](...args);
+        }
+      }
+    };
+    replay(path._ops);
+  }
+  fill(pathOrRule, maybeRule) {
+    if (pathOrRule instanceof Path2D) {
+      this._replayPath(pathOrRule);
+      return this.call("fill", maybeRule !== undefined ? [maybeRule] : []);
+    }
+    return this.call("fill", pathOrRule !== undefined ? [pathOrRule] : []);
+  }
+  clip(pathOrRule, maybeRule) {
+    if (pathOrRule instanceof Path2D) {
+      this._replayPath(pathOrRule);
+      return this.call("clip", maybeRule !== undefined ? [maybeRule] : []);
+    }
+    return this.call("clip", pathOrRule !== undefined ? [pathOrRule] : []);
+  }
+  stroke(path) {
+    if (path instanceof Path2D) {
+      this._replayPath(path);
+      return this.call("stroke", []);
+    }
+    return this.call("stroke", []);
   }
   createLinearGradient(...coords) {
     return new Gradient("linear", coords);
@@ -186,9 +415,6 @@ for (const name of [
   "arcTo",
   "rect",
   "ellipse",
-  "fill",
-  "clip",
-  "stroke",
   "fillRect",
   "clearRect",
   "measureText",
@@ -302,9 +528,10 @@ export const GlobalFonts = {
   }
 };
 export async function loadCanvas() {
-  return { createCanvas, Canvas, Image, ImageData, loadImage, GlobalFonts };
+  return { createCanvas, Canvas, Image, ImageData, Path2D, loadImage, GlobalFonts };
 }
 export function installCanvasGlobals() {
   globalThis.OffscreenCanvas ??= OffscreenCanvas;
   globalThis.ImageData ??= ImageData;
+  globalThis.Path2D ??= Path2D;
 }

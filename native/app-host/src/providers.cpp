@@ -39,10 +39,13 @@ bool providerKind(ModelKind kind) {
     return kind != ModelKind::HuggingFace && kind != ModelKind::TransformersJs && kind != ModelKind::Ollama;
 }
 
-// The procedures the provider sidecar serves (packages/sidecar/src/routes/models.ts).
+// The procedures the provider sidecar serves (packages/sidecar/src/routes/).
 bool sidecarServes(std::string_view procedure) {
     if (procedure == "models.providers" || procedure == "settings.providerCatalog" || procedure == "settings.providerCredits" ||
-        procedure == "models.rankedKeys") {
+        procedure == "models.rankedKeys" || procedure == "comfy.nodes" || procedure == "comfy.serverStatus" ||
+        procedure == "comfy.importGraph" || procedure == "runtimes.list" || procedure == "runtimes.install" ||
+        procedure == "runtimes.remove" || procedure == "runtimes.job" || procedure == "runtimes.cancel" ||
+        procedure == "packs.runtimeStatuses" || procedure == "packs.listBuiltins" || procedure == "packs.setBuiltinEnabled") {
         return true;
     }
     const auto kind = modelKindOf(procedure);

@@ -20,9 +20,11 @@ inline constexpr int defaultWidth = 280;
 inline constexpr int rerouteWidth = 60;
 inline constexpr int rerouteHeight = 20;
 inline constexpr int rerouteLabelGap = 6;
-inline constexpr int radius = 8;
+inline constexpr int radius = 10;
 inline constexpr int borderWidth = 1;
 inline constexpr int padding = 8;
+inline constexpr int headerPaddingX = 12;
+inline constexpr int headerBandBottom = 33;
 inline constexpr int micro = 2;
 inline constexpr int headerHeight = 24;
 inline constexpr int titleOffset = 28;
@@ -175,15 +177,15 @@ inline constexpr int layerButton = 28;
 inline constexpr int fieldRadius = 6;
 inline constexpr double handleDiameter = 12;
 inline constexpr double handleRing = 2;
-inline constexpr double wireWidth = 1.5;
-inline constexpr double wireSelectedWidth = 2;
-inline constexpr double wireHoverWidth = 4;
-inline constexpr double wireGlowWidth = 6;
-inline constexpr double wireOpacity = 0.5;
+inline constexpr double wireWidth = 2.0;
+inline constexpr double wireSelectedWidth = 2.5;
+inline constexpr double wireHoverWidth = 3.5;
+inline constexpr double wireGlowWidth = 8.0;
+inline constexpr double wireOpacity = 0.65;
 inline constexpr double wireGlowOpacity = 0.25;
-// The web's edge hover drop-shadow, 0 0 3px at 15 percent white. A wider faint stroke stands in for the blur.
-inline constexpr double wireHoverGlowOpacity = 0.1;
-inline constexpr double wireHoverGlowSpread = 3;
+// Subtle 4px halo on active and hovered edges in the edge color at 25 percent opacity.
+inline constexpr double wireHoverGlowOpacity = 0.25;
+inline constexpr double wireHoverGlowSpread = 4.5;
 inline constexpr double wireHitWidth = 10;
 // The web's streaming-edge width while a message flows, and its stream count pill padding.
 inline constexpr double wireStreamingWidth = 4;
@@ -203,7 +205,7 @@ inline constexpr double wireMaxReverseOffset = 200;
 // QtNodes grows connection bounds by its PointDiameter setting. This covers the
 // hit stroke plus the short reverse wires whose offset exceeds its control points.
 inline constexpr double wireBoundsMargin = 16;
-inline constexpr double gridGap = 25;
+inline constexpr double gridGap = 20;
 inline constexpr double gridCross = 3;
 inline constexpr int fontTitle = 13;
 inline constexpr int fontLabel = 13;

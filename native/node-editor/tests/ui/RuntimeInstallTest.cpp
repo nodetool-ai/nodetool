@@ -307,6 +307,91 @@ private slots:
         QVERIFY(window.closeTab(0));
         QTRY_VERIFY_WITH_TIMEOUT(!alive(pid), 3000);
     }
+    void sidecarInstallAndCancel() {
+        qunsetenv("NODETOOL_CLI");
+        int polls = 0;
+        bool installedBlender = false;
+        bool cancelled = false;
+        bool hangJob = false;
+        auto call = [&](const QString &procedure, const QJsonValue &input, bool) -> nodetool::Op<QJsonValue> {
+            nodetool::Completion<QJsonValue> done;
+            auto op = done.operation();
+            auto packages = [&]() {
+                return QJsonArray{
+                    QJsonObject{{"id", "blender"}, {"name", "Blender"}, {"installed", installedBlender}, {"version", installedBlender ? "5.2.0" : ""}},
+                    QJsonObject{{"id", "python"}, {"name", "Python"}, {"installed", true}, {"version", "3.11.9"}}
+                };
+            };
+            if (procedure == "runtimes.list") {
+                done.complete(QJsonValue(QJsonObject{{"packages", packages()}}));
+            } else if (procedure == "packs.listBuiltins") {
+                done.complete(QJsonValue(QJsonObject{{"packs", QJsonArray{QJsonObject{{"id", "openai"}, {"name", "OpenAI"}, {"enabled", true}, {"required", false}}}}}));
+            } else if (procedure == "runtimes.install") {
+                polls = 0;
+                const auto ids = input.toObject()["ids"].toArray();
+                done.complete(QJsonValue(QJsonObject{
+                    {"jobId", "job-1"},
+                    {"kind", "install"},
+                    {"ids", ids},
+                    {"currentId", ids.first().toString()},
+                    {"status", "running"},
+                    {"progress", "Starting install"}
+                }));
+            } else if (procedure == "runtimes.job") {
+                ++polls;
+                if (!hangJob && polls >= 1) {
+                    installedBlender = true;
+                    done.complete(QJsonValue(QJsonObject{
+                        {"jobId", "job-1"},
+                        {"status", "succeeded"},
+                        {"progress", "Starting install\nBlender installed."},
+                        {"packages", packages()}
+                    }));
+                } else {
+                    done.complete(QJsonValue(QJsonObject{
+                        {"jobId", "job-1"},
+                        {"currentId", "blender"},
+                        {"status", "running"},
+                        {"progress", "Downloading..."}
+                    }));
+                }
+            } else if (procedure == "runtimes.cancel") {
+                cancelled = true;
+                done.complete(QJsonValue(QJsonObject{{"jobId", "job-1"}, {"status", "cancelled"}}));
+            } else {
+                done.complete(nodetool::Error{nodetool::Errc::Unsupported, "unexpected procedure", procedure.toStdString()});
+            }
+            return op;
+        };
+
+        SetupController controller;
+        QQuickWidget view;
+        panel(view, controller);
+        QVERIFY2(view.status() == QQuickWidget::Ready, qPrintable(view.errors().value(0).toString()));
+        QSignalSpy refresh(&controller, &SetupController::registryRefreshRequested);
+        controller.setServices({}, nullptr, call, true);
+        QVERIFY(controller.canInstall());
+        QTRY_COMPARE(controller.runtimes().size(), 2);
+        QCOMPARE(controller.packs().size(), 1);
+        QCOMPARE(controller.runtimes()[0].toMap()["installed"].toBool(), false);
+        QCOMPARE(controller.runtimes()[1].toMap()["installed"].toBool(), true);
+        QVERIFY(click(view, "runtime-install-all"));
+        QTRY_COMPARE_WITH_TIMEOUT(controller.state(), QString("installed"), 2000);
+        QCOMPARE(refresh.count(), 1);
+        QCOMPARE(controller.runtimes()[0].toMap()["installed"].toBool(), true);
+        QCOMPARE(controller.runtimes()[0].toMap()["version"].toString(), QString("5.2.0"));
+        QVERIFY(controller.progress().contains("Blender installed."));
+
+        installedBlender = false;
+        hangJob = true;
+        controller.refresh();
+        QTRY_COMPARE(controller.runtimes()[0].toMap()["installed"].toBool(), false);
+        controller.installRuntime("blender");
+        QTRY_COMPARE(controller.state(), QString("installing"));
+        controller.cancel();
+        QTRY_VERIFY(cancelled);
+        QCOMPARE(controller.state(), QString("cancelled"));
+    }
 };
 QTEST_MAIN(RuntimeInstallTest)
 #include "RuntimeInstallTest.moc"
