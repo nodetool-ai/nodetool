@@ -430,12 +430,27 @@ Result<SidecarProcess> spawnSidecar(const ResolvedProgram& program, int port, co
     }
 
     auto quote = [](const std::wstring& s) {
-        std::wstring q = L"\"";
+        std::wstring q;
+        q.reserve(s.size() + 2);
+        q.push_back(L'"');
+        std::size_t backslashes = 0;
         for (wchar_t c : s) {
-            if (c == L'"') q += L"\\\"";
-            else q += c;
+            if (c == L'\\') {
+                ++backslashes;
+            } else if (c == L'"') {
+                q.append(backslashes * 2 + 1, L'\\');
+                q.push_back(L'"');
+                backslashes = 0;
+            } else {
+                if (backslashes > 0) {
+                    q.append(backslashes, L'\\');
+                    backslashes = 0;
+                }
+                q.push_back(c);
+            }
         }
-        q += L"\"";
+        if (backslashes > 0) q.append(backslashes * 2, L'\\');
+        q.push_back(L'"');
         return q;
     };
     std::wstring cmd = quote(program.node.wstring()) + L" " + quote(program.script.wstring()) + L" --data-dir " +
@@ -672,28 +687,34 @@ fs::path defaultDataDir() {
 }
 
 struct SidecarTools::State {
-    State(CachedTools fallbackIn, SidecarConfig configIn, std::string unavailableIn)
-        : fallback(std::move(fallbackIn)),
-          config(std::move(configIn)),
-          unavailable(std::move(unavailableIn)),
-          http(makeHttpClient()),
-          lane(kWorkerThreads) {}
+    // Shared between SidecarTools::State and in-flight Lane tasks so that a
+    // timed-out Lane::shutdown() cannot free this state while a worker still runs.
+    // Owns no Lane, so the last shared_ptr may safely drop on a Lane worker thread.
+    struct Shared {
+        Shared(CachedTools fallbackIn, SidecarConfig configIn, std::string unavailableIn)
+            : fallback(std::move(fallbackIn)),
+              config(std::move(configIn)),
+              unavailable(std::move(unavailableIn)),
+              http(makeHttpClient()) {}
 
-    ~State() {
+        ~Shared() {
+            beginStop();
+            http.shutdown(Clock::now() + std::chrono::seconds(2));
+            const std::lock_guard lock(mutex);
+            stopProcess(process);
+        }
+
+        Shared(const Shared&) = delete;
+        Shared& operator=(const Shared&) = delete;
+
+        void beginStop() {
         {
             const std::lock_guard lock(mutex);
             stopping = true;
         }
         stopSource.request_stop();
         readyCv.notify_all();
-        http.shutdown(Clock::now() + std::chrono::seconds(2));
-        lane.shutdown(Clock::now() + kStopTimeout);
-        const std::lock_guard lock(mutex);
-        stopProcess(process);
     }
-
-    State(const State&) = delete;
-    State& operator=(const State&) = delete;
 
     static net::Client makeHttpClient() {
         net::ClientOptions options;
@@ -924,8 +945,30 @@ struct SidecarTools::State {
     std::string token;
     fs::path activeLogPath;
 
-    // Destroyed in reverse order, after ~State shuts them down explicitly.
-    net::Client http;
+        // Destroyed after ~Shared shuts it down explicitly.
+        net::Client http;
+    };
+
+    State(CachedTools fallbackIn, SidecarConfig configIn, std::string unavailableIn)
+        : shared(std::make_shared<Shared>(std::move(fallbackIn), std::move(configIn), std::move(unavailableIn))),
+          lane(kWorkerThreads) {}
+
+    ~State() {
+        shared->beginStop();
+        lane.stop();
+        shared->http.shutdown(Clock::now() + std::chrono::seconds(2));
+        if (lane.shutdown(Clock::now() + kStopTimeout) == ShutdownStatus::Complete) {
+            const std::lock_guard lock(shared->mutex);
+            stopProcess(shared->process);
+        }
+    }
+
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+
+    // Shared with in-flight Lane tasks so a timed-out Lane::shutdown() cannot free
+    // Shared while a worker thread still references it.
+    std::shared_ptr<Shared> shared;
     Lane lane;
 };
 
@@ -942,16 +985,15 @@ void SidecarTools::listTools(ToolsDone done) {
     // Shared with the Lane job so the relay thread can fall back cleanly if post() fails.
     auto job = std::make_shared<ListJob>();
     job->done = std::move(done);
-    m_state->fallback.listTools([&job](std::variant<Json, RpcError> outcome) {
+    m_state->shared->fallback.listTools([&job](std::variant<Json, RpcError> outcome) {
         if (auto* tools = std::get_if<Json>(&outcome)) job->base = std::move(*tools);
     });
-    if (!m_state->unavailable.empty()) {
+    if (!m_state->shared->unavailable.empty()) {
         job->done(std::move(job->base));
         return;
     }
-    State* state = m_state.get();
-    const auto posted = state->lane.post(Priority::Interactive, [state, job](std::stop_token laneStop) {
-        const auto live = state->fetchProviderTools(laneStop);
+    const auto posted = m_state->lane.post(Priority::Interactive, [shared = m_state->shared, job](std::stop_token laneStop) {
+        const auto live = shared->fetchProviderTools(laneStop);
         job->done(mergeTools(std::move(job->base), live));
     });
     if (!posted) job->done(std::move(job->base));
@@ -959,11 +1001,11 @@ void SidecarTools::listTools(ToolsDone done) {
 
 void SidecarTools::callTool(const std::string& name, Json arguments, CallDone done) {
     if (!isSidecarProviderTool(name)) {
-        m_state->fallback.callTool(name, std::move(arguments), std::move(done));
+        m_state->shared->fallback.callTool(name, std::move(arguments), std::move(done));
         return;
     }
-    if (!m_state->unavailable.empty()) {
-        done(errorResult(m_state->unavailable));
+    if (!m_state->shared->unavailable.empty()) {
+        done(errorResult(m_state->shared->unavailable));
         return;
     }
     if (arguments.is_object()) {
@@ -976,9 +1018,8 @@ void SidecarTools::callTool(const std::string& name, Json arguments, CallDone do
     };
     // Shared with the Lane job so post() failure still answers and the lambda captures no std::string.
     auto job = std::make_shared<CallJob>(CallJob{name, std::move(arguments), std::move(done)});
-    State* state = m_state.get();
-    const auto posted = state->lane.post(Priority::Interactive, [state, job](std::stop_token laneStop) {
-        const auto reply = state->postMcp("tools/call", Json{{"name", job->name}, {"arguments", std::move(job->arguments)}}, laneStop);
+    const auto posted = m_state->lane.post(Priority::Interactive, [shared = m_state->shared, job](std::stop_token laneStop) {
+        const auto reply = shared->postMcp("tools/call", Json{{"name", job->name}, {"arguments", std::move(job->arguments)}}, laneStop);
         if (const auto* why = std::get_if<std::string>(&reply)) {
             job->done(errorResult(*why));
             return;
@@ -998,8 +1039,8 @@ void SidecarTools::callTool(const std::string& name, Json arguments, CallDone do
     if (!posted) job->done(errorResult("The relay is closing."));
 }
 
-Json SidecarTools::resources() const { return m_state->fallback.resources(); }
+Json SidecarTools::resources() const { return m_state->shared->fallback.resources(); }
 
-Json SidecarTools::readResource(const std::string& uri) const { return m_state->fallback.readResource(uri); }
+Json SidecarTools::readResource(const std::string& uri) const { return m_state->shared->fallback.readResource(uri); }
 
 }  // namespace nodetool::mcp

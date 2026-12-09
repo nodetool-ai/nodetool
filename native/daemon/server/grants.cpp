@@ -124,7 +124,8 @@ constexpr std::array kRules{
     // A delete and a relink change which bytes an asset has.
     MethodRule{"assets.createFolder", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
     MethodRule{"assets.delete", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
-    MethodRule{"assets.relinkExternal", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    // Relinking resolves arbitrary host file paths, so only a trusted host may call it.
+    MethodRule{"assets.relinkExternal", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // The path of the file of an asset (G5). A path is for a host that reads the file itself.
     MethodRule{"assets.localPath", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // 7.8 Markdown documents and their versions. A version holds the whole text, so every write of one needs `bytes`.
@@ -335,6 +336,14 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
             rest = bar == std::string_view::npos ? std::string_view() : rest.substr(bar + 1);
         }
         what = "assets.write on " + std::string(rule.arg);
+        // Copying an arbitrary host file path via `source` is only for trusted sessions.
+        if (granted && (method == "assets.import" || method == "assets.replaceBytes") && params.is_object()) {
+            const auto it = params.find("source");
+            if (it != params.end() && !it->is_null() && (!it->is_string() || !it->get_ref<const std::string&>().empty())) {
+                granted = false;
+                what = "a trusted session to read a host source file";
+            }
+        }
         break;
     }
     case GrantRule::AssignDocument: {

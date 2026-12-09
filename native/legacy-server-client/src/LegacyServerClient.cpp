@@ -151,9 +151,13 @@ std::vector<HttpResponse> ServerClient::sendAll(const std::vector<HttpRequest>& 
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         decorate(req);
         QNetworkReply* reply = r.head ? m_nam->head(req) : m_nam->get(req);
-        QObject::connect(reply, &QNetworkReply::finished, &loop, [&pending, &loop]() {
-            if (--pending == 0) loop.quit();
-        });
+        if (reply->isFinished()) {
+            --pending;
+        } else {
+            QObject::connect(reply, &QNetworkReply::finished, &loop, [&pending, &loop]() {
+                if (--pending == 0) loop.quit();
+            });
+        }
         replies.push_back(reply);
     }
     const auto abortPending = [&](const QString& code) {

@@ -39,6 +39,7 @@ private:
     Result<std::string> checkedKey(const std::string& path) const;
     // Whether the directory at `key` is the folder of another project.
     bool nested(const std::string& key) const;
+    bool nestedIn(const std::filesystem::path& root, const std::string& key) const;
     // Whether the existing `target` resolves to a place in the root.
     bool contained(const std::filesystem::path& target) const;
 

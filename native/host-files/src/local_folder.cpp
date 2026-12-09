@@ -125,23 +125,38 @@ std::string utf8Of(const fs::path& path) {
 
 LocalFolder::LocalFolder(fs::path root, const std::vector<std::string>& others) : m_root(std::move(root)) {
     const fs::path base = m_root.lexically_normal();
+    std::error_code error;
+    const fs::path realBase = fs::weakly_canonical(m_root, error);
     for (const auto& other : others) {
         if (other.empty()) continue;
-        const auto key = keyUnder(base, pathOf(other).lexically_normal());
-        if (key && !key->empty()) m_declared.insert(lower(*key));
+        const fs::path otherPath = pathOf(other);
+        if (const auto key = keyUnder(base, otherPath.lexically_normal()); key && !key->empty()) {
+            m_declared.insert(lower(*key));
+        }
+        if (!error) {
+            std::error_code otherError;
+            const fs::path realOther = fs::weakly_canonical(otherPath, otherError);
+            if (!otherError) {
+                if (const auto key = keyUnder(realBase, realOther); key && !key->empty()) {
+                    m_declared.insert(lower(*key));
+                }
+            }
+        }
     }
 }
 
-bool LocalFolder::nested(const std::string& key) const {
+bool LocalFolder::nestedIn(const fs::path& root, const std::string& key) const {
     if (key.empty()) return false;
     // The folder covers its own directory and everything in it.
     std::string prefix;
     for (const auto& segment : segmentsOf(key)) {
         prefix += (prefix.empty() ? "" : "/") + segment;
-        if (m_declared.contains(lower(prefix)) || hasMark(m_root / pathOf(prefix))) return true;
+        if (m_declared.contains(lower(prefix)) || hasMark(root / pathOf(prefix))) return true;
     }
     return false;
 }
+
+bool LocalFolder::nested(const std::string& key) const { return nestedIn(m_root, key); }
 
 bool LocalFolder::contained(const fs::path& target) const {
     std::error_code error;
@@ -170,8 +185,7 @@ Result<std::string> LocalFolder::checkedKey(const std::string& path) const {
     if (realKey && *realKey != key && reservedKey(*realKey)) return reservedPath(path);
     if (nested(key)) return nestedPath(path);
     if (realKey && *realKey != key && !realKey->empty()) {
-        const LocalFolder real(realRoot, {});
-        if (real.nested(*realKey) || m_declared.contains(lower(*realKey))) return nestedPath(path);
+        if (nestedIn(realRoot, *realKey)) return nestedPath(path);
     }
     return key;
 }

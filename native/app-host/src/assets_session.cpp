@@ -183,6 +183,9 @@ Op<std::string> post(const std::shared_ptr<session::ServerSession>& session, std
         std::transform(fields.begin(), fields.end(), body.begin(), [](char c) { return static_cast<std::byte>(c); });
         request.body = Bytes(std::move(body));
     } else {
+        if (contentType.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
+            return failed<std::string>(Error{Errc::Invalid, "Invalid content type.", {}});
+        }
         std::error_code error;
         const fs::path path = fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(file.data()), file.size()));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 path
         const auto size = fs::file_size(path, error);

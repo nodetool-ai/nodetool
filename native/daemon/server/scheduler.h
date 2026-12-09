@@ -32,6 +32,8 @@ struct WriteJob {
     std::string mutationId;
     // The write can touch a project file: the folder roots are refreshed first (D13).
     bool refreshRoots = false;
+    // Whether the session that submitted this job is trusted (5.1).
+    bool trusted = false;
 };
 
 // Orders every job that reaches the write lane. IO thread only: no lock.
