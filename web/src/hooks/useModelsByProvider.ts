@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { skipToken, useQueries, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { trpc } from "../lib/trpc";
 import type {
@@ -44,6 +44,23 @@ import {
  * queries to minimize latency. Each hook returns aggregated models along with
  * loading/fetching/error state so pages can render incremental results safely.
  */
+
+/** Model rows as the tRPC models router returns them. */
+type WireModelRows = Awaited<
+  ReturnType<typeof trpc.models.llmByProvider.query>
+>;
+
+/**
+ * Read a by-provider model listing as the client model type for its task.
+ * A missing listing reads as no models.
+ */
+export const providerModels = <T extends WireModelRows[number]>(
+  rows: WireModelRows | null | undefined
+): T[] =>
+  // SAFETY: the router types `type` as optional on the wire, but each
+  // by-provider procedure fills it with the task's model type, which is the
+  // `type` that `T` requires.
+  (rows ?? []) as T[];
 
 export interface ModelsByProviderResult<T> {
   models: T[];
@@ -190,8 +207,7 @@ export const useLanguageModelsByProvider = (options?: {
 
   const fetchModels = useCallback(
     async (provider: string) =>
-      ((await trpc.models.llmByProvider.query({ provider })) ||
-        []) as LanguageModel[],
+      providerModels<LanguageModel>(await trpc.models.llmByProvider.query({ provider })),
     []
   );
 
@@ -269,13 +285,12 @@ export const useImageModelsByProvider = (opts?: { task?: ImageModelTask | ImageM
   const { providers, isLoading: providersLoading, error: providersError } =
     useImageModelProviders(task === undefined ? undefined : [task].flat());
 
-  const fetchModels = useCallback(async (provider: string) => {
+  const fetchModels = useCallback(async (provider: string): Promise<ImageModel[]> => {
     try {
-      return ((await trpc.models.imageByProvider.query({ provider })) ||
-        []) as ImageModel[];
+      return providerModels<ImageModel>(await trpc.models.imageByProvider.query({ provider }));
     } catch {
       // Return empty array for this provider instead of failing completely
-      return [] as ImageModel[];
+      return [];
     }
   }, []);
 
@@ -323,19 +338,19 @@ export const useMediaOptions = (opts: {
   provider?: string | null;
   model?: string | null;
   task: "image" | "video";
-}) =>
-  useQuery({
-    queryKey: ["media-options", opts.task, opts.provider ?? null, opts.model ?? null],
-    queryFn: () =>
-      trpc.models.mediaOptions.query({
-        provider: opts.provider as string,
-        model: opts.model as string,
-        task: opts.task
-      }),
-    enabled: Boolean(opts.provider) && Boolean(opts.model),
+}) => {
+  const { provider, model, task } = opts;
+  return useQuery({
+    queryKey: ["media-options", task, provider ?? null, model ?? null],
+    queryFn:
+      provider && model
+        ? () => trpc.models.mediaOptions.query({ provider, model, task })
+        : skipToken,
+    enabled: Boolean(provider) && Boolean(model),
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false
   });
+};
 
 /**
  * Hook to fetch TTS models from all providers that support text-to-speech.
@@ -350,8 +365,7 @@ export const useTTSModelsByProvider = (): ModelsByProviderResult<TTSModel> => {
 
   const fetchModels = useCallback(
     async (provider: string) =>
-      ((await trpc.models.ttsByProvider.query({ provider })) ||
-        []) as TTSModel[],
+      providerModels<TTSModel>(await trpc.models.ttsByProvider.query({ provider })),
     []
   );
 
@@ -388,8 +402,7 @@ export const useASRModelsByProvider = (): ModelsByProviderResult<ASRModel> => {
 
   const fetchModels = useCallback(
     async (provider: string) =>
-      ((await trpc.models.asrByProvider.query({ provider })) ||
-        []) as ASRModel[],
+      providerModels<ASRModel>(await trpc.models.asrByProvider.query({ provider })),
     []
   );
 
@@ -426,8 +439,7 @@ export const useAudioToAudioModelsByProvider =
 
     const fetchModels = useCallback(
       async (provider: string) =>
-        ((await trpc.models.audioToAudioByProvider.query({ provider })) ||
-          []) as AudioToAudioModel[],
+        providerModels<AudioToAudioModel>(await trpc.models.audioToAudioByProvider.query({ provider })),
       []
     );
 
@@ -462,8 +474,7 @@ export const useMusicModelsByProvider = (): ModelsByProviderResult<MusicModel> =
 
   const fetchModels = useCallback(
     async (provider: string) =>
-      ((await trpc.models.musicByProvider.query({ provider })) ||
-        []) as MusicModel[],
+      providerModels<MusicModel>(await trpc.models.musicByProvider.query({ provider })),
     []
   );
 
@@ -504,8 +515,7 @@ export const useVideoModelsByProvider = (opts?: {
 
   const fetchModels = useCallback(
     async (provider: string) =>
-      ((await trpc.models.videoByProvider.query({ provider })) ||
-        []) as VideoModel[],
+      providerModels<VideoModel>(await trpc.models.videoByProvider.query({ provider })),
     []
   );
 
@@ -568,9 +578,9 @@ export const useHuggingFaceImageModelsByProvider = (opts?: {
   const query = useQuery({
     queryKey: ["hf-models", opts?.modelType ?? "none", opts?.task ?? "all", scope],
     enabled: !!opts?.modelType,
-    queryFn: async () => {
+    queryFn: async (): Promise<ImageModel[]> => {
       if (!opts?.modelType) {
-        return [] as ImageModel[];
+        return [];
       }
       const models = await fetchHfModelsByType(opts.modelType, scope);
       return models.map((model) => convertUnifiedToImageModel(model));
@@ -634,7 +644,7 @@ const fetchHfModelsByType = async (
   return trpc.models.huggingfaceByType.query({
     model_type: normalizedType,
     scope
-  }) as Promise<UnifiedModel[]>;
+  });
 };
 
 const convertUnifiedToImageModel = (model: UnifiedModel): ImageModel => {
@@ -667,11 +677,11 @@ export const useTransformersJsModelsByType = (opts?: {
   const query = useQuery({
     queryKey: ["tjs-models", opts?.modelType ?? "none"],
     enabled: !!opts?.modelType,
-    queryFn: async () => {
-      if (!opts?.modelType) return [] as ImageModel[];
-      const models = (await trpc.models.transformersJsByType.query({
+    queryFn: async (): Promise<ImageModel[]> => {
+      if (!opts?.modelType) return [];
+      const models = await trpc.models.transformersJsByType.query({
         model_type: opts.modelType
-      })) as UnifiedModel[];
+      });
       return models.map(convertUnifiedToTransformersJsModel);
     },
     staleTime: 0,
@@ -698,7 +708,7 @@ export const useTransformersJsModelsByType = (opts?: {
 
 const convertUnifiedToTransformersJsModel = (
   model: UnifiedModel
-): ImageModel => {
+): ImageModel & { downloaded: boolean; size_on_disk: number | null } => {
   // Preserve `downloaded` / `size_on_disk` past the conversion — the picker
   // filters by `downloaded === true` and these fields don't live on the
   // ImageModel interface, so we widen via cast.
@@ -711,5 +721,5 @@ const convertUnifiedToTransformersJsModel = (
     supported_tasks: [],
     downloaded: model.downloaded ?? false,
     size_on_disk: model.size_on_disk ?? null
-  } as ImageModel;
+  };
 };

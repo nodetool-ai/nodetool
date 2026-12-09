@@ -24,13 +24,14 @@
  */
 
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import { isObjectLike, isString } from "../utils/typePredicates";
 import { trpc } from "../lib/trpc";
 import { useNodes } from "../contexts/NodeContext";
 import type { ImageModel, VideoModel } from "../stores/ApiTypes";
 import { videoModelConstraints } from "../components/chat/composer/videoModelOptions";
 import { imageModelConstraints } from "../components/chat/composer/imageModelOptions";
-import { MODEL_STALE_TIME } from "./useModelsByProvider";
+import { MODEL_STALE_TIME, providerModels } from "./useModelsByProvider";
 
 /** The property name every media node carries its provider-model on. */
 const MODEL_PROPERTY = "model";
@@ -43,10 +44,9 @@ interface StoredModelRef {
 
 /** Read a usable provider+id off a node's stored model property, else null. */
 export function readStoredModelRef(value: unknown): StoredModelRef | null {
-  if (typeof value !== "object" || value === null) return null;
-  const ref = value as { provider?: unknown; id?: unknown };
-  const provider = typeof ref.provider === "string" ? ref.provider.trim() : "";
-  const id = typeof ref.id === "string" ? ref.id.trim() : "";
+  if (!isObjectLike(value)) return null;
+  const provider = isString(value.provider) ? value.provider.trim() : "";
+  const id = isString(value.id) ? value.id.trim() : "";
   return provider !== "" && id !== "" ? { provider, id } : null;
 }
 
@@ -82,10 +82,9 @@ function useProviderModel<T extends { id: string }>(
   const provider = ref?.provider;
   const { data } = useQuery({
     queryKey: [queryKeyPrefix, provider],
-    queryFn: async () => ({
-      provider: provider as string,
-      models: await fetchModels(provider as string)
-    }),
+    queryFn: provider
+      ? async () => ({ provider, models: await fetchModels(provider) })
+      : skipToken,
     enabled: !!provider,
     staleTime: MODEL_STALE_TIME,
     refetchOnWindowFocus: false
@@ -99,8 +98,7 @@ function useProviderModel<T extends { id: string }>(
 
 const fetchVideoModels = async (provider: string): Promise<VideoModel[]> => {
   try {
-    return ((await trpc.models.videoByProvider.query({ provider })) ||
-      []) as VideoModel[];
+    return providerModels<VideoModel>(await trpc.models.videoByProvider.query({ provider }));
   } catch {
     // A provider that cannot be listed leaves the constraints unknown, which
     // keeps the full static list — never an empty picker.
@@ -110,8 +108,7 @@ const fetchVideoModels = async (provider: string): Promise<VideoModel[]> => {
 
 const fetchImageModels = async (provider: string): Promise<ImageModel[]> => {
   try {
-    return ((await trpc.models.imageByProvider.query({ provider })) ||
-      []) as ImageModel[];
+    return providerModels<ImageModel>(await trpc.models.imageByProvider.query({ provider }));
   } catch {
     return [];
   }
