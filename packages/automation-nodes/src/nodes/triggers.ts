@@ -248,6 +248,7 @@ export class ManualTriggerNode extends BaseNode {
     const iterator = inputs.any()[Symbol.asyncIterator]();
     // `unique symbol` so the `=== TIMEOUT` check below narrows the race result.
     const TIMEOUT: unique symbol = Symbol("timeout");
+    let timedOut = false;
     while (true) {
       let result: IteratorResult<[string, unknown]>;
       if (timeoutMs > 0) {
@@ -258,7 +259,10 @@ export class ManualTriggerNode extends BaseNode {
         });
         const next = await Promise.race([iterator.next(), timeoutPromise]);
         clearTimeout(timer);
-        if (next === TIMEOUT) break;
+        if (next === TIMEOUT) {
+          timedOut = true;
+          break;
+        }
         result = next;
       } else {
         result = await iterator.next();
@@ -284,6 +288,15 @@ export class ManualTriggerNode extends BaseNode {
       if (maxEvents > 0 && eventsProcessed >= maxEvents) {
         break;
       }
+    }
+
+    // Direct runs without a trigger_event or incoming edges drain immediately.
+    // Emit one manual event so clicking Run on a ManualTrigger workflow fires it once.
+    if (eventsProcessed === 0 && !timedOut) {
+      await outputs.emit("data", {});
+      await outputs.emit("timestamp", new Date().toISOString());
+      await outputs.emit("source", triggerName);
+      await outputs.emit("event_type", "manual");
     }
   }
 }
