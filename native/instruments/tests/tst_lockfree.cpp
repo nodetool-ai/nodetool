@@ -3,6 +3,7 @@
 // grainy_hazard|grainy_stress>
 #include <JuceHeader.h>
 #include "dxxx/Source/PluginProcessor.h"
+#include "grainy/Source/DSP/GranularEngine.h"
 #include "grainy/Source/DSP/SampleBank.h"
 
 #include <atomic>
@@ -206,6 +207,69 @@ void grainyStress() {
     require(live <= 2, std::to_string(live) + " samples still alive after " +
                            std::to_string(kLoads) + " loads");
 }
+
+void grainyVisualStress() {
+    SampleBank bank;
+    strata::dsp::GranularEngine engine;
+    engine.prepare(48000.0, 64);
+    engine.setSample(bank.getSample(0));
+    engine.noteOn(60, 0.9f);
+    engine.noteOn(64, 0.8f);
+
+    strata::dsp::GranularParams params;
+    params.density = 32.0f;
+    params.grainSizeMs = 120.0f;
+
+    std::atomic<bool> done{false};
+    std::atomic<long> uiReads{0};
+    std::atomic<int> bad{0};
+
+    std::thread audio([&] {
+        juce::AudioBuffer<float> out(2, 16);
+        for (int b = 0; b < 4000; ++b) {
+            out.clear();
+            engine.process(out, params, 0, 16);
+        }
+        done.store(true, std::memory_order_release);
+    });
+
+    std::array<strata::dsp::GrainVisualPoint, strata::dsp::GranularEngine::kVisualGrainSlots> snap{};
+    while (!done.load(std::memory_order_acquire)) {
+        engine.copyVisualGrains(snap);
+        for (const auto& pt : snap) {
+            if (!pt.active) continue;
+            if (!std::isfinite(pt.position) || pt.position < 0.0f || pt.position > 1.0f
+                || !std::isfinite(pt.pitchNorm) || pt.pitchNorm < 0.0f || pt.pitchNorm > 1.0f
+                || !std::isfinite(pt.amplitude) || !std::isfinite(pt.pan)) {
+                ++bad;
+            }
+        }
+        uiReads.fetch_add(1, std::memory_order_relaxed);
+    }
+    audio.join();
+    require(bad.load() == 0, std::to_string(bad.load()) + " invalid visual grain points");
+    require(uiReads.load() > 0, "UI reader never ran");
+
+    // Also verify SampleBank::loadUserSample rejects a 0-channel WAV cleanly without OOB read.
+    auto tmpDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                      .getChildFile("nt_grainy_zeroch_" + juce::Uuid().toString());
+    tmpDir.createDirectory();
+    auto badWav = tmpDir.getChildFile("zero_channels.wav");
+    {
+        // Minimal 44-byte RIFF/WAVE header claiming numChannels = 0, sampleRate = 48000, 16-bit PCM.
+        uint8_t hdr[44] = {
+            'R','I','F','F', 36,0,0,0, 'W','A','V','E',
+            'f','m','t',' ', 16,0,0,0, 1,0, 0,0,          // PCM, numChannels = 0
+            0x80,0xBB,0,0, 0,0,0,0, 0,0, 16,0,            // 48000 Hz, 16-bit
+            'd','a','t','a', 0,0,0,0
+        };
+        badWav.replaceWithData(hdr, sizeof(hdr));
+    }
+    juce::String err;
+    const bool loaded = bank.loadUserSample(badWav, err);
+    tmpDir.deleteRecursively();
+    require(!loaded, "0-channel WAV should have been rejected");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -217,6 +281,7 @@ int main(int argc, char** argv) {
         else if (c == "grainy_bounded") grainyBounded();
         else if (c == "grainy_hazard") grainyHazard();
         else if (c == "grainy_stress") grainyStress();
+        else if (c == "grainy_visual_stress") grainyVisualStress();
         else throw std::runtime_error("unknown case");
         std::cout << c << " PASS\n";
         return 0;

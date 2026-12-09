@@ -196,8 +196,8 @@ public:
             openGate = 0.0f;
         }
 
-        // Glottal flow derivative du/dt normalized by pitch so amplitude stays uniform across registers
-        const float normScale = static_cast<float>(0.34 / std::max(0.001, inc));
+        // Glottal flow derivative du/dt normalized by pitch so amplitude stays uniform across registers and sample rates
+        const float normScale = static_cast<float>(0.34 / std::max(1.0e-5, inc));
         float deriv = (flow - prevFlow) * normScale;
         prevFlow = flow;
 

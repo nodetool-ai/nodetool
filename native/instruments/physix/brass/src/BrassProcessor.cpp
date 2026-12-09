@@ -152,8 +152,41 @@ void PhysixBrassAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
+
+    synth_.setParameters(readCurrentParams());
+
+    auto handlePlayerEvent = [&](const physix::MidiFilePlayer::BlockEvent& ev)
+    {
+        if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
+            synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
+            synth_.noteOff(ev.noteOrCCVal);
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::SustainCC64)
+            synth_.setSustainPedal(ev.noteOrCCVal >= 64);
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
+            synth_.allNotesOff();
+    };
+
+    auto handleMidiMessage = [&](const juce::MidiMessage& msg)
+    {
+        if (msg.isNoteOn())
+            synth_.noteOn(msg.getNoteNumber(), static_cast<double>(msg.getFloatVelocity()));
+        else if (msg.isNoteOff())
+            synth_.noteOff(msg.getNoteNumber());
+        else if (msg.isController() && msg.getControllerNumber() == 64)
+            synth_.setSustainPedal(msg.getControllerValue() >= 64);
+        else if (msg.isAllSoundOff())
+            synth_.reset(); // CC120: silence voices, body and tails immediately.
+        else if (msg.isAllNotesOff())
+            synth_.allNotesOff();
+    };
+
     if (numSamples <= 0 || numChannels <= 0)
+    {
+        for (const auto meta : midiMessages)
+            handleMidiMessage(meta.getMessage());
         return;
+    }
 
 #if !NT_JUCE_IN_PROCESS
     midiPlayer_.processBlock(midiPlayerEvents_, numSamples, getSampleRate());
@@ -161,8 +194,6 @@ void PhysixBrassAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 #if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
 #endif
-
-    synth_.setParameters(readCurrentParams());
 
     auto* left  = buffer.getWritePointer(0);
     auto* right = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
@@ -176,30 +207,12 @@ void PhysixBrassAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
         while (playerIdx < midiPlayerEvents_.count
                && midiPlayerEvents_.events[static_cast<size_t>(playerIdx)].sampleOffset <= sample)
         {
-            const auto& ev = midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)];
-            if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
-                synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
-            else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
-                synth_.noteOff(ev.noteOrCCVal);
-            else if (ev.kind == physix::MidiFilePlayer::EventKind::SustainCC64)
-                synth_.setSustainPedal(ev.noteOrCCVal >= 64);
-            else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
-                synth_.allNotesOff();
+            handlePlayerEvent(midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)]);
         }
 
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sample)
         {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn())
-                synth_.noteOn(msg.getNoteNumber(), static_cast<double>(msg.getFloatVelocity()));
-            else if (msg.isNoteOff())
-                synth_.noteOff(msg.getNoteNumber());
-            else if (msg.isController() && msg.getControllerNumber() == 64)
-                synth_.setSustainPedal(msg.getControllerValue() >= 64);
-            else if (msg.isAllSoundOff())
-                synth_.reset(); // CC120: silence voices, body and tails immediately.
-            else if (msg.isAllNotesOff())
-                synth_.allNotesOff();
+            handleMidiMessage((*midiIt).getMessage());
             ++midiIt;
         }
 
@@ -214,6 +227,14 @@ void PhysixBrassAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
         {
             left[sample] = 0.5f * (l + r);
         }
+    }
+
+    while (playerIdx < midiPlayerEvents_.count)
+        handlePlayerEvent(midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)]);
+    while (midiIt != midiEnd)
+    {
+        handleMidiMessage((*midiIt).getMessage());
+        ++midiIt;
     }
 
     telemetryBuffer_.publish(synth_.captureTelemetry());

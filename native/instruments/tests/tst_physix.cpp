@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../Factories.h"
+#include "../physix/percussion/src/dsp/NonlinearModalBody.h"
 #include "../physix/plucked/src/dsp/PluckedString.h"
 #include "../physix/src/dsp/MidiFilePlayer.h"
 
@@ -87,6 +88,35 @@ void checkEngine(const std::string& name, int note)
     const float limit = std::pow(10.0f, -60.0f / 20.0f);
     std::cout << "silence peak after All Sound Off = " << peak << " (limit " << limit << ")\n";
     require(peak < limit, "output not silent after All Sound Off");
+
+    // Zero-length block note-off must release held notes (never dropped on numSamples == 0).
+    processor->releaseResources();
+    processor->prepareToPlay(kRate, kBlock);
+    render(*processor, kRate / 4, on, 0);
+    {
+        juce::MidiBuffer off;
+        off.addEvent(juce::MidiMessage::noteOff(1, note), 0);
+        juce::AudioBuffer<float> empty(2, 0);
+        processor->processBlock(empty, off);
+    }
+    const float zeroTailPeak = render(*processor, kRate * 4, {}, kRate * 7 / 2);
+    std::cout << "zeroblock note-off tail peak = " << zeroTailPeak << '\n';
+    require(zeroTailPeak < 0.01f, "output did not decay after 0-sample note-off");
+
+    // End-of-block note-off (samplePosition >= numSamples) must be drained after sample loop.
+    processor->releaseResources();
+    processor->prepareToPlay(kRate, kBlock);
+    render(*processor, kRate / 4, on, 0);
+    {
+        juce::MidiBuffer endOff;
+        endOff.addEvent(juce::MidiMessage::noteOff(1, note), kBlock);
+        juce::AudioBuffer<float> blockBuf(2, kBlock);
+        blockBuf.clear();
+        processor->processBlock(blockBuf, endOff);
+    }
+    const float endTailPeak = render(*processor, kRate * 4, {}, kRate * 7 / 2);
+    std::cout << "end-of-block note-off tail peak = " << endTailPeak << '\n';
+    require(endTailPeak < 0.01f, "output did not decay after end-of-block note-off");
 
     // State round trip with non-default values.
     const auto& parameters = processor->getParameters();
@@ -184,6 +214,43 @@ void checkPluckedNoise()
     require(pluck(string, params, 4800) == first, "prepare did not reproduce first pluck");
     std::cout << "plucked noise PASS\n";
 }
+
+void checkPercRetrigger()
+{
+    physix_perc::PercParams params;
+    params.geometry = physix_perc::PercGeometry::MarimbaBar;
+    params.damping = 0.95; // fast decay so auto-deactivation finishes quickly
+
+    physix_perc::NonlinearModalBody body;
+    body.prepare(kRate, 42);
+    body.trigger(60, 1.0, params);
+
+    bool deactivated = false;
+    double outL = 0.0, outR = 0.0;
+    for (int n = 0; n < kRate * 5; ++n) {
+        body.step(params, outL, outR);
+        require(std::isfinite(outL) && std::isfinite(outR), "non-finite modal output");
+        if (!body.isActive()) {
+            deactivated = true;
+            break;
+        }
+    }
+    require(deactivated, "modal body never auto-deactivated");
+
+    // Re-trigger after auto-deactivation: must NOT inject stale lastOutL_/lastOutR_.
+    physix_perc::NonlinearModalBody fresh;
+    fresh.prepare(kRate, 42);
+    fresh.trigger(60, 0.05, params);
+    double freshL = 0.0, freshR = 0.0;
+    fresh.step(params, freshL, freshR);
+
+    body.trigger(60, 0.05, params);
+    body.step(params, outL, outR);
+    require(std::isfinite(outL) && std::isfinite(outR), "non-finite retrigger output");
+    require(std::abs(outL - freshL) < 1.0e-5 && std::abs(outR - freshR) < 1.0e-5,
+            "inactive modal body leaked stale lastOut into fresh trigger");
+    std::cout << "perc retrigger PASS\n";
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -193,6 +260,7 @@ int main(int argc, char** argv)
         const std::string mode = argc > 1 ? argv[1] : "";
         if (mode == "midi") { checkMidiOverflow(); }
         else if (mode == "pluck") { checkPluckedNoise(); }
+        else if (mode == "perc_retrigger") { checkPercRetrigger(); }
         else if (mode == "percussion") { checkEngine(mode, 36); }
         else { checkEngine(mode, 60); }
         return 0;

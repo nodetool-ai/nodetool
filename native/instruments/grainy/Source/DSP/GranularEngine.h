@@ -150,9 +150,15 @@ namespace strata::dsp
         uint32_t rngState = 0x5EED1234u;
         bool lastHoldState = false;
 
-        // UI telemetry (atomic double-buffer for tear-free grain visualization)
-        std::array<GrainVisualPoint, kVisualGrainSlots> visualBuffers[2];
-        std::atomic<int> visualReadIdx { 0 };
+        // UI telemetry (wait-free SPSC triple-buffer for race-free grain visualization).
+        // Audio thread owns visualWriteIdx; UI thread owns visualReadIdx;
+        // visualMidState holds the middle slot index in bits 0..1 and a dirty bit in bit 2.
+        static constexpr uint32_t kVisualIndexMask = 3u;
+        static constexpr uint32_t kVisualDirtyBit  = 4u;
+        std::array<std::array<GrainVisualPoint, kVisualGrainSlots>, 3> visualBuffers {};
+        int visualWriteIdx = 0;
+        mutable int visualReadIdx = 1;
+        mutable std::atomic<uint32_t> visualMidState { 2u };
         std::atomic<float> uiPlayheadPos { 0.25f };
         std::atomic<int> uiActiveGrains { 0 };
         std::atomic<int> uiActiveVoices { 0 };
