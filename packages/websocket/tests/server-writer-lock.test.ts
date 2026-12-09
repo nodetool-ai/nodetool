@@ -1208,7 +1208,7 @@ describe("production server single-writer lock", () => {
       // Must abort immediately instead of waiting for the 30_000ms migration lock timeout
       expect(Date.now() - startedAt).toBeLessThan(8_000);
       expect(capturedMigrationConn).not.toBeNull();
-      expect(capturedMigrationConn!.open).toBe(false);
+      expect(capturedMigrationConn!.isOpen).toBe(false);
       expect(() => getRawDb()).toThrow(/not initialized/i);
       expect(existsSync(instancePath)).toBe(false);
     },
@@ -1344,7 +1344,7 @@ describe("production server single-writer lock", () => {
     // busy_timeout MUST be applied before PRAGMA journal_mode = WAL.
     const seedReader = openSqliteFile(dbPath);
     try {
-      seedReader.pragma("journal_mode = DELETE");
+      seedReader.exec("PRAGMA journal_mode = DELETE");
       seedReader.exec("CREATE TABLE IF NOT EXISTS _probe_reader (id INTEGER PRIMARY KEY);");
     } finally {
       seedReader.close();

@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  db.$client.pragma("query_only = OFF");
+  db.$client.exec("PRAGMA query_only = OFF");
   vi.restoreAllMocks();
   ModelObserver.clear();
 });
@@ -127,7 +127,7 @@ describe("a shared asset read writes nothing", () => {
       role: "editor",
       invitedBy: ALICE
     });
-    db.$client.pragma("query_only = ON");
+    db.$client.exec("PRAGMA query_only = ON");
     expect((await getAsset(BOB, asset.id))?.id).toBe(asset.id);
   });
 });
