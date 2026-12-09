@@ -168,8 +168,8 @@ await output("video", await video.toAsset(finished));
 Use `<type>.bytes(handle)` only when code must inspect the encoded payload.
 Use `<type>.toAsset(handle)` or `media.toImage/toAudio/toVideo(handle)` before
 the run ends when the result must persist. Handles do not work in a later run.
-Audio and video transforms use Mediabunny. Browsers use WebCodecs, and Node
-uses Mediabunny's server codec adapter. The sandbox does not expose workflow
+Container probes use Mediabunny. Browsers use WebCodecs, and Node routes codec
+work through `@nodetool-ai/runtime/media` (ffmpeg). The sandbox does not expose workflow
 nodes or their packages.
 
 ### Libraries (imports)
@@ -621,8 +621,8 @@ What an action gets on top of the standard surface:
   files. `probe(path)` reads a file's duration, size, frame rate and streams;
   `edit(operation, opts)` runs one typed operation (trim, concat,
   extract_audio, extract_frames, scale, crop, rotate, convert, add_audio,
-  mix_audio, fade, normalize, overlay) in process, with no ffmpeg binary and
-  no command line. Every path is resolved against the workspace and refused
+  mix_audio, fade, normalize, overlay) through
+  `@nodetool-ai/runtime/media` (ffmpeg), with no command line for the caller to write. Every path is resolved against the workspace and refused
   when it lands outside (symlinks resolved) or names an opener other than a
   file (`://`, `concat:`, `pipe:`, `/dev/…`); an `asset://` URI is copied into
   the workspace first. Fetch what you need with `downloadVideo` or

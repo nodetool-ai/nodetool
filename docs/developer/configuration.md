@@ -131,7 +131,7 @@ Set both only when cross-building.
 NODETOOL_BUNDLE_PLATFORM=win32 NODETOOL_BUNDLE_ARCH=x64 node scripts/bundle-backend.mjs
 ```
 
-[`scripts/verify-backend-bundle.mjs`](https://github.com/nodetool-ai/nodetool/blob/main/scripts/verify-backend-bundle.mjs) reads the same variables and resolves the `@seydx/node-av-<platform>-<arch>` binary it expects (`node-av-win32-<arch>-msvc` on Windows), so verification needs the target the staging run used. When no prebuild matches, staging warns and keeps every prebuild, so a mis-set variable costs size, never a missing binary.
+[`scripts/verify-backend-bundle.mjs`](https://github.com/nodetool-ai/nodetool/blob/main/scripts/verify-backend-bundle.mjs) reads the same variables and resolves the `@esbuild/<platform>-<arch>` binary it expects (`esbuild.exe` on Windows), so verification needs the target the staging run used. When no prebuild matches, staging warns and keeps every prebuild, so a mis-set variable costs size, never a missing binary.
 
 ## Build and test variables
 
