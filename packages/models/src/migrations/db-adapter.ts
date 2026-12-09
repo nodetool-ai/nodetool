@@ -2,11 +2,15 @@
  * Database adapter interface for migrations.
  *
  * Port of Python's `nodetool.migrations.db_adapter`.
- * Async interface to support both synchronous (better-sqlite3)
+ * Async interface to support both synchronous (node:sqlite)
  * and asynchronous (pg for PostgreSQL/Supabase) backends.
  */
 
-import type Database from "better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import {
+  normalizeSqliteParams,
+  sqlitePragma
+} from "@nodetool-ai/models-core/node-sqlite";
 
 export type SqlParams = any[];
 
@@ -33,10 +37,10 @@ export interface MigrationDBAdapter {
 // ── SQLite Implementation ────────────────────────────────────────────
 
 export class SQLiteMigrationAdapter implements MigrationDBAdapter {
-  private db: Database.Database;
+  private db: DatabaseSync;
   private lastChanges = 0;
 
-  constructor(db: Database.Database) {
+  constructor(db: DatabaseSync) {
     this.db = db;
   }
 
@@ -44,7 +48,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
     return "sqlite";
   }
 
-  get rawDatabase(): Database.Database {
+  get rawDatabase(): DatabaseSync {
     return this.db;
   }
 
@@ -59,12 +63,19 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
 
   async execute(sql: string, params?: SqlParams): Promise<void> {
     if (params && params.length > 0) {
-      const result = this.db.prepare(sql).run(...params);
-      this.lastChanges = result.changes;
+      const result = this.db.prepare(sql).run(...normalizeSqliteParams(params));
+      this.lastChanges = Number(result.changes);
     } else {
       try {
-        const result = this.db.prepare(sql).run();
-        this.lastChanges = result.changes;
+        const stmt = this.db.prepare(sql);
+        const remainder = sql.slice(stmt.sourceSQL.length).replace(/[\s;]/g, "");
+        if (remainder.length > 0) {
+          this.db.exec(sql);
+          this.lastChanges = 0;
+          return;
+        }
+        const result = stmt.run();
+        this.lastChanges = Number(result.changes);
       } catch {
         this.db.exec(sql);
         this.lastChanges = 0;
@@ -76,7 +87,7 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
     const stmt = this.db.prepare(sql);
     const row =
       params && params.length > 0
-        ? (stmt.get(...params) as Row | undefined)
+        ? (stmt.get(...normalizeSqliteParams(params)) as Row | undefined)
         : (stmt.get() as Row | undefined);
     return row ?? null;
   }
@@ -84,12 +95,14 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   async fetchall(sql: string, params?: SqlParams): Promise<Row[]> {
     const stmt = this.db.prepare(sql);
     return (
-      params && params.length > 0 ? stmt.all(...params) : stmt.all()
+      params && params.length > 0
+        ? stmt.all(...normalizeSqliteParams(params))
+        : stmt.all()
     ) as Row[];
   }
 
   async commit(): Promise<void> {
-    // better-sqlite3 auto-commits — no-op
+    // node:sqlite auto-commits — no-op
   }
 
   async rollback(): Promise<void> {
@@ -110,9 +123,10 @@ export class SQLiteMigrationAdapter implements MigrationDBAdapter {
   }
 
   async getColumns(tableName: string): Promise<string[]> {
-    const rows = this.db.pragma(`table_info(${tableName})`) as Array<{
-      name: string;
-    }>;
+    const rows = sqlitePragma<{ name: string }>(
+      this.db,
+      `table_info(${tableName})`
+    );
     return rows.map((r) => r.name);
   }
 

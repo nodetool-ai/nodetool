@@ -7,7 +7,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const SOURCE_DIRS = ["packages/models/src", "packages/websocket/src"];
 const FIXTURE_FILE = path.join(ROOT, "packages/models/tests/portable-query-fixtures.ts");
 const FIXTURE_SOURCE = `
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { getPortableDb, getDatabase, getDbType, type DbTransaction } from "../src/db.js";
 import { workflows } from "../src/schema/workflows.js";
 function unguarded() { getPortableDb().select().from(workflows).all(); }
@@ -16,7 +16,7 @@ function wrongBranch() { if (getDbType() !== "sqlite") { getPortableDb().select(
 function earlyGuard() { if (getDbType() !== "sqlite") { throw new Error("SQLite required"); } getPortableDb().select().from(workflows).all(); }
 function dialectAlias() { const dialect = getDbType(); if (dialect === "sqlite") { getPortableDb().select().from(workflows).all(); } }
 function connectionGuard() { const connection = getDatabase(); if (connection.dialect === "sqlite") { connection.db.select().from(workflows).all(); } }
-function rawSqlite() { const sqlite = new Database(":memory:"); sqlite.prepare("select 1").get(); }
+function rawSqlite() { const sqlite = new DatabaseSync(":memory:"); sqlite.prepare("select 1").get(); }
 function mapLookup() { new Map<string, number>().get("item"); }
 function erased() { const builders = (tx: DbTransaction): unknown[] => [tx.delete(workflows)]; getPortableDb().transaction(tx => { for (const query of builders(tx)) { (query as { run: () => void }).run(); } }); }
 function erasedGuarded() { const builders = (tx: DbTransaction): unknown[] => [tx.delete(workflows)]; if (getDbType() === "sqlite") { getPortableDb().transaction(tx => { for (const query of builders(tx)) { (query as { run: () => void }).run(); } }); } }
@@ -28,7 +28,7 @@ function indexedUnguarded() { getPortableDb().select().from(workflows)["get"]();
 function indexedGuarded() { if (getDbType() === "sqlite") { getPortableDb().select().from(workflows)["get"](); getPortableDb().delete(workflows)["run"](); getPortableDb().select().from(workflows)["all"](); } }
 function indexedErased() { const query = getPortableDb().delete(workflows) as unknown as { run: () => void }; query["run"](); }
 function indexedErasedGuarded() { if (getDbType() === "sqlite") { const query = getPortableDb().delete(workflows) as unknown as { run: () => void }; query["run"](); } }
-function indexedRawSqlite() { const sqlite = new Database(":memory:"); sqlite.prepare("select 1")["get"](); }
+function indexedRawSqlite() { const sqlite = new DatabaseSync(":memory:"); sqlite.prepare("select 1")["get"](); }
 function indexedMapLookup() { new Map<string, number>()["get"]("item"); }
 `;
 interface AuditCall {

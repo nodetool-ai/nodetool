@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { copyFile, mkdtemp, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -102,39 +102,39 @@ async function nativeFixture(cliCopy: "built" | "other-version" | "none") {
   const root = await realpath(await mkdtemp(join(tmpdir(), "pack-native-"))); roots.push(root);
   const cliRoot = await writePackage(join(root, "cli"), { name: "@nodetool-ai/cli", version: "1.0.0" });
   const projectRoot = join(root, "packs", "1.0.0", "g-0-0000000000000000");
-  const sqlite = createRequire(import.meta.url).resolve("better-sqlite3/package.json");
-  const version = (createRequire(import.meta.url)("better-sqlite3/package.json") as { version: string }).version;
-  const unbuilt = await writePackage(join(projectRoot, "node_modules", "better-sqlite3"), { name: "better-sqlite3", version }, { "binding.gyp": "{}" });
-  await writeFile(join(projectRoot, "node_modules", ".package-lock.json"), JSON.stringify({ packages: { "node_modules/better-sqlite3": { version, hasInstallScript: true } } }));
+  const addonPkg = createRequire(import.meta.url).resolve("bufferutil/package.json");
+  const version = (createRequire(import.meta.url)("bufferutil/package.json") as { version: string }).version;
+  const unbuilt = await writePackage(join(projectRoot, "node_modules", "bufferutil"), { name: "bufferutil", version }, { "binding.gyp": "{}" });
+  await writeFile(join(projectRoot, "node_modules", ".package-lock.json"), JSON.stringify({ packages: { "node_modules/bufferutil": { version, hasInstallScript: true } } }));
   let cliCopy_: string | null = null;
   if (cliCopy !== "none") {
-    cliCopy_ = await writePackage(join(cliRoot, "node_modules", "better-sqlite3"), { name: "better-sqlite3", version: cliCopy === "built" ? version : "0.0.1" }, { "binding.gyp": "{}" });
+    cliCopy_ = await writePackage(join(cliRoot, "node_modules", "bufferutil"), { name: "bufferutil", version: cliCopy === "built" ? version : "0.0.1" }, { "binding.gyp": "{}" });
     const release = join(cliCopy_, "build", "Release");
     await mkdir(release, { recursive: true });
-    const built = join(dirname(sqlite), "build", "Release");
-    for (const file of await readdir(built)) { if (file.endsWith(".node")) { await copyFile(join(built, file), join(release, file)); } }
+    const prebuilt = join(dirname(addonPkg), "prebuilds", `${process.platform}-${process.arch}`, "bufferutil.node");
+    await copyFile(prebuilt, join(release, "bufferutil.node"));
   }
-  const resolution: PackResolution = { cliRoot, cliBoundary: cliRoot, projectRoot, coreVersion: "1.0.0", packNames: [], sharedNames: ["better-sqlite3"] };
+  const resolution: PackResolution = { cliRoot, cliBoundary: cliRoot, projectRoot, coreVersion: "1.0.0", packNames: [], sharedNames: ["bufferutil"] };
   return { resolution, unbuilt, cliCopy: cliCopy_, version };
 }
 
 it("loads a native addon's binary from the CLI copy of the same version", async () => {
   const f = await nativeFixture("built");
-  expect(await verifyNativeBindings(f.resolution)).toEqual([`better-sqlite3 native binding loaded: ${join(f.cliCopy!, "build", "Release", "better_sqlite3.node")}, version: ${f.version}`]);
+  expect(await verifyNativeBindings(f.resolution)).toEqual([`bufferutil native binding loaded: ${join(f.cliCopy!, "build", "Release", "bufferutil.node")}, version: ${f.version}`]);
 });
 
 it("fails the load check when the selected native addon copy has no binary", async () => {
   for (const variant of ["other-version", "none"] as const) {
     const f = await nativeFixture(variant);
-    await expect(verifyNativeBindings(f.resolution)).rejects.toThrow(`Native addon better-sqlite3 resolved: ${f.unbuilt}, version: ${f.version} has no built binary`);
+    await expect(verifyNativeBindings(f.resolution)).rejects.toThrow(`Native addon bufferutil resolved: ${f.unbuilt}, version: ${f.version} has no built binary`);
   }
 });
 
 it("skips an unbuilt native addon that only optional dependencies reach", async () => {
   const f = await nativeFixture("none");
   const lock = join(f.resolution.projectRoot, "node_modules", ".package-lock.json");
-  await writeFile(lock, JSON.stringify({ packages: { "node_modules/better-sqlite3": { version: f.version, hasInstallScript: true, optional: true } } }));
-  expect(await verifyNativeBindings(f.resolution)).toEqual([`better-sqlite3 optional native addon has no built binary, skipped: ${f.unbuilt}, version: ${f.version}`]);
+  await writeFile(lock, JSON.stringify({ packages: { "node_modules/bufferutil": { version: f.version, hasInstallScript: true, optional: true } } }));
+  expect(await verifyNativeBindings(f.resolution)).toEqual([`bufferutil optional native addon has no built binary, skipped: ${f.unbuilt}, version: ${f.version}`]);
 });
 
 it("lists pack projects that other core versions left in the packs home", async () => {

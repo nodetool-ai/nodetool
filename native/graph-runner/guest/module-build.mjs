@@ -34,7 +34,7 @@ export const HOST_API = 1;
  * use the guest's global fetch (host/fetch.mjs), which every bundle has.
  */
 export const NEED_SPECIFIERS = {
-  db: ["better-sqlite3"],
+  db: ["node:sqlite"],
   folders: ["node:fs", "node:fs/promises"],
   fetch: [],
   publicFetch: [],

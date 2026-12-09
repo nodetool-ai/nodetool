@@ -5,7 +5,7 @@
 //   __host.migrate     {database, hostname(), randomHex(count), setTimer(fn, ms), log(level, text)}
 // The module's promise is the result: it resolves when the schema is current
 // and globalThis.__migrated holds the count, and it rejects with the failure.
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { MigrationRunner } from "nodetool-migrate:runner";
 import { SQLiteMigrationAdapter } from "nodetool-migrate:db-adapter";
 import { MIGRATION_LOCK_TABLE } from "nodetool-migrate:state";
@@ -31,11 +31,11 @@ function takeOverLockRow(sqlite) {
 }
 
 // The connection settings of the server's migrateSqliteDb.
-const sqlite = new Database(host.database);
+const sqlite = new DatabaseSync(host.database);
 try {
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("busy_timeout = 30000");
-  sqlite.pragma("synchronous = NORMAL");
+  sqlite.exec("PRAGMA journal_mode = WAL");
+  sqlite.exec("PRAGMA busy_timeout = 30000");
+  sqlite.exec("PRAGMA synchronous = NORMAL");
   takeOverLockRow(sqlite);
   const applied = await new MigrationRunner(new SQLiteMigrationAdapter(sqlite)).migrate();
   globalThis.__migrated = applied.length;

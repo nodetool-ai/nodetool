@@ -47,11 +47,10 @@ export const GUEST_EXPORT_POLICIES = [
   {
     specifier: "@nodetool-ai/models/db-sqlite",
     allowedNodeBuiltins: [
-      "node:async_hooks"
+      "node:async_hooks",
+      "node:sqlite"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     allowZod: false
   },
   {
@@ -59,11 +58,10 @@ export const GUEST_EXPORT_POLICIES = [
     allowedNodeBuiltins: [
       "node:async_hooks",
       "node:crypto",
+      "node:sqlite",
       "node:util"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/protocol (run-trace, creative, api-schemas/js-scripts)
     allowZod: true
   },
@@ -74,11 +72,10 @@ export const GUEST_EXPORT_POLICIES = [
       "node:crypto",
       "node:util",
       "node:fs",
-      "node:path"
+      "node:path",
+      "node:sqlite"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/protocol (run-trace, creative, api-schemas/js-scripts)
     allowZod: true
   },
@@ -183,11 +180,10 @@ export const GUEST_EXPORT_POLICIES = [
       "node:fs/promises",
       "node:os",
       "node:path",
+      "node:sqlite",
       "node:timers/promises"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     allowZod: false
   },
   {
@@ -200,11 +196,10 @@ export const GUEST_EXPORT_POLICIES = [
       "node:https",
       "node:os",
       "node:path",
+      "node:sqlite",
       "node:url"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     allowZod: false
   },
   {
@@ -212,11 +207,10 @@ export const GUEST_EXPORT_POLICIES = [
     allowedNodeBuiltins: [
       "node:async_hooks",
       "node:crypto",
+      "node:sqlite",
       "node:util"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Validates document save payloads with zod and compiled schema checks.
     allowZod: true
   },
@@ -224,11 +218,10 @@ export const GUEST_EXPORT_POLICIES = [
     specifier: "@nodetool-ai/document-services/settings-module",
     allowedNodeBuiltins: [
       "node:async_hooks",
-      "node:crypto"
+      "node:crypto",
+      "node:sqlite"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Validates settings mutation payloads with zod.
     allowZod: true
   },
@@ -237,11 +230,10 @@ export const GUEST_EXPORT_POLICIES = [
     allowedNodeBuiltins: [
       "node:async_hooks",
       "node:crypto",
+      "node:sqlite",
       "node:util"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/models/reads.
     allowZod: true
   },

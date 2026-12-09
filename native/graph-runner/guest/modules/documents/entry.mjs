@@ -14,7 +14,7 @@ import { rowsWrite } from "@nodetool-ai/document-services/rows-write-module";
 import * as reads from "@nodetool-ai/document-services/reads";
 import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime/workspace";
 import "./file-sync.mjs";
 import { makeWorkspace } from "./workspace.mjs";
@@ -100,11 +100,11 @@ const writeInstance = defineModule({
       output: { trusted: true },
       async run() {
         if (!grants.db) throw Object.assign(new Error("the db need has no grant"), { code: "NotGranted" });
-        const sqlite = new Database(grants.db);
+        const sqlite = new DatabaseSync(grants.db);
         try {
-          sqlite.pragma("journal_mode = WAL");
-          sqlite.pragma("busy_timeout = 30000");
-          sqlite.pragma("synchronous = NORMAL");
+          sqlite.exec("PRAGMA journal_mode = WAL");
+          sqlite.exec("PRAGMA busy_timeout = 30000");
+          sqlite.exec("PRAGMA synchronous = NORMAL");
           return { applied: await new MigrationRunner(new SQLiteMigrationAdapter(sqlite)).migrate() };
         } finally {
           sqlite.close();

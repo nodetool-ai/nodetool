@@ -38,12 +38,12 @@ describe("the metafile guard", () => {
   });
 
   it("fails a .node input and an input of a native addon package", () => {
-    const sqlite = relative(PACKAGE_DIR, join(REPO, "node_modules/better-sqlite3/lib/index.js"));
+    const keytar = relative(PACKAGE_DIR, join(REPO, "node_modules/keytar/lib/keytar.js"));
     const extract = relative(PACKAGE_DIR, join(REPO, "node_modules/msgpackr-extract/index.js"));
-    const result = inspectMetafile(metafileOf("addon/build/Release/x.node", sqlite, extract), PACKAGE_DIR);
+    const result = inspectMetafile(metafileOf("addon/build/Release/x.node", keytar, extract), PACKAGE_DIR);
     expect(result.violations).toEqual([
       "bundle input is a native addon file: addon/build/Release/x.node",
-      `bundle input from forbidden package better-sqlite3: ${sqlite}`,
+      `bundle input from forbidden package keytar: ${keytar}`,
       `bundle input from native addon package msgpackr-extract: ${extract}`
     ]);
   });

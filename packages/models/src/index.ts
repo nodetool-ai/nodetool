@@ -10,6 +10,8 @@ export {
   initDb,
   initReadOnlyDb,
   initWritableDb,
+  isSqliteBusyError,
+  isSqliteUniqueError,
   initPostgresDb,
   initTestDb,
   migrateSqliteDb,

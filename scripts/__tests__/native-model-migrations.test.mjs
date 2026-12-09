@@ -1,5 +1,6 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { runSqliteTransaction } from "@nodetool-ai/models-core/node-sqlite";
 import { migrateMessageBranches, migrateMessageTurnContext } from "../../native/graph-runner/guest/host/models-baseline.cjs";
 
 describe("native message branch migration", () => {
@@ -9,7 +10,7 @@ describe("native message branch migration", () => {
   ])(
     "preserves existing columns and messages when upgrading $present",
     ({ present }) => {
-      const database = new Database(":memory:");
+      const database = new DatabaseSync(":memory:");
       try {
         database.exec("CREATE TABLE nodetool_messages (id TEXT PRIMARY KEY, content TEXT NOT NULL)");
         database.prepare("INSERT INTO nodetool_messages VALUES (?, ?)").run("message", "Original answer");
@@ -22,7 +23,7 @@ describe("native message branch migration", () => {
             .toThrow(/no such column/);
         }
         for (let repetition = 0; repetition < 2; repetition++) {
-          database.transaction(() => migrateMessageBranches(database))();
+          runSqliteTransaction(database, () => migrateMessageBranches(database));
           expect(database.prepare("SELECT * FROM nodetool_messages").get()).toEqual({
             id: "message", content: "Original answer",
             branch_id: present.includes("branch_id") ? "existing-branch_id" : null,
@@ -40,7 +41,7 @@ describe("native message turn context migration", () => {
   it.each([{ present: false }, { present: true }])(
     "adds turn_context once and keeps existing values (present: $present)",
     ({ present }) => {
-      const database = new Database(":memory:");
+      const database = new DatabaseSync(":memory:");
       try {
         database.exec("CREATE TABLE nodetool_messages (id TEXT PRIMARY KEY, content TEXT NOT NULL)");
         database.prepare("INSERT INTO nodetool_messages VALUES (?, ?)").run("message", "Question");
@@ -52,7 +53,7 @@ describe("native message turn context migration", () => {
             .toThrow(/no such column/);
         }
         for (let repetition = 0; repetition < 2; repetition++) {
-          database.transaction(() => migrateMessageTurnContext(database))();
+          runSqliteTransaction(database, () => migrateMessageTurnContext(database));
           expect(database.prepare("SELECT * FROM nodetool_messages").get()).toEqual({
             id: "message", content: "Question", turn_context: present ? "existing" : null
           });

@@ -1,17 +1,18 @@
 /**
  * Database connection manager for Drizzle ORM.
  *
- * Supports both SQLite (via better-sqlite3) and PostgreSQL (via postgres.js).
+ * Supports both SQLite (via node:sqlite) and PostgreSQL (via postgres.js).
  * Use initDb() for SQLite and initPostgresDb() for Supabase/PostgreSQL.
  */
 
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   drizzle as drizzleSqlite,
-  type BetterSQLite3Database
-} from "drizzle-orm/better-sqlite3";
+  runSqliteTransaction,
+  type NodeSqliteDatabase
+} from "@nodetool-ai/models-core/node-sqlite";
 import * as schema from "./schema/index.js";
 import {
   MIGRATION_TRACKING_TABLE,
@@ -49,6 +50,8 @@ export {
   inTransaction,
   initReadOnlyDb,
   initWritableDb,
+  isSqliteBusyError,
+  isSqliteUniqueError,
   normalizeSqliteTargetPath,
   openSqliteFile,
   pingDb,
@@ -86,7 +89,7 @@ function ensureDbDirExists(dbPath: string): void {
   mkdirSync(dirname(dbPath), { recursive: true });
 }
 
-const activeSqliteDbPaths = new WeakMap<Database.Database, string>();
+const activeSqliteDbPaths = new WeakMap<DatabaseSync, string>();
 
 function getActiveSqliteDbPath(): string | null {
   if (dbState.connection?.dialect !== "sqlite" || !dbState.sqlite) {
@@ -99,7 +102,8 @@ function getActiveSqliteDbPath(): string | null {
   if (dbState.activeSqlitePath !== null) {
     return dbState.activeSqlitePath;
   }
-  return normalizeSqliteTargetPath(dbState.sqlite.name);
+  const location = dbState.sqlite.location();
+  return location === null ? ":memory:" : normalizeSqliteTargetPath(location);
 }
 
 function assertCompatibleActiveSqliteTarget(
@@ -140,7 +144,7 @@ function openSqliteDbInternal(
   requestedPath: string,
   normalizedRequested: string,
   ownerReservation?: PendingSqliteInitReservation
-): BetterSQLite3Database<typeof schema> {
+): NodeSqliteDatabase<typeof schema> {
   assertCompatibleActiveSqliteTarget(
     requestedPath,
     normalizedRequested,
@@ -149,10 +153,10 @@ function openSqliteDbInternal(
   dbState.allowLegacyProjectWritesForTests = false;
   if (dbState.connection?.dialect === "sqlite") return dbState.connection.db;
   ensureDbDirExists(normalizedRequested);
-  const sqlite = new Database(normalizedRequested);
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("busy_timeout = 30000");
-  sqlite.pragma("synchronous = NORMAL");
+  const sqlite = new DatabaseSync(normalizedRequested);
+  sqlite.exec("PRAGMA journal_mode = WAL");
+  sqlite.exec("PRAGMA busy_timeout = 30000");
+  sqlite.exec("PRAGMA synchronous = NORMAL");
   try {
     initializeSqliteBaseline(sqlite);
   } catch (error) {
@@ -176,7 +180,7 @@ function openSqliteDbInternal(
  * Initialize a SQLite database connection with a file path.
  * Configures WAL mode, busy timeout, and synchronous mode.
  */
-export function initDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+export function initDb(dbPath: string): NodeSqliteDatabase<typeof schema> {
   const normalizedRequested = normalizeSqliteTargetPath(dbPath);
   return openSqliteDbInternal(dbPath, normalizedRequested);
 }
@@ -187,7 +191,7 @@ export function initDb(dbPath: string): BetterSQLite3Database<typeof schema> {
  */
 export function initTestDb(
   options: { strictProjects?: boolean } = {}
-): BetterSQLite3Database<typeof schema> {
+): NodeSqliteDatabase<typeof schema> {
   if (dbState.pendingSqliteInit) {
     dbState.pendingSqliteInit.aborted = true;
     dbState.pendingSqliteInit = null;
@@ -200,7 +204,7 @@ export function initTestDb(
       /* ignore */
     }
   }
-  const sqlite = new Database(":memory:");
+  const sqlite = new DatabaseSync(":memory:");
   try {
     initializeSqliteBaseline(sqlite);
     for (const statement of POST_BASELINE_TABLE_DDL) sqlite.exec(statement);
@@ -290,7 +294,7 @@ export async function initMigratedDb(dbPath: string): Promise<void> {
 }
 
 /** Synchronous callers apply only the pinned compatibility migration. Historical data migrations remain pending. */
-function initializeSqliteBaseline(sqlite: Database.Database): void {
+function initializeSqliteBaseline(sqlite: DatabaseSync): void {
   sqlite.exec(`CREATE TABLE IF NOT EXISTS ${MIGRATION_TRACKING_TABLE} (
     version TEXT PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL,
     applied_at TEXT NOT NULL, execution_time_ms INTEGER NOT NULL, baselined INTEGER DEFAULT 0
@@ -315,7 +319,7 @@ function initializeSqliteBaseline(sqlite: Database.Database): void {
       "The SQLite baseline migration is missing from the migration catalog."
     );
   }
-  sqlite.transaction(() => {
+  runSqliteTransaction(sqlite, () => {
     applySqliteBaseline(sqlite);
     sqlite
       .prepare(
@@ -327,5 +331,5 @@ function initializeSqliteBaseline(sqlite: Database.Database): void {
         migration.checksum,
         new Date().toISOString()
       );
-  })();
+  });
 }

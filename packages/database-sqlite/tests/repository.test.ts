@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Database from "better-sqlite3";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { createSqliteRepository } from "../src/index.js";
 
@@ -15,7 +15,7 @@ describe("SQLite repository", () => {
       const created = await repository.put("workflows", "alice", { name: "saved", graph });
       expect(created.id).toMatch(/^[0-9a-f]{32}$/);
       repository.close();
-      const legacy = new Database(path);
+      const legacy = new DatabaseSync(path);
       const row = legacy.prepare("SELECT graph FROM nodetool_workflows WHERE id = ?").get(created.id);
       expect(row).toEqual({ graph: JSON.stringify(graph) });
       legacy.prepare("UPDATE nodetool_workflows SET name = ? WHERE id = ?").run("legacy edit", created.id);
@@ -54,7 +54,7 @@ describe("SQLite repository", () => {
   it("upgrades historical execution tables without creating optional feature tables", async () => {
     const directory = mkdtempSync(join(tmpdir(), "lean-legacy-db-"));
     const path = join(directory, "db.sqlite");
-    const legacy = new Database(path);
+    const legacy = new DatabaseSync(path);
     legacy.exec(`CREATE TABLE nodetool_assets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL);
       INSERT INTO nodetool_assets VALUES ('legacy-asset', 'alice', '{"sketchDocumentId":"legacy-sketch"}', 'historical-time');`);
     legacy.close();
@@ -64,7 +64,7 @@ describe("SQLite repository", () => {
         metadata: { sketchDocumentId: "legacy-sketch" }, sketch_document_id: "legacy-sketch", updated_at: "historical-time", project_id: "default", favorite: false, workspace_path: null,
         content_hash: null
       });
-      const native = new Database(path);
+      const native = new DatabaseSync(path);
       expect(native.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).toEqual([
         { name: "_nodetool_core_migrations" }, { name: "nodetool_assets" }, { name: "nodetool_jobs" }, { name: "nodetool_secrets" }, { name: "nodetool_workflows" }
       ]);
@@ -76,14 +76,14 @@ describe("SQLite repository", () => {
   it("rolls back historical repairs when an existing identity constraint is invalid", () => {
     const directory = mkdtempSync(join(tmpdir(), "lean-invalid-db-"));
     const path = join(directory, "db.sqlite");
-    const legacy = new Database(path);
+    const legacy = new DatabaseSync(path);
     legacy.exec(`CREATE TABLE nodetool_secrets (id TEXT PRIMARY KEY, user_id TEXT, key TEXT, encrypted_value TEXT);
       INSERT INTO nodetool_secrets VALUES ('first', 'alice', 'DUPLICATE', 'first-ciphertext');
       INSERT INTO nodetool_secrets VALUES ('second', 'alice', 'DUPLICATE', 'second-ciphertext');`);
     legacy.close();
     try {
       expect(() => createSqliteRepository(path)).toThrow("migration failed");
-      const inspect = new Database(path);
+      const inspect = new DatabaseSync(path);
       try {
         expect(inspect.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).toEqual([{ name: "nodetool_secrets" }]);
         expect(inspect.prepare("SELECT encrypted_value FROM nodetool_secrets ORDER BY id").all()).toEqual([{ encrypted_value: "first-ciphertext" }, { encrypted_value: "second-ciphertext" }]);
@@ -169,9 +169,9 @@ describe("SQLite repository", () => {
     const events: string[] = [];
     let tracing = false;
 
-    const origPrepare = Database.prototype.prepare;
-    const prepareSpy = vi.spyOn(Database.prototype, "prepare").mockImplementation(function (
-      this: Database.Database,
+    const origPrepare = DatabaseSync.prototype.prepare;
+    const prepareSpy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
       source: string
     ) {
       const stmt = origPrepare.call(this, source);
@@ -181,15 +181,15 @@ describe("SQLite repository", () => {
       const origAll = stmt.all.bind(stmt);
       const origRun = stmt.run.bind(stmt);
       const origGet = stmt.get.bind(stmt);
-      stmt.all = ((...args: unknown[]) => {
+      stmt.all = ((...args: SQLInputValue[]) => {
         events.push("sql:all");
         return origAll(...args);
       }) as typeof stmt.all;
-      stmt.run = ((...args: unknown[]) => {
+      stmt.run = ((...args: SQLInputValue[]) => {
         events.push("sql:run");
         return origRun(...args);
       }) as typeof stmt.run;
-      stmt.get = ((...args: unknown[]) => {
+      stmt.get = ((...args: SQLInputValue[]) => {
         events.push("sql:get");
         return origGet(...args);
       }) as typeof stmt.get;

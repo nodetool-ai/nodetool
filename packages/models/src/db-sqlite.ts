@@ -6,17 +6,23 @@
  * schemas, or database migrations.
  */
 
-import Database from "better-sqlite3";
+import { DatabaseSync, type DatabaseSyncOptions } from "node:sqlite";
 import type { Stats } from "node:fs";
 import type { PlatformPath } from "node:path";
 import {
   drizzle as drizzleSqlite,
-  type BetterSQLite3Database
-} from "drizzle-orm/better-sqlite3";
+  isSqliteBusyError,
+  isSqliteUniqueError,
+  sqlitePragmaSimple,
+  type NodeSqliteDatabase
+} from "@nodetool-ai/models-core/node-sqlite";
 import * as schema from "./schema/index.js";
 import { dbState } from "./db-runtime.js";
 
+export { isSqliteBusyError, isSqliteUniqueError };
+
 type NodeFsSync = {
+  existsSync: (p: string) => boolean;
   lstatSync: (p: string) => Stats;
   readlinkSync: (p: string) => string;
   realpathSync: ((p: string) => string) & { native?: (p: string) => string };
@@ -269,12 +275,31 @@ export type {
   NodetoolDatabase
 } from "./db-runtime.js";
 
+function openExistingSqlite(
+  canonicalPath: string,
+  timeout: number
+): DatabaseSync {
+  if (
+    nodeFs &&
+    canonicalPath !== ":memory:" &&
+    canonicalPath !== "" &&
+    !nodeFs.existsSync(canonicalPath)
+  ) {
+    throw new Error(`SQLite database file does not exist: ${canonicalPath}`);
+  }
+  return new DatabaseSync(canonicalPath, {
+    timeout,
+    // Forwarded to the QuickJS guest SQLite host where `node:fs` is absent.
+    fileMustExist: true
+  } as DatabaseSyncOptions);
+}
+
 /**
  * Open an existing SQLite file for reads only. Unlike `initDb` it creates no
  * file, sets no journal mode and applies no baseline, so the open writes
  * nothing. The connection runs under `query_only`.
  */
-export function initReadOnlyDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+export function initReadOnlyDb(dbPath: string): NodeSqliteDatabase<typeof schema> {
   const canonicalPath = normalizeSqliteTargetPath(dbPath);
   if (dbState.pendingSqliteInit) {
     throw new Error(
@@ -285,10 +310,12 @@ export function initReadOnlyDb(dbPath: string): BetterSQLite3Database<typeof sch
     throw new Error("Call closeDb() before opening another connection.");
   }
   dbState.allowLegacyProjectWritesForTests = false;
-  const sqlite = new Database(canonicalPath, { fileMustExist: true, timeout: 5000 });
+  const sqlite = openExistingSqlite(canonicalPath, 5000);
   try {
     // A host that opened the file query_only refuses a second PRAGMA set.
-    if (!sqlite.pragma("query_only", { simple: true })) sqlite.pragma("query_only = ON");
+    if (!sqlitePragmaSimple(sqlite, "query_only")) {
+      sqlite.exec("PRAGMA query_only = ON");
+    }
   } catch (error) {
     sqlite.close();
     throw error;
@@ -305,7 +332,7 @@ export function initReadOnlyDb(dbPath: string): BetterSQLite3Database<typeof sch
  * migration: the native Host's write instance, whose schema guard checked
  * the file at open.
  */
-export function initWritableDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+export function initWritableDb(dbPath: string): NodeSqliteDatabase<typeof schema> {
   const canonicalPath = normalizeSqliteTargetPath(dbPath);
   if (dbState.pendingSqliteInit) {
     throw new Error(
@@ -316,10 +343,10 @@ export function initWritableDb(dbPath: string): BetterSQLite3Database<typeof sch
     throw new Error("Call closeDb() before opening another connection.");
   }
   dbState.allowLegacyProjectWritesForTests = false;
-  const sqlite = new Database(canonicalPath, { fileMustExist: true, timeout: 30000 });
+  const sqlite = openExistingSqlite(canonicalPath, 30000);
   try {
-    sqlite.pragma("journal_mode = WAL");
-    sqlite.pragma("synchronous = NORMAL");
+    sqlite.exec("PRAGMA journal_mode = WAL");
+    sqlite.exec("PRAGMA synchronous = NORMAL");
   } catch (error) {
     sqlite.close();
     throw error;
@@ -337,6 +364,6 @@ export function initWritableDb(dbPath: string): BetterSQLite3Database<typeof sch
  * lock between processes that the operating system releases when its
  * holder exits (see `folder-lock-file.ts` in asset-services).
  */
-export function openSqliteFile(path: string): Database.Database {
-  return new Database(path, { timeout: 0 });
+export function openSqliteFile(path: string): DatabaseSync {
+  return new DatabaseSync(path, { timeout: 0 });
 }

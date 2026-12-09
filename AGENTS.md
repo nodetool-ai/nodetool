@@ -349,9 +349,8 @@ Slash commands are in [.claude/README.md](.claude/README.md).
   `@nodetool-ai/runtime/media`, which spawns the `ffmpeg` CLI, so the suites
   need `ffmpeg` on `PATH` or at `NODETOOL_FFMPEG_PATH` (the CI image installs
   it). Make test media with `@nodetool-ai/runtime/media/testing`, never the CLI.
-- The root `postinstall` rebuilds `better-sqlite3` after npm finishes reifying
-  dependencies. Keep the rebuild there, not in the Electron workspace hook.
-  For `NODE_MODULE_VERSION` failures, run `npm run rebuild:native`.
+- SQLite uses Node's built-in `node:sqlite`, and remaining native modules ship
+  N-API prebuilds, so no `postinstall` `node-gyp` rebuild is required.
 - For sandbox/proxy download failures, use `npm install --ignore-scripts` only
   for lint/typecheck work. See [Dev Environment](docs/dev-environment.md).
 - Agent shared-shader timeline qualification requires the optional `webgpu`

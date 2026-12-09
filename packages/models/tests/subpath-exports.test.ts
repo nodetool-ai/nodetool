@@ -226,7 +226,8 @@ describe("package subpath exports", () => {
         platform: "node",
         conditions: ["nodetool-dev", "import", "module", "default"],
         external: [
-          "better-sqlite3",
+          "node:sqlite",
+          "@nodetool-ai/models-core/node-sqlite",
           "postgres",
           "@1password/sdk",
           "drizzle-orm",
