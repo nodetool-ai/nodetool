@@ -75,6 +75,7 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
   bool anyCategorical = false;
   QStringList allCategories;
   for (const auto &t : chart_.traces) {
+    if (t.kind == OutputChartTrace::Kind::Pie) { continue; }
     if (t.categoricalX) {
       anyCategorical = true;
       for (const auto &c : t.categories) {
@@ -107,10 +108,16 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
   }
 
   for (const auto &t : chart_.traces) {
+    if (t.kind == OutputChartTrace::Kind::Pie) { continue; }
     if (t.kind == OutputChartTrace::Kind::Bar) { hasBar = true; }
-    for (const double x : t.xs) {
-      minX = std::min(minX, x);
-      maxX = std::max(maxX, x);
+    if (!t.xs.empty()) {
+      for (const double x : t.xs) {
+        minX = std::min(minX, x);
+        maxX = std::max(maxX, x);
+      }
+    } else if (!t.ys.empty()) {
+      minX = std::min(minX, 0.0);
+      maxX = std::max(maxX, double(t.ys.size() - 1));
     }
     for (const double y : t.ys) {
       minY = std::min(minY, y);
@@ -125,11 +132,17 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
     minX = 0.0;
     maxX = std::max(0.0, double(allCategories.size() - 1));
   }
-  if (minX >= maxX) {
+  if (minX > maxX) {
+    minX = 0.0;
+    maxX = 1.0;
+  } else if (minX == maxX) {
     minX -= 1.0;
     maxX += 1.0;
   }
-  if (minY >= maxY) {
+  if (minY > maxY) {
+    minY = 0.0;
+    maxY = 1.0;
+  } else if (minY == maxY) {
     minY -= 1.0;
     maxY += 1.0;
   } else {
@@ -201,6 +214,7 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
 
   for (size_t idx = 0; idx < chart_.traces.size(); ++idx) {
     const auto &t = chart_.traces[idx];
+    if (t.kind == OutputChartTrace::Kind::Pie) { continue; }
     const QColor color = seriesColor(idx, t.color);
 
     if (t.kind == OutputChartTrace::Kind::Bar) {
@@ -211,7 +225,7 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
       for (size_t j = 0; j < t.ys.size(); ++j) {
         const double xKey = anyCategorical && j < size_t(t.categories.size())
                                 ? double(allCategories.indexOf(t.categories[qsizetype(j)]))
-                                : t.xs[j];
+                                : (j < t.xs.size() ? t.xs[j] : double(j));
         const qreal center = mapX(xKey);
         const qreal left = chart_.stackedBars ? center - barWidth / 2.0
                                         : center - groupWidth / 2.0 + barWidth * qreal(barOrdinal);
@@ -239,7 +253,7 @@ void ChartView::paintCartesian(QPainter *painter, const QRectF &plotRect) const 
     for (size_t j = 0; j < t.ys.size(); ++j) {
       const double xKey = anyCategorical && j < size_t(t.categories.size())
                               ? double(allCategories.indexOf(t.categories[qsizetype(j)]))
-                              : t.xs[j];
+                              : (j < t.xs.size() ? t.xs[j] : double(j));
       poly.append(QPointF(mapX(xKey), mapY(t.ys[j])));
     }
     if (t.fillToZero && poly.size() >= 2) {

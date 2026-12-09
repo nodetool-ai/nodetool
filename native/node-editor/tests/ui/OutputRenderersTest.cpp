@@ -4,6 +4,7 @@
 // and batch download in MediaGallery.qml. Each QML file loads on its own with
 // a MediaResolver, as MediaUiTest does.
 #include "media/MediaResolver.h"
+#include "Model3DView.h"
 #include "run/RunOutputModel.h"
 #include <QApplication>
 #include <QBuffer>
@@ -372,6 +373,60 @@ private slots:
       auto *root = qobject_cast<QQuickItem *>(item.get());
       QTRY_VERIFY(findItem(root, "nested-output-gallery"));
       capture(surface, "segmentation.png");
+    }
+  }
+
+  void mixedScatterAndPieChartAndOverflowGltfAreSafe() {
+    MediaResolver resolver;
+    QQmlEngine engine;
+    QQuickWindow surface;
+    surface.resize(520, 420);
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/OutputViews/RichOutput.qml"));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    auto load = [&](const QVariantMap &model) {
+      std::unique_ptr<QObject> output(component.createWithInitialProperties({{"modelData", model}, {"resolver", QVariant::fromValue<QObject *>(&resolver)}}));
+      auto *item = qobject_cast<QQuickItem *>(output.get());
+      if (item) { item->setParentItem(surface.contentItem()); item->setWidth(surface.width() - 16); item->setX(8); item->setY(8); }
+      return output;
+    };
+    surface.show();
+
+    // F30: Mixed numeric scatter trace at index 0 + pie trace (empty xs) at index 1 must not OOB read.
+    {
+      auto item = load(entry(QJsonObject{{"type", "plotly_config"},
+        {"config", QJsonObject{
+          {"data", QJsonArray{
+            QJsonObject{{"type", "scatter"}, {"mode", "lines"}, {"x", QJsonArray{1, 2, 3}}, {"y", QJsonArray{4, 5, 6}}},
+            QJsonObject{{"type", "pie"}, {"labels", QJsonArray{"A", "B"}}, {"values", QJsonArray{10, 20}}}
+          }},
+          {"layout", QJsonObject{{"title", "Mixed"}}}
+        }}}));
+      auto *root = qobject_cast<QQuickItem *>(item.get());
+      QTRY_VERIFY(findItem(root, "output-chart") != nullptr);
+      auto *chart = findItem(root, "output-chart");
+      QCOMPARE(chart->property("hasChart").toBool(), true);
+      QTest::qWait(50);
+    }
+
+    // F31: glTF with signed 64-bit overflowing byteOffset/byteStride or negative offsets must be rejected safely.
+    {
+      const QByteArray bin(48, '\0');
+      const QByteArray overflowJson = QByteArray(
+        R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"buffers":[{"uri":"data:application/octet-stream;base64,)" +
+        bin.toBase64() +
+        R"(","byteLength":48}],"bufferViews":[{"buffer":0,"byteOffset":9223372036854775800,"byteLength":48,"byteStride":9223372036854775800}],"accessors":[{"bufferView":0,"byteOffset":9223372036854775800,"componentType":5126,"count":3,"type":"VEC3"}]})");
+      nodetool::outputviews::Model3DView view;
+      view.loadBytes(overflowJson, QStringLiteral("gltf"));
+      QCOMPARE(view.status(), QStringLiteral("error"));
+      QCOMPARE(view.triangleCount(), 0);
+
+      const QByteArray negativeJson = QByteArray(
+        R"({"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"buffers":[{"uri":"data:application/octet-stream;base64,)" +
+        bin.toBase64() +
+        R"(","byteLength":48}],"bufferViews":[{"buffer":0,"byteOffset":-16,"byteLength":48,"byteStride":-4}],"accessors":[{"bufferView":0,"byteOffset":-8,"componentType":5126,"count":3,"type":"VEC3"}]})");
+      view.loadBytes(negativeJson, QStringLiteral("gltf"));
+      QCOMPARE(view.status(), QStringLiteral("error"));
+      QCOMPARE(view.triangleCount(), 0);
     }
   }
 };

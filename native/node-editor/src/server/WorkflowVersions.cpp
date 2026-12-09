@@ -437,7 +437,14 @@ WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *d
  connect(document, &WorkflowDocument::changed, this, &WorkflowVersions::changed);
  connect(session, &WorkflowSession::errorOccurred, this, [this](const QString &error) { m_error = error; emit changed(); });
 }
-void WorkflowVersions::reset() { ++m_epoch; m_selectAfterLoad.clear(); m_pendingLoad.clear(); m_clockTimer.stop(); m_tasks.clear(); m_busy = false; m_triggersBusy = false; m_rows.clear(); m_triggers.clear(); m_selectedIndex = -1; m_compareIndex = -1; m_selected = {}; m_preview.clear(); m_error.clear(); emit changed(); }
+void WorkflowVersions::finishRestore() {
+ if (!m_restoreAutosave.has_value()) { return; }
+ const bool autosave = *m_restoreAutosave;
+ m_restoreAutosave.reset();
+ m_session->setVersionRestoreBusy(false);
+ m_session->setAutosaveEnabled(autosave);
+}
+void WorkflowVersions::reset() { ++m_epoch; m_selectAfterLoad.clear(); m_pendingLoad.clear(); m_clockTimer.stop(); m_tasks.clear(); m_busy = false; finishRestore(); m_triggersBusy = false; m_rows.clear(); m_triggers.clear(); m_selectedIndex = -1; m_compareIndex = -1; m_selected = {}; m_preview.clear(); m_error.clear(); emit changed(); }
 void WorkflowVersions::request(nodetool::documents::VersionCall call, QJsonObject input, std::function<void(QJsonObject)> done) { // json-boundary: workflows.versions.* wire values
  if (m_busy) { return; }
  if (!available()) { m_error = tr("Save this local workflow to a server first."); emit changed(); return; }
@@ -464,7 +471,7 @@ void WorkflowVersions::request(nodetool::documents::VersionCall call, QJsonObjec
    if (!data.isObject() && text.trimmed() != "null") { self->m_error = tr("Invalid server response"); }
    else { done(data.object()); }
   }
-  self->m_busy = false; emit self->changed();
+  self->m_busy = false; self->finishRestore(); emit self->changed();
   // A panel opened while this request ran asked for its own data. Fetch it now.
   if (!self->m_pendingLoad.isEmpty()) { self->load(std::exchange(self->m_pendingLoad, QString{})); }
  }));
@@ -516,12 +523,15 @@ void WorkflowVersions::inspect(int index) {
 }
 void WorkflowVersions::restore(bool confirmDirty) {
  // Another app holds the project lock, so the server must not rewrite the workflow file.
+ if (m_busy) { return; }
  if (!m_lockReason.isEmpty()) { m_error = m_lockReason; emit changed(); return; }
+ if (!available()) { m_error = tr("Save this local workflow to a server first."); emit changed(); return; }
  if (!m_selected.valid || m_session->saving() || m_session->conflictPending() || m_document->isReadOnly()) { m_error = tr("Resolve server sync before restoring."); emit changed(); return; }
  if (m_session->dirty() && !confirmDirty) { m_error = tr("Unsaved work: confirm replacement. Undo retains the current graph."); emit changed(); return; }
  const auto before = m_document->typedSnapshot();
- const bool autosave = m_session->autosaveEnabled(); m_session->setAutosaveEnabled(false);
- const auto epoch = m_epoch;
+ // Keep autosave paused through the request. finishRestore() restores the preference on completion or reset.
+ m_restoreAutosave = m_session->autosaveEnabled();
+ m_session->setAutosaveEnabled(false);
  m_session->setVersionRestoreBusy(true);
  request(nodetool::documents::VersionCall::Restore, {{"version", m_selected.version}}, [this, before](QJsonObject data) { // json-boundary: tRPC wire values
   if (m_document->typedSnapshot() != before) { m_error = tr("Document changed during restore. Compare server sync before continuing."); m_session->refreshRemoteWorkflow(); return; }
@@ -530,14 +540,7 @@ void WorkflowVersions::restore(bool confirmDirty) {
   if (!result) { m_error = result.error; m_session->refreshRemoteWorkflow(); return; }
   m_session->acknowledgeRestoredVersion(data);
  });
- // Keep autosave paused through the request. Restore the preference on completion.
- // native-rules #1: shared_ptr<Connection> shared by lambda copies, no justification comment
- auto connection = std::make_shared<QMetaObject::Connection>();
- *connection = connect(this, &WorkflowVersions::changed, this, [this, autosave, epoch, connection] {
-  if (m_busy) { return; } disconnect(*connection);
-  if (epoch != m_epoch) { return; }
-  m_session->setVersionRestoreBusy(false); m_session->setAutosaveEnabled(autosave);
- });
+ if (!m_busy) { finishRestore(); }
 }
 void WorkflowVersions::saveMetadata(const QVariantMap &patch) {
  if (!available() || m_busy || m_session->saving() || m_session->conflictPending()) { m_error = tr("Server workflow is unavailable or needs sync."); emit changed(); return; }

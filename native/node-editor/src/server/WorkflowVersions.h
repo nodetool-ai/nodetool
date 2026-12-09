@@ -8,6 +8,7 @@
 #include <nodetool/documents/documents.h>
 #include <nodetool/qt/receiver.h>
 #include <functional>
+#include <optional>
 #include <vector>
 namespace nodetool::node_editor {
 
@@ -146,6 +147,7 @@ private:
  void request(nodetool::documents::VersionCall call, QJsonObject input, std::function<void(QJsonObject)> done); // json-boundary: workflows.versions.* wire values
  void triggerCall(const QString &method, const QJsonObject &params, bool mutation, std::function<void(QJsonValue)> done); // json-boundary: triggers.* / jobs.trigger* wire values
  void reset();
+ void finishRestore();
  WorkflowSession *m_session;
  WorkflowDocument *m_document;
  // The version history through the host's Documents: the server's
@@ -168,6 +170,7 @@ private:
  SelectedVersion m_selected;
  quint64 m_epoch = 0;
  bool m_busy = false;
+ std::optional<bool> m_restoreAutosave;
  bool m_triggersBusy = false;
  QString m_pendingLoad;
     std::function<QDateTime()> m_now = [] { return QDateTime::currentDateTimeUtc(); };

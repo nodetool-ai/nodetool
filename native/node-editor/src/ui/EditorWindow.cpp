@@ -597,7 +597,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
         auto *root = qobject_cast<QQuickItem *>(surface.createWithInitialProperties(
             {{"controller", QVariant::fromValue(&dynamicPorts_)}, {"outputsOnly", true}}, engine_->rootContext()));
         if (!root) { qWarning() << surface.errorString(); dialog->deleteLater(); return; }
-        quick->setContent(surfaceUrl, &surface, root);
+        root->setParent(quick);
+        quick->setContent(surfaceUrl, nullptr, root);
         auto *layout = new QVBoxLayout(dialog);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->addWidget(quick);

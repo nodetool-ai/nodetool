@@ -522,26 +522,51 @@ bool EditorWindow::closeSurface(int index) {
     if (index < 0 || index >= tabs_.size()) {
         return false;
     }
-    auto tab = tabs_[index];
+    QPointer<EditorWindow> tab = tabs_[index];
+    if (!tab) {
+        return true;
+    }
     if (activeEditor_) {
         activeEditor_->flushChild();
+    }
+    if (!tab) {
+        return true;
     }
     if (!tab->inlineChild_ && !tab->confirmTabClose(true)) {
         return false;
     }
+    if (!tab || tabs_.indexOf(tab) < 0) {
+        return true;
+    }
     // Inline descendants are already written into this document. Closing the
     // owning workflow closes their canvases, as the web subgraph strip does.
+    QList<QPointer<EditorWindow>> inlineChildren;
     for (int i = tabs_.size() - 1; i >= 0; --i) {
-        const auto child = tabs_[i];
-        if (child->childParent_ == tab && child->inlineChild_) {
-            if (!closeSurface(i)) {
-                return false;
-            }
+        if (const auto child = tabs_[i]; child && child->childParent_ == tab && child->inlineChild_) {
+            inlineChildren.append(child);
         }
+    }
+    for (const auto &child : inlineChildren) {
+        if (!child) {
+            continue;
+        }
+        const int childIndex = tabs_.indexOf(child);
+        if (childIndex < 0) {
+            continue;
+        }
+        if (!closeSurface(childIndex)) {
+            return false;
+        }
+    }
+    if (!tab) {
+        return true;
+    }
+    const int position = tabs_.indexOf(tab);
+    if (position < 0) {
+        return true;
     }
     QPointer<EditorWindow> fallback = tab->inlineChild_ ? tab->childParent_ : nullptr;
     if (fallback) {
-        const auto position = tabs_.indexOf(tab);
         for (int i = position + 1; i < tabs_.size(); ++i) {
             if (tabs_[i]->inlineChild_ && tabs_[i]->childParent_ == tab->childParent_) {
                 fallback = tabs_[i];
@@ -570,6 +595,9 @@ bool EditorWindow::closeSurface(int index) {
         }
     }
     index = tabs_.indexOf(tab);
+    if (index < 0) {
+        return true;
+    }
     const bool wasActive = activeEditor_ == tab;
     // Keep the shared local/daemon host alive when replacing the last tab so
     // closing the last tab (or Close All Tabs) never drops the daemon session.
@@ -581,7 +609,7 @@ bool EditorWindow::closeSurface(int index) {
         activeEditor_ = nullptr;
     }
     // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
-    delete tab; // NOLINT(cppcoreguidelines-owning-memory): detached from tabStack_, synchronous teardown required
+    delete tab.data(); // NOLINT(cppcoreguidelines-owning-memory): detached from tabStack_, synchronous teardown required
     if (tabs_.isEmpty()) {
         newTab();
         if (savedLocalHost && activeEditor_ && !activeEditor_->localHost_) {
@@ -594,7 +622,8 @@ bool EditorWindow::closeSurface(int index) {
         }
     } else if (wasActive) {
         const auto next = fallback ? fallback : neighbour;
-        activateSurface(next ? tabs_.indexOf(next) : qMin(index, int(tabs_.size()) - 1));
+        const int nextIndex = next ? tabs_.indexOf(next) : -1;
+        activateSurface(nextIndex >= 0 ? nextIndex : qMin(index, int(tabs_.size()) - 1));
     } else {
         notifyTabs();
     }
