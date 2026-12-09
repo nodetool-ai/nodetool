@@ -4372,19 +4372,21 @@ void EditorWindow::action(const QString &name) {
       if (!id.isEmpty()) { self->run_ = id; }
     });
   } else if (name == "Stop") {
-    QString latest;
-    double order = -1;
+    // Match Toolbar.qml's currentJob: stop the oldest non-terminal run (the
+    // active one) rather than a newer queued run sitting behind it.
+    QString target;
+    double order = std::numeric_limits<double>::infinity();
     for (const auto &item : session_.queue()) {
       const auto job = item.toMap();
       if (job["local"].toBool() && !job["terminal"].toBool()
           && job["workflow_id"].toString() == document_.snapshot()["id"].toString()
-          && job["order"].toDouble() > order) {
-          latest = job["jobId"].toString();
+          && job["order"].toDouble() < order) {
+          target = job["jobId"].toString();
           order = job["order"].toDouble();
       }
     }
-    if (!latest.isEmpty()) {
-      session_.stop(latest);
+    if (!target.isEmpty()) {
+      session_.stop(target);
     }
   } else if (name == "Delete") {
     QJsonArray commands; // json-boundary: document command batch

@@ -311,6 +311,64 @@ private slots:
   window.action("Undo"); QCOMPARE(window.document()->snapshot(), original);
   window.action("Redo"); QCOMPARE(window.document()->node("g")["ui_properties"].toObject()["width"].toDouble(), ui["width"].toDouble());
  }
+
+ void stopCancelsOldestActiveRunWhenSecondRunIsQueued() {
+  QWebSocketServer server("runs", QWebSocketServer::NonSecureMode);
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  QList<QJsonObject> commands;
+  QPointer<QWebSocket> peer;
+  QObject::connect(&server, &QWebSocketServer::newConnection, &server, [&] {
+    peer = server.nextPendingConnection();
+    QObject::connect(peer, &QWebSocket::binaryMessageReceived, peer, [&](const QByteArray &bytes) {
+      const auto decoded = node_editor::decodeMsgPack(bytes);
+      if (!decoded) { return; }
+      const auto frame = decoded->toObject();
+      if (frame["command"].toString() == "run_job" || frame["command"].toString() == "cancel_job") {
+        commands.append(frame);
+      }
+    });
+  });
+  EditorWindow window;
+  window.setCatalog(compactCatalog());
+  QVERIFY(window.document()->load({{"id", "wf-q"}, {"name", "Queued"}, {"graph", QJsonObject{{"nodes", QJsonArray{node("n0")}}, {"edges", QJsonArray{}}}}}));
+  window.session()->connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "tok");
+  QTRY_VERIFY(window.session()->connected());
+
+  window.action("Run");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 1, 1000);
+  const auto firstJob = commands[0]["data"].toObject()["job_id"].toString();
+  QVERIFY(!firstJob.isEmpty());
+  peer->sendBinaryMessage(node_editor::encodeMsgPack(QJsonObject{{"type", "job_update"}, {"job_id", firstJob}, {"job_seq", 1}, {"status", "running"}}));
+  QTRY_VERIFY(window.runActive());
+
+  // Queue a second run while the first is still active.
+  window.action("Run");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 2, 1000);
+  const auto secondJob = commands[1]["data"].toObject()["job_id"].toString();
+  QVERIFY(!secondJob.isEmpty());
+  QVERIFY(secondJob != firstJob);
+
+  // Stop must cancel the oldest (running) job first, matching Toolbar.qml's currentJob.
+  window.action("Stop");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 3, 1000);
+  QCOMPARE(commands[2]["command"].toString(), QString("cancel_job"));
+  QCOMPARE(commands[2]["data"].toObject()["job_id"].toString(), firstJob);
+
+  // Once the first job settles as cancelled, Stop cancels the second job.
+  peer->sendBinaryMessage(node_editor::encodeMsgPack(QJsonObject{{"type", "job_update"}, {"job_id", firstJob}, {"job_seq", 2}, {"status", "cancelled"}}));
+  QTRY_VERIFY([&] {
+    for (const auto &item : window.session()->queue()) {
+      const auto row = item.toMap();
+      if (row["jobId"].toString() == firstJob) { return row["terminal"].toBool(); }
+    }
+    return false;
+  }());
+
+  window.action("Stop");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 4, 1000);
+  QCOMPARE(commands[3]["command"].toString(), QString("cancel_job"));
+  QCOMPARE(commands[3]["data"].toObject()["job_id"].toString(), secondJob);
+ }
 };
 QTEST_MAIN(CanvasAuthoringTest)
 #include "CanvasAuthoringTest.moc"

@@ -1166,21 +1166,37 @@ void GraphRunner::submit(std::string jobId, std::string workflowId, std::string 
 }
 
 bool GraphRunner::cancel(const std::string& jobId) {
-  std::lock_guard lock(impl_->mutex);
-  if (impl_->active && impl_->active->id == jobId && !impl_->active->finished) {
-    if (!impl_->active->cancelRequested.exchange(true)) {
-      // The request and its deadline are published together. The loop is
-      // woken after the cancel state is unlocked.
-      impl_->cancelState.request(impl_->active->generation, Clock::now() + kCancelGrace);
-      if (impl_->workerLoop) impl_->workerLoop->wake();
-    }
-    return true;
-  }
-  for (auto& job : impl_->queue) {
-    if (job->id == jobId) {
-      job->cancelRequested = true;
+  std::shared_ptr<Job> queued;
+  {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->active && impl_->active->id == jobId && !impl_->active->finished) {
+      if (!impl_->active->cancelRequested.exchange(true)) {
+        // The request and its deadline are published together. The loop is
+        // woken after the cancel state is unlocked.
+        impl_->cancelState.request(impl_->active->generation, Clock::now() + kCancelGrace);
+        if (impl_->workerLoop) impl_->workerLoop->wake();
+      }
       return true;
     }
+    for (auto it = impl_->queue.begin(); it != impl_->queue.end(); ++it) {
+      if ((*it)->id == jobId) {
+        queued = std::move(*it);
+        impl_->queue.erase(it);
+        queued->cancelRequested = true;
+        queued->finished = true;
+        break;
+      }
+    }
+  }
+  if (queued) {
+    try {
+      queued->handler(dumpWire(jobUpdate(*queued, "cancelled", ""), Json::error_handler_t::replace), true);
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("queued cancel handler threw: ") + e.what());
+    } catch (...) {
+      logLine("WARN", kLog, "queued cancel handler threw an unknown exception");
+    }
+    return true;
   }
   return false;
 }
