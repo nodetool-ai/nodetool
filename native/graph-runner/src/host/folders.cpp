@@ -18,6 +18,8 @@
 
 #include <array>
 #include <cerrno>
+#include <climits>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <random>
@@ -29,6 +31,8 @@ namespace {
 
 using Args = const std::vector<js::Value>&;
 
+constexpr std::size_t kMaxOpenHandles = 64;
+
 // Thread affinity: the guest's thread. Owns every descriptor it holds.
 struct Handles {
   std::map<int, int> open;  // handle id -> descriptor
@@ -36,8 +40,10 @@ struct Handles {
   Handles() = default;
   Handles(const Handles&) = delete;
   Handles& operator=(const Handles&) = delete;
-  ~Handles() {
+  ~Handles() { closeAll(); }
+  void closeAll() {
     for (const auto& [id, fd] : open) fsapi::close(fd);
+    open.clear();
   }
   int descriptor(int id) const {
     const auto it = open.find(id);
@@ -45,6 +51,15 @@ struct Handles {
     return it->second;
   }
 };
+
+int handleId(js::Engine& e, Args a, std::size_t i) {
+  if (a.size() <= i || !e.isNumber(a[i])) throw FsError("EBADF", "handle", "", "the handle is invalid");
+  const double d = e.toNumber(a[i]);
+  if (!std::isfinite(d) || d < 1.0 || d > double(INT_MAX) || d != std::floor(d)) {
+    throw FsError("EBADF", "handle", "", "the handle is invalid");
+  }
+  return static_cast<int>(d);
+}
 
 // The writable roots, through their one accessor: the fixed ones plus the
 // embedder's dynamic folders as they are now (D13).
@@ -99,6 +114,7 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   }
   // Shared by the functions below and the run cleanup.
   auto handles = std::make_shared<Handles>();
+  e.addRunCleanup([handles] { handles->closeAll(); });
   const auto add = [&](const char* name, int arity, js::HostFunction fn) {
     e.set(object, name, e.function(name, arity, std::move(fn)));
   };
@@ -127,6 +143,9 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   });
   add("openExclusive", 1, [roots, handles](js::Engine& en, Args a) {
     const std::string path = arg(en, a, 0);
+    if (handles->open.size() >= kMaxOpenHandles) {
+      throw FsError("EMFILE", "open", path, "too many open files");
+    }
     const auto r = confine(*roots->current(), roots->cwd, path, Access::Write, "open");
     const int fd = fsapi::open(r.real.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
     if (fd < 0) throwErrno(errno, "open", path);
@@ -135,7 +154,7 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
     return en.number(id);
   });
   add("write", 2, [handles](js::Engine& en, Args a) {
-    const int fd = handles->descriptor(int(en.toNumber(a.at(0))));
+    const int fd = handles->descriptor(handleId(en, a, 0));
     const std::string text = en.toString(a.at(1));
     std::size_t done = 0;
     while (done < text.size()) {
@@ -149,15 +168,15 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
     return en.undefined();
   });
   add("fsync", 1, [handles](js::Engine& en, Args a) {
-    if (folders::syncFile(handles->descriptor(int(en.toNumber(a.at(0))))) != 0) throwErrno(errno, "fsync", "");
+    if (folders::syncFile(handles->descriptor(handleId(en, a, 0))) != 0) throwErrno(errno, "fsync", "");
     return en.undefined();
   });
   add("touch", 1, [handles](js::Engine& en, Args a) {
-    if (folders::touchFile(handles->descriptor(int(en.toNumber(a.at(0))))) != 0) throwErrno(errno, "futimes", "");
+    if (folders::touchFile(handles->descriptor(handleId(en, a, 0))) != 0) throwErrno(errno, "futimes", "");
     return en.undefined();
   });
   add("close", 1, [handles](js::Engine& en, Args a) {
-    const int id = int(en.toNumber(a.at(0)));
+    const int id = handleId(en, a, 0);
     const int fd = handles->descriptor(id);
     handles->open.erase(id);
     if (fsapi::close(fd) != 0) throwErrno(errno, "close", "");

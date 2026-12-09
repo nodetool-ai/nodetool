@@ -12481,7 +12481,11 @@
         "revert": "Вернуть",
         "applySvg": "Применить SVG",
         "rasterizeLayer": "Растеризовать слой",
-        "downloadSvg": "Скачать SVG"
+        "downloadSvg": "Скачать SVG",
+        "methodChat": "Чат-модель",
+        "methodLayered": "Многослойный SVG",
+        "generationMethod": "Способ генерации",
+        "layeredDescription": "Создаёт SVG из отдельных частей и добавляет каждую часть отдельным слоем."
       },
       "imageEditor": "Редактор изображений",
       "tool": {

@@ -367,6 +367,9 @@ private:
     bool m_importOk = false;        // a hardware frame was imported and shown
     bool m_importReported = false;  // the decoder was told about a failure
     const DecodedFrame* m_wrapped = nullptr;
+    // Shared with the decoder/cache so the wrapped frame's address cannot be
+    // freed and reused for a different DecodedFrame (ABA) while m_wrapped points to it.
+    std::shared_ptr<DecodedFrame> m_wrappedRef;
     long long m_lastUseFrame = 0;
     RetireQueue* m_retire = nullptr;
 };

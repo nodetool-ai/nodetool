@@ -175,7 +175,17 @@ void grantRows() {
     // assets.write
     require(allowed(star, "assets.updateMetadata") && !allowed(star, "assets.import") && !allowed(star, "assets.replaceBytes") &&
             !allowed(star, "assets.stage"), "assets.write: metadata only");
+    const GrantSet allAssets = grantsOf({{"projects", "*"}, {"assets", {{"write", {"import", "metadata", "bytes"}}}}});
     require(allowed(grantsOf({{"projects", "*"}, {"assets", {{"write", {"bytes"}}}}}), "assets.stage"), "assets.stage with bytes");
+    require(allowed(allAssets, "assets.import", {{"handle", "h"}}) &&
+            !allowed(allAssets, "assets.import", {{"handle", "h"}, {"source", "/etc/hosts"}}),
+            "assets.import refuses host source for untrusted sessions");
+    require(allowed(allAssets, "assets.replaceBytes", {{"id", "a"}, {"handle", "h"}}) &&
+            !allowed(allAssets, "assets.replaceBytes", {{"id", "a"}, {"handle", "h"}, {"source", "/etc/hosts"}}),
+            "assets.replaceBytes refuses host source for untrusted sessions");
+    require(!allowed(allAssets, "assets.relinkExternal", {{"id", "a"}, {"path", "/etc/hosts"}}) &&
+            allowed(GrantSet::trusted(), "assets.relinkExternal", {{"id", "a"}, {"path", "/etc/hosts"}}),
+            "assets.relinkExternal is trusted-only");
     // settings.read
     require(allowed(limited, "settings.list") && !allowed(limited, "settings.toolRules") &&
             allowed(grantsOf({{"settings", {{"read", {"tool_rules"}}}}}), "settings.toolRules") &&

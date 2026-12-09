@@ -6,12 +6,15 @@
 #include <QJsonArray>
 #include <QDateTime>
 #include <QJsonDocument>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QUrlQuery>
 #include <QtTest>
+#include <memory>
 #include <sqlite3.h>
 #include <filesystem>
 
@@ -395,6 +398,31 @@ private slots:
         QCOMPARE(list.documents().size(), 1);
         QCOMPARE(list.documents().first().toMap().value(QStringLiteral("id")).toString(),
                  QStringLiteral("tl-arch-1"));
+    }
+
+    // F8: Destroying TimelineListController or clearing its host mid-awaitOnUi must not UAF or crash.
+    void destroyAndClearHostMidRefreshAreSafe() {
+        QTcpServer silentServer;
+        QVERIFY(silentServer.listen(QHostAddress::LocalHost, 0));
+        const QUrl silentUrl(QStringLiteral("http://127.0.0.1:%1").arg(silentServer.serverPort()));
+
+        // Case 1: destroy controller while refresh() is suspended in awaitOnUi().
+        {
+            auto list = std::make_unique<nt::server::TimelineListController>(silentUrl, "token", "");
+            QPointer<nt::server::TimelineListController> guard(list.get());
+            QTimer::singleShot(25, [&list] { list.reset(); });
+            list->refresh();
+            QVERIFY(guard.isNull());
+        }
+
+        // Case 2: setHost(nullptr) while refresh() is suspended in awaitOnUi().
+        {
+            nt::server::TimelineListController list(silentUrl, "token", "");
+            QTimer::singleShot(25, [&list] { list.setHost(nullptr); });
+            list.refresh();
+            QVERIFY(!list.busy());
+            QVERIFY(!list.host());
+        }
     }
 };
 QTEST_GUILESS_MAIN(TestTimelineListClient)

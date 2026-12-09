@@ -160,6 +160,12 @@ namespace strata::dsp
             return false;
         }
 
+        if (reader->numChannels == 0 || !std::isfinite(reader->sampleRate) || reader->sampleRate <= 0.0)
+        {
+            errorOut = "Audio file has no playable channels.";
+            return false;
+        }
+
         // Cap at 30 seconds for safe memory footprint in granular buffer
         const int64_t maxSamples = static_cast<int64_t>(reader->sampleRate * 30.0);
         const int numSamples = static_cast<int>(std::min<int64_t>(reader->lengthInSamples, maxSamples));
@@ -177,7 +183,11 @@ namespace strata::dsp
         data->buffer.setSize(2, numSamples);
 
         juce::AudioBuffer<float> raw(static_cast<int>(reader->numChannels), numSamples);
-        reader->read(&raw, 0, numSamples, 0, true, true);
+        if (!reader->read(&raw, 0, numSamples, 0, true, true) || raw.getNumChannels() <= 0)
+        {
+            errorOut = "Failed to read audio file.";
+            return false;
+        }
 
         if (raw.getNumChannels() == 1)
         {

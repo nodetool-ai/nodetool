@@ -29,6 +29,7 @@ struct GapRequest {
     std::string method;
     std::string userId;
     nlohmann::json params = nlohmann::json::object();
+    bool trusted = false;
 };
 
 // What a gap operation ended with. A value, built on the store's worker and

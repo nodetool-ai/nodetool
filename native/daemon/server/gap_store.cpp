@@ -625,7 +625,9 @@ std::optional<fs::path> pathUnder(const fs::path& folder, const std::string& sto
         const std::size_t slash = std::min(stored.find('/', start), stored.size());
         const std::string part = stored.substr(start, slash - start);
         if (part.empty() || part == "." || part == "..") return std::nullopt;
-        out /= wire::pathFromUtf8(part);
+        const fs::path segment = wire::pathFromUtf8(part);
+        if (segment.has_root_name() || segment.is_absolute()) return std::nullopt;
+        out /= segment;
         start = slash + 1;
     }
     return out;
@@ -642,7 +644,7 @@ std::optional<fs::path> fileInside(const fs::path& folder, const fs::path& path)
     fs::path real = fs::canonical(path, ec);
     if (ec) return std::nullopt;
     const fs::path relative = real.lexically_relative(root);
-    if (relative.empty() || *relative.begin() == "..") return std::nullopt;
+    if (relative.empty() || relative == "." || *relative.begin() == "..") return std::nullopt;
     return real;
 }
 
@@ -769,26 +771,47 @@ void recover(sqlite3* db) {
             }
             if (published && !rowExists && !stringOf(entry, "target").empty()) {
                 // The crash was after the publication and before the commit: the
-                // target leaves only when it is the file this daemon published.
-                const fs::path target = folder / wire::pathFromUtf8(stringOf(entry, "target"));
-                const auto facts = factsOf(target);
-                bool ours = false;
-                if (facts && facts->regular) {
-                    if (state == "copied") {
-                        const auto hashes = hashesOf(target, facts->size);
-                        ours = entry.value("size", std::uint64_t{0}) == facts->size && entry.value("mtimeMs", -1.0) == facts->mtimeMs &&
-                               hashes && hashes->full == stringOf(entry, "sha256");
-                    } else if (state == "copying" && !entry.contains("inode")) {
-                        // The crash was between the creation of the target and the
-                        // entry with its identity. This daemon's target is empty
-                        // then, so only an empty file leaves.
-                        ours = facts->size == 0;
-                    } else {
-                        // `copying` names the identity of the target this daemon created.
-                        ours = entry.value("device", std::uint64_t{0}) == facts->device && entry.value("inode", std::uint64_t{0}) == facts->inode;
+                // target leaves only when it is the file this daemon published
+                // and lies strictly inside the project folder.
+                const auto stored = pathUnder(folder, stringOf(entry, "target"));
+                const auto target = stored ? fileInside(folder, *stored) : std::nullopt;
+                if (target) {
+                    const auto facts = factsOf(*target);
+                    bool ours = false;
+                    if (facts && facts->regular && entry.is_object()) {
+                        const auto uintOf = [&](const char* key) -> std::optional<std::uint64_t> {
+                            const auto it = entry.find(key);
+                            if (it == entry.end()) return std::nullopt;
+                            if (it->is_number_unsigned()) return it->get<std::uint64_t>();
+                            if (it->is_number_integer() && it->get<std::int64_t>() >= 0) {
+                                return static_cast<std::uint64_t>(it->get<std::int64_t>());
+                            }
+                            return std::nullopt;
+                        };
+                        const auto doubleOf = [&](const char* key) -> std::optional<double> {
+                            const auto it = entry.find(key);
+                            return it != entry.end() && it->is_number() ? std::optional(it->get<double>()) : std::nullopt;
+                        };
+                        if (state == "copied") {
+                            const auto hashes = hashesOf(*target, facts->size);
+                            const auto size = uintOf("size");
+                            const auto mtimeMs = doubleOf("mtimeMs");
+                            ours = size && *size == facts->size && mtimeMs && *mtimeMs == facts->mtimeMs &&
+                                   hashes && hashes->full == stringOf(entry, "sha256");
+                        } else if (state == "copying" && !entry.contains("inode")) {
+                            // The crash was between the creation of the target and the
+                            // entry with its identity. This daemon's target is empty
+                            // then, so only an empty file leaves.
+                            ours = facts->size == 0;
+                        } else {
+                            // `copying` names the identity of the target this daemon created.
+                            const auto device = uintOf("device");
+                            const auto inode = uintOf("inode");
+                            ours = device && *device == facts->device && inode && *inode == facts->inode;
+                        }
                     }
+                    if (ours) gapfiles::removeFile(*target);
                 }
-                if (ours) gapfiles::removeFile(target);
             }
             dropHandleFiles(path, stagingFile);
         }
@@ -844,7 +867,7 @@ struct GapStore::Shared {
     GapOutcome assignDocument(const GapRequest& request);
     GapOutcome createProject(const GapRequest& request);
     GapOutcome renameBase(const GapRequest& request);
-    std::optional<Refusal> fill(Handle& handle, const Json& params);
+    std::optional<Refusal> fill(Handle& handle, const Json& params, bool trusted);
 };
 
 namespace {
@@ -984,9 +1007,12 @@ GapOutcome GapStore::Shared::stage(const GapRequest& request) {
 }
 
 // The fill of 4.8 for a `source`: the daemon copies it into the staging file.
-std::optional<Refusal> GapStore::Shared::fill(Handle& handle, const Json& params) {
+std::optional<Refusal> GapStore::Shared::fill(Handle& handle, const Json& params, bool trusted) {
     const std::string source = stringOf(params, "source");
     if (source.empty()) return std::nullopt;
+    if (!trusted) {
+        return refuse(ErrorCode::GrantDenied, "reading a host source file requires a trusted session");
+    }
     const fs::path sourcePath = wire::pathFromUtf8(source);
     const auto facts = factsOf(sourcePath);
     if (!sourcePath.is_absolute() || !facts || !facts->regular) {
@@ -1017,7 +1043,7 @@ GapOutcome GapStore::Shared::importAsset(const GapRequest& request) {
     }
     Handle& handle = found->second;
     if (!Limit::of(params).covers(request.userId, handle.projectId)) return failed(outsideScope("Project " + handle.projectId));
-    if (auto refusal = fill(handle, params)) return failed(std::move(*refusal));
+    if (auto refusal = fill(handle, params, request.trusted)) return failed(std::move(*refusal));
     const auto staged = factsOf(handle.staging);
     if (!staged || !staged->regular) return failed(refuse(ErrorCode::NotFound, "the staging file is gone", {{"handle", id}}));
     const auto hashes = hashesOf(handle.staging, staged->size);
@@ -1217,12 +1243,27 @@ GapOutcome GapStore::Shared::replaceBytes(const GapRequest& request) {
     if (!row->workspacePath || !folder) {
         return failed(refuse(ErrorCode::Unsupported, "the asset has no file in a project folder", {{"capability", nullptr}}));
     }
-    if (auto refusal = fill(handle, params)) return failed(std::move(*refusal));
+    const auto stored = pathUnder(folder->folder, *row->workspacePath);
+    if (!stored) {
+        return failed(refuse(ErrorCode::Validation, "the asset path leaves the project folder"));
+    }
+    std::error_code ec;
+    const fs::path root = fs::canonical(folder->folder, ec);
+    if (ec) return failed(refuse(ErrorCode::NotFound, "the project folder cannot be reached on this machine"));
+    const fs::file_status st = fs::symlink_status(*stored, ec);
+    if (!ec && !fs::is_regular_file(st)) {
+        return failed(refuse(ErrorCode::Validation, "the asset path is not a regular file inside the project folder"));
+    }
+    const fs::path target = fs::weakly_canonical(*stored, ec);
+    const fs::path relative = ec ? fs::path() : target.lexically_relative(root);
+    if (ec || relative.empty() || relative == "." || *relative.begin() == "..") {
+        return failed(refuse(ErrorCode::Validation, "the asset path leaves the project folder"));
+    }
+    if (auto refusal = fill(handle, params, request.trusted)) return failed(std::move(*refusal));
     const auto staged = factsOf(handle.staging);
     if (!staged || !staged->regular) return failed(refuse(ErrorCode::NotFound, "the staging file is gone"));
     const auto hashes = hashesOf(handle.staging, staged->size);
     if (!hashes) return failed(refuse(ErrorCode::Internal, "cannot read the staging file"));
-    const fs::path target = folder->folder / wire::pathFromUtf8(*row->workspacePath);
     // The row exists before the call, so a crash here needs no row recovery:
     // the next start removes the staging file and the entry.
     if (!gapfiles::replaceFile(handle.staging, target)) {
@@ -1328,16 +1369,17 @@ GapOutcome GapStore::Shared::rescanAssets(const GapRequest& request) {
             continue;
         }
         const Ordered meta = metadataOf(entry.metadata);
-        std::int64_t storedMtime = -1;
+        std::optional<double> storedMtime;
         if (meta.is_object()) {
-            if (meta.contains("workspace_mtime") && meta["workspace_mtime"].is_number()) {
-                storedMtime = static_cast<std::int64_t>(meta["workspace_mtime"].get<double>());
-            } else if (meta.contains("project_file") && meta["project_file"].is_object() &&
-                       meta["project_file"].contains("mtime_ms") && meta["project_file"]["mtime_ms"].is_number()) {
-                storedMtime = static_cast<std::int64_t>(meta["project_file"]["mtime_ms"].get<double>());
+            if (const auto it = meta.find("workspace_mtime"); it != meta.end() && it->is_number()) {
+                storedMtime = it->get<double>();
+            } else if (const auto pf = meta.find("project_file"); pf != meta.end() && pf->is_object()) {
+                if (const auto m = pf->find("mtime_ms"); m != pf->end() && m->is_number()) {
+                    storedMtime = m->get<double>();
+                }
             }
         }
-        if (static_cast<std::int64_t>(facts->size) == entry.size && storedMtime == facts->mtimeMs) continue;
+        if (static_cast<std::int64_t>(facts->size) == entry.size && storedMtime && *storedMtime == facts->mtimeMs) continue;
         const auto hashes = hashesOf(*file, facts->size);
         if (!hashes) continue;
         const std::string nextMeta = withFingerprint(meta, *facts, hashes->partial).dump();

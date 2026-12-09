@@ -12304,7 +12304,11 @@
         "revert": "Ripristina",
         "applySvg": "Applica SVG",
         "rasterizeLayer": "Rasterizza il livello",
-        "downloadSvg": "Scarica SVG"
+        "downloadSvg": "Scarica SVG",
+        "methodChat": "Modello di chat",
+        "methodLayered": "SVG a livelli",
+        "generationMethod": "Metodo di generazione",
+        "layeredDescription": "Genera un SVG con parti separate e aggiunge ogni parte come livello a sé."
       },
       "imageEditor": "Editor di immagini",
       "tool": {

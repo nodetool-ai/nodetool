@@ -4853,13 +4853,11 @@ void EditorWindow::resizeEvent(QResizeEvent *event) {
 }
 void EditorWindow::closeEvent(QCloseEvent *event) {
   auto owner = tabOwner_ ? tabOwner_ : this;
-    if (owner->activeEditor_) {
-        owner->activeEditor_->flushChild();
-    }
-  QList<QPointer<EditorWindow>> snapshot;
-  snapshot.reserve(owner->tabs_.size());
-  for (auto *tab : owner->tabs_) { snapshot.append(tab); }
-  for (const auto &tab : snapshot) {
+  if (owner->activeEditor_) {
+    owner->activeEditor_->flushChild();
+  }
+  const QList<QPointer<EditorWindow>> pending(owner->tabs_.cbegin(), owner->tabs_.cend());
+  for (const auto &tab : pending) {
     if (!tab || tab->inlineChild_) { continue; }
     if (!tab->confirmTabClose()) { event->ignore(); return; }
   }

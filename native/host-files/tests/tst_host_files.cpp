@@ -131,6 +131,8 @@ struct Fixture {
         write(outside.path() / "secret.txt", "outside");
         fs::create_directory_symlink(outside.path(), r / "away");
         fs::create_directory_symlink(r / "sub", r / "inside");
+        fs::create_directory_symlink(r / "declared", r / "declared-link");
+        fs::create_symlink(r / "declared" / "theirs.txt", r / "declared-file-link.txt");
         fs::create_symlink(outside.path() / "secret.txt", r / "secret-link.txt");
         daemon.workspaces["w1"] = {{"id", "w1"}, {"path", r.string()}};
         daemon.workspaces["w2"] = {{"id", "w2"}, {"path", (r / "declared").string()}};
@@ -172,6 +174,7 @@ void localRefuse() {
     refused("sub/.NodeTool", Errc::NotGranted, "reserves for its own files");
     refused("nested", Errc::NotGranted, "folder of another project");
     refused("declared", Errc::NotGranted, "folder of another project");
+    refused("declared-link", Errc::NotGranted, "folder of another project");
     refused("/etc", Errc::Invalid, "Absolute paths not allowed");
     refused("missing", Errc::NotFound, "Directory not found");
     auto unknown = f.files->list("w9", ".").wait();
@@ -181,6 +184,12 @@ void localRefuse() {
     require(!reserved && reserved.error().code == Errc::NotGranted, "readText refuses .nodetool");
     auto linked = f.files->readText("w1", "secret-link.txt").wait();
     require(!linked && linked.error().code == Errc::NotGranted, "readText refuses a link out of the folder");
+    auto declaredViaDirLink = f.files->readText("w1", "declared-link/theirs.txt").wait();
+    require(!declaredViaDirLink && declaredViaDirLink.error().code == Errc::NotGranted,
+            "readText refuses a file inside a declared nested project via directory symlink");
+    auto declaredViaFileLink = f.files->readText("w1", "declared-file-link.txt").wait();
+    require(!declaredViaFileLink && declaredViaFileLink.error().code == Errc::NotGranted,
+            "readText refuses a file inside a declared nested project via file symlink");
 }
 
 void localFolder() {

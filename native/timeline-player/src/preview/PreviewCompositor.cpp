@@ -123,7 +123,12 @@ public:
         m_matteStage.reset();
         m_pool.clear();
         m_surfaces.clear();
-        if (m_rhi && !m_retire.empty()) m_rhi->finish();
+        bool captureInFlight = false;
+        {
+            std::lock_guard lock(m_captureMutex);
+            captureInFlight = m_captureInFlight;
+        }
+        if (m_rhi && (!m_retire.empty() || captureInFlight)) m_rhi->finish();
         m_retire.clear();
     }
 
@@ -311,7 +316,7 @@ private:
     double m_capturedTimeMs = 0.0;
     bool m_captureInFlight = false;
     QRhiReadbackResult m_readback;
-    // native-rules #10: guards m_captured and related fields, but the guarded data is not documented
+    // Guards m_captured, m_capturedTimeMs, m_capturedRequest, and m_captureInFlight.
     std::mutex m_captureMutex;
     QImage m_captured;
     bool m_waitingForFrames = false;  // a still is pending on decode
@@ -561,7 +566,15 @@ QQuickRhiItemRenderer* PreviewCompositor::createRenderer() {
 void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
     const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Render);
     if (m_rhi != rhi()) {
-        // New QRhi (first run, or a device change): drop every resource.
+        // New QRhi (first run, or a device change): drain in-flight GPU work
+        // and readbacks on the old device before tearing down its resources.
+        if (m_rhi) {
+            m_rhi->finish();
+            std::lock_guard lock(m_captureMutex);
+            m_captureInFlight = false;
+        }
+        m_readback = QRhiReadbackResult();
+        for (auto& [key, entry] : m_sources) { retireSource(entry); }
         m_sources.clear();
         m_backdropStages.clear();
         m_effectStages.clear();
@@ -1813,10 +1826,18 @@ void PreviewCompositorRenderer::render(QRhiCommandBuffer* cb) {
     }
 #endif
     m_waitingForFrames = m_captureWanted && !m_captureImmediate && !settled;
-    if (m_captureWanted && !m_captureInFlight && ((m_captureImmediate && !blurred) || settled)) {
+    bool captureInFlight = false;
+    {
+        std::lock_guard lock(m_captureMutex);
+        captureInFlight = m_captureInFlight;
+    }
+    if (m_captureWanted && !captureInFlight && ((m_captureImmediate && !blurred) || settled)) {
         m_captureWanted = false;
         const double captureTime = m_timeMs;
-        m_captureInFlight = true;
+        {
+            std::lock_guard lock(m_captureMutex);
+            m_captureInFlight = true;
+        }
         m_readback = QRhiReadbackResult();
         const auto format = m_canvas->format() == QRhiTexture::RGBA16F
             ? QImage::Format_RGBA16FPx4_Premultiplied : QImage::Format_RGBA8888_Premultiplied;

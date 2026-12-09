@@ -46,6 +46,12 @@ endif()
 # VideoToolbox and the portable platform code, so it compiles and its tests
 # run on the development machine.
 option(NT_PORTABLE "macOS: build the non-Apple code paths (no VideoToolbox, portable platform code)" OFF)
+option(NT_ISOLATE_XVFB "Linux: run windowed render tests under isolated Xvfb -displayfd displays" OFF)
+set(NT_XVFB_PREFIX "")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NT_ISOLATE_XVFB)
+    find_program(NT_XVFB_BIN Xvfb REQUIRED)
+    set(NT_XVFB_PREFIX bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/with-xvfb.sh")
+endif()
 set(NT_APPLE_CODE OFF)
 if(APPLE AND NOT NT_PORTABLE)
     set(NT_APPLE_CODE ON)
@@ -335,7 +341,7 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     # T6 timing: the 0.2 ms p99 budget, outside the default run (ctest -L benchmark).
     nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test
         SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH)
-    set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark RUN_SERIAL TRUE ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_sync_tests()
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
     set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -528,8 +528,7 @@ namespace strata::dsp
             }
         }
 
-        const int writeIdx = 1 - visualReadIdx.load(std::memory_order_relaxed);
-        auto& vis = visualBuffers[writeIdx];
+        auto& vis = visualBuffers[static_cast<size_t>(visualWriteIdx)];
         int activeG = 0;
         int visCount = 0;
         for (const auto& g : grains)
@@ -549,7 +548,10 @@ namespace strata::dsp
         for (int i = visCount; i < kVisualGrainSlots; ++i)
             vis[static_cast<size_t>(i)].active = false;
 
-        visualReadIdx.store(writeIdx, std::memory_order_release);
+        const uint32_t prevMid = visualMidState.exchange(
+            static_cast<uint32_t>(visualWriteIdx) | kVisualDirtyBit,
+            std::memory_order_acq_rel);
+        visualWriteIdx = static_cast<int>(prevMid & kVisualIndexMask);
         uiPlayheadPos.store(leadPlayhead, std::memory_order_relaxed);
         uiActiveGrains.store(activeG, std::memory_order_relaxed);
         uiActiveVoices.store(activeV, std::memory_order_relaxed);
@@ -558,7 +560,14 @@ namespace strata::dsp
 
     void GranularEngine::copyVisualGrains(std::array<GrainVisualPoint, kVisualGrainSlots>& dest) const noexcept
     {
-        const int idx = visualReadIdx.load(std::memory_order_acquire);
-        dest = visualBuffers[idx];
+        const uint32_t cur = visualMidState.load(std::memory_order_acquire);
+        if ((cur & kVisualDirtyBit) != 0u)
+        {
+            const uint32_t prev = visualMidState.exchange(
+                static_cast<uint32_t>(visualReadIdx),
+                std::memory_order_acq_rel);
+            visualReadIdx = static_cast<int>(prev & kVisualIndexMask);
+        }
+        dest = visualBuffers[static_cast<size_t>(visualReadIdx)];
     }
 }

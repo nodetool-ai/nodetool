@@ -77,12 +77,12 @@ function(nt_export_tests)
         $<TARGET_FILE:nodetool-timeline>)
     set_tests_properties(native_backend_routes PROPERTIES LABELS render RUN_SERIAL TRUE TIMEOUT 180)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_test(NAME tst_framecapture_opengl COMMAND tst_framecapture offscreenTypedCapture)
+        add_test(NAME tst_framecapture_opengl COMMAND ${NT_XVFB_PREFIX} $<TARGET_FILE:tst_framecapture> offscreenTypedCapture)
         set_tests_properties(tst_framecapture_opengl PROPERTIES LABELS render
             ENVIRONMENT "QSG_RHI_BACKEND=opengl" ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
     endif()
-    add_test(NAME tst_framecapture COMMAND tst_framecapture)
-    add_test(NAME tst_colormatch_render COMMAND tst_framecapture colorMatchWorkingFormat offscreenTypedCapture)
+    add_test(NAME tst_framecapture COMMAND ${NT_XVFB_PREFIX} $<TARGET_FILE:tst_framecapture>)
+    add_test(NAME tst_colormatch_render COMMAND ${NT_XVFB_PREFIX} $<TARGET_FILE:tst_framecapture> colorMatchWorkingFormat offscreenTypedCapture)
     set_tests_properties(tst_colormatch_render PROPERTIES LABELS render
         ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
     set_tests_properties(tst_framecapture PROPERTIES LABELS render FIXTURES_REQUIRED media
@@ -193,7 +193,7 @@ function(nt_frameexport_ui_tests)
     target_link_libraries(tst_frameexportui PRIVATE timeline_core timeline_decode timeline_audio timeline_server
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
     nt_add_timeline_qml(tst_frameexportui OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_frameexportui_qml/NodeTool/Timeline)
-    add_test(NAME tst_frameexportui COMMAND tst_frameexportui)
+    add_test(NAME tst_frameexportui COMMAND ${NT_XVFB_PREFIX} $<TARGET_FILE:tst_frameexportui>)
     # The editor draws in software. The capture helper it starts drops that and needs the platform RHI.
     set_tests_properties(tst_frameexportui PROPERTIES LABELS render FIXTURES_REQUIRED media ENVIRONMENT "QT_QUICK_BACKEND=software")
 endfunction()

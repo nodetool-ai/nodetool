@@ -12127,7 +12127,11 @@
         "revert": "Revert",
         "applySvg": "Apply SVG",
         "rasterizeLayer": "Rasterize layer",
-        "downloadSvg": "Download SVG"
+        "downloadSvg": "Download SVG",
+        "methodChat": "Chat model",
+        "methodLayered": "Layered SVG",
+        "generationMethod": "Generation method",
+        "layeredDescription": "Generates an SVG with separate parts and adds each part as its own layer."
       },
       "imageEditor": "Image editor",
       "tool": {

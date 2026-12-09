@@ -1,4 +1,5 @@
 #include "files_util.h"
+#include "local_folder.h"
 
 #include <nodetool/host_files/files.h>
 #include <nodetool/net/client.h>
@@ -233,13 +234,17 @@ std::string joinUrl(std::string base, std::string_view path) {
 // into the project's folder at `directory`. The body streams from the file.
 Op<void> sessionUpload(const std::shared_ptr<session::ServerSession>& session, const std::string& projectId,
                        const std::string& localFile, const std::string& contentType, const std::string& directory) {
+    if (contentType.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
+        return failed<void>(Error{Errc::Invalid, "Invalid content type.", {}});
+    }
     auto client = session->client();
     if (!client) return failed<void>(Error{Errc::Offline, "the server session has no HTTP client", {}});
     std::error_code error;
-    const fs::path path(localFile);
-    if (!fs::is_regular_file(path, error)) return failed<void>(Error{Errc::NotFound, "Could not read " + path.filename().string() + ".", localFile});
+    const fs::path path = pathOf(localFile);
+    const std::string fileName = utf8Of(path.filename());
+    if (!fs::is_regular_file(path, error)) return failed<void>(Error{Errc::NotFound, "Could not read " + fileName + ".", localFile});
     const auto size = fs::file_size(path, error);
-    if (error) return failed<void>(Error{Errc::NotFound, "Could not read " + path.filename().string() + ".", localFile});
+    if (error) return failed<void>(Error{Errc::NotFound, "Could not read " + fileName + ".", localFile});
 
     // Touched only by the net::Client worker thread that runs the body reader.
     struct Body {
@@ -254,9 +259,9 @@ Op<void> sessionUpload(const std::shared_ptr<session::ServerSession>& session, c
     // Shared by the copies of the body reader, which net::Client may make.
     auto body = std::make_shared<Body>();
     body->file.open(path, std::ios::binary);
-    if (!body->file) return failed<void>(Error{Errc::NotFound, "Could not read " + path.filename().string() + ".", localFile});
+    if (!body->file) return failed<void>(Error{Errc::NotFound, "Could not read " + fileName + ".", localFile});
     const std::string boundary = boundaryText();
-    const Json fields = {{"name", path.filename().string()}, {"content_type", contentType}, {"project_id", projectId}, {"directory", directory}};
+    const Json fields = {{"name", fileName}, {"content_type", contentType}, {"project_id", projectId}, {"directory", directory}};
     body->prefix = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"json\"\r\n\r\n" + fields.dump() + "\r\n--" + boundary +
                    // The file name is in the fields. A fixed part file name avoids header injection.
                    "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"upload\"\r\n" +
@@ -297,7 +302,7 @@ Op<void> sessionUpload(const std::shared_ptr<session::ServerSession>& session, c
     };
     Completion<void> out;
     auto result = out.operation();
-    link(client->send(std::move(request)), out, [name = path.filename().string()](Result<net::Response> reply, Completion<void> to) {
+    link(client->send(std::move(request)), out, [name = fileName](Result<net::Response> reply, Completion<void> to) {
         if (!reply) { to.complete(reply.error()); return; }
         const int status = reply.value().head.status;
         if (status >= 200 && status < 300) { to.complete(Result<void>()); return; }

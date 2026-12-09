@@ -520,7 +520,7 @@ private:
         }
 
         muteLossTarget = 60.0 / t60;
-        const double cornerHz = clampd(cornerMul * f0, 55.0, 380.0);
+        const double cornerHz = clampd(cornerMul * f0, 55.0, std::min(sampleRate * 0.35, 1600.0));
         muteCoeffTarget = std::exp(-kTwoPi * cornerHz / sampleRate);
         muteSmooth = 1.0 - std::exp(-1.0 / (sampleRate * landingMs * 0.001));
         muteEngaged = true;
@@ -555,7 +555,9 @@ private:
         const double magAtF0 = (1.0 - q) / std::sqrt(std::max(1.0e-12, 1.0 - 2.0 * q * c + q * q));
         // Half of the per-period loss at each of the two terminations
         const double lossPerEndDb = muteLossDbPerSec / (2.0 * f0);
-        muteGainPerEnd = std::pow(10.0, -lossPerEndDb / 20.0) / std::max(1.0e-6, magAtF0);
+        // Clamp <= 0.999 so round-trip DC gain (which sees (-1)*(-1) = +1 polarity and unity
+        // lowpass gain at DC) always stays strictly passive (< 1.0) across all registers.
+        muteGainPerEnd = clampd(std::pow(10.0, -lossPerEndDb / 20.0) / std::max(1.0e-6, magAtF0), 0.0, 0.999);
         // Phase delay of both lowpasses at f0 (removed from the delay line to hold the pitch)
         mutePhaseDelaySamples = 2.0 * std::atan2(q * s, 1.0 - q * c) / w0;
     }

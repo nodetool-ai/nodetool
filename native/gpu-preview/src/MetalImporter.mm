@@ -100,9 +100,11 @@ public:
     }
 
     void release(std::size_t slot) override {
+        const std::uint64_t seq = ++m_seq;
         for (auto& [id, entry] : m_imports) {
             if (!entry.acquired || entry.slot != slot) continue;
             entry.acquired = false;
+            entry.releaseSeq = seq;
             break;
         }
         // Completes after every frame Qt committed before now. The flag is
@@ -111,45 +113,60 @@ public:
         auto done = std::make_shared<std::atomic<bool>>(false);
         id<MTLCommandBuffer> marker = [m_queue commandBuffer];
         [marker addCompletedHandler:^(id<MTLCommandBuffer>) {
-          done->store(true);
+          done->store(true, std::memory_order_release);
         }];
         [marker commit];
-        m_pending.push_back({slot, std::move(done), marker});
+        m_pending.push_back({slot, std::move(done), marker, seq});
     }
 
     std::vector<std::size_t> collect() override {
         std::vector<std::size_t> finished;
         for (auto it = m_pending.begin(); it != m_pending.end();) {
-            if (!it->done->load()) {
+            if (!it->done->load(std::memory_order_acquire)) {
                 ++it;
                 continue;
             }
             finished.push_back(it->slot);
             it = m_pending.erase(it);
         }
+        reapRetired();
         return finished;
     }
 
     bool pending() const override { return !m_pending.empty(); }
 
     void prune(const std::vector<std::uint64_t>& live) override {
-        if (!m_pending.empty()) return;  // a release may still cover an import
         for (auto it = m_imports.begin(); it != m_imports.end();) {
             if (it->second.acquired || std::find(live.begin(), live.end(), it->first) != live.end()) {
                 ++it;
             } else {
+                m_retired.push_back(std::move(it->second));
                 it = m_imports.erase(it);
             }
         }
+        reapRetired();
     }
 
     void shutdown() override {
-        // The window's frames are finished. Wait for the markers so no
-        // command buffer of Qt's still samples a texture when the producer
-        // gets it back.
+        // The window's frames are finished. Wait for the markers (and commit a
+        // barrier if any import is still acquired) so no command buffer of Qt's
+        // still samples a texture when the producer gets it back.
+        bool hadAcquired = false;
+        for (auto& [id, entry] : m_imports) {
+            if (entry.acquired) {
+                entry.acquired = false;
+                hadAcquired = true;
+            }
+        }
+        if (hadAcquired && m_queue) {
+            id<MTLCommandBuffer> barrier = [m_queue commandBuffer];
+            [barrier commit];
+            [barrier waitUntilCompleted];
+        }
         for (Pending& pending : m_pending) [pending.marker waitUntilCompleted];
         m_pending.clear();
         m_imports.clear();
+        m_retired.clear();
     }
 
     int imports() const override { return int(m_imports.size()); }
@@ -163,19 +180,32 @@ private:
         std::unique_ptr<QSGTexture> texture;
         bool acquired = false;
         std::size_t slot = 0;
+        std::uint64_t releaseSeq = 0;
     };
     struct Pending {
         std::size_t slot;
         // Shared with the completion handler block (see release()).
         std::shared_ptr<std::atomic<bool>> done;
         id<MTLCommandBuffer> marker;
+        std::uint64_t seq = 0;
     };
+
+    bool hasPendingUpTo(std::uint64_t seq) const {
+        return std::any_of(m_pending.begin(), m_pending.end(),
+                           [seq](const Pending& pending) { return pending.seq <= seq; });
+    }
+
+    void reapRetired() {
+        std::erase_if(m_retired, [this](const Import& entry) { return !hasPendingUpTo(entry.releaseSeq); });
+    }
 
     QQuickWindow* m_window;  // borrowed; outlives the scene graph nodes
     id<MTLDevice> m_device;
     id<MTLCommandQueue> m_queue;
     std::map<std::uint64_t, Import> m_imports;  // by SharedTexture::id()
+    std::vector<Import> m_retired;              // pruned, destroyed once their release marker completes
     std::vector<Pending> m_pending;
+    std::uint64_t m_seq = 0;
 };
 
 }  // namespace

@@ -638,9 +638,12 @@ void cloudRequestRefusesOddPaths(TestContext& t) {
     AccountHelper helper(std::move(options), out.emit());
     CHECK(out.waitForState([](const auto& s) { return signedInAs(s, "Ada"); }));
     const std::vector<std::pair<std::string, std::string>> refused = {
-        {"POST", "/oauth/token"},          {"GET", "//evil.example/x"},      {"GET", "https://evil.example/"},
-        {"GET", "/trpc/../oauth/token"},   {"GET", "/api/assets/a#b"},       {"GET", "/api/assets/a b"},
-        {"TRACE", "/trpc/workflows.get"},  {"GET", "trpc/workflows.get"},    {"GET", "/api/assets/.."},
+        {"POST", "/oauth/token"},           {"GET", "//evil.example/x"},       {"GET", "https://evil.example/"},
+        {"GET", "/trpc/../oauth/token"},    {"GET", "/api/assets/a#b"},        {"GET", "/api/assets/a b"},
+        {"TRACE", "/trpc/workflows.get"},   {"GET", "trpc/workflows.get"},     {"GET", "/api/assets/.."},
+        {"GET", "/oauth?x=1"},              {"POST", "/OAuth/token"},          {"POST", "/%6fauth/token"},
+        {"GET", "/api/%2e%2e/oauth/token"}, {"GET", "/api/%2e/workflows"},     {"GET", "/%2fevil.example/x"},
+        {"GET", "/api/%252e%252e/oauth"},   {"GET", "/api/bad%2"},
     };
     uint64_t id = 100;
     for (const auto& [method, path] : refused) {

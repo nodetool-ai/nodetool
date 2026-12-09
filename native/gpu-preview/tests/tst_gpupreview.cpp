@@ -245,6 +245,13 @@ private slots:
         const QVariantMap stats = scene.source->stats();
         QVERIFY(stats["resourcesRetired"].toULongLong() >= 3);
         QCOMPARE(stats["ownershipFailures"].toULongLong(), 0ull);
+        // Retired texture generations must be pruned while the stream stays active (F20).
+        auto d = device();
+        QVERIFY(d);
+        QVERIFY(waitForFrames(scene, 4));
+        QVERIFY2(QTest::qWaitFor([&] { return d->liveTextures() <= m_baselineTextures + 3; }, 10000),
+                 QByteArray("live textures stayed at ") + QByteArray::number(qulonglong(d->liveTextures())) +
+                     " (baseline " + QByteArray::number(qulonglong(m_baselineTextures)) + ")");
     }
 
     // Paused, no frame is produced and the last one stays on screen.

@@ -142,9 +142,14 @@ jobs:
               linker+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
             fi
           fi
+          # setup-native-timeline sets WASMTIME_ROOT on Windows only.
+          extra=()
+          if [[ -n "${WASMTIME_ROOT:-}" ]]; then
+            extra+=(-DWASMTIME_ROOT="$WASMTIME_ROOT")
+          fi
           cmake -S native/timeline -B native/timeline/build-ci -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
-            -DNT_COMPILER_CACHE=OFF "${linker[@]}"
+            -DNT_COMPILER_CACHE=OFF "${linker[@]}" "${extra[@]}"
           jobs=$(nproc 2>/dev/null || echo 4)
           bash .github/scripts/disk-usage.sh cmake --build native/timeline/build-ci --target nodetool-timeline --parallel "$jobs"
       - name: Install Apple certificate
@@ -202,9 +207,11 @@ jobs:
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/provider-sidecar.mjs"
           codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
-          # nodetool-migrate ships beside the daemon, with migrate.bin in the modules folder.
+          # nodetool-migrate, nodetool-mcp-relay, and LGPL ffmpeg ship beside the daemon.
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/migrate.bin"
           codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-migrate"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/ffmpeg"
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           ditto -c -k --sequesterRsrc --keepParent "$build/NodeTool Timeline.app" "release-assets/$asset"
           mkdir "$RUNNER_TEMP/release-extracted"
@@ -241,11 +248,14 @@ jobs:
           status=0
           "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
           [[ "$status" == 2 ]] || { echo "error: nodetool-daemon.exe exited with $status" >&2; exit 1; }
-          # The migration helper and its bundle, by the same test.
+          # The migration helper, MCP relay, LGPL ffmpeg, and Wasmtime DLL sit beside the app.
           test -s "$RUNNER_TEMP/release-extracted/modules/migrate.bin"
+          test -s "$RUNNER_TEMP/release-extracted/wasmtime.dll"
+          test -s "$RUNNER_TEMP/release-extracted/ffmpeg.exe"
           status=0
           "$RUNNER_TEMP/release-extracted/nodetool-migrate.exe" || status=$?
           [[ "$status" == 2 ]] || { echo "error: nodetool-migrate.exe exited with $status" >&2; exit 1; }
+          "$RUNNER_TEMP/release-extracted/nodetool-mcp-relay.exe" --help > /dev/null
           python native/timeline/scripts/smoke-package.py "$RUNNER_TEMP/release-extracted/nodetool-timeline.exe" \
             --package "$RUNNER_TEMP/release-extracted" --version "$APP_VERSION"
           node scripts/smoke-backend-bundle.mjs "$RUNNER_TEMP/release-extracted/backend"
@@ -263,6 +273,15 @@ jobs:
           mkdir "$RUNNER_TEMP/release-extracted"
           (cd "$RUNNER_TEMP/release-extracted" && "$image" --appimage-extract)
           root="$RUNNER_TEMP/release-extracted/squashfs-root"
+          # Verify helpers and service modules are packaged inside the AppImage
+          # before smoke-package.py runs them in an isolated environment.
+          test -s "$root/usr/bin/modules/documents.bin"
+          test -s "$root/usr/bin/modules/migrate.bin"
+          test -s "$root/usr/bin/modules/provider-sidecar.mjs"
+          test -x "$root/usr/bin/nodetool-daemon"
+          test -x "$root/usr/bin/nodetool-migrate"
+          test -x "$root/usr/bin/nodetool-mcp-relay"
+          test -x "$root/usr/bin/ffmpeg"
           xvfb-run -a python3 native/timeline/scripts/smoke-package.py "$root/AppRun" \
             --package "$root" --version "$APP_VERSION"
           node scripts/smoke-backend-bundle.mjs "$root/usr/share/nodetool-timeline/backend"

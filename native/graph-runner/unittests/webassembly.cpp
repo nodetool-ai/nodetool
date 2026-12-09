@@ -37,6 +37,10 @@ int main(int argc, char** argv) {
       canceller = std::jthread([cancelled] { std::this_thread::sleep_for(std::chrono::milliseconds(2)); cancelled->store(true); });
       return en.undefined();
     }));
+    e->set(e->global(), "__collectGarbage", e->function("collectGarbage", 0, [](auto& en, const auto&) {
+      en.collectGarbage();
+      return en.undefined();
+    }));
     auto sandboxWasm = e->object();
     gr::host::installSandboxWasm(*e, sandboxWasm, [cancelled] { return cancelled->load(); });
     e->set(e->global(), "__sandboxWasm", sandboxWasm);

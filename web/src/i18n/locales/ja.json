@@ -12127,7 +12127,11 @@
         "revert": "元に戻す",
         "applySvg": "SVGを適用する",
         "rasterizeLayer": "ラスタライズレイヤー",
-        "downloadSvg": "SVGをダウンロード"
+        "downloadSvg": "SVGをダウンロード",
+        "methodChat": "チャットモデル",
+        "methodLayered": "レイヤー SVG",
+        "generationMethod": "生成方法",
+        "layeredDescription": "パーツごとに分かれた SVG を生成し、各パーツを個別のレイヤーとして追加します。"
       },
       "imageEditor": "画像エディタ",
       "tool": {

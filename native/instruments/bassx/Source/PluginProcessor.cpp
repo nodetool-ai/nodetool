@@ -375,18 +375,23 @@ void BassXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    const BassParameters params = readParameters();
     if (numSamples <= 0 || numChannels <= 0)
+    {
+        for (const auto meta : midiMessages)
+            handleMidiMessage(meta.getMessage(), params);
         return;
+    }
 
     // Merge interactive UI fretboard/keyboard MIDI events into the buffer
 #if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
 #endif
 
-    const BassParameters params = readParameters();
-
     auto* outL = buffer.getWritePointer(0);
     auto* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
+    for (int ch = 2; ch < numChannels; ++ch)
+        buffer.clear(ch, 0, numSamples);
 
     float blockPeakL = 0.0f;
     float blockPeakR = 0.0f;

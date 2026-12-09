@@ -260,7 +260,8 @@ export type ImageModelTask =
   | "relight"
   | "vectorize"
   | "segment"
-  | "estimate_depth";
+  | "estimate_depth"
+  | "svg_layering";
 
 export type VideoModelTask =
   | "audio_to_video"

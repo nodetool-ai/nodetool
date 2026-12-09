@@ -1,4 +1,5 @@
 #include "StoryDrafts.h"
+#include "StoryWorkspace.h"
 #include <QJsonArray>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -23,6 +24,56 @@ QJsonObject board() {
             {"clip_versions", QJsonArray{QJsonObject{{"asset_id", "take"}}}}, {"future", "retained"}}}}}}};
 }
 QJsonObject shot(const QJsonObject& resource) { return resource.value("document").toObject().value("shots").toArray().first().toObject(); }
+
+class FakeStoryController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap result READ result NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+public:
+    explicit FakeStoryController(const QJsonObject& initial, QObject* parent = nullptr)
+        : QObject(parent), m_result(initial.toVariantMap()) {}
+    QVariantMap result() const { return m_result; }
+    bool busy() const { return false; }
+    QString error() const { return {}; }
+    Q_INVOKABLE bool saveStoryboard(const QJsonObject& edited) {
+        ++saveCount;
+        m_result = edited.toVariantMap();
+        emit changed();
+        return true;
+    }
+    int saveCount = 0;
+signals:
+    void changed();
+private:
+    QVariantMap m_result;
+};
+
+class FakeStoryMediaBrowser : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap details READ details CONSTANT)
+    Q_PROPERTY(QVariantMap thumbnails READ thumbnails CONSTANT)
+public:
+    QVariantMap details() const { return {}; }
+    QVariantMap thumbnails() const { return {}; }
+    Q_INVOKABLE void requestThumbnail(const QString& assetId) { requested.append(assetId); }
+    QStringList requested;
+};
+
+class FakeStoryRenders : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
+    Q_PROPERTY(QString state READ state NOTIFY stateChanged)
+    Q_PROPERTY(QString activeShotId READ activeShotId NOTIFY stateChanged)
+    Q_PROPERTY(QString activeKind READ activeKind NOTIFY stateChanged)
+public:
+    bool busy() const { return false; }
+    QString state() const { return {}; }
+    QString activeShotId() const { return {}; }
+    QString activeKind() const { return {}; }
+signals:
+    void stateChanged();
+};
 }
 class StoryDraftTest : public QObject {
     Q_OBJECT
@@ -231,6 +282,52 @@ private slots:
             QScopedPointer<QObject> instance(component.create());
             QVERIFY2(instance != nullptr, qPrintable(component.errorString()));
         }
+    }
+    void retainEmitsResourceChangedAndBoardDropRequestsThumbnail() {
+        // F37: StoryWorkspace::retain() emits resourceChanged() on draft edits.
+        FakeStoryController controller(board());
+        StoryWorkspace workspace;
+        workspace.setController(&controller);
+        QSignalSpy resourceSpy(&workspace, &StoryWorkspace::resourceChanged);
+        QSignalSpy changedSpy(&workspace, &StoryWorkspace::changed);
+        QVERIFY(workspace.patchShot(shotId, "action", "Updated direction"));
+        QCOMPARE(resourceSpy.size(), 1);
+        QCOMPARE(changedSpy.size(), 1);
+        QCOMPARE(shot(QJsonObject::fromVariantMap(workspace.resource())).value("action").toString(),
+                 QString("Updated direction"));
+
+        // F63: StoryboardBoard.commit() returns changed so drop refreshes thumbnail.
+        QQmlEngine engine;
+        FakeStoryController dropController(board());
+        StoryWorkspace dropWorkspace;
+        dropWorkspace.setController(&dropController);
+        FakeStoryRenders dropRenders;
+        FakeStoryMediaBrowser browser;
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import NodeTool.Storyboard
+            StoryboardBoard { width: 800; height: 600 }
+        )", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> instance(component.createWithInitialProperties({
+            {QStringLiteral("workspace"), QVariant::fromValue(&dropWorkspace)},
+            {QStringLiteral("controller"), QVariant::fromValue(&dropController)},
+            {QStringLiteral("renders"), QVariant::fromValue(&dropRenders)},
+            {QStringLiteral("mediaBrowser"), QVariant::fromValue(&browser)},
+        }));
+        QVERIFY2(instance != nullptr, qPrintable(component.errorString()));
+        const QString droppedAsset = "11111111111111111111111111111111";
+        QVERIFY(QMetaObject::invokeMethod(
+            instance.get(), "handleCardMediaDrop",
+            Q_ARG(QVariant, shotId),
+            Q_ARG(QVariant, QStringLiteral("image")),
+            Q_ARG(QVariant, droppedAsset),
+            Q_ARG(QVariant, QStringLiteral("asset://") + droppedAsset),
+            Q_ARG(QVariant, QString{}),
+            Q_ARG(QVariant, QVariantList{})));
+        QVERIFY(browser.requested.contains(droppedAsset));
+        QCOMPARE(dropController.saveCount, 1);
     }
 };
 QTEST_MAIN(StoryDraftTest)

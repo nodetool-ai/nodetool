@@ -12127,7 +12127,11 @@
         "revert": "Återgå",
         "applySvg": "Använd SVG",
         "rasterizeLayer": "Rasterisera lagret",
-        "downloadSvg": "Ladda ner SVG"
+        "downloadSvg": "Ladda ner SVG",
+        "methodChat": "Chattmodell",
+        "methodLayered": "Lagerindelad SVG",
+        "generationMethod": "Genereringsmetod",
+        "layeredDescription": "Skapar en SVG med separata delar och lägger till varje del som ett eget lager."
       },
       "imageEditor": "Bildredigerare",
       "tool": {

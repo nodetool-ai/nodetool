@@ -31,12 +31,28 @@ if [[ -n "$qt_icu" ]]; then
     icu=(-U 'ICU_*' -DICU_ROOT="$(dirname "$(dirname "$qt_icu")")")
 fi
 
-# Prefer the LGPL FFmpeg while retaining the development files of its codecs.
-PKG_CONFIG_PATH="$ffmpeg/lib/pkgconfig" \
+# Prefer the LGPL FFmpeg while keeping caller pkg-config paths (such as
+# Homebrew's keg-only libarchive required by vips-cpp.pc).
+pkg_config_path="$ffmpeg/lib/pkgconfig"
+if libarchive_prefix=$(brew --prefix libarchive 2>/dev/null) && [[ -d "$libarchive_prefix/lib/pkgconfig" ]]; then
+    pkg_config_path+=":$libarchive_prefix/lib/pkgconfig"
+fi
+if [[ -n "${PKG_CONFIG_PATH:-}" ]]; then
+    pkg_config_path+=":$PKG_CONFIG_PATH"
+fi
+PKG_CONFIG_PATH="$pkg_config_path" \
     cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" -DNT_MACOS_BUNDLE=ON \
-    ${icu[@]+"${icu[@]}"} > "$build/package-configure.log"
+    ${icu[@]+"${icu[@]}"} > "$build/package-configure.log" || {
+        status=$?
+        tail -n 80 "$build/package-configure.log" >&2
+        exit "$status"
+    }
 # Few jobs at low priority: the machine is shared (NT_JOBS overrides).
-nice -n 10 cmake --build "$build" -j "${NT_JOBS:-3}" --target nodetool-timeline nodetool_sidecar_bundle > "$build/package-build.log"
+nice -n 10 cmake --build "$build" -j "${NT_JOBS:-3}" --target nodetool-timeline nodetool_sidecar_bundle > "$build/package-build.log" || {
+    status=$?
+    tail -n 120 "$build/package-build.log" >&2
+    exit "$status"
+}
 
 app="$build/NodeTool Timeline.app"
 rm -rf "$app"
@@ -83,7 +99,11 @@ cp -R "$build/modules" "$app/Contents/Resources/modules"
 NT_SIDECAR_LOG_DIR="$build" scripts/stage-sidecar.sh "$app/Contents/Resources/backend"
 # Qt frameworks and plugins, the QML imports the module uses, and every
 # non-system dylib (FFmpeg) into Contents/Frameworks.
-"$qt/bin/macdeployqt" "$app" -qmldir=qml -libpath="$ffmpeg/lib" -always-overwrite -verbose=1 > "$build/package-deploy.log" 2>&1
+"$qt/bin/macdeployqt" "$app" -qmldir=qml -libpath="$ffmpeg/lib" -always-overwrite -verbose=1 > "$build/package-deploy.log" 2>&1 || {
+    status=$?
+    tail -n 80 "$build/package-deploy.log" >&2
+    exit "$status"
+}
 # Contents/Helpers/ffmpeg links libavfilter in addition to the five FFmpeg
 # libraries the main executable links. Copy its SONAME dylib before the
 # install_name_tool pass below rewrites absolute references to @rpath.

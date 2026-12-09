@@ -23,9 +23,13 @@ import {
   objectTrackingRequestSchema,
   parseObjectTrackingResult
 } from "../providers/object-tracking.js";
+import { DENSE_PERCEPTION_TASKS } from "../providers/types.js";
 import type {
+  DensePerceptionTask,
   EntityReference,
+  ImageBackground,
   ImageBox,
+  ImageThinkingLevel,
   Message,
   Model3D,
   MusicInpaintMode,
@@ -232,6 +236,64 @@ export function textToMusicParams(
   };
 }
 
+const IMAGE_BACKGROUNDS: ReadonlySet<string> = new Set([
+  "auto",
+  "transparent",
+  "opaque"
+]);
+const IMAGE_THINKING_LEVELS: ReadonlySet<string> = new Set([
+  "minimal",
+  "medium",
+  "high"
+]);
+
+/** Read one enum param, rejecting a value outside `allowed`. */
+function optionalEnum<T extends string>(
+  name: string,
+  value: unknown,
+  allowed: ReadonlySet<string>
+): T | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (isString(value) && allowed.has(value)) return value as T;
+  throw new Error(
+    `${name} must be one of ${[...allowed].join(", ")}, got ${JSON.stringify(value)}`
+  );
+}
+
+/** `background` and `thinking_level`, which reasoning image models read. */
+function imageReasoningParams(params: Record<string, unknown>): {
+  background: ImageBackground | undefined;
+  thinkingLevel: ImageThinkingLevel | undefined;
+} {
+  return {
+    background: optionalEnum<ImageBackground>(
+      "background",
+      params.background,
+      IMAGE_BACKGROUNDS
+    ),
+    thinkingLevel: optionalEnum<ImageThinkingLevel>(
+      "thinking_level",
+      params.thinking_level,
+      IMAGE_THINKING_LEVELS
+    )
+  };
+}
+
+/** The `task` of `dense_perception`, which every provider needs. */
+function densePerceptionTask(value: unknown): DensePerceptionTask {
+  const task = optionalEnum<DensePerceptionTask>(
+    "dense_perception task",
+    value,
+    new Set(DENSE_PERCEPTION_TASKS)
+  );
+  if (!task) {
+    throw new Error(
+      `dense_perception needs a task: ${DENSE_PERCEPTION_TASKS.join(", ")}`
+    );
+  }
+  return task;
+}
+
 export async function dispatchCapability(
   host: ProviderCallHost,
   provider: BaseProvider,
@@ -277,7 +339,8 @@ export async function dispatchCapability(
         aspectRatio: params.aspect_ratio as string | undefined,
         resolution: params.resolution as string | undefined,
         negativePrompt: params.negative_prompt as string | undefined,
-        quality: params.quality as string | undefined
+        quality: params.quality as string | undefined,
+        ...imageReasoningParams(params)
       });
     case "image_to_image":
       return provider.imageToImage(coerceImageList(params), {
@@ -291,7 +354,8 @@ export async function dispatchCapability(
         aspectRatio: params.aspect_ratio as string | undefined,
         resolution: params.resolution as string | undefined,
         strength: params.strength as number | undefined,
-        quality: params.quality as string | undefined
+        quality: params.quality as string | undefined,
+        ...imageReasoningParams(params)
       });
     case "inpainting":
       return provider.inpaint(coerceImageList(params), {
@@ -306,7 +370,8 @@ export async function dispatchCapability(
         aspectRatio: params.aspect_ratio as string | undefined,
         resolution: params.resolution as string | undefined,
         strength: params.strength as number | undefined,
-        quality: params.quality as string | undefined
+        quality: params.quality as string | undefined,
+        ...imageReasoningParams(params)
       });
     case "text_to_video":
       return provider.textToVideo({
@@ -398,7 +463,9 @@ export async function dispatchCapability(
         scale: params.scale as number | undefined,
         prompt: params.prompt as string | undefined,
         creativity: params.creativity as number | undefined,
-        seed: params.seed as number | undefined
+        seed: params.seed as number | undefined,
+        resolution: optionalString(params.resolution),
+        signal
       });
     case "remove_background":
       return provider.removeBackground(params.image as Uint8Array, {
@@ -419,7 +486,21 @@ export async function dispatchCapability(
         points: params.points as SegmentPoint[] | undefined,
         box: params.box as ImageBox | undefined,
         maxMasks: params.max_masks as number | undefined,
-        minConfidence: params.min_confidence as number | undefined
+        minConfidence: params.min_confidence as number | undefined,
+        objects: Array.isArray(params.objects)
+          ? coerceStringList(params.objects)
+          : undefined,
+        markedImage:
+          params.marked_image instanceof Uint8Array
+            ? params.marked_image
+            : undefined,
+        placement: optionalEnum<"original" | "centered">(
+          "placement",
+          params.placement,
+          new Set(["original", "centered"])
+        ),
+        resolution: optionalString(params.resolution),
+        thinkingLevel: imageReasoningParams(params).thinkingLevel
       });
     case "vectorize_image":
       return provider.vectorizeImage(params.image as Uint8Array, {
@@ -429,6 +510,55 @@ export async function dispatchCapability(
       return provider.estimateDepth(params.image as Uint8Array, {
         model: { id: req.model, name: req.model, provider: req.provider },
         signal
+      });
+    case "svg_layering":
+      return provider.svgLayering({
+        signal,
+        model: { id: req.model, name: req.model, provider: req.provider },
+        prompt: String(params.prompt ?? ""),
+        images: coerceImageList(params),
+        aspectRatio: optionalString(params.aspect_ratio),
+        resolution: optionalString(params.resolution),
+        thinkingLevel: imageReasoningParams(params).thinkingLevel,
+        seed: optionalNumber(params.seed)
+      });
+    case "video_to_image":
+      return provider.videoToImage(params.video as Uint8Array, {
+        signal,
+        model: { id: req.model, name: req.model, provider: req.provider },
+        prompt: String(params.prompt ?? ""),
+        videoMimeType: optionalString(params.video_mime_type),
+        images: coerceImageList(params),
+        aspectRatio: optionalString(params.aspect_ratio),
+        resolution: optionalString(params.resolution),
+        thinkingLevel: imageReasoningParams(params).thinkingLevel,
+        seed: optionalNumber(params.seed)
+      });
+    case "layer_decomposition":
+      return provider.decomposeLayers(params.image as Uint8Array, {
+        signal,
+        model: { id: req.model, name: req.model, provider: req.provider },
+        layers: Array.isArray(params.layers)
+          ? coerceStringList(params.layers)
+          : undefined,
+        numLayers: optionalNumber(params.num_layers),
+        prompt: optionalString(params.prompt),
+        aspectRatio: optionalString(params.aspect_ratio),
+        resolution: optionalString(params.resolution),
+        thinkingLevel: imageReasoningParams(params).thinkingLevel,
+        seed: optionalNumber(params.seed)
+      });
+    case "dense_perception":
+      return provider.densePerception(params.image as Uint8Array, {
+        signal,
+        model: { id: req.model, name: req.model, provider: req.provider },
+        task: densePerceptionTask(params.task),
+        target: optionalString(params.target),
+        prompt: optionalString(params.prompt),
+        aspectRatio: optionalString(params.aspect_ratio),
+        resolution: optionalString(params.resolution),
+        thinkingLevel: imageReasoningParams(params).thinkingLevel,
+        seed: optionalNumber(params.seed)
       });
     case "rerank":
       return provider.rerank({

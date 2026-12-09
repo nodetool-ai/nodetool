@@ -11,7 +11,7 @@ function(nt_library_scrub_tests)
     nt_add_timeline_qml(tst_libraryscrub OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_libraryscrub_qml/NodeTool/Timeline)
     target_compile_definitions(tst_libraryscrub PRIVATE NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     add_test(NAME tst_libraryscrub COMMAND tst_libraryscrub)
-    set_tests_properties(tst_libraryscrub PROPERTIES FIXTURES_REQUIRED media
+    set_tests_properties(tst_libraryscrub PROPERTIES FIXTURES_REQUIRED media RUN_SERIAL TRUE
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endfunction()
 nt_tests(nt_library_scrub_tests)

@@ -234,48 +234,10 @@ void GuitarXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
-    if (numSamples <= 0 || numChannels <= 0)
-        return;
-
-#if !NT_JUCE_IN_PROCESS
-    keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
-#endif
     engine.setParameters(readParameters());
 
-    auto* outL = buffer.getWritePointer(0);
-    auto* outR = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
-    std::array<float, 256> monoScratchR{};
-    auto renderSlice = [&](int start, int count)
+    auto handleMidi = [&](const juce::MidiMessage& msg)
     {
-        if (outR != nullptr)
-        {
-            engine.processBlock(outL + start, outR + start, count);
-        }
-        else
-        {
-            int done = 0;
-            while (done < count)
-            {
-                const int chunk = std::min(count - done, static_cast<int>(monoScratchR.size()));
-                engine.processBlock(outL + start + done, monoScratchR.data(), chunk);
-                for (int i = 0; i < chunk; ++i)
-                    outL[start + done + i] = 0.5f * (outL[start + done + i] + monoScratchR[static_cast<size_t>(i)]);
-                done += chunk;
-            }
-        }
-    };
-
-    int samplePos = 0;
-    for (const auto metadata : midiMessages)
-    {
-        const int eventPos = juce::jlimit(0, numSamples, metadata.samplePosition);
-        if (eventPos > samplePos)
-        {
-            renderSlice(samplePos, eventPos - samplePos);
-            samplePos = eventPos;
-        }
-
-        const auto msg = metadata.getMessage();
         if (msg.isNoteOn())
         {
             engine.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
@@ -310,6 +272,53 @@ void GuitarXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         {
             engine.allNotesOff();
         }
+    };
+
+    if (numSamples <= 0 || numChannels <= 0)
+    {
+        for (const auto metadata : midiMessages)
+            handleMidi(metadata.getMessage());
+        return;
+    }
+
+#if !NT_JUCE_IN_PROCESS
+    keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
+
+    auto* outL = buffer.getWritePointer(0);
+    auto* outR = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
+    std::array<float, 256> monoScratchR{};
+    auto renderSlice = [&](int start, int count)
+    {
+        if (outR != nullptr)
+        {
+            engine.processBlock(outL + start, outR + start, count);
+        }
+        else
+        {
+            int done = 0;
+            while (done < count)
+            {
+                const int chunk = std::min(count - done, static_cast<int>(monoScratchR.size()));
+                engine.processBlock(outL + start + done, monoScratchR.data(), chunk);
+                for (int i = 0; i < chunk; ++i)
+                    outL[start + done + i] = 0.5f * (outL[start + done + i] + monoScratchR[static_cast<size_t>(i)]);
+                done += chunk;
+            }
+        }
+    };
+
+    int samplePos = 0;
+    for (const auto metadata : midiMessages)
+    {
+        const int eventPos = juce::jlimit(0, numSamples, metadata.samplePosition);
+        if (eventPos > samplePos)
+        {
+            renderSlice(samplePos, eventPos - samplePos);
+            samplePos = eventPos;
+        }
+
+        handleMidi(metadata.getMessage());
     }
 
     if (samplePos < numSamples)

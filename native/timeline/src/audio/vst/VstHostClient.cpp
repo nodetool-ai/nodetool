@@ -564,27 +564,89 @@ VstHostClient::VstHostClient(QObject* parent)
 
 VstHostClient::~VstHostClient() { shutdown(); }
 
+bool VstHostClient::isWorkerRunning() const {
+    std::lock_guard<std::mutex> lock(m_workerMutex);
+    return !m_shutDown && m_worker && m_thread.isRunning();
+}
+
+template <typename Fn>
+bool VstHostClient::postToWorker(Fn&& fn) {
+    std::lock_guard<std::mutex> lock(m_workerMutex);
+    if (m_shutDown || !m_worker || !m_thread.isRunning()) {
+        return false;
+    }
+    HostWorker* worker = m_worker.get();
+    return QMetaObject::invokeMethod(
+        worker,
+        [worker, fn = std::forward<Fn>(fn)]() mutable { fn(*worker); },
+        Qt::QueuedConnection);
+}
+
+template <typename Fn>
+bool VstHostClient::callOnWorkerBlocking(Fn&& fn) {
+    HostWorker* worker = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_workerMutex);
+        if (m_shutDown || !m_worker || !m_thread.isRunning()) {
+            return false;
+        }
+        worker = m_worker.get();
+        ++m_activeDispatches;
+    }
+    struct DispatchGuard {
+        VstHostClient* self;
+        ~DispatchGuard() {
+            bool notify = false;
+            {
+                std::lock_guard<std::mutex> lock(self->m_workerMutex);
+                notify = (--self->m_activeDispatches == 0);
+            }
+            if (notify) {
+                self->m_workerCv.notify_all();
+            }
+        }
+    } guard{this};
+    return QMetaObject::invokeMethod(
+        worker,
+        [worker, &fn]() { fn(*worker); },
+        Qt::BlockingQueuedConnection);
+}
+
 void VstHostClient::shutdown() {
-    if (m_shutDown) return;
-    m_shutDown = true;
-    if (m_worker && m_thread.isRunning()) {
-        HostWorker* worker = m_worker.get();
+    std::unique_ptr<HostWorker> workerToDestroy;
+    bool threadRunning = false;
+    {
+        std::unique_lock<std::mutex> lock(m_workerMutex);
+        if (m_shutDown) {
+            m_workerCv.wait(lock, [this] { return m_shutdownDone; });
+            return;
+        }
+        m_shutDown = true;
+        m_workerCv.wait(lock, [this] { return m_activeDispatches == 0; });
+        workerToDestroy = std::move(m_worker);
+        threadRunning = m_thread.isRunning();
+    }
+    if (workerToDestroy && threadRunning) {
+        HostWorker* worker = workerToDestroy.get();
         QMetaObject::invokeMethod(
             worker,
-            [this]() {
-                if (m_worker) {
-                    m_worker->shutdownOnWorkerThread();
-                    m_worker.reset();
-                }
+            [&workerToDestroy]() {
+                workerToDestroy->shutdownOnWorkerThread();
+                workerToDestroy.reset();
             },
             Qt::BlockingQueuedConnection);
     } else {
-        m_worker.reset();
+        workerToDestroy.reset();
     }
-    if (m_thread.isRunning()) {
+    if (threadRunning) {
         m_thread.quit();
         m_thread.wait();
     }
+    {
+        std::lock_guard<std::mutex> lock(m_workerMutex);
+        m_shutdownDone = true;
+    }
+    m_workerCv.notify_all();
 }
 
 void VstHostClient::setOverrideExecutable(const QString& path) {
@@ -623,7 +685,7 @@ bool VstHostClient::sendSync(const QJsonObject& request, QJsonObject* reply, QSt
         if (error) *error = QStringLiteral("Plugin request cancelled");
         return false;
     }
-    if (m_shutDown || !m_worker || !m_thread.isRunning()) {
+    if (!isWorkerRunning()) {
         if (error) *error = QStringLiteral("VST host is not running");
         return false;
     }
@@ -635,46 +697,47 @@ bool VstHostClient::sendSync(const QJsonObject& request, QJsonObject* reply, QSt
     }
     // Shared with the queued request callback, which can finish after cancellation.
     auto waiter = std::make_shared<SyncWaiter>();
-    const QPointer<HostWorker> worker(m_worker.get());
-    std::stop_callback cancelled(stop, [worker, waiter] {
-        if (!worker) { return; }
-        QMetaObject::invokeMethod(worker, [worker, waiter] {
-            if (!worker) { return; }
+    std::stop_callback cancelled(stop, [this, waiter] {
+        const auto markCancelled = [waiter]() {
             {
                 std::lock_guard<std::mutex> lock(waiter->mutex);
                 waiter->cancelled = true;
             }
             waiter->cv.notify_all();
-        }, Qt::QueuedConnection);
+        };
+        if (!postToWorker([markCancelled](HostWorker&) { markCancelled(); })) {
+            markCancelled();
+        }
     });
-    QMetaObject::invokeMethod(
-        worker,
-        [worker, exe, request, timeoutMs, deadline, waiter, stop]() {
-            if (!worker || stop.stop_requested()) { return; }
-            auto dispatched = request;
-            const auto cmd = request.value("cmd").toString();
-            const bool isolated = cmd == "listPresets" || cmd == "selectPreset" || cmd == "getParameters" || cmd == "setParameters";
-            const auto temporary = isolated ? "request:" + QUuid::createUuid().toString(QUuid::Id128) : QString();
-            // Assistant results become live only through the document commit. An
-            // abandoned request must never alter an editor or live audio instance.
-            if (isolated) { dispatched.insert("instance", temporary); }
-            auto completed = [waiter](bool ok, const QJsonObject& r, const QString& err) {
-                {
-                    std::lock_guard<std::mutex> lock(waiter->mutex);
-                    waiter->done = true;
-                    waiter->ok = ok;
-                    waiter->reply = r;
-                    waiter->error = err;
-                }
-                waiter->cv.notify_one();
-            };
-            if (isolated) {
-                auto active=[waiter,stop] { std::lock_guard<std::mutex> guard(waiter->mutex); return !waiter->cancelled && !stop.stop_requested(); };
-                worker->sendAssistantRequest(exe,request,std::move(dispatched),deadline,std::move(active),std::move(completed));
+    const bool posted = postToWorker([exe, request, timeoutMs, deadline, waiter, stop](HostWorker& worker) {
+        if (stop.stop_requested()) { return; }
+        auto dispatched = request;
+        const auto cmd = request.value("cmd").toString();
+        const bool isolated = cmd == "listPresets" || cmd == "selectPreset" || cmd == "getParameters" || cmd == "setParameters";
+        const auto temporary = isolated ? "request:" + QUuid::createUuid().toString(QUuid::Id128) : QString();
+        // Assistant results become live only through the document commit. An
+        // abandoned request must never alter an editor or live audio instance.
+        if (isolated) { dispatched.insert("instance", temporary); }
+        auto completed = [waiter](bool ok, const QJsonObject& r, const QString& err) {
+            {
+                std::lock_guard<std::mutex> lock(waiter->mutex);
+                waiter->done = true;
+                waiter->ok = ok;
+                waiter->reply = r;
+                waiter->error = err;
             }
-            else { worker->sendRequest(exe,std::move(dispatched),timeoutMs,std::move(completed)); }
-        },
-        Qt::QueuedConnection);
+            waiter->cv.notify_one();
+        };
+        if (isolated) {
+            auto active=[waiter,stop] { std::lock_guard<std::mutex> guard(waiter->mutex); return !waiter->cancelled && !stop.stop_requested(); };
+            worker.sendAssistantRequest(exe,request,std::move(dispatched),deadline,std::move(active),std::move(completed));
+        }
+        else { worker.sendRequest(exe,std::move(dispatched),timeoutMs,std::move(completed)); }
+    });
+    if (!posted) {
+        if (error) *error = QStringLiteral("VST host is not running");
+        return false;
+    }
 
     std::unique_lock<std::mutex> lock(waiter->mutex);
     const bool finished = waiter->cv.wait_until(lock, deadline,
@@ -782,29 +845,31 @@ void VstHostClient::scanAsync(bool rescan) {
         {QStringLiteral("includeEffects"), true},
     };
     const QPointer<VstHostClient> self(this);
-    HostWorker* worker = m_worker.get();
-    QMetaObject::invokeMethod(
-        worker,
-        [worker, exe, req, self]() {
-            worker->sendRequest(exe, req, 180000, [self](bool ok, const QJsonObject& reply, const QString& err) {
-                QVariantList list;
-                if (ok && self) {
-                    auto plugins = parsePlugins(reply);
-                    for (const auto& p : plugins) list.append(pluginInfoToVariant(p));
-                    {
-                        std::lock_guard<std::mutex> lock(self->m_configMutex);
-                        self->m_cachedPlugins = std::move(plugins);
-                        self->m_hasScanned = true;
-                    }
+    const bool posted = postToWorker([exe, req, self](HostWorker& worker) {
+        worker.sendRequest(exe, req, 180000, [self](bool ok, const QJsonObject& reply, const QString& err) {
+            QVariantList list;
+            if (ok && self) {
+                auto plugins = parsePlugins(reply);
+                for (const auto& p : plugins) list.append(pluginInfoToVariant(p));
+                {
+                    std::lock_guard<std::mutex> lock(self->m_configMutex);
+                    self->m_cachedPlugins = std::move(plugins);
+                    self->m_hasScanned = true;
                 }
-                if (self) {
-                    QMetaObject::invokeMethod(self, [self, list, err]() {
-                        if (self) emit self->scanFinished(list, err);
-                    }, Qt::QueuedConnection);
-                }
-            });
-        },
-        Qt::QueuedConnection);
+            }
+            if (self) {
+                QMetaObject::invokeMethod(self, [self, list, err]() {
+                    if (self) emit self->scanFinished(list, err);
+                }, Qt::QueuedConnection);
+            }
+        });
+    });
+    if (!posted) {
+        const QString reason = QStringLiteral("VST host has shut down.");
+        QMetaObject::invokeMethod(this, [self, reason]() {
+            if (self) emit self->scanFinished({}, reason);
+        }, Qt::QueuedConnection);
+    }
 }
 
 bool VstHostClient::renderInstrument(const QString& path, const QString& uid, const QString& state,
@@ -996,35 +1061,24 @@ bool VstHostClient::unregisterLatencyTarget(const QString& instance, const VstLa
 
 void VstHostClient::closeLiveAsync(const QString& instance) {
     const QString exe = executablePath();
-    if (exe.isEmpty() || m_shutDown || !m_worker) return;
+    if (exe.isEmpty()) return;
     const QJsonObject req{
         {QStringLiteral("cmd"), QStringLiteral("closeLive")},
         {QStringLiteral("instance"), instance},
     };
-    HostWorker* worker = m_worker.get();
-    QMetaObject::invokeMethod(
-        worker,
-        [worker, exe, req]() { worker->sendRequest(exe, req, 15000, [](bool, const QJsonObject&, const QString&) {}); },
-        Qt::QueuedConnection);
+    postToWorker([exe, req](HostWorker& worker) {
+        worker.sendRequest(exe, req, 15000, [](bool, const QJsonObject&, const QString&) {});
+    });
 }
 
 std::size_t VstHostClient::editorRequestCountForTest() {
-    std::size_t count=0;
-    if (m_shutDown || !m_worker || !m_thread.isRunning()) { return count; }
-    const QPointer<HostWorker> worker(m_worker.get());
-    QMetaObject::invokeMethod(worker,[worker,&count] {
-        if (worker) { count=worker->editorRequestCount(); }
-    },Qt::BlockingQueuedConnection);
+    std::size_t count = 0;
+    callOnWorkerBlocking([&count](HostWorker& worker) { count = worker.editorRequestCount(); });
     return count;
 }
 
 void VstHostClient::terminateHostForTest() {
-    if (m_shutDown || !m_worker || !m_thread.isRunning()) return;
-    const QPointer<HostWorker> worker(m_worker.get());
-    QMetaObject::invokeMethod(
-        worker,
-        [worker]() { if (worker) { worker->terminateOnWorkerThread(); } },
-        Qt::BlockingQueuedConnection);
+    callOnWorkerBlocking([](HostWorker& worker) { worker.terminateOnWorkerThread(); });
 }
 
 void VstHostClient::openEditorAsync(const QString& instance, const QString& path, const QString& uid,
@@ -1048,81 +1102,77 @@ void VstHostClient::openEditorAsync(const QString& instance, const QString& path
         {QStringLiteral("generation"), static_cast<double>(generation)},
     };
     const QPointer<VstHostClient> self(this);
-    HostWorker* worker = m_worker.get();
-    QMetaObject::invokeMethod(
-        worker,
-        [worker, exe, req, instance, self]() {
-            worker->sendRequest(exe, req, 30000, [self, instance](bool ok, const QJsonObject&, const QString& err) {
-                if (self) {
-                    QMetaObject::invokeMethod(self, [self, instance, error = ok ? QString() : err]() {
-                        if (self) emit self->editorOpened(instance, error);
-                    }, Qt::QueuedConnection);
-                }
-            });
-        },
-        Qt::QueuedConnection);
+    const bool posted = postToWorker([exe, req, instance, self](HostWorker& worker) {
+        worker.sendRequest(exe, req, 30000, [self, instance](bool ok, const QJsonObject&, const QString& err) {
+            if (self) {
+                QMetaObject::invokeMethod(self, [self, instance, error = ok ? QString() : err]() {
+                    if (self) emit self->editorOpened(instance, error);
+                }, Qt::QueuedConnection);
+            }
+        });
+    });
+    if (!posted) {
+        const QString reason = QStringLiteral("VST host has shut down.");
+        QMetaObject::invokeMethod(this, [self, instance, reason]() {
+            if (self) emit self->editorOpened(instance, reason);
+        }, Qt::QueuedConnection);
+    }
 }
 
 void VstHostClient::restoreStateAsync(const QString& instance, const QJsonObject& slot, quint64 generation) {
     const QString exe = executablePath();
-    if (exe.isEmpty() || m_shutDown || !m_worker) {
-        emit stateRestored(instance, slot.value("state").toString(),
-                           exe.isEmpty() ? unavailableReason() : QStringLiteral("VST host has shut down."), generation);
+    if (exe.isEmpty()) {
+        emit stateRestored(instance, slot.value("state").toString(), unavailableReason(), generation);
         return;
     }
     const auto plugin = slot.value("plugin").toObject();
     const QJsonObject req{{"cmd", "setState"}, {"instance", instance}, {"generation", static_cast<double>(generation)},
                           {"path", plugin.value("path")}, {"uid", plugin.value("uid")},
                           {"state", slot.value("state")}};
-    const QPointer<HostWorker> worker(m_worker.get());
     const QPointer<VstHostClient> self(this);
-    QMetaObject::invokeMethod(worker, [worker, exe, req, instance, self] {
-        if (!worker) { return; }
-        worker->sendRequest(exe, req, 30000, [self, instance, state = req.value("state").toString(), generation = static_cast<quint64>(req.value("generation").toDouble())](bool ok, const QJsonObject&, const QString& err) {
+    const bool posted = postToWorker([exe, req, instance, self](HostWorker& worker) {
+        worker.sendRequest(exe, req, 30000, [self, instance, state = req.value("state").toString(), generation = static_cast<quint64>(req.value("generation").toDouble())](bool ok, const QJsonObject&, const QString& err) {
             if (self) {
                 QMetaObject::invokeMethod(self, [self, instance, state, generation, error = ok ? QString() : err] {
                     if (self) { emit self->stateRestored(instance, state, error, generation); }
                 }, Qt::QueuedConnection);
             }
         });
-    }, Qt::QueuedConnection);
+    });
+    if (!posted) {
+        emit stateRestored(instance, slot.value("state").toString(), QStringLiteral("VST host has shut down."), generation);
+    }
 }
 
 void VstHostClient::closeEditorAsync(const QString& instance) {
     const QString exe = executablePath();
-    if (exe.isEmpty() || m_shutDown || !m_worker) return;
+    if (exe.isEmpty()) return;
     const QJsonObject req{
         {QStringLiteral("cmd"), QStringLiteral("closeEditor")},
         {QStringLiteral("instance"), instance},
     };
     const QPointer<VstHostClient> self(this);
-    HostWorker* worker = m_worker.get();
-    QMetaObject::invokeMethod(
-        worker,
-        [worker, exe, req, instance, self]() {
-            worker->sendRequest(exe, req, 15000, [self, instance](bool, const QJsonObject&, const QString&) {
-                if (self) {
-                    QMetaObject::invokeMethod(self, [self, instance]() {
-                        if (self) emit self->editorClosedReply(instance);
-                    }, Qt::QueuedConnection);
-                }
-            });
-        },
-        Qt::QueuedConnection);
+    postToWorker([exe, req, instance, self](HostWorker& worker) {
+        worker.sendRequest(exe, req, 15000, [self, instance](bool, const QJsonObject&, const QString&) {
+            if (self) {
+                QMetaObject::invokeMethod(self, [self, instance]() {
+                    if (self) emit self->editorClosedReply(instance);
+                }, Qt::QueuedConnection);
+            }
+        });
+    });
 }
 
 void VstHostClient::disposeAsync(const QString& instance) {
     const QString exe = executablePath();
-    if (exe.isEmpty() || m_shutDown || !m_worker) return;
+    if (exe.isEmpty()) return;
     const QJsonObject req{
         {QStringLiteral("cmd"), QStringLiteral("dispose")},
         {QStringLiteral("instance"), instance},
     };
-    HostWorker* worker = m_worker.get();
-    QMetaObject::invokeMethod(
-        worker,
-        [worker, exe, req]() { worker->sendRequest(exe, req, 15000, [](bool, const QJsonObject&, const QString&) {}); },
-        Qt::QueuedConnection);
+    postToWorker([exe, req](HostWorker& worker) {
+        worker.sendRequest(exe, req, 15000, [](bool, const QJsonObject&, const QString&) {});
+    });
 }
 
 std::shared_ptr<VstHostClient> sharedVstHostClient() {

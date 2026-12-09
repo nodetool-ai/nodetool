@@ -245,6 +245,42 @@ private slots:
     QCOMPARE(ids, QStringList({"default", "gemini-x-1"}));
     QCOMPARE(cli.argumentLines().constLast(), QString("models"));
   }
+
+  void listModelsDrainsLargeOutputAndCloseKillsHangingProcess() {
+    // 1. >128 KiB on stdout + >128 KiB on stderr must not deadlock pipe buffers.
+    QByteArray bigOut;
+    for (int i = 0; i < 4000; ++i) {
+      bigOut.append("noise line without a model slug padding padding padding\n");
+    }
+    bigOut.append("gemini-9-pro\tGemini 9 Pro\n");
+    cli.write("lines.jsonl", bigOut);
+    cli.write("stderr.txt", QByteArray(150 * 1024, 'e'));
+
+    QJsonValue rows;
+    backend->call("models.llmByProvider", {{"provider", "antigravity"}},
+                  [&](QJsonValue value, QString) { rows = value; });
+    QTRY_VERIFY_WITH_TIMEOUT(rows.isArray(), 10000);
+    QStringList ids;
+    for (const auto row : rows.toArray()) {
+      ids.append(row.toObject()["id"].toString());
+    }
+    QCOMPARE(ids, QStringList({"default", "gemini-9-pro"}));
+
+    // 2. close() kills and reaps an in-flight `agy models` process cleanly.
+    cli.reset();
+    cli.write("hang", "1");
+    bool replied = false;
+    backend->call("models.llmByProvider", {{"provider", "antigravity"}},
+                  [&](QJsonValue, QString) { replied = true; });
+    QTRY_VERIFY_WITH_TIMEOUT(!cli.argumentLines().isEmpty(), 5000);
+    backend->close();
+    QCoreApplication::processEvents();
+    QVERIFY(!replied);
+    // Verify no running child QProcess remains attached to the backend.
+    for (auto *child : backend->findChildren<QProcess *>()) {
+      QCOMPARE(child->state(), QProcess::NotRunning);
+    }
+  }
 };
 QTEST_GUILESS_MAIN(AntigravityBackendTests)
 #include "AntigravityBackendTests.moc"

@@ -238,6 +238,7 @@ const MEDIA_MODES = new Set<DirectMediaGenerationRequest["mode"]>([
   "inpaint",
   "upscale",
   "outpaint",
+  "svg_layering",
   "video",
   "audio_to_video",
   "video_edit",

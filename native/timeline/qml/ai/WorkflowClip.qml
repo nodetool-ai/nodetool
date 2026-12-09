@@ -565,10 +565,11 @@ ColumnLayout {
                     contentAlignment: Qt.AlignLeft
                     required property var modelData
                     width: ListView.view.width
-                    visible: root.pickerRow && root.assetMatches(modelData, root.pickerRow.kind)
+                    visible: Boolean(root.pickerRow && root.assetMatches(modelData, root.pickerRow.kind))
                     height: visible ? implicitHeight : 0
                     text: (modelData.content_type === "folder" ? "Folder: " : "") + (modelData.name || modelData.id)
                     onClicked: {
+                        if (!root.pickerRow) return
                         if (modelData.content_type === "folder" && root.pickerRow.kind !== "folder") assetBrowser.openFolder(modelData.id)
                         else root.pickAsset(modelData)
                     }

@@ -12127,7 +12127,11 @@
         "revert": "Palauta",
         "applySvg": "Käytä SVG:tä",
         "rasterizeLayer": "Rasteroi taso",
-        "downloadSvg": "Lataa SVG"
+        "downloadSvg": "Lataa SVG",
+        "methodChat": "Keskustelumalli",
+        "methodLayered": "Tasoitettu SVG",
+        "generationMethod": "Luontitapa",
+        "layeredDescription": "Luo SVG:n erillisistä osista ja lisää jokaisen osan omaksi tasokseen."
       },
       "imageEditor": "Kuvaeditori",
       "tool": {

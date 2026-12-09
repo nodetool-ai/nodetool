@@ -23,6 +23,14 @@ nlohmann::json baseJson(const CloudBase& base) {
   return {{"updated_at", base.updatedAt}, {"content_hash", base.contentHash}};
 }
 
+std::string strOf(const nlohmann::json& object, const char* key) {
+  if (!object.is_object()) {
+    return {};
+  }
+  const auto it = object.find(key);
+  return it != object.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
 } // namespace
 
 LocalServerDraftStore::LocalServerDraftStore(HttpTransport& transport, std::string localOrigin,
@@ -38,17 +46,18 @@ std::optional<std::string> LocalServerDraftStore::call(HttpRequest request) {
     return std::nullopt;
   }
   const nlohmann::json body = nlohmann::json::parse(response.body, nullptr, false);
-  if (!body.is_object() || !body.contains("result")) {
+  if (!body.is_object() || !body.contains("result") || !body["result"].is_object()) {
     return std::nullopt;
   }
-  nlohmann::json data = body["result"].value("data", nlohmann::json());
+  const auto dataIt = body["result"].find("data");
+  nlohmann::json data = dataIt != body["result"].end() ? *dataIt : nlohmann::json();
   if (data.is_object() && data.contains("json")) {
     data = data["json"];
   }
   if (!data.is_object()) {
     return std::nullopt;
   }
-  return data.dump();
+  return data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
 std::optional<std::string> LocalServerDraftStore::mutate(const std::string& procedure, const std::string& input) {
@@ -75,7 +84,7 @@ std::optional<std::string> LocalServerDraftStore::put(const CloudDocumentKey& ke
   if (!data) {
     return std::nullopt;
   }
-  const std::string id = nlohmann::json::parse(*data, nullptr, false).value("draft_id", std::string());
+  const std::string id = strOf(nlohmann::json::parse(*data, nullptr, false), "draft_id");
   if (id.empty()) {
     return std::nullopt;
   }
@@ -98,7 +107,7 @@ std::optional<AcceptOutcome> LocalServerDraftStore::accept(const CloudDocumentKe
   if (!data) {
     return std::nullopt;
   }
-  const std::string outcome = nlohmann::json::parse(*data, nullptr, false).value("outcome", std::string());
+  const std::string outcome = strOf(nlohmann::json::parse(*data, nullptr, false), "outcome");
   if (outcome == "deleted") {
     return AcceptOutcome::Deleted;
   }
@@ -130,11 +139,11 @@ std::optional<StoredDraft> draftFrom(const nlohmann::json& row, const std::strin
     return std::nullopt;
   }
   StoredDraft out;
-  out.key = {serverKey, accountId, row.value("kind", std::string()), row.value("document_id", std::string())};
-  out.draftId = row.value("draft_id", std::string());
-  out.base = {row["base"].value("updated_at", std::string()), row["base"].value("content_hash", std::string())};
-  out.draft = row.value("draft", std::string());
-  out.state = row.value("state", std::string()) == "unsent" ? DraftState::Unsent : DraftState::Waiting;
+  out.key = {serverKey, accountId, strOf(row, "kind"), strOf(row, "document_id")};
+  out.draftId = strOf(row, "draft_id");
+  out.base = {strOf(row["base"], "updated_at"), strOf(row["base"], "content_hash")};
+  out.draft = strOf(row, "draft");
+  out.state = strOf(row, "state") == "unsent" ? DraftState::Unsent : DraftState::Waiting;
   if (row.contains("refusal_reason") && row["refusal_reason"].is_string()) {
     out.refusal = row["refusal_reason"].get<std::string>();
   }
