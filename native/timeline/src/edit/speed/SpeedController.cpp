@@ -24,21 +24,27 @@ void SpeedController::setModel(TimelineModel* model) {
     m_model = model;
     m_gesture = false;
     m_cancelled = false;
+    m_cancellingCommand = false;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, [this] {
             if (m_gesture) {
                 cancelGesture();
                 m_cancelled = true;
+                m_cancellingCommand = true;
+            } else if (m_cancellingCommand) {
+                m_cancellingCommand = false;
             } else {
                 m_cancelled = false;
             }
         });
         connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            m_cancellingCommand = false;
             if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
         });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_cancelled = m_gesture;
             m_gesture = false;
+            m_cancellingCommand = false;
             m_before = {};
             m_preview = {};
         });
@@ -49,11 +55,13 @@ void SpeedController::setModel(TimelineModel* model) {
 
 bool SpeedController::apply(const QString& action, const QJsonObject& payload) {
     m_cancelled = false;
+    m_cancellingCommand = false;
     return m_model && m_model->applyEdit(action, payload);
 }
 void SpeedController::beginGesture(const QString& action, const QJsonObject& payload) {
     cancelGesture();
     m_cancelled = false;
+    m_cancellingCommand = false;
     if (!m_model) {
         return;
     }
@@ -88,6 +96,7 @@ void SpeedController::preview(const QJsonObject& payload) {
 void SpeedController::commit(const QString& action, const QJsonObject& payload) {
     if (m_cancelled) {
         m_cancelled = false;
+        m_cancellingCommand = false;
         if (action == m_action) { return; }
     }
     if (!m_model) { return; }
@@ -105,6 +114,7 @@ void SpeedController::commit(const QString& action, const QJsonObject& payload) 
 }
 void SpeedController::cancelGesture() {
     m_cancelled = false;
+    m_cancellingCommand = false;
     if (!m_gesture) { return; }
     m_gesture = false;
     if (m_model && m_generation == m_model->documentGeneration() && m_preview == m_model->clipsJson()) {

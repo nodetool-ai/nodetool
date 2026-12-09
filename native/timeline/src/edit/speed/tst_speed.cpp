@@ -554,16 +554,20 @@ SpeedTimeRemap {
         model.setTimeline(*parsed.timeline);
         const auto original = model.documentJson();
 
-        // 1. beforeCommand reverts uncommitted preview before another command executes.
+        // 1. beforeCommand reverts uncommitted preview and drops trailing gesture release.
         {
             SpeedController controller;
             controller.setModel(&model);
             controller.beginGesture("setClipSpeed", {{"clipId", "c"}});
             controller.preview({{"speedMultiplier", 2}});
-            QCOMPARE(model.clipsJson()[0].toObject().value("speedMultiplier").toDouble(), 2.0);
+            QVERIFY(model.findClip("c"));
+            QCOMPARE(model.findClip("c")->speedMultiplier, 2.0);
             QVERIFY(model.applyEdit("setClipSpeed", {{"clipId", "later"}, {"speedMultiplier", 0.5}}));
             QCOMPARE(model.undoStack()->count(), 1);
-            QVERIFY(!model.clipsJson()[0].toObject().contains("speedMultiplier"));
+            QCOMPARE(model.findClip("c")->speedMultiplier, 1.0);
+            controller.commit("setClipSpeed", {{"clipId", "c"}, {"speedMultiplier", 4}});
+            QCOMPARE(model.undoStack()->count(), 1);
+            QCOMPARE(model.findClip("c")->speedMultiplier, 1.0);
             model.undoStack()->undo();
             QCOMPARE(model.documentJson(), original);
             model.undoStack()->clear();
@@ -575,7 +579,7 @@ SpeedTimeRemap {
             controller.setModel(&model);
             controller.beginGesture("setClipSpeed", {{"clipId", "c"}});
             controller.preview({{"speedMultiplier", 2}});
-            QCOMPARE(model.clipsJson()[0].toObject().value("speedMultiplier").toDouble(), 2.0);
+            QCOMPARE(model.findClip("c")->speedMultiplier, 2.0);
         }
         QCOMPARE(model.documentJson(), original);
 
@@ -589,7 +593,7 @@ SpeedTimeRemap {
             QCOMPARE(model.documentJson(), original);
             controller.commit("setClipSpeed", {{"clipId", "c"}, {"speedMultiplier", 2}});
             QCOMPARE(model.undoStack()->count(), 1);
-            QCOMPARE(model.clipsJson()[0].toObject().value("speedMultiplier").toDouble(), 2.0);
+            QCOMPARE(model.findClip("c")->speedMultiplier, 2.0);
             model.undoStack()->undo();
             model.undoStack()->clear();
         }
@@ -606,7 +610,7 @@ SpeedTimeRemap {
             QCOMPARE(model.documentJson(), original);
             controller.commit("setClipSpeed", {{"clipId", "c"}, {"speedMultiplier", 2}});
             QCOMPARE(model2.undoStack()->count(), 1);
-            QCOMPARE(model2.clipsJson()[0].toObject().value("speedMultiplier").toDouble(), 2.0);
+            QCOMPARE(model2.findClip("c")->speedMultiplier, 2.0);
         }
     }
 };

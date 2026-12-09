@@ -1155,9 +1155,10 @@ AudioGainDialog { clipIds: ["c", "silent"] })", QUrl());
             audio.setTimeline(&model);
             audio.beginFade("c", "in");
             audio.previewFade(1200.0);
-            QCOMPARE(model.clipsJson()[0].toObject().value("fadeInMs").toDouble(), 1200.0);
+            QVERIFY(model.findClip("c"));
+            QCOMPARE(model.findClip("c")->fadeInMs, 1200.0);
             QVERIFY(model.applyEdit("setClipAudio", {{"clipId", "c"}, {"field", "volumeDb"}, {"value", -3.0}}));
-            QCOMPARE(model.clipsJson()[0].toObject().value("fadeInMs").toDouble(), 600.0);
+            QCOMPARE(model.findClip("c")->fadeInMs, 600.0);
             model.undoStack()->undo();
             QCOMPARE(model.documentJson(), original);
             model.undoStack()->clear();
@@ -1169,7 +1170,7 @@ AudioGainDialog { clipIds: ["c", "silent"] })", QUrl());
             audio.setTimeline(&model);
             audio.beginFade("c", "in");
             audio.previewFade(1200.0);
-            QCOMPARE(model.clipsJson()[0].toObject().value("fadeInMs").toDouble(), 1200.0);
+            QCOMPARE(model.findClip("c")->fadeInMs, 1200.0);
             audio.setTimeline(nullptr);
             QCOMPARE(model.documentJson(), original);
         }
@@ -1180,7 +1181,7 @@ AudioGainDialog { clipIds: ["c", "silent"] })", QUrl());
             audio.setTimeline(&model);
             audio.beginFade("c", "out");
             audio.previewFade(1500.0);
-            QCOMPARE(model.clipsJson()[0].toObject().value("fadeOutMs").toDouble(), 1500.0);
+            QCOMPARE(model.findClip("c")->fadeOutMs, 1500.0);
         }
         QCOMPARE(model.documentJson(), original);
     }

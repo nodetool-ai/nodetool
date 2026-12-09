@@ -68,10 +68,7 @@ void ClipAudio::previewFade(double value) {
     }
     m_timeline->patchClips(changed);
 }
-void ClipAudio::finishFade() {
-    const auto before = std::exchange(m_beforeClip, {});
-    const bool previewed = std::exchange(m_previewed, false);
-    if (!m_timeline || before.isEmpty() || !previewed || m_generation != generation()) { return; }
+bool ClipAudio::restoreFade(const QJsonObject& before) {
     auto clips = m_timeline->clipsJson();
     for (qsizetype index = 0; index < clips.size(); ++index) {
         auto clip = clips[index].toObject();
@@ -80,25 +77,24 @@ void ClipAudio::finishFade() {
         else { clip.remove(m_fadeField); }
         clips[index] = clip;
         m_timeline->replaceClips(clips);
+        return true;
+    }
+    return false;
+}
+void ClipAudio::finishFade() {
+    const auto before = std::exchange(m_beforeClip, {});
+    const bool previewed = std::exchange(m_previewed, false);
+    if (!m_timeline || before.isEmpty() || !previewed || m_generation != generation()) { return; }
+    if (restoreFade(before)) {
         m_timeline->applyEdit("setClipFadeGrip", {{"clipId", before.value("id")},
             {"field", m_fadeField}, {"value", m_fadeValue}});
-        return;
     }
 }
 void ClipAudio::cancelFade() {
     const auto before = std::exchange(m_beforeClip, {});
     const bool previewed = std::exchange(m_previewed, false);
     if (!m_timeline || before.isEmpty() || !previewed || m_generation != generation()) { return; }
-    auto clips = m_timeline->clipsJson();
-    for (qsizetype index = 0; index < clips.size(); ++index) {
-        auto clip = clips[index].toObject();
-        if (clip.value("id") != before.value("id")) { continue; }
-        if (before.contains(m_fadeField)) { clip.insert(m_fadeField, before.value(m_fadeField)); }
-        else { clip.remove(m_fadeField); }
-        clips[index] = clip;
-        m_timeline->replaceClips(clips);
-        return;
-    }
+    restoreFade(before);
 }
 void ClipAudio::setSelection(const QStringList& selection) {
     if (selection != m_selection) {

@@ -17,21 +17,27 @@ void TransitionController::setModel(TimelineModel* model) {
     m_model = model;
     m_gesture = false;
     m_cancelled = false;
+    m_cancellingCommand = false;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, [this] {
             if (m_gesture) {
                 cancelGesture();
                 m_cancelled = true;
+                m_cancellingCommand = true;
+            } else if (m_cancellingCommand) {
+                m_cancellingCommand = false;
             } else {
                 m_cancelled = false;
             }
         });
         connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            m_cancellingCommand = false;
             if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
         });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_cancelled = m_gesture;
             m_gesture = false;
+            m_cancellingCommand = false;
             m_before = {};
             m_lastPreview = {};
         });
@@ -56,12 +62,14 @@ QJsonObject TransitionController::withSourceCaps(QJsonObject payload) const {
 }
 bool TransitionController::apply(const QString& action, const QJsonObject& payload) {
     m_cancelled = false;
+    m_cancellingCommand = false;
     return m_model && m_model->applyEdit(action, withSourceCaps(payload));
 }
 void TransitionController::beginGesture(const QString& action, const QJsonObject& payload) {
     cancelGesture();
     if (!m_model) { return; }
     m_cancelled = false;
+    m_cancellingCommand = false;
     m_before = m_model->documentObject();  // json-boundary: JSON-only API or QML payload
     m_lastPreview = m_model->clipsJson();
     m_generation = m_model->documentGeneration(); m_action = action; m_payload = withSourceCaps(payload); m_gesture = true;
@@ -81,6 +89,7 @@ void TransitionController::preview(const QJsonObject& payload) {
 void TransitionController::commit(const QString& action, const QJsonObject& payload) {
     if (m_cancelled) {
         m_cancelled = false;
+        m_cancellingCommand = false;
         if (action == m_action) { return; }
     }
     if (!m_gesture) { apply(action, payload); return; }
@@ -94,6 +103,7 @@ void TransitionController::commit(const QString& action, const QJsonObject& payl
 }
 void TransitionController::cancelGesture() {
     m_cancelled = false;
+    m_cancellingCommand = false;
     if (!m_gesture) { return; }
     m_gesture = false;
     if (m_model && m_generation == m_model->documentGeneration() && m_lastPreview == m_model->clipsJson()) {

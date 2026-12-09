@@ -35,4 +35,5 @@ class SpeedController : public QObject {
     quint64 m_generation = 0;
     bool m_gesture = false;
     bool m_cancelled = false;
+    bool m_cancellingCommand = false;
 };

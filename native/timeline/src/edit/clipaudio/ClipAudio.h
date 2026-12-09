@@ -30,6 +30,7 @@ public:
 signals:
     void changed();
 private:
+    bool restoreFade(const QJsonObject& before);
     QPointer<TimelineModel> m_timeline;
     QStringList m_selection;
     QJsonObject m_beforeClip;
