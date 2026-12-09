@@ -97,6 +97,16 @@
       "types": "./dist/providers/cost-calculator.d.ts",
       "import": "./dist/providers/cost-calculator.js",
       "default": "./dist/providers/cost-calculator.js"
+    },
+    "#media-loader": {
+      "nodetool-guest": {
+        "nodetool-dev": "./src/media-loader-guest.ts",
+        "default": "./dist/media-loader-guest.js"
+      },
+      "nodetool-dev": "./src/media-loader.ts",
+      "types": "./dist/media-loader.d.ts",
+      "import": "./dist/media-loader.js",
+      "default": "./dist/media-loader.js"
     }
   },
   "exports": {

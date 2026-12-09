@@ -9,7 +9,7 @@
 
 import { importNodeBuiltin } from "@nodetool-ai/config";
 import { loadSharpOrThrow } from "../image-codec.js";
-import { loadMediaModule } from "../media-loader.js";
+import { loadMediaModule } from "#media-loader";
 import { withSpan } from "../tracing-helpers.js";
 import { mp4DurationSeconds } from "./video-duration.js";
 
