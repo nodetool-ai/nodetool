@@ -59,19 +59,37 @@ function SvgModelSelect({ disabled }: { disabled: boolean }): React.JSX.Element 
   );
 }
 
+interface SvgLayeringModelSelectProps {
+  value: SvgLayeringModel | null;
+  onChange: (model: SvgLayeringModel) => void;
+  disabled: boolean;
+}
+
 /**
  * An image model with the `svg_layering` task. Until one is picked, the
- * first available model is used, so the form can generate right away.
+ * first available model is chosen, so the form can generate right away.
  */
-function useSvgLayeringModel(): [
-  SvgLayeringModel | null,
-  (model: SvgLayeringModel) => void
-] {
+function SvgLayeringModelSelect({
+  value,
+  onChange,
+  disabled
+}: SvgLayeringModelSelectProps): React.JSX.Element {
   const { models } = useImageModelsByProvider({ task: "svg_layering" });
-  const [picked, setPicked] = useState<SvgLayeringModel | null>(null);
   const first = models[0];
-  const model = picked ?? (first ? { provider: first.provider, id: first.id } : null);
-  return [model, setPicked];
+  useEffect(() => {
+    if (!value && first) {
+      onChange({ provider: first.provider, id: first.id });
+    }
+  }, [value, first, onChange]);
+  return (
+    <ImageModelSelect
+      task="svg_layering"
+      value={value?.id ?? ""}
+      provider={value?.provider}
+      onChange={(model) => onChange({ provider: model.provider, id: model.id })}
+      disabled={disabled}
+    />
+  );
 }
 
 interface SvgPromptFormProps {
@@ -98,7 +116,7 @@ function SvgPromptForm({
   const [request, setRequest] = useState("");
   const [applyError, setApplyError] = useState("");
   const { generate, cancel, generating, error, clearError } = useGenerateSvg();
-  const [layeringModel, setLayeringModel] = useSvgLayeringModel();
+  const [layeringModel, setLayeringModel] = useState<SvgLayeringModel | null>(null);
   const missingModel = layered && !layeringModel;
   const submit = async (): Promise<void> => {
     if (generating || request.trim() === "" || missingModel) {
@@ -145,11 +163,9 @@ function SvgPromptForm({
       />
       <FlexRow gap={SPACING.sm} align="center" justify="space-between">
         {layered ? (
-          <ImageModelSelect
-            task="svg_layering"
-            value={layeringModel?.id ?? ""}
-            provider={layeringModel?.provider}
-            onChange={(model) => setLayeringModel({ provider: model.provider, id: model.id })}
+          <SvgLayeringModelSelect
+            value={layeringModel}
+            onChange={setLayeringModel}
             disabled={generating}
           />
         ) : (
