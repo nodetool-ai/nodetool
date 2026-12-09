@@ -594,9 +594,33 @@ QList<EditorCanvasScene::ForegroundPart> EditorCanvasScene::foregroundParts(cons
       if (!node || model_.isReroute(id)) { continue; }
       const auto &layout = model_.layout(id);
       const auto origin = node->scenePosition();
+      const bool hasInlinePortLabels = !layout.collapsed && layout.body != CardBody::Content;
+      const bool hasInlineOutputLabels = hasInlinePortLabels && layout.body != CardBody::Preview &&
+                                         layout.body != CardBody::Output && layout.body != CardBody::ConstantString;
+      const auto rightOccupiedAt = [&](double y) {
+        const double top = y - 10.0;
+        const double bottom = y + 10.0;
+        if (!layout.resultRect.isEmpty() && layout.resultRect.top() < bottom && layout.resultRect.bottom() > top) {
+          return true;
+        }
+        for (const auto &row : layout.rows) {
+          if (row.kind == NodeRowKind::Handle) { continue; }
+          if (!row.rect.isEmpty() && row.rect.top() < bottom && row.rect.bottom() > top) { return true; }
+          if ((row.kind == NodeRowKind::Field || row.kind == NodeRowKind::Multiline) &&
+              row.fieldY < bottom && row.fieldY + row.height > top) {
+            return true;
+          }
+          if ((row.kind == NodeRowKind::Number || row.kind == NodeRowKind::Toggle) &&
+              row.y < bottom && row.y + nm::rowHeight > top) {
+            return true;
+          }
+        }
+        return false;
+      };
       for (int i = 0; i < layout.rows.size(); ++i) {
         const auto &row = layout.rows[i];
         if (row.kind != NodeRowKind::Handle || row.label.isEmpty()) { continue; }
+        if (hasInlinePortLabels && row.renameLabelRect.isEmpty()) { continue; }
         const QRectF rect(-210, row.y - nm::rowHeight / 2, 200, nm::rowHeight);
         const auto w = std::clamp(std::ceil(portMetrics.horizontalAdvance(row.label)) + 8.0, 1.0, 200.0);
         const QRectF tight(-10 - w, rect.top(), w, rect.height());
@@ -605,6 +629,7 @@ QList<EditorCanvasScene::ForegroundPart> EditorCanvasScene::foregroundParts(cons
       const auto outputs = model_.ports(id, PortType::Out);
       for (int i = 0; i < layout.outputY.size(); ++i) {
         if (!model_.portVisible(id, PortType::Out, i) || outputs[i].toObject()["name"] == "__control__") { continue; }
+        if (hasInlineOutputLabels && !rightOccupiedAt(layout.outputY[i])) { continue; }
         const auto caption = model_.portData<QString>(id, PortType::Out, PortIndex(i), PortRole::Caption);
         if (caption.isEmpty()) { continue; }
         const QRectF rect(layout.size.width() + 10, layout.outputY[i] - nm::rowHeight / 2, 200, nm::rowHeight);

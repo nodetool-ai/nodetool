@@ -883,7 +883,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
   // Elevation drop shadow: 0 8px 24px rgba(0,0,0,0.45) rendered as soft stacked layers.
   if (!zoomedOut && theme.selectionShadow.isValid() && theme.selectionShadow.alpha() > 0) {
     const QColor cardFill = grouped && !loading ? theme.groupFill : theme.node;
-    const bool clipInterior = cardFill.alpha() < 255;
+    const bool clipInterior = cardFill.alpha() < 255 || painter->opacity() < 1.0 - 1e-6;
     if (clipInterior) {
       painter->save();
       QPainterPath exterior;

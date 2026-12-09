@@ -44,8 +44,8 @@ namespace nodetool::node_editor {
 namespace {
 
 constexpr int kWorkerThreads = 2;
-constexpr int kPosterMaxPx = 320;
-constexpr qint64 kMaxInMemoryBytes = 32LL * 1024 * 1024;
+constexpr int kPosterMaxPx = 512;
+constexpr qint64 kMaxInMemoryBytes = 256LL * 1024 * 1024;
 
 struct PreviewResult {
     QImage image;
@@ -74,7 +74,7 @@ struct AssetFile {
 };
 
 QImage fitInside(QImage image, int side) {
-    if (image.isNull() || (image.width() <= side && image.height() <= side)) { return image; }
+    if (image.isNull() || side <= 0 || (image.width() <= side && image.height() <= side)) { return image; }
     return image.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 
@@ -90,6 +90,7 @@ QImage coverScaled(const QImage &image, const QSize &requested) {
 }
 
 QImage decodeImageFromReader(QImageReader &reader, int maxSide) {
+    reader.setDecideFormatFromContent(true);
     reader.setAutoTransform(true);
     const QSize natural = reader.size();
     const bool scalable = reader.format().compare("svg", Qt::CaseInsensitive) == 0 ||
@@ -182,7 +183,7 @@ QImage decodeVideoPoster(const QString &path, int maxSide, const std::atomic<boo
 
     int dstW = frame->width;
     int dstH = frame->height;
-    if (dstW > maxSide || dstH > maxSide) {
+    if (maxSide > 0 && (dstW > maxSide || dstH > maxSide)) {
         const double scale = std::min(double(maxSide) / dstW, double(maxSide) / dstH);
         dstW = std::max(1, static_cast<int>(std::lround(dstW * scale)));
         dstH = std::max(1, static_cast<int>(std::lround(dstH * scale)));
@@ -378,7 +379,11 @@ PreviewResult makePreview(const Request &request, const LocalAssetPreviewProvide
         if (!file.path.isEmpty()) {
             if (QImage img = decodeImageFile(file.path, side); !img.isNull()) { return img; }
         }
-        if (file.lease) { return decodeImageLease(*file.lease, side, stop); }
+        if (file.lease) {
+            if (QImage img = decodeImageLease(*file.lease, side, stop); !img.isNull()) { return img; }
+        }
+        // Fallback to FFmpeg for image formats Qt's built-in plugins do not decode (e.g. WebP, AVIF, HEIC).
+        if (!file.path.isEmpty()) { return decodeVideoPoster(file.path, side, control.cancelled); }
         return {};
     };
 

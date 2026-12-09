@@ -1292,6 +1292,21 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
       if (result.progressBand) {
           result.size.rheight() += nm::progressHeight;
       }
+      double portsEnd = 0.0;
+      for (int i = 0; i < inputs.size(); ++i) {
+          if (inputs[i].name != "__control__" && portVisible(id, PortType::In, QtNodes::PortIndex(i))) {
+              portsEnd = std::max(portsEnd, result.inputY[i] + nm::rowHeight / 2.0 + nm::borderWidth);
+          }
+      }
+      for (int i = 0; i < outputs.size(); ++i) {
+          if (outputs[i].name != "__control__" && portVisible(id, PortType::Out, QtNodes::PortIndex(i))) {
+              portsEnd = std::max(portsEnd, result.outputY[i] + nm::rowHeight / 2.0 + nm::borderWidth);
+          }
+      }
+      if (portsEnd > 0.0) {
+          const int minPortHeight = int(std::ceil(portsEnd + nm::padding));
+          if (result.size.height() < minPortHeight) { result.size.setHeight(minPortHeight); }
+      }
       // A Preview card resizes freely above the web's 80 px minimum. Other bodies keep their controls.
       // A body such as Compare Images sets a wider minimum than the 150 px corner limit.
       result.minimumSize = QSize(std::max(150, result.minimumSize.width()),
@@ -1875,15 +1890,19 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   result.outputY.resize(outputs.size());
   // The control handle sits at the bottom center of the card, so it takes no output row.
   int slot = 0;
+  double outputsEnd = 0.0;
   for (int i = 0; i < outputs.size(); ++i) {
     if (outputs[i].name == "__control__") { continue; }
-    result.outputY[i] = nm::contentTop + nm::rowHeight / 2.0 + slot++ * nm::handleRowStep;
-
+    const double handleY = nm::contentTop + nm::rowHeight / 2.0 + slot++ * nm::handleRowStep;
+    result.outputY[i] = handleY;
+    if (portVisible(id, PortType::Out, QtNodes::PortIndex(i))) {
+      outputsEnd = std::max(outputsEnd, handleY + nm::rowHeight / 2.0 + nm::borderWidth);
+    }
   }
   // A card without a body row keeps the header and one empty handle row.
   const auto minimum = nm::contentTop + nm::rowHeight + nm::padding + nm::borderWidth;
   result.size = QSize(width > 0 ? int(width) : nm::defaultWidth,
-                      int(std::ceil(std::max<double>(end, minimum) + nm::padding)));
+                      int(std::ceil(std::max({end, double(minimum), outputsEnd}) + nm::padding)));
   if (canvasMediaNodes_.contains(resourceId(id))) {
     if (!result.resultRect.isEmpty()) {
       if (result.resultRect.height() < nm::playbackHeight) {
