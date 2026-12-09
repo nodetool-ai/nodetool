@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "Laster inn eiendeler",
+      "loadingMore": "Laster inn flere eiendeler",
       "loadError": {
         "title": "Kunne ikke laste inn eiendeler",
         "description": "Det oppstod en feil. Vennligst prøv igjen."

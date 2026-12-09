@@ -162,6 +162,11 @@ import {
   assetResponse
 } from "@nodetool-ai/protocol/schema-checks/assets.js";
 import { localFileEntry, localPathOfReference } from "../../lib/local-paths.js";
+import {
+  InvalidTreeCursorError,
+  pageAssetTree,
+  type TreePage
+} from "../../lib/asset-tree-pages.js";
 
 /**
  * Remove an asset's stored bytes, its thumbnail, and its preview proxy.
@@ -278,6 +283,22 @@ async function deleteFolderRecursive(
 }
 
 /** Flat list of every asset under a folder (including nested sub-folders). */
+/** {@link pageAssetTree}, with a foreign cursor reported as bad input. */
+function pageTree<T extends AssetModel>(
+  items: readonly T[],
+  pageSize: number,
+  cursor: string | undefined
+): TreePage<T> {
+  try {
+    return pageAssetTree(items, pageSize, cursor);
+  } catch (error) {
+    if (error instanceof InvalidTreeCursorError) {
+      throwApiError(ApiErrorCode.INVALID_INPUT, error.message);
+    }
+    throw error;
+  }
+}
+
 async function getAllAssetsRecursive(
   userId: string,
   folderId: string,
@@ -1692,6 +1713,7 @@ export const assetsRouter = router({
     .query(async ({ ctx, input }) => {
       const directory = parseProjectDirectoryId(input.id);
       const projectId = directory?.projectId ?? input.project_id;
+      const options = readResponseOptions(ctx);
       if (listsByDirectory(projectId)) {
         if (directory) await requireOwnDirectory(ctx.userId, directory);
         const index = await loadProjectDirectoryIndex(ctx.userId, projectId);
@@ -1699,15 +1721,28 @@ export const assetsRouter = router({
           index,
           index.resolver.directoryOfParent(input.id)
         );
+        const folders = tree.directories.map((dir) =>
+          directoryFolderResponse(ctx.userId, projectId, dir)
+        );
+        if (input.page_size === undefined) {
+          return {
+            assets: [
+              ...folders,
+              ...(await Promise.all(
+                tree.assets.map((a) => toAssetResponse(a, options))
+              ))
+            ]
+          };
+        }
+        const page = pageTree(tree.assets, input.page_size, input.cursor);
         return {
           assets: [
-            ...tree.directories.map((dir) =>
-              directoryFolderResponse(ctx.userId, projectId, dir)
-            ),
+            ...(input.cursor === undefined ? folders : []),
             ...(await Promise.all(
-              tree.assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
+              page.items.map((a) => toAssetResponse(a, options))
             ))
-          ]
+          ],
+          next: page.next
         };
       }
       const assets = await getAllAssetsRecursive(
@@ -1715,10 +1750,19 @@ export const assetsRouter = router({
         input.id,
         input.project_id
       );
+      if (input.page_size === undefined) {
+        return {
+          assets: await Promise.all(
+            assets.map((a) => toAssetResponse(a, options))
+          )
+        };
+      }
+      const page = pageTree(assets, input.page_size, input.cursor);
       return {
         assets: await Promise.all(
-          assets.map((a) => toAssetResponse(a, readResponseOptions(ctx)))
-        )
+          page.items.map((a) => toAssetResponse(a, options))
+        ),
+        next: page.next
       };
     }),
 

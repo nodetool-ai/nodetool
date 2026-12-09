@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "Assets werden geladen",
+      "loadingMore": "Weitere Assets werden geladen",
       "loadError": {
         "title": "Assets konnten nicht geladen werden",
         "description": "Ein Fehler ist aufgetreten. Bitte versuche es erneut."
