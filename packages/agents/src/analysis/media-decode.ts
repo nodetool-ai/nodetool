@@ -63,14 +63,6 @@ export const MAX_SAMPLED_FRAMES = 1200;
 /** Seconds of audio a single analysis pass will decode. */
 export const MAX_AUDIO_SECONDS = 3600;
 
-type RuntimeMediaModule = typeof import("@nodetool-ai/runtime/media");
-
-async function loadRuntimeMedia(): Promise<RuntimeMediaModule> {
-  return import(
-    /* webpackIgnore: true */ /* turbopackIgnore: true */ "@nodetool-ai/runtime/media"
-  );
-}
-
 function asciiAt(bytes: Uint8Array, start: number, length: number): string {
   let result = "";
   for (let index = start; index < start + length; index += 1) {
@@ -237,7 +229,9 @@ export async function decodeAudio(
     const limit = Math.max(0, Math.min(maxSeconds, MAX_AUDIO_SECONDS));
     const maxFrames = Math.ceil(limit * meta.sampleRate);
     return withTempMediaFile(bytes, async (filePath) => {
-      const { decodeAudioChunks } = await loadRuntimeMedia();
+      const { decodeAudioChunks } = await import(
+        /* webpackIgnore: true */ /* turbopackIgnore: true */ "@nodetool-ai/runtime/media"
+      );
       const chunks: Float32Array[] = [];
       let frames = 0;
       let truncated = false;
@@ -385,7 +379,9 @@ export async function decodeMonoAudio(
       ? `atrim=start=${rangeStart}:end=${rangeEnd},asetpts=PTS-STARTPTS`
       : undefined;
     return withTempMediaFile(bytes, async (filePath) => {
-      const { decodeAudioChunks } = await loadRuntimeMedia();
+      const { decodeAudioChunks } = await import(
+        /* webpackIgnore: true */ /* turbopackIgnore: true */ "@nodetool-ai/runtime/media"
+      );
       const chunks: Float32Array[] = [];
       let frames = 0;
       let truncated = false;
@@ -600,7 +596,9 @@ export async function forEachVideoFrame(
     if (!hasVideo) return 0;
     signal?.throwIfAborted();
     return withTempMediaFile(bytes, async (filePath) => {
-      const { openRgbaFrameReader } = await loadRuntimeMedia();
+      const { openRgbaFrameReader } = await import(
+        /* webpackIgnore: true */ /* turbopackIgnore: true */ "@nodetool-ai/runtime/media"
+      );
       let decoded = 0;
       const grid = uniformGrid(timestamps);
       if (grid && 1 / grid.step >= 1e-6) {

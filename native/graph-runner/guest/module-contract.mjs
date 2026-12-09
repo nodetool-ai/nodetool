@@ -259,6 +259,7 @@ export const MODULES = {
       concatSegments: host("media.abort", "media.close", "media.finish", "media.muxAudio", "media.next", "media.openEncoder",
         "media.openFilter", "media.probe", "media.write"),
       convertAudioToWav: host("media.close", "media.next", "media.openFilter", "media.probe"),
+      decodeAudioChunks: host("media.close", "media.next", "media.openFilter"),
       decodeAudioToPcm: host("media.close", "media.next", "media.openFilter"),
       hasEncoder: host("media.hasEncoder"),
       muxAudioWithVideoCopy: host("media.muxAudio"),

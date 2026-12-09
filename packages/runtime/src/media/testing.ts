@@ -375,6 +375,51 @@ export async function videoStreamFormat(filePath: string): Promise<VideoStreamFo
     }
   }
 
+  if (
+    colorRange === "unknown" ||
+    colorSpace === "unknown" ||
+    colorPrimaries === "unknown" ||
+    colorTransfer === "unknown"
+  ) {
+    // FFmpeg 6/7 decoders like proresdec2 populate color_range only on decoded
+    // frames rather than AVCodecContext, so stream-level `-i` prints no range.
+    const { stderr: frameStderr } = await runFfmpeg(
+      [
+        "-hide_banner",
+        "-i",
+        filePath,
+        "-map",
+        "0:v:0",
+        "-vf",
+        "showinfo",
+        "-frames:v",
+        "1",
+        "-f",
+        "null",
+        "-"
+      ],
+      { ignoreExitCode: true }
+    );
+    const frameMatch =
+      /\bcolor_range:(\S+)\s+color_space:(\S+)\s+color_primaries:(\S+)\s+color_trc:(\S+)/.exec(
+        frameStderr
+      );
+    if (frameMatch) {
+      if (colorRange === "unknown" && frameMatch[1] && frameMatch[1] !== "unknown") {
+        colorRange = frameMatch[1];
+      }
+      if (colorSpace === "unknown" && frameMatch[2] && frameMatch[2] !== "unknown") {
+        colorSpace = frameMatch[2];
+      }
+      if (colorPrimaries === "unknown" && frameMatch[3] && frameMatch[3] !== "unknown") {
+        colorPrimaries = frameMatch[3];
+      }
+      if (colorTransfer === "unknown" && frameMatch[4] && frameMatch[4] !== "unknown") {
+        colorTransfer = frameMatch[4];
+      }
+    }
+  }
+
   return {
     codec,
     pixelFormat,
