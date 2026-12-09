@@ -3,6 +3,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import ThemeNodetool from "../../../components/themes/ThemeNodetool";
 import TriggerFireButton from "../TriggerFireButton";
+import {
+  parseWebhookBody,
+  parseWebhookJsonObject
+} from "../WebhookTestDialog";
 
 const mockRun = jest.fn();
 const mockGetState = jest.fn();
@@ -35,15 +39,17 @@ describe("TriggerFireButton", () => {
     });
   });
 
-  it("fires the workflow with a triggerEvent targeting this trigger node", () => {
+  it("fires ManualTrigger immediately with a triggerEvent targeting the node", () => {
     render(
       <ThemeProvider theme={ThemeNodetool}>
-        <TriggerFireButton id="start" />
+        <TriggerFireButton
+          id="start"
+          nodeType="nodetool.triggers.ManualTrigger"
+        />
       </ThemeProvider>
     );
 
-    const button = screen.getByRole("button");
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button"));
 
     expect(mockRun).toHaveBeenCalledTimes(1);
     const args = mockRun.mock.calls[0];
@@ -54,6 +60,82 @@ describe("TriggerFireButton", () => {
         payload: {},
         input_id: expect.stringMatching(/^start-\d+$/)
       })
+    });
+  });
+
+  it("opens the test payload dialog for WebhookTrigger, validates JSON, and fires the envelope", () => {
+    render(
+      <ThemeProvider theme={ThemeNodetool}>
+        <TriggerFireButton
+          id="hook"
+          nodeType="nodetool.triggers.WebhookTrigger"
+        />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button"));
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(screen.getByText("Test webhook payload")).toBeInTheDocument();
+
+    const bodyInput = screen.getByLabelText("Body (JSON or text)");
+    const headersInput = screen.getByLabelText("Headers (JSON)");
+    const queryInput = screen.getByLabelText("Query (JSON)");
+    const pathInput = screen.getByLabelText("Path");
+
+    // Malformed JSON body shows an error and refuses to fire.
+    fireEvent.change(bodyInput, { target: { value: "{bad" } });
+    const fireButtons = screen.getAllByRole("button", {
+      name: /fireNow|Fire now/i
+    });
+    const dialogConfirmButton = fireButtons[fireButtons.length - 1]!;
+    fireEvent.click(dialogConfirmButton);
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(screen.getByText(/Body is not valid JSON/i)).toBeInTheDocument();
+
+    // Valid JSON envelope fires through run() with triggerEvent.payload.
+    fireEvent.change(pathInput, { target: { value: "/orders" } });
+    fireEvent.change(bodyInput, {
+      target: { value: '{"order_id": 42, "status": "paid"}' }
+    });
+    fireEvent.change(headersInput, {
+      target: { value: '{"x-sig": "abc"}' }
+    });
+    fireEvent.change(queryInput, {
+      target: { value: '{"env": "staging"}' }
+    });
+    fireEvent.click(dialogConfirmButton);
+
+    expect(mockRun).toHaveBeenCalledTimes(1);
+    const args = mockRun.mock.calls[0];
+    expect(args[8]).toEqual({
+      triggerEvent: expect.objectContaining({
+        node_id: "hook",
+        input_id: expect.stringMatching(/^hook-\d+$/),
+        payload: {
+          method: "POST",
+          path: "/orders",
+          body: { order_id: 42, status: "paid" },
+          headers: { "x-sig": "abc" },
+          query: { env: "staging" }
+        }
+      })
+    });
+  });
+});
+
+describe("WebhookTestDialog payload parsers", () => {
+  it("parses JSON, plain text, and rejects broken JSON objects", () => {
+    expect(parseWebhookBody("")).toEqual({ ok: true, value: {} });
+    expect(parseWebhookBody('{"a":1}')).toEqual({ ok: true, value: { a: 1 } });
+    expect(parseWebhookBody("plain text")).toEqual({
+      ok: true,
+      value: "plain text"
+    });
+    expect(parseWebhookBody("{broken").ok).toBe(false);
+    expect(parseWebhookJsonObject("[]", "Headers").ok).toBe(false);
+    expect(parseWebhookJsonObject('{"x":"1"}', "Headers")).toEqual({
+      ok: true,
+      value: { x: "1" }
     });
   });
 });

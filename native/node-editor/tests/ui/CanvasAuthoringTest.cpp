@@ -7,6 +7,7 @@
 #include <QWebSocketServer>
 #include <QWebSocket>
 #include <QApplication>
+#include <QDialog>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QMenu>
@@ -368,6 +369,72 @@ private slots:
   QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 4, 1000);
   QCOMPARE(commands[3]["command"].toString(), QString("cancel_job"));
   QCOMPARE(commands[3]["data"].toObject()["job_id"].toString(), secondJob);
+ }
+
+ void webhookTestDialogValidatesAndFiresPayload() {
+  QWebSocketServer server("runs", QWebSocketServer::NonSecureMode);
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  QList<QJsonObject> commands;
+  QObject::connect(&server, &QWebSocketServer::newConnection, &server, [&] {
+    auto *peer = server.nextPendingConnection();
+    QObject::connect(peer, &QWebSocket::binaryMessageReceived, peer, [&, peer](const QByteArray &bytes) {
+      Q_UNUSED(peer);
+      const auto decoded = node_editor::decodeMsgPack(bytes);
+      if (!decoded) { return; }
+      const auto frame = decoded->toObject();
+      if (frame["command"].toString() == "run_job") { commands.append(frame); }
+    });
+  });
+  QJsonObject hookMeta{
+      {"node_type", "nodetool.triggers.WebhookTrigger"},
+      {"title", "Webhook Trigger"},
+      {"is_trigger", true},
+      {"properties", QJsonArray{}},
+      {"outputs", QJsonArray{QJsonObject{{"name", "body"}, {"type", QJsonObject{{"type", "any"}}}}}},
+  };
+  EditorWindow window;
+  window.setCatalog({hookMeta});
+  QJsonObject hookNode{{"id", "hook"}, {"type", "nodetool.triggers.WebhookTrigger"}, {"data", QJsonObject{}},
+                       {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}};
+  QVERIFY(window.document()->load({{"id", "wf-wh"}, {"name", "Webhook"}, {"graph", QJsonObject{{"nodes", QJsonArray{hookNode}}, {"edges", QJsonArray{}}}}}));
+  window.session()->connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "tok");
+  QTRY_VERIFY(window.session()->connected());
+
+  window.showWebhookTestDialog(QStringLiteral("hook"));
+  auto *dialog = window.findChild<QDialog *>(QStringLiteral("webhook-test-dialog-host"));
+  QVERIFY(dialog != nullptr);
+  auto *view = dialog->findChild<QQuickWidget *>(QStringLiteral("webhook-test-dialog-view"));
+  QVERIFY(view != nullptr);
+  auto *root = view->rootObject();
+  QVERIFY(root != nullptr);
+
+  auto *body = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-body"));
+  auto *headers = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-headers"));
+  auto *query = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-query"));
+  auto *path = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-path"));
+  QVERIFY(body && headers && query && path);
+
+  // Invalid JSON body sets validationError and does not fire.
+  body->setProperty("text", QStringLiteral("{broken"));
+  QVERIFY(QMetaObject::invokeMethod(root, "submit"));
+  QVERIFY(!root->property("validationError").toString().isEmpty());
+  QCOMPARE(commands.size(), 0);
+
+  // Valid JSON payload fires run_job with trigger_event.payload populated.
+  path->setProperty("text", QStringLiteral("/orders"));
+  body->setProperty("text", QStringLiteral("{\"order\":7}"));
+  headers->setProperty("text", QStringLiteral("{\"x-sig\":\"ok\"}"));
+  query->setProperty("text", QStringLiteral("{\"dry\":\"1\"}"));
+  QVERIFY(QMetaObject::invokeMethod(root, "submit"));
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 1, 2000);
+  const auto trigger = commands[0]["data"].toObject()["trigger_event"].toObject();
+  QCOMPARE(trigger["node_id"].toString(), QStringLiteral("hook"));
+  const auto payload = trigger["payload"].toObject();
+  QCOMPARE(payload["method"].toString(), QStringLiteral("POST"));
+  QCOMPARE(payload["path"].toString(), QStringLiteral("/orders"));
+  QCOMPARE(payload["body"].toObject()["order"].toInt(), 7);
+  QCOMPARE(payload["headers"].toObject()["x-sig"].toString(), QStringLiteral("ok"));
+  QCOMPARE(payload["query"].toObject()["dry"].toString(), QStringLiteral("1"));
  }
 };
 QTEST_MAIN(CanvasAuthoringTest)

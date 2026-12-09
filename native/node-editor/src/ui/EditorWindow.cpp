@@ -650,12 +650,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
       schedulePanelChanged();
       return;
     }
-    QPointer<EditorWindow> self(this);
-    session_.checkpointBeforeRun([self, nodeId](bool documentUnchanged) {
-      if (!self || !documentUnchanged) { return; }
-      const auto id = self->session_.fireTriggerNode(self->document_.snapshot(), nodeId);
-      if (!id.isEmpty()) { self->run_ = id; }
-    });
+    const auto node = document_.typedNode(nodeId);
+    if (node && node->type == QLatin1String("nodetool.triggers.WebhookTrigger")) {
+      showWebhookTestDialog(nodeId);
+      return;
+    }
+    fireTriggerWithPayload(nodeId, {});
   });
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::errorReportRequested, this, [this](const QString &resource) {
     node_editor::BugReportContext context{.source = QStringLiteral("Node error")};

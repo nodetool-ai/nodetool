@@ -203,6 +203,9 @@ public:
   // either the inspector or the canvas inline overlay.
   void showCodeEditorDialog(const QString &nodeId, const QString &name, const QString &draft,
                             const QString &nodeType, const QString &title, bool writable);
+  // Modal dialog for test-firing a WebhookTrigger node with custom HTTP method,
+  // path, body, headers, and query parameters.
+  void showWebhookTestDialog(const QString &nodeId);
   void restoreTabs(bool localOnly = false);
   void persistTabs() const;
   // The server this launch started from the app package. It listens on a new
@@ -511,6 +514,9 @@ private:
   void showDynamicTypeMenu(const QString &id, const QString &name, const QRectF &sceneAnchor);
   QPointer<QDialog> dynamicPortDialog_;
   QPointer<QDialog> codeEditorDialog_;
+  QPointer<QDialog> webhookTestDialog_;
+  QHash<QString, QVariantMap> webhookTestDrafts_;
+  void fireTriggerWithPayload(const QString &nodeId, const QJsonObject &payload); // json-boundary: trigger_event payload
   EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindowOptions options = {});
   EditorWindow *tabOwner_ = nullptr;
   std::optional<QPointF> catalogPoint_;

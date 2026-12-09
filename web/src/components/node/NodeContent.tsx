@@ -177,7 +177,7 @@ const NodeContent: React.FC<NodeContentProps> = ({
         data={data}
       />
       {isTriggerNodeType(nodeType) && (
-        <TriggerFireButton id={id} status={status} />
+        <TriggerFireButton id={id} nodeType={nodeType} status={status} />
       )}
       {(nodeMetadata?.supports_dynamic_inputs || nodeMetadata?.supports_dynamic_outputs) && (
         <NodePropertyForm
