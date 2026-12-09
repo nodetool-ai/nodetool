@@ -71,7 +71,7 @@ const ENDPOINTS: ReadonlyArray<{
   {
     id: FAL_NB3_UPSAMPLE,
     name: "Nano Banana 3 Upsample",
-    tasks: ["upscale_image"],
+    tasks: ["upscale"],
     resolutions: ["2K", "4K", "8K"]
   },
   {
@@ -98,7 +98,7 @@ const ENDPOINTS: ReadonlyArray<{
   {
     id: FAL_NB3_SEGMENT,
     name: "Nano Banana 3 Segment",
-    tasks: ["segment_image"],
+    tasks: ["segment"],
     resolutions: RESOLUTIONS,
     aspectRatios: ASPECT_RATIOS
   },

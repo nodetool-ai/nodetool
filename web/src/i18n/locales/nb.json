@@ -12127,7 +12127,11 @@
         "revert": "Gå tilbake",
         "applySvg": "Bruk SVG",
         "rasterizeLayer": "Rasteriser laget",
-        "downloadSvg": "Last ned SVG"
+        "downloadSvg": "Last ned SVG",
+        "methodChat": "Chatmodell",
+        "methodLayered": "Lagdelt SVG",
+        "generationMethod": "Genereringsmetode",
+        "layeredDescription": "Lager en SVG med separate deler og legger til hver del som et eget lag."
       },
       "imageEditor": "Bilderedigerer",
       "tool": {

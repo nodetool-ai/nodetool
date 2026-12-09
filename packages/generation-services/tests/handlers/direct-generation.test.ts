@@ -12,6 +12,8 @@ import {
   ScriptedProvider,
   type ASRResult,
   type EncodedAudioResult,
+  type SvgLayeringParams,
+  type SvgLayeringResult,
   type TextToImageParams
 } from "@nodetool-ai/runtime";
 
@@ -67,6 +69,33 @@ class ScriptedMediaProvider extends BaseProvider {
 
   override getTotalCost(): number {
     return this.cost;
+  }
+}
+
+const LAYERED_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="a"/><g id="b"/></svg>';
+
+/** A provider with only the SVG layering task. */
+class ScriptedSvgLayeringProvider extends BaseProvider {
+  readonly calls: SvgLayeringParams[] = [];
+
+  constructor() {
+    super("scripted-svg");
+  }
+
+  protected override declaredCapabilities() {
+    return ["svg_layering"] as const;
+  }
+
+  override async svgLayering(params: SvgLayeringParams): Promise<SvgLayeringResult> {
+    this.calls.push(params);
+    return {
+      data: new TextEncoder().encode(LAYERED_SVG),
+      mimeType: "image/svg+xml",
+      preview: null,
+      previewMimeType: null,
+      description: null
+    };
   }
 }
 
@@ -133,6 +162,36 @@ describe("DirectGenerationService media", () => {
       request_id: "request-1",
       surface: "rpc",
       capability: "text_to_image",
+      status: "completed"
+    });
+  });
+
+  it("saves an SVG layering result as one SVG asset", async () => {
+    const memory = createMemoryPort();
+    const provider = new ScriptedSvgLayeringProvider();
+    const service = new DirectGenerationService(host(memory, provider));
+
+    const result = await service.runDirectMediaGeneration(
+      imageRequest({
+        mode: "svg_layering",
+        provider: "scripted-svg",
+        model: "gemini-nano-banana-3",
+        aspectRatio: "4:3",
+        variations: 3
+      })
+    );
+
+    expect(result.asset_ids).toHaveLength(1);
+    const stored = memory.assets.get(result.asset_ids[0]);
+    expect(new TextDecoder().decode(stored?.bytes)).toBe(LAYERED_SVG);
+    expect(stored?.info.content_type).toBe("image/svg+xml");
+    expect(provider.calls[0]).toMatchObject({
+      prompt: "A red fox in snow",
+      aspectRatio: "4:3",
+      model: { id: "gemini-nano-banana-3", provider: "scripted-svg" }
+    });
+    expect([...memory.rows.values()][0]).toMatchObject({
+      capability: "svg_layering",
       status: "completed"
     });
   });

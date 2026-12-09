@@ -12127,7 +12127,11 @@
         "revert": "Terugkeren",
         "applySvg": "SVG toepassen",
         "rasterizeLayer": "Laag rasteren",
-        "downloadSvg": "SVG downloaden"
+        "downloadSvg": "SVG downloaden",
+        "methodChat": "Chatmodel",
+        "methodLayered": "Gelaagde SVG",
+        "generationMethod": "Generatiemethode",
+        "layeredDescription": "Maakt een SVG met losse delen en voegt elk deel toe als eigen laag."
       },
       "imageEditor": "Afbeeldingseditor",
       "tool": {

@@ -85,11 +85,11 @@ describe("Gemini Nano Banana 3", () => {
       "text_to_image",
       "image_to_image",
       "inpainting",
-      "upscale_image",
+      "upscale",
       "svg_layering",
       "video_to_image",
       "layer_decomposition",
-      "segment_image",
+      "segment",
       "dense_perception"
     ]);
     expect(nb3?.resolutions).toContain("8K");
@@ -241,7 +241,7 @@ describe("Gemini Nano Banana 3", () => {
       .raw()
       .toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([4, 2]);
-    expect(data[info.channels * 0]).toBe(255);
+    expect(data[0]).toBe(255);
     expect(data[info.channels * 3]).toBe(0);
     expect(masks[0].cutout).toEqual(cutout);
   });

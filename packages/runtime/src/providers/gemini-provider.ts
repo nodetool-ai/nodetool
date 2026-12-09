@@ -2036,11 +2036,11 @@ export class GeminiProvider extends BaseProvider {
           "text_to_image",
           "image_to_image",
           "inpainting",
-          "upscale_image",
+          "upscale",
           "svg_layering",
           "video_to_image",
           "layer_decomposition",
-          "segment_image",
+          "segment",
           "dense_perception"
         ],
         aspectRatios: NANO_BANANA_3_ASPECT_RATIOS,

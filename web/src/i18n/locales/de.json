@@ -12127,7 +12127,11 @@
         "revert": "Zurücksetzen",
         "applySvg": "SVG anwenden",
         "rasterizeLayer": "Ebene rastern",
-        "downloadSvg": "SVG herunterladen"
+        "downloadSvg": "SVG herunterladen",
+        "methodChat": "Chat-Modell",
+        "methodLayered": "Ebenen-SVG",
+        "generationMethod": "Erstellungsmethode",
+        "layeredDescription": "Erstellt ein SVG aus getrennten Teilen und fügt jeden Teil als eigene Ebene hinzu."
       },
       "imageEditor": "Bildeditor",
       "tool": {

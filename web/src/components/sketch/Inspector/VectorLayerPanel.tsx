@@ -8,9 +8,15 @@ import {
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import { useSketchStore } from "../state";
 import type { Layer } from "../types";
-import { formatSvgSource, getVectorSource } from "../vectorLayer";
+import {
+  formatSvgSource,
+  getVectorSource,
+  splitLayeredSvg
+} from "../vectorLayer";
 import { dataUrlToCanvas } from "../serialization";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
+import ImageModelSelect from "../../properties/ImageModelSelect";
+import { useImageModelsByProvider } from "../../../hooks/useModelsByProvider";
 import {
   AlertBanner,
   Caption,
@@ -21,11 +27,14 @@ import {
   FlexRow,
   SPACING,
   TextArea,
-  TextInput
+  TextInput,
+  ToggleGroup,
+  ToggleOption
 } from "../../ui_primitives";
 import {
   useGenerateSvg,
-  type GenerateSvgTarget
+  type GenerateSvgTarget,
+  type SvgLayeringModel
 } from "../../../hooks/sketch/useGenerateSvg";
 
 const isSubmitShortcut = (event: React.KeyboardEvent): boolean =>
@@ -50,11 +59,28 @@ function SvgModelSelect({ disabled }: { disabled: boolean }): React.JSX.Element 
   );
 }
 
+/**
+ * An image model with the `svg_layering` task. Until one is picked, the
+ * first available model is used, so the form can generate right away.
+ */
+function useSvgLayeringModel(): [
+  SvgLayeringModel | null,
+  (model: SvgLayeringModel) => void
+] {
+  const { models } = useImageModelsByProvider({ task: "svg_layering" });
+  const [picked, setPicked] = useState<SvgLayeringModel | null>(null);
+  const first = models[0];
+  const model = picked ?? (first ? { provider: first.provider, id: first.id } : null);
+  return [model, setPicked];
+}
+
 interface SvgPromptFormProps {
   label: string;
   placeholder: string;
   submitLabel: string;
   target: GenerateSvgTarget;
+  /** Generate with an SVG layering image model instead of the chat model. */
+  layered?: boolean;
   /** Receives the generated markup. A thrown error is shown under the form. */
   onSvg: (svg: string, request: string) => void;
 }
@@ -65,18 +91,25 @@ function SvgPromptForm({
   placeholder,
   submitLabel,
   target,
+  layered = false,
   onSvg
 }: SvgPromptFormProps): React.JSX.Element {
   const { t } = useTranslation();
   const [request, setRequest] = useState("");
   const [applyError, setApplyError] = useState("");
   const { generate, cancel, generating, error, clearError } = useGenerateSvg();
+  const [layeringModel, setLayeringModel] = useSvgLayeringModel();
+  const missingModel = layered && !layeringModel;
   const submit = async (): Promise<void> => {
-    if (generating || request.trim() === "") {
+    if (generating || request.trim() === "" || missingModel) {
       return;
     }
     setApplyError("");
-    const svg = await generate(request, target);
+    const svg = await generate(
+      request,
+      target,
+      layered && layeringModel ? layeringModel : undefined
+    );
     if (!svg) {
       return;
     }
@@ -111,7 +144,17 @@ function SvgPromptForm({
         }}
       />
       <FlexRow gap={SPACING.sm} align="center" justify="space-between">
-        <SvgModelSelect disabled={generating} />
+        {layered ? (
+          <ImageModelSelect
+            task="svg_layering"
+            value={layeringModel?.id ?? ""}
+            provider={layeringModel?.provider}
+            onChange={(model) => setLayeringModel({ provider: model.provider, id: model.id })}
+            disabled={generating}
+          />
+        ) : (
+          <SvgModelSelect disabled={generating} />
+        )}
         {generating ? (
           <EditorButton variant="outlined" onClick={cancel}>
             {t("i18n-next4.sketch.cancel")}
@@ -119,7 +162,7 @@ function SvgPromptForm({
         ) : (
           <EditorButton
             variant="contained"
-            disabled={request.trim() === ""}
+            disabled={request.trim() === "" || missingModel}
             onClick={() => {
               void submit();
             }}
@@ -196,6 +239,8 @@ export function GenerateSvgLayerDialog({
 }: GenerateSvgLayerDialogProps): React.JSX.Element {
   const { t } = useTranslation();
   const addVectorLayer = useSketchStore((state) => state.addVectorLayer);
+  const addVectorLayers = useSketchStore((state) => state.addVectorLayers);
+  const [method, setMethod] = useState<"chat" | "layered">("chat");
   const canvasWidth = useSketchStore((state) => state.document.canvas.width);
   const canvasHeight = useSketchStore((state) => state.document.canvas.height);
   const target = useMemo(
@@ -204,16 +249,42 @@ export function GenerateSvgLayerDialog({
   );
   return (
     <Dialog open={open} onClose={onClose} title={t("i18n-next4.sketch.vector.generateSvgLayer")}>
-      <SvgPromptForm
-        label={t("i18n-next4.sketch.vector.describeNewLayer")}
-        placeholder={t("i18n-next4.sketch.vector.paperPlanePrompt")}
-        submitLabel={t("i18n-next4.sketch.vector.generate")}
-        target={target}
-        onSvg={(svg, request) => {
-          addVectorLayer(layerNameFromRequest(request), svg);
-          onClose();
-        }}
-      />
+      <FlexColumn gap={SPACING.md}>
+        <ToggleGroup
+          value={method}
+          exclusive
+          segmented
+          aria-label={t("i18n-next4.sketch.vector.generationMethod")}
+          onChange={(_event, value: "chat" | "layered" | null) => {
+            if (value) {
+              setMethod(value);
+            }
+          }}
+        >
+          <ToggleOption value="chat">{t("i18n-next4.sketch.vector.methodChat")}</ToggleOption>
+          <ToggleOption value="layered">{t("i18n-next4.sketch.vector.methodLayered")}</ToggleOption>
+        </ToggleGroup>
+        {method === "layered" && (
+          <Caption>{t("i18n-next4.sketch.vector.layeredDescription")}</Caption>
+        )}
+        <SvgPromptForm
+          key={method}
+          label={t("i18n-next4.sketch.vector.describeNewLayer")}
+          placeholder={t("i18n-next4.sketch.vector.paperPlanePrompt")}
+          submitLabel={t("i18n-next4.sketch.vector.generate")}
+          target={target}
+          layered={method === "layered"}
+          onSvg={(svg, request) => {
+            const name = layerNameFromRequest(request);
+            if (method === "layered") {
+              addVectorLayers(splitLayeredSvg(svg, name));
+            } else {
+              addVectorLayer(name, svg);
+            }
+            onClose();
+          }}
+        />
+      </FlexColumn>
     </Dialog>
   );
 }

@@ -33,6 +33,7 @@ const STRICT_MODEL_TASKS = new Set<string>([
   "vectorize",
   "segment",
   "estimate_depth",
+  "svg_layering",
   "video_to_video",
   "extend_video",
   "upscale_video",

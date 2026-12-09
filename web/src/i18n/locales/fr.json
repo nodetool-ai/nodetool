@@ -12304,7 +12304,11 @@
         "revert": "Revenir",
         "applySvg": "Appliquer SVG",
         "rasterizeLayer": "Pixelliser le calque",
-        "downloadSvg": "Télécharger SVG"
+        "downloadSvg": "Télécharger SVG",
+        "methodChat": "Modèle de chat",
+        "methodLayered": "SVG en calques",
+        "generationMethod": "Méthode de génération",
+        "layeredDescription": "Génère un SVG en parties séparées et ajoute chaque partie comme un calque distinct."
       },
       "imageEditor": "Éditeur d'images",
       "tool": {
