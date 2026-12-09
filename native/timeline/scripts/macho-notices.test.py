@@ -315,7 +315,7 @@ app=$APP
                 sdk / "bin/qmake": "echo 6.12.0",
                 sdk / "bin/macdeployqt": "exit 0",
                 tools / "brew": "exit 2",
-                tools / "cmake": 'printf "%s\\n" "$@" > "$CAPTURE"; exit 17',
+                tools / "cmake": 'printf "%s\\n" "$@" > "$CAPTURE"; printf "%s" "$PKG_CONFIG_PATH" > "$CAPTURE.pc"; exit 17',
             }
             for path, body in commands.items():
                 path.write_text("#!/bin/sh\n" + body + "\n")
@@ -323,10 +323,14 @@ app=$APP
             capture = root / "configure-args"
             result = subprocess.run(["bash", str(scripts / "package-macos.sh")],
                                     env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
-                                         "QT_PREFIX": str(sdk), "CAPTURE": str(capture)},
+                                         "QT_PREFIX": str(sdk), "PKG_CONFIG_PATH": "/opt/extra/lib/pkgconfig",
+                                         "CAPTURE": str(capture)},
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 17, result.stderr)
             self.assertIn("-DCMAKE_PREFIX_PATH=" + str(sdk), capture.read_text().splitlines())
+            pc_paths = Path(str(capture) + ".pc").read_text().split(":")
+            self.assertTrue(pc_paths[0].endswith("/build-ffmpeg-lgpl/install/lib/pkgconfig"), pc_paths)
+            self.assertIn("/opt/extra/lib/pkgconfig", pc_paths)
 
 
 if __name__ == "__main__":
