@@ -48,7 +48,7 @@
     "@nodetool-ai/storage": "*",
     "@nodetool-ai/telegram": "*",
     "commander": "^12.1.0",
-    "js-yaml": "^4.3.2",
+    "js-yaml": "^4.3.3",
     "postgres": "^3.4.7",
     "zod": "^4.1.13"
   },
