@@ -669,6 +669,7 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         mutableProj->sourcePath = sourcePath;
         projected = std::move(mutableProj);
     }
+    const auto prevTimeline = m_timeline;
     m_timeline = std::move(projected);
     // The JSON caches hold the previous root (Astra F4). Release it with the document.
     m_jsonView.clear();
@@ -1057,8 +1058,9 @@ bool TimelineModel::previewTrackHeight(const QString& trackId, double heightPx) 
         return t;
     });
     if (nextRoot == m_root) { return false; }
+    const auto prevTimeline = m_timeline;
     const ChangeSet stepChanges = nt::app::diff(m_root, nextRoot);
-    auto nextTimeline = nt::app::projectTimeline(nextRoot, &stepChanges, m_root, m_timeline, m_media, m_mattes);
+    auto nextTimeline = nt::app::projectTimeline(nextRoot, &stepChanges, m_root, prevTimeline, m_media, m_mattes);
     m_root = nextRoot;
     m_timeline = std::move(nextTimeline);
     m_docIndex.update(m_root, &stepChanges);
