@@ -651,8 +651,10 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
       return;
     }
     const auto node = document_.typedNode(nodeId);
-    if (node && node->type == QLatin1String("nodetool.triggers.WebhookTrigger")) {
-      showWebhookTestDialog(nodeId);
+    if (node && (node->type == QLatin1String("nodetool.triggers.WebhookTrigger")
+                 || node->type == QLatin1String("lib.mail.EmailTrigger")
+                 || node->type == QLatin1String("nodetool.triggers.FileWatchTrigger"))) {
+      showTriggerTestDialog(nodeId);
       return;
     }
     fireTriggerWithPayload(nodeId, {});

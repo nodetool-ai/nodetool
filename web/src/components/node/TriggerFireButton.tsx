@@ -3,9 +3,10 @@ import { useTranslation } from "react-i18next";
 import { useNodeStoreRef } from "../../contexts/NodeContext";
 import { useWebsocketRunner } from "../../stores/WorkflowRunner";
 import { FlexRow, RunModelButton, SPACING } from "../ui_primitives";
-import WebhookTestDialog, {
-  type WebhookTestPayload
-} from "./WebhookTestDialog";
+import TriggerTestDialog, {
+  triggerTestKindForNodeType,
+  type TriggerTestPayload
+} from "./TriggerTestDialog";
 
 interface TriggerFireButtonProps {
   id: string;
@@ -18,8 +19,6 @@ const ACTION_ROW_SX = {
   paddingBottom: SPACING.xs
 } as const;
 
-const WEBHOOK_TRIGGER_TYPE = "nodetool.triggers.WebhookTrigger";
-
 const TriggerFireButtonInner: React.FC<TriggerFireButtonProps> = ({
   id,
   nodeType,
@@ -28,9 +27,10 @@ const TriggerFireButtonInner: React.FC<TriggerFireButtonProps> = ({
   const { t } = useTranslation();
   const nodeStore = useNodeStoreRef();
   const run = useWebsocketRunner((state) => state.run);
-  const [webhookDialogOpen, setWebhookDialogOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [defaultFilePath, setDefaultFilePath] = useState<string | undefined>();
   const isRunning = status === "running";
-  const isWebhook = nodeType === WEBHOOK_TRIGGER_TYPE;
+  const testKind = triggerTestKindForNodeType(nodeType);
 
   const fireWithPayload = useCallback(
     (payload: unknown) => {
@@ -60,19 +60,26 @@ const TriggerFireButtonInner: React.FC<TriggerFireButtonProps> = ({
   );
 
   const handleFireClick = useCallback(() => {
-    if (isWebhook) {
-      setWebhookDialogOpen(true);
+    if (testKind) {
+      if (testKind === "file_watch") {
+        const node = nodeStore.getState().nodes.find((n) => n.id === id);
+        const configuredPath = node?.data?.properties?.path;
+        setDefaultFilePath(
+          typeof configuredPath === "string" ? configuredPath : undefined
+        );
+      }
+      setDialogOpen(true);
       return;
     }
     fireWithPayload({});
-  }, [fireWithPayload, isWebhook]);
+  }, [fireWithPayload, id, nodeStore, testKind]);
 
-  const handleCloseWebhookDialog = useCallback(() => {
-    setWebhookDialogOpen(false);
+  const handleCloseDialog = useCallback(() => {
+    setDialogOpen(false);
   }, []);
 
-  const handleWebhookFire = useCallback(
-    (payload: WebhookTestPayload) => {
+  const handleDialogFire = useCallback(
+    (payload: TriggerTestPayload) => {
       fireWithPayload(payload);
     },
     [fireWithPayload]
@@ -87,12 +94,14 @@ const TriggerFireButtonInner: React.FC<TriggerFireButtonProps> = ({
           onClick={handleFireClick}
         />
       </FlexRow>
-      {isWebhook && (
-        <WebhookTestDialog
-          open={webhookDialogOpen}
+      {testKind && (
+        <TriggerTestDialog
+          open={dialogOpen}
           nodeId={id}
-          onClose={handleCloseWebhookDialog}
-          onFire={handleWebhookFire}
+          kind={testKind}
+          defaultFilePath={defaultFilePath}
+          onClose={handleCloseDialog}
+          onFire={handleDialogFire}
         />
       )}
     </>

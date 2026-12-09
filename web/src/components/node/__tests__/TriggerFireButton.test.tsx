@@ -6,7 +6,7 @@ import TriggerFireButton from "../TriggerFireButton";
 import {
   parseWebhookBody,
   parseWebhookJsonObject
-} from "../WebhookTestDialog";
+} from "../TriggerTestDialog";
 
 const mockRun = jest.fn();
 const mockGetState = jest.fn();
@@ -33,6 +33,12 @@ describe("TriggerFireButton", () => {
           type: "nodetool.triggers.ManualTrigger",
           position: { x: 0, y: 0 },
           data: { name: "run_button" }
+        },
+        {
+          id: "watch",
+          type: "nodetool.triggers.FileWatchTrigger",
+          position: { x: 0, y: 0 },
+          data: { properties: { path: "/data/inbox" } }
         }
       ],
       edges: []
@@ -121,9 +127,95 @@ describe("TriggerFireButton", () => {
       })
     });
   });
+
+  it("opens the test email dialog for EmailTrigger and emits { source: 'email', email }", () => {
+    render(
+      <ThemeProvider theme={ThemeNodetool}>
+        <TriggerFireButton id="mail" nodeType="lib.mail.EmailTrigger" />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button"));
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(screen.getByText("Test email payload")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("From"), {
+      target: { value: "alice@example.com" }
+    });
+    fireEvent.change(screen.getByLabelText("Subject"), {
+      target: { value: "Invoice #9" }
+    });
+    fireEvent.change(screen.getByLabelText("Body"), {
+      target: { value: "Please find attached." }
+    });
+    fireEvent.change(screen.getByLabelText("Message ID (optional)"), {
+      target: { value: "msg-9" }
+    });
+
+    const fireButtons = screen.getAllByRole("button", {
+      name: /fireNow|Fire now/i
+    });
+    fireEvent.click(fireButtons[fireButtons.length - 1]!);
+
+    expect(mockRun).toHaveBeenCalledTimes(1);
+    const args = mockRun.mock.calls[0];
+    expect(args[8]).toEqual({
+      triggerEvent: expect.objectContaining({
+        node_id: "mail",
+        payload: expect.objectContaining({
+          source: "email",
+          email: expect.objectContaining({
+            from: "alice@example.com",
+            subject: "Invoice #9",
+            body: "Please find attached.",
+            message_id: "msg-9",
+            date: expect.any(String)
+          })
+        })
+      })
+    });
+  });
+
+  it("opens the test file watch dialog for FileWatchTrigger prefilled from node.data.path", () => {
+    render(
+      <ThemeProvider theme={ThemeNodetool}>
+        <TriggerFireButton
+          id="watch"
+          nodeType="nodetool.triggers.FileWatchTrigger"
+        />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button"));
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(screen.getByText("Test file watch event")).toBeInTheDocument();
+
+    const pathInput = screen.getByLabelText("Path") as HTMLInputElement;
+    expect(pathInput.value).toBe("/data/inbox/sample.txt");
+
+    fireEvent.change(pathInput, { target: { value: "/data/inbox/report.pdf" } });
+    const fireButtons = screen.getAllByRole("button", {
+      name: /fireNow|Fire now/i
+    });
+    fireEvent.click(fireButtons[fireButtons.length - 1]!);
+
+    expect(mockRun).toHaveBeenCalledTimes(1);
+    const args = mockRun.mock.calls[0];
+    expect(args[8]).toEqual({
+      triggerEvent: expect.objectContaining({
+        node_id: "watch",
+        payload: {
+          event: "created",
+          path: "/data/inbox/report.pdf",
+          dest_path: "",
+          is_directory: false
+        }
+      })
+    });
+  });
 });
 
-describe("WebhookTestDialog payload parsers", () => {
+describe("TriggerTestDialog payload parsers", () => {
   it("parses JSON, plain text, and rejects broken JSON objects", () => {
     expect(parseWebhookBody("")).toEqual({ ok: true, value: {} });
     expect(parseWebhookBody('{"a":1}')).toEqual({ ok: true, value: { a: 1 } });
