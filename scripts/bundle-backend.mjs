@@ -128,8 +128,6 @@ const REQUIRED_EXTERNAL_PACKAGES = [
   "better-sqlite3",
   "@jitl/quickjs-ng-wasmfile-release-sync",
   "mediabunny",
-  "@mediabunny/server",
-  "node-av",
   "webgpu",
   "esbuild",
 ].filter((pkg) => PROFILE !== "timeline" || !TIMELINE_OMITTED_PACKAGES.has(pkg));
@@ -165,12 +163,9 @@ const COMMON_EXTERNAL_PACKAGES = [
   // Large optional packages (dynamic await import())
   "@napi-rs/canvas",
   "chart.js",
-  // The sandbox uses Mediabunny in browsers and on Node. Keep both packages
-  // external in the backend so the server adapter registers codecs on the
-  // same Mediabunny module instance used by the sandbox media bridge.
+  // The sandbox uses pure-JS Mediabunny in browsers and on Node for container
+  // demuxing and muxing. Keep it external so one module instance is shared.
   "mediabunny",
-  "@mediabunny/server",
-  "node-av",
   // Modules that source code lazy-imports but whose own top-level imports
   // would be hoisted into server.mjs if inlined, defeating the lazy intent.
   // Same trap waits for any package that side-effects at module init.
@@ -782,10 +777,6 @@ async function copyExternalPackages() {
       const optionalDeps = pkgJson.optionalDependencies ?? {};
       const deps = { ...(pkgJson.dependencies ?? {}), ...optionalDeps };
       for (const depName of Object.keys(deps)) {
-        // node-av uses werift only for optional WebRTC sources. Sandbox media
-        // operations read in-memory files, so staging that graph adds weight
-        // without providing a reachable runtime path.
-        if (pkgName === "node-av" && depName === "werift") continue;
         // Skip packages that are external for esbuild but must NOT be staged.
         // These are loaded via runtime try/catch with a fallback (e.g. linkedom
         // → canvas) and copying them would trigger a node-gyp rebuild.
@@ -971,19 +962,6 @@ async function pruneTargetedPackages(modulesDir) {
   if (fs.existsSync(pdfjsDir)) {
     await remove(path.join(pdfjsDir, "build"));
     await remove(path.join(pdfjsDir, "web"));
-  }
-
-  // node-av's postinstall downloads an FFmpeg CLI build into node-av/binary/
-  // for its optional node-av/ffmpeg export, which the backend never imports.
-  // Media runs in process on libav through node-av.node. Keep only .node
-  // files there, since node-av's binding also looks for node-av.node in it.
-  const nodeAvBinaryDir = path.join(modulesDir, "node-av", "binary");
-  if (fs.existsSync(nodeAvBinaryDir)) {
-    for (const entry of await fsp.readdir(nodeAvBinaryDir)) {
-      if (!entry.endsWith(".node")) {
-        await remove(path.join(nodeAvBinaryDir, entry));
-      }
-    }
   }
 
   return reclaimed;

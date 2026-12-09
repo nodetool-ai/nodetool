@@ -1,43 +1,32 @@
 /**
- * The `video` bridge's muxing path — real Mediabunny conversions, no network.
+ * The `video` bridge's muxing path — real ffmpeg conversions via
+ * `@nodetool-ai/runtime/media`, no network.
  *
- * `video.addAudio` hardcoded AAC, which Chrome cannot encode on Linux (it
- * encodes AAC through Media Foundation on Windows and AudioToolbox on macOS),
- * so every call failed there with "required tracks cannot be encoded as MP4".
- * These assert the codec is chosen from what the platform can actually encode.
+ * `video.addAudio` selects AAC when available and falls back to Opus when the
+ * host cannot encode AAC, failing clearly when neither is available.
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerMediabunnyServer } from "@mediabunny/server";
-import {
-  BufferTarget,
-  Mp4OutputFormat,
-  Output,
-  VideoSample,
-  VideoSampleSource,
-  getEncodableAudioCodecs
-} from "mediabunny";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { writeRgbaVideo } from "@nodetool-ai/runtime/media/testing";
 
-// Spy on the capability probe so a host that *has* AAC can still exercise the
-// no-AAC path. Everything else is the real Mediabunny.
-const codecProbe = vi.hoisted(() => vi.fn());
-vi.mock("mediabunny", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("mediabunny")>();
-  return { ...actual, getFirstEncodableAudioCodec: codecProbe };
+const encoderProbe = vi.hoisted(() => vi.fn());
+vi.mock("@nodetool-ai/runtime/media", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@nodetool-ai/runtime/media")>();
+  return { ...actual, hasEncoder: encoderProbe };
 });
 
-const actualMediabunny =
-  await vi.importActual<typeof import("mediabunny")>("mediabunny");
+const actualRuntimeMedia =
+  await vi.importActual<typeof import("@nodetool-ai/runtime/media")>(
+    "@nodetool-ai/runtime/media"
+  );
 
 import { createVideoBridge } from "../src/sandbox-av-media.js";
 
-// The bridge registers these lazily on its first call; the fixture below
-// encodes before that happens, so register up front.
-beforeAll(() => {
-  registerMediabunnyServer();
-});
-
 beforeEach(() => {
-  codecProbe.mockImplementation(actualMediabunny.getFirstEncodableAudioCodec);
+  encoderProbe.mockImplementation(actualRuntimeMedia.hasEncoder);
 });
 
 const WIDTH = 16;
@@ -47,37 +36,35 @@ const FRAMES = 7;
 
 /** A silent H.264 MP4, encoded rather than checked in as a base64 blob. */
 async function silentMp4(): Promise<Uint8Array> {
-  const target = new BufferTarget();
-  const output = new Output({ format: new Mp4OutputFormat(), target });
-  const source = new VideoSampleSource({
-    codec: "avc",
-    bitrate: 100_000,
-    // A hardware probe can find NVENC even when the installed driver cannot
-    // open it. Use a software encoder so the fixture is portable and stable.
-    hardwareAcceleration: "prefer-software"
-  });
-  output.addVideoTrack(source, { frameRate: FPS });
-  await output.start();
-  for (let frame = 0; frame < FRAMES; frame += 1) {
-    const data = new Uint8Array(WIDTH * HEIGHT * 4);
-    for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel += 1) {
-      data[pixel * 4] = (frame * 36) % 256;
-      data[pixel * 4 + 1] = (pixel * 7) % 256;
-      data[pixel * 4 + 2] = 128;
-      data[pixel * 4 + 3] = 255;
-    }
-    const sample = new VideoSample(data, {
-      format: "RGBA",
-      codedWidth: WIDTH,
-      codedHeight: HEIGHT,
-      timestamp: frame / FPS,
-      duration: 1 / FPS
+  const dir = await mkdtemp(path.join(tmpdir(), "sandbox-av-media-"));
+  const outPath = path.join(dir, "silent.mp4");
+  try {
+    await writeRgbaVideo({
+      outPath,
+      width: WIDTH,
+      height: HEIGHT,
+      fps: FPS,
+      frames: FRAMES,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "ultrafast", crf: "18" }
+      },
+      frameAt: (frame) => {
+        const data = new Uint8Array(WIDTH * HEIGHT * 4);
+        for (let pixel = 0; pixel < WIDTH * HEIGHT; pixel += 1) {
+          data[pixel * 4] = (frame * 36) % 256;
+          data[pixel * 4 + 1] = (pixel * 7) % 256;
+          data[pixel * 4 + 2] = 128;
+          data[pixel * 4 + 3] = 255;
+        }
+        return data;
+      }
     });
-    await source.add(sample);
-    sample.close();
+    return new Uint8Array(await readFile(outPath));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
-  await output.finalize();
-  return new Uint8Array(target.buffer as ArrayBuffer);
 }
 
 /** A 0.25s 440Hz mono tone. */
@@ -124,10 +111,9 @@ describe("video.addAudio", () => {
   });
 
   it("encodes the audio with a codec this platform actually has", async () => {
-    const encodable = await getEncodableAudioCodecs();
-    expect(encodable.some((codec) => codec === "aac" || codec === "opus")).toBe(
-      true
-    );
+    const hasAac = await actualRuntimeMedia.hasEncoder("aac");
+    const hasOpus = await actualRuntimeMedia.hasEncoder("libopus");
+    expect(hasAac || hasOpus).toBe(true);
 
     const video = createVideoBridge();
     const combined = await video.addAudio(await silentMp4(), toneWav());
@@ -135,21 +121,14 @@ describe("video.addAudio", () => {
   });
 
   it("asks the platform which codec to use rather than assuming AAC", async () => {
-    // The regression: "aac" was hardcoded, so a host that cannot encode it —
-    // Chrome on Linux — silently produced no audio track and the mux failed.
     const video = createVideoBridge();
     await video.addAudio(await silentMp4(), toneWav());
 
-    expect(codecProbe).toHaveBeenCalledWith(
-      ["aac", "opus"],
-      expect.objectContaining({ numberOfChannels: 1, sampleRate: 8_000 })
-    );
+    expect(encoderProbe).toHaveBeenCalledWith("aac", undefined);
   });
 
   it("falls back to Opus when the platform cannot encode AAC", async () => {
-    // Stand in for Chrome-on-Linux: the probe reports Opus as the best
-    // available MP4 audio codec, and the mux has to succeed on it.
-    codecProbe.mockResolvedValue("opus");
+    encoderProbe.mockImplementation(async (name: string) => name === "libopus");
 
     const video = createVideoBridge();
     const combined = await video.addAudio(await silentMp4(), toneWav());
@@ -158,7 +137,7 @@ describe("video.addAudio", () => {
   });
 
   it("fails with a clear message when no MP4 audio codec is encodable", async () => {
-    codecProbe.mockResolvedValue(null);
+    encoderProbe.mockResolvedValue(false);
 
     const video = createVideoBridge();
     await expect(

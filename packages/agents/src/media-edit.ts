@@ -1,11 +1,6 @@
 /**
  * The typed media operations behind the `media_edit` and `media_probe`
- * capabilities, run in process. No `ffmpeg` or `ffprobe` binary runs.
- *
- * Whole-file conversions (trim, scale, crop, rotate, convert, extract audio)
- * go through Mediabunny's `Conversion`. The operations that need a filter
- * graph (concat, the audio mix, fades, loudness, overlay) and frame
- * extraction go through node-av in `@nodetool-ai/runtime/media`.
+ * capabilities, backed by `@nodetool-ai/runtime/media` (ffmpeg).
  *
  * Every path this module receives is an absolute path the capability already
  * confined to the workspace. Nothing here takes a filter string or an argv
@@ -17,8 +12,8 @@ import path from "node:path";
 
 import {
   concatSegments,
+  convertAudioToWav,
   decodeAudioToPcm,
-  ensureMediabunnyServer,
   muxAudioWithVideoCopy,
   openFilterComplex,
   openFilterGraph,
@@ -26,29 +21,12 @@ import {
   openVideoFrameEncoder,
   probeMedia,
   transcodeVideo,
+  transformMedia,
   type FilterRun,
   type MediaProbe,
+  type TransformInput,
   type VideoEncoderSpec
 } from "@nodetool-ai/runtime/media";
-import {
-  AdtsOutputFormat,
-  ALL_FORMATS,
-  Conversion,
-  FilePathSource,
-  FilePathTarget,
-  FlacOutputFormat,
-  Input,
-  MkvOutputFormat,
-  MovOutputFormat,
-  Mp3OutputFormat,
-  Mp4OutputFormat,
-  OggOutputFormat,
-  Output,
-  WavOutputFormat,
-  WebMOutputFormat,
-  type ConversionOptions,
-  type OutputFormat
-} from "mediabunny";
 
 import { encodePixels } from "./sandbox-media.js";
 import { isFiniteNumber, isNonBlankString, isRecord } from "./utils/type-guards.js";
@@ -127,37 +105,16 @@ function isAudioOutput(file: string): boolean {
   return AUDIO_EXTENSIONS.has(extensionOf(file));
 }
 
-function mediabunnyFormat(file: string): OutputFormat {
-  switch (extensionOf(file)) {
-    case ".mp4":
-    case ".m4v":
-    case ".m4a":
-      return new Mp4OutputFormat({ fastStart: false });
-    case ".mov":
-      return new MovOutputFormat();
-    case ".mkv":
-      return new MkvOutputFormat();
-    case ".webm":
-      return new WebMOutputFormat();
-    case ".wav":
-      return new WavOutputFormat();
-    case ".mp3":
-      return new Mp3OutputFormat();
-    case ".aac":
-      return new AdtsOutputFormat();
-    case ".ogg":
-      return new OggOutputFormat();
-    case ".flac":
-      return new FlacOutputFormat();
-    default:
-      throw new Error(
-        `${path.basename(file)}: unsupported output type. Use one of ` +
-          `${[...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join(", ")}.`
-      );
+function assertSupportedOutput(file: string): void {
+  if (!isVideoOutput(file) && !isAudioOutput(file)) {
+    throw new Error(
+      `${path.basename(file)}: unsupported output type. Use one of ` +
+        `${[...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join(", ")}.`
+    );
   }
 }
 
-/** The video encoder for a node-av output, by container. */
+/** The video encoder for an output, by container. */
 function videoSpecFor(file: string, filter?: string): VideoEncoderSpec {
   const steps = [filter, EVEN_SIZE].filter(isNonBlankString).join(",");
   if (extensionOf(file) === ".webm") {
@@ -177,12 +134,24 @@ function videoSpecFor(file: string, filter?: string): VideoEncoderSpec {
 }
 
 function audioCodecFor(file: string): string {
-  return extensionOf(file) === ".webm" ? "libopus" : "aac";
+  switch (extensionOf(file)) {
+    case ".webm":
+    case ".ogg":
+      return "libopus";
+    case ".wav":
+      return "pcm_s16le";
+    case ".mp3":
+      return "libmp3lame";
+    case ".flac":
+      return "flac";
+    default:
+      return "aac";
+  }
 }
 
 function muxerOptionsFor(file: string): Record<string, string> | undefined {
   const ext = extensionOf(file);
-  return ext === ".mp4" || ext === ".m4v" || ext === ".mov"
+  return ext === ".mp4" || ext === ".m4v" || ext === ".mov" || ext === ".m4a"
     ? { movflags: "+faststart" }
     : undefined;
 }
@@ -208,40 +177,57 @@ function sec(value: number): string {
   return (Math.round(value * 1000) / 1000).toString();
 }
 
+interface ConvertFileOptions {
+  trim?: { start: number; end?: number };
+  videoFilter?: string;
+  discardVideo?: boolean;
+}
+
 async function convertFile(
   inputPath: string,
   outputPath: string,
-  options: Omit<ConversionOptions, "input" | "output">,
+  options: ConvertFileOptions,
   signal: AbortSignal | undefined
 ): Promise<void> {
   signal?.throwIfAborted();
-  ensureMediabunnyServer();
-  const input = new Input({ source: new FilePathSource(inputPath), formats: ALL_FORMATS });
-  const output = new Output({
-    format: mediabunnyFormat(outputPath),
-    target: new FilePathTarget(outputPath)
-  });
-  try {
-    const conversion = await Conversion.init({ input, output, showWarnings: false, ...options });
-    if (!conversion.isValid) {
-      const reasons = conversion.discardedTracks.map((entry) => entry.reason);
-      throw new Error(
-        `The conversion has nothing it can write: ${reasons.join(", ") || "no usable tracks"}`
-      );
-    }
-    const cancel = (): void => {
-      void conversion.cancel();
-    };
-    signal?.addEventListener("abort", cancel, { once: true });
-    try {
-      await conversion.execute();
-    } finally {
-      signal?.removeEventListener("abort", cancel);
-    }
-    signal?.throwIfAborted();
-  } finally {
-    input.dispose();
+  assertSupportedOutput(outputPath);
+
+  const outputIsAudioOnly = isAudioOutput(outputPath);
+  const discardVideo = options.discardVideo === true || outputIsAudioOnly;
+  const probe = await probeMedia(inputPath, { signal });
+
+  const hasVideo = !discardVideo && probe.video !== null;
+  const hasAudio = probe.audio !== null;
+
+  if (!hasVideo && !hasAudio) {
+    throw new Error("The conversion has nothing it can write: no usable tracks");
   }
+
+  if (outputIsAudioOnly && extensionOf(outputPath) === ".wav" && !options.trim) {
+    await convertAudioToWav(inputPath, outputPath, { signal });
+    return;
+  }
+
+  const input: TransformInput = { filePath: inputPath };
+  if (options.trim && options.trim.start > 0) {
+    input.seekSec = options.trim.start;
+  }
+  if (options.trim && options.trim.end !== undefined) {
+    input.toSec = options.trim.end;
+  }
+  const audioCodec = hasAudio ? audioCodecFor(outputPath) : undefined;
+  const audioFilter = audioCodec === "libopus" ? "aresample=48000" : "anull";
+
+  await transformMedia({
+    inputs: [input],
+    outPath: outputPath,
+    video: hasVideo ? { filter: options.videoFilter ?? "null" } : null,
+    audio: hasAudio ? { filter: audioFilter, optional: hasVideo } : null,
+    videoEncoder: hasVideo ? videoSpecFor(outputPath) : undefined,
+    audioCodec,
+    muxerOptions: muxerOptionsFor(outputPath),
+    signal
+  });
 }
 
 /** 16-bit PCM WAV from interleaved float samples. */
@@ -272,7 +258,7 @@ function wavBytes(samples: Float32Array, sampleRate: number, channels: number): 
   return out;
 }
 
-/** Write float PCM as the output's audio type: WAV directly, anything else through Mediabunny. */
+/** Write float PCM as the output's audio type: WAV directly, anything else via ffmpeg. */
 async function writeAudio(
   samples: Float32Array,
   sampleRate: number,
@@ -479,18 +465,30 @@ export async function runMediaEdit(
       break;
     case "extract_audio":
       requireAudioOutput(out, "extract_audio");
-      await convertFile(input, out, { video: { discard: true } }, signal);
+      await convertFile(input, out, { discardVideo: true }, signal);
       break;
     case "scale": {
       requireVideoOutput(out, "scale");
-      const video: NonNullable<ConversionOptions["video"]> = {};
-      if (request.width !== undefined) video.width = request.width;
-      if (request.height !== undefined) video.height = request.height;
+      let videoFilter: string;
       if (request.width !== undefined && request.height !== undefined) {
-        // Both sides given: stretch to them unless the caller chose a fit.
-        video.fit = request.fit ?? "fill";
+        const fit = request.fit ?? "fill";
+        if (fit === "contain") {
+          videoFilter =
+            `scale=${request.width}:${request.height}:force_original_aspect_ratio=decrease,` +
+            `pad=${request.width}:${request.height}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+        } else if (fit === "cover") {
+          videoFilter =
+            `scale=${request.width}:${request.height}:force_original_aspect_ratio=increase,` +
+            `crop=${request.width}:${request.height},setsar=1`;
+        } else {
+          videoFilter = `scale=${request.width}:${request.height},setsar=1`;
+        }
+      } else if (request.width !== undefined) {
+        videoFilter = `scale=${request.width}:-2,setsar=1`;
+      } else {
+        videoFilter = `scale=-2:${request.height ?? 0},setsar=1`;
       }
-      await convertFile(input, out, { video }, signal);
+      await convertFile(input, out, { videoFilter }, signal);
       break;
     }
     case "crop":
@@ -499,22 +497,23 @@ export async function runMediaEdit(
         input,
         out,
         {
-          video: {
-            crop: {
-              left: request.x ?? 0,
-              top: request.y ?? 0,
-              width: request.width ?? 0,
-              height: request.height ?? 0
-            }
-          }
+          videoFilter: `crop=${request.width ?? 0}:${request.height ?? 0}:${request.x ?? 0}:${request.y ?? 0}`
         },
         signal
       );
       break;
-    case "rotate":
+    case "rotate": {
       requireVideoOutput(out, "rotate");
-      await convertFile(input, out, { video: { rotate: request.degrees ?? 90 } }, signal);
+      const degrees = request.degrees ?? 90;
+      const videoFilter =
+        degrees === 90
+          ? "transpose=1"
+          : degrees === 180
+            ? "transpose=1,transpose=1"
+            : "transpose=2";
+      await convertFile(input, out, { videoFilter }, signal);
       break;
+    }
     case "concat":
       await concat(request, resolve, out, signal);
       break;
@@ -804,8 +803,13 @@ async function overlay(
       });
     }
   } finally {
-    await run.close();
-    if (pictureOnly !== out) await rm(pictureOnly, { force: true });
+    try {
+      await run.close();
+    } finally {
+      if (pictureOnly !== out) {
+        await rm(pictureOnly, { force: true });
+      }
+    }
   }
 }
 

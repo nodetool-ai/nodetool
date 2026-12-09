@@ -230,6 +230,38 @@ function joinChunks(chunks, target, offset) {
     chunks[i] = null;
   }
 }
+export async function* decodeAudioChunks(path, options) {
+  poll(options.signal);
+  const layout = options.channels
+    ? `:channel_layouts=${options.channels === 1 ? "mono" : options.channels === 2 ? "stereo" : `${options.channels}c`}`
+    : "";
+  const filter = [
+    options.filter,
+    `aresample=${options.sampleRate}`,
+    `aformat=sample_fmts=flt${layout}`,
+    options.maxSeconds === undefined ? null : `atrim=end=${options.maxSeconds}`
+  ]
+    .filter(Boolean)
+    .join(",");
+  const run = await openFilterGraph({
+    filePath: path,
+    kind: "audio",
+    filter,
+    batchSec: 1,
+    s16: false,
+    signal: options.signal
+  });
+  try {
+    for await (const frame of run.frames()) {
+      const pcm = frame.pcm;
+      const samples = new Float32Array(pcm.byteLength / 4);
+      new Uint8Array(samples.buffer).set(pcm);
+      yield { samples, channels: frame.channels };
+    }
+  } finally {
+    await run.close();
+  }
+}
 export async function decodeAudioToPcm(path, options) {
   const { chunks, bytes, channels, sampleRate } = await readAudioChunks(path, options);
   const samples = new Float32Array(bytes / 4);

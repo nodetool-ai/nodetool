@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({ present: true }));
 
-// The provider sidecar's bundle replaces node-av with a stub: the media
-// module loads, and `hasNativeMedia` answers false.
+// When no ffmpeg binary is available, the media module loads and
+// `hasNativeMedia` answers false.
 vi.mock("@nodetool-ai/runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nodetool-ai/runtime")>();
   return {

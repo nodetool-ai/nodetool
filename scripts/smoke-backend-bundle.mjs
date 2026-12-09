@@ -137,7 +137,7 @@ function toneWav() {
   return bytes;
 }
 
-/** Prove the staged native codec loads and performs work after relocation. */
+/** Prove staged Mediabunny loads and demuxes media after relocation. */
 async function probeMediabunnyCodecs(bundleDir) {
   const modulesDir = path.join(bundleDir, "node_modules");
   const mediabunny = await import(
@@ -145,40 +145,17 @@ async function probeMediabunnyCodecs(bundleDir) {
       path.join(modulesDir, "mediabunny", "dist", "modules", "src", "index.js")
     ).href
   );
-  const server = await import(
-    pathToFileURL(
-      path.join(
-        modulesDir,
-        "@mediabunny",
-        "server",
-        "dist",
-        "bundles",
-        "mediabunny-server.mjs"
-      )
-    ).href
-  );
-  server.registerMediabunnyServer();
-
-  const target = new mediabunny.BufferTarget();
-  const output = new mediabunny.Output({
-    format: new mediabunny.Mp4OutputFormat(),
-    target,
+  const input = new mediabunny.Input({
+    source: new mediabunny.BufferSource(toneWav()),
+    formats: mediabunny.ALL_FORMATS,
   });
-  const conversion = await mediabunny.Conversion.init({
-    input: new mediabunny.Input({
-      source: new mediabunny.BufferSource(toneWav()),
-      formats: mediabunny.ALL_FORMATS,
-    }),
-    output,
-    audio: { codec: "aac" },
-    showWarnings: false,
-  });
-  if (!conversion.isValid) {
-    throw new Error("staged Mediabunny codecs cannot convert WAV to AAC");
-  }
-  await conversion.execute();
-  if (!target.buffer || target.buffer.byteLength === 0) {
-    throw new Error("staged Mediabunny WAV-to-AAC conversion returned no data");
+  try {
+    const track = await input.getPrimaryAudioTrack();
+    if (!track || track.sampleRate !== 8_000 || track.numberOfChannels !== 1) {
+      throw new Error("staged Mediabunny failed to read WAV audio track metadata");
+    }
+  } finally {
+    input.dispose();
   }
 }
 

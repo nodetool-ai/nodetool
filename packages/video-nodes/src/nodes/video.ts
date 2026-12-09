@@ -2211,7 +2211,7 @@ export class SaturationVideoNode extends BaseNode {
 }
 
 /** Parsed timed subtitle cue with non-empty text and finite bounds. */
-interface SubtitleCue {
+export interface SubtitleCue {
   text: string;
   start: number;
   end: number;
@@ -2220,7 +2220,7 @@ interface SubtitleCue {
 const SUBTITLE_OVERLAY_BATCH_SIZE = 24;
 let subtitleBundledFontsReady: Promise<void> | null = null;
 
-function parseSubtitleCues(chunks: unknown): SubtitleCue[] {
+export function parseSubtitleCues(chunks: unknown): SubtitleCue[] {
   if (!Array.isArray(chunks)) return [];
   const cues: SubtitleCue[] = [];
   for (const chunk of chunks as SubtitleChunk[]) {
@@ -2241,7 +2241,7 @@ function formatFilterSeconds(seconds: number): string {
   return String(Number(seconds.toFixed(6)));
 }
 
-function ffmpegColorToCss(color: string): string {
+export function ffmpegColorToCss(color: string): string {
   const [base, alphaPart] = color.split("@");
   const hexMatch = /^0x([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(base ?? "");
   if (hexMatch) {
@@ -2262,13 +2262,13 @@ function ffmpegColorToCss(color: string): string {
   return "#FFFFFF";
 }
 
-function normalizeSubtitleFontWeight(weight: unknown): string {
+export function normalizeSubtitleFontWeight(weight: unknown): string {
   const normalized = String(weight ?? "").trim().toLowerCase();
   if (normalized === "bold" || /^[1-9]00$/.test(normalized)) return normalized;
   return "";
 }
 
-function isDrawtextUnavailableError(error: unknown): boolean {
+export function isDrawtextUnavailableError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /\bdrawtext\b|no such filter|filter is not granted/i.test(message);
 }
@@ -2282,7 +2282,7 @@ async function ensureSubtitleBundledFonts(): Promise<void> {
   await subtitleBundledFontsReady;
 }
 
-function wrapSubtitleLines(
+export function wrapSubtitleLines(
   measure: (text: string) => number,
   text: string,
   maxWidth: number
@@ -2343,8 +2343,14 @@ async function addSubtitlesCanvasOverlay(options: {
     await fs.writeFile(currentVideoPath, bytes);
 
     const streamInfo = await probeVideoStream(currentVideoPath).catch(() => null);
-    const videoWidth = Math.max(2, Math.round(streamInfo?.width || 1280));
-    const videoHeight = Math.max(2, Math.round(streamInfo?.height || 720));
+    const videoWidth = Math.max(
+      2,
+      Math.round(streamInfo?.displayWidth || streamInfo?.width || 1280)
+    );
+    const videoHeight = Math.max(
+      2,
+      Math.round(streamInfo?.displayHeight || streamInfo?.height || 720)
+    );
 
     const [{ createCanvas }] = await Promise.all([
       loadCanvas(),

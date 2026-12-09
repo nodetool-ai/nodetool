@@ -1,37 +1,16 @@
 /**
- * compactSpeechAudio: the audio a transcription call uploads. Uncompressed
- * audio always becomes 16 kHz mono 16-bit WAV, and past the size limit a video
- * gives up its audio track, both in pure JavaScript, so the provider sidecar
- * runs them too. Audio still too large is encoded as Opus where the native media
- * module is present. Word times map back to the source through `offsetSec`.
- *
- * The cases without the native media module run first: once the module has
- * registered its encoders with Mediabunny, they stay for the whole file.
+ * compactSpeechAudio: the audio a transcription call uploads. When `ffmpeg` is
+ * available, audio and video inputs become 16 kHz mono 32 kbps MP3. Without
+ * `ffmpeg`, uncompressed audio becomes 16 kHz mono 16-bit WAV, and past the
+ * size limit a video gives up its audio track, both in pure JavaScript. Word
+ * times map back to the source through `offsetSec`.
  */
 
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
-const native = vi.hoisted(() => ({ present: true }));
-
-// The provider sidecar bundles the media module with its native addons
-// replaced by stubs that throw: the same as a module whose registration throws.
-vi.mock("../src/media-loader.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/media-loader.js")>();
-  return {
-    loadMediaModule: async () => {
-      if (native.present) return actual.loadMediaModule();
-      return {
-        ensureMediabunnyServer: () => {
-          throw new Error("node-av is a stub in this bundle");
-        }
-      };
-    }
-  };
-});
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compactSpeechAudio, transcribeSpeech } from "../src/speech-audio.js";
 import { hasFfmpeg, resetFfmpegCache } from "../src/ffmpeg-codecs.js";
@@ -70,10 +49,18 @@ function toneAtOneSecond(sampleRate: number, channels: number): Float32Array {
 
 /** The time of the first sample louder than 0.2 in the decoded file, in seconds. */
 async function onsetSec(bytes: Uint8Array, name: string): Promise<number> {
-  await fs.writeFile(file(name), bytes);
-  const pcm = await readPcm(file(name), { sampleRate: 48_000, channels: 1 });
-  const index = pcm.samples.findIndex((value) => Math.abs(value) > 0.2);
-  return index < 0 ? Number.NaN : index / pcm.sampleRate;
+  const prev = process.env.NODETOOL_FFMPEG_PATH;
+  restoreFfmpeg();
+  try {
+    await fs.writeFile(file(name), bytes);
+    const pcm = await readPcm(file(name), { sampleRate: 48_000, channels: 1 });
+    const index = pcm.samples.findIndex((value) => Math.abs(value) > 0.2);
+    return index < 0 ? Number.NaN : index / pcm.sampleRate;
+  } finally {
+    if (prev === undefined) delete process.env.NODETOOL_FFMPEG_PATH;
+    else process.env.NODETOOL_FFMPEG_PATH = prev;
+    resetFfmpegCache();
+  }
 }
 
 /** 16 kHz mono 16-bit samples of a WAV: the format, the length and the onset. */
@@ -121,11 +108,9 @@ afterAll(async () => {
 
 describe("compactSpeechAudio without any codec backend", () => {
   beforeAll(() => {
-    native.present = false;
     disableFfmpeg();
   });
   afterAll(() => {
-    native.present = true;
     restoreFfmpeg();
   });
 
@@ -207,11 +192,9 @@ describe("compactSpeechAudio without any codec backend", () => {
 
 describe("transcribeSpeech without any codec backend", () => {
   beforeAll(() => {
-    native.present = false;
     disableFfmpeg();
   });
   afterAll(() => {
-    native.present = true;
     restoreFfmpeg();
   });
 
@@ -276,11 +259,7 @@ describe("transcribeSpeech without any codec backend", () => {
 
 describe.runIf(hasFfmpeg())("compactSpeechAudio and transcribeSpeech with the ffmpeg helper", () => {
   beforeAll(() => {
-    native.present = false;
     restoreFfmpeg();
-  });
-  afterAll(() => {
-    native.present = true;
   });
 
   it("always encodes WAV, M4A, and video to fast compact 16 kHz mono MP3 and keeps timing", async () => {
@@ -346,38 +325,5 @@ describe.runIf(hasFfmpeg())("compactSpeechAudio and transcribeSpeech with the ff
     for (let i = 1; i < transcript.chunks.length; i++) {
       expect(transcript.chunks[i]!.timestamp[0]).toBeGreaterThan(transcript.chunks[i - 1]!.timestamp[0]);
     }
-  });
-});
-
-describe("compactSpeechAudio with the native media module", () => {
-  beforeAll(() => {
-    native.present = true;
-    disableFfmpeg();
-  });
-  afterAll(() => {
-    restoreFfmpeg();
-  });
-
-  it("encodes compressed audio as 16 kHz mono Opus and keeps its timing", async () => {
-    const source = await read("audio.m4a");
-    const result = await compactSpeechAudio(source, { maxBytes: source.length - 1 });
-
-    expect(result).toMatchObject({ change: "encoded", offsetSec: 0 });
-    expect(result.bytes.length).toBeLessThan(source.length);
-    const after = await probeMedia(result.bytes);
-    expect(after.format).toMatch(/ogg/i);
-    expect(after.audio).toMatchObject({ codec: "opus", channels: 1 });
-    expect(after.durationSec).toBeCloseTo(3, 1);
-    const sourceOnset = await onsetSec(source, "source-onset.m4a");
-    const encodedOnset = await onsetSec(result.bytes, "encoded-onset.ogg");
-    expect(Math.abs(encodedOnset + result.offsetSec - sourceOnset)).toBeLessThan(0.005);
-  });
-
-  it("encodes a video to audio-only speech, from the source", async () => {
-    const source = await read("av.mp4");
-    const result = await compactSpeechAudio(source, { maxBytes: 1024 });
-
-    expect(result).toMatchObject({ change: "encoded", offsetSec: 0 });
-    expect((await probeMedia(result.bytes)).video).toBeNull();
   });
 });

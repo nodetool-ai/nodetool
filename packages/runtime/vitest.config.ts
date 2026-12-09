@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   resolve: {
     alias: {
-      "#cost-calculator": resolve(__dirname, "src/providers/cost-calculator.ts")
+      "#cost-calculator": resolve(__dirname, "src/providers/cost-calculator.ts"),
+      "#media-loader": resolve(__dirname, "src/media-loader.ts")
     }
   },
   test: {

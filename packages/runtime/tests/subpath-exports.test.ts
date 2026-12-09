@@ -13,7 +13,6 @@ const FORBIDDEN_SPECIFIERS = [
   "ws",
   "undici",
   "sharp",
-  "node-av",
   "@nodetool-ai/browser",
   "node-llama-cpp",
   "@aki-io/aki-io",

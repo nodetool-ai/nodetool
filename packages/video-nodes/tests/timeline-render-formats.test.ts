@@ -166,6 +166,24 @@ describe("RenderTimeline — refusals", () => {
     expect(renderComposited).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts LGPL H.264 fallback encoders when libx264 is absent", async () => {
+    fakeEncoders.names = ["h264_videotoolbox", "aac_at"];
+    await expect(render(sequence(), { format: "mp4" })).resolves.toBeDefined();
+    expect(renderComposited).toHaveBeenCalledTimes(1);
+
+    renderComposited.mockClear();
+    fakeEncoders.names = ["libopenh264", "aac_at"];
+    await expect(render(sequence(), { format: "mp4" })).resolves.toBeDefined();
+    expect(renderComposited).toHaveBeenCalledTimes(1);
+
+    renderComposited.mockClear();
+    fakeEncoders.names = ["libvpx-vp9", "libopus"];
+    await expect(render(sequence(), { format: "mp4" })).rejects.toThrow(
+      /no "libx264" encoder/
+    );
+    expect(renderComposited).not.toHaveBeenCalled();
+  });
+
   it("refuses an unknown format and names the ones it has", async () => {
     await expect(render(sequence(), { format: "gif" })).rejects.toThrow(
       /Unknown render format "gif"/
