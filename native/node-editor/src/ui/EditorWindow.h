@@ -145,7 +145,7 @@ public:
     // The Generations panel's list, shared by every tab and held by the root window.
     nodetool::activity::GenerationActivity *generationActivity() { return tabOwner_ ? &tabOwner_->generations_ : &generations_; }
     // The root window has no panels of its own, so it returns the active tab's.
-    node_editor::NodeCatalog *nodeCatalog() { return activeEditor() == this ? &nodeCatalog_ : activeEditor()->nodeCatalog(); }
+    node_editor::NodeCatalog *nodeCatalog();
     node_editor::DocumentTabs *documentTabs() { return activeEditor() == this ? &documentTabs_ : activeEditor()->documentTabs(); }
     node_editor::Notifications *notificationList() { return activeEditor() == this ? &notificationList_ : activeEditor()->notificationList(); }
     node_editor::WorkflowHeader *workflowHeader() { return activeEditor() == this ? &workflowHeader_ : activeEditor()->workflowHeader(); }
@@ -437,6 +437,8 @@ public:
   // Theme.Scheme values are Dark 2 and Light 3 in NodeTool.UiPrimitives.
   void setDarkTheme(bool dark);
   void setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &metadata);
+  void setTypedCatalogWithIndex(const QVector<node_editor::schema::NodeMetadata> &metadata,
+                                const QHash<QString, node_editor::schema::NodeMetadata> &indexed);
   void setCatalog(const QJsonArray &metadata); // json-boundary: legacy JSON overload
   QString shortcutCommand(int key, Qt::KeyboardModifiers modifiers) const override;
 signals:
@@ -642,6 +644,15 @@ private:
   std::unique_ptr<CanvasOverlay> canvasOverlay(const QString &file, const QVariantMap &properties, qreal z);
   QQuickWidget *panel(const QString &file, const QVariantMap &properties = {});
   void syncNodeCatalog();
+  void syncNodeCatalogNodes();
+  QQuickWidget *ensureCatalogPanel();
+  QQuickWidget *ensureNodeMenu();
+  QDockWidget *ensureBrowserDock();
+  QDockWidget *ensureFilesDock();
+  QDockWidget *ensureLibraryDock();
+  QDockWidget *ensureExamplesDock();
+  QDockWidget *ensureInspectorDock();
+  QDockWidget *ensureOutputDock();
   void syncNodeInspector();
   void syncDocumentTabs();
   void syncNotifications();
@@ -793,6 +804,13 @@ private:
     // UI thread, destroyed with the tab after its panels (~EditorWindow deletes
     // them first).
     node_editor::NodeCatalog nodeCatalog_;
+    bool nodeCatalogDirty_ = true;
+    bool nodeCatalogExposed_ = false;
+    // Cached QVariantList of NodeCatalog entries shared across non-Comfy tabs on
+    // tabOwner_ so opening the node menu in multiple tabs reuses one CoW list.
+    QVariantList cachedCatalogEntries_;
+    quint64 catalogGeneration_ = 0;
+    quint64 cachedCatalogGeneration_ = 0;
     // What this tab's Inspector panel, its property fields and its History tab
     // read and do. Owned by value, UI thread, destroyed with the tab after its
     // panels.

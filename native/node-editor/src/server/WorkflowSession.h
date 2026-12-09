@@ -89,7 +89,9 @@ public:
   void documentChanged();
   // Emits a pending documentChanged() notification now instead of in its queued turn.
   void flushDocumentNotification();
-  QJsonObject catalog() const { return m_catalog; } // json-boundary: REST catalog wire payload
+  QJsonObject catalog() const; // json-boundary: legacy REST catalog wire facade
+  const QVector<schema::NodeMetadata> &typedCatalog() const { return m_typedCatalog; }
+  bool hasCatalog() const { return !m_typedCatalog.isEmpty() || !m_runMetadata.isEmpty(); }
   bool dirty() const { return m_dirty; }
   bool saving() const { return m_saving || m_restoreBusy; }
   bool remoteLoading() const { return m_store.comparing(); }
@@ -170,6 +172,7 @@ public:
   QString runPreview(const QJsonObject &snapshot, const QStringList &nodeIds, // json-boundary: legacy JSON overload
                      const QJsonArray &metadata, bool localOnly = false); // json-boundary: legacy JSON overload
   void setTypedNodeMetadata(const QVector<schema::NodeMetadata> &metadata);
+  void setTypedNodeMetadata(const QHash<QString, schema::NodeMetadata> &byType) { m_runMetadata = byType; }
   void setNodeMetadata(const QJsonArray &metadata); // json-boundary: legacy JSON overload
   void clearGenerations() { m_history.setWorkflow(schema::WorkflowResponse{}); m_generations.clear(); }
   GenerationHistory *generationHistory() { return &m_history; }
@@ -308,7 +311,7 @@ private:
   mutable QJsonObject m_workflow; // json-boundary: persisted workflow wire snapshot
   mutable quint64 m_snapshotEdit = 0;
   bool m_documentNotificationPending = false;
-  QJsonObject m_catalog; // json-boundary: REST catalog wire payload
+  QVector<schema::NodeMetadata> m_typedCatalog;
   QVariantMap m_systemStats;
   quint64 m_epoch = 0, m_edit = 0;
   bool m_dirty = false, m_saving = false;

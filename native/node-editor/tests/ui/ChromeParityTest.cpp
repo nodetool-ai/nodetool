@@ -943,11 +943,12 @@ private slots:
         QVERIFY(window.document()->load(fixture()["workflow"].toObject()));
         QTest::qWait(120);
         auto *status = panel(window, QStringLiteral("StatusBar"));
-        auto *output = panel(window, QStringLiteral("RunOutput"));
         const auto top = [&window](QWidget *widget) { return widget->mapTo(&window, QPoint()).y(); };
         QCOMPARE(top(status) + status->height(), window.height());
         click(status, find(status->rootObject(), QStringLiteral("status-logs")));
         QTRY_VERIFY(window.outputVisible());
+        auto *output = panel(window, QStringLiteral("RunOutput"));
+        QVERIFY(output);
         QTRY_VERIFY(output->isVisible());
         QCOMPARE(top(status) + status->height(), window.height());
         QVERIFY(top(output) + output->height() <= top(status));

@@ -185,7 +185,7 @@ void EditorWindow::newTab() {
             tab->session_.loadCatalog();
         }
     });
-  tab->setTypedCatalog(metadata_);
+  tab->setTypedCatalogWithIndex(metadata_, metadataByType_);
   tab->setDarkTheme(tabsDark_);
   if (!tabsOrigin_.isEmpty()) {
     tab->session_.connectToServer(tabsOrigin_, tabsToken_, tabsUser_);

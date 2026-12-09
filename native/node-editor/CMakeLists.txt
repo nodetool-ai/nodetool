@@ -237,7 +237,7 @@ set(_editor_module_files "${_editor_documents_module_dir}/documents.bin" "${_edi
 add_library(node_editor_run STATIC src/run/RunController.cpp src/run/RunController.h src/media/LocalMediaStore.h
  src/server/ActivityReads.cpp src/server/ActivityReads.h src/server/CatalogSource.cpp src/server/CatalogSource.h)
 target_include_directories(node_editor_run PUBLIC src)
-target_link_libraries(node_editor_run PUBLIC node_editor_host nodetool_runs_local nodetool_activity_host Qt6::Core)
+target_link_libraries(node_editor_run PUBLIC node_editor_host node_editor_schema nodetool_runs_local nodetool_activity_host Qt6::Core)
 if(BUILD_TESTING)
  qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp
   src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h)

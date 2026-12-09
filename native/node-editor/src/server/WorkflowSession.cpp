@@ -206,11 +206,17 @@ WorkflowSession::WorkflowSession(QObject *parent)
     emit stateChanged();
   });
   connect(&m_history, &GenerationHistory::changed, this, &WorkflowSession::generationsChanged);
-  connect(&m_catalogSource, &CatalogSource::loaded, this, [this](const QJsonObject &catalog) { // json-boundary: catalog payload
-    m_catalog = catalog;
+  connect(&m_catalogSource, &CatalogSource::loadedTyped, this, [this](QVector<schema::NodeMetadata> catalog) {
+    m_typedCatalog = std::move(catalog);
     emit catalogChanged();
   });
   connect(&m_catalogSource, &CatalogSource::failed, this, &WorkflowSession::errorOccurred);
+}
+QJsonObject WorkflowSession::catalog() const { // json-boundary: legacy REST catalog wire facade
+  if (m_typedCatalog.isEmpty()) { return {}; }
+  QJsonArray nodes;
+  for (const auto &entry : m_typedCatalog) { nodes.append(entry.toJson()); }
+  return QJsonObject{{"nodes", std::move(nodes)}};
 }
 WorkflowSession::~WorkflowSession() = default;
 QString WorkflowSession::connectionState() const {
@@ -432,7 +438,7 @@ void WorkflowSession::disconnectFromServer() {
   if (!m_snapshotProvider) {
     m_snapshotEdit = m_edit;
   }
-  m_catalog = {};
+  m_typedCatalog.clear();
   m_id.clear();
   m_revision.clear();
   m_dirty = false;
@@ -762,7 +768,9 @@ void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
   }
   if (!m_saveAsWhenHost.isEmpty()) { saveAs(std::exchange(m_saveAsWhenHost, QString{})); }
   else if (std::exchange(m_saveWhenHost, false)) { save(); }
-  loadCatalog();
+  if (!hasCatalog()) {
+    loadCatalog();
+  }
   emit stateChanged();
 }
 void WorkflowSession::expectLocalHost() {
@@ -805,7 +813,7 @@ void WorkflowSession::loadCatalog() {
     emit errorOccurred(m_hostError.isEmpty() ? QStringLiteral("Connect to a server first") : m_hostError);
     return;
   }
-  m_catalogSource.load();
+  m_catalogSource.loadTyped();
 }
 void WorkflowSession::openWorkflow(const QString &id) {
   // Documents comes with the host. A load asked for before it opens runs then.

@@ -294,6 +294,15 @@ QJsonArray mergeComfyCatalog(const QJsonArray &base, const QJsonArray &records) 
 }
 
 QVector<schema::NodeMetadata> comfyMenuMetadataTyped(const QVector<schema::NodeMetadata> &metadata, bool comfy) {
+    bool anyChanged = false;
+    for (const auto &entry : metadata) {
+        const auto type = !entry.node_type.isEmpty() ? entry.node_type : entry.extras.value(QStringLiteral("type")).toString();
+        if (type.startsWith(comfyPrefix) != comfy && !entry.hiddenOr(false)) {
+            anyChanged = true;
+            break;
+        }
+    }
+    if (!anyChanged) { return metadata; }
     QVector<schema::NodeMetadata> result;
     result.reserve(metadata.size());
     for (auto entry : metadata) {

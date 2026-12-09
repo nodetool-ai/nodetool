@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QSet>
 
+#include <mutex>
 #include <utility>
 
 namespace nodetool::node_editor {
@@ -56,6 +57,54 @@ QString titleOf(const QString &nodeType) {
   return dot < 0 ? nodeType : nodeType.mid(dot + 1);
 }
 
+struct SnapshotCacheKey {
+  QString catalogPath;
+  qint64 catalogSize = -1;
+  qint64 catalogMtime = -1;
+  QString snapshotPath;
+  qint64 snapshotSize = -1;
+  qint64 snapshotMtime = -1;
+  bool operator==(const SnapshotCacheKey &) const = default;
+};
+
+SnapshotCacheKey snapshotCacheKeyFor(const QString &catalogPath, const QString &snapshotPath) {
+  SnapshotCacheKey key;
+  key.catalogPath = catalogPath;
+  if (!catalogPath.isEmpty()) {
+    const QFileInfo info(catalogPath);
+    if (info.exists()) {
+      key.catalogSize = info.size();
+      key.catalogMtime = info.lastModified().toMSecsSinceEpoch();
+    }
+  }
+  key.snapshotPath = snapshotPath;
+  if (!snapshotPath.isEmpty()) {
+    const QFileInfo info(snapshotPath);
+    if (info.exists()) {
+      key.snapshotSize = info.size();
+      key.snapshotMtime = info.lastModified().toMSecsSinceEpoch();
+    }
+  }
+  return key;
+}
+
+// Guards the process-wide decoded local snapshot cache so multiple tabs share
+// one CoW QVector<NodeMetadata> instead of re-parsing nodes.ndjson per tab.
+std::mutex &snapshotCacheMutex() {
+  static std::mutex mutex;
+  return mutex;
+}
+
+struct SnapshotCacheEntry {
+  SnapshotCacheKey key;
+  QVector<schema::NodeMetadata> nodes;
+};
+
+SnapshotCacheEntry &snapshotCache() {
+  static SnapshotCacheEntry entry;
+  return entry;
+}
+
 } // namespace
 
 CatalogSource::CatalogSource(QObject *parent)
@@ -70,13 +119,17 @@ void CatalogSource::setRest(RestCall rest) {
   m_rest = std::move(rest);
   if (!m_rest) { return; }
   m_waiting = false;
-  if (std::exchange(m_pending, false)) { loadRemote(); }
+  if (std::exchange(m_pending, false)) {
+    if (std::exchange(m_pendingTyped, false)) { loadRemoteTyped(); }
+    else { loadRemote(); }
+  }
 }
 
 void CatalogSource::expectHost(bool expected) { m_waiting = expected; }
 
 void CatalogSource::failWaiting(const QString &message) {
   m_waiting = false;
+  m_pendingTyped = false;
   if (std::exchange(m_pending, false)) { emit failed(message); }
 }
 
@@ -86,6 +139,7 @@ void CatalogSource::reset() {
   m_rest = {};
   m_waiting = false;
   m_pending = false;
+  m_pendingTyped = false;
 }
 
 void CatalogSource::load() {
@@ -93,9 +147,33 @@ void CatalogSource::load() {
     loadRemote();
   } else if (m_waiting) {
     m_pending = true;
+    m_pendingTyped = false;
   } else {
     loadSnapshot();
   }
+}
+
+void CatalogSource::loadTyped() {
+  if (m_rest) {
+    loadRemoteTyped();
+  } else if (m_waiting) {
+    m_pending = true;
+    m_pendingTyped = true;
+  } else {
+    loadSnapshotTyped();
+  }
+}
+
+void CatalogSource::loadRemoteTyped() {
+  const auto epoch = ++m_epoch;
+  m_load = m_rest("GET", "/api/nodes/metadata?fields=full", {})
+               .then(m_receiver, [self = QPointer(this), epoch](nodetool::Result<QByteArray> reply) {
+                 if (!self || epoch != self->m_epoch) { return; }
+                 if (!reply) { emit self->failed(QString::fromStdString(reply.error().message)); return; }
+                 auto catalog = parseMetadataTyped(reply.value());
+                 if (!catalog) { emit self->failed(QString::fromStdString(catalog.error().message)); return; }
+                 emit self->loadedTyped(std::move(catalog).value());
+               });
 }
 
 void CatalogSource::loadRemote() {
@@ -181,6 +259,92 @@ void CatalogSource::loadSnapshot() {
                });
 }
 
+void CatalogSource::loadSnapshotTyped() {
+  const QString catalogPath = m_snapshotDir.isEmpty() ? defaultCatalogPath() : QString();
+  const auto dir = m_snapshotDir.isEmpty() ? defaultSnapshotDir() : m_snapshotDir;
+  if (catalogPath.isEmpty() && dir.isEmpty()) {
+    emit failed(QStringLiteral("Connect to a server first"));
+    return;
+  }
+  const auto epoch = ++m_epoch;
+  const auto snapshotPath = dir.isEmpty() ? QString() : QDir(dir).filePath(QStringLiteral("types.json"));
+  std::shared_ptr<gr::GraphRunner> runner;
+  if (catalogPath.isEmpty() && m_snapshotDir.isEmpty() && !snapshotPath.isEmpty() && !QFileInfo::exists(snapshotPath)) {
+    runner = RunController::localRunner();
+  }
+  m_load = m_lane->submit<QVector<schema::NodeMetadata>>(nodetool::Priority::Interactive, [catalogPath, snapshotPath, runner = std::move(runner)](std::stop_token stop) -> nodetool::Result<QVector<schema::NodeMetadata>> {
+                    const auto checkCache = [&](const SnapshotCacheKey &key) -> std::optional<QVector<schema::NodeMetadata>> {
+                      std::scoped_lock lock(snapshotCacheMutex());
+                      const auto &cached = snapshotCache();
+                      if (!cached.nodes.isEmpty() && cached.key == key) { return cached.nodes; }
+                      return std::nullopt;
+                    };
+                    const auto storeCache = [&](const SnapshotCacheKey &key, const QVector<schema::NodeMetadata> &nodes) {
+                      std::scoped_lock lock(snapshotCacheMutex());
+                      snapshotCache() = SnapshotCacheEntry{key, nodes};
+                    };
+                    if (const auto key = snapshotCacheKeyFor(catalogPath, snapshotPath); key.catalogSize >= 0 || key.snapshotSize >= 0) {
+                      if (auto hit = checkCache(key)) { return *hit; }
+                    }
+                    if (!catalogPath.isEmpty()) {
+                      QFile file(catalogPath);
+                      if (file.open(QIODevice::ReadOnly) && file.size() <= kMaxSnapshotBytes) {
+                        auto parsed = parseNdjsonTyped(file.readAll());
+                        if (parsed) {
+                          if (!snapshotPath.isEmpty() && QFileInfo::exists(snapshotPath)) {
+                            QFile snapFile(snapshotPath);
+                            if (snapFile.open(QIODevice::ReadOnly) && snapFile.size() <= kMaxSnapshotBytes) {
+                              if (auto snap = parseSnapshotTyped(snapFile.readAll())) {
+                                auto &nodes = parsed.value();
+                                QSet<QString> seen;
+                                seen.reserve(nodes.size());
+                                for (const auto &entry : nodes) {
+                                  seen.insert(entry.node_type);
+                                }
+                                for (auto &entry : snap.value()) {
+                                  if (!entry.node_type.isEmpty() && !seen.contains(entry.node_type)) {
+                                    seen.insert(entry.node_type);
+                                    nodes.append(std::move(entry));
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          storeCache(snapshotCacheKeyFor(catalogPath, snapshotPath), parsed.value());
+                          return parsed;
+                        }
+                      }
+                    }
+                    if (!snapshotPath.isEmpty() && !QFileInfo::exists(snapshotPath) && runner) {
+                      for (int waited = 0; waited < 600 && !stop.stop_requested(); ++waited) {
+                        if (runner->waitUntilLoaded(100)) { break; }
+                        if (!runner->loadError().empty()) { break; }
+                      }
+                      if (stop.stop_requested()) {
+                        return nodetool::Error{nodetool::Errc::Cancelled, "Catalog snapshot load cancelled", {}};
+                      }
+                    }
+                    if (const auto key = snapshotCacheKeyFor(catalogPath, snapshotPath); key.snapshotSize >= 0) {
+                      if (auto hit = checkCache(key)) { return *hit; }
+                    }
+                    QFile file(snapshotPath);
+                    if (!file.open(QIODevice::ReadOnly)) {
+                      return nodetool::Error{nodetool::Errc::NotFound, "No node type snapshot at " + snapshotPath.toStdString(), {}};
+                    }
+                    if (file.size() > kMaxSnapshotBytes) {
+                      return nodetool::Error{nodetool::Errc::Corrupt, "The node type snapshot is too large", {}};
+                    }
+                    auto parsed = parseSnapshotTyped(file.readAll());
+                    if (parsed) { storeCache(snapshotCacheKeyFor(catalogPath, snapshotPath), parsed.value()); }
+                    return parsed;
+                  })
+               .then(m_receiver, [self = QPointer(this), epoch](nodetool::Result<QVector<schema::NodeMetadata>> catalog) {
+                 if (!self || epoch != self->m_epoch) { return; }
+                 if (!catalog) { emit self->failed(QString::fromStdString(catalog.error().message)); return; }
+                 emit self->loadedTyped(std::move(catalog).value());
+               });
+}
+
 nodetool::Result<QJsonObject> CatalogSource::parseMetadata(const QByteArray &bytes) { // json-boundary: REST catalog wire decode
   QJsonParseError parse{}; // json-boundary: REST catalog wire codec
   const auto document = QJsonDocument::fromJson(bytes, &parse); // json-boundary: REST catalog wire codec
@@ -188,6 +352,31 @@ nodetool::Result<QJsonObject> CatalogSource::parseMetadata(const QByteArray &byt
     return nodetool::Error{nodetool::Errc::Corrupt, "Invalid or oversized JSON response", {}};
   }
   return document.isArray() ? QJsonObject{{"nodes", document.array()}} : document.object(); // json-boundary: catalog payload
+}
+
+nodetool::Result<QVector<schema::NodeMetadata>> CatalogSource::parseMetadataTyped(const QByteArray &bytes) { // json-boundary: REST catalog wire decode
+  auto parsed = parseMetadata(bytes);
+  if (!parsed) { return parsed.error(); }
+  auto raw = parsed.value().value(QLatin1String("nodes")).toArray();
+  if (raw.isEmpty()) { raw = parsed.value().value(QLatin1String("data")).toArray(); }
+  QVector<schema::NodeMetadata> nodes;
+  nodes.reserve(raw.size());
+  for (const auto &entry : raw) {
+    nodes.append(schema::NodeMetadata::fromJson(entry.toObject()));
+  }
+  return nodes;
+}
+
+nodetool::Result<QVector<schema::NodeMetadata>> CatalogSource::parseSnapshotTyped(const QByteArray &bytes) { // json-boundary: guest type snapshot decode
+  auto parsed = parseSnapshot(bytes);
+  if (!parsed) { return parsed.error(); }
+  const auto raw = parsed.value().value(QLatin1String("nodes")).toArray();
+  QVector<schema::NodeMetadata> nodes;
+  nodes.reserve(raw.size());
+  for (const auto &entry : raw) {
+    nodes.append(schema::NodeMetadata::fromJson(entry.toObject()));
+  }
+  return nodes;
 }
 
 nodetool::Result<QJsonObject> CatalogSource::parseSnapshot(const QByteArray &bytes) { // json-boundary: guest type snapshot decode
@@ -261,6 +450,31 @@ nodetool::Result<QJsonObject> CatalogSource::parseNdjson(const QByteArray &bytes
     return nodetool::Error{nodetool::Errc::Corrupt, "The node catalog file has no valid entries", {}};
   }
   return QJsonObject{{"nodes", std::move(nodes)}}; // json-boundary: catalog payload
+}
+
+nodetool::Result<QVector<schema::NodeMetadata>> CatalogSource::parseNdjsonTyped(const QByteArray &bytes) { // json-boundary: node catalog ndjson decode
+  QVector<schema::NodeMetadata> nodes;
+  qsizetype start = 0;
+  const qsizetype size = bytes.size();
+  while (start < size) {
+    qsizetype end = bytes.indexOf('\n', start);
+    if (end < 0) { end = size; }
+    const QByteArray line = bytes.mid(start, end - start).trimmed();
+    start = end + 1;
+    if (line.isEmpty()) { continue; }
+    QJsonParseError parse{}; // json-boundary: node catalog ndjson codec
+    const auto doc = QJsonDocument::fromJson(line, &parse); // json-boundary: node catalog ndjson codec
+    if (parse.error != QJsonParseError::NoError || !doc.isObject()) { continue; }
+    const auto obj = doc.object();
+    const auto meta = obj.value(QLatin1String("metadata")).isObject() ? obj.value(QLatin1String("metadata")).toObject() : obj;
+    if (!meta.value(QLatin1String("node_type")).toString().isEmpty()) {
+      nodes.append(schema::NodeMetadata::fromJson(meta));
+    }
+  }
+  if (nodes.isEmpty()) {
+    return nodetool::Error{nodetool::Errc::Corrupt, "The node catalog file has no valid entries", {}};
+  }
+  return nodes;
 }
 
 QString CatalogSource::defaultSnapshotDir() {

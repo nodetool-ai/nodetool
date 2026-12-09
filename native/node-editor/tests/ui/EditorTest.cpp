@@ -701,8 +701,23 @@ private slots:
       QVERIFY2(test::overlay(w, name, false, false), qPrintable(name));
       ++quickPanels;
     }
-    QCOMPARE(panels.size() + quickPanels, 23);
+    QCOMPARE(panels.size() + quickPanels, 15);
     for (auto p : panels) {
+      QCOMPARE(p->status(), QQuickWidget::Ready);
+    }
+    // Deferred side/bottom panels and floating overlays instantiate lazily on open.
+    w.action("Toggle nodes");
+    w.action("Workflows");
+    w.action("Files");
+    w.action("Library");
+    w.action("Examples");
+    w.action("Toggle inspector");
+    w.action("Output");
+    QTest::qWait(50);
+    auto openedPanels = w.findChildren<QQuickWidget *>();
+    openedPanels.removeAll(&w.canvas().quickWidget());
+    QCOMPARE(openedPanels.size() + quickPanels, 22);
+    for (auto p : openedPanels) {
       QCOMPARE(p->status(), QQuickWidget::Ready);
     }
   }

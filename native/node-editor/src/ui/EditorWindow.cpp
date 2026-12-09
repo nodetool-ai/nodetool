@@ -130,6 +130,11 @@ QVector<node_editor::schema::NodeMetadata> withCodeSnippets(
     if (node.node_type == QLatin1String("nodetool.code.Code")) { codeNode = node; }
   }
   if (!codeNode) { return metadata; }
+  bool anyMissing = false;
+  for (auto it = snippets.cbegin(); it != snippets.cend(); ++it) {
+    if (!types.contains(it.key())) { anyMissing = true; break; }
+  }
+  if (!anyMissing) { return metadata; }
   const auto codeNodeJson = codeNode->toJson();
   auto result = metadata;
   for (auto it = snippets.cbegin(); it != snippets.cend(); ++it) {
@@ -173,7 +178,11 @@ const QMap<QString, node_editor::layout::SelectionAction> selectionActions{
 EditorWindow::EditorWindow(QWidget *parent, EditorWindowOptions options)
     : EditorWindow(parent, nullptr, options) {}
 EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindowOptions options)
-    : QMainWindow(parent), tabOwner_(tabOwner), dynamicPorts_(&document_, tabOwner ? this : nullptr), model_(tabOwner ? this : nullptr) {
+    : QMainWindow(parent),
+      tabOwner_(tabOwner),
+      dynamicPorts_(&document_, tabOwner ? this : nullptr),
+      model_(tabOwner ? this : nullptr),
+      modelPicker_(this, tabOwner ? tabOwner->modelPicker_.pickerHost() : nullptr) {
   if (tabOwner_) {
     projectFolder_.setLocks(tabOwner_->projectLocks_.get());
   }
@@ -301,7 +310,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
         setup_.offerWorkflowTyped(document_.workflowId(), document_.typedGraph().nodes, metadata_);
     });
   // Catalog state goes down to the interface, and its requests come back here.
-  connect(this, &EditorWindow::catalogChanged, this, [this] { nodeCatalog_.setNodes(catalog()); });
+  // Entries are materialized lazily on the first Catalog/NodeMenu open (or
+  // explicit nodeCatalog() read) so hidden tabs do not marshal 3,400+ nodes
+  // into QVariantMaps and QML JS arrays at startup.
+  connect(this, &EditorWindow::catalogChanged, this, [this] {
+    nodeCatalogDirty_ = true;
+    if (catalogPanel_ || nodeMenu_ || nodeCatalogExposed_) { syncNodeCatalogNodes(); }
+  });
   connect(this, &EditorWindow::catalogRecentChanged, this, [this] { nodeCatalog_.setRecent(catalogRecent()); });
   connect(this, &EditorWindow::catalogFavoritesChanged, this, [this] { nodeCatalog_.setFavorites(catalogFavorites()); });
   connect(this, &EditorWindow::panelChanged, this, [this] { nodeCatalog_.setReadOnly(readOnly()); });
@@ -830,67 +845,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     dockHost_->setCentralWidget(canvasColumn);
     canvasColumn->installEventFilter(this);
   dockHost_->setDockOptions(QMainWindow::AnimatedDocks);
-  const auto dock = [this](const QString &title, const QString &file, Qt::DockWidgetArea area,
-                            const QVariantMap &properties = {}) {
-    auto widget = new QDockWidget(title, dockHost_);
-    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
-    widget->setWidget(panel(file, properties));
-    dockHost_->addDockWidget(area, widget);
-    return widget;
-  };
-  // The web node library is a fixed panel over the canvas, so opening it keeps
-  // the canvas size and zoom (web/src/components/panels/PanelLeft.tsx).
-  // The library and the node menu take the catalog interface, not the window.
-  const QVariantMap catalogProperties{{"catalog", QVariant::fromValue(&nodeCatalog_)},
-                                      {"packSetup", QVariant::fromValue(packSetup())}};
-  catalogPanel_ = panel("Catalog", catalogProperties);
-  catalogPanel_->setParent(dockHost_);
-  catalogPanel_->setObjectName("catalog-panel");
-  catalogPanel_->setFocusPolicy(Qt::StrongFocus);
-  catalogPanel_->installEventFilter(this);
-  nodeMenu_ = panel("NodeMenu", catalogProperties);
-  nodeMenu_->setParent(dockHost_);
-  nodeMenu_->setObjectName("node-menu");
-  nodeMenu_->setFocusPolicy(Qt::StrongFocus);
-  nodeMenu_->setAttribute(Qt::WA_AlwaysStackOnTop);
-  nodeMenu_->setClearColor(Qt::transparent);
-  nodeMenu_->installEventFilter(this);
-  nodeMenu_->hide();
-  const QVariantMap chromeProperties{{"panels", QVariant::fromValue(&panelLayout_)},
-                                     {"status", QVariant::fromValue(&statusModel_)}};
-  auto browserProperties = chromeProperties;
-  browserProperties.insert("browser", QVariant::fromValue(&browser_));
-  browserProperties.insert("folder", QVariant::fromValue(&projectFolder_));
-  browserProperties.insert("cloudBrowser", QVariant::fromValue((tabOwner_ ? tabOwner_ : this)->cloudBrowser_.get()));
-  browserDock_ = dock(tr("Workflows"), "WorkflowBrowser", Qt::LeftDockWidgetArea, browserProperties);
-  browserDock_->setObjectName("workflow-browser-dock");
-  browserDock_->hide();
-  auto libraryProperties = chromeProperties;
-  libraryProperties.insert("library", QVariant::fromValue(&library_));
-  libraryProperties.insert("assets", QVariant::fromValue<QObject *>(&assetPicker_));
-  libraryProperties.insert("folder", QVariant::fromValue(&projectFolder_));
-  // The project folder tree, as the web left panel's Files view.
-  filesDock_ = dock(tr("Files"), QStringLiteral("ProjectFilesDock"), Qt::LeftDockWidgetArea,
-                    {{"files", QVariant::fromValue(&projectFiles_)},
-                     {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}});
-  filesDock_->setObjectName("files-dock");
-  filesDock_->hide();
-  if (auto *files = qobject_cast<QQuickWidget *>(filesDock_->widget()); files && files->rootObject()) {
-    connect(files->rootObject(), SIGNAL(closeRequested()), this, SLOT(toggleFiles()));
-  }
-  libraryDock_ = dock(tr("Library"), "LibraryDock", Qt::LeftDockWidgetArea, libraryProperties);
+  // Hidden side/bottom docks and floating catalog overlays (Catalog, NodeMenu,
+  // WorkflowBrowser, ProjectFilesDock, LibraryDock, ExamplesPanel, Inspector,
+  // RunOutput) are created lazily on first open via ensure*Dock()/ensure*() so
+  // background tabs do not allocate 8 hidden QQuickWidgets and Metal surfaces.
   connect(&library_, &node_editor::LibraryBrowser::dragRequested, this,
           [this](const QVariantMap &asset) { node_editor::startAssetDrag(library_, asset); });
-  libraryDock_->setObjectName("library-dock");
-  libraryDock_->hide();
-  // The rail's Examples view: the server's workflow examples and the bundled ones.
-  exampleGallery_.setBundled(bundledExamples());
-  examplesDock_ = dock(tr("Examples"), "ExamplesPanel", Qt::LeftDockWidgetArea,
-                       {{"gallery", QVariant::fromValue(&exampleGallery_)},
-                        {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}});
-  examplesDock_->setObjectName("examples-dock");
-  examplesDock_->hide();
   // The web leaves the panel to the opened document (showTab in useExampleGroups.ts).
   const auto leavePanel = [this] {
     if (examplesVisible()) { toggleExamples(); }
@@ -908,29 +868,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&exampleGallery_, &node_editor::ExampleGallery::copyFailed, this, [this](const QString &message) { notify("error", message); });
   connect(&exampleGallery_, &node_editor::ExampleGallery::connectRequested, this, [this] { action("Connect"); });
   connect(&exampleGallery_, &node_editor::ExampleGallery::closeRequested, this, &EditorWindow::toggleExamples);
-  // The panel's first bindings read the state the window has at this point.
+  // The inspector's backing model stays ready even before the dock is opened.
   nodeInspector_.setRunning(shownRunActive());
   nodeInspector_.setCostEstimate(costEstimate());
   nodeInspector_.fields()->setDocumentEpoch(documentEpoch());
   nodeInspector_.fields()->setCredentialsEpoch(credentialsEpoch());
   syncNodeInspector();
-  inspectorDock_ = dock(tr("Inspector"), "Inspector", Qt::RightDockWidgetArea,
-                        {{"inspector", QVariant::fromValue(&nodeInspector_)}});
-  outputDock_ = dock(tr("Output"), "RunOutput", Qt::BottomDockWidgetArea,
-                     {{"panels", QVariant::fromValue(&panelLayout_)},
-                      {"status", QVariant::fromValue(&statusModel_)},
-                      {"runs", QVariant::fromValue(&runState_)},
-                      {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}});
-  // The output panel opens above the status bar, as the other status bar views do.
-  if (auto *output = qobject_cast<QQuickWidget *>(outputDock_->widget()); output && output->rootObject()) {
-    connect(output->rootObject(), SIGNAL(closeRequested()), outputDock_, SLOT(hide()));
-  }
-  outputDock_->setObjectName("run-output-dock");
-  outputDock_->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
-  inspectorDock_->hide();
-  // The web opens with its side panels closed. See web/src/stores/PanelStore.ts.
-  catalogPanel_->hide();
   syncChrome();
   auto rail = panel("Rail", {{"panels", QVariant::fromValue(&panelLayout_)}});
   rail->setFixedWidth(rail->initialSize().width());
@@ -1059,9 +1002,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&model_, &WorkflowGraphModel::nodePositionUpdated, this, followInfo);
   connect(&model_, &WorkflowGraphModel::runtimeChanged, this, &EditorWindow::syncNodeInfo);
   connect(&model_, &WorkflowGraphModel::runtimeNodeChanged, this, &EditorWindow::syncNodeInfo);
-  connect(inspectorDock_, &QDockWidget::visibilityChanged, this, [this] { schedulePanelChanged(); });
-  connect(outputDock_, &QDockWidget::visibilityChanged, this,
-          [this] { schedulePanelChanged(); });
   connect(canvas_.get(), &CanvasSurface::nodeDoubleClicked, this, [this](QtNodes::NodeId id) {
     if (node_editor::isChildNode(document_.node(model_.resourceId(id)))) { selected_ = model_.resourceId(id); openChild(); return; }
     // A document constant opens its document, as its Edit button does.
@@ -1150,12 +1090,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     });
   connect(&session_, &node_editor::WorkflowSession::catalogChanged, this,
           [this] {
-            auto c = session_.catalog();
-            auto raw = c["nodes"].toArray();
-            if (raw.isEmpty()) {
-              raw = c["data"].toArray();
-            }
-            setCatalog(raw);
+            setTypedCatalog(session_.typedCatalog());
           });
   connect(&session_, &node_editor::WorkflowSession::workflowChanged, this,
           [this] {
@@ -1263,7 +1198,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
               inspectorDismissed_ = false;
               if (selectNode(first.nodeId)) {
                 syncInspector();
-                if (inspectorDock_) { inspectorDock_->show(); }
+                if (auto *dock = ensureInspectorDock()) { dock->show(); }
               }
               schedulePanelChanged();
             } else if (id == run_ && terminal) {
@@ -1482,7 +1417,7 @@ void EditorWindow::showWorkflowDetails(const QString &kind) {
     dock->setAttribute(Qt::WA_DeleteOnClose);
     dock->setTitleBarWidget(new QWidget(dock));
     dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-    outputDock_->hide();
+    if (outputDock_) { outputDock_->hide(); }
     auto *content = new QQuickWidget(engine_, dock);
     content->setResizeMode(QQuickWidget::SizeRootObjectToView);
     content->setInitialProperties({{"controller", QVariant::fromValue(&versions_)}});
@@ -1542,7 +1477,7 @@ void EditorWindow::showRunTrace() {
   connect(dock, &QDockWidget::visibilityChanged, this, &EditorWindow::schedulePanelChanged);
   connect(dock, &QObject::destroyed, this, &EditorWindow::schedulePanelChanged);
   runTrace_.setWorkflow(document_.snapshot().value("id").toString(), document_.snapshot().value("name").toString());
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   dockHost_->addDockWidget(Qt::BottomDockWidgetArea, dock);
   dockHost_->resizeDocks({dock}, {height() / 2}, Qt::Vertical);
   dock->show();
@@ -1948,19 +1883,23 @@ void EditorWindow::loadBrowser() {
   projectFolder_.refresh();
 }
 void EditorWindow::showBrowser(bool visible) {
-  if (!browserDock_ || browserVisible() == visible) { return; }
+  if (browserVisible() == visible) { return; }
   if (visible) {
+    auto *dock = ensureBrowserDock();
+    if (!dock) { return; }
     browserRestoreCatalog_ = catalogVisible();
-    catalogPanel_->hide();
+    if (catalogPanel_) { catalogPanel_->hide(); }
     if (filesDock_) { filesDock_->hide(); }
     if (libraryDock_) { libraryDock_->hide(); }
     if (examplesDock_) { examplesDock_->hide(); }
-    inspectorDock_->hide();
-    browserDock_->show();
+    if (inspectorDock_) { inspectorDock_->hide(); }
+    dock->show();
     loadBrowser();
   } else {
-    browserDock_->hide();
-    if (browserRestoreCatalog_) { catalogPanel_->show(); }
+    if (browserDock_) { browserDock_->hide(); }
+    if (browserRestoreCatalog_) {
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+    }
     syncInspector();
   }
   schedulePanelChanged();
@@ -2228,16 +2167,19 @@ void EditorWindow::syncInspector() {
   dynamicPorts_.setSelectedNode(selected_);
   emit inspectorSynced();
   if (browserVisible()) { return; }
-  if (!inspectorDock_) { return; }
   const bool show = !inspectorDismissed_ && (!selected_.isEmpty() || readOnly());
-  inspectorDock_->setVisible(show);
+  if (show) {
+    if (auto *dock = ensureInspectorDock()) { dock->setVisible(true); }
+  } else if (inspectorDock_) {
+    inspectorDock_->setVisible(false);
+  }
   // A narrow window shows one side panel at a time and restores the catalog afterward.
   if (show && width() < narrowWindowWidth && catalogVisible()) {
     catalogAutoHidden_ = true;
-    catalogPanel_->hide();
+    if (catalogPanel_) { catalogPanel_->hide(); }
   } else if (catalogAutoHidden_ && (!show || width() >= narrowWindowWidth)) {
     catalogAutoHidden_ = false;
-    catalogPanel_->show();
+    if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
   }
 }
 // useDragHandlers.ts and useAddToGroup.ts: a card dropped on a group joins it
@@ -2790,27 +2732,51 @@ bool EditorWindow::apply(const QJsonObject &c) { // json-boundary: document comm
   return r.ok;
 }
 void EditorWindow::setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &source) {
+  setTypedCatalogWithIndex(source, {});
+}
+void EditorWindow::setTypedCatalogWithIndex(
+    const QVector<node_editor::schema::NodeMetadata> &source,
+    const QHash<QString, node_editor::schema::NodeMetadata> &preIndexed) {
   if (codeSnippets_.isEmpty()) { codeSnippets_ = loadCodeSnippets(); }
   // A Comfy workflow's tab adds its target's ComfyUI node classes to the catalog.
   baseCatalog_ = source;
-  const auto metadata = withCodeSnippets(node_editor::mergeComfyCatalogTyped(source, comfyRecords_), codeSnippets_);
-  const auto indexed = indexCatalogMetadata(metadata);
+  const bool canReuseIndex = comfyRecords_.isEmpty() && !preIndexed.isEmpty();
+  const auto metadata = canReuseIndex
+      ? source
+      : withCodeSnippets(node_editor::mergeComfyCatalogTyped(source, comfyRecords_), codeSnippets_);
+  const auto indexed = canReuseIndex ? preIndexed : indexCatalogMetadata(metadata);
   if (!tabOwner_) {
     metadata_ = metadata;
     metadataByType_ = indexed;
-    for (auto tab : tabs_) { tab->setTypedCatalog(metadata); }
+    ++catalogGeneration_;
+    cachedCatalogEntries_.clear();
+    for (auto tab : tabs_) { tab->setTypedCatalogWithIndex(metadata, indexed); }
     emit catalogChanged();
     return;
   }
   metadata_ = metadata;
   metadataByType_ = indexed;
+  // Cache the base catalog on the tab owner so subsequent tabs share it via CoW
+  // instead of re-reading and re-parsing nodes.ndjson on every new tab.
+  if (comfyRecords_.isEmpty() && !metadata.isEmpty() && tabOwner_->metadata_.isEmpty()) {
+    tabOwner_->baseCatalog_ = source;
+    tabOwner_->metadata_ = metadata;
+    tabOwner_->metadataByType_ = indexed;
+    ++tabOwner_->catalogGeneration_;
+    tabOwner_->cachedCatalogEntries_.clear();
+    for (auto *sibling : tabOwner_->tabs_) {
+      if (sibling != this && sibling->metadata_.isEmpty()) {
+        sibling->setTypedCatalogWithIndex(metadata, indexed);
+      }
+    }
+  }
   // Panels can bind to the tab or to the window that owns the tabs.
   emit catalogChanged();
   emit tabOwner_->catalogChanged();
   const auto menuMeta = node_editor::comfyMenuMetadataTyped(metadata, comfyWorkflow_);
-  compatiblePicker_->setTypedCatalog(std::vector<node_editor::schema::NodeMetadata>(menuMeta.cbegin(), menuMeta.cend()));
+  compatiblePicker_->setTypedCatalog(menuMeta);
   canvasDrops_->setTypedCatalog(metadataByType_);
-  session_.setTypedNodeMetadata(metadata_);
+  session_.setTypedNodeMetadata(metadataByType_);
   document_.setTypedNodeMetadata(metadataByType_);
   modelPicker_.fillWorkflowDefaultsTyped(&document_, metadataByType_);
   dynamicPorts_.setTypedNodeMetadata(metadataByType_);
@@ -2840,17 +2806,41 @@ void EditorWindow::refresh() {
   invalidateGesture();
   auto selected = selectedIds();
   const QSignalBlocker selectionBlocker(&canvas_->scene().sceneObject());
-  auto presentationMetadata = metadata_;
+  // Project only the distinct node types present in this graph (and any nested
+  // child/subgraph nodes) so refresh() and WorkflowGraphModel do not clone and
+  // re-index the entire 3,400+ node catalog on every tab and refresh.
+  QSet<QString> neededTypes;
+  std::function<void(const node_editor::schema::Graph &)> collectGraphTypes =
+      [&](const node_editor::schema::Graph &graph) {
+        for (const auto &box : graph.nodes) {
+          const auto &node = box.get();
+          if (!node.type.isEmpty()) { neededTypes.insert(node.type); }
+          if (node_editor::isChildNode(node)) {
+            collectGraphTypes(node_editor::childGraph(node));
+          }
+        }
+      };
+  collectGraphTypes(document_.typedGraph());
+  QStringList sortedTypes(neededTypes.cbegin(), neededTypes.cend());
+  sortedTypes.sort();
+  QVector<node_editor::schema::NodeMetadata> presentationMetadata;
+  presentationMetadata.reserve(sortedTypes.size());
   const auto &statuses = setup_.typedStatuses();
-  for (auto &entry : presentationMetadata) {
+  for (const auto &type : sortedTypes) {
+    const auto found = metadataByType_.constFind(type);
+    if (found == metadataByType_.cend()) { continue; }
+    auto entry = *found;
     QStringList missing;
     // json-boundary: required_runtimes is not yet a typed field on NodeMetadataSchema
     for (const auto &value : entry.extras.value(QStringLiteral("required_runtimes")).toArray()) {
       const auto runtime = value.toString();
       if (statuses.contains(runtime) && !statuses.value(runtime)) { missing.append(runtime); }
     }
-    entry.extras.insert(QStringLiteral("native_dependency_warning"),
-                        missing.isEmpty() ? QString{} : tr("Requires %1").arg(missing.join(", ")));
+    if (!missing.isEmpty() || entry.extras.contains(QStringLiteral("native_dependency_warning"))) {
+      entry.extras.insert(QStringLiteral("native_dependency_warning"),
+                          missing.isEmpty() ? QString{} : tr("Requires %1").arg(missing.join(", ")));
+    }
+    presentationMetadata.append(std::move(entry));
   }
   QSet<QString> liveAudioNodes;
   for (const auto &box : document_.typedNodes()) {
@@ -3098,11 +3088,175 @@ void EditorWindow::clearCatalogRecent() {
     for (auto tab : owner->tabs_) { emit tab->catalogRecentChanged(); }
     emit owner->catalogRecentChanged();
 }
-void EditorWindow::syncNodeCatalog() {
+node_editor::NodeCatalog *EditorWindow::nodeCatalog() {
+    if (activeEditor() != this) { return activeEditor()->nodeCatalog(); }
+    nodeCatalogExposed_ = true;
+    syncNodeCatalogNodes();
+    return &nodeCatalog_;
+}
+void EditorWindow::syncNodeCatalogNodes() {
+    if (!nodeCatalogDirty_) { return; }
+    nodeCatalogDirty_ = false;
+    if (tabOwner_ && comfyRecords_.isEmpty() && !comfyWorkflow_ && !tabOwner_->metadata_.isEmpty()) {
+        if (tabOwner_->cachedCatalogGeneration_ != tabOwner_->catalogGeneration_ || tabOwner_->cachedCatalogEntries_.isEmpty()) {
+            tabOwner_->cachedCatalogEntries_ = catalog();
+            tabOwner_->cachedCatalogGeneration_ = tabOwner_->catalogGeneration_;
+        }
+        nodeCatalog_.setNodes(tabOwner_->cachedCatalogEntries_);
+        return;
+    }
     nodeCatalog_.setNodes(catalog());
+}
+void EditorWindow::syncNodeCatalog() {
+    nodeCatalogDirty_ = true;
+    if (catalogPanel_ || nodeMenu_ || nodeCatalogExposed_) { syncNodeCatalogNodes(); }
     nodeCatalog_.setRecent(catalogRecent());
     nodeCatalog_.setFavorites(catalogFavorites());
     nodeCatalog_.setReadOnly(readOnly());
+}
+QQuickWidget *EditorWindow::ensureCatalogPanel() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureCatalogPanel() : nullptr; }
+    syncNodeCatalogNodes();
+    if (catalogPanel_) { return catalogPanel_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap catalogProperties{{"catalog", QVariant::fromValue(&nodeCatalog_)},
+                                        {"packSetup", QVariant::fromValue(packSetup())}};
+    catalogPanel_ = panel("Catalog", catalogProperties);
+    catalogPanel_->setParent(dockHost_);
+    catalogPanel_->setObjectName("catalog-panel");
+    catalogPanel_->setFocusPolicy(Qt::StrongFocus);
+    catalogPanel_->installEventFilter(this);
+    catalogPanel_->hide();
+    return catalogPanel_;
+}
+QQuickWidget *EditorWindow::ensureNodeMenu() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureNodeMenu() : nullptr; }
+    syncNodeCatalogNodes();
+    if (nodeMenu_) { return nodeMenu_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap catalogProperties{{"catalog", QVariant::fromValue(&nodeCatalog_)},
+                                        {"packSetup", QVariant::fromValue(packSetup())}};
+    nodeMenu_ = panel("NodeMenu", catalogProperties);
+    nodeMenu_->setParent(dockHost_);
+    nodeMenu_->setObjectName("node-menu");
+    nodeMenu_->setFocusPolicy(Qt::StrongFocus);
+    nodeMenu_->setAttribute(Qt::WA_AlwaysStackOnTop);
+    nodeMenu_->setClearColor(Qt::transparent);
+    nodeMenu_->installEventFilter(this);
+    nodeMenu_->hide();
+    return nodeMenu_;
+}
+QDockWidget *EditorWindow::ensureBrowserDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureBrowserDock() : nullptr; }
+    if (browserDock_) { return browserDock_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap browserProperties{{"panels", QVariant::fromValue(&panelLayout_)},
+                                        {"status", QVariant::fromValue(&statusModel_)},
+                                        {"browser", QVariant::fromValue(&browser_)},
+                                        {"folder", QVariant::fromValue(&projectFolder_)},
+                                        {"cloudBrowser", QVariant::fromValue(tabOwner_->cloudBrowser_.get())}};
+    auto *widget = new QDockWidget(tr("Workflows"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    widget->setTitleBarWidget(new QWidget(widget));
+    widget->setWidget(panel("WorkflowBrowser", browserProperties));
+    widget->setObjectName("workflow-browser-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    browserDock_ = widget;
+    return browserDock_;
+}
+QDockWidget *EditorWindow::ensureFilesDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureFilesDock() : nullptr; }
+    if (filesDock_) { return filesDock_; }
+    if (!dockHost_) { return nullptr; }
+    auto *widget = new QDockWidget(tr("Files"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    widget->setTitleBarWidget(new QWidget(widget));
+    widget->setWidget(panel(QStringLiteral("ProjectFilesDock"),
+                            {{"files", QVariant::fromValue(&projectFiles_)},
+                             {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
+    widget->setObjectName("files-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    if (auto *files = qobject_cast<QQuickWidget *>(widget->widget()); files && files->rootObject()) {
+        connect(files->rootObject(), SIGNAL(closeRequested()), this, SLOT(toggleFiles()));
+    }
+    filesDock_ = widget;
+    return filesDock_;
+}
+QDockWidget *EditorWindow::ensureLibraryDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureLibraryDock() : nullptr; }
+    if (libraryDock_) { return libraryDock_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap libraryProperties{{"panels", QVariant::fromValue(&panelLayout_)},
+                                        {"status", QVariant::fromValue(&statusModel_)},
+                                        {"library", QVariant::fromValue(&library_)},
+                                        {"assets", QVariant::fromValue<QObject *>(&assetPicker_)},
+                                        {"folder", QVariant::fromValue(&projectFolder_)}};
+    auto *widget = new QDockWidget(tr("Library"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    widget->setTitleBarWidget(new QWidget(widget));
+    widget->setWidget(panel("LibraryDock", libraryProperties));
+    widget->setObjectName("library-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    libraryDock_ = widget;
+    return libraryDock_;
+}
+QDockWidget *EditorWindow::ensureExamplesDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureExamplesDock() : nullptr; }
+    if (examplesDock_) { return examplesDock_; }
+    if (!dockHost_) { return nullptr; }
+    exampleGallery_.setBundled(bundledExamples());
+    auto *widget = new QDockWidget(tr("Examples"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    widget->setTitleBarWidget(new QWidget(widget));
+    widget->setWidget(panel("ExamplesPanel",
+                            {{"gallery", QVariant::fromValue(&exampleGallery_)},
+                             {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
+    widget->setObjectName("examples-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    examplesDock_ = widget;
+    return examplesDock_;
+}
+QDockWidget *EditorWindow::ensureInspectorDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureInspectorDock() : nullptr; }
+    if (inspectorDock_) { return inspectorDock_; }
+    if (!dockHost_) { return nullptr; }
+    syncNodeInspector();
+    auto *widget = new QDockWidget(tr("Inspector"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    widget->setTitleBarWidget(new QWidget(widget));
+    widget->setWidget(panel("Inspector", {{"inspector", QVariant::fromValue(&nodeInspector_)}}));
+    dockHost_->addDockWidget(Qt::RightDockWidgetArea, widget);
+    widget->hide();
+    connect(widget, &QDockWidget::visibilityChanged, this, [this] { schedulePanelChanged(); });
+    inspectorDock_ = widget;
+    return inspectorDock_;
+}
+QDockWidget *EditorWindow::ensureOutputDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureOutputDock() : nullptr; }
+    if (outputDock_) { return outputDock_; }
+    if (!dockHost_) { return nullptr; }
+    auto *widget = new QDockWidget(tr("Output"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    widget->setTitleBarWidget(new QWidget(widget));
+    widget->setWidget(panel("RunOutput",
+                            {{"panels", QVariant::fromValue(&panelLayout_)},
+                             {"status", QVariant::fromValue(&statusModel_)},
+                             {"runs", QVariant::fromValue(&runState_)},
+                             {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
+    if (auto *output = qobject_cast<QQuickWidget *>(widget->widget()); output && output->rootObject()) {
+        connect(output->rootObject(), SIGNAL(closeRequested()), widget, SLOT(hide()));
+    }
+    widget->setObjectName("run-output-dock");
+    widget->setAllowedAreas(Qt::BottomDockWidgetArea);
+    dockHost_->addDockWidget(Qt::BottomDockWidgetArea, widget);
+    widget->hide();
+    connect(widget, &QDockWidget::visibilityChanged, this, [this] { schedulePanelChanged(); });
+    outputDock_ = widget;
+    return outputDock_;
 }
 void EditorWindow::syncChrome() {
   // The web document bar of a subgraph tab names the workflow (WorkflowDocumentBar.tsx).
@@ -3236,7 +3390,8 @@ void EditorWindow::openNodeMenu() {
         if (activeEditor_) { activeEditor_->openNodeMenu(); }
         return;
     }
-    if (!nodeMenu_ || !nodeMenu_->rootObject() || !dockHost_ || !dockHost_->centralWidget()) { return; }
+    auto *menu = ensureNodeMenu();
+    if (!menu || !menu->rootObject() || !dockHost_ || !dockHost_->centralWidget()) { return; }
     const auto area = dockHost_->centralWidget()->geometry();
     // NodeMenu.tsx: 980 px wide and at most 90% of the window high.
     constexpr int margin = 10;
@@ -3740,17 +3895,18 @@ void EditorWindow::openExample(const QString &resource) {
 }
 void EditorWindow::toggleFiles() {
     if (!tabOwner_) { activeEditor_->toggleFiles(); return; }
-    if (!filesDock_) { return; }
     // Files shares the left side with the other views of the web left panel.
-    if (filesDock_->isHidden()) {
+    if (!filesVisible()) {
+        auto *dock = ensureFilesDock();
+        if (!dock) { return; }
         showBrowser(false);
-        catalogPanel_->hide();
+        if (catalogPanel_) { catalogPanel_->hide(); }
         if (libraryDock_) { libraryDock_->hide(); }
         if (examplesDock_) { examplesDock_->hide(); }
-        filesDock_->show();
+        dock->show();
         projectFolder_.refresh();
         if (projectFiles_.hasFolder() && !projectFiles_.loading()) { projectFiles_.refresh(); }
-    } else {
+    } else if (filesDock_) {
         filesDock_->hide();
     }
     schedulePanelChanged();
@@ -3758,17 +3914,18 @@ void EditorWindow::toggleFiles() {
 }
 void EditorWindow::toggleExamples() {
     if (!tabOwner_) { activeEditor_->toggleExamples(); return; }
-    if (!examplesDock_) { return; }
     // The examples, the library and the workflow browser share the left side,
     // as views of the web left panel.
-    if (examplesDock_->isHidden()) {
+    if (!examplesVisible()) {
+        auto *dock = ensureExamplesDock();
+        if (!dock) { return; }
         showBrowser(false);
-        catalogPanel_->hide();
+        if (catalogPanel_) { catalogPanel_->hide(); }
         if (filesDock_) { filesDock_->hide(); }
         if (libraryDock_) { libraryDock_->hide(); }
-        examplesDock_->show();
+        dock->show();
         if (exampleGallery_.connected() && !exampleGallery_.loading()) { exampleGallery_.refresh(); }
-    } else {
+    } else if (examplesDock_) {
         examplesDock_->hide();
     }
     schedulePanelChanged();
@@ -4161,16 +4318,36 @@ void EditorWindow::action(const QString &name) {
     return;
   }
   if (name == "Toggle nodes") {
-    if (browserVisible()) { showBrowser(false); catalogPanel_->show(); return; }
-    if (examplesVisible()) { toggleExamples(); catalogPanel_->show(); return; }
-    if (filesVisible()) { toggleFiles(); catalogPanel_->show(); return; }
+    if (browserVisible()) {
+      showBrowser(false);
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+      return;
+    }
+    if (examplesVisible()) {
+      toggleExamples();
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+      return;
+    }
+    if (filesVisible()) {
+      toggleFiles();
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+      return;
+    }
     catalogAutoHidden_ = false;
-    catalogPanel_->setVisible(!catalogVisible());
+    if (catalogVisible()) {
+      catalogPanel_->hide();
+    } else if (auto *catalog = ensureCatalogPanel()) {
+      catalog->show();
+    }
     return;
   }
   if (name == "Toggle inspector") {
     inspectorDismissed_ = inspectorVisible();
-    inspectorDock_->setVisible(!inspectorDismissed_);
+    if (!inspectorDismissed_) {
+      if (auto *dock = ensureInspectorDock()) { dock->setVisible(true); }
+    } else if (inspectorDock_) {
+      inspectorDock_->setVisible(false);
+    }
     return;
   }
   if (name == "Clear selection") {
@@ -4306,12 +4483,15 @@ void EditorWindow::action(const QString &name) {
   }
   if (name == "Library") {
     // The library and the workflow browser share the left side, as in the web left panel.
-    const bool show = libraryDock_ && libraryDock_->isHidden();
+    const bool show = !libraryVisible();
     if (show) {
-      showBrowser(false); catalogPanel_->hide();
+      auto *dock = ensureLibraryDock();
+      if (!dock) { return; }
+      showBrowser(false);
+      if (catalogPanel_) { catalogPanel_->hide(); }
       if (examplesDock_) { examplesDock_->hide(); }
       if (filesDock_) { filesDock_->hide(); }
-      libraryDock_->show(); library_.refresh(); projectFolder_.refresh();
+      dock->show(); library_.refresh(); projectFolder_.refresh();
     }
     else if (libraryDock_) { libraryDock_->hide(); }
     schedulePanelChanged();
@@ -4659,10 +4839,11 @@ void EditorWindow::layoutCatalog() {
   catalogPanel_->raise();
 }
 void EditorWindow::showOutput() {
-  if (!outputDock_->isHidden()) { return; }
-  outputDock_->show();
+  auto *dock = ensureOutputDock();
+  if (!dock || !dock->isHidden()) { return; }
+  dock->show();
   // Half the window, as the Generations, Workers, Versions and Trace panels open.
-  dockHost_->resizeDocks({outputDock_}, {height() / 2}, Qt::Vertical);
+  dockHost_->resizeDocks({dock}, {height() / 2}, Qt::Vertical);
 }
 void EditorWindow::resizeEvent(QResizeEvent *event) {
   if (!tabOwner_) { QMainWindow::resizeEvent(event); return; }
@@ -4701,7 +4882,7 @@ void nodetool::EditorWindow::setupAction(const QString &name) {
     }
     if (name == "choose") {
         guideStarted_ = true;
-        catalogPanel_->show();
+        if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
         refresh();
         return;
     }
@@ -4714,7 +4895,7 @@ void nodetool::EditorWindow::setupAction(const QString &name) {
         const auto inputMeta = metadataByType_.constFind(QStringLiteral("nodetool.input.StringInput"));
         const auto outputMeta = metadataByType_.constFind(QStringLiteral("nodetool.output.Output"));
         if (inputMeta == metadataByType_.cend() || outputMeta == metadataByType_.cend()) {
-            catalogPanel_->show();
+            if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
             message_ = tr("Choose String Input from the node catalog. Connect "
                           "to a server if it is unavailable.");
             schedulePanelChanged();

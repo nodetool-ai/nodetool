@@ -559,7 +559,7 @@ void EditorWindow::showQueue() {
   dock->setAttribute(Qt::WA_DeleteOnClose);
   dock->setTitleBarWidget(new QWidget(dock));
   dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"runs", QVariant::fromValue(&runState_)},
@@ -589,7 +589,7 @@ void EditorWindow::showGenerations() {
   dock->setAttribute(Qt::WA_DeleteOnClose);
   dock->setTitleBarWidget(new QWidget(dock));
   dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"activity", QVariant::fromValue(generationActivity())},
@@ -623,7 +623,7 @@ void EditorWindow::showWorkers() {
   dock->setAttribute(Qt::WA_DeleteOnClose);
   dock->setTitleBarWidget(new QWidget(dock));
   dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"fleet", QVariant::fromValue(fleet)}});

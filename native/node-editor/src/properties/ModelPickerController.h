@@ -20,8 +20,9 @@ class ModelPickerController final : public QObject {
  Q_PROPERTY(bool loading READ loading NOTIFY changed)
  Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
- explicit ModelPickerController(QObject* parent = nullptr);
- bool loading() const { return m_picker.loading(); }
+ explicit ModelPickerController(QObject* parent = nullptr, nt::modelpicker::Host* sharedPicker = nullptr);
+ nt::modelpicker::Host* pickerHost() { return m_picker.data(); }
+ bool loading() const { return m_picker && !identity().isEmpty() && m_picker->loading(); }
  QString error() const { return m_error; }
  struct Account {
   QUrl origin;
@@ -41,7 +42,7 @@ public:
  Q_INVOKABLE void openProviderSettings(const QString& provider);
  void fillWorkflowDefaultsTyped(WorkflowDocument* document, const QHash<QString, schema::NodeMetadata>& metadata);
  void fillWorkflowDefaults(WorkflowDocument* document, const QJsonArray& metadata); // json-boundary: legacy JSON facade
- QVariantMap downloads() const { return m_picker.downloads(); }
+ QVariantMap downloads() const { return m_picker ? m_picker->downloads() : QVariantMap{}; }
 signals:
  void changed();
  void providerSettingsRequested(QUrl url, QString provider);
@@ -49,7 +50,7 @@ private:
  void applyWorkflowDefaults();
  QPointer<WorkflowDocument> m_document;
  QHash<QString, schema::NodeMetadata> m_metadata;
- QHash<QString, nt::modelpicker::Catalog*> m_defaultCatalogs;
+ QHash<QString, QPointer<nt::modelpicker::Catalog>> m_defaultCatalogs;
  quint64 m_documentEpoch = 0;
  QMetaObject::Connection m_documentConnection, m_documentChangedConnection;
  QHash<QString, QJsonObject> m_documentBaseline; // json-boundary: dynamic node data map snapshot
@@ -58,7 +59,10 @@ private:
  QStringList m_recommendedKeys;
  bool m_recommendationsRequested = false, m_recommendationsLoaded = false;
  QString identity() const;
- nt::modelpicker::Host m_picker;
+ std::unique_ptr<nt::modelpicker::Host> m_ownedPicker;
+ // Non-owning when shared from tabOwner_->modelPicker_; QPointer guards teardown order.
+ QPointer<nt::modelpicker::Host> m_picker;
+ bool m_sharedPicker = false;
  void reset();
  Account m_account;
  QString m_localIdentity;
