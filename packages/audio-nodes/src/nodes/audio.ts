@@ -11,7 +11,7 @@ import type {
   TTSModel
 } from "@nodetool-ai/protocol";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { loadOfflineAudioContext } from "../lib/audio-context.js";
+import { loadKernels } from "@nodetool-ai/kernels";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import {
   loadNodeFsPromises,
@@ -64,6 +64,39 @@ function wavFrameCount(wav: WavData): number {
   return wav.numChannels > 0
     ? Math.floor(wav.samples.length / wav.numChannels)
     : 0;
+}
+
+/**
+ * Match interleaved samples to `toChannels` (`toChannels >= fromChannels`).
+ * Mono duplicates across all output channels; multi-channel copies existing
+ * channels and zero-fills any extra channels.
+ */
+function upmixChannels(
+  samples: Float32Array,
+  fromChannels: number,
+  toChannels: number
+): Float32Array {
+  if (fromChannels === toChannels) return samples;
+  const frames = fromChannels > 0 ? Math.floor(samples.length / fromChannels) : 0;
+  const out = new Float32Array(frames * toChannels);
+  if (fromChannels === 1) {
+    for (let frame = 0; frame < frames; frame += 1) {
+      const sample = samples[frame];
+      const base = frame * toChannels;
+      for (let ch = 0; ch < toChannels; ch += 1) {
+        out[base + ch] = sample;
+      }
+    }
+    return out;
+  }
+  for (let frame = 0; frame < frames; frame += 1) {
+    const srcBase = frame * fromChannels;
+    const dstBase = frame * toChannels;
+    for (let ch = 0; ch < fromChannels; ch += 1) {
+      out[dstBase + ch] = samples[srcBase + ch];
+    }
+  }
+  return out;
 }
 
 /**
@@ -548,55 +581,43 @@ export class OverlayAudioNode extends BaseNode {
       decodeAudioToWav(bBytes)
     ]);
 
-    // Matching layouts can be summed directly. encodeWav clips to [-1, 1].
-    if (
-      aw.sampleRate === bw.sampleRate &&
-      aw.numChannels === bw.numChannels
-    ) {
-      const len = Math.max(aw.samples.length, bw.samples.length);
-      const mixed = new Float32Array(len);
-      for (let i = 0; i < len; i += 1) {
-        mixed[i] = (aw.samples[i] ?? 0) + (bw.samples[i] ?? 0);
-      }
-      return {
-        output: audioRefFromWav(
-          encodeWav(mixed, aw.sampleRate, aw.numChannels)
-        )
-      };
-    }
-
-    const Context = await loadOfflineAudioContext();
-    if (!Context) {
-      throw new Error("Overlay Audio requires matching sample rates and channel counts when WebAudio is unavailable.");
-    }
     const sampleRate = Math.max(aw.sampleRate, bw.sampleRate);
     const channels = Math.max(aw.numChannels, bw.numChannels);
-    const duration = Math.max(
-      wavFrameCount(aw) / aw.sampleRate,
-      wavFrameCount(bw) / bw.sampleRate
-    );
-    const frames = Math.ceil(duration * sampleRate);
-    const offline = new Context(channels, frames, sampleRate);
-    for (const wav of [aw, bw]) {
-      const buffer = offline.createBuffer(wav.numChannels, wavFrameCount(wav), wav.sampleRate);
-      for (let channel = 0; channel < wav.numChannels; channel++) {
-        const target = buffer.getChannelData(channel);
-        for (let frame = 0; frame < target.length; frame++) {
-          target[frame] = wav.samples[frame * wav.numChannels + channel];
-        }
+
+    let aSamples = aw.samples;
+    let bSamples = bw.samples;
+
+    if (aw.sampleRate !== bw.sampleRate) {
+      const kernels = await loadKernels();
+      if (aw.sampleRate !== sampleRate) {
+        aSamples = kernels.resample(
+          aSamples,
+          aw.numChannels,
+          aw.sampleRate,
+          sampleRate
+        );
       }
-      const source = offline.createBufferSource();
-      source.buffer = buffer;
-      source.connect(offline.destination);
-      source.start();
+      if (bw.sampleRate !== sampleRate) {
+        bSamples = kernels.resample(
+          bSamples,
+          bw.numChannels,
+          bw.sampleRate,
+          sampleRate
+        );
+      }
     }
-    const rendered = await offline.startRendering();
-    const mixed = new Float32Array(frames * channels);
-    for (let channel = 0; channel < channels; channel++) {
-      const samples = rendered.getChannelData(channel);
-      for (let frame = 0; frame < frames; frame++) mixed[frame * channels + channel] = samples[frame];
+
+    aSamples = upmixChannels(aSamples, aw.numChannels, channels);
+    bSamples = upmixChannels(bSamples, bw.numChannels, channels);
+
+    const len = Math.max(aSamples.length, bSamples.length);
+    const mixed = new Float32Array(len);
+    for (let i = 0; i < len; i += 1) {
+      mixed[i] = (aSamples[i] ?? 0) + (bSamples[i] ?? 0);
     }
-    return { output: audioRefFromWav(encodeWav(mixed, sampleRate, channels)) };
+    return {
+      output: audioRefFromWav(encodeWav(mixed, sampleRate, channels))
+    };
   }
 }
 
@@ -1241,7 +1262,7 @@ export class AudioMixerNode extends BaseNode {
     if (tracks.length === 0)
       return { output: audioRefFromBytes(new Uint8Array()) };
 
-    // Decode every track to PCM (WAV directly, or mp3/flac/… via WebAudio).
+    // Decode every track to PCM (WAV directly, or compressed formats via libav/WebAudio).
     // Undecodable input throws instead of falling through to a meaningless
     // byte-level average.
     const wavs = await Promise.all(
@@ -2141,9 +2162,9 @@ export class GetAudioInfoNode extends BaseNode {
 
 /**
  * Sample/byte transforms — server-only. They decode their input to PCM (WAV
- * directly, or compressed formats via WebAudio `decodeAudioData`), which needs
- * Node's `node-web-audio-api`; stored `/api/storage/<key>` refs also resolve
- * reliably only against the server's storage.
+ * directly, or compressed formats via libav on Node); stored
+ * `/api/storage/<key>` refs also resolve reliably only against the server's
+ * storage.
  */
 const AUDIO_TRANSFORM_NODES = tagAsServer([
   NormalizeAudioNode,

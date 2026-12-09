@@ -1088,7 +1088,7 @@ and denial of ungranted pretrained resources, without claiming pretrained infere
   explicitly granted host modules. Their coverage is separate from scheduling.
 - Provider SDKs and ambient server services are not loaded. The embedder must
   supply the exact provider, tool and model operations it grants.
-- Native packages node code loads (`sharp`, `node-av`, `node-web-audio-api`,
+- Native packages node code loads (`sharp`, `node-av`,
   pdfium). File metadata and Painter PNG conversion use the native codec,
   and batch biquad filters use a guest offline buffer/filter adapter with
   WebAudio Q semantics. These adapters do not implement the complete sharp or
