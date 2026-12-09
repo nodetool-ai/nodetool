@@ -347,9 +347,7 @@ describe("StableDiffusionCppProvider.generateImage", () => {
         }
       }
     ];
-    const fetchMock = vi.fn(async (_url: URL, _options: RequestInit) =>
-      Response.json(responses.shift())
-    );
+    const fetchMock = vi.fn(async () => Response.json(responses.shift()));
     vi.stubGlobal("fetch", fetchMock);
 
     const provider = new StableDiffusionCppProvider();

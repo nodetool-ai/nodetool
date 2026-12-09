@@ -1,9 +1,9 @@
 import { BaseNode, prop, isString } from "@nodetool-ai/node-sdk";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import {
+  createLocalWorkspace,
   DEFAULT_YT_DLP_FORMAT,
   isHostError,
   runHostBinary,
@@ -119,46 +119,46 @@ function base64Ref(
   };
 }
 
-async function resolveScratchRoot(context?: ProcessingContext): Promise<{
-  scratch: Workspace | null;
-  scratchRoot: string;
-}> {
+function resolveDownloadScratch(context?: ProcessingContext): Workspace {
   if (context?.host?.io) {
     try {
-      const scratch = context.host.io.files("scratch");
-      return { scratch, scratchRoot: await scratch.scratchDir() };
+      return context.host.io.files("scratch");
     } catch (err) {
       if (!(isHostError(err) && err.code === "not_granted")) throw err;
     }
   }
-  if (context?.workspace) {
-    return {
-      scratch: context.workspace,
-      scratchRoot: await context.workspace.scratchDir()
-    };
+  if (context?.workspace?.localDir) {
+    return context.workspace;
   }
-  return { scratch: null, scratchRoot: os.tmpdir() };
+  return createLocalWorkspace(os.tmpdir());
 }
 
-async function readRequiredFileBytes(filePath: string): Promise<Uint8Array> {
-  try {
-    const bytes = await readFile(filePath);
-    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  } catch {
+function scratchKeyForPath(scratchRoot: string, filePath: string): string {
+  return path.relative(scratchRoot, filePath).split(path.sep).join("/");
+}
+
+async function readRequiredScratchBytes(
+  scratch: Workspace,
+  scratchRoot: string,
+  filePath: string
+): Promise<Uint8Array> {
+  const key = scratchKeyForPath(scratchRoot, filePath);
+  const bytes = await scratch.read(key);
+  if (!bytes) {
     throw new Error(`yt-dlp output file not found: ${filePath}`);
   }
+  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 async function findFileByExt(
-  dirPath: string,
+  scratch: Workspace,
+  dirKey: string,
   exts: string[],
   preferredId = ""
 ): Promise<string | null> {
-  const entries = await readdir(dirPath, { withFileTypes: true }).catch(
-    () => []
-  );
+  const entries = await scratch.list(dirKey).catch(() => []);
   const names = entries
-    .filter((entry) => !entry.isDirectory())
+    .filter((entry) => !entry.isDirectory)
     .map((entry) => entry.name);
   const extSet = new Set(exts.map((e) => e.toLowerCase()));
 
@@ -168,13 +168,13 @@ async function findFileByExt(
       const stem = path.basename(name, path.extname(name));
       return stem === preferredId && extSet.has(ext);
     });
-    if (exact) return path.join(dirPath, exact);
+    if (exact) return `${dirKey}/${exact}`;
   }
 
   const any = names.find((name) =>
     extSet.has(path.extname(name).slice(1).toLowerCase())
   );
-  return any ? path.join(dirPath, any) : null;
+  return any ? `${dirKey}/${any}` : null;
 }
 
 /**
@@ -331,14 +331,14 @@ export class YtDlpDownloadLibNode extends BaseNode {
     // One deadline for the whole node run: the metadata probe and the
     // download share the budget instead of each getting the full timeout.
     const deadline = Date.now() + timeoutMs;
-    const { scratch, scratchRoot } = await resolveScratchRoot(context);
+    const baseScratch = resolveDownloadScratch(context);
+    const scratchRoot = await baseScratch.scratchDir();
+    const scratch = baseScratch.localDir
+      ? baseScratch
+      : createLocalWorkspace(scratchRoot);
     const runDir = `ytdlp-${randomUUID()}`;
     const tempDir = path.join(scratchRoot, runDir);
-    if (scratch?.localDir) {
-      await scratch.mkdir(runDir);
-    } else {
-      await mkdir(tempDir, { recursive: true });
-    }
+    await scratch.mkdir(runDir);
 
     try {
       const metadataArgs = [
@@ -472,7 +472,7 @@ export class YtDlpDownloadLibNode extends BaseNode {
             );
           }
           output.audio = base64Ref(
-            await readRequiredFileBytes(mp3),
+            await readRequiredScratchBytes(scratch, scratchRoot, mp3),
             "audio"
           );
         } else {
@@ -500,44 +500,52 @@ export class YtDlpDownloadLibNode extends BaseNode {
             }
           }
           output.video = base64Ref(
-            await readRequiredFileBytes(videoFile),
+            await readRequiredScratchBytes(scratch, scratchRoot, videoFile),
             "video"
           );
         }
 
         const mediaId = isString(parsedInfo.id) ? parsedInfo.id : "";
         if (subtitles) {
-          const subFile = await findFileByExt(
-            tempDir,
+          const subKey = await findFileByExt(
+            scratch,
+            runDir,
             ["srt", "vtt", "ass", "ssa"],
             mediaId
           );
-          if (subFile) output.subtitles = await readFile(subFile, "utf8");
+          if (subKey) {
+            const subBytes = await scratch.read(subKey);
+            if (subBytes) {
+              output.subtitles = new TextDecoder().decode(subBytes);
+            }
+          }
         }
         if (thumbnail) {
-          const thumbFile = await findFileByExt(
-            tempDir,
+          const thumbKey = await findFileByExt(
+            scratch,
+            runDir,
             ["jpg", "jpeg", "png", "webp"],
             mediaId
           );
-          if (thumbFile) {
-            output.thumbnail = base64Ref(
-              await readRequiredFileBytes(thumbFile),
-              "image"
-            );
+          if (thumbKey) {
+            const thumbBytes = await scratch.read(thumbKey);
+            if (thumbBytes) {
+              output.thumbnail = base64Ref(
+                new Uint8Array(
+                  thumbBytes.buffer,
+                  thumbBytes.byteOffset,
+                  thumbBytes.byteLength
+                ),
+                "image"
+              );
+            }
           }
         }
       }
 
       return output;
     } finally {
-      if (scratch?.localDir) {
-        await scratch.deleteAll(runDir).catch(() => undefined);
-      } else {
-        await rm(tempDir, { recursive: true, force: true }).catch(
-          () => undefined
-        );
-      }
+      await scratch.deleteAll(runDir).catch(() => undefined);
     }
   }
 }

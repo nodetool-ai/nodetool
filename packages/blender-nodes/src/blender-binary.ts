@@ -19,7 +19,6 @@ import path from "node:path";
 import {
   IS_NODE,
   importHidden,
-  importNodeBuiltin,
   safeProcessEnv
 } from "@nodetool-ai/config";
 import {
@@ -27,39 +26,6 @@ import {
   missingRuntimePackageError
 } from "@nodetool-ai/protocol";
 import { HostBinaryMissingError, runHostBinary } from "@nodetool-ai/runtime";
-
-type NodeChildProcessModule = typeof import("node:child_process");
-
-let childProcessPromise: Promise<NodeChildProcessModule | null> | null = null;
-
-function loadChildProcess(): Promise<NodeChildProcessModule | null> {
-  if (childProcessPromise === null) {
-    childProcessPromise = importNodeBuiltin<NodeChildProcessModule>(
-      "node:child_process"
-    );
-  }
-  return childProcessPromise;
-}
-
-async function execFileAsync(
-  file: string,
-  args: readonly string[],
-  options: { timeout: number; windowsHide: boolean }
-): Promise<{ stdout: string; stderr: string }> {
-  const cp = await loadChildProcess();
-  if (!cp) {
-    throw new HostBinaryMissingError(file);
-  }
-  return new Promise((resolve, reject) => {
-    cp.execFile(file, args, options, (err, stdout, stderr) => {
-      if (err) {
-        reject(err);
-        return;
-      }
-      resolve({ stdout: String(stdout), stderr: String(stderr) });
-    });
-  });
-}
 
 /**
  * Minimum supported Blender version: 5.2 LTS. The ops use
@@ -117,10 +83,20 @@ async function probe(candidate: string): Promise<{
   failure: ProbeFailure | null;
 }> {
   try {
-    const { stdout, stderr } = await execFileAsync(candidate, ["--version"], {
-      timeout: 15000,
-      windowsHide: true
-    });
+    const { stdout, stderr, exitCode } = await runHostBinary(
+      candidate,
+      ["--version"],
+      { cwd: ".", timeoutMs: 15000 }
+    );
+    if (exitCode !== 0) {
+      return {
+        binary: null,
+        failure: {
+          candidate,
+          detail: firstLine(`${stderr}\n${stdout}`)
+        }
+      };
+    }
     const version = parseVersion(`${stdout}\n${stderr}`);
     if (!version) {
       return {

@@ -70,7 +70,7 @@ async function openOpenAISocket(
     const provider = (await context.getProvider(
       PROVIDER_IDS.OPENAI
     )) as Partial<OpenAIWebSocketProvider>;
-    if (typeof provider.openWebSocket === "function") {
+    if (provider.openWebSocket) {
       return provider.openWebSocket(request);
     }
   }
@@ -132,9 +132,9 @@ async function openaiPost(
   payload: OpenAIApiPayload,
   context?: ProcessingContext
 ): Promise<Response> {
-  if (!secrets.OPENAI_API_KEY && context && typeof context.getProvider === "function") {
+  if (!secrets.OPENAI_API_KEY && context?.getProvider) {
     const provider = (await context.getProvider(PROVIDER_IDS.OPENAI)) as Partial<OpenAIApiProvider>;
-    if (typeof provider.postApi === "function") {
+    if (provider.postApi) {
       return provider.postApi(endpoint, payload, context.signal);
     }
   }
@@ -208,7 +208,7 @@ export class EmbeddingNode extends BaseNode {
   declare chunk_size: number;
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const text = this.input;
     const model = modelIdOf(this.model);
     const chunkSize = this.chunk_size;
@@ -283,7 +283,7 @@ export class WebSearchNode extends BaseNode {
   declare query: string;
 
   async process(context?: ProcessingContext): Promise<WebSearchNodeOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const query = this.query;
     if (!query) throw new Error("Search query cannot be empty");
 
@@ -363,7 +363,7 @@ export class ModerationNode extends BaseNode {
   declare model: string;
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const text = this.input;
     const model = this.model;
     if (!text) throw new Error("Input text cannot be empty");
@@ -460,7 +460,7 @@ export class CreateImageNode extends BaseNode {
   declare quality: string;
 
   async process(context?: ProcessingContext): Promise<CreateImageNodeOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -590,7 +590,7 @@ export class EditImageNode extends BaseNode {
   declare quality: string;
 
   async process(context?: ProcessingContext): Promise<EditImageNodeOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Edit prompt cannot be empty");
 
@@ -702,7 +702,7 @@ export class ImageVariationNode extends BaseNode {
   async process(
     context?: ProcessingContext
   ): Promise<ImageVariationNodeOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const image = this.image;
     if (!image || (!image.data && !image.uri && !image.asset_id)) {
       throw new Error("Input image is required");
@@ -861,7 +861,7 @@ export class TextToSpeechNode extends BaseNode {
   declare instructions: string;
 
   async process(context?: ProcessingContext): Promise<TextToSpeechNodeOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const text = this.input;
     if (!text) throw new Error("Input text cannot be empty");
     const model = modelIdOf(this.model);
@@ -948,7 +948,7 @@ export class TranslateNode extends BaseNode {
   declare temperature: number;
 
   async process(context?: ProcessingContext): Promise<TranslateNodeOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const audio = this.audio;
     if (!audio || (!audio.data && !audio.uri && !audio.asset_id)) {
       throw new Error("Audio input is required");
@@ -1129,7 +1129,7 @@ export class TranscribeNode extends BaseNode {
   declare temperature: number;
 
   async process(context?: ProcessingContext): Promise<TranscribeNodeOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const audio = this.audio;
     if (!audio || (!audio.data && !audio.uri && !audio.asset_id)) {
       throw new Error("Audio input is required");

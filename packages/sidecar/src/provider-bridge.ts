@@ -407,11 +407,12 @@ async function executeProviderCall(
       });
       processing.setModelInterfaces(context.store);
       processing.setProviderResolver((id) => context.resolveProvider(id, context.userId));
-      const generated = await processing.runGeneration({
-        ...(rawArgs as unknown as Parameters<ProcessingContext["runGeneration"]>[0]),
+      const generationArgs: Parameters<ProcessingContext["runGeneration"]>[0] = {
+        ...rawArgs,
         provider: providerId,
         signal
-      });
+      } as Parameters<ProcessingContext["runGeneration"]>[0];
+      const generated = await processing.runGeneration(generationArgs);
       return generated.output;
     }
     case "callEndpoint": {

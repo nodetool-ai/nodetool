@@ -27,18 +27,18 @@ interface BrowserFallbackPage {
   goto(
     url: string,
     opts?: { waitUntil?: "load" | "domcontentloaded" | "networkidle"; timeout?: number }
-  ): Promise<unknown>;
+  ): Promise<void>;
   waitForSelector(
     selector: string,
     opts?: { timeout?: number }
-  ): Promise<unknown>;
+  ): Promise<void>;
   screenshot(opts?: { fullPage?: boolean }): Promise<Uint8Array>;
   screenshotOfElement(selector: string): Promise<Uint8Array>;
 }
 
 interface BrowserFallbackModule {
   withPage: <T>(
-    opts: Record<string, unknown>,
+    opts: { signal?: AbortSignal; timeout?: number },
     fn: (page: BrowserFallbackPage) => Promise<T>
   ) => Promise<T>;
 }
@@ -86,21 +86,22 @@ export class ScreenshotLibNode extends BaseNode {
     context?.signal?.throwIfAborted();
 
     let browserProvider: BrowserScreenshotProvider | null = null;
-    let providerError: unknown = null;
-    if (context && typeof context.getProvider === "function") {
+    let providerError: Error | null = null;
+    if (context?.getProvider) {
       try {
+        // SAFETY: `context.getProvider("browser")` returns the registered browser provider shape.
         const candidate = (await context.getProvider("browser")) as
           | BrowserScreenshotProvider
           | null
           | undefined;
-        if (candidate && typeof candidate.screenshot === "function") {
+        if (candidate?.screenshot) {
           browserProvider = candidate;
         }
       } catch (error) {
         if (context.signal?.aborted) {
           throw error;
         }
-        providerError = error;
+        providerError = error instanceof Error ? error : new Error(String(error));
       }
     }
 

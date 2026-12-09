@@ -11090,7 +11090,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
     ],
     "liveProviders": [
       "alibaba",
-      "openrouter",
       "xai"
     ]
   },

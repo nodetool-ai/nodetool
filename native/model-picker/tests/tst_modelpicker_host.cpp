@@ -1,5 +1,6 @@
 #include "ModelPickerHost.h"
 
+#include <QtEndian>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -125,11 +126,11 @@ private slots:
         const auto route = named.egress->classify(named.url);
         sockaddr_in remote{};
         remote.sin_family = AF_INET;
-        remote.sin_addr.s_addr = htonl(0x0A000001U);
+        remote.sin_addr.s_addr = qToBigEndian<quint32>(0x0A000001U);
         QVERIFY(!named.egress->isAddressAllowed(route, reinterpret_cast<const sockaddr*>(&remote)));
         sockaddr_in local{};
         local.sin_family = AF_INET;
-        local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        local.sin_addr.s_addr = qToBigEndian<quint32>(0x7F000001U);
         QVERIFY(named.egress->isAddressAllowed(route, reinterpret_cast<const sockaddr*>(&local)));
         QVERIFY(!nt::modelpicker::downloadRequest("https://api.example.com", "secret", "1").egress);
         QVERIFY(!nt::modelpicker::downloadRequest("http://localhost:7777", "", "1").egress);

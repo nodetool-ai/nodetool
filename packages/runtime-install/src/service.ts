@@ -280,7 +280,7 @@ export class RuntimeJobManager {
         error: "",
       };
     }
-    return {
+    const result: RuntimeJobSnapshot = {
       jobId: this.job.jobId,
       kind: this.job.kind,
       ids: [...this.job.ids],
@@ -288,8 +288,11 @@ export class RuntimeJobManager {
       status: this.job.status,
       progress: this.job.progress,
       error: this.job.error,
-      ...(this.job.packages ? { packages: this.job.packages } : {}),
     };
+    if (this.job.packages) {
+      result.packages = this.job.packages;
+    }
+    return result;
   }
 
   startInstall(ids: readonly string[], options: { reinstall?: boolean } = {}): RuntimeJobSnapshot {

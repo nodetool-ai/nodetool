@@ -42,7 +42,7 @@ export const NODE_EDITOR_RELAY_ARGS = [
   "NodeTool Node Editor"
 ];
 
-export const NATIVE_RELAY_TARGETS: Record<NativeRelayTargetId, NativeRelayTarget> = {
+export const NATIVE_RELAY_TARGETS = {
   timeline: {
     id: "timeline",
     serverName: TIMELINE_SERVER_NAME,
@@ -63,7 +63,7 @@ export const NATIVE_RELAY_TARGETS: Record<NativeRelayTargetId, NativeRelayTarget
     nativeDir: "node-editor",
     buildDirs: ["build-release", "build"]
   }
-};
+} satisfies Record<NativeRelayTargetId, NativeRelayTarget>;
 
 const RELAY_NAME = "nodetool-mcp-relay";
 

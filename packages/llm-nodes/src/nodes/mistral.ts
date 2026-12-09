@@ -61,9 +61,9 @@ async function mistralPost(
   context?: ProcessingContext
 ): Promise<Record<string, unknown>> {
   let res: Response;
-  if (!secrets.MISTRAL_API_KEY && context && typeof context.getProvider === "function") {
+  if (!secrets.MISTRAL_API_KEY && context?.getProvider) {
     const provider = (await context.getProvider(PROVIDER_IDS.MISTRAL)) as Partial<ApiProvider>;
-    if (typeof provider.postApi === "function") {
+    if (provider.postApi) {
       res = await provider.postApi(endpoint, { json: body }, context.signal);
     } else {
       throw new Error("Mistral API key not configured");
@@ -155,7 +155,7 @@ export class ChatComplete extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<ChatCompleteOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -247,7 +247,7 @@ export class CodeComplete extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<CodeCompleteOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -341,7 +341,7 @@ export class Embedding extends BaseNode {
   declare chunk_size: number;
 
   async process(context?: ProcessingContext): Promise<EmbeddingOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const input = this.input;
     if (!input) throw new Error("Input text cannot be empty");
 
@@ -456,7 +456,7 @@ export class ImageToText extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<ImageToTextOutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const image = this.image;
     if (!image.data && !image.uri && !image.asset_id) throw new Error("Image is required");
 
@@ -542,7 +542,7 @@ export class OCR extends BaseNode {
   declare model: ModelFieldValue;
 
   async process(context?: ProcessingContext): Promise<OCROutputs> {
-    if (!context || typeof context.getProvider !== "function") getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const image = this.image;
     if (!image.data && !image.uri && !image.asset_id) throw new Error("Image is required");
 

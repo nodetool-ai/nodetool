@@ -99,7 +99,7 @@ function endpointFromProvider(
       provider.getVideoOperation(model, operationName, signal),
     mediaHeaders: (uri) => provider.mediaHeaders(uri)
   };
-  if (typeof provider.downloadMedia === "function") {
+  if (provider.downloadMedia) {
     const download = provider.downloadMedia.bind(provider);
     endpoint.downloadMedia = (uri, signal) => download(uri, signal);
   }
@@ -132,7 +132,7 @@ async function geminiEndpoint(
 ): Promise<GeminiEndpoint> {
   const providerId = (node.constructor as GeminiNodeClass).geminiProvider;
   if (!providerId) {
-    if (!secrets.GEMINI_API_KEY && context && typeof context.getProvider === "function") {
+    if (!secrets.GEMINI_API_KEY && context?.getProvider) {
       const provider = await context.getProvider(PROVIDER_IDS.GEMINI);
       if (isGeminiEndpoint(provider)) {
         return endpointFromProvider("Gemini API", provider);
@@ -909,7 +909,7 @@ async function extractVideoFromResponse(
 
   const videoUri = video.uri as string | undefined;
   if (videoUri) {
-    if (typeof endpoint.downloadMedia === "function") {
+    if (endpoint.downloadMedia) {
       const bytes = await endpoint.downloadMedia(videoUri, context?.signal);
       return Buffer.from(bytes).toString("base64");
     }

@@ -18,9 +18,7 @@ const completed = {
 };
 
 function transport(responses: unknown[]) {
-  const fetchMock = vi.fn(async (_url: URL, _options: RequestInit) =>
-    Response.json(responses.shift())
-  );
+  const fetchMock = vi.fn(async () => Response.json(responses.shift()));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }

@@ -34,7 +34,7 @@ function needsKey(provider: string): boolean {
 async function trpc(name: string, input?: unknown, headers: Record<string, string> = bearer) {
   const query = input === undefined ? "" : `?input=${encodeURIComponent(JSON.stringify(input))}`;
   const response = await realFetch(`http://127.0.0.1:${sidecar.port}/trpc/${name}${query}`, { headers });
-  return { status: response.status, body: (await response.json()) as Record<string, any> };
+  return { status: response.status, body: (await response.json()) as { result: { data: unknown }; error?: Record<string, unknown> } };
 }
 
 beforeAll(async () => {
@@ -121,7 +121,7 @@ describe("the model picker routes", () => {
     expect(catalog.body.result.data).toContainEqual(expect.objectContaining({ provider: "fal_ai", configured: true }));
 
     const models = await trpc("models.videoByProvider", { provider: "fal_ai" });
-    const list = models.body.result.data as Array<Record<string, any>>;
+    const list = models.body.result.data as Array<Record<string, unknown>>;
     expect(list.length).toBeGreaterThan(0);
     expect(list[0]).toMatchObject({ provider: "fal_ai", type: "video_model", execution: { state: "ready", kind: "api" } });
     expect(typeof list[0]?.id).toBe("string");

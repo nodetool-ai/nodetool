@@ -15,11 +15,11 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { openVideoFrameEncoder, type VideoEncoderSpec } from "@nodetool-ai/runtime/media";
 import {
+  createLocalWorkspace,
   isHostError,
   type ProcessingContext,
   type Workspace
@@ -286,10 +286,9 @@ export async function muxPngSequenceToVideo(
   const outputKey = `${runDir}/bake.${format.extension}`;
   await scratch.mkdir(runDir);
   const scratchRoot = await scratch.scratchDir();
-  const useLocalFs = !scratch.localDir;
-  const localRunDir = path.join(scratchRoot, runDir);
-  if (useLocalFs) {
-    await mkdir(localRunDir, { recursive: true });
+  const localScratch = scratch.localDir ? null : createLocalWorkspace(scratchRoot);
+  if (localScratch) {
+    await localScratch.mkdir(runDir);
   }
   try {
     const output = path.join(scratchRoot, outputKey);
@@ -312,8 +311,8 @@ export async function muxPngSequenceToVideo(
         `Could not mux the bake: ${error instanceof Error ? error.message : String(error)}`
       );
     }
-    const bytes = useLocalFs
-      ? await readFile(output).catch(() => null)
+    const bytes = localScratch
+      ? await localScratch.read(outputKey)
       : await scratch.read(outputKey);
     if (!bytes) {
       throw new BlenderJobError(
@@ -324,10 +323,8 @@ export async function muxPngSequenceToVideo(
     return new Uint8Array(bytes);
   } finally {
     await scratch.deleteAll(runDir).catch(() => undefined);
-    if (useLocalFs) {
-      await rm(localRunDir, { recursive: true, force: true }).catch(
-        () => undefined
-      );
+    if (localScratch) {
+      await localScratch.deleteAll(runDir).catch(() => undefined);
     }
   }
 }

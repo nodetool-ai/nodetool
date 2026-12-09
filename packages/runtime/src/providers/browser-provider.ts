@@ -489,7 +489,19 @@ class HeadlessModel3DRenderPool {
       animation: { loop: false, speed: 1 }
     };
 
-    const frame = {
+    const frame: {
+      timeSec: number;
+      width: number;
+      height: number;
+      camera: {
+        mode: "orbit";
+        azimuthDeg: number;
+        elevationDeg: number;
+        fovDeg: number;
+        zoom: number;
+      };
+      pass?: typeof params.pass;
+    } = {
       timeSec: 0,
       width: params.width ?? 1024,
       height: params.height ?? 1024,
@@ -499,9 +511,11 @@ class HeadlessModel3DRenderPool {
         elevationDeg: params.elevationDeg ?? 25,
         fovDeg: params.fovDeg ?? 35,
         zoom: params.zoom ?? 1
-      },
-      ...(params.pass !== undefined ? { pass: params.pass } : {})
+      }
     };
+    if (params.pass !== undefined) {
+      frame.pass = params.pass;
+    }
 
     let call: RenderCdpEvaluateResult;
     try {

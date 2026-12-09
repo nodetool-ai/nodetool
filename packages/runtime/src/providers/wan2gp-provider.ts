@@ -695,11 +695,13 @@ export class Wan2GPProvider extends BaseProvider {
           );
           finalSettings = {
             ...defaults,
-            ...(params.seed !== undefined ? { seed: params.seed } : {}),
             ...filteredUser,
             ...uploadedMedia,
             model_type: params.modelType
           };
+          if (params.seed !== undefined && !("seed" in filteredUser) && !("seed" in uploadedMedia)) {
+            finalSettings.seed = params.seed;
+          }
         } else {
           finalSettings = { ...userSettings, ...uploadedMedia };
         }

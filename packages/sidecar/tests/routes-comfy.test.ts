@@ -58,7 +58,7 @@ function storeWithComfy(): ProcessingContextModelInterfaces {
 async function trpcQuery(name: string, input?: unknown) {
   const query = input === undefined ? "" : `?input=${encodeURIComponent(JSON.stringify(input))}`;
   const response = await realFetch(`http://127.0.0.1:${sidecar.port}/trpc/${name}${query}`, { headers: bearer });
-  return { status: response.status, body: (await response.json()) as Record<string, any> };
+  return { status: response.status, body: (await response.json()) as { result?: { data?: Record<string, unknown> }; error?: Record<string, unknown> } };
 }
 
 async function trpcMutation(name: string, input: unknown) {
@@ -67,7 +67,7 @@ async function trpcMutation(name: string, input: unknown) {
     headers: { ...bearer, "content-type": "application/json" },
     body: JSON.stringify(input)
   });
-  return { status: response.status, body: (await response.json()) as Record<string, any> };
+  return { status: response.status, body: (await response.json()) as { result?: { data?: Record<string, unknown> }; error?: Record<string, unknown> } };
 }
 
 beforeAll(async () => {

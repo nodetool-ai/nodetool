@@ -40,6 +40,8 @@ export interface SpanLike {
   setAttribute(key: string, value: string | number | boolean): void;
 }
 
+type SpanAttributes = Record<string, string | number | boolean | undefined>;
+
 interface NodeRuntimeHelpers {
   createPythonBridge?: () => PythonBridge;
   executeBlender?: (
@@ -50,7 +52,7 @@ interface NodeRuntimeHelpers {
   ) => Promise<BlenderExecutorResult>;
   withSpan?: <T>(
     name: string,
-    attributes: Record<string, unknown>,
+    attributes: SpanAttributes,
     fn: (span: SpanLike | null) => Promise<T>
   ) => Promise<T>;
 }
@@ -73,11 +75,11 @@ function loadNodeRuntime(): Promise<NodeRuntimeHelpers | null> {
  */
 export async function withOptionalSpan<T>(
   name: string,
-  attributes: Record<string, unknown>,
+  attributes: SpanAttributes,
   fn: (span: SpanLike | null) => Promise<T>
 ): Promise<T> {
   const rt = await loadNodeRuntime();
-  if (typeof rt?.withSpan === "function") {
+  if (rt?.withSpan) {
     return rt.withSpan(name, attributes, fn);
   }
   return fn(null);
@@ -515,7 +517,7 @@ export class WorkerBlenderRunner implements BlenderRunner {
           throw workerUnavailable();
         }
         const rt = await loadNodeRuntime();
-        if (typeof rt?.executeBlender !== "function") {
+        if (!rt?.executeBlender) {
           throw workerUnavailable();
         }
         const remainingTimeoutMs = Math.max(
@@ -536,7 +538,7 @@ export class WorkerBlenderRunner implements BlenderRunner {
         return { outputs: result.outputs, stats: result.stats };
       }, options.signal, Math.max(1, options.timeoutMs - (Date.now() - runStartedAt)));
     } catch (err) {
-      if (isBlenderExecutorError(err)) {
+      if (err instanceof Error && isBlenderExecutorError(err)) {
         throw workerErrorToJobError(err);
       }
       throw err;
@@ -625,7 +627,7 @@ async function createConfiguredWorkerBridge(): Promise<PythonBridge> {
     );
   }
   const rt = await loadNodeRuntime();
-  if (typeof rt?.createPythonBridge !== "function") {
+  if (!rt?.createPythonBridge) {
     throw workerUnavailable();
   }
   return rt.createPythonBridge();
@@ -641,12 +643,13 @@ function workerUnavailable(): BlenderJobError {
 }
 
 function isBlenderExecutorError(
-  error: unknown
+  error: Error
 ): error is Error & { code: string } {
+  // SAFETY: BlenderExecutorError instances carry a string `code` property.
+  const coded = error as Error & { code?: string };
   return (
-    error instanceof Error &&
     error.name === "BlenderExecutorError" &&
-    typeof (error as { code?: unknown }).code === "string"
+    Boolean(coded.code)
   );
 }
 

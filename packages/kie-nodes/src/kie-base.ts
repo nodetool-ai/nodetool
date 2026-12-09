@@ -347,7 +347,7 @@ async function resolveKieBillingProvider(
     getProvider?: (
       id: string,
       resolver?: (key: string) => string | undefined
-    ) => Promise<unknown>;
+    ) => Promise<KieBillingProvider | null>;
   }>("@nodetool-ai/runtime").catch(() => null);
   if (typeof runtime?.getProvider !== "function") return null;
   const provider = await runtime.getProvider(KIE, (key) => secrets?.[key]);
