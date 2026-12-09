@@ -342,7 +342,8 @@ jobs:
           )
           if [[ "$RUNNER_OS" == macOS ]]; then launcher+=(-DCMAKE_OBJCXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER"); fi
           # About 200+ executables link the static timeline libraries. lld links them faster than GNU ld or MSVC link.exe.
-          if [[ "$RUNNER_OS" == Linux ]]; then launcher+=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"); fi
+          # NT_ISOLATE_XVFB gives each Linux windowed render test its own Xvfb display so ctest can run them in parallel without focus races.
+          if [[ "$RUNNER_OS" == Linux ]]; then launcher+=(-DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" -DNT_ISOLATE_XVFB=ON); fi
           if [[ "$RUNNER_OS" == Windows ]]; then
             lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
             if [[ -z "$lld_link" ]]; then
@@ -462,10 +463,11 @@ jobs:
           # theirs. The crash diagnoses read the failure list, which each run rewrites.
           failed=native/timeline/build-ci/Testing/Temporary/LastTestsFailed.log
           status=0
+          jobs=$(sysctl -n hw.ncpu)
           sel=()
           if [[ -n "$NT_TEST_FILTER" ]]; then sel=(-R "$NT_TEST_FILTER"); fi
           if [[ "$NT_TEST_OTHERS" != false ]]; then
-            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j 2 -LE render "${sel[@]}" || status=$?
+            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE render "${sel[@]}" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
           fi
           if [[ "$NT_TEST_RENDER" != false ]]; then
@@ -497,28 +499,40 @@ jobs:
           # theirs. The crash diagnoses read the failure list, which each run rewrites.
           failed=native/timeline/build-ci/Testing/Temporary/LastTestsFailed.log
           status=0
+          jobs=$(nproc)
           sel=()
           if [[ -n "$NT_TEST_FILTER" ]]; then sel=(-R "$NT_TEST_FILTER"); fi
           if [[ "$NT_TEST_OTHERS" != false ]]; then
             xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j 2 -LE render "${sel[@]}" \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE render "${sel[@]}" \
               | tee "$RUNNER_TEMP/non-render.log" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
           fi
           if [[ "$NT_TEST_RENDER" != false ]]; then
-            # The golden shards render offscreen and run side by side. The other
-            # render tests show windows, which must not compete for focus.
-            QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j 2 -L '^golden$' "${sel[@]}" --no-tests=ignore -V \
+            # Limit lavapipe to one thread per process so N parallel render workers do not oversubscribe the runner.
+            # Windowed render tests each receive their own xvfb-run -d display via NT_ISOLATE_XVFB=ON; RUN_SERIAL tests still run alone.
+            LP_NUM_THREADS=1 QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -L '^golden$' "${sel[@]}" --no-tests=ignore -V \
               | tee "$RUNNER_TEMP/render.log" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-golden.log" 2>/dev/null || true
-            QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -L render -LE '^golden$' "${sel[@]}" --no-tests=ignore -V \
+            LP_NUM_THREADS=1 QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" xvfb-run -a -s "-screen 0 1920x1080x24" \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -L render -LE '^golden$' "${sel[@]}" --no-tests=ignore -V \
               | tee -a "$RUNNER_TEMP/render.log" || status=$?
             cat "$RUNNER_TEMP/failed-golden.log" "$RUNNER_TEMP/failed-non-render.log" >> "$failed" 2>/dev/null || true
             grep -q "Creating QRhi with backend Vulkan" "$RUNNER_TEMP/render.log" ||
               { echo "::error::the render tests did not run on Vulkan"; exit 1; }
-            grep -A1 "Physical device [0-9]*: 'llvmpipe" "$RUNNER_TEMP/render.log" | grep "using this physical device" > /dev/null ||
+            # Track adjacency per ctest test-ID prefix because parallel -V output interleaves across workers.
+            awk '
+              {
+                id = ($0 ~ /^[0-9]+: /) ? $1 : ""
+                if ($0 ~ /Physical device [0-9]*: \047llvmpipe/) { saw[id] = 1; next }
+                if (saw[id]) {
+                  if ($0 ~ /using this physical device/) { found = 1; exit 0 }
+                  saw[id] = 0
+                }
+              }
+              END { exit (found ? 0 : 1) }
+            ' "$RUNNER_TEMP/render.log" ||
               { echo "::error::the render tests did not run on lavapipe"; exit 1; }
           fi
           # The verbose render log buries the other tests' failures, so repeat them last.
@@ -546,17 +560,18 @@ jobs:
           # theirs. The crash diagnoses read the failure list, which each run rewrites.
           failed=native/timeline/build-ci/Testing/Temporary/LastTestsFailed.log
           status=0
+          jobs=$(nproc)
           sel=()
           if [[ -n "$NT_TEST_FILTER" ]]; then sel=(-R "$NT_TEST_FILTER"); fi
           if [[ "$NT_TEST_OTHERS" != false ]]; then
-            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j 2 -LE render "${sel[@]}" || status=$?
+            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE render "${sel[@]}" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
           fi
           if [[ "$NT_TEST_RENDER" != false ]]; then
             # The golden shards render offscreen and run side by side. The other
             # render tests show windows, which must not compete for focus.
             QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j 2 -L '^golden$' "${sel[@]}" --no-tests=ignore -V \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -L '^golden$' "${sel[@]}" --no-tests=ignore -V \
               | tee "$RUNNER_TEMP/render.log" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-golden.log" 2>/dev/null || true
             QSG_INFO=1 QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" \
@@ -565,7 +580,17 @@ jobs:
             cat "$RUNNER_TEMP/failed-golden.log" "$RUNNER_TEMP/failed-non-render.log" >> "$failed" 2>/dev/null || true
             grep -q "Creating QRhi with backend D3D11" "$RUNNER_TEMP/render.log" ||
               { echo "::error::the render tests did not run on D3D11"; exit 1; }
-            grep -A1 "Adapter [0-9]*: 'Microsoft Basic Render Driver'" "$RUNNER_TEMP/render.log" | grep "using this adapter" > /dev/null ||
+            awk '
+              {
+                id = ($0 ~ /^[0-9]+: /) ? $1 : ""
+                if ($0 ~ /Adapter [0-9]*: \047Microsoft Basic Render Driver\047/) { saw[id] = 1; next }
+                if (saw[id]) {
+                  if ($0 ~ /using this adapter/) { found = 1; exit 0 }
+                  saw[id] = 0
+                }
+              }
+              END { exit (found ? 0 : 1) }
+            ' "$RUNNER_TEMP/render.log" ||
               { echo "::error::the render tests did not run on WARP"; exit 1; }
           fi
           exit "$status"

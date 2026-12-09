@@ -46,6 +46,12 @@ endif()
 # VideoToolbox and the portable platform code, so it compiles and its tests
 # run on the development machine.
 option(NT_PORTABLE "macOS: build the non-Apple code paths (no VideoToolbox, portable platform code)" OFF)
+option(NT_ISOLATE_XVFB "Linux: run windowed render tests under isolated xvfb-run -d displays" OFF)
+set(NT_XVFB_PREFIX "")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NT_ISOLATE_XVFB)
+    find_program(NT_XVFB_RUN xvfb-run REQUIRED)
+    set(NT_XVFB_PREFIX "${NT_XVFB_RUN}" -d -s "-screen 0 1920x1080x24")
+endif()
 set(NT_APPLE_CODE OFF)
 if(APPLE AND NOT NT_PORTABLE)
     set(NT_APPLE_CODE ON)

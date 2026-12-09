@@ -14,7 +14,7 @@ function(nt_takes_tests)
     qt_add_resources(tst_takeswitchui takes_sync_banner PREFIX /nodetool/sync BASE src/server/sync
         FILES src/server/sync/ExternalConflictsBanner.qml)
     add_dependencies(tst_takeswitchui nodetool-timeline)
-    add_test(NAME tst_takeswitchui COMMAND tst_takeswitchui)
+    add_test(NAME tst_takeswitchui COMMAND ${NT_XVFB_PREFIX} $<TARGET_FILE:tst_takeswitchui>)
     set_tests_properties(tst_takeswitchui PROPERTIES LABELS render TIMEOUT 400 ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
 endfunction()
 nt_tests(nt_takes_tests)
