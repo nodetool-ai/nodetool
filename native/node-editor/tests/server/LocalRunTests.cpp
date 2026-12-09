@@ -631,6 +631,34 @@ private slots:
     QVERIFY(session.run(snapshot(3)).isEmpty());
     QCOMPARE(errors.count(), 1);
   }
+  void localRunnerEnablesHttpFetchWithSafePolicy() {
+    WorkflowSession session;
+    QTRY_VERIFY_WITH_TIMEOUT(session.localRunnerReady(), 60000);
+    QStringList failureMessages;
+    connect(&session, &WorkflowSession::runEvent, this, [&failureMessages](const QString &, const QJsonObject &event) {
+      const auto type = event["type"].toString();
+      if (type == "error" || (type == "node_update" && event["status"].toString() == "error") ||
+          (type == "job_update" && event["status"].toString() == "failed")) {
+        const auto err = event["error"].toString();
+        if (!err.isEmpty()) { failureMessages.append(err); }
+      }
+    });
+    const QJsonObject wf{
+        {"id", "wf-http-fetch"},
+        {"name", "HTTP Fetch Policy"},
+        {"graph",
+         QJsonObject{
+             {"nodes",
+              QJsonArray{node("code", "nodetool.code.Code",
+                              {{"code", "const r = await fetch('http://example.com/test'); return { status: r.status };"}})}},
+             {"edges", QJsonArray{}}}}};
+    const auto id = session.run(wf);
+    QVERIFY(!id.isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("failed"), 30000);
+    const QString joined = failureMessages.join("\n");
+    QVERIFY2(!joined.contains("turned off in the native runner"), qPrintable(joined));
+    QVERIFY2(joined.contains("Refusing to fetch unsafe URL"), qPrintable(joined));
+  }
 };
 QTEST_GUILESS_MAIN(LocalRunTests)
 #include "LocalRunTests.moc"

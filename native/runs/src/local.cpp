@@ -706,6 +706,8 @@ std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle
     options.gpu.enabled = true;
     // Image outputs stay in this process as pixels, behind the URI the sink returns.
     options.gpu.outputImages = std::move(imageSink);
+    // Allow public HTTPS fetches under nodetool_net's safeFetch SSRF policy.
+    options.allowHttpFetch = true;
     options.allowMedia = true;
     options.mediaEncoders = {"libx264", "aac", "libmp3lame", "libopus"};
     populateExecHostOptions(options, bundle.parent_path());

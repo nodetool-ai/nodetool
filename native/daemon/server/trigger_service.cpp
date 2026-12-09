@@ -338,6 +338,7 @@ TriggerJobResult runGraphRunnerSubprocess(const TriggerJobSpec& spec, const std:
     std::vector<std::string> args;
     args.push_back(spec.graphRunner.string());
     args.push_back("run");
+    args.push_back("--allow-http");
     args.push_back("--graph");
     args.push_back(graphFile.string());
     args.push_back("--params");

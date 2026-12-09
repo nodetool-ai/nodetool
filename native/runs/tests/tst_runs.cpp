@@ -1018,7 +1018,10 @@ void caseLocalStopBeforeSubmit() {
 
 #ifdef NODETOOL_RUNS_GUEST_BUNDLE
 void caseLocalRunner() {
-    auto runner = local::startRunner(NODETOOL_RUNS_GUEST_BUNDLE, {}, {}, {});
+    bool httpFetchEnabled = false;
+    auto runner = local::startRunner(NODETOOL_RUNS_GUEST_BUNDLE, {}, {}, {},
+                                     [&](gr::HostOptions& options) { httpFetchEnabled = options.allowHttpFetch; });
+    CHECK(httpFetchEnabled);
     CHECK(runner);
     CHECK(runner->waitUntilLoaded(60000));
     local::LocalOptions options;
