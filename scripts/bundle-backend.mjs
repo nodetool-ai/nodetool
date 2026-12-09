@@ -9,10 +9,9 @@ import { stagePackageAssets } from "./lib/stage-package-assets.mjs";
  * Usage:
  *   node scripts/bundle-backend.mjs [--out <dir>] [--profile desktop|server|timeline]
  *
- * The timeline profile is the desktop profile without Dawn (webgpu) and
- * node-web-audio-api. The NodeTool Timeline app renders and mixes in C++, and
- * its assistant gets no server tools that load either package. Both load
- * lazily, so the server starts without them.
+ * The timeline profile is the desktop profile without Dawn (webgpu). The
+ * NodeTool Timeline app renders in C++, and its assistant gets no server tools
+ * that load it. It loads lazily, so the server starts without it.
  *                                   [--with-migrate]
  *
  * Defaults preserve the Electron flow: --out electron/backend-bundle,
@@ -121,7 +120,7 @@ const PROFILE = OPTIONS.profile;
 // timelines through the same GPU compositor the editor previews with, on
 // lavapipe in the container (D9, docs/plans/motion-graphics.md).
 // Packages the timeline profile does not stage.
-const TIMELINE_OMITTED_PACKAGES = new Set(["webgpu", "node-web-audio-api"]);
+const TIMELINE_OMITTED_PACKAGES = new Set(["webgpu"]);
 
 const REQUIRED_EXTERNAL_PACKAGES = [
   "@opentelemetry/api",
@@ -153,9 +152,6 @@ const COMMON_EXTERNAL_PACKAGES = [
   // "already copied" — shipping a native binary from a different sharp major.
   // Letting sharp's optionalDependencies drive staging resolves them from
   // sharp's own directory, so JS and binary always match.
-  // node-web-audio-api is a prod dependency of @nodetool-ai/audio-nodes,
-  // which is in the websocket closure via base-nodes — every profile needs it.
-  "node-web-audio-api",
   // onnxruntime-node is intentionally NOT staged: @huggingface/transformers is
   // a devDependency only, so no runtime import path exists in the packaged
   // backend. On desktop those nodes install via the Package Manager.
@@ -993,68 +989,6 @@ async function pruneTargetedPackages(modulesDir) {
   return reclaimed;
 }
 
-/**
- * node-web-audio-api ships one prebuilt .node per platform/arch at the
- * package root (node-web-audio-api.<platform>-<arch>[-<abi>].node — see its
- * load-native.cjs). Delete the prebuilds that can't load on the bundle
- * target. Guard: never delete anything unless a prebuild matching
- * TARGET_PLATFORM/TARGET_ARCH is confirmed present, so a wrong
- * NODETOOL_BUNDLE_PLATFORM leaves the package untouched. On darwin every
- * darwin prebuild is kept for after-pack.cjs to trim. On linux both -gnu
- * and -musl variants of the target arch are kept, and unknown-token files
- * (e.g. a local node-web-audio-api.build-release.node) are never touched.
- * Returns bytes reclaimed.
- */
-async function pruneWebAudioPrebuilds(modulesDir) {
-  const pkgDir = path.join(modulesDir, "node-web-audio-api");
-  if (!fs.existsSync(pkgDir)) return 0;
-
-  const KNOWN_PLATFORMS = new Set(["darwin", "linux", "win32"]);
-  const binRe = /^node-web-audio-api\.(.+)\.node$/;
-
-  // Token examples: darwin-arm64, linux-x64-gnu, linux-arm64-musl,
-  // linux-arm-gnueabihf, win32-x64-msvc.
-  const parseToken = (token) => {
-    const [platform, arch = ""] = token.split("-");
-    return { platform, arch };
-  };
-
-  let targetMatched = false;
-  const removable = [];
-  for (const file of await fsp.readdir(pkgDir)) {
-    const match = file.match(binRe);
-    if (!match) continue;
-    const { platform, arch } = parseToken(match[1]);
-    if (!KNOWN_PLATFORMS.has(platform)) continue; // local builds etc. — keep
-    if (platform === TARGET_PLATFORM && arch === TARGET_ARCH) {
-      targetMatched = true;
-    } else if (platform === "darwin" && TARGET_PLATFORM === "darwin") {
-      // One macOS bundle feeds both the arm64 and x64 apps. after-pack.cjs
-      // removes the other arch's prebuild from each app.
-      continue;
-    } else {
-      removable.push(file);
-    }
-  }
-
-  if (!targetMatched) {
-    console.warn(
-      `  Warning: no node-web-audio-api prebuild matches ` +
-        `${TARGET_PLATFORM}/${TARGET_ARCH} — check NODETOOL_BUNDLE_PLATFORM/` +
-        `NODETOOL_BUNDLE_ARCH; leaving all prebuilds in place`
-    );
-    return 0;
-  }
-
-  let reclaimed = 0;
-  for (const file of removable) {
-    const full = path.join(pkgDir, file);
-    reclaimed += (await fsp.stat(full)).size;
-    await fsp.rm(full);
-  }
-  return reclaimed;
-}
-
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
@@ -1310,10 +1244,6 @@ async function main() {
   const targetedBytes = await pruneTargetedPackages(modulesDir);
   console.log(
     `  Targeted prune reclaimed ${(targetedBytes / 1024 / 1024).toFixed(1)} MB`
-  );
-  const webAudioBytes = await pruneWebAudioPrebuilds(modulesDir);
-  console.log(
-    `  node-web-audio-api prune reclaimed ${(webAudioBytes / 1024 / 1024).toFixed(1)} MB`
   );
 
   // --- Stage registered package runtime assets next to server.mjs ---

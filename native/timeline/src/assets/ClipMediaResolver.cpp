@@ -352,8 +352,22 @@ void ClipMediaResolver::queueLinkedAudio(const QJsonObject& asset, const QString
         auto payload = result.settlement;
         payload.insert("audioClipId", audioClipId);
         payload.insert("createdAudioTrackId", createdAudioTrackId);
+        const bool wasAudio = payload.value(u"outcome").toString() == u"audio";
         self->m_settlements.insert(audioClipId, {token, payload, capturedResult});
         self->reconcileLinkedAudio();
+        if (wasAudio && !self->m_settlements.contains(audioClipId) && !self->m_model->findClip(audioClipId)) {
+            const auto extracted = payload.value(u"asset").toObject();
+            const auto assetId = extracted.value(u"id").toString();
+            if (!assetId.isEmpty()) {
+                const QJsonObject settledClip{
+                    {QStringLiteral("id"), audioClipId},
+                    {QStringLiteral("mediaType"), QStringLiteral("audio")},
+                    {QStringLiteral("currentAssetId"), assetId},
+                };
+                self->m_seen.insert({audioClipId, assetId});
+                self->queueMedia(extracted, settledClip, generation);
+            }
+        }
         // The settled clip names the extracted asset now, so this look resolves its media.
         self->m_dirty = true;
         self->resolvePending();

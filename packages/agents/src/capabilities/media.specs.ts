@@ -270,7 +270,7 @@ export const VIDEO_FROM_REFERENCES_SCHEMA: JsonSchema = {
       type: "array" as const,
       items: { type: "string" as const },
       description:
-        "The references that condition the clip — workspace-relative paths or asset:// URIs. Images and videos may be mixed; each is routed by its own type. At least one is required."
+        "The references that condition the clip — workspace-relative paths or asset:// URIs. Images, videos and audio (mp3/wav/ogg/m4a/flac: a voiced take or music the clip should follow, for models that take audio references) may be mixed; each is routed by its own type. At least one image or video is required."
     },
     output_file: {
       type: "string" as const,

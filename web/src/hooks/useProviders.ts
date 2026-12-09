@@ -74,6 +74,9 @@ const IMAGE_MODEL_CAPABILITIES = [
 ];
 
 /** The provider capability that runs each image picker task. */
+const isImageModelTask = (task: string): task is ImageModelTask =>
+  task in IMAGE_TASK_CAPABILITY;
+
 const IMAGE_TASK_CAPABILITY: Record<ImageModelTask, string> = {
   text_to_image: "text_to_image",
   image_to_image: "image_to_image",
@@ -111,7 +114,8 @@ export const useImageModelProviders = (
     const capabilities = taskKey
       ? taskKey
           .split(",")
-          .map((t) => IMAGE_TASK_CAPABILITY[t as ImageModelTask])
+          .filter(isImageModelTask)
+          .map((t) => IMAGE_TASK_CAPABILITY[t])
       : IMAGE_MODEL_CAPABILITIES;
     return providers.filter((p) =>
       capabilities.some((c) => p.capabilities.includes(c))

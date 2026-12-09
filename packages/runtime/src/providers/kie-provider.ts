@@ -1921,6 +1921,9 @@ export class KieProvider extends BaseProvider {
     const images = inputs.images.filter((b) => b.length > 0);
     const videos = inputs.videos.filter((b) => b.length > 0);
     if (images.length === 0 && videos.length === 0) throw new Error("reference_to_video requires at least one reference image or video");
+    // Only images and videos are uploaded and attached below. Refuse audio
+    // rather than bill a clip that ignores it.
+    if ((inputs.audios ?? []).some((b) => b.length > 0)) throw new Error(`Kie model ${params.model.id} does not support reference audio`);
     const apiKey = this.requireApiKey();
     const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     if (params.useReferenceVideoAudio === true && videos.length === 0) throw new Error(`Kie model ${params.model.id} requires a reference video when audio is enabled`);

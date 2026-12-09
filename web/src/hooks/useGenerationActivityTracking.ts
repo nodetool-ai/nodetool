@@ -45,12 +45,21 @@ import { isObjectLike, isString } from "../utils/typePredicates";
 const FIRST_LOOKUP_MS = 3_000;
 const MAX_LOOKUP_MS = 15_000;
 
+const MODE_BY_CAPABILITY = new Map([
+  ["text_to_image", "image"],
+  ["image_to_image", "image_edit"],
+  ["text_to_video", "video"],
+  ["image_to_video", "image_to_video"],
+  ["reference_to_video", "reference_to_video"],
+  ["video_to_video", "video_edit"]
+]);
+
 const readString = (value: unknown): string | null =>
   isString(value) && value.length > 0 ? value : null;
 
 const readRecord = (value: unknown): Record<string, unknown> =>
   isObjectLike(value) && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? value
     : {};
 
 const readStrings = (value: unknown): string[] =>
@@ -239,16 +248,7 @@ const handlePrediction = (message: WebSocketMessage): void => {
       channel: "prediction",
       request: {
         provider: readString(message.provider),
-        mode: (
-          {
-            text_to_image: "image",
-            image_to_image: "image_edit",
-            text_to_video: "video",
-            image_to_video: "image_to_video",
-            reference_to_video: "reference_to_video",
-            video_to_video: "video_edit"
-          } as Record<string, string>
-        )[readString(message.capability) ?? ""],
+        mode: MODE_BY_CAPABILITY.get(readString(message.capability) ?? ""),
         params
       },
       ...(presetIds.length > 0 && { preset_ids: presetIds }),
