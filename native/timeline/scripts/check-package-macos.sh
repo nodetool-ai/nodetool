@@ -136,6 +136,13 @@ migrate="$app/Contents/Helpers/nodetool-migrate"
 [[ -x "$migrate" ]] || fail+=("Contents/Helpers/nodetool-migrate is missing")
 codesign --verify --strict "$migrate" 2> /dev/null || fail+=("the signature of nodetool-migrate does not verify")
 [[ -s "$app/Contents/Resources/modules/migrate.bin" ]] || fail+=("Contents/Resources/modules has no migrate.bin")
+# The MCP stdio relay helper an agent client starts.
+relay="$app/Contents/Helpers/nodetool-mcp-relay"
+[[ -x "$relay" ]] || fail+=("Contents/Helpers/nodetool-mcp-relay is missing")
+codesign --verify --strict "$relay" 2> /dev/null || fail+=("the signature of nodetool-mcp-relay does not verify")
+if [[ -x "$relay" ]]; then
+    "$relay" --help > "$out/mcp-relay-help.txt" 2>&1 || fail+=("Contents/Helpers/nodetool-mcp-relay --help failed")
+fi
 # The LGPL ffmpeg CLI helper the provider sidecar calls for audio/video codecs.
 ffmpeg_helper="$app/Contents/Helpers/ffmpeg"
 [[ -x "$ffmpeg_helper" ]] || fail+=("Contents/Helpers/ffmpeg is missing")

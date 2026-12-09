@@ -37,6 +37,12 @@ codesign --verify --strict "$app/Contents/Helpers/nodetool-daemon"
 [[ -x "$app/Contents/Helpers/nodetool-migrate" && -s "$app/Contents/Resources/modules/migrate.bin" ]] ||
     { echo "error: the app has no nodetool-migrate in Contents/Helpers or no migrate.bin in Contents/Resources/modules" >&2; exit 1; }
 codesign --verify --strict "$app/Contents/Helpers/nodetool-migrate"
+[[ -x "$app/Contents/Helpers/nodetool-mcp-relay" ]] ||
+    { echo "error: the app has no nodetool-mcp-relay in Contents/Helpers" >&2; exit 1; }
+codesign --verify --strict "$app/Contents/Helpers/nodetool-mcp-relay"
+[[ -x "$app/Contents/Helpers/ffmpeg" ]] ||
+    { echo "error: the app has no LGPL ffmpeg helper in Contents/Helpers" >&2; exit 1; }
+codesign --verify --strict "$app/Contents/Helpers/ffmpeg"
 
 arch=$(uname -m)
 [[ $arch == x86_64 ]] && arch=x64
