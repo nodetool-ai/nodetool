@@ -54,6 +54,47 @@ const QSet<QString> &textBasenames() {
                                    "notice", "copying", "makefile", "dockerfile", "procfile"};
   return names;
 }
+QString resolveEntryUnderRoot(const QString &rootCanonical, const QString &relativePath, bool requireDir) {
+  if (rootCanonical.isEmpty()) { return {}; }
+  if (relativePath.contains('\\') || relativePath.contains(QChar('\0')) || relativePath.startsWith('/')
+      || QDir::isAbsolutePath(relativePath)) {
+    return {};
+  }
+  const QString cleaned = QDir::cleanPath(relativePath.isEmpty() ? QStringLiteral(".") : relativePath);
+  if (cleaned == QLatin1String(Root)) {
+    return requireDir && QFileInfo(rootCanonical).isDir() ? rootCanonical : QString();
+  }
+  const auto segments = cleaned.split('/', Qt::SkipEmptyParts);
+  if (segments.isEmpty()) { return {}; }
+  const QString rootPrefix = rootCanonical.endsWith('/') ? rootCanonical : rootCanonical + '/';
+  QString current = rootCanonical;
+  for (qsizetype i = 0; i < segments.size(); ++i) {
+    const auto &segment = segments.at(i);
+    if (segment == QLatin1String(".") || segment == QLatin1String("..") || segment == QLatin1String(Reserved)) {
+      return {};
+    }
+    const QFileInfo info(QDir(current).filePath(segment));
+    // Qt treats a Windows .lnk shortcut as a link and reports its target's
+    // properties, so a shortcut is never resolved, listed or opened.
+    if (!info.exists() || info.isShortcut()) { return {}; }
+    const QString canonical = info.canonicalFilePath();
+    if (canonical.isEmpty() || !canonical.startsWith(rootPrefix)) { return {}; }
+    const QString rel = canonical.mid(rootPrefix.size());
+    for (const auto &part : rel.split('/', Qt::SkipEmptyParts)) {
+      if (part == QLatin1String(Reserved)) { return {}; }
+    }
+    const bool isLast = i + 1 == segments.size();
+    if (info.isDir()) {
+      if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { return {}; }
+      current = canonical;
+    } else {
+      if (!isLast || requireDir || !info.isFile()) { return {}; }
+      return canonical;
+    }
+  }
+  return requireDir ? current : QString();
+}
+
 QString parentOf(const QString &path) {
   const auto slash = path.lastIndexOf('/');
   return slash > 0 ? path.left(slash) : QString();
@@ -408,13 +449,34 @@ void ProjectFiles::receiveTimeline(quint64 ticket, const QJsonObject &timeline, 
 
 QUrl ProjectFiles::downloadUrl(const QUrl &origin, const QString &workspaceId, const QString &path) {
   if (origin.isEmpty() || workspaceId.isEmpty() || path.isEmpty()) { return {}; }
-  QByteArray encoded = "/api/workspaces/" + QUrl::toPercentEncoding(workspaceId) + "/download";
-  for (const auto &segment : QDir::cleanPath(path).split('/', Qt::SkipEmptyParts)) {
-    if (segment == QLatin1String(".")) { continue; }
-    encoded += '/' + QUrl::toPercentEncoding(segment);
+  const QString decodedWorkspace = QUrl::fromPercentEncoding(workspaceId.toUtf8());
+  if (workspaceId == QLatin1String(".") || workspaceId == QLatin1String("..")
+      || workspaceId.contains('/') || workspaceId.contains('\\') || workspaceId.contains(QChar('\0'))
+      || decodedWorkspace == QLatin1String(".") || decodedWorkspace == QLatin1String("..")
+      || decodedWorkspace.contains('/') || decodedWorkspace.contains('\\')
+      || decodedWorkspace.contains(QChar('\0'))) {
+    return {};
   }
+  if (path.contains('\\') || path.contains(QChar('\0')) || path.startsWith('/') || QDir::isAbsolutePath(path)) {
+    return {};
+  }
+  QByteArray encoded = "/api/workspaces/" + QUrl::toPercentEncoding(workspaceId) + "/download";
+  bool hasSegment = false;
+  for (const auto &segment : path.split('/', Qt::SkipEmptyParts)) {
+    if (segment == QLatin1String(".")) { continue; }
+    if (segment == QLatin1String("..")) { return {}; }
+    const QString decoded = QUrl::fromPercentEncoding(segment.toUtf8());
+    if (decoded == QLatin1String(".") || decoded == QLatin1String("..")
+        || decoded.contains('/') || decoded.contains('\\') || decoded.contains(QChar('\0'))) {
+      return {};
+    }
+    encoded += '/' + QUrl::toPercentEncoding(segment);
+    hasSegment = true;
+  }
+  if (!hasSegment) { return {}; }
   auto url = origin;
-  url.setPath(QString::fromLatin1(encoded), QUrl::TolerantMode);
+  url.setPath(QString::fromLatin1(encoded), QUrl::StrictMode);
+  if (!url.isValid()) { return {}; }
   url.setQuery(QString());
   url.setFragment(QString());
   return url;
@@ -757,39 +819,7 @@ void ProjectFiles::syncLocalWatch() {
 
 QString ProjectFiles::resolveLocalEntry(const QString &relativePath, bool requireDir) const {
   if (!m_localOnly || m_localRootCanonical.isEmpty()) { return {}; }
-  if (relativePath.contains('\\') || QDir::isAbsolutePath(relativePath)) { return {}; }
-  const QString cleaned = QDir::cleanPath(relativePath.isEmpty() ? QStringLiteral(".") : relativePath);
-  if (cleaned == QLatin1String(Root)) {
-    return requireDir && QFileInfo(m_localRootCanonical).isDir() ? m_localRootCanonical : QString();
-  }
-  const auto segments = cleaned.split('/', Qt::SkipEmptyParts);
-  if (segments.isEmpty()) { return {}; }
-  QString current = m_localRootCanonical;
-  for (qsizetype i = 0; i < segments.size(); ++i) {
-    const auto &segment = segments.at(i);
-    if (segment == QLatin1String(".") || segment == QLatin1String("..") || segment == QLatin1String(Reserved)) {
-      return {};
-    }
-    const QFileInfo info(QDir(current).filePath(segment));
-    // Qt treats a Windows .lnk shortcut as a link and reports its target's
-    // properties, so a shortcut is never resolved, listed or opened.
-    if (!info.exists() || info.isShortcut()) { return {}; }
-    const QString canonical = info.canonicalFilePath();
-    if (canonical.isEmpty() || !canonical.startsWith(m_localRootCanonical + '/')) { return {}; }
-    const QString rel = canonical.mid(m_localRootCanonical.size() + 1);
-    for (const auto &part : rel.split('/', Qt::SkipEmptyParts)) {
-      if (part == QLatin1String(Reserved)) { return {}; }
-    }
-    const bool isLast = i + 1 == segments.size();
-    if (info.isDir()) {
-      if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { return {}; }
-      current = canonical;
-    } else {
-      if (!isLast || requireDir) { return {}; }
-      return canonical;
-    }
-  }
-  return requireDir ? current : QString();
+  return resolveEntryUnderRoot(m_localRootCanonical, relativePath, requireDir);
 }
 
 QUrl ProjectFiles::localFileUrl(const QString &relativePath) const {
@@ -799,16 +829,12 @@ QUrl ProjectFiles::localFileUrl(const QString &relativePath) const {
 
 QString ProjectFiles::localFileOnDisk(const QString &relativePath) const {
   if (m_localOnly) {
-    const auto resolved = resolveLocalEntry(relativePath, false);
-    return QFileInfo(resolved).isFile() ? resolved : QString();
+    return resolveLocalEntry(relativePath, false);
   }
-  if (m_localPath.isEmpty() || relativePath.contains('\\') || QDir::isAbsolutePath(relativePath)) { return {}; }
+  if (m_localPath.isEmpty()) { return {}; }
   const QFileInfo root(m_localPath);
   if (!root.isDir()) { return {}; }
-  const QString path = QDir(m_localPath).filePath(QDir::cleanPath(relativePath));
-  const QFileInfo file(path);
-  const auto canonical = file.canonicalFilePath();
-  return file.isFile() && canonical.startsWith(root.canonicalFilePath() + '/') ? path : QString();
+  return resolveEntryUnderRoot(root.canonicalFilePath(), relativePath, false);
 }
 
 QJsonArray ProjectFiles::listLocalDirectory(const QString &relativePath, QString &error) const {
@@ -917,7 +943,17 @@ void ProjectFiles::requestTimeline(quint64 ticket, const QString &path) {
         Qt::QueuedConnection);
     return;
   }
-  QNetworkRequest request(downloadUrl(m_origin, m_workspace, path));
+  const QUrl url = downloadUrl(m_origin, m_workspace, path);
+  if (!url.isValid() || url.isEmpty()) {
+    QMetaObject::invokeMethod(
+        this,
+        [guard = QPointer<ProjectFiles>(this), ticket] {
+          if (guard) { guard->receiveTimeline(ticket, {}, tr("Invalid path")); }
+        },
+        Qt::QueuedConnection);
+    return;
+  }
+  QNetworkRequest request(url);
   request.setTransferTimeout(30000);
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
   if (!m_token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8()); }

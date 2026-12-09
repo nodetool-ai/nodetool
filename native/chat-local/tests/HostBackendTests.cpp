@@ -568,6 +568,54 @@ private slots:
     QVERIFY2(rulesAfter.has_value(), rulesAfter ? "" : rulesAfter.error().message.c_str());
     QCOMPARE(rulesAfter.value(), (std::vector<std::string>{"web_fetch"}));
   }
+  void modelWaitersStopOnCloseOrDestroy() {
+    auto makeBackend = [&] {
+      nodetool::ProviderOptions options;
+      options.sidecarScript = NODETOOL_PROVIDER_SIDECAR_SCRIPT;
+      options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
+      options.publicPolicy.anyUrlForTests = true;
+      return std::make_unique<HostProviderChatBackend>(
+          std::move(options),
+          nodetool::secrets::local(keys, {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}),
+          nodetool::settings::memory(rules));
+    };
+
+    // Case 1: first waiter closes the backend -> second waiter is skipped cleanly.
+    {
+      auto local = makeBackend();
+      QCOMPARE(local->openError(), QString());
+      bool firstCalled = false;
+      bool secondCalled = false;
+      local->call("models.llmByProvider", {{"provider", "anthropic"}},
+                  [&](QJsonValue, QString) {
+                    firstCalled = true;
+                    local->close();
+                  });
+      local->call("models.llmByProvider", {{"provider", "openai"}},
+                  [&](QJsonValue, QString) { secondCalled = true; });
+      QTRY_VERIFY_WITH_TIMEOUT(firstCalled, 15000);
+      QCoreApplication::processEvents();
+      QVERIFY(!secondCalled);
+    }
+
+    // Case 2: first waiter destroys the backend -> no UAF and second waiter is skipped.
+    {
+      auto local = makeBackend();
+      QCOMPARE(local->openError(), QString());
+      bool firstCalled = false;
+      bool secondCalled = false;
+      local->call("models.llmByProvider", {{"provider", "anthropic"}},
+                  [&](QJsonValue, QString) {
+                    firstCalled = true;
+                    local.reset();
+                  });
+      local->call("models.llmByProvider", {{"provider", "openai"}},
+                  [&](QJsonValue, QString) { secondCalled = true; });
+      QTRY_VERIFY_WITH_TIMEOUT(firstCalled, 15000);
+      QCoreApplication::processEvents();
+      QVERIFY(!secondCalled);
+    }
+  }
 };
 QTEST_MAIN(HostBackendTests)
 #include "HostBackendTests.moc"

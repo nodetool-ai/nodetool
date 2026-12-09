@@ -875,6 +875,45 @@ private slots:
     }
 #endif
   }
+
+  void teardownClearsBaseUrlAndBackendGuardsFetchMedia() {
+    LoopbackChatServer server;
+    QVERIFY(server.listen());
+
+    ChatClient client;
+    client.connectToServer(server.url(), QStringLiteral("media-guard-token"));
+    QTRY_VERIFY(client.ready());
+    QCOMPARE(client.baseUrl(), server.url());
+
+    client.disconnectFromServer();
+    QVERIFY(client.baseUrl().isEmpty());
+
+    struct DummyBackend final : ChatBackend {
+      void open(Events) override {}
+      void close() override {}
+      void call(const QString &, const QJsonObject &, Reply reply) override {
+        reply({}, QStringLiteral("unused"));
+      }
+      bool send(const QJsonObject &) override { return true; }
+    } backend;
+
+    client.connectToServer(server.url(), QStringLiteral("media-guard-token"));
+    QTRY_VERIFY(client.ready());
+    const auto requestsBefore = server.httpRequests.size();
+    client.useBackend(&backend);
+    QVERIFY(client.baseUrl().isEmpty());
+
+    bool done = false;
+    QString err;
+    client.fetchMedia(QUrl(QStringLiteral("/api/assets/test-id")),
+                      [&](QJsonValue, QString e) {
+                        err = std::move(e);
+                        done = true;
+                      });
+    QVERIFY(done);
+    QCOMPARE(err, QStringLiteral("Media needs a NodeTool server"));
+    QCOMPARE(server.httpRequests.size(), requestsBefore);
+  }
 };
 
 QTEST_MAIN(ChatClientTests)

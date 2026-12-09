@@ -216,6 +216,7 @@ void ChatClient::teardownConnection() {
   m_receiver.reset();
   m_wsBudget.reset();
   m_egress.reset();
+  m_base.clear();
   m_token.clear();
 }
 
@@ -764,6 +765,10 @@ void ChatClient::fetchMedia(const QUrl &input, Callback callback) {
       return;
     }
     callback(source, {});
+    return;
+  }
+  if (m_backend) {
+    callback({}, "Media needs a NodeTool server");
     return;
   }
   if (m_mediaRequests >= 4) {

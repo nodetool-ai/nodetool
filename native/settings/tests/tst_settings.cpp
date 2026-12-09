@@ -69,6 +69,36 @@ void corrupt() {
         return ready<Bytes>(Error{Errc::Unauthorized, "host setting", {}});
     })->update({{"X", "1"}}).wait();
     require(!refused && refused.error().code == Errc::Unauthorized, "a module error passes through");
+
+    // Non-array groups must return Corrupt instead of throwing nlohmann::json::type_error.
+    auto badGroups = settings::server([](std::string, std::string, bool) {
+        return ready<std::string>(std::string(R"({"groups":null})"));
+    })->alwaysAllowed().wait();
+    require(!badGroups && badGroups.error().code == Errc::Corrupt, "null groups is Corrupt");
+
+    // Wrong-typed or null tools/rule/name entries are ignored safely without throwing.
+    auto mixedGroups = settings::server([](std::string, std::string, bool) {
+        return ready<std::string>(std::string(R"({"groups":[
+            null,
+            {"tools":null},
+            {"tools":[null, 42, {"rule":null,"name":"x"}, {"rule":123,"name":"y"},
+                      {"rule":"always_allow","name":null}, {"rule":"always_allow","name":99},
+                      {"rule":"always_allow","name":"web_fetch"}]}]})"));
+    })->alwaysAllowed().wait();
+    require(mixedGroups && mixedGroups.value() == std::vector<std::string>{"web_fetch"},
+            "malformed group/tool fields are skipped safely");
+
+    // Invalid UTF-8 bytes in update/setToolRule serialize with replacement instead of throwing.
+    std::string sentInput;
+    auto utf8Safe = settings::server([&](std::string, std::string input, bool) {
+        sentInput = std::move(input);
+        return ready<std::string>(std::string(R"({"groups":[]})"));
+    });
+    const std::string badUtf8 = "bad\xFFvalue";
+    require(utf8Safe->update({{"KEY", badUtf8}}).wait().has_value(), "invalid UTF-8 update does not throw");
+    require(!sentInput.empty(), "invalid UTF-8 update serialized");
+    require(utf8Safe->setToolRule(badUtf8, ToolRule::AlwaysAllow).wait().has_value(),
+            "invalid UTF-8 setToolRule does not throw");
 }
 
 void server() {

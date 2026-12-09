@@ -248,6 +248,21 @@ private slots:
   void encodesEachDownloadSegment() {
     QCOMPARE(ProjectFiles::downloadUrl(QUrl("http://localhost:7777"), "w s", "my dir/a b#?.png").toString(QUrl::FullyEncoded),
              QStringLiteral("http://localhost:7777/api/workspaces/w%20s/download/my%20dir/a%20b%23%3F.png"));
+    // Path traversal, backslashes, null bytes, absolute paths, and encoded traversal are rejected.
+    const QUrl origin("http://localhost:7777");
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "../secret.txt").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "a/../../secret.txt").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "a/../b.png").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "a\\b.png").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", QStringLiteral("a") + QChar('\0') + QStringLiteral("b.png")).isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "%2e%2e/secret.txt").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "a/%2E%2E/secret.txt").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "a/%2fsecret.txt").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", "/etc/passwd").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws1", ".").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "..", "a.png").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "%2e%2e", "a.png").isEmpty());
+    QVERIFY(ProjectFiles::downloadUrl(origin, "ws/1", "a.png").isEmpty());
   }
 
   void firstExpandShowsLoadingThenReplacesItWithoutReset() {
@@ -716,7 +731,7 @@ private slots:
     QVERIFY(files.answer(".", {FakeProjectFiles::entry("clip.mp4", false, 10), FakeProjectFiles::entry("song.wav", false, 10),
                                FakeProjectFiles::entry("a.png", false, 10)}));
     files.select(rowOf(files, "clip.mp4"));
-    QCOMPARE(files.previewMediaUrl(), QUrl::fromLocalFile(QDir(dir.path()).filePath("clip.mp4")));
+    QCOMPARE(files.previewMediaUrl(), QUrl::fromLocalFile(QFileInfo(dir.filePath("clip.mp4")).canonicalFilePath()));
     // The file is not on disk, so the server serves it.
     files.select(rowOf(files, "song.wav"));
     QCOMPARE(files.previewMediaUrl(), ProjectFiles::downloadUrl(Origin, "ws1", "song.wav"));
@@ -737,7 +752,7 @@ private slots:
     files.configure(Origin, "token", "user");
     files.setFolder("ws1", dir.path());
     QVERIFY(files.answer(".", {FakeProjectFiles::entry("shot.png", false, 10), FakeProjectFiles::entry("away.png", false, 10)}));
-    const auto local = QUrl::fromLocalFile(QDir(dir.path()).filePath("shot.png"));
+    const auto local = QUrl::fromLocalFile(QFileInfo(dir.filePath("shot.png")).canonicalFilePath());
     QCOMPARE(role(files, rowOf(files, "shot.png"), ProjectFiles::ThumbnailUrlRole).toUrl(), local);
     QCOMPARE(role(files, rowOf(files, "away.png"), ProjectFiles::ThumbnailUrlRole).toUrl(),
              ProjectFiles::downloadUrl(Origin, "ws1", "away.png"));
@@ -745,6 +760,20 @@ private slots:
     QCOMPARE(files.previewImageUrl(), local);
     files.select(rowOf(files, "away.png"));
     QCOMPARE(files.previewImageUrl(), ProjectFiles::downloadUrl(Origin, "ws1", "away.png"));
+
+    // Synced workspace mode must not resolve .nodetool files from disk.
+    QDir rootDir(dir.path());
+    QVERIFY(rootDir.mkpath(".nodetool"));
+    QFile meta(rootDir.filePath(".nodetool/secret.png"));
+    QVERIFY(meta.open(QIODevice::WriteOnly));
+    meta.close();
+    FakeProjectFiles synced;
+    synced.configure(Origin, "token", "user");
+    synced.setFolder("ws1", dir.path());
+    QVERIFY(synced.answer(".", {FakeProjectFiles::entry(".nodetool/secret.png", false, 10),
+                                FakeProjectFiles::entry("shot.png", false, 10)}));
+    QVERIFY(!synced.dragData(rowOf(synced, ".nodetool/secret.png")).contains(ProjectFiles::UriListMime));
+    QVERIFY(synced.dragData(rowOf(synced, "shot.png")).contains(ProjectFiles::UriListMime));
   }
 
   void previewDelegatePlaysVideoAndAudio() {
