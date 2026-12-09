@@ -601,10 +601,12 @@ private slots:
     QVERIFY(model.hasRuntimeOutput(meshNode));
     QVERIFY(model.hasRuntimeOutput(outNode));
 
-    // Errors still show on every card (matching BaseNode NodeErrors on web).
+    // Errors still show on every card via the NodeErrors banner below the header.
     emit window.session()->runEvent("parity-run", {{"type", "node_update"}, {"job_id", "parity-run"},
       {"node_id", mathId}, {"status", "error"}, {"error", "Division by zero"}});
-    QTRY_VERIFY(model.hasRuntimeOutput(mathNode));
+    QTRY_VERIFY(!model.layout(mathNode).errorBanner.isEmpty());
+    QCOMPARE(model.layout(mathNode).errorBanner.text, QStringLiteral("Division by zero"));
+    QVERIFY(!model.hasRuntimeOutput(mathNode));
   }
   void missingFieldShownOnNodeAndInspector() {
     const QString bgId = "bg";

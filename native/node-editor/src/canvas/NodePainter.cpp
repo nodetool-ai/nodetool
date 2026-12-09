@@ -506,6 +506,57 @@ QColor withOpacity(QColor color, double opacity) {
   return color;
 }
 
+void paintErrorBanner(QPainter *painter, const CanvasTheme &theme, const NodeErrorBanner &banner,
+                      const QRectF &paintClip, CanvasIconCache *icons) {
+  if (banner.isEmpty() || !banner.rect.intersects(paintClip)) { return; }
+  painter->save();
+  // Match web/src/components/node/NodeErrors.tsx: 12% error tint with a 50% error hairline frame.
+  const QColor bg = withOpacity(theme.error, 0.12);
+  const QColor frame = withOpacity(theme.error, 0.50);
+  paintSolidRoundedRect(painter, banner.rect.adjusted(0.5, 0.5, -0.5, -0.5), nm::errorBannerRadius, bg, frame,
+                        nm::borderWidth);
+
+  if (!banner.textRect.isEmpty() && !banner.text.isEmpty()) {
+    painter->save();
+    painter->setClipRect(banner.textRect);
+    painter->setPen(theme.textPrimary);
+    painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
+    painter->drawText(banner.textRect, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, banner.text.left(4096));
+    painter->restore();
+  }
+
+  const QColor buttonFill = withOpacity(theme.textPrimary, 0.04);
+  const QColor buttonBorder = withOpacity(theme.textPrimary, 0.22);
+  const auto buttonFont = canvasFont(theme, nm::fontValue, QFont::Medium);
+  const auto drawActionButton = [&](const QRectF &rect, const QString &iconName, const QString &label) {
+    if (rect.isEmpty() || !rect.intersects(paintClip)) { return; }
+    paintSolidRoundedRect(painter, rect.adjusted(0.5, 0.5, -0.5, -0.5), nm::chipRadius, buttonFill, buttonBorder,
+                          nm::borderWidth);
+    const double iconY = rect.center().y() - nm::errorActionIcon / 2.0;
+    if (label.isEmpty()) {
+      const double iconX = rect.center().x() - nm::errorActionIcon / 2.0;
+      paintIcon(painter, iconName, QRectF(iconX, iconY, nm::errorActionIcon, nm::errorActionIcon), theme.textPrimary,
+                icons);
+      return;
+    }
+    const double iconX = rect.left() + nm::errorActionPadX;
+    paintIcon(painter, iconName, QRectF(iconX, iconY, nm::errorActionIcon, nm::errorActionIcon), theme.textPrimary,
+              icons);
+    painter->setPen(theme.textPrimary);
+    painter->setFont(buttonFont);
+    const QRectF textBox(iconX + nm::errorActionIcon + nm::errorActionIconGap, rect.top(),
+                         std::max(0.0, rect.right() - nm::errorActionPadX - (iconX + nm::errorActionIcon + nm::errorActionIconGap)),
+                         rect.height());
+    painter->drawText(textBox, Qt::AlignLeft | Qt::AlignVCenter,
+                      painter->fontMetrics().elidedText(label, Qt::ElideRight, int(textBox.width())));
+  };
+
+  drawActionButton(banner.logsRect, QStringLiteral("listAlt"), QObject::tr("Logs"));
+  drawActionButton(banner.reportRect, QStringLiteral("bugReport"), QObject::tr("Report"));
+  drawActionButton(banner.copyRect, QStringLiteral("contentCopy"), QString{});
+  painter->restore();
+}
+
 void paintRow(QPainter *painter, const CanvasTheme &theme, const NodeLayout &layout, const NodeRow &row, double inset,
               const QRectF &paintClip, CanvasIconCache *icons) {
   const auto width = layout.size.width() - 2 * inset;
@@ -1030,6 +1081,9 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     paintIcon(painter, QStringLiteral("uploadFile"), button.adjusted(4, 4, -4, -4),
               hovered ? theme.textPrimary : theme.textSecondary, state.icons);
   }
+  if (!zoomedOut && !layout.collapsed && !layout.errorBanner.isEmpty()) {
+    paintErrorBanner(painter, theme, layout.errorBanner, paintClip, state.icons);
+  }
   for (const auto &row : layout.rows) {
     if (!rowPaintBounds(layout, row).intersects(paintClip)) { continue; }
     if (!paintCardBodyRow(painter, theme, layout, row, state.body)) {
@@ -1084,8 +1138,7 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
       target.moveCenter(output.center());
       painter->drawImage(target, image);
     } else if (!output.isEmpty() && output.intersects(paintClip) && !state.hasCanvasMedia) {
-      auto outputText = runtime.error;
-      if (outputText.isEmpty()) { outputText = runtime.text; }
+      auto outputText = runtime.text;
       if (outputText.isEmpty() && runtime.result.has_value()) {
         // Only surface plain scalar values on the card. Media refs and structured objects
         // are rendered by state.preview or CanvasMediaPresenter overlays, never as raw JSON.
@@ -1128,9 +1181,8 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     }
     painter->setPen(color);
     painter->setFont(canvasFont(theme, nm::fontValue, QFont::Normal));
-    // The web card shows no status text. Errors and a lost connection keep a label.
+    // The web card shows no bottom status text for errors (NodeErrors.tsx renders the error banner below the header).
     QString label;
-    if (status == "error" || status == "failed") { label = status; }
     if (!state.runtimeConnected && running) { label = QObject::tr("Disconnected"); }
     const auto total = runtime.total.value_or(0.0);
     if (layout.progressBand) {
@@ -1166,12 +1218,6 @@ void paintCard(QPainter *painter, const CardPaintState &state) {
     if (!label.isEmpty()) {
       painter->drawText(box.adjusted(inset, 0, -inset, -2 - bottomInset), Qt::AlignRight | Qt::AlignBottom, label);
     }
-    if (const auto report = reportErrorRect(state.runtime, layout); !report.isEmpty() && report.intersects(paintClip)) {
-      auto font = canvasFont(theme, nm::fontValue, QFont::Medium);
-      font.setUnderline(true);
-      painter->setFont(font);
-      painter->drawText(report, Qt::AlignLeft | Qt::AlignBottom, QObject::tr("Report"));
-    }
   }
   if (!state.readOnly && !layout.collapsed &&
       QRectF(layout.size.width() - 18, layout.size.height() - 18, 18, 18).intersects(paintClip)) {
@@ -1199,16 +1245,13 @@ QList<QRectF> NodePainter::animatedRegion(const CardPaintState &state) {
               QRectF(outer.left(), outer.top(), band, outer.height()),
               QRectF(outer.right() - band, outer.top(), band, outer.height())};
   }
-  // The status label and the report link use the pulsing colour.
+  // The status label uses the pulsing colour while disconnected or showing subgraph progress.
   const auto &status = state.runtime.status;
-  const bool label = !state.runtimeConnected || status == "error" || status == "failed" ||
+  const bool label = !state.runtimeConnected ||
                      (layout.subgraph && status == "running" && state.runtime.total.value_or(0.0) > 0);
   if (label) {
     const auto bottom = box.height() - 2 - (layout.subgraph ? nm::handleRowStep : 0);
     region.append(QRectF(0, bottom - nm::rowHeight - 1, box.width(), nm::rowHeight + 3));
-  }
-  if (const auto report = reportErrorRect(state.runtime, layout); !report.isEmpty()) {
-    region.append(report.adjusted(-1, -1, 1, 1));
   }
   return region;
 }

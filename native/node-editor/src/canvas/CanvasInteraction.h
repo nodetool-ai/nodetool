@@ -240,6 +240,8 @@ signals:
   void providerConnectRequested(const QString &secretKey);
   // Report on a failed card, naming the node's resource id.
   void errorReportRequested(const QString &nodeId);
+  // View logs on a failed card, naming the node's resource id.
+  void errorLogsRequested(const QString &nodeId);
   // A card's Run button asks to run that node alone. The node is selected first.
   void nodeRunRequested(const QString &nodeId);
   // A trigger card's Fire button asks to test-fire that trigger node with a trigger_event.

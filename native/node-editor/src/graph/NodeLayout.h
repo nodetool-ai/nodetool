@@ -80,6 +80,16 @@ inline constexpr int chipGap = 4;
 inline constexpr int warningBandHeight = 30;
 inline constexpr int warningButtonHeight = 20;
 inline constexpr int warningButtonInset = 16;
+// web/src/components/node/NodeErrors.tsx: tinted error banner below the header
+// with wrapped message text and a row of outlined action buttons.
+inline constexpr int errorBannerRadius = 8;
+inline constexpr int errorBannerPadding = 8;
+inline constexpr int errorBannerGap = 8;
+inline constexpr int errorBannerMaxTextHeight = 160;
+inline constexpr int errorActionHeight = 22;
+inline constexpr int errorActionIcon = 12;
+inline constexpr int errorActionPadX = 7;
+inline constexpr int errorActionIconGap = 4;
 // The CheckerDropzone empty states of OutputNode.tsx and PreviewNode.tsx.
 inline constexpr int outputPlaceholderHeight = 80;
 inline constexpr int outputMinimumHeight = 150;
@@ -359,6 +369,19 @@ struct NodeRow {
   QRectF listZone;
 };
 
+// Runtime error banner matching web/src/components/node/NodeErrors.tsx:
+// sits below the header above the body, with wrapped error text and an
+// outlined action bar (Logs, Report, Copy) flowing beneath it.
+struct NodeErrorBanner {
+  QRectF rect;
+  QRectF textRect;
+  QString text;
+  QRectF logsRect;
+  QRectF reportRect;
+  QRectF copyRect;
+  bool isEmpty() const { return rect.isEmpty(); }
+};
+
 struct NodeLayout {
   QSize size{node_metrics::defaultWidth, 72};
   // The selected body tab shows an input's image, so the run result is hidden.
@@ -404,6 +427,7 @@ struct NodeLayout {
     QRectF outputFormRect() const { return QRectF(node_metrics::padding, footerRect().y() - node_metrics::handleRowStep * (runningProgress ? 2 : 1), size.width() - 2 * node_metrics::padding, node_metrics::handleRowStep); }
     QString childCount;
     QRectF footerRect() const { return QRectF(0, size.height() - node_metrics::handleRowStep, size.width(), node_metrics::handleRowStep); }
+  NodeErrorBanner errorBanner;
   QVector<NodeRow> rows;
   // The image arriving at each image handle of a body that reads its source,
   // by handle name. CardMediaLoader loads their thumbnails.

@@ -660,6 +660,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     }
     fireTriggerWithPayload(nodeId, {});
   });
+  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::errorLogsRequested, this, [this](const QString &) {
+    showOutput();
+  });
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::errorReportRequested, this, [this](const QString &resource) {
     node_editor::BugReportContext context{.source = QStringLiteral("Node error")};
     for (const auto id : model_.allNodeIds()) {
