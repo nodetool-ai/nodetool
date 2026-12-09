@@ -97,7 +97,7 @@ public:
   js::Value api(const std::string& name);
   js::Engine& engine() { return engine_; }
   int registerIo(StreamIO* io);
-  void unregisterIo(int id) { ios_.erase(id); }
+  void unregisterIo(int id);
 
   // Drains the engine's job queue. Installed as the loop pump.
   bool pump() { return engine_.drainJobs() > 0; }
@@ -121,8 +121,10 @@ private:
   // cleanup, which the engine stores and may call after this Guest is
   // gone, can hold weak references. This Guest holds the only strong one.
   std::shared_ptr<Transit> transit_;
-  std::map<int, StreamIO*> ios_;
-  int nextIo_ = 1;
+  // Active StreamIO pointers for running streaming nodes. Shared so the
+  // engine's run cleanup can hold a weak reference without capturing `this`.
+  struct IoTable;
+  std::shared_ptr<IoTable> ios_;
 };
 
 }  // namespace gr

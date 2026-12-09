@@ -279,6 +279,20 @@ globalThis.__module = {
     out.sha = f.sha256("abc");
     out.grants = globalThis.__host.grants.folders.length;
     out.files = typeof globalThis.__host.files;
+    // F50: non-finite / out-of-range PIDs and handle ids must not UB or crash,
+    // and opening past the 64-handle cap must throw EMFILE.
+    out.aliveBad = [f.alive(NaN), f.alive(Infinity), f.alive(-1), f.alive(1.5), f.alive(1e20)].every((v) => v === false);
+    out.badHandle = attempt(() => f.close(NaN));
+    out.badHandleInf = attempt(() => f.write(Infinity, "x"));
+    const opened = [];
+    let capErr = "";
+    for (let i = 0; i < 70; ++i) {
+      try { opened.push(f.openExclusive(inside + "/cap-" + i)); }
+      catch (e) { capErr = String(e.message).slice(0, 6); break; }
+    }
+    out.capCount = opened.length;
+    out.capErr = capErr;
+    for (const id of opened) f.close(id);
     globalThis.__host.end(id, JSON.stringify({ok: true, value: out}));
   },
   cancel() {},
@@ -320,6 +334,11 @@ void folders(const fs::path& db) {
   CHECK(j.find("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") != std::string::npos);
   CHECK(j.find(R"("grants":1)") != std::string::npos);
   CHECK(j.find(R"("files":"object")") != std::string::npos);
+  CHECK(j.find(R"("aliveBad":true)") != std::string::npos);
+  CHECK(j.find(R"("badHandle":"error EBADF:")") != std::string::npos);
+  CHECK(j.find(R"("badHandleInf":"error EBADF:")") != std::string::npos);
+  CHECK(j.find(R"("capCount":64)") != std::string::npos);
+  CHECK(j.find(R"("capErr":"EMFILE")") != std::string::npos);
   CHECK(!fs::exists(outside / "lock"));
   fs::remove_all(outside);
 }

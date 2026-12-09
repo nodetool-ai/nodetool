@@ -1058,6 +1058,36 @@ void outputsMatchInline(Suite& t) {
   CHECK(std::count(inlined.frames.begin(), inlined.frames.end(), '/') == 6);
 }
 
+// F51: non-finite or out-of-range seekSec and batchSec are rejected cleanly
+// instead of overflowing int64_t/uint64_t conversions.
+void rejectsOutOfRangeSeekAndBatchSec(Suite& t) {
+  Harness h(gr::HostLanes::inlined());
+  h.tone("tone.wav");
+  const std::string tone = quoted(h.path("tone.wav"));
+  h.eval(
+      "globalThis.badSeek = [];"
+      "for (const s of [1e20, 1e300]) {"
+      "  try { media.openFilter({ inputs: [{ filePath: " + tone +
+      ", kind: 'audio', label: 'in', seekSec: s }], graph: '[in]anull[out]', output: 'out', outputKind: 'audio' }); }"
+      "  catch (e) { badSeek.push(e.message); }"
+      "}"
+      "record('open', media.openFilter({ inputs: [{ filePath: " + tone +
+      ", kind: 'audio', label: 'in' }], graph: '[in]anull[out]', output: 'out', outputKind: 'audio' })"
+      ".then((id) => {"
+      "  globalThis.badBatch = [];"
+      "  for (const b of [NaN, Infinity, -Infinity, 1e20]) {"
+      "    try { media.next(id, b); }"
+      "    catch (e) { badBatch.push(e.message); }"
+      "  }"
+      "  media.close(id);"
+      "  return 'ok';"
+      "}));");
+  CHECK(h.settle("open"));
+  CHECK(h.entry("open") == "open:ok:ok");
+  CHECK(h.engine->toNumber(h.engine->evaluateScript("badSeek.length", "f51-seek.js")) == 2);
+  CHECK(h.engine->toNumber(h.engine->evaluateScript("badBatch.length", "f51-batch.js")) == 4);
+}
+
 }  // namespace
 
 int main() {
@@ -1084,6 +1114,7 @@ int main() {
       {"encoderOptionErrors", encoderOptionErrors},
       {"retainedChargeCoversGrowth", retainedChargeCoversGrowth},
       {"outputsMatchInline", outputsMatchInline},
+      {"rejectsOutOfRangeSeekAndBatchSec", rejectsOutOfRangeSeekAndBatchSec},
   };
   const char* only = std::getenv("GR_MEDIA_ASYNC_TEST");
   for (const auto& [name, test] : tests) {

@@ -92,7 +92,12 @@ struct State {
   std::shared_ptr<Runtime> runtime;
   // native-rules #6: raw wasm store freed by hand in close() and the destructor
   wasmtime_store_t* store;
-  std::vector<Value> callbacks;
+  size_t callbackCount = 0;
+  // Non-owning pointer to the JS callbacks array held on the call stack of
+  // instantiate() or an exported function wrapper. Avoiding a strong C++ -> JS
+  // edge lets QuickJS collect unreachable instances whose import callbacks
+  // close over the instance or its exports.
+  const Value* activeCallbacks = nullptr;
   std::vector<std::shared_ptr<Memory>> memories;
   bool closed = false;
   unsigned depth = 0;
@@ -114,13 +119,21 @@ struct State {
   void close() {
     if (closed) return;
     for (auto& m : memories) { if (!m->buffer.empty()) js.detachArrayBuffer(m->buffer); m->buffer = {}; }
-    callbacks.clear();
+    activeCallbacks = nullptr;
     memories.clear();
     closed = true;
     wasmtime_store_delete(store);
     store = nullptr;
   }
   ~State() { if (store) wasmtime_store_delete(store); }
+};
+struct ActiveCallbacksGuard {
+  State& state;
+  const Value* prev;
+  ActiveCallbacksGuard(State& s, const Value* callbacks) : state(s), prev(s.activeCallbacks) {
+    state.activeCallbacks = callbacks;
+  }
+  ~ActiveCallbacksGuard() { state.activeCallbacks = prev; }
 };
 // The guest-visible functions, memories and tables of one instance share a
 // Lifetime. When the last one is collected, the instance's store, import
@@ -194,15 +207,19 @@ wasm_trap_t* callback(void* data, wasmtime_caller_t*, const wasmtime_val_t* args
   try {
     auto& s = *cb.state;
     s.refresh();
+    if (!s.activeCallbacks || cb.index >= s.callbackCount) {
+      throw std::runtime_error("WebAssembly callback unavailable");
+    }
     std::vector<Value> values;
     for (size_t i = 0; i < count; ++i) values.push_back(fromWasm(s.js, args[i]));
-    auto result = s.js.call(s.callbacks.at(cb.index), s.js.undefined(), values);
+    auto fn = s.js.getIndex(*s.activeCallbacks, cb.index);
+    auto result = s.js.call(fn, s.js.undefined(), values);
     if (resultCount > 1) throw std::runtime_error("Multi-value imports are unsupported");
     if (resultCount) results[0] = toWasm(s.js, result, cb.results[0]);
     return nullptr;
   } catch (const std::exception& e) { return wasmtime_trap_new(e.what(), std::char_traits<char>::length(e.what())); }
 }
-Value function(Life life, wasmtime_func_t fn) {
+Value function(Life life, wasmtime_func_t fn, const Value& bindFn, const Value& callbacks) {
   auto& s = life->state;
   // The type of a function never changes: read it once, not for every call.
   struct Signature { std::vector<wasm_valkind_t> params; size_t results = 0; wasm_valkind_t result = WASM_I32; };
@@ -215,12 +232,29 @@ Value function(Life life, wasmtime_func_t fn) {
     sig->results = results->size;
     if (results->size) sig->result = wasm_valtype_kind(results->data[0]);
   }
-  return s->js.function("wasm", 0, [life, fn, sig](Engine& e, const std::vector<Value>& args) {
+  if (callbacks.empty()) {
+    return s->js.function("wasm", 0, [life, fn, sig](Engine& e, const std::vector<Value>& args) {
+      auto& s = life->state;
+      Budget budget(*s);
+      if (sig->results > 1) throw std::runtime_error("Multi-value exports are unsupported");
+      std::vector<wasmtime_val_t> inputs;
+      for (size_t i = 0; i < sig->params.size(); ++i) inputs.push_back(toWasm(e, i < args.size() ? args[i] : e.undefined(), sig->params[i]));
+      wasmtime_val_t result{};
+      wasm_trap_t* trap = nullptr;
+      auto* error = wasmtime_func_call(s->context(), &fn, inputs.data(), inputs.size(), &result, sig->results, &trap);
+      s->refresh();
+      check(error, trap);
+      return sig->results ? fromWasm(e, result) : e.undefined();
+    });
+  }
+  auto raw = s->js.function("wasm", 0, [life, fn, sig](Engine& e, const std::vector<Value>& args) {
     auto& s = life->state;
     Budget budget(*s);
     if (sig->results > 1) throw std::runtime_error("Multi-value exports are unsupported");
+    if (args.empty()) throw std::runtime_error("WebAssembly callback table missing");
+    ActiveCallbacksGuard guard(*s, &args[0]);
     std::vector<wasmtime_val_t> inputs;
-    for (size_t i = 0; i < sig->params.size(); ++i) inputs.push_back(toWasm(e, i < args.size() ? args[i] : e.undefined(), sig->params[i]));
+    for (size_t i = 0; i < sig->params.size(); ++i) inputs.push_back(toWasm(e, i + 1 < args.size() ? args[i + 1] : e.undefined(), sig->params[i]));
     wasmtime_val_t result{};
     wasm_trap_t* trap = nullptr;
     auto* error = wasmtime_func_call(s->context(), &fn, inputs.data(), inputs.size(), &result, sig->results, &trap);
@@ -228,6 +262,7 @@ Value function(Life life, wasmtime_func_t fn) {
     check(error, trap);
     return sig->results ? fromWasm(e, result) : e.undefined();
   });
+  return s->js.call(bindFn, s->js.undefined(), {raw, callbacks});
 }
 Value memory(Life life, wasmtime_memory_t mem) {
   auto s = life->state;
@@ -257,20 +292,34 @@ Value memory(Life life, wasmtime_memory_t mem) {
   }));
   return object;
 }
-Value table(Life life, wasmtime_table_t t) {
+Value table(Life life, wasmtime_table_t t, const Value& bindFn, const Value& callbacks) {
   auto s = life->state;
   auto object = s->js.object();
   s->js.set(object, "kind", s->js.string("table"));
   s->js.set(object, "length", s->js.function("length", 0, [life, t](Engine& e, const auto&) { return e.number(double(wasmtime_table_size(life->state->context(), &t))); }));
-  s->js.set(object, "get", s->js.function("get", 1, [life, t](Engine& e, const auto& args) {
-    auto& s = life->state;
-    auto n = e.toNumber(args.at(0));
-    if (!std::isfinite(n) || n < 0 || n != std::trunc(n) || n > 100000) throw std::runtime_error("Invalid WebAssembly table index");
-    wasmtime_val_t value;
-    if (!wasmtime_table_get(s->context(), &t, uint64_t(n), &value)) throw std::runtime_error("WebAssembly table index out of bounds");
-    if (value.kind != WASMTIME_FUNCREF) { wasmtime_val_unroot(s->context(), &value); throw std::runtime_error("Unsupported table element"); }
-    return value.of.funcref.store_id == 0 ? e.null() : function(life, value.of.funcref);
-  }));
+  if (callbacks.empty()) {
+    s->js.set(object, "get", s->js.function("get", 1, [life, t, bindFn](Engine& e, const auto& args) {
+      auto& s = life->state;
+      auto n = e.toNumber(args.at(0));
+      if (!std::isfinite(n) || n < 0 || n != std::trunc(n) || n > 100000) throw std::runtime_error("Invalid WebAssembly table index");
+      wasmtime_val_t value;
+      if (!wasmtime_table_get(s->context(), &t, uint64_t(n), &value)) throw std::runtime_error("WebAssembly table index out of bounds");
+      if (value.kind != WASMTIME_FUNCREF) { wasmtime_val_unroot(s->context(), &value); throw std::runtime_error("Unsupported table element"); }
+      return value.of.funcref.store_id == 0 ? e.null() : function(life, value.of.funcref, bindFn, Value{});
+    }));
+  } else {
+    auto rawGet = s->js.function("get", 1, [life, t, bindFn](Engine& e, const auto& args) {
+      auto& s = life->state;
+      if (args.size() < 2) throw std::runtime_error("Invalid WebAssembly table index");
+      auto n = e.toNumber(args.at(1));
+      if (!std::isfinite(n) || n < 0 || n != std::trunc(n) || n > 100000) throw std::runtime_error("Invalid WebAssembly table index");
+      wasmtime_val_t value;
+      if (!wasmtime_table_get(s->context(), &t, uint64_t(n), &value)) throw std::runtime_error("WebAssembly table index out of bounds");
+      if (value.kind != WASMTIME_FUNCREF) { wasmtime_val_unroot(s->context(), &value); throw std::runtime_error("Unsupported table element"); }
+      return value.of.funcref.store_id == 0 ? e.null() : function(life, value.of.funcref, bindFn, args[0]);
+    });
+    s->js.set(object, "get", s->js.call(bindFn, s->js.undefined(), {rawGet, callbacks}));
+  }
   return object;
 }
 }
@@ -280,6 +329,10 @@ void installWebAssembly(Engine& e, const Value& object, std::function<bool()> ca
   auto flag = std::make_shared<ContextFlag>();
   // Live instances, closed when the context goes. Weak: a collected instance closes itself.
   auto live = std::make_shared<std::vector<std::weak_ptr<State>>>();
+  auto bindFn = e.evaluateScript(
+      "(function() { const b = Function.prototype.bind; "
+      "return function(fn, cb) { return b.call(fn, null, cb); }; })()",
+      "wasm-bind");
   e.addContextCleanup([flag, live] {
     flag->closed = true;
     for (auto& w : *live) if (auto s = w.lock()) s->close();
@@ -293,7 +346,7 @@ void installWebAssembly(Engine& e, const Value& object, std::function<bool()> ca
     check(wasmtime_module_new(runtime->engine, bytes.data(), bytes.size(), &module->module));
     return en.nativeObject(module);
   }));
-  e.set(object, "instantiate", e.function("instantiate", 2, [runtime, flag, live](Engine& en, const auto& args) {
+  e.set(object, "instantiate", e.function("instantiate", 2, [runtime, flag, live, bindFn](Engine& en, const auto& args) {
     if (flag->closed) throw std::runtime_error("WebAssembly context is closed");
     auto m = std::dynamic_pointer_cast<Module>(en.nativePayload(args.at(0)));
     if (!m || m->runtime != runtime) throw std::runtime_error("Invalid WebAssembly module");
@@ -307,7 +360,9 @@ void installWebAssembly(Engine& e, const Value& object, std::function<bool()> ca
     wasm_importtype_vec_t types;
     wasmtime_module_imports(m->module, &types);
     struct Imports { wasm_importtype_vec_t* p; ~Imports() { wasm_importtype_vec_delete(p); } } guard{&types};
-    if (types.size > 1024 || s->callbacks.size() + types.size > 16384) throw std::runtime_error("WebAssembly import limit exceeded");
+    if (types.size > 1024) throw std::runtime_error("WebAssembly import limit exceeded");
+    Value callbacks;
+    if (types.size > 0) callbacks = en.array(types.size);
     std::vector<wasmtime_extern_t> imports;
     for (size_t i = 0; i < types.size; ++i) {
       auto* type = wasm_importtype_type(types.data[i]);
@@ -317,25 +372,29 @@ void installWebAssembly(Engine& e, const Value& object, std::function<bool()> ca
       auto fn = en.get(en.get(args.at(1), std::string(moduleName->data, moduleName->size)), std::string(field->data, field->size));
       if (!en.isFunction(fn)) throw std::runtime_error("WebAssembly import must be a function");
       auto* ft = wasm_externtype_as_functype_const(type);
-      auto cb = std::make_unique<Callback>(); cb->state = s; cb->index = s->callbacks.size();
+      auto cb = std::make_unique<Callback>(); cb->state = s; cb->index = i;
       auto* results = wasm_functype_results(ft);
       for (size_t j = 0; j < results->size; ++j) cb->results.push_back(wasm_valtype_kind(results->data[j]));
-      s->callbacks.push_back(fn);
+      en.setIndex(callbacks, i, fn);
+      ++s->callbackCount;
       wasmtime_extern_t item{}; item.kind = WASMTIME_EXTERN_FUNC;
       wasmtime_func_new(s->context(), ft, callback, cb.release(), [](void* p) { delete static_cast<Callback*>(p); }, &item.of.func);
       imports.push_back(item);
     }
     wasmtime_instance_t instance;
     wasm_trap_t* trap = nullptr;
-    auto* error = wasmtime_instance_new(s->context(), m->module, imports.data(), imports.size(), &instance, &trap);
-    check(error, trap);
+    {
+      ActiveCallbacksGuard active(*s, callbacks.empty() ? nullptr : &callbacks);
+      auto* error = wasmtime_instance_new(s->context(), m->module, imports.data(), imports.size(), &instance, &trap);
+      check(error, trap);
+    }
     auto exports = en.object();
     wasmtime_extern_t item; char* name; size_t length;
     for (size_t i = 0; wasmtime_instance_export_nth(s->context(), &instance, i, &name, &length, &item); ++i) {
       Value value;
-      if (item.kind == WASMTIME_EXTERN_FUNC) value = function(life, item.of.func);
+      if (item.kind == WASMTIME_EXTERN_FUNC) value = function(life, item.of.func, bindFn, callbacks);
       else if (item.kind == WASMTIME_EXTERN_MEMORY) value = memory(life, item.of.memory);
-      else if (item.kind == WASMTIME_EXTERN_TABLE) value = table(life, item.of.table);
+      else if (item.kind == WASMTIME_EXTERN_TABLE) value = table(life, item.of.table, bindFn, callbacks);
       else throw std::runtime_error("Unsupported WebAssembly export");
       en.set(exports, std::string(name, length), value);
     }

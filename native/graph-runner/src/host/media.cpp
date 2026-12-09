@@ -14,6 +14,7 @@
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -39,6 +40,21 @@ using nodetool::jobs::checkedMul;
 
 namespace gr::host {
 namespace {
+constexpr double kMaxSeekSec = 86400.0 * 365.0;
+constexpr double kMaxBatchSec = 3600.0;
+
+int64_t secondsToPts(double sec, AVRational tb) {
+  const double tbSec = av_q2d(tb);
+  if (!std::isfinite(sec) || sec < 0.0 || !std::isfinite(tbSec) || tbSec <= 0.0)
+    throw std::runtime_error("RangeError: native media seek time out of range");
+  const double scaled = sec / tbSec;
+  // 2^62 leaves headroom for start_time addition and pts subtraction without signed overflow.
+  constexpr double kMaxPts = 4611686018427387904.0;
+  if (!std::isfinite(scaled) || scaled < 0.0 || scaled > kMaxPts)
+    throw std::runtime_error("RangeError: native media seek time out of range");
+  return static_cast<int64_t>(scaled);
+}
+
 // Guest handle ids are converted to int only after this check. NaN, infinite
 // and out-of-range values are undefined behavior in the cast. The "RangeError: "
 // prefix is the convention of the sqlite host.
@@ -375,14 +391,21 @@ struct Input {
     codec->thread_count = 1;
     codec->max_pixels = l.maxPixels;
     check(avcodec_open2(codec.get(), decoder, nullptr));
+    if (!std::isfinite(start) || start > kMaxSeekSec)
+      throw std::runtime_error("RangeError: native media seekSec out of range");
     seek = std::max(0.0, start);
     if (seek > 0) {
       auto s = format->streams[stream];
-      check(av_seek_frame(
-          format.get(), stream,
-          int64_t(seek / av_q2d(s->time_base)) +
-              (s->start_time == AV_NOPTS_VALUE ? 0 : s->start_time),
-          AVSEEK_FLAG_BACKWARD));
+      const int64_t seekPts = secondsToPts(seek, s->time_base);
+      int64_t targetPts = seekPts;
+      if (s->start_time != AV_NOPTS_VALUE) {
+        if ((s->start_time > 0 && seekPts > std::numeric_limits<int64_t>::max() - s->start_time) ||
+            (s->start_time < 0 && seekPts < std::numeric_limits<int64_t>::min() - s->start_time)) {
+          throw std::runtime_error("RangeError: native media seek timestamp overflow");
+        }
+        targetPts = seekPts + s->start_time;
+      }
+      check(av_seek_frame(format.get(), stream, targetPts, AVSEEK_FLAG_BACKWARD));
     }
   }
   Frame next() {
@@ -403,8 +426,13 @@ struct Input {
           f->pts -= start;
         if (f->pts != AV_NOPTS_VALUE && f->pts * av_q2d(tb) + 1e-9 < seek)
           continue;
-        if (f->pts != AV_NOPTS_VALUE)
-          f->pts -= int64_t(seek / av_q2d(tb));
+        if (f->pts != AV_NOPTS_VALUE && seek > 0.0) {
+          const int64_t offsetPts = secondsToPts(seek, tb);
+          if (f->pts >= std::numeric_limits<int64_t>::min() + offsetPts)
+            f->pts -= offsetPts;
+          else
+            f->pts = 0;
+        }
         if (f->width)
           limits->pixels(f->width, f->height);
         return f;
@@ -1059,6 +1087,10 @@ struct State {
       input.audio = item.value("kind", "video") == "audio";
       input.label = item.value("label", "in");
       input.seekSec = item.value("seekSec", 0.0);
+      if (!std::isfinite(input.seekSec) || input.seekSec > kMaxSeekSec)
+        throw std::runtime_error("RangeError: native media seekSec out of range");
+      if (input.seekSec < 0.0)
+        input.seekSec = 0.0;
       staging->lease(input.path, leases);
       spec.inputs.push_back(std::move(input));
     }
@@ -1415,8 +1447,13 @@ void installMedia(js::Engine &e, const js::Value &object,
     // Optional: batch audio frames up to about `batchSec` seconds for each
     // call, and make 16-bit samples from the float output. Video ignores
     // both. A batch is reserved at the audio ceiling, not the video one.
-    const double batchSec =
-        a.size() > 1 && en.isNumber(a[1]) ? std::max(0.0, en.toNumber(a[1])) : 0;
+    double batchSec = 0.0;
+    if (a.size() > 1 && en.isNumber(a[1])) {
+      const double raw = en.toNumber(a[1]);
+      if (!std::isfinite(raw) || raw > kMaxBatchSec)
+        throw std::runtime_error("RangeError: native media batchSec out of range");
+      batchSec = std::max(0.0, raw);
+    }
     const bool s16 = a.size() > 2 && en.toBoolean(a[2]);
     constexpr uint64_t kAudioBatchBytes = 8ull * 1024 * 1024;
     const uint64_t cap = batchSec > 0
@@ -1464,8 +1501,16 @@ void installMedia(js::Engine &e, const js::Value &object,
               }
               out->channels = f->ch_layout.nb_channels;
               out->sampleRate = f->sample_rate;
+              const double rawTarget =
+                  batchSec * static_cast<double>(f->sample_rate) *
+                  static_cast<double>(f->ch_layout.nb_channels) * 4.0;
+              const uint64_t maxTarget = s16 ? cap * 2 : cap;
               const uint64_t target =
-                  uint64_t(batchSec * f->sample_rate * f->ch_layout.nb_channels * 4);
+                  (!std::isfinite(rawTarget) || rawTarget <= 0.0)
+                      ? 0
+                      : (rawTarget >= static_cast<double>(maxTarget)
+                             ? maxTarget
+                             : static_cast<uint64_t>(rawTarget));
               uint64_t sourceBytes = 0;
               // The bytes of the output so far are in `out->bytes`.
               for (;;) {

@@ -538,6 +538,10 @@ js::Value toEngine(js::Engine& en, SandboxValue v) {
     } else if constexpr (std::is_same_v<T, std::string>) {
       return en.string(x);
     } else if constexpr (std::is_same_v<T, SandboxValue::Bytes>) {
+      if (x.data.empty()) {
+        static constexpr uint8_t kEmpty = 0;
+        return en.bytes(&kEmpty, 0);
+      }
       return en.adoptBytes(std::make_unique<VectorAdoptedBytes>(std::move(x.data)));
     } else if constexpr (std::is_same_v<T, SandboxValue::Array>) {
       auto arr = en.array(x.items.size());
@@ -1223,6 +1227,12 @@ JSValue toOuterRaw(JSContext* outerCtx, js::Engine& en, SandboxValue v) {
       if (JS_IsException(s)) throw std::runtime_error(pendingException(outerCtx));
       return s;
     } else if constexpr (std::is_same_v<T, SandboxValue::Bytes>) {
+      if (x.data.empty()) {
+        static constexpr uint8_t kEmpty = 0;
+        JSValue arr = JS_NewUint8ArrayCopy(outerCtx, &kEmpty, 0);
+        if (JS_IsException(arr)) throw std::runtime_error(pendingException(outerCtx));
+        return arr;
+      }
       auto wrapped = en.adoptBytes(std::make_unique<VectorAdoptedBytes>(std::move(x.data)));
       return JS_DupValue(outerCtx, js::quickJsRawValue(en, wrapped));
     } else if constexpr (std::is_same_v<T, SandboxValue::Array>) {
