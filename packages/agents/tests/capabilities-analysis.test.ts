@@ -11,17 +11,12 @@
  * two seconds of white.
  */
 
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import {
-  ALL_FORMATS,
-  BufferTarget,
-  Mp4OutputFormat,
-  Output,
-  VideoSample,
-  VideoSampleSource,
-  getFirstEncodableVideoCodec
-} from "mediabunny";
+import { writeRgbaVideo } from "@nodetool-ai/runtime/media/testing";
 import { module as analysisModule } from "../src/capabilities/analysis.js";
 import { UNGATED, createCapabilityRun } from "../src/capabilities/index.js";
 import {
@@ -29,9 +24,6 @@ import {
   capabilityModuleIssues,
   loadCapabilityModule
 } from "../src/capabilities/registry.js";
-import { registerMediabunnyServer } from "@mediabunny/server";
-
-registerMediabunnyServer();
 
 const SAMPLE_RATE = 44100;
 
@@ -112,41 +104,36 @@ const VIDEO_FRAMES = 40;
 async function greyVideo(
   level: (frameIndex: number) => number
 ): Promise<Uint8Array> {
-  const codec = await getFirstEncodableVideoCodec(
-    ["avc", "vp9", "vp8", "av1"],
-    { width: VIDEO_WIDTH, height: VIDEO_HEIGHT }
-  );
-  if (!codec) throw new Error("no encodable video codec on this host");
-  const output = new Output({
-    format: new Mp4OutputFormat(),
-    target: new BufferTarget()
-  });
-  const source = new VideoSampleSource({ codec, bitrate: 1_000_000, hardwareAcceleration: "prefer-software" });
-  output.addVideoTrack(source, { frameRate: VIDEO_FPS });
-  await output.start();
-  for (let index = 0; index < VIDEO_FRAMES; index += 1) {
-    const rgba = new Uint8Array(VIDEO_WIDTH * VIDEO_HEIGHT * 4);
-    const value = level(index);
-    for (let pixel = 0; pixel < VIDEO_WIDTH * VIDEO_HEIGHT; pixel += 1) {
-      rgba[pixel * 4] = value;
-      rgba[pixel * 4 + 1] = value;
-      rgba[pixel * 4 + 2] = value;
-      rgba[pixel * 4 + 3] = 255;
-    }
-    const sample = new VideoSample(rgba, {
-      format: "RGBA",
-      codedWidth: VIDEO_WIDTH,
-      codedHeight: VIDEO_HEIGHT,
-      timestamp: index / VIDEO_FPS,
-      duration: 1 / VIDEO_FPS
+  const dir = await mkdtemp(path.join(tmpdir(), "analysis-video-"));
+  const outPath = path.join(dir, "clip.mp4");
+  try {
+    await writeRgbaVideo({
+      outPath,
+      width: VIDEO_WIDTH,
+      height: VIDEO_HEIGHT,
+      fps: VIDEO_FPS,
+      frames: VIDEO_FRAMES,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "ultrafast", crf: "18" }
+      },
+      frameAt: (index) => {
+        const rgba = new Uint8Array(VIDEO_WIDTH * VIDEO_HEIGHT * 4);
+        const value = level(index);
+        for (let pixel = 0; pixel < VIDEO_WIDTH * VIDEO_HEIGHT; pixel += 1) {
+          rgba[pixel * 4] = value;
+          rgba[pixel * 4 + 1] = value;
+          rgba[pixel * 4 + 2] = value;
+          rgba[pixel * 4 + 3] = 255;
+        }
+        return rgba;
+      }
     });
-    await source.add(sample);
-    sample.close();
+    return new Uint8Array(await readFile(outPath));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
-  await output.finalize();
-  const buffer = output.target.buffer;
-  if (!buffer) throw new Error("encoding produced no bytes");
-  return new Uint8Array(buffer);
 }
 
 /** Two seconds of black then two of white, at 10 fps — one cut, at 2 s. */

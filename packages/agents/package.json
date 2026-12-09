@@ -84,8 +84,7 @@
     "pdf-parse": "^2.4.5",
     "tesseract.js": "^7.0.0",
     "vitest": "^5.0.1",
-    "@napi-rs/canvas": "^0.1.65",
-    "@mediabunny/server": "1.54.0"
+    "@napi-rs/canvas": "^0.1.65"
   },
   "peerDependencies": {
     "@llamaindex/liteparse": "^1.5.2",
@@ -95,8 +94,7 @@
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5",
     "tesseract.js": "^7.0.0",
-    "@napi-rs/canvas": "^0.1.65",
-    "@mediabunny/server": "1.54.0"
+    "@napi-rs/canvas": "^0.1.65"
   },
   "peerDependenciesMeta": {
     "@llamaindex/liteparse": {
@@ -121,9 +119,6 @@
       "optional": true
     },
     "@napi-rs/canvas": {
-      "optional": true
-    },
-    "@mediabunny/server": {
       "optional": true
     }
   },

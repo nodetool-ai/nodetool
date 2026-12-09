@@ -90,13 +90,6 @@ function writeValidBundle(dir: string): void {
   });
   writeStagedPackage(dir, "@img/sharp-libvips-linux-x64", { version: "1.3.2" });
   writeStagedPackage(dir, "mediabunny", { version: "1.54.0" });
-  writeStagedPackage(dir, "@mediabunny/server", { version: "1.54.0" });
-  writeStagedPackage(dir, "node-av", { version: "6.1.1" });
-  writeStagedPackage(dir, "@seydx/node-av-linux-x64", { version: "6.1.1" });
-  fs.writeFileSync(
-    path.join(dir, "_modules", "@seydx", "node-av-linux-x64", "node-av.node"),
-    "x"
-  );
   writeShippedSandboxPacks(dir);
   writeShippedSystemSkills(dir);
   writeShippedFonts(dir);
@@ -498,22 +491,11 @@ describe("verify-backend-bundle", () => {
     expect(output).toContain("@img/sharp-<platform> prebuild");
   });
 
-  it("fails when the Mediabunny server codec prebuild is missing", () => {
-    fs.rmSync(path.join(tempDir, "_modules", "@seydx"), { recursive: true });
+  it("fails when mediabunny is not staged", () => {
+    fs.rmSync(path.join(tempDir, "_modules", "mediabunny"), { recursive: true });
     const { status, output } = runVerify(tempDir);
     expect(status).toBe(1);
-    expect(output).toContain("node-av-linux-x64/node-av.node");
-  });
-
-  it("fails when node-av's downloaded FFmpeg CLI is staged", () => {
-    const binaryDir = path.join(tempDir, "_modules", "node-av", "binary");
-    fs.mkdirSync(binaryDir, { recursive: true });
-    fs.writeFileSync(path.join(binaryDir, "node-av.node"), "x");
-    expect(runVerify(tempDir).status).toBe(0);
-    fs.writeFileSync(path.join(binaryDir, "ffmpeg"), "x", { mode: 0o755 });
-    const { status, output } = runVerify(tempDir);
-    expect(status).toBe(1);
-    expect(output).toContain("node-av/binary/ffmpeg is staged");
+    expect(output).toContain("mediabunny must be staged");
   });
 
   it("fails when the staged libvips does not match what the prebuild pins", () => {

@@ -39,8 +39,6 @@
     "tesseract.js": "^7.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "ws": "^8.23.1",
-    "node-av": "^6.1.1",
-    "@mediabunny/server": "1.54.0",
     "webgpu": "^0.4.0"
   },
   "devDependencies": {

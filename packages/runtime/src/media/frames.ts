@@ -1,40 +1,98 @@
 /**
- * Video frames as PNG files, the in-process form of `ffmpeg -i in -vf <filter>
- * frame_%d.png`, `-ss T -i in -frames:v 1 frame.png` and `-sseof`.
+ * Video frames as PNG files via the `ffmpeg` CLI (`image2pipe -vcodec png`).
  */
 
-import { Encoder, type Frame } from "node-av";
+import { abortError, hasStreamKind, spawnFfmpeg, throwIfAborted } from "./ffmpeg.js";
 
-import { abortError, findEncoder, quietLibav } from "./av.js";
-import { openFilterGraph } from "./filter-graph.js";
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/**
- * One frame as a PNG file. One encoder per frame: a PNG is a whole file, and
- * the encoder's options (size, format) are fixed when it opens.
- */
-async function encodePng(frame: Frame, signal: AbortSignal | undefined): Promise<Uint8Array> {
-  const codec = findEncoder("png");
-  if (!codec) throw new Error("This libav build has no PNG encoder");
-  const encoder = await Encoder.create(codec, { signal });
-  try {
-    const packets = [...(await encoder.encodeAll(frame)), ...(await encoder.encodeAll(null))];
-    const parts: Uint8Array[] = [];
-    for (const packet of packets) {
-      if (packet.data) parts.push(new Uint8Array(packet.data));
-      packet.free();
+/** Incremental self-framing parser for concatenated PNG files on `image2pipe`. */
+export class PngStreamParser {
+  private parts: Buffer[] = [];
+  private totalBytes = 0;
+  private state: "sig" | "chunk-header" | "chunk-body" = "sig";
+  private headerScratch = Buffer.alloc(8);
+  private headerFilled = 0;
+  private bodyRemaining = 0;
+  private isIend = false;
+
+  push(chunk: Buffer): Uint8Array[] {
+    if (chunk.length === 0) return [];
+    const images: Uint8Array[] = [];
+    let offset = 0;
+    let sliceStart = 0;
+
+    while (offset < chunk.length) {
+      if (this.state === "sig") {
+        const take = Math.min(8 - this.headerFilled, chunk.length - offset);
+        chunk.copy(this.headerScratch, this.headerFilled, offset, offset + take);
+        this.headerFilled += take;
+        offset += take;
+        if (this.headerFilled === 8) {
+          if (!this.headerScratch.equals(PNG_SIG)) {
+            throw new Error("Unexpected non-PNG bytes in ffmpeg image2pipe output");
+          }
+          this.state = "chunk-header";
+          this.headerFilled = 0;
+        }
+      } else if (this.state === "chunk-header") {
+        const take = Math.min(8 - this.headerFilled, chunk.length - offset);
+        chunk.copy(this.headerScratch, this.headerFilled, offset, offset + take);
+        this.headerFilled += take;
+        offset += take;
+        if (this.headerFilled === 8) {
+          const length = this.headerScratch.readUInt32BE(0);
+          const type = this.headerScratch.subarray(4, 8).toString("ascii");
+          this.isIend = type === "IEND";
+          this.bodyRemaining = length + 4;
+          this.headerFilled = 0;
+          this.state = "chunk-body";
+        }
+      } else {
+        const take = Math.min(this.bodyRemaining, chunk.length - offset);
+        this.bodyRemaining -= take;
+        offset += take;
+        if (this.bodyRemaining === 0) {
+          if (this.isIend) {
+            const tailLen = offset - sliceStart;
+            const png = new Uint8Array(this.totalBytes + tailLen);
+            let pos = 0;
+            for (const part of this.parts) {
+              png.set(part, pos);
+              pos += part.byteLength;
+            }
+            if (tailLen > 0) {
+              png.set(chunk.subarray(sliceStart, offset), pos);
+            }
+            images.push(png);
+            this.parts = [];
+            this.totalBytes = 0;
+            this.state = "sig";
+            this.headerFilled = 0;
+            this.isIend = false;
+            sliceStart = offset;
+          } else {
+            this.state = "chunk-header";
+            this.headerFilled = 0;
+          }
+        }
+      }
     }
-    if (parts.length !== 1) throw new Error("The PNG encoder wrote no picture");
-    return parts[0]!;
-  } finally {
-    encoder.close();
+
+    if (offset > sliceStart) {
+      const slice = Buffer.from(chunk.subarray(sliceStart, offset));
+      this.parts.push(slice);
+      this.totalBytes += slice.length;
+    }
+
+    return images;
   }
 }
 
 /**
  * PNG bytes of every frame `filter` passes, in order. Frames are RGB, or RGBA
- * with `alpha`, as the CLI's PNG encoder chose from the source. `seekSec`
- * starts at the frame shown at that time; `limit` stops after that many.
- * Yields nothing when the file has no video stream.
+ * with `alpha`. `seekSec` starts at the frame shown at that time; `limit` stops
+ * after that many. Yields nothing when the file has no video stream.
  */
 export async function* pngFrames(opts: {
   filePath: string;
@@ -45,43 +103,63 @@ export async function* pngFrames(opts: {
   signal?: AbortSignal;
 }): AsyncGenerator<Uint8Array> {
   const { signal } = opts;
-  quietLibav();
+  throwIfAborted(signal);
+  if (!(await hasStreamKind(opts.filePath, "video", signal))) return;
+
   const seekSec = opts.seekSec && opts.seekSec > 0 ? opts.seekSec : 0;
-  const run = await openFilterGraph({
-    filePath: opts.filePath,
-    kind: "video",
-    filter: [
-      seekSec > 0 ? "trim=start=0" : null,
-      opts.filter,
-      `format=${opts.alpha ? "rgba" : "rgb24"}`
-    ]
-      .filter((step) => step)
-      .join(","),
-    seekSec,
-    signal
-  });
-  if (!run) return;
   const limit = opts.limit ?? Number.POSITIVE_INFINITY;
+  if (limit <= 0) return;
+
+  const args: string[] = ["-hide_banner", "-loglevel", "error"];
+  if (seekSec > 0) {
+    args.push("-ss", String(seekSec));
+  }
+  args.push("-i", opts.filePath, "-map", "0:v:0", "-fps_mode", "passthrough");
+  if (opts.filter) {
+    args.push("-vf", opts.filter);
+  }
+  args.push("-pix_fmt", opts.alpha ? "rgba" : "rgb24");
+  if (Number.isFinite(limit)) {
+    args.push("-frames:v", String(limit));
+  }
+  args.push("-f", "image2pipe", "-vcodec", "png", "pipe:1");
+
+  const proc = spawnFfmpeg(args, { stdin: "ignore", stdout: "pipe", signal });
+  const parser = new PngStreamParser();
   let count = 0;
+  let finished = false;
   try {
-    for await (const frame of run.frames()) {
-      try {
+    const stdout = proc.child.stdout;
+    if (stdout) {
+      for await (const chunk of stdout as AsyncIterable<Buffer>) {
         if (signal?.aborted) throw abortError(signal);
+        for (const png of parser.push(chunk)) {
+          if (count >= limit) break;
+          yield png;
+          count += 1;
+          if (count >= limit) break;
+        }
         if (count >= limit) break;
-        yield await encodePng(frame, signal);
-        count += 1;
-      } finally {
-        frame.free();
       }
     }
+    finished = count < limit;
+    if (!finished) {
+      proc.killForClose();
+      await proc.exited;
+      finished = true;
+    } else {
+      await proc.done;
+    }
   } finally {
-    await run.close();
+    if (!finished) {
+      proc.killForClose();
+      await proc.exited;
+    }
   }
 }
 
 /**
- * The last frame of `filePath` as PNG, or null when it has no picture: the
- * in-process form of `ffmpeg -sseof -1 -i in -update 1 -frames:v 1 out.png`.
+ * The last frame of `filePath` as PNG, or null when it has no picture.
  * Decodes only the last `tailSec` seconds.
  */
 export async function lastFramePng(opts: {
@@ -92,27 +170,16 @@ export async function lastFramePng(opts: {
   signal?: AbortSignal;
 }): Promise<Uint8Array | null> {
   const { signal } = opts;
-  quietLibav();
+  throwIfAborted(signal);
   const seekSec = Math.max(0, (opts.durationSec ?? 0) - (opts.tailSec ?? 1));
-  const run = await openFilterGraph({
+  let last: Uint8Array | null = null;
+  for await (const png of pngFrames({
     filePath: opts.filePath,
-    kind: "video",
-    filter: [seekSec > 0 ? "trim=start=0" : null, `format=${opts.alpha ? "rgba" : "rgb24"}`]
-      .filter((step) => step)
-      .join(","),
     seekSec,
+    alpha: opts.alpha,
     signal
-  });
-  if (!run) return null;
-  let last: Frame | null = null;
-  try {
-    for await (const frame of run.frames()) {
-      last?.free();
-      last = frame;
-    }
-    return last ? await encodePng(last, signal) : null;
-  } finally {
-    last?.free();
-    await run.close();
+  })) {
+    last = png;
   }
+  return last;
 }

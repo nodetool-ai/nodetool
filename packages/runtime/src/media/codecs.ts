@@ -1,36 +1,23 @@
-/** What the bundled libav build can do, asked of node-av directly. */
+/** What the available `ffmpeg` CLI build supports: encoders, filters, and availability. */
 
-import { Filter } from "node-av";
+import { hasFfmpeg } from "../ffmpeg-codecs.js";
+import { listEncoders, listFilters, throwIfAborted } from "./ffmpeg.js";
 
-import { findEncoder, throwIfAborted } from "./av.js";
-
-/**
- * Whether the bundled libav has encoder `name` (`libx264`, `prores_ks`, ...).
- * Replaces scanning `ffmpeg -encoders`.
- */
+/** Whether the available `ffmpeg` build has encoder `name` (`libx264`, `prores_ks`, ...). */
 export async function hasEncoder(name: string, signal?: AbortSignal): Promise<boolean> {
   throwIfAborted(signal);
-  return findEncoder(name) !== null;
+  if (!hasFfmpeg()) return false;
+  return (await listEncoders(signal)).has(name);
 }
 
-/** Whether the bundled libav has filter `name` (`xfade`, `drawtext`, ...). */
+/** Whether the available `ffmpeg` build has filter `name` (`xfade`, `drawtext`, ...). */
 export async function hasFilter(name: string, signal?: AbortSignal): Promise<boolean> {
   throwIfAborted(signal);
-  return Filter.getByName(name) !== null;
+  if (!hasFfmpeg()) return false;
+  return (await listFilters(signal)).has(name);
 }
 
-/**
- * Whether node-av answers in this process: false where the bundle replaced
- * it with a stub that throws at every use, as in the provider sidecar
- * (sidecar.md rule R4). A caller asks before it starts work that needs a
- * decode, such as a paid provider call whose output it must decode.
- */
+/** Whether an executable `ffmpeg` binary is available to handle media encoding/decoding. */
 export function hasNativeMedia(): boolean {
-  try {
-    // The resampler of every PCM decode (`decodeAudioToPcm`).
-    return Filter.getByName("aresample") !== null;
-  } catch {
-    // The stub throws, or its named exports are undefined.
-    return false;
-  }
+  return hasFfmpeg();
 }

@@ -49,12 +49,11 @@ export const RUNTIME_NPM_PACKAGES = {
     bundledHosts: ["desktop", "docker"]
   },
   "media-codecs": {
-    // @mediabunny/server depends on node-av; both are listed so the pins match.
-    // mediabunny is listed so npm places the version runtime and agents pin
-    // beside the server's peer, instead of the newest release.
-    npmPackages: ["node-av@6.1.1", "@mediabunny/server@1.54.0", "mediabunny@1.54.0"],
-    packageNames: ["node-av", "@mediabunny/server", "mediabunny"],
-    description: "FFmpeg-based audio and video decoding, encoding and filtering.",
+    // Pure-JS Mediabunny for container demuxing and muxing. Codec-backed
+    // operations run through the system or bundled ffmpeg CLI.
+    npmPackages: ["mediabunny@1.54.0"],
+    packageNames: ["mediabunny"],
+    description: "Audio and video container demuxing, muxing and media processing.",
     bundledHosts: ["desktop", "docker"]
   },
   webgpu: {

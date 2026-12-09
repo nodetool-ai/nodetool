@@ -1,11 +1,13 @@
 /**
  * Cross-platform audio and video operations for the JavaScript sandbox.
  *
- * Mediabunny owns container parsing, codecs, and conversion. Browsers use
- * WebCodecs. Node registers Mediabunny's official server codec adapter on
- * first use. The sandbox only sees byte arrays and media handles.
+ * Pure-JS Mediabunny reads container metadata and handles WAV/PCM utilities.
+ * Browsers decode and encode through Mediabunny's WebCodecs pipeline. Node
+ * routes codec operations through `@nodetool-ai/runtime/media` (ffmpeg). The
+ * sandbox only sees byte arrays and media handles.
  */
 
+import { importNodeBuiltin, IS_NODE } from "@nodetool-ai/config";
 import {
   Conversion,
   getFirstEncodableAudioCodec,
@@ -21,7 +23,7 @@ import {
   type StreamTargetChunk
 } from "mediabunny";
 
-import { ensureCodecs, inputFrom } from "./analysis/mediabunny-runtime.js";
+import { inputFrom } from "./analysis/mediabunny-runtime.js";
 import { encodePixels } from "./sandbox-media.js";
 import { isFiniteNumber, isNumber } from "./utils/type-guards.js";
 
@@ -29,6 +31,78 @@ interface WavData {
   readonly samples: Float32Array;
   readonly sampleRate: number;
   readonly channels: number;
+}
+
+type RuntimeMediaModule = typeof import("@nodetool-ai/runtime/media");
+type FsPromises = typeof import("node:fs/promises");
+type NodePath = typeof import("node:path");
+
+const EVEN_SIZE = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+const MP4_VIDEO_ENCODER = {
+  codec: "libx264",
+  pixelFormat: "yuv420p",
+  filter: EVEN_SIZE,
+  options: { preset: "veryfast", crf: "20" }
+};
+
+async function loadRuntimeMedia(): Promise<RuntimeMediaModule> {
+  return import(
+    /* webpackIgnore: true */ /* turbopackIgnore: true */ "@nodetool-ai/runtime/media"
+  );
+}
+
+async function withTempDir<T>(
+  body: (dir: string, builtins: { fs: FsPromises; path: NodePath }) => Promise<T>
+): Promise<T> {
+  const [fs, os, path] = await Promise.all([
+    importNodeBuiltin<FsPromises>("node:fs/promises"),
+    importNodeBuiltin<typeof import("node:os")>("node:os"),
+    importNodeBuiltin<NodePath>("node:path")
+  ]);
+  if (!fs || !os || !path) {
+    throw new Error("Node filesystem builtins are unavailable");
+  }
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nodetool-sandbox-av-"));
+  try {
+    return await body(dir, { fs, path });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function readLimitedFile(
+  fs: FsPromises,
+  filePath: string,
+  maxBytes: number,
+  where: string
+): Promise<Uint8Array> {
+  const info = await fs.stat(filePath);
+  if (info.size === 0) {
+    throw new Error(`${where}: conversion produced no data`);
+  }
+  if (info.size > maxBytes) {
+    throw new Error(
+      `${where}: output exceeds the ${maxBytes} byte run media limit`
+    );
+  }
+  return new Uint8Array(await fs.readFile(filePath));
+}
+
+function extensionForBytes(bytes: Uint8Array): string {
+  if (isWav(bytes)) return ".wav";
+  if (bytes.length >= 12 && ascii(bytes, 4, 4) === "ftyp") return ".mp4";
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return ".mkv";
+  }
+  if (bytes.length >= 4 && ascii(bytes, 0, 4) === "OggS") return ".ogg";
+  if (bytes.length >= 4 && ascii(bytes, 0, 4) === "fLaC") return ".flac";
+  return ".bin";
 }
 
 async function validateVideoDimensions(
@@ -64,10 +138,7 @@ function validatePixelDimensions(
   }
 }
 
-function limitedTarget(
-  maxBytes: number,
-  where: string
-) {
+function limitedTarget(maxBytes: number, where: string) {
   const chunks: { data: Uint8Array; position: number }[] = [];
   let byteLength = 0;
   const writable = new WritableStream<StreamTargetChunk>({
@@ -103,7 +174,6 @@ async function convert(
   maxBytes = 256 * 1024 * 1024
 ): Promise<Uint8Array> {
   signal?.throwIfAborted();
-  await ensureCodecs();
   const collector = limitedTarget(maxBytes, `${kind}.convert`);
   const output = new Output({
     format: kind === "audio" ? new WavOutputFormat() : new Mp4OutputFormat(),
@@ -160,6 +230,80 @@ async function executeConversion(
     signal?.removeEventListener("abort", cancel);
   }
   signal?.throwIfAborted();
+}
+
+async function nodeConvertToWav(
+  bytes: Uint8Array,
+  signal: AbortSignal | undefined,
+  maxBytes: number,
+  where: string
+): Promise<Uint8Array> {
+  signal?.throwIfAborted();
+  return withTempDir(async (dir, { fs, path }) => {
+    const inPath = path.join(dir, `input${extensionForBytes(bytes)}`);
+    const outPath = path.join(dir, "output.wav");
+    await fs.writeFile(inPath, bytes);
+    const { convertAudioToWav } = await loadRuntimeMedia();
+    await convertAudioToWav(inPath, outPath, {
+      signal,
+      maxOutputBytes: maxBytes
+    });
+    signal?.throwIfAborted();
+    return readLimitedFile(fs, outPath, maxBytes, where);
+  });
+}
+
+async function nodeTransformVideo(
+  bytes: Uint8Array,
+  opts: {
+    trim?: { start: number; end?: number };
+    videoFilter?: string;
+  },
+  signal: AbortSignal | undefined,
+  maxBytes: number,
+  where: string
+): Promise<Uint8Array> {
+  signal?.throwIfAborted();
+  const input = inputFrom(bytes);
+  const disposeInput = (): void => input.dispose();
+  signal?.addEventListener("abort", disposeInput, { once: true });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error("video conversion input has no video track");
+    await validateVideoDimensions(track, maxBytes, where);
+  } finally {
+    signal?.removeEventListener("abort", disposeInput);
+    input.dispose();
+  }
+  signal?.throwIfAborted();
+  return withTempDir(async (dir, { fs, path }) => {
+    const inPath = path.join(dir, `input${extensionForBytes(bytes)}`);
+    const outPath = path.join(dir, "output.mp4");
+    await fs.writeFile(inPath, bytes);
+    const { transformMedia } = await loadRuntimeMedia();
+    const inputSpec: { filePath: string; seekSec?: number; toSec?: number } = {
+      filePath: inPath
+    };
+    if (opts.trim && opts.trim.start > 0) {
+      inputSpec.seekSec = opts.trim.start;
+    }
+    if (opts.trim && opts.trim.end !== undefined) {
+      inputSpec.toSec = opts.trim.end;
+    }
+    await transformMedia({
+      inputs: [inputSpec],
+      outPath,
+      video: { filter: opts.videoFilter ?? "null" },
+      audio: { filter: "anull", optional: true },
+      videoEncoder: MP4_VIDEO_ENCODER,
+      audioCodec: "aac",
+      muxerOptions: { movflags: "+faststart" },
+      maxOutputBytes: maxBytes,
+      signal
+    });
+    signal?.throwIfAborted();
+    return readLimitedFile(fs, outPath, maxBytes, where);
+  });
 }
 
 function isWav(bytes: Uint8Array): boolean {
@@ -334,20 +478,22 @@ async function wavData(
       ) {
         throw error;
       }
-      // Mediabunny normalizes float, wide PCM, and extensible WAV variants to
-      // the one PCM16 form the low-level editing loops use.
+      // Normalize float, wide PCM, and extensible WAV variants to the one
+      // PCM16 form the low-level editing loops use.
     }
   }
-  const wav = await convert(
-    bytes,
-    "audio",
-    {
-      video: { discard: true },
-      audio: { codec: "pcm-s16" }
-    },
-    signal,
-    maxBytes
-  );
+  const wav = IS_NODE
+    ? await nodeConvertToWav(bytes, signal, maxBytes, "audio.convert")
+    : await convert(
+        bytes,
+        "audio",
+        {
+          video: { discard: true },
+          audio: { codec: "pcm-s16" }
+        },
+        signal,
+        maxBytes
+      );
   return parseWav(wav, maxBytes, signal);
 }
 
@@ -447,7 +593,6 @@ export function createAudioBridge(
   return {
     async info(bytes) {
       signal?.throwIfAborted();
-      await ensureCodecs();
       const input = inputFrom(bytes);
       const disposeInput = (): void => input.dispose();
       signal?.addEventListener("abort", disposeInput, { once: true });
@@ -650,6 +795,35 @@ type VideoResizeTarget = {
   fit?: "fill" | "contain" | "cover";
 };
 
+function scaleFilterFor(target: VideoResizeTarget): string {
+  if (target.fit === "contain") {
+    return (
+      `scale=${target.width}:${target.height}:force_original_aspect_ratio=decrease,` +
+      `pad=${target.width}:${target.height}:(ow-iw)/2:(oh-ih)/2,setsar=1`
+    );
+  }
+  if (target.fit === "cover") {
+    return (
+      `scale=${target.width}:${target.height}:force_original_aspect_ratio=increase,` +
+      `crop=${target.width}:${target.height},setsar=1`
+    );
+  }
+  return `scale=${target.width}:${target.height},setsar=1`;
+}
+
+function rotateFilterFor(degrees: 0 | 90 | 180 | 270): string {
+  switch (degrees) {
+    case 90:
+      return "transpose=1";
+    case 180:
+      return "transpose=1,transpose=1";
+    case 270:
+      return "transpose=2";
+    case 0:
+      return "null";
+  }
+}
+
 export function createVideoBridge(
   signal?: AbortSignal,
   maxBytes = 256 * 1024 * 1024
@@ -657,7 +831,6 @@ export function createVideoBridge(
   return {
     async info(bytes) {
       signal?.throwIfAborted();
-      await ensureCodecs();
       const input = inputFrom(bytes);
       const disposeInput = (): void => input.dispose();
       signal?.addEventListener("abort", disposeInput, { once: true });
@@ -691,6 +864,9 @@ export function createVideoBridge(
       }
       const trim: VideoTrimRange = { start };
       if (end !== undefined) trim.end = end;
+      if (IS_NODE) {
+        return nodeTransformVideo(bytes, { trim }, signal, maxBytes, "video.trim");
+      }
       return videoConvert(bytes, { trim }, signal, maxBytes);
     },
     async resize(bytes, options) {
@@ -718,6 +894,15 @@ export function createVideoBridge(
       }
       const video: VideoResizeTarget = { width, height };
       if (fit !== undefined) video.fit = fit;
+      if (IS_NODE) {
+        return nodeTransformVideo(
+          bytes,
+          { videoFilter: scaleFilterFor(video) },
+          signal,
+          maxBytes,
+          "video.resize"
+        );
+      }
       return videoConvert(bytes, { video }, signal, maxBytes);
     },
     async rotate(bytes, rawDegrees) {
@@ -729,6 +914,15 @@ export function createVideoBridge(
       ) {
         throw new Error("video.rotate: degrees must be 0, 90, 180, or 270");
       }
+      if (IS_NODE) {
+        return nodeTransformVideo(
+          bytes,
+          { videoFilter: rotateFilterFor(rawDegrees) },
+          signal,
+          maxBytes,
+          "video.rotate"
+        );
+      }
       return videoConvert(
         bytes,
         {
@@ -739,8 +933,99 @@ export function createVideoBridge(
       );
     },
     async addAudio(videoBytes, audioBytes, options) {
-      await ensureCodecs();
       signal?.throwIfAborted();
+      if (IS_NODE) {
+        const videoInput = inputFrom(videoBytes);
+        const audioInput = inputFrom(audioBytes);
+        const disposeInputs = (): void => {
+          videoInput.dispose();
+          audioInput.dispose();
+        };
+        signal?.addEventListener("abort", disposeInputs, { once: true });
+        let hasOriginalAudio = false;
+        let videoCodec: string | null = null;
+        try {
+          const [videoTrack, originalAudioTrack, audioTrack] =
+            await Promise.all([
+              videoInput.getPrimaryVideoTrack(),
+              videoInput.getPrimaryAudioTrack(),
+              audioInput.getPrimaryAudioTrack()
+            ]);
+          if (!videoTrack) {
+            throw new Error(
+              "video.addAudio: video input has no usable video track"
+            );
+          }
+          if (!audioTrack) {
+            throw new Error(
+              "video.addAudio: audio input has no usable audio track"
+            );
+          }
+          await validateVideoDimensions(videoTrack, maxBytes, "video.addAudio");
+          hasOriginalAudio = originalAudioTrack !== null;
+          videoCodec = await videoTrack.getCodec();
+        } finally {
+          signal?.removeEventListener("abort", disposeInputs);
+          videoInput.dispose();
+          audioInput.dispose();
+        }
+        signal?.throwIfAborted();
+
+        const { hasEncoder, transformMedia } = await loadRuntimeMedia();
+        const audioCodec = (await hasEncoder("aac", signal))
+          ? "aac"
+          : (await hasEncoder("aac_at", signal))
+            ? "aac_at"
+            : (await hasEncoder("libopus", signal))
+              ? "libopus"
+              : null;
+        if (!audioCodec) {
+          throw new Error(
+            "video.addAudio: this platform can encode neither AAC nor Opus audio"
+          );
+        }
+        const keepOriginal = options?.keepOriginalAudio === true;
+        const canCopyVideo =
+          videoCodec === "avc" ||
+          videoCodec === "hevc" ||
+          videoCodec === "av1" ||
+          videoCodec === "vp9";
+        const opusResample = audioCodec === "libopus" ? "aresample=48000," : "";
+
+        return withTempDir(async (dir, { fs, path }) => {
+          const videoPath = path.join(dir, `video${extensionForBytes(videoBytes)}`);
+          const audioPath = path.join(dir, `audio${extensionForBytes(audioBytes)}`);
+          const outPath = path.join(dir, "output.mp4");
+          await Promise.all([
+            fs.writeFile(videoPath, videoBytes),
+            fs.writeFile(audioPath, audioBytes)
+          ]);
+          await transformMedia({
+            inputs: [{ filePath: videoPath }, { filePath: audioPath }],
+            outPath,
+            video: canCopyVideo ? { copy: 0 } : { filter: "null" },
+            videoEncoder: canCopyVideo ? undefined : MP4_VIDEO_ENCODER,
+            audio:
+              keepOriginal && hasOriginalAudio
+                ? {
+                    graph:
+                      `[1:a]${opusResample}apad[a1];` +
+                      `[0:a]${opusResample}anull[a0];` +
+                      `[a0][a1]amix=inputs=2:duration=first:normalize=0[aout]`,
+                    output: "aout"
+                  }
+                : { filter: `${opusResample}apad`, input: 1 },
+            audioCodec,
+            shortest: true,
+            muxerOptions: { movflags: "+faststart" },
+            maxOutputBytes: maxBytes,
+            signal
+          });
+          signal?.throwIfAborted();
+          return readLimitedFile(fs, outPath, maxBytes, "video.addAudio");
+        });
+      }
+
       const videoInput = inputFrom(videoBytes);
       const audioInput = inputFrom(audioBytes);
       const disposeInputs = (): void => {
@@ -833,6 +1118,9 @@ export function createVideoBridge(
       }
     },
     async extractAudio(bytes) {
+      if (IS_NODE) {
+        return nodeConvertToWav(bytes, signal, maxBytes, "video.extractAudio");
+      }
       return convert(
         bytes,
         "audio",
@@ -846,7 +1134,6 @@ export function createVideoBridge(
     },
     async extractFrame(bytes, rawTime) {
       signal?.throwIfAborted();
-      await ensureCodecs();
       const time =
         rawTime === undefined
           ? 0
@@ -863,6 +1150,42 @@ export function createVideoBridge(
         const track = await input.getPrimaryVideoTrack();
         if (!track) throw new Error("video.extractFrame: no video track found");
         await validateVideoDimensions(track, maxBytes, "video.extractFrame");
+        if (IS_NODE) {
+          return await withTempDir(async (dir, { fs, path }) => {
+            const inPath = path.join(dir, `input${extensionForBytes(bytes)}`);
+            await fs.writeFile(inPath, bytes);
+            const { openRgbaFrameReader } = await loadRuntimeMedia();
+            const reader = await openRgbaFrameReader({
+              filePath: inPath,
+              filter: "format=rgba",
+              seekSec: time,
+              readAhead: 1,
+              signal
+            });
+            if (!reader) {
+              throw new Error("video.extractFrame: no video track found");
+            }
+            let frame;
+            try {
+              frame = await reader.next();
+            } finally {
+              await reader.close();
+            }
+            if (!frame) {
+              throw new Error("video.extractFrame: no frame found at that time");
+            }
+            validatePixelDimensions(
+              frame.width,
+              frame.height,
+              maxBytes,
+              "video.extractFrame"
+            );
+            signal?.throwIfAborted();
+            return encodePixels(frame.rgba, frame.width, frame.height, {
+              format: "png"
+            });
+          });
+        }
         const sample = await new VideoSampleSink(track).getSample(time);
         if (!sample) {
           throw new Error("video.extractFrame: no frame found at that time");
@@ -870,17 +1193,7 @@ export function createVideoBridge(
         try {
           const width = sample.displayWidth;
           const height = sample.displayHeight;
-          if (
-            !Number.isSafeInteger(width) ||
-            !Number.isSafeInteger(height) ||
-            width < 1 ||
-            height < 1 ||
-            width > Math.floor(maxBytes / 4 / height)
-          ) {
-            throw new Error(
-              "video.extractFrame: decoded frame exceeds the run media limit"
-            );
-          }
+          validatePixelDimensions(width, height, maxBytes, "video.extractFrame");
           const pixels = new Uint8Array(width * height * 4);
           await sample.copyTo(pixels, { format: "RGBA" });
           signal?.throwIfAborted();

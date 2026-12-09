@@ -2,15 +2,6 @@
   "advisories": [
     {
       "project": "root",
-      "id": "GHSA-2p57-rm9w-gvfp",
-      "package": "ip",
-      "severity": "high",
-      "title": "ip SSRF improper categorization in isPublic",
-      "url": "https://github.com/advisories/GHSA-2p57-rm9w-gvfp",
-      "reason": "Optional dependency of werift via node-av, used for ICE candidates. NodeTool's SSRF checks (safeFetch) do not use ip.isPublic."
-    },
-    {
-      "project": "root",
       "id": "GHSA-834v-8h66-3h79",
       "package": "happy-dom",
       "severity": "high",

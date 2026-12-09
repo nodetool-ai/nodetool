@@ -89,10 +89,7 @@ export const GUEST_EXPORT_POLICIES = [
       "node:os",
       "node:path"
     ],
-    allowedExternals: [
-      // Optional codec reached via dynamic import("./media/index.js") in media-loader.ts
-      "node-av"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/protocol (run-trace, messages, missing-runtime-package)
     allowZod: true
   },
@@ -103,10 +100,7 @@ export const GUEST_EXPORT_POLICIES = [
       "node:os",
       "node:path"
     ],
-    allowedExternals: [
-      // Optional codec reached via dynamic import("./media/index.js") in media-loader.ts
-      "node-av"
-    ],
+    allowedExternals: [],
     // Publicly re-exports zodToJsonSchema from @nodetool-ai/protocol/zod-schema
     allowZod: true
   },

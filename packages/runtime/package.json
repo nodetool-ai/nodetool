@@ -57,9 +57,7 @@
     "@opentelemetry/core": "^2.10.0",
     "@opentelemetry/resources": "^2.10.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
-    "@napi-rs/canvas": "^0.1.65",
-    "node-av": "^6.1.1",
-    "@mediabunny/server": "1.54.0"
+    "@napi-rs/canvas": "^0.1.65"
   },
   "peerDependencies": {
     "node-llama-cpp": "^3.0.0",
@@ -67,9 +65,7 @@
     "@opentelemetry/core": "^2.10.0",
     "@opentelemetry/resources": "^2.10.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
-    "@napi-rs/canvas": "^0.1.65",
-    "node-av": "^6.1.1",
-    "@mediabunny/server": "1.54.0"
+    "@napi-rs/canvas": "^0.1.65"
   },
   "peerDependenciesMeta": {
     "node-llama-cpp": {
@@ -89,12 +85,6 @@
     },
     "@napi-rs/canvas": {
       "optional": true
-    },
-    "node-av": {
-      "optional": true
-    },
-    "@mediabunny/server": {
-      "optional": true
     }
   },
   "imports": {
@@ -107,6 +97,16 @@
       "types": "./dist/providers/cost-calculator.d.ts",
       "import": "./dist/providers/cost-calculator.js",
       "default": "./dist/providers/cost-calculator.js"
+    },
+    "#media-loader": {
+      "nodetool-guest": {
+        "nodetool-dev": "./src/media-loader-guest.ts",
+        "default": "./dist/media-loader-guest.js"
+      },
+      "nodetool-dev": "./src/media-loader.ts",
+      "types": "./dist/media-loader.d.ts",
+      "import": "./dist/media-loader.js",
+      "default": "./dist/media-loader.js"
     }
   },
   "exports": {

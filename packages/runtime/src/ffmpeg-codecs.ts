@@ -6,7 +6,7 @@
  * small `ffmpeg` helper binary (`Contents/Helpers/ffmpeg`, passed in
  * `NODETOOL_FFMPEG_PATH`). This module shells out to that helper for audio
  * decode, fast MP3 speech encoding, and frame-accurate video window trimming
- * without pulling GPL `node-av` into the sidecar bundle.
+ * without pulling native codec addons into the sidecar bundle.
  */
 
 import { spawn } from "node:child_process";
@@ -158,7 +158,7 @@ async function listEncoders(ffmpegPath: string, signal?: AbortSignal): Promise<S
   const { stdout } = await runFfmpeg(ffmpegPath, ["-hide_banner", "-encoders"], signal);
   const encoders = new Set<string>();
   for (const line of stdout.split(/\r?\n/)) {
-    const match = /^\s*[VASFXBD.]{6}\s+([a-zA-Z0-9_]+)\s/.exec(line);
+    const match = /^\s*[VAS][.F][.S][.X][.B][.D]\s+([a-zA-Z0-9_-]+)\s/.exec(line);
     if (match?.[1]) encoders.add(match[1]);
   }
   cachedEncoders.set(ffmpegPath, encoders);

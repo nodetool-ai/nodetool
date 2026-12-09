@@ -2268,7 +2268,7 @@ const MEDIA_PATH_REMEDY =
   "into the workspace for you.";
 
 /**
- * One typed media operation, run in process on node-av and Mediabunny.
+ * One typed media operation, run through `@nodetool-ai/runtime/media`.
  *
  * This replaced the raw-argv `ffmpeg` capability. There is no argv and no
  * filter string to guard: every input and the output are single paths, each
@@ -2347,6 +2347,10 @@ const mediaEdit: CapabilityExport = {
       }
       return report;
     } catch (e) {
+      const missingRuntime = missingRuntimeDetailsOf(e);
+      if (missingRuntime) {
+        return { error: "missing_runtime_package", ...missingRuntime };
+      }
       return {
         error: `media_edit ${request.operation} failed: ${
           e instanceof Error ? e.message : String(e)
@@ -2396,6 +2400,10 @@ const mediaProbe: CapabilityExport = {
       }
       return report;
     } catch (e) {
+      const missingRuntime = missingRuntimeDetailsOf(e);
+      if (missingRuntime) {
+        return { error: "missing_runtime_package", ...missingRuntime };
+      }
       return {
         error: `media_probe could not read ${requested}: ${
           e instanceof Error ? e.message : String(e)
@@ -2719,21 +2727,24 @@ export {
 };
 
 /**
- * The media edit module. It imports node-av, the optional media-codecs
- * runtime package, so a missing package becomes an error that names the
- * install command.
+ * The media edit module. It delegates decoding and encoding to ffmpeg through
+ * `@nodetool-ai/runtime/media`, so a missing binary or media-codecs runtime
+ * error names how to install it.
  */
 export async function importMediaEdit(): Promise<typeof import("../media-edit.js")> {
   try {
     return await import("../media-edit.js");
   } catch (cause) {
+    if (missingRuntimeDetailsOf(cause)) {
+      throw cause;
+    }
     let message = "";
     for (let e: unknown = cause, depth = 0; depth < 4 && e; depth += 1) {
       message += e instanceof Error ? `${e.message}\n` : String(e);
       e = e instanceof Error ? e.cause : undefined;
     }
-    if (/node-av|@mediabunny\/server/.test(message)) {
-      throw missingRuntimePackageError("node-av", "media-codecs", cause);
+    if (/ffmpeg|media-codecs/i.test(message)) {
+      throw missingRuntimePackageError("ffmpeg", "media-codecs", cause);
     }
     throw cause;
   }
