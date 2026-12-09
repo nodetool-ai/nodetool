@@ -41,6 +41,12 @@ std::unique_ptr<Engine> graphRunnerEngine(std::shared_ptr<gr::GraphRunner> runne
 std::filesystem::path findGuestBundle(const std::filesystem::path& explicitPath,
                                       const std::filesystem::path& executableDir);
 
+// The shipped or checkout package assets root (`<dir>/<pkg>/<path>`):
+// NODETOOL_PACKAGE_ASSETS_DIR, NODETOOL_EXAMPLES_DIR's sibling assets folder,
+// packaged assets next to `bundleDir` or the executable, or a checkout's
+// `packages/base-nodes/nodetool/assets`. Empty when none is found.
+std::filesystem::path findPackageAssetsDir(const std::filesystem::path& bundleDir = {});
+
 // Starts a runner on `bundle` with the editor's host options: GPU on, media on,
 // the media nodes' encoders, a fresh admission ledger, the local user "1".
 // `imageSink` takes the pixels of image outputs and returns the URI that run

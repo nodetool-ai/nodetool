@@ -22,6 +22,7 @@
 #include <ProjectFiles.h>
 #include <RunTraceController.h>
 #include <nodetool/app_host/services.h>
+#include <nodetool/runs/local.h>
 #include <nodetool/secrets/secrets.h>
 
 #include <QDir>
@@ -32,6 +33,7 @@
 #include <QJsonObject>
 #include <QQmlEngine>
 #include <QQuickImageResponse>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -690,6 +692,38 @@ private slots:
         }
 
         QCOMPARE(host->shutdown(), ShutdownStatus::Complete);
+    }
+
+    void localRunnerDiscoversPackageAssetsDir() {
+        QTemporaryDir customAssets;
+        QTemporaryDir siblingRoot;
+        QVERIFY(customAssets.isValid() && siblingRoot.isValid());
+        const auto envGuard = qScopeGuard([] {
+            qunsetenv("NODETOOL_PACKAGE_ASSETS_DIR");
+            qunsetenv("NODETOOL_EXAMPLES_DIR");
+        });
+
+        // 1. Checkout discovery finds packages/base-nodes/nodetool/assets by default.
+        qunsetenv("NODETOOL_PACKAGE_ASSETS_DIR");
+        qunsetenv("NODETOOL_EXAMPLES_DIR");
+        const auto discovered = nodetool::runs::local::findPackageAssetsDir();
+        QVERIFY2(!discovered.empty(), "expected repo package assets directory");
+        QVERIFY(std::filesystem::is_directory(discovered / "nodetool-base"));
+
+        // 2. NODETOOL_EXAMPLES_DIR resolves sibling assets directory.
+        QVERIFY(QDir(siblingRoot.path()).mkpath(QStringLiteral("examples/nodetool-base")));
+        QVERIFY(QDir(siblingRoot.path()).mkpath(QStringLiteral("assets/nodetool-base")));
+        qputenv("NODETOOL_EXAMPLES_DIR", siblingRoot.filePath(QStringLiteral("examples/nodetool-base")).toUtf8());
+        const auto fromExamples = nodetool::runs::local::findPackageAssetsDir();
+        QCOMPARE(std::filesystem::weakly_canonical(fromExamples),
+                 std::filesystem::weakly_canonical(
+                     std::filesystem::path(siblingRoot.filePath(QStringLiteral("assets")).toStdString())));
+
+        // 3. NODETOOL_PACKAGE_ASSETS_DIR takes priority.
+        qputenv("NODETOOL_PACKAGE_ASSETS_DIR", customAssets.path().toUtf8());
+        const auto fromEnv = nodetool::runs::local::findPackageAssetsDir();
+        QCOMPARE(std::filesystem::weakly_canonical(fromEnv),
+                 std::filesystem::weakly_canonical(std::filesystem::path(customAssets.path().toStdString())));
     }
 };
 

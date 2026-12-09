@@ -554,6 +554,11 @@ std::string discoverTimelineBinary(const std::filesystem::path& bundleDir) {
 
 void populateExecHostOptions(gr::HostOptions& options, const std::filesystem::path& bundleDir) {
     const std::filesystem::path dataDir = defaultDataDir();
+    if (options.packageAssetsDir.empty()) {
+        if (const auto pkgAssets = findPackageAssetsDir(bundleDir); !pkgAssets.empty()) {
+            options.packageAssetsDir = pkgAssets.string();
+        }
+    }
     if (std::string blender = discoverBlenderBinary(dataDir); !blender.empty()) {
         options.execPrograms.emplace("blender", std::move(blender));
     }
@@ -599,6 +604,67 @@ std::filesystem::path findGuestBundle(const std::filesystem::path& explicitPath,
     if (executableDir.empty()) return {};
     for (const char* name : {"guest.bin", "guest.js"}) {
         if (existing(executableDir / name)) return executableDir / name;
+    }
+    return {};
+}
+
+std::filesystem::path findPackageAssetsDir(const std::filesystem::path& bundleDir) {
+    const auto normalizeExistingDir = [](const std::filesystem::path& dir) -> std::filesystem::path {
+        if (dir.empty()) return {};
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec) || ec) return {};
+        const auto canon = std::filesystem::weakly_canonical(dir, ec);
+        return (ec || canon.empty()) ? dir.lexically_normal() : canon;
+    };
+    const auto hasPackageAssets = [&](const std::filesystem::path& dir) -> std::filesystem::path {
+        const auto normalized = normalizeExistingDir(dir);
+        if (normalized.empty()) return {};
+        std::error_code ec;
+        if ((std::filesystem::is_directory(normalized / "nodetool-base", ec) && !ec) ||
+            (std::filesystem::is_regular_file(normalized / "nodetool-base.media.json", ec) && !ec)) {
+            return normalized;
+        }
+        return {};
+    };
+
+    if (const std::string fromEnv = trimAscii(environment("NODETOOL_PACKAGE_ASSETS_DIR")); !fromEnv.empty()) {
+        if (auto found = normalizeExistingDir(fromEnv); !found.empty()) return found;
+    }
+    if (const std::string examplesEnv = trimAscii(environment("NODETOOL_EXAMPLES_DIR")); !examplesEnv.empty()) {
+        const std::filesystem::path examplesDir(examplesEnv);
+        for (const auto& candidate :
+             {examplesDir.parent_path() / "assets", examplesDir.parent_path().parent_path() / "assets"}) {
+            if (auto found = hasPackageAssets(candidate); !found.empty()) return found;
+        }
+    }
+
+    auto probeRepoAncestors = [&](std::filesystem::path probe) -> std::filesystem::path {
+        for (int depth = 0; depth < 7 && !probe.empty(); ++depth) {
+            if (auto found = hasPackageAssets(probe / "packages" / "base-nodes" / "nodetool" / "assets");
+                !found.empty()) {
+                return found;
+            }
+            const auto parent = probe.parent_path();
+            if (parent == probe) break;
+            probe = parent;
+        }
+        return {};
+    };
+
+    for (const auto& base : {bundleDir, selfExecutableDir()}) {
+        if (base.empty()) continue;
+        for (const auto& candidate :
+             {base / "assets", base / ".." / "Resources" / "assets", base / ".." / "Resources" / "backend" / "assets",
+              base / ".." / "share" / "nodetool" / "assets"}) {
+            if (auto found = hasPackageAssets(candidate); !found.empty()) return found;
+        }
+        if (auto found = probeRepoAncestors(base); !found.empty()) return found;
+    }
+
+    std::error_code ec;
+    const auto cwd = std::filesystem::current_path(ec);
+    if (!ec && !cwd.empty()) {
+        if (auto found = probeRepoAncestors(cwd); !found.empty()) return found;
     }
     return {};
 }

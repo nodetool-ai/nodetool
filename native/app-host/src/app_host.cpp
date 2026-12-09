@@ -4,6 +4,8 @@
 #include <nodetool/documents/server.h>
 #include <nodetool/media/local.h>
 #include <nodetool/media/remote.h>
+#include <nodetool/net/client.h>
+#include <nodetool/net/egress.h>
 #include <nodetool/rows/local.h>
 #include <nodetool/rows/server.h>
 #include <nodetool/session/transport.h>
@@ -24,7 +26,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
+#include <chrono>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -276,6 +281,335 @@ std::optional<fs::path> resolveRegularFileInRoots(const fs::path& candidate,
     }
     return canonical;
 }
+
+fs::path normalizeCanonicalPath(const fs::path& path) {
+    if (path.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    const fs::path canon = fs::weakly_canonical(path, ec);
+    return (ec || canon.empty()) ? path.lexically_normal() : canon;
+}
+
+void appendUniqueExistingDir(std::vector<fs::path>& out, const fs::path& dir) {
+    if (dir.empty()) {
+        return;
+    }
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec) || ec) {
+        return;
+    }
+    const fs::path normalized = normalizeCanonicalPath(dir);
+    if (normalized.empty()) {
+        return;
+    }
+    if (std::ranges::find(out, normalized) == out.end()) {
+        out.push_back(normalized);
+    }
+}
+
+std::vector<fs::path> discoverPackageAssetRoots() {
+    std::vector<fs::path> roots;
+    if (const QString fromEnv = qEnvironmentVariable("NODETOOL_PACKAGE_ASSETS_DIR").trimmed(); !fromEnv.isEmpty()) {
+        appendUniqueExistingDir(roots, toFsPath(fromEnv));
+    }
+    if (const QString examplesEnv = qEnvironmentVariable("NODETOOL_EXAMPLES_DIR").trimmed(); !examplesEnv.isEmpty()) {
+        const fs::path examplesDir = toFsPath(examplesEnv);
+        appendUniqueExistingDir(roots, examplesDir.parent_path() / "assets");
+        appendUniqueExistingDir(roots, examplesDir.parent_path().parent_path() / "assets");
+    }
+
+    auto probeRepoAncestors = [&](fs::path probe) {
+        for (int depth = 0; depth < 7 && !probe.empty(); ++depth) {
+            appendUniqueExistingDir(roots, probe / "packages" / "base-nodes" / "nodetool" / "assets");
+            const fs::path parent = probe.parent_path();
+            if (parent == probe) {
+                break;
+            }
+            probe = parent;
+        }
+    };
+
+    if (QCoreApplication::instance() != nullptr) {
+        const fs::path appDir = toFsPath(QCoreApplication::applicationDirPath());
+        if (!appDir.empty()) {
+            appendUniqueExistingDir(roots, appDir / "assets");
+            appendUniqueExistingDir(roots, appDir / ".." / "Resources" / "assets");
+            appendUniqueExistingDir(roots, appDir / ".." / "Resources" / "backend" / "assets");
+            appendUniqueExistingDir(roots, appDir / ".." / "share" / "nodetool" / "assets");
+            probeRepoAncestors(appDir);
+        }
+    }
+
+    std::error_code ec;
+    const fs::path cwd = fs::current_path(ec);
+    if (!ec && !cwd.empty()) {
+        probeRepoAncestors(cwd);
+    }
+    return roots;
+}
+
+fs::path packageMediaCacheDir() {
+    if (const QString override = qEnvironmentVariable("NODETOOL_PACKAGE_MEDIA_CACHE").trimmed(); !override.isEmpty()) {
+        return toFsPath(override).lexically_normal();
+    }
+    if (const QString cacheOverride = qEnvironmentVariable("NODETOOL_CACHE_DIR").trimmed(); !cacheOverride.isEmpty()) {
+        return (toFsPath(cacheOverride) / "package-media").lexically_normal();
+    }
+#if defined(_WIN32)
+    if (const QString localAppData = qEnvironmentVariable("LOCALAPPDATA").trimmed(); !localAppData.isEmpty()) {
+        return (toFsPath(localAppData) / "nodetool" / "cache" / "package-media").lexically_normal();
+    }
+    if (const QString profile = qEnvironmentVariable("USERPROFILE").trimmed(); !profile.isEmpty()) {
+        return (toFsPath(profile) / "AppData" / "Local" / "nodetool" / "cache" / "package-media").lexically_normal();
+    }
+#else
+    if (const QString xdgCache = qEnvironmentVariable("XDG_CACHE_HOME").trimmed(); !xdgCache.isEmpty()) {
+        const fs::path base = toFsPath(xdgCache);
+        if (base.is_absolute()) {
+            return (base / "nodetool" / "package-media").lexically_normal();
+        }
+    }
+    if (const QString home = qEnvironmentVariable("HOME").trimmed(); !home.isEmpty()) {
+        return (toFsPath(home) / ".cache" / "nodetool" / "package-media").lexically_normal();
+    }
+#endif
+    return {};
+}
+
+constexpr std::string_view kPackageMediaOrigin = "https://media.nodetool.ai";
+constexpr std::uint64_t kMaxPackageMediaManifestBytes = std::uint64_t{16} << 20U;
+constexpr std::uint64_t kMaxPackageMediaObjectBytes = nodetool::net::kDefaultMaxResponseBytes;
+
+struct PackageMediaManifestEntry {
+    std::string baseUrl;
+    std::string sha256;
+    std::uint64_t size = 0;
+};
+
+bool isLowerHexSha256(std::string_view value) noexcept {
+    if (value.size() != 64) {
+        return false;
+    }
+    for (const char ch : value) {
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isSafePackageMediaExtension(std::string_view ext) noexcept {
+    if (ext.size() < 2 || ext.size() > 9 || ext[0] != '.') {
+        return false;
+    }
+    for (std::size_t i = 1; i < ext.size(); ++i) {
+        const char ch = ext[i];
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string normalizePackageMediaBaseUrl(std::string_view raw) {
+    const QUrl url(QString::fromUtf8(raw.data(), static_cast<qsizetype>(raw.size())), QUrl::StrictMode);
+    if (!url.isValid() || url.scheme() != QStringLiteral("https") ||
+        url.host().toLower() != QStringLiteral("media.nodetool.ai") || url.port() != -1 ||
+        !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()) {
+        return {};
+    }
+    std::string normalized = url.toString(QUrl::FullyEncoded).toStdString();
+    if (!normalized.ends_with('/')) {
+        normalized.push_back('/');
+    }
+    return normalized;
+}
+
+std::string packageMediaObjectKey(std::string_view relPath, const PackageMediaManifestEntry& entry) {
+    const auto lastSlash = relPath.rfind('/');
+    const auto lastDot = relPath.rfind('.');
+    std::string ext;
+    if (lastDot != std::string_view::npos && (lastSlash == std::string_view::npos || lastDot > lastSlash)) {
+        ext = toLowerAscii(relPath.substr(lastDot));
+    }
+    if (isSafePackageMediaExtension(ext)) {
+        return entry.sha256 + ext;
+    }
+    return entry.sha256;
+}
+
+std::optional<PackageMediaManifestEntry> readPackageMediaManifestEntry(const fs::path& manifestFile,
+                                                                       std::string_view relPath) {
+    std::error_code ec;
+    const auto fileSize = fs::file_size(manifestFile, ec);
+    if (ec || fileSize == 0 || fileSize > kMaxPackageMediaManifestBytes) {
+        return std::nullopt;
+    }
+    std::ifstream in(manifestFile, std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    QByteArray raw(static_cast<qsizetype>(fileSize), Qt::Uninitialized);
+    in.read(raw.data(), static_cast<std::streamsize>(fileSize));
+    if (!in || in.gcount() != static_cast<std::streamsize>(fileSize)) {
+        return std::nullopt;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject()) {
+        return std::nullopt;
+    }
+    const QJsonObject root = doc.object();
+    if (root.value(u"version").toInt(-1) != 1) {
+        return std::nullopt;
+    }
+    const std::string baseUrl = normalizePackageMediaBaseUrl(root.value(u"base").toString().toStdString());
+    if (baseUrl.empty()) {
+        return std::nullopt;
+    }
+    const QJsonObject files = root.value(u"files").toObject();
+    const QJsonValue entryVal = files.value(QString::fromUtf8(relPath.data(), static_cast<qsizetype>(relPath.size())));
+    if (!entryVal.isObject()) {
+        return std::nullopt;
+    }
+    const QJsonObject entryObj = entryVal.toObject();
+    const std::string sha256 = entryObj.value(u"sha256").toString().toStdString();
+    const QJsonValue sizeVal = entryObj.value(u"size");
+    if (!isLowerHexSha256(sha256) || !sizeVal.isDouble()) {
+        return std::nullopt;
+    }
+    const double rawSize = sizeVal.toDouble(-1.0);
+    if (rawSize < 0.0 || rawSize > static_cast<double>(kMaxPackageMediaObjectBytes) ||
+        static_cast<double>(static_cast<std::uint64_t>(rawSize)) != rawSize) {
+        return std::nullopt;
+    }
+    return PackageMediaManifestEntry{
+        .baseUrl = baseUrl,
+        .sha256 = sha256,
+        .size = static_cast<std::uint64_t>(rawSize),
+    };
+}
+
+// Thread-safe lazy downloader for package media manifest entries.
+// Only creates a nodetool::net::Client when an uncached manifest object is requested,
+// restricted strictly to https://media.nodetool.ai with redirects disabled and SHA-256 verification.
+class PackageMediaDownloader {
+public:
+    PackageMediaDownloader() = default;
+    PackageMediaDownloader(const PackageMediaDownloader&) = delete;
+    PackageMediaDownloader& operator=(const PackageMediaDownloader&) = delete;
+    PackageMediaDownloader(PackageMediaDownloader&&) = delete;
+    PackageMediaDownloader& operator=(PackageMediaDownloader&&) = delete;
+    ~PackageMediaDownloader() {
+        std::unique_ptr<nodetool::net::Client> client;
+        {
+            std::scoped_lock lock(m_mutex);
+            client = std::move(m_client);
+        }
+        if (client) {
+            (void)client->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        }
+    }
+
+    std::optional<fs::path> fetchToCache(const fs::path& cacheDir, const std::string& key,
+                                         const PackageMediaManifestEntry& entry, std::stop_token stop) {
+        if (cacheDir.empty() || key.empty() || stop.stop_requested()) {
+            return std::nullopt;
+        }
+        std::error_code ec;
+        fs::create_directories(cacheDir, ec);
+        if (ec && !fs::is_directory(cacheDir, ec)) {
+            return std::nullopt;
+        }
+        const fs::path canonicalCache = normalizeCanonicalPath(cacheDir);
+        const fs::path target = canonicalCache / key;
+
+        if (!fs::is_symlink(target, ec) && !ec && fs::is_regular_file(target, ec) && !ec &&
+            fs::file_size(target, ec) == entry.size && !ec) {
+            const fs::path canonicalTarget = fs::canonical(target, ec);
+            if (!ec && hasPathWithinRoot(canonicalTarget, canonicalCache)) {
+                return canonicalTarget;
+            }
+        }
+
+        nodetool::net::Client* client = ensureClient();
+        if (client == nullptr) {
+            return std::nullopt;
+        }
+        nodetool::net::Request req;
+        req.method = "GET";
+        req.url = entry.baseUrl + key;
+        req.maxRedirects = 0;
+        req.maxResponseBytes = entry.size;
+        req.timeout = std::chrono::seconds(60);
+
+        auto resp = client->send(std::move(req), stop).wait(stop);
+        if (!resp || resp.value().head.status != 200) {
+            return std::nullopt;
+        }
+        const auto view = resp.value().body.view();
+        if (view.size() != entry.size) {
+            return std::nullopt;
+        }
+        const QByteArray digest = QCryptographicHash::hash(
+            QByteArrayView(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size())),
+            QCryptographicHash::Sha256).toHex();
+        if (std::string_view(digest.constData(), static_cast<std::size_t>(digest.size())) != entry.sha256) {
+            return std::nullopt;
+        }
+
+        const std::uint64_t seq = m_partialSeq.fetch_add(1, std::memory_order_relaxed);
+        const fs::path partial = canonicalCache / (key + "." + std::to_string(seq) + ".partial");
+        {
+            std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                return std::nullopt;
+            }
+            if (!view.empty()) {
+                out.write(reinterpret_cast<const char*>(view.data()), static_cast<std::streamsize>(view.size()));
+            }
+            out.flush();
+            if (!out) {
+                out.close();
+                fs::remove(partial, ec);
+                return std::nullopt;
+            }
+        }
+        fs::rename(partial, target, ec);
+        if (ec) {
+            fs::remove(partial, ec);
+            std::error_code checkEc;
+            if (fs::is_symlink(target, checkEc) || checkEc || !fs::is_regular_file(target, checkEc) || checkEc ||
+                fs::file_size(target, checkEc) != entry.size || checkEc) {
+                return std::nullopt;
+            }
+        }
+        const fs::path canonicalTarget = fs::canonical(target, ec);
+        if (ec || !hasPathWithinRoot(canonicalTarget, canonicalCache)) {
+            return std::nullopt;
+        }
+        return canonicalTarget;
+    }
+
+private:
+    nodetool::net::Client* ensureClient() {
+        std::scoped_lock lock(m_mutex);
+        if (!m_client) {
+            nodetool::net::OriginRule rule;
+            rule.id = "package-media";
+            rule.origins = {std::string(kPackageMediaOrigin)};
+            nodetool::net::ClientOptions opts;
+            opts.maxConcurrent = 2;
+            opts.egress = nodetool::net::EgressPolicy::allowlist({std::move(rule)});
+            m_client = std::make_unique<nodetool::net::Client>(std::move(opts));
+        }
+        return m_client.get();
+    }
+
+    std::mutex m_mutex;
+    std::unique_ptr<nodetool::net::Client> m_client;
+    std::atomic<std::uint64_t> m_partialSeq{0};
+};
 
 std::optional<fs::path> findAssetFileByStemInDir(const fs::path& dir, std::string_view assetId,
                                                  const std::vector<fs::path>& canonicalRoots) {
@@ -953,6 +1287,16 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         packageSearchRoots.push_back(root / "packages");
         packageSearchRoots.push_back(root);
     }
+    std::vector<fs::path> packageAuthorizedRoots = canonicalRoots;
+    for (const auto& assetRoot : discoverPackageAssetRoots()) {
+        if (std::ranges::find(packageSearchRoots, assetRoot) == packageSearchRoots.end()) {
+            packageSearchRoots.push_back(assetRoot);
+        }
+        if (std::ranges::find(packageAuthorizedRoots, assetRoot) == packageAuthorizedRoots.end()) {
+            packageAuthorizedRoots.push_back(assetRoot);
+        }
+    }
+    const fs::path packageCacheRoot = packageMediaCacheDir();
 
     nodetool::media::local::Options mediaOpts;
     mediaOpts.workThreads = 2;
@@ -1169,9 +1513,23 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     if (options.resolvePackage) {
         mediaOpts.resolvePackage = std::move(options.resolvePackage);
     } else {
-        mediaOpts.resolvePackage = [packageSearchRoots, canonicalRoots](
+        struct LocalPackageResolveConfig {
+            std::vector<fs::path> packageSearchRoots;
+            std::vector<fs::path> packageAuthorizedRoots;
+            fs::path packageCacheRoot;
+            PackageMediaDownloader downloader;
+        };
+        // Shared so the std::function resolver captures one handle with noexcept copy/move.
+        auto pkgCfg = std::make_shared<LocalPackageResolveConfig>();
+        pkgCfg->packageSearchRoots = std::move(packageSearchRoots);
+        pkgCfg->packageAuthorizedRoots = std::move(packageAuthorizedRoots);
+        pkgCfg->packageCacheRoot = std::move(packageCacheRoot);
+        mediaOpts.resolvePackage = [pkgCfg](
                                        const nodetool::MediaRef& ref,
                                        std::stop_token stop) -> nodetool::Result<nodetool::media::local::ResolvedFile> {
+            const auto& searchRoots = pkgCfg->packageSearchRoots;
+            const auto& authorizedRoots = pkgCfg->packageAuthorizedRoots;
+            const auto& cacheRoot = pkgCfg->packageCacheRoot;
             if (stop.stop_requested()) {
                 return nodetool::detail::cancelled();
             }
@@ -1205,16 +1563,51 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                 pos = next + 1;
             }
 
-            for (const auto& base : packageSearchRoots) {
+            for (const auto& base : searchRoots) {
                 const std::array<fs::path, 2> candidates = {
                     base / std::string(pkg) / relPath,
                     base / std::string(pkg) / "assets" / relPath,
                 };
                 for (const auto& candidate : candidates) {
-                    if (auto resolved = resolveRegularFileInRoots(candidate, canonicalRoots)) {
+                    if (auto resolved = resolveRegularFileInRoots(candidate, authorizedRoots)) {
                         std::string ct = inferContentTypeFromExtension(*resolved);
                         return nodetool::media::local::ResolvedFile{std::move(*resolved),
                                                                     nodetool::MediaVariant::Package, std::move(ct)};
+                    }
+                }
+            }
+
+            if (!cacheRoot.empty()) {
+                const std::string manifestFileName = std::string(pkg) + ".media.json";
+                for (const auto& base : searchRoots) {
+                    const auto manifestPath = resolveRegularFileInRoots(base / manifestFileName, authorizedRoots);
+                    if (!manifestPath) {
+                        continue;
+                    }
+                    const auto entry = readPackageMediaManifestEntry(*manifestPath, rel);
+                    if (!entry) {
+                        continue;
+                    }
+                    const std::string key = packageMediaObjectKey(rel, *entry);
+                    const fs::path canonicalCache = normalizeCanonicalPath(cacheRoot);
+                    const fs::path cached = canonicalCache / key;
+                    std::error_code ec;
+                    if (!fs::is_symlink(cached, ec) && !ec && fs::is_regular_file(cached, ec) && !ec &&
+                        fs::file_size(cached, ec) == entry->size && !ec) {
+                        const fs::path canonicalCached = fs::canonical(cached, ec);
+                        if (!ec && hasPathWithinRoot(canonicalCached, canonicalCache)) {
+                            std::string ct = inferContentTypeFromExtension(canonicalCached);
+                            return nodetool::media::local::ResolvedFile{canonicalCached,
+                                                                        nodetool::MediaVariant::Package, std::move(ct)};
+                        }
+                    }
+                    if (auto downloaded = pkgCfg->downloader.fetchToCache(cacheRoot, key, *entry, stop)) {
+                        std::string ct = inferContentTypeFromExtension(*downloaded);
+                        return nodetool::media::local::ResolvedFile{std::move(*downloaded),
+                                                                    nodetool::MediaVariant::Package, std::move(ct)};
+                    }
+                    if (stop.stop_requested()) {
+                        return nodetool::detail::cancelled();
                     }
                 }
             }
