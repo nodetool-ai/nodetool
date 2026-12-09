@@ -1055,3 +1055,20 @@ describe("MinimaxProvider region", () => {
     expect(await hostsFor({ MINIMAX_IMAGE_REGION: "china" })).toEqual(paths(INTL, CN));
   });
 });
+
+describe("MinimaxProvider reference-to-video audio", () => {
+  it("refuses reference audio instead of dropping it", async () => {
+    const mockFetch = vi.fn();
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: mockFetch as any }
+    );
+    await expect(
+      provider.referenceToVideo(
+        { images: [new Uint8Array([1, 2, 3])], videos: [], audios: [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])] },
+        { model: { id: "S2V-01", name: "Subject", provider: "minimax" }, prompt: "wave" }
+      )
+    ).rejects.toThrow("MiniMax model S2V-01 does not support reference audio");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+});

@@ -707,30 +707,51 @@ const VIDEO_EXTENSIONS = new Set([
   "wmv"
 ]);
 
+/** Audio reference extensions: a voiced take or music the clip follows. */
+const AUDIO_EXTENSIONS: ReadonlySet<string> = new Set([
+  "mp3",
+  "wav",
+  "ogg",
+  "opus",
+  "m4a",
+  "aac",
+  "flac"
+]);
+
 /**
- * Whether a reference is an image or a video. The provider takes the two in
- * separate lists — a video handed over as an image is rejected with an opaque
- * provider error — so the kind has to be settled here.
+ * Whether a reference is an image, a video or audio. The provider takes them
+ * in separate lists — a video handed over as an image is rejected with an
+ * opaque provider error — so the kind has to be settled here.
  *
  * The extension decides when it says anything, because it is what the caller
  * stated. Otherwise the bytes do: the image sniffer first (it owns the
- * `ftyp`-based AVIF/HEIC cases), then the three video containers. A reference
- * neither names nor looks like either is null, and the call refuses it rather
- * than guessing.
+ * `ftyp`-based AVIF/HEIC cases), then the audio headers, then the video
+ * containers. An `ftyp` box with the `M4A ` major brand is audio, and an Ogg
+ * stream whose first packet is a Theora header is video. A reference that
+ * neither names nor looks like any of them is null, and the call refuses it
+ * rather than guessing.
  */
 export function classifyReferenceMedia(
   file: string,
   bytes: Uint8Array
-): "image" | "video" | null {
+): "image" | "video" | "audio" | null {
   const dot = file.lastIndexOf(".");
   const ext = dot > -1 ? file.slice(dot + 1).toLowerCase() : "";
   if (IMAGE_EXTENSIONS.has(ext)) return "image";
   if (VIDEO_EXTENSIONS.has(ext)) return "video";
+  if (AUDIO_EXTENSIONS.has(ext)) return "audio";
   if (sniffImageFormat(bytes) !== "unknown") return "image";
   const at = (i: number): number => bytes[i] ?? -1;
   const tag = (offset: number, text: string): boolean =>
     [...text].every((ch, i) => at(offset + i) === ch.charCodeAt(0));
-  if (tag(4, "ftyp")) return "video";
+  // MP3 (ID3 tag or frame sync), WAV and FLAC headers.
+  if (tag(0, "ID3") || (at(0) === 0xff && (at(1) & 0xe0) === 0xe0)) return "audio";
+  if (tag(0, "RIFF") && tag(8, "WAVE")) return "audio";
+  if (tag(0, "fLaC")) return "audio";
+  // The first Ogg packet follows the 27-byte page header and its segment
+  // table. Theora's identification header is 0x80 followed by "theora".
+  if (tag(0, "OggS")) return tag(28 + at(26), "theora") ? "video" : "audio";
+  if (tag(4, "ftyp")) return tag(8, "M4A ") ? "audio" : "video";
   // Matroska / WebM EBML header.
   if (at(0) === 0x1a && at(1) === 0x45 && at(2) === 0xdf && at(3) === 0xa3) {
     return "video";
@@ -755,6 +776,8 @@ const videoFromReferences: CapabilityExport = {
     }
     const images: Uint8Array[] = [];
     const videos: Uint8Array[] = [];
+    const audios: Uint8Array[] = [];
+    const byKind = { image: images, video: videos, audio: audios };
     for (const file of files) {
       let bytes: Uint8Array;
       try {
@@ -765,10 +788,15 @@ const videoFromReferences: CapabilityExport = {
       const kind = classifyReferenceMedia(file, bytes);
       if (kind === null) {
         return {
-          error: `${file} is neither an image nor a video — reference_to_video takes only those`
+          error: `${file} is neither an image, a video nor audio — reference_to_video takes only those`
         };
       }
-      (kind === "image" ? images : videos).push(bytes);
+      byKind[kind].push(bytes);
+    }
+    if (images.length === 0 && videos.length === 0) {
+      return {
+        error: "reference_to_video needs at least one image or video besides audio references"
+      };
     }
     const useReferenceVideoAudio = aliased(
       params,
@@ -799,6 +827,7 @@ const videoFromReferences: CapabilityExport = {
       params: {
         reference_images: images,
         reference_videos: videos,
+        reference_audios: audios,
         prompt: params["prompt"],
         negative_prompt: aliased(params, "negative_prompt", "negativePrompt"),
         use_reference_video_audio: useReferenceVideoAudio,

@@ -1983,6 +1983,11 @@ export class FalProvider extends BaseProvider {
       );
     }
     const modelId = params.model.id;
+    // Only images and videos are uploaded and attached below. Refuse audio
+    // rather than bill a clip that ignores it.
+    if ((inputs.audios ?? []).some((b) => b.length > 0)) {
+      throw new Error(`FAL model ${modelId} does not support reference audio`);
+    }
     const builder = new FalArgsBuilder(modelId);
     if (
       !(
