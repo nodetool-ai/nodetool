@@ -239,6 +239,31 @@ private slots:
         QCOMPARE(nt::server::takeServerArgs(argc, http.data()), 2);
     }
 
+    // F27: clearActiveServerTarget clears CLI --server --timeline args as well as loadedSource.
+    void clearActiveServerTargetClearsCliArgs() {
+        nt::server::clearActiveServerTarget();
+        const auto cleanup = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        QByteArray program("test"), serverFlag("--server"), serverUrl("http://127.0.0.1:17899");
+        QByteArray timelineFlag("--timeline"), id("cli-timeline");
+        std::array<char*, 6> argv = {program.data(), serverFlag.data(), serverUrl.data(),
+                                     timelineFlag.data(), id.data(), nullptr};
+        int argc = static_cast<int>(argv.size() - 1);
+        QCOMPARE(nt::server::takeServerArgs(argc, argv.data()), 0);
+        const auto initial = nt::server::serverSaveTarget();
+        QVERIFY(initial.has_value());
+        QCOMPARE(initial->timelineId, QString("cli-timeline"));
+
+        nt::server::clearActiveServerTarget();
+        QVERIFY(!nt::server::serverSaveTarget().has_value());
+        QVERIFY(!nt::server::mediaSource().has_value());
+
+        nt::server::setActiveServerTarget(QUrl("http://127.0.0.1:17899"), QStringLiteral("cli-timeline"), {},
+                                          m_cache.path());
+        const auto reopened = nt::server::serverSaveTarget();
+        QVERIFY(reopened.has_value());
+        QCOMPARE(reopened->timelineId, QString("cli-timeline"));
+    }
+
     void cleanupTestCase() {
         const auto restore = [](const char* name, const QByteArray& value) {
             if (value.isNull()) {

@@ -11,6 +11,7 @@
 #include <QTest>
 #include <QThread>
 #include <QUrlQuery>
+#include <atomic>
 
 namespace {
 QByteArray answer(const QJsonValue& data) {
@@ -167,6 +168,26 @@ private slots:
         QVERIFY(entities.selectedIds().isEmpty());
         QVERIFY(entities.error().isEmpty());
         for (const auto& request : server.requests()) QCOMPARE(request.method, QByteArray("GET"));
+    }
+
+    // F26: Destroying EntityReferenceController while a detached reload worker is in flight must not UAF.
+    void destroyEntityReferenceControllerMidReloadIsSafe() {
+        TestHttpServer server;
+        QVERIFY(server.base().port() > 0);
+        std::atomic<bool> answered{false};
+        server.setJson([&](const QByteArray&, const QUrl&) {
+            QTest::qWait(60);
+            answered.store(true);
+            return answer(QJsonObject{{"assets", QJsonArray{}}, {"total_count", 0}});
+        });
+        {
+            EntityReferenceController entities;
+            entities.setProjectId("project-one");
+            entities.configure(server.base());
+            QTest::qWait(10);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(answered.load(), 5000);
+        QCoreApplication::processEvents();
     }
 };
 QTEST_GUILESS_MAIN(CatalogServerTest)

@@ -30,10 +30,14 @@ AssistController::AssistController(const nt::server::AssetCacheRoot& cache, QObj
     setCacheRoot(cache);
 }
 
-AssistController::AssistController(QObject* parent) : TimelineMediaConsumer(parent) {
+AssistController::AssistController(QObject* parent)
+    : TimelineMediaConsumer(parent), m_receiver(nodetool::qt::Receiver::create(this)) {
 
 }
-AssistController::~AssistController() { if (m_cancelled) { m_cancelled->store(true); } }
+AssistController::~AssistController() {
+    if (m_cancelled) { m_cancelled->store(true); }
+    m_receiver.reset();
+}
 void AssistController::setModel(TimelineModel* model) {
     if (m_model == model) { return; }
     if (m_model) {
@@ -354,9 +358,15 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
     setBusy(true);
     emit changed();
     const QPointer<AssistController> self(this);
+    const std::weak_ptr<nodetool::qt::Receiver> weakReceiver = m_receiver;
     m_cancelled = std::make_shared<std::atomic_bool>(false);
     const auto cancelled = m_cancelled;
-    auto* worker = QThread::create([self, model, observed, observedRoot, observedId, generation, transport, write, procedure, input, cancelled, mediaResolver, resolvedBefore, documentOnly, targetAtStart]() {
+    auto* worker = QThread::create([self, weakReceiver, model, observed, observedRoot, observedId, generation, transport, write, procedure, input, cancelled, mediaResolver, resolvedBefore, documentOnly, targetAtStart]() {
+        const auto postToUi = [&weakReceiver](std::function<void()> fn) {
+            if (auto rx = weakReceiver.lock()) {
+                rx->post(std::move(fn));
+            }
+        };
         auto resolvedInput = input;
         const auto requestedId = input.value("id").toString();
         if (requestedId.size() == 12 && !procedure.startsWith("assets.")) {
@@ -369,18 +379,17 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             const auto resolved = nt::aiassist::resolveId(requestedId, scope);
             if (resolved) { resolvedInput.insert("id", *resolved); }
             else {
-                if (!self) { return; }
-                QMetaObject::invokeMethod(self, [self]() {
+                postToUi([self]() {
                     if (!self) { return; }
                     self->setBusy(false);
                     self->m_error = "Resource prefix is ambiguous or unavailable.";
                     emit self->changed();
-                }, Qt::QueuedConnection);
+                });
                 return;
             }
         }
         if (cancelled->load()) {
-            if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
+            postToUi([self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } });
             return;
         }
         nt::server::RpcResult response;
@@ -396,7 +405,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             if (!assembly.error.isEmpty()) { response.error.message = assembly.error; }
             else {
                 if (cancelled->load()) {
-                    if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
+                    postToUi([self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } });
                     return;
                 }
                 const auto linked = transport(true, "storyboards.update", {{"id", board.value("id")}, {"timelineId", QJsonValue(observedId)}, {"baseUpdatedAt", board.value("updatedAt")}});
@@ -438,8 +447,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
                 resolved.insert(key); resolvedMedia.push_back(std::move(media));
             }
         }
-        if (!self) { return; }
-        QMetaObject::invokeMethod(self, [self, model, observedRoot, observedId, generation, response, procedure, resolvedMedia, cancelled, input, documentOnly, targetAtStart]() {
+        postToUi([self, model, observedRoot, observedId, generation, response, procedure, resolvedMedia, cancelled, input, documentOnly, targetAtStart]() {
             if (!self) { return; }
             self->setBusy(false);
             const auto targetNow = nt::server::serverSaveTarget();
@@ -475,7 +483,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
                 const auto id = std::exchange(self->m_pendingCommitId, QString{});
                 self->applyScriptRevision(id);
             }
-        }, Qt::QueuedConnection);
+        });
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start();

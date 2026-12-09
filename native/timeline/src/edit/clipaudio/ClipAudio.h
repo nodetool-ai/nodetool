@@ -4,6 +4,7 @@
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+// UI thread only.
 class ClipAudio : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -14,6 +15,7 @@ class ClipAudio : public QObject {
     Q_PROPERTY(quint64 generation READ generation NOTIFY changed)
 public:
     explicit ClipAudio(QObject* parent = nullptr) : QObject(parent) {}
+    ~ClipAudio() override;
     TimelineModel* timeline() const { return m_timeline; }
     void setTimeline(TimelineModel* timeline);
     QStringList selection() const { return m_selection; }
@@ -24,6 +26,7 @@ public:
     Q_INVOKABLE void beginFade(const QString& clipId, const QString& edge);
     Q_INVOKABLE void previewFade(double value);
     Q_INVOKABLE void finishFade();
+    Q_INVOKABLE void cancelFade();
 signals:
     void changed();
 private:

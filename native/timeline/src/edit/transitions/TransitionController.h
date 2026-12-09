@@ -10,6 +10,7 @@ class TransitionController : public QObject {
     Q_PROPERTY(TimelineModel* model READ model WRITE setModel NOTIFY modelChanged)
 public:
     explicit TransitionController(QObject* parent = nullptr) : QObject(parent) {}
+    ~TransitionController() override;
     TimelineModel* model() const { return m_model; }
     void setModel(TimelineModel* model);
     Q_INVOKABLE bool apply(const QString& action, const QJsonObject& payload);

@@ -419,6 +419,34 @@ private slots:
         QVERIFY(controller.result().isNull());
         QVERIFY(!controller.error().isEmpty());
     }
+
+    // F26: Destroying AssistController while a detached worker is in flight must not UAF.
+    void destroyMidRequestIsSafe() {
+        TimelineModel model;
+        const auto parsed = nt::parseTimelineJson(
+            R"({"id":"tl-destroy","name":"Destroy","width":640,"height":360,"fps":30,"durationMs":2000,"tracks":[],"clips":[]})");
+        QVERIFY(parsed.timeline.has_value());
+        model.setTimeline(*parsed.timeline);
+
+        auto release = std::make_shared<QSemaphore>();
+        auto started = std::make_shared<std::atomic_bool>(false);
+        auto finished = std::make_shared<std::atomic_bool>(false);
+        {
+            AssistController controller(m_testCache.root());
+            controller.setModel(&model);
+            controller.setCall([release, started, finished](bool, const QString&, const QJsonObject&) {
+                started->store(true);
+                release->acquire();
+                finished->store(true);
+                return nt::server::RpcResult{QJsonObject{{"id", "late"}}, {}};
+            });
+            QVERIFY(controller.openScript("script"));
+            QTRY_VERIFY(started->load());
+        }
+        release->release();
+        QTRY_VERIFY(finished->load());
+        QCoreApplication::processEvents();
+    }
 };
 QTEST_GUILESS_MAIN(ControllerTest)
 #include "tst_assistcontroller.moc"

@@ -1143,6 +1143,80 @@ Item {
         }
         QCOMPARE(saved.timeline->document().toJson(), edited);  // json-boundary: compare saved document against edited state
     }
+
+    // F7: Destroying AutosaveController during encodeOnWorker() or send() must exit the
+    // nested QEventLoop cleanly without use-after-free.
+    void destroyAutosaveMidSaveIsSafe() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const nt::server::AssetCacheRoot cacheRoot(tempDir.filePath("cache"));
+        const auto root = nt::server::rootFromJson(
+            QJsonObject{{"id", "t-uaf"}, {"name", "UAF"}, {"fps", 30}, {"width", 640}, {"height", 360},
+                        {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}});
+        QUndoStack undo;
+
+        // Case 1: destroy during encodeOnWorker().
+        {
+            TestHttpServer server;
+            QVERIFY(server.base().port() > 0);
+            server.setPost([](const QByteArray&, const QByteArray&) {
+                return QByteArray(R"({"result":{"data":{"updatedAt":"2026-10-27T00:00:00Z"}}})");
+            });
+            nt::server::SaveTarget target{server.base(), {}, QStringLiteral("t-uaf"), tempDir.filePath("backup1"), {}};
+            auto autosave = std::make_unique<nt::server::AutosaveController>(
+                cacheRoot, target, &undo, [root] { return root; }, QStringLiteral("2026-10-26T00:00:00Z"));
+            autosave->setExternalSync(false);
+            autosave->setAutosave(false);
+            autosave->setBeforeEncode([] { QThread::msleep(60); });
+            QPointer<nt::server::AutosaveController> guard(autosave.get());
+            QTimer::singleShot(15, [&autosave] { autosave.reset(); });
+            const auto res = autosave->saveNow();
+            QVERIFY(guard.isNull());
+            QVERIFY(!res.ok);
+        }
+
+        // Case 2: destroy during send() while waiting on a silent server.
+        {
+            QTcpServer silentServer;
+            QVERIFY(silentServer.listen(QHostAddress::LocalHost, 0));
+            const QUrl silentUrl(QStringLiteral("http://127.0.0.1:%1").arg(silentServer.serverPort()));
+            nt::server::SaveTarget target{silentUrl, {}, QStringLiteral("t-uaf"), tempDir.filePath("backup2"), {}};
+            auto autosave = std::make_unique<nt::server::AutosaveController>(
+                cacheRoot, target, &undo, [root] { return root; }, QStringLiteral("2026-10-26T00:00:00Z"));
+            autosave->setExternalSync(false);
+            autosave->setAutosave(false);
+            QPointer<nt::server::AutosaveController> guard(autosave.get());
+            QTimer::singleShot(25, [&autosave] { autosave.reset(); });
+            const auto res = autosave->saveNow();
+            QVERIFY(guard.isNull());
+            QVERIFY(!res.ok);
+        }
+    }
+
+    // F8: Destroying TimelineListController or clearing its host mid-awaitOnUi must not UAF or crash.
+    void destroyAndClearTimelineListHostMidRefreshAreSafe() {
+        QTcpServer silentServer;
+        QVERIFY(silentServer.listen(QHostAddress::LocalHost, 0));
+        const QUrl silentUrl(QStringLiteral("http://127.0.0.1:%1").arg(silentServer.serverPort()));
+
+        // Case 1: destroy controller while refresh() is suspended in awaitOnUi().
+        {
+            auto list = std::make_unique<nt::server::TimelineListController>(silentUrl, "token", "");
+            QPointer<nt::server::TimelineListController> guard(list.get());
+            QTimer::singleShot(25, [&list] { list.reset(); });
+            list->refresh();
+            QVERIFY(guard.isNull());
+        }
+
+        // Case 2: setHost(nullptr) while refresh() is suspended in awaitOnUi().
+        {
+            nt::server::TimelineListController list(silentUrl, "token", "");
+            QTimer::singleShot(25, [&list] { list.setHost(nullptr); });
+            list.refresh();
+            QVERIFY(!list.busy());
+            QVERIFY(!list.host());
+        }
+    }
 };
 QTEST_MAIN(TestTimelineListUi)
 #include "tst_timelinelistui.moc"

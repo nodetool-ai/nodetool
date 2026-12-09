@@ -10,6 +10,7 @@ class SpeedController : public QObject {
     Q_PROPERTY(TimelineModel* model READ model WRITE setModel NOTIFY modelChanged)
   public:
     explicit SpeedController(QObject* parent = nullptr) : QObject(parent) {}
+    ~SpeedController() override;
     TimelineModel* model() const { return m_model; }
     void setModel(TimelineModel* model);
     Q_INVOKABLE double clipDurationMs(const QString& id) const;
