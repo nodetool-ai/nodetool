@@ -308,15 +308,6 @@ export function videoSamplingPlan(
   };
 }
 
-/** The timestamps a `sampleFps` walk over `duration` seconds visits. */
-export function sampleTimestamps(
-  duration: number,
-  sampleFps: number,
-  maxFrames = MAX_SAMPLED_FRAMES
-): number[] {
-  return [...videoSamplingPlan(duration, sampleFps, maxFrames).timestamps];
-}
-
 /** Largest uncovered interval, including missing frames and clip boundaries. */
 export function maximumVideoSamplingGap(
   duration: number,

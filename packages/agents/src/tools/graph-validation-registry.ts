@@ -64,16 +64,3 @@ export function metadataAwareRegistry(
         : listOfflineRequiredTextInputs(provider, modelType, modelId)
   };
 }
-
-/** True when the registry implements the full validation surface (stubs and mocks often don't). */
-export function supportsDeepValidation(
-  registry: unknown
-): registry is GraphValidationRegistry {
-  const r = registry as Partial<GraphValidationRegistry> | null | undefined;
-  return (
-    !!r &&
-    typeof r.has === "function" &&
-    typeof r.getMetadata === "function" &&
-    typeof r.validateNode === "function"
-  );
-}
