@@ -43,6 +43,12 @@ describe("OpenRouterProvider hardening", () => {
         supportedTasks: ["text_to_image"]
       },
       {
+        id: "google/gemini-nano-banana-3",
+        name: "Nano Banana 3",
+        provider: "openrouter",
+        supportedTasks: ["text_to_image", "image_to_image"]
+      },
+      {
         id: "google/gemini-2.5-flash-image",
         name: "Gemini 2.5 Flash Image",
         provider: "openrouter",

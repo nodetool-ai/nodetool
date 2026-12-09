@@ -585,7 +585,8 @@ function streamedGenerationMime(
   if (
     VIDEO_CAPABILITIES.has(req.capability) ||
     MODEL3D_CAPABILITIES.has(req.capability) ||
-    req.capability === "vectorize_image"
+    req.capability === "vectorize_image" ||
+    req.capability === "svg_layering"
   ) {
     return generationMime(req.capability, head);
   }
@@ -1156,7 +1157,7 @@ function generationResultData(
     if (capability === "segment_image") {
       return output.map((item) => {
         if (!isRecord(item)) return item;
-        const { mask: _mask, ...rest } = item;
+        const { mask: _mask, cutout: _cutout, ...rest } = item;
         return rest;
       });
     }
@@ -1202,7 +1203,9 @@ function generationMime(
   if (VIDEO_CAPABILITIES.has(capability)) return "video/mp4";
   if (AUDIO_CAPABILITIES.has(capability)) return "audio/mpeg";
   if (MODEL3D_CAPABILITIES.has(capability)) return "model/gltf-binary";
-  if (capability === "vectorize_image") return "image/svg+xml";
+  if (capability === "vectorize_image" || capability === "svg_layering") {
+    return "image/svg+xml";
+  }
   return sniffImageMime(bytes) ?? "image/png";
 }
 

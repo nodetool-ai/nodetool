@@ -60,6 +60,22 @@ export async function loadSharpOrThrow(): Promise<SharpFn> {
   return sharp;
 }
 
+/**
+ * The alpha channel of a cutout as a white-on-black PNG mask (white where
+ * the object is), with its size.
+ */
+export async function alphaMaskOf(
+  cutout: Uint8Array
+): Promise<{ mask: Uint8Array; width: number; height: number }> {
+  const sharp = await loadSharpOrThrow();
+  const { data, info } = await sharp(Buffer.from(cutout))
+    .ensureAlpha()
+    .extractChannel("alpha")
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  return { mask: new Uint8Array(data), width: info.width, height: info.height };
+}
+
 /** Encode raw straight-alpha RGBA8 pixels to PNG bytes. */
 export function encodeRawRgbaToPng(
   data: Uint8Array,

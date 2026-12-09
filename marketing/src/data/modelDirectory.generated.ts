@@ -3958,7 +3958,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1074,
+    "total": 1076,
     "providers": [
       {
         "provider": "fal_ai",
@@ -7342,6 +7342,27 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "gemini",
+        "models": [
+          {
+            "id": "gemini-3-pro-image",
+            "name": "Gemini 3 Pro Image"
+          },
+          {
+            "id": "gemini-3.1-flash-image",
+            "name": "Gemini 3.1 Flash Image"
+          },
+          {
+            "id": "gemini-nano-banana-2.1",
+            "name": "Nano Banana 2.1"
+          },
+          {
+            "id": "gemini-nano-banana-3",
+            "name": "Nano Banana 3"
+          }
+        ]
+      },
+      {
         "provider": "kling",
         "models": [
           {
@@ -7401,23 +7422,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "gemini",
-        "models": [
-          {
-            "id": "gemini-3-pro-image",
-            "name": "Gemini 3 Pro Image"
-          },
-          {
-            "id": "gemini-3.1-flash-image",
-            "name": "Gemini 3.1 Flash Image"
-          },
-          {
-            "id": "gemini-nano-banana-2.1",
-            "name": "Nano Banana 2.1"
-          }
-        ]
-      },
-      {
         "provider": "minimax",
         "models": [
           {
@@ -7433,6 +7437,23 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "openrouter",
+        "models": [
+          {
+            "id": "google/gemini-2.5-flash-image",
+            "name": "Gemini 2.5 Flash Image"
+          },
+          {
+            "id": "google/gemini-nano-banana-3",
+            "name": "Nano Banana 3"
+          },
+          {
+            "id": "stabilityai/stable-diffusion-xl",
+            "name": "Stable Diffusion XL"
+          }
+        ]
+      },
+      {
         "provider": "meta",
         "models": [
           {
@@ -7442,19 +7463,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "sam-3.1",
             "name": "SAM 3.1"
-          }
-        ]
-      },
-      {
-        "provider": "openrouter",
-        "models": [
-          {
-            "id": "google/gemini-2.5-flash-image",
-            "name": "Gemini 2.5 Flash Image"
-          },
-          {
-            "id": "stabilityai/stable-diffusion-xl",
-            "name": "Stable Diffusion XL"
           }
         ]
       },
