@@ -898,6 +898,15 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
         }
         emit nodeSelected(id);
         emit nodeRunRequested(model_.resourceId(id));
+      } else if (row.action == QStringLiteral("fireTrigger")) {
+        if (auto item = host_.node(id)) {
+          if (!item->selected || host_.selectionCount() != 1) {
+            host_.clearSelection();
+            host_.selectNode(item->id, true);
+          }
+        }
+        emit nodeSelected(id);
+        emit triggerFireRequested(model_.resourceId(id));
       } else if (row.action == QStringLiteral("insertVariable")) {
         const auto prompt = node["data"].toObject()["prompt"].toString();
         model_.commit(

@@ -1870,6 +1870,32 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
   if (!result.unknown && meta.supports_dynamic_outputsOr() && !result.subgraph && propertyForm) {
       addAction(QStringLiteral("addOutput"), tr("Add output"), true);
   }
+  const bool isTriggerCard = !result.unknown && !result.subgraph && !contentCard
+      && (meta.extras.value(QStringLiteral("is_trigger")).toBool()
+          || type == QLatin1String("nodetool.triggers.ManualTrigger")
+          || type == QLatin1String("nodetool.triggers.WebhookTrigger")
+          || type == QLatin1String("nodetool.triggers.IntervalTrigger")
+          || type == QLatin1String("nodetool.triggers.ScheduleTrigger")
+          || type == QLatin1String("nodetool.triggers.FileWatchTrigger")
+          || type == QLatin1String("lib.mail.EmailTrigger"));
+  if (isTriggerCard) {
+      NodeRow fire;
+      fire.kind = NodeRowKind::Action;
+      fire.action = QStringLiteral("fireTrigger");
+      fire.label = tr("Fire");
+      QFont font(QStringLiteral("Inter"));
+      font.setPixelSize(nm::fontValue);
+      font.setWeight(QFont::Medium);
+      const auto buttonWidth = std::min(cardWidth - 2 * inset,
+                                        std::ceil(QFontMetricsF(font).horizontalAdvance(fire.label))
+                                            + nm::iconSize + nm::runButtonGap + 2 * nm::runButtonPadding);
+      fire.rect = QRectF(inset, y + nm::actionGap, buttonWidth, nm::runButtonHeight);
+      fire.y = fire.rect.y();
+      fire.height = fire.rect.height();
+      result.rows.append(fire);
+      y = fire.rect.bottom();
+      end = y + nm::micro + nm::borderWidth;
+  }
   // The provider footer: a rule and the caption 2 px below the inputs, at the
   // bottom of the shell's 120 px content column.
   if (!provider.label.isEmpty()) {

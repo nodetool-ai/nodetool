@@ -1079,14 +1079,54 @@ QString WorkflowSession::runTyped(const schema::WorkflowResponse &snapshot, cons
     return {};
   }
   QStringList executed;
+  QString manualTriggerId;
   for (const auto &nodeBox : snapshot.graph->value->get().nodes) {
     const auto &node = nodeBox.get();
-    if (!isNodeBypassed(node)) { executed.append(node.id); }
+    if (!isNodeBypassed(node)) {
+      executed.append(node.id);
+      if (manualTriggerId.isEmpty() && node.type == QLatin1String("nodetool.triggers.ManualTrigger")) {
+        manualTriggerId = node.id;
+      }
+    }
   }
-  return submitRunTyped(snapshot, params, snapshot, m_runMetadata, executed);
+  QJsonObject triggerEvent; // json-boundary: trigger_event payload
+  if (!manualTriggerId.isEmpty()) {
+    triggerEvent = QJsonObject{{QStringLiteral("node_id"), manualTriggerId}, {QStringLiteral("payload"), QJsonObject{}}};
+  }
+  return submitRunTyped(snapshot, params, snapshot, m_runMetadata, executed, false, triggerEvent);
 }
 QString WorkflowSession::run(const QJsonObject &snapshot, const QJsonObject &params) { // json-boundary: legacy JSON overload
   m_lastPlan = {};
+  const auto graph = snapshot["graph"].toObject();
+  if (!graph["nodes"].isArray() || !graph["edges"].isArray()) {
+    emit errorOccurred("Workflow requires a graph with nodes and edges");
+    return {};
+  }
+  const auto typed = schema::WorkflowResponse::fromJson(snapshot);
+  QStringList executed;
+  QString manualTriggerId;
+  if (typed.graph.has_value() && typed.graph->value.has_value()) {
+    for (const auto &nodeBox : typed.graph->value->get().nodes) {
+      if (!isNodeBypassed(nodeBox.get())) {
+        executed.append(nodeBox.get().id);
+        if (manualTriggerId.isEmpty() && nodeBox.get().type == QLatin1String("nodetool.triggers.ManualTrigger")) {
+          manualTriggerId = nodeBox.get().id;
+        }
+      }
+    }
+  }
+  QJsonObject triggerEvent; // json-boundary: trigger_event payload
+  if (!manualTriggerId.isEmpty()) {
+    triggerEvent = QJsonObject{{QStringLiteral("node_id"), manualTriggerId}, {QStringLiteral("payload"), QJsonObject{}}};
+  }
+  return submitRunJson(snapshot, params, typed, m_runMetadata, executed, false, triggerEvent);
+}
+QString WorkflowSession::fireTriggerNode(const QJsonObject &snapshot, const QString &nodeId, const QJsonObject &payload) { // json-boundary: trigger event payload
+  m_lastPlan = {};
+  if (nodeId.isEmpty()) {
+    emit errorOccurred("Trigger node ID is required");
+    return {};
+  }
   const auto graph = snapshot["graph"].toObject();
   if (!graph["nodes"].isArray() || !graph["edges"].isArray()) {
     emit errorOccurred("Workflow requires a graph with nodes and edges");
@@ -1099,18 +1139,21 @@ QString WorkflowSession::run(const QJsonObject &snapshot, const QJsonObject &par
       if (!isNodeBypassed(nodeBox.get())) { executed.append(nodeBox.get().id); }
     }
   }
-  return submitRunJson(snapshot, params, typed, m_runMetadata, executed);
+  const QJsonObject triggerEvent{{QStringLiteral("node_id"), nodeId}, {QStringLiteral("payload"), payload}}; // json-boundary: trigger_event payload
+  return submitRunJson(snapshot, {}, typed, m_runMetadata, executed, false, triggerEvent);
 }
 QString WorkflowSession::submitRunTyped(const schema::WorkflowResponse &snapshot, const QJsonObject &params, // json-boundary: dynamic run params map
                                         const schema::WorkflowResponse &fullSnapshot,
                                         const QHash<QString, schema::NodeMetadata> &metadata,
-                                        const QStringList &executed, bool localOnly) {
-  return submitRunJson(snapshot.toJson(), params, fullSnapshot, metadata, executed, localOnly);
+                                        const QStringList &executed, bool localOnly,
+                                        const QJsonObject &triggerEvent) { // json-boundary: optional trigger_event payload
+  return submitRunJson(snapshot.toJson(), params, fullSnapshot, metadata, executed, localOnly, triggerEvent);
 }
 QString WorkflowSession::submitRunJson(const QJsonObject &snapshot, const QJsonObject &params, // json-boundary: run submission payload
                                        const schema::WorkflowResponse &fullSnapshot,
                                        const QHash<QString, schema::NodeMetadata> &metadata,
-                                       const QStringList &executed, bool localOnly) {
+                                       const QStringList &executed, bool localOnly,
+                                       const QJsonObject &triggerEvent) { // json-boundary: optional trigger_event payload
   for (const auto &run : std::as_const(m_runs.runs())) {
     if (run.uncertain) {
       if (!localOnly) { emit errorOccurred("Reconcile disconnected runs before submitting another run"); }
@@ -1156,6 +1199,13 @@ QString WorkflowSession::submitRunJson(const QJsonObject &snapshot, const QJsonO
   request.projectId = personal ? std::string{} : project.toStdString();
   request.graph = nodetool::runs::bytesOf(workflowJson.toStdString());
   request.params = nodetool::runs::bytesOf(QJsonDocument(params).toJson(QJsonDocument::Compact).toStdString()); // json-boundary: run backend JSON wire codec
+  if (!triggerEvent.isEmpty()) {
+    auto resolvedTrigger = triggerEvent;
+    if (resolvedTrigger.value(QStringLiteral("input_id")).toString().isEmpty()) {
+      resolvedTrigger.insert(QStringLiteral("input_id"), id + QStringLiteral("-fire"));
+    }
+    request.triggerEvent = nodetool::runs::bytesOf(QJsonDocument(resolvedTrigger).toJson(QJsonDocument::Compact).toStdString()); // json-boundary: run backend JSON wire codec
+  }
   RunController::TrackedRun tracked;
   tracked.workflowId = snapshot["id"].toString();
   tracked.name = snapshot["name"].toString();

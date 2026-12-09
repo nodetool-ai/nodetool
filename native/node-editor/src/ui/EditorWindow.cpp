@@ -644,6 +644,19 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(packSetup(), &node_editor::PackSetup::providerSettingsRequested, this, [this] { openSettings(); });
   // The scene selects the card before it asks, so Run selected runs that node.
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::nodeRunRequested, this, [this](const QString &) { action(QStringLiteral("Run selected")); });
+  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::triggerFireRequested, this, [this](const QString &nodeId) {
+    if (readOnly()) {
+      message_ = readOnlyReason();
+      schedulePanelChanged();
+      return;
+    }
+    QPointer<EditorWindow> self(this);
+    session_.checkpointBeforeRun([self, nodeId](bool documentUnchanged) {
+      if (!self || !documentUnchanged) { return; }
+      const auto id = self->session_.fireTriggerNode(self->document_.snapshot(), nodeId);
+      if (!id.isEmpty()) { self->run_ = id; }
+    });
+  });
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::errorReportRequested, this, [this](const QString &resource) {
     node_editor::BugReportContext context{.source = QStringLiteral("Node error")};
     for (const auto id : model_.allNodeIds()) {

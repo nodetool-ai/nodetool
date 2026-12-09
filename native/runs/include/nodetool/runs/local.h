@@ -24,7 +24,8 @@ public:
     virtual bool ready() const = 0;
     virtual bool canRun(const std::string& graphJson) const = 0;
     virtual void submit(std::string jobId, std::string workflowId, std::string graphJson,
-                        std::string paramsJson, Handler onMessage) = 0;
+                        std::string paramsJson, Handler onMessage,
+                        std::string triggerEventJson = {}) = 0;
     virtual bool cancel(const std::string& jobId) = 0;
     virtual bool updateNodeProperties(const std::string& jobId, const std::string& nodeId,
                                       const std::string& propertiesJson) = 0;

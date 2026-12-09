@@ -10,6 +10,7 @@
  * here are referenced but not executed under jest).
  */
 
+import type { RunJobRequest } from "@nodetool-ai/protocol";
 import type { WorkflowGraph } from "../../stores/ApiTypes";
 import { Buffer } from "buffer";
 import { isFunction, isString } from "../../utils/typePredicates";
@@ -64,6 +65,7 @@ export interface LoadedBrowserRunner {
 export interface BrowserGraphJobOptions {
   graph: WorkflowGraph;
   params?: Record<string, unknown>;
+  triggerEvent?: RunJobRequest["trigger_event"];
   signal?: AbortSignal;
   workflowId: string;
   /** Reuse a caller-supplied job id; one is generated otherwise. */

@@ -242,6 +242,8 @@ signals:
   void errorReportRequested(const QString &nodeId);
   // A card's Run button asks to run that node alone. The node is selected first.
   void nodeRunRequested(const QString &nodeId);
+  // A trigger card's Fire button asks to test-fire that trigger node with a trigger_event.
+  void triggerFireRequested(const QString &nodeId);
   // Opens the property's inline editor expanded, as Constant String's Open editor.
   void inlineExpandRequested(QtNodes::NodeId id, const QString &name);
   // A card slider drag moved to a value it has not committed yet.

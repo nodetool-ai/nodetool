@@ -1,4 +1,5 @@
 import React, { memo, useMemo } from "react";
+import { isTriggerNodeType } from "@nodetool-ai/protocol";
 import { FlexColumn } from "../ui_primitives";
 import { NodeInputs } from "./NodeInputs";
 import { NodeOutputs } from "./NodeOutputs";
@@ -11,6 +12,7 @@ import CodeBody from "../node_types/CodeBody";
 import { getBespokeBody } from "../node_types/editing/bespokeRegistry";
 import HandleColumn from "./HandleColumn";
 import NodeModelChips from "./NodeModelChips";
+import TriggerFireButton from "./TriggerFireButton";
 import { isSnippetCodeNode, isCodeBodyNode } from "./codeNodeUi";
 import {
   resolveExposedInputNames,
@@ -174,6 +176,9 @@ const NodeContent: React.FC<NodeContentProps> = ({
         nodeMetadata={nodeMetadata}
         data={data}
       />
+      {isTriggerNodeType(nodeType) && (
+        <TriggerFireButton id={id} status={status} />
+      )}
       {(nodeMetadata?.supports_dynamic_inputs || nodeMetadata?.supports_dynamic_outputs) && (
         <NodePropertyForm
           id={id}

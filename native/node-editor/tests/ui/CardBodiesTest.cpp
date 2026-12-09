@@ -4015,6 +4015,39 @@ private slots:
         }
     }
 
+    void triggerCardShowsFireButton() {
+        QJsonObject meta{
+            {"node_type", "nodetool.triggers.ManualTrigger"},
+            {"title", "Manual Trigger"},
+            {"is_trigger", true},
+            {"properties", QJsonArray{QJsonObject{{"name", "name"}, {"type", QJsonObject{{"type", "str"}}}, {"default", "manual_trigger"}}}},
+            {"inline_fields", QJsonArray{"name"}},
+            {"outputs", QJsonArray{
+                QJsonObject{{"name", "data"}, {"type", QJsonObject{{"type", "any"}}}},
+                QJsonObject{{"name", "timestamp"}, {"type", QJsonObject{{"type", "str"}}}},
+                QJsonObject{{"name", "source"}, {"type", QJsonObject{{"type", "str"}}}},
+                QJsonObject{{"name", "event_type"}, {"type", QJsonObject{{"type", "str"}}}},
+            }},
+        };
+        auto catalog = fixture()["metadata"].toArray();
+        catalog.append(meta);
+        auto node = partTwoNode("start", "nodetool.triggers.ManualTrigger", QPointF(0, 0), {{"name", "run_button"}});
+        Host host(withNodes({node}), catalog);
+        const auto &layout = host.model().layout(host.id("start"));
+        std::optional<NodeRow> fire;
+        for (const auto &row : layout.rows) {
+            if (row.kind == NodeRowKind::Action && row.action == QStringLiteral("fireTrigger")) {
+                fire = row;
+                break;
+            }
+        }
+        QVERIFY(fire.has_value());
+        if (!fire) { return; }
+        QCOMPARE(fire->label, QStringLiteral("Fire"));
+        QVERIFY(!fire->rect.isEmpty());
+        QVERIFY(fire->rect.bottom() <= layout.size.height());
+    }
+
     void captureCompositeCards() {
         const auto directory = qEnvironmentVariable("NODETOOL_CARD_BODY_CAPTURE_DIR");
         if (directory.isEmpty()) {

@@ -40,10 +40,10 @@ public:
     bool ready() const override { return m_runner && m_runner->ready(); }
     bool canRun(const std::string& graphJson) const override { return m_runner && m_runner->canRun(graphJson); }
     void submit(std::string jobId, std::string workflowId, std::string graphJson, std::string paramsJson,
-                Handler onMessage) override {
+                Handler onMessage, std::string triggerEventJson = {}) override {
         if (!m_runner) return;
         m_runner->submit(std::move(jobId), std::move(workflowId), std::move(graphJson), std::move(paramsJson),
-                         std::move(onMessage));
+                         std::move(onMessage), std::move(triggerEventJson));
     }
     bool cancel(const std::string& jobId) override { return m_runner && m_runner->cancel(jobId); }
     bool updateNodeProperties(const std::string& jobId, const std::string& nodeId,
@@ -200,6 +200,7 @@ public:
                     shared->submitting.insert(id);
                 }
                 const std::string params = request.params.empty() ? std::string("{}") : textOf(request.params);
+                const std::string triggerEvent = request.triggerEvent.empty() ? std::string{} : textOf(request.triggerEvent);
                 std::weak_ptr<Shared> weak = shared;
                 const auto untrack = [&shared, &id] {
                     {
@@ -222,7 +223,8 @@ public:
                                 target->active.erase(id);
                             }
                             target->finished.notify_all();
-                        });
+                        },
+                        triggerEvent);
                 } catch (const std::exception& e) {
                     untrack();
                     return Error{Errc::Internal, std::string("The runner refused the run: ") + e.what(), id};

@@ -151,6 +151,10 @@ public:
                    const QJsonObject &params = {}); // json-boundary: dynamic run params map
   Q_INVOKABLE QString run(const QJsonObject &snapshot, // json-boundary: legacy JSON overload
                           const QJsonObject &params = {}); // json-boundary: dynamic run params map
+  // Fires one trigger node in `snapshot` with a trigger_event payload so its
+  // emitTriggerEvent() path runs and streams outputs onto the canvas.
+  Q_INVOKABLE QString fireTriggerNode(const QJsonObject &snapshot, const QString &nodeId,
+                                      const QJsonObject &payload = {}); // json-boundary: trigger event payload
   // Plans targets through the web-compatible generation resolver.
   QString runSelectedTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
                            const QHash<QString, schema::NodeMetadata> &metadata,
@@ -252,11 +256,13 @@ private:
   QString submitRunTyped(const schema::WorkflowResponse &snapshot, const QJsonObject &params, // json-boundary: dynamic run params map
                          const schema::WorkflowResponse &fullSnapshot,
                          const QHash<QString, schema::NodeMetadata> &metadata,
-                         const QStringList &executed, bool localOnly = false);
+                         const QStringList &executed, bool localOnly = false,
+                         const QJsonObject &triggerEvent = {}); // json-boundary: optional trigger_event payload
   QString submitRunJson(const QJsonObject &snapshot, const QJsonObject &params, // json-boundary: MsgPack/GraphRunner run submission payload
                         const schema::WorkflowResponse &fullSnapshot,
                         const QHash<QString, schema::NodeMetadata> &metadata,
-                        const QStringList &executed, bool localOnly = false);
+                        const QStringList &executed, bool localOnly = false,
+                        const QJsonObject &triggerEvent = {}); // json-boundary: optional trigger_event payload
   void linkChanged();
   // Copies the store's persistence state into the facade and notifies QML.
   void syncStore();

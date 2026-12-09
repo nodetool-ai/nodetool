@@ -164,6 +164,7 @@ public:
         std::vector<std::string> cancelled;
         std::vector<std::string> updates;
         std::vector<std::string> graphs;
+        std::vector<std::string> triggerEvents;
         bool ready = true;
         bool throwOnSubmit = false;
         // Runs inside canRun(), unlocked, so a test can hold a start() on the lane.
@@ -185,7 +186,8 @@ public:
         if (hook) hook();
         return graphJson.find("Unsupported") == std::string::npos;
     }
-    void submit(std::string jobId, std::string, std::string graphJson, std::string, Handler onMessage) override {
+    void submit(std::string jobId, std::string, std::string graphJson, std::string, Handler onMessage,
+                std::string triggerEventJson = {}) override {
         std::function<void()> hook;
         {
             std::lock_guard lock(m_records->mutex);
@@ -196,6 +198,7 @@ public:
         if (m_records->throwOnSubmit) throw std::runtime_error("submit failed");
         m_records->handlers[jobId] = std::move(onMessage);
         m_records->graphs.push_back(std::move(graphJson));
+        m_records->triggerEvents.push_back(std::move(triggerEventJson));
     }
     bool cancel(const std::string& jobId) override {
         Handler handler;
@@ -1068,6 +1071,15 @@ void caseServerWire() {
     const auto personalFrame = socket.frame("run_job", [&](const Json& data) { return data["job_id"] == personal.value(); });
     if (!personalFrame) throw std::runtime_error("no Personal run_job frame");
     CHECK(!personalFrame->at("data").contains("project_id"));
+    CHECK(!personalFrame->at("data").contains("trigger_event"));
+    auto triggeredReq = request();
+    triggeredReq.triggerEvent = bytesOf(R"({"node_id":"start","payload":{"hello":"world"},"input_id":"in1"})");
+    auto triggered = waitOp(runs->start(std::move(triggeredReq)));
+    CHECK(triggered);
+    CHECK(socket.waitFrame("run_job", [&](const Json& data) { return data["job_id"] == triggered.value(); }));
+    const auto triggeredFrame = socket.frame("run_job", [&](const Json& data) { return data["job_id"] == triggered.value(); });
+    if (!triggeredFrame) throw std::runtime_error("no triggered run_job frame");
+    CHECK(triggeredFrame->at("data")["trigger_event"] == Json::parse(R"({"node_id":"start","payload":{"hello":"world"},"input_id":"in1"})"));
     // A server ping gets a MsgPack pong.
     socket.sendJson(R"({"type":"ping"})");
     const auto deadline = Clock::now() + 5s;
