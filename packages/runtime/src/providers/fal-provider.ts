@@ -100,7 +100,8 @@ import {
   getModelReferenceInputs
 } from "./manifest-models.js";
 import { sniffAudioMime } from "./audio-mime.js";
-import { alphaMaskOf } from "../image-codec.js";
+import { alphaMaskOf, imageSizeOf } from "../image-codec.js";
+import { nanoBanana3SegmentParams } from "./nano-banana-3-segment.js";
 import {
   FAL_NB3_DENSE_PERCEPTION,
   FAL_NB3_EDIT,
@@ -2232,6 +2233,9 @@ export class FalProvider extends BaseProvider {
     image: Uint8Array,
     params: SegmentImageParams
   ): Promise<ImageSegmentationMask[]> {
+    params = await nanoBanana3SegmentParams(image, params);
+    const sourceSize =
+      params.placement === "centered" ? null : await imageSizeOf(image);
     const [imageUrl] = await this.uploadImages([image]);
     const [markedUrl] = params.markedImage?.length
       ? await this.uploadImages([params.markedImage])
@@ -2250,7 +2254,7 @@ export class FalProvider extends BaseProvider {
           count: urls.length
         });
         return {
-          ...(await alphaMaskOf(cutout)),
+          ...(await alphaMaskOf(cutout, sourceSize)),
           mimeType: "image/png",
           cutout,
           label: labels[index] ?? null

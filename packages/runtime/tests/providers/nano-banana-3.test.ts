@@ -26,6 +26,17 @@ const MP4 = new Uint8Array([
 const b64 = (bytes: Uint8Array | string) =>
   Buffer.from(bytes).toString("base64");
 
+/** A solid PNG of the given size, standing in for the image to segment. */
+async function sourceImage(width: number, height: number): Promise<Uint8Array> {
+  return new Uint8Array(
+    await sharp({
+      create: { width, height, channels: 3, background: "#808080" }
+    })
+      .png()
+      .toBuffer()
+  );
+}
+
 /** A 4x2 RGBA PNG whose left half is opaque and right half transparent. */
 async function halfCutout(): Promise<Uint8Array> {
   const raw = Buffer.alloc(4 * 2 * 4);
@@ -228,7 +239,7 @@ describe("Gemini Nano Banana 3", () => {
       [{ inlineData: { mimeType: "image/png", data: b64(cutout) } }],
       [{ inlineData: { mimeType: "image/png", data: b64(cutout) } }]
     );
-    const masks = await provider.segmentImage(PNG, {
+    const masks = await provider.segmentImage(await sourceImage(4, 2), {
       model: NB3,
       objects: ["mug", "spoon"]
     });
@@ -244,6 +255,52 @@ describe("Gemini Nano Banana 3", () => {
     expect(data[0]).toBe(255);
     expect(data[info.channels * 3]).toBe(0);
     expect(masks[0].cutout).toEqual(cutout);
+  });
+
+  it("draws segment tool clicks and box onto a marked image", async () => {
+    const cutout = await halfCutout();
+    const { provider, sent } = gemini([
+      { inlineData: { mimeType: "image/png", data: b64(cutout) } }
+    ]);
+    const source = await sourceImage(80, 40);
+    const masks = await provider.segmentImage(source, {
+      model: NB3,
+      prompt: "cat",
+      points: [
+        { x: 20, y: 20, include: true },
+        { x: 60, y: 20, include: false }
+      ],
+      box: { x: 5, y: 5, width: 30, height: 30 }
+    });
+    const parts = sent().contents[0].parts;
+    expect(parts).toHaveLength(3);
+    const marked = Buffer.from((parts[1].inlineData as { data: string }).data, "base64");
+    const { data, info } = await sharp(marked)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([80, 40]);
+    const at = (x: number, y: number) =>
+      Array.from(data.subarray((y * 80 + x) * info.channels, (y * 80 + x) * info.channels + 3));
+    expect(at(20, 20)).toEqual([0, 224, 0]);
+    expect(at(5, 20)).toEqual([255, 0, 0]);
+    expect(parts[2].text).toContain("the cat");
+    expect(parts[2].text).toContain("green dots");
+    // The model answered at 4x2; the mask is stretched back onto the source.
+    expect([masks[0].width, masks[0].height]).toEqual([80, 40]);
+    expect(masks[0].label).toBe("cat");
+  });
+
+  it("extracts the main subject when the segment tool sends no prompt", async () => {
+    const cutout = await halfCutout();
+    const { provider, sent } = gemini([
+      { inlineData: { mimeType: "image/png", data: b64(cutout) } }
+    ]);
+    const masks = await provider.segmentImage(await sourceImage(4, 2), {
+      model: NB3
+    });
+    expect(sent().contents[0].parts).toHaveLength(2);
+    expect(sent().contents[0].parts[1].text).toContain("the main subject");
+    expect(masks).toHaveLength(1);
   });
 
   it("returns the perception map with its task", async () => {
@@ -472,13 +529,37 @@ describe("fal Nano Banana 3", () => {
     expect(masks[0].width).toBe(4);
   });
 
-  it("refuses a segment call with nothing to find", async () => {
-    await expect(
-      provider.segmentImage(PNG, {
-        model: model("google/nano-banana-3/segment")
-      })
-    ).rejects.toThrow("needs objects");
-    expect(subscribe).not.toHaveBeenCalled();
+  it("asks for the main subject when the segment tool sends no prompt", async () => {
+    const cutout = await halfCutout();
+    stubDownloads({ "https://v3.fal.media/c.png": cutout });
+    subscribe.mockResolvedValue({
+      data: { images: [{ url: "https://v3.fal.media/c.png" }] }
+    });
+    const masks = await provider.segmentImage(await sourceImage(8, 4), {
+      model: model("google/nano-banana-3/segment")
+    });
+    expect(input()).toEqual({
+      image_url: expect.any(String),
+      objects: ["main subject"]
+    });
+    expect([masks[0].width, masks[0].height]).toEqual([8, 4]);
+  });
+
+  it("sends segment tool clicks as a marked image", async () => {
+    const cutout = await halfCutout();
+    stubDownloads({ "https://v3.fal.media/c.png": cutout });
+    subscribe.mockResolvedValue({
+      data: { images: [{ url: "https://v3.fal.media/c.png" }] }
+    });
+    await provider.segmentImage(await sourceImage(8, 4), {
+      model: model("google/nano-banana-3/segment"),
+      points: [{ x: 2, y: 2, include: true }]
+    });
+    expect(input()).toEqual({
+      image_url: expect.any(String),
+      marked_image_url: expect.any(String),
+      prompt: expect.stringContaining("green dots")
+    });
   });
 
   it("sends the perception task", async () => {

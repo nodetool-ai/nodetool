@@ -61,7 +61,8 @@ import type {
   VideoToVideoParams
 } from "./types.js";
 import { WEB_SEARCH_TOOL_NAME } from "./types.js";
-import { alphaMaskOf } from "../image-codec.js";
+import { alphaMaskOf, imageSizeOf } from "../image-codec.js";
+import { nanoBanana3SegmentParams } from "./nano-banana-3-segment.js";
 import {
   NANO_BANANA_3_ASPECT_RATIOS,
   NANO_BANANA_3_MODEL_ID,
@@ -2547,10 +2548,13 @@ export class GeminiProvider extends BaseProvider {
   ): Promise<ImageSegmentationMask[]> {
     requireNanoBanana3(params.model.id, "segment_image");
     if (!image.length) throw new Error("segment_image needs an image");
+    params = await nanoBanana3SegmentParams(image, params);
     const marked = params.markedImage?.length ? params.markedImage : null;
-    const objects = params.objects?.length
+    const objects: Array<string | null> = params.objects?.length
       ? params.objects
-      : [params.prompt?.trim() || null];
+      : [marked ? null : params.prompt?.trim() || null];
+    const sourceSize =
+      params.placement === "centered" ? null : await imageSizeOf(image);
     const results: ImageSegmentationMask[] = [];
     for (const object of objects) {
       const parts = await this.runImageRequest(
@@ -2563,7 +2567,7 @@ export class GeminiProvider extends BaseProvider {
               object,
               placement: params.placement,
               marked: marked !== null,
-              prompt: params.objects?.length ? params.prompt : null
+              prompt: params.objects?.length || marked ? params.prompt : null
             })
           }
         ],
@@ -2577,7 +2581,7 @@ export class GeminiProvider extends BaseProvider {
       );
       const cutout = firstImage(parts);
       results.push({
-        ...(await alphaMaskOf(cutout)),
+        ...(await alphaMaskOf(cutout, sourceSize)),
         mimeType: "image/png",
         cutout,
         label: object
