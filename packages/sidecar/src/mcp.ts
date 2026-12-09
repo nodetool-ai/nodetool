@@ -25,17 +25,20 @@ import {
 import { createLogger } from "@nodetool-ai/config";
 import { ClientErrorCode, DaemonError } from "@nodetool-ai/daemon-client";
 import { attachRunCostLedger, generationStoreOf } from "@nodetool-ai/generation-services";
+import { ProcessingContext } from "@nodetool-ai/runtime/context";
 import {
-  ProcessingContext,
   isProviderConfigured,
   listRegisteredProviderIds,
-  type BaseProvider,
-  type ProcessingContextModelInterfaces
-} from "@nodetool-ai/runtime";
+  type BaseProvider
+} from "@nodetool-ai/runtime/provider-registry";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 
 import { KEYCHAIN_WAIT_MESSAGE } from "./routes/models.js";
+import { assetIdOf } from "./store.js";
+
+export { assetIdOf };
 
 const log = createLogger("nodetool.sidecar.mcp");
 
@@ -92,14 +95,6 @@ export async function configuredProviders(context: McpContext): Promise<Record<s
   );
   if (keychainWait) throw new Error(KEYCHAIN_WAIT_MESSAGE);
   return providers;
-}
-
-/** The asset id of an `asset://<id>[.ext]` reference or a bare id. */
-export function assetIdOf(reference: string): string {
-  const path = reference.trim().replace(/^asset:\/\//, "").split(/[?#]/)[0] ?? "";
-  const name = path.split("/").pop() ?? path;
-  const dot = name.indexOf(".");
-  return dot > 0 ? name.slice(0, dot) : name;
 }
 
 /** The processing context of one tool call: the store, its keys, its assets and the sidecar's providers. */

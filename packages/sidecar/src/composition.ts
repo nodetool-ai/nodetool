@@ -9,27 +9,22 @@
  */
 import { createLogger } from "@nodetool-ai/config";
 import { DaemonError, LOCAL_USER_ID } from "@nodetool-ai/daemon-client";
-import {
-  createFalRecoveryQueueProvider,
-  createGenerationRecoveryWorker,
-  DirectGenerationService,
-  type DirectGenerationHost
-} from "@nodetool-ai/generation-services";
+import type { DirectGenerationHost } from "@nodetool-ai/generation-services";
+import type { createGenerationRecoveryWorker } from "@nodetool-ai/generation-services/recovery";
 import {
   FAL_PROVIDER_ID,
-  FalProvider,
   getProvider,
-  type BaseProvider,
-  type ProcessingContextModelInterfaces
-} from "@nodetool-ai/runtime";
+  loadProviderClass,
+  type BaseProvider
+} from "@nodetool-ai/runtime/provider-registry";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core";
 import type { WebSocket } from "ws";
 
-import { Tier1Commands } from "./commands.js";
 import type { SidecarConfig } from "./config.js";
 import { DaemonLink, type DaemonLinkClient, type DaemonLinkOptions } from "./daemon-link.js";
 import { startHost, type SidecarHost } from "./host.js";
-import { isMcpPath, serveMcp, type McpContext } from "./mcp.js";
-import { ProviderWsBridge, type ProviderBridgeContext } from "./provider-bridge.js";
+import type { McpContext } from "./mcp.js";
+import type { ProviderBridgeContext } from "./provider-bridge.js";
 import type { Redactor } from "./redact.js";
 import { isTrpcPath, routeTable, serveTrpc, type RouteContext } from "./routes/index.js";
 import { SidecarSession } from "./session.js";
@@ -121,7 +116,11 @@ export function providerResolver(
   return async (providerId, userId) => {
     const secret = storeSecret(store, userId, redactor);
     if (providerId === FAL_PROVIDER_ID && falOrigin) {
-      return new FalProvider({ FAL_API_KEY: (await secret("FAL_API_KEY")) ?? "" }, { origin: falOrigin });
+      const FalCtor = (await loadProviderClass(FAL_PROVIDER_ID)) as unknown as new (
+        secrets: Record<string, unknown>,
+        options?: { origin?: string }
+      ) => BaseProvider;
+      return new FalCtor({ FAL_API_KEY: (await secret("FAL_API_KEY")) ?? "" }, { origin: falOrigin });
     }
     return getProvider(providerId, secret);
   };
@@ -165,6 +164,7 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
   const storeOf = options.storeOf ?? ((client, owner) => sidecarStoreOf(client, owner));
   let connected: Connected | null = null;
   let recoveryTimer: NodeJS.Timeout | undefined;
+  let stopped = false;
   let stopping: Promise<void> | null = null;
 
   const onConnection = (socket: WebSocket): void => {
@@ -180,13 +180,17 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
         aborts.delete(controller);
       };
     };
-    const generations = new DirectGenerationService(
-      generationHost(store, ownerId, resolveProvider, registerAbort)
-    );
     const session = new SidecarSession(
       socket,
-      (self) =>
-        new Tier1Commands({
+      async (self) => {
+        const [{ Tier1Commands }, { DirectGenerationService }] = await Promise.all([
+          import("./commands.js"),
+          import("@nodetool-ai/generation-services")
+        ]);
+        const generations = new DirectGenerationService(
+          generationHost(store, ownerId, resolveProvider, registerAbort)
+        );
+        return new Tier1Commands({
           store,
           userId: ownerId,
           generations,
@@ -194,9 +198,13 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
           send: (message) => self.send(message),
           setMode: (mode) => self.setMode(mode),
           logError
-        }),
+        });
+      },
       logError,
-      (self) => new ProviderWsBridge(providerBridge, (message) => self.send(message), logError)
+      async (self) => {
+        const { ProviderWsBridge } = await import("./provider-bridge.js");
+        return new ProviderWsBridge(providerBridge, (message) => self.send(message), logError);
+      }
     );
     // A dropped socket stops the text calls still waiting on a provider, as
     // on the full server. A `generate_media` keeps running, and the client
@@ -231,13 +239,20 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
       mcp: { store, userId: ownerId, secret, resolveProvider },
       providerBridge: { store, userId: ownerId, secret, resolveProvider }
     };
-    const worker = createGenerationRecoveryWorker(store, {
-      userId: ownerId,
-      ...(falOrigin && { provider: createFalRecoveryQueueProvider(store, { origin: falOrigin }) })
-    });
-    runRecovery(worker);
-    recoveryTimer = setInterval(() => runRecovery(worker), options.recoveryIntervalMs ?? RECOVERY_INTERVAL_MS);
-    recoveryTimer.unref();
+    clearInterval(recoveryTimer);
+    recoveryTimer = undefined;
+    void import("@nodetool-ai/generation-services/recovery")
+      .then(({ createFalRecoveryQueueProvider, createGenerationRecoveryWorker }) => {
+        if (stopped || connected?.store !== store) return;
+        const worker = createGenerationRecoveryWorker(store, {
+          userId: ownerId,
+          ...(falOrigin && { provider: createFalRecoveryQueueProvider(store, { origin: falOrigin }) })
+        });
+        runRecovery(worker);
+        recoveryTimer = setInterval(() => runRecovery(worker), options.recoveryIntervalMs ?? RECOVERY_INTERVAL_MS);
+        recoveryTimer.unref();
+      })
+      .catch((error: unknown) => logError("Generation recovery failed to load", error));
     log.info("Connected to the daemon");
   };
 
@@ -259,8 +274,16 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
     healthy: () => link.healthy,
     onConnection,
     serveHttp: (request, response, url) => {
-      if (isMcpPath(url)) {
-        void serveMcp(request, response, connected?.mcp ?? null, logError);
+      if (url.pathname === "/mcp") {
+        void import("./mcp.js")
+          .then(({ serveMcp }) => serveMcp(request, response, connected?.mcp ?? null, logError))
+          .catch((error: unknown) => {
+            logError("MCP endpoint failed to load", error);
+            if (!response.headersSent) {
+              response.writeHead(500, { "content-type": "application/json" });
+              response.end(JSON.stringify({ error: "MCP endpoint unavailable" }));
+            }
+          });
         return true;
       }
       if (!isTrpcPath(url)) return false;
@@ -273,6 +296,7 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
   link.start();
 
   function stop(): Promise<void> {
+    stopped = true;
     stopping ??= (async () => {
       clearInterval(recoveryTimer);
       await host.close();

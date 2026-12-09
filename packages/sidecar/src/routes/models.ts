@@ -26,8 +26,7 @@ import {
   resolveModelExecutionAvailability,
   toUnifiedLanguageModel,
   toUnifiedModel
-} from "@nodetool-ai/generation-services";
-import { rankedModelKeys } from "@nodetool-ai/model-pricing";
+} from "@nodetool-ai/generation-services/model-catalog";
 import { isCustomProviderId, type UnifiedModel } from "@nodetool-ai/protocol";
 import { providerCreditsInput, type ProviderCreditsOutput } from "@nodetool-ai/protocol/api-schemas/settings.js";
 import {
@@ -41,7 +40,7 @@ import {
   readProviderCredit,
   resolveCredentialValue,
   type BaseProvider
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/provider-registry";
 
 import { TrpcRouteError, type RouteContext, type TrpcRoute } from "./trpc.js";
 
@@ -394,6 +393,10 @@ export const modelRoutes: readonly TrpcRoute[] = [
     kind: "query",
     handle: (input, { secret }) => providerCredits(input, keychainAware(secret))
   },
-  { name: "models.rankedKeys", kind: "query", handle: async () => rankedModelKeys() },
+  {
+    name: "models.rankedKeys",
+    kind: "query",
+    handle: async () => (await import("@nodetool-ai/model-pricing")).rankedModelKeys()
+  },
   ...BY_PROVIDER.map(byProviderRoute)
 ];

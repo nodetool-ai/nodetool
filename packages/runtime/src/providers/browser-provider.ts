@@ -26,7 +26,8 @@ import type { Message, ProviderStreamItem } from "./types.js";
 
 const log = createLogger("nodetool.runtime.providers.browser");
 
-export const BROWSER_PROVIDER_ID = "browser" as const;
+import { BROWSER_PROVIDER_ID } from "./defaults.js";
+export { BROWSER_PROVIDER_ID } from "./defaults.js";
 
 export type BrowserWaitUntil = "load" | "domcontentloaded" | "networkidle";
 export type BrowserScreenshotFormat = "png";

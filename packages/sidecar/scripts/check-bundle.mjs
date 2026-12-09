@@ -32,11 +32,29 @@ if (inputs.inputs === 0 || closure.packages === 0) {
 
 const violations = [...nodeFiles, ...inputs.violations, ...closure.violations];
 for (const violation of violations) console.error(`check:bundle: ${violation}`);
-const size = statSync(BUNDLE).size;
+const entrySize = statSync(BUNDLE).size;
+const chunkOutputs = Object.entries(metafile.outputs).filter(([file]) => file.endsWith(".mjs"));
+const totalSize = chunkOutputs.reduce((sum, [, info]) => sum + (info.bytes ?? 0), 0);
+const entryOutputKey = chunkOutputs.find(([file]) => file === "dist/sidecar.mjs" || file.endsWith("/sidecar.mjs"))?.[0];
+const eagerSet = new Set(entryOutputKey ? [entryOutputKey] : []);
+const queue = entryOutputKey ? [entryOutputKey] : [];
+while (queue.length > 0) {
+  const current = queue.shift();
+  for (const imp of metafile.outputs[current]?.imports ?? []) {
+    if (imp.kind === "import-statement" && metafile.outputs[imp.path] && !eagerSet.has(imp.path)) {
+      eagerSet.add(imp.path);
+      queue.push(imp.path);
+    }
+  }
+}
+const eagerSize = [...eagerSet].reduce((sum, file) => sum + (metafile.outputs[file]?.bytes ?? 0), 0);
 console.log(
   `check:bundle: ${inputs.inputs} inputs from ${inputs.packages} packages, ` +
     `${closure.packages} packages in the production closure, ` +
     `${stubbed.length} native addon imports stubbed (${stubbed.map((input) => input.slice("native-addon:".length)).join(", ") || "none"}), ` +
-    `dist/sidecar.mjs ${(size / 1024 / 1024).toFixed(1)} MiB, ${violations.length} violations`
+    `entry dist/sidecar.mjs ${(entrySize / 1024 / 1024).toFixed(2)} MiB, ` +
+    `eager ${(eagerSize / 1024 / 1024).toFixed(2)} MiB (${eagerSet.size} chunk(s)), ` +
+    `total ${(totalSize / 1024 / 1024).toFixed(2)} MiB (${chunkOutputs.length} chunk(s)), ` +
+    `${violations.length} violations`
 );
 process.exit(violations.length > 0 ? 1 : 0);

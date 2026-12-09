@@ -53,7 +53,8 @@ import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { comfyCloudFetch } from "./comfy-fetch.js";
 import type { Message, ProviderStreamItem } from "./types.js";
 
-export const COMFY_PROVIDER_ID = "comfy";
+import { COMFY_PROVIDER_ID } from "./defaults.js";
+export { COMFY_PROVIDER_ID } from "./defaults.js";
 
 /** Comfy Cloud origin. The v2 job API and the v1 node catalog share it. */
 export const COMFY_CLOUD_ORIGIN = "https://cloud.comfy.org";

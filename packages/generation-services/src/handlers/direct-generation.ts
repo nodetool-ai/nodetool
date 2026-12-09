@@ -20,15 +20,15 @@ import type {
   MusicGenerationTiming,
   MusicTakeResult
 } from "@nodetool-ai/protocol";
+import { calculateChatCost } from "@nodetool-ai/runtime/cost-calculator";
 import {
   GenerationAlreadyAcceptedError,
   IMAGE_MIME_TO_EXT,
-  calculateChatCost,
   detectImageMime,
   expandEntitiesForGeneration,
   generateStructured,
   messageText
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/generation";
 import type {
   BaseProvider,
   GenerationRecord,
@@ -45,9 +45,7 @@ import type {
   TextToVideoParams,
   VideoModel as ProviderVideoModel
 } from "@nodetool-ai/runtime";
-import { transcribeSpeech } from "@nodetool-ai/runtime/speech-audio";
-import { trimVideoWindow } from "@nodetool-ai/runtime/trim-video-window";
-import { createMediaEditRequest } from "@nodetool-ai/timeline";
+import { createMediaEditRequest } from "@nodetool-ai/timeline/generative";
 
 import type { GenerationCallbackOptions } from "../lifecycle.js";
 import { linkGenerationAssets } from "../tracker.js";
@@ -1260,7 +1258,9 @@ export class DirectGenerationService {
         userId,
         req.sourceAssetId
       );
-      const trim = this.host.trimVideoWindow ?? trimVideoWindow;
+      const trim =
+        this.host.trimVideoWindow ??
+        (await import("@nodetool-ai/runtime/trim-video-window")).trimVideoWindow;
       const editSource = req.sourceContext
         ? await trim(
             sourceBytes,
@@ -1750,6 +1750,7 @@ export class DirectGenerationService {
     // or a video goes as compact speech audio, timed as the source is. The
     // transcribe_audio capability takes the same step.
     const provider = await this.resolveProvider(req.provider, userId);
+    const { transcribeSpeech } = await import("@nodetool-ai/runtime/speech-audio");
     const result = await transcribeSpeech(bytes, (audio) =>
       provider.automaticSpeechRecognition({
         audio,

@@ -2071,7 +2071,7 @@ export class ProcessingContext implements RuntimeNodeContext {
         getProviderSecretKey,
         getRegisteredProvider,
         resolveCredentialValue
-      } = await import("./providers/index.js");
+      } = await import("./providers/builtin-registry.js");
       if (!getRegisteredProvider(providerId)) {
         throw new HostError(
           "invalid",
@@ -2269,7 +2269,7 @@ export class ProcessingContext implements RuntimeNodeContext {
     const resolution = (async () => {
       const resolved = this._providerResolver
         ? await this._providerResolver(providerId)
-        : await import("./providers/index.js").then(({ getProvider }) =>
+        : await import("./providers/builtin-registry.js").then(({ getProvider }) =>
             getProvider(providerId, (key) => this.getSecret(key))
           );
       this._providers.set(providerId, resolved);
@@ -2292,7 +2292,7 @@ export class ProcessingContext implements RuntimeNodeContext {
    */
   async isProviderConfigured(providerId: string): Promise<boolean> {
     const { isProviderConfigured: check } =
-      await import("./providers/index.js");
+      await import("./providers/builtin-registry.js");
     return check(providerId, (key) => this.getSecret(key));
   }
 

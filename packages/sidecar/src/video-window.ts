@@ -9,7 +9,6 @@
  * `NOT_IMPLEMENTED`.
  */
 import { hasFfmpeg, trimVideoWithFfmpeg } from "@nodetool-ai/runtime/ffmpeg-codecs";
-import { probeDurationSec } from "@nodetool-ai/runtime/media";
 
 /** How far a window edge may sit from the source edge and still count as the whole source. */
 export const WHOLE_SOURCE_TOLERANCE_MS = 50;
@@ -30,6 +29,7 @@ export async function wholeSourceWindow(
   endMs: number,
   signal?: AbortSignal
 ): Promise<Uint8Array> {
+  const { probeDurationSec } = await import("@nodetool-ai/runtime/media");
   const durationSec = await probeDurationSec(input);
   if (durationSec === null) {
     throw Object.assign(new Error(PARTIAL_WINDOW_MESSAGE), { code: "NOT_IMPLEMENTED" });

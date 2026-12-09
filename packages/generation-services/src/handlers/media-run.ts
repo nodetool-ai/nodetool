@@ -21,7 +21,7 @@ import {
   type CompiledPresets
 } from "@nodetool-ai/presets";
 import type { GenerationReceipt } from "@nodetool-ai/protocol";
-import { ProcessingContext } from "@nodetool-ai/runtime";
+import { ProcessingContext } from "@nodetool-ai/runtime/context";
 import type {
   BaseProvider,
   GenerationRequest,

@@ -42,7 +42,7 @@ import {
   type MusicGenerationTiming,
   type MusicTakeResult
 } from "@nodetool-ai/protocol";
-import { ACESTEP_PROVIDER_ID, loadMediaModule } from "@nodetool-ai/runtime";
+import { ACESTEP_PROVIDER_ID, loadMediaModule } from "@nodetool-ai/runtime/generation";
 import {
   decodeAudioToFloatPcmWithFfmpeg,
   hasFfmpeg

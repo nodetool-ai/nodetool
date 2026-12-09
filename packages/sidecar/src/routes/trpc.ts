@@ -8,9 +8,10 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core";
 
-import { NEEDS_SERVER_MESSAGE } from "../commands.js";
+/** The answer to a command or route the sidecar does not serve. */
+export const NEEDS_SERVER_MESSAGE = "This needs a NodeTool server.";
 
 /** What a route reads its data and keys through. */
 export interface RouteContext {

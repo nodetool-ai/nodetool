@@ -22,13 +22,8 @@ import {
   type VideoModel
 } from "./types.js";
 
-/**
- * Asia-Pacific (Johor) endpoint, the default region. Ark keys are
- * region-scoped, so a key from another region needs `BYTEPLUS_ARK_BASE_URL`.
- * https://docs.byteplus.com/docs/en/modelark/image-generation-api.md
- */
-export const BYTEPLUS_DEFAULT_BASE_URL =
-  "https://ark.ap-southeast.bytepluses.com/api/v3";
+import { BYTEPLUS_DEFAULT_BASE_URL } from "./defaults.js";
+export { BYTEPLUS_DEFAULT_BASE_URL } from "./defaults.js";
 
 /**
  * Resolve the Ark base URL. Precedence: the stored `BYTEPLUS_ARK_BASE_URL`

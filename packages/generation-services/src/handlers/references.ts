@@ -4,7 +4,7 @@
  * reference images and videos a request names. Every read is scoped to one
  * user, and the errors name the asset the way the caller sent it.
  */
-import { rasterizeSvgInput } from "@nodetool-ai/runtime";
+import { rasterizeSvgInput } from "@nodetool-ai/runtime/generation";
 
 import { isRecord } from "./wire-values.js";
 import type {

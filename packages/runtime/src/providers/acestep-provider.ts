@@ -29,6 +29,8 @@ import {
   runtimeLocations
 } from "@nodetool-ai/config";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
+import { ACESTEP_PROVIDER_ID } from "./defaults.js";
+export { ACESTEP_PROVIDER_ID };
 import type {
   Message,
   EncodedAudioResult,
@@ -51,7 +53,6 @@ import { resolveHubFile } from "./hf-hub-file.js";
 
 const log = createLogger("nodetool.runtime.providers.acestep");
 
-export const ACESTEP_PROVIDER_ID = "acestep";
 /** The pinned acestep.cpp commit (MUSIC-MODE.md MF14). */
 export const ACESTEP_COMMIT = "07abf07";
 export const ACESTEP_BACKEND = `acestep.cpp@${ACESTEP_COMMIT}`;

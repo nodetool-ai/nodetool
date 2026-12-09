@@ -15,7 +15,7 @@ import {
   type ComfyApiPrompt,
   type ComfyObjectInfo
 } from "@nodetool-ai/protocol";
-import { WebsocketPythonBridge } from "@nodetool-ai/runtime";
+import { WebsocketPythonBridge } from "@nodetool-ai/runtime/python-websocket-bridge";
 
 import { KEYCHAIN_WAIT_MESSAGE } from "./models.js";
 import { TrpcRouteError, type RouteContext, type TrpcRoute } from "./trpc.js";

@@ -19,10 +19,11 @@ import {
 } from "@nodetool-ai/generation-services";
 import type { RpcErrorPayload, WebSocketMode } from "@nodetool-ai/protocol";
 import { isSdkV1RetryableError } from "@nodetool-ai/protocol/api-schemas/sdk-v1.js";
-import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core";
 
-/** The answer to a command the sidecar does not serve. */
-export const NEEDS_SERVER_MESSAGE = "This needs a NodeTool server.";
+import { NEEDS_SERVER_MESSAGE } from "./routes/trpc.js";
+
+export { NEEDS_SERVER_MESSAGE };
 
 /** The commands of tier 1, besides `set_mode`. */
 export const TIER1_COMMANDS = [

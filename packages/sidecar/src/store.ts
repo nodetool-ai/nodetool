@@ -10,6 +10,14 @@ import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
 
 import type { DaemonLinkClient } from "./daemon-link.js";
 
+/** The asset id of an `asset://<id>[.ext]` reference or a bare id. */
+export function assetIdOf(reference: string): string {
+  const path = reference.trim().replace(/^asset:\/\//, "").split(/[?#]/)[0] ?? "";
+  const name = path.split("/").pop() ?? path;
+  const dot = name.indexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
 /** The store port on the daemon `client` reaches, for the daemon's owner `ownerId`. */
 export function sidecarStoreOf(client: DaemonLinkClient, ownerId: string): ProcessingContextModelInterfaces {
   return daemonStoreOf(client, ownerId);
