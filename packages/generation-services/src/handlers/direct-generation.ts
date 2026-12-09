@@ -170,6 +170,7 @@ export interface DirectMediaGenerationRequest {
     | "inpaint"
     | "upscale"
     | "outpaint"
+    | "svg_layering"
     | "video"
     | "audio_to_video"
     | "video_edit"
@@ -1450,6 +1451,44 @@ export class DirectGenerationService {
       name: req.model,
       provider: req.provider
     };
+
+    if (req.mode === "svg_layering") {
+      // One layered SVG per call: the sketch editor splits its top-level
+      // groups into vector layers.
+      const svgGenerated = await generate(
+        "svg_layering",
+        {
+          prompt,
+          aspect_ratio: req.aspectRatio ?? null,
+          resolution: req.resolution ?? null,
+          seed: req.seed ?? null,
+          images: entityImageBytes
+        },
+        {},
+        async (abort) => {
+          const result = await provider.svgLayering({
+            model: imageModel,
+            prompt,
+            images: entityImageBytes,
+            aspectRatio: req.aspectRatio ?? null,
+            resolution: req.resolution ?? null,
+            seed: req.seed ?? null,
+            signal: abort
+          });
+          return [result.data];
+        }
+      );
+      const svgBytes = svgGenerated.output[0];
+      if (!svgBytes) {
+        throw new Error("The provider returned no SVG");
+      }
+      return {
+        asset_ids: [
+          seamAssetId(svgGenerated) ??
+            (await storeAsset(svgBytes, "image/svg+xml", "svg"))
+        ]
+      };
+    }
 
     let generated: GenerationResult<Uint8Array[]>;
     if (req.mode === "image" && entityImageBytes.length > 0) {

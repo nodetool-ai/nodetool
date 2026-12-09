@@ -12127,7 +12127,11 @@
         "revert": "रिवर्ट",
         "applySvg": "SVG लागू करें",
         "rasterizeLayer": "Rasterize परत",
-        "downloadSvg": "SVG डाउनलोड"
+        "downloadSvg": "SVG डाउनलोड",
+        "methodChat": "चैट मॉडल",
+        "methodLayered": "परतों वाला SVG",
+        "generationMethod": "बनाने का तरीका",
+        "layeredDescription": "अलग-अलग हिस्सों वाला SVG बनाता है और हर हिस्से को अलग परत के रूप में जोड़ता है।"
       },
       "imageEditor": "छवि संपादक",
       "tool": {

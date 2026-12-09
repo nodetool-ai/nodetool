@@ -12481,7 +12481,11 @@
         "revert": "Przywróć",
         "applySvg": "Zastosuj SVG",
         "rasterizeLayer": "Rasteryzuj warstwę",
-        "downloadSvg": "Pobierz SVG"
+        "downloadSvg": "Pobierz SVG",
+        "methodChat": "Model czatu",
+        "methodLayered": "SVG z warstwami",
+        "generationMethod": "Metoda generowania",
+        "layeredDescription": "Tworzy SVG z oddzielnych części i dodaje każdą część jako osobną warstwę."
       },
       "imageEditor": "Edytor obrazów",
       "tool": {

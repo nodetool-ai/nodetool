@@ -12127,7 +12127,11 @@
         "revert": "还原",
         "applySvg": "应用 SVG",
         "rasterizeLayer": "栅格化图层",
-        "downloadSvg": "下载 SVG"
+        "downloadSvg": "下载 SVG",
+        "methodChat": "聊天模型",
+        "methodLayered": "分层 SVG",
+        "generationMethod": "生成方式",
+        "layeredDescription": "生成由独立部分组成的 SVG，并将每个部分添加为单独的图层。"
       },
       "imageEditor": "图像编辑器",
       "tool": {

@@ -12127,7 +12127,11 @@
         "revert": "되돌리기",
         "applySvg": "SVG 적용",
         "rasterizeLayer": "레이어 래스터화",
-        "downloadSvg": "SVG 다운로드"
+        "downloadSvg": "SVG 다운로드",
+        "methodChat": "채팅 모델",
+        "methodLayered": "레이어 SVG",
+        "generationMethod": "생성 방식",
+        "layeredDescription": "부분별로 나뉜 SVG를 생성하고 각 부분을 별도의 레이어로 추가합니다."
       },
       "imageEditor": "이미지 편집기",
       "tool": {

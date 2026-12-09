@@ -7,7 +7,8 @@ import {
   createVectorLayer,
   formatSvgSource,
   getVectorSource,
-  prepareVectorSvg
+  prepareVectorSvg,
+  splitLayeredSvg
 } from "../vectorLayer";
 import { deserializeDocument, serializeDocument } from "../serialization";
 import { layerAllowsTransformWhilePixelLocked } from "../types";
@@ -186,5 +187,70 @@ describe("formatSvgSource", () => {
 
   it("returns markup that does not parse unchanged", () => {
     expect(formatSvgSource("<svg")).toBe("<svg");
+  });
+});
+
+describe("layered SVG", () => {
+  const layered = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">',
+    '<defs><linearGradient id="sky"><stop offset="0" stop-color="#9cf"/></linearGradient></defs>',
+    '<rect width="100" height="100" fill="url(#sky)"/>',
+    '<g id="hill_back"><path d="M0 100L50 40L100 100Z" fill="#383"/></g>',
+    '<g data-name="Sun"><circle cx="80" cy="20" r="10" fill="#fc0"/></g>',
+    "</svg>"
+  ].join("");
+
+  it("splits top-level groups into layers, bottom to top, with shared defs", () => {
+    const parts = splitLayeredSvg(layered, "Landscape");
+    expect(parts.map((part) => part.name)).toEqual(["Layer 1", "hill back", "Sun"]);
+    for (const part of parts) {
+      expect(part.source).toContain('<linearGradient id="sky">');
+      expect(part.source).toContain('viewBox="0 0 100 100"');
+    }
+    expect(parts[1].source).toContain("M0 100L50 40L100 100Z");
+    expect(parts[1].source).not.toContain("circle");
+  });
+
+  it("keeps a document with fewer than two groups whole", () => {
+    const single = '<svg xmlns="http://www.w3.org/2000/svg"><g><rect width="1" height="1"/></g></svg>';
+    expect(splitLayeredSvg(single, "Icon")).toEqual([{ name: "Icon", source: single }]);
+    expect(splitLayeredSvg("not svg", "Broken")).toEqual([{ name: "Broken", source: "not svg" }]);
+  });
+
+  it("adds the split layers as one undo step", () => {
+    const store = createSketchStore();
+    const before = store.getState().document.layers.length;
+    const ids = store.getState().addVectorLayers(splitLayeredSvg(layered, "Landscape"));
+    const state = store.getState();
+    expect(ids).toHaveLength(3);
+    expect(state.document.layers.slice(before).map((layer) => layer.name)).toEqual([
+      "Layer 1",
+      "hill back",
+      "Sun"
+    ]);
+    expect(state.document.activeLayerId).toBe(ids[2]);
+    state.undo();
+    expect(store.getState().document.layers).toHaveLength(before);
+  });
+
+  it("moves safe style declarations onto attributes and drops unsafe ones", () => {
+    const { source } = prepareVectorSvg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" style="fill:#f00; stroke-width: 2 !important; background:url(https://x.test/a.png); fill-opacity:0.5" fill-opacity="1"/></svg>'
+    );
+    expect(source).toContain('fill="#f00"');
+    expect(source).toContain('stroke-width="2"');
+    expect(source).toContain('fill-opacity="1"');
+    expect(source).not.toContain("style=");
+    expect(source).not.toContain("x.test");
+  });
+
+  it("keeps embedded raster images and drops linked ones", () => {
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    const { source } = prepareVectorSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="${png}" width="10" height="10"/><image href="https://x.test/a.png" width="10" height="10"/></svg>`
+    );
+    expect(source).toContain(png);
+    expect(source).not.toContain("x.test");
+    expect(source.match(/<image/g)).toHaveLength(1);
   });
 });

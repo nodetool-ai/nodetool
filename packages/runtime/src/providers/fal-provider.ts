@@ -70,7 +70,13 @@ import type {
   VectorizeImageParams,
   VideoToVideoParams,
   ExtendVideoParams,
-  LipSyncParams
+  LipSyncParams,
+  SvgLayeringParams,
+  SvgLayeringResult,
+  VideoToImageParams,
+  LayerDecompositionParams,
+  DensePerceptionParams,
+  DensePerceptionResult
 } from "./types.js";
 import type {
   ReferenceToVideoInputs,
@@ -94,6 +100,30 @@ import {
   getModelReferenceInputs
 } from "./manifest-models.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import { alphaMaskOf, imageSizeOf } from "../image-codec.js";
+import { nanoBanana3SegmentParams } from "./nano-banana-3-segment.js";
+import {
+  FAL_NB3_DENSE_PERCEPTION,
+  FAL_NB3_EDIT,
+  FAL_NB3_LAYER_DECOMPOSITION,
+  FAL_NB3_SEGMENT,
+  FAL_NB3_SVG_LAYERING,
+  FAL_NB3_TEXT_TO_IMAGE,
+  FAL_NB3_UPSAMPLE,
+  FAL_NB3_VIDEO_TO_IMAGE,
+  falFileUrl,
+  falFileUrls,
+  falNanoBanana3Models,
+  falNb3DensePerceptionInput,
+  falNb3EditInput,
+  falNb3LayerDecompositionInput,
+  falNb3SegmentInput,
+  falNb3SvgLayeringInput,
+  falNb3TextToImageInput,
+  falNb3UpsampleInput,
+  falNb3VideoToImageInput,
+  requireFalNanoBanana3
+} from "./fal-nano-banana-3.js";
 import {
   streamedMediaOf,
   type StreamedMediaSlot
@@ -925,6 +955,10 @@ export class FalProvider extends BaseProvider {
       "relight_image",
       "segment_image",
       "vectorize_image",
+      "svg_layering",
+      "video_to_image",
+      "layer_decomposition",
+      "dense_perception",
       "video_to_video",
       "extend_video",
       "upscale_video",
@@ -1227,10 +1261,16 @@ export class FalProvider extends BaseProvider {
     );
   }
 
+  /** The manifest's image endpoints, plus Nano Banana 3 until the manifest lists it. */
   override async getAvailableImageModels(): Promise<ImageModel[]> {
-    return expandTopazVariants(
+    const manifest = expandTopazVariants(
       loadImageModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai")
     );
+    const listed = new Set(manifest.map((m) => m.id));
+    return [
+      ...manifest,
+      ...falNanoBanana3Models().filter((m) => !listed.has(m.id))
+    ];
   }
 
   override async getAvailableVideoModels(): Promise<VideoModel[]> {
@@ -1661,6 +1701,7 @@ export class FalProvider extends BaseProvider {
     modelId: string,
     params: TextToImageParams
   ): Record<string, unknown> {
+    if (modelId === FAL_NB3_TEXT_TO_IMAGE) return falNb3TextToImageInput(params);
     const b = new FalArgsBuilder(modelId);
     b.force("prompt", params.prompt)
       .set("output_format", "png")
@@ -1705,6 +1746,7 @@ export class FalProvider extends BaseProvider {
     params: ImageToImageParams
   ): Promise<Record<string, unknown>> {
     const urls = await this.uploadImages(images);
+    if (modelId === FAL_NB3_EDIT) return falNb3EditInput(urls, params);
     return this.buildEditBuilder(modelId, urls, params).args;
   }
 
@@ -1719,8 +1761,12 @@ export class FalProvider extends BaseProvider {
     params: InpaintingParams
   ): Promise<Record<string, unknown>> {
     const urls = await this.uploadImages(images);
-    const b = this.buildEditBuilder(modelId, urls, params);
     const [maskUrl] = await this.uploadImages([params.mask]);
+    if (modelId === FAL_NB3_EDIT) {
+      if (!maskUrl) throw new Error("inpainting needs a mask");
+      return falNb3EditInput(urls, params, maskUrl);
+    }
+    const b = this.buildEditBuilder(modelId, urls, params);
     if (maskUrl) b.attachMask(maskUrl);
     return b.args;
   }
@@ -2107,6 +2153,15 @@ export class FalProvider extends BaseProvider {
     image: Uint8Array,
     params: UpscaleImageParams
   ): Promise<Uint8Array> {
+    if (params.model.id === FAL_NB3_UPSAMPLE) {
+      const url = await this.upload(image, detectImageMime(image));
+      const data = await this.runNanoBanana3(
+        FAL_NB3_UPSAMPLE,
+        falNb3UpsampleInput(url, params),
+        params.signal
+      );
+      return this.downloadResult(extractImageUrl(data), params.signal);
+    }
     const { endpointId, variant } = splitTopazVariant(params.model.id);
     const url = await this.upload(image, detectImageMime(image));
     const b = new FalArgsBuilder(endpointId);
@@ -2136,6 +2191,7 @@ export class FalProvider extends BaseProvider {
       throw new Error("segmentImage requires a non-empty image");
     }
     const modelId = params.model.id;
+    if (modelId === FAL_NB3_SEGMENT) return this.segmentNanoBanana3(image, params);
     assertSegmentPromptIsUsable(modelId, params);
     const client = await this.getClient();
     const [imageUrl] = await this.uploadImages([image]);
@@ -2167,6 +2223,161 @@ export class FalProvider extends BaseProvider {
       });
     }
     return masks;
+  }
+
+  /**
+   * Nano Banana 3 segment: one RGBA cutout per requested object, in order.
+   * The mask is the cutout's alpha channel.
+   */
+  private async segmentNanoBanana3(
+    image: Uint8Array,
+    params: SegmentImageParams
+  ): Promise<ImageSegmentationMask[]> {
+    params = await nanoBanana3SegmentParams(image, params);
+    const sourceSize =
+      params.placement === "centered" ? null : await imageSizeOf(image);
+    const [imageUrl] = await this.uploadImages([image]);
+    const [markedUrl] = params.markedImage?.length
+      ? await this.uploadImages([params.markedImage])
+      : [];
+    const data = await this.runNanoBanana3(
+      FAL_NB3_SEGMENT,
+      falNb3SegmentInput(imageUrl, markedUrl, params),
+      params.signal
+    );
+    const urls = falFileUrls(data.images);
+    const labels = params.objects ?? [];
+    return Promise.all(
+      urls.map(async (url, index) => {
+        const cutout = await this.downloadResult(url, params.signal, {
+          index,
+          count: urls.length
+        });
+        return {
+          ...(await alphaMaskOf(cutout, sourceSize)),
+          mimeType: "image/png",
+          cutout,
+          label: labels[index] ?? null
+        };
+      })
+    );
+  }
+
+  override async svgLayering(
+    params: SvgLayeringParams
+  ): Promise<SvgLayeringResult> {
+    requireFalNanoBanana3(params.model.id, FAL_NB3_SVG_LAYERING, "svg_layering");
+    const imageUrls = await this.uploadImages(params.images ?? []);
+    const data = await this.runNanoBanana3(
+      FAL_NB3_SVG_LAYERING,
+      falNb3SvgLayeringInput(imageUrls, params),
+      params.signal
+    );
+    const svgUrl = falFileUrl(data.svg);
+    if (!svgUrl) throw new Error(`${FAL_NB3_SVG_LAYERING} returned no svg`);
+    const previewUrl = falFileUrl(data.preview_image);
+    const [svg, preview] = await Promise.all([
+      this.downloadResult(svgUrl, params.signal),
+      previewUrl ? this.downloadResult(previewUrl, params.signal) : null
+    ]);
+    return {
+      data: svg,
+      mimeType: "image/svg+xml",
+      preview,
+      previewMimeType: preview ? detectImageMime(preview) : null,
+      description: isNonEmptyString(data.description) ? data.description : null
+    };
+  }
+
+  override async videoToImage(
+    video: Uint8Array,
+    params: VideoToImageParams
+  ): Promise<Uint8Array> {
+    requireFalNanoBanana3(params.model.id, FAL_NB3_VIDEO_TO_IMAGE, "video_to_image");
+    if (!video?.length) throw new Error("video_to_image needs a video");
+    const videoUrl = await this.upload(
+      video,
+      params.videoMimeType || sniffMediaMime(video) || "video/mp4"
+    );
+    const imageUrls = await this.uploadImages(params.images ?? []);
+    const data = await this.runNanoBanana3(
+      FAL_NB3_VIDEO_TO_IMAGE,
+      falNb3VideoToImageInput(videoUrl, imageUrls, params),
+      params.signal
+    );
+    return this.downloadResult(extractImageUrl(data), params.signal);
+  }
+
+  override async decomposeLayers(
+    image: Uint8Array,
+    params: LayerDecompositionParams
+  ): Promise<Uint8Array[]> {
+    requireFalNanoBanana3(
+      params.model.id,
+      FAL_NB3_LAYER_DECOMPOSITION,
+      "layer_decomposition"
+    );
+    const [imageUrl] = await this.uploadImages([image]);
+    if (!imageUrl) throw new Error("layer_decomposition needs an image");
+    const data = await this.runNanoBanana3(
+      FAL_NB3_LAYER_DECOMPOSITION,
+      falNb3LayerDecompositionInput(imageUrl, params),
+      params.signal
+    );
+    const urls = falFileUrls(data.layers);
+    if (urls.length === 0) {
+      throw new Error(`${FAL_NB3_LAYER_DECOMPOSITION} returned no layers`);
+    }
+    return Promise.all(
+      urls.map((url, index) =>
+        this.downloadResult(url, params.signal, { index, count: urls.length })
+      )
+    );
+  }
+
+  override async densePerception(
+    image: Uint8Array,
+    params: DensePerceptionParams
+  ): Promise<DensePerceptionResult> {
+    requireFalNanoBanana3(
+      params.model.id,
+      FAL_NB3_DENSE_PERCEPTION,
+      "dense_perception"
+    );
+    const [imageUrl] = await this.uploadImages([image]);
+    if (!imageUrl) throw new Error("dense_perception needs an image");
+    const data = await this.runNanoBanana3(
+      FAL_NB3_DENSE_PERCEPTION,
+      falNb3DensePerceptionInput(imageUrl, params),
+      params.signal
+    );
+    const url = falFileUrl(data.image);
+    if (!url) throw new Error(`${FAL_NB3_DENSE_PERCEPTION} returned no image`);
+    const map = await this.downloadResult(url, params.signal);
+    return {
+      data: map,
+      mimeType: detectImageMime(map),
+      task: params.task,
+      description: isNonEmptyString(data.description) ? data.description : null
+    };
+  }
+
+  /** Run one Nano Banana 3 endpoint and return its output JSON. */
+  private async runNanoBanana3(
+    endpoint: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal | undefined
+  ): Promise<Record<string, unknown>> {
+    this.recordRequestPayload(input);
+    log.debug("FAL Nano Banana 3", { model: endpoint });
+    const client = await this.getClient();
+    const result = await client.subscribe(endpoint, {
+      input,
+      logs: true,
+      onQueueUpdate: this.makeQueueUpdateHandler(),
+      abortSignal: signal
+    });
+    return (result.data ?? result) as Record<string, unknown>;
   }
 
   override async removeBackground(

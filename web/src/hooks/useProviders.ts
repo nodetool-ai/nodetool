@@ -70,7 +70,8 @@ const IMAGE_MODEL_CAPABILITIES = [
   "relight_image",
   "segment_image",
   "vectorize_image",
-  "estimate_depth"
+  "estimate_depth",
+  "svg_layering"
 ];
 
 /** The provider capability that runs each image picker task. */
@@ -88,7 +89,8 @@ const IMAGE_TASK_CAPABILITY: Record<ImageModelTask, string> = {
   relight: "relight_image",
   vectorize: "vectorize_image",
   segment: "segment_image",
-  estimate_depth: "estimate_depth"
+  estimate_depth: "estimate_depth",
+  svg_layering: "svg_layering"
 };
 
 /** The provider capabilities that run the given image picker tasks, or all of them. */

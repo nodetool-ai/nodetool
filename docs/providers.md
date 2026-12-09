@@ -155,6 +155,8 @@ Amazon Bedrock runs chat for Claude, Llama, Mistral, Amazon Nova, and other mode
 
 Gemini handles chat with image, audio, and video input, Nano Banana image generation, Veo video, Gemini text-to-speech, Lyria music, audio transcription, and text embeddings. Cloud only, keyed by `GEMINI_API_KEY`. Imagen is not available because Google shut it down in the Gemini API. See the [Gemini provider guide](developer/providers/gemini.md).
 
+Nano Banana 3 (`gemini-nano-banana-3`, paid tier) also takes the image tasks beyond generation: mask edits, upscaling to 2K, 4K or 8K, layered SVG, an image from a video, layer decomposition, object cutouts, and depth, surface-normal or instance maps. On Vertex AI it runs only in the `global` location.
+
 ### Gemini (Google Cloud)
 
 This provider (`gemini_vertex`) runs the same Gemini models through Google Cloud's Vertex AI and bills a Google Cloud project instead of an AI Studio key. It needs `GOOGLE_CLOUD_PROJECT` plus one credential, such as `GOOGLE_VERTEX_CREDENTIALS` or `GOOGLE_VERTEX_API_KEY`. See [Cloud account configuration](developer/providers/index.md#gemini-google-cloud) for locations and credential order.
@@ -300,7 +302,7 @@ kie.ai is a multi-model service for image, video, speech, and music models (Seed
 
 ### FAL
 
-FAL generates image, video, speech, and music with models whose nodes come straight from FAL's published schemas. Chat uses OpenRouter's model catalog through your FAL key. Cloud only, keyed by `FAL_API_KEY` (`FAL_KEY` also works). See the [FAL provider guide](developer/providers/fal.md).
+FAL generates image, video, speech, and music with models whose nodes come straight from FAL's published schemas. Chat uses OpenRouter's model catalog through your FAL key. Cloud only, keyed by `FAL_API_KEY` (`FAL_KEY` also works). See the [FAL provider guide](developer/providers/fal.md). Nano Banana 3 is one endpoint per task under `google/nano-banana-3`: text-to-image, `/edit` (with an optional mask), `/upsample`, `/svg-layering`, `/video-to-image`, `/layer-decomposition`, `/segment` and `/dense-perception`.
 
 ### Replicate
 
