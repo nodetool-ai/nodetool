@@ -5,13 +5,13 @@
  * Providers cap uploads (25 MB at OpenAI and OpenRouter) and vary in container
  * support (for example OpenAI `input_audio` and Z.AI accept only WAV or MP3).
  *
- * When a codec backend is available (the shipped LGPL `ffmpeg` helper or the
- * optional native media module), audio and video inputs are always encoded to
- * 16 kHz mono 32 kbps MP3 (~240 KB/min, ~14.4 MB/hr) unless the input is
- * already compact 16 kHz mono MP3 under the upload limit. This makes uploads
- * dramatically smaller and faster while staying universally accepted.
+ * When `ffmpeg` is available (the shipped LGPL `ffmpeg` helper or `ffmpeg` on
+ * `PATH`), audio and video inputs are always encoded to 16 kHz mono 32 kbps
+ * MP3 (~240 KB/min, ~14.4 MB/hr) unless the input is already compact 16 kHz
+ * mono MP3 under the upload limit. This makes uploads dramatically smaller and
+ * faster while staying universally accepted.
  *
- * When no codec backend is present, Mediabunny falls back in pure JavaScript:
+ * When `ffmpeg` is absent, Mediabunny falls back in pure JavaScript:
  * uncompressed audio becomes 16 kHz mono 16-bit WAV, and a video past the size
  * limit gives up its audio track without a decode.
  *
@@ -41,7 +41,6 @@ import {
 
 import { encodeAudioToMp3WithFfmpeg, hasFfmpeg } from "./ffmpeg-codecs.js";
 import { abortError, throwIfAborted } from "./media/abort.js";
-import { loadMediaModule } from "./media-loader.js";
 import type { ASRResult, AudioChunk } from "./providers/types.js";
 
 /** The sample rate speech models read. */
@@ -59,9 +58,6 @@ export const SPEECH_MP3_BITRATE_KBPS = 32;
 /** Bytes per second at {@link SPEECH_MP3_BITRATE_KBPS}. */
 const SPEECH_MP3_BYTES_PER_SEC = (SPEECH_MP3_BITRATE_KBPS * 1000) / 8;
 
-/** Fallback Opus bitrate when only the native media module can encode. */
-const SPEECH_OPUS_BITRATE = 24_000;
-
 /** Minimum trailing chunk duration worth sending on its own. */
 const MIN_WINDOW_DURATION_SEC = 0.05;
 
@@ -71,8 +67,7 @@ export interface SpeechAudio {
    * - `unchanged`: `bytes` are the input.
    * - `pcm`: uncompressed audio rewritten as 16 kHz mono 16-bit WAV.
    * - `audio_track`: the audio track of a video, copied without a decode.
-   * - `encoded`: the audio encoded as compact 16 kHz mono speech (MP3 via
-   *   `libmp3lame`, or Opus in Ogg as a native-only fallback).
+   * - `encoded`: the audio encoded as compact 16 kHz mono MP3 via `ffmpeg`.
    */
   change: "unchanged" | "pcm" | "audio_track" | "encoded";
   /**
@@ -202,50 +197,23 @@ async function inspect(source: Uint8Array): Promise<Streams | null> {
 }
 
 /**
- * Encode `source` to compact 16 kHz mono speech audio, preferring fast MP3
- * via the LGPL `ffmpeg` helper, then falling back to the optional native media
- * module (MP3 or Opus). Returns `null` when neither backend is available.
+ * Encode `source` to compact 16 kHz mono MP3 via `ffmpeg`. Returns `null` when
+ * `ffmpeg` is unavailable or fails to encode.
  */
 async function encodeCompactSpeech(
   source: Uint8Array,
   streams: Streams,
   signal: AbortSignal | undefined
 ): Promise<SpeechAudio | null> {
+  if (!hasFfmpeg()) return null;
   const offsetSec = Math.max(streams.firstSec, 0);
-
-  if (hasFfmpeg()) {
-    try {
-      const bytes = await encodeAudioToMp3WithFfmpeg(source, {
-        sampleRate: SPEECH_SAMPLE_RATE,
-        channels: 1,
-        bitrateKbps: SPEECH_MP3_BITRATE_KBPS,
-        signal
-      });
-      return { bytes, change: "encoded", offsetSec };
-    } catch {
-      if (signal?.aborted) throw abortError(signal);
-      // Fall through to native media module or pure-JS fallback.
-    }
-  }
-
   try {
-    const { ensureMediabunnyServer } = await loadMediaModule();
-    ensureMediabunnyServer();
-    // Mediabunny's MP3 muxer omits the LAME Xing encoder_delay tag (~69 ms
-    // shift at 16 kHz), whereas Ogg/Opus preserves sample-accurate pre-skip.
-    const bytes = await convert(
-      source,
-      new OggOutputFormat(),
-      {
-        codec: "opus",
-        sampleRate: SPEECH_SAMPLE_RATE,
-        numberOfChannels: 1,
-        bitrate: SPEECH_OPUS_BITRATE,
-        forceTranscode: true
-      },
-      undefined,
+    const bytes = await encodeAudioToMp3WithFfmpeg(source, {
+      sampleRate: SPEECH_SAMPLE_RATE,
+      channels: 1,
+      bitrateKbps: SPEECH_MP3_BITRATE_KBPS,
       signal
-    );
+    });
     return { bytes, change: "encoded", offsetSec };
   } catch {
     if (signal?.aborted) throw abortError(signal);
@@ -256,13 +224,13 @@ async function encodeCompactSpeech(
 /**
  * `source` made compact for transcription uploads.
  *
- * When a codec backend is available (`ffmpeg` helper or native media module),
- * audio and video inputs are always encoded to 16 kHz mono 32 kbps MP3 unless
- * the input is already compact 16 kHz mono MP3 within `maxBytes`.
+ * When `ffmpeg` is available, audio and video inputs are always encoded to
+ * 16 kHz mono 32 kbps MP3 unless the input is already compact 16 kHz mono MP3
+ * within `maxBytes`.
  *
- * Without a codec backend, falls back to pure-JS Mediabunny: uncompressed
- * audio becomes 16 kHz mono 16-bit WAV, and a video past `maxBytes` gives up
- * its audio track without a decode.
+ * Without `ffmpeg`, falls back to pure-JS Mediabunny: uncompressed audio
+ * becomes 16 kHz mono 16-bit WAV, and a video past `maxBytes` gives up its
+ * audio track without a decode.
  *
  * Throws when `source` is media without an audio track.
  */
@@ -286,11 +254,11 @@ export async function compactSpeechAudio(
     source.length <= maxBytes;
   if (alreadyCompactMp3) return unchanged;
 
-  // Always encode to fast, compact 16 kHz mono MP3 when codecs are available.
+  // Always encode to fast, compact 16 kHz mono MP3 when ffmpeg is available.
   const encoded = await encodeCompactSpeech(source, streams, signal);
   if (encoded) return encoded;
 
-  // Pure-JS Mediabunny fallback when neither ffmpeg nor node-av is available.
+  // Pure-JS Mediabunny fallback when ffmpeg is unavailable.
   let result = unchanged;
   if (codec !== null && PCM_CODECS.has(codec)) {
     const compact =

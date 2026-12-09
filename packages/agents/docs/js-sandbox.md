@@ -184,8 +184,9 @@ run aborted the runtime at teardown. A long op chain over a single photo-sized
 PNG went from aborting after a few ops to finishing in seconds once handles
 replaced bytes.
 
-Audio and video transforms use Mediabunny directly. Browsers use WebCodecs;
-Node registers Mediabunny's server codec adapter. No audio-node or video-node
+Container probes use pure-JS Mediabunny. Browsers decode and encode through
+Mediabunny's WebCodecs pipeline, and Node routes codec work through
+`@nodetool-ai/runtime/media` (ffmpeg). No audio-node or video-node
 package is imported or exposed to guest code. `video.extractAudio` returns an
 audio handle and `video.extractFrame` returns an image handle.
 

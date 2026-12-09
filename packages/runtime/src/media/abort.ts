@@ -1,6 +1,6 @@
 /**
- * Abort handling for the media module, kept free of node-av so the probes,
- * which run on Mediabunny alone, load without the native addon.
+ * Abort handling for the media module, kept lightweight so pure-JS probes load
+ * without spawning any child processes.
  */
 
 /** The error an aborted media operation rejects with. */

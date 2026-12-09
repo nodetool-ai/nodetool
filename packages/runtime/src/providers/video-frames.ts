@@ -103,8 +103,7 @@ export async function probeVideoDurationSeconds(
     "media.probe_video_duration",
     { "media.byte_length": bytes.byteLength },
     async () => {
-      // Loaded on demand: the media module is Node-only, and node-av is the
-      // optional media-codecs package.
+      // Loaded on demand: the media module is Node-only.
       const { probeDurationSec } = await loadMediaModule();
       const durationSec = await probeDurationSec(bytes, { signal });
       return durationSec !== null && durationSec > 0 ? durationSec : null;

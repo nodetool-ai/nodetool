@@ -343,6 +343,9 @@
     "sharp": "^0.35.3",
     "katex": "^0.19.0",
     "dompurify": "^3.5.1",
+    "pdf-parse": {
+      "@napi-rs/canvas": "^0.1.100"
+    },
     "@fastify/websocket": {
       "ws": "^8.23.1"
     },

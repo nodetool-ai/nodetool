@@ -260,7 +260,6 @@ export const MODULES = {
         "media.openFilter", "media.probe", "media.write"),
       convertAudioToWav: host("media.close", "media.next", "media.openFilter", "media.probe"),
       decodeAudioToPcm: host("media.close", "media.next", "media.openFilter"),
-      ensureMediabunnyServer: unavailable("server-only", "starts the server's mediabunny helper"),
       hasEncoder: host("media.hasEncoder"),
       muxAudioWithVideoCopy: host("media.muxAudio"),
       muxStreamCopy: nodeMedia(),

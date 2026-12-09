@@ -11,26 +11,10 @@ async function smokeFixture(run, { probe = "", server = "" } = {}) {
   const bundle = join(root, "bundle");
   const report = join(root, "probe.jsonl");
   const bunnyDir = join(bundle, "_modules", "mediabunny", "dist", "modules", "src");
-  const serverDir = join(bundle, "_modules", "@mediabunny", "server", "dist", "bundles");
   try {
-    await Promise.all([mkdir(bunnyDir, { recursive: true }), mkdir(serverDir, { recursive: true })]);
+    await mkdir(bunnyDir, { recursive: true });
     await writeFile(join(bunnyDir, "index.js"), `
       import assert from "node:assert/strict";
-      export class BufferTarget {}
-      export class Mp4OutputFormat {}
-      export class Output { constructor(options) { Object.assign(this, options); } }
-      export class BufferSource { constructor(bytes) { this.bytes = bytes; } }
-      export class Input { constructor(options) { Object.assign(this, options); } }
-      export const ALL_FORMATS = [];
-      export class Conversion {
-        static async init(options) {
-          assert.equal(options.audio.codec, "aac");
-          assert.equal(new TextDecoder().decode(options.input.source.bytes.slice(0, 4)), "RIFF");
-          return { isValid: true, async execute() { options.output.target.buffer = new ArrayBuffer(8); } };
-        }
-      }
-    `);
-    await writeFile(join(serverDir, "mediabunny-server.mjs"), `
       import { appendFileSync, existsSync } from "node:fs";
       const report = ${JSON.stringify(report)};
       appendFileSync(report, JSON.stringify({ event: "import", pid: process.pid, execPath: process.execPath }) + "\\n");
@@ -38,7 +22,16 @@ async function smokeFixture(run, { probe = "", server = "" } = {}) {
         if (existsSync(report)) appendFileSync(report, JSON.stringify({ event: "close", pid: process.pid }) + "\\n");
       });
       ${probe}
-      export function registerMediabunnyServer() {}
+      export class BufferSource { constructor(bytes) { this.bytes = bytes; } }
+      export const ALL_FORMATS = [];
+      export class Input {
+        constructor(options) { Object.assign(this, options); }
+        async getPrimaryAudioTrack() {
+          assert.equal(new TextDecoder().decode(this.source.bytes.slice(0, 4)), "RIFF");
+          return { codec: "pcm-s16", sampleRate: 8_000, numberOfChannels: 1 };
+        }
+        dispose() {}
+      }
     `);
     await writeFile(join(bundle, "server.mjs"), server || `
       import http from "node:http";
