@@ -66,6 +66,7 @@ QString localAssetDir() {
   return QDir(nodetoolDataDir()).filePath("assets");
 }
 std::filesystem::path pathOf(const QString &path) { return std::filesystem::path(QFile::encodeName(path).toStdString()); }
+gr::SidecarEndpointResolver appSidecarResolver(QString dataDir);
 // One loaded guest serves every controller in the process. Controllers live on
 // the GUI thread, so the weak reference needs no lock.
 std::shared_ptr<gr::GraphRunner> sharedLocalRunner() {
@@ -83,10 +84,21 @@ std::shared_ptr<gr::GraphRunner> sharedLocalRunner() {
   QDir().mkpath(assets);
   // Image outputs stay in this process as pixels. Run messages carry a
   // local-media:// URI, so nothing encodes, copies or bounds them as data.
+  const QString dataDir = nodetoolDataDir();
   auto runner = nodetool::runs::local::startRunner(
-      bundle, pathOf(workspace), pathOf(assets), [store = LocalMediaStore::shared()](gr::OutputImage output) {
+      bundle, pathOf(workspace), pathOf(assets),
+      [store = LocalMediaStore::shared()](gr::OutputImage output) {
         return store->add(QString::fromStdString(output.run), output.width, output.height, std::move(output.rgba))
             .toStdString();
+      },
+      [dataDir](gr::HostOptions &hostOptions) {
+        if (!dataDir.isEmpty()) {
+          const QString sqliteDir = QDir(dataDir).filePath(QStringLiteral("sqlite"));
+          if (QDir().mkpath(sqliteDir)) {
+            hostOptions.sqliteDirectory = pathOf(sqliteDir).string();
+          }
+          (void)gr::installSidecarProviderBridge(hostOptions, appSidecarResolver(dataDir));
+        }
       });
   shared = runner;
   return runner;

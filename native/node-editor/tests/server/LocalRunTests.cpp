@@ -649,14 +649,17 @@ private slots:
         {"graph",
          QJsonObject{
              {"nodes",
-              QJsonArray{node("code", "nodetool.code.Code",
-                              {{"code", "const r = await fetch('http://example.com/test'); return { status: r.status };"}})}},
+              QJsonArray{node(
+                  "code", "nodetool.code.Code",
+                  {{"code",
+                    "const r = await fetch('http://example.com/test', { method: 'POST', headers: { 'x-test': '1' }, body: '{\"ok\":true}' }); return { status: r.status };"}})}},
              {"edges", QJsonArray{}}}}};
     const auto id = session.run(wf);
     QVERIFY(!id.isEmpty());
     QTRY_COMPARE_WITH_TIMEOUT(statusOf(session, id), QString("failed"), 30000);
     const QString joined = failureMessages.join("\n");
     QVERIFY2(!joined.contains("turned off in the native runner"), qPrintable(joined));
+    QVERIFY2(!joined.contains("GET only"), qPrintable(joined));
     QVERIFY2(joined.contains("Refusing to fetch unsafe URL"), qPrintable(joined));
   }
 };

@@ -552,11 +552,53 @@ std::string discoverTimelineBinary(const std::filesystem::path& bundleDir) {
     return findExecutableOnPath("nodetool-timeline");
 }
 
+std::string discoverTessdataDir(const std::filesystem::path& dataDir, const std::filesystem::path& bundleDir) {
+    auto hasTrainedData = [](const std::filesystem::path& dir) -> std::string {
+        if (dir.empty()) return {};
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec) || ec) return {};
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            if (ec) break;
+            if (entry.is_regular_file(ec) && entry.path().extension() == ".traineddata") {
+                const auto canon = std::filesystem::weakly_canonical(dir, ec);
+                return (ec || canon.empty()) ? dir.lexically_normal().string() : canon.string();
+            }
+        }
+        return {};
+    };
+    if (const std::string env = environment("TESSDATA_PREFIX"); !env.empty()) {
+        if (auto found = hasTrainedData(env); !found.empty()) return found;
+        if (auto found = hasTrainedData(std::filesystem::path(env) / "tessdata"); !found.empty()) return found;
+    }
+    const std::vector<std::filesystem::path> candidates = {
+        dataDir.empty() ? std::filesystem::path{} : dataDir / "tessdata",
+        bundleDir.empty() ? std::filesystem::path{} : bundleDir / "tessdata",
+        bundleDir.empty() ? std::filesystem::path{} : bundleDir / "guest.assets" / "tessdata",
+#if defined(__APPLE__)
+        std::filesystem::path("/opt/homebrew/share/tessdata"),
+        std::filesystem::path("/usr/local/share/tessdata"),
+#elif !defined(_WIN32)
+        std::filesystem::path("/usr/share/tesseract-ocr/5/tessdata"),
+        std::filesystem::path("/usr/share/tesseract-ocr/4.00/tessdata"),
+        std::filesystem::path("/usr/share/tessdata"),
+#endif
+    };
+    for (const auto& candidate : candidates) {
+        if (auto found = hasTrainedData(candidate); !found.empty()) return found;
+    }
+    return {};
+}
+
 void populateExecHostOptions(gr::HostOptions& options, const std::filesystem::path& bundleDir) {
     const std::filesystem::path dataDir = defaultDataDir();
     if (options.packageAssetsDir.empty()) {
         if (const auto pkgAssets = findPackageAssetsDir(bundleDir); !pkgAssets.empty()) {
             options.packageAssetsDir = pkgAssets.string();
+        }
+    }
+    if (options.context.ocrDataDirectory.empty()) {
+        if (std::string tessdata = discoverTessdataDir(dataDir, bundleDir); !tessdata.empty()) {
+            options.context.ocrDataDirectory = std::move(tessdata);
         }
     }
     if (std::string blender = discoverBlenderBinary(dataDir); !blender.empty()) {
@@ -709,11 +751,26 @@ std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle
     // Allow public HTTPS fetches under nodetool_net's safeFetch SSRF policy.
     options.allowHttpFetch = true;
     options.allowMedia = true;
-    options.mediaEncoders = {"libx264", "aac", "libmp3lame", "libopus"};
+    options.mediaEncoders = {
+        "libx264", "libx265", "libvpx", "libvpx-vp9",
+        "aac", "libmp3lame", "libopus", "libvorbis", "flac", "pcm_s16le", "pcm_f32le",
+    };
+    if (!workspaceDir.empty() && options.sqliteDirectory.empty()) {
+        const auto dataDir = defaultDataDir();
+        if (!dataDir.empty()) {
+            const auto sqliteDir = dataDir / "sqlite";
+            if ((std::filesystem::create_directories(sqliteDir, ec), !ec || std::filesystem::is_directory(sqliteDir, ec))) {
+                options.sqliteDirectory = sqliteDir.lexically_normal().string();
+            }
+        }
+    }
     populateExecHostOptions(options, bundle.parent_path());
     // One admission ledger per runner, so its host jobs share one set of process limits.
     options.admissionLedger = gr::newAdmissionLedger();
     if (configureHost) configureHost(options);
+    if (options.allowHttpFetch) {
+        (void)gr::installSafeHttpRequest(options);
+    }
     // Shared: the runner's lanes and every backend over it hold it.
     return std::make_shared<gr::GraphRunner>(bundle.string(), std::move(options));
 }

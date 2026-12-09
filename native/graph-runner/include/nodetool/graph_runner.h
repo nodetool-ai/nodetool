@@ -397,4 +397,12 @@ std::string defaultBundleAssetsDir(const std::string& bundlePath);
 // Whether `bundle` is bytecode written by compileBundle().
 bool isBundleBytecode(const std::vector<uint8_t>& bundle);
 
+// Installs the default public-HTTPS `http:request` binary async operation on
+// `options.context`, backed by nodetool_net under the safeFetch egress policy
+// (HTTPS to public hosts only, every redirect hop and connected socket address
+// verified). Supports GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS with
+// custom headers and text or binary bodies. Returns false when libcurl is
+// unavailable or `http:request` is already granted.
+bool installSafeHttpRequest(HostOptions& options);
+
 }  // namespace gr

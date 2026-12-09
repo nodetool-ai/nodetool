@@ -223,9 +223,48 @@ export const MODULES = {
       zodToJsonSchema: guest("@nodetool-ai/protocol/zod-schema")
     }
   },
+  [`${RT}/context`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      ProcessingContext: impl("host/context.mjs", "GuestContext")
+    }
+  },
+  [`${RT}/cost-calculator`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      calculateChatCost: pure("a pure helper of the runtime's cost calculator")
+    }
+  },
   [`${RT}/entities`]: {
     provider: "host/runtime.mjs",
     exports: { resolveEntities: realRuntime("entities") }
+  },
+  [`${RT}/generation`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      ACESTEP_PROVIDER_ID: unavailable("server-only", "identifies the local ACE-Step music server provider"),
+      GenerationAlreadyAcceptedError: generations,
+      IMAGE_MIME_TO_EXT: realRuntime("providers/image-mime.js"),
+      createFalQueueOperations: unavailable("server-only", "the fal queue client of the server's durable generation recovery"),
+      detectImageMime: realRuntime("providers/image-mime.js"),
+      expandEntitiesForGeneration: realRuntime("prompt-asset-refs"),
+      fetchExternalMedia: impl("host/media-fetch.mjs"),
+      generateStructured: realRuntime("providers/structured-output.js"),
+      generationDeliveryOf: generations,
+      generationRegistry: generations,
+      getCostReconciler: realRuntime("cost-reconciler.js"),
+      loadMediaModule: unavailable("native-addon", "loads the runtime's node-av media module"),
+      messageText: realRuntime("providers/structured-output.js"),
+      rasterizeSvgInput: impl("host/runtime.mjs")
+    }
+  },
+  [`${RT}/provider-registry`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      getRegisteredProvider: providerRegistry,
+      imageModelTasks: realRuntime("image-model-tasks.js"),
+      listRegisteredProviderIds: providerRegistry
+    }
   },
   [`${RT}/ffmpeg-codecs`]: {
     provider: "host/runtime.mjs",

@@ -1,5 +1,24 @@
 import { fetchExternalMedia } from "./media-fetch.mjs";
-import { fromJson, toJson } from "../values.mjs";
+import { fromJson, fromReply, toBinaryWire, toJson } from "../values.mjs";
+
+function normalizeHeaders(raw) {
+  if (!raw) return {};
+  if (typeof raw.entries === "function") return Object.fromEntries(raw.entries());
+  if (Array.isArray(raw)) return Object.fromEntries(raw);
+  return { ...raw };
+}
+
+function normalizeBody(body) {
+  if (body === undefined || body === null) return null;
+  if (typeof body === "string") return body;
+  if (body instanceof Uint8Array) return body;
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  if (ArrayBuffer.isView(body)) {
+    return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+  }
+  return String(body);
+}
+
 export function installFetch() {
   globalThis.fetch ??= async (url, options = {}) => {
     options.signal?.throwIfAborted();
@@ -14,18 +33,25 @@ export function installFetch() {
         ]();
       return response;
     }
-    const result = fromJson(
-      host.call(
-        "http:request",
-        toJson({
-          url: String(url),
-          method: options.method ?? "GET",
-          headers: options.headers ?? {},
-          body: options.body ?? null,
-          redirect: options.redirect ?? "follow"
-        })
-      )
-    );
+    const req = {
+      url: String(url),
+      method: options.method ?? "GET",
+      headers: normalizeHeaders(options.headers),
+      body: normalizeBody(options.body),
+      redirect: options.redirect ?? "follow"
+    };
+    let result;
+    if (host.isBinary?.("http:request")) {
+      const wire = toBinaryWire(req);
+      const reply = await (wire.blobs
+        ? host.callAsync("http:request", wire.text, wire.blobs)
+        : host.callAsync("http:request", wire.text));
+      result = fromReply(reply);
+    } else if (host.isAsync?.("http:request")) {
+      result = fromReply(await host.callAsync("http:request", toJson(req)));
+    } else {
+      result = fromJson(host.call("http:request", toJson(req)));
+    }
     options.signal?.throwIfAborted();
     return hostResponse(result, String(url));
   };

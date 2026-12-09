@@ -382,7 +382,83 @@ std::string discoverTimelineBinary(const std::filesystem::path& exeDir) {
   return findExecutableOnPath("nodetool-timeline");
 }
 
+std::string discoverTessdataDir(const std::filesystem::path& dataDir, const std::filesystem::path& exeDir) {
+  auto hasTrainedData = [](const std::filesystem::path& dir) -> std::string {
+    if (dir.empty()) return {};
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec) || ec) return {};
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+      if (ec) break;
+      if (entry.is_regular_file(ec) && entry.path().extension() == ".traineddata") {
+        const auto canon = std::filesystem::weakly_canonical(dir, ec);
+        return (ec || canon.empty()) ? dir.lexically_normal().string() : canon.string();
+      }
+    }
+    return {};
+  };
+  if (const std::string env = envVar("TESSDATA_PREFIX"); !env.empty()) {
+    if (auto found = hasTrainedData(env); !found.empty()) return found;
+    if (auto found = hasTrainedData(std::filesystem::path(env) / "tessdata"); !found.empty()) return found;
+  }
+  const std::vector<std::filesystem::path> candidates = {
+      dataDir.empty() ? std::filesystem::path{} : dataDir / "tessdata",
+      exeDir.empty() ? std::filesystem::path{} : exeDir / "tessdata",
+      exeDir.empty() ? std::filesystem::path{} : exeDir / "guest.assets" / "tessdata",
+#if defined(__APPLE__)
+      std::filesystem::path("/opt/homebrew/share/tessdata"),
+      std::filesystem::path("/usr/local/share/tessdata"),
+#elif !defined(_WIN32)
+      std::filesystem::path("/usr/share/tesseract-ocr/5/tessdata"),
+      std::filesystem::path("/usr/share/tesseract-ocr/4.00/tessdata"),
+      std::filesystem::path("/usr/share/tessdata"),
+#endif
+  };
+  for (const auto& candidate : candidates) {
+    if (auto found = hasTrainedData(candidate); !found.empty()) return found;
+  }
+  return {};
+}
+
+std::string discoverPackageAssetsDir(const std::filesystem::path& bundleDir, const std::filesystem::path& exeDir) {
+  auto hasPackageAssets = [](const std::filesystem::path& dir) -> std::string {
+    if (dir.empty()) return {};
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec) || ec) return {};
+    if ((std::filesystem::is_directory(dir / "nodetool-base", ec) && !ec) ||
+        (std::filesystem::is_regular_file(dir / "nodetool-base.media.json", ec) && !ec)) {
+      const auto canon = std::filesystem::weakly_canonical(dir, ec);
+      return (ec || canon.empty()) ? dir.lexically_normal().string() : canon.string();
+    }
+    return {};
+  };
+  if (const std::string env = envVar("NODETOOL_PACKAGE_ASSETS_DIR"); !env.empty()) {
+    if (auto found = hasPackageAssets(env); !found.empty()) return found;
+  }
+  for (const auto& base : {bundleDir, exeDir}) {
+    if (base.empty()) continue;
+    for (const auto& rel : {std::filesystem::path("package-media"),
+                            std::filesystem::path("..") / "Resources" / "package-media"}) {
+      if (auto found = hasPackageAssets(base / rel); !found.empty()) return found;
+    }
+    auto cur = base;
+    for (int depth = 0; depth < 6 && !cur.empty(); ++depth) {
+      if (auto found = hasPackageAssets(cur / "packages" / "node-catalog" / "data" / "package-media"); !found.empty()) {
+        return found;
+      }
+      const auto parent = cur.parent_path();
+      if (parent == cur) break;
+      cur = parent;
+    }
+  }
+  return {};
+}
+
 void populateExecHostOptions(gr::HostOptions& host, const std::filesystem::path& dataDir) {
+  if (host.context.ocrDataDirectory.empty()) {
+    if (std::string tessdata = discoverTessdataDir(dataDir, selfExecutableDir()); !tessdata.empty()) {
+      host.context.ocrDataDirectory = std::move(tessdata);
+    }
+  }
   if (std::string blender = discoverBlenderBinary(dataDir); !blender.empty()) {
     host.execPrograms.emplace("blender", std::move(blender));
   }
@@ -774,7 +850,10 @@ int main(int argc, char** argv) {
   // with its encoder allowlist unless turned off or explicitly overridden.
   if (!explicitMedia) host.allowMedia = true;
   if (host.allowMedia && !explicitMediaEncoders) {
-    host.mediaEncoders = {"libx264", "aac", "libmp3lame", "libopus"};
+    host.mediaEncoders = {
+        "libx264", "libx265", "libvpx", "libvpx-vp9",
+        "aac", "libmp3lame", "libopus", "libvorbis", "flac", "pcm_s16le", "pcm_f32le",
+    };
   }
 
   const std::string userId = flags.count("user") ? flags["user"] : std::string("1");
@@ -904,6 +983,14 @@ int main(int argc, char** argv) {
     host.packageAssetsDir = absolute(flags["package-assets"]);
     std::error_code ec;
     if (!std::filesystem::is_directory(host.packageAssetsDir, ec)) return usage("--package-assets must name a directory");
+  } else if (!benchLoad) {
+    if (auto found = discoverPackageAssetsDir(std::filesystem::path(bundlePath).parent_path(), selfExecutableDir());
+        !found.empty()) {
+      host.packageAssetsDir = std::move(found);
+    }
+  }
+  if (host.allowHttpFetch) {
+    (void)gr::installSafeHttpRequest(host);
   }
   if (flags.count("secrets")) {
     std::string text;
