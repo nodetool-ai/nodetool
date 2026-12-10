@@ -6,6 +6,9 @@ import yaml from "js-yaml";
 import { afterEach, describe, expect, it } from "vitest";
 
 const workflow = yaml.load(readFileSync(new URL("../../.github/workflows/release.yaml", import.meta.url), "utf8"));
+const timelineWorkflow = yaml.load(
+  readFileSync(new URL("../../.github/workflows/native-timeline-release.yml", import.meta.url), "utf8")
+);
 const temporaryDirectories = [];
 
 function git(directory, ...args) {
@@ -149,6 +152,12 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
     const build = workflow.jobs["release-build"].steps.find(step => step.name === "Build workspace packages");
     expect(build.env.NODETOOL_TURBO_CONCURRENCY).toBe("${{ runner.os == 'Windows' && '4' || '' }}");
     expect(build.run).toBe("npm run build:packages");
+
+    const timelineBuild = timelineWorkflow.jobs.package.steps.find(
+      step => step.name === "Install dependencies and build the packages"
+    );
+    expect(timelineBuild.env.NODETOOL_TURBO_CONCURRENCY).toBe("${{ runner.os == 'Windows' && '4' || '' }}");
+    expect(timelineBuild.run).toContain("npm run build:packages");
   });
 
   it("uses workflow smoke tooling with the pinned build and SDK provenance", () => {

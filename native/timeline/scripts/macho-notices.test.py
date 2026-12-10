@@ -332,6 +332,46 @@ app=$APP
             self.assertTrue(pc_paths[0].endswith("/build-ffmpeg-lgpl/install/lib/pkgconfig"), pc_paths)
             self.assertIn("/opt/extra/lib/pkgconfig", pc_paths)
 
+    def test_package_macos_copies_icudata_next_to_linked_icuuc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build = root / "build"
+            app = build / "NodeTool Timeline.app"
+            (app / "Contents/Frameworks").mkdir(parents=True)
+            (build / "nodetool-timeline.app/Contents/MacOS").mkdir(parents=True)
+            icu_lib = root / "icu/lib"
+            icu_lib.mkdir(parents=True)
+            icuuc = icu_lib / "libicuuc.78.dylib"
+            icudata_real = icu_lib / "libicudata.78.3.dylib"
+            icudata_real.write_bytes(b"icudata")
+            icudata_real.chmod(0o444)
+            (icu_lib / "libicudata.78.dylib").symlink_to(icudata_real.name)
+            icuuc.write_bytes(b"icuuc")
+            script = Path(__file__).with_name("package-macos.sh").read_text()
+            copy_block = "icuuc_path=" + script.split("icuuc_path=", 1)[1].split(
+                "# macdeployqt rewrites", 1)[0]
+            stubs = r'''
+otool() {
+    if [[ "$2" == *nodetool-timeline ]]; then
+        printf '%s:\n\t%s (compatibility version 78.0.0, current version 78.3.0)\n' "$2" "$ICUUC"
+    elif [[ "$2" == "$ICUUC" ]]; then
+        printf '%s:\n\t@loader_path/libicudata.78.dylib (compatibility version 78.0.0, current version 78.3.0)\n' "$2"
+    fi
+}
+build=$BUILD
+app=$APP
+'''
+            result = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", stubs + copy_block],
+                env={**os.environ, "BUILD": str(build), "APP": str(app), "ICUUC": str(icuuc)},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            copied = app / "Contents/Frameworks/libicudata.78.dylib"
+            self.assertTrue(copied.is_file() and not copied.is_symlink())
+            self.assertEqual(copied.read_bytes(), b"icudata")
+            self.assertTrue(os.access(copied, os.W_OK))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -486,7 +486,11 @@ nodetool_mcp_ship_relay(nodetool-timeline)
 # The provider sidecar of local timelines (docs/plans/native-apps/sidecar.md,
 # step T6): packages/sidecar/dist/sidecar.mjs. The package scripts copy it to
 # backend/sidecar.mjs. A development run names it in NT_SIDECAR_SCRIPT.
-find_program(NT_NPM npm)
+if(WIN32)
+    find_program(NT_NPM NAMES npm.cmd npm)
+else()
+    find_program(NT_NPM NAMES npm)
+endif()
 add_custom_target(nodetool_sidecar_bundle
     COMMAND ${CMAKE_COMMAND} -DNT_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.. -DNT_NPM=${NT_NPM}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/SidecarBundle.cmake

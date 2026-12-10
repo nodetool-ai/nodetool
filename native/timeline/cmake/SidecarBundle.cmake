@@ -9,6 +9,10 @@
 if(NOT NT_NPM)
     message(FATAL_ERROR "nodetool_sidecar_bundle: npm was not found. Install Node.js and configure the build again.")
 endif()
+set(_npm "${NT_NPM}")
+if(CMAKE_HOST_WIN32 AND NOT _npm MATCHES "\\.(cmd|bat|exe)$" AND EXISTS "${_npm}.cmd")
+    set(_npm "${_npm}.cmd")
+endif()
 set(_package "${NT_REPO_ROOT}/packages/sidecar/package.json")
 if(NOT EXISTS "${_package}")
     message(FATAL_ERROR "nodetool_sidecar_bundle: ${_package} is missing. The provider sidecar package is not in this checkout.")
@@ -20,7 +24,7 @@ if(_missing OR _bundle STREQUAL "")
                         "so dist/sidecar.mjs cannot be built.")
 endif()
 execute_process(
-    COMMAND "${NT_NPM}" run bundle --workspace=packages/sidecar
+    COMMAND "${_npm}" run bundle --workspace=packages/sidecar
     WORKING_DIRECTORY "${NT_REPO_ROOT}"
     RESULT_VARIABLE _status)
 if(NOT _status EQUAL 0)

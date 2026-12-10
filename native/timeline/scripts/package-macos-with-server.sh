@@ -29,7 +29,11 @@ NT_SERVER_LOG_DIR="$build" scripts/stage-server.sh "$app/Contents/Resources/back
 NT_SIDECAR_LOG_DIR="$build" scripts/stage-sidecar.sh "$app/Contents/Resources/backend"
 
 # Every Mach-O file needs a valid signature on Apple silicon.
-codesign --force --deep --sign - "$app" > /dev/null 2>&1
+codesign --force --deep --sign - "$app" > "$build/package-with-server-codesign.log" 2>&1 || {
+    status=$?
+    tail -n 80 "$build/package-with-server-codesign.log" >&2
+    exit "$status"
+}
 codesign --verify --deep "$app"
 [[ -x "$app/Contents/Helpers/nodetool-daemon" && -s "$app/Contents/Resources/modules/documents.bin" ]] ||
     { echo "error: the app has no daemon in Contents/Helpers or no service modules of the in-process store in Contents/Resources/modules" >&2; exit 1; }

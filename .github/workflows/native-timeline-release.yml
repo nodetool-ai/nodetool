@@ -113,11 +113,18 @@ jobs:
             echo "PKG_CONFIG_PATH=/opt/nt-graph-runner-deps/lib/pkgconfig:/opt/nt-graph-runner-deps/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
             echo "LD_LIBRARY_PATH=/opt/nt-graph-runner-deps/lib:/opt/nt-graph-runner-deps/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
           fi
+      # Turbo's default of 10 parallel builds exhausts commit memory on the
+      # 4-core Windows runner. npm.cmd then fails to start with
+      # STATUS_DLL_INIT_FAILED (exit -1073741502). An empty value keeps the
+      # default on the other runners.
       - name: Install dependencies and build the packages
         # Before every CMake build: the service modules of the in-process
         # store, migrate.bin and the provider sidecar are bundled by CMake from packages/*/dist
         # with esbuild from node_modules. The package with server bundles the
         # backend from the same built packages and their native modules.
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
+          NODETOOL_TURBO_CONCURRENCY: ${{ runner.os == 'Windows' && '4' || '' }}
         run: |
           npm ci
           npm run build:packages

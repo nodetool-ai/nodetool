@@ -375,7 +375,11 @@ endif()
 nodetool_mcp_ship_relay(nodetool-node-editor)
 # The provider sidecar bundle (packages/sidecar/dist/sidecar.mjs) used for providers in daemon mode.
 if(NOT TARGET nodetool_sidecar_bundle)
-    find_program(NT_NPM npm)
+    if(WIN32)
+        find_program(NT_NPM NAMES npm.cmd npm)
+    else()
+        find_program(NT_NPM NAMES npm)
+    endif()
     add_custom_target(nodetool_sidecar_bundle
         COMMAND ${CMAKE_COMMAND} -DNT_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.. -DNT_NPM=${NT_NPM}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/../timeline/cmake/SidecarBundle.cmake

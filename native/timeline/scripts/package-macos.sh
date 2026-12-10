@@ -110,6 +110,21 @@ NT_SIDECAR_LOG_DIR="$build" scripts/stage-sidecar.sh "$app/Contents/Resources/ba
 libavfilter_soname=$(otool -L "$app/Contents/Helpers/ffmpeg" | awk '/libavfilter\./ { sub(/^@rpath\//, "", $1); print $1; exit }')
 if [[ -n "$libavfilter_soname" && ! -e "$app/Contents/Frameworks/$libavfilter_soname" ]]; then
     cp -L "$ffmpeg/lib/$libavfilter_soname" "$app/Contents/Frameworks/$libavfilter_soname"
+    chmod u+w "$app/Contents/Frameworks/$libavfilter_soname"
+fi
+# Homebrew's libicuuc and libicui18n reference @loader_path/libicudata.<N>.dylib,
+# which macdeployqt does not copy unless Qt itself links libicudata (the official
+# Qt SDK on macOS does not). Copy libicudata next to the libicuuc the undeployed
+# app binary linked, before the install_name_tool pass below.
+icuuc_path=$(otool -L "$build/nodetool-timeline.app/Contents/MacOS/nodetool-timeline" | awk '/libicuuc\./ { print $1; exit }')
+if [[ -n "$icuuc_path" ]]; then
+    icudata_name=$(otool -L "$icuuc_path" | awk '/libicudata\./ { sub(/^.*\//, "", $1); print $1; exit }')
+    if [[ -n "$icudata_name" && ! -e "$app/Contents/Frameworks/$icudata_name" ]]; then
+        icudata_src="$(dirname "$icuuc_path")/$icudata_name"
+        [[ -f "$icudata_src" ]] || { echo "error: missing ICU data library $icudata_src" >&2; exit 1; }
+        cp -L "$icudata_src" "$app/Contents/Frameworks/$icudata_name"
+        chmod u+w "$app/Contents/Frameworks/$icudata_name"
+    fi
 fi
 
 # macdeployqt rewrites the Qt paths it knows, but Homebrew splits Qt into
@@ -157,7 +172,11 @@ done
 # Every rpath that leaves the bundle goes, and so does every plug-in whose
 # libraries the bundle does not have (QtPdf, the virtual keyboard, Qt 3D...):
 # the app uses none of them, or their libraries would be here.
-python3 scripts/macho-deps.py prune "$app" > "$build/package-prune.json"
+python3 scripts/macho-deps.py prune "$app" > "$build/package-prune.json" || {
+    status=$?
+    cat "$build/package-prune.json" >&2
+    exit "$status"
+}
 
 # Licences, notices and source (review F8). Full texts only, from
 # licenses/ in this repository, from the FFmpeg source and from the Node.js
@@ -301,5 +320,9 @@ python3 scripts/macho-deps.py notices "$app" --brew-prefix "$(brew --prefix)" ${
 
 # install_name_tool invalidated the linker's ad-hoc signatures: renew them
 # (ad-hoc, no identity).
-codesign --force --deep --sign - "$app" > /dev/null 2>&1
+codesign --force --deep --sign - "$app" > "$build/package-codesign.log" 2>&1 || {
+    status=$?
+    tail -n 80 "$build/package-codesign.log" >&2
+    exit "$status"
+}
 echo "wrote $app"
