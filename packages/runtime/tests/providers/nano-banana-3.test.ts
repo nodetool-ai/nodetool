@@ -383,6 +383,17 @@ describe("fal Nano Banana 3", () => {
     subscribe.mock.calls[0][1].input as Record<string, unknown>;
   const model = (id: string) => ({ id, name: id, provider: "fal_ai" as const });
 
+  it("lists each endpoint once, with its own tasks over the manifest's", async () => {
+    const models = await provider.getAvailableImageModels();
+    const nb3 = models.filter((m) => m.id.startsWith("google/nano-banana-3"));
+    expect(nb3).toHaveLength(8);
+    const tasks = (id: string) =>
+      nb3.find((m) => m.id === `google/nano-banana-3${id}`)?.supportedTasks;
+    expect(tasks("/svg-layering")).toEqual(["svg_layering"]);
+    expect(tasks("/dense-perception")).toEqual(["dense_perception"]);
+    expect(tasks("/video-to-image")).toEqual(["video_to_image"]);
+  });
+
   it("lists the eight endpoints", async () => {
     const ids = (await provider.getAvailableImageModels()).map((m) => m.id);
     for (const task of [
@@ -424,7 +435,7 @@ describe("fal Nano Banana 3", () => {
     });
   });
 
-  it("sends the mask as mask_image_url on the edit endpoint", async () => {
+  it("sends the mask as mask_url on the edit endpoint", async () => {
     subscribe.mockResolvedValue({
       data: { images: [{ url: "https://v3.fal.media/o.png" }] }
     });
@@ -434,7 +445,7 @@ describe("fal Nano Banana 3", () => {
       mask: PNG
     });
     expect(input().image_urls).toEqual([expect.stringContaining("in-1")]);
-    expect(input().mask_image_url).toEqual(expect.stringContaining("in-2"));
+    expect(input().mask_url).toEqual(expect.stringContaining("in-2"));
   });
 
   it("upsamples to a tier", async () => {

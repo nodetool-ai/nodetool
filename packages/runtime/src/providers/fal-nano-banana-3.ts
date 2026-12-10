@@ -187,7 +187,7 @@ export function falNb3TextToImageInput(
 
 /**
  * The edit body. With a mask, `image_urls[0]` is the base image and
- * `mask_image_url` marks the editable area (white).
+ * `mask_url` marks the editable area (white).
  */
 export function falNb3EditInput(
   imageUrls: string[],
@@ -197,7 +197,7 @@ export function falNb3EditInput(
   return body({
     prompt: params.prompt,
     image_urls: imageUrls,
-    mask_image_url: maskUrl,
+    mask_url: maskUrl,
     ...generationFields(params),
     // `transparent` needs PNG output.
     background: params.background,
