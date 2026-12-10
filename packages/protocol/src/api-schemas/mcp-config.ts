@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 // ── Target constants ──────────────────────────────────────────────
-// The server enumerates four hard-coded MCP targets (Claude Code, Codex,
-// OpenCode, Antigravity). Clients can filter by a subset, but unknown targets are
+// The server enumerates five hard-coded MCP targets (Claude Code, ChatGPT Desktop/Codex,
+// OpenCode, Antigravity, Gemini CLI). Clients can filter by a subset, but unknown targets are
 // silently dropped by the router — matching legacy `resolveTargets` behaviour.
-export const mcpTarget = z.enum(["claude", "codex", "opencode", "antigravity"]);
+export const mcpTarget = z.enum(["claude", "codex", "opencode", "antigravity", "gemini"]);
 export type McpTarget = z.infer<typeof mcpTarget>;
 
 // ── status (GET /api/mcp/status) ──────────────────────────────────

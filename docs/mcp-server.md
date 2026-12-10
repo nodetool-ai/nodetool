@@ -13,7 +13,7 @@ npx -y @nodetool-ai/cli-mcp install
 
 Restart the harness, then ask it: "Use NodeTool to list my workflows." To have it build a workflow it keeps, see [Workflows as TypeScript files](#workflows-as-typescript-files).
 
-In the desktop app, the home screen finds supported local agents and offers **Connect**, which writes the same entries. ChatGPT Desktop and Codex share the same MCP config file; Gemini CLI and Antigravity use separate files.
+In the desktop app, **Settings → MCP** lists the supported clients and offers **Install** for each. The home card's chat shortcuts remain limited to Claude Code, Codex, and Antigravity; Gemini CLI is exposed as an MCP terminal client. ChatGPT Desktop and Codex share the same MCP config file; Gemini CLI and Antigravity use separate files.
 
 > **Runs:** locally over stdio, or against a running NodeTool server over HTTP. **Needs:** Node.js 22 or later. Generation tools need provider keys (see [Provider keys](#provider-keys)).
 {: .callout-note}

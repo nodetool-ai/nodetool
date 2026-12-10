@@ -42,6 +42,7 @@ const CODEX_DIR = join(HOME, ".codex");
 const CODEX_TOML = join(CODEX_DIR, "config.toml");
 const OPENCODE_DIR = join(HOME, ".config", "opencode");
 const OPENCODE_JSON = join(OPENCODE_DIR, "opencode.json");
+const GEMINI_JSON = join(HOME, ".gemini", "settings.json");
 
 const createCaller = createCallerFactory(appRouter);
 const ORIGINAL_PATH = process.env.PATH;
@@ -124,7 +125,7 @@ describe("mcpConfig router", () => {
     it("returns all targets as not-installed when no config files exist", async () => {
       const caller = createCaller(makeCtx());
       const result = await caller.mcpConfig.status();
-      expect(result.targets).toHaveLength(4);
+      expect(result.targets).toHaveLength(5);
       for (const t of result.targets) {
         expect(t.present).toBe(false);
         expect(t.installed).toBe(false);
@@ -226,6 +227,31 @@ url = "http://127.0.0.1:7777/mcp"
       expect(codex?.url).toBe("http://127.0.0.1:7777/mcp");
     });
 
+    it("reads Gemini CLI installation from settings.json", async () => {
+      (existsSync as ReturnType<typeof vi.fn>).mockImplementation(
+        (p: string) => p === GEMINI_JSON
+      );
+      (readFileSync as ReturnType<typeof vi.fn>).mockReturnValue(
+        JSON.stringify({
+          mcpServers: {
+            nodetool: {
+              command: "nodetool-mcp",
+              args: ["serve"],
+              timeout: 900000
+            }
+          }
+        })
+      );
+
+      const caller = createCaller(makeCtx());
+      const result = await caller.mcpConfig.status();
+      const gemini = result.targets.find((t) => t.target === "gemini");
+      expect(gemini?.present).toBe(true);
+      expect(gemini?.installed).toBe(true);
+      expect(gemini?.command).toBe("nodetool-mcp serve");
+      expect(gemini?.configPath).toBe(GEMINI_JSON);
+    });
+
     it("reads opencode installation from opencode.json", async () => {
       (existsSync as ReturnType<typeof vi.fn>).mockImplementation(
         (p: string) => p === OPENCODE_JSON
@@ -270,8 +296,8 @@ url = "http://127.0.0.1:7777/mcp"
       (existsSync as ReturnType<typeof vi.fn>).mockReturnValue(false);
       const caller = createCaller(makeCtx());
       const result = await caller.mcpConfig.install({});
-      expect(result.results).toHaveLength(4);
-      expect(writeFileSync).toHaveBeenCalledTimes(4);
+      expect(result.results).toHaveLength(5);
+      expect(writeFileSync).toHaveBeenCalledTimes(5);
       expect(result.launch).toMatch(/^http/);
     });
 

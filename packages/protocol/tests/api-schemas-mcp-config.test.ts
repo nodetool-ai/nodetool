@@ -12,8 +12,8 @@ import {
 } from "../src/api-schemas/mcp-config.js";
 
 describe("mcp-config.mcpTarget", () => {
-  it("accepts the four known targets", () => {
-    for (const t of ["claude", "codex", "opencode", "antigravity"]) {
+  it("accepts the five known targets", () => {
+    for (const t of ["claude", "codex", "opencode", "antigravity", "gemini"]) {
       expect(mcpTarget.safeParse(t).success).toBe(true);
     }
   });
@@ -85,7 +85,7 @@ describe("mcp-config.installInput", () => {
 
   it("accepts a subset of targets and url", () => {
     expect(
-      installInput.safeParse({ targets: ["claude"], url: "http://x" }).success
+      installInput.safeParse({ targets: ["claude", "gemini"], url: "http://x" }).success
     ).toBe(true);
   });
 

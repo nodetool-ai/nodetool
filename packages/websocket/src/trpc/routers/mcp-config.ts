@@ -1,8 +1,8 @@
 /**
  * MCP Config router — migrated from REST `/api/mcp/*`.
  *
- * Manages NodeTool MCP server installation in AI coding assistants
- * (Claude Code, Codex, OpenCode, Antigravity). The procedures mutate user
+ * Manages NodeTool MCP server installation in AI coding assistants and terminal clients
+ * (Claude Code, ChatGPT Desktop/Codex, Gemini CLI, OpenCode, Antigravity). The procedures mutate user
  * config files on the local filesystem, so they are disabled in production
  * (`NODETOOL_ENV=production`) and in the cloud profile → SERVICE_UNAVAILABLE.
  * The home screen's local-agent card reads `present` to offer the connection
