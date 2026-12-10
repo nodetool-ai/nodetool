@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "Activa laden",
+      "loadingMore": "Meer activa laden",
       "loadError": {
         "title": "Kan activa niet laden",
         "description": "Er is een fout opgetreden. Probeer het opnieuw."

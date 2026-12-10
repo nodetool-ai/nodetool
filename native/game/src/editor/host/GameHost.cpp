@@ -62,6 +62,8 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
     options.projectFolders.push_back(options.dataDir);
   }
   nodetool::app::LocalOptions local;
+  // The game editor opens the local datastore in-process (A6a/A6c) and does not ship nodetool-daemon.
+  local.owner = nodetool::app::LocalOwner::InProcess;
   local.dataDir = options.dataDir;
   local.writeModuleDir = options.moduleDir.empty() ? localDocumentsModuleDir() : options.moduleDir;
   local.projectFolders = options.projectFolders;

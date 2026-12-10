@@ -18,10 +18,12 @@ import type {
 } from "@nodetool-ai/protocol";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
 import type {
+  DensePerceptionResult,
   ImageBox,
   ImageSegmentationMask,
   ProcessingContext,
-  SegmentPoint
+  SegmentPoint,
+  SvgLayeringResult
 } from "@nodetool-ai/runtime";
 // Import from browser-safe subpaths (not the runtime barrel, which drags in the
 // provider / python-bridge stack) so this module can bundle for the browser.
@@ -3290,6 +3292,401 @@ export class VectorizeImageNode extends BaseNode {
   }
 }
 
+/**
+ * The default `image_model` for the tasks only Nano Banana 3 runs so far. The
+ * picker swaps in any other model that declares the task.
+ */
+function nanoBanana3Model(task: string): ImageModel {
+  return {
+    type: "image_model",
+    provider: "gemini",
+    id: "gemini-nano-banana-3",
+    name: "Nano Banana 3",
+    path: null,
+    supported_tasks: [task]
+  } as ImageModel;
+}
+
+const EMPTY_IMAGE_REF = {
+  type: "image",
+  uri: "",
+  asset_id: null,
+  data: null,
+  metadata: null
+} as const;
+
+/** The bytes of every connected image in a list, skipping empty entries. */
+async function imageListBytes(
+  images: unknown,
+  context?: ProcessingContext
+): Promise<Uint8Array[]> {
+  const bytes = await Promise.all(
+    normalizeImageList(images).map((img) => imageBytesAsync(img, context))
+  );
+  return bytes.filter((b) => b.length > 0);
+}
+
+/** An output image ref with its size read from the bytes. */
+async function outputImageRef(bytes: Uint8Array): Promise<ImageRef> {
+  const meta = await metadataFor(bytes);
+  return imageRef(bytes, {
+    mimeType: inferImageMime(undefined, bytes),
+    width: meta.width,
+    height: meta.height
+  });
+}
+
+/** Output handles GenerateLayeredSvgNode.process() emits. */
+type GenerateLayeredSvgNodeOutputs = {
+  output: { content: string };
+  preview: ImageRef | null;
+  description: string;
+};
+
+export class GenerateLayeredSvgNode extends BaseNode {
+  static readonly nodeType = "nodetool.image.GenerateLayeredSvg";
+  static readonly title = "Generate Layered SVG";
+  static readonly description =
+    "Generate an editable SVG with separate layers, live text and embedded images from a prompt, using any model with the SVG layering task.\n    image, svg, vector, layers, illustration, AI";
+  static readonly metadataOutputTypes = {
+    output: "svg_element",
+    preview: "image",
+    description: "str"
+  };
+  static readonly inlineFields = [];
+  static readonly inputFields = ["prompt", "images"];
+  static readonly primaryOutput = "output";
+
+  @prop({
+    type: "image_model",
+    default: nanoBanana3Model("svg_layering"),
+    title: "Model",
+    description: "The SVG layering model to use"
+  })
+  declare model: ImageModel;
+
+  @prop({
+    type: "str",
+    default: "",
+    title: "Prompt",
+    description: "What the SVG should show"
+  })
+  declare prompt: string;
+
+  @prop({
+    type: "list[image]",
+    default: [],
+    title: "Reference Images",
+    description: "Optional images the design should follow"
+  })
+  declare images: ImageRefLike[];
+
+  @prop({
+    type: "str",
+    default: "1:1",
+    title: "Aspect Ratio",
+    description: "Aspect ratio of the SVG canvas",
+    values: IMAGE_ASPECT_RATIO_VALUES,
+    json_schema_extra: { type: "media_aspect_ratio_image" }
+  })
+  declare aspect_ratio: string;
+
+  @prop({
+    type: "str",
+    default: "1K",
+    title: "Resolution",
+    description: "Size tier of the canvas and the embedded images",
+    values: IMAGE_RESOLUTION_VALUES,
+    json_schema_extra: { type: "media_resolution_image" }
+  })
+  declare resolution: string;
+
+  async process(context?: ProcessingContext): Promise<GenerateLayeredSvgNodeOutputs> {
+    if (!this.prompt.trim()) throw new Error("The input prompt cannot be empty.");
+    const { providerId, modelId } = getModelConfig(this.serialize());
+    if (!hasProviderSupport(context, providerId, modelId)) {
+      throw new Error("No provider available for SVG layering.");
+    }
+    const result = (await context.runProviderPrediction({
+      provider: providerId,
+      capability: "svg_layering",
+      model: modelId,
+      params: {
+        prompt: this.prompt,
+        images: await imageListBytes(this.images, context),
+        aspect_ratio: this.aspect_ratio,
+        resolution: this.resolution
+      }
+    })) as SvgLayeringResult;
+    return {
+      output: { content: new TextDecoder().decode(result.data) },
+      preview: result.preview?.length ? await outputImageRef(result.preview) : null,
+      description: result.description ?? ""
+    };
+  }
+}
+
+/** Output handles VideoToImageNode.process() emits. */
+type VideoToImageNodeOutputs = {
+  output: ImageRef;
+};
+
+export class VideoToImageNode extends BaseNode {
+  static readonly nodeType = "nodetool.image.VideoToImage";
+  static readonly body = "content_card";
+  static readonly title = "Video To Image";
+  static readonly description =
+    "Make an image from what happens in a video, such as a key moment, a storyboard or a poster, using any model with the video-to-image task.\n    image, video, video-to-image, frame, storyboard, thumbnail, AI";
+  static readonly metadataOutputTypes = { output: "image" };
+  static readonly inlineFields = [];
+  static readonly inputFields = ["video", "prompt", "images"];
+  static readonly autoSaveAsset = true;
+
+  @prop({
+    type: "image_model",
+    default: nanoBanana3Model("video_to_image"),
+    title: "Model",
+    description: "The video-to-image model to use"
+  })
+  declare model: ImageModel;
+
+  @prop({
+    type: "video",
+    default: { type: "video", uri: "", asset_id: null, data: null, metadata: null },
+    title: "Video",
+    description: "The video to read"
+  })
+  declare video: ImageRefLike;
+
+  @prop({
+    type: "str",
+    default: "",
+    title: "Prompt",
+    description: "The image to make from the video"
+  })
+  declare prompt: string;
+
+  @prop({
+    type: "list[image]",
+    default: [],
+    title: "Reference Images",
+    description: "Optional images to guide the style or subject"
+  })
+  declare images: ImageRefLike[];
+
+  @prop({
+    type: "str",
+    default: "16:9",
+    title: "Aspect Ratio",
+    description: "Aspect ratio of the output image",
+    values: IMAGE_ASPECT_RATIO_VALUES,
+    json_schema_extra: { type: "media_aspect_ratio_image" }
+  })
+  declare aspect_ratio: string;
+
+  @prop({
+    type: "str",
+    default: "1K",
+    title: "Resolution",
+    description: "Output resolution (short edge in pixels)",
+    values: IMAGE_RESOLUTION_VALUES,
+    json_schema_extra: { type: "media_resolution_image" }
+  })
+  declare resolution: string;
+
+  async process(context?: ProcessingContext): Promise<VideoToImageNodeOutputs> {
+    if (!this.prompt.trim()) throw new Error("The input prompt cannot be empty.");
+    const video = isObjectLike(this.video)
+      ? await loadMediaRefBytes(this.video, context)
+      : null;
+    if (!video?.length) throw new Error("The input video is empty.");
+    const { providerId, modelId } = getModelConfig(this.serialize());
+    if (!hasProviderSupport(context, providerId, modelId)) {
+      throw new Error("No provider available for video-to-image generation.");
+    }
+    const output = (await context.runProviderPrediction({
+      provider: providerId,
+      capability: "video_to_image",
+      model: modelId,
+      params: {
+        video,
+        prompt: this.prompt,
+        images: await imageListBytes(this.images, context),
+        aspect_ratio: this.aspect_ratio,
+        resolution: this.resolution
+      }
+    })) as Uint8Array;
+    return { output: await outputImageRef(output) };
+  }
+}
+
+/** Output handles DecomposeLayersNode.process() emits. */
+type DecomposeLayersNodeOutputs = {
+  layers: ImageRef[];
+};
+
+export class DecomposeLayersNode extends BaseNode {
+  static readonly nodeType = "nodetool.image.DecomposeLayers";
+  static readonly title = "Decompose Layers";
+  static readonly description =
+    "Split an image into full-canvas layers, background first, each later layer on transparency, using any model with the layer decomposition task.\n    image, layers, decomposition, separate, psd, AI";
+  static readonly metadataOutputTypes = { layers: "list[image]" };
+  static readonly inlineFields = [];
+  static readonly inputFields = ["image"];
+
+  @prop({
+    type: "image_model",
+    default: nanoBanana3Model("layer_decomposition"),
+    title: "Model",
+    description: "The layer decomposition model to use"
+  })
+  declare model: ImageModel;
+
+  @prop({
+    type: "image",
+    default: EMPTY_IMAGE_REF,
+    title: "Image",
+    description: "The image to split"
+  })
+  declare image: ImageRefLike;
+
+  @prop({
+    type: "list[str]",
+    default: [],
+    title: "Layers",
+    description:
+      "Optional names of the layers to extract, bottom to top, such as background, person, text. Overrides the layer count."
+  })
+  declare layers: string[];
+
+  @prop({
+    type: "int",
+    default: 4,
+    title: "Number Of Layers",
+    description: "How many layers to make when no names are given",
+    min: 3,
+    max: 6
+  })
+  declare num_layers: number;
+
+  @prop({
+    type: "str",
+    default: "",
+    title: "Prompt",
+    description: "Optional extra instructions"
+  })
+  declare prompt: string;
+
+  async process(context?: ProcessingContext): Promise<DecomposeLayersNodeOutputs> {
+    const bytes = await imageBytesAsync(this.image, context);
+    if (bytes.length === 0) throw new Error("The input image is empty.");
+    const { providerId, modelId } = getModelConfig(this.serialize());
+    if (!hasProviderSupport(context, providerId, modelId)) {
+      throw new Error("No provider available for layer decomposition.");
+    }
+    const names = Array.isArray(this.layers)
+      ? this.layers.filter(isString).map((s) => s.trim()).filter(Boolean)
+      : [];
+    const layers = (await context.runProviderPrediction({
+      provider: providerId,
+      capability: "layer_decomposition",
+      model: modelId,
+      params: {
+        image: bytes,
+        layers: names.length > 0 ? names : undefined,
+        num_layers: names.length > 0 ? undefined : this.num_layers,
+        prompt: this.prompt.trim() || undefined
+      }
+    })) as Uint8Array[];
+    return { layers: await Promise.all(layers.map(outputImageRef)) };
+  }
+}
+
+/** Output handles PerceptionMapNode.process() emits. */
+type PerceptionMapNodeOutputs = {
+  output: ImageRef;
+  description: string;
+};
+
+export class PerceptionMapNode extends BaseNode {
+  static readonly nodeType = "nodetool.image.PerceptionMap";
+  static readonly body = "content_card";
+  static readonly title = "Perception Map";
+  static readonly description =
+    "Read a per-pixel map off an image: metric depth, surface normals or an instance segmentation map, using any model with the dense perception task.\n    image, depth, normals, normal map, instance segmentation, perception, AI";
+  static readonly metadataOutputTypes = { output: "image", description: "str" };
+  static readonly inlineFields = [];
+  static readonly inputFields = ["image"];
+  static readonly primaryOutput = "output";
+  static readonly autoSaveAsset = true;
+
+  @prop({
+    type: "image_model",
+    default: nanoBanana3Model("dense_perception"),
+    title: "Model",
+    description: "The dense perception model to use"
+  })
+  declare model: ImageModel;
+
+  @prop({
+    type: "image",
+    default: EMPTY_IMAGE_REF,
+    title: "Image",
+    description: "The image to analyse"
+  })
+  declare image: ImageRefLike;
+
+  @prop({
+    type: "enum",
+    default: "metric_depth",
+    title: "Map",
+    description:
+      "Metric depth (distance from the camera), surface normals (RGB = xyz) or instance segmentation (one color per object)",
+    values: ["metric_depth", "surface_normals", "instance_segmentation"]
+  })
+  declare task: string;
+
+  @prop({
+    type: "str",
+    default: "",
+    title: "Target",
+    description: "For instance segmentation, the kind of object to label, such as car"
+  })
+  declare target: string;
+
+  @prop({
+    type: "str",
+    default: "",
+    title: "Prompt",
+    description: "Optional extra instructions"
+  })
+  declare prompt: string;
+
+  async process(context?: ProcessingContext): Promise<PerceptionMapNodeOutputs> {
+    const bytes = await imageBytesAsync(this.image, context);
+    if (bytes.length === 0) throw new Error("The input image is empty.");
+    const { providerId, modelId } = getModelConfig(this.serialize());
+    if (!hasProviderSupport(context, providerId, modelId)) {
+      throw new Error("No provider available for dense perception.");
+    }
+    const result = (await context.runProviderPrediction({
+      provider: providerId,
+      capability: "dense_perception",
+      model: modelId,
+      params: {
+        image: bytes,
+        task: this.task,
+        target: this.target.trim() || undefined,
+        prompt: this.prompt.trim() || undefined
+      }
+    })) as DensePerceptionResult;
+    return {
+      output: await outputImageRef(result.data),
+      description: result.description ?? ""
+    };
+  }
+}
+
 // GPU transform nodes: pure WebGPU pixel ops (no sharp) — runnable in the
 // browser and rendered as media content cards.
 const IMAGE_TRANSFORM_NODES = tagAsContentCard(
@@ -3338,7 +3735,11 @@ const IMAGE_SERVER_NODES = tagAsServer([
   EstimateDepthNode,
   RelightImageNode,
   VectorizeImageNode,
-  SegmentImageNode
+  SegmentImageNode,
+  GenerateLayeredSvgNode,
+  VideoToImageNode,
+  DecomposeLayersNode,
+  PerceptionMapNode
 ]);
 
 export const IMAGE_NODES = [

@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "에셋 로드 중",
+      "loadingMore": "에셋 더 불러오는 중",
       "loadError": {
         "title": "에셋을 로드할 수 없습니다.",
         "description": "오류가 발생했습니다. 다시 시도해 주세요."

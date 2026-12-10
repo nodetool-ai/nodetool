@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "Laddar tillgångar",
+      "loadingMore": "Laddar fler tillgångar",
       "loadError": {
         "title": "Det gick inte att läsa in tillgångar",
         "description": "Ett fel uppstod. Försök igen."

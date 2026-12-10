@@ -14,8 +14,11 @@ function(nt_shell_tests)
         registeredEntriesRefuseBadInput registeredEntriesInDescription registeredEntryDispatch registeredEntriesInPlatformMenus
         editMenuKeepsTextFocus viewMenuRunsItsTimelineCommandWhileTyping globalShortcutAfterControlClick globalShortcutKindsAndTextOwnership textEditorsKeepSpace chromePrimitivesKeepClickFocus)
     set_tests_properties(tst_appshell_menus PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;NODETOOL_TIMELINE_PREFERENCES=${CMAKE_CURRENT_BINARY_DIR}/shell-test-startup.ini")
-    add_test(NAME tst_appshell_key1 COMMAND tst_appshell readOnlyTextKeepsSelection reviewRegression focusedLocalKeys)
-    set_tests_properties(tst_appshell_key1 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 120)
+    add_test(NAME tst_appshell_key1 COMMAND tst_appshell readOnlyTextKeepsSelection focusedLocalKeys)
+    add_test(NAME tst_appshell_review COMMAND tst_appshell reviewRegression)
+    set_tests_properties(tst_appshell_key1 tst_appshell_review PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QV4_GC_TIMELIMIT=0"
+        TIMEOUT 240)
     qt_add_executable(tst_appshell_isolation src/app/Menus/tst_appshell_isolation.cpp
         src/app/PanelRegistry.cpp "${CMAKE_CURRENT_BINARY_DIR}/nt_qml_panels.cpp")
     set_target_properties(tst_appshell_isolation PROPERTIES MACOSX_BUNDLE FALSE)

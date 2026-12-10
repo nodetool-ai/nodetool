@@ -145,7 +145,7 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
     const bool useDaemon =
         !datastore && (options.owner == LocalOwner::Daemon ||
                        (options.owner == LocalOwner::Auto &&
-                        qEnvironmentVariable("NODETOOL_DAEMON") == QStringLiteral("1")));
+                        qEnvironmentVariable("NODETOOL_DAEMON") != QStringLiteral("0")));
 #if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
     std::shared_ptr<nodetool::daemon::Client> daemon;
     if (useDaemon) {

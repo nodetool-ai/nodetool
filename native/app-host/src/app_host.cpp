@@ -916,8 +916,8 @@ std::shared_ptr<nodetool::daemon::Client> AppHost::daemonClient() const noexcept
 LocalOwner resolveLocalOwner(LocalOwner owner) {
     if (owner != LocalOwner::Auto) { return owner; }
     // S6 of daemon.md makes the daemon the default for an unset variable.
-    return qEnvironmentVariable("NODETOOL_DAEMON") == QStringLiteral("1") ? LocalOwner::Daemon
-                                                                           : LocalOwner::InProcess;
+    return qEnvironmentVariable("NODETOOL_DAEMON") == QStringLiteral("0") ? LocalOwner::InProcess
+                                                                           : LocalOwner::Daemon;
 }
 
 namespace {
@@ -1069,8 +1069,8 @@ std::shared_ptr<const Services> localServices(const AppHost& host) {
                          ? sidecarResolver(dataDir.toStdString())
                          : noResolver(nodetool::Error{
                                nodetool::Errc::Unsupported,
-                               "This feature needs the NodeTool daemon in a local project. Set NODETOOL_DAEMON=1 and "
-                               "open the project again.",
+                               "This feature needs the NodeTool daemon in a local project. Unset NODETOOL_DAEMON=0 "
+                               "and open the project again.",
                                "NODETOOL_DAEMON"});
     return std::make_shared<const Services>(
         providersClient(std::move(endpoints)),

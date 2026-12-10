@@ -90,6 +90,18 @@ function vectorize(inputs) {
 function segment(inputs) {
   return callNode("nodetool.image.Segment", inputs);
 }
+function generateLayeredSvg(inputs) {
+  return callNode("nodetool.image.GenerateLayeredSvg", inputs);
+}
+function videoToImage(inputs) {
+  return callNode("nodetool.image.VideoToImage", inputs);
+}
+function decomposeLayers(inputs) {
+  return callNode("nodetool.image.DecomposeLayers", inputs);
+}
+function perceptionMap(inputs) {
+  return callNode("nodetool.image.PerceptionMap", inputs);
+}
 export {
   batchToList,
   blur,
@@ -97,8 +109,10 @@ export {
   channels,
   compositor,
   crop,
+  decomposeLayers,
   estimateDepth,
   fit,
+  generateLayeredSvg,
   getMetadata,
   imageToImage,
   imagesToList,
@@ -108,6 +122,7 @@ export {
   loadImageFolder,
   painter,
   paste,
+  perceptionMap,
   relight,
   removeBackground,
   resize,
@@ -118,5 +133,6 @@ export {
   segment,
   textToImage,
   upscale,
-  vectorize
+  vectorize,
+  videoToImage
 };

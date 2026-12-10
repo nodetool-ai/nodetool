@@ -6,6 +6,10 @@ import {
   RelightImageNode,
   VectorizeImageNode,
   SegmentImageNode,
+  GenerateLayeredSvgNode,
+  VideoToImageNode,
+  DecomposeLayersNode,
+  PerceptionMapNode,
   VideoToVideoNode,
   LipSyncNode
 } from "../src/index.js";
@@ -205,6 +209,147 @@ describe("VectorizeImageNode", () => {
 
     expect(calls[0].capability).toBe("vectorize_image");
     expect((result.output as any).content).toBe(svg);
+  });
+});
+
+const NB3 = { provider: "gemini", id: "gemini-nano-banana-3" };
+
+describe("GenerateLayeredSvgNode", () => {
+  it("routes to svg_layering and returns the SVG, preview and description", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><g id="sky"/></svg>';
+    const { context, calls } = captureContext({
+      data: new TextEncoder().encode(svg),
+      mimeType: "image/svg+xml",
+      preview: PNG_BYTES,
+      description: "A sky"
+    });
+    const n = new (GenerateLayeredSvgNode as any)();
+    n.assign({
+      prompt: "a poster",
+      images: [imageRefData, { type: "image", uri: "" }],
+      aspect_ratio: "3:4",
+      resolution: "2K",
+      model: NB3
+    });
+    const result = await n.process(context);
+
+    expect(calls[0].capability).toBe("svg_layering");
+    expect(calls[0].provider).toBe("gemini");
+    expect(calls[0].params.images).toHaveLength(1);
+    expect(calls[0].params.aspect_ratio).toBe("3:4");
+    expect(calls[0].params.resolution).toBe("2K");
+    expect(result.output.content).toBe(svg);
+    expect(result.preview.type).toBe("image");
+    expect(result.description).toBe("A sky");
+  });
+
+  it("returns no preview when the provider sends none", async () => {
+    const { context } = captureContext({
+      data: new TextEncoder().encode("<svg/>"),
+      mimeType: "image/svg+xml",
+      preview: null
+    });
+    const n = new (GenerateLayeredSvgNode as any)();
+    n.assign({ prompt: "a poster", model: NB3 });
+    const result = await n.process(context);
+    expect(result.preview).toBeNull();
+    expect(result.description).toBe("");
+  });
+
+  it("rejects an empty prompt before calling the provider", async () => {
+    const { context, calls } = captureContext(null);
+    const n = new (GenerateLayeredSvgNode as any)();
+    n.assign({ prompt: "  ", model: NB3 });
+    await expect(n.process(context)).rejects.toThrow(/prompt/i);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("VideoToImageNode", () => {
+  it("routes to video_to_image with the video bytes and prompt", async () => {
+    const { context, calls } = captureContext(PNG_BYTES);
+    const n = new (VideoToImageNode as any)();
+    n.assign({ video: videoRefData, prompt: "the key moment", model: NB3 });
+    const result = await n.process(context);
+
+    expect(calls[0].capability).toBe("video_to_image");
+    expect(calls[0].params.video).toEqual(new Uint8Array([1, 2, 3, 4]));
+    expect(calls[0].params.prompt).toBe("the key moment");
+    expect(calls[0].params.images).toEqual([]);
+    expect((result.output as any).type).toBe("image");
+  });
+
+  it("throws when the video is empty", async () => {
+    const { context } = captureContext(PNG_BYTES);
+    const n = new (VideoToImageNode as any)();
+    n.assign({ video: { type: "video", uri: "" }, prompt: "x", model: NB3 });
+    await expect(n.process(context)).rejects.toThrow(/video is empty/i);
+  });
+});
+
+describe("DecomposeLayersNode", () => {
+  it("sends the layer count when no names are given", async () => {
+    const { context, calls } = captureContext([PNG_BYTES, PNG_BYTES, PNG_BYTES]);
+    const n = new (DecomposeLayersNode as any)();
+    n.assign({ image: imageRefData, num_layers: 3, model: NB3 });
+    const result = await n.process(context);
+
+    expect(calls[0].capability).toBe("layer_decomposition");
+    expect(calls[0].params.num_layers).toBe(3);
+    expect(calls[0].params.layers).toBeUndefined();
+    expect(result.layers).toHaveLength(3);
+  });
+
+  it("sends trimmed layer names instead of a count", async () => {
+    const { context, calls } = captureContext([PNG_BYTES]);
+    const n = new (DecomposeLayersNode as any)();
+    n.assign({
+      image: imageRefData,
+      layers: [" background ", "", "person"],
+      model: NB3
+    });
+    await n.process(context);
+
+    expect(calls[0].params.layers).toEqual(["background", "person"]);
+    expect(calls[0].params.num_layers).toBeUndefined();
+  });
+});
+
+describe("PerceptionMapNode", () => {
+  it("routes to dense_perception with the chosen map and target", async () => {
+    const { context, calls } = captureContext({
+      data: PNG_BYTES,
+      mimeType: "image/png",
+      task: "instance_segmentation",
+      description: "3 cars"
+    });
+    const n = new (PerceptionMapNode as any)();
+    n.assign({
+      image: imageRefData,
+      task: "instance_segmentation",
+      target: " car ",
+      model: NB3
+    });
+    const result = await n.process(context);
+
+    expect(calls[0].capability).toBe("dense_perception");
+    expect(calls[0].params.task).toBe("instance_segmentation");
+    expect(calls[0].params.target).toBe("car");
+    expect(calls[0].params.prompt).toBeUndefined();
+    expect((result.output as any).type).toBe("image");
+    expect(result.description).toBe("3 cars");
+  });
+
+  it("defaults to metric depth", async () => {
+    const { context, calls } = captureContext({
+      data: PNG_BYTES,
+      mimeType: "image/png",
+      task: "metric_depth"
+    });
+    const n = new (PerceptionMapNode as any)();
+    n.assign({ image: imageRefData, model: NB3 });
+    await n.process(context);
+    expect(calls[0].params.task).toBe("metric_depth");
   });
 });
 

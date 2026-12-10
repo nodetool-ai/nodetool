@@ -130,6 +130,7 @@ private slots:
         }
 
         LocalHostOptions opts;
+        opts.owner = nodetool::app::LocalOwner::InProcess;
         opts.dataDir = toFsPath(dir.path());
         opts.userId = "user-local";
         opts.appName = "nodetool-timeline-test";
@@ -186,7 +187,11 @@ private slots:
         const QString dbPath = dir.filePath(QStringLiteral("nodetool.sqlite3"));
         QVERIFY(createEmptyDatabaseFile(dbPath));
 
+        qputenv("NODETOOL_DAEMON", "0");
+        const auto daemonGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); });
+
         LocalHostOptions firstOpts;
+        firstOpts.owner = nodetool::app::LocalOwner::InProcess;
         firstOpts.dataDir = toFsPath(dir.path());
         firstOpts.appName = "nodetool-timeline-primary";
         auto firstOpened = TimelineHost::openLocal(std::move(firstOpts));
@@ -197,6 +202,7 @@ private slots:
         // Second TimelineHost::openLocal on the same folder must fail fast with Errc::Busy
         // and a clear user-facing error telling the user to close the other NodeTool app.
         LocalHostOptions secondOpts;
+        secondOpts.owner = nodetool::app::LocalOwner::InProcess;
         secondOpts.dataDir = toFsPath(dir.path());
         secondOpts.appName = "nodetool-timeline-second";
         auto secondOpened = TimelineHost::openLocal(std::move(secondOpts));
@@ -228,6 +234,8 @@ private slots:
     }
 
     void localDatastoreArgsAndNoBundledServerSpawn() {
+        qputenv("NODETOOL_DAEMON", "0");
+        const auto daemonGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); });
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QString dbPath = dir.filePath(QStringLiteral("nodetool.sqlite3"));
@@ -274,6 +282,120 @@ private slots:
 
         clearActiveTimelineHost();
         QCOMPARE(opened.host->shutdown(), nodetool::ShutdownStatus::Complete);
+    }
+
+    void defaultStartupUsesDaemonUnlessOverridden() {
+        const auto savedDaemon = qgetenv("NODETOOL_DAEMON");
+        const bool hadDaemon = qEnvironmentVariableIsSet("NODETOOL_DAEMON");
+        const auto savedServer = qgetenv("NODETOOL_SERVER_URL");
+        const bool hadServer = qEnvironmentVariableIsSet("NODETOOL_SERVER_URL");
+        const auto savedExpect = qgetenv("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+        const bool hadExpect = qEnvironmentVariableIsSet("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+        const auto restoreEnv = qScopeGuard([=] {
+            if (hadDaemon) { qputenv("NODETOOL_DAEMON", savedDaemon); } else { qunsetenv("NODETOOL_DAEMON"); }
+            if (hadServer) { qputenv("NODETOOL_SERVER_URL", savedServer); } else { qunsetenv("NODETOOL_SERVER_URL"); }
+            if (hadExpect) { qputenv("NODETOOL_TIMELINE_EXPECT_INSTANCE", savedExpect); } else { qunsetenv("NODETOOL_TIMELINE_EXPECT_INSTANCE"); }
+        });
+
+        auto parseArgs = [](std::vector<std::string> storage, nt::app::LocalDatastoreConfig& cfg,
+                            std::vector<std::string>& remaining) -> int {
+            std::vector<char*> argv;
+            argv.reserve(storage.size() + 1);
+            for (auto& s : storage) { argv.push_back(s.data()); }
+            argv.push_back(nullptr);
+            int argc = static_cast<int>(storage.size());
+            const int rc = nt::app::takeLocalDatastoreArgs(argc, argv.data(), cfg);
+            remaining.clear();
+            for (int i = 1; i < argc; ++i) { remaining.emplace_back(argv[i]); }
+            return rc;
+        };
+
+        qunsetenv("NODETOOL_DAEMON");
+        qunsetenv("NODETOOL_SERVER_URL");
+        qunsetenv("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+
+        // No flags: interactive startup defaults to daemon, while fixture files do not eagerly enable local mode.
+        {
+            nt::app::LocalDatastoreConfig cfg;
+            std::vector<std::string> remaining;
+            QCOMPARE(parseArgs({"nodetool-timeline"}, cfg, remaining), 0);
+            QVERIFY(cfg.defaultToDaemon);
+            QVERIFY(!cfg.enabled);
+            QVERIFY(remaining.empty());
+        }
+
+        // `--timeline ID` with no server resolves to local://timeline/ID via daemon by default.
+        {
+            nt::app::LocalDatastoreConfig cfg;
+            std::vector<std::string> remaining;
+            QCOMPARE(parseArgs({"nodetool-timeline", "--timeline", "tl-42"}, cfg, remaining), 0);
+            QVERIFY(cfg.defaultToDaemon);
+            QVERIFY(cfg.enabled);
+            QCOMPARE(cfg.timelineId, QStringLiteral("tl-42"));
+            QCOMPARE(remaining, (std::vector<std::string>{"local://timeline/tl-42"}));
+        }
+
+        // Explicit server flag suppresses daemon default.
+        {
+            nt::app::LocalDatastoreConfig cfg;
+            std::vector<std::string> remaining;
+            QCOMPARE(parseArgs({"nodetool-timeline", "--server", "http://127.0.0.1:7777", "--timeline", "tl-42"},
+                               cfg, remaining),
+                     0);
+            QVERIFY(!cfg.defaultToDaemon);
+            QVERIFY(!cfg.enabled);
+        }
+
+        // Explicit NODETOOL_SERVER_URL suppresses daemon default.
+        {
+            qputenv("NODETOOL_SERVER_URL", "http://127.0.0.1:7777");
+            nt::app::LocalDatastoreConfig cfg;
+            std::vector<std::string> remaining;
+            QCOMPARE(parseArgs({"nodetool-timeline"}, cfg, remaining), 0);
+            QVERIFY(!cfg.defaultToDaemon);
+            QVERIFY(!cfg.enabled);
+            qunsetenv("NODETOOL_SERVER_URL");
+        }
+
+        // NODETOOL_DAEMON=0 opts out of daemon default.
+        {
+            qputenv("NODETOOL_DAEMON", "0");
+            nt::app::LocalDatastoreConfig cfg;
+            std::vector<std::string> remaining;
+            QCOMPARE(parseArgs({"nodetool-timeline"}, cfg, remaining), 0);
+            QVERIFY(!cfg.defaultToDaemon);
+            QVERIFY(!cfg.enabled);
+            qunsetenv("NODETOOL_DAEMON");
+        }
+
+        // continueOnOwningServer hands off interactive Timelines list launches (empty timelineId) to the owning server.
+        {
+            nt::app::LocalDatastoreConfig cfg;
+            cfg.enabled = true;
+            nt::app::LocalDatastoreOpenResult opened;
+            opened.serverUrl = QUrl(QStringLiteral("http://127.0.0.1:8123"));
+            opened.serverInstance = QStringLiteral("inst-123");
+            QVERIFY(nt::app::continueOnOwningServer(cfg, opened));
+            QVERIFY(!cfg.enabled);
+            QCOMPARE(qEnvironmentVariable("NODETOOL_SERVER_URL"), QStringLiteral("http://127.0.0.1:8123"));
+            QCOMPARE(qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE"), QStringLiteral("inst-123"));
+        }
+
+        // continueOnOwningServer rewrites the positional label in place when timelineId is set.
+        {
+            nt::app::LocalDatastoreConfig cfg;
+            cfg.enabled = true;
+            cfg.timelineId = QStringLiteral("tl-99");
+            cfg.timelineLabel.reserve(256);
+            cfg.timelineLabel = "local://timeline/tl-99";
+            nt::app::LocalDatastoreOpenResult opened;
+            opened.serverUrl = QUrl(QStringLiteral("http://127.0.0.1:8124"));
+            opened.serverInstance = QStringLiteral("inst-456");
+            QVERIFY(nt::app::continueOnOwningServer(cfg, opened));
+            QVERIFY(!cfg.enabled);
+            QCOMPARE(QString::fromStdString(cfg.timelineLabel), QStringLiteral("http://127.0.0.1:8124#timeline=tl-99"));
+            QCOMPARE(qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE"), QStringLiteral("inst-456"));
+        }
     }
 
     void remoteHostSharesSingleServerSessionAcrossAllDomains() {
@@ -396,6 +518,7 @@ private slots:
         QVERIFY(createEmptyDatabaseFile(dir.filePath(QStringLiteral("nodetool.sqlite3"))));
 
         LocalHostOptions opts;
+        opts.owner = nodetool::app::LocalOwner::InProcess;
         opts.dataDir = toFsPath(dir.path());
         auto opened = TimelineHost::openLocal(std::move(opts));
         QVERIFY(opened.has_value());
@@ -589,6 +712,7 @@ private slots:
         QVERIFY(createEmptyDatabaseFile(dir.filePath(QStringLiteral("nodetool.sqlite3"))));
 
         LocalHostOptions opts;
+        opts.owner = nodetool::app::LocalOwner::InProcess;
         opts.dataDir = toFsPath(dir.path());
         auto opened = TimelineHost::openLocal(std::move(opts));
         QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
@@ -624,6 +748,7 @@ private slots:
 
         // Deferred async retirement returns promptly on UI thread and releases writer.lock asynchronously.
         LocalHostOptions opts2;
+        opts2.owner = nodetool::app::LocalOwner::InProcess;
         opts2.dataDir = toFsPath(dir.path());
         auto opened2 = TimelineHost::openLocal(std::move(opts2));
         QVERIFY2(opened2.has_value(), opened2 ? "" : opened2.error().message.c_str());
@@ -654,6 +779,7 @@ private slots:
 
         std::atomic<int> keychainProbes{0};
         LocalHostOptions opts;
+        opts.owner = nodetool::app::LocalOwner::InProcess;
         opts.dataDir = toFsPath(dir.path());
         opts.userId = "user-a";
         opts.keychainFactory = [&keychainProbes]() -> std::shared_ptr<nodetool::SecretItems> {
@@ -793,6 +919,7 @@ private slots:
         QVERIFY(migrateAndSeed(dirB.path(), timelineId));
 
         LocalHostOptions optsA;
+        optsA.owner = nodetool::app::LocalOwner::InProcess;
         optsA.dataDir = toFsPath(dirA.path());
         optsA.userId = "user-a";
         auto openedA = TimelineHost::openLocal(std::move(optsA));
@@ -800,6 +927,7 @@ private slots:
         auto hostA = std::move(openedA).value();
 
         LocalHostOptions optsB;
+        optsB.owner = nodetool::app::LocalOwner::InProcess;
         optsB.dataDir = toFsPath(dirB.path());
         optsB.userId = "user-a";
         auto openedB = TimelineHost::openLocal(std::move(optsB));

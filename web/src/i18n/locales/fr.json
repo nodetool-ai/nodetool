@@ -15755,6 +15755,7 @@
     },
     "states": {
       "loading": "Chargement des ressources",
+      "loadingMore": "Chargement d'autres ressources",
       "loadError": {
         "title": "Impossible de charger les éléments",
         "description": "Une erreur s'est produite. Veuillez réessayer."

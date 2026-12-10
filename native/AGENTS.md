@@ -65,13 +65,14 @@ them to `nodetool_daemon_server`. From the graph runner it takes
 `graph-runner/cmake/base-libs.cmake`, so a build of `native/daemon`
 configures no kernel, GPU, media, ICU or Wasmtime dependency.
 `AppHost::openLocal` and the document editor host use it when
-`LocalOwner` resolves to `Daemon`, which `NODETOOL_DAEMON=1` selects. A host
+`LocalOwner` resolves to `Daemon`, which is the default (`NODETOOL_DAEMON=0`
+selects the in-process store). A host
 app ships the daemon beside its executable with
 `nodetool_app_host_ship_daemon(<target>)`, and a macOS bundle carries it in
 `Contents/Helpers/`. The Windows package carries `nodetool-daemon.exe` beside
 the app. The `modules` folder of a package (`Contents/Resources/modules` on
 macOS) holds `migrate.bin`, and `documents.bin` and `reads.bin` for the
-in-process store, which an app uses while `NODETOOL_DAEMON` is not set. It
+in-process store, which an app uses when `NODETOOL_DAEMON=0` is set. It
 also holds `provider-sidecar.mjs`, the provider sidecar of local chat, which
 `nodetool_chat_local_ship_sidecar(<target>)` copies there. The app runs it with
 the Node binary of `backend/runtime`.

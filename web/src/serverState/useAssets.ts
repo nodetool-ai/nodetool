@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+  type InfiniteData
+} from "@tanstack/react-query";
 import { readAssetGenerationMetadata } from "@nodetool-ai/protocol";
 import { useAssetStore } from "../stores/AssetStore";
 import { Asset } from "../stores/ApiTypes";
@@ -53,6 +58,59 @@ type AssetUpdate = {
   metadata?: Record<string, never>;
   data?: string;
   duration?: number;
+};
+
+/** Assets per request. The panel shows the first page while the rest load. */
+export const ASSET_PAGE_SIZE = 200;
+
+type AssetPage = { assets: Asset[]; next?: string | null };
+
+const nextAssetPage = (page: AssetPage): string | undefined =>
+  page.next ?? undefined;
+
+/** Every loaded page's assets, in page order, or undefined before the first. */
+export const flattenAssetPages = (
+  data: InfiniteData<AssetPage> | undefined
+): Asset[] | undefined => data?.pages.flatMap((page) => page.assets);
+
+/**
+ * Fetch the remaining pages one after another once the first one is shown.
+ * Sorting, search and the type and model filters work on the whole scope, so
+ * the panel needs every page, just not before it can show the first.
+ */
+const useLoadRemainingPages = (query: {
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  isFetchNextPageError: boolean;
+  isRefetching: boolean;
+  fetchNextPage: (options?: { cancelRefetch?: boolean }) => Promise<unknown>;
+}): void => {
+  const {
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isRefetching,
+    fetchNextPage
+  } = query;
+  useEffect(() => {
+    // A failed page stops the chain. A refetch replays the loaded pages.
+    if (
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isFetchNextPageError &&
+      !isRefetching
+    ) {
+      // Every panel component calls useAssets, so several observers reach
+      // this in one commit. Join the running fetch instead of restarting it.
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isRefetching,
+    fetchNextPage
+  ]);
 };
 
 export const useAssets = () => {
@@ -112,47 +170,64 @@ export const useAssets = () => {
   // workspace's project.
   const writeProjectId = scopeProjectId ?? activeProjectId;
 
-  // `assets.recursive` from the home folder walks the whole project folder.
-  const fetchLibraryAssets = useCallback(async () => {
-    const query: Parameters<typeof load>[0] = {
-      parent_id: currentUser.id,
-      recursive: true
-    };
-    if (scopeProjectId !== undefined) {
-      query.project_id = scopeProjectId;
-    }
-    return load(query);
-  }, [load, currentUser.id, scopeProjectId]);
+  // `assets.recursive` from the home folder walks the whole project folder,
+  // one page at a time so the newest assets show before the rest arrive.
+  const fetchLibraryPage = useCallback(
+    async ({ pageParam }: { pageParam: string | undefined }) => {
+      const query: Parameters<typeof load>[0] = {
+        parent_id: currentUser.id,
+        recursive: true,
+        page_size: ASSET_PAGE_SIZE
+      };
+      if (scopeProjectId !== undefined) {
+        query.project_id = scopeProjectId;
+      }
+      if (pageParam !== undefined) {
+        query.cursor = pageParam;
+      }
+      return load(query);
+    },
+    [load, currentUser.id, scopeProjectId]
+  );
 
-  const {
-    data: libraryAssets,
-    error: libraryError,
-    isLoading: isLoadingLibrary
-  } = useQuery({
+  const libraryQuery = useInfiniteQuery({
     queryKey: ["assets", libraryKey],
-    queryFn: fetchLibraryAssets,
+    queryFn: fetchLibraryPage,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: nextAssetPage,
     enabled: projectScopeReady && !isFilteredScope,
     staleTime: 30_000
   });
 
-  const fetchFilteredAssets = useCallback(async () => {
-    const data = await trpcClient.assets.list.query(filteredScopeKey);
-    return {
-      ...data,
-      assets: normalizeAssetList(data.assets)
-    };
-  }, [filteredScopeKey]);
+  const fetchFilteredPage = useCallback(
+    async ({ pageParam }: { pageParam: string | undefined }) => {
+      const input: Parameters<typeof trpcClient.assets.list.query>[0] = {
+        ...filteredScopeKey,
+        page_size: ASSET_PAGE_SIZE
+      };
+      if (pageParam !== undefined) {
+        input.cursor = pageParam;
+      }
+      const data = await trpcClient.assets.list.query(input);
+      return {
+        ...data,
+        assets: normalizeAssetList(data.assets)
+      };
+    },
+    [filteredScopeKey]
+  );
 
-  const {
-    data: filteredScopeAssets,
-    error: filteredScopeError,
-    isLoading: isLoadingFilteredScope
-  } = useQuery({
+  const filteredQuery = useInfiniteQuery({
     queryKey: ["assets", filteredScopeKey],
-    queryFn: fetchFilteredAssets,
+    queryFn: fetchFilteredPage,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: nextAssetPage,
     enabled: projectScopeReady && isFilteredScope,
     staleTime: 30000
   });
+
+  const activeQuery = isFilteredScope ? filteredQuery : libraryQuery;
+  useLoadRemainingPages(activeQuery);
 
   const refetchAssets = useCallback(() => {
     return queryClient.invalidateQueries({
@@ -161,9 +236,7 @@ export const useAssets = () => {
   }, [queryClient, isFilteredScope, filteredScopeKey, libraryKey]);
 
   const processedAssets = useMemo(() => {
-    const sourceAssets = isFilteredScope
-      ? (filteredScopeAssets?.assets as Asset[] | undefined)
-      : libraryAssets?.assets;
+    const sourceAssets = flattenAssetPages(activeQuery.data);
 
     if (!sourceAssets) {return [];}
 
@@ -192,7 +265,7 @@ export const useAssets = () => {
         );
       }
     });
-  }, [libraryAssets, filteredScopeAssets, isFilteredScope, settings.assetsOrder]);
+  }, [activeQuery.data, settings.assetsOrder]);
 
   const filterAssets = useCallback(
     (assetsToFilter: Asset[], options: FilterOptions) => {
@@ -311,8 +384,13 @@ export const useAssets = () => {
     onError: notifyMutationError("Error updating asset.")
   });
 
-  const isLoading = isFilteredScope ? isLoadingFilteredScope : isLoadingLibrary;
-  const error = isFilteredScope ? filteredScopeError : libraryError;
+  const isLoading = activeQuery.isLoading;
+  // The first page is in and later pages are still on their way.
+  const isLoadingMore =
+    activeQuery.data !== undefined &&
+    (activeQuery.hasNextPage || activeQuery.isFetchingNextPage) &&
+    !activeQuery.isFetchNextPageError;
+  const error = activeQuery.error;
 
   return {
     folderFiles: processedAssets, // sorted non-folder assets in scope
@@ -320,7 +398,8 @@ export const useAssets = () => {
     typeCounts, // Assets per type group under every filter but the type
     modelOptions, // models that generated the assets in view
     projectId: writeProjectId,
-    isLoading, // if assets are currently being loaded
+    isLoading, // if the first page of assets is being loaded
+    isLoadingMore, // if later pages are still loading behind the first
     error, // error during asset fetching
     filterAssets, // filter assets based on search term and content type
     deleteAsset: deleteAssetMutation.mutate, // delete an asset

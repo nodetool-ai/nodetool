@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "Ladataan aineistoja",
+      "loadingMore": "Ladataan lisää aineistoja",
       "loadError": {
         "title": "Aineistojen lataaminen epäonnistui",
         "description": "Tapahtui virhe. Yritä uudelleen."

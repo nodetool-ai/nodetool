@@ -347,6 +347,7 @@ private slots:
         sqlite3_free(errMsg);
 
         nt::server::LocalHostOptions hostOpts;
+        hostOpts.owner = nodetool::app::LocalOwner::InProcess;
         hostOpts.dataDir = toFs(dir.path());
         hostOpts.userId = "local-u";
         auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));

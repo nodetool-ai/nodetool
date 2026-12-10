@@ -84,6 +84,18 @@ function vectorize(inputs, options) {
 function segment(inputs, options) {
   return createNode("nodetool.image.Segment", inputs, { id: options?.id, outputNames: ["masks", "labels", "scores"], outputTypes: { "masks": "list[image]", "labels": "list[str]", "scores": "list[float]" } });
 }
+function generateLayeredSvg(inputs, options) {
+  return createNode("nodetool.image.GenerateLayeredSvg", inputs, { id: options?.id, outputNames: ["output", "preview", "description"], outputTypes: { "output": "svg_element", "preview": "image", "description": "str" } });
+}
+function videoToImage(inputs, options) {
+  return createNode("nodetool.image.VideoToImage", inputs, { id: options?.id, outputNames: ["output"], outputTypes: { "output": "image" }, defaultOutput: "output" });
+}
+function decomposeLayers(inputs, options) {
+  return createNode("nodetool.image.DecomposeLayers", inputs, { id: options?.id, outputNames: ["layers"], outputTypes: { "layers": "list[image]" }, defaultOutput: "layers" });
+}
+function perceptionMap(inputs, options) {
+  return createNode("nodetool.image.PerceptionMap", inputs, { id: options?.id, outputNames: ["output", "description"], outputTypes: { "output": "image", "description": "str" } });
+}
 export {
   batchToList,
   blur,
@@ -91,8 +103,10 @@ export {
   channels,
   compositor,
   crop,
+  decomposeLayers,
   estimateDepth,
   fit,
+  generateLayeredSvg,
   getMetadata,
   imageToImage,
   imagesToList,
@@ -102,6 +116,7 @@ export {
   loadImageFolder,
   painter,
   paste,
+  perceptionMap,
   relight,
   removeBackground,
   resize,
@@ -112,5 +127,6 @@ export {
   segment,
   textToImage,
   upscale,
-  vectorize
+  vectorize,
+  videoToImage
 };

@@ -373,12 +373,22 @@ export type ChildrenOutput = z.infer<typeof childrenOutput>;
 export const recursiveInput = z.object({
   id: z.string().min(1),
   /** Restrict the recursive folder walk to one project. */
-  project_id: z.string().optional()
+  project_id: z.string().optional(),
+  /**
+   * Page the walk. With `page_size` the first page holds every folder and the
+   * newest files; later pages hold older files only. Without it the whole
+   * tree comes back in one response.
+   */
+  page_size: z.number().int().min(1).max(10000).optional(),
+  /** The `next` of the previous page. */
+  cursor: z.string().optional()
 });
 export type RecursiveInput = z.infer<typeof recursiveInput>;
 
 export const recursiveOutput = z.object({
-  assets: z.array(assetResponse)
+  assets: z.array(assetResponse),
+  /** Cursor of the next page, or null on the last one. Paged calls only. */
+  next: z.string().nullable().optional()
 });
 export type RecursiveOutput = z.infer<typeof recursiveOutput>;
 

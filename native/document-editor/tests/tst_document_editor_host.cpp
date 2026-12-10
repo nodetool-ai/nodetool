@@ -609,6 +609,7 @@ private slots:
         }
 
         LocalDocumentHostOptions hostOpts;
+        hostOpts.owner = LocalOwner::InProcess;
         hostOpts.database = dbPath;
         hostOpts.writeBytecode = bytecode;
         hostOpts.writeManifest = manifestStr;

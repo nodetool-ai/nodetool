@@ -46,7 +46,7 @@ enum class HostMode : std::uint8_t {
 // Who owns the local database (docs/plans/native-apps/daemon.md, section 3).
 // InProcess: this process opens the Datastore and holds writer.lock.
 // Daemon: nodetool-daemon holds both, and this process is one of its clients.
-// Auto: NODETOOL_DAEMON=1 selects Daemon. Any other value, or none, selects InProcess.
+// Auto: Daemon unless NODETOOL_DAEMON=0 selects InProcess.
 enum class LocalOwner : std::uint8_t { Auto, InProcess, Daemon };
 
 // What Auto means in this process, from NODETOOL_DAEMON.

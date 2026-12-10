@@ -186,7 +186,7 @@ private slots:
 
     void autoOwnerFollowsEnvironment() {
         qunsetenv("NODETOOL_DAEMON");
-        QCOMPARE(resolveLocalOwner(LocalOwner::Auto), LocalOwner::InProcess);
+        QCOMPARE(resolveLocalOwner(LocalOwner::Auto), LocalOwner::Daemon);
         qputenv("NODETOOL_DAEMON", "0");
         QCOMPARE(resolveLocalOwner(LocalOwner::Auto), LocalOwner::InProcess);
         qputenv("NODETOOL_DAEMON", "1");
@@ -261,7 +261,7 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         qunsetenv("NODETOOL_DAEMON_PATH");
-        qputenv("NODETOOL_DAEMON", "1");
+        qunsetenv("NODETOOL_DAEMON");
         const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); });
         const std::filesystem::path dataDir = std::filesystem::canonical(toFsPath(dir.path()));
 
@@ -449,6 +449,7 @@ private slots:
         QVERIFY(dir.isValid());
         QVERIFY(createEmptyFile(dir.filePath(QStringLiteral("nodetool.sqlite3"))));
         LocalOptions opts;
+        opts.owner = LocalOwner::InProcess;
         opts.dataDir = toFsPath(dir.path());
         auto opened = AppHost::openLocal(std::move(opts));
         QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
@@ -458,6 +459,7 @@ private slots:
 
         // The writer lock is free again once the retired host is gone.
         LocalOptions again;
+        again.owner = LocalOwner::InProcess;
         again.dataDir = toFsPath(dir.path());
         auto reopened = AppHost::openLocal(std::move(again));
         QVERIFY2(reopened.has_value(), reopened ? "" : reopened.error().message.c_str());
