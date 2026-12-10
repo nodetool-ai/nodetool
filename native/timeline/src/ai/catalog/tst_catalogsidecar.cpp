@@ -66,9 +66,9 @@ class CatalogSidecarTest : public QObject {
 
     bool openHost(bool daemon) {
         if (daemon) {
-            qputenv("NODETOOL_DAEMON", "1");
-        } else {
             qunsetenv("NODETOOL_DAEMON");
+        } else {
+            qputenv("NODETOOL_DAEMON", "0");
             // The in-process store opens an existing database file only.
             QFile database(QDir(dataDir()).filePath("nodetool.sqlite3"));
             if (!database.open(QIODevice::WriteOnly)) return false;
@@ -250,8 +250,8 @@ private slots:
         catalog.setMode("video");
         QTRY_VERIFY_WITH_TIMEOUT(catalog.error().contains(QStringLiteral("Connect to a server")), kStartWaitMs);
         QVERIFY(openHost(false));
-        QTRY_VERIFY_WITH_TIMEOUT(catalog.error().contains(QStringLiteral("NODETOOL_DAEMON=1")), kStartWaitMs);
-        QVERIFY2(catalog.error().contains(QStringLiteral("NODETOOL_DAEMON=1")), qPrintable(catalog.error()));
+        QTRY_VERIFY_WITH_TIMEOUT(catalog.error().contains(QStringLiteral("NODETOOL_DAEMON=0")), kStartWaitMs);
+        QVERIFY2(catalog.error().contains(QStringLiteral("NODETOOL_DAEMON=0")), qPrintable(catalog.error()));
         QVERIFY(!catalog.loading());
         QVERIFY(!nt::server::sidecarRunning());
     }

@@ -70,6 +70,9 @@ QString localOpenErrorCode(const nodetool::Error& error) {
 int takeLocalDatastoreArgs(int& argc, char** argv, LocalDatastoreConfig& out) {
     out = LocalDatastoreConfig{};
     const bool server = namesServer(argc, argv);
+    const bool explicitServerEnv = !qEnvironmentVariable("NODETOOL_SERVER_URL").trimmed().isEmpty();
+    const bool daemonDisabled = qEnvironmentVariable("NODETOOL_DAEMON") == QStringLiteral("0");
+    out.defaultToDaemon = !server && !explicitServerEnv && !daemonDisabled;
     if (qEnvironmentVariableIntValue("NODETOOL_LOCAL_DATASTORE") != 0) {
         out.enabled = true;
     }
@@ -112,6 +115,9 @@ int takeLocalDatastoreArgs(int& argc, char** argv, LocalDatastoreConfig& out) {
         }
     }
     if (!out.timelineId.isEmpty()) {
+        if (!out.enabled && out.defaultToDaemon) {
+            out.enabled = true;
+        }
         if (!out.enabled) {
             std::fprintf(stderr, "usage: nodetool-timeline --server URL --timeline ID [mode options]\n"
                                  "       nodetool-timeline --data-dir DIR --timeline ID [mode options]\n");
@@ -171,15 +177,19 @@ LocalDatastoreOpenResult openLocalDatastoreHost(const LocalDatastoreConfig& conf
 
 bool continueOnOwningServer(LocalDatastoreConfig& config, const LocalDatastoreOpenResult& result) {
     if (result.host || !result.serverUrl.isValid() || result.serverUrl.host().isEmpty() ||
-        config.timelineId.isEmpty() || result.serverInstance.isEmpty()) {
+        result.serverInstance.isEmpty()) {
         return false;
     }
-    QUrl label = result.serverUrl;
-    label.setFragment(QStringLiteral("timeline=") + config.timelineId);
-    const std::string text = label.toString().toStdString();
-    if (text.size() >= config.timelineLabel.capacity()) { return false; }
-    // In place: argv keeps its pointer into this buffer.
-    config.timelineLabel.assign(text);
+    if (!config.timelineId.isEmpty()) {
+        QUrl label = result.serverUrl;
+        label.setFragment(QStringLiteral("timeline=") + config.timelineId);
+        const std::string text = label.toString().toStdString();
+        if (text.size() >= config.timelineLabel.capacity()) { return false; }
+        // In place: argv keeps its pointer into this buffer.
+        config.timelineLabel.assign(text);
+    } else {
+        qputenv("NODETOOL_SERVER_URL", result.serverUrl.toString().toUtf8());
+    }
     qputenv("NODETOOL_TIMELINE_EXPECT_INSTANCE", result.serverInstance.toUtf8());
     config.enabled = false;
     return true;
