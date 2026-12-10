@@ -16735,7 +16735,8 @@
         "settings": "Impostazioni",
         "effects": "Effetti",
         "lipsync": "Lipsync",
-        "admin": "Amministrazione"
+        "admin": "Amministrazione",
+        "scenes": "Scene"
       }
     },
     "script": {
@@ -22568,6 +22569,41 @@
     "elevenlabs": {
       "tagline": "Voci di sintesi vocale naturali e di alta qualità.",
       "costHint": "Pagamento per carattere di parlato generato."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Scene",
+      "tools": "Strumenti",
+      "files": "File"
+    },
+    "newMenu": {
+      "imageLabel": "Immagine o video",
+      "imageSecondary": "Descrivilo. Finisce nei tuoi media.",
+      "referenceLabel": "Riferimento",
+      "referenceSecondary": "Un personaggio, luogo, stile o oggetto da riutilizzare.",
+      "sceneLabel": "Scena",
+      "sceneSecondary": "Inquadrature su una board, montate su una timeline.",
+      "toolLabel": "Strumento",
+      "toolSecondary": "Un modulo che chiunque può usare. Modifica mostra il workflow.",
+      "blankLabel": "Documento vuoto",
+      "blankSecondary": "Workflow, chat, testo, schizzo, SVG, timeline, script, 3D e altro"
+    },
+    "modes": {
+      "use": "Usa",
+      "edit": "Modifica",
+      "toolMode": "Modalità strumento"
+    },
+    "storyboard": {
+      "cut": "Montaggio"
+    },
+    "scenes": {
+      "title": "Scene",
+      "subtitle": "Inquadrature su una board, montate su una timeline. Una scena, due viste.",
+      "new": "Nuova scena",
+      "emptyTitle": "Ancora nessuna scena",
+      "emptyDescription": "Una scena contiene le tue inquadrature. Pianificale su una board, poi montale su una timeline."
     }
   }
 }

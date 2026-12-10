@@ -16456,7 +16456,8 @@
         "settings": "Inställningar",
         "effects": "Effekter",
         "lipsync": "Lipsync",
-        "admin": "Administration"
+        "admin": "Administration",
+        "scenes": "Scener"
       }
     },
     "script": {
@@ -22235,6 +22236,41 @@
     "elevenlabs": {
       "tagline": "Naturliga text-till-tal-röster av hög kvalitet.",
       "costHint": "Betala per tecken genererat tal."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Scener",
+      "tools": "Verktyg",
+      "files": "Filer"
+    },
+    "newMenu": {
+      "imageLabel": "Bild eller video",
+      "imageSecondary": "Beskriv den. Den hamnar i dina medier.",
+      "referenceLabel": "Referens",
+      "referenceSecondary": "En karaktär, plats, stil eller rekvisita att återanvända.",
+      "sceneLabel": "Scen",
+      "sceneSecondary": "Bildrutor på en tavla, klippta på en tidslinje.",
+      "toolLabel": "Verktyg",
+      "toolSecondary": "Ett formulär som alla kan använda. Redigera visar arbetsflödet.",
+      "blankLabel": "Tomt dokument",
+      "blankSecondary": "Arbetsflöde, chatt, text, skiss, SVG, tidslinje, manus, 3D med mera"
+    },
+    "modes": {
+      "use": "Använd",
+      "edit": "Redigera",
+      "toolMode": "Verktygsläge"
+    },
+    "storyboard": {
+      "cut": "Klipp"
+    },
+    "scenes": {
+      "title": "Scener",
+      "subtitle": "Bildrutor på en tavla, klippta på en tidslinje. En scen, två vyer.",
+      "new": "Ny scen",
+      "emptyTitle": "Inga scener än",
+      "emptyDescription": "En scen samlar dina bildrutor. Planera dem på en tavla och klipp dem på en tidslinje."
     }
   }
 }

@@ -16456,7 +16456,8 @@
         "settings": "Asetukset",
         "effects": "Tehosteet",
         "lipsync": "Huulisynkronointi",
-        "admin": "Hallinta"
+        "admin": "Hallinta",
+        "scenes": "Kohtaukset"
       }
     },
     "script": {
@@ -22235,6 +22236,41 @@
     "elevenlabs": {
       "tagline": "Laadukkaita, luonnollisia tekstistä puheeksi -ääniä.",
       "costHint": "Maksu luodun puheen merkkimäärän mukaan."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Kohtaukset",
+      "tools": "Työkalut",
+      "files": "Tiedostot"
+    },
+    "newMenu": {
+      "imageLabel": "Kuva tai video",
+      "imageSecondary": "Kuvaile se. Se päätyy mediaasi.",
+      "referenceLabel": "Viite",
+      "referenceSecondary": "Hahmo, paikka, tyyli tai rekvisiitta uudelleenkäyttöön.",
+      "sceneLabel": "Kohtaus",
+      "sceneSecondary": "Otoksia taululla, leikattuna aikajanalle.",
+      "toolLabel": "Työkalu",
+      "toolSecondary": "Lomake, jota kuka tahansa voi käyttää. Muokkaa näyttää työnkulun.",
+      "blankLabel": "Tyhjä dokumentti",
+      "blankSecondary": "Työnkulku, chat, teksti, luonnos, SVG, aikajana, käsikirjoitus, 3D ja muuta"
+    },
+    "modes": {
+      "use": "Käytä",
+      "edit": "Muokkaa",
+      "toolMode": "Työkalutila"
+    },
+    "storyboard": {
+      "cut": "Leikkaus"
+    },
+    "scenes": {
+      "title": "Kohtaukset",
+      "subtitle": "Otoksia taululla, leikattuna aikajanalle. Yksi kohtaus, kaksi näkymää.",
+      "new": "Uusi kohtaus",
+      "emptyTitle": "Ei vielä kohtauksia",
+      "emptyDescription": "Kohtaus kokoaa otoksesi. Suunnittele ne taululla ja leikkaa aikajanalle."
     }
   }
 }

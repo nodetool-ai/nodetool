@@ -16735,7 +16735,8 @@
         "settings": "Configurações",
         "effects": "Efeitos",
         "lipsync": "Sincronização labial",
-        "admin": "Administração"
+        "admin": "Administração",
+        "scenes": "Cenas"
       }
     },
     "script": {
@@ -22568,6 +22569,41 @@
     "elevenlabs": {
       "tagline": "Vozes de texto para fala naturais e de alta qualidade.",
       "costHint": "Pagamento por caractere de fala gerado."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Mídia",
+      "scenes": "Cenas",
+      "tools": "Ferramentas",
+      "files": "Arquivos"
+    },
+    "newMenu": {
+      "imageLabel": "Imagem ou vídeo",
+      "imageSecondary": "Descreva. Vai para a sua mídia.",
+      "referenceLabel": "Referência",
+      "referenceSecondary": "Um personagem, lugar, estilo ou objeto para reutilizar.",
+      "sceneLabel": "Cena",
+      "sceneSecondary": "Planos num quadro, montados numa linha do tempo.",
+      "toolLabel": "Ferramenta",
+      "toolSecondary": "Um formulário que qualquer pessoa pode usar. Editar mostra o fluxo de trabalho.",
+      "blankLabel": "Documento em branco",
+      "blankSecondary": "Fluxo de trabalho, chat, texto, esboço, SVG, linha do tempo, roteiro, 3D e mais"
+    },
+    "modes": {
+      "use": "Usar",
+      "edit": "Editar",
+      "toolMode": "Modo da ferramenta"
+    },
+    "storyboard": {
+      "cut": "Montagem"
+    },
+    "scenes": {
+      "title": "Cenas",
+      "subtitle": "Planos num quadro, montados numa linha do tempo. Uma cena, duas vistas.",
+      "new": "Nova cena",
+      "emptyTitle": "Ainda não há cenas",
+      "emptyDescription": "Uma cena reúne seus planos. Planeje-os num quadro e monte-os numa linha do tempo."
     }
   }
 }

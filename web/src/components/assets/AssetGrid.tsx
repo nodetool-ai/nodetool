@@ -121,8 +121,6 @@ interface AssetGridProps {
    * Used by the "Library" sidebar panel.
    */
   forceGlobalAssets?: boolean;
-  /** Prototype: home grid without the toolbar. */
-  hideActions?: boolean;
 }
 
 const AssetGrid: React.FC<AssetGridProps> = ({
@@ -132,8 +130,7 @@ const AssetGrid: React.FC<AssetGridProps> = ({
   sortedAssets,
   isFullscreenAssets,
   isMobile = false,
-  forceGlobalAssets = false,
-  hideActions = false
+  forceGlobalAssets = false
 }) => {
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
@@ -273,7 +270,7 @@ const AssetGrid: React.FC<AssetGridProps> = ({
           onClose={() => setOpenAsset(null)}
         />
       )}
-      {!isMobile && !hideActions && (
+      {!isMobile && (
         <AssetActionsMenu
           maxItemSize={maxItemSize}
           onUploadFiles={uploadFiles}

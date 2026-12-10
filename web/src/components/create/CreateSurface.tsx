@@ -36,15 +36,18 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import {
   AutoGrid,
+  BORDER_RADIUS,
   Box,
   EmptyState,
   FlexColumn,
   FlexRow,
   LoadingSpinner,
   ScrollArea,
+  SHADOW,
   SPACING,
   ToggleGroup,
-  ToggleOption
+  ToggleOption,
+  Z_INDEX
 } from "../ui_primitives";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
@@ -60,6 +63,10 @@ const AssetViewer = lazy(() => import("../assets/AssetViewer"));
 
 /** Narrowest tile before the grid drops a column. */
 const TILE_MIN_WIDTH = 200;
+/** Widest the floating prompt bar grows, in px. */
+const FLOATING_PROMPT_WIDTH = 820;
+/** Room left under the grid so its last row scrolls clear of the floating bar. */
+const FLOATING_PROMPT_CLEARANCE = "280px";
 
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -74,9 +81,14 @@ interface CreateSurfaceProps {
    * tab starts in that kind and keeps the thread's title.
    */
   mediaThreadKind?: CreateKind;
+  /**
+   * Prototype (`proto-simple`) Home: the grid lists all media, uploads
+   * included, and the prompt bar floats over its foot instead of heading it.
+   */
+  home?: boolean;
 }
 
-const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateSurfaceProps) => {
+const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = false }: CreateSurfaceProps) => {
   const { t } = useTranslation();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const draftId = sessionId ?? GLOBAL_CREATE_SESSION;
@@ -99,7 +111,8 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
   );
   const setScope = useCreateViewStore((s) => s.setScope);
   const showsSession = sessionId !== null && scope === "session";
-  const feed = useCreateFeed(showsSession ? sessionId : null);
+  const feed = useCreateFeed(showsSession ? sessionId : null, { includeUploads: home });
+  const floatingPrompt = home;
   // A finished take in this tab is a first result, as a chat reply is: it
   // retires Home's first-run starters (UX review, Home F1). Only this tab's
   // own takes count, never the older library assets the "All takes" view lists.
@@ -282,20 +295,24 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
     [draftId, setScope]
   );
 
+  const promptBar = (
+    <CreatePromptBar
+      promptRef={promptRef}
+      sessionId={draftId}
+      requestTags={requestTags}
+      onSent={handleSent}
+    />
+  );
+
   return (
     <FlexColumn
       fullWidth
       fullHeight
       className="create-surface"
       aria-label={t("create_view.title")}
-      sx={{ overflow: "hidden" }}
+      sx={{ overflow: "hidden", position: "relative" }}
     >
-      <CreatePromptBar
-        promptRef={promptRef}
-        sessionId={draftId}
-        requestTags={requestTags}
-        onSent={handleSent}
-      />
+      {!floatingPrompt && promptBar}
       {sessionId !== null && (
         <FlexRow justify="flex-end" sx={{ px: SPACING.lg, pb: SPACING.sm }}>
           <ToggleGroup
@@ -327,7 +344,15 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
           </ErrorBanner>
         </Box>
       )}
-      <ScrollArea sx={{ flex: 1, minHeight: 0, px: SPACING.lg, pb: SPACING.lg }}>
+      <ScrollArea
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          px: SPACING.lg,
+          pt: floatingPrompt ? SPACING.lg : 0,
+          pb: floatingPrompt ? FLOATING_PROMPT_CLEARANCE : SPACING.lg
+        }}
+      >
         {feed.items.length === 0 ? (
           feed.loadingOlder ? (
             <LoadingSpinner />
@@ -359,6 +384,27 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
           </AutoGrid>
         )}
       </ScrollArea>
+      {floatingPrompt && (
+        <Box
+          className="create-floating-prompt"
+          sx={(theme) => ({
+            position: "absolute",
+            bottom: SPACING.xl,
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: `min(${FLOATING_PROMPT_WIDTH}px, calc(100% - ${theme.spacing(SPACING.xl * 2)}))`,
+            zIndex: Z_INDEX.sticky,
+            bgcolor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: BORDER_RADIUS.xl,
+            boxShadow: SHADOW(theme).lg,
+            "&:focus-within": { borderColor: "primary.main" }
+          })}
+        >
+          {promptBar}
+        </Box>
+      )}
       {viewing && (
         <ContextMenuProvider active={false}>
           <Suspense fallback={null}>

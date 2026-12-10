@@ -4,7 +4,12 @@ import { useGenerationActivityStore } from "../../stores/GenerationActivityStore
 import useGlobalChatStore from "../../stores/GlobalChatStore";
 import type { Message } from "../../stores/ApiTypes";
 import { extractGenerationTurns } from "../chat/generation/extractGenerationTurns";
-import { buildCreateFeed, buildSessionFeed, type CreateFeedItem } from "./createFeed";
+import {
+  buildCreateFeed,
+  buildSessionFeed,
+  type CreateFeedItem,
+  type CreateFeedOptions
+} from "./createFeed";
 
 /** Older renders read per media type; the grid shows the newest of each. */
 const OLDER_RENDERS_PAGE = 60;
@@ -32,7 +37,10 @@ interface CreateFeed {
  * every take: tracked generations, then older renders from the
  * asset list.
  */
-export const useCreateFeed = (sessionId: string | null): CreateFeed => {
+export const useCreateFeed = (
+  sessionId: string | null,
+  { includeUploads = false }: CreateFeedOptions = {}
+): CreateFeed => {
   const generations = useGenerationActivityStore((state) => state.generations);
   const messages = useGlobalChatStore((state) =>
     sessionId ? state.messageCache[sessionId] ?? NO_MESSAGES : NO_MESSAGES
@@ -66,7 +74,7 @@ export const useCreateFeed = (sessionId: string | null): CreateFeed => {
             ...(imageAssets ?? []),
             ...(videoAssets ?? []),
             ...(audioAssets ?? [])
-          ])
+          ], { includeUploads })
         : buildSessionFeed(
             sessionId,
             Object.values(generations),
@@ -74,7 +82,7 @@ export const useCreateFeed = (sessionId: string | null): CreateFeed => {
             // Old media turns are finished: new takes are tracked generations.
             extractGenerationTurns(messages, "connected")
           ),
-    [sessionId, generations, imageAssets, videoAssets, audioAssets, records, messages]
+    [sessionId, generations, imageAssets, videoAssets, audioAssets, records, messages, includeUploads]
   );
 
   if (!all) {

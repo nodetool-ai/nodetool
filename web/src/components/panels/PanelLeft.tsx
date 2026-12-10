@@ -1,6 +1,7 @@
 /** @jsxImportSource @emotion/react */
-import { PROTO } from "../../proto/simpleEntry";
+import { PROTO, PROTO_VIEW_LABEL_KEYS } from "../../proto/simpleEntry";
 import { PROJECT_NEW_REF } from "../../stores/WorkspaceTabsStore";
+import { PROJECT_HOME_TAB_TITLE } from "../workspace/tabTypeIdentity";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
@@ -811,9 +812,11 @@ const CATEGORY_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
   files: "projectFiles"
 };
 
-const PROTO_LABELS: Partial<Record<LeftPanelView, string>> = { library: "Media", storyboards: "Scenes", examples: "Tools", files: "Files" };
 const categoryLabel = (id: LeftPanelView, fallback: string, t: ReturnType<typeof useTranslation>["t"]): string => {
-  if (PROTO && PROTO_LABELS[id]) return PROTO_LABELS[id] as string;
+  const protoKey = PROTO ? PROTO_VIEW_LABEL_KEYS[id] : undefined;
+  if (protoKey) {
+    return t(`simple_entry.rail.${protoKey}`);
+  }
   const key = CATEGORY_LABEL_KEYS[id] ?? CATEGORY_TRANSLATION_KEYS[id];
   return key ? t(`i18n-cont-panels-12.left.categories.${key}`, { defaultValue: fallback }) : fallback;
 };
@@ -1073,7 +1076,7 @@ const PanelLeft: React.FC = () => {
         return;
       }
       if (PROTO && view === "library") {
-        useWorkspaceTabsStore.getState().openTab({ type: "project-new", ref: PROJECT_NEW_REF, mode: "view", title: "Home" });
+        useWorkspaceTabsStore.getState().openTab({ type: "project-new", ref: PROJECT_NEW_REF, mode: "view", title: PROJECT_HOME_TAB_TITLE });
         return;
       }
       if (view === "examples") {

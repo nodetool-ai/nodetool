@@ -27,11 +27,12 @@ import useOnboardingStore from "../../stores/OnboardingStore";
 import { PROTO } from "../../proto/simpleEntry";
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 
-const PROTO_PICKS: Record<string, { label: string; secondary: string }> = {
-  image: { label: "Image or video", secondary: "Describe it. It lands in your media." },
-  entity: { label: "Reference", secondary: "A character, place, style or prop to reuse." },
-  storyboard: { label: "Scene", secondary: "Shots on a board, cut on a timeline." },
-  app: { label: "Tool", secondary: "A form anyone can use. Edit shows the workflow." }
+/** The prototype root's four starters, as `simple_entry.newMenu.*` keys. */
+const PROTO_PICKS: Record<string, string> = {
+  image: "image",
+  entity: "reference",
+  storyboard: "scene",
+  app: "tool"
 };
 
 interface OpenMenuProps {
@@ -180,13 +181,13 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
           const starter = starters.find((entry) => entry.id === id);
           if (!starter) return [];
           return [
-            <MenuItemPrimitive key={`proto-${id}`} label={PROTO_PICKS[id].label} icon={starter.icon}
-              secondary={PROTO_PICKS[id].secondary} onClick={() => void starter.start()} disabled={busy} />
+            <MenuItemPrimitive key={`proto-${id}`} label={t(`simple_entry.newMenu.${PROTO_PICKS[id]}Label`)} icon={starter.icon}
+              secondary={t(`simple_entry.newMenu.${PROTO_PICKS[id]}Secondary`)} onClick={() => void starter.start()} disabled={busy} />
           ];
         }),
         <Divider key="proto-divider" />,
-        <MenuItemPrimitive key="proto-blank" label="Blank document" icon={<DescriptionOutlinedIcon fontSize="small" />}
-          secondary="Workflow, chat, text, sketch, SVG, timeline, script, 3D and more" hasSubmenu onClick={() => setView("blank")} />
+        <MenuItemPrimitive key="proto-blank" label={t("simple_entry.newMenu.blankLabel")} icon={<DescriptionOutlinedIcon fontSize="small" />}
+          secondary={t("simple_entry.newMenu.blankSecondary")} hasSubmenu onClick={() => setView("blank")} />
       ]}
       {PROTO && view === "blank" && [
         backRow,

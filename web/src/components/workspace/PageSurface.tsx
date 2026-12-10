@@ -85,7 +85,7 @@ interface PageSurfaceProps {
  */
 const PageSurface = ({ pageKey }: PageSurfaceProps) => {
   const { t } = useTranslation();
-  const pageTitle = pageKey === "scenes" ? "Scenes" : t(`i18n-next51.page.titles.${pageKey}`);
+  const pageTitle = t(`i18n-next51.page.titles.${pageKey}`);
   if (LOCAL_ONLY_PAGES.has(pageKey) && isCloudProfile()) {
     return (
       <div style={surfaceStyle} aria-label={pageTitle}>

@@ -16456,7 +16456,8 @@
         "settings": "Settings",
         "effects": "Effects",
         "lipsync": "Lipsync",
-        "admin": "Admin"
+        "admin": "Admin",
+        "scenes": "Scenes"
       }
     },
     "script": {
@@ -22235,6 +22236,41 @@
     "elevenlabs": {
       "tagline": "High-quality, natural text-to-speech voices.",
       "costHint": "Pay per character of speech generated."
+    }
+  },
+  "simple_entry": {
+    "rail": {
+      "media": "Media",
+      "scenes": "Scenes",
+      "tools": "Tools",
+      "files": "Files"
+    },
+    "newMenu": {
+      "imageLabel": "Image or video",
+      "imageSecondary": "Describe it. It lands in your media.",
+      "referenceLabel": "Reference",
+      "referenceSecondary": "A character, place, style or prop to reuse.",
+      "sceneLabel": "Scene",
+      "sceneSecondary": "Shots on a board, cut on a timeline.",
+      "toolLabel": "Tool",
+      "toolSecondary": "A form anyone can use. Edit shows the workflow.",
+      "blankLabel": "Blank document",
+      "blankSecondary": "Workflow, chat, text, sketch, SVG, timeline, script, 3D and more"
+    },
+    "modes": {
+      "use": "Use",
+      "edit": "Edit",
+      "toolMode": "Tool mode"
+    },
+    "storyboard": {
+      "cut": "Cut"
+    },
+    "scenes": {
+      "title": "Scenes",
+      "subtitle": "Shots on a board, cut on a timeline. One scene, two views.",
+      "new": "New scene",
+      "emptyTitle": "No scenes yet",
+      "emptyDescription": "A scene holds your shots. Plan them on a board, then cut them on a timeline."
     }
   }
 }
