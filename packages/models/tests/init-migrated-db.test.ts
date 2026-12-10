@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   closeDb,
@@ -30,7 +30,7 @@ import {
 } from "../src/migrations/sqlite-baseline.js";
 
 function hasFavorite(path: string): boolean {
-  const sqlite = new Database(path);
+  const sqlite = new DatabaseSync(path);
   try {
     const columns = sqlite.prepare("pragma table_info(nodetool_assets)").all() as { name: string }[];
     return columns.some((column) => column.name === "favorite");
@@ -72,7 +72,7 @@ describe("initMigratedDb", () => {
     const dbPath = join(dir, "broken-baseline.sqlite3");
 
     // Step 1: Migrate up to 20261209_000001 (right before the new repair migration).
-    const setup = new Database(dbPath);
+    const setup = new DatabaseSync(dbPath);
     try {
       const runner = new MigrationRunner(new SQLiteMigrationAdapter(setup));
       await runner.migrate({ target: "20261209_000001" });
@@ -134,7 +134,7 @@ describe("initMigratedDb", () => {
     const applied = await migrateSqliteDb(dbPath);
     expect(applied).toEqual(["20261210_000001", "20261211_000001", "20261212_000001"]);
 
-    const check = new Database(dbPath, { readonly: true });
+    const check = new DatabaseSync(dbPath, { readOnly: true });
     try {
       expect(
         check
@@ -178,7 +178,7 @@ describe("initMigratedDb", () => {
   });
 
   it("checks assertAlive during applySqliteBaseline and rolls back atomically on mid-baseline loss (A1R4-2)", () => {
-    const sqlite = new Database(":memory:");
+    const sqlite = new DatabaseSync(":memory:");
     try {
       let checks = 0;
       expect(() =>
@@ -201,7 +201,7 @@ describe("initMigratedDb", () => {
   });
 
   it("checks synchronous isAliveSync() immediately after async ping() resolves before touching SQLite (A1R4-2)", async () => {
-    const sqlite = new Database(":memory:");
+    const sqlite = new DatabaseSync(":memory:");
     try {
       sqlite.exec("CREATE TABLE test_guard (id INTEGER PRIMARY KEY)");
       const controller = new AbortController();
@@ -227,9 +227,9 @@ describe("initMigratedDb", () => {
       ).rejects.toThrow(/Writer lock lost/i);
       expect(pingCalls).toBe(1);
       // Connection was closed before executing SQL; reopen check not needed because in-memory DB was never mutated before close
-      expect(sqlite.open).toBe(false);
+      expect(sqlite.isOpen).toBe(false);
     } finally {
-      if (sqlite.open) sqlite.close();
+      if (sqlite.isOpen) sqlite.close();
     }
   });
 
@@ -237,7 +237,7 @@ describe("initMigratedDb", () => {
     const dir = mkdtempSync(join(tmpdir(), "nodetool-microtask-guard-"));
     dirs.push(dir);
     const dbPath = join(dir, "microtask-guard.sqlite3");
-    const sqlite = new Database(dbPath);
+    const sqlite = new DatabaseSync(dbPath);
     try {
       const controller = new AbortController();
       let aliveSync = true;
@@ -270,12 +270,12 @@ describe("initMigratedDb", () => {
       await expect(
         adapter.execute("CREATE TABLE should_not_exist (id INTEGER PRIMARY KEY)")
       ).rejects.toThrow(/Writer lock lost/i);
-      expect(sqlite.open).toBe(false);
+      expect(sqlite.isOpen).toBe(false);
     } finally {
-      if (sqlite.open) sqlite.close();
+      if (sqlite.isOpen) sqlite.close();
     }
 
-    const check = new Database(dbPath, { readonly: true });
+    const check = new DatabaseSync(dbPath, { readOnly: true });
     try {
       const table = check
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='should_not_exist'")
@@ -345,7 +345,7 @@ describe("initMigratedDb", () => {
       );
     }
 
-    const sqlite = new Database(":memory:");
+    const sqlite = new DatabaseSync(":memory:");
     try {
       const currentRunner = new MigrationRunner(new SQLiteMigrationAdapter(sqlite));
       await currentRunner.migrate();
@@ -359,7 +359,7 @@ describe("initMigratedDb", () => {
     const dir = mkdtempSync(join(tmpdir(), "nodetool-weakmap-guard-"));
     dirs.push(dir);
     const guardedPath = join(dir, "weakmap-guard.sqlite3");
-    const guardedDb = new Database(guardedPath);
+    const guardedDb = new DatabaseSync(guardedPath);
     try {
       const controller = new AbortController();
       let checks = 0;
@@ -374,12 +374,12 @@ describe("initMigratedDb", () => {
       });
       const baselineDef = migrations.find((m) => m.version === SQLITE_BASELINE_VERSION)!;
       await expect(baselineDef.up(adapter)).rejects.toThrow(/Writer lock lost via WeakMap guard/);
-      expect(guardedDb.open).toBe(false);
+      expect(guardedDb.isOpen).toBe(false);
     } finally {
-      if (guardedDb.open) guardedDb.close();
+      if (guardedDb.isOpen) guardedDb.close();
     }
 
-    const verify = new Database(guardedPath, { readonly: true });
+    const verify = new DatabaseSync(guardedPath, { readOnly: true });
     try {
       const tables = verify
         .prepare("SELECT name FROM sqlite_master WHERE type='table'")
@@ -469,7 +469,7 @@ describe("initMigratedDb", () => {
       await pending;
 
       const expectedCanonical = join(dirA, "ledger.db");
-      expect(getRawDb().name).toBe(expectedCanonical);
+      expect(getRawDb().location()).toBe(expectedCanonical);
       expect(existsSync(expectedCanonical)).toBe(true);
       expect(hasFavorite(expectedCanonical)).toBe(true);
       expect(existsSync(join(dirB, "ledger.db"))).toBe(false);
@@ -482,13 +482,17 @@ describe("initMigratedDb", () => {
       process.chdir(origCwd);
     }
 
-    // Preserve "" and ":memory:" verbatim.
+    // Preserve "" and ":memory:" verbatim (node:sqlite reports location() as null).
     await closeDb();
     await initMigratedDb("");
-    expect(getRawDb().name).toBe("");
+    expect(getRawDb().location()).toBeNull();
+    expect(() => initDb("")).not.toThrow();
+    expect(() => initDb(":memory:")).toThrow(/already open/i);
     await closeDb();
     await initMigratedDb(":memory:");
-    expect(getRawDb().name).toBe(":memory:");
+    expect(getRawDb().location()).toBeNull();
+    expect(() => initDb(":memory:")).not.toThrow();
+    expect(() => initDb("")).toThrow(/already open/i);
   });
 
   it("enforces shared pending-init reservation across db-sqlite entry points (initReadOnlyDb, initWritableDb, closeDb) (A1R7-10)", async () => {
@@ -498,7 +502,7 @@ describe("initMigratedDb", () => {
     const dbB = join(root, "b.sqlite3");
 
     // Pre-create dbB so initReadOnlyDb / initWritableDb would succeed if unguarded.
-    const seed = new Database(dbB);
+    const seed = new DatabaseSync(dbB);
     seed.exec("CREATE TABLE probe (id INTEGER PRIMARY KEY)");
     seed.close();
 
@@ -514,11 +518,11 @@ describe("initMigratedDb", () => {
 
     // After db-sqlite's closeDb() settles, no connection is installed and dbB can be opened cleanly.
     initReadOnlyEntryDb(dbB);
-    expect(getRawDb().name).toBe(dbB);
+    expect(getRawDb().location()).toBe(dbB);
     await closeSqliteEntryDb();
 
     initWritableEntryDb(dbB);
-    expect(getRawDb().name).toBe(dbB);
+    expect(getRawDb().location()).toBe(dbB);
   });
 
   it("resolves Windows drive-relative paths against that drive's cwd instead of process.cwd() (A1R7-14)", () => {
@@ -583,7 +587,7 @@ describe("initMigratedDb", () => {
     expect(resolvedViaLink).toBe("E:\\drive-e\\base\\linked\\ledger.db");
   });
 
-  it("retains sqlite connection and rethrows when native sqlite.close() fails on a live iterator (A1R8-1)", async () => {
+  it("retains sqlite connection and rethrows when sqlite.close() fails (A1R8-1)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-close-busy-")));
     dirs.push(root);
     const dbA = join(root, "a.sqlite3");
@@ -591,24 +595,30 @@ describe("initMigratedDb", () => {
 
     initDb(dbA);
     const raw = getRawDb();
-    raw.exec("CREATE TABLE probe (id INTEGER PRIMARY KEY); INSERT INTO probe VALUES (1), (2);");
-    const iter = raw.prepare("SELECT id FROM probe").iterate();
-    expect(iter.next().value).toEqual({ id: 1 });
+    const originalClose = raw.close.bind(raw);
+    let failClose = true;
+    raw.close = () => {
+      if (failClose) {
+        throw new Error("unable to close due to unfinalized statements or unfinished backups");
+      }
+      originalClose();
+    };
 
     try {
-      // Native better-sqlite3 throws when closing while a statement iterator is active;
-      // closeDb() MUST rethrow and retain dbState.sqlite/connection/activeSqlitePath!
+      // When sqlite.close() throws, closeDb() MUST rethrow and retain
+      // dbState.sqlite/connection/activeSqlitePath so callers keep writer.lock held!
       await expect(closeDb()).rejects.toThrow(/busy|unfinalized|unable to close|cannot close/i);
       expect(getRawDb()).toBe(raw);
-      expect(raw.open).toBe(true);
+      expect(raw.isOpen).toBe(true);
       expect(() => initDb(dbB)).toThrow(/already open/i);
     } finally {
-      iter.return?.();
+      failClose = false;
+      raw.close = originalClose;
     }
 
-    // Once iterator is finalized, retry closeDb() succeeds and clears state cleanly.
+    // Once close succeeds, retry closeDb() succeeds and clears state cleanly.
     await closeDb();
-    expect(raw.open).toBe(false);
+    expect(raw.isOpen).toBe(false);
     expect(() => getRawDb()).toThrow(/not initialized/i);
     expect(() => initDb(dbB)).not.toThrow();
   });
@@ -624,7 +634,7 @@ describe("initMigratedDb", () => {
     const dbB = join(dirB, "ledger.db");
 
     for (const p of [dbA, dbB]) {
-      const seed = new Database(p);
+      const seed = new DatabaseSync(p);
       seed.exec("CREATE TABLE marker (origin TEXT)");
       seed.prepare("INSERT INTO marker VALUES (?)").run(p);
       seed.close();
@@ -635,7 +645,7 @@ describe("initMigratedDb", () => {
       // 1. initReadOnlyDb("ledger.db") in dirA, then chdir(dirB)
       process.chdir(dirA);
       initReadOnlyEntryDb("ledger.db");
-      expect(getRawDb().name).toBe(dbA);
+      expect(getRawDb().location()).toBe(dbA);
 
       process.chdir(dirB);
       expect(() => initDb("ledger.db")).toThrow(/already open/i);
@@ -647,7 +657,7 @@ describe("initMigratedDb", () => {
       // 2. initWritableDb("ledger.db") in dirA, then chdir(dirB)
       process.chdir(dirA);
       initWritableEntryDb("ledger.db");
-      expect(getRawDb().name).toBe(dbA);
+      expect(getRawDb().location()).toBe(dbA);
 
       process.chdir(dirB);
       expect(() => initDb("ledger.db")).toThrow(/already open/i);
@@ -665,7 +675,7 @@ describe("initMigratedDb", () => {
     const regularFile = join(root, "package.json");
     const origCwd = process.cwd();
     // Create a real regular file `package.json` inside `root`
-    const seed = new Database(regularFile);
+    const seed = new DatabaseSync(regularFile);
     seed.close();
 
     process.chdir(root);

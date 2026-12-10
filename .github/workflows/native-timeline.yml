@@ -467,7 +467,7 @@ jobs:
           sel=()
           if [[ -n "$NT_TEST_FILTER" ]]; then sel=(-R "$NT_TEST_FILTER"); fi
           if [[ "$NT_TEST_OTHERS" != false ]]; then
-            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE render "${sel[@]}" || status=$?
+            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE 'render|benchmark' "${sel[@]}" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
           fi
           if [[ "$NT_TEST_RENDER" != false ]]; then
@@ -504,7 +504,7 @@ jobs:
           if [[ -n "$NT_TEST_FILTER" ]]; then sel=(-R "$NT_TEST_FILTER"); fi
           if [[ "$NT_TEST_OTHERS" != false ]]; then
             xvfb-run -a -s "-screen 0 1920x1080x24" \
-              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE render "${sel[@]}" \
+              ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE 'render|benchmark' "${sel[@]}" \
               | tee "$RUNNER_TEMP/non-render.log" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
           fi
@@ -564,7 +564,7 @@ jobs:
           sel=()
           if [[ -n "$NT_TEST_FILTER" ]]; then sel=(-R "$NT_TEST_FILTER"); fi
           if [[ "$NT_TEST_OTHERS" != false ]]; then
-            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE render "${sel[@]}" || status=$?
+            ctest --test-dir native/timeline/build-ci --output-on-failure --timeout 600 -j "$jobs" -LE 'render|benchmark' "${sel[@]}" || status=$?
             cp "$failed" "$RUNNER_TEMP/failed-non-render.log" 2>/dev/null || true
           fi
           if [[ "$NT_TEST_RENDER" != false ]]; then

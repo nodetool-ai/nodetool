@@ -23,9 +23,6 @@ COPY package.json package-lock.json .npmrc ./
 COPY --parents packages/*/package.json ./
 COPY --parents reliability/*/package.json ./
 COPY web/package.json web/
-# The root postinstall rebuilds better-sqlite3 via this script (see the root
-# package.json); it's re-included from the ignored electron/ tree in .dockerignore.
-COPY electron/scripts/rebuild-native.mjs electron/scripts/rebuild-native.mjs
 
 RUN npm ci
 
@@ -195,9 +192,7 @@ WORKDIR /app
 # externals) + manifests/examples/assets + db-migrate.mjs. web/dist is served
 # by the server via STATIC_FOLDER (see ENV above) — no path assumptions.
 #
-# db-migrate.mjs stays inside backend/ because @nodetool-ai/models (inlined in
-# it) imports better-sqlite3 at module top level, which must resolve from the
-# adjacent backend/node_modules — even Postgres-only runs load it. Referenced
+# db-migrate.mjs stays inside backend/ alongside server.mjs. Referenced
 # by the entrypoint below and fly.toml's release_command.
 #
 # By default the entrypoint applies migrations on every boot (the migration

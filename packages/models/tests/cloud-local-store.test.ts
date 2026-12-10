@@ -4,7 +4,8 @@ import {
   type CloudLocalScope
 } from "../src/cloud-local-store.js";
 import { getRawDb, initTestDb } from "../src/db.js";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
+import { sqlitePragmaSimple } from "@nodetool-ai/models-core/node-sqlite";
 import {
   MigrationRunner,
   SQLiteMigrationAdapter,
@@ -45,7 +46,7 @@ describe("CloudLocalStore", () => {
   it("returns the connection to synchronous NORMAL after a draft write", async () => {
     await CloudLocalStore.putDraft(A, DOC, BASE, "{}");
     // 1 is NORMAL, 2 is FULL.
-    expect(getRawDb().pragma("synchronous", { simple: true })).toBe(1);
+    expect(sqlitePragmaSimple(getRawDb(), "synchronous")).toBe(1);
   });
 
   // TC10: account B on the same server never reads account A's rows, and
@@ -153,7 +154,7 @@ describe("add_cloud_local_store rollback", () => {
   // A rollback must not destroy the only copy of edits the cloud server
   // has not accepted.
   it("keeps waiting drafts when the migration is rolled back", async () => {
-    const db = new Database(":memory:");
+    const db = new DatabaseSync(":memory:");
     const adapter = new SQLiteMigrationAdapter(db);
     const chain = migrations.filter((m) => m.version <= "20261126_000000");
     const runner = new MigrationRunner(adapter, chain);

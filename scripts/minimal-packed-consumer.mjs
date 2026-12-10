@@ -107,7 +107,7 @@ export async function packedConsumer(packageName, output, { guard = true, baseli
     ? inspectMinimalTree(directories, { entryPackageName: packageName, ...(sandboxOnly ? { profile: "sandbox" } : {}) }) : null;
   const sandboxRegression = guard && sandboxOnly ? sandboxPackedRegression(consumer) : null;
   const external = directories.filter((path) => !JSON.parse(readFileSync(join(path, "package.json"), "utf8")).name.startsWith("@nodetool-ai/"));
-  const dependencyVersions = Object.fromEntries(["zod", "better-sqlite3", "openai"].map(name => [name, [...new Set(directories.map(path => JSON.parse(readFileSync(join(path, "package.json"), "utf8"))).filter(manifest => manifest.name === name).map(manifest => manifest.version))].sort()]));
+  const dependencyVersions = Object.fromEntries(["zod", "openai"].map(name => [name, [...new Set(directories.map(path => JSON.parse(readFileSync(join(path, "package.json"), "utf8"))).filter(manifest => manifest.name === name).map(manifest => manifest.version))].sort()]));
   const report = { sandboxRegression, dependencyVersions, packageName, platform: process.platform, arch: process.arch, nodeVersion: process.version, installScripts: true, consumer, logicalBytes: logicalBytes(join(consumer, "node_modules")), externalPackageInstances: external.length, workspacePackages: directories.length - external.length, packedWorkspaceArtifacts: selected.size, features, installPacks, optionalPackInstallPolicy: installPacks.length ? "Canonical pack manager applies the catalog lifecycle allowlist" : null, inspection };
   if (guard && features.length === 0 && installPacks.length === 0) {
     const baseline = baselineReport ? JSON.parse(readFileSync(baselineReport, "utf8")) : null;

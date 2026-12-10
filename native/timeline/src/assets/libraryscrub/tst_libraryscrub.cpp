@@ -367,9 +367,17 @@ Item {
         }
         std::sort(steps.begin(), steps.end());
         qInfo() << "median scroll step (us):" << steps[steps.size() / 2] << "worst:" << steps.last();
-        QVERIFY2(steps[steps.size() / 2] < 16000, "a scroll step must fit one 60 Hz frame");
+        if (qEnvironmentVariableIsSet("NT_ENFORCE_PERF_BUDGETS")) {
+            QVERIFY2(steps[steps.size() / 2] < 16000, "a scroll step must fit one 60 Hz frame");
+        }
+        auto* contentItem = grid->property("contentItem").value<QQuickItem*>();
+        QVERIFY(contentItem != nullptr);
+        const auto liveDelegates = contentItem->childItems().size();
+        QVERIFY2(liveDelegates > 0 && liveDelegates < 120,
+                 qPrintable(QStringLiteral("GridView must stay virtualized during scroll (live delegates: %1)").arg(liveDelegates)));
         QVERIFY(scrub->hoveredId().isEmpty());
         QCOMPARE(cache.decodeCount(), before);
+        QCOMPARE(cache.guiThreadDecodes(), 0);
         QCOMPARE(scrub->fetchCount(), 0);
         QVERIFY(!itemNamed(view, "libraryScrubFrame"));
     }

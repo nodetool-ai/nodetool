@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import {
   SQLiteMigrationAdapter,
   MigrationRunner,
@@ -18,8 +18,8 @@ import {
 const RENAME_VERSION = "20260827_000001";
 
 /** A database as it stood before the rename: the old table, with a row in it. */
-function legacyDb(): Database.Database {
-  const db = new Database(":memory:");
+function legacyDb(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
   db.exec(`
     CREATE TABLE nodetool_thread_memories (
       id TEXT PRIMARY KEY,
@@ -48,14 +48,14 @@ function legacyDb(): Database.Database {
 
 const renameMigration = migrations.find((m) => m.version === RENAME_VERSION);
 
-function tableNames(db: Database.Database): string[] {
+function tableNames(db: DatabaseSync): string[] {
   const rows = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
     .all() as Array<{ name: string }>;
   return rows.map((r) => r.name);
 }
 
-function indexNames(db: Database.Database): string[] {
+function indexNames(db: DatabaseSync): string[] {
   const rows = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
     .all() as Array<{ name: string }>;
@@ -125,7 +125,7 @@ describe("rename_thread_memories_to_memories", () => {
   });
 
   it("is a no-op on a database that never had the old table", async () => {
-    const db = new Database(":memory:");
+    const db = new DatabaseSync(":memory:");
     db.exec(`
       CREATE TABLE nodetool_memories (
         id TEXT PRIMARY KEY,
@@ -147,8 +147,8 @@ describe("rename_thread_memories_to_memories", () => {
   });
 
   it("survives the whole migration list applied in order", async () => {
-    const db = new Database(":memory:");
-    db.pragma("journal_mode = WAL");
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA journal_mode = WAL");
     const runner = new MigrationRunner(new SQLiteMigrationAdapter(db));
     await runner.migrate(migrations);
     expect(tableNames(db)).toContain("nodetool_memories");

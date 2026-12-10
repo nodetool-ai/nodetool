@@ -920,7 +920,7 @@ const abortActiveMigration = (reason: string): void => {
   }
   const conn = activeMigrationConn;
   activeMigrationConn = null;
-  if (conn && conn.open) {
+  if (conn && conn.isOpen) {
     try {
       conn.close();
     } catch {

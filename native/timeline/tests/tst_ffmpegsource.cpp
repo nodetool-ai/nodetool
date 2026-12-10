@@ -1109,21 +1109,28 @@ private slots:
     void continuous4kHevcBackwardScrubUpdatesLive() {
         auto cache = std::make_shared<FrameCache>();
         FfmpegDecoder d(media("numbered-a-2160p30-hevc.mp4"), 10.0, std::nullopt, {}, {}, 0, cache);
+        auto opened = waitExact(d, 10.0, 10000);
+        QVERIFY(opened);
+        // Time a real mid-GOP seek (near the end of the 8..10 s GOP) rather than
+        // the keyframe at 10.0 s, so step pacing scales to actual 4K HEVC GOP
+        // decode cost on loaded CI runners and sanitizer builds.
+        cache->clear();
         QElapsedTimer seekTimer;
         seekTimer.start();
-        auto first = waitExact(d, 10.0, 6000);
+        auto first = waitExact(d, 9.9, 10000);
         QVERIFY(first);
         const qint64 seekMs = seekTimer.elapsed();
+        cache->clear();
+        const long long hitsBefore = cache->hits();
         double lastShownPts = first->ptsSec;
         int distinctShown = 1;
         const int steps = 60;
-        // The opening decode is one seek from a keyframe. The drag lasts at
-        // least six seeks, so sanitizer builds slow it down, and each step
-        // still comes ten times faster than a seek lands. A decoder that
+        // The drag spans at least eight mid-GOP seeks while each step still
+        // arrives several times faster than a seek lands. A decoder that
         // cancels every seek in flight shows only the first frame.
-        const qint64 stepMs = std::max<qint64>(16, seekMs * 6 / steps);
+        const qint64 stepMs = std::max<qint64>(16, seekMs * 8 / steps);
         for (int i = 1; i <= steps; ++i) {
-            const double target = 10.0 - 1.5 * (static_cast<double>(i) / steps);
+            const double target = 9.9 - 1.4 * (static_cast<double>(i) / steps);
             auto f = d.frameAt(target);
             QVERIFY(f);
             if (std::abs(f->ptsSec - lastShownPts) > 1e-6) {
@@ -1132,13 +1139,13 @@ private slots:
             }
             QThread::msleep(static_cast<unsigned long>(stepMs));
         }
-        const long long hits = cache->hits();
+        const long long hits = cache->hits() - hitsBefore;
         qInfo("4k-bwd: seekMs=%lld stepMs=%lld distinctShown=%d hits=%lld seeks=%lld cacheMB=%zu",
               seekMs, stepMs, distinctShown, hits, d.seeks(), cache->bytes() / 1048576);
         QVERIFY2(distinctShown >= 3, qPrintable(QStringLiteral("only %1 distinct 4K frames shown").arg(distinctShown)));
         QVERIFY2(hits >= 2, qPrintable(QStringLiteral("only %1 4K cache hits").arg(hits)));
         QVERIFY(cache->peakBytes() <= cache->budgetBytes());
-        auto settled = waitExact(d, 8.5, 6000);
+        auto settled = waitExact(d, 8.5, 10000);
         QVERIFY(settled);
         QCOMPARE(std::lround(settled->ptsSec * 30.0), 255L);
     }

@@ -15,6 +15,9 @@
       "path": "../models"
     },
     {
+      "path": "../models-core"
+    },
+    {
       "path": "../security"
     }
   ]

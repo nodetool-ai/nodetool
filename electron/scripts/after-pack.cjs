@@ -399,9 +399,10 @@ function nodeGypRebuild(modulePath, nodeVersion, arch) {
 }
 
 // Only V8/NAN-locked modules need a rebuild to match the bundled Node's ABI.
-// N-API modules (sharp, dawn.node, bufferutil, keytar, msgpackr-extract,
-// onnxruntime-node) are ABI-stable across Node versions and must NOT be rebuilt.
-const V8_LOCKED_MODULES = new Set(["better-sqlite3"]);
+// SQLite uses Node's built-in `node:sqlite`, and N-API modules (sharp,
+// dawn.node, bufferutil, keytar, msgpackr-extract, onnxruntime-node) are
+// ABI-stable across Node versions and must NOT be rebuilt.
+const V8_LOCKED_MODULES = new Set();
 
 async function rebuildNativeModulesForBackend(context) {
   const backendDir = path.join(resolveResourcesDir(context), "backend");
@@ -415,11 +416,9 @@ async function rebuildNativeModulesForBackend(context) {
     ),
   ];
 
-  if (!toRebuild.includes("better-sqlite3")) {
-    throw new Error(
-      `better-sqlite3 not found in ${runtimeNodeModulesPath}. ` +
-      `Did bundle-backend.mjs stage modules correctly?`
-    );
+  if (toRebuild.length === 0) {
+    console.info("No V8-locked or foreign-arch native backend modules to rebuild.");
+    return;
   }
 
   console.info(

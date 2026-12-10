@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sqlitePragmaSimple } from "@nodetool-ai/models-core/node-sqlite";
 import {
   canAccessCollection,
   isManagedCollection,
@@ -54,7 +55,7 @@ describe("sqlite-vec dimension", () => {
   });
 
   it("sets a busy timeout so a second process can write", () => {
-    expect(provider.rawStore.db.pragma("busy_timeout", { simple: true })).toBe(5000);
+    expect(sqlitePragmaSimple<number>(provider.rawStore.db, "busy_timeout")).toBe(5000);
   });
 });
 

@@ -405,6 +405,11 @@ private slots:
             QTRY_VERIFY(done);
         }
         QCOMPARE(wrongThread, 0);
+        QCOMPARE(writes(), 200);
+        QCOMPARE(receiver->samples.size(), std::size_t{200});
+        const auto roles = m_rows->saveRoles();
+        QCOMPARE(roles.size(), std::size_t{200});
+        QVERIFY(std::none_of(roles.begin(), roles.end(), [](host::ThreadRole role) { return role == host::ThreadRole::Ui; }));
 #ifdef NT_AUTOSAVE_BENCH
         std::sort(submits.begin(), submits.end());
         auto& callbacks = receiver->samples;

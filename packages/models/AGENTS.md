@@ -10,7 +10,7 @@ The package supports two database backends. The active dialect is set at startup
 
 | Dialect | Init function | Schema path | Driver |
 |---------|--------------|-------------|--------|
-| SQLite | `initDb(path)` | `src/schema/` | `better-sqlite3` |
+| SQLite | `initDb(path)` | `src/schema/` | `node:sqlite` |
 | PostgreSQL | `await initPostgresDb(url)` | `src/schema-pg/` | `postgres` (postgres.js) |
 
 Use `getPortableDb()` for ordinary CRUD. It exposes the shared asynchronous
@@ -151,7 +151,7 @@ Migrations live in `src/migrations/versions.ts` as an ordered list of `Migration
 
 The `MigrationRunner` applies pending migrations in order and records them in `_nodetool_migrations` (`MIGRATION_TRACKING_TABLE` in `src/migrations/state.ts`). It works on both dialects via the `MigrationDBAdapter` interface:
 
-- `SQLiteMigrationAdapter` — uses `better-sqlite3` synchronous API
+- `SQLiteMigrationAdapter` — uses `node:sqlite` synchronous API
 - `PostgresMigrationAdapter` — uses `pg` (node-postgres) pool
 - `PostgresJsMigrationAdapter` — uses `postgres.js` reserved connection (preferred for Supabase)
 

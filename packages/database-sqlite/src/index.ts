@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
+import { drizzle } from "@nodetool-ai/models-core/node-sqlite";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 import { assets, jobs, secrets, workflows, resolveResourceId, type Repository, type ResourceDocument, type ResourceKind } from "@nodetool-ai/models-core";
 import { migrateSqliteCore } from "./migrations.js";
@@ -24,9 +24,9 @@ export function createSqliteRepository(
 ): Repository {
   const beforeDriverOp = options?.beforeDriverOp;
   beforeDriverOp?.();
-  const client = new Database(path);
-  client.pragma("journal_mode = WAL");
-  client.pragma("busy_timeout = 5000");
+  const client = new DatabaseSync(path);
+  client.exec("PRAGMA journal_mode = WAL");
+  client.exec("PRAGMA busy_timeout = 5000");
   const db = drizzle(client);
   try {
     beforeDriverOp?.();
@@ -85,6 +85,6 @@ export function createSqliteRepository(
       db.delete(table).where(and(eq(table.id, existing.id), eq(table.user_id, userId))).run();
       return true;
     },
-    close() { client.close(); }
+    close() { if (client.isOpen) { client.close(); } }
   };
 }

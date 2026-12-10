@@ -113,11 +113,11 @@ function newId(): string {
  * {@link endFullSync} in a `finally` after it.
  */
 function beginFullSync(): void {
-  getRawDb().pragma("synchronous = FULL");
+  getRawDb().exec("PRAGMA synchronous = FULL");
 }
 
 function endFullSync(): void {
-  getRawDb().pragma("synchronous = NORMAL");
+  getRawDb().exec("PRAGMA synchronous = NORMAL");
 }
 
 export const CloudLocalStore = {

@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as models from "@nodetool-ai/models";
 import * as reads from "../src/reads/index.js";
@@ -53,9 +53,9 @@ interface Oracle {
     runLifecycle(step: Omit<Step, "expect">): Promise<Answer>;
   };
   matches(expected: unknown, actual: unknown): boolean;
-  countRows(sqlite: Database.Database, kind: string, id: string): Record<string, number>;
-  loadTables(sqlite: Database.Database, tables: Fixture["tables"]): void;
-  looseRows(sqlite: Database.Database, userId: string): number;
+  countRows(sqlite: DatabaseSync, kind: string, id: string): Record<string, number>;
+  loadTables(sqlite: DatabaseSync, tables: Fixture["tables"]): void;
+  looseRows(sqlite: DatabaseSync, userId: string): number;
   withRoot(text: string, root: string): string;
 }
 
@@ -78,9 +78,9 @@ describe("native store golden fixtures: reads, create and remove", () => {
     fixture = JSON.parse(oracle.withRoot(text, root)) as Fixture;
     database = join(root, "nodetool.sqlite3");
     await models.migrateSqliteDb(database);
-    const sqlite = new Database(database);
+    const sqlite = new DatabaseSync(database);
     oracle.loadTables(sqlite, fixture.tables);
-    sqlite.pragma("wal_checkpoint(TRUNCATE)");
+    sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     sqlite.close();
     for (const workspace of fixture.tables.nodetool_workspaces) {
       mkdirSync(String(workspace.path), { recursive: true });
@@ -126,7 +126,7 @@ describe("native store golden fixtures: reads, create and remove", () => {
         if (!same) differing.push(`${item.name} [step ${index}]`);
       }
       await models.closeDb();
-      const sqlite = new Database(copy, { readonly: true });
+      const sqlite = new DatabaseSync(copy, { readOnly: true });
       for (const watched of item.rows) {
         const counts = oracle.countRows(sqlite, watched.kind, watched.id);
         if (JSON.stringify(counts) !== JSON.stringify(watched.tables)) differing.push(`${item.name}: rows`);

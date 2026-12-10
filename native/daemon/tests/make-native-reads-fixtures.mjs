@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import * as models from "@nodetool-ai/models";
 import * as reads from "@nodetool-ai/document-services/reads";
 import * as lifecycle from "@nodetool-ai/document-services/lifecycle";
@@ -39,9 +39,9 @@ export async function loadReads(dir, root) {
   const data = JSON.parse(withRoot(readFileSync(FIXTURE, "utf8"), real));
   const database = join(realpathSync(dir), "nodetool.sqlite3");
   await models.migrateSqliteDb(database);
-  const sqlite = new Database(database);
+  const sqlite = new DatabaseSync(database);
   loadTables(sqlite, data.tables);
-  sqlite.pragma("wal_checkpoint(TRUNCATE)");
+  sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   sqlite.close();
   for (const workspace of data.tables.nodetool_workspaces) mkdirSync(workspace.path, { recursive: true });
   return { database, root: real };
@@ -171,20 +171,20 @@ export async function writeReads() {
 
   // Rows no model of the seed writes: the reference sets and a kept save result of A's timeline, and a trigger of A's workflow.
   {
-    const sqlite = new Database(database);
+    const sqlite = new DatabaseSync(database);
     const now = new Date().toISOString();
     sqlite.prepare("INSERT INTO nodetool_document_refs (id, document_type, document_id, scope, version_id, file) VALUES (?, 'timeline', ?, 'current', '', ?)").run(hex(), a.timeline, "a-0.png");
     sqlite.prepare("INSERT INTO nodetool_document_ref_sets (id, document_type, document_id, version_id, content_hash, written_at) VALUES (?, 'timeline', ?, '', 'h', ?)").run(hex(), a.timeline, now);
     sqlite.prepare("INSERT INTO nodetool_document_admitted_files (id, document_type, document_id, file, admitted_at) VALUES (?, 'timeline', ?, 'a-0.png', ?)").run(hex(), a.timeline, now);
     sqlite.prepare("INSERT INTO document_mutations (id, kind, document_id, mutation_id, result_updated_at, schema_version, stripped_json, created_at) VALUES (?, 'timeline', ?, 'm1', ?, 1, '[]', ?)").run(hex(), a.timeline, now, now);
     sqlite.prepare("INSERT INTO trigger_registrations (id, user_id, workflow_id, node_id, kind, created_at, updated_at) VALUES (?, ?, ?, 'n1', 'schedule', ?, ?)").run(hex(), OWNER, a.workflow, now, now);
-    sqlite.pragma("wal_checkpoint(TRUNCATE)");
+    sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     sqlite.close();
   }
 
   const tables = {};
   {
-    const sqlite = new Database(database, { readonly: true });
+    const sqlite = new DatabaseSync(database, { readOnly: true });
     for (const table of TABLES) tables[table] = sqlite.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all();
     sqlite.close();
   }
@@ -337,7 +337,7 @@ export async function writeReads() {
       done.push({ ...request, expect: "payload" in result ? { payload: maskTimes(result.payload) } : result, ...(step.native ? { native: step.native } : {}) });
     }
     await models.closeDb();
-    const sqlite = new Database(copy, { readonly: true });
+    const sqlite = new DatabaseSync(copy, { readOnly: true });
     const rows = watch.map(([kind, id]) => ({ kind, id, tables: countRows(sqlite, kind, id) }));
     // The rows of the owner in no project: a script create moves them to the Personal project.
     const loose = looseRows(sqlite, OWNER);

@@ -26,6 +26,7 @@ import { randomBytes } from "node:crypto";
 import { oauthGrantMaxAgeMs } from "@nodetool-ai/config";
 import { digestsMatch, hashSecret } from "./access-token.js";
 import { and, eq, isNull, lt, notInArray, or } from "drizzle-orm";
+import { isSqliteUniqueError } from "@nodetool-ai/models-core/node-sqlite";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
 import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
 import {
@@ -548,9 +549,9 @@ function isRotatedFromConflict(err: unknown): boolean {
         : "";
     const message =
       typeof candidate.message === "string" ? candidate.message : "";
-    // better-sqlite3
+    // node:sqlite / SQLite
     if (
-      code === "SQLITE_CONSTRAINT_UNIQUE" &&
+      isSqliteUniqueError(candidate) &&
       message.includes("mcp_oauth_tokens.rotated_from")
     ) {
       return true;

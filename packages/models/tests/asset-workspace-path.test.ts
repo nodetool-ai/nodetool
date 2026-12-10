@@ -3,7 +3,7 @@
  * the folder of its project (PRD T3).
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { ModelObserver } from "../src/base-model.js";
 import { initTestDb } from "../src/db.js";
 import {
@@ -339,7 +339,7 @@ describe("add_asset_workspace_path migration", () => {
 
   it("adds the nullable column to an existing assets table, once", async () => {
     expect(migration).toBeDefined();
-    const adapter = new SQLiteMigrationAdapter(new Database(":memory:"));
+    const adapter = new SQLiteMigrationAdapter(new DatabaseSync(":memory:"));
     await adapter.execute(
       "CREATE TABLE nodetool_assets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL)"
     );

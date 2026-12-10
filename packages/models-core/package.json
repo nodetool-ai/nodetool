@@ -13,6 +13,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./node-sqlite": {
+      "nodetool-dev": "./src/node-sqlite.ts",
+      "types": "./dist/node-sqlite.d.ts",
+      "import": "./dist/node-sqlite.js",
+      "default": "./dist/node-sqlite.js"
     }
   },
   "scripts": {

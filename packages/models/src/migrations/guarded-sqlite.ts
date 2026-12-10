@@ -8,14 +8,14 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { SQLiteMigrationAdapter, type SqlParams } from "./db-adapter.js";
 import { MigrationRunner } from "./runner.js";
 import { registerSqliteBaselineAliveGuard } from "./sqlite-baseline.js";
 import type { MigrationDef } from "./versions.js";
 
 export interface CloseableSqliteHandle {
-  readonly open: boolean;
+  readonly isOpen: boolean;
   close(): void;
 }
 
@@ -90,7 +90,7 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
 
   private closeDatabaseBestEffort(): void {
     const raw = super.rawDatabase;
-    if (raw.open) {
+    if (raw.isOpen) {
       try {
         raw.close();
       } catch {
@@ -100,7 +100,7 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
   }
 
   private assertStateOpenSync(): void {
-    if (this.signal.aborted || !super.rawDatabase.open) {
+    if (this.signal.aborted || !super.rawDatabase.isOpen) {
       this.closeDatabaseBestEffort();
       throw abortError(this.signal);
     }
@@ -187,7 +187,7 @@ export class AbortableSQLiteMigrationAdapter extends SQLiteMigrationAdapter {
   }
 
   override async rollback(): Promise<void> {
-    if (this.signal.aborted || !super.rawDatabase.open) return;
+    if (this.signal.aborted || !super.rawDatabase.isOpen) return;
     try {
       this.assertAliveSync();
     } catch {
@@ -257,7 +257,7 @@ export async function runGuardedSqliteMigration(
 
   // Synchronous check immediately before opening SQLite with zero awaits in between (`A1R5-1`).
   ensureLockAliveSync();
-  const sqlite = new Database(dbPath);
+  const sqlite = new DatabaseSync(dbPath);
   onOpenConnection?.(sqlite);
 
   let onAbortListener: (() => void) | null = null;
@@ -267,11 +267,11 @@ export async function runGuardedSqliteMigration(
     ensureLockAliveSync();
     // Configure busy_timeout BEFORE switching journal_mode = WAL so a brief
     // reader on a rollback-mode DB cannot cause an immediate SQLITE_BUSY (A1R3-17).
-    sqlite.pragma("busy_timeout = 30000");
+    sqlite.exec("PRAGMA busy_timeout = 30000");
     ensureLockAliveSync();
-    sqlite.pragma("journal_mode = WAL");
+    sqlite.exec("PRAGMA journal_mode = WAL");
     ensureLockAliveSync();
-    sqlite.pragma("synchronous = NORMAL");
+    sqlite.exec("PRAGMA synchronous = NORMAL");
 
     const adapter = new AbortableSQLiteMigrationAdapter(sqlite, {
       signal,
@@ -287,7 +287,7 @@ export async function runGuardedSqliteMigration(
         return;
       }
       onAbortListener = (): void => {
-        if (sqlite.open) {
+        if (sqlite.isOpen) {
           try {
             sqlite.close();
           } catch {
@@ -311,7 +311,7 @@ export async function runGuardedSqliteMigration(
       signal.removeEventListener("abort", onAbortListener);
     }
     onOpenConnection?.(null);
-    if (sqlite.open) {
+    if (sqlite.isOpen) {
       try {
         sqlite.close();
       } catch {

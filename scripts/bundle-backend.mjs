@@ -125,7 +125,6 @@ const TIMELINE_OMITTED_PACKAGES = new Set(["webgpu"]);
 const REQUIRED_EXTERNAL_PACKAGES = [
   "@opentelemetry/api",
   "sharp",
-  "better-sqlite3",
   "@jitl/quickjs-ng-wasmfile-release-sync",
   "mediabunny",
   "webgpu",
@@ -135,7 +134,6 @@ const REQUIRED_EXTERNAL_PACKAGES = [
 // Staged into _modules/ on every profile.
 const COMMON_EXTERNAL_PACKAGES = [
   // Native modules (contain .node binaries)
-  "better-sqlite3",
   "sqlite-vec",
   "sharp",
   // Dawn. The GPU compositor behind nodetool.image.* and RenderTimeline needs
@@ -975,9 +973,8 @@ async function pruneTargetedPackages(modulesDir) {
  * Bundle the Postgres migration runner (scripts/db-migrate.mjs) into a single
  * <out>/db-migrate.mjs. @nodetool-ai/models and postgres are pure JS
  * (migrations are code-defined in packages/models/src/migrations/versions.ts,
- * no import.meta.url asset loads), so they bundle in. Native modules stay
- * external — models statically imports better-sqlite3, which _modules/
- * provides at runtime.
+ * no import.meta.url asset loads), so they bundle in. SQLite uses Node's
+ * built-in `node:sqlite`.
  */
 async function buildMigrateBundle() {
   console.log("\nBundling migration runner (db-migrate.mjs)...");
