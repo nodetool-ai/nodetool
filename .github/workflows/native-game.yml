@@ -529,7 +529,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           export ${{ matrix.env_options }}
-          ctest --test-dir native/game/build-san --output-on-failure --no-tests=error -R '^native-game-(editor|chat-host|store|asset-stage)$'
+          xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir native/game/build-san --output-on-failure --no-tests=error -R '^native-game-(editor|chat-host|store|asset-stage)$'
 
   editor-libraries:
     name: Editor libraries (commands, log panel)
