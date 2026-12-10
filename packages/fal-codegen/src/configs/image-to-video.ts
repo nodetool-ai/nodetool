@@ -2,6 +2,186 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "alibaba/happy-wan/image-to-video": {
+      className: "HappyWanImageToVideo",
+      docstring:
+        "Happy Wan generates video from a first frame, a last frame, or both, guided by a text prompt, with optional audio and configurable duration and resolution.",
+      tags: ["image-to-video", "alibaba", "video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/prime/image-to-video": {
+      className: "HappyWanPrimeImageToVideo",
+      docstring:
+        "HappyWan Prime generates video from a first frame, a last frame, or both, guided by a text prompt, with optional audio and configurable duration and resolution.",
+      tags: ["image-to-video", "alibaba", "video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/prime/reference-to-video": {
+      className: "HappyWanPrimeReferenceToVideo",
+      docstring:
+        "HappyWan Prime generates video from reference images, videos, and audio guided by a text prompt, with optional output audio and configurable duration and resolution.",
+      tags: [
+        "image-to-video",
+        "alibaba",
+        "video",
+        "reference-to-video",
+        "happy-wan"
+      ]
+    },
+
+    "alibaba/happy-wan/reference-to-video": {
+      className: "HappyWanReferenceToVideo",
+      docstring:
+        "Happy Wan generates video from reference images, videos, and audio guided by a text prompt, with optional output audio and configurable duration and resolution.",
+      tags: [
+        "image-to-video",
+        "alibaba",
+        "video",
+        "reference-to-video",
+        "happy-wan"
+      ]
+    },
+
+    "alibaba/happy-wan/us/prime/image-to-video": {
+      className: "HappyWanUsPrimeImageToVideo",
+      docstring:
+        "HappyWan Prime US generates video from a first frame, a last frame, or both, guided by a text prompt, with optional audio and configurable duration and resolution.",
+      tags: ["image-to-video", "alibaba", "video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/us/prime/reference-to-video": {
+      className: "HappyWanUsPrimeReferenceToVideo",
+      docstring:
+        "HappyWan Prime US generates video from reference images, videos, and audio guided by a text prompt, with optional output audio and configurable duration and resolution.",
+      tags: [
+        "image-to-video",
+        "alibaba",
+        "video",
+        "reference-to-video",
+        "happy-wan"
+      ]
+    },
+
+    "blackforestlabs/flux-3.1/image-to-video": {
+      className: "Flux31ImageToVideo",
+      docstring: "FLUX 3.1 Video is Black Forest Labs' newest video model.",
+      tags: [
+        "image-to-video",
+        "blackforestlabs",
+        "flux-31-video",
+        "black-forest-labs",
+        "4k"
+      ]
+    },
+
+    "blackforestlabs/flux-3.1/reference-to-video": {
+      className: "Flux31ReferenceToVideo",
+      docstring: "FLUX 3.1 Video is Black Forest Labs' newest video model.",
+      tags: [
+        "image-to-video",
+        "blackforestlabs",
+        "flux-31-video",
+        "black-forest-labs",
+        "reference-to-video",
+        "4k"
+      ]
+    },
+
+    "bytedance/seedance-2.5/flash/image-to-video": {
+      className: "Seedance25FlashImageToVideo",
+      docstring:
+        "Dreamina Seedance 2.5 Flash is the fast tier of Seedance 2.5.",
+      tags: ["image-to-video", "bytedance", "stylized", "transform", "lipsync"]
+    },
+
+    "bytedance/seedance-2.5/flash/reference-to-video": {
+      className: "Seedance25FlashReferenceToVideo",
+      docstring:
+        "Dreamina Seedance 2.5 Flash is the fast tier of Seedance 2.5.",
+      tags: ["image-to-video", "bytedance", "stylized", "transform", "lipsync"]
+    },
+
+    "google/gemini-omni-flash/v1.2/image-to-video": {
+      className: "GeminiOmniFlashV12ImageToVideo",
+      docstring: "Gemini Omni Flash 1.2 is Google's multimodal video model.",
+      tags: ["image-to-video", "google", "stylized", "transform", "lipsync"]
+    },
+
+    "google/gemini-omni-flash/v1.2/reference-to-video": {
+      className: "GeminiOmniFlashV12ReferenceToVideo",
+      docstring: "Gemini Omni Flash 1.2 is Google's multimodal video model.",
+      tags: ["image-to-video", "google", "stylized", "transform", "lipsync"]
+    },
+
+    "heygen/avatar-6/image-to-video": {
+      className: "HeygenAvatar6ImageToVideo",
+      docstring:
+        "HeyGen Avatar 6 animates a photo of a person into a talking video lip-synced to a supplied speech track, with the audio setting the video length.",
+      tags: ["image-to-video", "heygen", "avatar", "talking-avatar", "lip-sync"]
+    },
+
+    "heygen/avatar-6/turbo/image-to-video": {
+      className: "HeygenAvatar6TurboImageToVideo",
+      docstring:
+        "HeyGen Avatar 6 Turbo, the lower-cost tier, animates a photo of a person into a talking video lip-synced to a supplied speech track, with the audio setting the video length.",
+      tags: [
+        "image-to-video",
+        "heygen",
+        "avatar",
+        "talking-avatar",
+        "lip-sync",
+        "turbo"
+      ]
+    },
+
+    "kling/v4/flash/image-to-video": {
+      className: "KlingV4FlashImageToVideo",
+      docstring:
+        "Kling 4.0 Flash animates a starting image into a 720p video, with optional text prompts and durations from 3 to 20 seconds.",
+      tags: ["image-to-video", "kling", "v4", "flash", "audio"]
+    },
+
+    "minimax/h3-max-turbo/reference-to-video": {
+      className: "MinimaxH3MaxTurboReferenceToVideo",
+      docstring:
+        "Generate video with synchronized audio from a prompt and image, video, or audio references with H3 Max Turbo, at 480p, 768p, or 1080p for up to 15 seconds.",
+      tags: [
+        "image-to-video",
+        "minimax",
+        "reference-to-video",
+        "video-generation",
+        "audio"
+      ]
+    },
+
+    "pixverse/v6/max/image-to-video": {
+      className: "PixverseV6MaxImageToVideo",
+      docstring:
+        "Generate videos from images with PixVerse V6 Max, with optional audio and multi-clip generation.",
+      tags: ["image-to-video", "pixverse"]
+    },
+
+    "sand-ai/magi-2/image-to-video": {
+      className: "Magi2ImageToVideo",
+      docstring:
+        "Animates a starting image into 1080p video with an optional ending frame, motion prompt, and synchronized audio.",
+      tags: ["image-to-video", "sand-ai", "magi-2"]
+    },
+
+    "sand-ai/magi-2/reference-to-video": {
+      className: "Magi2ReferenceToVideo",
+      docstring:
+        "Generates 1080p video guided by up to 10 reference images, 5 videos, and 5 audio clips, with optional synchronized audio and durations of 4–30 seconds.",
+      tags: ["image-to-video", "sand-ai", "magi-2"]
+    },
+
+    "tbc/mischief-1/image-to-video": {
+      className: "Mischief1ImageToVideo",
+      docstring:
+        "TBC mischief 1 is the world's first neuron-derived video model.",
+      tags: ["image-to-video", "tbc", "video-generation", "mischief-1"]
+    },
+
     "fal-ai/bytedance/seedance/v1/pro/image-to-video": {
       className: "SeedanceV1ProImageToVideo",
       docstring:
@@ -211,7 +391,14 @@ export const config: ModuleConfig = {
       className: "PixelcutLoopingVideo",
       docstring:
         "Pixelcut Looping Video turns one product photo into a seamless 5 to 15 second loop with a locked camera, subtle ambient motion, or a 360 degree spin.",
-      tags: ["video", "generation", "image-to-video", "img2vid", "pixelcut", "loop"],
+      tags: [
+        "video",
+        "generation",
+        "image-to-video",
+        "img2vid",
+        "pixelcut",
+        "loop"
+      ],
       useCases: [
         "Animate product photos for listings",
         "Create seamless looping social clips",

@@ -31,13 +31,13 @@ export interface ProviderCatalog {
 export const providerCatalog: Record<string, ProviderCatalog> = {
   "fal_ai": {
     "id": "fal_ai",
-    "total": 1703,
+    "total": 1878,
     "counts": {
-      "3d": 68,
-      "image": 784,
-      "audio": 143,
-      "text": 18,
-      "video": 690
+      "3d": 91,
+      "image": 853,
+      "audio": 164,
+      "text": 20,
+      "video": 750
     },
     "topTags": [
       "generation",
@@ -77,6 +77,61 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
         ]
       },
       {
+        "id": "baidu/unlimited-svg",
+        "name": "Baidu Unlimited Svg",
+        "kind": "image",
+        "desc": "Unlimited SVG converts a raster image into editable SVG, reconstructing shapes, colors, and overlapping elements as vector graphics.",
+        "tags": [
+          "image to image",
+          "baidu",
+          "svg"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3.1/edit-image",
+        "name": "Flux31 Edit Image",
+        "kind": "image",
+        "desc": "FLUX 3.1 Image Edit from Black Forest Labs makes precise local edits without changing the rest of the image, and keeps people and objects consistent across u…",
+        "tags": [
+          "image to image",
+          "blackforestlabs",
+          "flux 31 image"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3.1/fast/edit-image",
+        "name": "Flux31 Fast Edit Image",
+        "kind": "image",
+        "desc": "FLUX 3.1 Image Fast Edit is the fast mode of Black Forest Labs' newest image model, at a lower price for high-volume edits.",
+        "tags": [
+          "image to image",
+          "blackforestlabs",
+          "flux 31 image"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3.1/fast/text-to-image",
+        "name": "Flux31 Fast Text To Image",
+        "kind": "image",
+        "desc": "FLUX 3.1 Image Fast is the fast mode of Black Forest Labs' newest image model, at a lower price for high-volume work.",
+        "tags": [
+          "text to image",
+          "blackforestlabs",
+          "flux 31 image"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3.1/text-to-image",
+        "name": "Flux31 Text To Image",
+        "kind": "image",
+        "desc": "FLUX 3.1 Image is Black Forest Labs' newest image model.",
+        "tags": [
+          "text to image",
+          "blackforestlabs",
+          "flux 31 image"
+        ]
+      },
+      {
         "id": "blackforestlabs/flux-3/edit-image",
         "name": "Flux3 Edit Image",
         "kind": "image",
@@ -85,6 +140,50 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
           "editing",
           "image to image",
           "img2img"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3/klein/base/edit-image/lora",
+        "name": "Flux3 Klein Base Edit Image Lora",
+        "kind": "image",
+        "desc": "Edit images with FLUX 3 Image Klein base and up to 3 custom LoRAs.",
+        "tags": [
+          "image to image",
+          "blackforestlabs",
+          "flux"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3/klein/base/text-to-image/lora",
+        "name": "Flux3 Klein Base Text To Image Lora",
+        "kind": "image",
+        "desc": "Generate images with FLUX 3 Image Klein base and up to 3 custom LoRAs.",
+        "tags": [
+          "text to image",
+          "blackforestlabs",
+          "flux"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3/klein/base/trainer",
+        "name": "Flux3 Klein Base Trainer",
+        "kind": "image",
+        "desc": "Fine-tune FLUX 3 Image Klein with your own images to teach it a subject, a product or a style.",
+        "tags": [
+          "training",
+          "blackforestlabs",
+          "flux"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3/klein/base/trainer/edit",
+        "name": "Flux3 Klein Base Trainer Edit",
+        "kind": "image",
+        "desc": "Fine-tune FLUX 3 Image Klein on before/after image pairs to teach it a custom edit, with up to 10 input images per pair.",
+        "tags": [
+          "training",
+          "blackforestlabs",
+          "flux"
         ]
       },
       {
@@ -99,6 +198,17 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
         ]
       },
       {
+        "id": "blackforestlabs/flux-3/klein/edit-image/lora",
+        "name": "Flux3 Klein Edit Image Lora",
+        "kind": "image",
+        "desc": "Edit images fast with distilled FLUX 3 Image Klein and up to 3 custom LoRAs.",
+        "tags": [
+          "image to image",
+          "blackforestlabs",
+          "flux"
+        ]
+      },
+      {
         "id": "blackforestlabs/flux-3/klein/text-to-image",
         "name": "Flux3 Klein Text To Image",
         "kind": "image",
@@ -107,6 +217,17 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
           "generation",
           "text to image",
           "txt2img"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3/klein/text-to-image/lora",
+        "name": "Flux3 Klein Text To Image Lora",
+        "kind": "image",
+        "desc": "Generate images fast with distilled FLUX 3 Image Klein and up to 3 custom LoRAs.",
+        "tags": [
+          "text to image",
+          "blackforestlabs",
+          "flux"
         ]
       },
       {
@@ -374,127 +495,6 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
         ]
       },
       {
-        "id": "bria/fibo-gen-1.5/text-to-image",
-        "name": "Bria Fibo Gen15 Text To Image",
-        "kind": "image",
-        "desc": "Fibo Gen 1.5 generates images from text or JSON-structured prompts, trained on licensed data for commercial use.",
-        "tags": [
-          "generation",
-          "text to image",
-          "txt2img"
-        ]
-      },
-      {
-        "id": "bria/fibo-lite/generate",
-        "name": "Bria Fibo Lite Generate",
-        "kind": "image",
-        "desc": "Fibo Lite",
-        "tags": [
-          "generation",
-          "text to image",
-          "txt2img"
-        ]
-      },
-      {
-        "id": "bria/fibo-lite/generate/structured_prompt",
-        "name": "Bria Fibo Lite Generate Structured prompt",
-        "kind": "image",
-        "desc": "Structured Prompt Generation endpoint for Fibo-Lite, Bria's SOTA Open source model",
-        "tags": [
-          "text",
-          "analysis",
-          "json"
-        ]
-      },
-      {
-        "id": "bria/fibo/generate",
-        "name": "Bria Fibo Generate",
-        "kind": "image",
-        "desc": "Fibo",
-        "tags": [
-          "generation",
-          "text to image",
-          "txt2img"
-        ]
-      },
-      {
-        "id": "bria/fibo/generate/structured_prompt",
-        "name": "Bria Fibo Generate Structured prompt",
-        "kind": "image",
-        "desc": "Structured Prompt Generation endpoint for Fibo, Bria's SOTA Open source model",
-        "tags": [
-          "text",
-          "analysis",
-          "json"
-        ]
-      },
-      {
-        "id": "bria/genfill/v2",
-        "name": "Genfill V2",
-        "kind": "image",
-        "desc": "The GenFill Route enables the generation of objects by prompt in a specific region of an image.",
-        "tags": [
-          "editing",
-          "image to image",
-          "img2img"
-        ]
-      },
-      {
-        "id": "bria/guided-remove-background",
-        "name": "Bria Guided Remove Background",
-        "kind": "image",
-        "desc": "Bria guided background removal cuts out the subject an instruction or hint points to.",
-        "tags": [
-          "editing",
-          "image to image",
-          "img2img"
-        ]
-      },
-      {
-        "id": "bria/increase-resolution",
-        "name": "Increase Resolution",
-        "kind": "image",
-        "desc": "Upscale an image 2x or 4x up to 8192x8192 without regenerating it, so original detail is preserved rather than reinvented.",
-        "tags": [
-          "editing",
-          "image to image",
-          "img2img"
-        ]
-      },
-      {
-        "id": "bria/product-dimensions",
-        "name": "Product Dimensions",
-        "kind": "image",
-        "desc": "Bria Product Dimensions turns one product photo and its measurements into a marketplace-ready dimension image with callout lines, labels, and weight or capac…",
-        "tags": [
-          "editing",
-          "image to image",
-          "img2img"
-        ]
-      },
-      {
-        "id": "bria/replace-background",
-        "name": "Bria Background Replace",
-        "kind": "image",
-        "desc": "Bria Background Replace swaps image backgrounds with new content.",
-        "tags": [
-          "image",
-          "background",
-          "replacement"
-        ]
-      },
-      {
-        "id": "bria/upscale/creative",
-        "name": "Upscale Creative",
-        "kind": "image",
-        "desc": "Professional-grade creative upscaler that doubles resolution up to 10MP, regenerating sharper textures, refined details, and cleaner faces.",
-        "tags": [
-          "editing",
-          "image to image",
-          "img2img"
-        ]
-      },
-      {
         "id": "alibaba/happy-horse/image-to-video",
         "name": "Alibaba Happy Horse Image To Video",
         "kind": "video",
@@ -569,6 +569,160 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
           "editing",
           "video to video",
           "vid2vid"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/edit-video",
+        "name": "Happy Wan Edit Video",
+        "kind": "video",
+        "desc": "Happy Wan edits an existing video using text instructions and optional image, video, and audio references, producing an edited clip that follows the source l…",
+        "tags": [
+          "video to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/extend-video",
+        "name": "Happy Wan Extend Video",
+        "kind": "video",
+        "desc": "Happy Wan continues an existing video from a text prompt and optional image, video, and audio references, returning only the newly generated segment.",
+        "tags": [
+          "video to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/image-to-video",
+        "name": "Happy Wan Image To Video",
+        "kind": "video",
+        "desc": "Happy Wan generates video from a first frame, a last frame, or both, guided by a text prompt, with optional audio and configurable duration and resolution.",
+        "tags": [
+          "image to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/prime/edit-video",
+        "name": "Happy Wan Prime Edit Video",
+        "kind": "video",
+        "desc": "HappyWan Prime edits an existing video using text instructions and optional image, video, and audio references.",
+        "tags": [
+          "video to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/prime/extend-video",
+        "name": "Happy Wan Prime Extend Video",
+        "kind": "video",
+        "desc": "HappyWan Prime continues an existing video from a text prompt and optional image, video, and audio references.",
+        "tags": [
+          "video to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/prime/image-to-video",
+        "name": "Happy Wan Prime Image To Video",
+        "kind": "video",
+        "desc": "HappyWan Prime generates video from a first frame, a last frame, or both, guided by a text prompt, with optional audio and configurable duration and resolution.",
+        "tags": [
+          "image to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/prime/reference-to-video",
+        "name": "Happy Wan Prime Reference To Video",
+        "kind": "video",
+        "desc": "HappyWan Prime generates video from reference images, videos, and audio guided by a text prompt, with optional output audio and configurable duration and res…",
+        "tags": [
+          "image to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/prime/text-to-video",
+        "name": "Happy Wan Prime Text To Video",
+        "kind": "video",
+        "desc": "HappyWan Prime generates video from text prompts with optional audio, configurable resolution, duration, and aspect ratio.",
+        "tags": [
+          "text to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/reference-to-video",
+        "name": "Happy Wan Reference To Video",
+        "kind": "video",
+        "desc": "Happy Wan generates video from reference images, videos, and audio guided by a text prompt, with optional output audio and configurable duration and resolution.",
+        "tags": [
+          "image to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/text-to-video",
+        "name": "Happy Wan Text To Video",
+        "kind": "video",
+        "desc": "Happy Wan generates video from text prompts with optional audio, configurable resolution, duration, and aspect ratio.",
+        "tags": [
+          "text to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/us/prime/extend-video",
+        "name": "Happy Wan Us Prime Extend Video",
+        "kind": "video",
+        "desc": "HappyWan Prime US continues an existing video from a text prompt and optional image, video, and audio references.",
+        "tags": [
+          "video to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/us/prime/image-to-video",
+        "name": "Happy Wan Us Prime Image To Video",
+        "kind": "video",
+        "desc": "HappyWan Prime US generates video from a first frame, a last frame, or both, guided by a text prompt, with optional audio and configurable duration and resol…",
+        "tags": [
+          "image to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/us/prime/reference-to-video",
+        "name": "Happy Wan Us Prime Reference To Video",
+        "kind": "video",
+        "desc": "HappyWan Prime US generates video from reference images, videos, and audio guided by a text prompt, with optional output audio and configurable duration and…",
+        "tags": [
+          "image to video",
+          "alibaba",
+          "video"
+        ]
+      },
+      {
+        "id": "alibaba/happy-wan/us/prime/text-to-video",
+        "name": "Happy Wan Us Prime Text To Video",
+        "kind": "video",
+        "desc": "HappyWan Prime US generates video from text prompts with optional audio, configurable resolution, duration, and aspect ratio.",
+        "tags": [
+          "text to video",
+          "alibaba",
+          "video"
         ]
       },
       {
@@ -693,6 +847,39 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
         ]
       },
       {
+        "id": "blackforestlabs/flux-3.1/image-to-video",
+        "name": "Flux31 Image To Video",
+        "kind": "video",
+        "desc": "FLUX 3.1 Video is Black Forest Labs' newest video model.",
+        "tags": [
+          "image to video",
+          "blackforestlabs",
+          "flux 31 video"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3.1/reference-to-video",
+        "name": "Flux31 Reference To Video",
+        "kind": "video",
+        "desc": "FLUX 3.1 Video is Black Forest Labs' newest video model.",
+        "tags": [
+          "image to video",
+          "blackforestlabs",
+          "flux 31 video"
+        ]
+      },
+      {
+        "id": "blackforestlabs/flux-3.1/text-to-video",
+        "name": "Flux31 Text To Video",
+        "kind": "video",
+        "desc": "FLUX 3.1 Video is Black Forest Labs' newest video model.",
+        "tags": [
+          "text to video",
+          "blackforestlabs",
+          "flux 31 video"
+        ]
+      },
+      {
         "id": "blackforestlabs/flux-3/draft-enhance",
         "name": "Flux3 Draft Enhance",
         "kind": "video",
@@ -748,193 +935,6 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
         ]
       },
       {
-        "id": "blackforestlabs/flux-3/first-last-frame-to-video/draft",
-        "name": "Flux3 First Last Frame To Video Draft",
-        "kind": "video",
-        "desc": "FLUX 3 Draft generates a low-cost preview video between a first and last frame.",
-        "tags": [
-          "video",
-          "generation",
-          "image to video"
-        ]
-      },
-      {
-        "id": "blackforestlabs/flux-3/image-to-video",
-        "name": "Flux3 Image To Video",
-        "kind": "video",
-        "desc": "FLUX 3 animates a still image into a video with cinematic motion.",
-        "tags": [
-          "video",
-          "generation",
-          "image to video"
-        ]
-      },
-      {
-        "id": "blackforestlabs/flux-3/image-to-video/draft",
-        "name": "Flux3 Image To Video Draft",
-        "kind": "video",
-        "desc": "FLUX 3 Draft animates a still image into a low-cost preview video, meant to be enhanced afterwards.",
-        "tags": [
-          "video",
-          "generation",
-          "image to video"
-        ]
-      },
-      {
-        "id": "blackforestlabs/flux-3/keyframes-to-video",
-        "name": "Flux3 Keyframes To Video",
-        "kind": "video",
-        "desc": "FLUX 3 generates a video that passes through a set of keyframe images.",
-        "tags": [
-          "video",
-          "generation",
-          "image to video"
-        ]
-      },
-      {
-        "id": "blackforestlabs/flux-3/keyframes-to-video/draft",
-        "name": "Flux3 Keyframes To Video Draft",
-        "kind": "video",
-        "desc": "FLUX 3 Draft generates a low-cost preview video through a set of keyframe images.",
-        "tags": [
-          "video",
-          "generation",
-          "image to video"
-        ]
-      },
-      {
-        "id": "blackforestlabs/flux-3/text-to-video",
-        "name": "Flux3 Text To Video",
-        "kind": "video",
-        "desc": "FLUX 3 generates videos from text prompts with cinematic motion and detail.",
-        "tags": [
-          "video",
-          "generation",
-          "text to video"
-        ]
-      },
-      {
-        "id": "blackforestlabs/flux-3/text-to-video/draft",
-        "name": "Flux3 Text To Video Draft",
-        "kind": "video",
-        "desc": "FLUX 3 Draft generates low-cost preview videos from text, meant to be enhanced afterwards.",
-        "tags": [
-          "video",
-          "generation",
-          "text to video"
-        ]
-      },
-      {
-        "id": "blackforestlabs/flux-video-upscale",
-        "name": "Flux Video Upscale",
-        "kind": "video",
-        "desc": "FLUX video super-resolution upscales footage to 1080p, 2K, or 4K in a precise or creative detail mode.",
-        "tags": [
-          "video to video",
-          "vid2vid",
-          "video"
-        ]
-      },
-      {
-        "id": "bria/bria_video_eraser/erase/keypoints",
-        "name": "Bria Video Eraser Keypoints",
-        "kind": "video",
-        "desc": "Bria Video Eraser removes objects from videos using keypoint-based selection.",
-        "tags": [
-          "video",
-          "object removal",
-          "eraser"
-        ]
-      },
-      {
-        "id": "bria/bria_video_eraser/erase/mask",
-        "name": "Bria Video Eraser Mask",
-        "kind": "video",
-        "desc": "Bria Video Eraser removes objects from videos using mask-based selection.",
-        "tags": [
-          "video",
-          "object removal",
-          "eraser"
-        ]
-      },
-      {
-        "id": "bria/bria_video_eraser/erase/prompt",
-        "name": "Bria Video Eraser Prompt",
-        "kind": "video",
-        "desc": "Bria Video Eraser removes objects from videos using text prompt descriptions.",
-        "tags": [
-          "video",
-          "object removal",
-          "eraser"
-        ]
-      },
-      {
-        "id": "bria/video/background-removal",
-        "name": "Bria Video Background Removal",
-        "kind": "video",
-        "desc": "Bria removes the background from a video and returns it with transparency or a solid color.",
-        "tags": [
-          "video",
-          "background removal",
-          "video to video"
-        ]
-      },
-      {
-        "id": "bria/video/background-removal/green-screen-despill",
-        "name": "Video Background Removal Green Screen Despill",
-        "kind": "video",
-        "desc": "Remove the background from chromakey footage, suppressing the green spill that bleeds onto the subject's edges.",
-        "tags": [
-          "editing",
-          "video to video",
-          "vid2vid"
-        ]
-      },
-      {
-        "id": "bria/video/background-removal/v3",
-        "name": "Video Background Removal V3",
-        "kind": "video",
-        "desc": "Remove backgrounds from any video with Bria's VRMBG 3.0.",
-        "tags": [
-          "editing",
-          "video to video",
-          "vid2vid"
-        ]
-      },
-      {
-        "id": "bria/video/erase/keypoints",
-        "name": "Bria Video Erase Keypoints",
-        "kind": "video",
-        "desc": "Video",
-        "tags": [
-          "video",
-          "editing",
-          "video to video"
-        ]
-      },
-      {
-        "id": "bria/video/erase/mask",
-        "name": "Bria Video Erase Mask",
-        "kind": "video",
-        "desc": "Video",
-        "tags": [
-          "video",
-          "editing",
-          "video to video"
-        ]
-      },
-      {
-        "id": "bria/video/erase/prompt",
-        "name": "Bria Video Erase Prompt",
-        "kind": "video",
-        "desc": "Video",
-        "tags": [
-          "video",
-          "editing",
-          "video to video"
-        ]
-      },
-      {
         "id": "alibaba/qwen-audio-3-tts",
         "name": "Qwen Audio3 Tts",
         "kind": "audio",
@@ -943,6 +943,26 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
           "audio",
           "tts",
           "text to speech"
+        ]
+      },
+      {
+        "id": "alibaba/qwen-audio-3.1-tts/flash",
+        "name": "Qwen Audio31 Tts Flash",
+        "kind": "audio",
+        "desc": "Generate natural multilingual speech from text with fast voice and language control using Qwen Audio 3.1 TTS Flash.",
+        "tags": [
+          "text to speech",
+          "alibaba"
+        ]
+      },
+      {
+        "id": "alibaba/qwen-audio-3.1-tts/plus",
+        "name": "Qwen Audio31 Tts Plus",
+        "kind": "audio",
+        "desc": "Generate natural multilingual speech from text with voice and language control using Qwen Audio 3.1 TTS Plus.",
+        "tags": [
+          "text to speech",
+          "alibaba"
         ]
       },
       {
@@ -990,6 +1010,39 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
         ]
       },
       {
+        "id": "bytedance/seed-audio-1.5/text-to-audio",
+        "name": "Seed Audio15 Text To Audio",
+        "kind": "audio",
+        "desc": "Seed Audio 1.5 generates speech, music, and sound effects from text, with optional audio or image references.",
+        "tags": [
+          "text to audio",
+          "bytedance",
+          "audio"
+        ]
+      },
+      {
+        "id": "bytedance/seed-audio-1.5/video-dubbing",
+        "name": "Seed Audio15 Video Dubbing",
+        "kind": "audio",
+        "desc": "Seed Audio 1.5 generates a replacement audio performance aligned to a reference video from its complete spoken text.",
+        "tags": [
+          "video to audio",
+          "bytedance",
+          "audio"
+        ]
+      },
+      {
+        "id": "bytedance/seed-tts/v3",
+        "name": "Seed Tts V3",
+        "kind": "audio",
+        "desc": "Seed TTS 3.0 generates multilingual speech from text with selectable voices and natural-language delivery instructions, plus controls for speaking speed, pit…",
+        "tags": [
+          "text to audio",
+          "bytedance",
+          "audio"
+        ]
+      },
+      {
         "id": "cassetteai/music-generator",
         "name": "Cassetteai Music Generator",
         "kind": "audio",
@@ -1031,6 +1084,17 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
           "audio",
           "music",
           "generation"
+        ]
+      },
+      {
+        "id": "elevenlabs/sound-effects/v3",
+        "name": "Elevenlabs Sound Effects V3",
+        "kind": "audio",
+        "desc": "Generate sound effects up to 30 seconds from a text prompt with ElevenLabs SFX v3, with optional seamless looping.",
+        "tags": [
+          "text to audio",
+          "elevenlabs",
+          "sound"
         ]
       },
       {
@@ -1130,72 +1194,6 @@ export const providerCatalog: Record<string, ProviderCatalog> = {
           "speech",
           "voice",
           "transformation"
-        ]
-      },
-      {
-        "id": "fal-ai/chatterbox/text-to-speech",
-        "name": "Chatterbox Text To Speech",
-        "kind": "audio",
-        "desc": "Whether you're working on memes, videos, games, or AI agents, Chatterbox brings your content to life.",
-        "tags": [
-          "speech",
-          "synthesis",
-          "text to speech"
-        ]
-      },
-      {
-        "id": "fal-ai/chatterbox/text-to-speech/multilingual",
-        "name": "Chatterbox Text To Speech Multilingual",
-        "kind": "audio",
-        "desc": "Whether you're working on memes, videos, games, or AI agents, Chatterbox brings your content to life.",
-        "tags": [
-          "speech",
-          "synthesis",
-          "text to speech"
-        ]
-      },
-      {
-        "id": "fal-ai/csm-1b",
-        "name": "CSM1 B",
-        "kind": "audio",
-        "desc": "CSM (Conversational Speech Model) generates natural conversational speech from text.",
-        "tags": [
-          "audio",
-          "speech",
-          "tts"
-        ]
-      },
-      {
-        "id": "fal-ai/dia-tts",
-        "name": "Dia Tts",
-        "kind": "audio",
-        "desc": "Dia directly generates realistic dialogue from transcripts.",
-        "tags": [
-          "speech",
-          "synthesis",
-          "text to speech"
-        ]
-      },
-      {
-        "id": "fal-ai/dia-tts/voice-clone",
-        "name": "Dia Tts Voice Clone",
-        "kind": "audio",
-        "desc": "Clone dialog voices from a sample audio and generate dialogs from text prompts using the Dia TTS which leverages advanced AI techniques to create high-qualit…",
-        "tags": [
-          "audio",
-          "processing",
-          "audio to audio"
-        ]
-      },
-      {
-        "id": "fal-ai/diffrhythm",
-        "name": "Diff Rhythm",
-        "kind": "audio",
-        "desc": "DiffRhythm generates rhythmic music and beats using diffusion models.",
-        "tags": [
-          "audio",
-          "generation",
-          "rhythm"
         ]
       },
       {

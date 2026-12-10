@@ -2,6 +2,32 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "blackforestlabs/flux-3/klein/base/trainer": {
+      className: "Flux3KleinBaseTrainer",
+      docstring:
+        "Fine-tune FLUX 3 Image Klein with your own images to teach it a subject, a product or a style.",
+      tags: ["training", "blackforestlabs", "flux", "lora", "fine-tuning"]
+    },
+
+    "blackforestlabs/flux-3/klein/base/trainer/edit": {
+      className: "Flux3KleinBaseTrainerEdit",
+      docstring:
+        "Fine-tune FLUX 3 Image Klein on before/after image pairs to teach it a custom edit, with up to 10 input images per pair.",
+      tags: ["training", "blackforestlabs", "flux", "lora", "fine-tuning"]
+    },
+
+    "krea/v3/trainer": {
+      className: "KreaV3Trainer",
+      docstring: "Train a Krea 3 text-to-image LoRA on your own images.",
+      tags: ["training", "krea", "lora", "text-to-image", "krea-3"]
+    },
+
+    "krea/v3/trainer/edit": {
+      className: "KreaV3TrainerEdit",
+      docstring: "Train a Krea 3 edit LoRA from before/after image pairs.",
+      tags: ["training", "krea", "lora", "imageediting", "krea-3"]
+    },
+
     "fal-ai/flux-kontext-trainer": {
       className: "FluxKontextTrainer",
       docstring:
