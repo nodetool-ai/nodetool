@@ -9,8 +9,7 @@ import type {
   TTSModelValue,
   UnifiedModel
 } from "../../stores/ApiTypes";
-import { trpc } from "../../lib/trpc";
-import { useQuery } from "@tanstack/react-query";
+import { useProviderModelLookup } from "../../hooks/useModelsByProvider";
 import ModelSelectButton from "./shared/ModelSelectButton";
 import CuratedModelSelect from "./curated/CuratedModelSelect";
 import { useInStudio } from "../../studio/StudioContext";
@@ -44,10 +43,6 @@ const TTSModelSelect: React.FC<TTSModelSelectProps> = ({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const addRecent = useModelPreferencesStore((s) => s.addRecent);
   const inStudio = useInStudio();
-  const { data: models } = useQuery({
-    queryKey: ["tts-models"],
-    queryFn: () => trpc.models.tts.query() as Promise<TTSModel[]>
-  });
 
   // Extract model ID from value (can be string or TTSModel object)
   const modelId = useMemo(() => {
@@ -62,16 +57,12 @@ const TTSModelSelect: React.FC<TTSModelSelectProps> = ({
     [value]
   );
 
-  const currentSelectedModelDetails = useMemo(() => {
-    if (!models || !modelId) {
-      return null;
-    }
-    // Prefer (provider, id) match — same model id can exist across providers.
-    return models.find(
-      (m) =>
-        m.id === modelId && (!modelProvider || m.provider === modelProvider)
-    ) ?? null;
-  }, [models, modelId, modelProvider]);
+  // Only the selected model's provider is fetched, to show its details.
+  const currentSelectedModelDetails = useProviderModelLookup(
+    "tts",
+    modelProvider,
+    modelId
+  );
 
   // Voices come from the live model list when available, otherwise fall back
   // to the voices stored on the value object (e.g. provider not configured

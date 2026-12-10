@@ -175,119 +175,81 @@ describe("useLanguageModelsByProvider — requireToolSupport filter", () => {
   });
 });
 
-describe("useVideoModelsByProvider — task intersection", () => {
-  it.each([
-    ["image_to_video", "text_to_video", "reference_to_video"],
-    ["image_to_video", "text_to_video"]
-  ])("requires every requested task: %j", async (...tasks) => {
+// The task rules themselves are tested in @nodetool-ai/protocol
+// (model-task-matching.test.ts), where the server applies them.
+describe("useVideoModelsByProvider — task filter", () => {
+  it("asks the server for the models that run every task", async () => {
     videoByProviderQuery.mockResolvedValue([
-      {
-        id: "all",
-        name: "All",
-        provider: "fal_ai",
-        supported_tasks: [
-          "image_to_video",
-          "text_to_video",
-          "reference_to_video"
-        ]
-      },
-      {
-        id: "text",
-        name: "Text",
-        provider: "fal_ai",
-        supported_tasks: ["text_to_video"]
-      },
-      { id: "unknown", name: "Unknown", provider: "fal_ai" }
+      { id: "all", name: "All", provider: "fal_ai" }
     ]);
     const { result } = renderHook(
       () =>
         useVideoModelsByProvider({
-          task: tasks as ("image_to_video" | "text_to_video" | "reference_to_video")[]
+          task: ["image_to_video", "text_to_video"]
         }),
       { wrapper: wrapper() }
     );
     await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(videoByProviderQuery).toHaveBeenCalledWith(
+      { provider: "fal_ai", tasks: ["image_to_video", "text_to_video"] },
+      { context: { skipBatch: true } }
+    );
     expect(result.current.models.map((model) => model.id)).toEqual(["all"]);
   });
 });
 
 describe("useImageModelsByProvider — task filter", () => {
-  // Catalog mirrors what the backend now emits: generators tagged with both
-  // generation tasks, specialized transforms tagged exclusively, plus one
-  // untagged model standing in for an unclassified third-party (e.g. HF) model.
   const CATALOG = [
     { id: "fal-ai/flux/schnell", name: "Flux Schnell", provider: "fal_ai", supported_tasks: ["text_to_image", "image_to_image"] },
-    { id: "fal-ai/ideogram/v2/edit", name: "Ideogram Edit", provider: "fal_ai", supported_tasks: ["text_to_image", "image_to_image", "inpainting"] },
-    { id: "fal-ai/image-apps-v2/relighting", name: "Relight", provider: "fal_ai", supported_tasks: ["relight"] },
-    { id: "fal-ai/clarity-upscaler", name: "Clarity Upscaler", provider: "fal_ai", supported_tasks: ["upscale"] },
-    { id: "fal-ai/bria/background/remove", name: "Bria BG Remove", provider: "fal_ai", supported_tasks: ["remove_background"] },
-    { id: "untagged/legacy", name: "Untagged", provider: "fal_ai", supported_tasks: [] }
+    { id: "fal-ai/clarity-upscaler", name: "Clarity Upscaler", provider: "fal_ai", supported_tasks: ["upscale"] }
   ];
 
   beforeEach(() => imageByProviderQuery.mockResolvedValue(CATALOG));
 
-  // The union includes `image_to_image`, which is basic generation rather than
-  // one of `STRICT_MODEL_TASKS`, so the untagged model qualifies through it —
-  // `modelMatchesTask` lets an undeclared model pass exactly the non-strict
-  // tasks. Excluding it here would mean making `image_to_image` strict, which
-  // would also take undeclared models out of every plain image-editing picker.
-  it("relight can use image-editing models and dedicated relight models", async () => {
+  it("asks the server for the models that run any of the tasks", async () => {
     const { result } = renderHook(
       () =>
         useImageModelsByProvider({ task: ["image_to_image", "relight"] }),
       { wrapper: wrapper() }
     );
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.models.map((m) => m.id)).toEqual([
-      "fal-ai/flux/schnell",
-      "fal-ai/ideogram/v2/edit",
-      "fal-ai/image-apps-v2/relighting",
-      "untagged/legacy"
-    ]);
-  });
-
-  it("upscale (strict) returns only the upscaler", async () => {
-    const { result } = renderHook(
-      () => useImageModelsByProvider({ task: "upscale" }),
-      { wrapper: wrapper() }
+    expect(imageByProviderQuery).toHaveBeenCalledWith(
+      { provider: "fal_ai", tasks: ["image_to_image", "relight"] },
+      { context: { skipBatch: true } }
     );
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.models.map((m) => m.id)).toEqual([
-      "fal-ai/clarity-upscaler"
-    ]);
+    expect(result.current.models).toHaveLength(CATALOG.length);
   });
 
-  it("inpainting (strict) returns only models that declare the inpainting task", async () => {
-    const { result } = renderHook(
-      () => useImageModelsByProvider({ task: "inpainting" }),
-      { wrapper: wrapper() }
-    );
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    expect(result.current.models.map((m) => m.id)).toEqual([
-      "fal-ai/ideogram/v2/edit"
-    ]);
-  });
-
-  it("text_to_image (lenient) includes generators + untagged, excludes specialized transforms", async () => {
-    const { result } = renderHook(
-      () => useImageModelsByProvider({ task: "text_to_image" }),
-      { wrapper: wrapper() }
-    );
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    const ids = result.current.models.map((m) => m.id);
-    expect(ids).toContain("fal-ai/flux/schnell");
-    expect(ids).toContain("untagged/legacy");
-    expect(ids).not.toContain("fal-ai/image-apps-v2/relighting");
-    expect(ids).not.toContain("fal-ai/clarity-upscaler");
-    expect(ids).not.toContain("fal-ai/bria/background/remove");
-  });
-
-  it("no task returns the full catalog (regression: undefined task = no filter)", async () => {
+  it("no task asks for the full catalog", async () => {
     const { result } = renderHook(() => useImageModelsByProvider(), {
       wrapper: wrapper()
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(imageByProviderQuery).toHaveBeenCalledWith(
+      { provider: "fal_ai" },
+      { context: { skipBatch: true } }
+    );
     expect(result.current.models).toHaveLength(CATALOG.length);
+  });
+
+  it("a closed picker fetches nothing", async () => {
+    const { result } = renderHook(
+      () => useImageModelsByProvider({ task: "upscale", enabled: false }),
+      { wrapper: wrapper() }
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(imageByProviderQuery).not.toHaveBeenCalled();
+    expect(result.current.models).toEqual([]);
+  });
+
+  it("fetches only the allowed providers", async () => {
+    const { result } = renderHook(
+      () => useImageModelsByProvider({ allowedProviders: ["replicate"] }),
+      { wrapper: wrapper() }
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(imageByProviderQuery).not.toHaveBeenCalled();
+    expect(result.current.providers).toEqual([]);
   });
 
   // The model menu ranks, groups and buckets this array in useMemos keyed on

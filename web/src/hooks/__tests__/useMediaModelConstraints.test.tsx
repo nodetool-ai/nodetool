@@ -98,7 +98,10 @@ describe("useNodeVideoModelConstraints", () => {
     );
     expect(result.current.resolutions).toEqual(["720p", "1080p"]);
     expect(result.current.aspectRatios).toEqual(["16:9", "9:16"]);
-    expect(videoQuery).toHaveBeenCalledWith({ provider: "atlascloud" });
+    expect(videoQuery).toHaveBeenCalledWith(
+      { provider: "atlascloud" },
+      { context: { skipBatch: true } }
+    );
   });
 
   it("leaves constraints unknown when the provider list omits the model", async () => {

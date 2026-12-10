@@ -65,7 +65,15 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
   useImageModelsByProvider: () => ({
     models: [],
     isLoading: false
-  })
+  }),
+  useProviderModelLookup: (
+    kind: string,
+    provider?: string | null,
+    id?: string | null
+  ) =>
+    kind === "language" && provider === "openai" && id === "catalog-model"
+      ? { id: "catalog-model", provider: "openai", name: "Catalog" }
+      : undefined
 }));
 
 // The look step reaches the entity library, the style presets and the render

@@ -43,7 +43,11 @@ import {
 } from "@nodetool-ai/huggingface";
 import type { TjsModelRef } from "@nodetool-ai/transformers-js-nodes";
 import type { UnifiedModel } from "@nodetool-ai/protocol";
-import { MODEL_SEARCH_KINDS } from "@nodetool-ai/protocol";
+import {
+  MODEL_SEARCH_KINDS,
+  imageModelMatchesTasks,
+  videoModelMatchesTasks
+} from "@nodetool-ai/protocol";
 import { rankedModelKeys } from "@nodetool-ai/model-pricing";
 import { access, readdir } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
@@ -252,6 +256,14 @@ const ollamaModelsOutput = z.array(ollamaModelSchema);
 
 const providerInput = z.object({
   provider: z.string().min(1)
+});
+
+/**
+ * A media picker's provider listing. `tasks` keeps only the models that run
+ * them, so a background-removal picker does not download the whole catalog.
+ */
+const mediaProviderInput = providerInput.extend({
+  tasks: z.array(z.string().min(1).max(64)).max(16).optional()
 });
 
 // ── Constants ──────────────────────────────────────────────────────
@@ -1560,7 +1572,7 @@ export const modelsRouter = router({
     ),
 
   imageByProvider: protectedProcedure
-    .input(providerInput)
+    .input(mediaProviderInput)
     .output(modelsListOutput)
     .query(async ({ ctx, input }) => {
       const models = await safeProviderCall(
@@ -1577,11 +1589,18 @@ export const modelsRouter = router({
         },
         []
       );
+      const tasks = input.tasks ?? [];
+      const matching =
+        tasks.length > 0
+          ? models.filter((model) =>
+              imageModelMatchesTasks(model.supported_tasks, tasks)
+            )
+          : models;
       // Only a local model has files to download. Remote catalogs keep the
       // execution state that toUnifiedModel gave them.
-      return models.some((model) => model.adapter)
-        ? resolveProviderModelExecution(models, [input.provider])
-        : models;
+      return matching.some((model) => model.adapter)
+        ? resolveProviderModelExecution(matching, [input.provider])
+        : matching;
     }),
 
   rerankByProvider: protectedProcedure
@@ -1795,7 +1814,7 @@ export const modelsRouter = router({
   }),
 
   videoByProvider: protectedProcedure
-    .input(providerInput)
+    .input(mediaProviderInput)
     .output(modelsListOutput)
     .query(async ({ ctx, input }) =>
       safeProviderCall(
@@ -1807,8 +1826,15 @@ export const modelsRouter = router({
             ctx.userId
           );
           if (!instance) return [];
-          const models = await instance.getAvailableVideoModels();
-          return models.map((m) => toUnifiedModel(m, "video_model"));
+          const tasks = input.tasks ?? [];
+          const models = (await instance.getAvailableVideoModels()).map((m) =>
+            toUnifiedModel(m, "video_model")
+          );
+          return tasks.length > 0
+            ? models.filter((model) =>
+                videoModelMatchesTasks(model.supported_tasks, tasks)
+              )
+            : models;
         },
         []
       )
