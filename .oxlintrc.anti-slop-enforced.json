@@ -237,6 +237,7 @@
         "packages/browser/src/**",
         "packages/chat/src/**",
         "packages/cli-apps/src/**",
+        "packages/cli-common/src/**",
         "packages/cli-execution/src/**",
         "packages/cli-local/src/**",
         "packages/cli-mcp/src/**",
