@@ -143,7 +143,7 @@ function buildSchema(entries) {
 function runProcess(command, args, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      cwd: ROOT,
+      cwd: CACHE_DIR,
       env,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"]
@@ -168,8 +168,8 @@ function runProcess(command, args, env) {
 async function invokeCli(engine, prompt, schemaPath) {
   if (process.platform === "win32") {
     const ps = engine === "agy"
-      ? "& agy -p $env:RAIDAN_TRANSLATE_PROMPT --output-format json --json-schema $env:RAIDAN_TRANSLATE_SCHEMA; exit $LASTEXITCODE"
-      : "& gemini -p $env:RAIDAN_TRANSLATE_PROMPT --output-format json; exit $LASTEXITCODE";
+      ? "& agy -p "$env:RAIDAN_TRANSLATE_PROMPT" --output-format json --json-schema "$env:RAIDAN_TRANSLATE_SCHEMA"; exit $LASTEXITCODE"
+      : "& gemini -p "$env:RAIDAN_TRANSLATE_PROMPT" --output-format json; exit $LASTEXITCODE";
     const env = {
       ...process.env,
       RAIDAN_TRANSLATE_PROMPT: prompt,
