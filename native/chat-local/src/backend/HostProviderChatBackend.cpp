@@ -589,8 +589,9 @@ bool HostProviderChatBackend::send(const QJsonObject &command) {
       // Later calls of this tool run without asking, after a restart too.
       m_alwaysAllow.insert(found->name);
       if (m_settings) {
-        keep(m_settings->setToolRule(toStd(found->name), host::ToolRule::AlwaysAllow)
-                 .then(m_receiver, [](host::Result<std::vector<std::string>>) {}));
+        std::erase_if(m_storeCalls, [](const host::Task &task) { return !task.pending(); });
+        m_storeCalls.push_back(m_settings->setToolRule(toStd(found->name), host::ToolRule::AlwaysAllow)
+                                   .then(m_receiver, [](host::Result<std::vector<std::string>>) {}));
       }
     }
     const auto answered = m_host->answerApproval(found->turnId, found->id, approved);
