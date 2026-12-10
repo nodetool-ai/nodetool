@@ -25,7 +25,7 @@ if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
 }
 
 $InstallRoot = [System.IO.Path]::GetFullPath($InstallRoot)
-$ToolsRoot = Join-Path $InstallRoot ".tools"
+$ToolsRoot = Join-Path $env:LOCALAPPDATA "RaidanStudio\NodeTool\tools"
 $NodeHome = Join-Path $ToolsRoot "node-v$NodeVersion-win-x64"
 $NodeExe = Join-Path $NodeHome "node.exe"
 $NpmCmd = Join-Path $NodeHome "npm.cmd"
@@ -52,7 +52,7 @@ function Invoke-Checked([string]$FilePath, [string[]]$Arguments, [string]$Workin
 }
 
 function Get-PortableNode {
-    if (Test-Path $NodeExe) {
+    if ((Test-Path $NodeExe) -and (Test-Path $NpmCmd)) {
         return
     }
 
