@@ -122,6 +122,7 @@ public:
   QTcpServer http;
   QWebSocketServer websocket{QStringLiteral("game-chat-test"), QWebSocketServer::NonSecureMode};
   QPointer<QWebSocket> peer;
+  QList<QPointer<QWebSocket>> peers;
   QList<QByteArray> requests;
   FakeChatServer() {
     connect(&http, &QTcpServer::newConnection, this, [this] {
@@ -148,14 +149,29 @@ public:
       }
     });
     connect(&websocket, &QWebSocketServer::newConnection, this, [this] {
-      peer = websocket.nextPendingConnection();
-      connect(peer, &QWebSocket::textMessageReceived, this, [this](const QString &text) {
-        if (text.contains(QStringLiteral("set_mode"))) {
-          // The server's first acknowledgement is MsgPack.
-          peer->sendBinaryMessage(QByteArray::fromHex("81a76d657373616765b04d6f64652073657420746f2074657874"));
-        }
-      });
+      while (auto *accepted = websocket.nextPendingConnection()) {
+        accepted->setParent(this);
+        peer = accepted;
+        peers.append(accepted);
+        connect(accepted, &QWebSocket::textMessageReceived, this, [accepted](const QString &text) {
+          if (text.contains(QStringLiteral("set_mode"))) {
+            // The server's first acknowledgement is MsgPack.
+            accepted->sendBinaryMessage(
+                QByteArray::fromHex("81a76d657373616765b04d6f64652073657420746f2074657874"));
+          }
+        });
+      }
     });
+  }
+  ~FakeChatServer() override {
+    http.close();
+    websocket.close();
+    while (auto *pending = websocket.nextPendingConnection()) {
+      delete pending;
+    }
+    for (const auto &socket : peers) {
+      delete socket.data();
+    }
   }
   bool listen() { return http.listen(QHostAddress::LocalHost, 0); }
   QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(http.serverPort())); }

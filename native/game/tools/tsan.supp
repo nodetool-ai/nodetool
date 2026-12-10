@@ -13,3 +13,8 @@ called_from_lib:libQt6Network.so
 # They are uninstrumented system libraries, as in native/graph-runner/tools/tsan.supp.
 called_from_lib:libfontconfig.so
 called_from_lib:libglib-2.0.so
+
+# Mesa llvmpipe software rasterizer threads synchronize through uninstrumented
+# code, as in native/graph-runner/tools/tsan.supp.
+called_from_lib:libgallium
+called_from_lib:libLLVM.so

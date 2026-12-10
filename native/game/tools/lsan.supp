@@ -11,3 +11,8 @@ leak:QFontDatabasePrivate::instance
 leak:QGuiApplicationPrivate::createPlatformIntegration
 # The QML type registry.
 leak:QQmlPrivate::qmlregister
+# Qt's asynchronous SVG and Quick pixmap loaders retain decode results and
+# their reader thread at exit when QML icons load offscreen.
+leak:libqsvg.so
+leak:QQuickTextureFactory::textureFactoryForImage
+leak:QQuickPixmap::load

@@ -467,7 +467,7 @@ jobs:
               -DGAME_SANITIZERS=ON
               -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
               -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
-            env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/game/tools/lsan.supp
+            env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:fast_unwind_on_malloc=0:malloc_context_size=32 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/game/tools/lsan.supp
           - sanitizer: tsan
             cmake_flags: >-
               "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
