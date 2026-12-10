@@ -11955,6 +11955,55 @@
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/crop.md"
     },
     {
+      "type": "nodetool.image.DecomposeLayers",
+      "title": "Decompose Layers",
+      "namespace": "nodetool.image",
+      "description": "Split an image into full-canvas layers, background first, each later layer on transparency, using any model with the layer decomposition task.\n    image, layers, decomposition, separate, psd, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The layer decomposition model to use",
+          "required": true
+        },
+        {
+          "name": "image",
+          "type": "image",
+          "description": "The image to split",
+          "required": true
+        },
+        {
+          "name": "layers",
+          "type": "list[str]",
+          "description": "Optional names of the layers to extract, bottom to top, such as background, person, text. Overrides the layer count.",
+          "required": false,
+          "default": []
+        },
+        {
+          "name": "num_layers",
+          "type": "int",
+          "description": "How many layers to make when no names are given",
+          "required": false,
+          "default": 4
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "Optional extra instructions",
+          "required": false,
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "name": "layers",
+          "type": "list[image]"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/decomposelayers",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/decomposelayers.md"
+    },
+    {
       "type": "nodetool.image.EstimateDepth",
       "title": "Estimate Depth",
       "namespace": "nodetool.image",
@@ -12041,6 +12090,64 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/fit",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/fit.md"
+    },
+    {
+      "type": "nodetool.image.GenerateLayeredSvg",
+      "title": "Generate Layered SVG",
+      "namespace": "nodetool.image",
+      "description": "Generate an editable SVG with separate layers, live text and embedded images from a prompt, using any model with the SVG layering task.\n    image, svg, vector, layers, illustration, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The SVG layering model to use",
+          "required": true
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "What the SVG should show",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "images",
+          "type": "list[image]",
+          "description": "Optional images the design should follow",
+          "required": false,
+          "default": []
+        },
+        {
+          "name": "aspect_ratio",
+          "type": "str",
+          "description": "Aspect ratio of the SVG canvas",
+          "required": false,
+          "default": "1:1"
+        },
+        {
+          "name": "resolution",
+          "type": "str",
+          "description": "Size tier of the canvas and the embedded images",
+          "required": false,
+          "default": "1K"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "svg_element"
+        },
+        {
+          "name": "preview",
+          "type": "image"
+        },
+        {
+          "name": "description",
+          "type": "str"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/generatelayeredsvg",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/generatelayeredsvg.md"
     },
     {
       "type": "nodetool.image.GetMetadata",
@@ -12509,6 +12616,59 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/paste",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/paste.md"
+    },
+    {
+      "type": "nodetool.image.PerceptionMap",
+      "title": "Perception Map",
+      "namespace": "nodetool.image",
+      "description": "Read a per-pixel map off an image: metric depth, surface normals or an instance segmentation map, using any model with the dense perception task.\n    image, depth, normals, normal map, instance segmentation, perception, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The dense perception model to use",
+          "required": true
+        },
+        {
+          "name": "image",
+          "type": "image",
+          "description": "The image to analyse",
+          "required": true
+        },
+        {
+          "name": "task",
+          "type": "enum",
+          "description": "Metric depth (distance from the camera), surface normals (RGB = xyz) or instance segmentation (one color per object)",
+          "required": false,
+          "default": "metric_depth"
+        },
+        {
+          "name": "target",
+          "type": "str",
+          "description": "For instance segmentation, the kind of object to label, such as car",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "Optional extra instructions",
+          "required": false,
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "image"
+        },
+        {
+          "name": "description",
+          "type": "str"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/perceptionmap",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/perceptionmap.md"
     },
     {
       "type": "nodetool.image.Relight",
@@ -13050,6 +13210,69 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/vectorizeimage",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/vectorizeimage.md"
+    },
+    {
+      "type": "nodetool.image.VideoToImage",
+      "title": "Video To Image",
+      "namespace": "nodetool.image",
+      "description": "Make an image from what happens in a video, such as a key moment, a storyboard or a poster, using any model with the video-to-image task.\n    image, video, video-to-image, frame, storyboard, thumbnail, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The video-to-image model to use",
+          "required": true
+        },
+        {
+          "name": "video",
+          "type": "video",
+          "description": "The video to read",
+          "required": false,
+          "default": {
+            "type": "video",
+            "uri": "",
+            "asset_id": null,
+            "data": null,
+            "metadata": null
+          }
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "The image to make from the video",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "images",
+          "type": "list[image]",
+          "description": "Optional images to guide the style or subject",
+          "required": false,
+          "default": []
+        },
+        {
+          "name": "aspect_ratio",
+          "type": "str",
+          "description": "Aspect ratio of the output image",
+          "required": false,
+          "default": "16:9"
+        },
+        {
+          "name": "resolution",
+          "type": "str",
+          "description": "Output resolution (short edge in pixels)",
+          "required": false,
+          "default": "1K"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "image"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/videotoimage",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/videotoimage.md"
     },
     {
       "type": "nodetool.input.ASRModelInput",

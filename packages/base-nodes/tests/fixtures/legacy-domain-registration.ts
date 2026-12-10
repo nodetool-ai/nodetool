@@ -23543,6 +23543,724 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
+    title: 'Generate Layered SVG',
+    description: 'Generate an editable SVG with separate layers, live text and embedded images from a prompt, using any model with the SVG layering task.\n' +
+      '    image, svg, vector, layers, illustration, AI',
+    namespace: 'nodetool.image',
+    node_type: 'nodetool.image.GenerateLayeredSvg',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'model',
+        type: {
+          type: 'image_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The SVG layering model to use',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image_model',
+          provider: 'gemini',
+          id: 'gemini-nano-banana-3',
+          name: 'Nano Banana 3',
+          path: null,
+          supported_tasks: [
+            'svg_layering'
+          ]
+        }
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'What the SVG should show',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'images',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'image',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'Reference Images',
+        description: 'Optional images the design should follow',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'str',
+          type_args: [],
+          values: [
+            '21:9',
+            '16:9',
+            '3:2',
+            '7:5',
+            '4:3',
+            '5:4',
+            '1:1',
+            '9:16',
+            '2:3',
+            '5:7',
+            '3:4',
+            '4:5'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'Aspect ratio of the SVG canvas',
+        min: undefined,
+        max: undefined,
+        values: [
+          '21:9',
+          '16:9',
+          '3:2',
+          '7:5',
+          '4:3',
+          '5:4',
+          '1:1',
+          '9:16',
+          '2:3',
+          '5:7',
+          '3:4',
+          '4:5'
+        ],
+        json_schema_extra: {
+          type: 'media_aspect_ratio_image'
+        },
+        default: '1:1'
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'str',
+          type_args: [],
+          values: [
+            '1K',
+            '2K',
+            '4K'
+          ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'Size tier of the canvas and the embedded images',
+        min: undefined,
+        max: undefined,
+        values: [
+          '1K',
+          '2K',
+          '4K'
+        ],
+        json_schema_extra: {
+          type: 'media_resolution_image'
+        },
+        default: '1K'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'svg_element',
+          type_args: []
+        }
+      },
+      {
+        name: 'preview',
+        type: {
+          type: 'image',
+          type_args: []
+        }
+      },
+      {
+        name: 'description',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'prompt',
+      'images'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'output',
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Video To Image',
+    description: 'Make an image from what happens in a video, such as a key moment, a storyboard or a poster, using any model with the video-to-image task.\n' +
+      '    image, video, video-to-image, frame, storyboard, thumbnail, AI',
+    namespace: 'nodetool.image',
+    node_type: 'nodetool.image.VideoToImage',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'model',
+        type: {
+          type: 'image_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The video-to-image model to use',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image_model',
+          provider: 'gemini',
+          id: 'gemini-nano-banana-3',
+          name: 'Nano Banana 3',
+          path: null,
+          supported_tasks: [
+            'video_to_image'
+          ]
+        }
+      },
+      {
+        name: 'video',
+        type: {
+          type: 'video',
+          type_args: []
+        },
+        required: true,
+        title: 'Video',
+        description: 'The video to read',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'video',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'The image to make from the video',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'images',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'image',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'Reference Images',
+        description: 'Optional images to guide the style or subject',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'str',
+          type_args: [],
+          values: [
+            '21:9',
+            '16:9',
+            '3:2',
+            '7:5',
+            '4:3',
+            '5:4',
+            '1:1',
+            '9:16',
+            '2:3',
+            '5:7',
+            '3:4',
+            '4:5'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'Aspect ratio of the output image',
+        min: undefined,
+        max: undefined,
+        values: [
+          '21:9',
+          '16:9',
+          '3:2',
+          '7:5',
+          '4:3',
+          '5:4',
+          '1:1',
+          '9:16',
+          '2:3',
+          '5:7',
+          '3:4',
+          '4:5'
+        ],
+        json_schema_extra: {
+          type: 'media_aspect_ratio_image'
+        },
+        default: '16:9'
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'str',
+          type_args: [],
+          values: [
+            '1K',
+            '2K',
+            '4K'
+          ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'Output resolution (short edge in pixels)',
+        min: undefined,
+        max: undefined,
+        values: [
+          '1K',
+          '2K',
+          '4K'
+        ],
+        json_schema_extra: {
+          type: 'media_resolution_image'
+        },
+        default: '1K'
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'image',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'video',
+      'prompt',
+      'images'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Decompose Layers',
+    description: 'Split an image into full-canvas layers, background first, each later layer on transparency, using any model with the layer decomposition task.\n' +
+      '    image, layers, decomposition, separate, psd, AI',
+    namespace: 'nodetool.image',
+    node_type: 'nodetool.image.DecomposeLayers',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'model',
+        type: {
+          type: 'image_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The layer decomposition model to use',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image_model',
+          provider: 'gemini',
+          id: 'gemini-nano-banana-3',
+          name: 'Nano Banana 3',
+          path: null,
+          supported_tasks: [
+            'layer_decomposition'
+          ]
+        }
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: true,
+        title: 'Image',
+        description: 'The image to split',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'layers',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'str',
+              type_args: []
+            }
+          ]
+        },
+        required: false,
+        title: 'Layers',
+        description: 'Optional names of the layers to extract, bottom to top, such as background, person, text. Overrides the layer count.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'num_layers',
+        type: {
+          type: 'int',
+          type_args: []
+        },
+        required: false,
+        title: 'Number Of Layers',
+        description: 'How many layers to make when no names are given',
+        min: 3,
+        max: 6,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 4
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'Optional extra instructions',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'layers',
+        type: {
+          type: 'list',
+          type_args: [
+            {
+              type: 'image',
+              type_args: []
+            }
+          ]
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'image'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: undefined,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Perception Map',
+    description: 'Read a per-pixel map off an image: metric depth, surface normals or an instance segmentation map, using any model with the dense perception task.\n' +
+      '    image, depth, normals, normal map, instance segmentation, perception, AI',
+    namespace: 'nodetool.image',
+    node_type: 'nodetool.image.PerceptionMap',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'model',
+        type: {
+          type: 'image_model',
+          type_args: []
+        },
+        required: false,
+        title: 'Model',
+        description: 'The dense perception model to use',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image_model',
+          provider: 'gemini',
+          id: 'gemini-nano-banana-3',
+          name: 'Nano Banana 3',
+          path: null,
+          supported_tasks: [
+            'dense_perception'
+          ]
+        }
+      },
+      {
+        name: 'image',
+        type: {
+          type: 'image',
+          type_args: []
+        },
+        required: true,
+        title: 'Image',
+        description: 'The image to analyse',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'task',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'metric_depth',
+            'surface_normals',
+            'instance_segmentation'
+          ]
+        },
+        required: false,
+        title: 'Map',
+        description: 'Metric depth (distance from the camera), surface normals (RGB = xyz) or instance segmentation (one color per object)',
+        min: undefined,
+        max: undefined,
+        values: [
+          'metric_depth',
+          'surface_normals',
+          'instance_segmentation'
+        ],
+        json_schema_extra: undefined,
+        default: 'metric_depth'
+      },
+      {
+        name: 'target',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Target',
+        description: 'For instance segmentation, the kind of object to label, such as car',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'prompt',
+        type: {
+          type: 'str',
+          type_args: []
+        },
+        required: false,
+        title: 'Prompt',
+        description: 'Optional extra instructions',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'output',
+        type: {
+          type: 'image',
+          type_args: []
+        }
+      },
+      {
+        name: 'description',
+        type: {
+          type: 'str',
+          type_args: []
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [
+      'image'
+    ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'output',
+    model_packs: undefined,
+    platforms: [
+      'node',
+      'workers',
+      'edge'
+    ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
     title: 'Render Sketch',
     description: 'Render a sketch document to a flat image (plus its mask layer when one is set).\n' +
       '    sketch, render, flatten, image, mask\n' +

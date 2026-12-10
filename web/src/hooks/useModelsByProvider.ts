@@ -261,7 +261,10 @@ export type ImageModelTask =
   | "vectorize"
   | "segment"
   | "estimate_depth"
-  | "svg_layering";
+  | "svg_layering"
+  | "video_to_image"
+  | "layer_decomposition"
+  | "dense_perception";
 
 export type VideoModelTask =
   | "audio_to_video"

@@ -3,7 +3,7 @@ layout: page
 title: "nodetool.image Nodes"
 ---
 
-This namespace contains 28 node(s).
+This namespace contains 32 node(s).
 
 ## Nodes
 
@@ -13,8 +13,10 @@ This namespace contains 28 node(s).
 - **[Channels](channels.md)**
 - **[Compositor](compositor.md)**
 - **[Crop](crop.md)**
+- **[Decompose Layers](decomposelayers.md)**
 - **[Estimate Depth](estimatedepth.md)**
 - **[Fit](fit.md)**
+- **[Generate Layered SVG](generatelayeredsvg.md)**
 - **[Get Metadata](getmetadata.md)**
 - **[Image To Image](imagetoimage.md)**
 - **[Images To List](imagestolist.md)**
@@ -24,6 +26,7 @@ This namespace contains 28 node(s).
 - **[Load Image Folder](loadimagefolder.md)**
 - **[Painter](painter.md)**
 - **[Paste](paste.md)**
+- **[Perception Map](perceptionmap.md)**
 - **[Relight Image](relightimage.md)**
 - **[Remove Background](removebackground.md)**
 - **[Resize](resize.md)**
@@ -35,5 +38,6 @@ This namespace contains 28 node(s).
 - **[Text To Image](texttoimage.md)**
 - **[Upscale Image](upscaleimage.md)**
 - **[Vectorize Image](vectorizeimage.md)**
+- **[Video To Image](videotoimage.md)**
 
 [Back to all nodes](../../)
