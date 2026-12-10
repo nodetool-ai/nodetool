@@ -39,7 +39,7 @@ const CLI_VERSION: string = (
 ).version;
 
 /** Top-level commands reported under a category other than their own name. */
-const COMMAND_ALIASES: Readonly<Record<string, CommandCategory>> = {
+const COMMAND_ALIASES = {
   apps: "app",
   generate: "run",
   pack: "packs",
@@ -50,7 +50,11 @@ const COMMAND_ALIASES: Readonly<Record<string, CommandCategory>> = {
   jobs: "workflows",
   runs: "workflows",
   assets: "workflows"
-};
+} as const satisfies Readonly<Record<string, CommandCategory>>;
+
+function isAliasedCommand(name: string): name is keyof typeof COMMAND_ALIASES {
+  return Object.hasOwn(COMMAND_ALIASES, name);
+}
 
 /**
  * Map a top-level command name to its category. Only the name commander
@@ -58,8 +62,7 @@ const COMMAND_ALIASES: Readonly<Record<string, CommandCategory>> = {
  */
 export function commandCategory(commandName: string | undefined): CommandCategory {
   if (!commandName) return "other";
-  const alias = COMMAND_ALIASES[commandName];
-  if (alias) return alias;
+  if (isAliasedCommand(commandName)) return COMMAND_ALIASES[commandName];
   return (COMMAND_CATEGORIES as readonly string[]).includes(commandName)
     ? (commandName as CommandCategory)
     : "other";
