@@ -161,7 +161,7 @@ describe("workflows import-bundle single-writer ownership", () => {
 
     // Incumbent's in-process SQLite connection must still be open and usable!
     expect(getRawDb()).toBe(incumbentRawDb);
-    expect(incumbentRawDb.open).toBe(true);
+    expect(incumbentRawDb.isOpen).toBe(true);
     expect(await tryAcquireWriterLock(dbDir, "still-held-check")).toBeNull();
   });
 });

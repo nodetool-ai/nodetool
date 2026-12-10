@@ -67,6 +67,7 @@ import {
   getDbType,
   getFolderLockOps,
   getRawDb,
+  isSqliteBusyError,
   openSqliteFile,
   type FolderLockHandle,
   type FolderLockOps
@@ -321,7 +322,7 @@ function tryTakeSystemLock(path: string): SystemLock | null {
     return db;
   } catch (error) {
     db.close();
-    if (error instanceof Error && failedWith(error, "SQLITE_BUSY")) return null;
+    if (isSqliteBusyError(error)) return null;
     throw error;
   }
 }
@@ -644,10 +645,10 @@ export function setProjectFolderLockDirectory(
  */
 export async function projectFolderLockDirectory(): Promise<string | null> {
   if (lockDirectory !== undefined) return lockDirectory;
-  let file: string;
+  let file: string | null;
   try {
     if (getDbType() !== "sqlite") return null;
-    file = getRawDb().name;
+    file = getRawDb().location();
   } catch {
     // No database is open yet. The next call looks again.
     return null;

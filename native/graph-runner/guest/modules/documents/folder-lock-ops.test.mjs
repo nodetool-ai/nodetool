@@ -173,8 +173,8 @@ test("documents guest builds and runs save + settings in QuickJS without fs-prom
       // 3. Seed a workspace, project, and script row directly in SQLite, then save
       //    through the QuickJS guest so phase 3 acquires the folder lock via
       //    SaveHost.folderLockOps -> globalThis.__host.folders and writes the project file.
-      const { default: Database } = await import("better-sqlite3");
-      const db = new Database(dbPath);
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(dbPath);
       const now = new Date().toISOString();
       const wsId = "1".repeat(32);
       const projId = "2".repeat(32);
@@ -295,7 +295,7 @@ test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 
       const migrated = await call("migrate", {});
       assert.equal(migrated.ok, true, `migrate failed: ${JSON.stringify(migrated)}`);
 
-      const { default: Database } = await import("better-sqlite3");
+      const { DatabaseSync } = await import("node:sqlite");
       const now = new Date().toISOString();
       const wsA = "1".repeat(32);
       const wsB = "2".repeat(32);
@@ -318,7 +318,7 @@ test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 
       const corruptedSketchPath = join(projectDirA, "Sketches", "Corrupt.sketch.ora");
       writeFileSync(corruptedSketchPath, "not-a-valid-zip-archive", "utf8");
 
-      const db = new Database(dbPath);
+      const db = new DatabaseSync(dbPath);
       try {
         db.prepare(
           `INSERT INTO nodetool_workspaces (id, user_id, name, path, project_id, created_at, updated_at)
@@ -424,7 +424,7 @@ test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 
       );
 
       // Verify the DB row stayed in Project A and recorded file_error, and the file remains intact.
-      const dbCheck1 = new Database(dbPath);
+      const dbCheck1 = new DatabaseSync(dbPath);
       try {
         const wfRow = dbCheck1
           .prepare("SELECT project_id, file_error FROM nodetool_workflows WHERE id = ?")
@@ -454,7 +454,7 @@ test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 
       const loadedSketch = await call("load", { kind: "image_document", id: sketchId });
       assert.equal(loadedSketch.ok, true);
 
-      const dbCheck2 = new Database(dbPath);
+      const dbCheck2 = new DatabaseSync(dbPath);
       try {
         const sketchRow = dbCheck2
           .prepare("SELECT file_error FROM image_documents WHERE id = ?")
@@ -507,7 +507,7 @@ test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 
       const editedSketchPath = join(projectDirA, "Sketches", "ExternallyEdited.sketch.ora");
       writeFileSync(editedSketchPath, externalArchive);
 
-      const dbSeedEdited = new Database(dbPath);
+      const dbSeedEdited = new DatabaseSync(dbPath);
       try {
         dbSeedEdited
           .prepare(
@@ -565,7 +565,7 @@ test("A2-1 & A2-5: QuickJS documents guest refuses invalid workflow move (tags: 
       const afterSave2 = await call("load", { kind: "image_document", id: editedSketchId });
       assert.equal(afterSave2.ok, true);
 
-      const dbCheck3 = new Database(dbPath);
+      const dbCheck3 = new DatabaseSync(dbPath);
       try {
         const snapshots = dbCheck3
           .prepare(

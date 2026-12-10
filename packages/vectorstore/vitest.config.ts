@@ -4,7 +4,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     server: {
       deps: {
-        external: ["better-sqlite3", "sqlite-vec"]
+        external: ["sqlite-vec"]
       }
     }
   }

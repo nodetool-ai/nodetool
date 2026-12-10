@@ -164,7 +164,7 @@ describe("local-db writer.lock protection (FD-5)", () => {
 
       // Incumbent's DB handle must remain open and intact
       expect(modelsMod.getRawDb()).toBe(incumbentRawDb);
-      expect(incumbentRawDb.open).toBe(true);
+      expect(incumbentRawDb.isOpen).toBe(true);
     } finally {
       await modelsMod.closeDb().catch(() => undefined);
     }
@@ -208,7 +208,7 @@ describe("local-db writer.lock protection (FD-5)", () => {
         rpcTimeoutMs: 150,
         onUnexpectedLockLossExit: (code) => {
           try {
-            dbOpenAtExit = modelsMod.getRawDb().open;
+            dbOpenAtExit = modelsMod.getRawDb().isOpen;
           } catch {
             dbOpenAtExit = false;
           }
@@ -534,22 +534,28 @@ describe("local-db writer.lock protection (FD-5)", () => {
 
       await setupLocalDb({ unlockSecrets: false });
       const raw = modelsMod.getRawDb();
-      raw.exec("CREATE TABLE busy_probe (id INTEGER PRIMARY KEY); INSERT INTO busy_probe VALUES (1), (2);");
-      const iter = raw.prepare("SELECT id FROM busy_probe").iterate();
-      expect(iter.next().value).toEqual({ id: 1 });
+      const originalClose = raw.close.bind(raw);
+      let failClose = true;
+      raw.close = () => {
+        if (failClose) {
+          throw new Error("unable to close due to unfinalized statements or unfinished backups");
+        }
+        originalClose();
+      };
 
       try {
         // closeLocalDb MUST reject while SQLite fails to close AND MUST keep writer.lock held!
         await expect(closeLocalDb()).rejects.toThrow(/busy|unfinalized|unable to close|cannot close/i);
-        expect(raw.open).toBe(true);
+        expect(raw.isOpen).toBe(true);
         expect(await lockMod.tryAcquireWriterLock(dbDir, "contender-while-busy")).toBeNull();
       } finally {
-        iter.return?.();
+        failClose = false;
+        raw.close = originalClose;
       }
 
-      // After iterator completes, retrying closeLocalDb() closes SQLite and releases writer.lock!
+      // After close succeeds, retrying closeLocalDb() closes SQLite and releases writer.lock!
       await closeLocalDb();
-      expect(raw.open).toBe(false);
+      expect(raw.isOpen).toBe(false);
       const probe = await lockMod.tryAcquireWriterLock(dbDir, "after-retry");
       expect(probe).not.toBeNull();
       await probe?.release();

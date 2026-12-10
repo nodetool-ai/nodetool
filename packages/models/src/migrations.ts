@@ -8,7 +8,7 @@
 
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { MigrationRunner, SQLiteMigrationAdapter } from "./migrations/index.js";
 
 export * from "./migrations/index.js";
@@ -28,10 +28,10 @@ function ensureSqliteDirExists(dbPath: string): void {
  */
 export async function migrateSqliteDb(dbPath: string): Promise<string[]> {
   ensureSqliteDirExists(dbPath);
-  const sqlite = new Database(dbPath);
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("busy_timeout = 30000");
-  sqlite.pragma("synchronous = NORMAL");
+  const sqlite = new DatabaseSync(dbPath);
+  sqlite.exec("PRAGMA journal_mode = WAL");
+  sqlite.exec("PRAGMA busy_timeout = 30000");
+  sqlite.exec("PRAGMA synchronous = NORMAL");
 
   try {
     const adapter = new SQLiteMigrationAdapter(sqlite);

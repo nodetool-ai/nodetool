@@ -2,7 +2,7 @@
 //   node build.mjs <outDir> [nodetool-migrate]
 // It writes <outDir>/migrate.js and, with the helper binary, <outDir>/migrate.bin
 // through `nodetool-migrate compile`. The bundle holds the MigrationRunner and
-// the migrations of packages/models/dist, the better-sqlite3 API of the graph
+// the migrations of packages/models/dist, the node:sqlite API of the graph
 // runner's guest, and no service module code.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -21,7 +21,7 @@ const ALIASES = {
   "nodetool-migrate:runner": join(migrations, "runner.js"),
   "nodetool-migrate:db-adapter": join(migrations, "db-adapter.js"),
   "nodetool-migrate:state": join(migrations, "state.js"),
-  "better-sqlite3": join(guestHost, "sqlite.mjs"),
+  "node:sqlite": join(guestHost, "node-sqlite.mjs"),
   "node:crypto": join(here, "crypto.mjs"),
   "node:os": join(here, "os.mjs")
 };

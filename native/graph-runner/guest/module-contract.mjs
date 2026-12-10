@@ -530,7 +530,15 @@ export const MODULES = {
   "node:net": { whole: unavailable("server-only", "opens network servers and sockets") },
   "node:readline": { whole: unavailable("host-binary", "reads the output of a host program line by line") },
   "node:perf_hooks": { whole: pure("Node's perf_hooks module, not the global performance the guest has") },
-  "node:sqlite": { whole: unavailable("native-addon", "Node's built-in sqlite module; guest sqlite uses better-sqlite3") },
+  "node:sqlite": {
+    provider: "host/node-sqlite.mjs",
+    wrap: true,
+    exports: {
+      DatabaseSync: impl("host/node-sqlite.mjs"),
+      StatementSync: impl("host/node-sqlite.mjs"),
+      default: impl("host/node-sqlite.mjs")
+    }
+  },
   "node:stream": { whole: pure("Node streams") },
   "node:stream/promises": { whole: pure("Node streams") },
   "node:stream/web": { whole: pure("web streams") },
@@ -575,7 +583,6 @@ export const MODULES = {
       getNodeGPUDevice: impl("host/gpu-node.mjs")
     }
   },
-  "better-sqlite3": { provider: "host/sqlite.mjs", wrap: true, exports: { default: impl("host/sqlite.mjs") } },
   "sqlite-vec": { provider: "host/sqlite-vec.mjs", wrap: true, exports: { load: impl("host/sqlite-vec.mjs") } },
   "file-type": {
     provider: "shims/file-type.mjs",

@@ -1,9 +1,9 @@
 // Persistence is opt-in. SQLite uses the production tables and column codecs.
 // Document/entity DAL ports use the same production schemas and may be explicitly overridden.
 import { randomUUID } from './crypto.mjs';
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import { and, asc, desc, eq, getTableColumns, gt, lt, or, sql, like } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { drizzle, runSqliteTransaction, sqlitePragma } from '@nodetool-ai/models-core/node-sqlite';
 import { assets, jobs, workflows, resolveResourceId } from '@nodetool-ai/models-core';
 import { migrateSqliteCore } from 'guest-real:@nodetool-ai/database-sqlite/migrations.js';
 import { appSettings } from 'guest-real:@nodetool-ai/models/schema/settings.js';
@@ -65,32 +65,32 @@ function limitValue(value, fallback = 1000) {
   return n;
 }
 
-/** A repository bound to one run owner. Transactions are synchronous, as in better-sqlite3. */
+/** A repository bound to one run owner. Transactions are synchronous, as in node:sqlite. */
 export function openModelRepository(databasePath, userId) {
   if (!userId) throw new Error('A resource owner is required');
   if (typeof databasePath !== 'string' || !databasePath) throw new Error('An explicit model database path is required');
-  const client = new Database(databasePath);
+  const client = new DatabaseSync(databasePath);
   let db;
   try {
-    client.pragma('journal_mode = WAL');
-    client.pragma('busy_timeout = 5000');
+    client.exec('PRAGMA journal_mode = WAL');
+    client.exec('PRAGMA busy_timeout = 5000');
     applySqliteBaseline(client);
     // The execution tables (workflows, assets, jobs, secrets) take every
     // column the lean SQLite adapter migrates, from the same DDL in
     // @nodetool-ai/models-core. A new column on one of them is added there
     // and in migrateSqliteCore, and reaches this database with no change here.
     migrateSqliteCore(client);
-    client.transaction(() => {
+    runSqliteTransaction(client, () => {
       // Tables outside the execution set: the models migrations below.
       migrateMessageBranches(client);
       migrateMessageTurnContext(client);
       // The 20261110_000000 add_thread_kind migration in @nodetool-ai/models.
-      if (!client.pragma('table_info("nodetool_threads")').some((column) => column.name === 'kind')) client.exec("ALTER TABLE nodetool_threads ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'");
+      if (!sqlitePragma(client, 'table_info("nodetool_threads")').some((column) => column.name === 'kind')) client.exec("ALTER TABLE nodetool_threads ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'");
       // The 20261116_000000 add_project_folder migration in @nodetool-ai/models.
       // nodetool_workspaces, the migration's other table, is not mapped here.
-      if (!client.pragma('table_info("projects")').some((column) => column.name === 'workspace_id')) client.exec('ALTER TABLE projects ADD COLUMN workspace_id TEXT');
+      if (!sqlitePragma(client, 'table_info("projects")').some((column) => column.name === 'workspace_id')) client.exec('ALTER TABLE projects ADD COLUMN workspace_id TEXT');
       // The 20261122_000000 to 20261124_000000 add_timeline_file_* migrations.
-      const timelineColumns = client.pragma('table_info("timeline_sequences")');
+      const timelineColumns = sqlitePragma(client, 'table_info("timeline_sequences")');
       for (const name of ['file_path', 'file_hash', 'file_error']) {
         if (!timelineColumns.some((column) => column.name === name)) client.exec(`ALTER TABLE timeline_sequences ADD COLUMN ${name} TEXT`);
       }
@@ -101,12 +101,12 @@ export function openModelRepository(databasePath, userId) {
       // The 20261129_000000, 20261129_000001 and 20261129_000004
       // add_*_file_columns migrations.
       for (const table of ['storyboards', 'scripts', 'image_documents']) {
-        const columns = client.pragma(`table_info("${table}")`);
+        const columns = sqlitePragma(client, `table_info("${table}")`);
         for (const name of ['file_path', 'file_hash', 'file_error']) {
           if (!columns.some((column) => column.name === name)) client.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
         }
       }
-    })();
+    });
     db = drizzle(client);
   } catch (error) {
     client.close();
@@ -137,7 +137,7 @@ export function openModelRepository(databasePath, userId) {
     // Only schema columns cross the persistence seam. Drizzle applies the real codecs.
     const columns = getTableColumns(table);
     const values = Object.fromEntries(Object.entries(data).filter(([key]) => Object.hasOwn(columns, key)));
-    client.transaction(() => {
+    runSqliteTransaction(client, () => {
       if (typeof data.project_id === 'string' && data.project_id !== 'default') {
         const project = get('projects', data.project_id);
         if (!project) throw new Error('Project not found');
@@ -145,7 +145,7 @@ export function openModelRepository(databasePath, userId) {
       }
       db.insert(table).values(values).onConflictDoUpdate({ target: table.id,
         set: values, setWhere: eq(table.user_id, userId) }).run();
-    })();
+    });
     const saved = get(kind, data.id);
     if (!saved) throw new Error('Resource ID is already owned by another user');
     return saved;
@@ -201,7 +201,7 @@ export function openModelRepository(databasePath, userId) {
       const table = tableFor(kind);
       return db.delete(table).where(and(eq(table.user_id, userId), eq(table.id, existing.id))).run().changes > 0;
     },
-    transaction(fn) { return client.transaction(() => fn(this))(); },
+    transaction(fn) { return runSqliteTransaction(client, () => fn(this)); },
     getMessages({ threadId, limit, startKey, reverse = false }) {
       const count = limitValue(limit);
       const canonicalThreadId = ensureThread(threadId)?.id ?? threadId;

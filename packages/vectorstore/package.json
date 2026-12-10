@@ -17,11 +17,10 @@
   "dependencies": {
     "@nodetool-ai/config": "*",
     "@nodetool-ai/models": "*",
-    "better-sqlite3": "^12.8.0",
+    "@nodetool-ai/models-core": "*",
     "sqlite-vec": "^0.1.7-alpha.2"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "^5.0.1"

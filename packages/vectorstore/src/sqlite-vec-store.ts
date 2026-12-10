@@ -2,16 +2,16 @@
  * SQLite-backed vector store using sqlite-vec extension.
  *
  * Replaces ChromaDB with a zero-dependency embedded vector database.
- * Uses better-sqlite3 for the database driver and sqlite-vec for
+ * Uses node:sqlite for the database driver and sqlite-vec for
  * vector similarity search.
  */
 
-import Database from "better-sqlite3";
-import type { Database as DatabaseType } from "better-sqlite3";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import * as sqliteVec from "sqlite-vec";
 import { dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { createLogger, getDefaultVectorstoreDbPath } from "@nodetool-ai/config";
+import { runSqliteTransaction } from "@nodetool-ai/models-core/node-sqlite";
 
 const log = createLogger("nodetool.vectorstore.sqlite-vec");
 
@@ -59,9 +59,12 @@ export const PARTITION_KEY_METADATA_KEY = "partition_key";
 export const DIMENSION_METADATA_KEY = "dimension";
 
 /** Read a float32 little-endian buffer written by `serializeEmbedding`. */
-function deserializeEmbedding(buffer: Buffer): number[] {
+function deserializeEmbedding(bytes: Uint8Array): number[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const out: number[] = [];
-  for (let offset = 0; offset + 4 <= buffer.length; offset += 4) out.push(buffer.readFloatLE(offset));
+  for (let offset = 0; offset + 4 <= bytes.byteLength; offset += 4) {
+    out.push(view.getFloat32(offset, true));
+  }
   return out;
 }
 
@@ -116,7 +119,7 @@ export class VecCollection {
     this.embeddingFunction = embeddingFunction;
   }
 
-  get db(): DatabaseType {
+  get db(): DatabaseSync {
     return this.store.db;
   }
 
@@ -149,10 +152,10 @@ export class VecCollection {
       .prepare(
         `SELECT embedding FROM "${this.docsTable}" WHERE embedding IS NOT NULL LIMIT 1`
       )
-      .get() as { embedding: Buffer } | undefined;
+      .get() as { embedding: Uint8Array } | undefined;
     if (!row) return 0;
     // Each float32 = 4 bytes
-    return row.embedding.length / 4;
+    return row.embedding.byteLength / 4;
   }
 
   /** Ensure the vec0 virtual table exists with the right dimensions. */
@@ -178,20 +181,19 @@ export class VecCollection {
         .prepare(
           `SELECT rowid, embedding, metadata FROM "${this.docsTable}" WHERE embedding IS NOT NULL AND vec_rowid IS NULL`
         )
-        .all() as Array<{ rowid: number; embedding: Buffer; metadata: string }>;
+        .all() as Array<{ rowid: number; embedding: Uint8Array; metadata: string }>;
 
       if (docs.length > 0) {
         const idxInsert = this.prepareIndexInsert();
         const updateVecRowid = this.db.prepare(
           `UPDATE "${this.docsTable}" SET vec_rowid = ? WHERE rowid = ?`
         );
-        const tx = this.db.transaction(() => {
+        runSqliteTransaction(this.db, () => {
           for (const doc of docs) {
             const info = idxInsert(doc.embedding, parseMetadata(doc.metadata));
             updateVecRowid.run(info.lastInsertRowid, doc.rowid);
           }
         });
-        tx();
       }
     }
     this.recordDimension(dimension);
@@ -199,7 +201,7 @@ export class VecCollection {
 
   /** An insert into the vec0 index that fills the partition column when there is one. */
   private prepareIndexInsert(): (
-    embedding: Buffer,
+    embedding: Uint8Array,
     metadata: Record<string, unknown> | null | undefined
   ) => { lastInsertRowid: number | bigint } {
     if (this.partitionKey) {
@@ -292,7 +294,7 @@ export class VecCollection {
           )
         : null;
 
-    const tx = this.db.transaction(() => {
+    runSqliteTransaction(this.db, () => {
       for (let i = 0; i < opts.ids.length; i++) {
         const embBuf = embeddings?.[i]
           ? this.serializeEmbedding(embeddings[i])
@@ -313,7 +315,6 @@ export class VecCollection {
         }
       }
     });
-    tx();
   }
 
   async upsert(opts: {
@@ -354,12 +355,12 @@ export class VecCollection {
       params.push(opts.offset);
     }
 
-    const rows = this.db.prepare(sql).all(...params) as Array<{
+    const rows = this.db.prepare(sql).all(...(params as SQLInputValue[])) as Array<{
       doc_id: string;
       document: string | null;
       uri: string | null;
       metadata: string;
-      embedding?: Buffer | null;
+      embedding?: Uint8Array | null;
     }>;
 
     const result: GetResult = {
@@ -509,7 +510,7 @@ export class VecCollection {
         params = [queryBuf, nResults, ...partitionParams];
       }
 
-      const rows = this.db.prepare(sql).all(...params) as Array<{
+      const rows = this.db.prepare(sql).all(...(params as SQLInputValue[])) as Array<{
         doc_id: string;
         document: string | null;
         uri: string | null;
@@ -571,7 +572,7 @@ export class VecCollection {
       sql += ` LIMIT ?`;
       params.push(nResults);
 
-      const rows = this.db.prepare(sql).all(...params) as Array<{
+      const rows = this.db.prepare(sql).all(...(params as SQLInputValue[])) as Array<{
         doc_id: string;
         document: string | null;
         uri: string | null;
@@ -703,7 +704,7 @@ export class VecCollection {
 let _defaultStore: SqliteVecStore | null = null;
 
 export class SqliteVecStore {
-  readonly db: DatabaseType;
+  readonly db: DatabaseSync;
 
   constructor(dbPath?: string) {
     const resolvedPath = dbPath ?? getDefaultVectorstoreDbPath();
@@ -711,10 +712,12 @@ export class SqliteVecStore {
     // Ensure parent directory exists
     mkdirSync(dirname(resolvedPath), { recursive: true });
 
-    this.db = new Database(resolvedPath);
+    this.db = new DatabaseSync(resolvedPath, {
+      allowExtension: true,
+      timeout: 5000
+    });
     // The library indexer writes from its own process (R1).
-    this.db.pragma("busy_timeout = 5000");
-    this.db.pragma("journal_mode = WAL");
+    this.db.exec("PRAGMA journal_mode = WAL");
 
     // Load sqlite-vec extension
     sqliteVec.load(this.db);
@@ -840,7 +843,9 @@ export class SqliteVecStore {
   }
 
   close(): void {
-    this.db.close();
+    if (this.db.isOpen) {
+      this.db.close();
+    }
   }
 }
 

@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const BLOCKED = new Set([
   "sharp", "node-av", "@napi-rs/canvas", "mediabunny", "@mediabunny/server", "node-llama-cpp",
   "@fugood/whisper.node", "onnxruntime-node", "onnxruntime-common", "@huggingface/transformers",
-  "playwright", "playwright-core", "@nodetool-ai/browser", "better-sqlite3", "keytar"
+  "playwright", "playwright-core", "@nodetool-ai/browser", "node:sqlite", "keytar"
 ]);
 
 const blocked = {

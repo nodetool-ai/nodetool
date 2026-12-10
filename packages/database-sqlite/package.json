@@ -22,13 +22,11 @@
   },
   "dependencies": {
     "@nodetool-ai/models-core": "*",
-    "better-sqlite3": "^12.8.0",
     "drizzle-orm": "^0.45.2"
   },
   "devDependencies": {
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vitest": "^5.0.1",
-    "@types/better-sqlite3": "^7.6.13"
+    "vitest": "^5.0.1"
   },
   "license": "MIT",
   "publishConfig": {

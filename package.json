@@ -131,7 +131,6 @@
     "packages/presets"
   ],
   "scripts": {
-    "postinstall": "node electron/scripts/rebuild-native.mjs",
     "rebuild:native": "node electron/scripts/rebuild-native.mjs",
     "create:pack": "node scripts/create-pack.mjs",
     "preflight": "node scripts/preflight.mjs",

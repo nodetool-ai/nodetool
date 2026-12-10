@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { closeDb, getRawDb, initReadOnlyDb } from "../src/db.js";
 import { Asset } from "../src/asset.js";
@@ -17,7 +17,7 @@ describe("initReadOnlyDb", () => {
     const dir = mkdtempSync(join(tmpdir(), "nodetool-readonly-"));
     dirs.push(dir);
     const path = join(dir, "db.sqlite3");
-    const sqlite = new Database(path);
+    const sqlite = new DatabaseSync(path);
     sqlite.exec("create table nodetool_assets (id text primary key)");
     sqlite.close();
     return path;
@@ -26,7 +26,7 @@ describe("initReadOnlyDb", () => {
   it("opens without a write and refuses writes", async () => {
     const path = fixture();
     const before = statSync(path).mtimeMs;
-    const raw = new Database(path);
+    const raw = new DatabaseSync(path);
     const tablesBefore = raw.prepare("select count(*) as n from sqlite_master").get();
     raw.close();
 
@@ -35,7 +35,7 @@ describe("initReadOnlyDb", () => {
     expect(() => getRawDb().exec("create table x (a)")).toThrow(/readonly|query_only/i);
     await closeDb();
 
-    const after = new Database(path);
+    const after = new DatabaseSync(path);
     expect(after.prepare("select count(*) as n from sqlite_master").get()).toEqual(tablesBefore);
     after.close();
     expect(statSync(path).mtimeMs).toBe(before);

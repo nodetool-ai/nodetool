@@ -1208,7 +1208,7 @@ describe("production server single-writer lock", () => {
       // Must abort immediately instead of waiting for the 30_000ms migration lock timeout
       expect(Date.now() - startedAt).toBeLessThan(8_000);
       expect(capturedMigrationConn).not.toBeNull();
-      expect(capturedMigrationConn!.open).toBe(false);
+      expect(capturedMigrationConn!.isOpen).toBe(false);
       expect(() => getRawDb()).toThrow(/not initialized/i);
       expect(existsSync(instancePath)).toBe(false);
     },
@@ -1344,7 +1344,7 @@ describe("production server single-writer lock", () => {
     // busy_timeout MUST be applied before PRAGMA journal_mode = WAL.
     const seedReader = openSqliteFile(dbPath);
     try {
-      seedReader.pragma("journal_mode = DELETE");
+      seedReader.exec("PRAGMA journal_mode = DELETE");
       seedReader.exec("CREATE TABLE IF NOT EXISTS _probe_reader (id INTEGER PRIMARY KEY);");
     } finally {
       seedReader.close();
@@ -3308,25 +3308,31 @@ conn.close()`,
       app = await startServer({ packSource: EMPTY_PACK_SOURCE });
 
       const raw = getRawDb();
-      raw.exec("CREATE TABLE busy_server_probe (id INTEGER PRIMARY KEY); INSERT INTO busy_server_probe VALUES (1), (2);");
-      const iter = raw.prepare("SELECT id FROM busy_server_probe").iterate();
-      expect(iter.next().value).toEqual({ id: 1 });
+      const originalClose = raw.close.bind(raw);
+      let failClose = true;
+      raw.close = () => {
+        if (failClose) {
+          throw new Error("unable to close due to unfinalized statements or unfinished backups");
+        }
+        originalClose();
+      };
 
       try {
-        // Closing server while iterator is open MUST reject, keep SQLite open/retained,
+        // Closing server while sqlite.close() fails MUST reject, keep SQLite open/retained,
         // and keep writer.lock held!
         await expect(app.close()).rejects.toThrow(/busy|unfinalized|unable to close|cannot close/i);
-        expect(raw.open).toBe(true);
+        expect(raw.isOpen).toBe(true);
         expect(await tryAcquireWriterLock(customDbDir, "contender-while-sqlite-busy")).toBeNull();
       } finally {
-        iter.return?.();
+        failClose = false;
+        raw.close = originalClose;
       }
 
-      // Once iterator finishes, teardown keepalive retries closeParentDb() ->
+      // Once sqlite.close() succeeds, teardown keepalive retries closeParentDb() ->
       // closes SQLite cleanly and releases writer.lock!
       await vi.waitFor(
         async () => {
-          expect(raw.open).toBe(false);
+          expect(raw.isOpen).toBe(false);
           const probe = await tryAcquireWriterLock(customDbDir, "after-native-close");
           expect(probe).not.toBeNull();
           await probe?.release();
