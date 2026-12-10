@@ -304,5 +304,18 @@ if(BUILD_TESTING)
   # Clear QSG_RHI_BACKEND because the Qt offscreen QPA plugin cannot create a Vulkan surface.
   set_tests_properties(native-game-chat-host PROPERTIES LABELS "player;editor"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RHI_BACKEND=;LIBGL_ALWAYS_SOFTWARE=1")
+  if(GAME_SANITIZERS OR CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*address")
+    # Prebuilt Qt omits frame pointers; collect the Qt Quick pixmap-reader
+    # startup frames only on this QML-rendering test so pure C++ tests stay fast.
+    set_property(TEST native-game-chat-host APPEND PROPERTY ENVIRONMENT_MODIFICATION
+      "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0:malloc_context_size=16"
+      "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0:malloc_context_size=16")
+  endif()
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
+    # Run Mesa llvmpipe serially under TSan so uninstrumented rasterizer and
+    # shader-cache threads do not race or trigger called_from_lib unload aborts.
+    set_property(TEST native-game-chat-host APPEND PROPERTY ENVIRONMENT
+      "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
+  endif()
 endif()
 qt_finalize_target(game-editor)
