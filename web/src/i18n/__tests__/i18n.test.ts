@@ -19,6 +19,7 @@ describe("translation resources", () => {
   });
 
   it.each([
+    ["ar", "حفظ"],
     ["es", "Guardar"],
     ["pt", "Salvar"],
     ["fr", "Enregistrer"],
@@ -33,6 +34,11 @@ describe("translation resources", () => {
   ] as const)("loads and persists %s", (locale, save) => {
     expect(resolveLocale(locale)).toBe(locale);
     expect(createAppI18n(locale).t("common.save")).toBe(save);
+  });
+
+  it("accepts Arabic as a persisted locale", () => {
+    expect(resolveLocale("ar")).toBe("ar");
+    expect(createAppI18n("ar").t("language.label")).toBe("اللغة");
   });
 
   it("accepts German as a persisted locale", () => {

@@ -1,6 +1,7 @@
 import { createInstance, type i18n } from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "./locales/en.json";
+import ar from "./locales/ar.json";
 import de from "./locales/de.json";
 import fi from "./locales/fi.json";
 import ru from "./locales/ru.json";
@@ -28,6 +29,7 @@ function appI18nOptions(locale: Locale) {
     defaultNS: "translation" as const,
     resources: {
       en: { translation: en },
+      ar: { translation: ar },
       de: { translation: de },
       fi: { translation: fi },
       ru: { translation: ru },

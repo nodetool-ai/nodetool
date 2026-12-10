@@ -1,4 +1,5 @@
 import en from "../locales/en.json";
+import ar from "../locales/ar.json";
 import de from "../locales/de.json";
 import fi from "../locales/fi.json";
 import ru from "../locales/ru.json";
@@ -101,3 +102,15 @@ it.each([
     }
   }
 );
+
+it("keeps Arabic partial catalog keys valid and interpolation names in sync", () => {
+  const english = getLeaves(en);
+  const translated = getLeaves(ar);
+  expect(translated.size).toBeGreaterThan(200);
+  for (const [key, value] of translated) {
+    expect(english.has(key)).toBe(true);
+    expect(getInterpolationNames(value)).toEqual(
+      getInterpolationNames(english.get(key) ?? "")
+    );
+  }
+});

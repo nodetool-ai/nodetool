@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const localeSchema = z.enum([
   "en",
+  "ar",
   "de",
   "fi",
   "ru",
@@ -23,6 +24,7 @@ export const DEFAULT_LOCALE: Locale = "en";
 
 export const LOCALE_OPTIONS = [
   { value: "en", label: "English" },
+  { value: "ar", label: "العربية" },
   { value: "de", label: "Deutsch" },
   { value: "fi", label: "Suomi" },
   { value: "ru", label: "Русский" },

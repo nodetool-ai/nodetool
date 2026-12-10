@@ -9177,7 +9177,7 @@
       "openingBundle": "Opening the NodeTool extension in Claude Desktop — confirm the install there.",
       "bundleRevealed": "Revealed nodetool.mcpb — drag it into Claude Desktop → Settings → Extensions.",
       "extensionInstallFailed": "Extension install failed: {{error}}",
-      "descriptionLead": "Use NodeTool from Claude Code, Codex, or OpenCode through the",
+      "descriptionLead": "Use NodeTool from ChatGPT Desktop, Gemini CLI, Claude Code, Codex, OpenCode, or Antigravity through the",
       "modelContextProtocol": "Model Context Protocol",
       "descriptionTail": ". The agent gets NodeTool workflows, media generation, assets, nodes, and collections as tools.",
       "installOnMachine": "Install on this machine",
