@@ -107,12 +107,29 @@ export const DashboardSectionHeader = memo(function DashboardSectionHeader({
       count={translatedCount}
       action={
         children ? (
-          <FlexRow align="center" gap={SPACING.xs}>
+          <FlexRow
+            align="center"
+            gap={SPACING.xs}
+            sx={{ width: { xs: "100%", sm: "auto" } }}
+          >
             {children}
           </FlexRow>
         ) : undefined
       }
-      sx={{ alignItems: "flex-end", flexWrap: "wrap", gap: SPACING.xs, pt: SPACING.none, pb: SPACING.xs }}
+      sx={{
+        alignItems: "flex-end",
+        flexWrap: "wrap",
+        gap: SPACING.xs,
+        pt: SPACING.none,
+        pb: SPACING.xs,
+        // On a phone the action row wraps under the title. It takes the
+        // whole row there, so the search box fills it instead of stopping
+        // short of the edge.
+        "& .section-header-action": {
+          flexBasis: { xs: "100%", sm: "auto" },
+          ml: { xs: SPACING.none, sm: SPACING.xs }
+        }
+      }}
     />
   );
 });

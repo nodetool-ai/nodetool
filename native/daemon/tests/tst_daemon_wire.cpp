@@ -1,5 +1,9 @@
 // tst_daemon_wire (daemon.md section 12): the frame codec, its bounds, the
-// incremental decoder, the message headers and the endpoint paths.
+// incremental decoder, the message headers and the endpoint paths. The
+// `fixtures` case is the oracle of the TypeScript client (sidecar.md 4.3):
+// fixtures/wire/cpp-frames.json holds frames of this codec, which
+// packages/daemon-client decodes, and fixtures/wire/ts-frames.json holds
+// frames of the TypeScript codec, which this case decodes.
 #include "nodetool/daemon/wire/errors.h"
 #include "nodetool/daemon/wire/frame.h"
 #include "nodetool/daemon/wire/messages.h"
@@ -12,8 +16,10 @@
 #include <unistd.h>
 #endif
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -320,6 +326,14 @@ void messages() {
         "idleTimeoutMs":30000})");
     auto welcome = parseWelcome(welcomeJson);
     require(welcome.has_value() && toJson(welcome.value()) == welcomeJson, "welcome of 4.11 round trip");
+    // Q11: schemaVersion is null before the first migration is recorded.
+    auto nullSchema = welcomeJson;
+    nullSchema["schemaVersion"] = nullptr;
+    auto beforeMigration = parseWelcome(nullSchema);
+    require(beforeMigration.has_value() && toJson(beforeMigration.value()) == nullSchema, "a welcome with a null schemaVersion round trip");
+    auto numberSchema = welcomeJson;
+    numberSchema["schemaVersion"] = 7;
+    require(!parseWelcome(numberSchema).has_value(), "a schemaVersion that is a number is refused");
     require(validate(welcome.value().limits).has_value(), "default limits are valid");
     Limits small;
     small.maxInboundBytes = small.maxPayloadBytes - 1;
@@ -365,6 +379,19 @@ void messages() {
         "writerInstance":"77aa77aa77aa77aa77aa77aa77aa77aa","ownerId":"1"}})");
     auto event = parseEventFrame(eventJson);
     require(event.has_value() && event.value().event && toJson(event.value()) == eventJson, "event of 4.11 round trip");
+    // G2: the ops of a timeline save travel in its event. An event with no ops has no `ops` key.
+    auto withOps = eventJson;
+    withOps["event"]["ops"] = json::array({{{"tool", "add_clip"}, {"input", {{"trackId", "t1"}, {"startMs", 0}}}}});
+    auto opsEvent = parseEventFrame(withOps);
+    require(opsEvent.has_value(), "an event with ops parses");
+    const std::optional<ChangeEvent>& parsedOps = opsEvent.value().event;
+    require(parsedOps.has_value() && parsedOps->ops == withOps["event"]["ops"] && toJson(opsEvent.value()) == withOps,
+            "event with ops round trip");
+    const std::optional<ChangeEvent>& parsedPlain = event.value().event;
+    require(parsedPlain.has_value() && !parsedPlain->ops && !toJson(event.value()).at("event").contains("ops"), "an event without ops has none");
+    auto badOps = eventJson;
+    badOps["event"]["ops"] = "add_clip";
+    require(!parseEventFrame(badOps).has_value(), "ops that are no list are refused");
     auto mark = parseEventFrame(json{{"sub", 1}, {"seq", 45}, {"prev", 40}, {"event", nullptr}});
     require(mark.has_value() && !mark.value().event, "mark frame");
 
@@ -438,15 +465,242 @@ void paths() {
     require(!parseDaemonRecord(future).has_value(), "unknown record version refused");
 }
 
+
+// ---- the TypeScript oracle (sidecar.md 4.3) ---------------------------------
+
+std::string toHex(const std::vector<std::byte>& bytes) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (const std::byte b : bytes) {
+        out.push_back(kHex[std::to_integer<unsigned>(b) >> 4U]);
+        out.push_back(kHex[std::to_integer<unsigned>(b) & 0x0FU]);
+    }
+    return out;
+}
+
+std::vector<std::byte> fromHex(const std::string& text) {
+    require(text.size() % 2 == 0, "odd hex length");
+    const auto nibble = [](char c) -> unsigned {
+        if (c >= '0' && c <= '9') return static_cast<unsigned>(c - '0');
+        if (c >= 'a' && c <= 'f') return static_cast<unsigned>(c - 'a' + 10);
+        throw std::runtime_error(std::string("not a hex digit: ") + c);
+    };
+    std::vector<std::byte> out;
+    out.reserve(text.size() / 2);
+    for (std::size_t i = 0; i < text.size(); i += 2) out.push_back(static_cast<std::byte>((nibble(text[i]) << 4U) | nibble(text[i + 1])));
+    return out;
+}
+
+std::vector<std::byte> bytesOfText(std::string_view text) {
+    std::vector<std::byte> out;
+    for (const char c : text) out.push_back(static_cast<std::byte>(c));
+    return out;
+}
+
+std::vector<std::byte> concat(std::vector<std::byte> a, const std::vector<std::byte>& b) {
+    a.insert(a.end(), b.begin(), b.end());
+    return a;
+}
+
+// The folder of the fixture files, beside this source file.
+std::filesystem::path wireFixtureDir() {
+    std::filesystem::path source(__FILE__);
+    if (source.is_relative()) source = std::filesystem::current_path() / source;
+    return source.parent_path() / "fixtures" / "wire";
+}
+
+json readJsonFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    require(in.good(), "cannot read " + path.string());
+    std::stringstream text;
+    text << in.rdbuf();
+    json value = json::parse(text.str(), nullptr, false);
+    require(!value.is_discarded(), path.string() + " is not JSON");
+    return value;
+}
+
+FrameBounds boundsNamed(const std::string& name) {
+    if (name == "before_welcome") return FrameBounds::beforeWelcome();
+    if (name == "after_welcome") return FrameBounds::afterWelcome();
+    throw std::runtime_error("unknown bounds " + name);
+}
+
+json frameCase(const std::string& name, const std::string& bounds, const Frame& frame) {
+    return {{"name", name}, {"bounds", bounds}, {"type", static_cast<int>(frame.type)}, {"header", frame.header},
+            {"payload", toHex(frame.payload)}, {"bytes", toHex(encodeOk(frame, boundsNamed(bounds)))}};
+}
+
+// The error the C++ decoder gives for `bytes`, fed as one read, then EOF when `eof`.
+json errorCase(const std::string& name, const std::string& bounds, const std::vector<std::byte>& bytes, bool eof) {
+    FrameDecoder decoder(boundsNamed(bounds));
+    auto fed = decoder.feed(bytes);
+    std::string code;
+    if (!fed) {
+        code = std::string(toString(fed.error().code));
+    } else {
+        require(eof, name + ": the decoder accepted the bytes");
+        auto end = decoder.finish();
+        require(!end.has_value(), name + ": the decoder accepted EOF");
+        code = std::string(toString(end.error().code));
+    }
+    return {{"name", name}, {"bounds", bounds}, {"bytes", toHex(bytes)}, {"eof", eof}, {"error", code}};
+}
+
+// Every frame a tier 1 client reads, as the daemon encodes it, and the
+// transport violations of 4.2 with the error the C++ decoder gives.
+json cppFixture() {
+    json frames = json::array();
+    const auto welcome = json::parse(R"({"protocol":1,
+        "daemon":{"version":"0.9.0","pid":4188,"instanceId":"c0ffee00c0ffee00c0ffee00c0ffee00"},
+        "database":"/Users/me/.local/share/nodetool/nodetool.sqlite3","dataDir":"/Users/me/.local/share/nodetool",
+        "session":3,"schemaVersion":"20261210_000001",
+        "capabilities":["documents.core.v1","rows.read.v1","settings.v1","changes.v1"],
+        "grants":{"trusted":true},
+        "limits":{"maxPayloadBytes":67108864,"maxRequests":64,"maxInboundBytes":100663296,
+                  "maxOutboundBytes":100663296,"eventQueue":1024},
+        "idleTimeoutMs":30000})");
+    frames.push_back(frameCase("welcome", "before_welcome", {FrameType::Welcome, welcome, {}}));
+    frames.push_back(frameCase("goodbye-wrong-database", "before_welcome",
+        {FrameType::Goodbye, toJson(Goodbye{std::nullopt, WireError::make(ErrorCode::WrongDatabase, "this daemon serves another database",
+                                                                    json{{"database", "/Users/me/data/other.sqlite3"}})}), {}}));
+    frames.push_back(frameCase("goodbye-missing-capability", "before_welcome",
+        {FrameType::Goodbye, toJson(Goodbye{std::nullopt, WireError::make(ErrorCode::Unsupported, "this daemon lacks rows.generic.v1",
+                                                                    json{{"capability", "rows.generic.v1"}})}), {}}));
+    frames.push_back(frameCase("goodbye-upgrade", "after_welcome", {FrameType::Goodbye, toJson(Goodbye{std::string("upgrade"), std::nullopt}), {}}));
+    Response page;
+    page.id = 1;
+    page.result = json{{"nextCursor", nullptr}, {"hasMore", false}, {"cursor", {{"epoch", "c0ffee00c0ffee00c0ffee00c0ffee00"}, {"seq", 3}}}};
+    frames.push_back(frameCase("response-page", "after_welcome", {FrameType::Response, toJson(page), bytesOfText("[]")}));
+    const auto conflict = json::parse(R"({"id":2,"ok":false,"error":{"code":"conflict",
+        "message":"The document changed since it was loaded.","retryable":false,
+        "data":{"currentUpdatedAt":"2026-12-05T10:00:04.512Z"}}})");
+    frames.push_back(frameCase("response-conflict", "after_welcome", {FrameType::Response, conflict, {}}));
+    Response busy;
+    busy.id = 3;
+    busy.error = WireError::make(ErrorCode::Busy, "the database stayed busy");
+    frames.push_back(frameCase("response-busy", "after_welcome", {FrameType::Response, toJson(busy), {}}));
+    std::vector<std::byte> everyByte;
+    for (int i = 0; i < 256; ++i) everyByte.push_back(static_cast<std::byte>(i));
+    Response binary;
+    binary.id = 4;
+    binary.result = json{{"replayed", true}};
+    frames.push_back(frameCase("response-binary-payload", "after_welcome", {FrameType::Response, toJson(binary), everyByte}));
+    Response text;
+    text.id = 5;
+    text.result = json{{"name", "\xC3\x84rger \xE6\x97\xA5\xE6\x9C\xAC \"q\" \\ \n\t\x01 \xF0\x9F\x98\x80"}};
+    frames.push_back(frameCase("response-unicode", "after_welcome", {FrameType::Response, toJson(text), {}}));
+    Response largeId;
+    largeId.id = 9007199254740991ULL;
+    frames.push_back(frameCase("response-large-id", "after_welcome", {FrameType::Response, toJson(largeId), {}}));
+    const auto event = json::parse(R"({"sub":1,"seq":42,"prev":41,
+        "event":{"kind":"timeline","id":"9f3c2a1b4d5e6f708192a3b4c5d6e7f8","projectId":"personal:1",
+        "change":"updated","revision":{"updatedAt":"2026-12-05T10:00:09.870Z","schemaVersion":7},
+        "writerInstance":"77aa77aa77aa77aa77aa77aa77aa77aa","ownerId":"1"}})");
+    frames.push_back(frameCase("event", "after_welcome", {FrameType::Event, event, {}}));
+    frames.push_back(frameCase("event-mark", "after_welcome", {FrameType::Event, toJson(EventFrame{1, 45, 40, std::nullopt}), {}}));
+    frames.push_back(frameCase("cancel", "before_welcome", {FrameType::Cancel, toJson(Cancel{7}), {}}));
+    frames.push_back(frameCase("retire", "before_welcome", {FrameType::Retire, toJson(Retire{"upgrade", "1.0.0"}), {}}));
+
+    const auto withBody = [](std::vector<std::byte> p, std::string_view body) { return concat(std::move(p), bytesOfText(body)); };
+    const auto valid = encodeOk(Frame{FrameType::Response, json{{"id", 1}}, {}}, FrameBounds::afterWelcome());
+    json errors = json::array();
+    errors.push_back(errorCase("frame-len-7", "before_welcome", prefix(7, 0), false));
+    errors.push_back(errorCase("frame-len-0", "before_welcome", prefix(0, 0), false));
+    {
+        auto over = prefix(kMaxFrameLenBeforeWelcome + 1, 2);
+        over.resize(4);
+        errors.push_back(errorCase("frame-above-bound-before-welcome", "before_welcome", over, false));
+    }
+    errors.push_back(errorCase("frame-above-bound-after-welcome", "after_welcome", prefix(FrameBounds::afterWelcome().maxFrameLen + 1, 2), false));
+    errors.push_back(errorCase("header-above-frame", "before_welcome", prefix(10, 3), false));
+    errors.push_back(errorCase("header-u32-max", "before_welcome", prefix(16, 0xFFFFFFFFU), false));
+    errors.push_back(errorCase("header-above-1mib", "after_welcome", prefix(kFrameFixedBytes + kMaxHeaderBytes + 1, kMaxHeaderBytes + 1), false));
+    errors.push_back(errorCase("length-before-type", "before_welcome", prefix(10, 3, 0), false));
+    errors.push_back(errorCase("type-0", "before_welcome", withBody(prefix(10, 2, 0), "{}"), false));
+    errors.push_back(errorCase("type-9", "before_welcome", withBody(prefix(10, 2, 9), "{}"), false));
+    errors.push_back(errorCase("flags-1", "before_welcome", withBody(prefix(10, 2, 3, 1), "{}"), false));
+    errors.push_back(errorCase("reserved-1", "before_welcome", withBody(prefix(10, 2, 3, 0, 1), "{}"), false));
+    errors.push_back(errorCase("array-header", "before_welcome", withBody(prefix(10, 2), "[]"), false));
+    errors.push_back(errorCase("empty-header", "before_welcome", prefix(8, 0), false));
+    errors.push_back(errorCase("two-json-values", "before_welcome", withBody(prefix(12, 4), "{}{}"), false));
+    errors.push_back(errorCase("invalid-utf8", "before_welcome", withBody(prefix(16, 8), "{\"a\":\"\xff\"}"), false));
+    errors.push_back(errorCase("truncated", "after_welcome", std::vector<std::byte>(valid.begin(), valid.begin() + 11), true));
+    errors.push_back(errorCase("valid-then-bad", "after_welcome", concat(valid, withBody(prefix(10, 2, 9), "{}")), false));
+    return {{"about", "Frames of the C++ codec (native/daemon/wire), decoded by the tests of packages/daemon-client. "
+                      "Regenerate with: tst_daemon_wire write-fixtures"},
+            {"frames", std::move(frames)},
+            {"errors", std::move(errors)}};
+}
+
+// Frames of the TypeScript codec: one frame each, with the header and payload
+// the file names, and a header the C++ parser of its message reads in full.
+void decodeTypeScriptFrames(const json& file) {
+    require(file.contains("frames") && file.at("frames").is_array() && file.at("frames").size() >= 8,
+            "ts-frames.json holds at least 8 frames of the TypeScript codec");
+    for (const auto& c : file.at("frames")) {
+        const std::string name = c.at("name").get<std::string>();
+        FrameDecoder decoder(boundsNamed(c.at("bounds").get<std::string>()));
+        auto frames = decodeOk(decoder, fromHex(c.at("bytes").get<std::string>()));
+        require(frames.size() == 1 && decoder.finish().has_value(), name + ": one whole frame");
+        const Frame& frame = frames[0];
+        require(static_cast<int>(frame.type) == c.at("type").get<int>(), name + ": frame type");
+        require(frame.header == c.at("header"), name + ": header " + frame.header.dump());
+        require(frame.payload == fromHex(c.at("payload").get<std::string>()), name + ": payload");
+        const std::string message = c.at("message").get<std::string>();
+        json again;
+        if (message == "hello") {
+            auto parsed = parseHello(frame.header);
+            require(parsed.has_value(), name + ": parseHello: " + (parsed ? std::string() : parsed.error().message));
+            again = toJson(parsed.value());
+        } else if (message == "request") {
+            auto parsed = parseRequest(frame.header);
+            require(parsed.has_value(), name + ": parseRequest: " + (parsed ? std::string() : parsed.error().message));
+            again = toJson(parsed.value());
+        } else if (message == "cancel") {
+            auto parsed = parseCancel(frame.header);
+            require(parsed.has_value(), name + ": parseCancel");
+            again = toJson(parsed.value());
+        } else if (message == "goodbye") {
+            auto parsed = parseGoodbye(frame.header);
+            require(parsed.has_value(), name + ": parseGoodbye");
+            again = toJson(parsed.value());
+        } else {
+            throw std::runtime_error(name + ": unknown message " + message);
+        }
+        require(again == frame.header, name + ": the C++ message has other fields: " + again.dump());
+    }
+}
+
+void fixtures(bool write) {
+    const auto dir = wireFixtureDir();
+    const json cpp = cppFixture();
+    if (write) {
+        std::filesystem::create_directories(dir);
+        std::ofstream out(dir / "cpp-frames.json", std::ios::binary | std::ios::trunc);
+        out << cpp.dump(2) << '\n';
+        require(out.good(), "cannot write " + (dir / "cpp-frames.json").string());
+        std::cout << "wrote " << (dir / "cpp-frames.json").string() << '\n';
+        return;
+    }
+    require(readJsonFile(dir / "cpp-frames.json") == cpp,
+            "cpp-frames.json is not the output of this codec. Regenerate it with: tst_daemon_wire write-fixtures");
+    decodeTypeScriptFrames(readJsonFile(dir / "ts-frames.json"));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         const std::string test = argc == 2 ? argv[1] : "all";
+        if (test == "write-fixtures") {
+            fixtures(true);
+            return EXIT_SUCCESS;
+        }
         const std::vector<std::pair<std::string, std::function<void()>>> tests = {
             {"round-trip", roundTrip}, {"bounds", frameBounds}, {"header-above-frame", headerAboveFrame},
             {"one-byte", oneByteAtATime}, {"two-frames", twoFramesOneRead}, {"eof", eofInsideFrame},
-            {"messages", messages}, {"paths", paths}};
+            {"messages", messages}, {"paths", paths}, {"fixtures", [] { fixtures(false); }}};
         bool ran = false;
         for (const auto& [name, run] : tests) {
             if (test == "all" || test == name) { run(); ran = true; std::cout << "PASS " << name << '\n'; }

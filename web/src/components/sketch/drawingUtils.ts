@@ -25,7 +25,6 @@ export { drawCloneStampStroke } from "./painting/cloneRendering";
 // ─── Re-exports from rendering modules ───────────────────────────────────────
 
 export {
-  blendModeToComposite,
   checkerboardDocumentCellPx,
   drawCheckerboard,
   PIXEL_GRID_MIN_ZOOM,

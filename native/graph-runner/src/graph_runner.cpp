@@ -442,6 +442,18 @@ void GraphRunner::Impl::load(bool asSpare) {
     guestMs = msSince(guestStart);
     const auto catalogStart = Clock::now();
     next->catalog = std::make_unique<GuestCatalog>(*next->guest);
+    const bool providersGranted = [](const HostOptions& opts) {
+      if (opts.fakeProviders || opts.providerJobs) return true;
+      auto hasProvider = [](const auto& map) {
+        for (const auto& [name, _] : map) {
+          if (name.starts_with("provider:") || name.starts_with("prediction:")) return true;
+        }
+        return false;
+      };
+      return hasProvider(opts.context.operations) || hasProvider(opts.context.asyncOperations) ||
+             hasProvider(opts.context.binaryAsyncOperations);
+    }(options);
+    const bool sqliteGranted = !options.sqliteDirectory.empty();
     for (const auto& type : next->catalog->types()) {
       if (kRejectedTypes.count(type)) continue;
       const auto describeStart = Clock::now();
@@ -455,6 +467,14 @@ void GraphRunner::Impl::load(bool asSpare) {
                     " (" + r.value("reason", std::string()) + ")";
         }
         missing[type] = std::move(reason);
+        continue;
+      }
+      if (flags->value("requires_provider", false) && !providersGranted) {
+        missing[type] = "a provider bridge (daemon sidecar or server)";
+        continue;
+      }
+      if (flags->value("requires_sqlite", false) && !sqliteGranted) {
+        missing[type] = "a SQLite directory (HostOptions::sqliteDirectory)";
         continue;
       }
       types.insert(type);
@@ -1146,21 +1166,37 @@ void GraphRunner::submit(std::string jobId, std::string workflowId, std::string 
 }
 
 bool GraphRunner::cancel(const std::string& jobId) {
-  std::lock_guard lock(impl_->mutex);
-  if (impl_->active && impl_->active->id == jobId && !impl_->active->finished) {
-    if (!impl_->active->cancelRequested.exchange(true)) {
-      // The request and its deadline are published together. The loop is
-      // woken after the cancel state is unlocked.
-      impl_->cancelState.request(impl_->active->generation, Clock::now() + kCancelGrace);
-      if (impl_->workerLoop) impl_->workerLoop->wake();
-    }
-    return true;
-  }
-  for (auto& job : impl_->queue) {
-    if (job->id == jobId) {
-      job->cancelRequested = true;
+  std::shared_ptr<Job> queued;
+  {
+    std::lock_guard lock(impl_->mutex);
+    if (impl_->active && impl_->active->id == jobId && !impl_->active->finished) {
+      if (!impl_->active->cancelRequested.exchange(true)) {
+        // The request and its deadline are published together. The loop is
+        // woken after the cancel state is unlocked.
+        impl_->cancelState.request(impl_->active->generation, Clock::now() + kCancelGrace);
+        if (impl_->workerLoop) impl_->workerLoop->wake();
+      }
       return true;
     }
+    for (auto it = impl_->queue.begin(); it != impl_->queue.end(); ++it) {
+      if ((*it)->id == jobId) {
+        queued = std::move(*it);
+        impl_->queue.erase(it);
+        queued->cancelRequested = true;
+        queued->finished = true;
+        break;
+      }
+    }
+  }
+  if (queued) {
+    try {
+      queued->handler(dumpWire(jobUpdate(*queued, "cancelled", ""), Json::error_handler_t::replace), true);
+    } catch (const std::exception& e) {
+      logLine("WARN", kLog, std::string("queued cancel handler threw: ") + e.what());
+    } catch (...) {
+      logLine("WARN", kLog, "queued cancel handler threw an unknown exception");
+    }
+    return true;
   }
   return false;
 }
@@ -1271,8 +1307,7 @@ int GraphRunner::idleCollections() const {
 
 std::vector<uint8_t> compileBundle(const std::string& source, const std::string& filename) {
   auto engine = js::createQuickJsEngine();
-  Guest guest(*engine);
-  return guest.compile(source, filename);
+  return Guest::compile(*engine, source, filename);
 }
 
 bool isBundleBytecode(const std::vector<uint8_t>& bundle) { return Guest::isBytecode(bundle); }

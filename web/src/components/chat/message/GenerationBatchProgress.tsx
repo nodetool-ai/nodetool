@@ -80,7 +80,7 @@ const ItemPreview: React.FC<{ item: GenerationBatchItem }> = ({ item }) => {
   if (kind === "audio" || item.tool === "generate_speech" || item.tool === "generate_music") {
     return <AudioPlayback locator={item.uri} />;
   }
-  if (kind === "video" || item.tool === "generate_video" || item.tool === "animate_image") {
+  if (kind === "video" || item.tool === "generate_video" || item.tool === "animate_image" || item.tool === "generate_video_from_references") {
     return (
       <Box sx={{ width: THUMB_HEIGHT * 2, borderRadius: BORDER_RADIUS.sm, overflow: "hidden" }}>
         <VideoPlayer locator={item.uri} label={item.label} muted loop hoverControls />

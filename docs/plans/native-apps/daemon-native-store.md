@@ -35,7 +35,7 @@ semantic checks. Both sides use one schema source,
 
 | | Rule | Reason |
 |---|---|---|
-| D1 | A save or remove deletes the document's `document_refs` sets. | A Node server can open the same folder (Q2). With no set, Node walks the stored content (`refs.ts` `storedFiles`), which is correct. A stale set would mislead storage accounting and `documentsWithFile`. |
+| D1 | A save or remove deletes the document's current `document_refs` sets (`version_id = ''`). | A Node server can open the same folder (Q2). With no set, Node walks the stored content (`refs.ts` `storedFiles`), which is correct. A stale set would mislead storage accounting and `documentsWithFile`. |
 | D2 | Rows are filtered by `user_id = <daemon owner>`. | One `WHERE` clause. A synced or imported folder can hold rows of other users, and `personal:<user_id>` needs the id. |
 | D3 | A save from a new `editingInstance` keeps the stored revision of `workflow` and `timeline` (`revisionToKeep`). | The timeline, the document editor, agents and the graph runner write through one daemon at the same time. The kept revision recovers the losing client's work. |
 | D4 | Semantic checks the generator can express become Zod refinements. | Agents and the graph runner write straight to the daemon and have no app layer. |
@@ -102,6 +102,20 @@ run again, and a failure is logged and reported without failing the save.
 2. Publish the change event `{updatedAt, writerInstance?, schemaVersion?}`.
 3. Prune old autosave versions and old `document_mutations` rows.
 
+### Project files
+
+All 7 kinds have a project file, written as `document-file-sync.ts` writes it.
+
+- A project with no folder gets no file and records nothing, as on the server.
+- A valid file that changed outside the app is kept as the version "File edit
+  replaced by a save", then the save replaces it. A file that does not parse
+  or fails the structure check stays, and the row gets `file_error`.
+- A sketch is an OpenRaster zip (`sketch-file.ts`). The daemon writes and reads
+  it with libvips and zlib. The entries, `stack.xml`, `nodetool/sketch.json` and
+  the layer rasters match Node byte for byte. The merged image, the thumbnail
+  and the composites of transformed or vector layers can differ on edge
+  pixels, so tests compare the document text, not the file bytes.
+
 ## Reads, lifecycle and folders
 
 - Reads (`load`, `get`, `getMany`, `list`, `versions.list`) query SQLite in
@@ -125,3 +139,41 @@ run again, and a failure is logged and reported without failing the save.
   it under `node`, loads each kind and saves over it.
 - No live Node server is started.
 - The daemon binary links no QuickJS symbol, checked with `nm` in CI.
+
+## Coverage gaps
+
+The C++ stores serve every method that the QuickJS lane served. The methods
+below have no backend in either. Each row names the native caller that needs
+the method, or the feature that adds it. A method that no native app calls
+stays out until a feature calls it.
+
+A new method also gets its procedure in the TypeScript module when the Node
+server serves the same data, so the golden fixtures stay the oracle. A
+method with no Node counterpart gets C++ cases only.
+
+### Required
+
+| | Gap | Needed by | When | Size |
+|---|---|---|---|---|
+| C7 | `projects.remove` must not leave the `text_document_versions` rows of the project's assets. `gr_sqlite` sets `SQLITE_DEFAULT_FOREIGN_KEYS=1`, so the cascade runs today, but a connection with `PRAGMA foreign_keys` off leaves orphans. `removeProjectRows` deletes these rows, the generation child rows and the `document_mutations` rows explicitly. | Done with `projects.remove`. Asset delete (C1) needs the same deletes. | Done | S |
+| C2 | `rows.get`, `rows.getMany` and `rows.list` for `jsscript`, `application` and `entity`, through the procedures `jsScripts.*`, `applications.*` and `entities.*` of `read_store.cpp` and of `reads/scoped.ts` in document-services ([daemon.md 7.2](daemon.md#72-rows)). | A list of mini apps or JS scripts, and the entity panel. | Done | S |
+| C6 | `settings.get` reads named keys, which includes granted keys outside the catalog, and `settings.delete` deletes them ([daemon.md 7.3](daemon.md#73-settings)). `settings.list` returns catalog keys only, as `settings-module.ts` does. | A mini app with an `app.<id>.*` grant ([daemon.md 5.2](daemon.md#52-manifest)) writes its keys and reads them back. `CUSTOM_PROVIDERS` and `EXTERNAL_MCP` are also outside the catalog, but only the Node server reads them today. | Done | S |
+| C4 | Get, create, rename, delete and restore of one version for `workflow`, `timeline`, `sketch`, `jsscript` and `application`: the five methods of `documents.versions.v2` ([daemon.md 7.1](daemon.md#71-documents)) in `version_store.cpp`. A restore is a save through the save flow, so the save rules apply. An application version is a release, so the daemon reads it and writes none. | The document editor calls the methods in daemon mode (`native/document-editor/src/host/DocumentKindBackend.cpp`). The node editor still calls `versions.create`, `versions.delete` and `versions.restore` on the server (`native/node-editor/src/server/WorkflowVersions.cpp`). | Done in the daemon. The node editor follows when it moves to host mode. | M |
+| C1 | `assets.delete`, `name` and `parentId` on `assets.updateMetadata` (refused in `gap_store.cpp`), favorites, and folder rows. A rename or a move changes the file in the project folder: the asset file move of [daemon.md 7.6](daemon.md#76-projects-and-other-row-writes). A delete also removes the file, the text versions (C7) and the ref sets (D1). | The timeline's music cleanup calls `assets.delete` on the bundled server (`native/timeline/src/music/MusicCleanup.cpp`). | Before S10 | L |
+| C5 | `projects.relocate`, `projects.restoreDocumentFile`, and archive through `archived_at` on `projects.update`. Their grant rules are `ScopeRule::NotYet` (`grants.cpp`). `messages.create` with `ensure_thread` already creates the project thread. | The timeline calls both on the bundled server (`native/timeline/src/server/projectfolder/ProjectFolderState.cpp`). S10 already lists the folder transfer. | Before S10 | M |
+| C13 | Media generation for a local timeline. Replaced by the provider sidecar ([sidecar.md](sidecar.md), decision Q26 of [daemon.md](daemon.md#13-decisions-after-review)). The sidecar is the server's own generation handlers and provider classes in a small Node process that owns no data and reaches the daemon through the store port. No C++ fal client is written. It streams the result into the staging file of `assets.stage` and publishes it with `assets.import`, so the daemon needs no new asset method. It answers every caller of `generate_media`, and also `generate_text`, `transcribe_audio`, `cancel_generation` and `lookup_generations`. | `GenerationController.cpp` refuses with "Open a server timeline to generate media.". Music jobs, script voicing, shot renders, transcription and entity assist refuse the same way. | Before S10 | Steps T1 and T3 to T7 of [sidecar.md section 8](sidecar.md#8-steps) |
+| C14 | Add descriptors for predictions, generation attempts, outputs and attachments. The shared TypeScript lifecycle uses conditional writes, filtered lists and lease-checked batches. The sidecar requests the new capability before using these operations. The existing row-list contract continues to serve native clients. See the [row operations and compatibility tests](sidecar.md#42-generic-row-operations-in-the-daemon-gap-c14). | Recover a bound fal request, replay an interrupted import and attach the ready output to its timeline clip. See the [packaged restart tests](sidecar.md#45-milestone-1). | Before S10, step T2 | M |
+
+Order: C2 and C6, then C4, then C1, C5, C13 and C14 before S10. C13 and
+C14 ship together as milestone 1 of [sidecar.md](sidecar.md#45-milestone-1).
+
+### On demand
+
+| | Gap | Added when | Size |
+|---|---|---|---|
+| C8 | `messages.rewind`, `messages.update`, `messages.delete`, and the memory and skill rows | Local chat gets Edit and Retry, which call `messages.rewind` (`native/chat/src/runtime/ChatSession.cpp`). Memories and skills come with tier 2 of [sidecar.md](sidecar.md#5-tier-2-and-gate-g1), when the native assistant keeps the memory and skill tools. | S for the rewind, M for the rest |
+| C9 | `DocumentKind::NativeGame` for `games`, with draft and revision history | The game editor moves to host mode: G2 and step A3 of [game-editor-migration.md](game-editor-migration.md#4-gaps-in-the-foundations). | M |
+| C3 | `jobs.create`, `jobs.update`, `jobs.cancel`, and a sweep of interrupted jobs at start | A workflow run in the app keeps a run history. Generation does not need jobs. | M |
+| C10 | Run traces, cost on generation records, and their history views. The record that recovery needs is C14. | A local run exposes its trace, or the app shows a cost history. | L |
+| C11 | The search index, reconciliation of folder changes on disk, and the deleted-document list | Local search, a watch on project folders, or a restore view for deleted documents. A save already keeps a valid outside edit as a version. The timeline's asset browser, entity chooser and production review call `assets.search` on the server today, and [sidecar.md Q1](sidecar.md#7-open-questions) asks whether a name and tag search moves before S10. | L |
+| C12 | `app_instances` | A user saves more than one configured instance of a mini app. | S |

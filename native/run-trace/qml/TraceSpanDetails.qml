@@ -7,6 +7,7 @@ import NodeTool.RunTrace
 ColumnLayout {
     id: root
     required property RunTraceController controller
+    property bool agentAvailable: true
     signal askAgentRequested(string runId, string spanId)
     signal reportRequested(string source, string text)
     readonly property var span: controller.focus
@@ -20,7 +21,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Ui.EditorButton { objectName: "trace-copy"; text: root.controller.copied ? qsTr("Copied") : qsTr("Copy span JSON"); visible: !!root.span.json; onClicked: root.controller.copyFocusedSpan() }
-        Ui.EditorButton { objectName: "trace-ask-span"; text: qsTr("Ask agent"); onClicked: root.askAgentRequested(root.controller.selectedRunId, root.controller.focusedSpanId) }
+        Ui.EditorButton { objectName: "trace-ask-span"; text: qsTr("Ask agent"); visible: root.agentAvailable; onClicked: root.askAgentRequested(root.controller.selectedRunId, root.controller.focusedSpanId) }
     }
     Ui.ScrollArea {
         id: viewport

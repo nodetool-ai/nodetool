@@ -19,6 +19,7 @@ import type {
 } from "../../../stores/MediaGenerationStore";
 import { imageModelConstraints } from "./imageModelOptions";
 import { clampToAllowed, videoModelConstraints } from "./videoModelOptions";
+import { voiceForNewModel } from "../../../utils/ttsVoice";
 
 interface ImageSettings {
   resolution: ImageResolution;
@@ -91,9 +92,16 @@ export function videoModelPatch(
  */
 export function audioModelPatch(
   model: TTSModel,
-  currentVoice: string
+  currentVoice: string,
+  currentPresets?: readonly string[]
 ): AudioModelPatch {
   const voices = Array.isArray(model.voices) ? model.voices : [];
+  // Given the old model's presets, a typed voice id survives the model change
+  // and another model's preset does not. Without them, the new model's first
+  // preset wins.
+  const voice = currentPresets
+    ? voiceForNewModel(currentVoice, currentPresets, voices)
+    : (voices[0] ?? currentVoice);
   return {
     model: {
       type: "tts_model",
@@ -105,9 +113,9 @@ export function audioModelPatch(
       languages: model.languages ?? undefined,
       sample_rate: model.sample_rate ?? null,
       requires_reference_text: model.requires_reference_text ?? false,
-      selected_voice: voices[0] ?? currentVoice
+      selected_voice: voice
     },
-    voice: voices[0] ?? currentVoice
+    voice
   };
 }
 

@@ -34,7 +34,7 @@ import type {
   Quality,
   VideoCodec
 } from "mediabunny";
-import { computeModel3DBakeHash } from "@nodetool-ai/timeline";
+import { model3dBakeLiveHash } from "@nodetool-ai/timeline";
 import type {
   MediaTrack,
   TimelineClip,
@@ -155,6 +155,12 @@ interface RenderTimelineOptions {
   durationMs: number;
   /** Resolve an asset id to a playable URL (or undefined when unavailable). */
   resolveUrl: (assetId: string) => Promise<string | undefined>;
+  /**
+   * The `updated_at` of a 3D clip's glTF asset now. A set saved since its
+   * Blender bake makes the bake stale, and the live 3D layer draws instead.
+   * Without it only the bake hash is compared.
+   */
+  model3dAssetRevision?: (assetId: string) => Promise<string | undefined>;
   /** Tempo the midi clips are read against. Defaults to `DEFAULT_TEMPO`. */
   tempo?: TimelineTempo;
   /** The document's music marker; a music project crossfades touching clips (CE7). */
@@ -570,12 +576,21 @@ export async function renderTimeline(
      * still matches the live document, so the export resolves the same hash
      * the inspector and the validator do (design §D6).
      */
+    const bakeRevisions = new Map<string, string | undefined>();
+    if (opts.model3dAssetRevision) {
+      for (const clip of clips) {
+        const assetId = clip.currentAssetId;
+        if (clip.model3dStyle?.bake && assetId && !bakeRevisions.has(assetId)) {
+          bakeRevisions.set(assetId, await opts.model3dAssetRevision(assetId));
+        }
+      }
+    }
     const liveBakeHash = (clip: TimelineClip): string =>
-      computeModel3DBakeHash(clip, {
-        fps,
-        width: animCanvas.width,
-        height: animCanvas.height
-      });
+      model3dBakeLiveHash(
+        clip,
+        { fps, width: animCanvas.width, height: animCanvas.height },
+        clip.currentAssetId ? bakeRevisions.get(clip.currentAssetId) : undefined
+      );
 
     // An alpha bake this browser cannot decode is checked once, before the
     // first frame: a file is written here, so a bake that turns out to be an

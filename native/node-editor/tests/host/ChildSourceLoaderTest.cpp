@@ -55,6 +55,7 @@ private slots:
     QVERIFY(!got);
     loader.setServices(documents_, query());
     QTRY_VERIFY(got.has_value());
+    if (!got.has_value()) { return; }
     QVERIFY(got->has_value());
     QCOMPARE(got->value()["name"].toString(), QString("Child"));
   }
@@ -66,6 +67,7 @@ private slots:
     std::optional<nodetool::Result<QJsonObject>> got;
     loader.workflow("local", [&](nodetool::Result<QJsonObject> result) { got = std::move(result); });
     QTRY_VERIFY(got.has_value());
+    if (!got.has_value()) { return; }
     QVERIFY(got->has_value());
     QCOMPARE(got->value()["name"].toString(), QString("Local child"));
   }
@@ -77,6 +79,7 @@ private slots:
     loader.workflow("broken", [&](nodetool::Result<QJsonObject> result) { broken = std::move(result); });
     loader.workflow("missing", [&](nodetool::Result<QJsonObject> result) { missing = std::move(result); });
     QTRY_VERIFY(broken.has_value() && missing.has_value());
+    if (!broken.has_value() || !missing.has_value()) { return; }
     QCOMPARE(broken->error().code, nodetool::Errc::Corrupt);
     QCOMPARE(missing->error().code, nodetool::Errc::NotFound);
   }
@@ -88,6 +91,7 @@ private slots:
     loader.application("app", [&](nodetool::Result<QJsonObject> result) { app = std::move(result); });
     loader.application("gone", [&](nodetool::Result<QJsonObject> result) { gone = std::move(result); });
     QTRY_VERIFY(app.has_value() && gone.has_value());
+    if (!app.has_value() || !gone.has_value()) { return; }
     QCOMPARE(app->value()["name"].toString(), QString("App"));
     QCOMPARE(gone->error().code, nodetool::Errc::NotFound);
     QCOMPARE(queries_, QStringList({"applications.get", "applications.get"}));
@@ -102,6 +106,7 @@ private slots:
     loader.application("app", [&](nodetool::Result<QJsonObject> result) { app = std::move(result); });
     loader.failWaiting("Server connection failed: refused");
     QVERIFY(workflow.has_value() && app.has_value());
+    if (!workflow.has_value() || !app.has_value()) { return; }
     QCOMPARE(workflow->error().code, nodetool::Errc::Offline);
     QCOMPARE(QString::fromStdString(app->error().message), QString("Server connection failed: refused"));
     loader.setServices(documents_, query());
@@ -115,12 +120,14 @@ private slots:
     std::optional<nodetool::Result<QJsonObject>> before, afterFailure, afterDisconnect, connected;
     loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { before = std::move(result); });
     QVERIFY(before.has_value());
+    if (!before.has_value()) { return; }
     QCOMPARE(before->error().code, nodetool::Errc::Offline);
     QVERIFY(QString::fromStdString(before->error().message).contains("Connect to a server"));
     loader.expectHost(true);
     loader.failWaiting("Server connection failed: refused");
     loader.application("app", [&](nodetool::Result<QJsonObject> result) { afterFailure = std::move(result); });
     QVERIFY(afterFailure.has_value());
+    if (!afterFailure.has_value()) { return; }
     QCOMPARE(afterFailure->error().code, nodetool::Errc::Offline);
     loader.expectHost(false);
     loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { afterDisconnect = std::move(result); });
@@ -130,6 +137,7 @@ private slots:
     QVERIFY(!connected);
     loader.setServices(documents_, query());
     QTRY_VERIFY(connected.has_value());
+    if (!connected.has_value()) { return; }
     QVERIFY(connected->has_value());
   }
 
@@ -140,6 +148,7 @@ private slots:
     std::optional<nodetool::Result<QJsonObject>> app;
     loader.application("app", [&](nodetool::Result<QJsonObject> result) { app = std::move(result); });
     QVERIFY(app.has_value());
+    if (!app.has_value()) { return; }
     QCOMPARE(app->error().code, nodetool::Errc::Unsupported);
   }
 

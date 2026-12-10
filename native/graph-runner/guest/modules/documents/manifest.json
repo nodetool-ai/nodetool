@@ -17,6 +17,8 @@
     "versions.delete": { "shape": "call", "effect": "write", "transaction": false },
     "settings.list": { "shape": "call", "effect": "read", "transaction": false },
     "settings.update": { "shape": "call", "effect": "write", "transaction": false },
+    "settings.get": { "shape": "call", "effect": "read", "transaction": false },
+    "settings.delete": { "shape": "call", "effect": "write", "transaction": false },
     "settings.toolRules": { "shape": "call", "effect": "read", "transaction": false },
     "settings.setToolRule": { "shape": "call", "effect": "write", "transaction": false },
     "threads.create": { "shape": "call", "effect": "write", "transaction": false },

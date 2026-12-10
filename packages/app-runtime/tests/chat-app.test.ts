@@ -227,6 +227,31 @@ describe("chat model and agent tasks", () => {
     expect(prompt).toContain("Writes: title\nRead the site and write a title.");
   });
 
+  it("hides the transcript, activity and language pickers of an operation the agent does itself", () => {
+    const watching = {
+      type: "Container",
+      props: {
+        id: "a",
+        visibleWhen: { binding: "var:step", op: "eq", value: "start" },
+        content: [
+          { type: "AgentActivity", props: { id: "t", binding: "op:direct/exec#transcript" } },
+          { type: "Text", props: { id: "act", binding: "op:direct/exec#activity" } },
+          { type: "ModelSelect", props: { id: "agent", binding: "op:direct/prop:ag#model", modelKind: "language_model" } },
+          { type: "ModelSelect", props: { id: "video", binding: "op:direct/prop:vid#model", modelKind: "video_model" } },
+          { type: "AgentActivity", props: { id: "other", binding: "op:render/exec#transcript" } },
+          { type: "Video", props: { id: "cut", binding: "var:cut" } }
+        ]
+      }
+    };
+    const operations: ApplicationDocument["operations"] = [
+      { id: "direct", name: "Direct", workflowId: "wf", inputs: {}, outputs: {}, policy: "replace", agentTask: "Direct it." },
+      { id: "render", name: "Render", workflowId: "wf", inputs: {}, outputs: {}, policy: "replace" }
+    ];
+    const layout = chatAppLayout(doc([stepper, watching], { operations }));
+    const content = (layout?.steps[0]?.items[0] as { props: { content: { props: { id: string } }[] } }).props.content;
+    expect(content.map((item) => item.props.id)).toEqual(["video", "other", "cut"]);
+  });
+
   it("keeps agentTask when it parses a document", () => {
     const parsed = parseApplicationDocument({
       ...doc([stepper]),

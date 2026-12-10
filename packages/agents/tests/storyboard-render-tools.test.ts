@@ -305,8 +305,32 @@ describe("storyboard render tools", () => {
     });
   });
 
-  it("animates the shot's still into a clip and seeds the model with it", async () => {
+  it("never sends a default-mode shot's still to the video model", async () => {
     const board = await makeBoard([shot({ id: "s1", index: 0, motion: "slow push in" })]);
+    const context = ctx();
+    await toolForCapabilityName("render_storyboard_stills").process(context, {
+      storyboard_id: board.id
+    });
+
+    const result = (await toolForCapabilityName("render_storyboard_clips").process(context, {
+      storyboard_id: board.id
+    })) as { rendered: number };
+    expect(result.rendered).toBe(1);
+
+    const call = context.runProviderPrediction.mock.calls.at(-1)![0] as {
+      capability: string;
+      params: Record<string, unknown>;
+    };
+    // No entity carries a reference image, so the clip renders from the prompt.
+    expect(call.capability).toBe("text_to_video");
+    expect(call.params["images"]).toBeUndefined();
+    expect(call.params["image"]).toBeUndefined();
+  });
+
+  it("animates a keyframe-mode shot's still into a clip and seeds the model with it", async () => {
+    const board = await makeBoard([
+      shot({ id: "s1", index: 0, motion: "slow push in", render_mode: "keyframe" })
+    ]);
     const context = ctx();
     await toolForCapabilityName("render_storyboard_stills").process(context, {
       storyboard_id: board.id
@@ -331,13 +355,13 @@ describe("storyboard render tools", () => {
     expect(saved.shots[0].clip?.asset_id).toBe(result.results[0].asset_id);
   });
 
-  it("says what to do when no shot has a still to animate", async () => {
-    const board = await makeBoard([shot({ id: "s1", index: 0 })]);
+  it("says what to do when a keyframe-mode shot has no still", async () => {
+    const board = await makeBoard([shot({ id: "s1", index: 0, render_mode: "keyframe" })]);
     const result = (await toolForCapabilityName("render_storyboard_clips").process(ctx(), {
       storyboard_id: board.id
     })) as { rendered: number; note: string };
     expect(result.rendered).toBe(0);
-    expect(result.note).toContain("render_storyboard_stills");
+    expect(result.note).toContain('render_mode to "reference"');
   });
 
   it("renders a direct-mode shot straight from text, with no still", async () => {

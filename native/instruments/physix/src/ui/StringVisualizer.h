@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../dsp/PianoSynth.h"
+#include "nt/BackgroundCache.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <algorithm>
 #include <cmath>
@@ -17,9 +18,19 @@ class StringVisualizer final : public juce::Component
 public:
     void setTelemetry(const SynthTelemetry& t, double strikePos, SynthesisParadigm paradigm)
     {
+        const double nextStrike = std::clamp(strikePos, 0.05, 0.48);
+        const bool metaChanged = (std::abs(strikePos_ - nextStrike) > 1.0e-4)
+            || (paradigm_ != paradigm)
+            || (std::abs(telemetry_.peakHammerForce - t.peakHammerForce) > 0.05);
+        const bool silent = t.activeVoices == 0 && t.peakHammerForce < 0.05
+            && nt::isAudioSilent(t.stringProfile.data(), static_cast<int>(t.stringProfile.size()), 1.0e-6f)
+            && nt::isAudioSilent(t.scopeSamples.data(), static_cast<int>(t.scopeSamples.size()));
         telemetry_ = t;
-        strikePos_ = std::clamp(strikePos, 0.05, 0.48);
+        strikePos_ = nextStrike;
         paradigm_  = paradigm;
+        if (!metaChanged && silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -116,6 +127,7 @@ private:
     SynthTelemetry    telemetry_{};
     double            strikePos_ = 0.125;
     SynthesisParadigm paradigm_  = SynthesisParadigm::Hybrid;
+    bool              wasSilent_ = false;
 };
 
 } // namespace physix

@@ -204,12 +204,13 @@ void ChatSession::connectToServer(const QUrl &url, const QString &token) {
   emit stateChanged();
 }
 void ChatSession::connectToBackend(ChatBackend *backend) {
-  if (m_serverUrl.isValid()) {
-    disconnectFromServer();
+  disconnectFromServer();
+  if (!backend) {
+    return;
   }
   // The catalogs load only with an identity. It also keys the stored model
   // choice, so a local backend keeps its own.
-  const auto identity = backend ? QStringLiteral("in-process-backend") : QString{};
+  const auto identity = QStringLiteral("in-process-backend");
   m_catalog.setIdentity(identity);
   m_mediaCatalog.setIdentity(identity);
   m_provider = m_catalog.selectedProvider();
@@ -1327,9 +1328,13 @@ void ChatSession::resolveImage(const QString &source) {
     self->storeMedia(source, data.toString(), error.isEmpty() && data.toString().isEmpty() ? QStringLiteral("Image unavailable") : error,
                      data.toString().size() * 2);
   };
-  const QUrl url(source);
-  if (url.scheme() == "asset") {
-    m_client.call("assets.get", {{"id", url.host()}}, false, [self, receive](const QJsonValue &value, const QString &error) {
+  if (source.startsWith(QStringLiteral("asset://"))) {
+    const auto id = source.mid(8);
+    if (id.isEmpty()) {
+      receive({}, "Image unavailable");
+      return;
+    }
+    m_client.call("assets.get", {{"id", id}}, false, [self, receive](const QJsonValue &value, const QString &error) {
       if (!self) { return; }
       const auto get = value.toObject()["get_url"].toString();
       if (!error.isEmpty() || get.isEmpty()) { receive({}, "Image unavailable"); return; }
@@ -1337,6 +1342,7 @@ void ChatSession::resolveImage(const QString &source) {
     });
     return;
   }
+  const QUrl url(source);
   m_client.fetchMedia(url, receive);
 }
 QVariantMap ChatSession::batchProgress(const QVariantMap &batch, double nowMs) const {

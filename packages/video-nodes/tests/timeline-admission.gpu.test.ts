@@ -3,14 +3,13 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { Encoder } from "node-av";
 import { getNodeGPUDevice } from "@nodetool-ai/gpu/node";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 import { renderTimelineComposited } from "../src/nodes/timeline/compositeRender.js";
 
 const observed = vi.hoisted(() => ({ active: 0, peak: 0, writes: 0, failSecondWrite: false,
   onWrite: undefined as undefined | (() => void) }));
-// Instrument the real encoder. Every open, write, finish and abort calls libav.
+// Instrument the real encoder. Every open, write, finish and abort runs through @nodetool-ai/runtime/media.
 vi.mock("@nodetool-ai/runtime/media", async (original) => {
   const actual = await original<typeof import("@nodetool-ai/runtime/media")>();
   return { ...actual, openVideoFrameEncoder: async (opts: Parameters<typeof actual.openVideoFrameEncoder>[0]) => {
@@ -30,7 +29,7 @@ vi.mock("@nodetool-ai/runtime/media", async (original) => {
         }
         const pending = encoder.write(bytes);
         observed.writes++;
-
+        observed.onWrite?.();
         await pending;
       },
       finish: async () => { try { await encoder.finish(); } finally { close(); } },
@@ -75,22 +74,12 @@ it("drains active native writes across 30 aborts and removes failed output", asy
   vi.stubEnv("NODETOOL_TIMELINE_RENDER_CONCURRENCY", "1");
   const dir = await mkdtemp(join(tmpdir(), "a42-abort-"));
   const rss: number[] = [];
-  let nativeEncodes = 0;
-  const encode = Encoder.prototype.encodeAll;
-  const encodeSpy = vi.spyOn(Encoder.prototype, "encodeAll").mockImplementation(function (this: Encoder, ...args) {
-    const pending = encode.apply(this, args);
-    if (args[0]) {
-      nativeEncodes++;
-      observed.onWrite?.();
-    }
-    return pending;
-  });
   const device = await getNodeGPUDevice();
   try {
     for (let i = 0; i < 30; i++) {
       const controller = new AbortController();
-      const before = nativeEncodes;
-      // Abort inside real encodeAll, after submission and before its promise settles.
+      const before = observed.writes;
+      // Abort inside real encoder write, after submission and before its promise settles.
       observed.onWrite = () => controller.abort();
       const outPath = join(dir, `${i}.mp4`);
       // Vitest async matchers retain assertion callbacks until this test ends.
@@ -98,10 +87,9 @@ it("drains active native writes across 30 aborts and removes failed output", asy
       await assert.rejects(renderTimelineComposited({...options, outPath, durationMs: 10000,
         workingFormat: i % 2 ? "rgba16float" : "rgba8unorm", signal: controller.signal
       }), {name: "AbortError"});
-      expect(nativeEncodes).toBe(before + 1);
+      expect(observed.writes).toBe(before + 1);
       expect(observed.active).toBe(0);
       await expect(stat(outPath)).rejects.toMatchObject({code: "ENOENT"});
-      encodeSpy.mockClear();
       if (globalThis.gc) {
         await device.queue.onSubmittedWorkDone();
         globalThis.gc();
@@ -121,5 +109,5 @@ it("drains active native writes across 30 aborts and removes failed output", asy
     expect(await getNodeGPUDevice()).toBe(device);
     process.stdout.write(JSON.stringify({adapter: completed.adapter, abortRssMiB: rss,
       peakRssMiB: process.resourceUsage().maxRSS / 1024, cachedDeviceReused: true, forcedGc: Boolean(globalThis.gc)}) + "\n");
-  } finally { encodeSpy.mockRestore(); await rm(dir, {recursive: true, force: true}); }
+  } finally { await rm(dir, {recursive: true, force: true}); }
 }, 180000); // Thirty 1080p native writes and GPU renders on software CI.

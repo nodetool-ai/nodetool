@@ -15,7 +15,7 @@ target_include_directories(tst_juceinstruments PRIVATE ../audio-io/tests/support
 target_link_libraries(tst_juceinstruments PRIVATE nt_juce_bridge nodetool_timeline_audio)
 foreach(device IN ITEMS prophetx rhodex hammondx grainy dxxx dreadx junox guitarx choirx moogx bassx drumx impactx physix worldx physix-piano physix-strings physix-brass physix-percussion physix-plucked)
     add_test(NAME juce_instrument_${device} COMMAND tst_juceinstruments ${device})
-    set_tests_properties(juce_instrument_${device} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(juce_instrument_${device} PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
 
 # The GUI copy of an instrument with its editor and generic parameter list.

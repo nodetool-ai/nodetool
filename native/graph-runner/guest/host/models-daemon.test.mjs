@@ -11,6 +11,22 @@ const listed = readFileSync(new URL("./models.mjs", import.meta.url), "utf8")
   .match(/export const MODEL_METHODS = Object\.freeze\(\[([\s\S]*?)\]\)/);
 const MODEL_METHOD_NAMES = [...(listed?.[1] ?? "").matchAll(/'(\w+)'/g)].map((match) => match[1]);
 
+// The store methods of the daemon beyond the local model methods: the
+// durable generation records, staged imports, the timeline attachment and
+// the stored secrets (sidecar.md 3.4).
+const DAEMON_ONLY_METHODS = [
+  "acceptGeneration", "getGeneration", "claimGenerationLease", "renewGenerationLease", "bindGenerationRequest",
+  "transitionGeneration", "settleGenerationAttachments", "getGenerationAttempt", "claimAttemptLease",
+  "renewAttemptLease", "bindAttemptRequest", "transitionAttempt", "listDueGenerationAttempts",
+  "recordGenerationOutput", "listGenerationOutputs", "saveGenerationOutput", "confirmGenerationOutput",
+  "trackGenerationAttachment", "transitionGenerationAttachment", "listGenerationAttachments",
+  "recordGenerationAttempt", "importStagedAsset", "loadTimelineDocument", "saveTimelineDocument",
+  "getSecret", "createGenerationRecord", "updateGenerationRecord", "listGenerationsByRequestIds",
+  "requestGenerationCancellation", "listGenerationsToReconcile", "listInterruptedGenerations",
+  "createChatMessage", "getRunnableWorkflow", "getThreadProject", "listThreadGenerations",
+  "ownsProject", "threadUsesTools"
+];
+
 const USER = "1";
 const refusal = (code) => Object.assign(new Error(code), { code });
 
@@ -42,6 +58,11 @@ function fakeDaemon(rows = {}) {
       rows[key] = { ...current, ...body, updatedAt: next, updated_at: next };
       return { result: { revision: { updatedAt: next } }, payload: null };
     }
+    if (method === "settings.get") {
+      const map = { FONT_PATH: "/fonts", OPENAI_API_KEY: null };
+      const settings = Object.fromEntries((body?.keys ?? []).filter((key) => key in map).map((key) => [key, map[key]]));
+      return { result: {}, payload: { settings } };
+    }
     if (method === "settings.list") {
       return { result: {}, payload: { settings: [
         { env_var: "FONT_PATH", value: "/fonts", description: "Fonts", is_secret: false },
@@ -57,17 +78,17 @@ function fakeDaemon(rows = {}) {
   return { call, calls, rows };
 }
 
-function models(daemon) {
+function models(daemon, extra = {}) {
   let n = 0;
   return createDaemonModels({ userId: USER, call: daemon.call, localPath: null,
-    mutationId: () => String(++n).padStart(32, "0") }).interfaces;
+    mutationId: () => String(++n).padStart(32, "0"), ...extra }).interfaces;
 }
 
 test("every model method has a daemon call and an implementation, or is a named gap", () => {
   const daemon = fakeDaemon();
   const interfaces = models(daemon);
   assert.ok(MODEL_METHOD_NAMES.length > 50);
-  const served = MODEL_METHOD_NAMES.filter((name) => !DAEMON_MODEL_GAPS.includes(name));
+  const served = [...MODEL_METHOD_NAMES.filter((name) => !DAEMON_MODEL_GAPS.includes(name)), ...DAEMON_ONLY_METHODS];
   for (const name of served) {
     assert.equal(typeof interfaces[name], "function", `${name} is implemented`);
     assert.equal(typeof DAEMON_MODEL_CALLS[name], "string", `${name} names its daemon method`);
@@ -205,4 +226,156 @@ test("a list names the project in the field its read takes", async () => {
   }
   await m.listTimelineSequences({ userId: USER, projectId: "default" });
   assert.deepEqual(queryOf(), { kind: "timeline", query: { limit: 50 } });
+});
+
+test("createAsset stages, writes bytes, imports, and returns the asset row", async () => {
+  const written = new Map();
+  const daemon = fakeDaemon();
+  const call = async (method, params, body) => {
+    daemon.calls.push({ method, params, body });
+    if (method === "assets.stage") {
+      return { result: { handle: "h1", assetId: "h1", path: "/staging/h1.part" }, payload: null };
+    }
+    if (method === "assets.import") {
+      return {
+        result: { replayed: false },
+        payload: {
+          id: params.handle,
+          name: "hero.png",
+          content_type: "image/png",
+          project_id: "p1",
+          metadata: params.metadata ?? null
+        }
+      };
+    }
+    return daemon.call(method, params, body);
+  };
+  const m = models({ ...daemon, call }, {
+    files: {
+      writeFile: async (path, bytes) => { written.set(path, new Uint8Array(bytes)); },
+      unlink: async () => {}
+    }
+  });
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  const created = await m.createAsset({
+    userId: USER,
+    name: "hero.png",
+    contentType: "image/png",
+    content: bytes,
+    projectId: "p1",
+    parentId: "f1",
+    metadata: { origin: "test" },
+    workflowId: "w1",
+    jobId: "j1"
+  });
+  assert.equal(created.id, "h1");
+  assert.deepEqual(written.get("/staging/h1.part"), bytes);
+  assert.deepEqual(daemon.calls.map((c) => [c.method, c.params]), [
+    ["assets.stage", { name: "hero.png", contentType: "image/png", projectId: "p1" }],
+    ["assets.import", { handle: "h1", parentId: "f1", metadata: { origin: "test" }, workflowId: "w1", jobId: "j1" }]
+  ]);
+  assert.throws(() => m.createAsset({ userId: "2", name: "x.png", content: bytes }), /not authorized/);
+  await assert.rejects(m.createAsset({ userId: USER, name: "x.png", content: "not-bytes" }), TypeError);
+});
+
+test("createAsset discards staged handle on write error and falls back to source on EACCES", async () => {
+  const daemon = fakeDaemon();
+  const call = async (method, params, body) => {
+    daemon.calls.push({ method, params, body });
+    if (method === "assets.stage") {
+      return { result: { handle: "h2", assetId: "h2", path: "/outside/h2.part" }, payload: null };
+    }
+    if (method === "assets.discard") return { result: {}, payload: null };
+    if (method === "assets.import") {
+      return { result: { replayed: false }, payload: { id: "h2", name: "a.bin", content_type: "application/octet-stream", metadata: null } };
+    }
+    return daemon.call(method, params, body);
+  };
+  const failing = models({ ...daemon, call }, {
+    files: {
+      writeFile: async () => { throw new Error("disk full"); },
+      unlink: async () => {}
+    }
+  });
+  await assert.rejects(failing.createAsset({ userId: USER, name: "a.bin", content: new Uint8Array([9]) }), /disk full/);
+  assert.deepEqual(daemon.calls.map((c) => c.method), ["assets.stage", "assets.discard"]);
+
+  daemon.calls.length = 0;
+  const written = new Map();
+  const unlinked = [];
+  const fallback = models({ ...daemon, call }, {
+    files: {
+      tempDir: () => "/workspace",
+      writeFile: async (path, bytes) => {
+        if (path.startsWith("/outside/")) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+        written.set(path, new Uint8Array(bytes));
+      },
+      unlink: async (path) => { unlinked.push(path); }
+    }
+  });
+  const imported = await fallback.createAsset({ userId: USER, name: "a.bin", content: new Uint8Array([7, 8]) });
+  assert.equal(imported.id, "h2");
+  assert.deepEqual(written.get("/workspace/nodetool-stage-h2.bin"), new Uint8Array([7, 8]));
+  assert.deepEqual(unlinked, ["/workspace/nodetool-stage-h2.bin"]);
+  assert.deepEqual(daemon.calls.at(-1), {
+    method: "assets.import",
+    params: { handle: "h2", source: "/workspace/nodetool-stage-h2.bin" },
+    body: undefined
+  });
+});
+
+test("updateAssetBytes stages, writes bytes, replaces via assets.replaceBytes, and discards on failure", async () => {
+  const existing = { id: "a1", name: "note.txt", content_type: "text/plain", project_id: "p1", metadata: { v: 1 } };
+  const daemon = fakeDaemon({ "asset:a1": existing });
+  const written = new Map();
+  const call = async (method, params, body) => {
+    if (method === "assets.stage") {
+      daemon.calls.push({ method, params, body });
+      return { result: { handle: "h3", assetId: "h3", path: "/staging/h3.part" }, payload: null };
+    }
+    if (method === "assets.replaceBytes") {
+      daemon.calls.push({ method, params, body });
+      if (params.id === "fail") throw refusal("internal");
+      return {
+        result: {},
+        payload: { id: params.id, name: "note.txt", content_type: "text/plain", metadata: { v: 2 } }
+      };
+    }
+    if (method === "assets.discard") {
+      daemon.calls.push({ method, params, body });
+      return { result: {}, payload: null };
+    }
+    return daemon.call(method, params, body);
+  };
+  const m = models({ ...daemon, call }, {
+    files: {
+      writeFile: async (path, bytes) => { written.set(path, new Uint8Array(bytes)); },
+      unlink: async () => {}
+    }
+  });
+  assert.equal(await m.updateAssetBytes({ userId: USER, assetId: "missing", content: new Uint8Array([1]) }), null);
+  assert.deepEqual(daemon.calls.map((c) => c.method), ["rows.get"]);
+
+  daemon.calls.length = 0;
+  const updated = await m.updateAssetBytes({
+    userId: USER,
+    assetId: "asset://a1.txt",
+    content: new Uint8Array([4, 5, 6])
+  });
+  assert.deepEqual(updated, { id: "a1", name: "note.txt", content_type: "text/plain", metadata: { v: 2 } });
+  assert.deepEqual(written.get("/staging/h3.part"), new Uint8Array([4, 5, 6]));
+  assert.deepEqual(daemon.calls.map((c) => [c.method, c.params]), [
+    ["rows.get", { kind: "asset", id: "a1" }],
+    ["assets.stage", { name: "note.txt", contentType: "text/plain", projectId: "p1" }],
+    ["assets.replaceBytes", { id: "a1", handle: "h3" }]
+  ]);
+
+  daemon.rows["asset:fail"] = { id: "fail", name: "bad.txt", content_type: "text/plain", project_id: "p1" };
+  daemon.calls.length = 0;
+  await assert.rejects(
+    m.updateAssetBytes({ userId: USER, assetId: "fail", content: new Uint8Array([1]) }),
+    (error) => error.code === "internal"
+  );
+  assert.deepEqual(daemon.calls.map((c) => c.method), ["rows.get", "assets.stage", "assets.replaceBytes", "assets.discard"]);
+  assert.throws(() => m.updateAssetBytes({ userId: "2", assetId: "a1", content: new Uint8Array([1]) }), /not authorized/);
 });

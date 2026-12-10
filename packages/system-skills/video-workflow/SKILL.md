@@ -31,8 +31,9 @@ or a handle name. Verified types:
 | `nodetool.creative.ShotBatch` | flattens a screenplay into generation-ready specs in one go. Output: `shots` (list[dict]) with prompt, timing and keyframe. |
 | `nodetool.creative.ShotChain` | animates a spec list sequentially, seeding each shot's first frame from the previous clip's last frame. Output: `videos`. |
 | `nodetool.creative.ApplyEntities` | seasons a prompt with entity descriptors, the same rule the storyboard render path uses. |
-| `nodetool.image.TextToImage` | prompt → image. |
-| `nodetool.video.ImageToVideo` / `nodetool.video.TextToVideo` | still → clip, or prompt → clip. |
+| `nodetool.image.TextToImage` | prompt → image: a reference image, or a still to review. |
+| `nodetool.video.ReferenceToVideo` | reference images (characters, product, location, style frame) + prompt → clip. The default for a shot. |
+| `nodetool.video.TextToVideo` | prompt → clip, for a shot with nothing to reference. |
 
 ## Re-run an approved document instead of re-directing
 
@@ -64,8 +65,11 @@ Shipped examples to read before wiring one yourself: **Per-SKU Ad Factory**,
 
 ## Two shapes, and they are not interchangeable
 
-**Per-shot fan-out** — `Director` → `ScreenplayShots` → `TextToImage` → `ImageToVideo`.
-Each shot renders independently. Use it when shots are separate takes: an ad, a set of
+**Per-shot fan-out** — `Director` → `ScreenplayShots` → `ReferenceToVideo`, with the
+reference images wired into every shot (or `TextToVideo` when there are none).
+Each shot renders independently. Never wire a shot's own still into the video node:
+a still as the start frame pins the clip to one composition and it comes back
+near-static. A still, if the graph makes one, is for review only. Use it when shots are separate takes: an ad, a set of
 social cuts, anything where a shot failing should not spoil the rest.
 
 **Continuous chain** — `Director` → `ShotBatch` → `ShotChain`. Each clip's first frame

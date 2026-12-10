@@ -241,6 +241,7 @@ add_library(nodetool_timeline_decode STATIC
     src/preview/YuvFormat.cpp
     src/preview/FfmpegSource.h
     src/preview/FfmpegSource.cpp
+    src/preview/VideoFrameNormalize.h
     src/preview/SourcePool.h
     src/preview/SourcePool.cpp
     src/preview/SurfacePool.h

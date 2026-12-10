@@ -17,6 +17,7 @@
 namespace gr { class GraphRunner; }
 namespace nodetool::qt { class Receiver; }
 namespace nodetool::node_editor {
+class EditorHost;
 // Routes runs to the in-process backend (native/runs local) or the server
 // backend that the host owns, and tracks each run's lifecycle.
 //
@@ -48,12 +49,23 @@ public:
   // What a run message did to its tracked run.
   enum class Track { Untracked, Duplicate, Late, Lost, AwaitingReplay, Lifecycle, Progress };
   explicit RunController(QObject *parent = nullptr);
+  RunController(const RunController &) = delete;
+  RunController &operator=(const RunController &) = delete;
+  RunController(RunController &&) = delete;
+  RunController &operator=(RunController &&) = delete;
   ~RunController() override;
   // Guest bundle for in-process runs, from --guest-bundle. Set it before the
   // first controller is created.
   static void setGuestBundlePath(const QString &path);
+  // Local data folder, from --data-dir. Set before the first controller is created.
+  static void setDataDir(const QString &path);
+  // Reconfigures local admission for daemon mode (enables named-project runs and
+  // daemon assets.localPath lookup for project-folder assets).
+  void setLocalHost(const std::shared_ptr<EditorHost> &host);
   // The guest bundle in-process runs load (runs::local::findGuestBundle), or empty.
   static QString guestBundlePath();
+  // Shared in-process GraphRunner for the guest bundle, or null. UI thread only.
+  static std::shared_ptr<gr::GraphRunner> localRunner();
   // runs::local::finishHostJobs: gives native host jobs of local runs until
   // `deadline`. Returns how many lane threads still run a job. While any
   // does, the caller ends the process with std::quick_exit.
@@ -111,6 +123,7 @@ signals:
   void localReadyChanged();
 
 private:
+  void watchRunnerReady();
   void linkUpdate(nodetool::runs::LinkState state, int attempt);
   std::shared_ptr<nodetool::qt::Receiver> m_receiver;
   std::shared_ptr<gr::GraphRunner> m_runner;

@@ -18,8 +18,31 @@
 namespace nt::modelpicker {
 namespace {
 
+constexpr auto kQueryCacheTtl = std::chrono::minutes(5);
+
+QString queryCacheKey(const QString& procedure, const QJsonValue& input) { // json-boundary: tRPC wire values
+    QByteArray encoded;
+    if (input.isObject()) {
+        auto obj = input.toObject();
+        obj.remove(QStringLiteral("refresh"));
+        if (!obj.isEmpty()) {
+            encoded = QJsonDocument(obj).toJson(QJsonDocument::Compact); // json-boundary: tRPC wire values
+        }
+    } else if (input.isArray()) {
+        encoded = QJsonDocument(input.toArray()).toJson(QJsonDocument::Compact); // json-boundary: tRPC wire values
+    } else if (!input.isNull() && !input.isUndefined()) {
+        encoded = QJsonDocument(QJsonArray{input}).toJson(QJsonDocument::Compact); // json-boundary: tRPC wire values
+    }
+    return procedure + QChar(0x1f) + QString::fromUtf8(encoded);
+}
+
 class WebSocketDownload final : public DownloadSocket {
 public:
+    WebSocketDownload() = default;
+    WebSocketDownload(const WebSocketDownload&) = delete;
+    WebSocketDownload& operator=(const WebSocketDownload&) = delete;
+    WebSocketDownload(WebSocketDownload&&) = delete;
+    WebSocketDownload& operator=(WebSocketDownload&&) = delete;
     nodetool::Result<void> sendText(std::string_view text) override {
         std::shared_ptr<nodetool::net::WebSocket> socket;
         {
@@ -101,9 +124,17 @@ void Host::dropSocket() {
     m_queuedCommands.clear();
 }
 
+void Host::invalidateCache() {
+    ++m_cacheGeneration;
+    m_queryCache.clear();
+    m_inFlight.clear();
+}
+
 void Host::configure(const QString& identity, Rpc rpc, OpenDownloadSocket openDownload) {
     m_tasks.clear();
     m_pending = 0;
+    ++m_accountGeneration;
+    invalidateCache();
     m_rankedKeys.clear();
     dropSocket();
     m_downloads.clear();
@@ -127,7 +158,7 @@ Catalog* Host::catalogFor(const QString& modelType, const QStringList& allowedPr
     const auto recommendations = detail::catalogRecommendationProcedure(nodeType, modelType);
     const auto key = QStringList{modelType, allowedProviders.join(','), tasks.join(','), recommendations, defaultContext}.join('|');
     if (auto* existing = m_catalogs.value(key)) return existing;
-    auto* catalog = new Catalog(this);
+    auto* catalog = new Catalog(this); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (this)
     catalog->setDefaultContext(defaultContext);
     catalog->setFilter(allowedProviders, tasks);
     catalog->setRecommendationProcedure(recommendations);
@@ -137,6 +168,7 @@ Catalog* Host::catalogFor(const QString& modelType, const QStringList& allowedPr
     catalog->setMutation([this](const QString& procedure, QJsonValue input, Catalog::Completion done) { // json-boundary: model picker catalog transport
         mutate(procedure, input, std::move(done));
     });
+    catalog->setBeforeRefresh([this] { invalidateCache(); });
     catalog->setDownloadHandler({
         [this](const QString& rowKey, const QVariantList& targets, const QString& type) { startDownload(rowKey, targets, type); },
         [this](const QString& id) { cancelDownload(id); }});
@@ -149,7 +181,65 @@ Catalog* Host::catalogFor(const QString& modelType, const QStringList& allowedPr
 }
 
 void Host::query(const QString& procedure, const QJsonValue& input, Catalog::Completion done) { // json-boundary: tRPC wire values
-    call(procedure, input, false, std::move(done));
+    if (!m_rpc) return;
+    const bool forceRefresh = input.isObject() && input.toObject().value(QStringLiteral("refresh")).toBool();
+    const auto cacheKey = queryCacheKey(procedure, input);
+    const auto now = std::chrono::steady_clock::now();
+    if (!forceRefresh) {
+        if (const auto it = m_queryCache.constFind(cacheKey); it != m_queryCache.cend()) {
+            if (now - it->storedAt < kQueryCacheTtl) {
+                const auto cached = it->value;
+                if (done) done(cached, {});
+                return;
+            }
+            m_queryCache.erase(it);
+        }
+        if (const auto it = m_inFlight.constFind(cacheKey); it != m_inFlight.cend()) {
+            (*it)->waiters.push_back(std::move(done));
+            return;
+        }
+    }
+    // Shared between m_inFlight (coalescing callers) and the completion lambda,
+    // both executing exclusively on Host's Qt thread.
+    auto inFlight = std::make_shared<InFlightQuery>();
+    inFlight->generation = m_cacheGeneration;
+    inFlight->waiters.push_back(std::move(done));
+    m_inFlight.insert(cacheKey, inFlight);
+    std::erase_if(m_tasks, [](const nodetool::Task& task) { return !task.pending(); });
+    ++m_pending;
+    const QPointer<Host> self(this);
+    const auto accountGeneration = m_accountGeneration;
+    m_tasks.push_back(m_rpc(procedure, input, false).then(m_receiver,
+        [self, procedure, cacheKey, inFlight, accountGeneration](nodetool::Result<QJsonValue> result) mutable { // json-boundary: tRPC wire values
+            if (!self || self->m_accountGeneration != accountGeneration) return;
+            --self->m_pending;
+            if (self->m_inFlight.value(cacheKey) == inFlight) {
+                self->m_inFlight.remove(cacheKey);
+            }
+            if (result) {
+                if (inFlight->generation == self->m_cacheGeneration) {
+                    self->m_queryCache.insert(cacheKey, {result.value(), std::chrono::steady_clock::now()});
+                }
+                if (procedure == "models.rankedKeys") {
+                    self->m_rankedKeys.clear();
+                    for (const auto& entry : result.value().toArray()) {
+                        if (entry.isString()) self->m_rankedKeys.append(entry.toString());
+                    }
+                }
+            }
+            // Move waiters out before invoking them; a callback may destroy or reconfigure this host.
+            auto waiters = std::move(inFlight->waiters);
+            const QString errorMessage = result
+                ? QString{}
+                : tr("Could not load models (%1). Retry or check provider configuration.")
+                      .arg(QString::fromStdString(result.error().message));
+            const QJsonValue value = result ? result.value() : QJsonValue{}; // json-boundary: tRPC wire values
+            for (auto& waiter : waiters) {
+                if (!self || self->m_accountGeneration != accountGeneration) break;
+                if (waiter) waiter(value, errorMessage);
+            }
+            if (self && self->m_accountGeneration == accountGeneration) emit self->changed();
+        }));
 }
 
 void Host::mutate(const QString& procedure, const QJsonValue& input, Catalog::Completion done) { // json-boundary: tRPC wire values
@@ -323,6 +413,7 @@ void Host::updateDownload(const QString& id, const QVariantMap& update) {
     publishDownloads();
     // A finished download can change any model list, so every catalog reloads.
     if (update.value("status").toString() == "completed") {
+        invalidateCache();
         for (auto* catalog : std::as_const(m_catalogs)) {
             if (catalog->loaded()) catalog->reload();
         }

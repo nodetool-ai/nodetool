@@ -111,7 +111,9 @@ struct Pending {
   bool settled = false;
   uint64_t timer = 0;
   ~Pending() {
-    if (state) { state->timers.erase(timer); --state->pendingCount; }
+    if (!state) return;
+    state->timers.erase(timer);
+    --state->pendingCount;
     if (settled) return;
     try {
       state->device->compute([&](void* i,void* d,void*) {
@@ -150,9 +152,26 @@ void poll(const std::shared_ptr<Pending>& p) {
   });
   p->state->timers.insert(p->timer);
 }
-void complete(const std::shared_ptr<Completion>& c, bool ok, WGPUStringView message) {
-  { std::lock_guard lock(c->mutex); if (!ok) c->error = message.data ? std::string(message.data, message.length) : "WebGPU operation failed"; }
-  c->done = true;
+void complete(const std::shared_ptr<Completion>& c, bool ok, WGPUStringView message) noexcept {
+  try {
+    if (!ok) {
+      std::string err;
+      if (message.data) {
+        err = (message.length == WGPU_STRLEN) ? std::string(message.data)
+                                              : std::string(message.data, message.length);
+      }
+      if (err.empty()) err = "WebGPU operation failed";
+      std::lock_guard lock(c->mutex);
+      c->error = std::move(err);
+    }
+  } catch (...) {
+    try {
+      std::lock_guard lock(c->mutex);
+      c->error = "WebGPU operation failed";
+    } catch (...) {
+    }
+  }
+  c->done.store(true, std::memory_order_release);
 }
 struct TextureFormat {
   WGPUTextureFormat native;
@@ -372,27 +391,54 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
       auto list=arg(1); auto count=field(e,list,"length"); if(count>256) throw std::runtime_error("WebGPU submission budget exceeded"); std::vector<WGPUCommandBuffer> commands; std::vector<std::shared_ptr<Resource>> rs;
       for(size_t i=0;i<count;++i) { auto c=resource(e,e.get(list,std::to_string(i)),s,Commands); if(c->used || std::find(rs.begin(),rs.end(),c)!=rs.end()) throw std::runtime_error("WebGPU command buffer already submitted"); rs.push_back(c); commands.push_back((WGPUCommandBuffer)c->handle); }
       wgpuQueueSubmit(q,count,commands.data()); for(auto& r:rs) r->used=true;
-    } else if(op=="map" || op=="done") {
-      if(s->pendingCount>=256) throw std::runtime_error("WebGPU pending operation budget exceeded");
-      // native-rules #1: Pending shared with the poll timer, no justification
-      pending=std::make_shared<Pending>(); pending->engine=&e; pending->state=s; ++s->pendingCount; pending->promise=e.newPromise(); pending->completion=std::make_shared<Completion>();
-      std::shared_ptr<Completion>* ud = nullptr;
-      if(op=="map") {
-        auto b=get(1,Buffer); auto mode=num(e,arg(2),2), off=num(e,arg(3)), len=num(e,arg(4));
-        // native-rules #2: naked delete of a pointer that is always null
-        if(mode!=1 || !(b->usage&1) || b->pending||b->mapped||off%8||len%4||!len||off>b->size||len>b->size-off) { delete ud; throw std::runtime_error("WebGPU map requires unmapped MAP_READ buffer and valid range"); }
-        pending->buffer=b; b->pending=true; b->offset=off; b->length=len;
-        // native-rules #2: naked new passed as callback userdata, freed in the callback
-        WGPUBufferMapCallbackInfo cb=WGPU_BUFFER_MAP_CALLBACK_INFO_INIT; cb.mode=WGPUCallbackMode_AllowProcessEvents; cb.userdata1=new std::shared_ptr<Completion>(pending->completion);
-        cb.callback=[](WGPUMapAsyncStatus status,WGPUStringView msg,void* ud,void*) { auto c=static_cast<std::shared_ptr<Completion>*>(ud); complete(*c,status==WGPUMapAsyncStatus_Success,msg); delete c; };
-        wgpuBufferMapAsync((WGPUBuffer)b->handle,WGPUMapMode_Read,off,len,cb);
-      } else {
-        // native-rules #2: naked new passed as callback userdata, freed in the callback
-        WGPUQueueWorkDoneCallbackInfo cb=WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT; cb.mode=WGPUCallbackMode_AllowProcessEvents; cb.userdata1=new std::shared_ptr<Completion>(pending->completion);
-        cb.callback=[](WGPUQueueWorkDoneStatus status,WGPUStringView msg,void* ud,void*) { auto c=static_cast<std::shared_ptr<Completion>*>(ud); complete(*c,status==WGPUQueueWorkDoneStatus_Success,msg); delete c; };
-        wgpuQueueOnSubmittedWorkDone(q,cb);
+    } else if (op == "map" || op == "done") {
+      if (s->pendingCount >= 256) throw std::runtime_error("WebGPU pending operation budget exceeded");
+      std::shared_ptr<Resource> mapBuffer;
+      uint64_t mapOff = 0, mapLen = 0;
+      if (op == "map") {
+        mapBuffer = get(1, Buffer);
+        auto mode = num(e, arg(2), 2);
+        mapOff = num(e, arg(3));
+        mapLen = num(e, arg(4));
+        if (mode != 1 || !(mapBuffer->usage & 1) || mapBuffer->pending || mapBuffer->mapped ||
+            mapOff % 8 || mapLen % 4 || !mapLen || mapOff > mapBuffer->size ||
+            mapLen > mapBuffer->size - mapOff) {
+          throw std::runtime_error("WebGPU map requires unmapped MAP_READ buffer and valid range");
+        }
       }
-      out=pending->promise.promise;
+      // Shared with the poll timer that settles the JS promise when the native callback completes.
+      auto p = std::make_shared<Pending>();
+      p->engine = &e;
+      p->promise = e.newPromise();
+      p->completion = std::make_shared<Completion>();
+      auto userdata = std::make_unique<std::shared_ptr<Completion>>(p->completion);
+      p->state = s;
+      ++s->pendingCount;
+      if (op == "map") {
+        p->buffer = mapBuffer;
+        mapBuffer->pending = true;
+        mapBuffer->offset = mapOff;
+        mapBuffer->length = mapLen;
+        WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+        cb.mode = WGPUCallbackMode_AllowProcessEvents;
+        cb.userdata1 = userdata.release();
+        cb.callback = [](WGPUMapAsyncStatus status, WGPUStringView msg, void* ud, void*) {
+          std::unique_ptr<std::shared_ptr<Completion>> c(static_cast<std::shared_ptr<Completion>*>(ud));
+          complete(*c, status == WGPUMapAsyncStatus_Success, msg);
+        };
+        wgpuBufferMapAsync((WGPUBuffer)mapBuffer->handle, WGPUMapMode_Read, mapOff, mapLen, cb);
+      } else {
+        WGPUQueueWorkDoneCallbackInfo cb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+        cb.mode = WGPUCallbackMode_AllowProcessEvents;
+        cb.userdata1 = userdata.release();
+        cb.callback = [](WGPUQueueWorkDoneStatus status, WGPUStringView msg, void* ud, void*) {
+          std::unique_ptr<std::shared_ptr<Completion>> c(static_cast<std::shared_ptr<Completion>*>(ud));
+          complete(*c, status == WGPUQueueWorkDoneStatus_Success, msg);
+        };
+        wgpuQueueOnSubmittedWorkDone(q, cb);
+      }
+      pending = std::move(p);
+      out = pending->promise.promise;
     } else if(op=="range") {
       auto b=get(1,Buffer); auto off=num(e,arg(2)), len=num(e,arg(3));
       if(!b->mapped||off%8||len%4||off<b->offset||off>b->offset+b->length||len>b->offset+b->length-off) throw std::runtime_error("WebGPU mapped range invalid");

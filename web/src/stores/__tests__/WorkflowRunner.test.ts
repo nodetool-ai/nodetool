@@ -710,3 +710,30 @@ it("isolates same-workflow app instances and cancels only the selected job", asy
   expect(second.getState().job_id).toBe("job-b");
   expect(globalWebSocketManager.send).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ job_id: "job-a" }) }));
 });
+
+it("includes trigger_event on buildRunJobData when triggerEvent is provided", () => {
+  const workflow = stub<WorkflowAttributes>({
+    id: "wf-trig",
+    name: "Trigger Flow"
+  });
+  const req = buildRunJobData({
+    jobId: "job-trig",
+    jobName: "Trigger Flow",
+    params: {},
+    workflow,
+    nodes: [],
+    edges: [],
+    authToken: "tok",
+    userId: "1",
+    triggerEvent: {
+      node_id: "start",
+      payload: { hello: "world" },
+      input_id: "start-1"
+    }
+  });
+  expect(req.trigger_event).toEqual({
+    node_id: "start",
+    payload: { hello: "world" },
+    input_id: "start-1"
+  });
+});

@@ -74,6 +74,8 @@ std::optional<DocumentKind> documentKindFromChangeKind(std::string_view kind) no
     if (kind == "sketch" || kind == "image_document") return DocumentKind::ImageDocument;
     if (kind == "timeline") return DocumentKind::Timeline;
     if (kind == "nativegame" || kind == "native_game") return DocumentKind::NativeGame;
+    if (kind == "jsscript") return DocumentKind::JsScript;
+    if (kind == "application") return DocumentKind::Application;
     return std::nullopt;
 }
 
@@ -107,10 +109,9 @@ Result<std::string> buildLocalSaveInput(const SaveRequest& request) {
     input["baseUpdatedAt"] = request.base.updatedAt;
     input["mutationId"] = request.mutationId;
     input["editingInstance"] = request.editingInstance;
-    if (request.kind == DocumentKind::Timeline) {
-        if (auto valid = detail::validateTimelineUpdateJson(input); !valid) {
-            return valid.error();
-        }
+    // A kind with no native save schema passes: the module checks it.
+    if (auto valid = detail::validateSaveInputJson(request.kind, input); !valid) {
+        return valid.error();
     }
     return input.dump();
 }

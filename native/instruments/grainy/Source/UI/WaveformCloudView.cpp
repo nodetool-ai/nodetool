@@ -16,6 +16,32 @@ namespace strata::ui
         repaint();
     }
 
+    void WaveformCloudView::refreshIfNeeded()
+    {
+        auto sample = processor.getCurrentSample();
+        const void* samplePtr = sample.get();
+        const float pos = processor.getAPVTS().getRawParameterValue(ParamID::position)->load();
+        const float spray = processor.getAPVTS().getRawParameterValue(ParamID::posSpray)->load();
+        const float livePos = processor.getPlayheadPosition();
+        const int activeGrains = processor.getActiveGrainCount();
+        const int winType = static_cast<int>(processor.getAPVTS().getRawParameterValue(ParamID::windowType)->load());
+        const bool active = activeGrains > 0 || statusFramesLeft > 0;
+        const bool changed = samplePtr != lastSamplePtr
+            || std::abs(pos - lastPos) > 1.0e-4f
+            || std::abs(spray - lastSpray) > 1.0e-4f
+            || std::abs(livePos - lastLivePos) > 1.0e-4f
+            || winType != lastWinType;
+        if (!active && !wasActive && !changed)
+            return;
+        lastSamplePtr = samplePtr;
+        lastPos = pos;
+        lastSpray = spray;
+        lastLivePos = livePos;
+        lastWinType = winType;
+        wasActive = active;
+        repaint();
+    }
+
     void WaveformCloudView::paint(juce::Graphics& g)
     {
         const auto bounds = getLocalBounds().toFloat();

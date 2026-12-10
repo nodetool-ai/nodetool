@@ -700,9 +700,9 @@ TestCase {
             mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton, Qt.NoModifier, 0)
         }
         copySection("toolCode_00000000000000000000000000000003", "Copy code")
-        compare(testDriver.clipboardText(), "console.log(2);")
+        tryVerify(function() { return testDriver.clipboardText() === "console.log(2);"; })
         copySection("toolResult_00000000000000000000000000000003", "Copy result")
-        compare(testDriver.clipboardText(), JSON.stringify({stdout: "2\n"}, null, 4) + "\n")
+        tryVerify(function() { return testDriver.clipboardText() === JSON.stringify({stdout: "2\n"}, null, 4) + "\n"; })
         wait(80)
         const directory = testDriver.screenshotDirectory()
         if (directory) grabImage(panel).save(directory + "/persisted-tools.png")
@@ -825,14 +825,28 @@ TestCase {
         mouseClick(findToolRow(panel, false))
         tryVerify(function() { return findText(panel, "Code · javascript") !== null })
         wait(80)
-        const copy = findText(panel, "Copy code")
-        verify(copy !== null)
-        mouseClick(copy)
-        compare(testDriver.clipboardText(), 'const scenes = ["Opening", "Finale"];\nconsole.log(scenes.length);')
-        const resultCopy = findText(panel, "Copy result")
-        verify(resultCopy !== null)
-        mouseClick(resultCopy)
-        verify(testDriver.clipboardText().indexOf('"stdout": "2\\n"') >= 0)
+        const list = findChild(panel, "chatMessages")
+        const conversation = findChild(panel, "chatConversation")
+        conversation.followBottom = false
+        function clickCopy(label) {
+            const button = findText(panel, label)
+            verify(button !== null)
+            list.forceLayout()
+            const point = button.mapToItem(list, 0, 0)
+            const target = Math.max(list.originY, Math.min(list.originY + list.contentHeight - list.height,
+                list.contentY + point.y - (list.height - button.height) / 2))
+            if (Math.abs(target - list.contentY) >= 1) {
+                list.contentY = target
+                verify(waitForRendering(button))
+            }
+            const position = button.mapToItem(list, 0, 0)
+            verify(position.y >= 0 && position.y + button.height <= list.height)
+            mouseClick(button, button.width / 2, button.height / 2, Qt.LeftButton, Qt.NoModifier, 0)
+        }
+        clickCopy("Copy code")
+        tryVerify(function() { return testDriver.clipboardText() === 'const scenes = ["Opening", "Finale"];\nconsole.log(scenes.length);' })
+        clickCopy("Copy result")
+        tryVerify(function() { return testDriver.clipboardText().indexOf('"stdout": "2\\n"') >= 0 })
     }
     function test_composerMultilineAndDraftSwitch() {
         const input = findChild(panel, "chatInput")

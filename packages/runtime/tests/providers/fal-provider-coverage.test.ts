@@ -34,7 +34,7 @@ function okFetch(bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])) {
     ok: true,
     status: 200,
     headers: new Headers(),
-    arrayBuffer: () => Promise.resolve(bytes.buffer)
+    get body() { return new Response(bytes).body; }
   });
 }
 

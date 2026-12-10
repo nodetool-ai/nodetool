@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { Project, Script, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 import { documentFileStem, documentFileText } from "@nodetool-ai/project-services/document-file-sync";
 import { timelineFileAdapter } from "@nodetool-ai/project-services/timeline-file";
@@ -75,7 +75,7 @@ const out = {
 };
 await closeDb();
 // Outside the models, so the revision of each row stays the one printed above.
-const db = new Database(database);
+const db = new DatabaseSync(database);
 for (const f of files) {
   db.prepare(`UPDATE ${f.table} SET file_path = ?, file_hash = ? WHERE id = ?`).run(f.filePath, f.hash, f.id);
 }

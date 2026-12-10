@@ -63,14 +63,27 @@ void PackSetup::setHost(const std::shared_ptr<EditorHost> &host) {
     }
     host_ = host;
     if (!host) { setServices({}, nullptr, {}); return; }
+    auto makeCall = [&host]() -> TrpcCall {
+        if (!host->isLocal()) { return trpcCall(host); }
+        if (!hasSidecarProcedure(host, QStringLiteral("packs.listBuiltins"))) { return {}; }
+        std::weak_ptr<EditorHost> weak = host;
+        return [weak](const QString &procedure, const QJsonValue &input, bool mutation) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+            auto live = weak.lock();
+            if (!live) {
+                return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+            }
+            return sidecarCallJson(live, procedure, input, mutation);
+        };
+    };
+    TrpcCall call = makeCall();
     // Tabs on the same server and account each own a host. A switch between
     // them keeps the state and its pending changes, as one account's packs.
     if (current && call_ && current->matches(host->baseUrl(), host->token(), host->userId())) {
         secretStore_ = host->secrets();
-        call_ = trpcCall(host);
+        call_ = std::move(call);
         return;
     }
-    setServices(host->baseUrl(), host->secrets(), trpcCall(host));
+    setServices(host->baseUrl(), host->secrets(), std::move(call));
 }
 void PackSetup::setServices(QUrl origin, std::shared_ptr<nodetool::Secrets> secrets, TrpcCall call) {
     ++epoch_;
@@ -87,6 +100,8 @@ void PackSetup::setServices(QUrl origin, std::shared_ptr<nodetool::Secrets> secr
     emit changed();
     if (call_) {
         refresh();
+    }
+    if (secretStore_) {
         refreshSecrets();
         secretTimer_.start();
     }
@@ -138,7 +153,9 @@ void PackSetup::setShowNodesWithoutKey(bool show) {
 void PackSetup::openProviderSettings() {
     if (!origin_.isEmpty()) {
         QDesktopServices::openUrl(origin_.resolved(QUrl("/settings?tab=1")));
+        return;
     }
+    emit providerSettingsRequested();
 }
 void PackSetup::refresh() {
     request("packs.listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value

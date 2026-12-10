@@ -63,11 +63,25 @@ QString EditorWindow::projectKey() const {
     }
     return id;
 }
+QString EditorWindow::browserProjectId() const {
+    const auto key = projectKey();
+    if (!key.isEmpty()) {
+        return key;
+    }
+    if (const auto host = host_.lock(); host && !host->userId().isEmpty()) {
+        return QStringLiteral("personal:") + host->userId();
+    }
+    if (!session_.userId().isEmpty()) {
+        return QStringLiteral("personal:") + session_.userId();
+    }
+    return {};
+}
 void EditorWindow::syncOpenProject() {
     const auto key = projectKey();
     session_.setOpenProject(key);
     projectFolder_.setProject(key);
     projectFolder_.setDocument(session_.serverBound() ? document_.workflowId() : QString());
+    browser_.setScopeProject(browserProjectId());
 }
 QString EditorWindow::activeProject() const {
     const auto owner = tabOwner_ ? tabOwner_ : this;
@@ -159,8 +173,6 @@ void EditorWindow::newTab() {
   // Only a top-level window fills its background, and translucent dock dividers
   // would otherwise blend with the outer window.
   tab->setAutoFillBackground(true);
-  // A new tab starts its own conversation. Restored tabs clear this.
-  tab->chat_.setFreshThreadPending(true);
   tabs_.append(tab);
   tabStack_->addWidget(tab);
     // Cards warn about a missing provider key from the account's secrets.
@@ -173,7 +185,7 @@ void EditorWindow::newTab() {
             tab->session_.loadCatalog();
         }
     });
-  tab->setTypedCatalog(metadata_);
+  tab->setTypedCatalogWithIndex(metadata_, metadataByType_);
   tab->setDarkTheme(tabsDark_);
   if (!tabsOrigin_.isEmpty()) {
     tab->session_.connectToServer(tabsOrigin_, tabsToken_, tabsUser_);
@@ -186,6 +198,7 @@ void EditorWindow::newTab() {
       tab->localDetail_ = other->localDetail_;
       tab->bindHost(local);
       emit tab->localHostOpened(local);
+      tab->syncPackSetup();
       break;
     }
   }
@@ -214,14 +227,17 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     newTab();
     auto tab = activeEditor_;
     if (!tab || tab == opener) { return; }
-    const auto &session = opener ? opener->session_ : tab->session_;
+    const auto &session = tab->session_;
+    const auto initialHost = session.host() ? session.host()
+                                            : (session.serverUrl().isEmpty() && opener ? opener->session_.host() : nullptr);
     tab->storyId_ = id;
-    tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.userId(), tab);
-    tab->storySource_->setHost(session.host());
+    tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.userId(), tab); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (tab)
+    tab->storySource_->setHost(initialHost);
     // The host opens after the connect, so a load asked for before it runs then.
     connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
+    connect(tab, &EditorWindow::localHostOpened, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
     connect(&session, &node_editor::WorkflowSession::hostFailed, tab->storySource_, &node_editor::StoryDocumentSource::failWaiting);
-    tab->storySource_->expectHost(session.hostOpening());
+    tab->storySource_->expectHost(session.hostOpening() || (session.serverUrl().isEmpty() && opener && opener->session_.hostOpening()));
     connect(&session, &node_editor::WorkflowSession::serverChanged, tab->storySource_,
             [source = tab->storySource_, &session] { source->expectHost(!session.serverUrl().isEmpty()); });
     const auto file = kind == "scripts" ? QStringLiteral("qrc:/qt/qml/NodeTool/Script/qml/ScriptDocumentEditor.qml")
@@ -488,13 +504,13 @@ bool EditorWindow::confirmTabClose(bool closeAfterSave) {
         QMetaObject::invokeMethod(storyWorkspace_, "save");
         return false;
     }
-    if (session_.serverBound()) {
-        closeAfterServerSave_ = closeAfterSave;
-        session_.save();
-        return false;
+    if (!session_.serverBound() && !file_.isEmpty()) {
+        action("Save");
+        return !hasUnsavedChanges();
     }
-    action("Save");
-    return !hasUnsavedChanges();
+    closeAfterServerSave_ = closeAfterSave;
+    session_.save();
+    return false;
 }
 bool EditorWindow::closeSurface(int index) {
     if (tabOwner_) {
@@ -510,26 +526,51 @@ bool EditorWindow::closeSurface(int index) {
     if (index < 0 || index >= tabs_.size()) {
         return false;
     }
-    auto tab = tabs_[index];
+    QPointer<EditorWindow> tab = tabs_[index];
+    if (!tab) {
+        return true;
+    }
     if (activeEditor_) {
         activeEditor_->flushChild();
+    }
+    if (!tab) {
+        return true;
     }
     if (!tab->inlineChild_ && !tab->confirmTabClose(true)) {
         return false;
     }
+    if (!tab || tabs_.indexOf(tab) < 0) {
+        return true;
+    }
     // Inline descendants are already written into this document. Closing the
     // owning workflow closes their canvases, as the web subgraph strip does.
+    QList<QPointer<EditorWindow>> inlineChildren;
     for (int i = tabs_.size() - 1; i >= 0; --i) {
-        const auto child = tabs_[i];
-        if (child->childParent_ == tab && child->inlineChild_) {
-            if (!closeSurface(i)) {
-                return false;
-            }
+        if (const auto child = tabs_[i]; child && child->childParent_ == tab && child->inlineChild_) {
+            inlineChildren.append(child);
         }
+    }
+    for (const auto &child : inlineChildren) {
+        if (!child) {
+            continue;
+        }
+        const int childIndex = tabs_.indexOf(child);
+        if (childIndex < 0) {
+            continue;
+        }
+        if (!closeSurface(childIndex)) {
+            return false;
+        }
+    }
+    if (!tab) {
+        return true;
+    }
+    const int position = tabs_.indexOf(tab);
+    if (position < 0) {
+        return true;
     }
     QPointer<EditorWindow> fallback = tab->inlineChild_ ? tab->childParent_ : nullptr;
     if (fallback) {
-        const auto position = tabs_.indexOf(tab);
         for (int i = position + 1; i < tabs_.size(); ++i) {
             if (tabs_[i]->inlineChild_ && tabs_[i]->childParent_ == tab->childParent_) {
                 fallback = tabs_[i];
@@ -558,31 +599,35 @@ bool EditorWindow::closeSurface(int index) {
         }
     }
     index = tabs_.indexOf(tab);
+    if (index < 0) {
+        return true;
+    }
     const bool wasActive = activeEditor_ == tab;
+    // Keep the shared local/daemon host alive when replacing the last tab so
+    // closing the last tab (or Close All Tabs) never drops the daemon session.
+    const auto savedLocalHost = tabs_.size() == 1 ? tab->localHost_ : nullptr;
+    const auto savedLocalDetail = tabs_.size() == 1 ? tab->localDetail_ : QString{};
     tabs_.removeAt(index);
     tabStack_->removeWidget(tab);
     if (wasActive) {
         activeEditor_ = nullptr;
     }
-    if (tab->chat_.hasActiveTurns()) {
-        retainedChatHosts_.append(tab);
-        tab->hide();
-        connect(&tab->chat_, &nt::chat::ChatSession::stateChanged, tab, [tab] {
-            if (!tab->chat_.hasActiveTurns()) {
-                tab->deleteLater();
-            }
-        });
-        connect(&session_, &node_editor::WorkflowSession::serverChanged, tab,
-            [tab] { tab->chat_.disconnectFromServer(); });
-    } else {
-        // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
-        delete tab;
-    }
+    // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
+    delete tab.data(); // NOLINT(cppcoreguidelines-owning-memory): detached from tabStack_, synchronous teardown required
     if (tabs_.isEmpty()) {
         newTab();
+        if (savedLocalHost && activeEditor_ && !activeEditor_->localHost_) {
+            activeEditor_->localHost_ = savedLocalHost;
+            activeEditor_->localDetail_ = savedLocalDetail;
+            activeEditor_->bindHost(savedLocalHost);
+            activeEditor_->syncChrome();
+            emit activeEditor_->localHostOpened(savedLocalHost);
+            activeEditor_->syncPackSetup();
+        }
     } else if (wasActive) {
         const auto next = fallback ? fallback : neighbour;
-        activateSurface(next ? tabs_.indexOf(next) : qMin(index, int(tabs_.size()) - 1));
+        const int nextIndex = next ? tabs_.indexOf(next) : -1;
+        activateSurface(nextIndex >= 0 ? nextIndex : qMin(index, int(tabs_.size()) - 1));
     } else {
         notifyTabs();
     }
@@ -666,9 +711,9 @@ EditorWindow::SavedTabServers EditorWindow::savedTabServers() {
     }
     return servers;
 }
-void EditorWindow::restoreTabs() {
+void EditorWindow::restoreTabs(bool localOnly) {
     if (tabOwner_) {
-        tabOwner_->restoreTabs();
+        tabOwner_->restoreTabs(localOnly);
         return;
     }
     QSettings settings;
@@ -682,7 +727,6 @@ void EditorWindow::restoreTabs() {
         if (i)
             newTab();
         auto tab = activeEditor_;
-        tab->chat_.setFreshThreadPending(false);
         restored.append(tab);
         const auto entry = entries[i].toObject();
         tab->assignedProject_ = entry["project"].toString();
@@ -700,7 +744,11 @@ void EditorWindow::restoreTabs() {
         } else if (!path.isEmpty())
             tab->openFile(path);
         else if (!id.isEmpty()) {
-            tab->session_.connectToServer(origin, qEnvironmentVariable("NODETOOL_TOKEN"));
+            if (!localOnly && !origin.isEmpty()) {
+                tab->session_.connectToServer(origin, qEnvironmentVariable("NODETOOL_TOKEN"));
+            } else if (localOnly) {
+                tab->session_.expectLocalHost();
+            }
             tab->requestedWorkflow_ = id;
             tab->session_.openWorkflow(id);
         }
@@ -958,7 +1006,7 @@ void EditorWindow::showProjectMenu(const QPointF &global) {
     }
     owner->projectMenu_ = host->showEntryMenu(request);
     auto active = owner->activeEditor_;
-    if (active && !active->session_.serverUrl().isEmpty()) {
+    if (active && (!active->session_.serverUrl().isEmpty() || active->host_.lock())) {
         active->browser_.loadProjects();
     }
 }
@@ -1082,7 +1130,7 @@ void EditorWindow::openChild() {
                       ? data["workflow_id"].toString(snapshot["id"].toString())
                       : snapshot["workflow_id"].toString();
   if (key == "app_json" && graph.isEmpty() && id.isEmpty() &&
-      !data["app_id"].toString().isEmpty() && remoteHost()) {
+      !data["app_id"].toString().isEmpty() && host_.lock()) {
     const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
     const auto nodeId = selected_;
     message_ = tr("Loading app workflow…");
@@ -1197,7 +1245,7 @@ void EditorWindow::openChild() {
             child->childParent_.clear();
         }
     });
-  if (key != "graph" && !id.isEmpty() && remoteHost()) {
+  if (key != "graph" && !id.isEmpty() && (!session_.serverUrl().isEmpty() || host_.lock())) {
       child->requestedWorkflow_ = id;
       child->session_.openWorkflow(id);
   }
@@ -1277,7 +1325,7 @@ void nodetool::EditorWindow::syncPackSetup() {
 
 namespace nodetool {
 void EditorWindow::refreshChildReferences() {
-  if (!tabOwner_ || !remoteHost()) {
+  if (!tabOwner_ || !host_.lock()) {
     return;
   }
   const auto epoch = documentEpoch_, credentials = credentialsEpoch_;

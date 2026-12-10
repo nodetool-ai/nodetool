@@ -83,14 +83,17 @@ SchemaReport checkSchema(const std::filesystem::path& database, std::span<const 
     if (!applied.empty()) report.newestApplied = *applied.rbegin();
     const std::set<std::string_view> known(expected.begin(), expected.end());
     for (const auto& version : applied) {
-        if (!known.contains(version)) report.unknown.push_back(version);
+        if (known.contains(version)) continue;
+        (version > report.newestKnown ? report.unknown : report.retired).push_back(version);
     }
     for (const auto version : expected) {
         if (!applied.contains(std::string(version))) report.missing.emplace_back(version);
     }
     if (!report.unknown.empty()) {
         report.state = SchemaState::TooNew;
-        report.message = "the database has migration " + report.unknown.front() + ", which this daemon does not know";
+        std::string versions;
+        for (const auto& version : report.unknown) versions += (versions.empty() ? "" : ", ") + version;
+        report.message = "the database has migration " + versions + ", newer than this daemon knows (" + report.newestKnown + ")";
     } else if (!report.missing.empty()) {
         report.state = SchemaState::Behind;
         report.message = "the database lacks migration " + report.missing.front();

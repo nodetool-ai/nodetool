@@ -56,13 +56,6 @@ Rectangle {
                 density: Ui.EditorButton.Compact
                 onValueCommitted: value => root.runs.selectRun(value)
             }
-            Ui.EditorButton {
-                objectName: "askRunAgent"
-                visible: root.hasRuns
-                density: Ui.EditorButton.Compact
-                text: qsTr("Ask agent")
-                onClicked: root.runs.askAgent(root.runs.selectedRunId)
-            }
             Item { Layout.fillWidth: true }
             Ui.EditorButton {
                 objectName: "clear-run-history"

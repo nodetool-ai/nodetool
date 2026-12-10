@@ -160,9 +160,11 @@ struct ModuleRuntime::Impl {
     if (!call->cancelledAt) call->cancelledAt = Clock::now();
     if (call->signalled) return;
     call->signalled = true;
+    const ModuleCallId id = call->id;
     try {
-      engine->call(engine->get(module, "cancel"), module, {engine->string(std::to_string(call->id))});
-    } catch (const js::JsError&) {
+      engine->call(engine->get(module, "cancel"), module, {engine->string(std::to_string(id))});
+    } catch (const js::JsError& e) {
+      std::fprintf(stderr, "[module] the guest failed to cancel call %llu: %s\n", static_cast<unsigned long long>(id), e.what());
     }
   }
 
@@ -201,11 +203,11 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
   }
   {
     std::string named;
-    try {
-      const Json j = Json::parse(expectedManifest);
-      if (j.contains("bundle") && j["bundle"].is_object()) named = j["bundle"].value("bytecodeSha256", std::string());
-    } catch (const std::exception&) {
-      // parse() above accepted the text, so this does not happen.
+    const Json j = Json::parse(expectedManifest, nullptr, /*allow_exceptions=*/false);
+    if (const auto bundle = j.find("bundle"); bundle != j.end() && bundle->is_object()) {
+      if (const auto hash = bundle->find("bytecodeSha256"); hash != bundle->end() && hash->is_string()) {
+        named = hash->get<std::string>();
+      }
     }
     if (named.empty()) {
       return ModuleLoadError{ModuleLoadErrc::ManifestMismatch, "the manifest of " + expected.name + " names no bytecode hash"};

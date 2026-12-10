@@ -145,6 +145,7 @@ import {
   type WriterLockHandle,
   type WriterLockLossControl
 } from "@nodetool-ai/config/writer-lock";
+import { formatWriterLockBusySignal } from "@nodetool-ai/config/writer-lock-signal";
 import { cleanupBlobs } from "@nodetool-ai/asset-services/blob-store";
 import { startTransferPlacementSweeper } from "@nodetool-ai/project-services/transfer-files";
 import {
@@ -919,7 +920,7 @@ const abortActiveMigration = (reason: string): void => {
   }
   const conn = activeMigrationConn;
   activeMigrationConn = null;
-  if (conn && conn.open) {
+  if (conn && conn.isOpen) {
     try {
       conn.close();
     } catch {
@@ -1526,7 +1527,10 @@ async function initializeDatabaseAndServices(
         }
       }
       if (lockAttempt.status === "busy") {
-        throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
+        const busy = new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
+        // The desktop app reads this line to name the holder.
+        process.stderr.write(`${formatWriterLockBusySignal(busy)}\n`);
+        throw busy;
       }
       assertWriterLockHealthy("after acquiring writer.lock");
       acquiredWriterLock = lockAttempt.handle;
@@ -2579,7 +2583,7 @@ app.addHook("onRequest", async (req, reply) => {
   // (`oauth/bearer.ts`). MCP access tokens (`nta_`) authorize `/mcp` ONLY —
   // the audience binding is structural, not claim-parsing
   // (docs/mcp-oauth-design.md § "Token model and storage"). Native device
-  // session tokens (`ntd_`) authorize every route except `/mcp`, and mark the
+  // session tokens (`ntd_`) authorize every route (including `/mcp`), and mark the
   // request with `nativeSessionId` so procedures that create credentials can
   // refuse it. Refresh tokens and revocation handles are never bearer
   // credentials. A denied one is never passed to the checks below: that

@@ -1,5 +1,6 @@
 #include "host/DocumentEditorHost.h"
 
+#include "host/BackendUtil.h"
 #include "core/DocumentEmbeds.h"
 #include "runtime/ChatSession.h"
 
@@ -16,13 +17,11 @@
 #endif
 
 #include <QCoreApplication>
-#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QThread>
-#include <QUuid>
 
 #include <algorithm>
 #include <chrono>
@@ -44,34 +43,12 @@ using nodetool::MediaRequest;
 using nodetool::MediaUse;
 using nodetool::Priority;
 using nodetool::Result;
-using nodetool::documents::ChangeEvent;
-using nodetool::documents::DocumentEnvelope;
-using nodetool::documents::DocumentEvent;
 using nodetool::documents::DocumentGrants;
 using nodetool::documents::DocumentKind;
-using nodetool::documents::Revision;
-using nodetool::documents::SaveRequest;
-using nodetool::documents::SaveResult;
+using detail::bytesToQByteArray;
+using detail::firstNonEmptyString;
 
 constexpr auto kShutdownTimeout = std::chrono::seconds(2);
-
-QByteArray bytesToQByteArray(const Bytes &bytes) {
-    const auto view = bytes.view();
-    if (view.empty()) {
-        return {};
-    }
-    return QByteArray(
-        reinterpret_cast<const char *>(view.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
-        static_cast<qsizetype>(view.size()));
-}
-
-Bytes qByteArrayToBytes(const QByteArray &data) {
-    std::vector<std::byte> out(static_cast<std::size_t>(data.size()));
-    if (!out.empty()) {
-        std::memcpy(out.data(), data.constData(), out.size());
-    }
-    return Bytes(std::move(out));
-}
 
 QString qStringFromPath(const std::filesystem::path &path) {
     if (path.empty()) {
@@ -98,48 +75,6 @@ bool isLowerHex32(const QString &value) {
     return true;
 }
 
-QString generateMutationId() {
-    return QUuid::createUuid().toString(QUuid::Id128).toLower();
-}
-
-QJsonArray knownBlocksToJsonArray(const QVector<KnownMarkdownBlock> &blocks) {
-    QJsonArray arr;
-    for (const auto &block : blocks) {
-        QJsonObject obj;
-        obj.insert(QStringLiteral("id"), block.id);
-        if (block.hash.has_value()) {
-            obj.insert(QStringLiteral("hash"), *block.hash);
-        }
-        if (block.text.has_value()) {
-            obj.insert(QStringLiteral("text"), *block.text);
-        }
-        arr.append(obj);
-    }
-    return arr;
-}
-
-QString firstNonEmptyString(const QJsonObject &obj, std::initializer_list<const char *> keys) {
-    for (const char *key : keys) {
-        const QJsonValue value = obj.value(QLatin1String(key));
-        if (value.isString()) {
-            const QString str = value.toString();
-            if (!str.isEmpty()) {
-                return str;
-            }
-        }
-    }
-    return {};
-}
-
-QString serializeJsonArrayValue(const QJsonValue &value) {
-    if (value.isArray()) {
-        return QString::fromUtf8(QJsonDocument(value.toArray()).toJson(QJsonDocument::Compact));
-    }
-    if (value.isString()) {
-        return value.toString();
-    }
-    return {};
-}
 
 void shutdownServicesSync(DocumentHostServices &services,
                           std::chrono::steady_clock::time_point deadline) {
@@ -191,42 +126,12 @@ QString versionRouterFor(DocumentKind kind) {
     case DocumentKind::NativeGame:
         // openDocument refuses games, so no version list is asked for one.
         return {};
+    case DocumentKind::JsScript:
+        return QStringLiteral("jsscript");
+    case DocumentKind::Application:
+        return QStringLiteral("application");
     }
     return QStringLiteral("script");
-}
-
-std::vector<DocumentSnapshotEntry> parseSnapshotsJson(const QByteArray &jsonBytes) {
-    std::vector<DocumentSnapshotEntry> entries;
-    const QJsonDocument doc = QJsonDocument::fromJson(jsonBytes);
-    QJsonArray array;
-    if (doc.isArray()) {
-        array = doc.array();
-    } else if (doc.isObject()) {
-        const QJsonObject obj = doc.object();
-        if (obj.value(QStringLiteral("versions")).isArray()) {
-            array = obj.value(QStringLiteral("versions")).toArray();
-        } else if (obj.value(QStringLiteral("snapshots")).isArray()) {
-            array = obj.value(QStringLiteral("snapshots")).toArray();
-        } else if (obj.value(QStringLiteral("items")).isArray()) {
-            array = obj.value(QStringLiteral("items")).toArray();
-        }
-    }
-    entries.reserve(static_cast<std::size_t>(array.size()));
-    for (const QJsonValue &val : array) {
-        if (!val.isObject()) {
-            continue;
-        }
-        const QJsonObject item = val.toObject();
-        DocumentSnapshotEntry entry;
-        entry.version = item.value(QStringLiteral("version")).toInt(
-            item.value(QStringLiteral("version_number")).toInt(0));
-        entry.name = firstNonEmptyString(item, {"name", "description", "label"});
-        entry.saveType = firstNonEmptyString(item, {"saveType", "save_type"});
-        entry.createdAt = firstNonEmptyString(item, {"createdAt", "created_at"});
-        entry.content = firstNonEmptyString(item, {"content", "markdown"});
-        entries.push_back(std::move(entry));
-    }
-    return entries;
 }
 
 }  // namespace
@@ -378,6 +283,8 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
         }
     }
 
+    // The file of a Markdown asset is read from its project folder (MarkdownAssetBackend).
+    options.mediaRoots.insert(options.mediaRoots.end(), options.projectFolders.begin(), options.projectFolders.end());
     if (!options.mediaRoots.empty() || options.resolveAsset || options.resolvePackage) {
         nodetool::media::local::Options mediaOpts;
         mediaOpts.resolveAsset = std::move(options.resolveAsset);
@@ -601,6 +508,18 @@ DocumentEditorHost::DocumentEditorHost(DocumentController *controller, QObject *
                 }
             }));
         m_controllerConnections.push_back(connect(
+            m_controller, &DocumentController::snapshotsModeChanged, this, [self]() {
+                if (self && self->m_controller && self->m_controller->snapshotsMode()) {
+                    self->refreshSnapshots();
+                }
+            }));
+        m_controllerConnections.push_back(connect(
+            m_controller, &DocumentController::selectedSnapshotVersionChanged, this, [self]() {
+                if (self) {
+                    self->handleSnapshotSelected();
+                }
+            }));
+        m_controllerConnections.push_back(connect(
             m_controller, &DocumentController::createSnapshotRequested, this, [self]() {
                 if (self) {
                     self->handleCreateSnapshotRequested();
@@ -636,11 +555,12 @@ DocumentEditorHost::DocumentEditorHost(DocumentController *controller, QObject *
     }
 }
 
+
 DocumentEditorHost::~DocumentEditorHost() {
     ++m_generation;
     detachChatSession();
     cancelAllTasks();
-    m_watchSubscription = {};
+    m_backend.reset();
     m_mediaLeases.clear();
 
     for (const auto &conn : m_controllerConnections) {
@@ -666,15 +586,16 @@ DocumentEditorHost::~DocumentEditorHost() {
 void DocumentEditorHost::attachServices(DocumentHostServices services) {
     detachServices();
     m_services = std::move(services);
-    if (!m_documentId.isEmpty() && m_services.documents) {
-        subscribeWatch();
+    if (!m_documentId.isEmpty()) {
+        m_backend = makeBackend();
+        startWatch();
     }
 }
 
 void DocumentEditorHost::detachServices() {
     ++m_generation;
     cancelAllTasks();
-    m_watchSubscription = {};
+    m_backend.reset();
     m_mediaLeases.clear();
 
     DocumentHostServices toRetire = std::move(m_services);
@@ -741,68 +662,75 @@ void DocumentEditorHost::openDocument(const QString &documentId, DocumentKind ki
                                 QStringLiteral("The document editor does not open native games."));
         return;
     }
+    open(documentId, kind, false);
+}
+
+void DocumentEditorHost::openMarkdownAsset(const QString &assetId) {
+    open(assetId, DocumentKind::Script, true);
+}
+
+std::unique_ptr<DocumentBackend> DocumentEditorHost::makeBackend() const {
+    if (m_markdownAsset) {
+        MarkdownAssetBackendOptions options;
+        options.assetId = m_documentId;
+        options.rows = m_services.rows;
+        options.media = m_services.media;
+        options.daemon = m_services.daemon;
+        options.receiver = m_receiver;
+        return makeMarkdownAssetBackend(std::move(options));
+    }
+    DocumentKindBackendOptions options;
+    options.kind = m_documentKind;
+    options.documentId = m_documentId;
+    if (m_controller && m_controller->syncController()) {
+        options.editingInstance = m_controller->syncController()->writerInstance();
+    }
+    options.documents = m_services.documents;
+    options.rows = m_services.rows;
+    options.session = m_services.session;
+    options.versions = m_services.versions;
+    options.daemon = m_services.daemon;
+    options.receiver = m_receiver;
+    return makeDocumentKindBackend(std::move(options));
+}
+
+void DocumentEditorHost::open(const QString &documentId, DocumentKind kind, bool markdownAsset) {
     ++m_generation;
     cancelAllTasks();
-    m_watchSubscription = {};
+    m_backend.reset();
     m_mediaLeases.clear();
+    m_snapshotContents.clear();
     m_documentId = documentId;
     m_documentKind = kind;
-    m_schemaVersion = 0;
-    m_lastEnvelope = {};
-    m_lastMutationKey.clear();
-    m_lastMutationId.clear();
+    m_markdownAsset = markdownAsset;
+    m_backend = makeBackend();
 
-    if (!m_services.documents) {
-        emit documentOpenFailed(documentId, QStringLiteral("No document backend attached."));
-        return;
-    }
-
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-    auto task = m_services.documents
-                    ->load(kind, documentId.toStdString(), Priority::Interactive)
-                    .then(m_receiver, [self, generation, documentId, kind](Result<DocumentEnvelope> res) {
-                        if (!self || self->m_generation != generation) {
-                            return;
-                        }
-                        if (!res) {
-                            emit self->documentOpenFailed(
-                                documentId, QString::fromStdString(res.error().message));
-                            return;
-                        }
-                        const DocumentEnvelope &envelope = res.value();
-                        self->m_schemaVersion = envelope.revision.schemaVersion;
-                        const DecodedDocumentPayload payload = decodeEnvelope(
-                            envelope, documentId + QStringLiteral(".md"));
-                        self->m_lastEnvelope = payload.rawEnvelope;
-                        self->m_documentId = documentId;
-                        self->m_documentKind = kind;
-
-                        if (self->m_controller) {
-                            self->m_controller->loadDocument(
-                                documentId,
-                                payload.fileName,
-                                payload.markdown,
-                                payload.updatedAt,
-                                payload.knownBlocksJson);
-                        }
-                        self->subscribeWatch();
-                        self->syncChatHostContext();
-                        emit self->documentOpened(documentId, payload.updatedAt);
-                    });
-    trackTask(std::move(task));
+    m_backend->load([self, documentId](bool ok, const BackendDocument &document, const QString &error) {
+        if (!self) {
+            return;
+        }
+        if (!ok) {
+            emit self->documentOpenFailed(documentId, error);
+            return;
+        }
+        if (self->m_controller) {
+            self->m_controller->loadDocument(
+                documentId, document.fileName, document.markdown, document.updatedAt, document.knownBlocksJson);
+        }
+        self->startWatch();
+        self->syncChatHostContext();
+        emit self->documentOpened(documentId, document.updatedAt);
+    });
 }
 
 void DocumentEditorHost::closeDocument() {
     ++m_generation;
     cancelAllTasks();
-    m_watchSubscription = {};
+    m_backend.reset();
     m_mediaLeases.clear();
+    m_snapshotContents.clear();
     m_documentId.clear();
-    m_schemaVersion = 0;
-    m_lastEnvelope = {};
-    m_lastMutationKey.clear();
-    m_lastMutationId.clear();
     cancelSelectionAssist();
     syncChatHostContext();
 }
@@ -891,126 +819,79 @@ void DocumentEditorHost::resolveEmbedPreview(const QString &embedSrc) {
     }
 }
 
+
 void DocumentEditorHost::refreshDocumentMetadata() {
-    if (!m_services.rows || m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
+    if (!m_backend || m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
         return;
     }
     const QString docId = m_documentId;
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-    auto task = m_services.rows
-                    ->get(rowKindFor(m_documentKind), docId.toStdString(), Priority::Default)
-                    .then(m_receiver, [self, generation, docId](Result<Bytes> res) {
-                        if (!self || self->m_generation != generation || !res) {
-                            return;
-                        }
-                        const QJsonDocument doc =
-                            QJsonDocument::fromJson(bytesToQByteArray(res.value()));
-                        if (doc.isObject()) {
-                            emit self->documentMetadataResolved(docId, doc.object().toVariantMap());
-                        }
-                    });
-    trackTask(std::move(task));
+    m_backend->metadata([self, docId](const QVariantMap &metadata) {
+        if (self) {
+            emit self->documentMetadataResolved(docId, metadata);
+        }
+    });
 }
 
 void DocumentEditorHost::refreshSnapshots() {
-    if (m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
+    if (!m_backend || m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
         return;
     }
-    const QString docId = m_documentId;
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-
-    QJsonObject input;
-    input.insert(QStringLiteral("documentId"), docId);
-    input.insert(QStringLiteral("documentType"), versionRouterFor(m_documentKind));
-    const std::string inputJson =
-        QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
-
-    if (m_services.session) {
-        auto task =
-            m_services.session
-                ->callTrpc("versions.list", inputJson, false, Priority::Default)
-                .then(m_receiver, [self, generation](Result<std::string> res) {
-                    if (!self || self->m_generation != generation) {
-                        return;
-                    }
-                    if (!res) {
-                        emit self->snapshotOperationFailed(
-                            QString::fromStdString(res.error().message));
-                        return;
-                    }
-                    const auto entries =
-                        parseSnapshotsJson(QByteArray::fromStdString(res.value()));
-                    if (self->m_controller) {
-                        self->m_controller->setSnapshotsList(entries);
-                    }
-                    emit self->snapshotsRefreshed(static_cast<int>(entries.size()));
-                });
-        trackTask(std::move(task));
-        return;
-    }
-
-    if (m_services.versions) {
-        auto task =
-            m_services.versions(m_documentKind, docId.toStdString())
-                .then(m_receiver, [self, generation](Result<Bytes> res) {
-                    if (!self || self->m_generation != generation) {
-                        return;
-                    }
-                    if (!res) {
-                        emit self->snapshotOperationFailed(
-                            QString::fromStdString(res.error().message));
-                        return;
-                    }
-                    const auto entries = parseSnapshotsJson(bytesToQByteArray(res.value()));
-                    if (self->m_controller) {
-                        self->m_controller->setSnapshotsList(entries);
-                    }
-                    emit self->snapshotsRefreshed(static_cast<int>(entries.size()));
-                });
-        trackTask(std::move(task));
-    }
+    m_backend->listVersions(
+        [self](bool ok, const std::vector<DocumentSnapshotEntry> &versions, const QString &error) {
+            if (!self) {
+                return;
+            }
+            if (!ok) {
+                emit self->snapshotOperationFailed(error);
+                return;
+            }
+            // A list carries no content. The rows keep the content this host loaded.
+            std::vector<DocumentSnapshotEntry> entries = versions;
+            for (auto &entry : entries) {
+                if (entry.content.isEmpty()) {
+                    entry.content = self->m_snapshotContents.value(entry.version);
+                } else {
+                    self->m_snapshotContents.insert(entry.version, entry.content);
+                }
+            }
+            if (self->m_controller) {
+                self->m_controller->setSnapshotsList(entries);
+            }
+            emit self->snapshotsRefreshed(static_cast<int>(entries.size()));
+        });
 }
 
 void DocumentEditorHost::loadSnapshotContent(int version) {
-    if (m_documentId.isEmpty() || version <= 0) {
+    if (!m_backend || m_documentId.isEmpty() || version <= 0) {
         return;
     }
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
+    m_backend->getVersion(version, [self, version](bool ok, const QString &content, const QString &error) {
+        if (!self) {
+            return;
+        }
+        if (!ok) {
+            emit self->snapshotOperationFailed(error);
+            return;
+        }
+        self->m_snapshotContents.insert(version, content);
+        if (self->m_controller) {
+            self->m_controller->selectSnapshot(version, content);
+        }
+    });
+}
 
-    QJsonObject input;
-    input.insert(QStringLiteral("documentId"), m_documentId);
-    input.insert(QStringLiteral("documentType"), versionRouterFor(m_documentKind));
-    input.insert(QStringLiteral("version"), version);
-    const std::string inputJson =
-        QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
-
-    if (m_services.session) {
-        auto task =
-            m_services.session
-                ->callTrpc("versions.get", inputJson, false, Priority::Interactive)
-                .then(m_receiver, [self, generation, version](Result<std::string> res) {
-                    if (!self || self->m_generation != generation) {
-                        return;
-                    }
-                    if (!res) {
-                        emit self->snapshotOperationFailed(
-                            QString::fromStdString(res.error().message));
-                        return;
-                    }
-                    const QJsonDocument doc =
-                        QJsonDocument::fromJson(QByteArray::fromStdString(res.value()));
-                    const QString content =
-                        doc.isObject()
-                            ? firstNonEmptyString(doc.object(), {"content", "markdown"})
-                            : QString{};
-                    if (self->m_controller) {
-                        self->m_controller->selectSnapshot(version, content);
-                    }
-                });
-        trackTask(std::move(task));
+void DocumentEditorHost::handleSnapshotSelected() {
+    if (!m_controller || !m_backend) {
+        return;
+    }
+    // The list selects a version with the content its row holds, which is
+    // empty until this host loaded it.
+    const int version = m_controller->selectedSnapshotVersion();
+    if (version > 0 && !m_snapshotContents.contains(version)) {
+        loadSnapshotContent(version);
     }
 }
 
@@ -1065,115 +946,6 @@ void DocumentEditorHost::cancelSelectionAssist() {
     }
 }
 
-DocumentEditorHost::DecodedDocumentPayload DocumentEditorHost::decodeEnvelope(
-    const DocumentEnvelope &envelope,
-    const QString &fallbackName) {
-    DecodedDocumentPayload payload;
-    payload.updatedAt = QString::fromStdString(envelope.revision.updatedAt);
-
-    const QJsonDocument doc = QJsonDocument::fromJson(bytesToQByteArray(envelope.body));
-    if (!doc.isObject()) {
-        payload.fileName = fallbackName;
-        return payload;
-    }
-
-    const QJsonObject root = doc.object();
-    payload.rawEnvelope = root;
-    payload.fileName = firstNonEmptyString(root, {"fileName", "file_name", "name", "title"});
-    if (payload.fileName.isEmpty()) {
-        payload.fileName = fallbackName;
-    }
-    if (payload.updatedAt.isEmpty()) {
-        payload.updatedAt = firstNonEmptyString(root, {"updatedAt", "updated_at"});
-    }
-
-    // Prefer structured Script document.setup.markdown, then document.markdown,
-    // then top-level markdown/content/body.
-    if (root.value(QStringLiteral("document")).isObject()) {
-        const QJsonObject docObj = root.value(QStringLiteral("document")).toObject();
-        if (docObj.value(QStringLiteral("setup")).isObject()) {
-            const QJsonObject setupObj = docObj.value(QStringLiteral("setup")).toObject();
-            if (setupObj.value(QStringLiteral("markdown")).isString()) {
-                payload.markdown = setupObj.value(QStringLiteral("markdown")).toString();
-            } else if (setupObj.value(QStringLiteral("content")).isString()) {
-                payload.markdown = setupObj.value(QStringLiteral("content")).toString();
-            }
-            if (setupObj.contains(QStringLiteral("knownBlocks"))) {
-                payload.knownBlocksJson =
-                    serializeJsonArrayValue(setupObj.value(QStringLiteral("knownBlocks")));
-            } else if (setupObj.contains(QStringLiteral("known_blocks"))) {
-                payload.knownBlocksJson =
-                    serializeJsonArrayValue(setupObj.value(QStringLiteral("known_blocks")));
-            }
-        }
-        if (payload.markdown.isEmpty() && docObj.value(QStringLiteral("markdown")).isString()) {
-            payload.markdown = docObj.value(QStringLiteral("markdown")).toString();
-        }
-    }
-    if (payload.markdown.isEmpty()) {
-        if (root.value(QStringLiteral("markdown")).isString()) {
-            payload.markdown = root.value(QStringLiteral("markdown")).toString();
-        } else if (root.value(QStringLiteral("content")).isString()) {
-            payload.markdown = root.value(QStringLiteral("content")).toString();
-        } else if (root.value(QStringLiteral("body")).isString()) {
-            payload.markdown = root.value(QStringLiteral("body")).toString();
-        }
-    }
-    if (payload.knownBlocksJson.isEmpty()) {
-        if (root.contains(QStringLiteral("knownBlocks"))) {
-            payload.knownBlocksJson =
-                serializeJsonArrayValue(root.value(QStringLiteral("knownBlocks")));
-        } else if (root.contains(QStringLiteral("known_blocks"))) {
-            payload.knownBlocksJson =
-                serializeJsonArrayValue(root.value(QStringLiteral("known_blocks")));
-        }
-    }
-    return payload;
-}
-
-Bytes DocumentEditorHost::encodeSaveBody(
-    DocumentKind kind,
-    const QJsonObject &baseEnvelope,
-    const QString &fileName,
-    const DocumentSaveRequest &request) {
-    QJsonObject body;
-    const QJsonArray knownBlocks = knownBlocksToJsonArray(request.knownBlocks);
-
-    if (kind == DocumentKind::Script) {
-        if (!fileName.isEmpty()) {
-            body.insert(QStringLiteral("name"), fileName);
-        }
-        QJsonObject scriptDoc = baseEnvelope.value(QStringLiteral("document")).isObject()
-                                    ? baseEnvelope.value(QStringLiteral("document")).toObject()
-                                    : QJsonObject{};
-        if (!scriptDoc.contains(QStringLiteral("cast"))) {
-            scriptDoc.insert(QStringLiteral("cast"), QJsonArray{});
-        }
-        if (!scriptDoc.contains(QStringLiteral("sections"))) {
-            scriptDoc.insert(QStringLiteral("sections"), QJsonArray{});
-        }
-        QJsonObject setup = scriptDoc.value(QStringLiteral("setup")).isObject()
-                                ? scriptDoc.value(QStringLiteral("setup")).toObject()
-                                : QJsonObject{};
-        if (!setup.contains(QStringLiteral("stage"))) {
-            setup.insert(QStringLiteral("stage"), QStringLiteral("done"));
-        }
-        setup.insert(QStringLiteral("markdown"), request.markdown);
-        setup.insert(QStringLiteral("knownBlocks"), knownBlocks);
-        scriptDoc.insert(QStringLiteral("setup"), setup);
-        body.insert(QStringLiteral("document"), scriptDoc);
-    } else {
-        body = baseEnvelope;
-        if (!fileName.isEmpty()) {
-            body.insert(QStringLiteral("name"), fileName);
-        }
-        body.insert(QStringLiteral("markdown"), request.markdown);
-        body.insert(QStringLiteral("knownBlocks"), knownBlocks);
-    }
-
-    return qByteArrayToBytes(QJsonDocument(body).toJson(QJsonDocument::Compact));
-}
-
 QString DocumentEditorHost::extractAssetId(const QString &embedSrc) {
     const QString trimmed = embedSrc.trimmed();
     if (trimmed.isEmpty()) {
@@ -1193,25 +965,6 @@ QString DocumentEditorHost::extractAssetId(const QString &embedSrc) {
     return {};
 }
 
-nodetool::rows::Kind DocumentEditorHost::rowKindFor(DocumentKind kind) noexcept {
-    switch (kind) {
-    case DocumentKind::Workflow:
-        return nodetool::rows::Kind::Workflow;
-    case DocumentKind::Script:
-        return nodetool::rows::Kind::Script;
-    case DocumentKind::Storyboard:
-        return nodetool::rows::Kind::Storyboard;
-    case DocumentKind::ImageDocument:
-        return nodetool::rows::Kind::ImageDocument;
-    case DocumentKind::Timeline:
-        return nodetool::rows::Kind::Timeline;
-    case DocumentKind::NativeGame:
-        // Rows has no game kind. openDocument refuses games, and
-        // refreshDocumentMetadata never asks for one.
-        break;
-    }
-    return nodetool::rows::Kind::Script;
-}
 
 void DocumentEditorHost::trackTask(nodetool::Task task) {
     m_inFlightTasks.erase(
@@ -1232,79 +985,40 @@ void DocumentEditorHost::cancelAllTasks() {
     m_inFlightTasks.clear();
 }
 
-void DocumentEditorHost::subscribeWatch() {
-    m_watchSubscription = {};
-    if (!m_services.documents || m_documentId.isEmpty() || !m_receiver) {
+void DocumentEditorHost::startWatch() {
+    if (!m_backend || m_documentId.isEmpty()) {
         return;
     }
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-    m_watchSubscription = m_services.documents->watch(
-        m_documentKind,
-        m_documentId.toStdString(),
-        m_receiver,
-        [self, generation](const DocumentEvent &event) {
-            if (!self || self->m_generation != generation) {
-                return;
-            }
-            self->handleWatchEvent(event);
-        });
+    m_backend->watch([self](const BackendChange &change) {
+        if (self) {
+            self->handleBackendChange(change);
+        }
+    });
 }
 
-void DocumentEditorHost::handleWatchEvent(const DocumentEvent &event) {
-    if (event.kind != m_documentKind) {
-        return;
-    }
-    if (!event.id.empty() && QString::fromStdString(event.id) != m_documentId) {
-        return;
-    }
-    if (event.event == ChangeEvent::Deleted) {
+void DocumentEditorHost::handleBackendChange(const BackendChange &change) {
+    if (change.deleted) {
         emit documentDeleted(m_documentId);
         return;
     }
-    // Suppress own-write echoes.
-    if (!event.writerInstance.empty()) {
-        if (m_services.documents && event.writerInstance == m_services.documents->instanceId()) {
-            return;
-        }
-        if (m_controller && m_controller->syncController() &&
-            QString::fromStdString(event.writerInstance) ==
-                m_controller->syncController()->writerInstance()) {
-            return;
-        }
-    }
-    if (!m_services.documents || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty()) {
         return;
     }
-
-    const quint64 generation = m_generation;
-    const QString writerInstance = QString::fromStdString(event.writerInstance);
     QPointer<DocumentEditorHost> self(this);
-    auto task =
-        m_services.documents
-            ->load(m_documentKind, m_documentId.toStdString(), Priority::Interactive)
-            .then(m_receiver, [self, generation, writerInstance](Result<DocumentEnvelope> res) {
-                if (!self || self->m_generation != generation || !res) {
-                    return;
-                }
-                const DocumentEnvelope &envelope = res.value();
-                self->m_schemaVersion = envelope.revision.schemaVersion;
-                const DecodedDocumentPayload payload =
-                    decodeEnvelope(envelope, self->m_controller ? self->m_controller->fileName()
-                                                                : QString{});
-                self->m_lastEnvelope = payload.rawEnvelope;
-                if (self->m_controller) {
-                    self->m_controller->handleExternalUpdate(
-                        payload.updatedAt, payload.markdown, writerInstance);
-                }
-            });
-    trackTask(std::move(task));
+    m_backend->load([self, writer = change.writerInstance](
+                        bool ok, const BackendDocument &document, const QString & /*error*/) {
+        if (!self || !ok || !self->m_controller) {
+            return;
+        }
+        self->m_controller->handleExternalUpdate(document.updatedAt, document.markdown, writer);
+    });
 }
 
 void DocumentEditorHost::handleSaveRequest(
     const DocumentSaveRequest &request,
     SaveCompletion completion) {
-    if (!m_services.documents) {
+    if (!m_backend) {
         if (completion) {
             DocumentSaveResult res;
             res.ok = false;
@@ -1314,65 +1028,17 @@ void DocumentEditorHost::handleSaveRequest(
         }
         return;
     }
-
-    // Keep mutationId stable across retries of the exact same save payload.
-    const QByteArray payloadHash = QCryptographicHash::hash(
-        (request.documentId + QLatin1Char('\0') + request.expectedUpdatedAt + QLatin1Char('\0') +
-         request.markdown)
-            .toUtf8(),
-        QCryptographicHash::Sha256);
-    const QString mutationKey = QString::fromLatin1(payloadHash.toHex());
-    if (mutationKey != m_lastMutationKey || m_lastMutationId.isEmpty()) {
-        m_lastMutationKey = mutationKey;
-        m_lastMutationId = generateMutationId();
-    }
-
-    SaveRequest saveReq;
-    saveReq.kind = m_documentKind;
-    saveReq.id = request.documentId.toStdString();
-    saveReq.mutationId = m_lastMutationId.toStdString();
-    saveReq.base = Revision{request.expectedUpdatedAt.toStdString(), m_schemaVersion};
-    const QString fileName = m_controller ? m_controller->fileName() : QString{};
-    saveReq.body = encodeSaveBody(m_documentKind, m_lastEnvelope, fileName, request);
-    saveReq.editingInstance = request.writerInstance.toStdString();
-
-    const quint64 generation = m_generation;
-    QPointer<DocumentEditorHost> self(this);
-    auto task =
-        m_services.documents->save(std::move(saveReq))
-            .then(m_receiver, [self, generation, completion = std::move(completion)](
-                                  Result<SaveResult> res) mutable {
-                if (!self || self->m_generation != generation) {
-                    return;
-                }
-                DocumentSaveResult out;
-                if (res) {
-                    const SaveResult &saved = res.value();
-                    self->m_schemaVersion = saved.revision.schemaVersion;
-                    self->m_lastMutationKey.clear();
-                    self->m_lastMutationId.clear();
-                    out.ok = true;
-                    out.updatedAt = QString::fromStdString(saved.revision.updatedAt);
-                } else {
-                    const Error &err = res.error();
-                    out.ok = false;
-                    out.conflict = (err.code == Errc::Conflict);
-                    out.retryable = err.retryable;
-                    out.updatedAt = out.conflict ? QString::fromStdString(err.subject) : QString{};
-                    // Leave latestMarkdown null on conflict so DocumentSyncController
-                    // fetches the latest document via FetchLatestCallback.
-                    out.latestMarkdown = QString{};
-                    out.error = QString::fromStdString(err.message);
-                }
-                if (completion) {
-                    completion(out);
-                }
-            });
-    trackTask(std::move(task));
+    m_backend->save(
+        request, m_controller ? m_controller->fileName() : QString{},
+        [completion = std::move(completion)](const DocumentSaveResult &result) {
+            if (completion) {
+                completion(result);
+            }
+        });
 }
 
 void DocumentEditorHost::handleFetchLatest(FetchLatestCompletion completion) {
-    if (!m_services.documents || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty()) {
         if (completion) {
             DocumentFetchResult res;
             res.ok = false;
@@ -1381,37 +1047,20 @@ void DocumentEditorHost::handleFetchLatest(FetchLatestCompletion completion) {
         }
         return;
     }
-
-    const quint64 generation = m_generation;
-    QPointer<DocumentEditorHost> self(this);
-    auto task =
-        m_services.documents
-            ->load(m_documentKind, m_documentId.toStdString(), Priority::Interactive)
-            .then(m_receiver, [self, generation, completion = std::move(completion)](
-                                  Result<DocumentEnvelope> res) mutable {
-                if (!self || self->m_generation != generation) {
-                    return;
-                }
-                DocumentFetchResult out;
-                if (!res) {
-                    out.ok = false;
-                    out.error = QString::fromStdString(res.error().message);
-                } else {
-                    const DocumentEnvelope &envelope = res.value();
-                    self->m_schemaVersion = envelope.revision.schemaVersion;
-                    const DecodedDocumentPayload payload =
-                        decodeEnvelope(envelope, self->m_controller ? self->m_controller->fileName()
-                                                                    : QString{});
-                    self->m_lastEnvelope = payload.rawEnvelope;
-                    out.ok = true;
-                    out.updatedAt = payload.updatedAt;
-                    out.markdown = payload.markdown;
-                }
-                if (completion) {
-                    completion(out);
-                }
-            });
-    trackTask(std::move(task));
+    m_backend->load([completion = std::move(completion)](
+                        bool ok, const BackendDocument &document, const QString &error) {
+        DocumentFetchResult out;
+        out.ok = ok;
+        if (ok) {
+            out.updatedAt = document.updatedAt;
+            out.markdown = document.markdown;
+        } else {
+            out.error = error;
+        }
+        if (completion) {
+            completion(out);
+        }
+    });
 }
 
 void DocumentEditorHost::syncChatHostContext() {
@@ -1482,135 +1131,109 @@ void DocumentEditorHost::handleChatTextGenerated(
     emit assistFinished(requestId, true, {});
 }
 
-void DocumentEditorHost::handleCreateSnapshotRequested() {
-    if (!m_services.session || m_documentId.isEmpty()) {
+void DocumentEditorHost::flushThen(const std::function<void()> &action) {
+    if (!m_controller) {
+        action();
         return;
     }
-    QJsonObject input;
-    input.insert(QStringLiteral("documentId"), m_documentId);
-    input.insert(QStringLiteral("documentType"), versionRouterFor(m_documentKind));
-    input.insert(QStringLiteral("saveType"), QStringLiteral("checkpoint"));
     const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-    auto task =
-        m_services.session
-            ->callTrpc(
-                "versions.create",
-                QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(),
-                true,
-                Priority::Interactive)
-            .then(m_receiver, [self, generation](Result<std::string> res) {
-                if (!self || self->m_generation != generation) {
-                    return;
-                }
-                if (!res) {
-                    emit self->snapshotOperationFailed(
-                        QString::fromStdString(res.error().message));
-                    return;
-                }
-                self->refreshSnapshots();
-            });
-    trackTask(std::move(task));
+    // A version is made of the saved content, so the draft is saved first.
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the std::function that flushAsync stores owns the copy of `action`
+    m_controller->flushAsync([self, generation, action](bool ok, const QString &error) {
+        if (!self || self->m_generation != generation || !self->m_backend) {
+            return;
+        }
+        if (!ok) {
+            emit self->snapshotOperationFailed(error);
+            return;
+        }
+        action();
+    });
+}
+
+void DocumentEditorHost::handleCreateSnapshotRequested() {
+    if (!m_backend || m_documentId.isEmpty()) {
+        return;
+    }
+    QPointer<DocumentEditorHost> self(this);
+    flushThen([self]() {
+        self->m_backend->createVersion([self](bool ok, const QString &error) {
+            if (!self) {
+                return;
+            }
+            if (!ok) {
+                emit self->snapshotOperationFailed(error);
+                return;
+            }
+            self->refreshSnapshots();
+        });
+    });
 }
 
 void DocumentEditorHost::handleRenameSnapshotRequested(int version, const QString &name) {
-    if (!m_services.session || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty()) {
         return;
     }
-    QJsonObject input;
-    input.insert(QStringLiteral("documentId"), m_documentId);
-    input.insert(QStringLiteral("documentType"), versionRouterFor(m_documentKind));
-    input.insert(QStringLiteral("version"), version);
-    input.insert(QStringLiteral("name"), name);
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-    auto task =
-        m_services.session
-            ->callTrpc(
-                "versions.rename",
-                QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(),
-                true,
-                Priority::Interactive)
-            .then(m_receiver, [self, generation](Result<std::string> res) {
-                if (!self || self->m_generation != generation) {
-                    return;
-                }
-                if (!res) {
-                    emit self->snapshotOperationFailed(
-                        QString::fromStdString(res.error().message));
-                    return;
-                }
-                self->refreshSnapshots();
-            });
-    trackTask(std::move(task));
+    m_backend->renameVersion(version, name, [self](bool ok, const QString &error) {
+        if (!self) {
+            return;
+        }
+        if (!ok) {
+            emit self->snapshotOperationFailed(error);
+            return;
+        }
+        self->refreshSnapshots();
+    });
 }
 
 void DocumentEditorHost::handleRestoreSnapshotRequested(int version) {
-    if (!m_services.session || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty()) {
         return;
     }
-    if (m_controller) {
-        m_controller->expectOwnWrite();
-    }
-    QJsonObject input;
-    input.insert(QStringLiteral("documentId"), m_documentId);
-    input.insert(QStringLiteral("documentType"), versionRouterFor(m_documentKind));
-    input.insert(QStringLiteral("version"), version);
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-    auto task =
-        m_services.session
-            ->callTrpc(
-                "versions.restore",
-                QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(),
-                true,
-                Priority::Interactive)
-            .then(m_receiver, [self, generation](Result<std::string> res) {
-                if (!self || self->m_generation != generation) {
-                    return;
+    flushThen([self, version]() {
+        if (self->m_controller) {
+            self->m_controller->expectOwnWrite();
+        }
+        self->m_backend->restoreVersion(version, [self](bool ok, const QString &error) {
+            if (!self) {
+                return;
+            }
+            if (!ok) {
+                if (self->m_controller) {
+                    self->m_controller->cancelOwnWrite();
                 }
-                if (!res) {
-                    if (self->m_controller) {
-                        self->m_controller->cancelOwnWrite();
-                    }
-                    emit self->snapshotOperationFailed(
-                        QString::fromStdString(res.error().message));
-                    return;
-                }
-                self->openDocument(self->m_documentId, self->m_documentKind);
-            });
-    trackTask(std::move(task));
+                emit self->snapshotOperationFailed(error);
+                return;
+            }
+            // The restored content is the document now: load it again. This
+            // replaces the backend, so nothing of it is used after this call.
+            self->open(self->m_documentId, self->m_documentKind, self->m_markdownAsset);
+            if (self->m_controller && self->m_controller->snapshotsMode()) {
+                self->refreshSnapshots();
+            }
+        });
+    });
 }
 
 void DocumentEditorHost::handleDeleteSnapshotRequested(int version) {
-    if (!m_services.session || m_documentId.isEmpty()) {
+    if (!m_backend || m_documentId.isEmpty()) {
         return;
     }
-    QJsonObject input;
-    input.insert(QStringLiteral("documentId"), m_documentId);
-    input.insert(QStringLiteral("documentType"), versionRouterFor(m_documentKind));
-    input.insert(QStringLiteral("version"), version);
-    const quint64 generation = m_generation;
     QPointer<DocumentEditorHost> self(this);
-    auto task =
-        m_services.session
-            ->callTrpc(
-                "versions.delete",
-                QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(),
-                true,
-                Priority::Interactive)
-            .then(m_receiver, [self, generation](Result<std::string> res) {
-                if (!self || self->m_generation != generation) {
-                    return;
-                }
-                if (!res) {
-                    emit self->snapshotOperationFailed(
-                        QString::fromStdString(res.error().message));
-                    return;
-                }
-                self->refreshSnapshots();
-            });
-    trackTask(std::move(task));
+    m_backend->deleteVersion(version, [self, version](bool ok, const QString &error) {
+        if (!self) {
+            return;
+        }
+        if (!ok) {
+            emit self->snapshotOperationFailed(error);
+            return;
+        }
+        self->m_snapshotContents.remove(version);
+        self->refreshSnapshots();
+    });
 }
 
 }  // namespace nt::document_editor::host

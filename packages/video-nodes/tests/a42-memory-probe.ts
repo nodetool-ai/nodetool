@@ -2,7 +2,6 @@
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Encoder } from "node-av";
 import { getNodeGPUDevice } from "@nodetool-ai/gpu/node";
 import { HeadlessFrameCompositor } from "@nodetool-ai/timeline/render";
 import { ensureGoogleFonts } from "@nodetool-ai/timeline/fonts/google-node";
@@ -35,13 +34,6 @@ const device = ["abort", "success", "compositor", "frames"].includes(mode)
   ? await getNodeGPUDevice()
   : null;
 let controller: AbortController | undefined;
-const encode = Encoder.prototype.encodeAll;
-if (mode === "abort")
-  Encoder.prototype.encodeAll = function (...args) {
-    const pending = encode.apply(this, args);
-    if (args[0]) controller?.abort();
-    return pending;
-  };
 async function iteration(i: number): Promise<void> {
   if (mode === "rasterizer") {
     new NodeRasterizer(1920, 1080).shape({ kind: "rect", fill: "#5984ad" });
@@ -74,6 +66,7 @@ async function iteration(i: number): Promise<void> {
       resolveAssetPath: async () => null,
       outPath: join(dir, "out.mp4"),
       signal: controller.signal,
+      ...(mode === "abort" ? { onProgress: () => controller?.abort() } : {}),
       ...(mode === "frames" ? { writeFrame: async () => {} } : {})
     });
     if (mode === "abort") throw new Error("Expected abort");
@@ -128,7 +121,6 @@ try {
       );
   }
 } finally {
-  Encoder.prototype.encodeAll = encode;
   await rm(dir, { recursive: true, force: true });
 }
 process.exit(0);

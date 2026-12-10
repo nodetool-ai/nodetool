@@ -102,6 +102,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
+| [Giky](#giky) | | | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
@@ -153,6 +154,8 @@ Amazon Bedrock runs chat for Claude, Llama, Mistral, Amazon Nova, and other mode
 ### Google Gemini
 
 Gemini handles chat with image, audio, and video input, Nano Banana image generation, Veo video, Gemini text-to-speech, Lyria music, audio transcription, and text embeddings. Cloud only, keyed by `GEMINI_API_KEY`. Imagen is not available because Google shut it down in the Gemini API. See the [Gemini provider guide](developer/providers/gemini.md).
+
+Nano Banana 3 (`gemini-nano-banana-3`, paid tier) also takes the image tasks beyond generation: mask edits, upscaling to 2K, 4K or 8K, layered SVG, an image from a video, layer decomposition, object cutouts, and depth, surface-normal or instance maps. On Vertex AI it runs only in the `global` location.
 
 ### Gemini (Google Cloud)
 
@@ -299,7 +302,7 @@ kie.ai is a multi-model service for image, video, speech, and music models (Seed
 
 ### FAL
 
-FAL generates image, video, speech, and music with models whose nodes come straight from FAL's published schemas. Chat uses OpenRouter's model catalog through your FAL key. Cloud only, keyed by `FAL_API_KEY` (`FAL_KEY` also works). See the [FAL provider guide](developer/providers/fal.md).
+FAL generates image, video, speech, and music with models whose nodes come straight from FAL's published schemas. Chat uses OpenRouter's model catalog through your FAL key. Cloud only, keyed by `FAL_API_KEY` (`FAL_KEY` also works). See the [FAL provider guide](developer/providers/fal.md). Nano Banana 3 is one endpoint per task under `google/nano-banana-3`: text-to-image, `/edit` (with an optional mask), `/upsample`, `/svg-layering`, `/video-to-image`, `/layer-decomposition`, `/segment` and `/dense-perception`.
 
 ### Replicate
 
@@ -347,12 +350,16 @@ ToAPIs (toapis.com) is an independent gateway for third-party image and video mo
 
 ### Kling AI
 
-The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video, and images cover Kling Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
+The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video. Kling 4.0, 4.0 Flash, 3.0 Omni, and O1 also run reference-to-video through Kling's omni endpoint, with up to 10 reference images on 4.0 and 4.0 Flash and 7 on 3.0 Omni and O1, cited in the prompt as `@image_1`, `@image_2`. Kling reads reference videos only from a public URL and offers no upload, so reference videos and Motion Control are not supported. Images cover Kling Image 4.0 (up to 8K, 10 references), Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
 
 ### Black Forest Labs
 
 The `bfl` provider calls the Black Forest Labs API directly. Images cover FLUX 3.1 Image in quality and fast modes, FLUX 3 Image, FLUX 3 Image Klein, FLUX.2 [max], [pro], [flex], [klein] 9B and [klein] 4B, FLUX.1 Kontext [max] and [pro], and FLUX1.1 [pro] Ultra. All but Ultra edit from reference images, and FLUX 3.1 Image also inpaints with a mask. Video is FLUX 3 Video: text-to-video, image-to-video with a first and optional last frame, and extension at the end of a clip, at 5 to 20 seconds and 720p to 4K. FLUX 3 Max video is sold only through fal, so use the `fal_ai` provider for it. Results expire 10 minutes after they are ready, and NodeTool downloads them as soon as the task finishes. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `BFL_API_KEY` from the [BFL dashboard](https://dashboard.bfl.ai/).
 
+
+### Giky
+
+The `giky` provider calls [Giky API](https://gikyapi.com/docs/) with your own key and bills your prepaid Giky balance. It offers one model, Seedance 2.5, for image-to-video from a first frame and an optional last frame, at 4 to 30 seconds, 480p to 1080p, and the aspect ratios `adaptive`, 16:9, 9:16, 1:1, 4:3, 3:4 and 21:9. Giky prices it per second by resolution in its public [model catalog](https://gikyapi.com/api/catalog), so check the current rate there before a long clip. NodeTool uploads the frames to Giky's temporary storage, creates the task with an `Idempotency-Key`, and polls it every 5 seconds. A task in `needs_review` keeps being polled and is never resubmitted. If it is still under review when the wait ends, the run fails with that state so you can check it in the Giky dashboard. An insufficient balance (HTTP 402) or an idempotency conflict (HTTP 409) fails the run with that reason, and a rate limit (HTTP 429) is retried after `Retry-After`. NodeTool never falls back to another provider or model. A stopped run cancels a task that is still queued. A task already submitted upstream finishes and is billed. No chat. Cloud only, keyed by `GIKY_API_KEY`.
 ### Comfy Cloud
 
 Comfy Cloud runs a ComfyUI workflow on cloud.comfy.org, with no local ComfyUI install or GPU. It is reached through the **Run ComfyUI Workflow (Comfy Cloud)** node rather than a model dropdown, because the graph you paste in names its own models. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).
@@ -517,7 +524,7 @@ The same records are readable from the terminal: `nodetool costs summary`, `cost
 
 The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. Press **Test** on a card to read it again. Providers that report nothing show nothing, which means unknown, not unlimited.
 
-These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, and Comfy Cloud. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
+These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, and Giky. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
 
 When a call fails because the account cannot pay, NodeTool marks that key out of credit for 15 minutes. A rate limit does not count. While a key is marked, the model finder skips the provider and says so. A balance read that shows credit again clears the mark.
 

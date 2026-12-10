@@ -408,6 +408,31 @@ void cancelWhileKeyLoads() {
     finish(f);
 }
 
+// 4.7 and D9: requests that wait for the master key hold their ids, and
+// daemon.status on the same connection answers at once. This is the probe of
+// the provider sidecar while a keychain prompt waits. The key load can also
+// wait for master-key.lock of another daemon of this user: the case holds either way.
+void statusWhileKeyLoads() {
+    const Fixture f = makeFixture("secrets-status-key", 0);
+    const Env env({{kKeyStoreEnv, (f.dir / "key-store").string()}, {kKeyStoreModeEnv, "block-read:3000"}});
+    auto keeper = connect(f.database);
+    Raw raw = Raw::open(f.database);
+    // Every id but one waits for the key.
+    for (std::uint64_t i = 0; i + 1 < raw.welcome.limits.maxRequests; ++i) {
+        (void)raw.request("secrets.get", {{"name", "KEY_" + std::to_string(i)}});
+    }
+    const auto started = Clock::now();
+    std::vector<wire::Frame> before;
+    const auto status = raw.response(raw.request("daemon.status"), &before, nullptr, milliseconds(1000));
+    require(status.ok(), "daemon.status answers while the key loads");
+    require(Clock::now() - started < milliseconds(1000), "daemon.status answers within 1 s");
+    require(before.empty(), "no secrets.get answered before daemon.status: they wait for the key");
+    // The waiting requests leave with the connection (6.4).
+    raw.closeNow();
+    close(keeper);
+    finish(f);
+}
+
 // 6.4: the requests of a connection that closed while the key loaded never run.
 void closeWhileKeyLoads() {
     const Fixture f = makeFixture("secrets-close-key", 0);
@@ -460,6 +485,7 @@ int main(int argc, char** argv) try {
                                  {"two-daemons-first-use", twoDaemonsFirstUse}, {"node-rows", nodeRows},
                                  {"source-on-io-thread", sourceOnIoThread}, {"drain-while-key-loads", drainWhileKeyLoads},
                                  {"cancel-while-key-loads", cancelWhileKeyLoads}, {"close-while-key-loads", closeWhileKeyLoads},
+                                 {"status-while-key-loads", statusWhileKeyLoads},
                                  {"drain-with-read-in-flight", drainWithReadInFlight}});
 } catch (...) {
     return EXIT_FAILURE;

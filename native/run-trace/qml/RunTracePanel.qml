@@ -7,6 +7,7 @@ import NodeTool.RunTrace
 Rectangle {
     id: root
     required property RunTraceController controller
+    property bool agentAvailable: true
     readonly property bool hasDetails: controller.view === "trace" ? !!controller.focusedSpanId : !!controller.selectedLog.id
     signal closeRequested()
     signal askAgentRequested(string runId, string spanId)
@@ -52,7 +53,7 @@ Rectangle {
                 // The run select already names the run status, so the line carries only what the select does not.
                 text: !root.controller.configured ? qsTr("Connect to a server to inspect stored runs.") : root.controller.runsLoading ? qsTr("Loading runs…") : !root.controller.selectedRunId ? qsTr("No stored runs for this workflow.") : root.plain(root.controller.summary.line)
             }
-            Ui.EditorButton { objectName: "trace-ask-run"; density: Ui.EditorButton.Compact; text: qsTr("Ask agent"); visible: !!root.controller.selectedRunId; onClicked: root.askAgentRequested(root.controller.selectedRunId, "") }
+            Ui.EditorButton { objectName: "trace-ask-run"; density: Ui.EditorButton.Compact; text: qsTr("Ask agent"); visible: root.agentAvailable && !!root.controller.selectedRunId; onClicked: root.askAgentRequested(root.controller.selectedRunId, "") }
             Ui.EditorButton { objectName: "trace-view"; density: Ui.EditorButton.Compact; active: root.controller.view === "trace"; text: qsTr("Trace"); onClicked: root.controller.view = "trace" }
             Ui.EditorButton { objectName: "trace-logs"; density: Ui.EditorButton.Compact; active: root.controller.view === "logs"; text: qsTr("Logs"); onClicked: root.controller.view = "logs" }
         }
@@ -196,6 +197,7 @@ Rectangle {
             Layout.preferredHeight: inspection.height / 2
             visible: root.controller.view === "trace" && !!root.controller.focusedSpanId
             controller: root.controller
+            agentAvailable: root.agentAvailable
             onAskAgentRequested: (runId, spanId) => root.askAgentRequested(runId, spanId)
             onReportRequested: (source, text) => root.reportRequested(source, text)
         }
@@ -208,6 +210,7 @@ Rectangle {
             Layout.preferredHeight: inspection.height / 2
             visible: root.controller.view === "logs" && !!root.controller.selectedLog.id
             controller: root.controller
+            agentAvailable: root.agentAvailable
             onAskAgentRequested: (runId, spanId) => root.askAgentRequested(runId, spanId)
         }
         }

@@ -47,6 +47,10 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   topaz: "Image upscaling provider; generateMessage(s) always throws.",
   reve: "Image generation provider; generateMessage(s) always throws.",
   wangp: "Wan2GP video and image generation over MCP; generateMessage(s) always throws.",
+  comfy:
+    "ComfyUI workflow execution provider (local server, Comfy Cloud, worker); generateMessage(s) always throws.",
+  browser:
+    "Headless Chrome CDP provider for screenshots and 3D glTF renders; generateMessage(s) always throws.",
   stable_diffusion_cpp:
     "Local image generation through a spawned sd-server; generateMessage(s) always throws.",
   acestep:
@@ -59,6 +63,7 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   toapis: "GPT Image and Seedance 2 image/video provider; generateMessage(s) always throws.",
   kling: "Kling video and image provider; generateMessage(s) always throws.",
   bfl: "Black Forest Labs FLUX image and video provider; generateMessage(s) always throws.",
+  giky: "Giky Seedance 2.5 first/last-frame video provider; generateMessage(s) always throws.",
   meshy: "3D asset generation provider; generateMessage(s) always throws.",
   rodin: "3D asset generation provider; generateMessage(s) always throws.",
   cohere: "Embeddings/rerank provider; generateMessage(s) always throws.",

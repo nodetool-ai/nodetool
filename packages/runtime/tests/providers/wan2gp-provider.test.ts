@@ -302,3 +302,43 @@ describe("audio", () => {
     expect(generated()).toMatchObject({ prompt: "[Instrumental]", alt_prompt: "lofi beat" });
   });
 });
+
+describe("node helper methods", () => {
+  it("searches models with filters and limit via searchModels", async () => {
+    fake.modelPages = [{ models: [{ model_type: "flux", name: "Flux" }], has_more: false }];
+    const rows = await provider.searchModels({
+      query: "flux",
+      filters: { main_output: "image" },
+      limit: 5
+    });
+    expect(rows.map((row) => row.model_type)).toEqual(["flux"]);
+    expect(fake.calls[0].args).toEqual({
+      action: "search",
+      arguments: { query: "flux", filters: { main_output: "image" }, limit: 5 }
+    });
+  });
+
+  it("runs a node generation with media uploads, model defaults, and progress", async () => {
+    const progressEvents: unknown[] = [];
+    const result = await provider.runNodeGeneration({
+      modelType: "ti2v_2_2_fastwan",
+      settings: { prompt: "moves", _api: { ignored: true } },
+      mergeModelDefaults: true,
+      seed: 42,
+      media: { imageStart: png, imageStartPromptType: "S" },
+      expectedOutputs: ["video"],
+      onProgress: (p) => progressEvents.push(p)
+    });
+    expect(result.kind).toBe("video");
+    expect(result.data).toEqual(wan2gpFixtureBytes("tiny.mp4"));
+    expect(generated()).toMatchObject({
+      model_type: "ti2v_2_2_fastwan",
+      prompt: "moves",
+      seed: 42,
+      image_start: "visual:0a1b2c3d4e5f",
+      image_prompt_type: "S"
+    });
+    expect(generated()._api).toBeUndefined();
+    expect(progressEvents.length).toBeGreaterThanOrEqual(0);
+  });
+});

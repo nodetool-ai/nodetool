@@ -28,11 +28,30 @@ public:
 
     void updateFromTelemetry(const BassXAudioProcessor::TelemetrySnapshot& snap, float pluckPos, float pickupBlend)
     {
+        bool changed = std::abs(currentPluckPos - pluckPos) > 1.0e-4f
+            || std::abs(currentPickupBlend - pickupBlend) > 1.0e-4f
+            || telemetry.stringFret != snap.stringFret
+            || telemetry.stringHeld != snap.stringHeld;
+        bool active = false;
+        for (int s = 0; s < kNumStrings; ++s)
+        {
+            if (snap.stringAmp[static_cast<size_t>(s)] > 1.0e-4f || snap.stringHeld[static_cast<size_t>(s)])
+            {
+                active = true;
+                break;
+            }
+        }
         telemetry = snap;
         currentPluckPos = pluckPos;
         currentPickupBlend = pickupBlend;
-        animPhase += 0.58f;
-        if (animPhase > 62.8318f) animPhase -= 62.8318f;
+        if (!changed && !active && wasIdle)
+            return;
+        wasIdle = !active;
+        if (active)
+        {
+            animPhase += 0.58f;
+            if (animPhase > 62.8318f) animPhase -= 62.8318f;
+        }
         repaint();
     }
 
@@ -323,6 +342,7 @@ private:
     float currentPickupBlend = 0.15f;
     float animPhase = 0.0f;
     int activeMouseNote = -1;
+    bool wasIdle = false;
 };
 
 } // namespace bassx::ui

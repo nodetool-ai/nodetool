@@ -60,9 +60,11 @@ const ACCENTS: Record<Studio["target"]["type"], string> = {
 interface StartStudiosProps extends StudioHosts {
   /** Overrides the catalogue, for tests. */
   studios?: readonly Studio[];
+  /** Called when a Studio is picked, before it opens. */
+  onOpen?: () => void;
 }
 
-const StartStudios = ({ studios = STUDIOS, onSkill, onFlow }: StartStudiosProps) => {
+const StartStudios = ({ studios = STUDIOS, onSkill, onFlow, onOpen }: StartStudiosProps) => {
   const { t } = useTranslation();
   const cards = useMemo<CreationTypeCard[]>(
     () =>
@@ -81,6 +83,7 @@ const StartStudios = ({ studios = STUDIOS, onSkill, onFlow }: StartStudiosProps)
   const handleSelect = (id: string): void => {
     const studio = studios.find((entry) => entry.id === id);
     if (studio) {
+      onOpen?.();
       openStudio(studio, presetText(t, studio).name, { onSkill, onFlow });
     }
   };

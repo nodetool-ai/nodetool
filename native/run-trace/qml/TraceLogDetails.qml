@@ -7,6 +7,7 @@ import NodeTool.RunTrace
 ColumnLayout {
     id: root
     required property RunTraceController controller
+    property bool agentAvailable: true
     readonly property var log: controller.selectedLog
     property string previousLogId: ""
     signal askAgentRequested(string runId, string spanId)
@@ -36,6 +37,7 @@ ColumnLayout {
         Ui.EditorButton {
             objectName: "trace-ask-log"
             text: qsTr("Ask agent")
+            visible: root.agentAvailable
             onClicked: root.askAgentRequested(root.controller.selectedRunId, root.log.spanId || "")
         }
         Ui.EditorButton {

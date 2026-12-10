@@ -175,16 +175,16 @@ CompatibleNodePicker::~CompatibleNodePicker() {
   active_ = false;
   ++generation_;
 }
-void CompatibleNodePicker::setTypedCatalog(std::vector<schema::NodeMetadata> catalog) {
+void CompatibleNodePicker::setTypedCatalog(const QVector<schema::NodeMetadata> &catalog) {
   cancel();
-  catalog_ = std::move(catalog);
+  catalog_ = catalog;
   compatibleCache_.clear();
 }
 void CompatibleNodePicker::setCatalog(const QJsonArray &catalog) { // json-boundary: legacy JSON facade
-  std::vector<schema::NodeMetadata> decoded;
-  decoded.reserve(static_cast<size_t>(catalog.size()));
-  for (const auto &v : catalog) { decoded.push_back(schema::NodeMetadata::fromJson(v.toObject())); }
-  setTypedCatalog(std::move(decoded));
+  QVector<schema::NodeMetadata> decoded;
+  decoded.reserve(catalog.size());
+  for (const auto &v : catalog) { decoded.append(schema::NodeMetadata::fromJson(v.toObject())); }
+  setTypedCatalog(decoded);
 }
 QString CompatibleNodePicker::title() const {
   if (keyboard_) { return tr("Connect %1").arg(titleizedHandle(handle_)); }

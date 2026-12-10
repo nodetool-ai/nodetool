@@ -252,6 +252,7 @@ PhysixPianoAudioProcessorEditor::PhysixPianoAudioProcessorEditor(PhysixPianoAudi
 
     setResizable(true, true);
     setResizeLimits(940, 660, 1500, 980);
+    setOpaque(true);
     setSize(1080, 748);
 
     startTimerHz(30);
@@ -459,10 +460,21 @@ void PhysixPianoAudioProcessorEditor::resized()
 
 void PhysixPianoAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
+
     const auto t      = processor_.getTelemetrySnapshot();
     const auto params = processor_.readCurrentParams();
 
-    keyboard_.repaint(); // keep pressed keys in sync at the 30 Hz editor rate
+    auto& kbState = processor_.getKeyboardState();
+    const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+        return kbState.isNoteOnForChannels(0xFFFF, n);
+    });
+    if (!(keyMask == lastKeyMask_))
+    {
+        lastKeyMask_ = keyMask;
+        keyboard_.repaint();
+    }
 
     dispersionVis_.setState(t.lastF0, t.lastB, t.lastCourant, t.lastFdtdGridN, params.paradigm);
     stringVis_.setTelemetry(t, params.strikePosition, params.paradigm);
@@ -483,29 +495,50 @@ void PhysixPianoAudioProcessorEditor::timerCallback()
         info << " | Modes=" << t.lastModalCount;
     }
 
-    telemetryLabel_.setText(info, juce::dontSendNotification);
+    if (telemetryLabel_.getText() != info)
+        telemetryLabel_.setText(info, juce::dontSendNotification);
 
     // Update MIDI Player transport readout
     auto& mp = processor_.getMidiPlayer();
     const bool playing = mp.isPlaying();
-    playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
-    playPauseBtn_.setColour(juce::TextButton::buttonColourId,
-                            playing ? juce::Colour(0xffd97706) : juce::Colour(0xff059669));
+    if (!stateInit_ || playing != lastPlaying_)
+    {
+        lastPlaying_ = playing;
+        playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
+        playPauseBtn_.setColour(juce::TextButton::buttonColourId,
+                                playing ? juce::Colour(0xffd97706) : juce::Colour(0xff059669));
+    }
 
-    sustainBtn_.setButtonText(processor_.isMidiSustainActive()
-                                  ? "Sustain [MIDI]"
-                                  : "Sustain (CC64)");
-    loadIrBtn_.setTooltip("Active IR: " + processor_.getLoadedIRName());
+    const bool midiSustain = processor_.isMidiSustainActive();
+    if (!stateInit_ || midiSustain != lastMidiSustain_)
+    {
+        lastMidiSustain_ = midiSustain;
+        sustainBtn_.setButtonText(midiSustain ? "Sustain [MIDI]" : "Sustain (CC64)");
+    }
+
+    const juce::String irName = processor_.getLoadedIRName();
+    if (!stateInit_ || irName != lastIrName_)
+    {
+        lastIrName_ = irName;
+        loadIrBtn_.setTooltip("Active IR: " + irName);
+    }
+    stateInit_ = true;
 
     const double pos   = mp.getPlayheadSec();
     const double total = mp.getTotalLengthSec();
     if (!isSeeking_ && total > 0.001)
-        seekSlider_.setValue(std::clamp(pos / total, 0.0, 1.0), juce::dontSendNotification);
+    {
+        const double norm = std::clamp(pos / total, 0.0, 1.0);
+        if (std::abs(seekSlider_.getValue() - norm) > 1.0e-4)
+            seekSlider_.setValue(norm, juce::dontSendNotification);
+    }
 
     auto fmtTime = [](double sec) -> juce::String
     {
         const int s = std::max(0, static_cast<int>(std::floor(sec)));
         return juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2);
     };
-    timeLabel_.setText(fmtTime(pos) + " / " + fmtTime(total), juce::dontSendNotification);
+    const juce::String timeStr = fmtTime(pos) + " / " + fmtTime(total);
+    if (timeLabel_.getText() != timeStr)
+        timeLabel_.setText(timeStr, juce::dontSendNotification);
 }

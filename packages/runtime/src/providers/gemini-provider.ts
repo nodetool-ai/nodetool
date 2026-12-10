@@ -25,10 +25,15 @@ import type {
   EmbeddingModel,
   EncodedAudioResult,
   ExtendVideoParams,
+  DensePerceptionParams,
+  DensePerceptionResult,
   ImageModel,
+  ImageSegmentationMask,
   ImageToImageParams,
   ImageToVideoParams,
+  InpaintingParams,
   LanguageModel,
+  LayerDecompositionParams,
   Message,
   MessageContent,
   MessageAudioContent,
@@ -41,16 +46,35 @@ import type {
   ProviderTool,
   ReferenceToVideoInputs,
   ReferenceToVideoParams,
+  SegmentImageParams,
   StreamingAudioChunk,
+  SvgLayeringParams,
+  SvgLayeringResult,
   TextToImageParams,
   TextToMusicParams,
   TextToVideoParams,
   ToolCall,
   TTSModel,
+  UpscaleImageParams,
   VideoModel,
+  VideoToImageParams,
   VideoToVideoParams
 } from "./types.js";
 import { WEB_SEARCH_TOOL_NAME } from "./types.js";
+import { alphaMaskOf, imageSizeOf } from "../image-codec.js";
+import { nanoBanana3SegmentParams } from "./nano-banana-3-segment.js";
+import {
+  NANO_BANANA_3_ASPECT_RATIOS,
+  NANO_BANANA_3_MODEL_ID,
+  NANO_BANANA_3_RESOLUTIONS,
+  densePerceptionPrompt,
+  geminiImageGenerationConfig,
+  geminiOutputMedia,
+  geminiOutputText,
+  geminiSvgOutput,
+  layerDecompositionPrompt,
+  segmentObjectPrompt
+} from "./gemini-image-tasks.js";
 
 const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 const GEMINI_UPLOAD_BASE = `${GEMINI_API_BASE.replace(
@@ -254,6 +278,8 @@ export interface GeminiPart {
   thought?: boolean;
   inlineData?: { mimeType: string; data: string };
   fileData?: { mimeType: string; fileUri: string };
+  /** Role of an image in a mask edit (Nano Banana 3). */
+  imageMetadata?: { referenceType: "BASE_IMAGE" | "MASK" };
   functionCall?: {
     id?: string;
     name: string;
@@ -838,11 +864,44 @@ async function* decodeGeminiSse(
   }
 }
 
+/** An image as an `inlineData` part, typed by its bytes. */
+function inlineImagePart(bytes: Uint8Array): GeminiPart {
+  return {
+    inlineData: {
+      mimeType: detectImageMime(bytes),
+      data: Buffer.from(bytes).toString("base64")
+    }
+  };
+}
+
+/** The first non-thought image of a response. */
+function firstImage(parts: readonly GeminiPart[]): Uint8Array {
+  const media = geminiOutputMedia(parts)[0];
+  if (!media) throw new Error("No image data returned in response");
+  return media.data;
+}
+
+/** Tasks only Nano Banana 3 serves through `generateContent`. */
+function requireNanoBanana3(modelId: string, task: string): void {
+  if (modelId !== NANO_BANANA_3_MODEL_ID) {
+    throw new Error(
+      `Gemini model ${modelId} does not support ${task}. Use ${NANO_BANANA_3_MODEL_ID}.`
+    );
+  }
+}
+
 export class GeminiProvider extends BaseProvider {
   protected override declaredCapabilities(): readonly ProviderCapability[] {
     return [
       "text_to_image",
       "image_to_image",
+      "inpainting",
+      "upscale_image",
+      "svg_layering",
+      "video_to_image",
+      "layer_decomposition",
+      "segment_image",
+      "dense_perception",
       "text_to_video",
       "image_to_video",
       "reference_to_video",
@@ -1971,6 +2030,24 @@ export class GeminiProvider extends BaseProvider {
   private knownImageModels(): ImageModel[] {
     return [
       {
+        id: NANO_BANANA_3_MODEL_ID,
+        name: "Nano Banana 3",
+        provider: "gemini",
+        supportedTasks: [
+          "text_to_image",
+          "image_to_image",
+          "inpainting",
+          "upscale",
+          "svg_layering",
+          "video_to_image",
+          "layer_decomposition",
+          "segment",
+          "dense_perception"
+        ],
+        aspectRatios: NANO_BANANA_3_ASPECT_RATIOS,
+        resolutions: NANO_BANANA_3_RESOLUTIONS
+      },
+      {
         id: "gemini-3.1-flash-image",
         name: "Gemini 3.1 Flash Image",
         provider: "gemini",
@@ -2251,60 +2328,20 @@ export class GeminiProvider extends BaseProvider {
     }
 
     const modelId = params.model.id;
-
-    if (modelId.startsWith("gemini-")) {
-      // Use generateContent with IMAGE response modality
-      const imageConfig: Record<string, unknown> = {};
-      if (params.aspectRatio) imageConfig.aspectRatio = params.aspectRatio;
-      if (params.resolution) imageConfig.imageSize = params.resolution;
-      type GenerationConfigFields = {
-        responseModalities: string[];
-        imageConfig?: typeof imageConfig;
-      };
-      const generationConfig: GenerationConfigFields = {
-        responseModalities: ["IMAGE", "TEXT"]
-      };
-      if (Object.keys(imageConfig).length > 0) {
-        generationConfig.imageConfig = imageConfig;
-      }
-      const body = {
-        contents: [{ role: "user" as const, parts: [{ text: params.prompt }] }],
-        generationConfig
-      };
-
-      const url = this.modelUrl(modelId, "generateContent");
-      const response = await this._fetch(url, {
-        method: "POST",
-        headers: {
-        "Content-Type": "application/json",
-        ...(await this.authHeaders())
-      },
-        body: JSON.stringify(body)
-      });
-
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(
-          `Gemini text-to-image failed ${response.status}: ${errText}`
-        );
-      }
-
-      const data = parseGeminiResponse(await response.json());
-      const parts = data.candidates?.[0]?.content?.parts;
-      if (!parts) throw new Error("No candidates in response");
-
-      for (const part of parts) {
-        if (part.inlineData?.data) {
-          return Uint8Array.from(Buffer.from(part.inlineData.data, "base64"));
-        }
-      }
-      throw new Error("No image data returned in response");
+    if (!modelId.startsWith("gemini-")) {
+      // Google shut down Imagen in the Gemini API; `predict` now answers 404.
+      throw new Error(
+        `Model ${modelId} is not available. Use a gemini-*-image model for text-to-image.`
+      );
     }
-
-    // Google shut down Imagen in the Gemini API; `predict` now answers 404.
-    throw new Error(
-      `Model ${modelId} is not available. Use a gemini-*-image model for text-to-image.`
+    const parts = await this.runImageRequest(
+      modelId,
+      [{ text: params.prompt }],
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "text-to-image"
     );
+    return firstImage(parts);
   }
 
   // ---------------------------------------------------------------------------
@@ -2328,66 +2365,279 @@ export class GeminiProvider extends BaseProvider {
 
     const imageParts = images
       .filter((b) => b && b.length > 0)
-      .map((b) => ({
-        inlineData: {
-          mimeType: "image/png",
-          data: Buffer.from(b).toString("base64")
-        }
-      }));
+      .map((b) => inlineImagePart(b));
     if (imageParts.length === 0) {
       throw new Error("At least one input image is required");
     }
 
-    const imageConfig: Record<string, unknown> = {};
-    if (params.aspectRatio) imageConfig.aspectRatio = params.aspectRatio;
-    if (params.resolution) imageConfig.imageSize = params.resolution;
-    type GenerationConfigFields2 = {
-      responseModalities: string[];
-      imageConfig?: typeof imageConfig;
-    };
-    const generationConfig: GenerationConfigFields2 = {
-      responseModalities: ["IMAGE", "TEXT"]
-    };
-    if (Object.keys(imageConfig).length > 0) {
-      generationConfig.imageConfig = imageConfig;
-    }
-    const body = {
-      contents: [
+    const parts = await this.runImageRequest(
+      modelId,
+      [{ text: params.prompt }, ...imageParts],
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "image-to-image"
+    );
+    return firstImage(parts);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Nano Banana 3 image tasks (see gemini-image-tasks.ts)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Edit inside a binary mask: white pixels change, black ones stay. The base
+   * image and the mask are tagged with `imageMetadata.referenceType`.
+   */
+  override async inpaint(
+    images: Uint8Array[],
+    params: InpaintingParams
+  ): Promise<Uint8Array> {
+    requireNanoBanana3(params.model.id, "inpainting");
+    if (!params.prompt) throw new Error("The input prompt cannot be empty.");
+    const [base, ...references] = images.filter((b) => b && b.length > 0);
+    if (!base) throw new Error("inpainting needs a base image");
+    if (!params.mask?.length) throw new Error("inpainting needs a mask");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [
         {
-          role: "user" as const,
-          parts: [{ text: params.prompt }, ...imageParts]
-        }
+          ...inlineImagePart(base),
+          imageMetadata: { referenceType: "BASE_IMAGE" }
+        },
+        {
+          inlineData: {
+            mimeType: "image/png",
+            data: Buffer.from(params.mask).toString("base64")
+          },
+          imageMetadata: { referenceType: "MASK" }
+        },
+        ...references.map((b) => inlineImagePart(b)),
+        { text: params.prompt }
       ],
-      generationConfig
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "inpainting"
+    );
+    return firstImage(parts);
+  }
+
+  /** `imageConfig.task: UPSCALE`. The request carries the image and no text. */
+  override async upscaleImage(
+    image: Uint8Array,
+    params: UpscaleImageParams
+  ): Promise<Uint8Array> {
+    requireNanoBanana3(params.model.id, "upscale_image");
+    if (!image.length) throw new Error("upscale_image needs an image");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [inlineImagePart(image)],
+      geminiImageGenerationConfig({
+        task: "UPSCALE",
+        resolution: params.resolution ?? "2K",
+        imageOnly: true
+      }),
+      params.signal,
+      "upscale"
+    );
+    return firstImage(parts);
+  }
+
+  /** `imageConfig.task: SVG_LAYERING`: an SVG document plus a PNG preview. */
+  override async svgLayering(
+    params: SvgLayeringParams
+  ): Promise<SvgLayeringResult> {
+    requireNanoBanana3(params.model.id, "svg_layering");
+    if (!params.prompt) throw new Error("The input prompt cannot be empty.");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [
+        { text: params.prompt },
+        ...(params.images ?? [])
+          .filter((b) => b.length > 0)
+          .map((b) => inlineImagePart(b))
+      ],
+      geminiImageGenerationConfig({ ...params, task: "SVG_LAYERING" }),
+      params.signal,
+      "SVG layering"
+    );
+    const svg = geminiSvgOutput(parts);
+    if (!svg) throw new Error("Gemini SVG layering returned no SVG");
+    const preview = geminiOutputMedia(parts).find(
+      (m) => m.mimeType !== "image/svg+xml"
+    );
+    return {
+      data: svg,
+      mimeType: "image/svg+xml",
+      preview: preview?.data ?? null,
+      previewMimeType: preview?.mimeType ?? null,
+      description: geminiOutputText(parts)
     };
+  }
 
-    const url = this.modelUrl(modelId, "generateContent");
-    const response = await this._fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(await this.authHeaders())
-      },
-      body: JSON.stringify(body)
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
+  /** An image from a video's content. Large videos go through the Files API. */
+  override async videoToImage(
+    video: Uint8Array,
+    params: VideoToImageParams
+  ): Promise<Uint8Array> {
+    if (!params.model.id.startsWith("gemini-")) {
       throw new Error(
-        `Gemini image-to-image failed ${response.status}: ${errText}`
+        `Model ${params.model.id} does not support video_to_image. Use a gemini-*-image model.`
       );
     }
+    if (!params.prompt) throw new Error("The input prompt cannot be empty.");
+    if (!video?.length) throw new Error("video_to_image needs a video");
+    const mimeType = params.videoMimeType || sniffVideoMime(video);
+    const videoPart: GeminiPart =
+      video.length > GEMINI_INLINE_VIDEO_MAX_BYTES
+        ? {
+            fileData: {
+              mimeType,
+              fileUri: await this.uploadFileToGemini(video, mimeType)
+            }
+          }
+        : {
+            inlineData: { mimeType, data: Buffer.from(video).toString("base64") }
+          };
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [
+        videoPart,
+        ...(params.images ?? [])
+          .filter((b) => b.length > 0)
+          .map((b) => inlineImagePart(b)),
+        { text: params.prompt }
+      ],
+      geminiImageGenerationConfig(params),
+      params.signal,
+      "video-to-image"
+    );
+    return firstImage(parts);
+  }
 
-    const data = parseGeminiResponse(await response.json());
-    const parts = data.candidates?.[0]?.content?.parts;
-    if (!parts) throw new Error("No candidates in response");
-
-    for (const part of parts) {
-      if (part.inlineData?.data) {
-        return Uint8Array.from(Buffer.from(part.inlineData.data, "base64"));
-      }
+  /** Prompt-driven: every image the response returns is one layer, in order. */
+  override async decomposeLayers(
+    image: Uint8Array,
+    params: LayerDecompositionParams
+  ): Promise<Uint8Array[]> {
+    requireNanoBanana3(params.model.id, "layer_decomposition");
+    if (!image.length) throw new Error("layer_decomposition needs an image");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [inlineImagePart(image), { text: layerDecompositionPrompt(params) }],
+      geminiImageGenerationConfig({
+        ...params,
+        thinkingLevel: params.thinkingLevel ?? "high"
+      }),
+      params.signal,
+      "layer decomposition"
+    );
+    const layers = geminiOutputMedia(parts).map((m) => m.data);
+    if (layers.length === 0) {
+      throw new Error("Gemini layer decomposition returned no layers");
     }
-    throw new Error("No image data returned in response");
+    return layers;
+  }
+
+  /**
+   * Prompt-driven cutouts: one request per object, each returning the object
+   * on a transparent background. `mask` is the cutout's alpha channel.
+   */
+  override async segmentImage(
+    image: Uint8Array,
+    params: SegmentImageParams
+  ): Promise<ImageSegmentationMask[]> {
+    requireNanoBanana3(params.model.id, "segment_image");
+    if (!image.length) throw new Error("segment_image needs an image");
+    params = await nanoBanana3SegmentParams(image, params);
+    const marked = params.markedImage?.length ? params.markedImage : null;
+    const objects: Array<string | null> = params.objects?.length
+      ? params.objects
+      : [marked ? null : params.prompt?.trim() || null];
+    const sourceSize =
+      params.placement === "centered" ? null : await imageSizeOf(image);
+    const results: ImageSegmentationMask[] = [];
+    for (const object of objects) {
+      const parts = await this.runImageRequest(
+        params.model.id,
+        [
+          inlineImagePart(image),
+          ...(marked ? [inlineImagePart(marked)] : []),
+          {
+            text: segmentObjectPrompt({
+              object,
+              placement: params.placement,
+              marked: marked !== null,
+              prompt: params.objects?.length || marked ? params.prompt : null
+            })
+          }
+        ],
+        geminiImageGenerationConfig({
+          background: "transparent",
+          resolution: params.resolution,
+          thinkingLevel: params.thinkingLevel
+        }),
+        params.signal,
+        "segmentation"
+      );
+      const cutout = firstImage(parts);
+      results.push({
+        ...(await alphaMaskOf(cutout, sourceSize)),
+        mimeType: "image/png",
+        cutout,
+        label: object
+      });
+    }
+    return results;
+  }
+
+  /** Prompt-driven perception map, requested as a lossless PNG. */
+  override async densePerception(
+    image: Uint8Array,
+    params: DensePerceptionParams
+  ): Promise<DensePerceptionResult> {
+    requireNanoBanana3(params.model.id, "dense_perception");
+    if (!image.length) throw new Error("dense_perception needs an image");
+    const parts = await this.runImageRequest(
+      params.model.id,
+      [inlineImagePart(image), { text: densePerceptionPrompt(params) }],
+      geminiImageGenerationConfig({
+        aspectRatio: params.aspectRatio,
+        resolution: params.resolution,
+        seed: params.seed,
+        thinkingLevel: params.thinkingLevel ?? "high"
+      }),
+      params.signal,
+      "dense perception"
+    );
+    const media = geminiOutputMedia(parts)[0];
+    if (!media) throw new Error("Gemini dense perception returned no map");
+    return {
+      data: media.data,
+      mimeType: media.mimeType,
+      task: params.task,
+      description: geminiOutputText(parts)
+    };
+  }
+
+  /** POST one image `generateContent` request and return the candidate's parts. */
+  private async runImageRequest(
+    modelId: string,
+    parts: GeminiPart[],
+    generationConfig: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    label: string
+  ): Promise<GeminiPart[]> {
+    const body = { contents: [{ role: "user" as const, parts }], generationConfig };
+    this.recordRequestPayload(body);
+    const response = await this.postModel(modelId, "generateContent", body, signal);
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Gemini ${label} failed ${response.status}: ${errText}`);
+    }
+    const data = parseGeminiResponse(await response.json());
+    const candidateParts = data.candidates?.[0]?.content?.parts;
+    if (!candidateParts) throw new Error("No candidates in response");
+    return candidateParts;
   }
 
   // ---------------------------------------------------------------------------

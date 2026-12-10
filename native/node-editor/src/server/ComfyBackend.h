@@ -146,7 +146,7 @@ public:
     // The seam setHost uses. Tests pass memory settings and secrets.
     void setServices(std::shared_ptr<nodetool::Settings> settings, std::shared_ptr<nodetool::Secrets> secrets,
                      TrpcCall trpc, RestCall rest);
-    bool configured() const { return trpc_ != nullptr; }
+    bool configured() const { return trpc_ != nullptr || rest_ != nullptr; }
     // The settings have been read once for this account.
     bool ready() const { return settingsRead_; }
     QString target() const { return target_; }

@@ -6,7 +6,7 @@ function(nt_entities_tests)
     qt_add_executable(tst_entitylibrary src/entities/tst_entitylibrary.cpp
         src/entities/EntityLibrary.h src/entities/EntityLibrary.cpp)
     target_include_directories(tst_entitylibrary PRIVATE tests)
-    target_link_libraries(tst_entitylibrary PRIVATE timeline_server nodetool_model_picker nodetool_entities Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_entitylibrary PRIVATE timeline_server nodetool_model_picker nodetool_entities gr_sqlite Qt6::Qml Qt6::Test)
     add_test(NAME tst_entitylibrary COMMAND tst_entitylibrary)
     add_test(NAME entities_server COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/src/entities/server.test.mjs $<TARGET_FILE:tst_entitylibrary>)
     set_tests_properties(entities_server PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 360)

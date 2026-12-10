@@ -56,6 +56,9 @@ private:
     void persist(const QJsonObject& board, const QJsonObject& localEdit = {});
     void fail(const QString& error);
     bool current() const;
+    QString documentId() const;
+    // Refreshes m_target, unless a test call hook supplies the data.
+    void refreshTarget();
     bool checkpoint();
     void lookup();
     void startRender();

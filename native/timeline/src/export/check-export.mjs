@@ -144,7 +144,8 @@ function golden() {
   const media = fs.readdirSync(path.join(root, 'fixtures')).sort().filter(name => {
     if (!name.endsWith('.json') || ['audio-mix.json', 'audio-proxy.json'].includes(name)) return false;
     const doc = JSON.parse(fs.readFileSync(path.join(root, 'fixtures', name)));
-    return doc.clips.some(c => c.mediaPath && ['video', 'image'].includes(c.mediaType));
+    // Edit-expectation tables (*-expected.json) share the folder and have no clips.
+    return Array.isArray(doc.clips) && doc.clips.some(c => c.mediaPath && ['video', 'image'].includes(c.mediaType));
   });
   assert.ok(media.length > 0, 'Expected no media fixtures');
   const shard = args.includes("--shard") ? args[args.indexOf("--shard") + 1] : null;

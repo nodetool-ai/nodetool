@@ -53,6 +53,10 @@ public:
     std::function<qint64(const QString &from, const QString &to)> place;
   };
   explicit MediaResolver(QObject *parent = nullptr);
+  MediaResolver(const MediaResolver &) = delete;
+  MediaResolver &operator=(const MediaResolver &) = delete;
+  MediaResolver(MediaResolver &&) = delete;
+  MediaResolver &operator=(MediaResolver &&) = delete;
   ~MediaResolver() override;
   // Clears every preview and binds the host. Null unbinds.
   void setHost(const std::shared_ptr<EditorHost> &host);
@@ -108,8 +112,8 @@ private:
   QString cachePath(const QString &suffix, const QString &contentType, const QByteArray &bytes) const;
   struct CacheEntry {
     QUrl url;
-    qint64 bytes;
-    quint64 used;
+    qint64 bytes = 0;
+    quint64 used = 0;
     QString contentType;
     // Set for a store item. `url` is then a link or a copy in the cache, or the
     // store's own file when the cache could not place one.

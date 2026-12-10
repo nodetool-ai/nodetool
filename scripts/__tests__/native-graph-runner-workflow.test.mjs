@@ -24,10 +24,11 @@ describe("native graph runner workflow", () => {
     expect(workflow.on.schedule).toHaveLength(1);
     const watched = workflow.jobs.changes.steps[0].env.WATCHED_PATHS.split(/\s+/).filter(Boolean);
     for (const path of workflow.on.push.paths) {
+      if (path.startsWith("!")) continue;
       expect(watched.some((dir) => path === dir || path.startsWith(`${dir}/`))).toBe(true);
     }
     expect(build.needs).toContain("changes");
-    expect(build.if).toBe("needs.changes.outputs.run == 'true'");
+    expect(build.if).toContain("needs.changes.outputs.run == 'true'");
     expect(workflow.jobs["ci-image"].if).toBe("needs.changes.outputs.run == 'true'");
   });
 
@@ -93,20 +94,23 @@ describe("native graph runner workflow", () => {
     );
 
     const host = workflow.jobs.host;
-    expect(host.needs).toEqual(["changes", "ci-image", "host-select"]);
-    expect(host.strategy.matrix.component).toBe("${{ fromJSON(needs.host-select.outputs.components) }}");
-    expect(host.strategy.matrix.leg.map((leg) => leg.name)).toEqual(["Release", "ASan and UBSan", "TSan"]);
+    expect(host.needs).toEqual(["changes", "ci-image", "ts-dist", "host-select"]);
+    expect(host.strategy.matrix.group).toBe("${{ fromJSON(needs.host-select.outputs.groups) }}");
+    expect(host.strategy.matrix.leg).toContain('"name":"Release"');
+    expect(host.strategy.matrix.leg).toContain('"name":"ASan and UBSan"');
+    expect(host.strategy.matrix.leg).toContain('"name":"TSan"');
+    expect(host.strategy.matrix.leg).toContain("'full-matrix'");
     const step = (name) => host.steps.find((s) => s.name === name);
-    expect(step("Configure").run).toContain('cmake -S "native/$COMPONENT" -B "native/$COMPONENT/build"');
-    expect(step("Test").run).toContain('ctest --test-dir "native/$COMPONENT/build" --output-on-failure --no-tests=error');
-    const lintRun = step("Lint changed C++ (clang-tidy, clazy)").run;
-    expect(lintRun).toContain('lint_paths=("native/$COMPONENT/")');
-    expect(lintRun).toContain('if [[ "$COMPONENT" == "protocol" ]]; then');
-    expect(lintRun).toContain("native/protocol/src/validation.cpp");
-    expect(lintRun).toContain("native/protocol/src/refs.cpp");
-    expect(lintRun).toContain("native/protocol/src/rules.cpp");
-    expect(lintRun).toContain("native/protocol/tests/");
-    expect(lintRun).toContain('--paths "${lint_paths[@]}"');
+    const buildTestLint = step("Configure, build, test, and lint components").run;
+    expect(buildTestLint).toContain('cmake -S "native/$COMPONENT" -B "native/$COMPONENT/build"');
+    expect(buildTestLint).toContain('ctest --test-dir "native/$COMPONENT/build" --output-on-failure --no-tests=error');
+    expect(buildTestLint).toContain('lint_paths=("native/$COMPONENT/")');
+    expect(buildTestLint).toContain('if [[ "$COMPONENT" == "protocol" ]]; then');
+    expect(buildTestLint).toContain("native/protocol/src/validation.cpp");
+    expect(buildTestLint).toContain("native/protocol/src/refs.cpp");
+    expect(buildTestLint).toContain("native/protocol/src/rules.cpp");
+    expect(buildTestLint).toContain("native/protocol/tests/");
+    expect(buildTestLint).toContain('--paths "${lint_paths[@]}"');
     expect(step("Pinned native dependencies").uses).toBe("./.github/actions/graph-runner-deps");
   });
 });

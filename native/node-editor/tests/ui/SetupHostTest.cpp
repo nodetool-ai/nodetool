@@ -61,6 +61,16 @@ public:
                         socket->property("done").toBool()) {
                         return;
                     }
+                    const int headEnd = bytes.indexOf("\r\n\r\n");
+                    int contentLength = 0;
+                    for (const auto &line : bytes.left(headEnd).split('\n')) {
+                        if (line.toLower().startsWith("content-length:")) {
+                            contentLength = line.mid(15).trimmed().toInt();
+                        }
+                    }
+                    if (bytes.size() < headEnd + 4 + contentLength) {
+                        return;
+                    }
                     socket->setProperty("done", true);
                     const auto route = bytes.split(' ').value(1);
                     QJsonObject data;
@@ -104,9 +114,37 @@ public:
                                                   {"edges", QJsonArray{}}}}}}}};
                     } else if (route.startsWith("/trpc/workflows.create")) {
                         created = QJsonDocument::fromJson(
-                                      bytes.mid(bytes.indexOf("\r\n\r\n") + 4))
+                                      bytes.mid(headEnd + 4))
                                       .object();
-                        data = {{"id", "created-template"}};
+                        data = created;
+                        data["id"] = created.contains("from_example_name")
+                                         ? QStringLiteral("created-template")
+                                         : QStringLiteral("saved-first-workflow");
+                        data["updated_at"] = "2026-01-01T00:00:00Z";
+                    } else if (route.startsWith("/trpc/workflows.get")) {
+                        data = {
+                            {"id", "created-template"},
+                            {"name", "Template"},
+                            {"updated_at", "2026-01-01T00:00:00Z"},
+                            {"graph",
+                             QJsonObject{
+                                 {"nodes",
+                                  QJsonArray{QJsonObject{
+                                      {"id", "template-input"},
+                                      {"type", "nodetool.input.StringInput"},
+                                      {"data", QJsonObject{{"properties",
+                                                            QJsonObject{}}}},
+                                      {"position",
+                                       QJsonObject{{"x", 0}, {"y", 0}}}}}},
+                                 {"edges", QJsonArray{}}}}};
+                    } else if (route.startsWith("/trpc/workflows.update")) {
+                        data = QJsonDocument::fromJson(
+                                   bytes.mid(headEnd + 4))
+                                   .object();
+                        if (data["id"].toString().isEmpty()) {
+                            data["id"] = "saved-first-workflow";
+                        }
+                        data["updated_at"] = "2026-01-01T00:00:01Z";
                     } else if (route.startsWith(
                                    "/api/workflows/created-template")) {
                         send(socket,
@@ -403,9 +441,8 @@ private slots:
         });
         EditorWindow window;
         window.show();
-        window.session()->connectToServer(http.url(), {});
+        window.session()->connectToServer(http.url(), {}, "one");
         QTRY_VERIFY(window.session()->connected());
-        window.activeEditor()->setup()->configure(http.url(), {}, "one");
         QTRY_VERIFY(window.activeEditor()->guideVisible());
         window.setCatalog(metadata());
         QVERIFY(click(window, "setup-choose"));

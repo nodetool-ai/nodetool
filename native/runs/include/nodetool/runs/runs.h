@@ -22,6 +22,7 @@ struct RunRequest {
     std::string projectId;             // empty: Personal
     Bytes graph;                       // workflow JSON: a snapshot with "graph", or {nodes, edges}
     Bytes params;                      // JSON object
+    Bytes triggerEvent;                // optional JSON object: {node_id, payload, input_id}
     std::vector<std::string> nodeIds;  // Selected and Preview
     RunMode mode = RunMode::Full;
     // The caller's job ID, 32 lowercase hexadecimal characters, so the caller can

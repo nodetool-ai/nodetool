@@ -16,9 +16,8 @@ import {
 } from "./openai-compat-provider.js";
 import type { ChatCompletionsRequest } from "./openai-compat/index.js";
 import type { OpenAIProvider } from "./openai-provider.js";
-import type { Dispatcher } from "undici";
 import { MINIMAX_H3_IMAGE_MODELS, minimaxImageData } from "./minimax-image.js";
-import { createLogger } from "@nodetool-ai/config";
+import { createLogger, importNodeBuiltin } from "@nodetool-ai/config";
 import { safeFetch } from "./safe-url.js";
 import { fetchWithRetry, pollUntilTerminal } from "./http-transport.js";
 import { sniffImageMime } from "./image-mime.js";
@@ -54,15 +53,77 @@ const log = createLogger("nodetool.runtime.providers.minimax");
 /** The `/v1/music_generation` model that covers a reference song. */
 export const MINIMAX_MUSIC_COVER_MODEL = "music-cover";
 
-// H3 may take ten minutes to send its first response headers. undici loads on
-// the first H3 request so browser bundles of this module never import it.
-let h3Dispatcher: Promise<Dispatcher> | undefined;
-function getH3Dispatcher(): Promise<Dispatcher> {
-  h3Dispatcher ??= import("undici").then(
-    ({ Agent: UndiciAgent }) =>
-      new UndiciAgent({ headersTimeout: 610_000, bodyTimeout: 610_000 })
-  );
-  return h3Dispatcher;
+/** H3 may take ten minutes to send its first response headers. */
+const MINIMAX_H3_TIMEOUT_MS = 610_000;
+
+/**
+ * Node's built-in fetch enforces a 300 s headersTimeout that cannot be raised
+ * without bundling `undici`. Send long-running H3 POSTs through `node:https` /
+ * `node:http` with a 610 s timeout on Node, falling back to `fallbackFetch` off-Node.
+ */
+export async function postJsonWithLongTimeout(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+  fallbackFetch: typeof fetch
+): Promise<Response> {
+  const parsed = new URL(url);
+  const modName = parsed.protocol === "http:" ? "node:http" : "node:https";
+  const httpMod = await importNodeBuiltin<typeof import("node:https")>(modName);
+  if (!httpMod) {
+    const init: RequestInit = { method: "POST", headers, body };
+    if (signal) init.signal = signal;
+    return fallbackFetch(url, init);
+  }
+  const payload = Buffer.from(body, "utf8");
+  return new Promise<Response>((resolve, reject) => {
+    const req = httpMod.request(
+      parsed,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Length": String(payload.byteLength)
+        },
+        timeout: timeoutMs,
+        signal
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer | string) => {
+          chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+        });
+        res.on("end", () => {
+          const responseHeaders = new Headers();
+          for (const [key, value] of Object.entries(res.headers)) {
+            if (Array.isArray(value)) {
+              for (const item of value) responseHeaders.append(key, item);
+            } else if (value !== undefined) {
+              responseHeaders.set(key, value);
+            }
+          }
+          const bytes = Buffer.concat(chunks);
+          const status = res.statusCode ?? 500;
+          const bodyInit = status === 204 || status === 304 ? null : bytes;
+          resolve(
+            new Response(bodyInit, {
+              status,
+              statusText: res.statusMessage ?? "",
+              headers: responseHeaders
+            })
+          );
+        });
+        res.on("error", reject);
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error(`MiniMax request timed out after ${timeoutMs}ms`));
+    });
+    req.on("error", reject);
+    req.end(payload);
+  });
 }
 
 /**
@@ -260,6 +321,7 @@ export class MinimaxProvider extends OpenAICompatProvider {
   private readonly _baseUrl: string;
   private readonly _h3BaseUrl: string;
   private readonly _minimaxFetch: typeof fetch;
+  private readonly _hasCustomFetch: boolean;
 
   constructor(
     secrets: {
@@ -293,6 +355,7 @@ export class MinimaxProvider extends OpenAICompatProvider {
       ? resolveMinimaxBaseURL(secrets.MINIMAX_IMAGE_REGION)
       : baseUrl;
     this._minimaxFetch = fetchFn;
+    this._hasCustomFetch = options.fetchFn !== undefined;
   }
 
   override getContainerEnv() {
@@ -321,17 +384,27 @@ export class MinimaxProvider extends OpenAICompatProvider {
     signal?: AbortSignal
   ): Promise<Record<string, unknown>> {
     const isH3 = path === "images/generations";
-    const init: RequestInit & { dispatcher?: Dispatcher } = {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify(body)
-    };
-    if (isH3) init.dispatcher = await getH3Dispatcher();
-    if (signal) init.signal = signal;
-    const res = await this._minimaxFetch(
-      `${isH3 ? this._h3BaseUrl : this._baseUrl}/v1/${path}`,
-      init
-    );
+    const url = `${isH3 ? this._h3BaseUrl : this._baseUrl}/v1/${path}`;
+    const serialized = JSON.stringify(body);
+    let res: Response;
+    if (isH3 && !this._hasCustomFetch) {
+      res = await postJsonWithLongTimeout(
+        url,
+        this.headers(),
+        serialized,
+        MINIMAX_H3_TIMEOUT_MS,
+        signal,
+        this._minimaxFetch
+      );
+    } else {
+      const init: RequestInit = {
+        method: "POST",
+        headers: this.headers(),
+        body: serialized
+      };
+      if (signal) init.signal = signal;
+      res = await this._minimaxFetch(url, init);
+    }
     if (!res.ok) {
       throw new Error(
         `MiniMax ${path} failed: ${res.status} ${await res.text()}`
@@ -888,6 +961,7 @@ export class MinimaxProvider extends OpenAICompatProvider {
     if (images.length === 0 && videos.length === 0) throw new Error("reference_to_video requires at least one reference image or video");
     if (params.model.id !== "S2V-01") throw new Error(`MiniMax model ${params.model.id} does not support reference_to_video`);
     if (videos.length > 0) throw new Error(`MiniMax model ${params.model.id} does not support reference videos`);
+    if ((inputs.audios ?? []).some((b) => b.length > 0)) throw new Error(`MiniMax model ${params.model.id} does not support reference audio`);
     if (params.useReferenceVideoAudio === true) throw new Error(`MiniMax model ${params.model.id} does not support reference video audio`);
     if (images.length !== 1) throw new Error(`MiniMax model ${params.model.id} accepts exactly one reference image`);
     return this._generateVideo(params.model.id, {

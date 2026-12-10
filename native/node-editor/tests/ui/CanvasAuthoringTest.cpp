@@ -7,6 +7,7 @@
 #include <QWebSocketServer>
 #include <QWebSocket>
 #include <QApplication>
+#include <QDialog>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QMenu>
@@ -310,6 +311,201 @@ private slots:
   }
   window.action("Undo"); QCOMPARE(window.document()->snapshot(), original);
   window.action("Redo"); QCOMPARE(window.document()->node("g")["ui_properties"].toObject()["width"].toDouble(), ui["width"].toDouble());
+ }
+
+ void stopCancelsOldestActiveRunWhenSecondRunIsQueued() {
+  QWebSocketServer server("runs", QWebSocketServer::NonSecureMode);
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  QList<QJsonObject> commands;
+  QPointer<QWebSocket> peer;
+  QObject::connect(&server, &QWebSocketServer::newConnection, &server, [&] {
+    peer = server.nextPendingConnection();
+    QObject::connect(peer, &QWebSocket::binaryMessageReceived, peer, [&](const QByteArray &bytes) {
+      const auto decoded = node_editor::decodeMsgPack(bytes);
+      if (!decoded) { return; }
+      const auto frame = decoded->toObject();
+      if (frame["command"].toString() == "run_job" || frame["command"].toString() == "cancel_job") {
+        commands.append(frame);
+      }
+    });
+  });
+  EditorWindow window;
+  window.setCatalog(compactCatalog());
+  QVERIFY(window.document()->load({{"id", "wf-q"}, {"name", "Queued"}, {"graph", QJsonObject{{"nodes", QJsonArray{node("n0")}}, {"edges", QJsonArray{}}}}}));
+  window.session()->connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "tok");
+  QTRY_VERIFY(window.session()->connected());
+
+  window.action("Run");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 1, 1000);
+  const auto firstJob = commands[0]["data"].toObject()["job_id"].toString();
+  QVERIFY(!firstJob.isEmpty());
+  peer->sendBinaryMessage(node_editor::encodeMsgPack(QJsonObject{{"type", "job_update"}, {"job_id", firstJob}, {"job_seq", 1}, {"status", "running"}}));
+  QTRY_VERIFY(window.runActive());
+
+  // Queue a second run while the first is still active.
+  window.action("Run");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 2, 1000);
+  const auto secondJob = commands[1]["data"].toObject()["job_id"].toString();
+  QVERIFY(!secondJob.isEmpty());
+  QVERIFY(secondJob != firstJob);
+
+  // Stop must cancel the oldest (running) job first, matching Toolbar.qml's currentJob.
+  window.action("Stop");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 3, 1000);
+  QCOMPARE(commands[2]["command"].toString(), QString("cancel_job"));
+  QCOMPARE(commands[2]["data"].toObject()["job_id"].toString(), firstJob);
+
+  // Once the first job settles as cancelled, Stop cancels the second job.
+  peer->sendBinaryMessage(node_editor::encodeMsgPack(QJsonObject{{"type", "job_update"}, {"job_id", firstJob}, {"job_seq", 2}, {"status", "cancelled"}}));
+  QTRY_VERIFY([&] {
+    for (const auto &item : window.session()->queue()) {
+      const auto row = item.toMap();
+      if (row["jobId"].toString() == firstJob) { return row["terminal"].toBool(); }
+    }
+    return false;
+  }());
+
+  window.action("Stop");
+  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 4, 1000);
+  QCOMPARE(commands[3]["command"].toString(), QString("cancel_job"));
+  QCOMPARE(commands[3]["data"].toObject()["job_id"].toString(), secondJob);
+ }
+
+ void triggerTestDialogHandlesWebhookEmailAndFileWatch() {
+  QWebSocketServer server("runs", QWebSocketServer::NonSecureMode);
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  auto commands = std::make_shared<QList<QJsonObject>>();
+  QObject::connect(&server, &QWebSocketServer::newConnection, &server, [serverPtr = &server, commands] {
+    auto *peer = serverPtr->nextPendingConnection();
+    QObject::connect(peer, &QWebSocket::binaryMessageReceived, peer, [commands](const QByteArray &bytes) {
+      const auto decoded = node_editor::decodeMsgPack(bytes);
+      if (!decoded) { return; }
+      const auto frame = decoded->toObject();
+      if (frame["command"].toString() == "run_job") { commands->append(frame); }
+    });
+  });
+  QJsonObject hookMeta{
+      {"node_type", "nodetool.triggers.WebhookTrigger"},
+      {"title", "Webhook Trigger"},
+      {"is_trigger", true},
+      {"properties", QJsonArray{}},
+      {"outputs", QJsonArray{QJsonObject{{"name", "body"}, {"type", QJsonObject{{"type", "any"}}}}}},
+  };
+  QJsonObject emailMeta{
+      {"node_type", "lib.mail.EmailTrigger"},
+      {"title", "Email Trigger"},
+      {"is_trigger", true},
+      {"properties", QJsonArray{}},
+      {"outputs", QJsonArray{QJsonObject{{"name", "subject"}, {"type", QJsonObject{{"type", "str"}}}}}},
+  };
+  QJsonObject watchMeta{
+      {"node_type", "nodetool.triggers.FileWatchTrigger"},
+      {"title", "File Watch Trigger"},
+      {"is_trigger", true},
+      {"properties", QJsonArray{QJsonObject{{"name", "path"}, {"type", QJsonObject{{"type", "str"}}}, {"default", "."}}}},
+      {"outputs", QJsonArray{QJsonObject{{"name", "path"}, {"type", QJsonObject{{"type", "str"}}}}}},
+  };
+  EditorWindow window;
+  window.setCatalog({hookMeta, emailMeta, watchMeta});
+  QJsonObject hookNode{{"id", "hook"}, {"type", "nodetool.triggers.WebhookTrigger"}, {"data", QJsonObject{}},
+                       {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}};
+  QJsonObject emailNode{{"id", "mail"}, {"type", "lib.mail.EmailTrigger"}, {"data", QJsonObject{}},
+                        {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 320}, {"y", 0}}}}}};
+  QJsonObject watchNode{{"id", "watch"}, {"type", "nodetool.triggers.FileWatchTrigger"}, {"data", QJsonObject{{"path", "/data/inbox"}}},
+                        {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 640}, {"y", 0}}}}}};
+  QVERIFY(window.document()->load({{"id", "wf-trig"}, {"name", "Triggers"}, {"graph", QJsonObject{{"nodes", QJsonArray{hookNode, emailNode, watchNode}}, {"edges", QJsonArray{}}}}}));
+  window.session()->connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "tok");
+  QTRY_VERIFY(window.session()->connected());
+
+  // 1. WebhookTrigger: validates JSON and fires webhook envelope.
+  window.showTriggerTestDialog(QStringLiteral("hook"));
+  auto *dialog = window.findChild<QDialog *>(QStringLiteral("trigger-test-dialog-host"));
+  QVERIFY(dialog != nullptr);
+  auto *view = dialog->findChild<QQuickWidget *>(QStringLiteral("trigger-test-dialog-view"));
+  QVERIFY(view != nullptr);
+  auto *root = view->rootObject();
+  QVERIFY(root != nullptr);
+  auto *body = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-body"));
+  auto *headers = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-headers"));
+  auto *query = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-query"));
+  auto *path = root->findChild<QQuickItem *>(QStringLiteral("webhook-test-path"));
+  QVERIFY(body && headers && query && path);
+  body->setProperty("text", QStringLiteral("{broken"));
+  QVERIFY(QMetaObject::invokeMethod(root, "submit"));
+  QVERIFY(!root->property("validationError").toString().isEmpty());
+  QCOMPARE(commands->size(), 0);
+  path->setProperty("text", QStringLiteral("/orders"));
+  body->setProperty("text", QStringLiteral("{\"order\":7}"));
+  headers->setProperty("text", QStringLiteral("{\"x-sig\":\"ok\"}"));
+  query->setProperty("text", QStringLiteral("{\"dry\":\"1\"}"));
+  QVERIFY(QMetaObject::invokeMethod(root, "submit"));
+  QTRY_COMPARE_WITH_TIMEOUT(commands->size(), 1, 2000);
+  {
+    const auto trigger = commands->at(0)["data"].toObject()["trigger_event"].toObject();
+    QCOMPARE(trigger["node_id"].toString(), QStringLiteral("hook"));
+    const auto payload = trigger["payload"].toObject();
+    QCOMPARE(payload["method"].toString(), QStringLiteral("POST"));
+    QCOMPARE(payload["path"].toString(), QStringLiteral("/orders"));
+    QCOMPARE(payload["body"].toObject()["order"].toInt(), 7);
+    QCOMPARE(payload["headers"].toObject()["x-sig"].toString(), QStringLiteral("ok"));
+    QCOMPARE(payload["query"].toObject()["dry"].toString(), QStringLiteral("1"));
+  }
+
+  // 2. EmailTrigger: fires { source: "email", email: { from, subject, body, date, message_id } }.
+  window.showTriggerTestDialog(QStringLiteral("mail"));
+  dialog = window.findChild<QDialog *>(QStringLiteral("trigger-test-dialog-host"));
+  QVERIFY(dialog != nullptr);
+  view = dialog->findChild<QQuickWidget *>(QStringLiteral("trigger-test-dialog-view"));
+  QVERIFY(view != nullptr);
+  root = view->rootObject();
+  QVERIFY(root != nullptr);
+  auto *from = root->findChild<QQuickItem *>(QStringLiteral("email-test-from"));
+  auto *subject = root->findChild<QQuickItem *>(QStringLiteral("email-test-subject"));
+  auto *emailBody = root->findChild<QQuickItem *>(QStringLiteral("email-test-body"));
+  auto *msgId = root->findChild<QQuickItem *>(QStringLiteral("email-test-message-id"));
+  QVERIFY(from && subject && emailBody && msgId);
+  from->setProperty("text", QStringLiteral("alice@example.com"));
+  subject->setProperty("text", QStringLiteral("Invoice #9"));
+  emailBody->setProperty("text", QStringLiteral("Attached."));
+  msgId->setProperty("text", QStringLiteral("msg-9"));
+  QVERIFY(QMetaObject::invokeMethod(root, "submit"));
+  QTRY_COMPARE_WITH_TIMEOUT(commands->size(), 2, 2000);
+  {
+    const auto trigger = commands->at(1)["data"].toObject()["trigger_event"].toObject();
+    QCOMPARE(trigger["node_id"].toString(), QStringLiteral("mail"));
+    const auto payload = trigger["payload"].toObject();
+    QCOMPARE(payload["source"].toString(), QStringLiteral("email"));
+    const auto email = payload["email"].toObject();
+    QCOMPARE(email["from"].toString(), QStringLiteral("alice@example.com"));
+    QCOMPARE(email["subject"].toString(), QStringLiteral("Invoice #9"));
+    QCOMPARE(email["body"].toString(), QStringLiteral("Attached."));
+    QCOMPARE(email["message_id"].toString(), QStringLiteral("msg-9"));
+    QVERIFY(!email["date"].toString().isEmpty());
+  }
+
+  // 3. FileWatchTrigger: prefills path from node.data.path and fires { event, path, dest_path, is_directory }.
+  window.showTriggerTestDialog(QStringLiteral("watch"));
+  dialog = window.findChild<QDialog *>(QStringLiteral("trigger-test-dialog-host"));
+  QVERIFY(dialog != nullptr);
+  view = dialog->findChild<QQuickWidget *>(QStringLiteral("trigger-test-dialog-view"));
+  QVERIFY(view != nullptr);
+  root = view->rootObject();
+  QVERIFY(root != nullptr);
+  auto *filePath = root->findChild<QQuickItem *>(QStringLiteral("filewatch-test-path"));
+  QVERIFY(filePath != nullptr);
+  QCOMPARE(filePath->property("text").toString(), QStringLiteral("/data/inbox/sample.txt"));
+  filePath->setProperty("text", QStringLiteral("/data/inbox/report.pdf"));
+  QVERIFY(QMetaObject::invokeMethod(root, "submit"));
+  QTRY_COMPARE_WITH_TIMEOUT(commands->size(), 3, 2000);
+  {
+    const auto trigger = commands->at(2)["data"].toObject()["trigger_event"].toObject();
+    QCOMPARE(trigger["node_id"].toString(), QStringLiteral("watch"));
+    const auto payload = trigger["payload"].toObject();
+    QCOMPARE(payload["event"].toString(), QStringLiteral("created"));
+    QCOMPARE(payload["path"].toString(), QStringLiteral("/data/inbox/report.pdf"));
+    QCOMPARE(payload["dest_path"].toString(), QString());
+    QCOMPARE(payload["is_directory"].toBool(), false);
+  }
  }
 };
 QTEST_MAIN(CanvasAuthoringTest)

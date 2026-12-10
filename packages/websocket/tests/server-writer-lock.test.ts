@@ -240,6 +240,7 @@ import {
   discoveryAttemptTempPrefix,
   tryAcquireWriterLock
 } from "@nodetool-ai/config/writer-lock";
+import { findWriterLockBusySignal } from "@nodetool-ai/config/writer-lock-signal";
 import {
   MIGRATION_LOCK_TABLE,
   MIGRATION_TRACKING_TABLE,
@@ -453,6 +454,7 @@ describe("production server single-writer lock", () => {
     setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
 
     const { startServer } = await import("../src/server.js");
+    const stderrWrite = vi.spyOn(process.stderr, "write");
     const startedAt = Date.now();
     let caught: unknown;
     try {
@@ -461,12 +463,21 @@ describe("production server single-writer lock", () => {
       caught = err;
     }
     const elapsedMs = Date.now() - startedAt;
+    // Read the calls before mockRestore, which clears them.
+    const stderrText = stderrWrite.mock.calls.map(([chunk]) => String(chunk)).join("");
+    stderrWrite.mockRestore();
 
     expect(caught).toBeInstanceOf(WriterLockBusyError);
     expect((caught as Error).message).toBe(
       "Database is already open in another app (nodetool-timeline, PID 98765). Close the other app and try again."
     );
     expect(elapsedMs).toBeLessThan(8_000);
+
+    // The process that started the server reads the holder from one stderr line.
+    expect(findWriterLockBusySignal(stderrText)).toEqual({
+      lockPath,
+      holder: { pid: 98765, appName: "nodetool-timeline", instanceId: "native-1" }
+    });
 
     // Must not touch SQLite or clobber/unlink incumbent server.instance.json
     expect(existsSync(dbPath)).toBe(false);
@@ -1197,7 +1208,7 @@ describe("production server single-writer lock", () => {
       // Must abort immediately instead of waiting for the 30_000ms migration lock timeout
       expect(Date.now() - startedAt).toBeLessThan(8_000);
       expect(capturedMigrationConn).not.toBeNull();
-      expect(capturedMigrationConn!.open).toBe(false);
+      expect(capturedMigrationConn!.isOpen).toBe(false);
       expect(() => getRawDb()).toThrow(/not initialized/i);
       expect(existsSync(instancePath)).toBe(false);
     },
@@ -1333,7 +1344,7 @@ describe("production server single-writer lock", () => {
     // busy_timeout MUST be applied before PRAGMA journal_mode = WAL.
     const seedReader = openSqliteFile(dbPath);
     try {
-      seedReader.pragma("journal_mode = DELETE");
+      seedReader.exec("PRAGMA journal_mode = DELETE");
       seedReader.exec("CREATE TABLE IF NOT EXISTS _probe_reader (id INTEGER PRIMARY KEY);");
     } finally {
       seedReader.close();
@@ -3297,25 +3308,31 @@ conn.close()`,
       app = await startServer({ packSource: EMPTY_PACK_SOURCE });
 
       const raw = getRawDb();
-      raw.exec("CREATE TABLE busy_server_probe (id INTEGER PRIMARY KEY); INSERT INTO busy_server_probe VALUES (1), (2);");
-      const iter = raw.prepare("SELECT id FROM busy_server_probe").iterate();
-      expect(iter.next().value).toEqual({ id: 1 });
+      const originalClose = raw.close.bind(raw);
+      let failClose = true;
+      raw.close = () => {
+        if (failClose) {
+          throw new Error("unable to close due to unfinalized statements or unfinished backups");
+        }
+        originalClose();
+      };
 
       try {
-        // Closing server while iterator is open MUST reject, keep SQLite open/retained,
+        // Closing server while sqlite.close() fails MUST reject, keep SQLite open/retained,
         // and keep writer.lock held!
         await expect(app.close()).rejects.toThrow(/busy|unfinalized|unable to close|cannot close/i);
-        expect(raw.open).toBe(true);
+        expect(raw.isOpen).toBe(true);
         expect(await tryAcquireWriterLock(customDbDir, "contender-while-sqlite-busy")).toBeNull();
       } finally {
-        iter.return?.();
+        failClose = false;
+        raw.close = originalClose;
       }
 
-      // Once iterator finishes, teardown keepalive retries closeParentDb() ->
+      // Once sqlite.close() succeeds, teardown keepalive retries closeParentDb() ->
       // closes SQLite cleanly and releases writer.lock!
       await vi.waitFor(
         async () => {
-          expect(raw.open).toBe(false);
+          expect(raw.isOpen).toBe(false);
           const probe = await tryAcquireWriterLock(customDbDir, "after-native-close");
           expect(probe).not.toBeNull();
           await probe?.release();

@@ -8,6 +8,8 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <vector>
 
+Q_MOC_INCLUDE("model/TimelineModel.h")
+
 class ExportQueue : public nt::server::TimelineCacheConsumer<QAbstractListModel> {
     Q_OBJECT
     Q_INTERFACES(QQmlParserStatus)

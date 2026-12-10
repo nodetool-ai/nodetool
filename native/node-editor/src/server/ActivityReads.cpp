@@ -9,7 +9,7 @@
 
 namespace nodetool::node_editor {
 namespace {
-const QString kOffline = QStringLiteral("Connect to a server first");
+QString offlineMessage() { return QStringLiteral("Connect to a server first"); }
 
 QString errorText(const nodetool::Error &error) {
   return QString::fromStdString(error.message.empty() ? std::string("Request failed") : error.message);
@@ -22,9 +22,13 @@ ActivityReads::~ActivityReads() = default;
 void ActivityReads::setCalls(TrpcCall trpc, RestCall rest) {
   m_trpc = std::move(trpc);
   m_rest = std::move(rest);
-  if (!m_rest) { return; }
+  if (!m_trpc && !m_rest) { return; }
   m_waiting = false;
-  for (auto &pending : std::exchange(m_pending, {})) { pending.run(); }
+  for (auto &pending : std::exchange(m_pending, {})) {
+    const bool ready = pending.needsRest ? bool(m_rest) : bool(m_trpc);
+    if (ready) { pending.run(); }
+    else { pending.fail(offlineMessage()); }
+  }
 }
 
 void ActivityReads::expectHost(bool expected) { m_waiting = expected; }
@@ -43,19 +47,20 @@ void ActivityReads::reset() {
   m_pending.clear();
 }
 
-void ActivityReads::whenHost(std::function<void()> call, std::function<void(QString)> fail) {
-  if (m_rest) {
+void ActivityReads::whenHost(bool needsRest, std::function<void()> call, std::function<void(QString)> fail) {
+  if (needsRest ? bool(m_rest) : bool(m_trpc)) {
     call();
   } else if (m_waiting) {
-    m_pending.push_back({std::move(call), std::move(fail)});
+    m_pending.push_back({needsRest, std::move(call), std::move(fail)});
   } else {
-    fail(kOffline);
+    fail(offlineMessage());
   }
 }
 
 void ActivityReads::listGenerations(ArrayDone done) {
   auto shared = std::make_shared<ArrayDone>(std::move(done));
   whenHost(
+      false,
       [this, shared] {
         const auto epoch = m_epoch;
         // GENERATION_HISTORY_LIMIT finished generations plus room for running ones.
@@ -70,7 +75,7 @@ void ActivityReads::listGenerations(ArrayDone done) {
                         }));
       },
       [shared](const QString &message) {
-        (*shared)({}, message == kOffline ? QStringLiteral("Connect to a server to load generations.") : message);
+        (*shared)({}, message == offlineMessage() ? QStringLiteral("Connect to a server to load generations.") : message);
       });
 }
 
@@ -95,6 +100,7 @@ void ActivityReads::falPricingEstimate(const QString &endpointId, ObjectDone don
 void ActivityReads::rest(const QByteArray &method, const QString &path, const QJsonObject &body, const QString &emptyReply, ObjectDone done) { // json-boundary: REST wire request
   auto shared = std::make_shared<ObjectDone>(std::move(done));
   whenHost(
+      true,
       [this, method, path, body, emptyReply, shared] {
         const auto epoch = m_epoch;
         const auto bytes = method == "GET" ? QByteArray{} : QJsonDocument(body).toJson(QJsonDocument::Compact); // json-boundary: REST wire codec

@@ -156,6 +156,7 @@ for (const bench of BENCHMARKS) {
   const wsDir = mkdtempSync(join(tmpdir(), `nt-bench-${bench.id.toLowerCase()}-`));
   const runnerArgs = [
     "run",
+    "--no-daemon",
     "--bundle", bundle,
     "--graph", graphPath,
     "--workspace", wsDir,

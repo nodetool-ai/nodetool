@@ -3,6 +3,7 @@
 #include <nodetool/core/lane.h>
 #include <nodetool/core/result.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -17,7 +18,13 @@
 namespace nodetool::documents {
 
 // Immutable values, safe to hand to another thread.
-enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline, NativeGame };
+enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline, NativeGame, JsScript, Application };
+
+// Every kind, in declaration order. A new kind is added here and to each switch over the enum.
+inline constexpr std::array<DocumentKind, 8> kDocumentKinds = {
+    DocumentKind::Workflow,   DocumentKind::Script,   DocumentKind::Storyboard, DocumentKind::ImageDocument,
+    DocumentKind::Timeline,   DocumentKind::NativeGame, DocumentKind::JsScript, DocumentKind::Application,
+};
 
 // For NativeGame, updatedAt is the integer document revision as a decimal string
 // ("0", "1", ...) and schemaVersion is 0. Every backend uses this mapping.
@@ -112,8 +119,12 @@ std::string_view documentKindName(DocumentKind kind) noexcept;
 std::string_view saveKindName(DocumentKind kind) noexcept;
 std::string_view trpcRouterName(DocumentKind kind) noexcept;
 
-// Native C++ strict timeline validation backed by nodetool_protocol_timeline
-// (Qt-free, QuickJS-free, stateless, thread-safe).
+// The kind with this documentKindName, or nullopt.
+std::optional<DocumentKind> documentKindFromName(std::string_view name) noexcept;
+
+// Native C++ strict validation backed by nodetool_protocol (Qt-free, QuickJS-free,
+// stateless, thread-safe). validateSaveRequest checks the save input of a timeline,
+// a JS script and a mini app. The other kinds have no native save schema yet.
 //
 // When a strict timeline document contains undeclared keys, returns:
 //   Error{Errc::Invalid, message, commaJoinedPaths, false, unknownFields}

@@ -13,12 +13,15 @@
 extern "C" {
 #include <libavcodec/codec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/display.h>
 }
 
 namespace nt::assets {
 struct PreviewMediaFacts {
     double durationMs = 0;
     QSize size;
+    double fps = 0;
+    int rotationDeg = 0;
     bool hasVideo = false;
     bool hasAudio = false;
     bool hasImage = false;
@@ -77,6 +80,20 @@ inline PreviewMediaFacts probePreviewInput(const std::string& path, const nodeto
         if (facts.size.isEmpty() && stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
             stream->codecpar->width > 0 && stream->codecpar->height > 0) {
             facts.size = QSize(stream->codecpar->width, stream->codecpar->height);
+            if (stream->avg_frame_rate.num > 0 && stream->avg_frame_rate.den > 0) {
+                facts.fps = av_q2d(stream->avg_frame_rate);
+            } else if (stream->r_frame_rate.num > 0 && stream->r_frame_rate.den > 0) {
+                facts.fps = av_q2d(stream->r_frame_rate);
+            }
+            if (const AVPacketSideData* sd = av_packet_side_data_get(
+                    stream->codecpar->coded_side_data, stream->codecpar->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX)) {
+                const double rot = av_display_rotation_get(reinterpret_cast<const int32_t*>(sd->data));
+                if (std::isfinite(rot)) {
+                    int deg = static_cast<int>(std::lround(rot)) % 360;
+                    if (deg < 0) deg += 360;
+                    facts.rotationDeg = deg;
+                }
+            }
         }
         if (stream->duration > 0) {
             duration = std::max(duration, stream->duration * av_q2d(stream->time_base) * 1000.0);

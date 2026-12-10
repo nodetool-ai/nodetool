@@ -23,7 +23,6 @@
 #include "interfaces/RunState.h"
 #include "interfaces/Viewport.h"
 #include "interfaces/FirstWorkflowGuide.h"
-#include "interfaces/ChatWindow.h"
 #include "interfaces/WorkflowHeader.h"
 #include "server/SetupController.h"
 #include "server/StoryDocumentSource.h"
@@ -57,7 +56,6 @@
 #include "server/ProjectFolder.h"
 #include "ProjectFiles.h"
 #include "server/WorkflowVersions.h"
-#include "runtime/ChatSession.h"
 #include <QDateTime>
 #include <QJsonArray> // json-boundary: legacy catalog/command overloads
 #include "run/PreviewSourceAssets.h"
@@ -109,19 +107,22 @@ class EditorWindow final : public QMainWindow, private canvas::CanvasViewportHos
   Q_PROPERTY(bool catalogAtPointer READ catalogAtPointer NOTIFY catalogPlacementChanged)
   Q_PROPERTY(QString graphSummary READ graphSummary NOTIFY panelChanged)
 public:
-    nt::chat::ChatSession *chatSession();
-    Q_INVOKABLE void askAgent(const QString &message);
-    Q_SLOT void askRunAgent(const QString &runId, const QString &spanId = {});
     // A failure banner's Report: opens a prefilled bug report. `source` names the surface.
     Q_SLOT void reportError(const QString &source, const QString &text);
-    Q_SLOT void toggleChat();
-    // web/src/config/shortcuts.ts newChat and focusChatComposer, handled by
-    // ChatView.tsx. Both open the chat when it is closed.
-    void newChatConversation();
-    void focusChatComposer();
-    void beginChatGeometry();
-    void resetChatPosition();
-    void changeChatGeometry(int dx, int dy, int edges, bool finished);
+    // Stops an active external MCP/agent edit from the AgentEditingBanner button.
+    Q_SLOT void stopAgentEditing();
+    // Agent/MCP workflow tools (ui_* manifest) dispatched on the UI thread.
+    static QJsonArray agentToolManifest(); // json-boundary: MCP/agent tool schema manifest
+    void dispatchAgentTool(const QString &name, const QJsonObject &arguments, // json-boundary: MCP/agent tool JSON protocol
+                           std::function<void(QJsonObject)> reply);
+    // Shows or hides the "An agent is editing" banner on the active canvas.
+    void setAgentEditing(bool running, std::function<void()> onStop = {});
+    // The currently active EditorHost (remote or local), or null.
+    std::shared_ptr<node_editor::EditorHost> currentHost() const { return host_.lock(); }
+    // Open workflow tabs for MCP presence and routing.
+    QString workflowId() const;
+    QStringList openWorkflowIds() const;
+    EditorWindow *tabForWorkflow(const QString &id) const;
   explicit EditorWindow(QWidget *parent = nullptr, EditorWindowOptions options = {});
   ~EditorWindow() override;
   bool guideStarted() const { return guideStarted_; }
@@ -144,7 +145,7 @@ public:
     // The Generations panel's list, shared by every tab and held by the root window.
     nodetool::activity::GenerationActivity *generationActivity() { return tabOwner_ ? &tabOwner_->generations_ : &generations_; }
     // The root window has no panels of its own, so it returns the active tab's.
-    node_editor::NodeCatalog *nodeCatalog() { return activeEditor() == this ? &nodeCatalog_ : activeEditor()->nodeCatalog(); }
+    node_editor::NodeCatalog *nodeCatalog();
     node_editor::DocumentTabs *documentTabs() { return activeEditor() == this ? &documentTabs_ : activeEditor()->documentTabs(); }
     node_editor::Notifications *notificationList() { return activeEditor() == this ? &notificationList_ : activeEditor()->notificationList(); }
     node_editor::WorkflowHeader *workflowHeader() { return activeEditor() == this ? &workflowHeader_ : activeEditor()->workflowHeader(); }
@@ -174,6 +175,7 @@ public:
     // Workspace tab indices count the tabs of the active project, as the web
     // tab bar shows them. See web/src/stores/WorkspaceTabsStore.ts.
     QString projectName() const;
+    QString activeProject() const;
     void dropTab(int source, int target, bool after);
     void showTabMenu(int index, const QPointF &global);
     void showProjectMenu(const QPointF &global);
@@ -201,7 +203,10 @@ public:
   // either the inspector or the canvas inline overlay.
   void showCodeEditorDialog(const QString &nodeId, const QString &name, const QString &draft,
                             const QString &nodeType, const QString &title, bool writable);
-  void restoreTabs();
+  // Modal dialog for test-firing WebhookTrigger, EmailTrigger, or FileWatchTrigger
+  // nodes with custom test payloads.
+  void showTriggerTestDialog(const QString &nodeId);
+  void restoreTabs(bool localOnly = false);
   void persistTabs() const;
   // The server this launch started from the app package. It listens on a new
   // port at every launch, so a tab connected to it is saved as "bundled" and
@@ -296,7 +301,6 @@ public:
     QString documentSaveStatus() const;
     bool workflowRenamable() const;
     void renameWorkflow(const QString &name);
-    bool chatVisible() const;
     QVariantList notifications() const;
     int unreadNotifications() const;
     // Adds a notification for every tab. type is error, warning, info or success.
@@ -433,6 +437,8 @@ public:
   // Theme.Scheme values are Dark 2 and Light 3 in NodeTool.UiPrimitives.
   void setDarkTheme(bool dark);
   void setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &metadata);
+  void setTypedCatalogWithIndex(const QVector<node_editor::schema::NodeMetadata> &metadata,
+                                const QHash<QString, node_editor::schema::NodeMetadata> &indexed);
   void setCatalog(const QJsonArray &metadata); // json-boundary: legacy JSON overload
   QString shortcutCommand(int key, Qt::KeyboardModifiers modifiers) const override;
 signals:
@@ -464,6 +470,7 @@ private slots:
   // workflow browser, the asset library and the examples. FilesPanel.qml's
   // close button calls it by name.
   void toggleFiles();
+  void saveAs();
   void saveLocalCopyAs();
   // Documents/<workflow name>.json: where a file dialog for this tab starts.
   QString defaultSavePath() const;
@@ -509,6 +516,9 @@ private:
   void showDynamicTypeMenu(const QString &id, const QString &name, const QRectF &sceneAnchor);
   QPointer<QDialog> dynamicPortDialog_;
   QPointer<QDialog> codeEditorDialog_;
+  QPointer<QDialog> triggerTestDialog_;
+  QHash<QString, QVariantMap> triggerTestDrafts_;
+  void fireTriggerWithPayload(const QString &nodeId, const QJsonObject &payload); // json-boundary: trigger_event payload
   EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindowOptions options = {});
   EditorWindow *tabOwner_ = nullptr;
   std::optional<QPointF> catalogPoint_;
@@ -545,6 +555,7 @@ private:
   void notifyTabs();
     QList<EditorWindow *> visibleTabs() const;
     QString projectKey() const;
+    QString browserProjectId() const;
     // Gives the session, the folder notice and the file banner the tab's
     // project and open workflow.
     void syncOpenProject();
@@ -552,7 +563,6 @@ private:
     // (packages/project-services/src/workflow-file.ts). That file names
     // itself by its file name and holds no name field.
     bool projectWorkflowFile() const;
-    QString activeProject() const;
     void closeTabs(const QList<EditorWindow *> &targets, EditorWindow *keep);
     void installTabShortcuts();
     void harvestProjects(const QVariantList &projects);
@@ -634,6 +644,15 @@ private:
   std::unique_ptr<CanvasOverlay> canvasOverlay(const QString &file, const QVariantMap &properties, qreal z);
   QQuickWidget *panel(const QString &file, const QVariantMap &properties = {});
   void syncNodeCatalog();
+  void syncNodeCatalogNodes();
+  QQuickWidget *ensureCatalogPanel();
+  QQuickWidget *ensureNodeMenu();
+  QDockWidget *ensureBrowserDock();
+  QDockWidget *ensureFilesDock();
+  QDockWidget *ensureLibraryDock();
+  QDockWidget *ensureExamplesDock();
+  QDockWidget *ensureInspectorDock();
+  QDockWidget *ensureOutputDock();
   void syncNodeInspector();
   void syncDocumentTabs();
   void syncNotifications();
@@ -714,8 +733,6 @@ private:
   QSize settledViewport_;
   int settledInspectorInset_ = 0;
   void showMoreMenu();
-  // Opens the chat with a draft that names the selected nodes (useChatAboutNodes.ts).
-  void chatAboutSelection();
   // Floats the selection toolbar over the selected card, or at the top center of
   // the canvas for a group, a comment or several nodes.
   void positionSelectionToolbar();
@@ -787,6 +804,13 @@ private:
     // UI thread, destroyed with the tab after its panels (~EditorWindow deletes
     // them first).
     node_editor::NodeCatalog nodeCatalog_;
+    bool nodeCatalogDirty_ = true;
+    bool nodeCatalogExposed_ = false;
+    // Cached QVariantList of NodeCatalog entries shared across non-Comfy tabs on
+    // tabOwner_ so opening the node menu in multiple tabs reuses one CoW list.
+    QVariantList cachedCatalogEntries_;
+    quint64 catalogGeneration_ = 0;
+    quint64 cachedCatalogGeneration_ = 0;
     // What this tab's Inspector panel, its property fields and its History tab
     // read and do. Owned by value, UI thread, destroyed with the tab after its
     // panels.
@@ -899,6 +923,7 @@ private:
   QVariantList notifications_;
   QDateTime notificationsSeen_;
   QPointer<QQuickWidget> notificationPopup_;
+  qint64 notificationsClosedAtMs_ = 0;
   QVariantMap costEstimate_;
   QTimer *costTimer_ = nullptr;
   void requestCostEstimate();
@@ -906,26 +931,14 @@ private:
   int runsTotal_ = 0, runsCurrent_ = 0;
   QString runsJob_;
   QDockWidget *inspectorDock_ = nullptr;
-    nt::chat::ChatSession chat_;
-    // What this tab's chat window (EditorChat.qml) asks of its frame. Owned by
-    // value, UI thread, destroyed with the tab.
-    node_editor::ChatWindow chatWindow_;
-    std::unique_ptr<CanvasOverlay> chatOverlay_;
-    bool chatVisible_ = false;
-    void initializeChat();
-    void initializeChatTools();
-    void syncChatContext();
-    void layoutChat(const QSize &available);
-    void ensureChatConnected();
-    QUrl chatOrigin_;
-    QString chatToken_;
-    bool chatConnected_ = false;
-
-    QRect chatGesture_;
-    bool chatGeometryActive_ = false;
-    QList<QPointer<EditorWindow>> retainedChatHosts_;
-    QPoint chatOffset_;
-    QSize chatSize_{420, 2000};
+  // Per-tab async tool account state (drops in-flight host calls on reconnect).
+  // Shared with pending async host callbacks so replies arriving after tab teardown drop safely.
+  struct AgentToolState;
+  std::shared_ptr<AgentToolState> agentTools_;
+  void initializeAgentTools();
+  std::unique_ptr<CanvasOverlay> agentBannerOverlay_;
+  bool agentEditing_ = false;
+  std::function<void()> stopAgentEdit_;
   std::unique_ptr<CanvasOverlay> toolbarOverlay_;
   std::unique_ptr<CanvasOverlay> queueOverlay_;
   // The dropped queue position, or nothing for the canvas's top-left corner.

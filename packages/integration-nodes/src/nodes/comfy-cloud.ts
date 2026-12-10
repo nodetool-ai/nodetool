@@ -2,28 +2,25 @@ import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { comfyDynamicSlots } from "./comfy-schema.js";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
-  cloudTransport,
-  runComfyWorkflow,
-  type ComfyPrompt,
-  type ComfyTransport
+  collectComfyDynamicInputs,
+  requireComfyProvider,
+  streamComfyProviderCall,
+  type ComfyPrompt
 } from "./comfy-sdk.js";
 
 /**
- * Run a ComfyUI workflow on Comfy Cloud through the Comfy API v2.
+ * Run a ComfyUI workflow on Comfy Cloud through the `"comfy"` provider
+ * (`ComfyProvider.runComfyOnCloud`).
  *
  * The workflow is supplied in ComfyUI's API ("prompt") format — a map of node
  * id to `{ class_type, inputs }`. Dynamic input handles are keyed
- * `"<comfyNodeId>:<field>"`; connected values are injected into the prompt
- * before submission, and connected media is uploaded to Comfy Cloud as an
- * asset first.
+ * `"<comfyNodeId>:<field>"`; connected values are resolved into scalar inputs
+ * and `Uint8Array` media buffers before delegating to the provider.
  *
  * Outputs stream: each file is emitted on a per-node slot keyed
  * `"<comfyNodeId>:image|audio|video|text|file"` the moment that node's output
  * lands, so a batch naturally produces several outputs. A final `output` slot
  * carries the finished job's id, status and output manifest.
- *
- * Comfy Cloud bills per GPU second by plan and reports no per-job cost, so
- * this node records the job id and no charge amount.
  */
 export class ComfyCloudWorkflowNode extends BaseNode {
   static readonly nodeType = "lib.comfy.RunWorkflowOnCloud";
@@ -68,20 +65,6 @@ export class ComfyCloudWorkflowNode extends BaseNode {
   })
   declare previews: boolean;
 
-  /**
-   * Build the transport. Split out so tests can inject a fake without a real
-   * Comfy Cloud account, the way {@link ComfyWorkerWorkflowNode} splits out
-   * `connectBridge`.
-   */
-  protected createTransport(apiKey: string): ComfyTransport {
-    return cloudTransport(apiKey);
-  }
-
-  /**
-   * Parse the `workflow` prop into a ComfyUI prompt object. The prop holds a
-   * JSON string (API prompt format); a raw object is also accepted for
-   * backward compatibility with previously-saved graphs.
-   */
   private parseWorkflow(value: unknown): ComfyPrompt {
     let parsed: unknown = value;
     if (typeof value === "string") {
@@ -126,7 +109,10 @@ export class ComfyCloudWorkflowNode extends BaseNode {
   async *genProcess(
     context?: ProcessingContext
   ): AsyncGenerator<Record<string, unknown>> {
-    const apiKey = this._secrets.COMFY_API_KEY?.trim();
+    const apiKey =
+      this._secrets.COMFY_API_KEY?.trim() ||
+      (await context?.getSecret?.("COMFY_API_KEY"))?.trim() ||
+      "";
     if (!apiKey) {
       throw new Error(
         "COMFY_API_KEY is required to run a workflow on Comfy Cloud. " +
@@ -141,33 +127,50 @@ export class ComfyCloudWorkflowNode extends BaseNode {
       );
     }
 
-    const timeoutSeconds = Math.max(1, this.timeout);
-    const timeoutSignal = AbortSignal.timeout(timeoutSeconds * 1000);
-    const signal = context?.signal
-      ? AbortSignal.any([context.signal, timeoutSignal])
-      : timeoutSignal;
-
-    try {
-      yield* runComfyWorkflow(
-        this.createTransport(apiKey),
-        source,
-        this.dynamicProps,
-        {
-          signal,
-          context,
-          apiKey,
-          nodeId: this.__node_id,
-          nodeName: this.__node_name ?? "Run ComfyUI Workflow (Comfy Cloud)",
-          previews: this.previews
-        }
-      );
-    } catch (err) {
-      if (timeoutSignal.aborted) {
-        throw new Error(
-          `Comfy Cloud job did not finish within ${timeoutSeconds}s`
-        );
+    const provider = await requireComfyProvider(context);
+    const { scalarInputs, mediaInputs } = await collectComfyDynamicInputs(
+      this.dynamicProps,
+      context,
+      {
+        strictMedia: true,
+        validNodeIds: new Set(Object.keys(source))
       }
-      throw err;
-    }
+    );
+
+    const nodeId = this.__node_id;
+    const nodeName = this.__node_name ?? "Run ComfyUI Workflow (Comfy Cloud)";
+    const timeoutSeconds = Math.max(1, this.timeout);
+
+    yield* streamComfyProviderCall({
+      signal: context?.signal,
+      invoke: (signal, onEvent) =>
+        provider.runComfyOnCloud({
+          apiKey,
+          prompt: source,
+          scalarInputs,
+          mediaInputs,
+          timeoutSeconds,
+          previews: this.previews,
+          signal,
+          onEvent
+        }),
+      onLog: (content, severity) => {
+        context?.postMessage({
+          type: "log_update",
+          node_id: nodeId,
+          node_name: nodeName,
+          content,
+          severity
+        });
+      },
+      onProgress: (_targetNodeId, progress, total) => {
+        context?.postMessage({
+          type: "node_progress",
+          node_id: nodeId,
+          progress,
+          total
+        });
+      }
+    });
   }
 }

@@ -14,7 +14,6 @@ import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { PROVIDER_GUEST_RESOLVE_OPTIONS } from "../native/providers/guest/build.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -48,11 +47,10 @@ export const GUEST_EXPORT_POLICIES = [
   {
     specifier: "@nodetool-ai/models/db-sqlite",
     allowedNodeBuiltins: [
-      "node:async_hooks"
+      "node:async_hooks",
+      "node:sqlite"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     allowZod: false
   },
   {
@@ -60,11 +58,10 @@ export const GUEST_EXPORT_POLICIES = [
     allowedNodeBuiltins: [
       "node:async_hooks",
       "node:crypto",
+      "node:sqlite",
       "node:util"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/protocol (run-trace, creative, api-schemas/js-scripts)
     allowZod: true
   },
@@ -75,11 +72,10 @@ export const GUEST_EXPORT_POLICIES = [
       "node:crypto",
       "node:util",
       "node:fs",
-      "node:path"
+      "node:path",
+      "node:sqlite"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/protocol (run-trace, creative, api-schemas/js-scripts)
     allowZod: true
   },
@@ -90,10 +86,7 @@ export const GUEST_EXPORT_POLICIES = [
       "node:os",
       "node:path"
     ],
-    allowedExternals: [
-      // Optional codec reached via dynamic import("./media/index.js") in media-loader.ts
-      "node-av"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/protocol (run-trace, messages, missing-runtime-package)
     allowZod: true
   },
@@ -104,10 +97,7 @@ export const GUEST_EXPORT_POLICIES = [
       "node:os",
       "node:path"
     ],
-    allowedExternals: [
-      // Optional codec reached via dynamic import("./media/index.js") in media-loader.ts
-      "node-av"
-    ],
+    allowedExternals: [],
     // Publicly re-exports zodToJsonSchema from @nodetool-ai/protocol/zod-schema
     allowZod: true
   },
@@ -190,11 +180,10 @@ export const GUEST_EXPORT_POLICIES = [
       "node:fs/promises",
       "node:os",
       "node:path",
+      "node:sqlite",
       "node:timers/promises"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     allowZod: false
   },
   {
@@ -207,11 +196,10 @@ export const GUEST_EXPORT_POLICIES = [
       "node:https",
       "node:os",
       "node:path",
+      "node:sqlite",
       "node:url"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     allowZod: false
   },
   {
@@ -219,11 +207,10 @@ export const GUEST_EXPORT_POLICIES = [
     allowedNodeBuiltins: [
       "node:async_hooks",
       "node:crypto",
+      "node:sqlite",
       "node:util"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Validates document save payloads with zod and compiled schema checks.
     allowZod: true
   },
@@ -231,11 +218,10 @@ export const GUEST_EXPORT_POLICIES = [
     specifier: "@nodetool-ai/document-services/settings-module",
     allowedNodeBuiltins: [
       "node:async_hooks",
-      "node:crypto"
+      "node:crypto",
+      "node:sqlite"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Validates settings mutation payloads with zod.
     allowZod: true
   },
@@ -244,11 +230,10 @@ export const GUEST_EXPORT_POLICIES = [
     allowedNodeBuiltins: [
       "node:async_hooks",
       "node:crypto",
+      "node:sqlite",
       "node:util"
     ],
-    allowedExternals: [
-      "better-sqlite3"
-    ],
+    allowedExternals: [],
     // Transitively reaches zod via @nodetool-ai/models/reads.
     allowZod: true
   },
@@ -306,15 +291,17 @@ function isUnpackedSourceInput(inputPath) {
   );
 }
 
+// The resolver settings of a QuickJS guest bundle: source in development,
+// dist in a packed install.
 export const DEV_GUEST_RESOLVE_OPTIONS = {
-  platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
-  mainFields: [...PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields],
-  conditions: [...PROVIDER_GUEST_RESOLVE_OPTIONS.conditions]
+  platform: "browser",
+  mainFields: ["module", "main"],
+  conditions: ["nodetool-guest", "nodetool-dev", "import", "default"]
 };
 export const DIST_GUEST_RESOLVE_OPTIONS = {
-  platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
-  mainFields: [...PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields],
-  conditions: PROVIDER_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
+  platform: DEV_GUEST_RESOLVE_OPTIONS.platform,
+  mainFields: [...DEV_GUEST_RESOLVE_OPTIONS.mainFields],
+  conditions: DEV_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
 };
 
 async function auditGuestBundlePass(policy, {
@@ -342,8 +329,7 @@ async function auditGuestBundlePass(policy, {
       write: false,
       metafile: true,
       format: "esm",
-      // Shared verbatim with native/providers/guest/build.mjs so the audit
-      // resolves the exact same dependency graph as the actual guest bundle.
+      // DEV_GUEST_RESOLVE_OPTIONS or DIST_GUEST_RESOLVE_OPTIONS.
       platform,
       mainFields,
       conditions,

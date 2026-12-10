@@ -452,6 +452,13 @@ public:
             // A request with a graph names its project itself, because the server
             // reads the workflow row only for a request without one.
             if (!isPersonalProject(request.projectId)) data["project_id"] = request.projectId;
+            if (!request.triggerEvent.empty()) {
+                Json triggerEvent = Json::parse(textOf(request.triggerEvent), nullptr, false);
+                if (!triggerEvent.is_object()) {
+                    return Error{Errc::Invalid, "trigger_event must be a JSON object", {}};
+                }
+                data["trigger_event"] = std::move(triggerEvent);
+            }
             // The token goes where the handshake's Authorization header goes: https or loopback.
             if (state->endpoint && state->endpoint->allowAuth) data["auth_token"] = state->token;
             auto bytes = State::frame("run_job", std::move(data));

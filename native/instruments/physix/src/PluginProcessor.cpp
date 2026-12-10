@@ -134,7 +134,8 @@ namespace
 physix::CommutedExciter::SharedIR extractCommutedExcitationFromReader(juce::AudioFormatReader* reader,
                                                                       double& outSampleRate)
 {
-    if (reader == nullptr || reader->lengthInSamples <= 0)
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels == 0
+        || !std::isfinite(reader->sampleRate) || reader->sampleRate <= 0.0)
         return {};
 
     outSampleRate = reader->sampleRate;
@@ -144,10 +145,13 @@ physix::CommutedExciter::SharedIR extractCommutedExcitationFromReader(juce::Audi
         return {};
 
     juce::AudioBuffer<float> tmp(static_cast<int>(reader->numChannels), maxSamples);
-    reader->read(&tmp, 0, maxSamples, 0, true, true);
+    if (!reader->read(&tmp, 0, maxSamples, 0, true, true))
+        return {};
 
     auto mono = std::make_shared<std::vector<float>>(static_cast<size_t>(maxSamples), 0.0f);
     const int nCh = tmp.getNumChannels();
+    if (nCh <= 0)
+        return {};
     float peak = 1.0e-7f;
     const int fadeLen = std::min(maxSamples / 3, static_cast<int>(0.012 * reader->sampleRate));
 
@@ -217,12 +221,19 @@ bool PhysixPianoAudioProcessor::loadCustomIR(const juce::File& file)
     if (!file.existsAsFile())
         return false;
 
-    soundboardConv_.loadImpulseResponse(
-        file,
-        juce::dsp::Convolution::Stereo::yes,
-        juce::dsp::Convolution::Trim::yes,
-        0,
-        juce::dsp::Convolution::Normalise::yes);
+    try
+    {
+        soundboardConv_.loadImpulseResponse(
+            file,
+            juce::dsp::Convolution::Stereo::yes,
+            juce::dsp::Convolution::Trim::yes,
+            0,
+            juce::dsp::Convolution::Normalise::yes);
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
 
     // Update CommutedExciter with the user's loaded IR as well
     juce::AudioFormatManager fm;
@@ -286,8 +297,73 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
+
+    // Sync parameters once per block
+    auto params = readCurrentParams();
+    synth_.setParameters(params);
+
+    auto handlePlayerEvent = [&](const physix::MidiFilePlayer::BlockEvent& ev)
+    {
+        if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
+        {
+            synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
+        }
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
+        {
+            synth_.noteOff(ev.noteOrCCVal);
+        }
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::SustainCC64)
+        {
+            const bool down = ev.noteOrCCVal >= 64;
+            midiSustainDown_.store(down, std::memory_order_relaxed);
+            const bool uiSustain = pSustain_->load(std::memory_order_relaxed) > 0.5f;
+            synth_.setSustainPedal(down || uiSustain);
+        }
+        else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
+        {
+            midiSustainDown_.store(false, std::memory_order_relaxed);
+            synth_.allNotesOff();
+        }
+    };
+
+    auto handleMidiMessage = [&](const juce::MidiMessage& msg)
+    {
+        if (msg.isNoteOn())
+        {
+            synth_.noteOn(msg.getNoteNumber(), static_cast<double>(msg.getFloatVelocity()));
+        }
+        else if (msg.isNoteOff())
+        {
+            synth_.noteOff(msg.getNoteNumber());
+        }
+        else if (msg.isController() && msg.getControllerNumber() == 64)
+        {
+            const bool down = msg.getControllerValue() >= 64;
+            midiSustainDown_.store(down, std::memory_order_relaxed);
+            const bool uiSustain = pSustain_->load(std::memory_order_relaxed) > 0.5f;
+            synth_.setSustainPedal(down || uiSustain);
+        }
+        else if (msg.isAllSoundOff())
+        {
+            midiSustainDown_.store(false, std::memory_order_relaxed);
+            // CC120: silence voices, body and tails immediately.
+            synth_.reset();
+            soundboardConv_.reset();
+            sympatheticConv_.reset();
+        }
+        else if (msg.isAllNotesOff())
+        {
+            midiSustainDown_.store(false, std::memory_order_relaxed);
+            synth_.allNotesOff();
+        }
+    };
+
     if (numSamples <= 0 || numChannels <= 0)
+    {
+        for (const auto meta : midiMessages)
+            handleMidiMessage(meta.getMessage());
         return;
+    }
 
     // Extract MIDI file player events into fixed-size array (lock-free, zero allocations)
 #if !NT_JUCE_IN_PROCESS
@@ -298,10 +374,6 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 #if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
 #endif
-
-    // Sync parameters once per block
-    auto params = readCurrentParams();
-    synth_.setParameters(params);
 
     auto* left  = buffer.getWritePointer(0);
     auto* right = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
@@ -315,60 +387,12 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
         while (playerIdx < midiPlayerEvents_.count
                && midiPlayerEvents_.events[static_cast<size_t>(playerIdx)].sampleOffset <= sample)
         {
-            const auto& ev = midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)];
-            if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
-            {
-                synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
-            }
-            else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
-            {
-                synth_.noteOff(ev.noteOrCCVal);
-            }
-            else if (ev.kind == physix::MidiFilePlayer::EventKind::SustainCC64)
-            {
-                const bool down = ev.noteOrCCVal >= 64;
-                midiSustainDown_.store(down, std::memory_order_relaxed);
-                const bool uiSustain = pSustain_->load(std::memory_order_relaxed) > 0.5f;
-                synth_.setSustainPedal(down || uiSustain);
-            }
-            else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
-            {
-                midiSustainDown_.store(false, std::memory_order_relaxed);
-                synth_.allNotesOff();
-            }
+            handlePlayerEvent(midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)]);
         }
 
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sample)
         {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn())
-            {
-                synth_.noteOn(msg.getNoteNumber(), static_cast<double>(msg.getFloatVelocity()));
-            }
-            else if (msg.isNoteOff())
-            {
-                synth_.noteOff(msg.getNoteNumber());
-            }
-            else if (msg.isController() && msg.getControllerNumber() == 64)
-            {
-                const bool down = msg.getControllerValue() >= 64;
-                midiSustainDown_.store(down, std::memory_order_relaxed);
-                const bool uiSustain = pSustain_->load(std::memory_order_relaxed) > 0.5f;
-                synth_.setSustainPedal(down || uiSustain);
-            }
-            else if (msg.isAllSoundOff())
-            {
-                midiSustainDown_.store(false, std::memory_order_relaxed);
-                // CC120: silence voices, body and tails immediately.
-                synth_.reset();
-                soundboardConv_.reset();
-                sympatheticConv_.reset();
-            }
-            else if (msg.isAllNotesOff())
-            {
-                midiSustainDown_.store(false, std::memory_order_relaxed);
-                synth_.allNotesOff();
-            }
+            handleMidiMessage((*midiIt).getMessage());
             ++midiIt;
         }
 
@@ -383,6 +407,14 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
         {
             left[sample] = 0.5f * (l + r);
         }
+    }
+
+    while (playerIdx < midiPlayerEvents_.count)
+        handlePlayerEvent(midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)]);
+    while (midiIt != midiEnd)
+    {
+        handleMidiMessage((*midiIt).getMessage());
+        ++midiIt;
     }
 
     // Apply dual partitioned convolution (sub-blocked so oversized host buffers never drop convolution):

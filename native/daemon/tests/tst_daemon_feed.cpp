@@ -2,6 +2,8 @@
 // replay and the baseline after an overflow.
 #include "daemon_test.h"
 
+#include <algorithm>
+
 using namespace dt;
 
 namespace {
@@ -207,6 +209,59 @@ void rowsWatchAfterList() {
 
 } // namespace
 
+// G2: the one `updated` event of a timeline save carries the ops the save was
+// made with, so an open editor merges the change. A save with no ops, and a
+// replay of a mutation id, give an event with none.
+void timelineSaveOps() {
+    const Fixture f = makeFixture("feed-ops");
+    auto writer = connect(f.database);
+    auto reader = connect(f.database);
+    require(writer->supports("documents.ops.v1"), "documents.ops.v1");
+    (void)load(*reader, f.timeline());  // remembers a cursor (4.6), so the watch starts with no Resync
+    Watch watch;
+    watch.attach(*reader, kTimeline, f.timeline());
+    const auto eventOf = [&](const std::string& updatedAt) -> std::optional<wire::ChangeEvent> {
+        if (!waitFor([&] {
+                watch.receiver->drain();
+                return std::any_of(watch.events->begin(), watch.events->end(), [&](const wire::ChangeEvent& e) { return revisionOf(e) == updatedAt; });
+            })) {
+            return std::nullopt;
+        }
+        return *std::find_if(watch.events->begin(), watch.events->end(), [&](const wire::ChangeEvent& e) { return revisionOf(e) == updatedAt; });
+    };
+    const Json ops = Json::array({{{"tool", "add_marker"}, {"input", {{"timeMs", 0}, {"label", "take"}}}},
+                                  {{"tool", "update_marker"}, {"input", {{"id", "m1"}}}}});
+    Json body = Json::parse(timelineBody("with ops"));
+    body["ops"] = ops;
+    const std::string mutation = hex32();
+    const Reply first = okValue(writer->call("documents.save", saveParams(f.timeline(), f.updatedAt(), mutation), bytes(body.dump())).wait(), "save with ops");
+    const auto withOps = eventOf(updatedAtOf(first));
+    require(withOps && withOps->ops == ops, "the event of the save carries the ops: " + watch.dump());
+    const Reply replay = okValue(writer->call("documents.save", saveParams(f.timeline(), f.updatedAt(), mutation), bytes(body.dump())).wait(), "replay");
+    require(updatedAtOf(replay) == updatedAtOf(first), "the replay answers the first revision");
+    const Reply plain = okValue(save(*writer, f.timeline(), updatedAtOf(first), "no ops"), "save without ops");
+    const auto withoutOps = eventOf(updatedAtOf(plain));
+    require(withoutOps && !withoutOps->ops, "the event of a save without ops has none: " + watch.dump());
+    const auto withOpsCount = std::count_if(watch.events->begin(), watch.events->end(), [](const wire::ChangeEvent& e) { return e.ops.has_value(); });
+    require(withOpsCount == 1, "only the first event of the save with ops carries them: " + watch.dump());
+    // Ops above the event bound travel as none: the save lands, and an editor takes the whole document.
+    Json large = Json::parse(timelineBody("large ops"));
+    large["ops"] = Json::array({{{"tool", "add_marker"}, {"input", {{"label", std::string(std::size_t{300} * 1024U, 'x')}}}}});
+    const Reply big = okValue(writer->call("documents.save", saveParams(f.timeline(), updatedAtOf(plain), hex32()), bytes(large.dump())).wait(), "large ops");
+    const auto bigEvent = eventOf(updatedAtOf(big));
+    require(bigEvent && !bigEvent->ops, "ops above the bound travel as none: " + watch.dump());
+    for (const Json& bad : {Json("add_marker"), Json::array({{{"input", Json::object()}}}), Json::array({{{"tool", "x"}, {"input", 1}}}),
+                            Json::array({{{"tool", ""}, {"input", Json::object()}}})}) {
+        Json refusedBody = Json::parse(timelineBody("bad ops"));
+        refusedBody["ops"] = bad;
+        const auto refused = writer->call("documents.save", saveParams(f.timeline(), updatedAtOf(big), hex32()), bytes(refusedBody.dump())).wait();
+        require(!refused && refused.error().code == Errc::Invalid, "ops of the wrong shape are refused: " + bad.dump());
+    }
+    close(reader);
+    close(writer);
+    finish(f);
+}
+
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"commit-between-load-and-watch", commitBetweenLoadAndWatch},
                                  {"two-loads-keep-smaller-cursor", twoLoadsKeepSmallerCursor},
@@ -215,7 +270,8 @@ int main(int argc, char** argv) try {
                                  {"two-windows-one-process", twoWindowsOneProcess},
                                  {"second-watcher-gets-one-resync", secondWatcherGetsOneResync},
                                  {"prev-mismatch-leaves-one-subscription", prevMismatchLeavesOneSubscription},
-                                 {"rows-watch-after-list", rowsWatchAfterList}});
+                                 {"rows-watch-after-list", rowsWatchAfterList},
+                                 {"timeline-save-ops", timelineSaveOps}});
 } catch (...) {
     return EXIT_FAILURE;
 }

@@ -2,7 +2,7 @@ import {
   cameraPresetIdsSchema,
   normalizeCameraDirection
 } from "@nodetool-ai/protocol";
-import { compileMediaPresets, mediaPresetSettings } from "@nodetool-ai/presets";
+import { compileMediaPresets, mediaPresetSettings, presetIdsSchema } from "@nodetool-ai/presets";
 import { presetCatalog } from "./presets.js";
 import { finishStoryboard, layoutStoryboard, previewStoryboardDesign } from "./finish-storyboard.js";
 /**
@@ -1086,7 +1086,7 @@ const renderStoryboardClips: CapabilityExport = {
         note:
           skipped.length > 0
             ? "No selected shot's clip is stale."
-            : 'No shot is ready for a clip. A keyframe-mode shot needs a still first (render_storyboard_stills), or set its render_mode to "direct" — or pass mode: "direct" here — to render straight from the prompt. Name shots explicitly with `targets` to override the selection.'
+            : 'No shot is ready for a clip. A keyframe-mode shot needs a still, so set its render_mode to "reference" — or pass mode: "reference" here — to render from the entity reference images. Name shots explicitly with `targets` to override the selection.'
       };
     }
     const forbiddenClip = chosen.find((shot) => shot.production?.media_strategy === "still_motion_graphics");
@@ -1214,7 +1214,7 @@ const reviseStoryboardClip: CapabilityExport = {
 
     const { loadMediaRefBytes } = await import("@nodetool-ai/runtime");
     try {
-      const compiled = compileMediaPresets(params["preset_ids"], model.provider, model.model, "video_edit", instruction, presetCatalog());
+      const compiled = compileMediaPresets(presetIdsSchema.parse(params["preset_ids"]), model.provider, model.model, "video_edit", instruction, presetCatalog());
       const source = await loadMediaRefBytes(shot.clip, context);
       if (!source || source.length === 0) {
         return {

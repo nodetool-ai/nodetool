@@ -92,10 +92,49 @@ Result<void> detail::fillEndpointAddress(Endpoint& endpoint) {
     return {};
 }
 
+namespace {
+
+// <rt> is a real folder of this user with mode 0700, and no other user can
+// rename or replace a folder above it: each one up to the first folder of root
+// is a real folder of this user that only this user can write. A Node client
+// has no peer uid check, so these folders protect its socket path (F1 of the
+// T1 review). `create` makes a missing <rt> with mode 0700, as the
+// /tmp/nodetool-<uid> fallback needs.
+Result<void> checkRuntimeDir(const fs::path& runtime, bool create) {
+    if (create && ::mkdir(runtime.c_str(), 0700) != 0 && errno != EEXIST) {
+        return systemError(Errc::Internal, "cannot create " + runtime.string(), errno);
+    }
+    struct stat st {};
+    if (::lstat(runtime.c_str(), &st) != 0) {
+        if (errno == ENOENT) return Error{Errc::NotFound, "no runtime folder " + runtime.string(), {}};
+        return systemError(Errc::Internal, "cannot stat " + runtime.string(), errno);
+    }
+    if (S_ISLNK(st.st_mode)) return Error{Errc::Unauthorized, runtime.string() + " is a symlink", "endpoint_dir"};
+    if (!S_ISDIR(st.st_mode)) return Error{Errc::Unauthorized, runtime.string() + " is not a folder", "endpoint_dir"};
+    if (st.st_uid != ::getuid()) return Error{Errc::Unauthorized, runtime.string() + " has another owner", "endpoint_dir"};
+    if ((st.st_mode & 0777U) != 0700U) {
+        return Error{Errc::Unauthorized, runtime.string() + " does not have mode 0700", "endpoint_dir"};
+    }
+    for (fs::path parent = runtime.parent_path(); !parent.empty(); parent = parent.parent_path()) {
+        struct stat above {};
+        if (::lstat(parent.c_str(), &above) != 0) return systemError(Errc::Unauthorized, "cannot stat " + parent.string(), errno);
+        // A folder of root is a system folder: the walk ends there.
+        if (above.st_uid == 0) break;
+        if (!S_ISDIR(above.st_mode)) return Error{Errc::Unauthorized, parent.string() + " is not a real folder", "endpoint_dir"};
+        if (above.st_uid != ::getuid()) return Error{Errc::Unauthorized, parent.string() + " has another owner", "endpoint_dir"};
+        if ((above.st_mode & 0022U) != 0U) {
+            return Error{Errc::Unauthorized, parent.string() + " is writable by other users", "endpoint_dir"};
+        }
+        if (parent == parent.parent_path()) break;
+    }
+    return {};
+}
+
+} // namespace
+
 Result<void> checkEndpointDir(const fs::path& dir, bool create) {
+    if (auto runtime = checkRuntimeDir(dir.parent_path(), create); !runtime) return runtime.error();
     if (create) {
-        std::error_code ec;
-        fs::create_directories(dir.parent_path(), ec);
         if (::mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST) {
             return systemError(Errc::Internal, "cannot create " + dir.string(), errno);
         }

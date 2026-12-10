@@ -189,6 +189,35 @@ const ColorRow = ({ label, color, record, mergeKey }: ColorRowProps) => {
 };
 
 type Axis = "x" | "y" | "z";
+interface FigureTextFieldProps {
+  label: string;
+  /** The stored text, which the figure keeps trimmed. */
+  value: string;
+  onChange: (text: string) => void;
+}
+
+/**
+ * A figure's label or cast id. The figure stores the text trimmed, so the
+ * field keeps what was typed while it trims to the stored value. Otherwise a
+ * space typed between two words would vanish before the next letter.
+ */
+export const FigureTextField = ({ label, value, onChange }: FigureTextFieldProps) => {
+  const [draft, setDraft] = useState(value);
+  return (
+    <TextInput
+      className="nodrag"
+      label={label}
+      hideLabel
+      size="small"
+      value={draft.trim() === value ? draft : value}
+      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+        setDraft(e.target.value);
+        onChange(e.target.value);
+      }}
+    />
+  );
+};
+
 const AXES: readonly Axis[] = ["x", "y", "z"];
 const AXIS_COLORS: Record<Axis, string> = {
   x: "error.main",
@@ -772,32 +801,26 @@ const PropertiesPanel = ({ object, tick, record, animations }: PropertiesPanelPr
                 <ColorRow label={t("i18n-cont-model-editor-11.properties.color")} color={figureColor} record={record} mergeKey={`${uuid}:figureColor`} />
               )}
               <InspectorFieldRow label={t("i18n-cont-model-editor-11.properties.figureLabel")}>
-                <TextInput
-                  className="nodrag"
+                <FigureTextField
                   label={t("i18n-cont-model-editor-11.properties.figureLabel")}
-                  hideLabel
-                  size="small"
                   value={figure.label ?? ""}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  onChange={(text) =>
                     setFigure(
                       t("i18n-cont-model-editor-11.properties.figureLabel"),
-                      { label: e.target.value },
+                      { label: text },
                       `${uuid}:figureLabel`
                     )
                   }
                 />
               </InspectorFieldRow>
               <InspectorFieldRow label={t("i18n-cont-model-editor-11.properties.figureEntity")}>
-                <TextInput
-                  className="nodrag"
+                <FigureTextField
                   label={t("i18n-cont-model-editor-11.properties.figureEntity")}
-                  hideLabel
-                  size="small"
                   value={figure.entityId ?? ""}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                  onChange={(text) =>
                     setFigure(
                       t("i18n-cont-model-editor-11.properties.figureEntity"),
-                      { entityId: e.target.value },
+                      { entityId: text },
                       `${uuid}:figureEntity`
                     )
                   }

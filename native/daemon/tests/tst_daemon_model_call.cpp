@@ -48,6 +48,18 @@ void rowsThroughTheModelCall() {
     const Answer invalid = ask(call, "rows.get", Json::array());
     require(!invalid.ok && invalid.body.at("code") == "validation", "params that are no object are refused: " + invalid.body.dump());
 
+    // updateProject and deleteProject of the guest's model repository (models-daemon.mjs).
+    const std::string projectId = hex32();
+    sql(f.database, "INSERT INTO projects (id, user_id, name, kind, created_at, updated_at) VALUES ('" + projectId +
+                        "', '1', 'Run project', '', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+    const Answer renamed = ask(call, "projects.update", {{"id", projectId}, {"patch", {{"name", "Renamed by a run"}}}});
+    require(renamed.ok && renamed.body.at("payload").at("name") == "Renamed by a run", "projects.update answers the row: " + renamed.body.dump());
+    const Answer removed = ask(call, "projects.remove", {{"id", projectId}});
+    require(removed.ok && removed.body.at("result").at("ok") == true && removed.body.at("result").at("folder").at("action") == "none",
+            "projects.remove answers the folder: " + removed.body.dump());
+    const Answer again = ask(call, "projects.update", {{"id", projectId}, {"patch", {{"name", "x"}}}});
+    require(!again.ok && again.body.at("code") == "not_found", "a removed project is not_found: " + again.body.dump());
+
     close(client);
     client.reset();
     const Answer gone = ask(call, "rows.get", {{"kind", "thread"}, {"id", threadId}});

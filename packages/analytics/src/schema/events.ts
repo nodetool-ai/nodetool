@@ -17,9 +17,15 @@ import {
   EXPORT_DOCUMENT_KINDS,
   FEATURES,
   FIRST_RUN_STARTERS,
+  HOME_ENTRIES,
+  HOME_STATES,
+  KEY_PROVIDERS,
+  KEY_SURFACES,
   MODE_DOCUMENT_KINDS,
   NODE_COUNT_BUCKETS,
   PANELS,
+  PROVIDER_CAPABILITIES,
+  PROVIDER_SETUP_TRIGGERS,
   SHARED_DOCUMENT_KINDS,
   SHARE_LINK_ROLES,
   VIEWPORT_CLASSES
@@ -69,6 +75,45 @@ export const ANALYTICS_EVENTS = {
   starter_selected: {
     clients: GUI_CLIENT_TYPES,
     properties: { starter: FIRST_RUN_STARTERS, viewport: VIEWPORT_CLASSES }
+  },
+  /**
+   * A way to start on Home was used. Sent at most once per entry and Home
+   * state per session, like the `*_opened` events, so its count is a count of
+   * sessions that used the entry. Pressing send counts as `prompt` even when
+   * the start then waits for a provider or a model.
+   */
+  home_start_used: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      entry: HOME_ENTRIES,
+      homeState: HOME_STATES,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * The provider setup dialog opened. Every open is sent. Against
+   * `provider_key_saved` with surface `provider_setup` it gives how often
+   * the dialog ends without a connected provider.
+   */
+  provider_setup_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      trigger: PROVIDER_SETUP_TRIGGERS,
+      capability: PROVIDER_CAPABILITIES,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * A provider key was saved and the server accepted it. Never the key, its
+   * name when it is not a well-known provider, or whether it was valid.
+   */
+  provider_key_saved: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      provider: KEY_PROVIDERS,
+      surface: KEY_SURFACES,
+      viewport: VIEWPORT_CLASSES
+    }
   },
   /**
    * The first output this browser saw: a chat reply, a finished workflow run,

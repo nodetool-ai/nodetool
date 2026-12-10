@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
 #
-# The Linux image the native CI jobs run in: the native timeline build and
-# sanitizer legs, the native UI primitives, the VST host, the graph runner and
-# the GPU preview. It carries the
-# system packages those jobs used to apt-get install at run time. Qt and the
-# LGPL FFmpeg build still install per job, because their versions live in the
-# workflows. See docker/ci/README.md for the tag scheme and container options.
+# The Linux image the native CI jobs run in: the native timeline build,
+# release and sanitizer legs, the native UI primitives, the VST host, the
+# graph runner, the daemon, native game, realtime, account helper and the GPU
+# preview. It carries the system packages plus pinned LGPL FFmpeg, graph-runner
+# native dependencies (libwebp, libvips, Tesseract) and Qt 6.12 so Linux jobs
+# start immediately without rebuilding or downloading them per run.
+# See docker/ci/README.md for the tag scheme and container options.
 
 # clazy, the Qt checker scripts/native-lint.mjs runs. Ubuntu's clazy package
 # is built on Clang 15, which cannot parse libstdc++ 13's <ranges>, so this
@@ -27,6 +28,95 @@ RUN git init -q /src \
       -DLLVM_ROOT=/usr/lib/llvm-18 -DCMAKE_INSTALL_PREFIX=/opt/clazy \
  && cmake --build /build \
  && cmake --install /build
+
+# Pinned LGPL FFmpeg 8.0 shared libraries matching native/timeline/scripts/build-ffmpeg-lgpl.sh.
+FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852 AS ffmpeg-lgpl
+ARG DEBIAN_FRONTEND=noninteractive
+ARG FFMPEG_VERSION=8.0
+ARG FFMPEG_SHA256=b2751fccb6cc4c77708113cd78b561059b6fa904b24162fa0be2d60273d27b8e
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl xz-utils build-essential nasm pkg-config \
+      zlib1g-dev libmp3lame-dev libopenh264-dev libopus-dev libvpx-dev libva-dev \
+ && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    mkdir -p /tmp/ffmpeg/src /tmp/ffmpeg/obj /opt/nt-ffmpeg-lgpl; \
+    tarball="/tmp/ffmpeg/ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
+    curl -sSfL --retry 3 --retry-all-errors -o "$tarball" "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
+      || curl -sSfL --retry 3 --retry-all-errors -o "$tarball" "https://ftp.osuosl.org/pub/blfs/conglomeration/ffmpeg/ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
+    echo "${FFMPEG_SHA256}  ${tarball}" | sha256sum -c -; \
+    tar xf "$tarball" -C /tmp/ffmpeg/src; \
+    codec_cflags="$(pkg-config --cflags lame openh264 opus vpx) -I$(pkg-config --variable=includedir lame)"; \
+    codec_ldflags="$(pkg-config --libs-only-L lame openh264 opus vpx)"; \
+    cd /tmp/ffmpeg/obj; \
+    "../src/ffmpeg-${FFMPEG_VERSION}/configure" --prefix=/opt/nt-ffmpeg-lgpl \
+      --enable-shared --disable-static --disable-ffplay --disable-ffprobe \
+      --enable-zlib --enable-libmp3lame --enable-libopenh264 --enable-libopus --enable-libvpx \
+      --disable-doc --disable-avdevice --disable-network --enable-vaapi \
+      --extra-cflags="$codec_cflags" --extra-ldflags="$codec_ldflags" \
+      | tee /opt/nt-ffmpeg-lgpl/configure.log; \
+    grep -q "^License: LGPL version 2.1 or later" /opt/nt-ffmpeg-lgpl/configure.log; \
+    make -j"$(nproc)"; \
+    make install; \
+    printf '%s\n' "${FFMPEG_VERSION}" > /opt/nt-ffmpeg-lgpl/.version; \
+    rm -rf /tmp/ffmpeg
+
+# Pinned libwebp, libvips and Tesseract matching .github/actions/graph-runner-deps/action.yml.
+FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852 AS graph-runner-deps
+ARG DEBIAN_FRONTEND=noninteractive
+ARG WEBP_VERSION=1.6.0
+ARG WEBP_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+ARG VIPS_VERSION=8.18.7
+ARG VIPS_SHA256=5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
+ARG TESSERACT_VERSION=5.5.3
+ARG TESSERACT_SHA256=9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl xz-utils build-essential cmake ninja-build pkg-config meson \
+      libicu-dev libcurl4-openssl-dev libssl-dev \
+      libavformat-dev libavcodec-dev libavutil-dev libavfilter-dev libswscale-dev libswresample-dev \
+      libcairo2-dev libpango1.0-dev libglib2.0-dev libexpat1-dev libjpeg-turbo8-dev libpng-dev \
+      libtiff-dev librsvg2-dev libgif-dev liblcms2-dev libexif-dev libarchive-dev \
+      libleptonica-dev \
+ && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    prefix=/opt/nt-graph-runner-deps; \
+    mkdir -p /tmp/deps-src "$prefix"; cd /tmp/deps-src; \
+    export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$prefix/lib/x86_64-linux-gnu/pkgconfig"; \
+    curl -sfL -o webp.tar.gz "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-${WEBP_VERSION}.tar.gz"; \
+    echo "${WEBP_SHA256}  webp.tar.gz" | sha256sum -c -; \
+    tar -xzf webp.tar.gz; \
+    cmake -S "libwebp-${WEBP_VERSION}" -B webp-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="$prefix" -DBUILD_SHARED_LIBS=ON \
+      -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF \
+      -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF \
+      -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF; \
+    cmake --build webp-build && cmake --install webp-build; \
+    curl -sfL -o vips.tar.xz "https://github.com/libvips/libvips/releases/download/v${VIPS_VERSION}/vips-${VIPS_VERSION}.tar.xz"; \
+    echo "${VIPS_SHA256}  vips.tar.xz" | sha256sum -c -; \
+    tar -xJf vips.tar.xz; \
+    meson setup vips-build "vips-${VIPS_VERSION}" --prefix="$prefix" --libdir=lib \
+      --buildtype=release -Dintrospection=disabled -Dmodules=disabled -Dexamples=false; \
+    meson install -C vips-build; \
+    curl -sfL -o tesseract.tar.gz "https://github.com/tesseract-ocr/tesseract/archive/refs/tags/${TESSERACT_VERSION}.tar.gz"; \
+    echo "${TESSERACT_SHA256}  tesseract.tar.gz" | sha256sum -c -; \
+    tar -xzf tesseract.tar.gz; \
+    cmake -S "tesseract-${TESSERACT_VERSION}" -B tess-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX="$prefix" -DBUILD_SHARED_LIBS=ON -DBUILD_TRAINING_TOOLS=OFF \
+      -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON -DGRAPHICS_DISABLED=ON -DOPENMP_BUILD=OFF; \
+    cmake --build tess-build && cmake --install tess-build; \
+    printf 'vips%s-webp%s-tess%s\n' "${VIPS_VERSION}" "${WEBP_VERSION}" "${TESSERACT_VERSION}" > "$prefix/.stamp"; \
+    rm -rf /tmp/deps-src
+
+# Pinned Qt 6.12.0 SDK with the modules used by timeline, node-editor, ui_primitives, game and gpu-preview.
+FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852 AS qt
+ARG DEBIAN_FRONTEND=noninteractive
+ARG QT_VERSION=6.12.0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates python3 python3-pip \
+ && rm -rf /var/lib/apt/lists/*
+RUN pip3 install --no-cache-dir --break-system-packages aqtinstall==3.3.0 \
+ && aqt install-qt linux desktop "${QT_VERSION}" linux_gcc_64 -m qtshadertools qtwebsockets qtmultimedia -O /opt/qt
 
 FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 
@@ -78,7 +168,7 @@ RUN apt-get update \
 # native/secrets, which app-host and the daemon link on Linux.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      clang-tools meson libsecret-1-0 libicu-dev libcurl4-openssl-dev libssl-dev \
+      clang-tools meson libsecret-1-0 libsecret-1-dev libicu-dev libcurl4-openssl-dev libssl-dev \
       libavformat-dev libavcodec-dev libavutil-dev libavfilter-dev libswscale-dev libswresample-dev \
       libcairo2-dev libpango1.0-dev libglib2.0-dev libexpat1-dev libjpeg-turbo8-dev libpng-dev \
       libtiff-dev librsvg2-dev libgif-dev liblcms2-dev libexif-dev libarchive-dev \
@@ -92,9 +182,11 @@ RUN apt-get update \
       libclang-dev vulkan-validationlayers libxcb-sync1 libxcb-shm0 libxcb-glx0 \
  && rm -rf /var/lib/apt/lists/*
 
-# clazy from the stage above. It loads the system libclang-cpp18 and LLVM 18
-# that the clang package installed, so the version check proves it links.
+# clazy and prebuilt native dependencies from the stages above.
 COPY --from=clazy /opt/clazy /opt/clazy
+COPY --from=ffmpeg-lgpl /opt/nt-ffmpeg-lgpl /opt/nt-ffmpeg-lgpl
+COPY --from=graph-runner-deps /opt/nt-graph-runner-deps /opt/nt-graph-runner-deps
+COPY --from=qt /opt/qt /opt/qt
 RUN ln -s /opt/clazy/bin/clazy-standalone /usr/local/bin/clazy-standalone \
  && clazy-standalone --version
 

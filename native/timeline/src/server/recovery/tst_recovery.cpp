@@ -91,8 +91,10 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(model.undoStack()->count(), 1, 5000);
         QVERIFY(!save.restoringEarlier());
         QCOMPARE(QJsonValue(model.clipsJson()), backup.value("clips"));  // json-boundary: whole-document comparison
-        QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().mediaPath.empty(), 3000);
-        QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().generatedMattePath.empty(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().mediaPath.empty() &&
+                                     !model.timeline().clips.front().mediaPath.starts_with("pending://"), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().generatedMattePath.empty() &&
+                                     !model.timeline().clips.front().generatedMattePath.starts_with("pending://"), 3000);
         QVERIFY(QFile::exists(QString::fromStdString(model.timeline().clips.front().mediaPath)));
         QVERIFY(QFile::exists(QString::fromStdString(model.timeline().clips.front().generatedMattePath)));
         QVERIFY(model.resolvedMediaPaths().contains(QString::fromStdString(model.timeline().clips.front().mediaPath)));
@@ -126,7 +128,7 @@ private slots:
         QVERIFY(save.restoreEarlierCopy(&model));
         QTRY_COMPARE_WITH_TIMEOUT(model.undoStack()->count(), 1, 5000);
         QCOMPARE(QJsonValue(model.clipsJson()), backup.value("clips"));  // json-boundary: whole-document comparison
-        QVERIFY(save.earlierCopyError().contains("document was restored"));
+        QTRY_VERIFY_WITH_TIMEOUT(save.earlierCopyError().contains("document was restored"), 3000);
         QVERIFY(!QFile::exists(QString::fromStdString(model.timeline().clips.front().mediaPath)));
         model.undoStack()->undo();
         QCOMPARE(QJsonValue(model.clipsJson()), document(0).value("clips"));  // json-boundary: whole-document comparison

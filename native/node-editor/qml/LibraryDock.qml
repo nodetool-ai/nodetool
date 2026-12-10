@@ -12,7 +12,7 @@ Media.LibraryPanel {
     required property PanelLayout panels
     required property StatusModel status
     // The tab's AssetPickerController, which uploads imported files.
-    required property var assets
+    required property QtObject assets
     // The folder of the tab's project, or null in a host that shows none.
     property ProjectFolder folder: null
     notice: root.folder !== null ? folderNotice : null

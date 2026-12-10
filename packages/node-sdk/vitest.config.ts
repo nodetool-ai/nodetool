@@ -25,11 +25,31 @@ export default defineConfig({
         __dirname,
         "../runtime/src/providers/provider-transport.ts"
       ),
+      "@nodetool-ai/runtime/provider-registry": resolve(
+        __dirname,
+        "../runtime/src/providers/builtin-registry.ts"
+      ),
+      "@nodetool-ai/runtime/generation": resolve(
+        __dirname,
+        "../runtime/src/generation.ts"
+      ),
+      "@nodetool-ai/runtime/cost-calculator": resolve(
+        __dirname,
+        "../runtime/src/providers/cost-calculator.ts"
+      ),
       "@nodetool-ai/runtime/media/testing": resolve(
         __dirname,
         "../runtime/src/media/testing.ts"
       ),
       "@nodetool-ai/runtime/media": resolve(__dirname, "../runtime/src/media/index.ts"),
+      "@nodetool-ai/runtime/speech-audio": resolve(
+        __dirname,
+        "../runtime/src/speech-audio.ts"
+      ),
+      "@nodetool-ai/runtime/ffmpeg-codecs": resolve(
+        __dirname,
+        "../runtime/src/ffmpeg-codecs.ts"
+      ),
       "@nodetool-ai/runtime": resolve(__dirname, "../runtime/src/index.ts")
     }
   },

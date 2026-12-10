@@ -70,7 +70,7 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& e) override;
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
-    void advanceVisual(float dtSeconds);
+    void advanceVisual(float dtSeconds, bool forceRepaint = false);
 
 private:
     float getParamNormalized() const noexcept;
@@ -86,6 +86,8 @@ private:
     float dragStartVal = 0.35f;
     float dragStartY = 0.0f;
     bool dragging = false;
+    float lastRenderedDread = -1.0f;
+    bool wasSilent = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(DreadChaosOrb)
 };

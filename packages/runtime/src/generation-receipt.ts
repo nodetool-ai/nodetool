@@ -16,6 +16,7 @@
 import type { GenerationReceipt } from "@nodetool-ai/protocol";
 import { createLogger } from "@nodetool-ai/config";
 import { AsyncLocalStorage } from "./async-local-storage.js";
+import type { GenerationMediaSink } from "./streamed-media.js";
 
 const log = createLogger("nodetool.runtime.generation-receipt");
 
@@ -32,6 +33,7 @@ interface ReceiptScope {
     binding: unknown,
     generationId?: string
   ) => void | Promise<void>;
+  readonly mediaSink?: GenerationMediaSink;
 }
 
 /** Host-supplied callback data for the provider queue request. */
@@ -70,6 +72,12 @@ export interface GenerationReceiptScopeOptions {
     binding: unknown,
     generationId?: string
   ) => void | Promise<void>;
+  /**
+   * Where a provider streams a result download, when the seam saves the
+   * result as an asset and the host can store a stream. See
+   * `streamed-media.ts`.
+   */
+  readonly mediaSink?: GenerationMediaSink;
 }
 
 const store = new AsyncLocalStorage<ReceiptScope>();
@@ -108,9 +116,25 @@ export function recordGenerationProviderResult(result: unknown): void {
   if (scope) scope.providerResult = result;
 }
 
+/**
+ * The provider's JSON result recorded so far on the async stack, or
+ * undefined. A provider records it before it downloads the result files.
+ */
+export function currentGenerationProviderResult(): unknown {
+  return store.getStore()?.providerResult;
+}
+
 /** Read callback data supplied by the durable host for the active generation. */
 export function currentGenerationProviderRequestOptions(): GenerationProviderRequestOptions | null {
   return store.getStore()?.providerRequestOptions ?? null;
+}
+
+/**
+ * The seam's sink for result downloads on the async stack, or null when the
+ * seam keeps results in memory.
+ */
+export function currentGenerationMediaSink(): GenerationMediaSink | null {
+  return store.getStore()?.mediaSink ?? null;
 }
 
 /**

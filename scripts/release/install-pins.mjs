@@ -72,7 +72,6 @@ export async function collectReleaseInstallPins({
 }) {
   const table = runtimePackages ?? (await import(pathToFileURL(join(root, "packages/protocol/dist/runtime-npm-packages.js")).href)).RUNTIME_NPM_PACKAGES;
   const targets = runtimeInstallTargets(table);
-  // @mediabunny/server is pinned once as a media-codecs runtime target, not as a shared core library.
   for (const name of ["mediabunny"]) {
     const manifest = await readInstalledManifest(name);
     if (manifest.name !== name) { throw new Error(`Shared release package identity differs: ${name}`); }

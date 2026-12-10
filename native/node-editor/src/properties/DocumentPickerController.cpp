@@ -61,7 +61,8 @@ void DocumentPickerController::load(const QString& key, const QString& kind) {
 }
 void DocumentPickerController::request(const QString& key, const QString& kind) {
     cancel(key);
-    if (key.isEmpty() || !rowKind(kind)) {
+    const auto parsedKind = rowKind(kind);
+    if (key.isEmpty() || !parsedKind) {
         emit failed(key, tr("Choose a supported document."));
         return;
     }
@@ -74,7 +75,7 @@ void DocumentPickerController::request(const QString& key, const QString& kind) 
     epochs_.insert(key, epoch);
     auto task = std::make_shared<nodetool::Task>();
     tasks_.insert(key, task);
-    *task = rows_->list(*rowKind(kind), "{}").then(receiver_, [self = QPointer(this), key, epoch](nodetool::Result<nodetool::Bytes> body) {
+    *task = rows_->list(*parsedKind, "{}").then(receiver_, [self = QPointer(this), key, epoch](nodetool::Result<nodetool::Bytes> body) {
         if (!self || self->epochs_.value(key) != epoch) { return; }
         self->epochs_.remove(key);
         self->tasks_.remove(key);

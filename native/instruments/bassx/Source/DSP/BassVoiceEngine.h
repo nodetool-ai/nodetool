@@ -295,9 +295,11 @@ private:
 
     static int foldToBassRange(int midiNote) noexcept
     {
+        constexpr int kMinMidi = kOpenMidiNotes.front();
+        constexpr int kMaxMidi = kOpenMidiNotes.back() + 24;
         int note = midiNote;
-        while (note < 23) note += 12;
-        while (note > 72) note -= 12;
+        while (note < kMinMidi) note += 12;
+        while (note > kMaxMidi) note -= 12;
         return note;
     }
 
@@ -332,7 +334,7 @@ private:
         // Prefer 4-string E-A-D-G ergonomics unless note is below E1 (MIDI 28) or Modern5 is selected!
         const int minString = (midiNote < 28 || params.bassType == BassType::Modern5) ? 0 : 1;
 
-        int bestString = minString;
+        int bestString = (midiNote > kOpenMidiNotes.back() + 24) ? (kNumStrings - 1) : minString;
         double bestCost = 1.0e9;
 
         for (int i = minString; i < kNumStrings; ++i)

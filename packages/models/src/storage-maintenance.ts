@@ -14,6 +14,7 @@ import { eraseRunTraceParentForModelDeletion, pruneRunTraces } from "./run-trace
  */
 import { statSync } from "node:fs";
 import { and, count, desc, eq, inArray, isNotNull, lt, or } from "drizzle-orm";
+import { sqlitePragmaSimple } from "@nodetool-ai/models-core/node-sqlite";
 import { isAutomaticStorageCleanupEnabled } from "@nodetool-ai/config";
 import { getPortableDb, getDbType, getRawDb } from "./db-runtime.js";
 import { appRunRetentionCandidates, pruneAppRuns } from "./app-instance.js";
@@ -415,15 +416,16 @@ function sqliteFileStatus(): {
   }
   const rawDb = getRawDb();
   let databaseBytes: number | null = null;
-  if (rawDb.name !== ":memory:") {
+  const dbFile = rawDb.location();
+  if (dbFile) {
     try {
-      databaseBytes = statSync(rawDb.name).size;
+      databaseBytes = statSync(dbFile).size;
     } catch {
       databaseBytes = null;
     }
   }
-  const pageSize = rawDb.pragma("page_size", { simple: true }) as number;
-  const freePages = rawDb.pragma("freelist_count", { simple: true }) as number;
+  const pageSize = sqlitePragmaSimple<number>(rawDb, "page_size") ?? 0;
+  const freePages = sqlitePragmaSimple<number>(rawDb, "freelist_count") ?? 0;
   return { databaseBytes, unusedBytes: pageSize * freePages };
 }
 

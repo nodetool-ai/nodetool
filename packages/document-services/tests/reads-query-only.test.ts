@@ -69,7 +69,7 @@ async function seed(db: Db): Promise<Seeded> {
 }
 
 function setQueryOnly(db: Db, on: boolean): void {
-  db.$client.pragma(`query_only = ${on ? "ON" : "OFF"}`);
+  db.$client.exec(`PRAGMA query_only = ${on ? "ON" : "OFF"}`);
 }
 
 describe.each([

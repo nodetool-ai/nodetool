@@ -5,7 +5,9 @@
 //   SCENARIO:tool  one tool call (get_weather, {"city":"Paris"})
 //   SCENARIO:slow  text chunks every 10 ms for 30 s, for cancel tests
 //   anything else  "Hello" + " world"
-// GET /page answers "fake page body", for web_fetch.
+//   SCENARIO:echo-key  401 whose message quotes the auth header it received
+// GET /page answers "fake page body", for web_fetch. GET /bulk answers
+// kBulkBytes after releaseBulk.
 // With requireKey set, GET /v1/models answers 401 to any other key.
 // With `redirectTo` set, every request gets a 307 to that origin.
 //
@@ -104,6 +106,9 @@ inline ssize_t recvNativeSocket(NativeSocket fd, char* data, std::size_t len, in
 #endif
 
 enum class Dialect { OpenAI, Anthropic };
+
+// The body size of GET /bulk: more than the socket buffers of both ends hold.
+inline constexpr std::size_t kBulkBytes = std::size_t{16} * 1024U * 1024U;
 
 struct Request {
     std::string method, path, body;
@@ -307,7 +312,6 @@ private:
                                    std::to_string(body.size()) + "\r\n\r\n" + body);
         }
         if (req.method == "GET" && req.path == "/bulk") {
-            constexpr std::size_t kBulkBytes = std::size_t{2} * 1024U * 1024U;
             constexpr std::size_t kChunkBytes = std::size_t{16} * 1024U;
             if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: " +
                                  std::to_string(kBulkBytes) + "\r\n\r\n")) {
@@ -337,6 +341,11 @@ private:
             if (!sendAll(fd, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n")) return false;
             for (const auto& e : responsesEvents(req.body)) if (!sendAll(fd, sseChunk(e.first, e.second))) return false;
             return sendAll(fd, "0\r\n\r\n");
+        }
+        if (req.body.find("SCENARIO:echo-key") != std::string::npos) {
+            const std::string sent = m_dialect == Dialect::OpenAI ? req.header("authorization") : req.header("x-api-key");
+            return sendAll(fd, json(401, R"({"error":{"message":"Incorrect API key provided: )" + sent +
+                                             R"(","type":"invalid_request_error"}})"));
         }
         const bool tool = req.body.find("SCENARIO:tool") != std::string::npos;
         const bool slow = req.body.find("SCENARIO:slow") != std::string::npos;

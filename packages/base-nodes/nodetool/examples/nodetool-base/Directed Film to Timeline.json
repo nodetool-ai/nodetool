@@ -5,7 +5,7 @@
   "updated_at": "2026-07-18T00:00:00.000000",
   "name": "Directed Film to Timeline",
   "tool_name": null,
-  "description": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
+  "description": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.",
   "tags": [
     "video",
     "generation",
@@ -39,28 +39,6 @@
         "targetHandle": "screenplay",
         "ui_properties": {
           "className": "dict"
-        },
-        "edge_type": "data"
-      },
-      {
-        "id": "e_shots_keyframe",
-        "source": "shots",
-        "sourceHandle": "shot_prompt",
-        "target": "keyframe",
-        "targetHandle": "prompt",
-        "ui_properties": {
-          "className": "str"
-        },
-        "edge_type": "data"
-      },
-      {
-        "id": "e_keyframe_animate",
-        "source": "keyframe",
-        "sourceHandle": "output",
-        "target": "animate",
-        "targetHandle": "image",
-        "ui_properties": {
-          "className": "image"
         },
         "edge_type": "data"
       },
@@ -125,7 +103,7 @@
         "id": "comment_main",
         "type": "nodetool.workflows.base_node.Comment",
         "data": {
-          "comment": "# Directed Film to Timeline\n\nTurns a one-line brief into an editable rough cut. Use it to see a whole short film take shape before you refine individual shots.\n\n**How it works:** \"Brief\" feeds the \"Director\", which writes a screenplay of 5 shots in a 16:9 style bible. \"Fan out one prompt per shot\" emits one shot prompt at a time. Each prompt renders a keyframe in \"Storyboard keyframes\" (2K) and the same prompt drives \"Animate each shot\" (4 seconds at 720p). \"Collect the clips\" gathers the clips, \"Assemble into a timeline\" appends them to a sequence named \"Directed Film\", and \"Render the rough cut\" produces the video. Pick a language model on the \"Director\". Each model step uses your default model for its type, or the one you pick on the node. The keyframe and video steps are paid, and the video step costs the most.\n\n**Try this:** Set \"shot_count\" on the \"Director\" to 3. The rough cut drops to three clips and the run costs less. Reopen the rendered timeline in the timeline editor to trim or reorder shots."
+          "comment": "# Directed Film to Timeline\n\nTurns a one-line brief into an editable rough cut. Use it to see a whole short film take shape before you refine individual shots.\n\n**How it works:** \"Brief\" feeds the \"Director\", which writes a screenplay of 5 shots in a 16:9 style bible. \"Fan out one prompt per shot\" emits one shot prompt at a time. Each prompt drives \"Shoot each shot\" (4 seconds at 720p). No still is rendered first: a still used as the start frame pins the clip to one composition and comes back near-static. \"Collect the clips\" gathers the clips, \"Assemble into a timeline\" appends them to a sequence named \"Directed Film\", and \"Render the rough cut\" produces the video. Pick a language model on the \"Director\". Each model step uses your default model for its type, or the one you pick on the node. The video step is paid.\n\n**Try this:** Set \"shot_count\" on the \"Director\" to 3. The rough cut drops to three clips and the run costs less. Reopen the rendered timeline in the timeline editor to trim or reorder shots."
         },
         "ui_properties": {
           "position": {
@@ -215,40 +193,8 @@
         "dynamic_outputs": {}
       },
       {
-        "id": "keyframe",
-        "type": "nodetool.image.TextToImage",
-        "data": {
-          "model": {
-            "type": "image_model",
-            "provider": "",
-            "id": "",
-            "name": "",
-            "path": null,
-            "supported_tasks": []
-          },
-          "prompt": "",
-          "negative_prompt": "",
-          "aspect_ratio": "16:9",
-          "resolution": "2K"
-        },
-        "ui_properties": {
-          "position": {
-            "x": 1180,
-            "y": 483
-          },
-          "zIndex": 0,
-          "width": 320,
-          "height": 320,
-          "title": "4 Storyboard keyframes",
-          "selectable": true,
-          "bypassed": false
-        },
-        "dynamic_properties": {},
-        "dynamic_outputs": {}
-      },
-      {
         "id": "animate",
-        "type": "nodetool.video.ImageToVideo",
+        "type": "nodetool.video.TextToVideo",
         "data": {
           "model": {
             "type": "video_model",
@@ -258,8 +204,8 @@
             "path": null,
             "supported_tasks": []
           },
-          "prompt": "Animate this scene with subtle, cinematic motion. Preserve the framing, subjects, and grade of the reference image. No jump cuts, no morphing, no added text.",
-          "negative_prompt": "",
+          "prompt": "",
+          "negative_prompt": "text, watermark, subtitles, morphing",
           "aspect_ratio": "16:9",
           "resolution": "720p",
           "duration": 4,
@@ -267,13 +213,13 @@
         },
         "ui_properties": {
           "position": {
-            "x": 1600,
+            "x": 1180,
             "y": 523
           },
           "zIndex": 0,
           "width": 330,
           "height": 240,
-          "title": "5 Animate each shot",
+          "title": "4 Shoot each shot",
           "selectable": true,
           "bypassed": false
         },
@@ -292,7 +238,7 @@
           "zIndex": 0,
           "width": 160,
           "height": 140,
-          "title": "6 Collect the clips",
+          "title": "5 Collect the clips",
           "selectable": true,
           "bypassed": false
         },
@@ -319,7 +265,7 @@
           "zIndex": 0,
           "width": 300,
           "height": 220,
-          "title": "7 Assemble into a timeline",
+          "title": "6 Assemble into a timeline",
           "selectable": true,
           "bypassed": false
         },
@@ -345,7 +291,7 @@
           "zIndex": 0,
           "width": 300,
           "height": 200,
-          "title": "8 Render the rough cut",
+          "title": "7 Render the rough cut",
           "selectable": true,
           "bypassed": false
         },

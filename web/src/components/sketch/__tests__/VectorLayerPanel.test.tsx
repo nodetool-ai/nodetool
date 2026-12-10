@@ -16,6 +16,18 @@ jest.mock("../../properties/LanguageModelSelect", () => ({
   __esModule: true,
   default: () => null
 }));
+jest.mock("../../properties/ImageModelSelect", () => ({
+  __esModule: true,
+  default: () => null
+}));
+jest.mock("../../../hooks/useModelsByProvider", () => ({
+  useImageModelsByProvider: () => ({
+    models: [{ provider: "gemini", id: "gemini-nano-banana-3" }]
+  })
+}));
+jest.mock("../../../utils/resolveMediaUri", () => ({
+  resolveMediaUri: async () => "/api/storage/layered.svg"
+}));
 
 const mockRpc = rpcRequest as jest.MockedFunction<typeof rpcRequest>;
 
@@ -136,4 +148,49 @@ it("generates a new vector layer at the canvas size", async () => {
     type: "vector"
   });
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("adds each group of a layered SVG as its own layer", async () => {
+  mockRpc.mockResolvedValue({ asset_ids: ["b".repeat(32)] });
+  const originalFetch = global.fetch;
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    text: async () =>
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="sky"><rect width="10" height="5" fill="#9cf"/></g><g id="ground"><rect y="5" width="10" height="5" fill="#383"/></g></svg>'
+  }) as unknown as typeof fetch;
+  try {
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <GenerateSvgLayerDialog open onClose={jest.fn()} />
+      </ThemeProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Layered SVG" }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Describe the new SVG layer" }),
+      { target: { value: "A landscape" } }
+    );
+    const before = useSketchStore.getState().document.layers.length;
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled()
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() =>
+      expect(useSketchStore.getState().document.layers).toHaveLength(before + 2)
+    );
+    expect(mockRpc.mock.calls[0][0]).toBe("generate_media");
+    expect(mockRpc.mock.calls[0][1]).toMatchObject({
+      mode: "svg_layering",
+      provider: "gemini",
+      model: "gemini-nano-banana-3",
+      prompt: "A landscape"
+    });
+    const { canvas, layers } = useSketchStore.getState().document;
+    expect(layers.slice(-2).map((layer) => layer.name)).toEqual(["sky", "ground"]);
+    expect(layers.at(-1)?.contentBounds).toMatchObject({
+      width: canvas.width,
+      height: canvas.height
+    });
+  } finally {
+    global.fetch = originalFetch;
+  }
 });

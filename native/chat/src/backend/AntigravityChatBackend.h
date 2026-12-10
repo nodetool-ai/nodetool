@@ -23,7 +23,8 @@ public:
     QString workingDirectory;
   };
   explicit AntigravityChatBackend(Options options = {}, QObject *parent = nullptr);
-  ~AntigravityChatBackend() override = default;
+  ~AntigravityChatBackend() override;
+  void close() override;
   // The parent environment without nested-session variables, with the
   // install folders on PATH.
   static QProcessEnvironment childEnvironment(const QProcessEnvironment &parent);
@@ -40,5 +41,11 @@ protected:
                     const QString &stderrTail) override;
   QString startError(const QString &reason) const override;
   void listModels(Reply reply) override;
+
+private:
+  void cancelModelProcesses();
+  // Active `agy models` child processes (parented to this backend) and their
+  // incrementally drained stdout buffers.
+  QHash<QProcess *, QByteArray> m_modelOutputs;
 };
 } // namespace nt::chat

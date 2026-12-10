@@ -1,10 +1,48 @@
 #include "NodeCatalog.h"
 
 #include "graph/CatalogCategories.h"
+#include "graph/NodeDocumentation.h"
 #include "graph/TypeStyle.h"
 #include "interfaces/Assign.h"
 
 namespace nodetool::node_editor {
+
+namespace {
+
+QVariantList inputEntries(const schema::List<schema::Property> &properties) {
+    QVariantList items;
+    items.reserve(properties.size());
+    for (const auto &prop : properties) {
+        const auto typeName = prop.has(schema::Property::Field::Type)
+            ? prop.type.type
+            : prop.extras.value(QLatin1String("type")).toString();
+        items.append(QVariantMap{
+            {"name", prop.name},
+            {"type", typeName.isEmpty() ? QStringLiteral("any") : typeName},
+            {"color", typeColor(typeName)},
+            {"description", prop.descriptionOr()},
+        });
+    }
+    return items;
+}
+
+QVariantList outputEntries(const schema::List<schema::OutputSlot> &outputs) {
+    QVariantList items;
+    items.reserve(outputs.size());
+    for (const auto &slot : outputs) {
+        const auto typeName = slot.has(schema::OutputSlot::Field::Type)
+            ? slot.type.type
+            : slot.extras.value(QLatin1String("type")).toString();
+        items.append(QVariantMap{
+            {"name", slot.name},
+            {"type", typeName.isEmpty() ? QStringLiteral("any") : typeName},
+            {"color", typeColor(typeName)},
+        });
+    }
+    return items;
+}
+
+}  // namespace
 
 NodeCatalog::NodeCatalog(QObject *parent) : QObject(parent) {}
 
@@ -28,15 +66,30 @@ QVariantList NodeCatalog::entriesFromMetadata(const QList<schema::NodeMetadata> 
                 : first.extras.value(QLatin1String("type")).toString();
         }
         const auto provider = catalogProviderId(ns);
-        entries.append(QVariantMap{{"type", type}, {"label", m.titleOr(type)},
-                                   {"namespace", ns}, {"categories", catalogCategoryIds(m)},
-                                   {"description", m.descriptionOr()},
-                                   {"deprecated", m.deprecatedOr(false)},
-                                   {"inputTypes", m.properties ? catalogTypeNames(*m.properties) : QStringList{}},
-                                   {"outputTypes", m.outputs ? catalogTypeNames(*m.outputs) : QStringList{}},
-                                   {"provider", provider}, {"providerName", catalogProviderName(provider)},
-                                   {"keyGate", catalogKeyGate(ns)},
-                                   {"icon", typeIcon(outputType)}, {"color", typeColor(outputType)}});
+        const auto rawDescription = m.descriptionOr();
+        const auto doc = splitNodeDocumentation(rawDescription);
+        entries.append(QVariantMap{
+            {"type", type},
+            {"label", m.titleOr(type)},
+            {"namespace", ns},
+            {"categories", catalogCategoryIds(m)},
+            {"description", rawDescription},
+            {"summary", doc.description},
+            {"tags", doc.tags},
+            {"useCases", doc.useCases},
+            {"deprecated", m.deprecatedOr(false)},
+            {"inputTypes", m.properties ? catalogTypeNames(*m.properties) : QStringList{}},
+            {"outputTypes", m.outputs ? catalogTypeNames(*m.outputs) : QStringList{}},
+            {"inputs", m.properties ? inputEntries(*m.properties) : QVariantList{}},
+            {"outputs", m.outputs ? outputEntries(*m.outputs) : QVariantList{}},
+            {"primaryOutputType", outputType},
+            {"provider", provider},
+            {"providerKind", provider == QLatin1String("local") ? QStringLiteral("local") : QStringLiteral("api")},
+            {"providerName", catalogProviderName(provider)},
+            {"keyGate", catalogKeyGate(ns)},
+            {"icon", typeIcon(outputType)},
+            {"color", typeColor(outputType)},
+        });
     }
     return entries;
 }

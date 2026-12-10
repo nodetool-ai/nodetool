@@ -63,9 +63,10 @@ public:
   int scenesCount() const noexcept { return scenesCount_; }
   Q_INVOKABLE int count() const noexcept { return static_cast<int>(rows_.size()); }
   int revision() const noexcept { return revision_; }
-  // NodeTool.Media AssetGrid reads rows by item id.
-  Q_INVOKABLE QVariantMap get(const QString &itemId) const;
+  // Asset lookup by item id (C++ helper; QML reads typed roles via data() / rowForId()).
+  QVariantMap get(const QString &itemId) const;
   Q_INVOKABLE int indexOf(const QString &itemId) const;
+  Q_INVOKABLE int rowForId(const QString &itemId) const { return indexOf(itemId); }
 
   void sync(const schema::NativeGameDocument &doc, const QString &documentDirPath = {});
   void sync(const schema::NativeGameDocument *doc, const QString &documentDirPath = {});

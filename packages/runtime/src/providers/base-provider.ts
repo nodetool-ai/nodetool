@@ -56,6 +56,12 @@ import type {
   UpscaleVideoParams,
   MatteVideoParams,
   VectorizeImageParams,
+  SvgLayeringParams,
+  SvgLayeringResult,
+  VideoToImageParams,
+  LayerDecompositionParams,
+  DensePerceptionParams,
+  DensePerceptionResult,
   VideoModel,
   VideoToVideoParams,
   ExtendVideoParams
@@ -246,6 +252,10 @@ export type ProviderCapability =
   | "segment_image"
   | "vectorize_image"
   | "estimate_depth"
+  | "svg_layering"
+  | "video_to_image"
+  | "layer_decomposition"
+  | "dense_perception"
   | "text_to_video"
   | "image_to_video"
   | "reference_to_video"
@@ -909,7 +919,7 @@ export abstract class BaseProvider {
   }
 
   /**
-   * 3D **generation** models exposed by this provider (e.g. Meshy's `meshy-4`,
+   * 3D **generation** models exposed by this provider (e.g. Meshy's `latest`,
    * Rodin's `rodin-regular`). Override on providers that can synthesize 3D
    * assets from text and/or images.
    */
@@ -1907,6 +1917,45 @@ export abstract class BaseProvider {
     _params: VectorizeImageParams
   ): Promise<Uint8Array> {
     throw new Error(`${this.provider} does not support vectorizeImage`);
+  }
+
+  /**
+   * Generate an editable layered SVG from a prompt: named groups, live text
+   * and embedded raster layers, plus a raster preview where the provider
+   * returns one.
+   */
+  async svgLayering(_params: SvgLayeringParams): Promise<SvgLayeringResult> {
+    throw new Error(`${this.provider} does not support svgLayering`);
+  }
+
+  /** Generate an image from a video's content, guided by a prompt. */
+  async videoToImage(
+    _video: Uint8Array,
+    _params: VideoToImageParams
+  ): Promise<Uint8Array> {
+    throw new Error(`${this.provider} does not support videoToImage`);
+  }
+
+  /**
+   * Split an image into full-canvas layers in z-order: index 0 is the
+   * inpainted background, later layers are transparent foreground elements.
+   */
+  async decomposeLayers(
+    _image: Uint8Array,
+    _params: LayerDecompositionParams
+  ): Promise<Uint8Array[]> {
+    throw new Error(`${this.provider} does not support decomposeLayers`);
+  }
+
+  /**
+   * Read a per-pixel map off an image: metric depth, surface normals or
+   * instance segmentation, as a lossless image at the input's size.
+   */
+  async densePerception(
+    _image: Uint8Array,
+    _params: DensePerceptionParams
+  ): Promise<DensePerceptionResult> {
+    throw new Error(`${this.provider} does not support densePerception`);
   }
 
   async *textToSpeech(

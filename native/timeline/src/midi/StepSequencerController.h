@@ -16,6 +16,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class TimelineModel;
+Q_MOC_INCLUDE("model/TimelineModel.h")
 
 // The rows of one pattern for the Step Sequencer grid (PERFORMANCE.md rules 9 and
 // 10). An edit sends dataChanged for the rows that changed, so the ListView keeps

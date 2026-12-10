@@ -3,16 +3,71 @@
 #include <array>
 #include <cerrno>
 #include <charconv>
+#include <memory>
 #include <sstream>
+#include <string_view>
+#include <vector>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
-// The POSIX half of start.h: the inherited status descriptor and daemon.json.
+// The POSIX half of start.h: the inherited descriptors and daemon.json.
 namespace nodetool::daemon::server {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
+
+namespace {
+
+#if defined(__linux__)
+constexpr bool kLinux = true;
+#else
+constexpr bool kLinux = false;
+#endif
+
+struct DirClose {
+    void operator()(DIR* dir) const noexcept { (void)::closedir(dir); }
+};
+
+} // namespace
+
+// The Linux branch also compiles on macOS, where it never runs.
+void closeInheritedDescriptors(int keep) noexcept {
+    if constexpr (kLinux) {
+        // close_range(2) of [first, last]. False when the kernel or its headers lack it.
+        const auto closeRange = [](unsigned first, unsigned last) noexcept {
+            if (first > last) return true;
+#if defined(SYS_close_range)
+            return ::syscall(SYS_close_range, first, last, 0U) == 0;
+#else
+            return false;
+#endif
+        };
+        const unsigned kept = keep > 2 ? static_cast<unsigned>(keep) : 0U;
+        const unsigned last = ~0U;
+        if (kept == 0U ? closeRange(3U, last) : (closeRange(3U, kept - 1U) && closeRange(kept + 1U, last))) return;
+        // A kernel before 5.9: close what /proc/self/fd lists. The list is
+        // complete before the first close, so the folder reads no closed entry.
+        try {
+            std::vector<int> open;
+            {
+                const std::unique_ptr<DIR, DirClose> dir(::opendir("/proc/self/fd"));
+                if (!dir) return;
+                const int own = ::dirfd(dir.get());
+                while (const dirent* entry = ::readdir(dir.get())) {
+                    const std::string_view name(static_cast<const char*>(entry->d_name));
+                    int fd = -1;
+                    const auto [end, ec] = std::from_chars(name.data(), name.data() + name.size(), fd);
+                    if (ec == std::errc() && end == name.data() + name.size() && fd > 2 && fd != keep && fd != own) open.push_back(fd);
+                }
+            }
+            for (const int fd : open) (void)::close(fd);
+        } catch (...) {  // NOLINT(bugprone-empty-catch): with no memory for the list, the descriptors stay open
+        }
+    }
+}
 
 Result<int> openStatusChannel(const std::string& value) {
     int fd = -1;

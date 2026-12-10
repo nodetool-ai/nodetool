@@ -10,15 +10,15 @@ Rectangle {
         Tone
     }
     property string text: ""
-    property int variant: Ui.Chip.Scrim
+    property int variant: Chip.Scrim
     property int tone: Ui.Text.Secondary
     // Overrides the text color of either variant.
     property var ink: undefined
     property real maximumWidth: Number.POSITIVE_INFINITY
     property int elide: Text.ElideRight
     visible: text.length > 0
-    color: variant === Ui.Chip.Scrim ? Theme.scrimMedia : Theme.surfaceInput
-    border.width: variant === Ui.Chip.Tone ? Metrics.border : 0
+    color: variant === Chip.Scrim ? Theme.scrimMedia : Theme.surfaceInput
+    border.width: variant === Chip.Tone ? Metrics.border : 0
     border.color: Theme.borderSubtle
     radius: Metrics.radiusControl
     implicitWidth: Math.max(0, Math.min(label.implicitWidth + 2 * Metrics.md, maximumWidth))
@@ -34,7 +34,7 @@ Rectangle {
         role: Typography.SansCaption
         font.weight: Font.DemiBold
         elide: root.elide
-        tone: root.variant === Ui.Chip.Scrim ? Ui.Text.OnAccent : root.tone
+        tone: root.variant === Chip.Scrim ? Ui.Text.OnAccent : root.tone
         domainColor: root.ink
     }
 }

@@ -29,7 +29,7 @@ export function providerCapabilitiesPlugin() {
       build.onLoad({ filter: /.*/, namespace: "native-audio-dsp" }, () => {
         const source = readFileSync(avSource, "utf8");
         const start = source.indexOf("async function wavData(");
-        const a = source.indexOf("  const wav = await convert(", start),
+        const a = source.indexOf("  const wav = ", start),
           b = source.indexOf("  return parseWav(wav, maxBytes, signal);", a);
         if (start < 0 || a < 0 || b < 0)
           throw new Error("Canonical Code audio decode anchors are missing");

@@ -1,4 +1,10 @@
 {
+  "native/activity/src/GenerationActivity.h": {
+    "R3": 2
+  },
+  "native/activity/src/JobQueue.h": {
+    "R3": 1
+  },
   "native/chat/qml/ChatComposer.qml": {
     "R1": 10,
     "R2": 1
@@ -80,6 +86,14 @@
   "native/media/qml/AssetItem.qml": {
     "R1": 4
   },
+  "native/media/qml/LibraryPanel.qml": {
+    "K11": 1,
+    "R1": 5,
+    "R2": 1
+  },
+  "native/media/src/AssetLibrary.h": {
+    "R3": 1
+  },
   "native/media/src/AssetListModel.h": {
     "R3": 1
   },
@@ -158,10 +172,6 @@
     "R1": 8,
     "R2": 7
   },
-  "native/output-views/qml/DataframeOutput.qml": {
-    "K11": 1,
-    "R1": 5
-  },
   "native/node-editor/qml/DocumentPropertyEditor.qml": {
     "R1": 6,
     "R2": 1
@@ -170,10 +180,6 @@
     "R1": 1
   },
   "native/node-editor/qml/DynamicPorts.qml": {
-    "R1": 2
-  },
-  "native/node-editor/qml/EditorChat.qml": {
-    "K11": 2,
     "R1": 2
   },
   "native/node-editor/qml/ExamplesPanel.qml": {
@@ -199,15 +205,9 @@
     "R1": 1,
     "R2": 3
   },
-  "native/output-views/qml/ImageComparisonOutput.qml": {
-    "R1": 5
-  },
   "native/node-editor/qml/ImageSizePropertyEditor.qml": {
     "R1": 5,
     "R2": 2
-  },
-  "native/output-views/qml/ImageViewer.qml": {
-    "R1": 5
   },
   "native/node-editor/qml/InlinePropertyEditor.qml": {
     "R1": 9,
@@ -219,16 +219,6 @@
   "native/node-editor/qml/Inspector.qml": {
     "R1": 6
   },
-  "native/node-editor/qml/LibraryPanel.qml": {
-    "K11": 1,
-    "R1": 5,
-    "R2": 1
-  },
-  "native/output-views/qml/MediaGallery.qml": {
-    "K11": 1,
-    "R1": 9,
-    "R2": 9
-  },
   "native/node-editor/qml/MediaListPropertyEditor.qml": {
     "K11": 1,
     "R1": 7
@@ -236,9 +226,6 @@
   "native/node-editor/qml/MediaParameterPropertyEditor.qml": {
     "R1": 8,
     "R2": 3
-  },
-  "native/output-views/qml/MediaPreview.qml": {
-    "R1": 2
   },
   "native/node-editor/qml/MiniMapPopups.qml": {
     "K11": 1,
@@ -257,9 +244,6 @@
   },
   "native/node-editor/qml/NotificationsPanel.qml": {
     "R1": 2
-  },
-  "native/output-views/qml/ObjectOutput.qml": {
-    "R1": 3
   },
   "native/node-editor/qml/OptionalPacksSection.qml": {
     "R1": 4,
@@ -294,16 +278,9 @@
     "R1": 12,
     "R2": 5
   },
-  "native/output-views/qml/RichOutput.qml": {
-    "R1": 4,
-    "R2": 1
-  },
   "native/node-editor/qml/RunOutput.qml": {
     "R1": 4,
     "R2": 1
-  },
-  "native/run-trace/qml/RunTracePanel.qml": {
-    "R1": 1
   },
   "native/node-editor/qml/ServerSyncPanel.qml": {
     "R1": 1
@@ -322,9 +299,6 @@
   "native/node-editor/qml/StructuredPropertyEditor.qml": {
     "R1": 7
   },
-  "native/output-views/qml/TextOutput.qml": {
-    "R1": 2
-  },
   "native/node-editor/qml/Toolbar.qml": {
     "R1": 1,
     "R2": 1
@@ -334,25 +308,6 @@
     "R1": 7,
     "R2": 2
   },
-  "native/run-trace/qml/TraceAttributeList.qml": {
-    "R1": 2
-  },
-  "native/run-trace/qml/TraceLogDetails.qml": {
-    "R1": 2
-  },
-  "native/run-trace/qml/TraceLogList.qml": {
-    "R1": 2
-  },
-  "native/run-trace/qml/TraceSpanDetails.qml": {
-    "R1": 3
-  },
-  "native/run-trace/qml/TraceSpanLane.qml": {
-    "R1": 2
-  },
-  "native/run-trace/qml/TraceSpanPicker.qml": {
-    "R1": 5,
-    "R2": 2
-  },
   "native/node-editor/qml/VersionGraphPreview.qml": {
     "R1": 5,
     "R2": 1,
@@ -360,14 +315,6 @@
   },
   "native/node-editor/qml/VersionHistoryPanel.qml": {
     "R1": 7,
-    "R2": 1
-  },
-  "native/workers/qml/WorkerProfilesDialog.qml": {
-    "R1": 3,
-    "R2": 1
-  },
-  "native/workers/qml/WorkersPanel.qml": {
-    "R1": 5,
     "R2": 1
   },
   "native/node-editor/qml/WorkflowBrowser.qml": {
@@ -404,9 +351,6 @@
   "native/node-editor/src/interfaces/FirstWorkflowGuide.h": {
     "R3": 1
   },
-  "native/node-editor/src/interfaces/GenerationActivity.h": {
-    "R3": 2
-  },
   "native/node-editor/src/interfaces/NodeCatalog.h": {
     "R3": 4
   },
@@ -420,32 +364,13 @@
     "R3": 1
   },
   "native/node-editor/src/interfaces/RunState.h": {
-    "R3": 2
+    "R3": 1
   },
   "native/node-editor/src/interfaces/Selection.h": {
     "R3": 1
   },
   "native/node-editor/src/interfaces/StatusModel.h": {
     "R3": 1
-  },
-  "native/node-editor/src/interfaces/WorkerFleet.h": {
-    "R3": 5
-  },
-  "native/node-editor/src/library/LibraryBrowser.h": {
-    "R3": 1
-  },
-  "native/node-editor/src/media/AudioWaveform.h": {
-    "R3": 1,
-    "R5-painted": 1
-  },
-  "native/node-editor/src/media/LiveAudioVisualizer.h": {
-    "R5-painted": 1
-  },
-  "native/node-editor/src/media/MediaGalleryModel.h": {
-    "R3": 2
-  },
-  "native/node-editor/src/media/VideoFrameView.h": {
-    "R5-painted": 2
   },
   "native/node-editor/src/properties/ComfyWorkflowLoader.h": {
     "R3": 1
@@ -461,9 +386,6 @@
   },
   "native/node-editor/src/run/RunOutputModel.h": {
     "R3": 2
-  },
-  "native/node-editor/src/run/RunTraceController.h": {
-    "R3": 8
   },
   "native/node-editor/src/server/ComfyBackend.h": {
     "R3": 3
@@ -489,12 +411,78 @@
   "native/node-editor/src/ui/EditorWindow.h": {
     "R3": 1
   },
+  "native/output-views/qml/DataframeOutput.qml": {
+    "K11": 1,
+    "R1": 5
+  },
+  "native/output-views/qml/ImageComparisonOutput.qml": {
+    "R1": 5
+  },
+  "native/output-views/qml/ImageViewer.qml": {
+    "R1": 5
+  },
+  "native/output-views/qml/MediaGallery.qml": {
+    "K11": 1,
+    "R1": 9,
+    "R2": 9
+  },
+  "native/output-views/qml/MediaPreview.qml": {
+    "R1": 2
+  },
+  "native/output-views/qml/ObjectOutput.qml": {
+    "R1": 3
+  },
+  "native/output-views/qml/RichOutput.qml": {
+    "R1": 4,
+    "R2": 1
+  },
+  "native/output-views/qml/TextOutput.qml": {
+    "R1": 2
+  },
+  "native/output-views/src/AudioWaveform.h": {
+    "R3": 1,
+    "R5-painted": 1
+  },
+  "native/output-views/src/LiveAudioVisualizer.h": {
+    "R5-painted": 1
+  },
+  "native/output-views/src/MediaGalleryModel.h": {
+    "R3": 2
+  },
+  "native/output-views/src/VideoFrameView.h": {
+    "R5-painted": 2
+  },
   "native/provider-settings/qml/ProviderSettingsDialog.qml": {
     "R1": 4,
     "R2": 6
   },
   "native/provider-settings/src/ProviderSettings.h": {
     "R3": 2
+  },
+  "native/run-trace/qml/RunTracePanel.qml": {
+    "R1": 1
+  },
+  "native/run-trace/qml/TraceAttributeList.qml": {
+    "R1": 2
+  },
+  "native/run-trace/qml/TraceLogDetails.qml": {
+    "R1": 2
+  },
+  "native/run-trace/qml/TraceLogList.qml": {
+    "R1": 2
+  },
+  "native/run-trace/qml/TraceSpanDetails.qml": {
+    "R1": 3
+  },
+  "native/run-trace/qml/TraceSpanLane.qml": {
+    "R1": 2
+  },
+  "native/run-trace/qml/TraceSpanPicker.qml": {
+    "R1": 5,
+    "R2": 2
+  },
+  "native/run-trace/src/RunTraceController.h": {
+    "R3": 8
   },
   "native/script/qml/ScriptDocumentEditor.qml": {
     "K11": 1,
@@ -1543,5 +1531,16 @@
   },
   "native/ui_primitives/qml/Text.qml": {
     "R1": 1
+  },
+  "native/workers/qml/WorkerProfilesDialog.qml": {
+    "R1": 3,
+    "R2": 1
+  },
+  "native/workers/qml/WorkersPanel.qml": {
+    "R1": 5,
+    "R2": 1
+  },
+  "native/workers/src/WorkerFleet.h": {
+    "R3": 5
   }
 }

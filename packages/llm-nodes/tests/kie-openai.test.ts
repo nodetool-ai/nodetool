@@ -423,16 +423,10 @@ describe("EditImageNode", () => {
 
   it("supports image with uri and optional mask", async () => {
     const node = new EditImageNode();
-    // First fetch for image uri -> blob, second for mask uri -> blob, third for API
+    // First fetch for image uri -> bytes, second for mask uri -> bytes, third for API
     mockFetch
-      .mockResolvedValueOnce({
-        ok: true,
-        blob: async () => new Blob([new Uint8Array([1])])
-      } as unknown as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        blob: async () => new Blob([new Uint8Array([2])])
-      } as unknown as Response)
+      .mockResolvedValueOnce(new Response(new Uint8Array([1])))
+      .mockResolvedValueOnce(new Response(new Uint8Array([2])))
       .mockResolvedValueOnce(jsonResponse({ data: [{ b64_json: "masked" }] }));
 
     node.assign({

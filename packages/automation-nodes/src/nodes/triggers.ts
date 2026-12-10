@@ -6,6 +6,7 @@ import type {
   StreamingOutputs,
   TriggerEvent
 } from "@nodetool-ai/node-sdk";
+import type { OutputCorrelation } from "@nodetool-ai/protocol";
 import {
   DEFAULT_CRON_EXPR,
   DEFAULT_CRON_TZ,
@@ -181,6 +182,12 @@ export class ManualTriggerNode extends BaseNode {
     source: "str",
     event_type: "str"
   };
+  static readonly outputCorrelation = {
+    data: { kind: "iteration", source: "__execution__", group: "events" },
+    timestamp: { kind: "iteration", source: "__execution__", group: "events" },
+    source: { kind: "iteration", source: "__execution__", group: "events" },
+    event_type: { kind: "iteration", source: "__execution__", group: "events" }
+  } satisfies Record<string, OutputCorrelation>;
 
   static readonly isStreamingInput = true;
   static readonly isTrigger = true;
@@ -248,6 +255,7 @@ export class ManualTriggerNode extends BaseNode {
     const iterator = inputs.any()[Symbol.asyncIterator]();
     // `unique symbol` so the `=== TIMEOUT` check below narrows the race result.
     const TIMEOUT: unique symbol = Symbol("timeout");
+    let timedOut = false;
     while (true) {
       let result: IteratorResult<[string, unknown]>;
       if (timeoutMs > 0) {
@@ -258,7 +266,10 @@ export class ManualTriggerNode extends BaseNode {
         });
         const next = await Promise.race([iterator.next(), timeoutPromise]);
         clearTimeout(timer);
-        if (next === TIMEOUT) break;
+        if (next === TIMEOUT) {
+          timedOut = true;
+          break;
+        }
         result = next;
       } else {
         result = await iterator.next();
@@ -275,16 +286,43 @@ export class ManualTriggerNode extends BaseNode {
         event_type: "manual"
       };
 
-      await outputs.emit("data", event.data);
-      await outputs.emit("timestamp", event.timestamp);
-      await outputs.emit("source", event.source);
-      await outputs.emit("event_type", event.event_type);
+      await this._emitManualEvent(outputs, event);
 
       eventsProcessed++;
       if (maxEvents > 0 && eventsProcessed >= maxEvents) {
         break;
       }
     }
+
+    // Direct runs without a trigger_event or incoming edges drain immediately.
+    // Emit one manual event so clicking Run on a ManualTrigger workflow fires it once.
+    if (eventsProcessed === 0 && !timedOut) {
+      await this._emitManualEvent(outputs, {
+        data: {},
+        timestamp: new Date().toISOString(),
+        source: triggerName,
+        event_type: "manual"
+      });
+    }
+  }
+
+  private async _emitManualEvent(
+    outputs: StreamingOutputs,
+    event: {
+      data: unknown;
+      timestamp: string;
+      source: string;
+      event_type: string;
+    }
+  ): Promise<void> {
+    if (outputs.emitGroup) {
+      await outputs.emitGroup(event);
+      return;
+    }
+    await outputs.emit("data", event.data);
+    await outputs.emit("timestamp", event.timestamp);
+    await outputs.emit("source", event.source);
+    await outputs.emit("event_type", event.event_type);
   }
 }
 
@@ -312,6 +350,14 @@ export class IntervalTriggerNode extends BaseNode {
     source: "str",
     event_type: "str"
   };
+  static readonly outputCorrelation = {
+    tick: { kind: "iteration", source: "__execution__", group: "events" },
+    elapsed_seconds: { kind: "iteration", source: "__execution__", group: "events" },
+    interval_seconds: { kind: "iteration", source: "__execution__", group: "events" },
+    timestamp: { kind: "iteration", source: "__execution__", group: "events" },
+    source: { kind: "iteration", source: "__execution__", group: "events" },
+    event_type: { kind: "iteration", source: "__execution__", group: "events" }
+  } satisfies Record<string, OutputCorrelation>;
 
   static readonly isTrigger = true;
 
@@ -469,6 +515,12 @@ export class ScheduleTriggerNode extends BaseNode {
     source: "str",
     event_type: "str"
   };
+  static readonly outputCorrelation = {
+    scheduled_at: { kind: "iteration", source: "__execution__", group: "events" },
+    timestamp: { kind: "iteration", source: "__execution__", group: "events" },
+    source: { kind: "iteration", source: "__execution__", group: "events" },
+    event_type: { kind: "iteration", source: "__execution__", group: "events" }
+  } satisfies Record<string, OutputCorrelation>;
 
   static readonly isTrigger = true;
 
@@ -667,6 +719,13 @@ export class FileWatchTriggerNode extends BaseNode {
     is_directory: "bool",
     timestamp: "str"
   };
+  static readonly outputCorrelation = {
+    event: { kind: "iteration", source: "__execution__", group: "events" },
+    path: { kind: "iteration", source: "__execution__", group: "events" },
+    dest_path: { kind: "iteration", source: "__execution__", group: "events" },
+    is_directory: { kind: "iteration", source: "__execution__", group: "events" },
+    timestamp: { kind: "iteration", source: "__execution__", group: "events" }
+  } satisfies Record<string, OutputCorrelation>;
 
   static readonly isTrigger = true;
 

@@ -13,7 +13,6 @@ const FORBIDDEN_SPECIFIERS = [
   "ws",
   "undici",
   "sharp",
-  "node-av",
   "@nodetool-ai/browser",
   "node-llama-cpp",
   "@aki-io/aki-io",
@@ -85,7 +84,9 @@ describe("runtime subpath exports", () => {
       "./src/storage-workspace.ts",
       "./dist/storage-workspace.js",
       "./src/providers/index.ts",
-      "./dist/providers/index.js"
+      "./dist/providers/index.js",
+      "./src/providers/builtin-registry.ts",
+      "./dist/providers/builtin-registry.js"
     ]);
     for (const key of [".", "./providers", "./chat", "./workspace", "./media-ref"]) {
       expect(pkg.exports[key]).toBeDefined();
@@ -138,8 +139,9 @@ describe("runtime subpath exports", () => {
   });
 
   it("preserves workspace factory and provider registrations when bundled with esbuild", async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "runtime-sideeffects-bundle-"));
-    const outFile = path.join(dir, "bundle.mjs");
+    const bundleDir = mkdtempSync(path.join(PKG_DIR, ".tmp-sideeffects-bundle-"));
+    const workspaceDir = mkdtempSync(path.join(tmpdir(), "runtime-sideeffects-workspace-"));
+    const outFile = path.join(bundleDir, "bundle.mjs");
     try {
       const pkg = JSON.parse(readFileSync(path.join(PKG_DIR, "package.json"), "utf8"));
       const externalDeps = [
@@ -173,13 +175,14 @@ describe("runtime subpath exports", () => {
       });
 
       const mod = await import(pathToFileURL(outFile).href);
-      const result = mod.run(dir);
+      const result = mod.run(workspaceDir);
       expect(result.hasWorkspace).toBe(true);
       expect(result.localDir).toBeTruthy();
       expect(result.providers).toContain("openai");
       expect(result.providers).toContain("anthropic");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(bundleDir, { recursive: true, force: true });
+      rmSync(workspaceDir, { recursive: true, force: true });
     }
   });
 });

@@ -59,8 +59,6 @@ public:
     Q_INVOKABLE void runAuthored(const QString &resourceId, const QString &command, quint64 epoch, quint64 credentials) {
         emit authoredRequested(resourceId, command, epoch, credentials);
     }
-    // Opens the chat about a run.
-    Q_INVOKABLE void askAgent(const QString &runId) { emit agentRequested(runId); }
     // Shows a run in the run output.
     Q_INVOKABLE void selectRun(const QString &runId) { emit selectRunRequested(runId); }
     // Clears the run output.
@@ -70,7 +68,6 @@ signals:
     void connectionChanged();
     void workflowIdChanged();
     void authoredRequested(const QString &resourceId, const QString &command, quint64 epoch, quint64 credentials);
-    void agentRequested(const QString &runId);
     void outputChanged();
     void outputModelsChanged();
     void selectRunRequested(const QString &runId);

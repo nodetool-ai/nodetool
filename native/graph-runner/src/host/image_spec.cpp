@@ -1,18 +1,26 @@
 #include "host/image_spec.h"
 
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+
+#if defined(__APPLE__)
+// strtod_l.
+#include <xlocale.h>
+#endif
 
 namespace gr::host {
 namespace {
 
 // A strict JSON reader over the spec text that stores nothing but the
 // ImageSpec: it scans in place, decodes the keys and string values it
-// compares into fixed arrays, and converts numbers with std::from_chars.
+// compares into fixed arrays, and converts numbers with std::from_chars
+// (strtod_l in the C locale on Apple platforms).
 // Recursion is bounded by kMaxImageSpecDepth.
 //
 // Thread affinity: the calling thread, for one parse.
@@ -204,12 +212,30 @@ private:
       while (digit(peek())) ++pos_;
     }
     const char* first = text_.data() + start;
+#if defined(__APPLE__)
+    // libc++ has std::from_chars for double only from macOS 26, and the
+    // deployment target can be older. strtod_l with a null locale reads in the
+    // C locale, in place: it needs a character after the number to stop at,
+    // and text that ends with the number is no JSON object in any case. The
+    // scan above admitted the JSON number grammar only, so a conversion that
+    // ends elsewhere met text that the grammar refuses after a number.
+    if (pos_ == text_.size()) syntax();
+    char* end = nullptr;
+    errno = 0;
+    out.value = strtod_l(first, &end, nullptr);
+    if (end != text_.data() + pos_) syntax();
+    // from_chars reports a magnitude too large or too small as out of range.
+    if (errno == ERANGE && (std::isinf(out.value) || out.value == 0.0)) {
+      out.value = *first == '-' ? -HUGE_VAL : HUGE_VAL;
+    }
+#else
     const auto [end, error] = std::from_chars(first, text_.data() + pos_, out.value);
     if (error == std::errc::result_out_of_range) {
       out.value = *first == '-' ? -HUGE_VAL : HUGE_VAL;
     } else if (error != std::errc() || end != text_.data() + pos_) {
       syntax();
     }
+#endif
     return out;
   }
 
@@ -298,6 +324,52 @@ private:
     const unsigned dims = kWidth | kHeight | (channels ? unsigned(kChannels) : 0u);
     if ((valid & dims) != dims) fail("Invalid image dimension");
     if (background && !(valid & kBackground)) fail("Image creation needs a background colour");
+    return out;
+  }
+  ImageSpec::Fit fit() {
+    if (peek() != '"') mistyped();
+    const Word word = string();
+    const std::string_view name = word.view();
+    if (name == "fill") return ImageSpec::Fit::Fill;
+    if (name == "contain") return ImageSpec::Fit::Contain;
+    if (name == "cover") return ImageSpec::Fit::Cover;
+    fail("Unsupported image resize fit");
+  }
+  ImageSpec::Kernel kernel() {
+    if (peek() != '"') mistyped();
+    const Word word = string();
+    const std::string_view name = word.view();
+    if (name == "lanczos3") return ImageSpec::Kernel::Lanczos3;
+    if (name == "nearest") return ImageSpec::Kernel::Nearest;
+    if (name == "cubic") return ImageSpec::Kernel::Cubic;
+    if (name == "mitchell") return ImageSpec::Kernel::Mitchell;
+    if (name == "lanczos2") return ImageSpec::Kernel::Lanczos2;
+    if (name == "linear") return ImageSpec::Kernel::Linear;
+    fail("Unsupported image resize kernel");
+  }
+  ImageSpec::Size resize() {
+    object();
+    ImageSpec::Size out;
+    unsigned valid = 0;
+    members([&](std::string_view key) {
+      if (key == "width") {
+        out.width = dimension();
+        valid |= kWidth;
+      } else if (key == "height") {
+        out.height = dimension();
+        valid |= kHeight;
+      } else if (key == "fit") {
+        spec_.resizeFit = fit();
+      } else if (key == "kernel") {
+        spec_.resizeKernel = kernel();
+      } else if (key == "background") {
+        spec_.resizeBackground = colour();
+        spec_.resizeHasBackground = true;
+      } else {
+        skip(2);
+      }
+    });
+    if ((valid & (kWidth | kHeight)) != (kWidth | kHeight)) fail("Invalid image dimension");
     return out;
   }
   ImageSpec::Color colour() {
@@ -394,7 +466,11 @@ private:
       } else if (key == "create") {
         spec_.create = size(true, true);
       } else if (key == "resize") {
-        spec_.resize = size(false, false);
+        spec_.resize = resize();
+      } else if (key == "density") {
+        const double value = numeric().value;
+        if (!std::isfinite(value) || value <= 0 || value > 2400) fail("Invalid image density");
+        spec_.density = value;
       } else if (key == "extract") {
         spec_.extract = rect();
       } else if (key == "webp") {

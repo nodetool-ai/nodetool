@@ -13,6 +13,7 @@ import { withGenerationSeam } from "./_helpers/generation-seam.js";
 import { describe, it, expect, vi } from "vitest";
 import { toolForCapabilityName } from "../src/capabilities/lazy-tool.js";
 import { StorageWorkspace } from "@nodetool-ai/runtime";
+import { encodeWav, sineSamples } from "@nodetool-ai/runtime/media/testing";
 
 const generateImageTool = () => toolForCapabilityName("generate_image");
 const editImageTool = () => toolForCapabilityName("edit_image");
@@ -631,9 +632,14 @@ describe("TranscribeAudioTool", () => {
 
   it("transcribes a short result inline", async () => {
     const audio = new Uint8Array([5, 5]);
-    const runProviderPrediction = vi
-      .fn()
-      .mockResolvedValue({ text: "hello world", chunks: [1, 2, 3] });
+    const runProviderPrediction = vi.fn().mockResolvedValue({
+      text: "hello world",
+      chunks: [
+        { text: "hello", timestamp: [0, 0.4] },
+        { text: "world", timestamp: [0.5, 0.9] },
+        { text: "", timestamp: [0.9, 1] }
+      ]
+    });
     const tool = transcribeAudioTool();
     const r = (await tool.process(
       makeContext({
@@ -650,6 +656,42 @@ describe("TranscribeAudioTool", () => {
     expect(call.capability).toBe("automatic_speech_recognition");
     expect(call.params.audio).toBe(audio);
     expect(call.params.language).toBe("en");
+  });
+
+  it("compacts 48 kHz stereo WAV to fast mono speech audio before upload", async () => {
+    // The live failure: OpenRouter's deepgram/nova-3 refused 17 MB of 48 kHz
+    // stereo WAV with "The selected model does not support large audio inputs".
+    const sampleRate = 48_000;
+    const wav = encodeWav(
+      sineSamples({ sampleRate, channels: 2, durationSec: 1, frequency: 440, amplitude: 0.5 }),
+      sampleRate,
+      2
+    );
+    const runProviderPrediction = vi.fn().mockResolvedValue({ text: "a tone" });
+    const tool = transcribeAudioTool();
+    const r = (await tool.process(
+      makeContext({
+        runProviderPrediction,
+        workspaceStorage: makeStorage({ "voice.wav": wav })
+      }),
+      { provider: "openrouter", model: "deepgram/nova-3", input_file: "voice.wav" }
+    )) as { text?: string };
+    expect(r.text).toBe("a tone");
+    const sent = runProviderPrediction.mock.calls[0][0].params.audio as Uint8Array;
+    const isMp3 =
+      (sent[0] === 0x49 && sent[1] === 0x44 && sent[2] === 0x33) ||
+      (sent[0] === 0xff && (sent[1] & 0xe0) === 0xe0);
+    const isOgg =
+      sent[0] === 0x4f && sent[1] === 0x67 && sent[2] === 0x67 && sent[3] === 0x53;
+    const isCompactWav = String.fromCharCode(...sent.subarray(12, 16)) === "fmt ";
+    expect(isMp3 || isOgg || isCompactWav).toBe(true);
+    if (isCompactWav) {
+      const view = new DataView(sent.buffer, sent.byteOffset, sent.byteLength);
+      expect(view.getUint16(22, true)).toBe(1);
+      expect(view.getUint32(24, true)).toBe(16_000);
+      expect(view.getUint16(34, true)).toBe(16);
+    }
+    expect(sent.length).toBeLessThan(wav.length / 5);
   });
 
   it("truncates long transcripts to the preview budget", async () => {

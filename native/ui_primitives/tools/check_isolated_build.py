@@ -20,6 +20,7 @@ NATIVE_SOURCES = ('ui_primitives', 'chat', 'model-picker', 'media-player', 'net'
 BLOCKED_TOOLS = ('node', 'nodejs', 'npm', 'npx', 'yarn', 'pnpm')
 POSIX_TOOLS = (
     'cmake', 'ctest', 'ninja', 'c++', 'g++', 'gcc', 'cc', 'clang', 'clang++',
+    'sccache', 'ccache', 'lld', 'ld.lld',
     'ar', 'ranlib', 'ld', 'as', 'strip', 'objdump', 'dsymutil', 'xcrun', 'codesign',
     'install_name_tool', 'otool', 'xcode-select', 'lipo', 'ditto', 'xattr',
     'file', 'uname', 'sw_vers', 'xcodebuild', 'make', 'sh', 'bash',
@@ -179,9 +180,18 @@ def verify_stage(work, name, sources, source_dir, qt_prefix, env, parallel, cmak
     query = build / '.cmake/api/v1/query'
     query.mkdir(parents=True)
     (query / 'codemodel-v2').touch()
+    launcher = env.get('NT_COMPILER_LAUNCHER')
+    extra_args = list(cmake_args)
+    if launcher and shutil.which(launcher, path=env['PATH']):
+        extra_args.extend([
+            '-DCMAKE_C_COMPILER_LAUNCHER={}'.format(launcher),
+            '-DCMAKE_CXX_COMPILER_LAUNCHER={}'.format(launcher),
+        ])
+    if sys.platform.startswith('linux') and shutil.which('ld.lld', path=env['PATH']):
+        extra_args.append('-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld')
     run(['cmake', '-S', stage / source_dir, '-B', build, '-G', 'Ninja',
          '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=ON',
-         '-DCMAKE_PREFIX_PATH={}'.format(qt_prefix), *cmake_args], env, stage, stage / 'configure.log')
+         '-DCMAKE_PREFIX_PATH={}'.format(qt_prefix), *extra_args], env, stage, stage / 'configure.log')
     validate_configured_inputs(stage, build, qt_prefix)
     run(['cmake', '--build', build, '--parallel', parallel], env, stage, stage / 'build.log')
     if name == 'module':
@@ -215,6 +225,8 @@ def main():
     parser.add_argument('--qt-prefix', type=Path, required=True)
     parser.add_argument('--cmake-arg', action='append', default=[],
                         help='another argument for the chat configure, such as a toolchain that provides libcurl')
+    parser.add_argument('--with-chat', action='store_true',
+                        help='also build and test the standalone native/chat host')
     parser.add_argument('--work-dir', type=Path)
     parser.add_argument('--parallel', default='2')
     parser.add_argument('--keep', action='store_true')
@@ -229,9 +241,12 @@ def main():
     try:
         env = restricted_environment(work, qt_prefix)
         verify_stage(work, 'module', ('ui_primitives',), 'native/ui_primitives', qt_prefix, env, args.parallel)
-        verify_stage(work, 'chat', NATIVE_SOURCES, 'native/chat', qt_prefix, env, args.parallel, args.cmake_arg)
+        if args.with_chat:
+            verify_stage(work, 'chat', NATIVE_SOURCES, 'native/chat', qt_prefix, env, args.parallel, args.cmake_arg)
+            print('Isolated native module/gallery and chat/model-picker builds and tests passed.')
+        else:
+            print('Isolated native module/gallery build and tests passed.')
         success = True
-        print('Isolated native module/gallery and chat/model-picker builds and tests passed.')
         return 0
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         print(error, file=sys.stderr)

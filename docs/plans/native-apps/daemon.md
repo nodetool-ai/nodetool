@@ -402,13 +402,16 @@ when every method in it has a backend.
 |---|---|---|
 | `documents.core.v1` | `documents.load`, `documents.save` | S1 |
 | `documents.versions.v1` | `documents.versions` | S1, when the read module has `versions.list` |
+| `documents.versions.v2` | `documents.version`, `documents.createVersion`, `documents.renameVersion`, `documents.deleteVersion`, `documents.restoreVersion` | Q25, gap C4 |
 | `rows.read.v1` | `rows.get`, `rows.getMany`, `rows.list`, `rows.loadDocument` | S1 |
+| `rows.generic.v1` | `rows.put`, `rows.patch`, filtered and ordered `rows.list`, and transactional `rows.batch` for descriptor-backed kinds | Planned at [sidecar T2](sidecar.md#42-generic-row-operations-in-the-daemon-gap-c14) |
 | `settings.v1` | `settings.*` | S1 |
 | `changes.v1` | `changes.subscribe`, `changes.unsubscribe`, events | S1 |
 | `secrets.v1` | `secrets.*` | S3 |
 | `documents.lifecycle.v1` | `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` | S5 |
 | `projects.write.v1` | `projects.create`, `projects.update`, `projects.remove` | S5 |
 | `assets.write.v1` | `assets.stage`, `assets.import`, `assets.updateMetadata`, `assets.replaceBytes` | S5 |
+| `assets.text.v1` | `assets.writeText` and the six version methods of 7.8 | Q25 |
 | `rows.write.v1` | `threads.*`, `messages.create`, `workflows.*` writes, `entities.*` writes | S7 |
 
 Project writes have their own capability because the timeline enables Create
@@ -625,11 +628,14 @@ runs (F11).
 | One at a time | The scheduler holds one token. It releases one job to one backend and takes the token back when that job has settled. The lane backend and the C++ store share the token, so two backends never write at once. The lane's own queue never holds more than one job. |
 | Same key | A write waits for every earlier write with its key, whatever its priority. |
 | Other keys | Priority first, then `writeSeq`. |
-| Lane reads | `settings.list` and `settings.toolRules` exist only on the write lane until S8. They take the token as jobs with the key `setting` and produce no event. `documents.load` does not use the write lane. The daemon routes it to the read lane's `documents.load` (`native/graph-runner/guest/modules/reads/entry.mjs:60-66`), which runs `query_only`. That its reply equals the write procedure's envelope is unverified. `tst_daemon_loopback` compares the two. |
+| Settings reads | `settings.list` and `settings.toolRules` take the token as jobs with the key `setting` and produce no event. The C++ settings store runs them on its read-write connection (7.3). `documents.load` and every other read run on the C++ read store and its read-only connections (Q25). The daemon opens no read lane. The golden fixtures of the native store check the reply envelope. |
 | Stamp | The IO thread sets `writerInstance` on W's events (4.6). |
 
-A lane write settles in this order. `WriteLane::callSettled` is the new lane
-call that carries it:
+A lane write settled in this order while the daemon had the lane backend.
+The daemon has no lane now: a C++ store runs steps 2 to 4 on its worker thread
+and posts one outcome with the result, the events and the phase 3 reports to
+the IO thread. `WriteLane::callSettled` stays in `nodetool_datastore` for
+in-process callers:
 
 | Step | Thread | What happens |
 |---|---|---|
@@ -766,11 +772,11 @@ the manifest turns it on.
 | Grant | Scope | Operations it covers |
 |---|---|---|
 | `projects` | `"*"`, `"session"`, or a list of project ids | Limits every grant below to these projects. `"session"` is the project of `hello.projectId` or the last `session.setProject`. |
-| `documents.read` | Document kinds | `documents.load`, `rows.loadDocument`, `documents.versions`, every row read of that kind, and its events |
-| `documents.write` | Document kinds | `documents.save`, `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` for that kind |
-| `rows.read` | Row kinds that are not document kinds | `rows.get`, `rows.getMany`, `rows.list` and events of that kind |
+| `documents.read` | Document kinds | `documents.load`, `rows.loadDocument`, `documents.versions`, `documents.version`, every row read of that kind, and its events |
+| `documents.write` | Document kinds | `documents.save`, `documents.create`, `documents.remove`, `documents.rename`, `documents.createVersion`, `documents.renameVersion`, `documents.deleteVersion`, `documents.restoreVersion`, `projects.assignDocument` for that kind |
+| `rows.read` | Row kinds that are not document kinds | `rows.get`, `rows.getMany`, `rows.list` and events of that kind. On `asset`: also `assets.textVersions` and `assets.textVersion` |
 | `rows.write` | `project`, `thread`, `message`, `workflow`, `entity` | The matching write methods |
-| `assets.write` | `import`, `metadata`, `bytes` | `assets.stage` and `assets.import`, `assets.updateMetadata`, `assets.replaceBytes` |
+| `assets.write` | `import`, `metadata`, `bytes` | `assets.stage` and `assets.import`, `assets.updateMetadata`, `assets.replaceBytes`. `bytes` also covers `assets.writeText` and every version write of 7.8 |
 | `settings.read` | Key patterns | `settings.list` (filtered), `settings.toolRules` under key `tool_rules` |
 | `settings.write` | Key patterns | `settings.update`, `settings.setToolRule` |
 | `secrets.read` | Exact names | `secrets.get`, and `secrets.list` filtered to these names |
@@ -964,10 +970,12 @@ Client, in `daemon::Client::connect`:
    `startTimeoutMs` (10 s) or five launches, whichever comes first. A
    `lost_race` against a draining holder counts toward neither limit.
 
-The daemon finds its module bytecode relative to its own executable, with no
-Qt call: `NODETOOL_MODULE_DIR`, then `../Resources/modules` on macOS, then
-`modules` beside the binary. `discoverModuleDir` needs
-`QCoreApplication` (`app_host.cpp:203-222`) and is not used.
+The daemon loads no module bytecode and looks for none. It has no
+`--module-dir` flag and reads no `NODETOOL_MODULE_DIR`. The one file it finds
+relative to its own executable is the `nodetool-migrate` helper (8).
+`documents.bin` and `reads.bin` belong to the in-process store of
+`AppHost::openLocal`, which finds them with `discoverModuleDir`
+(`app_host.cpp`).
 
 The exit status of a detached daemon does not reach the launcher after a
 double fork, so the result travels on the status channel: one JSON line, then
@@ -994,30 +1002,23 @@ Daemon:
 3. Check the schema under the lock (8). When the database is behind, run the
    migration with the held lock, then check again.
 4. Run the recovery passes: the import journal (4.8).
-5. Start the backends with the held lock: the lanes, and from S3 the C++
-   store.
+5. Start the backends under the held lock: the C++ stores, each on its own
+   SQLite connection. No backend takes or borrows the lock.
 6. Remove a leftover socket file. Only the lock holder does this.
 7. Listen on the endpoint.
 8. Write `daemon.json` and send `serving` on the status channel.
 9. Start the idle timer.
 
-Step 3 and step 5 need a lock handoff that the datastore does not have.
-`Datastore::open` acquires the lock itself (`datastore.cpp:1061`), and
-`Datastore::migrateDatabase` acquires and releases it (`datastore.cpp:1127`,
-`:1141`). Called in sequence they free the folder between the steps, and
-another process can migrate the database after the check. S1 adds two
-overloads that take a `std::shared_ptr<WriterLock>`:
-`Datastore::open(options, lock)` and `Datastore::migrateDatabase(options, lock)`.
-The migrate lane borrows the lock and returns it when its worker has ended.
-The existing overloads stay for in-process mode.
+The daemon acquires the lock once and owns it as one `WriterLock` object
+(`nodetool_writer_lock`). It links no `Datastore`, so the lock overloads
+`Datastore::open(options, lock)` and `Datastore::migrateDatabase(options, lock)`
+that S1 added have no caller in the daemon. They stay for in-process mode and
+`tst_datastore`.
 
-The borrowed lock is safe only when the migrate worker has ended. Today
-`migrateDatabase` ignores the status of `lane->shutdown`
-(`datastore.cpp:1138-1143`), and a lane that passes its deadline detaches its
-worker with SQLite open (`datastore.cpp:778-783`). The new overload returns
-`migration_failed` when that shutdown does not report `Complete`. The daemon then
-sends the launch result and ends the process without a release, so the OS
-frees the lock only when the worker is gone with it.
+The migration of step 3 runs in a child process. The daemon starts
+`nodetool-migrate` under the held lock and waits for its exit (8). The child
+has ended, or was killed and reaped, when the wait returns, so the daemon
+releases the lock on every failure path.
 
 The start race: N clients start N daemons. One acquires the lock and reports
 `serving`. The others report `lost_race`. All clients reach step 2.
@@ -1048,7 +1049,7 @@ run on one thread, so the decision cannot race an accept:
 4. Wait until the job that holds the token has settled (D12), with no cancel
    request, for up to 60 s. A save's phase 3 is inside this wait.
 5. Close every connection in two stages (11.1).
-6. Shut both lanes down, and from S3 the C++ store's threads (11.1). Each
+6. Shut the threads of the C++ stores down (11.1). Each
    shutdown must report `Complete`, which means its worker is joined. A read that
    still runs is interrupted. Only then checkpoint the WAL and close SQLite.
 7. Keep every buffer, the worker state and the lock object alive until the
@@ -1059,9 +1060,8 @@ run on one thread, so the decision cannot race an accept:
 9. Release `writer.lock`. Exit 0.
 
 Step 1 also sets `draining` in the holder record (D2), so a contender waits
-without a launch (6.2). Step 4 is not `WriteLane::shutdown`. That call
-requests cancellation and can return at its deadline with the worker detached
-(`datastore.cpp:766-783`, and `:1008-1011` for the read lane).
+without a launch (6.2). Step 4 requests no cancellation: the running job
+settles on its own.
 
 The 30 s also cover an app that starts another app and exits.
 
@@ -1104,8 +1104,10 @@ daemon.
 
 Every method can answer `grant_denied`, `validation`, `unsupported`,
 `shutting_down`, `cancelled`, `busy` and `internal`. The tables list the
-others. "Lane" is a procedure of the existing QuickJS modules. "None" means no
-local backend exists and the daemon's C++ store adds it (D11).
+others. "C++" names the store of the daemon that serves the method. Every
+method has that one backend (Q24, Q25): the daemon links no QuickJS, no
+`Datastore` and no graph runner, and no method reaches a QuickJS module.
+"None" means the daemon has no backend for the method yet (D11).
 
 Server procedures marked `?` are unverified names.
 
@@ -1113,16 +1115,48 @@ Server procedures marked `?` are unverified names.
 
 | Method | Params | Payload | Result | Errors | Grant | Backend today | Server procedure |
 |---|---|---|---|---|---|---|---|
-| `documents.load` | `{kind, id}` | Response: the kind's response JSON | `{revision, cursor}` | `not_found`, `corrupt` | `documents.read` | Read lane procedure `documents.load` (D12). `LocalDocuments::load` uses the write procedure `load` (`local.cpp:366`), which the daemon does not call. | `<router>.get` (`native/documents/src/server.cpp:373`) |
-| `documents.save` | `{kind, id, mutationId, base, editingInstance?}` | Request: the kind's save input | `{revision, projectId, replayed, afterCommit}` (D12) | `conflict`, `not_found`, `schema_downgrade`, `attach_denied`, `too_large` | `documents.write` | `LocalDocuments::save`, procedure `save` (`local.cpp:249`) | `<router>.update` (`server.cpp:606`) |
-| `documents.create` | `{kind, projectId?}` | Request: create input. Response: the new document | `{id, revision}` | | `documents.write` | Procedure `create` when the module has it (`local.cpp:397`). The shipped manifest does not list it. | `<router>.create` (`server.cpp:408`) |
-| `documents.remove` | `{kind, id}` | | `{}` | `not_found` | `documents.write` | Procedure `remove`, same condition (`local.cpp:451`) | `<router>.delete` (`server.cpp:433`) |
-| `documents.rename` | `{kind, id, name}` | | `{revision}` | `not_found` | `documents.write` | Procedure `timeline.update` when present (`TimelineListController.cpp:672`). The lane builds no change event for it (`datastore.cpp:312-315`), so the method ships only on the C++ store (S5), which returns one `updated` event. | `<router>.update` |
-| `documents.versions` | `{kind, id}` | Response: version list JSON | `{}` | `not_found` | `documents.read` | Read procedure `versions.list` (`DocumentEditorHost.cpp:864`), not in the generated list | `?` |
+| `documents.load` | `{kind, id}` | Response: the kind's response JSON | `{revision, cursor}` | `not_found`, `corrupt` | `documents.read` | C++: `ReadStore`, procedure `documents.load` (Q25) | `<router>.get` (`native/documents/src/server.cpp:373`) |
+| `documents.save` | `{kind, id, mutationId, base, editingInstance?}` | Request: the kind's save input | `{revision, projectId, replayed, afterCommit}` (D12) | `conflict`, `not_found`, `schema_downgrade`, `attach_denied`, `too_large` | `documents.write` | C++: `SaveStore`, all 7 kinds (Q25) | `<router>.update` (`server.cpp:606`) |
+| `documents.create` | `{kind, projectId?}` | Request: create input. Response: the new document | `{id, revision}` | | `documents.write` | C++: `LifecycleStore` (Q25) | `<router>.create` (`server.cpp:408`) |
+| `documents.remove` | `{kind, id}` | | `{}` | `not_found` | `documents.write` | C++: `LifecycleStore` (Q25) | `<router>.delete` (`server.cpp:433`) |
+| `documents.rename` | `{kind, id, name}` | | `{revision}` | `not_found` | `documents.write` | C++: `GapStore` reads the stored revision, then `SaveStore` saves the name and returns one `updated` event (S5, Q25) | `<router>.update` |
+| `documents.versions` | `{kind, id}` | Response: version list JSON | `{}` | `not_found` | `documents.read` | C++: `ReadStore`, procedure `versions.list` (Q25) | `?` |
+| `documents.version` | `{kind, id, version}` | Response: the version row with its copy of the document (`document`, or `graph` for a workflow) | `{}` | `not_found`, `corrupt` | `documents.read` | C++: `VersionStore` (C4) | `<router>.versions.get`. A workflow and an application have none. |
+| `documents.createVersion` | `{kind, id, name?, description?}` | | `{version}`: the new row without the document | `not_found`, `unsupported` | `documents.write` | C++: `VersionStore` (C4) | `<router>.versions.create` |
+| `documents.renameVersion` | `{kind, id, version, name}` | | `{version}` | `not_found`, `unsupported` | `documents.write` | C++: `VersionStore` (C4) | None |
+| `documents.deleteVersion` | `{kind, id, version}` or `{kind, id, versionId}` | | `{deletedVersion}` | `not_found`, `unsupported` | `documents.write` | C++: `VersionStore` (C4) | `<router>.versions.delete` |
+| `documents.restoreVersion` | `{kind, id, version, editingInstance?}` | | `{restoredVersion, revision, projectId, afterCommit}` | `not_found`, `conflict`, `schema_downgrade`, `unsupported` | `documents.write` | C++: `VersionStore` runs the save of `SaveStore` (C4) | `<router>.versions.restore` |
 
 `<router>` is `workflows`, `scripts`, `storyboards`, `sketch` or `timeline`
 (`native/documents/src/documents.cpp:27-35`). `editingInstance` is 32 hex and
 defaults to `hello.instance` (4.6).
+
+The five version methods (`documents.versions.v2`) serve the kinds `workflow`,
+`timeline`, `image_document`, `jsscript` and `application`. A `script` and a
+`storyboard` keep no versions, and the methods answer `unsupported` for them.
+The `versions` procedures of the tRPC routers and the version models set the
+rules, and `fixtures/native-store/document-versions.json` holds their answers.
+
+- A created version is a copy of the stored document with the save type
+  `manual`. A name has 200 characters at most. A workflow name has no limit, and
+  a workflow version also takes a `description`.
+- A rename has no server procedure for these kinds. It follows
+  `assets.renameTextVersion`: the name is trimmed, and a null or blank name
+  clears it.
+- A delete removes a version of any save type.
+- A restore is a save of the content of the version on the stored revision,
+  through the save flow of
+  [daemon-native-store.md](daemon-native-store.md#save-flow-serial-write-lane).
+  The save keeps the revision it replaces in its transaction, as the version
+  "Before restore to v<N>": a `checkpoint` with that description for a
+  workflow, and a `restore` version with that name for the other kinds. It
+  takes no autosave version. It publishes the one `updated` event of the save.
+  The other four methods publish no event.
+- An application version is a release, which `publish` and `release` of the
+  server write with pinned workflow graphs. The daemon reads a release with
+  `documents.version` and answers `unsupported` to the four writes.
+- A version that does not exist is `not_found`. The model of a workflow
+  version and of a release answers null there.
 
 A replayed save publishes its `updated` event again, as the server does
 (`save.ts:267-281` runs phase 3 with `publish: true`, and the save contract
@@ -1134,13 +1168,76 @@ that line. A watcher that already holds the revision ignores the repeat.
 
 | Method | Params | Payload | Result | Errors | Grant | Backend today | Server procedure |
 |---|---|---|---|---|---|---|---|
-| `rows.get` | `{kind, id}` | Response: row JSON or `null` | `{}` | | `rows.read` | `<prefix>.get` (`native/rows/src/local.cpp:225`) | `<router>.get` (`native/rows/src/server.cpp:338-341`) |
-| `rows.getMany` | `{kind, ids}` | Response: JSON array | `{}` | | `rows.read` | `<prefix>.getMany` (`local.cpp:243`) | Parallel `<router>.get` (`server.cpp:390`) |
-| `rows.list` | `{kind, projectId?, cursor?, limit?, query?}` | Response: page JSON | `{nextCursor, hasMore}` | | `rows.read` | `<prefix>.list` (`local.cpp:259`) | `<router>.list` (`server.cpp:442`, `:466`) |
-| `rows.loadDocument` | `{kind, id}` | Response: document JSON | `{}` | `not_found` | `documents.read` | `documents.load` (`local.cpp:314`) | `<docRouter>.get` (`server.cpp:494-495`) |
+| `rows.get` | `{kind, id}` | Response: row JSON or `null` | `{}` | | `rows.read` | C++: `ReadStore`, `<prefix>.get` (Q25) | `<router>.get` (`native/rows/src/server.cpp:338-341`) |
+| `rows.getMany` | `{kind, ids}` | Response: JSON array | `{}` | | `rows.read` | C++: `ReadStore`, `<prefix>.getMany` (Q25) | Parallel `<router>.get` (`server.cpp:390`) |
+| `rows.list` | `{kind, projectId?, cursor?, limit?, query?}` | Response: page JSON | `{nextCursor, hasMore}` | | `rows.read` | C++: `ReadStore`, `<prefix>.list` (Q25) | `<router>.list` (`server.cpp:442`, `:466`) |
+| `rows.loadDocument` | `{kind, id}` | Response: document JSON | `{}` | `not_found` | `documents.read` | C++: `ReadStore`, `documents.load` (Q25) | `<docRouter>.get` (`server.cpp:494-495`) |
+| `rows.put` | `{kind, row}` | Request: the params as JSON, optional. Response: the stored row JSON | `{}` | `validation`, `conflict`, `not_found`, `grant_denied` | trusted only | C++: `RowWriteStore`, `row_generic.cpp` (C14) | none: the models write these tables |
+| `rows.patch` | `{kind, id, expect?, set}` | Request: the params as JSON, optional. Response: the changed row JSON | `{}` | `validation`, `conflict`, `not_found`, `grant_denied` | trusted only | C++: `RowWriteStore`, `row_generic.cpp` (C14) | none |
+| `rows.batch` | `{ops}` | Request: the params as JSON, optional. Response: `{rows}`, one row for each operation | `{}` | `validation`, `conflict`, `not_found`, `grant_denied` | trusted only | C++: `RowWriteStore`, `row_generic.cpp` (C14) | none |
 
-Prefixes are in `native/rows/src/rows.cpp:28-41`. `Entity` and `Setting` have
-none, so `rows.get` for them is `unsupported` until the C++ store serves them.
+At T2, clients that require filtered or ordered lists request `rows.generic.v1`
+in `hello.want`. Both list forms return the page payload and cursor metadata
+shown above. See the [C14 request and compatibility tests](sidecar.md#42-generic-row-operations-in-the-daemon-gap-c14).
+
+The descriptor-backed kinds are `prediction`, `generation_attempt`,
+`generation_output` and `generation_attachment`, over the four tables of
+`packages/models/src/schema/`. `native/daemon/server/row_generic.cpp` holds
+their descriptors. A row uses the SQLite column names. A `jsonText` column
+travels as a JSON value and is stored as its JSON text. A Boolean column
+travels as `true` or `false`. A put stores the Drizzle default for an absent
+column, and refuses an undeclared column, a missing required column, a value
+of the wrong type and an id that is not 32 hexadecimal characters. A patch
+cannot change the id, the owner, the project or a parent link.
+
+- The owner of a prediction is the session's user. A child row has no owner
+  or project column: it takes both from the prediction its `generation_id`
+  names. A row of another user is `not_found`. A row outside a limited scope
+  (5.4) is `grant_denied`, and a loose prediction is in the Personal project.
+- An output names an attempt, and an attachment names an output, of the same
+  generation. A write that breaks this is `validation`. A read hides a stored
+  row that breaks it, and a patch of that row is `not_found`.
+- `rows.put` answers `conflict` with `{id, current: {id}}` when the id
+  exists. When another unique index refuses the row, such as
+  `idx_prediction_user_idempotency` or `idx_generation_output_identity`, it
+  answers `{unique: [columns], current: {id}}`. `current.id` names the row
+  that holds the values, and is absent when the caller cannot see that row.
+- `rows.patch` changes the columns of `set` only when every column of
+  `expect` holds the given value. An `expect` of null means IS NULL.
+  Otherwise it answers `conflict` with
+  `{current: {<each expect column>: <value>}}`. An `expect` cannot name a
+  `jsonText` column.
+- `rows.batch` runs 1 to 256 operations in one transaction. An operation is
+  `{op: "put", kind, row}`, `{op: "patch", kind, id, expect?, set}` or the
+  read-only `{op: "check", kind, id, expect}`. The first failed operation
+  rolls back the batch, and its refusal adds `index` to the data.
+- `rows.list` of these kinds takes `where`, `order`, `limit` and `cursor`. A
+  filter is `{column, op, value}` with the operator `=`, `in`, `<`, `>` or
+  `is null`. The filters join with AND. `order` is a list of `{column,
+  direction}`, with `asc` as the default, and the id in the direction of the
+  last key ends the order. Null sorts first in ascending order, as SQLite
+  does. `limit` is 1 to 1000, 50 by default. The payload is `{rows, next}`,
+  and `next` is the opaque cursor of the next page. `query` and `projectId`
+  are `validation` for these kinds, and `where` and `order` are `validation`
+  for the other kinds.
+
+The three writes run under the one write key `generic`, in the order in
+which they arrive. They publish no change event: the change feed has no
+kind for these tables.
+
+`rowPrefix` of `native/daemon/server/daemon.cpp` maps a row kind to its read
+prefix: the ten prefixes of `native/rows/src/rows.cpp:28-41`, then `jsScripts`,
+`applications` and `entities` for `jsscript`, `application` and `entity`. A row
+read of `jsscript` or `application` needs `documents.read` on the kind. Their
+lists answer the stored project and match it exactly, as `listByProject` of the
+models does, so the Personal project lists no loose row.
+
+An entity is an asset row with the entity marker in its metadata, read as
+`entityFromAsset` of the models reads it. `entities.get` answers `null` for an
+asset with no marker, before the scope check. `entities.list` reads the
+newest 1000 image assets, then filters by `kind`, `tags` and `limit`, as the
+server's `listEntities` does. `Setting` has no prefix, so `rows.get` for it is
+`unsupported`. `settings.get` reads named keys (7.3).
 
 Every result also carries `cursor` (4.6).
 
@@ -1151,23 +1248,65 @@ are `{}`.
 
 | Method | Request payload | Response payload | Grant | Backend today | Server procedure |
 |---|---|---|---|---|---|
-| `settings.list` | `{}` | Settings JSON, filtered by `settings.read` | `settings.read` | Procedure `settings.list` (`native/settings/src/settings.cpp:96-99`) | `settings.list` |
-| `settings.update` | `{settings: {key: value}}` | The procedure's reply JSON | `settings.write` on every key | `settings.update` (`settings.cpp:100-104`) | `settings.update` |
-| `settings.toolRules` | `{}` | `{alwaysAllow: string[]}` | `settings.read` on `tool_rules` | `settings.toolRules` (`settings.cpp:105-108`) | `settings.toolPermissions.list` |
-| `settings.setToolRule` | `{name, rule}` | `{alwaysAllow: string[]}` | `settings.write` on `tool_rules` | `settings.setToolRule` (`settings.cpp:109-114`) | `settings.toolPermissions.set` |
+| `settings.list` | `{}` | Settings JSON, filtered by `settings.read` | `settings.read` | C++ `SettingsStore` (`native/daemon/server/settings_store.cpp`) | `settings.list` |
+| `settings.update` | `{settings: {key: value}}` | `{message}` | `settings.write` on every key | C++ `SettingsStore` | `settings.update` |
+| `settings.toolRules` | `{}` | `{alwaysAllow: string[]}` | `settings.read` on `tool_rules` | C++ `SettingsStore` | `settings.toolPermissions.list` |
+| `settings.setToolRule` | `{name, rule}` | `{alwaysAllow: string[]}` | `settings.write` on `tool_rules` | C++ `SettingsStore` | `settings.toolPermissions.set` |
+| `settings.get` | `{keys: string[]}` | `{settings: {key: value}}` | `settings.read` on every key | C++ `SettingsStore` | None. `settings.get` of `settings-module.ts` is the oracle |
+| `settings.delete` | `{keys: string[]}` | `{message}` | `settings.write` on every key | C++ `SettingsStore` | None. `settings.delete` of `settings-module.ts` is the oracle |
 
 `ModuleSettings` sends its input as one JSON string and parses the returned
-bytes as JSON for all four calls (`settings.cpp:61-116`). A result in the
-header with an empty payload would fail that parse with `Corrupt`. With the
-body as payload, `client->moduleCall()` is a pass-through: the procedure name
-is the method, the input string is the request payload, and the response
-payload is the returned `Bytes`. The daemon hands the request payload to the
-lane unchanged and returns the lane's reply bytes unchanged. It parses the
-request payload once in the dispatcher for the key grants (5.1). The method
+bytes as JSON for the first four calls (`native/settings/src/settings.cpp:61-116`).
+A result in the header with an empty payload would fail that parse with
+`Corrupt`. With the body as payload, `client->moduleCall()` is a
+pass-through: the procedure name is the method, the input string is the
+request payload, and the response payload is the returned `Bytes`. The method
 names and the field names `settings`, `name` and `alwaysAllow` equal what
-`settings::module` sends and decodes (`settings.cpp:67-73`). A write to a
-host-configured key answers `unauthorized` with `{key}` (4.5). All four run
-under the scheduler (D12).
+`settings::module` sends and decodes (`settings.cpp:67-73`). The dispatcher
+parses the request payload once for the key grants (5.1).
+
+The C++ `SettingsStore` serves all six methods, and no lane serves them
+(Q24). `ModuleSettings` calls the first four. A client calls `settings.get`
+and `settings.delete` through the generic call of the daemon client. Its rules are those of `settings-module.ts` of document-services with
+the host the guest gave it: no cloud profile and no environment fallback.
+
+- `settings.list` lists every entry of `settingCatalog()`, the rows that are
+  not secret first. The value of a secret setting is always `null` (D6). The
+  list does not read `nodetool_secrets`. A native UI reads `is_configured`
+  from `secrets.list` (7.4). The catalog is
+  `native/daemon/server/settings_catalog.generated.h`, which
+  `scripts/generate-daemon-settings-catalog.mjs` writes. Its `--check` mode
+  fails in CI when the header differs from `settingCatalog()`.
+- `settings.update` writes every key in one transaction and publishes one
+  `setting` event for each key, in byte order.
+- `settings.setToolRule` writes the rules row
+  `tool_permissions.always_allow` only when the rule changes. It always
+  publishes one `setting` event for that row.
+- `settings.get` answers the stored value of each named key, catalog or not,
+  so an app reads back the `app.<id>.*` keys it wrote (5.2). A key with no row
+  answers `null`. A secret key of the catalog answers `null` even when a row
+  holds it (D6). The keys of the answer are in the order of
+  `Object.fromEntries`: array indexes first, then the first position of each
+  name.
+- `settings.delete` deletes the rows of the named keys in one transaction. A
+  key with no row is no error. It publishes one `deleted` `setting` event for
+  each distinct key, in byte order.
+- `settings.list` stays catalog-only, as `settings-module.ts` lists.
+- A write that names a host-configured key answers `unauthorized` with
+  `{key}` and writes nothing (4.5). The host keys are empty on a single-user
+  install.
+- A request payload that is not JSON answers `validation`. The guest answered
+  `internal`, and that case is the one `nativeDiffers` entry of the golden
+  file.
+
+All six run on the store's one worker thread, under the scheduler with the
+key `setting` (D12). Thus `settings.list` between two writes sees the first
+write only. The golden file
+`native/daemon/tests/fixtures/native-store/settings.json` comes from
+`settings-module.ts` through `native/daemon/tests/make-settings-fixtures.mjs`.
+`tst_daemon_settings` runs every step of it, and
+`packages/document-services/tests/native-settings-fixtures.test.ts` fails
+when the file or the catalog header differs from the TypeScript module.
 
 ### 7.4 Secrets
 
@@ -1244,12 +1383,31 @@ the server's. That layout is unverified here and is part of S5.
 |---|---|---|---|---|---|---|
 | `projects.assignDocument` | `{projectId, type, ref}` | `{}` | `not_found`, `in_use` | `documents.write` on the kind, or `rows.write: entity` for `type: "entity"` | None (F6) | `projects.assignDocument` (`packages/websocket/src/trpc/routers/projects.ts:752-780`, `packages/models/src/project-membership.ts:277`) |
 | `projects.create` | `{name, ...}` | Payload: project row | | `rows.write: project` | Procedure `projects.create` when present (`TimelineListController.cpp:595`). Not in the shipped manifest. | `projects.create` `?` |
-| `projects.update`, `projects.remove` | `{id, patch}`, `{id}` | Payload: row, `{}` | `not_found` | `rows.write: project` | None | `?` |
-| `threads.create`, `threads.update`, `threads.remove` | Row input | Payload: row | `not_found` | `rows.write: thread` | None. Guest methods (`models.mjs:27`). | `?` |
-| `messages.create` | Row input | Payload: row | | `rows.write: message` | None. Guest methods `createMessage`, `createHostMessage`. | `?` |
-| `workflows.create`, `workflows.remove` | Row input | Payload: row | `not_found` | `rows.write: workflow` | None. Guest methods. A graph edit is `documents.save` with kind `workflow`. | `workflows.create`, `workflows.delete` |
-| `entities.upsert`, `entities.update`, `entities.remove` | Entity input | Payload: asset row | `not_found`, `conflict` | `rows.write: entity` | None. Guest methods (`models-documents.mjs:382-433`). | `assets.update` with the entity marker |
+| `projects.update` | `{id, patch: {name?, kind?}}` | Payload: project row | `not_found`, also for a change of the Personal kind. `validation` | `rows.write: project` | C++ `RowWriteStore` (`native/daemon/server/row_write_projects.cpp`) | `projects.update` (`Project.updateOwned`) |
+| `projects.remove` | `{id}` | `{ok, folder: {action, path}}` | `not_found`. `validation` for the Personal project | `rows.write: project` | C++ `RowWriteStore` | `projects.delete` (`packages/project-services/src/project-delete.ts`) |
+| `threads.create`, `threads.update`, `threads.remove` | Row input | Payload: row | `not_found` | `rows.write: thread` | C++ `RowWriteStore` (`native/daemon/server/row_write_store.cpp`) | `chat` module (`packages/document-services/src/chat-module.ts`) |
+| `messages.create` | Row input | Payload: row | | `rows.write: message` | C++ `RowWriteStore` | `chat` module |
+| `workflows.create`, `workflows.remove` | Row input | Payload: row | `not_found` | `rows.write: workflow` | C++ `RowWriteStore`, which runs the C++ lifecycle store on its connection. A graph edit is `documents.save` with kind `workflow`. | `workflows.create`, `workflows.delete` |
+| `entities.upsert`, `entities.update`, `entities.remove` | Entity input | Payload: the entity, `{entity, created}` for an upsert, `{ok, id, project_id}` for a remove | `not_found`, `validation` | `rows.write: entity` | C++ `RowWriteStore` (`native/daemon/server/row_write_entities.cpp`) | `rowsWrite` module (`packages/document-services/src/rows-write-module.ts`) |
 | `projects.relocate`, `projects.restoreDocumentFile` | Unverified | Unverified | | `rows.write: project` | None. The timeline calls them on the bundled server over HTTP (`native/timeline/src/server/projectfolder/ProjectFolderState.cpp:62-75`, `:269`, `:285`). | Same names |
+
+The C++ row write store runs every method of this table except
+`projects.assignDocument`, `projects.create`, `projects.relocate` and
+`projects.restoreDocumentFile`. No method of the table has a second backend
+(Q24). The golden file `native/daemon/tests/fixtures/native-store/row-writes.json`
+holds what the TypeScript modules answer for each rule, and its
+`nativeDiffers` field names each difference.
+
+`projects.remove` follows `deleteProjectForUser` of a local server with no
+restore period. The project row becomes a tombstone, and the rows of the
+project go in one transaction. A folder that NodeTool made goes to the trash
+of the system, or to `.trash` in the projects folder. A folder that the user
+brought stays, without its `.nodetool` folder. The daemon does not cancel a
+run of the project, does not delete objects of the legacy asset store, and
+does not move the loose rows of the user to the Personal project first. An
+entity write that moves a file-backed asset to another project is refused,
+because the daemon has no asset file move. That move, `projects.relocate` and
+`projects.restoreDocumentFile` belong to S10.
 
 ### 7.7 Change feed and session
 
@@ -1271,6 +1429,54 @@ to local watchers through each watcher's `Receiver`. A watcher that joins an
 existing subscription follows the rules of 4.6. The client sends
 `changes.unsubscribe` when the last watcher of a filter leaves.
 
+### 7.8 Markdown documents and their versions
+
+A Markdown document is a text asset: a row of `nodetool_assets` with the
+content type `text/markdown` (or a `.md` or `.markdown` name) and a file in
+its project folder. A version is a whole copy of the Markdown in
+`text_document_versions`. The C++ store `text_versions.cpp` serves the
+methods with the rules of `packages/asset-services/src/text-documents.ts` and
+`packages/models/src/text-document-version.ts`. `id` is the full asset id or
+its 12-character prefix. Capability: `assets.text.v1`.
+
+| Method | Params | Result | Errors | Grant | Server procedure |
+|---|---|---|---|---|---|
+| `assets.writeText` | `{id, cause?: {saveType, causeId?}, expectedUpdatedAt?}`. Payload: the Markdown, UTF-8 | `{revision: {updatedAt}, version}`. `version` is the version the write took, or null | `not_found`, `conflict` with `{currentUpdatedAt}`, `validation`, `unsupported` for an asset with no file in a project folder | `assets.write: bytes` | `writeTextDocument` (`text-documents.ts`) |
+| `assets.textVersions` | `{id}` | Payload: `{versions: [{version, name, save_type, cause_id, created_at, content_hash}]}`, newest first, 100 at most | `not_found` | `rows.read: asset` | `textDocuments.listVersions` |
+| `assets.textVersion` | `{id, version}` | Payload: the version with `content` | `not_found` | `rows.read: asset` | `textDocuments.getVersion` |
+| `assets.createTextVersion` | `{id, saveType?, name?, causeId?}`. `saveType` is `manual` (default), `autosave` or `agent_turn` | `{version}`, null when an automatic version would repeat the newest one | `not_found`, `validation` | `assets.write: bytes` | `textDocuments.createVersion` |
+| `assets.renameTextVersion` | `{id, version, name}`. Null or blank clears the name | `{version}` | `not_found`, `validation` | `assets.write: bytes` | `textDocuments.renameVersion` |
+| `assets.deleteTextVersion` | `{id, version}` | `{deletedVersion}` | `not_found` | `assets.write: bytes` | `textDocuments.deleteVersion` |
+| `assets.restoreTextVersion` | `{id, version}` | `{restoredVersion, latestVersion, revision: {updatedAt}, changed}` | `not_found` | `assets.write: bytes` | `textDocuments.restoreVersion` |
+
+Rules, each one checked against asset-services by the golden file
+`native/daemon/tests/fixtures/native-store/text-versions.json`:
+
+- A write with a cause keeps the content it replaces as a version, before the
+  bytes. A cause id takes one version of a document. An `autosave` or
+  `agent_turn` write keeps no copy that the newest version holds. The newest
+  20 `autosave` versions stay. A write with no cause keeps no version.
+- A restore keeps the content of the file as a `restore` version when no
+  version holds it, writes the file, and records the restored state as the
+  newest version, named `Restored from <name or Version N>`. A restore of the
+  content the file holds changes nothing and publishes nothing.
+- Every method runs in the write scheduler under the key `asset:<id>` (D12).
+  A write takes the folder lock of the project, then one transaction: the
+  version rows, the file and the asset row commit together, and a failed
+  commit puts the bytes of the file back. The file is written only inside a
+  folder the host authorized (D13), and a stored path that leaves the folder,
+  or a link in its place, is refused.
+- A write and a changed restore publish one `asset` `updated` event. Version
+  edits publish no event.
+- The versions of an asset go with its row by the declared `ON DELETE CASCADE`.
+  A connection with `PRAGMA foreign_keys` off calls
+  `textversions::removeForAsset`.
+
+Differences from the server: a stale `expectedUpdatedAt` answers `conflict`
+(the server answers a missing-document error), `assets.textVersion` of a
+missing version answers `not_found` (the model answers null), and an asset
+from before project folders answers `unsupported` to a write.
+
 ## 8. Schema ownership
 
 The TypeScript migrations own the schema (F2). The daemon checks and never
@@ -1287,7 +1493,10 @@ lock the daemon already holds (6.2, steps 1 to 3).
 | No tracking table, or known versions with some missing | Run the migration with the held lock (6.2), then check again. A second failure is `migration_failed`. |
 | Equal | Open. |
 | Any applied version the daemon does not know | Launch result `schema_too_new` and exit 5. The client reports `SchemaMismatch` with both newest versions and the text "Update this app". No connection is ever accepted in this state. |
-| Migrator | `Datastore::migrateDatabase(options, lock)` runs the guest `migrate` procedure on a lane that borrows the held lock, and fails when that lane's worker does not end (6.2). From S9 the migration runs in a `nodetool-migrate` child process, so the daemon holds no QuickJS runtime. The lock never moves. The lock handle is not inheritable on either platform (`writer_lock.cpp:261-263`, `:299`), a `LockFileEx` lock belongs to its process, and a release in a child that inherited a `flock` descriptor would unlock the parent too (`writer_lock.cpp:242`). The daemon keeps the lock and starts `nodetool-migrate --parent-locked <instanceId>`. The child acquires nothing. It runs only when the holder record names its parent's `pid` and that `instanceId`. The daemon holds no SQLite connection while the child runs, and it waits for the child's exit before the second check. |
+| Migrator | The migrations stay TypeScript and run in the `nodetool-migrate` child process (`native/datastore/migrate/`), so the daemon runs no JavaScript for them. The helper links QuickJS, SQLite and the graph runner's `sqlite` capability, and runs the `MigrationRunner` of `packages/models` from the migrate-only bundle `migrate.bin`. The lock never moves. The lock handle is not inheritable on either platform (`writer_lock.cpp`), a `LockFileEx` lock belongs to its process, and a release in a child that inherited a `flock` descriptor would unlock the parent too. The daemon keeps the lock and starts `nodetool-migrate --database <path> --parent-locked <instanceId>` as its own child (`server/migrate_helper.cpp`). The child acquires nothing. It runs only when the holder record names its parent's `pid`, that `instanceId` and its database, and it exits with status 3 otherwise. It ends itself when its parent ends. The daemon holds no SQLite connection while the child runs. It waits for the child's exit for at most `--migrate-timeout-ms` (10 minutes by default), kills and reaps a child that runs longer, and then checks the schema again. A helper that is missing, fails, refuses, hangs or is killed gives `migration_failed`, and nothing else migrates the database (Q24). |
+| Migration lock row | The `MigrationRunner` guards a run with the row of `_nodetool_migration_lock`. Alone it waits 30 s for a set row and calls it stale only after 300 s (`runner.ts`, `acquireLock`), so a helper that was killed would block the next start. Every process that migrates a folder holds `writer.lock` first, so a row that is set while the helper's parent holds that lock belongs to a migrator that died. The bundle clears it before it calls the runner (`native/datastore/migrate/entry.mjs`). The Node server calls the runner without this step, and its behaviour does not change. |
+| Managed database | The helper opens the database that its parent serves. `HostOptions::sqliteOwnerPid` names that parent to the `sqlite` capability, and the exclusion of section 10 treats it as the helper's own process. No other caller sets the field. |
+| Helper files | `nodetool-migrate` sits beside `nodetool-daemon`: in `Contents/Helpers` of a macOS bundle, beside the app on Windows and Linux. It reads `migrate.bin` beside itself, then in `Contents/Resources/modules`, then in `modules` beside itself. The packages carry `migrate.bin` in the modules folder, because a data file in `Contents/Helpers` breaks the code signature. On Windows the daemon starts the helper with `CreateProcess` and a handle list, never through the WMI service: the helper must be the daemon's child, and a daemon that the WMI service started has no standard handles to pass on. The helper inherits the daemon's environment, which holds the variables of `kDaemonVariables` on both start paths. |
 
 Version strings compare exactly because the C++ store's SQL is written against
 one schema. A daemon one migration behind would write rows the newer schema
@@ -1317,12 +1526,15 @@ make a local save differ from a server save, which is the defect
 ### 9.2 What ships first
 
 **D11. The daemon ships first on the existing lanes and moves to a C++ store
-one method at a time.** The daemon routes each method through a table to one
-of two backends:
+one method at a time.** The move is complete: every method runs on a C++ store,
+the lane backend is removed, and `nodetool-daemon` links neither
+`nodetool_datastore` nor `nodetool_graph_runner`. The rest of this decision
+records the order of the move. The daemon routed each method through a table
+to one of two backends:
 
 | Backend | Content | Life |
 |---|---|---|
-| Lane backend | `Datastore`, `LocalDocuments`, `LocalRows`, `settings::module`, as `openLocal` composes them today | S1 to S9 |
+| Lane backend | `Datastore`, `LocalDocuments`, `LocalRows`, `settings::module`, as `openLocal` composes them today | S1 to S9. Removed. |
 | C++ store | SQL in C++ on one write connection and a pool of read connections | S3 onward, `nodetool_secrets` first |
 
 Both backends write under the one scheduler of D12, so the lane's connection
@@ -1349,14 +1561,14 @@ that the capabilities read at every operation.
 
 | Part | Rule |
 |---|---|
-| `gr::FolderRoots` | New class in `native/graph-runner/include/nodetool/module_runtime.h`. It holds an immutable list of folders and a generation number behind one mutex. `replace(folders)` swaps the list and raises the generation. `snapshot()` returns the list and the generation. Both are safe from any thread. |
+| `gr::FolderRoots` | The class `nodetool::FolderRoots` in `native/core/include/nodetool/core/folder_roots.h`, which has no engine type. `native/graph-runner/include/nodetool/module_runtime.h` names it `gr::FolderRoots`, and the daemon includes the core header alone. It holds an immutable list of folders and a generation number behind one mutex. `replace(folders)` swaps the list and raises the generation. `snapshot()` returns the list and the generation. Both are safe from any thread. |
 | Wiring | `ModuleGrants` gains `std::shared_ptr<FolderRoots> dynamicFolders`. `ModuleRuntime::load` passes it into `HostOptions` beside the fixed `writeRoots` (`module_runtime.cpp:285-291`). `WriteLaneOptions` and `DatastoreOptions` carry it from the daemon. In-process mode leaves it null and behaves as today. |
 | Consult | `files.cpp` and `folders.cpp` reach their roots through one accessor each, in place of the list they build at install (`files.cpp:970-975`, `folders.cpp:101-104`). The accessor runs on the lane worker. It compares the generation, and on a change it builds the canonical roots again from the fixed roots plus the snapshot and applies the reserved-folder rules again. `confine` and `confineEntry` do not change (`paths.cpp:352-393`). They receive the current roots, so every operation is still confined to an authorized folder, and `.nodetool/` stays reserved. |
 | Who writes the set | The daemon's IO thread, and no other thread. The guest has no host function that changes it, so guest code cannot widen its own roots. |
-| Source | The workspace rows of the write's owner. A new read procedure `workspaces.folders` in the read module returns the path of each row that is not virtual. It runs on the read lane, which is `query_only` and has no file capability. |
+| Source | The workspace rows of the write's owner. The read procedure `workspaces.folders` returns the path of each row that is not virtual. It runs on the C++ read store, which has read-only connections and no file capability (Q25). |
 | Refresh | Before the scheduler releases a write that can touch a project file, it calls `workspaces.folders` and then `replace`. The write is released when the set is in place (D12, step 1). In S1 that is `documents.save`. From S5 it includes `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` and the project writes. A project folder that a second editor opens is in the set at its first save, because the row exists by then. A row that is gone leaves the set at the next write. |
 | Guest change | `__host.grants.folderSource` is `"rows"` when `dynamicFolders` is set. The resolver then skips its `granted(path)` test (`entry.mjs:31`, `:43`), and the C++ confinement is the one check. In-process mode keeps the list. |
-| Fixed root | The module still needs one folder grant to load (`module_runtime.cpp:256-258`). The daemon passes the data folder, as `AppHost` does for an empty list (`app_host.cpp:547-550`). |
+| Fixed root | A module needs one folder grant to load (`module_runtime.cpp:256-258`). The daemon loads no module and passes no fixed root: its C++ stores that write files confine every file operation to the snapshot alone. |
 | Mini sessions | The manifest's `projects` scope limits which project a session writes (5.4). The folder follows the project. |
 | File failures | A folder outside the set fails with `EACCES` in phase 3. That failure, and every other phase 3 failure, reaches the save response and `daemon.status` (D12). The save still answers success, as on the server. |
 
@@ -1429,8 +1641,7 @@ Per `native/AGENTS.md` rules 9 to 16. Both libraries are Qt-free.
 | Thread | Owns | Touches |
 |---|---|---|
 | IO thread | Listener, every `Connection` (`unique_ptr` in a map), sessions, subscriptions, the event ring, the write scheduler (D12), the byte budgets, the idle timer | Sockets and pipes, frame parse, dispatch, grant checks |
-| Lane workers | The `WriteLane` and the `ReadLane` each own one worker and its QuickJS runtime. The write lane's worker also runs the `files` and `folders` capabilities and their root cache (D13). | One job at a time each |
-| Write thread (S3) | The SQLite write connection of the C++ store. The scheduler lets this thread or the write lane's worker write, never both. | One write at a time |
+| Write thread (S3) | The SQLite write connection of a C++ store. Each store has one. The scheduler lets one of these threads write at a time. The daemon has no lane worker and no QuickJS runtime. | One write at a time |
 | Read threads (S3, 2 to 4) | One read-only SQLite connection each, WAL mode | Reads, including `nodetool_secrets` |
 | Key loader (S3) | The master key, until it hands it over | One blocking OS store call at the first secret operation (D9) |
 
@@ -1449,8 +1660,8 @@ its threads as `std::jthread` members and their job queues.
 | `Session` and its `shared_ptr<const GrantSet>` | `Connection` | With the connection. The grant set is shared because a request that runs keeps the set it started with after a manifest swap. |
 | Request job | The scheduler, then one backend queue, by value | After its reply is posted |
 | Socket and pipe handles | RAII `Endpoint`, created at the call site (rule 6) | Destructor |
-| `gr::FolderRoots` | One `shared_ptr` that the daemon creates. The IO thread calls `replace`. The write lane's worker calls `snapshot`. The object's own mutex guards both (D13). | With the datastore |
-| `WriterLock` | One `shared_ptr`, acquired in start step 1 and passed to the migration and the backends (6.2) | Last, after every SQLite handle is closed and every worker has ended (`datastore.h:55-57`, 6.3) |
+| `FolderRoots` | One `shared_ptr` that the daemon creates and shares with its C++ stores that write files. The IO thread calls `replace`. The worker thread of each such store calls `snapshot`. The object's own mutex guards both (D13). | With the last of the daemon and those stores |
+| `WriterLock` | One `unique_ptr` of the daemon, acquired in start step 1. No backend holds it, and the migration helper only reads its holder record (6.2, 8). IO thread only. | Last, after every SQLite handle is closed and every worker has ended (6.3) |
 
 Handoffs: IO to backend through the scheduler. Backend to IO through a
 mutex-guarded reply queue plus a wake-up (pipe on POSIX, completion port post
@@ -1556,8 +1767,8 @@ The two-window case of one process is in `tst_daemon_feed`.
 | S7. Graph runner through the daemon | `rows.write.v1`, entity methods, `modelCall`, `models-daemon.mjs`, `__host.assets.localPath`, `--data-dir` on the standalone runner | `native/daemon/**`, `native/graph-runner/include/nodetool/graph_runner.h` (`HostOptions`), `native/graph-runner/guest/host/context.mjs`, new `models-daemon.mjs`, `native/graph-runner/src/main.cpp`, the app code that builds `HostOptions` | The guest model tests against a daemon fixture, embedded and standalone. A workflow run that saves a timeline gets `conflict` on a stale base. A run under a mini session is denied a kind outside its grants. `--models-db` on a served database is refused. An asset node reads bytes through the media service. |
 | S6. Daemon by default | `Auto` means daemon. The `retire` frame with its version test and the upgrade handoff (6.5). Shared data folder (Q2). Resolves the second review's G8. | `app_host.cpp` (default), `native/timeline/src/app/startup/LocalDatastoreStartup.cpp:69`, `native/daemon/**` | Version skew: an old client with a new daemon, and the reverse. `retire` before `hello` from a client with no common protocol version. A `retire` whose `successorVersion` is not newer leaves the daemon running. Retire with a 15 s write in flight: no client starts a daemon before the lock is free, the upgrading client uses none of its five launches, and the new binary serves next. A third client starts no daemon during the 5 s wait. `tst_daemon_two_editors` with no environment variable set. |
 | S8. Port reads, settings and saves | The C++ store serves `rows.*`, `settings.*`, then `documents.save` per kind | `native/daemon/**` | The oracle of 9.3 per method and per kind. The 5 MB timeline save against the targets of `architecture-review.md`, track F. |
-| S9. No JavaScript in the daemon | Remove the lane backend. Add `nodetool-migrate` in the parent-locked mode of section 8, and add it to both packages. | `native/daemon/**`, the packaging scripts. `native/datastore` stays for the migrator and for in-process tests. | The daemon binary links no QuickJS symbol, checked with `nm` in CI. A fresh folder is migrated by the helper while the daemon holds the lock, on macOS, Linux and Windows. The helper refuses to run when the holder record does not name its parent. The installed-app smoke test on a fresh folder. |
-| S10. Remove the old paths | Port the project-folder transfer to daemon methods (7.6). Then delete `openModelRepository`, the timeline's in-process local mode default, `LocalOwner::InProcess` outside tests, and the timeline's bundled Node server (`BundledServer`, `scripts/stage-server.sh` packaging). | `native/graph-runner/guest/host/models.mjs`, `models-documents.mjs`, `app_host.cpp`, `native/timeline/src/server/BundledServer.{h,cpp}` and its callers, `native/timeline/src/server/projectfolder/ProjectFolderState.cpp`, `native/timeline/scripts/package-*-with-server.sh`, `.github/workflows/native-timeline-release.yml` (`:129`, `:162` call the `with-server` scripts) | Existing suites. A project-folder transfer with no Node process. The release archive contains no Node server, asserted on the unpacked package. The installed-app smoke test. |
+| S9. No JavaScript in the daemon | Done but for the CI check. Remove the lane backend. Add `nodetool-migrate` in the parent-locked mode of section 8, and add it to both packages. | `native/daemon/**`, the packaging scripts. `native/datastore` stays for the migrator and for in-process tests. | The daemon binary links no QuickJS symbol, checked with `nm` in CI. A fresh folder is migrated by the helper while the daemon holds the lock, on macOS, Linux and Windows. The helper refuses to run when the holder record does not name its parent. The installed-app smoke test on a fresh folder. |
+| S10. Remove the old paths | Port the project-folder transfer to daemon methods (7.6). Then delete `openModelRepository`, the timeline's in-process local mode default, `LocalOwner::InProcess` outside tests, and the full Node server from the timeline package. `BundledServer` stays as the starter of the provider sidecar (Q26), started at first use and not at launch. `scripts/stage-server.sh` stages the sidecar bundle and the Node binary in place of the `timeline` backend profile. The full server stays in the release until this step's tests pass. | `native/graph-runner/guest/host/models.mjs`, `models-documents.mjs`, `app_host.cpp`, `native/timeline/src/server/BundledServer.{h,cpp}` and its callers, `native/timeline/src/server/projectfolder/ProjectFolderState.cpp`, `native/timeline/scripts/stage-server.sh`, `native/timeline/scripts/package-*-with-server.sh`, `.github/workflows/native-timeline-release.yml` (`:129`, `:162` call the `with-server` scripts) | Existing suites. A project-folder transfer with no Node process. On the unpacked package: no full backend (`server.mjs`), no `.node` file and no SQLite driver under `backend/`. The installed app opens, edits and saves a project while no Node process runs. With the sidecar running, the installed app completes each tier 1 operation of [sidecar.md section 2](sidecar.md#2-what-the-timeline-asks-a-server-today), and the daemon still holds `writer.lock`. The installed-app smoke test. |
 
 S1 files. New: `native/daemon/**` and a generator script for the migration
 list header. Changed:
@@ -1574,7 +1785,7 @@ list header. Changed:
 | App host | `native/app-host/src/app_host.cpp`, `native/app-host/include/nodetool/app_host/app_host.h`, `native/app-host/CMakeLists.txt`, `native/app-host/tests/tst_app_host.cpp` | `openLocal` branch, `LocalOwner`. |
 | Timeline | `native/timeline/src/app/startup/LocalDatastoreStartup.{h,cpp}`, `native/timeline/src/main.cpp`, `native/timeline/src/server/SaveCli.{h,cpp}` | Section 3. |
 | Document editor | `native/document-editor/src/host/DocumentEditorHost.{h,cpp}`, `native/document-editor/preview/main.cpp`, `native/document-editor/CMakeLists.txt` | Section 3. |
-| Package | `native/timeline/scripts/package-macos.sh`, `package-macos-with-server.sh`, `check-package-macos.sh`, `sign-macos.sh`, `.github/workflows/native-timeline-release.yml` | The daemon in `Contents/Helpers/` and the modules in `Contents/Resources/modules`. The release builds with the `with-server` script (`native-timeline-release.yml:129-140`). That the signing loop at `sign-macos.sh:68-77` covers `Contents/Helpers/` is unverified, and the smoke test runs `codesign --verify` on the daemon. |
+| Package | `native/timeline/scripts/package-macos.sh`, `package-macos-with-server.sh`, `check-package-macos.sh`, `sign-macos.sh`, `.github/workflows/native-timeline-release.yml` | The daemon in `Contents/Helpers/`. `Contents/Resources/modules` holds `migrate.bin` for the helper, and `documents.bin` and `reads.bin` for the in-process store until S6. The daemon reads no module. The release builds with the `with-server` script (`native-timeline-release.yml:129-140`). That the signing loop at `sign-macos.sh:68-77` covers `Contents/Helpers/` is unverified, and the smoke test runs `codesign --verify` on the daemon. |
 | Build and rules | `scripts/test-affected-native.mjs`, `.github/workflows/native-timeline.yml`, `native/AGENTS.md` | The new project and its tests. |
 
 S1 tests:
@@ -1584,16 +1795,16 @@ S1 tests:
 | `tst_daemon_two_editors` | Above. |
 | `tst_daemon_roots` | A save into a folder with no workspace row answers success with an `afterCommit` record of step `file`, and `daemon.status` counts it. A row added after the daemon started is writable at the next save. A symlink that leaves a root is refused. `.nodetool/` stays reserved. No guest call changes the set. `replace` against `snapshot` under TSan. |
 | `tst_daemon_wire` | Frame round trip, every bound at its limit and one past it in both directions, `headerLen` above `frameLen - 8`, a prefix delivered one byte at a time, two frames in one read, EOF inside a frame. |
-| `tst_daemon_loopback` | Every S1 method. All four settings calls through `settings::module` and the pass-through `moduleCall()`. `documents.load` from the read lane equals the write procedure's envelope for each kind. |
+| `tst_daemon_loopback` | Every S1 method. All four settings calls through `settings::module` and the pass-through `moduleCall()`. The golden fixtures of `tst_daemon_native_reads` check the `documents.load` envelope for each kind. |
 | `tst_daemon_refusals` | Each row of the map in 4.5 through the public facade, with its `data`: `{stored, sent}`, `{refs}`, `{key}`, `{currentUpdatedAt}` and the unknown-field paths. |
 | `tst_daemon_order` | Writes of mixed priority to one document keep their order. A second subscribed client sees response before event on the writer's connection. The project file holds the new bytes when the response arrives. A second write starts only after the first has settled. `settings.list` between two settings writes sees the first only. The run records the time of `workspaces.folders`. |
 | `tst_daemon_feed` | A commit between load and watch arrives. A disconnect in the middle of a replay loses nothing. The baseline after an overflow. Two windows of one process edit one document and each sees the other's event. A second watcher that loaded before a commit and attaches after it gets one `Resync`. Two loads of one document keep the smaller cursor. A `prev` mismatch leaves one daemon subscription, counted in `daemon.status`. `Rows::watch` after `rows.list` gets no extra `Resync`. |
 | `tst_daemon_backpressure` | One stalled reader with one active writer. A `cancel` at the credit limit. A timed-out id stays counted. Eight connections with large reads stay inside the global cap plus the stated overshoot. A limit set with `maxInboundBytes` below `maxPayloadBytes` is refused. |
-| `tst_daemon_lifecycle` | 8 clients start at once and one daemon runs. Concurrent starts on a fresh, a behind and an incompatible database. A migrate lane that does not end gives `migration_failed`. Idle exit. A start during a drain with a write in phase 3 launches no daemon and then gets a new one. A drain with a read in flight. A copy of folder A's live record in folder B. Two database filenames in one folder, decided with no `daemon.json`. Two spellings of one name in a fresh folder on a case-insensitive volume. A Node-held lock with a matching record, with no record, and with a stale record of a crashed server. The Node lock reader accepts the new record fields. |
+| `tst_daemon_lifecycle` | 8 clients start at once and one daemon runs. Concurrent starts on a fresh, a behind and an incompatible database. A fresh and a behind database migrate through `nodetool-migrate`. A helper that fails or hangs gives `migration_failed`. A helper killed in the middle of a migration does not delay the next start. The helper refuses a wrong `--parent-locked`, another database and a caller that is not the holder's child. Idle exit. A start during a drain with a write in phase 3 launches no daemon and then gets a new one. A drain with a read in flight. A copy of folder A's live record in folder B. Two database filenames in one folder, decided with no `daemon.json`. Two spellings of one name in a fresh folder on a case-insensitive volume. A Node-held lock with a matching record, with no record, and with a stale record of a crashed server. The Node lock reader accepts the new record fields. |
 | `tst_daemon_crash` | Kill the daemon before COMMIT and after it through the fault hook (9.3), then retry with the same `mutationId`. A lost reply with client B's write between A's two deliveries, for a save and for a setting. A crash after COMMIT whose client never returns leaves the state 6.4 names, and a replay repairs it. |
 | `tst_daemon_client` | A callback that calls the client, `shutdown` from an IO-thread callback, the last reference released inside an IO-thread callback, deadlines, the last client leaves during a write, all under the rule 15 sanitizers. |
 | `tst_app_host` | `localOpenServesAllServices` (`:75`) and `writerLockContentionFailsFast` (`:106`) split by mode. In process they keep their assertions. In daemon mode `holdsWriterLock()` is false, the second open succeeds, both hosts reach one daemon instance, and the lock is free after the idle exit. |
-| Installed-app smoke test | Two processes of the packaged macOS app share one folder with no development path set. The daemon finds its modules from its own location and passes `codesign --verify`. |
+| Installed-app smoke test | Two processes of the packaged macOS app share one folder with no development path set. The daemon finds `nodetool-migrate` from its own location and passes `codesign --verify`. |
 
 S1 resolves the second review's G1 to G7, G12, G14, the client part of G13 and
 the stamp, discovery, signing and fault-hook parts of G16.
@@ -1606,27 +1817,28 @@ the stamp, discovery, signing and fault-hook parts of G16.
 | Q2. The shared folder | Node's default data folder. Studio, Electron and native apps see the same data. `writer.lock` lets the Node server or the daemon own the folder, one at a time (D2). |
 | Q3. Keychain items written by the timeline | The daemon keeps its master key in the store the native apps use, under the `ai.nodetool.native` access group on macOS (D9). A signed build confirms it in S3. The per-key provider entries are not read. |
 | Q4. Secret names after a restart | Resolved by D9. The names come from `nodetool_secrets`. |
-| Q5. The bundled Node server | The timeline's bundled Node server is removed (S10). The daemon replaces it as the owner of local data. |
+| Q5. The bundled Node server | The timeline's bundled full Node server is removed (S10). The daemon replaces it as the owner of local data. A provider sidecar that owns no data takes its place in the package (Q26). |
 | Q8. The error in `goodbye` | Flat fields `{reason?, code?, message?, retryable?, data?}` (4.3). |
 | Q9. Case folding of the database name | Unicode case, not only ASCII (4.1). `tst_daemon_wire` has the non-ASCII cases. |
 | Q10. The bytes of the endpoint key input | `"<volume>\n<file>"` with no newline at the end (4.1). |
 | Q11. Fields that may be `null` | `revision`, `schemaVersion` and an event's `projectId` (4.3). |
 | Q12. Valid frames before a bad frame in one read | The decoder returns only the error and the connection closes (4.2). |
 | Q13. Where `writer.lock` and `daemon.json` are | In `<dbDir>`, the database's folder (6.1). |
-| Q14. Fault hooks (9.3) | The methods `test.crashBeforeCommit {mutationId}`, `test.crashAfterCommit {mutationId}`, `test.holdAfterCommit {ms}`, `test.dropNextReply {method}` and `test.breakChain {}` exist only in a build with `NODETOOL_DAEMON_TEST_HOOKS`, which is on with `BUILD_TESTING`. A release build answers `unsupported`. The write lane calls an observer after the guest ended a settled call and before phase 3, and the crash and the hold run there. |
+| Q14. Fault hooks (9.3) | The methods `test.crashBeforeCommit {mutationId}`, `test.crashAfterCommit {mutationId}`, `test.holdAfterCommit {ms}`, `test.dropNextReply {method}` and `test.breakChain {}` exist only in a build with `NODETOOL_DAEMON_TEST_HOOKS`, which is on with `BUILD_TESTING`. A release build answers `unsupported`. The C++ save store runs the crash and the hold after the commit and before phase 3 (`save_store.cpp`). |
 | Q15. The `stop` subcommand | It calls `daemon.stop {}`. The daemon answers `{}` and runs 6.3 from step 1 with the reason `stop`. Any trusted session may call it. `SIGTERM` is not handled, so it has the result of a crash (6.4). |
 | Q16. Refusal `data` in `core::Error` | `conflict` puts `currentUpdatedAt` in `subject` and `validation` fills `unknownFields`, as before. For every other code the `data` object travels as JSON text in `subject`, because `Error` has no data field. |
 | Q17. Kind names on the wire | A document kind uses the name of `documentKindName`, so a sketch is `image_document`. The daemon maps it to the lane's `sketch` and maps event kinds back. Row kinds use the singular names of the change feed. |
 | Q18. Launch results and the wait for the lock | Any start failure that 6.2 does not name is `failed {message}`, and the client reports `Internal`. A `lost_race` with `draining: true` does not count as one of the five launches. The client then reads the holder record every 200 ms for up to 75 s. The lock counts as free when the record is gone, names another instance, or names a process that no longer exists. |
 | Q19. The save response and `daemon.status` | `documents.save` answers `{revision, projectId, replayed, afterCommit: [{step, message}]}`. `daemon.status` adds `afterCommitFailures`, the last 16 `afterCommit` records, `foldersReads`, `foldersReadMs`, `queuedBytes` and `maxQueuedBytes`. |
 | Q20. A holder with no readable record | The daemon acquires again every 100 ms for up to 2 s. Such a holder wrote no record yet or left between the two steps of the acquire, so it names no owner. After 2 s the launch result is `busy`. |
-| Q21. The end of a drain | Step 4 of 6.3 also waits for a read that runs on the read lane, so its client gets the answer. In step 5 a connection keeps its time while it takes bytes: the daemon closes it after 500 ms with no progress, and after 10 s in all. |
-| Q22. Limits of `serve` | `serve` takes `--idle-timeout-ms`, `--max-payload-bytes`, `--max-requests`, `--max-inbound-bytes`, `--max-outbound-bytes`, `--event-queue`, `--global-cap-bytes`, `--global-resume-bytes`, `--global-small-bytes`, `--stall-timeout-ms`, `--write-wait-ms` and `--module-dir`. The defaults are the values of 4.7 and 6.3. The suites use the flags to reach the limits with small data. |
+| Q21. The end of a drain | Step 4 of 6.3 also waits for a read that runs on the C++ read store, so its client gets the answer. In step 5 a connection keeps its time while it takes bytes: the daemon closes it after 500 ms with no progress, and after 10 s in all. |
+| Q22. Limits of `serve` | `serve` takes `--idle-timeout-ms`, `--max-payload-bytes`, `--max-requests`, `--max-inbound-bytes`, `--max-outbound-bytes`, `--event-queue`, `--global-cap-bytes`, `--global-resume-bytes`, `--global-small-bytes`, `--stall-timeout-ms`, `--write-wait-ms`, `--migrate-helper` and `--migrate-timeout-ms`. `--module-dir` is removed with the lane backend: the daemon loads no module. The defaults are the values of 4.7 and 6.3. The suites use the flags to reach the limits with small data. |
 | Q23. A winner that starts slowly | A `lost_race` that names the same live instance as the `lost_race` before it does not count as one of the five launches. A daemon that migrates holds the lock and does not listen yet, so only `startTimeout` bounds the wait for one instance. |
 
 | Q7. One master key for the daemon and a Node server on macOS | The daemon reads Node's keytar item in the login keychain (option B). The first read asks for a one-time "Always Allow". In a headless session with no answer, the daemon reports `unavailable` for `secrets.*` and does not create a second key. `SECRETS_MASTER_KEY` still overrides both. |
-| Q24. Fallbacks | None. The daemon is the only owner of local data in the apps. `LocalOwner::InProcess` stays for tests only, `NODETOOL_DAEMON` is removed, and the timeline's bundled Node server is removed. When the daemon cannot start or answer, the app shows the error and does not open the data another way. A Node server that holds `writer.lock` stays a valid owner: the app then opens remote mode against it (section 3). |
+| Q24. Fallbacks | None. The daemon is the only owner of local data in the apps. `LocalOwner::InProcess` stays for tests only, `NODETOOL_DAEMON` is removed, and the timeline's bundled full Node server is removed. The provider sidecar of Q26 opens no database, so it is not an owner and not a fallback. When the daemon cannot start or answer, the app shows the error and does not open the data another way. A Node server that holds `writer.lock` stays a valid owner: the app then opens remote mode against it (section 3). |
 | Q25. The native store | The daemon runs saves, reads and lifecycle in C++, with no QuickJS guest, as [the native store design](daemon-native-store.md) describes. It keeps structural validation from `nodetool_protocol`, project scope, the `user_id` filter, compare-and-set, idempotency, schema versions, kept revisions and project-file sync. It drops multi-user access, the attach check and ref sets (it deletes a saved document's ref sets), and semantic checks. This replaces Q1 and merges S8 and S9. |
+| Q26. Provider calls and agent turns | They stay in TypeScript. The native packages ship a small Node process, the provider sidecar of [sidecar.md](sidecar.md). It owns no data: it opens no SQLite database and takes no `writer.lock`, and it reads keys and writes generated files as a daemon client. An app opens and edits a project with the sidecar stopped, and starts it when a feature needs it. Tier 1 serves `generate_media`, `generate_text`, `transcribe_audio`, `cancel_generation` and `lookup_generations` before S10, and replaces the C++ fal client of gap C13. Tier 2, the assistant turn, moves to the sidecar after milestone 1 (gate G1 of that document, decided O1). Local chat currently uses the Node child over stdio. [Step T9](sidecar.md#8-steps) replaces that transport and the [D24 guest design](host-interface-native.md) with the shared chat handler. The Electron app keeps the full server. The reasons, the rules for new daemon methods and the deferred simplification are in [architecture-learnings.md](architecture-learnings.md). |
 
 Open:
 

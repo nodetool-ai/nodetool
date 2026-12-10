@@ -19,8 +19,10 @@ struct ServeOptions {
     int statusFd = -1;
     // 0 disables the idle exit.
     std::chrono::milliseconds idleTimeout{30000};
-    // Empty: findModuleDir().
-    std::filesystem::path moduleDir;
+    // nodetool-migrate (section 8). Empty: the helper beside this executable.
+    std::filesystem::path migrateHelper;
+    // The longest run of the helper, after which it is stopped: migration_failed.
+    std::chrono::milliseconds migrateTimeout{600000};
     wire::Limits limits;
     // The all-clients rule of 4.7.
     std::uint64_t globalCapBytes = 512ULL << 20U;
@@ -29,6 +31,10 @@ struct ServeOptions {
     std::chrono::milliseconds stallTimeout{30000};
     // Step 4 of the exit (6.3).
     std::chrono::milliseconds writeWait{60000};
+    // Trigger scheduler & runner options (triggers.v1).
+    bool disableTriggers = false;
+    std::filesystem::path graphRunner;
+    std::chrono::milliseconds triggerSweepInterval{5000};
 };
 
 // The arguments after `serve`. Invalid: an unknown flag, a missing value or no --database.

@@ -4,6 +4,7 @@ import { localizedPages } from "@/i18n/pages";
 import { storyboards } from "@/data/storyboards";
 import { adRecipes } from "@/data/adLibrary";
 import { recipeEntries } from "@/data/recipes";
+import { translatedPosts } from "@/data/blogEntries";
 import { DETAIL_LOCALES, localizedAd, localizedRecipe, localizedStoryboard } from "@/i18n/detailPages";
 
 const entry = (route: string, title: string, description: string, priority: number): PageEntry => ({
@@ -26,6 +27,9 @@ export const localizedEntries: PageEntry[] = [
     )
   ),
   ...DETAIL_LOCALES.flatMap((locale) => detailEntries(locale)),
+  ...(Object.keys(LOCALES) as Locale[]).flatMap((locale) =>
+    translatedPosts(locale).map((post) => entry(post.route, post.title, post.description, post.priority))
+  ),
 ];
 
 function detailEntries(locale: Locale): PageEntry[] {

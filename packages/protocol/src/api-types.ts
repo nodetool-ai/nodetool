@@ -1312,6 +1312,7 @@ export const PROVIDER_IDS = {
   TOAPIS: "toapis",
   KLING: "kling",
   BFL: "bfl",
+  GIKY: "giky",
   AKI: "aki",
   MESHY: "meshy",
   RODIN: "rodin",

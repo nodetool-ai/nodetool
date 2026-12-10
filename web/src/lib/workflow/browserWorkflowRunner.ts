@@ -468,6 +468,9 @@ async function runBrowserGraphJobLocal(
       localRunners.set(jobId, workflowRunner);
     }
   };
+  if (options.triggerEvent != null) {
+    runOptions.triggerEvent = options.triggerEvent;
+  }
   if (sandboxModules !== null) {
     runOptions.sandboxModuleCatalog =
       createSeededSandboxModuleCatalog(sandboxModules);

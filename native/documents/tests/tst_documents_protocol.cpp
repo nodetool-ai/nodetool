@@ -241,12 +241,68 @@ void refsOfCase() {
 
 } // namespace
 
+// The save input of a JS script and of a mini app is checked by the generated validators.
+void appKindsCase() {
+    const std::string scriptDoc =
+        R"({"schemaVersion":1,"description":"","code":"emit('out', 1);","inputs":[],"outputs":[],)"
+        R"("secrets":[],"timeoutSeconds":30,"tests":[]})";
+    const std::string appDoc =
+        R"({"schemaVersion":5,"ui":{"root":{"props":{}},"content":[]},"operations":[],"resources":[],"variables":[]})";
+    struct Sample {
+        DocumentKind kind;
+        std::string document;
+    };
+    for (const auto& sample : {Sample{DocumentKind::JsScript, scriptDoc}, Sample{DocumentKind::Application, appDoc}}) {
+        const auto request = [&sample](std::string body, std::string editingInstance = {}) {
+            return SaveRequest{sample.kind, "doc-1", std::string(kMutation), {"2026-12-01T00:00:00Z", 0},
+                               bytesOf(body), std::move(editingInstance)};
+        };
+        require(validateSaveRequest(request(R"({"document":)" + sample.document + "}")).has_value(),
+                "a valid document save passes");
+        require(validateSaveRequest(request(R"({"name":"Renamed"})", std::string(kInstance))).has_value(),
+                "a rename passes");
+
+        // Strict document: an undeclared key is refused with its path.
+        std::string extra = sample.document;
+        extra.insert(1, R"("unexpectedExtraKey":1,)");
+        const auto unknown = validateSaveRequest(request(R"({"document":)" + extra + "}"));
+        require(!unknown.has_value() && unknown.error().code == Errc::Invalid, "an undeclared key fails Invalid");
+        require((unknown.error().unknownFields == std::vector<std::string>{"document.unexpectedExtraKey"}),
+                "unknownFields holds the path of the key");
+
+        const auto empty = validateSaveRequest(request("{}"));
+        require(!empty.has_value() && empty.error().code == Errc::Invalid && empty.error().unknownFields.empty(),
+                "a save with no field fails Invalid");
+        const auto badName = validateSaveRequest(request(R"({"name":""})"));
+        require(!badName.has_value() && badName.error().code == Errc::Invalid, "an empty name fails Invalid");
+        const auto badVersion = validateSaveRequest(request(R"({"document":{"schemaVersion":"one"}})"));
+        require(!badVersion.has_value() && badVersion.error().code == Errc::Invalid && badVersion.error().unknownFields.empty(),
+                "a document of the wrong shape fails Invalid");
+        const auto notObject = validateSaveRequest(request("[]"));
+        require(!notObject.has_value() && notObject.error().code == Errc::Invalid, "a body that is no object fails");
+        auto noMutation = request(R"({"name":"Renamed"})");
+        noMutation.mutationId = "short";
+        require(!validateSaveRequest(noMutation).has_value(), "a malformed mutationId fails");
+
+        // refsOf scans the document of the stored row, whether it is an object or its JSON text.
+        const std::string asset = "0123456789abcdef0123456789abcdef";
+        DocumentEnvelope envelope{sample.kind, "doc-1", {},
+                                  bytesOf(R"({"id":"doc-1","document":{"uri":"asset://)" + asset + R"("}})")};
+        require((refsOf(envelope) == std::vector<std::string>{asset}), "refsOf reads the document object");
+        envelope.body = bytesOf(R"({"id":"doc-1","document":"{\"uri\":\"asset://)" + asset + R"(\"}"})");
+        require((refsOf(envelope) == std::vector<std::string>{asset}), "refsOf reads the stored document text");
+        envelope.body = bytesOf(R"({"id":"doc-1","uri":"asset://)" + asset + R"("})");
+        require(refsOf(envelope).empty(), "refsOf ignores fields outside the document");
+    }
+}
+
 int main(int argc, char** argv) {
     try {
         const std::string_view name = argc > 1 ? argv[1] : "";
         if (name == "unknown_fields") unknownFieldsCase();
         else if (name == "valid_and_invalid") validAndInvalidCase();
         else if (name == "refs_of") refsOfCase();
+        else if (name == "app_kinds") appKindsCase();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS documents_protocol_" << name << '\n';
         return 0;

@@ -1017,16 +1017,28 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         if (!invoked || token == 0) {
             guard->m_earlierCopyError = QStringLiteral("The earlier copy made no change or could not be restored.");
         } else {
+            const auto updateUnavailableMediaError = [guard](const QJsonObject& report) {
+                if (!guard) { return; }
+                const auto missing = report.value("missingAssets").toArray();
+                const auto rejected = report.value("rejectedMedia").toArray();
+                const QString nextError = missing.isEmpty() && rejected.isEmpty() ? QString() :
+                    QStringLiteral("The document was restored, but %1 media file(s) could not be loaded. The affected clips show placeholders.")
+                        .arg(missing.size() + rejected.size());
+                if (guard->m_earlierCopyError != nextError) {
+                    guard->m_earlierCopyError = nextError;
+                    emit guard->stateChanged();
+                }
+            };
             if (result->timeline->pendingMedia) {
-                guard->m_restoredMedia = result->timeline->pendingMedia->bind(*target, [target](const nt::Clip& media) {
+                auto pending = result->timeline->pendingMedia;
+                guard->m_restoredMedia = pending->bind(*target, [target, pending, updateUnavailableMediaError](const nt::Clip& media) {
                     if (target) { sync::registerMedia(target.data(), media); }
+                    updateUnavailableMediaError(pending->report());
                 });
+                updateUnavailableMediaError(pending->report());
+            } else {
+                updateUnavailableMediaError(result->report);
             }
-            const auto missing = result->report.value("missingAssets").toArray();
-            const auto rejected = result->report.value("rejectedMedia").toArray();
-            guard->m_earlierCopyError = missing.isEmpty() && rejected.isEmpty() ? QString() :
-                QStringLiteral("The document was restored, but %1 media file(s) could not be loaded. The affected clips show placeholders.")
-                    .arg(missing.size() + rejected.size());
         }
         emit guard->stateChanged();
     }, Qt::QueuedConnection);
@@ -1126,6 +1138,10 @@ host::Result<docs::SaveResult> AutosaveController::send(const PendingSave& pendi
         reply->emplace(std::move(r));
         if (waiting) waiting->quit();
     });
+    connect(this, &QObject::destroyed, &loop, [&task, waiting] {
+        task.cancel();
+        if (waiting) waiting->quit();
+    });
     QTimer deadline;
     if (deadlineMs > 0) {
         deadline.setSingleShot(true);
@@ -1162,6 +1178,7 @@ AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema:
             done.set_value(std::move(encoded));
         }));
     connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit);
+    connect(this, &QObject::destroyed, &loop, &QEventLoop::quit);
     worker->start();
     loop.exec();
     worker->wait();
@@ -1195,6 +1212,7 @@ SaveResult AutosaveController::keepConflictCopy() {
 }
 
 SaveResult AutosaveController::save(int deadlineMs) {
+    const QPointer<AutosaveController> self(this);
     SaveResult result;
     if (m_saving || m_fetching) {
         result.error = QStringLiteral("a save is in flight");
@@ -1219,6 +1237,10 @@ SaveResult AutosaveController::save(int deadlineMs) {
     m_timer.stop();
     m_deadline.stop();
     emit stateChanged();
+    if (!self) {
+        result.error = QStringLiteral("autosave controller destroyed");
+        return result;
+    }
     QElapsedTimer elapsed;
     elapsed.start();
     // A pending save goes first, with its own id, base and body (section 7.4).
@@ -1228,6 +1250,10 @@ SaveResult AutosaveController::save(int deadlineMs) {
         // D22: the request holds the root that it captured until its result arrives.
         const auto captured = m_document();
         Encoded encoded = encodeOnWorker(captured);
+        if (!self) {
+            result.error = QStringLiteral("autosave controller destroyed");
+            return result;
+        }
         m_lastAssetRefs.clear();
         m_lastAssetRefs.reserve(static_cast<qsizetype>(encoded.assetRefs.size()));
         for (const auto& ref : encoded.assetRefs) {
@@ -1246,6 +1272,10 @@ SaveResult AutosaveController::save(int deadlineMs) {
         preflightError ? host::Result<docs::SaveResult>(*preflightError)
                        : (sent ? send(*sent, deadlineMs)
                                : host::Result<docs::SaveResult>(host::Error{host::Errc::Internal, "missing pending save", {}}));
+    if (!self) {
+        result.error = QStringLiteral("autosave controller destroyed");
+        return result;
+    }
     m_saving = false;
     if (m_pendingExternal) {
         m_externalRetry.start();
@@ -1264,6 +1294,7 @@ SaveResult AutosaveController::save(int deadlineMs) {
         const QString project = QString::fromStdString(reply.projectId);
         if (!project.isEmpty() && project != raw.value(u"projectId").toString()) {
             emit projectChanged(project);
+            if (!self) { return result; }
             if (m_changes) { m_changes->setOpenProject(project); }
         }
         m_base = result.updatedAt;
@@ -1291,7 +1322,9 @@ SaveResult AutosaveController::save(int deadlineMs) {
         }
         clearLocalCopyIfClean();
         emit saved(result.updatedAt);
+        if (!self) { return result; }
         emit stateChanged();
+        if (!self) { return result; }
         // The repeat advanced the base: the newer edit goes now, with a new id.
         if (repeat && dirty() && !previewActive() && !m_deleted) {
             const int left = deadlineMs > 0 ? deadlineMs - static_cast<int>(elapsed.elapsed()) : 0;
@@ -1312,6 +1345,7 @@ SaveResult AutosaveController::save(int deadlineMs) {
         m_retry.stop();
         m_lastError = QStringLiteral("conflict: %1").arg(describe(failure));
         emit conflictDetected();
+        if (!self) { return result; }
         // web/src/stores/documentSync.ts:76,138-166 bounds a CAS chain.
         if (m_casRecoveries >= 5 || (m_flushing && m_casRecoveries > 0)) {
             syncFailure(m_flushing ? QStringLiteral("closing flush already used its recovery")
@@ -1348,11 +1382,12 @@ SaveResult AutosaveController::save(int deadlineMs) {
 }
 
 bool AutosaveController::flushBeforeQuit(int timeoutMs) {
+    const QPointer<AutosaveController> self(this);
     m_quitDeadline.emplace(std::max(0, timeoutMs));
     QElapsedTimer budget;
     budget.start();
     m_flushing = true;
-    const auto finishFlush = qScopeGuard([this] { m_flushing = false; });
+    const auto finishFlush = qScopeGuard([self] { if (self) { self->m_flushing = false; } });
     m_timer.stop();
     m_deadline.stop();
     m_retry.stop();
@@ -1365,6 +1400,7 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
         // `timeoutMs` bounds the elapsed time; the transfer timeout only
         // bounds silence, which a slow answer never reaches.
         save(timeoutMs);
+        if (!self) { return false; }
         // The explicit closing flush may wait for one worker recovery. Normal
         // external fetches never spin a nested event loop on the GUI thread.
         if (m_fetching && budget.elapsed() < timeoutMs) {
@@ -1372,6 +1408,7 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
             QTimer deadline;
             deadline.setSingleShot(true);
             connect(&deadline, &QTimer::timeout, &wait, &QEventLoop::quit);
+            connect(this, &QObject::destroyed, &wait, &QEventLoop::quit);
             connect(this, &AutosaveController::stateChanged, &wait, [this, &wait] {
                 if (!m_fetching) {
                     wait.quit();
@@ -1379,9 +1416,11 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
             });
             deadline.start(timeoutMs - static_cast<int>(budget.elapsed()));
             wait.exec();
+            if (!self) { return false; }
             if (!m_fetching && !m_recoveryStopped && !m_deleted && dirty() && budget.elapsed() < timeoutMs) {
                 const int remaining = timeoutMs - static_cast<int>(budget.elapsed());
                 save(remaining);
+                if (!self) { return false; }
             }
         }
         m_retry.stop();

@@ -21,6 +21,8 @@ export {
   inTransaction,
   initReadOnlyDb,
   initWritableDb,
+  isSqliteBusyError,
+  isSqliteUniqueError,
   openSqliteFile,
   pingDb,
   portableDbOf,

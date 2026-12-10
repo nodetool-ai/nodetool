@@ -37,6 +37,7 @@ it("discovers shipped guides and schemas and creates valid timeline/game startin
           XDG_DATA_HOME: directory,
           DATABASE_URL: "",
           SECRETS_MASTER_KEY: "0".repeat(64),
+          NODETOOL_ENABLE_FAKE_PROVIDER: "1",
           NODETOOL_LOG_LEVEL: "error"
         },
         timeout: 120_000,

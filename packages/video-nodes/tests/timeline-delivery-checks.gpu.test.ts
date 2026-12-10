@@ -125,8 +125,8 @@ it.each(deliveries)("measures real $format alpha=$alpha delivery in RGBA8 and FP
       expect(decoded).toHaveLength(frames); expect(tags).not.toBeNull();
       const alphaAt = (f: Uint8Array) => f[(8 * width + 58) * 4 + 3];
       if (output.alpha) {
-        // Permit one code for alpha quantization at 1/16 coverage.
-        expect(Math.abs(alphaAt(decoded[3]) - alphaAt(captured[3]))).toBeLessThanOrEqual(1);
+        // Permit up to two codes for lossy VP9 alpha quantization at 1/16 coverage (default CRF 32).
+        expect(Math.abs(alphaAt(decoded[3]) - alphaAt(captured[3]))).toBeLessThanOrEqual(2);
         expect(alphaAt(decoded[0])).toBe(0);
       } else expect(alphaAt(decoded[3])).toBe(255);
       let defaultDecoderAlpha;

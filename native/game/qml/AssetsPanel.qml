@@ -35,7 +35,7 @@ Item {
     // The game document has no folders, favorites or tags, so those members are inert.
     QtObject {
         id: mediaBrowser
-        readonly property var assetModel: root.editor.assetBrowserModel
+        readonly property AssetBrowserModel assetModel: root.editor.assetBrowserModel
         // false keeps the Library empty state hidden, the panel shows its own.
         readonly property bool configured: false
         readonly property bool busy: false
@@ -44,7 +44,7 @@ Item {
         readonly property string tagFilter: ""
         readonly property bool favoritesOnly: false
         readonly property string folderId: ""
-        readonly property var breadcrumbs: []
+        readonly property list<string> breadcrumbs: []
         function mediaType(asset: var): string {
             const kind = asset ? String(asset.kind || "") : ""
             if (kind === "image" || kind === "hdri") {
@@ -486,7 +486,7 @@ Item {
                             tileActionsEnabled: false
                             onSelectedIdChanged: {
                                 if (selectedId !== root.selectedItemId) {
-                                    root.selectRowIndex(root.editor.assetBrowserModel.indexOf(selectedId))
+                                    root.selectRowIndex(root.editor.assetBrowserModel.rowForId(selectedId))
                                 }
                             }
 

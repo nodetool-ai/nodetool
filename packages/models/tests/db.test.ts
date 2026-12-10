@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
+import { sqlitePragma, sqlitePragmaSimple } from "@nodetool-ai/models-core/node-sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,7 +48,7 @@ describe("db", () => {
 
     const db = initDb(dbPath);
     expect(db).toBe(getPortableDb());
-    expect(getRawDb().pragma("journal_mode", { simple: true })).toBe("wal");
+    expect(sqlitePragmaSimple(getRawDb(), "journal_mode")).toBe("wal");
     expect(initDb(dbPath)).toBe(db);
   });
 
@@ -86,19 +87,20 @@ describe("db", () => {
     initTestDb();
     const sqlite = getRawDb();
     const prepare = vi.spyOn(sqlite, "prepare");
-    const pragma = vi.spyOn(sqlite, "pragma");
+    const exec = vi.spyOn(sqlite, "exec");
 
     await expect(pingDb()).resolves.toBeUndefined();
 
+    expect(prepare).toHaveBeenCalledTimes(1);
     expect(prepare).toHaveBeenCalledWith("select 1");
-    expect(pragma).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalled();
   });
 
   it("adds missing columns to existing tables during initDb", () => {
     tempDir = mkdtempSync(join(tmpdir(), "nodetool-models-db-"));
     const dbPath = join(tempDir, "upgrade.sqlite");
 
-    const legacyDb = new Database(dbPath);
+    const legacyDb = new DatabaseSync(dbPath);
     legacyDb.exec(`
       CREATE TABLE "nodetool_workflows" (
         "id" text PRIMARY KEY NOT NULL,
@@ -123,18 +125,18 @@ describe("db", () => {
     initDb(dbPath);
 
     const sqlite = getRawDb();
-    const workflowCols = (
-      sqlite.pragma('table_info("nodetool_workflows")') as Array<{
-        name: string;
-      }>
+    const workflowCols = sqlitePragma<{ name: string }>(
+      sqlite,
+      'table_info("nodetool_workflows")'
     ).map((row) => row.name);
     expect(workflowCols).toContain("html_app");
     expect(workflowCols).toContain("receive_clipboard");
     expect(workflowCols).toContain("workspace_id");
     expect(workflowCols).toContain("tool_name");
 
-    const jobCols = (
-      sqlite.pragma('table_info("nodetool_jobs")') as Array<{ name: string }>
+    const jobCols = sqlitePragma<{ name: string }>(
+      sqlite,
+      'table_info("nodetool_jobs")'
     ).map((row) => row.name);
     expect(jobCols).toContain("execution_strategy");
     expect(jobCols).toContain("execution_id");
@@ -144,7 +146,7 @@ describe("db", () => {
   it("repairs legacy application duplicates before creating unique indexes", () => {
     tempDir = mkdtempSync(join(tmpdir(), "nodetool-models-db-"));
     const dbPath = join(tempDir, "application-duplicates.sqlite");
-    const legacyDb = new Database(dbPath);
+    const legacyDb = new DatabaseSync(dbPath);
     legacyDb.exec(`
       CREATE TABLE application_deployments (
         id TEXT PRIMARY KEY,
@@ -209,7 +211,7 @@ describe("db", () => {
     expect(applied.length).toBeGreaterThan(0);
     expect(() => getPortableDb()).toThrow(/not initialized/i);
 
-    const sqlite = new Database(dbPath);
+    const sqlite = new DatabaseSync(dbPath);
     try {
       const imageDocuments = sqlite
         .prepare(
@@ -251,7 +253,7 @@ describe("db", () => {
   it("records the compatibility migration once and preserves existing rows", async () => {
     tempDir = mkdtempSync(join(tmpdir(), "nodetool-legacy-once-"));
     const path = join(tempDir, "legacy.sqlite");
-    const legacy = new Database(path);
+    const legacy = new DatabaseSync(path);
     legacy.exec(`CREATE TABLE nodetool_workflows (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL,
       graph TEXT NOT NULL, access TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
@@ -296,7 +298,7 @@ describe("db", () => {
     async (version) => {
       tempDir = mkdtempSync(join(tmpdir(), "nodetool-historical-level-"));
       const path = join(tempDir, "tracked.sqlite");
-      const historical = new Database(path);
+      const historical = new DatabaseSync(path);
       try {
         await new MigrationRunner(
           new SQLiteMigrationAdapter(historical)
@@ -323,7 +325,7 @@ describe("db", () => {
             "SELECT version FROM _nodetool_migrations ORDER BY version DESC LIMIT 1"
           )
           .get()
-      ).toEqual({ version: "20261210_000001" });
+      ).toEqual({ version: "20261213_000001" });
       expect(
         getRawDb()
           .prepare("SELECT name FROM pragma_table_info('nodetool_jobs') WHERE name = 'has_run_trace'")
@@ -336,7 +338,7 @@ describe("db", () => {
   it("drops all 31 change_log triggers and table when upgrading from 20261208_000001 and supports rollback", async () => {
     tempDir = mkdtempSync(join(tmpdir(), "nodetool-drop-change-log-"));
     const path = join(tempDir, "change-log-upgrade.sqlite");
-    const sqlite = new Database(path);
+    const sqlite = new DatabaseSync(path);
     try {
       const adapter = new SQLiteMigrationAdapter(sqlite);
       const runner = new MigrationRunner(adapter);
@@ -387,7 +389,7 @@ describe("db", () => {
   it("does not expose a connection after compatibility migration failure", () => {
     tempDir = mkdtempSync(join(tmpdir(), "nodetool-failed-baseline-"));
     const path = join(tempDir, "invalid.sqlite");
-    const invalid = new Database(path);
+    const invalid = new DatabaseSync(path);
     invalid.exec(
       "CREATE TABLE application_deployments (id TEXT, token TEXT); INSERT INTO application_deployments VALUES ('a', 'same'), ('b', 'same')"
     );
@@ -412,14 +414,14 @@ describe("db", () => {
     initTestDb();
     const rawDb = getRawDb();
     const originalClose = rawDb.close.bind(rawDb);
-    (rawDb as Database.Database & { close: () => void }).close = () => {
+    (rawDb as DatabaseSync & { close: () => void }).close = () => {
       throw new Error("close failed");
     };
 
     try {
       expect(() => initTestDb()).not.toThrow();
     } finally {
-      (rawDb as Database.Database & { close: () => void }).close =
+      (rawDb as DatabaseSync & { close: () => void }).close =
         originalClose;
       originalClose();
     }
@@ -429,7 +431,7 @@ describe("db", () => {
     initTestDb();
     const rawDb = getRawDb();
     const originalClose = rawDb.close.bind(rawDb);
-    (rawDb as Database.Database & { close: () => void }).close = () => {
+    (rawDb as DatabaseSync & { close: () => void }).close = () => {
       throw new Error("close failed");
     };
 
@@ -438,7 +440,7 @@ describe("db", () => {
       expect(getRawDb()).toBe(rawDb);
       expect(() => getPortableDb()).not.toThrow();
     } finally {
-      (rawDb as Database.Database & { close: () => void }).close =
+      (rawDb as DatabaseSync & { close: () => void }).close =
         originalClose;
     }
 

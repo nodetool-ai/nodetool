@@ -185,7 +185,32 @@ std::vector<Group> table() {
 
         // Clip, in the order of a Premiere menu. Each module's entries use the orders of these
         // groups: options 0 to 14, framing 15 to 16, remix 30, takes 60.
-        {"Clip", "options", 5, {{"audioGain", "Audio Gain…", selection, {}, "Audio Options"}}},
+        {"Clip", "options", 5, {{"audioGain", "Audio Gain…", selection, {}, "Audio Options"},
+                                {"extractClipAudio", "Extract Audio", Need{[](const QVariantMap& c) {
+                                    auto* g = gestures(c);
+                                    if (!g || !g->timeline()) { return false; }
+                                    const auto& tl = g->timeline()->timeline();
+                                    for (const auto& id : clipTargets(c)) {
+                                        for (const auto& clip : tl.clips) {
+                                            if (clip.node.get().idOr() != id || clip.node.get().mediaTypeOr() != u"video" ||
+                                                clip.node.get().currentAssetIdOr().isEmpty()) {
+                                                continue;
+                                            }
+                                            const auto link = clip.node.get().linkIdOr();
+                                            bool hasAudioPartner = false;
+                                            if (!link.isEmpty()) {
+                                                for (const auto& other : tl.clips) {
+                                                    if (other.node.get().linkIdOr() == link && other.node.get().mediaTypeOr() == u"audio") {
+                                                        const auto* t = tl.findTrack(other.trackId);
+                                                        if (t && t->type == nt::TrackType::Audio) { hasAudioPartner = true; break; }
+                                                    }
+                                                }
+                                            }
+                                            if (!hasAudioPartner) { return true; }
+                                        }
+                                    }
+                                    return false;
+                                }, QStringLiteral("Select a video clip without linked audio.")}, {}, "Audio Options"}}},
         {"Clip", "options", 13, {{"speedDuration", "Speed / Duration…", selection}}},
         {"Clip", "source", 20, {{"sourceInsert", "Insert", sourceRange}, {"sourceOverwrite", "Overwrite", sourceRange}, {"sourceAppend", "Append to End", sourceRange}}},
         {"Clip", "state", 40, {{"toggleClipEnabled", "Enable", selection, [](const QVariantMap& c) { return allTargets(c, clipEnabled); }},

@@ -17,6 +17,7 @@ import TestimonialsSection from "../components/TestimonialsSection";
 import { ArrowRight, Download } from "lucide-react";
 import { SmartDownloadButton } from "./SmartDownloadButton";
 import { track } from "../lib/analytics";
+import { DISCORD_URL } from "../lib/community";
 
 
 const sectionContainer = "mx-auto max-w-7xl px-6 lg:px-8";
@@ -234,7 +235,7 @@ export default function Home() {
               </a>
               ,{" "}
               <a
-                href="https://discord.gg/WmQTWZRcYE"
+                href={DISCORD_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => track("Join Discord")}

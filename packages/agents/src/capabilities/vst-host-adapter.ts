@@ -455,8 +455,3 @@ export function getSharedNodePluginHost(): NodePluginHost {
   sharedNodePluginHost ??= createNodePluginHost();
   return sharedNodePluginHost;
 }
-
-export function disposeSharedNodePluginHost(): void {
-  sharedNodePluginHost?.dispose();
-  sharedNodePluginHost = null;
-}

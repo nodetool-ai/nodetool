@@ -7,6 +7,9 @@
 #include "aiassist/AssistantCommandTable.h"
 #include "app/EditRegistry.h"
 #include "app/MenuRegistry.h"
+#include "assets/AssetClip.h"
+#include "assets/ClipMediaResolver.h"
+#include "assets/librarypreview/PreviewDuration.h"
 #include "color/ScopeNumbers.h"
 #include "colorpanel/ScopesController.h"
 #include "edit/ClipGestureController.h"
@@ -16,6 +19,8 @@
 #include "export/FrameCapture.h"
 #include "music/MusicAssistant.h"
 #include "music/MusicJobs.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineHostContext.h"
 #include "takes/TakeSwitcher.h"
 #include "ui/TimelineViewState.h"
 #include "wiring/KeyActions.h"
@@ -188,7 +193,7 @@ QJsonObject notePatchSchema(const QString& edit, const QString& parameter) {
     }
     return {{"type", "array"}, {"maxItems", 4096}, {"items", item}};
 }
-QJsonObject commandEntry(const Command& command, ClipGestureController& gestures) {
+QJsonObject commandEntry(const Command& command, ClipGestureController& gestures, bool compact = false) {
     QJsonObject entry{{"id", command.id}, {"label", labelOf(command)}};
     const auto reason = blockedReason(command, gestures, menuContext(gestures));
     entry.insert("enabled", reason.isEmpty());
@@ -197,12 +202,17 @@ QJsonObject commandEntry(const Command& command, ClipGestureController& gestures
         QJsonObject properties;
         QJsonArray required;
         for (const auto& param : command.params) {
-            auto schema = parameterSchema(param);
-            const QSet<QString> noteEdits{"midi.moveNotes", "midi.resizeNotes", "midi.setNoteVelocities", "midi.addNotes", "midi.patchNotes", "midi.removeNotes"};
-            if (noteEdits.contains(command.id) && (param.name == "notes" || param.name == "addedNotes" || param.name == "noteIds")) {
-                schema = notePatchSchema(command.id, param.name);
+            if (compact) {
+                const auto full = parameterSchema(param);
+                properties.insert(param.name, full.value("type").toString(QStringLiteral("any")));
+            } else {
+                auto schema = parameterSchema(param);
+                const QSet<QString> noteEdits{"midi.moveNotes", "midi.resizeNotes", "midi.setNoteVelocities", "midi.addNotes", "midi.patchNotes", "midi.removeNotes"};
+                if (noteEdits.contains(command.id) && (param.name == "notes" || param.name == "addedNotes" || param.name == "noteIds")) {
+                    schema = notePatchSchema(command.id, param.name);
+                }
+                properties.insert(param.name, schema);
             }
-            properties.insert(param.name, schema);
             if (param.required) { required.append(param.name); }
         }
         QJsonObject parameters{{"properties", properties}};
@@ -377,9 +387,41 @@ struct Prepared {
     QJsonObject payload;
     QString error;
 };
+// Normalize unambiguous naming aliases (clip_id/clipId/target, time_ms/timeMs/atMs, track_id/trackId, marker_id/markerId)
+// when the caller used a sibling name and the command declares exactly one canonical name in that group.
+QJsonObject normalizeParamAliases(const Command& command, QJsonObject params) {
+    static const QList<QStringList> groups{
+        {QStringLiteral("clip_id"), QStringLiteral("clipId"), QStringLiteral("target")},
+        {QStringLiteral("time_ms"), QStringLiteral("timeMs"), QStringLiteral("atMs"), QStringLiteral("at_ms")},
+        {QStringLiteral("track_id"), QStringLiteral("trackId")},
+        {QStringLiteral("marker_id"), QStringLiteral("markerId")},
+    };
+    const auto declared = [&](const QString& name) {
+        return std::ranges::any_of(command.params, [&](const Param& p) { return p.name == name; });
+    };
+    for (const auto& group : groups) {
+        QString canonical;
+        int declaredCount = 0;
+        for (const auto& name : group) {
+            if (declared(name)) {
+                canonical = name;
+                ++declaredCount;
+            }
+        }
+        if (declaredCount != 1 || params.contains(canonical)) { continue; }
+        for (const auto& alias : group) {
+            if (alias == canonical || !params.contains(alias)) { continue; }
+            params.insert(canonical, params.take(alias));
+            break;
+        }
+    }
+    return params;
+}
+
 // `raw` encodes the document JSON on the first call. Only an effect id and a text style read it.
-Prepared prepare(const Command& command, const QJsonObject& params, const schema::Document& doc,
+Prepared prepare(const Command& command, const QJsonObject& rawParams, const schema::Document& doc,
                  const std::function<const QJsonObject&()>& raw) {
+    const QJsonObject params = normalizeParamAliases(command, rawParams);
     Prepared out;
     for (auto it = params.begin(); it != params.end(); ++it) {
         if (std::ranges::none_of(command.params, [&](const Param& param) { return param.name == it.key(); })) {
@@ -843,7 +885,55 @@ QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& a
     }
     QJsonObject result;
     if (name == u"ui_timeline_list_commands") { result = listCommands(json); }
-    else if (name == u"ui_timeline_run_command") { result = runCommand(json); }
+    else if (name == u"ui_timeline_run_command") {
+        // When add_media_clip receives a video/audio asset with null/missing duration, probe the
+        // underlying media off the UI thread so the clip gets its real duration instead of 4000ms.
+        if (!callId.isEmpty() && json.value("command").toString() == u"add_media_clip") {
+            const auto params = json.value("params").toObject();
+            const auto asset = params.value("asset").toObject();
+            const auto assetId = asset.value("id").toString();
+            const auto mediaType = nt::assets::assetMediaType(asset);
+            const auto dur = asset.value("duration");
+            const auto metaDur = asset.value("metadata").toObject().value("duration");
+            const bool hasDur = (dur.isDouble() && dur.toDouble() > 0) || (metaDur.isDouble() && metaDur.toDouble() > 0);
+            if (!assetId.isEmpty() && (mediaType == u"video" || mediaType == u"audio") && !hasDur) {
+                if (auto host = nt::server::activeTimelineHost(); host && host->media()) {
+                    auto media = host->media();
+                    const QPointer<AssistantCommands> self(this);
+                    m_encoder.start([self, media = std::move(media), assetId = assetId.toStdString(), json, callId,
+                                     stop = m_pluginStop.get_token()] {
+                        double probedSec = 0.0;
+                        const nodetool::MediaRef ref{nodetool::MediaRef::Kind::Asset, assetId};
+                        auto acquired = media->acquire(ref, {nodetool::MediaUse::Picture, nodetool::Priority::Interactive}).wait(stop);
+                        if (acquired) {
+                            const auto facts = nt::assets::probePreviewMedia(acquired.value(), stop);
+                            if (facts.durationMs > 0) { probedSec = facts.durationMs / 1000.0; }
+                        }
+                        if (stop.stop_requested() || !self) { return; }
+                        QMetaObject::invokeMethod(self, [self, json, probedSec, callId]() {
+                            if (!self) { return; }
+                            QJsonObject next = json;
+                            if (probedSec > 0) {
+                                auto updatedParams = next.value("params").toObject();
+                                auto updatedAsset = updatedParams.value("asset").toObject();
+                                updatedAsset.insert("duration", probedSec);
+                                updatedParams.insert("asset", updatedAsset);
+                                next.insert("params", updatedParams);
+                            }
+                            self->m_replyState.reset();
+                            auto reply = self->runCommand(next).toVariantMap();
+                            if (self->m_replyState) {
+                                reply.insert("state", *std::exchange(self->m_replyState, std::nullopt));
+                            }
+                            emit self->toolCompleted(callId, reply);
+                        }, Qt::QueuedConnection);
+                    });
+                    return {{"ok", true}, {"deferred", true}};
+                }
+            }
+        }
+        result = runCommand(json);
+    }
     else if (name == u"ui_timeline_read_scopes") { result = readScopes(json, callId); }
     else if (name == u"ui_timeline_capture_frame") { result = captureFrame(json, callId); }
     // The music panel's own submission, on the timeline's one job module (GN-8).
@@ -940,7 +1030,7 @@ QVariantMap AssistantCommands::state(ClipGestureController& gestures) const {
     }
     QJsonObject out{{"timeline_id", timelineId()},
                     {"playheadMs", m_clock.currentTimeMs()},
-                    {"durationMs", m_model.durationMs()},
+                    {"durationMs", std::max(m_model.durationMs(), m_model.contentEndMs())},
                     {"selectedClipIds", QJsonArray::fromStringList(gestures.selection())},
                     {"tracks", tracks}};
     if (doc.tempo()) { out.insert("tempo", doc.tempo()->get().toJson()); }  // json-boundary: assistant reply payload
@@ -967,10 +1057,11 @@ QJsonObject AssistantCommands::listCommands(const QJsonObject& args) {
     if (args.contains("filter") && !args.value("filter").isString()) { return failure("filter must be text."); }
     const auto filter = args.value("filter").toString().trimmed();
     const bool enabledOnly = args.value("enabled_only").toBool();
+    const bool compact = args.value("compact").toBool(false);
     QJsonArray entries;
     for (const auto& command : commands::allowedCommands()) {
         if (!filter.isEmpty() && !command.id.contains(filter, Qt::CaseInsensitive) && !labelOf(command).contains(filter, Qt::CaseInsensitive)) { continue; }
-        const auto entry = commandEntry(command, *editor);
+        const auto entry = commandEntry(command, *editor, compact);
         if (enabledOnly && !entry.value("enabled").toBool()) { continue; }
         entries.append(entry);
     }
@@ -1204,31 +1295,62 @@ QJsonObject AssistantCommands::captureFrame(const QJsonObject& args, const QStri
     }
     const int width = int(requested);
     const auto generation = m_model.documentGeneration();
-    frames->captureSequence(at, [self = QPointer(this), callId, width, generation](const FrameCaptureResult& frame) {
+    const auto startCapture = [self = QPointer(this), callId, at, width, generation]() {
         if (!self) { return; }
-        if (!frame.ok() || generation != self->m_model.documentGeneration()) {
-            const auto message = frame.ok() ? QStringLiteral("The timeline changed during the capture.")
-                : frame.cancelled           ? QStringLiteral("The frame capture was cancelled.")
-                                            : frame.error;
-            emit self->toolCompleted(callId, failure(message).toVariantMap());
+        if (generation != self->m_model.documentGeneration()) {
+            emit self->toolCompleted(callId, failure("The timeline changed during the capture.").toVariantMap());
             return;
         }
-        // Encoding a large frame would stall the interface.
-        // native-rules #12: pool job captures a raw QObject pointer and posts to it from the pool thread
-        self->m_encoder.start([owner = self.data(), callId, image = frame.image, timeMs = frame.timeMs, width] {
-            // Never larger than the frame, and a very tall sequence stays small too.
-            const QSize box(std::min(width, image.width()), MAX_FRAME_HEIGHT);
-            const auto scaled = image.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB888);
-            QByteArray bytes;
-            QBuffer buffer(&bytes);
-            buffer.open(QIODevice::WriteOnly);
-            scaled.save(&buffer, "JPEG", FRAME_JPEG_QUALITY);
-            const QJsonObject entry{{"timelineTimeMs", timeMs}, {"width", scaled.width()}, {"height", scaled.height()},
-                                    {"dataUrl", QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64())}};
-            const QJsonObject result{{"ok", !bytes.isEmpty()}, {"frames", QJsonArray{entry}}};
-            QMetaObject::invokeMethod(owner, [owner, callId, result] { emit owner->toolCompleted(callId, result.toVariantMap()); }, Qt::QueuedConnection);
+        auto* liveFrames = self->capture();
+        if (!liveFrames) {
+            emit self->toolCompleted(callId, failure("The editor is still loading. Try again in a moment.").toVariantMap());
+            return;
+        }
+        liveFrames->captureSequence(at, [self, callId, width, generation](const FrameCaptureResult& frame) {
+            if (!self) { return; }
+            if (!frame.ok() || generation != self->m_model.documentGeneration()) {
+                const auto message = frame.ok() ? QStringLiteral("The timeline changed during the capture.")
+                    : frame.cancelled           ? QStringLiteral("The frame capture was cancelled.")
+                                                : frame.error;
+                emit self->toolCompleted(callId, failure(message).toVariantMap());
+                return;
+            }
+            // Encoding a large frame would stall the interface.
+            // native-rules #12: pool job captures a raw QObject pointer and posts to it from the pool thread
+            self->m_encoder.start([owner = self.data(), callId, image = frame.image, timeMs = frame.timeMs, width] {
+                // Never larger than the frame, and a very tall sequence stays small too.
+                const QSize box(std::min(width, image.width()), MAX_FRAME_HEIGHT);
+                const auto scaled = image.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB888);
+                QByteArray bytes;
+                QBuffer buffer(&bytes);
+                buffer.open(QIODevice::WriteOnly);
+                scaled.save(&buffer, "JPEG", FRAME_JPEG_QUALITY);
+                const QJsonObject entry{{"timelineTimeMs", timeMs}, {"width", scaled.width()}, {"height", scaled.height()},
+                                        {"dataUrl", QStringLiteral("data:image/jpeg;base64,") + QString::fromLatin1(bytes.toBase64())}};
+                const QJsonObject result{{"ok", !bytes.isEmpty()}, {"frames", QJsonArray{entry}}};
+                QMetaObject::invokeMethod(owner, [owner, callId, result] { emit owner->toolCompleted(callId, result.toVariantMap()); }, Qt::QueuedConnection);
+            });
         });
-    });
+    };
+    if (auto* resolver = ClipMediaResolver::forTimeline(&m_model)) {
+        resolver->resolvePending();
+        if (resolver->hasPendingMedia()) {
+            // Wait up to 10s for newly added clip media to finish resolving before capturing.
+            // Shared across the mediaIdle connection and timeout guard on the UI thread only.
+            auto fired = std::make_shared<bool>(false);
+            auto conn = std::make_shared<QMetaObject::Connection>();
+            const auto proceed = [fired, conn, startCapture]() {
+                if (*fired) { return; }
+                *fired = true;
+                QObject::disconnect(*conn);
+                startCapture();
+            };
+            *conn = connect(resolver, &ClipMediaResolver::mediaIdle, this, proceed);
+            QTimer::singleShot(10000, this, proceed);
+            return {{"ok", true}, {"deferred", true}};
+        }
+    }
+    startCapture();
     return {{"ok", true}, {"deferred", true}};
 }
 }

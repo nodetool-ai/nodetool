@@ -13,13 +13,14 @@ thread_local ThreadRole role = ThreadRole::Worker;
 void setThreadRole(ThreadRole value) noexcept { role = value; }
 ThreadRole detail::threadRole() noexcept { return role; }
 
-// Thread-safe. mutex guards queues, active jobs, stopping and exited.
-// shutdownMutex serializes joining. Workers own state independently of the facade.
+// Thread-safe. mutex guards queues, active jobs, stopping, exited and shuttingDown.
+// shutdownDone serializes joining without std::timed_mutex (whose pthread_mutex_clocklock
+// is unintercepted by TSan on glibc/libstdc++). Workers own state independently of the facade.
 struct Lane::State {
     std::mutex mutex;
-    std::timed_mutex shutdownMutex;
     std::condition_variable changed;
     std::condition_variable ended;
+    std::condition_variable shutdownDone;
     // The executing worker and stop() independently retain each active job.
     std::array<std::deque<std::shared_ptr<detail::LaneJob>>, 3> queues;
     std::vector<std::shared_ptr<detail::LaneJob>> active;
@@ -28,6 +29,7 @@ struct Lane::State {
     unsigned busy = 0;
     unsigned exited = 0;
     bool stopping = false;
+    bool shuttingDown = false;
     // Intentional retention on TimedOut: no detached thread or static registry.
     // A shutdown retry breaks this pin only after every worker has exited.
     std::shared_ptr<State> retained;
@@ -138,14 +140,30 @@ ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
     // Reserve timer wakeup and join time within the caller's budget.
     const auto reserve = std::min(remaining / 2, std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(2)));
     const auto waitDeadline = deadline - reserve;
-    std::unique_lock shutdownLock(m_state->shutdownMutex, std::defer_lock);
-    if (!shutdownLock.try_lock_until(waitDeadline)) {
-        std::lock_guard lock(m_state->mutex);
+    std::unique_lock lock(m_state->mutex);
+    if (!m_state->shutdownDone.wait_until(lock, waitDeadline, [&] { return !m_state->shuttingDown; })) {
         m_state->retained = m_state;
         return ShutdownStatus::TimedOut;
     }
+    m_state->shuttingDown = true;
+    struct ShutdownGuard {
+        State* state;
+        std::unique_lock<std::mutex>* lock;
+        ShutdownGuard(State* s, std::unique_lock<std::mutex>* l) noexcept : state(s), lock(l) {}
+        ShutdownGuard(const ShutdownGuard&) = delete;
+        ShutdownGuard& operator=(const ShutdownGuard&) = delete;
+        ShutdownGuard(ShutdownGuard&&) = delete;
+        ShutdownGuard& operator=(ShutdownGuard&&) = delete;
+        ~ShutdownGuard() {
+            if (!lock->owns_lock()) lock->lock();
+            state->shuttingDown = false;
+            lock->unlock();
+            state->shutdownDone.notify_all();
+        }
+    } guard(m_state.get(), &lock);
+    lock.unlock();
     stop();
-    std::unique_lock lock(m_state->mutex);
+    lock.lock();
     if (!m_state->ended.wait_until(lock, waitDeadline, [&] { return m_state->exited == m_state->threads.size(); })) {
         m_state->retained = m_state;
         return ShutdownStatus::TimedOut;

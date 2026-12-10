@@ -27,5 +27,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "BassX"
     )
     target_sources(BassX PRIVATE PluginEntry.cpp)
-    target_link_libraries(BassX PRIVATE nt_instrument_bassx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(BassX PRIVATE nt_instrument_bassx)
 endif()

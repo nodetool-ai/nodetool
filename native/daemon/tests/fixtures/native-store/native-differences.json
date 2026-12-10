@@ -1,0 +1,5 @@
+{
+  "create workflow in a project": { "nativeDiffers": "D1", "nativeTables": { "nodetool_document_ref_sets": 0 } },
+  "create workflow: limited scope, inside": { "nativeDiffers": "D1", "nativeTables": { "nodetool_document_ref_sets": 0 } },
+  "create workflow: loose project": { "nativeDiffers": "D1", "nativeTables": { "nodetool_document_ref_sets": 0 } }
+}

@@ -146,13 +146,32 @@ for (const test of cases.filter(test => !process.env.P1_CASE || test.name.includ
     tracks: [{ id: 'track', name: 'Audio', type: 'audio', index: 0, visible: true, locked: false }],
     clips: [{ id: 'clip', trackId: 'track', mediaType: 'audio', status: 'generated', startMs: 0,
       durationMs: 1000, inPointMs: 0, currentAssetId: 'source', mediaPath, audioEffects: test.location ? [] : test.effects }],
-    master: { volumeDb: 0 }
+    // The web render has no master limiter, so the native one stays off.
+    master: { volumeDb: 0, limiter: false }
   };
   if (test.location === 'track') { doc.tracks[0].effects = test.effects; }
   if (test.location === 'master') { doc.master.effects = test.effects; }
   test.configure?.(doc);
   if (test.clipDurationMs) { doc.clips[0].durationMs = test.clipDurationMs; }
   const ref = await renderTimelineAudio({ ...doc, sampleRate: rate, resolveUrl: async () => 'p1:source' });
+  if (test.name === 'video-own-audio') {
+    if (ref !== null) { throw Error('Expected picture track to produce no web audio'); }
+    const fixture = path.join(work, `${test.name}.json`);
+    const output = path.join(work, `${test.name}.f32`);
+    fs.writeFileSync(fixture, JSON.stringify(doc));
+    execFileSync(binary, [fixture, output, String(rate)], { env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' } });
+    const bytes = fs.readFileSync(output);
+    let max = 0;
+    for (let i = 0; i + 4 <= bytes.length; i += 4) {
+      const a = bytes.readFloatLE(i);
+      if (!Number.isFinite(a)) { throw Error('Non-finite sample'); }
+      if (Math.abs(a) > max) { max = Math.abs(a); }
+    }
+    const pass = max === 0;
+    console.log(`${pass ? 'PASS' : 'FAIL'} ${test.name}: max=${max} (picture-only silence)`);
+    passed &&= pass;
+    continue;
+  }
   if (!ref) { throw Error('Web render returned no audio'); }
   const nativeDoc = structuredClone(doc);
   if (process.argv.includes('--disable-native')) { nativeDoc.clips[0].audioEffects = []; nativeDoc.tracks[0].effects = []; nativeDoc.master.effects = []; }

@@ -139,6 +139,37 @@ private slots:
   QTest::qWait(50); QVERIFY(versions.rows().isEmpty()); QVERIFY(versions.preview().isEmpty()); QVERIFY(!versions.busy());
  }
  void localUnavailable() { WorkflowSession session; WorkflowDocument doc; WorkflowVersions versions(&session, &doc); versions.load("versions"); QVERIFY(versions.error().contains("server")); }
+ void restoreRestoresAutosaveOnInFlightResetAndIgnoresWhenBusy() {
+  Fixture server;
+  bool holdRestore = false;
+  server.respond = [&holdRestore](QByteArray req) {
+   if (req.startsWith("GET /trpc/workflows.get?")) return QByteArray(R"({"result":{"data":{"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}}}})");
+   if (req.startsWith("POST /trpc/workflows.versions.restore")) return holdRestore ? QByteArray{} : QByteArray(R"({"result":{"data":{"id":"bound","updated_at":"r2","graph":{"nodes":[],"edges":[]}}}})");
+   return QByteArray(R"({"result":{"data":{"versions":[{"id":"v1","version":1,"graph":{"nodes":[],"edges":[]}}]}}})");
+  };
+  WorkflowSession session; WorkflowDocument doc; WorkflowVersions versions(&session, &doc);
+  session.setAutosaveEnabled(true);
+  session.connectToServer(server.url(), "secret"); session.openWorkflow("bound");
+  QTRY_VERIFY(session.serverBound());
+  versions.load("versions"); QTRY_VERIFY(!versions.busy()); QCOMPARE(versions.rows().size(), 1);
+  versions.inspect(0);
+
+  // Hold the restore request in flight, then verify second restore() is ignored and reset restores autosave.
+  holdRestore = true;
+  const auto posts = [&server] { return std::count_if(server.requests.cbegin(), server.requests.cend(), [](const QByteArray &req) { return req.startsWith("POST /trpc/workflows.versions.restore"); }); };
+  versions.restore(true);
+  QVERIFY(versions.busy());
+  QVERIFY(!session.autosaveEnabled());
+  QVERIFY(session.saving());
+  // Calling restore() again while busy must be a no-op.
+  versions.restore(true);
+  QTRY_COMPARE(posts(), 1);
+  // Resetting while restore is in flight must restore autosaveEnabled and clear saving.
+  session.detachServerWorkflow();
+  QVERIFY(!versions.busy());
+  QVERIFY(session.autosaveEnabled());
+  QVERIFY(!session.saving());
+ }
  void graphUndo() { WorkflowDocument doc; const auto before = doc.snapshot(); auto graph = doc.graph(); graph.insert("extra", "preserved"); QVERIFY(doc.applyCommand({{"op", "replaceGraph"}, {"graph", graph}})); QCOMPARE(doc.graph(), graph); doc.undo(); QCOMPARE(doc.snapshot(), before); }
 };
 QTEST_MAIN(Tests)

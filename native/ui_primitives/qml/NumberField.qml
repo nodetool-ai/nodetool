@@ -7,7 +7,7 @@ Basic.TextField {
     id: root
     // Node and NodeEditing draw the node editor field frame: a quiet fill with no idle border. Node marks only a rejected owner value, NodeEditing also an unparsable draft. NodeEditing is the editor overlaid on a painted card field, which always shows its focus border.
     enum Variant { Field, Node, NodeEditing }
-    property int variant: Ui.NumberField.Field
+    property int variant: NumberField.Field
     property real value: 0
     property bool integer: false
     property int minDecimals: 0
@@ -48,7 +48,7 @@ Basic.TextField {
     readonly property real effectiveNumericValue: editing ? (draftValid ? parsedDraftValue : value) : value
     readonly property real progressRatio: hasRange && hasDisplayNumber ? NumberMath.progressRatio(effectiveNumericValue, from, to) : 0
     readonly property bool sliderVisible: showSlider && hasRange && boxed && hasDisplayNumber
-    readonly property bool steppersAvailable: showSteppers && enabled && !readOnly && boxed && !activeFocus && !dragging && variant !== Ui.NumberField.NodeEditing
+    readonly property bool steppersAvailable: showSteppers && enabled && !readOnly && boxed && !activeFocus && !dragging && variant !== NumberField.NodeEditing
     readonly property bool speedBadgeVisible: dragging && speedFactor < 0.999
     readonly property bool canDecrement: {
         if (!enabled || readOnly) return false
@@ -90,7 +90,7 @@ Basic.TextField {
     font.underline: !boxed && pointerHovered
     selectionColor: Theme.accentPrimary; selectedTextColor: Theme.textOnAccent
     cursorVisible: activeFocus && !dragging
-    text: displayValue
+    Component.onCompleted: text = displayValue
 
     function formatValue(v) {
         return NumberMath.formatDisplay(v, integer, minDecimals)
@@ -153,7 +153,10 @@ Basic.TextField {
     function commitValue(next) {
         editing = false
         if (editBaselineEmpty || next !== editBaseline) valueCommitted(next)
-        else editCanceled()
+        else {
+            text = displayValue
+            editCanceled()
+        }
     }
 
     function finishEdit() {
@@ -367,7 +370,7 @@ Basic.TextField {
         objectName: "numberFieldDragArea"
         anchors.fill: parent
         z: 1
-        enabled: root.scrubbable && root.enabled && !root.readOnly && (!root.activeFocus || dragExceeded) && root.variant !== Ui.NumberField.NodeEditing
+        enabled: root.scrubbable && root.enabled && !root.readOnly && (!root.activeFocus || dragExceeded) && root.variant !== NumberField.NodeEditing
         acceptedButtons: Qt.LeftButton
         hoverEnabled: true
         preventStealing: true
@@ -467,15 +470,15 @@ Basic.TextField {
 
     background: Rectangle {
         color: !root.boxed ? "transparent"
-            : root.variant === Ui.NumberField.Node ? (!root.enabled ? Theme.fieldSurfaceDisabled : (root.activeFocus || root.dragging) ? Theme.fieldSurfaceFocus : Theme.fieldSurface)
-            : root.variant === Ui.NumberField.NodeEditing ? Theme.surfaceInput
+            : root.variant === NumberField.Node ? (!root.enabled ? Theme.fieldSurfaceDisabled : (root.activeFocus || root.dragging) ? Theme.fieldSurfaceFocus : Theme.fieldSurface)
+            : root.variant === NumberField.NodeEditing ? Theme.surfaceInput
             : root.enabled ? Theme.surfaceInput : Theme.actionDisabled
         radius: Metrics.radiusControl
         readonly property color hoverBorder: Qt.tint(Theme.borderControl, Theme.actionPressed)
-        border.width: !root.boxed ? 0 : (root.variant === Ui.NumberField.NodeEditing || root.activeFocus || root.dragging) ? Metrics.focus : Metrics.border
-        border.color: !root.valid || (root.variant !== Ui.NumberField.Node && !root.draftValid) ? Theme.borderError
-            : (root.variant === Ui.NumberField.NodeEditing || root.activeFocus || root.dragging) ? Theme.borderFocus
-            : root.variant === Ui.NumberField.Field ? (root.pointerHovered && root.enabled && !root.readOnly ? hoverBorder : Theme.borderControl)
+        border.width: !root.boxed ? 0 : (root.variant === NumberField.NodeEditing || root.activeFocus || root.dragging) ? Metrics.focus : Metrics.border
+        border.color: !root.valid || (root.variant !== NumberField.Node && !root.draftValid) ? Theme.borderError
+            : (root.variant === NumberField.NodeEditing || root.activeFocus || root.dragging) ? Theme.borderFocus
+            : root.variant === NumberField.Field ? (root.pointerHovered && root.enabled && !root.readOnly ? hoverBorder : Theme.borderControl)
             : (root.pointerHovered && root.enabled) ? Theme.borderSubtle : "transparent"
 
         Rectangle {
@@ -524,7 +527,7 @@ Basic.TextField {
             cursorPosition = Math.min(pos, text.length)
         }
         begin()
-        if (previewWhileTyping && isValidDraft()) valuePreviewed(parsedDraftValue)
+        if (previewWhileTyping && isValidDraft()) valuePreviewed(NumberMath.parseNumericText(text).value)
     }
     onDisplayValueChanged: if (!editing) text = displayValue
     onActiveFocusChanged: {

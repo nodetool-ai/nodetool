@@ -7855,7 +7855,8 @@
       "website": "Website",
       "privacyPolicy": "Privacybeleid",
       "termsOfUse": "Gebruiksvoorwaarden",
-      "copyValue": "Kopieer {{label}}"
+      "copyValue": "Kopieer {{label}}",
+      "discord": "Discord-community"
     },
     "agentAccess": {
       "noExpiry": "Geen vervaldatum",
@@ -9154,7 +9155,8 @@
         "video": "Nieuwe video",
         "audio": "Voorlezen",
         "music": "Muziek genereren"
-      }
+      },
+      "joinDiscord": "Word lid van de Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "Kan de Google-verbinding niet ophalen",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "De bijgevoegde gegevens zijn groter dan {{size}}. Verwijder een bestand en probeer het opnieuw.",
         "sendAction": "verzenden",
         "saveAction": "opslaan",
-        "saveFailed": "Kon {{action}} het rapport niet {{error}}"
+        "saveFailed": "Kon {{action}} het rapport niet {{error}}",
+        "discordHelp": "Wil je erover praten? Vraag het in de NodeTool-Discord."
       }
     }
   },
@@ -12124,7 +12127,11 @@
         "revert": "Terugkeren",
         "applySvg": "SVG toepassen",
         "rasterizeLayer": "Laag rasteren",
-        "downloadSvg": "SVG downloaden"
+        "downloadSvg": "SVG downloaden",
+        "methodChat": "Chatmodel",
+        "methodLayered": "Gelaagde SVG",
+        "generationMethod": "Generatiemethode",
+        "layeredDescription": "Maakt een SVG met losse delen en voegt elk deel toe als eigen laag."
       },
       "imageEditor": "Afbeeldingseditor",
       "tool": {
@@ -15279,7 +15286,8 @@
       "voice": "Stem",
       "selectModel": "Selecteer TTS-model",
       "selectModelDescription": "Selecteer een tekst-naar-spraakmodel",
-      "selectVoice": "Selecteer stem"
+      "selectVoice": "Selecteer stem",
+      "voiceIdHint": "Kies een stem of typ een stem-ID"
     },
     "llama": {
       "loadErrorTitle": "Kan Ollama-modellen niet laden",

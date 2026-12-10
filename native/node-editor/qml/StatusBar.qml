@@ -11,7 +11,7 @@ Rectangle {
     EditorRoles { id: roles }
     color: roles.chrome
     implicitHeight: roles.statusHeight
-    Rectangle { width: parent.width; height: Ui.Metrics.border; color: roles.divider }
+    Rectangle { width: parent.width; height: Ui.Metrics.border; color: roles.chromeDivider }
     readonly property string connection: root.status.connectionStatus
     readonly property bool connected: connection === "connected"
     readonly property var stats: root.status.systemStats
@@ -41,7 +41,6 @@ Rectangle {
         anchors.rightMargin: Ui.Metrics.lg
         spacing: 0
         RowLayout {
-            Layout.rightMargin: Ui.Metrics.xl
             spacing: Ui.Metrics.md
             Rectangle { width: Ui.Metrics.sm; height: width; radius: Ui.Metrics.radiusPill; color: root.connected ? Ui.Theme.statusSuccess : Ui.Theme.textDisabled }
             Ui.Text {
@@ -60,21 +59,40 @@ Rectangle {
                 tone: Ui.Text.Disabled
                 tight: true
             }
-            // A server that was chosen retries by itself. The button retries now, like the web's retryNow.
-            Ui.EditorButton {
-                objectName: "status-reconnect"
+            // Secondary micro-button so Connect/Reconnect clearly reads as clickable.
+            Rectangle {
                 visible: !root.connected
-                text: root.connection === "offline" ? "Reconnect" : "Connect"
-                variant: Ui.EditorButton.Outlined; flat: true
-                implicitHeight: Ui.Metrics.small
-                onClicked: {
-                    if (root.connection === "offline") {
-                        root.status.reconnect()
-                    } else {
-                        root.status.connectServer()
+                radius: Ui.Metrics.xs
+                color: reconnectButton.hovered ? roles.microButtonHover : roles.microButton
+                border.width: Ui.Metrics.border
+                border.color: roles.chromeDivider
+                implicitWidth: reconnectButton.implicitWidth
+                implicitHeight: Ui.Metrics.iconLg
+                Ui.EditorButton {
+                    id: reconnectButton
+                    objectName: "status-reconnect"
+                    anchors.fill: parent
+                    visible: !root.connected
+                    text: root.connection === "offline" ? "Reconnect" : "Connect"
+                    variant: Ui.EditorButton.Outlined; flat: true
+                    implicitHeight: Ui.Metrics.iconLg
+                    onClicked: {
+                        if (root.connection === "offline") {
+                            root.status.reconnect()
+                        } else {
+                            root.status.connectServer()
+                        }
                     }
                 }
             }
+        }
+        Rectangle {
+            objectName: "status-connection-divider"
+            Layout.leftMargin: Ui.Metrics.lg
+            Layout.rightMargin: Ui.Metrics.md
+            implicitWidth: Ui.Metrics.border
+            implicitHeight: Ui.Metrics.iconXs
+            color: roles.chromeDivider
         }
         // A view with no native panel stays visible and disabled, and its tooltip says why.
         Ui.TabBar {

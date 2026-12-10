@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -67,6 +68,10 @@ public:
     using Rpc = std::function<nodetool::Op<QJsonValue>(const QString& procedure, const QJsonValue& input, bool mutation)>; // json-boundary: tRPC wire values
 
     explicit Host(QObject* parent = nullptr);
+    Host(const Host&) = delete;
+    Host& operator=(const Host&) = delete;
+    Host(Host&&) = delete;
+    Host& operator=(Host&&) = delete;
     ~Host() override;
 
     // Replaces the account. An empty `identity` or a null `rpc` disconnects.
@@ -79,10 +84,14 @@ public:
     Catalog* catalogFor(const QString& modelType, const QStringList& allowedProviders, const QStringList& tasks,
                         const QString& nodeType = {});
 
-    // A query of the current account that counts in loading(). Completes on
-    // the host thread with an error message on failure, or never after configure().
+    // A query of the current account that counts in loading(). Results are
+    // cached for the account and concurrent identical queries share one RPC.
+    // Completes on the host thread with an error message on failure, or never
+    // after configure().
     void query(const QString& procedure, const QJsonValue& input, Catalog::Completion done); // json-boundary: tRPC wire values
     void mutate(const QString& procedure, const QJsonValue& input, Catalog::Completion done); // json-boundary: tRPC wire values
+    // Clears cached query responses so subsequent queries hit the server again.
+    void invalidateCache();
 
     bool connected() const { return static_cast<bool>(m_rpc); }
     QString identity() const { return m_identity; }
@@ -96,6 +105,15 @@ signals:
     void changed();
 
 private:
+    struct CachedQuery {
+        QJsonValue value{}; // json-boundary: tRPC wire values
+        std::chrono::steady_clock::time_point storedAt{};
+    };
+    struct InFlightQuery {
+        quint64 generation = 0;
+        std::vector<Catalog::Completion> waiters{};
+    };
+
     void call(const QString& procedure, const QJsonValue& input, bool mutation, Catalog::Completion done); // json-boundary: tRPC wire values
     void startDownload(const QString& rowKey, const QVariantList& targets, const QString& modelType);
     void cancelDownload(const QString& id);
@@ -110,6 +128,12 @@ private:
     std::shared_ptr<nodetool::qt::Receiver> m_receiver;
     std::vector<nodetool::Task> m_tasks;
     QHash<QString, Catalog*> m_catalogs;
+    QHash<QString, CachedQuery> m_queryCache;
+    // Shared between m_inFlight (for coalescing new callers) and the active RPC
+    // completion lambda; both access it exclusively on Host's Qt thread.
+    QHash<QString, std::shared_ptr<InFlightQuery>> m_inFlight;
+    quint64 m_cacheGeneration = 0;
+    quint64 m_accountGeneration = 0;
     QString m_identity;
     Rpc m_rpc;
     OpenDownloadSocket m_openDownload;

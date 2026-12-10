@@ -15,7 +15,7 @@ using Json = nlohmann::json;
 using wire::ErrorCode;
 using wire::WireError;
 
-constexpr std::array<std::string_view, 5> kDocumentKinds{"workflow", "script", "storyboard", "image_document", "timeline"};
+constexpr std::array<std::string_view, 7> kDocumentKinds{"workflow", "script", "storyboard", "image_document", "timeline", "jsscript", "application"};
 // The row kinds of rows::Kind that are not document kinds (5.1).
 constexpr std::array<std::string_view, 7> kRowKinds{"asset", "job", "thread", "message", "entity", "project", "setting"};
 constexpr std::array<std::string_view, 5> kWriteRowKinds{"project", "thread", "message", "workflow", "entity"};
@@ -85,16 +85,28 @@ constexpr std::array kRules{
     MethodRule{"documents.remove", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
     MethodRule{"documents.rename", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
     MethodRule{"documents.versions", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    // One version of a document (gap C4). A restore is a save, and a version holds the whole document.
+    MethodRule{"documents.version", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.createVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.renameVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.deleteVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
+    MethodRule{"documents.restoreVersion", ProjectScoped, GrantRule::DocumentsWrite, {}, ScopeRule::OperationInput},
     // 7.2 Rows
     MethodRule{"rows.get", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.getMany", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.list", ProjectScoped, GrantRule::KindRead, {}, ScopeRule::OperationInput},
     MethodRule{"rows.loadDocument", ProjectScoped, GrantRule::DocumentsRead, {}, ScopeRule::OperationInput},
+    // The generic row writes of gap C14. No manifest names their kinds yet (sidecar.md Q2).
+    MethodRule{"rows.put", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    MethodRule{"rows.patch", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    MethodRule{"rows.batch", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
     // 7.3 Settings
     MethodRule{"settings.list", UserScoped, GrantRule::SettingsReadAny, {}, ScopeRule::None},
     MethodRule{"settings.update", UserScoped, GrantRule::SettingsWriteKeys, {}, ScopeRule::None},
     MethodRule{"settings.toolRules", UserScoped, GrantRule::SettingsRead, "tool_rules", ScopeRule::None},
     MethodRule{"settings.setToolRule", UserScoped, GrantRule::SettingsWrite, "tool_rules", ScopeRule::None},
+    MethodRule{"settings.get", UserScoped, GrantRule::SettingsReadKeys, {}, ScopeRule::None},
+    MethodRule{"settings.delete", UserScoped, GrantRule::SettingsDeleteKeys, {}, ScopeRule::None},
     // 7.4 Secrets
     MethodRule{"secrets.list", UserScoped, GrantRule::SecretsReadAny, {}, ScopeRule::None},
     MethodRule{"secrets.get", UserScoped, GrantRule::SecretsRead, {}, ScopeRule::None},
@@ -105,11 +117,31 @@ constexpr std::array kRules{
     MethodRule{"assets.stage", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
     MethodRule{"assets.import", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
     MethodRule{"assets.replaceBytes", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.rescan", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    // The end of a handle that reached no import (G1): whoever may stage may discard.
+    MethodRule{"assets.discard", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
+    // The Library writes of assets.manage.v1. A new folder adds to the project, as an import does.
+    // A delete and a relink change which bytes an asset has.
+    MethodRule{"assets.createFolder", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
+    MethodRule{"assets.delete", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    // Relinking resolves arbitrary host file paths, so only a trusted host may call it.
+    MethodRule{"assets.relinkExternal", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    // The path of the file of an asset (G5). A path is for a host that reads the file itself.
+    MethodRule{"assets.localPath", ProjectScoped, GrantRule::TrustedOnly, {}, ScopeRule::OperationInput},
+    // 7.8 Markdown documents and their versions. A version holds the whole text, so every write of one needs `bytes`.
+    MethodRule{"assets.writeText", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.textVersions", ProjectScoped, GrantRule::RowsRead, "asset", ScopeRule::OperationInput},
+    MethodRule{"assets.textVersion", ProjectScoped, GrantRule::RowsRead, "asset", ScopeRule::OperationInput},
+    MethodRule{"assets.createTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.renameTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.deleteTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.restoreTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     // 7.6 Projects and other row writes
+    MethodRule{"projects.documentByFile", ProjectScoped, GrantRule::RowsRead, "project", ScopeRule::OperationInput},
     MethodRule{"projects.assignDocument", ProjectScoped, GrantRule::AssignDocument, {}, ScopeRule::OperationInput},
     MethodRule{"projects.create", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
-    MethodRule{"projects.update", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
-    MethodRule{"projects.remove", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
+    MethodRule{"projects.update", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
+    MethodRule{"projects.remove", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
     MethodRule{"projects.relocate", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
     MethodRule{"projects.restoreDocumentFile", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
     MethodRule{"threads.create", ProjectScoped, GrantRule::RowsWrite, "thread", ScopeRule::OperationInput},
@@ -118,6 +150,23 @@ constexpr std::array kRules{
     MethodRule{"messages.create", ProjectScoped, GrantRule::RowsWrite, "message", ScopeRule::OperationInput},
     MethodRule{"workflows.create", ProjectScoped, GrantRule::RowsWrite, "workflow", ScopeRule::OperationInput},
     MethodRule{"workflows.remove", ProjectScoped, GrantRule::RowsWrite, "workflow", ScopeRule::OperationInput},
+    MethodRule{"workflows.examples", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"workflows.example", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"workflows.exampleThumbnail", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"runs.list", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"runs.get", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"runs.trace", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"runs.logs", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    // Triggers and triggered job control (triggers.v1)
+    MethodRule{"triggers.listByWorkflow", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"triggers.running", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"triggers.start", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"triggers.stop", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"triggers.fire", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"jobs.triggersRunning", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"jobs.triggerStart", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"jobs.triggerStop", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
+    MethodRule{"jobs.cancel", UserScoped, GrantRule::TrustedOnly, {}, ScopeRule::None},
     MethodRule{"entities.upsert", ProjectScoped, GrantRule::RowsWrite, "entity", ScopeRule::OperationInput},
     MethodRule{"entities.update", ProjectScoped, GrantRule::RowsWrite, "entity", ScopeRule::OperationInput},
     MethodRule{"entities.remove", ProjectScoped, GrantRule::RowsWrite, "entity", ScopeRule::OperationInput},
@@ -288,6 +337,10 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
         granted = grants.readsKind(kind);
         what = (oneOf(kDocumentKinds, kind) ? "documents.read on " : "rows.read on ") + kind;
         break;
+    case GrantRule::RowsRead:
+        granted = grants.readsKind(rule.arg);
+        what = "rows.read on " + std::string(rule.arg);
+        break;
     case GrantRule::RowsWrite:
         granted = grants.writesRow(rule.arg);
         what = "rows.write on " + std::string(rule.arg);
@@ -300,6 +353,14 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
             rest = bar == std::string_view::npos ? std::string_view() : rest.substr(bar + 1);
         }
         what = "assets.write on " + std::string(rule.arg);
+        // Copying an arbitrary host file path via `source` is only for trusted sessions.
+        if (granted && (method == "assets.import" || method == "assets.replaceBytes") && params.is_object()) {
+            const auto it = params.find("source");
+            if (it != params.end() && !it->is_null() && (!it->is_string() || !it->get_ref<const std::string&>().empty())) {
+                granted = false;
+                what = "a trusted session to read a host source file";
+            }
+        }
         break;
     }
     case GrantRule::AssignDocument: {
@@ -334,6 +395,22 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
                 what = "settings.write on " + key;
                 break;
             }
+        }
+        break;
+    }
+    case GrantRule::SettingsReadKeys:
+    case GrantRule::SettingsDeleteKeys: {
+        // As SettingsWriteKeys, over the array payload.keys. An empty array names no key the grants can cover.
+        const bool reads = rule.grant == GrantRule::SettingsReadKeys;
+        const std::string verb = reads ? "settings.read" : "settings.write";
+        const Json body = Json::parse(payload, nullptr, false);
+        const auto keys = body.is_object() ? body.find("keys") : body.end();
+        granted = body.is_object() && keys != body.end() && keys->is_array() && !keys->empty();
+        what = verb + " on the keys of the request";
+        for (std::size_t i = 0; granted && i < keys->size(); ++i) {
+            const Json& key = (*keys)[i];
+            granted = key.is_string() && (reads ? grants.readsSetting(key.get_ref<const std::string&>()) : grants.writesSetting(key.get_ref<const std::string&>()));
+            if (!granted && key.is_string()) what = verb + " on " + key.get<std::string>();
         }
         break;
     }

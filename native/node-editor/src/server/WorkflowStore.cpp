@@ -17,6 +17,11 @@ QJsonObject objectOf(const nodetool::Bytes &bytes) { // json-boundary: workflow 
   if (object.value("workflow").isObject()) { return object.value("workflow").toObject(); }
   return object;
 }
+QString revisionOf(const docs::DocumentEnvelope &envelope, const QJsonObject &body) { // json-boundary: workflow document body
+  if (!envelope.revision.updatedAt.empty()) { return QString::fromStdString(envelope.revision.updatedAt); }
+  const auto snake = body.value("updated_at").toString();
+  return snake.isEmpty() ? body.value("updatedAt").toString() : snake;
+}
 QString instanceOf(std::string_view instance) { return QString::fromUtf8(instance.data(), static_cast<qsizetype>(instance.size())); }
 std::string newMutationId() {
   const auto a = QRandomGenerator::system()->generate64();
@@ -148,7 +153,8 @@ void WorkflowStore::open(const QString &id) {
     if (!self || serial != self->m_openSerial) { return; }
     if (!loaded) { self->m_error = QString::fromStdString(loaded.error().message); emit self->failed(self->m_error); emit self->openFailed(); return; }
     auto body = objectOf(loaded.value().body);
-    if (!body.value("graph").isObject() || loaded.value().revision.updatedAt.empty()) {
+    const auto revision = revisionOf(loaded.value(), body);
+    if (!body.value("graph").isObject() || revision.isEmpty()) {
       self->m_error = tr("Invalid workflow response");
       emit self->failed(self->m_error);
       emit self->openFailed();
@@ -165,7 +171,7 @@ void WorkflowStore::open(const QString &id) {
     const auto asked = QString::fromStdString(loaded.value().id);
     const auto full = body.value("id").toString();
     self->m_id = full.size() == 32 && asked.size() == 12 && full.startsWith(asked) ? full : asked;
-    self->m_revision = QString::fromStdString(loaded.value().revision.updatedAt);
+    self->m_revision = revision;
     body.insert("id", self->m_id);
     body.insert("updated_at", self->m_revision);
     self->m_snapshot = self->m_persisted = body;
@@ -248,6 +254,10 @@ void WorkflowStore::acknowledge(const QJsonObject &response) { // json-boundary:
 void WorkflowStore::create(const QJsonObject &snapshot) { // json-boundary: workflow snapshot
   if (!m_documents) { m_error = tr("Connect to a server to save the workflow."); emit failed(m_error); return; }
   if (m_saving) { return; }
+  m_autosave.stop();
+  m_watch = {};
+  m_conflict = m_deleted = false;
+  m_remote = {};
   auto body = snapshot;
   for (const auto *key : {"id", "updated_at", "etag", "expected_updated_at"}) { body.remove(QLatin1String(key)); }
   if (body.value("name").toString().isEmpty()) { body.insert("name", "New Workflow"); }
@@ -280,7 +290,15 @@ void WorkflowStore::create(const QJsonObject &snapshot) { // json-boundary: work
                    self->m_persisted = row;
                    self->m_snapshot.insert("id", self->m_id);
                    self->m_snapshot.insert("updated_at", self->m_revision);
-                   if (edit == self->m_edit) { self->m_dirty = false; }
+                   if (edit == self->m_edit) {
+                     if (row.value("name").isString() && !row.value("name").toString().isEmpty()) {
+                       self->m_snapshot.insert("name", row.value("name"));
+                     }
+                     if (row.value("project_id").isString() && !row.value("project_id").toString().isEmpty()) {
+                       self->m_snapshot.insert("project_id", row.value("project_id"));
+                     }
+                     self->m_dirty = false;
+                   }
                    self->setState(self->m_dirty ? QStringLiteral("unsaved") : QStringLiteral("saved"));
                    self->watch();
                    // An edit made while the create was in flight saves after the debounce.
@@ -507,7 +525,7 @@ void WorkflowStore::compared(nodetool::Result<docs::DocumentEnvelope> loaded, co
     return;
   }
   auto remote = objectOf(loaded.value().body);
-  const auto revision = QString::fromStdString(loaded.value().revision.updatedAt);
+  const auto revision = revisionOf(loaded.value(), remote);
   remote.insert("id", m_id);
   remote.insert("updated_at", revision);
   if (revision == m_revision) {

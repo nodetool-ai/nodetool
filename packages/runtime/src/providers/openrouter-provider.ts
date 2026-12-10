@@ -4,9 +4,13 @@ import {
   OpenAICompatProvider,
   type OpenAICompatProviderOptions
 } from "./openai-compat-provider.js";
-import { fetchWithRetry, pollUntilTerminal } from "./http-transport.js";
+import {
+  fetchWithRetry,
+  pollUntilTerminal,
+  TERMINAL_FAILURE_STATES
+} from "./http-transport.js";
 import { bytesToImageDataUri } from "./image-mime.js";
-import { sniffAudioMimeOrNull } from "./audio-mime.js";
+import { sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
 import type {
   ASRModel,
   ASRResult,
@@ -49,6 +53,12 @@ const OPENROUTER_IMAGE_MODELS: ImageModel[] = [
     supportedTasks: ["text_to_image"]
   },
   {
+    id: "google/gemini-nano-banana-3",
+    name: "Nano Banana 3",
+    provider: "openrouter",
+    supportedTasks: ["text_to_image", "image_to_image"]
+  },
+  {
     id: "google/gemini-2.5-flash-image",
     name: "Gemini 2.5 Flash Image",
     provider: "openrouter",
@@ -57,6 +67,12 @@ const OPENROUTER_IMAGE_MODELS: ImageModel[] = [
 ];
 
 const VIDEO_POLL_INTERVAL_MS = 5000;
+/** Terminal failure states of an OpenRouter video job. */
+const VIDEO_FAILURE_STATES: ReadonlySet<string> = new Set([
+  ...TERMINAL_FAILURE_STATES,
+  "expired"
+]);
+
 /** Default polling window when the caller sets no timeout. */
 const VIDEO_DEFAULT_TIMEOUT_SECONDS = 20 * 60;
 
@@ -77,7 +93,8 @@ const AUDIO_FORMAT_BY_MIME: Record<string, string> = {
   "audio/wav": "wav",
   "audio/mpeg": "mp3",
   "audio/ogg": "ogg",
-  "audio/flac": "flac"
+  "audio/flac": "flac",
+  "audio/mp4": "m4a"
 };
 
 function architectureOf(row: Record<string, unknown>): Record<string, unknown> {
@@ -336,9 +353,12 @@ export class OpenRouterProvider extends OpenAICompatProvider {
    * without durations (an editor) or with an upscale factor (an upscaler)
    * cannot render from a prompt, so it is left out.
    */
-  override async getAvailableVideoModels(): Promise<VideoModel[]> {
+  override async getAvailableVideoModels(
+    signal?: AbortSignal
+  ): Promise<VideoModel[]> {
     const rows = await this.fetchCompatModelRows(
-      `${OPENROUTER_BASE_URL}/videos/models`
+      `${OPENROUTER_BASE_URL}/videos/models`,
+      { signal }
     );
     const models: VideoModel[] = [];
     for (const row of rows) {
@@ -499,7 +519,7 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     if (!args.audio || args.audio.length === 0) {
       throw new Error("audio must not be empty");
     }
-    const mime = sniffAudioMimeOrNull(args.audio);
+    const mime = sniffSpeechAudioMimeOrNull(args.audio);
     const request: Record<string, unknown> = {
       model: args.model,
       input_audio: {
@@ -558,6 +578,47 @@ export class OpenRouterProvider extends OpenAICompatProvider {
   }
 
   /**
+   * OpenRouter rejects a duration the model does not offer with a 400 (Veo
+   * takes 4, 6 or 8 s). Use the shortest offered duration that is at least
+   * as long as requested, else the longest one. A node run passes a bare
+   * model, so the offered durations come from `/videos/models`, read with the
+   * job's signal. When the listing is unreachable the requested value is
+   * sent as before.
+   */
+  private async allowedVideoDuration(
+    model: VideoModel,
+    requested: number,
+    signal: AbortSignal
+  ): Promise<number> {
+    let offered = model.durations;
+    if (!offered) {
+      try {
+        offered = (await this.getAvailableVideoModels(signal)).find(
+          (m) => m.id === model.id
+        )?.durations;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        log.warn("OpenRouter video listing failed, sending the requested duration", {
+          model: model.id,
+          error: String(error)
+        });
+        return requested;
+      }
+    }
+    if (!offered || offered.length === 0 || offered.includes(requested)) {
+      return requested;
+    }
+    const sorted = [...offered].sort((a, b) => a - b);
+    const chosen = sorted.find((d) => d >= requested) ?? sorted[sorted.length - 1]!;
+    log.info("OpenRouter video duration adjusted", {
+      model: model.id,
+      requested,
+      used: chosen
+    });
+    return chosen;
+  }
+
+  /**
    * Submit to `POST /videos`, poll the job, and download its first output.
    * The status and content URLs are built from the job id rather than taken
    * from the response, so the API key is only ever sent to OpenRouter.
@@ -571,13 +632,6 @@ export class OpenRouterProvider extends OpenAICompatProvider {
       prompt: withNegativePrompt(params.prompt ?? "", params.negativePrompt),
       ...extra
     };
-    if (params.durationSeconds) {
-      request.duration = Math.round(params.durationSeconds);
-    }
-    if (params.resolution) request.resolution = params.resolution;
-    if (params.aspectRatio) request.aspect_ratio = params.aspectRatio;
-    if (params.seed != null && params.seed >= 0) request.seed = params.seed;
-
     const timeoutSeconds =
       params.timeoutSeconds && params.timeoutSeconds > 0
         ? params.timeoutSeconds
@@ -586,6 +640,17 @@ export class OpenRouterProvider extends OpenAICompatProvider {
     const signal = params.signal
       ? AbortSignal.any([params.signal, timeout])
       : timeout;
+
+    if (params.durationSeconds) {
+      request.duration = await this.allowedVideoDuration(
+        params.model,
+        Math.round(params.durationSeconds),
+        signal
+      );
+    }
+    if (params.resolution) request.resolution = params.resolution;
+    if (params.aspectRatio) request.aspect_ratio = params.aspectRatio;
+    if (params.seed != null && params.seed >= 0) request.seed = params.seed;
 
     // Stryker disable next-line StringLiteral,ObjectLiteral: diagnostic log, not asserted.
     log.debug("OpenRouter video submit", { model: params.model.id });
@@ -628,6 +693,9 @@ export class OpenRouterProvider extends OpenAICompatProvider {
       },
       {
         intervalMs: VIDEO_POLL_INTERVAL_MS,
+        // OpenRouter also ends a job as "expired". Polling on would only run
+        // into the timeout.
+        failure: VIDEO_FAILURE_STATES,
         maxAttempts: Math.max(
           1,
           Math.ceil((timeoutSeconds * 1000) / VIDEO_POLL_INTERVAL_MS)

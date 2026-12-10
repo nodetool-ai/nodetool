@@ -16,7 +16,7 @@ try {
     if (test.name === 'range-fractional-grid') {
       const doc = JSON.parse(fs.readFileSync(fixture));
       doc.fps = test.fps;
-      doc.clips[0].mediaPath = path.join(root, 'fixtures', doc.clips[0].mediaPath);
+      for (const clip of doc.clips) { clip.mediaPath = path.join(root, 'fixtures', clip.mediaPath); }
       fixture = path.join(dir, 'fractional-range.json');
       fs.writeFileSync(fixture, JSON.stringify(doc));
     }
@@ -63,14 +63,16 @@ try {
     if (name === 'fractional-grid' || name === 'odd-size' || name === 'sequence-trim') {
       doc = JSON.parse(fs.readFileSync(path.join(root, 'fixtures/av-sync-fractional.json')));
       doc.fps = 30000 / 1001;
-      doc.clips[0].startMs = 0;
-      doc.clips[0].durationMs = 1073;
+      for (const clip of doc.clips) {
+        clip.startMs = 0;
+        clip.durationMs = 1073;
+        clip.mediaPath = path.join(root, 'fixtures/media/flash-beep-720p30.mov');
+      }
       doc.durationMs = name === 'sequence-trim' ? 573 : 1073;
       if (name === 'odd-size') {
         doc.width = 321;
         doc.height = 181;
       }
-      doc.clips[0].mediaPath = path.join(root, 'fixtures/media/flash-beep-720p30.mov');
       fixture = path.join(dir, `${name}.json`);
       fs.writeFileSync(fixture, JSON.stringify(doc));
     } else doc = JSON.parse(fs.readFileSync(fixture));

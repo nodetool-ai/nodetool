@@ -174,13 +174,33 @@ void SourceMonitor::startOpen(const Request& request) {
             self->m_frameRate = fps; self->m_durationMs = duration; self->m_frameSize = facts.size;
             if (type != "image") {
                 clip.insert("durationMs", duration); clip.insert("width", facts.size.width()); clip.insert("height", facts.size.height());
+                QJsonArray tracks{QJsonObject{{"id", "sourceTrack"}, {"type", type == "audio" ? "audio" : "video"}, {"index", 0}}};
+                QJsonArray clips{clip};
+                QJsonObject audioClip;
+                if (type == "video" && hasAudio && !self->m_audioPath.isEmpty()) {
+                    tracks.append(QJsonObject{{"id", "sourceAudioTrack"}, {"type", "audio"}, {"index", 1}});
+                    audioClip = clip;
+                    audioClip.insert("id", "sourceAudioClip");
+                    audioClip.insert("trackId", "sourceAudioTrack");
+                    audioClip.insert("mediaType", "audio");
+                    clips.append(audioClip);
+                }
                 const QJsonObject raw{{"id", "source"}, {"name", "Source"}, {"fps", fps}, {"width", facts.size.width()},
-                    {"height", facts.size.height()}, {"durationMs", duration}, {"clips", QJsonArray{clip}},
-                    {"tracks", QJsonArray{QJsonObject{{"id", "sourceTrack"}, {"type", type == "audio" ? "audio" : "video"}, {"index", 0}}}}};
+                    {"height", facts.size.height()}, {"durationMs", duration}, {"clips", clips}, {"tracks", tracks}};
                 auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
                 if (!parsed.timeline) { self->m_error = "This file could not be opened."; emit self->changed(); return; }
                 self->m_model->setTimeline(std::move(*parsed.timeline));
                 self->m_model->registerMedia(media);
+                if (!audioClip.isEmpty()) {
+                    nt::Clip audioMedia = media;
+                    audioMedia.node = nt::doc::clipNode(audioClip);
+                    audioMedia.mediaType = nt::MediaType::Audio;
+                    audioMedia.audioPath = self->m_audioPath.toStdString();
+                    if (!audioMedia.media.audio) {
+                        audioMedia.media.audio = audioMedia.media.original ? audioMedia.media.original : audioMedia.media.picture;
+                    }
+                    self->m_model->registerMedia(audioMedia);
+                }
                 self->m_clock->setDurationMs(duration); self->m_clock->setFps(fps);
                 self->seek(request.cueMs);
             }

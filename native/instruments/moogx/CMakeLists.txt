@@ -31,5 +31,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "MOOGX D"
     )
     target_sources(MoogX PRIVATE PluginEntry.cpp)
-    target_link_libraries(MoogX PRIVATE nt_instrument_moogx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(MoogX PRIVATE nt_instrument_moogx)
 endif()

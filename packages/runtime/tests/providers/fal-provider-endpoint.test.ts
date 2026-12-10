@@ -80,6 +80,67 @@ describe("FalProvider endpoint calls", () => {
     ]);
   });
 
+  it("sends the queue calls and the storage API to a test origin", async () => {
+    const { createFalClient } = await import("@fal-ai/client");
+    const { fetchFn, calls } = queueFetch([{ status: "COMPLETED" }], {
+      images: []
+    });
+    const provider = new FalProvider(
+      { FAL_API_KEY: "test-key" },
+      { fetchFn, origin: "http://127.0.0.1:8123" }
+    );
+
+    await provider.callEndpoint({ model: "fal-ai/flux/dev", input: {} });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      "http://127.0.0.1:8123/fal-ai/flux/dev",
+      "http://127.0.0.1:8123/fal-ai/flux/requests/req-1/status",
+      "http://127.0.0.1:8123/fal-ai/flux/requests/req-1"
+    ]);
+    const config = vi.mocked(createFalClient).mock.calls.at(-1)?.[0];
+    const rewrite = config?.requestMiddleware;
+    expect(rewrite).toBeDefined();
+    await expect(
+      rewrite?.({
+        url: "https://rest.fal.ai/storage/upload/initiate?storage_type=fal-cdn-v3",
+        method: "POST"
+      })
+    ).resolves.toEqual({
+      url: "http://127.0.0.1:8123/storage/upload/initiate?storage_type=fal-cdn-v3",
+      method: "POST"
+    });
+    await expect(
+      rewrite?.({ url: "https://v3.fal.media/files/a.png", method: "PUT" })
+    ).resolves.toEqual({ url: "https://v3.fal.media/files/a.png", method: "PUT" });
+  });
+
+  it("reads a result file on the test origin, and keeps the public host check for any other", async () => {
+    const origin = "http://127.0.0.1:8123";
+    const model = { id: "fal-ai/recraft-v3", name: "Recraft", provider: "fal_ai" };
+    const onOrigin = queueFetch([{ status: "COMPLETED" }], {
+      images: [{ url: `${origin}/media/out.png` }]
+    });
+    const provider = new FalProvider(
+      { FAL_API_KEY: "k" },
+      { fetchFn: onOrigin.fetchFn, origin }
+    );
+    await provider.textToImage({ prompt: "a fox", model });
+    expect(onOrigin.calls.map((call) => call.url)).toContain(`${origin}/media/out.png`);
+
+    const elsewhere = "http://127.0.0.2:8123/media/out.png";
+    const offOrigin = queueFetch([{ status: "COMPLETED" }], {
+      images: [{ url: elsewhere }]
+    });
+    const other = new FalProvider(
+      { FAL_API_KEY: "k" },
+      { fetchFn: offOrigin.fetchFn, origin }
+    );
+    await expect(other.textToImage({ prompt: "a fox", model })).rejects.toThrow(
+      /unsafe URL/
+    );
+    expect(offOrigin.calls.map((call) => call.url)).not.toContain(elsewhere);
+  });
+
   it("maps the queue position and log lines to progress", async () => {
     const { fetchFn } = queueFetch(
       [

@@ -76,11 +76,6 @@ private slots:
     }
 
     void runOutputRequestsAndMessage() {
-        RunState runs;
-        QSignalSpy agent(&runs, &RunState::agentRequested);
-        runs.askAgent("job-1");
-        QCOMPARE(agent.size(), 1);
-        QCOMPARE(agent.first().first().toString(), "job-1");
         StatusModel status;
         QSignalSpy changed(&status, &StatusModel::statusChanged);
         status.setStatus({.message = "Workflow failed"});

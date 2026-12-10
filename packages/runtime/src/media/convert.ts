@@ -1,68 +1,43 @@
 /**
- * Whole-file conversions on Mediabunny: trim with re-encode, and audio to WAV.
- * Mediabunny encodes through `@mediabunny/server`, which runs node-av's codecs.
+ * Whole-file conversions via the `ffmpeg` CLI: trim with re-encode, and audio
+ * to 16-bit PCM WAV.
  */
+
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
-  ALL_FORMATS,
-  BufferSource,
-  BufferTarget,
-  Conversion,
-  FilePathSource,
-  FilePathTarget,
-  Input,
-  Mp4OutputFormat,
-  Output,
-  WavOutputFormat
-} from "mediabunny";
-import { registerMediabunnyServer } from "@mediabunny/server";
-
-import { abortError, throwIfAborted } from "./av.js";
+  hasStreamKind,
+  resolveAudioEncoder,
+  resolveVideoEncoder,
+  runFfmpeg,
+  throwIfAborted,
+  videoEncoderCliArgs
+} from "./ffmpeg.js";
 import type { MediaSource } from "./probe.js";
 
-let serverRegistered = false;
-
-/**
- * Register Mediabunny's Node codecs once per process. Hardware acceleration
- * stays off: a server render must not depend on which GPU the host has, and
- * probing every hardware API on each codec open costs time and log noise.
- */
-export function ensureMediabunnyServer(): void {
-  if (serverRegistered) return;
-  serverRegistered = true;
-  registerMediabunnyServer({ hardwareContext: null });
-}
-
-function inputFrom(source: MediaSource): Input {
-  return new Input({
-    source:
-      typeof source === "string" ? new FilePathSource(source) : new BufferSource(source),
-    formats: ALL_FORMATS
-  });
-}
-
-async function runConversion(conversion: Conversion, signal?: AbortSignal): Promise<void> {
-  if (!conversion.isValid) {
-    const reasons = conversion.discardedTracks.map((track) => track.reason).join(", ");
-    throw new Error(`The media cannot be converted${reasons ? `: ${reasons}` : ""}`);
-  }
-  const cancel = (): void => {
-    void conversion.cancel();
-  };
-  signal?.addEventListener("abort", cancel, { once: true });
+async function withSourcePath<T>(
+  source: MediaSource,
+  prefix: string,
+  fn: (dir: string, inputPath: string) => Promise<T>
+): Promise<T> {
+  const dir = await mkdtemp(path.join(tmpdir(), prefix));
   try {
-    await conversion.execute();
-  } catch (error) {
-    if (signal?.aborted) throw abortError(signal);
-    throw error;
+    if (typeof source === "string") {
+      return await fn(dir, source);
+    }
+    const inputPath = path.join(dir, "input.bin");
+    await writeFile(inputPath, source);
+    return await fn(dir, inputPath);
   } finally {
-    signal?.removeEventListener("abort", cancel);
+    await rm(dir, { recursive: true, force: true });
   }
 }
 
 /**
  * Re-encode `[startSec, endSec)` of `source` as an MP4 that starts at zero,
- * H.264 and AAC with the index at the front: the in-process form of
+ * H.264 and AAC with the index at the front:
  * `ffmpeg -i in -ss S -t D -c:v libx264 -c:a aac -movflags +faststart`.
  */
 export async function trimVideo(
@@ -71,66 +46,107 @@ export async function trimVideo(
   endSec: number,
   options: { signal?: AbortSignal } = {}
 ): Promise<Uint8Array> {
-  throwIfAborted(options.signal);
-  ensureMediabunnyServer();
-  const input = inputFrom(source);
-  try {
-    const target = new BufferTarget();
-    const output = new Output({
-      format: new Mp4OutputFormat({ fastStart: "in-memory" }),
-      target
-    });
-    const conversion = await Conversion.init({
-      input,
-      output,
-      trim: { start: startSec, end: endSec },
-      video: { codec: "avc", forceTranscode: true },
-      audio: { codec: "aac", forceTranscode: true },
-      showWarnings: false
-    });
-    await runConversion(conversion, options.signal);
-    if (!target.buffer) throw new Error("The trim produced no file");
-    return new Uint8Array(target.buffer);
-  } finally {
-    input.dispose();
+  const { signal } = options;
+  throwIfAborted(signal);
+  if (
+    !Number.isFinite(startSec) ||
+    !Number.isFinite(endSec) ||
+    startSec < 0 ||
+    endSec <= startSec
+  ) {
+    throw new Error("Video trim range must be a positive finite window");
   }
+
+  const videoEncoder = await resolveVideoEncoder(
+    "libx264",
+    { preset: "veryfast", crf: "20" },
+    signal
+  );
+  const audioEncoder = await resolveAudioEncoder("aac", signal);
+  const durationSec = endSec - startSec;
+
+  return withSourcePath(source, "nodetool-trim-", async (dir, inputPath) => {
+    const outPath = path.join(dir, "out.mp4");
+    await runFfmpeg(
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        inputPath,
+        "-ss",
+        startSec.toFixed(6),
+        "-t",
+        durationSec.toFixed(6),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0?",
+        ...videoEncoderCliArgs(videoEncoder, "yuv420p"),
+        "-c:a",
+        audioEncoder,
+        "-b:a",
+        "128k",
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        outPath
+      ],
+      { signal }
+    );
+    return new Uint8Array(await readFile(outPath));
+  });
 }
 
 /**
  * Write `source`'s first audio track to `outPath` as 16-bit PCM WAV, at its own
- * rate and channel count unless `sampleRate` or `channels` say otherwise, as
- * `ffmpeg -i in -vn [-ar R] [-ac C] -acodec pcm_s16le out.wav` did. Throws when
- * the source has no audio track.
+ * rate and channel count unless `sampleRate` or `channels` say otherwise.
+ * Throws when the source has no audio track.
  */
 export async function convertAudioToWav(
   source: MediaSource,
   outPath: string,
-  options: { sampleRate?: number; channels?: number; signal?: AbortSignal } = {}
+  options: {
+    sampleRate?: number;
+    channels?: number;
+    maxOutputBytes?: number;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<void> {
-  throwIfAborted(options.signal);
-  ensureMediabunnyServer();
-  const input = inputFrom(source);
-  try {
-    if (!(await input.getPrimaryAudioTrack())) {
+  const { signal } = options;
+  throwIfAborted(signal);
+
+  await withSourcePath(source, "nodetool-wav-", async (_dir, inputPath) => {
+    if (!(await hasStreamKind(inputPath, "audio", signal))) {
       throw new Error("The media has no audio track");
     }
-    const output = new Output({
-      format: new WavOutputFormat(),
-      target: new FilePathTarget(outPath)
-    });
-    const conversion = await Conversion.init({
-      input,
-      output,
-      video: { discard: true },
-      audio: {
-        codec: "pcm-s16",
-        sampleRate: options.sampleRate,
-        numberOfChannels: options.channels
-      },
-      showWarnings: false
-    });
-    await runConversion(conversion, options.signal);
-  } finally {
-    input.dispose();
-  }
+    const args: string[] = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-y",
+      "-i",
+      inputPath,
+      "-vn",
+      "-map",
+      "0:a:0"
+    ];
+    if (options.sampleRate !== undefined) {
+      args.push("-ar", String(options.sampleRate));
+    }
+    if (options.channels !== undefined) {
+      args.push("-ac", String(options.channels));
+    }
+    if (
+      options.maxOutputBytes !== undefined &&
+      Number.isFinite(options.maxOutputBytes) &&
+      options.maxOutputBytes > 0
+    ) {
+      args.push("-fs", String(Math.floor(options.maxOutputBytes) + 1));
+    }
+    args.push("-acodec", "pcm_s16le", "-f", "wav", outPath);
+    await runFfmpeg(args, { signal });
+  });
 }

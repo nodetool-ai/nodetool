@@ -36,7 +36,15 @@ schema::Graph groupIntoSubgraph(const schema::Graph &graph, const QStringList &i
     for (const auto &box : graph.nodes) {
         const auto &node = box.get();
         if (selected.contains(node.id)) {
-            innerNodes.append(box);
+            const auto parent = node.parent_idOr();
+            if (!parent.isEmpty() && !selected.contains(parent)) {
+                auto moved = node;
+                moved.parent_id.reset();
+                moved.extras.remove(QLatin1String("parent_id"));
+                innerNodes.append(schema::Box<schema::GraphNode>{std::move(moved)});
+            } else {
+                innerNodes.append(box);
+            }
             if (node.ui_properties.has_value() && node.ui_properties->value.has_value()
                 && node.ui_properties->value->get().position.has_value()) {
                 const auto &pos = node.ui_properties->value->get().position->get();
@@ -107,6 +115,23 @@ schema::Graph groupIntoSubgraph(const schema::Graph &graph, const QStringList &i
             outerEdges.append(box);
         }
     }
+    schema::List<schema::GraphLink> innerLinks;
+    schema::List<schema::GraphLink> outerLinks;
+    if (graph.links.has_value()) {
+        auto ti = innerLinks.transient();
+        auto to = outerLinks.transient();
+        for (const auto &link : *graph.links) {
+            const bool sourceIn = selected.contains(link.source);
+            const bool targetIn = selected.contains(link.target);
+            if (sourceIn && targetIn) {
+                ti.push_back(link);
+            } else if (!sourceIn && !targetIn) {
+                to.push_back(link);
+            }
+        }
+        innerLinks = ti.persistent();
+        outerLinks = to.persistent();
+    }
     schema::Graph innerGraph;
     {
         auto tn = innerGraph.nodes.transient();
@@ -115,6 +140,9 @@ schema::Graph groupIntoSubgraph(const schema::Graph &graph, const QStringList &i
         auto te = innerGraph.edges.transient();
         for (const auto &box : innerEdges) { te.push_back(box); }
         innerGraph.edges = te.persistent();
+        if (!innerLinks.empty()) {
+            innerGraph.links = std::move(innerLinks);
+        }
     }
     auto grouped = subgraph;
     auto data = grouped.data.has_value() ? grouped.data->toObject() : QJsonObject{}; // json-boundary: dynamic subgraph node data
@@ -139,6 +167,9 @@ schema::Graph groupIntoSubgraph(const schema::Graph &graph, const QStringList &i
         auto te = schema::Rows<schema::GraphEdge>{}.transient();
         for (const auto &box : outerEdges) { te.push_back(box); }
         result.edges = te.persistent();
+        if (graph.links.has_value()) {
+            result.links = std::move(outerLinks);
+        }
     }
     return result;
 }

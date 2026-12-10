@@ -19,6 +19,8 @@
 #include "host/http.h"
 #include "kernel/job_inputs.h"
 
+#include <nlohmann/json.hpp>
+
 #ifdef GR_HAVE_CURL
 #include <nodetool/net/client.h>
 #include <nodetool/net/egress.h>
@@ -492,4 +494,238 @@ void installHttp(js::Engine& e, const js::Value& object, const HostOptions& opti
 
 #endif  // GR_HAVE_CURL
 
+bool installSafeHttpRequestImpl(HostOptions& options) {
+#ifdef GR_HAVE_CURL
+  constexpr const char* kOp = "http:request";
+  if (options.context.operations.contains(kOp) || options.context.asyncOperations.contains(kOp) ||
+      options.context.binaryAsyncOperations.contains(kOp)) {
+    return false;
+  }
+  constexpr uint64_t kMaxRequestResponseBytes = uint64_t{64} * 1024U * 1024U;
+  options.context.maxPayloadBytes =
+      std::max<size_t>(options.context.maxPayloadBytes, static_cast<size_t>(kMaxRequestResponseBytes));
+  const uint64_t maxBodyBytes = std::min<uint64_t>(kMaxHttpBodyBytes, options.context.maxPayloadBytes);
+
+  options.context.binaryAsyncOperations[kOp] =
+      [maxBodyBytes](ContextPayload reqPayload, std::stop_token stop, ContextCompletion done) {
+        if (stop.stop_requested()) {
+          done(ContextResult::error("The fetch was cancelled"));
+          return;
+        }
+        const auto parsed = nlohmann::json::parse(reqPayload.text, nullptr, false);
+        if (!parsed.is_object()) {
+          done(ContextResult::error("http:request expects a JSON object"));
+          return;
+        }
+        const auto urlIt = parsed.find("url");
+        if (urlIt == parsed.end() || !urlIt->is_string() || urlIt->get_ref<const std::string&>().empty()) {
+          done(ContextResult::error("http:request requires a non-empty url string"));
+          return;
+        }
+        const std::string url = urlIt->get<std::string>();
+
+        std::string method = "GET";
+        if (const auto mIt = parsed.find("method"); mIt != parsed.end() && mIt->is_string()) {
+          method = mIt->get<std::string>();
+          std::transform(method.begin(), method.end(), method.begin(), [](unsigned char c) {
+            return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : static_cast<char>(c);
+          });
+        }
+        static const std::vector<std::string_view> kAllowedMethods = {
+            "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"};
+        if (std::find(kAllowedMethods.begin(), kAllowedMethods.end(), method) == kAllowedMethods.end()) {
+          done(ContextResult::error("Unsupported HTTP method in native runner: " + method));
+          return;
+        }
+
+        const auto egress = makeEgressPolicy(HttpFetchPolicy{});
+        if (!isSafePublicHttpsUrl(url) ||
+            egress->classify(url).kind == nodetool::net::EgressRoute::Kind::Refused) {
+          done(ContextResult::error(
+              "Refusing to fetch unsafe URL (must be https to a public host): " + url));
+          return;
+        }
+
+        nodetool::net::Request request;
+        request.method = method;
+        request.url = url;
+        request.publicOnly = true;
+        request.connectTimeout = kConnectTimeout;
+        request.timeout = kRequestTimeout;
+        request.maxResponseBytes = maxBodyBytes;
+
+        std::string redirectMode = "follow";
+        if (const auto rIt = parsed.find("redirect"); rIt != parsed.end() && rIt->is_string()) {
+          redirectMode = rIt->get<std::string>();
+        }
+        request.maxRedirects = (redirectMode == "follow") ? kMaxRedirects : 0;
+
+        bool hasUserAgent = false;
+        if (const auto hIt = parsed.find("headers"); hIt != parsed.end() && hIt->is_object()) {
+          for (auto it = hIt->begin(); it != hIt->end(); ++it) {
+            if (!it.value().is_string()) { continue; }
+            const std::string& name = it.key();
+            const std::string& value = it.value().get_ref<const std::string&>();
+            auto hasCrLf = [](const std::string& s) {
+              return s.find('\r') != std::string::npos || s.find('\n') != std::string::npos;
+            };
+            if (name.empty() || hasCrLf(name) || hasCrLf(value)) {
+              done(ContextResult::error("Invalid HTTP header name or value"));
+              return;
+            }
+            std::string lowerName = name;
+            std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), toLowerAsciiChar);
+            if (lowerName == "user-agent") { hasUserAgent = true; }
+            request.headers.push_back({name, value});
+          }
+        }
+        if (!hasUserAgent) {
+          request.headers.push_back({"User-Agent", "nodetool-graph-runner"});
+        }
+
+        if (const auto bIt = parsed.find("body"); bIt != parsed.end() && !bIt->is_null()) {
+          if (bIt->is_string()) {
+            const std::string& textBody = bIt->get_ref<const std::string&>();
+            std::vector<std::byte> owned(textBody.size());
+            if (!textBody.empty()) { std::memcpy(owned.data(), textBody.data(), textBody.size()); }
+            request.body = nodetool::Bytes(std::move(owned));
+          } else if (bIt->is_object()) {
+            const auto blobIt = bIt->find("__blob__");
+            if (blobIt != bIt->end() && blobIt->is_number_unsigned()) {
+              const size_t idx = blobIt->get<size_t>();
+              if (idx >= reqPayload.blobs.size()) {
+                done(ContextResult::error("http:request binary body blob index out of range"));
+                return;
+              }
+              const auto& blob = reqPayload.blobs[idx];
+              std::vector<std::byte> owned(blob.size());
+              if (!blob.empty()) { std::memcpy(owned.data(), blob.data(), blob.size()); }
+              request.body = nodetool::Bytes(std::move(owned));
+            }
+          }
+        }
+
+        // Declared before `client` so `~Client()` joins the worker thread before
+        // `responseBody`, `bodyTooLarge`, or `sinkError` leaves scope.
+        ContextBlob responseBody;
+        bool bodyTooLarge = false;
+        std::exception_ptr sinkError;
+
+        nodetool::net::ClientOptions clientOptions;
+        clientOptions.maxConcurrent = 1;
+        clientOptions.defaultConnectTimeout = kConnectTimeout;
+        clientOptions.defaultTimeout = kRequestTimeout;
+        clientOptions.useSystemProxy = false;
+        clientOptions.egress = egress;
+
+        nodetool::net::Client client(std::move(clientOptions));
+        nodetool::net::StreamHandlers handlers;
+        handlers.onHeaders = [&responseBody](const nodetool::net::ResponseHead&) noexcept {
+          responseBody.clear();
+          return true;
+        };
+        handlers.onData = [&responseBody, &bodyTooLarge, &sinkError, maxBodyBytes, stop](
+                              std::span<const std::byte> chunk,
+                              nodetool::net::StreamControl) noexcept -> nodetool::net::SinkAction {
+          if (stop.stop_requested()) { return nodetool::net::SinkAction::Abort; }
+          if (chunk.empty()) { return nodetool::net::SinkAction::Continue; }
+          if (chunk.size() > maxBodyBytes || responseBody.size() > maxBodyBytes - chunk.size()) {
+            bodyTooLarge = true;
+            return nodetool::net::SinkAction::Abort;
+          }
+          try {
+            const size_t oldSize = responseBody.size();
+            const size_t newSize = oldSize + chunk.size();
+            reserveBounded(responseBody, newSize, maxBodyBytes);
+            responseBody.resize(newSize);
+            std::memcpy(responseBody.data() + oldSize, chunk.data(), chunk.size());
+            return nodetool::net::SinkAction::Continue;
+          } catch (...) {
+            sinkError = std::current_exception();
+            return nodetool::net::SinkAction::Abort;
+          }
+        };
+
+        nodetool::Result<nodetool::net::ResponseHead> result =
+            client.stream(std::move(request), std::move(handlers), stop).wait(stop);
+        (void)client.shutdown();
+
+        if (sinkError) {
+          try {
+            std::rethrow_exception(sinkError);
+          } catch (const std::exception& ex) {
+            done(ContextResult::error(std::string("fetch failed: ") + ex.what()));
+          } catch (...) {
+            done(ContextResult::error("fetch failed: response buffer allocation error"));
+          }
+          return;
+        }
+        if (bodyTooLarge) {
+          done(ContextResult::error("Response too large while fetching: " + url));
+          return;
+        }
+        if (!result) {
+          const nodetool::Error& err = result.error();
+          if (stop.stop_requested() || err.code == nodetool::Errc::Cancelled) {
+            done(ContextResult::error("The fetch was cancelled"));
+            return;
+          }
+          const std::string& subject = err.subject.empty() ? url : err.subject;
+          if (err.code == nodetool::Errc::NotGranted) {
+            done(ContextResult::error(
+                "Refusing to fetch unsafe URL (must be https to a public host): " + subject));
+            return;
+          }
+          if (err.code == nodetool::Errc::Corrupt) {
+            done(ContextResult::error("Response too large while fetching: " + subject));
+            return;
+          }
+          if (err.code == nodetool::Errc::Invalid && err.message == "too many redirects") {
+            done(ContextResult::error("Too many redirects while fetching: " + url));
+            return;
+          }
+          done(ContextResult::error("fetch failed: " + err.message));
+          return;
+        }
+
+        const nodetool::net::ResponseHead& head = result.value();
+        if (redirectMode == "error" && head.status >= 300 && head.status < 400) {
+          done(ContextResult::error("Redirect refused while fetching: " + url));
+          return;
+        }
+
+        nlohmann::json headersJson = nlohmann::json::object();
+        for (const auto& header : head.headers) {
+          std::string lower = header.name;
+          std::transform(lower.begin(), lower.end(), lower.begin(), toLowerAsciiChar);
+          if (headersJson.contains(lower)) {
+            headersJson[lower] = headersJson[lower].get<std::string>() + ", " + header.value;
+          } else {
+            headersJson[lower] = header.value;
+          }
+        }
+        nlohmann::json reply{
+            {"status", head.status},
+            {"statusText", head.statusText},
+            {"url", head.finalUrl.empty() ? url : head.finalUrl},
+            {"headers", std::move(headersJson)},
+            {"body", {{"__blob__", 0}}},
+        };
+        std::vector<ContextBlob> blobs;
+        blobs.push_back(std::move(responseBody));
+        done(ContextResult::value(reply.dump(), std::move(blobs)));
+      };
+  return true;
+#else
+  (void)options;
+  return false;
+#endif
+}
+
 }  // namespace gr::host
+
+namespace gr {
+
+bool installSafeHttpRequest(HostOptions& options) { return host::installSafeHttpRequestImpl(options); }
+
+}  // namespace gr

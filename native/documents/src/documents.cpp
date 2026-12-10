@@ -10,8 +10,17 @@ std::string_view documentKindName(DocumentKind kind) noexcept {
     case DocumentKind::ImageDocument: return "image_document";
     case DocumentKind::Timeline: return "timeline";
     case DocumentKind::NativeGame: return "native_game";
+    case DocumentKind::JsScript: return "jsscript";
+    case DocumentKind::Application: return "application";
     }
     return {};
+}
+
+std::optional<DocumentKind> documentKindFromName(std::string_view name) noexcept {
+    for (const auto kind : kDocumentKinds) {
+        if (documentKindName(kind) == name) return kind;
+    }
+    return std::nullopt;
 }
 
 std::string_view saveKindName(DocumentKind kind) noexcept {
@@ -22,6 +31,8 @@ std::string_view saveKindName(DocumentKind kind) noexcept {
     case DocumentKind::ImageDocument: return "sketch";
     case DocumentKind::Timeline: return "timeline";
     case DocumentKind::NativeGame: return "nativegame";
+    case DocumentKind::JsScript: return "jsscript";
+    case DocumentKind::Application: return "application";
     }
     return {};
 }
@@ -34,6 +45,8 @@ std::string_view trpcRouterName(DocumentKind kind) noexcept {
     case DocumentKind::ImageDocument: return "sketch";
     case DocumentKind::Timeline: return "timeline";
     case DocumentKind::NativeGame: return "nativeGames";
+    case DocumentKind::JsScript: return "jsScripts";
+    case DocumentKind::Application: return "applications";
     }
     return {};
 }

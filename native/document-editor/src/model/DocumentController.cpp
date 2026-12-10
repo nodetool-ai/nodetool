@@ -356,6 +356,17 @@ void DocumentController::syncDerivedAfterModelChange(const QString &preferredAct
         }
     }
 
+    const int blockCount = m_blocks->count();
+    if (hasMultiBlockSelection()) {
+        if (blockCount == 0 || m_selectionStartRow >= blockCount) {
+            clearMultiBlockSelection();
+        } else if (m_selectionEndRow >= blockCount) {
+            setMultiBlockSelection(m_selectionStartRow, blockCount - 1);
+        }
+    } else if (m_selectionBlockRow >= blockCount) {
+        clearMultiBlockSelection();
+    }
+
     refreshFocusedBlockMetadata();
     if (m_activeProposal.has_value()) {
         recomputeProposalState();
@@ -557,6 +568,16 @@ void DocumentController::setViewMode(const QString &mode) {
         m_suppressModelMutationHook = false;
         updateBlockChangeBadges();
         m_outline->syncFromBlocks(m_blocks.get());
+        const int blockCount = m_blocks->count();
+        if (hasMultiBlockSelection()) {
+            if (blockCount == 0 || m_selectionStartRow >= blockCount) {
+                clearMultiBlockSelection();
+            } else if (m_selectionEndRow >= blockCount) {
+                setMultiBlockSelection(m_selectionStartRow, blockCount - 1);
+            }
+        } else if (m_selectionBlockRow >= blockCount) {
+            clearMultiBlockSelection();
+        }
         refreshFocusedBlockMetadata();
     }
 
@@ -583,6 +604,17 @@ void DocumentController::setSourceMarkdown(const QString &markdown) {
     updateBlockChangeBadges();
     m_outline->syncFromBlocks(m_blocks.get());
     setSourceMarkdownInternal(markdown);
+    const int blockCount = m_blocks->count();
+    if (hasMultiBlockSelection()) {
+        if (blockCount == 0 || m_selectionStartRow >= blockCount) {
+            clearMultiBlockSelection();
+        } else if (m_selectionEndRow >= blockCount) {
+            setMultiBlockSelection(m_selectionStartRow, blockCount - 1);
+        }
+    } else if (m_selectionBlockRow >= blockCount) {
+        clearMultiBlockSelection();
+    }
+
     refreshFocusedBlockMetadata();
     if (m_activeProposal.has_value()) {
         recomputeProposalState();
@@ -823,7 +855,7 @@ void DocumentController::setMultiBlockSelection(int anchorRow, int focusRow) {
 }
 
 void DocumentController::clearMultiBlockSelection() {
-    if (!hasMultiBlockSelection() && m_selectedText.isEmpty()) {
+    if (!hasMultiBlockSelection() && m_selectionBlockRow < 0 && m_selectedText.isEmpty()) {
         return;
     }
     m_selectionStartRow = -1;
@@ -840,8 +872,11 @@ QString DocumentController::copyMultiBlockSelection() const {
     if (!hasMultiBlockSelection()) {
         return {};
     }
-    QString out;
     const auto &entries = m_blocks->entries();
+    if (entries.empty()) {
+        return {};
+    }
+    QString out;
     const int lo = std::clamp(m_selectionStartRow, 0, static_cast<int>(entries.size()) - 1);
     const int hi = std::clamp(m_selectionEndRow, lo, static_cast<int>(entries.size()) - 1);
     for (int r = lo; r <= hi; ++r) {
@@ -861,13 +896,18 @@ void DocumentController::deleteMultiBlockSelection() {
     if (!hasMultiBlockSelection()) {
         return;
     }
+    const int count = m_blocks->count();
     const int lo = m_selectionStartRow;
     const int hi = m_selectionEndRow;
     m_selectionStartRow = -1;
     m_selectionEndRow = -1;
     m_selectedText.clear();
     m_blocks->clearSelectionState();
-    m_blocks->removeBlockRange(lo, hi);
+    if (count > 0) {
+        const int clampedLo = std::clamp(lo, 0, count - 1);
+        const int clampedHi = std::clamp(hi, clampedLo, count - 1);
+        m_blocks->removeBlockRange(clampedLo, clampedHi);
+    }
     emit selectionChanged();
 }
 
@@ -1261,8 +1301,15 @@ void DocumentController::applyAssistReply(const QString &rawReply) {
 
 bool DocumentController::applyAssistReplacement(const QString &editedText) {
     if (hasMultiBlockSelection()) {
+        const int count = m_blocks->count();
+        if (count == 0) {
+            clearMultiBlockSelection();
+            return false;
+        }
+        const int lo = std::clamp(m_selectionStartRow, 0, count - 1);
+        const int hi = std::clamp(m_selectionEndRow, lo, count - 1);
         QStringList ids;
-        for (int r = m_selectionStartRow; r <= m_selectionEndRow; ++r) {
+        for (int r = lo; r <= hi; ++r) {
             const QString id = m_blocks->blockIdAt(r);
             if (!id.isEmpty()) {
                 ids.append(id);

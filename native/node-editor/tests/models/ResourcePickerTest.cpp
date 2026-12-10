@@ -176,6 +176,26 @@ private slots:
   document.redo(); WorkflowDocument reopened; QVERIFY(reopened.load(document.snapshot()));
   QCOMPARE(reopened.node("n").value("data").toObject().value("workflows").toArray(), refs);
  }
+ void localFontsListReturnsBundledAndSystemFonts() {
+  const QJsonObject reply = ResourcePickerController::localFontsReply();
+  const QJsonArray fonts = reply.value("fonts").toArray();
+  QVERIFY(fonts.size() >= 6);
+  const QStringList expectedBundled{"Inter", "Space Grotesk", "Bebas Neue", "Playfair Display", "Lora", "JetBrains Mono"};
+  for (int i = 0; i < expectedBundled.size(); ++i) {
+   const QJsonObject row = fonts.at(i).toObject();
+   QCOMPARE(row.value("name").toString(), expectedBundled.at(i));
+   QCOMPARE(row.value("source").toString(), QStringLiteral("bundled"));
+   QCOMPARE(row.value("portable").toBool(), true);
+  }
+  QSet<QString> seen;
+  for (const auto& entry : fonts) {
+   const QString name = entry.toObject().value("name").toString();
+   QVERIFY(!name.isEmpty());
+   QVERIFY(!name.startsWith(QLatin1Char('.')));
+   QVERIFY(!seen.contains(name));
+   seen.insert(name);
+  }
+ }
 };
 QTEST_MAIN(ResourcePickerTest)
 #include "ResourcePickerTest.moc"

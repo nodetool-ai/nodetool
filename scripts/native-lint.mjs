@@ -6,6 +6,7 @@
  *   node scripts/native-lint.mjs --build native/timeline/build-sanitize [--base <ref>]
  *   node scripts/native-lint.mjs --build <dir> --files native/x/src/a.cpp ...
  *   node scripts/native-lint.mjs --build <dir> --self-test
+ *   node scripts/native-lint.mjs --ratchet
  *
  * The build directory must hold a Clang `compile_commands.json`. The checks
  * are native/.clang-tidy (memory safety and undefined behavior) and the clazy
@@ -28,14 +29,24 @@
  * <prefix>...` limits the run to changed files under those prefixes, for a
  * build that compiles another project's sources too.
  *
- * Exit status: 0 clean, 1 findings on changed lines, 2 the tools could not
- * analyze a selected file (a compiler error, a missing tool or build).
+ * Every run except `--self-test` first runs the server-call ratchet of
+ * scripts/native-server-ratchet.mjs on all native sources: a call to
+ * serverSaveTarget() and its relatives, or a SessionRpcClient, outside its
+ * allowlist fails the run, and so does an allowlist entry that is no longer
+ * needed. `--ratchet` runs only that check and needs no build.
+ *
+ * Exit status: 0 clean, 1 findings on changed lines or a ratchet failure, 2
+ * the tools could not analyze a selected file (a compiler error, a missing
+ * tool or build).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+
+import { checkServerRatchet, readRatchetSources, reportServerRatchet } from "./native-server-ratchet.mjs";
 
 /**
  * Qt checks that find lifetime, threading and dangling-reference bugs. Style
@@ -154,24 +165,38 @@ export function classify(diagnostics, changed, root) {
   return result;
 }
 
-/** Headers and the objects that include them, from `ninja -t deps` output. */
-export function parseNinjaDeps(output, buildDir) {
+/**
+ * A line-by-line reader of `ninja -t deps` output that records headers and the
+ * objects that include them. With `wanted` (a set of absolute header paths)
+ * it records only those headers: a large build's log runs to gigabytes, so it
+ * is read as a stream and never held whole.
+ */
+export function ninjaDepsReader(buildDir, wanted = null) {
   const includers = new Map();
   let object = null;
-  for (const line of output.split("\n")) {
-    const head = line.match(/^(\S.*?): #deps \d+/);
-    if (head) {
-      object = resolve(buildDir, head[1]);
-      continue;
-    }
-    const dep = line.trim();
-    if (object && dep && line.startsWith(" ")) {
+  return {
+    includers,
+    line(line) {
+      const head = line.match(/^(\S.*?): #deps \d+/);
+      if (head) {
+        object = resolve(buildDir, head[1]);
+        return;
+      }
+      const dep = line.trim();
+      if (!object || !dep || !line.startsWith(" ")) return;
       const header = resolve(buildDir, dep);
+      if (wanted && !wanted.has(header)) return;
       if (!includers.has(header)) includers.set(header, []);
       includers.get(header).push(object);
     }
-  }
-  return includers;
+  };
+}
+
+/** Headers and the objects that include them, from `ninja -t deps` output. */
+export function parseNinjaDeps(output, buildDir, wanted = null) {
+  const reader = ninjaDepsReader(buildDir, wanted);
+  for (const line of output.split("\n")) reader.line(line);
+  return reader.includers;
 }
 
 /**
@@ -266,10 +291,17 @@ function prepare(buildDir, units) {
   return result.status === 0 ? null : (result.stdout ?? "") + (result.stderr ?? "");
 }
 
-function ninjaIncluders(buildDir) {
+/** The includers of `headers` from the build's Ninja dependency log, or null when it cannot be read. */
+async function ninjaIncluders(buildDir, headers) {
   if (!existsSync(join(buildDir, "build.ninja"))) return null;
-  const result = spawnSync("ninja", ["-C", buildDir, "-t", "deps"], { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
-  return result.status === 0 ? parseNinjaDeps(result.stdout, buildDir) : null;
+  const reader = ninjaDepsReader(buildDir, new Set(headers));
+  const child = spawn("ninja", ["-C", buildDir, "-t", "deps"], { stdio: ["ignore", "pipe", "ignore"] });
+  const closed = new Promise((resolveClose) => {
+    child.on("error", () => resolveClose(null));
+    child.on("close", (status) => resolveClose(status));
+  });
+  for await (const line of createInterface({ input: child.stdout, crlfDelay: Infinity })) reader.line(line);
+  return (await closed) === 0 ? reader.includers : null;
 }
 
 /**
@@ -281,12 +313,12 @@ export async function lint({ root, buildDir, changed, clazy, jobs, prepareUnits 
   if (!existsSync(dbPath)) throw new Error(`${dbPath} not found. Configure with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`);
   const entries = JSON.parse(readFileSync(dbPath, "utf8"));
   const files = [...changed.keys()];
-  const needIncluders = files.some((f) => HEADER_EXT.has(extname(f)));
+  const headers = files.filter((f) => HEADER_EXT.has(extname(f))).map((f) => resolve(root, f));
   const { units, uncovered } = selectUnits({
     files,
     entries,
     root,
-    includers: needIncluders ? ninjaIncluders(buildDir) : null
+    includers: headers.length ? await ninjaIncluders(buildDir, headers) : null
   });
   for (const file of uncovered) log(`Not analyzed (no translation unit in ${relative(root, buildDir)}): ${file}`);
   if (units.length === 0) {
@@ -461,13 +493,14 @@ async function selfTest({ root, buildDir, clazy, jobs, log }) {
 }
 
 function parseArgs(argv) {
-  const opts = { build: null, base: null, files: null, selfTest: false, requireClazy: false, noClazy: false };
+  const opts = { build: null, base: null, files: null, selfTest: false, ratchet: false, requireClazy: false, noClazy: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--build") opts.build = argv[++i];
     else if (arg === "--base") opts.base = argv[++i];
     else if (arg === "--jobs") opts.jobs = Number(argv[++i]);
     else if (arg === "--self-test") opts.selfTest = true;
+    else if (arg === "--ratchet") opts.ratchet = true;
     else if (arg === "--require-clazy") opts.requireClazy = true;
     else if (arg === "--no-clazy") opts.noClazy = true;
     else if (arg === "--paths") {
@@ -479,16 +512,18 @@ function parseArgs(argv) {
       while (argv[i + 1] && !argv[i + 1].startsWith("--")) opts.files.push(argv[++i]);
     } else throw new Error(`Unknown argument ${arg}`);
   }
-  if (!opts.build) throw new Error("--build <dir> is required");
+  if (!opts.build && !opts.ratchet) throw new Error("--build <dir> is required");
   return opts;
 }
 
 async function main(argv) {
   const opts = parseArgs(argv);
   const root = git(process.cwd(), ["rev-parse", "--show-toplevel"]).trim();
+  const log = (line) => console.log(line);
+  const ratchetPassed = opts.selfTest || reportServerRatchet(checkServerRatchet(readRatchetSources(root)), log);
+  if (opts.ratchet) return ratchetPassed ? 0 : 1;
   const buildDir = resolve(process.cwd(), opts.build);
   const jobs = opts.jobs || availableParallelism();
-  const log = (line) => console.log(line);
   if (!which("clang-tidy")) throw new Error("clang-tidy not found");
   const clazy = opts.noClazy ? null : findClazy(opts.requireClazy);
   if (!clazy && !opts.noClazy) log("clazy-standalone not found: running clang-tidy only.");
@@ -512,7 +547,7 @@ async function main(argv) {
   const result = await lint({ root, buildDir, changed, clazy, jobs, log });
   report(result, log);
   if (result.errors.length) return 2;
-  return result.blocking.length ? 1 : 0;
+  return result.blocking.length || !ratchetPassed ? 1 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

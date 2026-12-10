@@ -197,8 +197,8 @@ export const PATH_CHECKS = [
   },
   {
     // native/.clang-tidy feeds only this lint, which the native CI jobs run.
-    path: /^(?:native\/\.clang-tidy$|scripts\/(?:native-lint\.mjs|__tests__\/native-lint\.test\.mjs)$)/,
-    steps: [{ label: "native lint helpers", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/native-lint.test.mjs"] }]
+    path: /^(?:native\/\.clang-tidy$|scripts\/(?:native-(?:lint|server-ratchet)\.mjs|__tests__\/native-(?:lint|server-ratchet)\.test\.mjs)$)/,
+    steps: [{ label: "native lint helpers", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/native-lint.test.mjs", "scripts/__tests__/native-server-ratchet.test.mjs"] }]
   },
   {
     path: /^scripts\/(?:bump-version\.mjs|__tests__\/bump-version\.test\.mjs)$/,

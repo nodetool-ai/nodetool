@@ -28,6 +28,11 @@ if(NT_SANITIZE OR NT_FUZZ)
     add_compile_options(-fno-omit-frame-pointer)
     if(NT_FUZZ OR NT_SANITIZE STREQUAL "address,undefined")
         add_compile_options(-fno-sanitize-recover=undefined)
+        # UBSan cannot recover, so a runtime suppression cannot stop the abort.
+        # V-EXT-8 (tools/sanitizers/baseline.md) is excluded at compile time.
+        if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+            add_compile_options("-fsanitize-ignorelist=${CMAKE_CURRENT_LIST_DIR}/../tools/sanitizers/ubsan-ignorelist.txt")
+        endif()
     endif()
 endif()
 

@@ -27,6 +27,7 @@ QtObject {
     // Node editor inspector field: horizontal text inset and row height.
     readonly property real nodeFieldPadding: 10 * Theme.uiScale
     readonly property real nodeFieldHeight: 34 * Theme.uiScale
+    readonly property real tabPadding: 10 * Theme.uiScale
     readonly property real touch: 44 * Theme.uiScale
     readonly property real iconXs: 14 * Theme.uiScale
     readonly property real iconSm: 16 * Theme.uiScale

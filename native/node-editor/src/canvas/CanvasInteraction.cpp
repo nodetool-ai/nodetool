@@ -738,10 +738,19 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
   // A copy: selecting and every control action can rebuild this card's layout.
   const auto layout = model_.layout(id);
   const auto resource = model_.resourceId(id);
-  if (const auto report = reportErrorRect(model_.runtimeState(id), layout);
-      !report.isEmpty() && report.contains(local)) {
-    emit errorReportRequested(resource);
-    return true;
+  if (!layout.errorBanner.isEmpty()) {
+    if (!layout.errorBanner.logsRect.isEmpty() && layout.errorBanner.logsRect.contains(local)) {
+      emit errorLogsRequested(resource);
+      return true;
+    }
+    if (!layout.errorBanner.reportRect.isEmpty() && layout.errorBanner.reportRect.contains(local)) {
+      emit errorReportRequested(resource);
+      return true;
+    }
+    if (!layout.errorBanner.copyRect.isEmpty() && layout.errorBanner.copyRect.contains(local)) {
+      QGuiApplication::clipboard()->setText(layout.errorBanner.text);
+      return true;
+    }
   }
   for (const auto &row : layout.rows) {
     if (!row.renameButtonRect.isEmpty() && row.renameButtonRect.contains(local)) {
@@ -898,6 +907,15 @@ bool CanvasInteraction::pressCardControl(NodeId id, const QPointF &local) {
         }
         emit nodeSelected(id);
         emit nodeRunRequested(model_.resourceId(id));
+      } else if (row.action == QStringLiteral("fireTrigger")) {
+        if (auto item = host_.node(id)) {
+          if (!item->selected || host_.selectionCount() != 1) {
+            host_.clearSelection();
+            host_.selectNode(item->id, true);
+          }
+        }
+        emit nodeSelected(id);
+        emit triggerFireRequested(model_.resourceId(id));
       } else if (row.action == QStringLiteral("insertVariable")) {
         const auto prompt = node["data"].toObject()["prompt"].toString();
         model_.commit(

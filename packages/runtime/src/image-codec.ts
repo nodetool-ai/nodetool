@@ -60,6 +60,74 @@ export async function loadSharpOrThrow(): Promise<SharpFn> {
   return sharp;
 }
 
+/**
+ * The alpha channel of a cutout as a white-on-black PNG mask (white where
+ * the object is), with its size.
+ */
+export async function alphaMaskOf(
+  cutout: Uint8Array,
+  size?: { width: number; height: number } | null
+): Promise<{ mask: Uint8Array; width: number; height: number }> {
+  const sharp = await loadSharpOrThrow();
+  let pipeline = sharp(Buffer.from(cutout)).ensureAlpha().extractChannel("alpha");
+  // A model can answer at its own resolution: stretch the mask back onto the
+  // source so mask pixels line up with the image that was segmented.
+  if (size) {
+    pipeline = pipeline.resize(size.width, size.height, { fit: "fill" });
+  }
+  const { data, info } = await pipeline
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  return { mask: new Uint8Array(data), width: info.width, height: info.height };
+}
+
+/** Pixel size of an encoded image. */
+export async function imageSizeOf(
+  image: Uint8Array
+): Promise<{ width: number; height: number }> {
+  const sharp = await loadSharpOrThrow();
+  const { width, height } = await sharp(Buffer.from(image)).metadata();
+  if (!width || !height) throw new Error("Could not read the image size");
+  return { width, height };
+}
+
+/**
+ * Draw click and box prompts onto a copy of the image, for models that take
+ * a marked image instead of coordinates: a red box outline, a green dot on
+ * each included point and a red cross on each excluded one. Returns null
+ * when there is nothing to draw.
+ */
+export async function markSegmentPrompts(
+  image: Uint8Array,
+  points: ReadonlyArray<{ x: number; y: number; include: boolean }> | null | undefined,
+  box: { x: number; y: number; width: number; height: number } | null | undefined
+): Promise<Uint8Array | null> {
+  if (!points?.length && !box) return null;
+  const sharp = await loadSharpOrThrow();
+  const { width, height } = await imageSizeOf(image);
+  const unit = Math.max(2, Math.round(Math.min(width, height) / 150));
+  const shapes: string[] = [];
+  if (box) {
+    shapes.push(
+      `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="none" stroke="#ff0000" stroke-width="${unit}"/>`
+    );
+  }
+  for (const point of points ?? []) {
+    const r = unit * 3;
+    shapes.push(
+      point.include
+        ? `<circle cx="${point.x}" cy="${point.y}" r="${r}" fill="#00e000" stroke="#ffffff" stroke-width="${unit}"/>`
+        : `<path d="M${point.x - r} ${point.y - r}L${point.x + r} ${point.y + r}M${point.x + r} ${point.y - r}L${point.x - r} ${point.y + r}" stroke="#ff0000" stroke-width="${unit * 1.5}"/>`
+    );
+  }
+  const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${shapes.join("")}</svg>`;
+  const marked = await sharp(Buffer.from(image))
+    .composite([{ input: Buffer.from(overlay), top: 0, left: 0 }])
+    .png()
+    .toBuffer();
+  return new Uint8Array(marked);
+}
+
 /** Encode raw straight-alpha RGBA8 pixels to PNG bytes. */
 export function encodeRawRgbaToPng(
   data: Uint8Array,
@@ -208,9 +276,20 @@ const MAX_SVG_RASTER_SIDE = 4096;
  *   up so the result is worth looking at, defaulting to
  *   {@link SVG_FALLBACK_SIDE}.
  */
+export interface RasterizeSvgOptions {
+  minSide?: number;
+  maxSide?: number;
+  /** Target output pixel width. When set (alone or with `height`), resizes to these exact dimensions. */
+  width?: number;
+  /** Target output pixel height. When set (alone or with `width`), resizes to these exact dimensions. */
+  height?: number;
+  /** Explicit DPI for SVG decoding (72 is 1:1). Overrides the `minSide`-derived density when positive. */
+  density?: number;
+}
+
 export function rasterizeSvg(
   bytes: Uint8Array,
-  opts: { minSide?: number; maxSide?: number } = {}
+  opts: RasterizeSvgOptions = {}
 ): Promise<{ data: Uint8Array; width: number; height: number }> {
   return withTaskSpan(
     "cpu",
@@ -250,7 +329,7 @@ export async function rasterizeSvgInput(bytes: Uint8Array): Promise<Uint8Array> 
 
 async function rasterize(
   bytes: Uint8Array,
-  opts: { minSide?: number; maxSide?: number }
+  opts: RasterizeSvgOptions
 ): Promise<{ data: Uint8Array; width: number; height: number }> {
   if (bytes.byteLength > MAX_SVG_BYTES) {
     throw new Error(
@@ -273,24 +352,31 @@ async function rasterize(
   }
 
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const intrinsic = await sharp(buffer).metadata();
-  const srcSide = Math.max(intrinsic.width ?? 0, intrinsic.height ?? 0);
-  const targetSide = Math.min(
-    opts.minSide ?? SVG_FALLBACK_SIDE,
-    MAX_SVG_RASTER_SIDE
-  );
-  // librsvg scales the whole render by DPI, so a density is how an SVG is asked
-  // for more pixels than it declares; 72 is the 1:1 baseline. The density is
-  // left unbounded because what it produces is not: the render lands at
-  // `targetSide` however few units the document declares, so a `width="0.01"`
-  // document costs the same pixels as any other.
-  const density =
-    srcSide > 0 && srcSide < targetSide
-      ? Math.ceil((72 * targetSide) / srcSide)
-      : 72;
+  let density: number;
+  if (opts.density !== undefined && opts.density > 0) {
+    density = opts.density;
+  } else {
+    const intrinsic = await sharp(buffer).metadata();
+    const srcSide = Math.max(intrinsic.width ?? 0, intrinsic.height ?? 0);
+    const targetSide = Math.min(
+      opts.minSide ?? SVG_FALLBACK_SIDE,
+      MAX_SVG_RASTER_SIDE
+    );
+    // librsvg scales the whole render by DPI, so a density is how an SVG is asked
+    // for more pixels than it declares; 72 is the 1:1 baseline. The density is
+    // left unbounded because what it produces is not: the render lands at
+    // `targetSide` however few units the document declares, so a `width="0.01"`
+    // document costs the same pixels as any other.
+    density =
+      srcSide > 0 && srcSide < targetSide
+        ? Math.ceil((72 * targetSide) / srcSide)
+        : 72;
+  }
 
   let pipeline = sharp(buffer, { density, failOn: "none" });
-  if (opts.maxSide && opts.maxSide > 0) {
+  if (opts.width !== undefined || opts.height !== undefined) {
+    pipeline = pipeline.resize(opts.width, opts.height);
+  } else if (opts.maxSide && opts.maxSide > 0) {
     pipeline = pipeline.resize({
       width: opts.maxSide,
       height: opts.maxSide,

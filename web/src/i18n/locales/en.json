@@ -7855,7 +7855,8 @@
       "website": "Website",
       "privacyPolicy": "Privacy policy",
       "termsOfUse": "Terms of use",
-      "copyValue": "Copy {{label}}"
+      "copyValue": "Copy {{label}}",
+      "discord": "Discord community"
     },
     "agentAccess": {
       "noExpiry": "No expiry",
@@ -9154,7 +9155,8 @@
         "video": "New video",
         "audio": "Read aloud",
         "music": "Generate music"
-      }
+      },
+      "joinDiscord": "Join the Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "Failed to fetch Google connection",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "The attached data is over {{size}}. Remove a file and try again.",
         "sendAction": "send",
         "saveAction": "save",
-        "saveFailed": "Could not {{action}} the report: {{error}}"
+        "saveFailed": "Could not {{action}} the report: {{error}}",
+        "discordHelp": "Want to talk it through? Ask in the NodeTool Discord."
       }
     }
   },
@@ -12124,7 +12127,11 @@
         "revert": "Revert",
         "applySvg": "Apply SVG",
         "rasterizeLayer": "Rasterize layer",
-        "downloadSvg": "Download SVG"
+        "downloadSvg": "Download SVG",
+        "methodChat": "Chat model",
+        "methodLayered": "Layered SVG",
+        "generationMethod": "Generation method",
+        "layeredDescription": "Generates an SVG with separate parts and adds each part as its own layer."
       },
       "imageEditor": "Image editor",
       "tool": {
@@ -15279,7 +15286,8 @@
       "voice": "Voice",
       "selectModel": "Select TTS model",
       "selectModelDescription": "Select text-to-speech model",
-      "selectVoice": "Select voice"
+      "selectVoice": "Select voice",
+      "voiceIdHint": "Pick a voice or type any voice ID"
     },
     "llama": {
       "loadErrorTitle": "Could not load Ollama models",

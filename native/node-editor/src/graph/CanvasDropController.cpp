@@ -1,5 +1,6 @@
 #include "CanvasDropController.h"
 #include "host/EditorHost.h"
+#include "host/HostCall.h"
 #include "host/RowJson.h"
 #include "WorkflowGraphModel.h"
 #include "CardBodies.h"
@@ -196,10 +197,95 @@ QVariantList CanvasDropController::transfers() const {
 }
 void CanvasDropController::setHost(const std::shared_ptr<node_editor::EditorHost> &host) {
   uploader_.setHost(host);
-  trpc_ = node_editor::trpcCall(host); rest_ = node_editor::restCall(host); fetch_ = {};
+  trpc_ = {}; rest_ = {}; fetch_ = {};
   origin_ = host ? host->baseUrl() : QUrl{};
   if (!host) return;
   std::weak_ptr<node_editor::EditorHost> weak = host;
+  if (host->isLocal()) {
+    trpc_ = [weak](const QString &procedure, const QJsonValue &input, bool) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+      auto live = weak.lock();
+      if (!live) return node_editor::rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+      const auto obj = input.toObject();
+      if (procedure == QLatin1String("assets.get") && live->rows()) {
+        nodetool::Completion<QJsonValue> completion;
+        auto op = completion.operation();
+        auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+        auto call = live->rows()->get(nodetool::rows::Kind::Asset, obj.value(QLatin1String("id")).toString().toStdString())
+                        .forward([completion, stopCall](nodetool::Result<nodetool::Bytes> bytes) mutable {
+                          if (!bytes) { completion.complete(bytes.error()); return; }
+                          auto asset = node_editor::rowjson::asset(bytes.value());
+                          if (!asset) { completion.complete(asset.error()); return; }
+                          completion.complete(QJsonValue(asset.value()));
+                        });
+        stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+          if (auto state = call.lock()) { state->cancel(false); }
+        }));
+        return op;
+      }
+      if (procedure == QLatin1String("assets.list") && live->rows()) {
+        nodetool::rows::ListOptions options;
+        options.rawQueryJson = QJsonDocument(obj).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+        nodetool::Completion<QJsonValue> completion;
+        auto op = completion.operation();
+        auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+        auto call = live->rows()->listPage(nodetool::rows::Kind::Asset, std::move(options))
+                        .forward([completion, stopCall](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                          if (!page) { completion.complete(page.error()); return; }
+                          auto assets = node_editor::rowjson::assets(page.value());
+                          if (!assets) { completion.complete(assets.error()); return; }
+                          completion.complete(QJsonValue(QJsonObject{{"assets", assets.value()}})); // json-boundary: asset rows
+                        });
+        stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+          if (auto state = call.lock()) { state->cancel(false); }
+        }));
+        return op;
+      }
+      if (procedure == QLatin1String("projects.documentByFile") && node_editor::hasDaemon(live)) {
+        return node_editor::daemonCallJson(live, QStringLiteral("projects.documentByFile"), obj);
+      }
+      return node_editor::rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "not available in local mode", {}});
+    };
+    rest_ = [weak](const QByteArray &method, const QString &path, const QByteArray &) -> nodetool::Op<QByteArray> {
+      auto live = weak.lock();
+      if (!live) return node_editor::rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+      if (method == "GET" && path.startsWith(QLatin1String("/api/content/")) && live->media()) {
+        const std::string assetId = path.mid(13).section('?', 0, 0).toStdString();
+        nodetool::Completion<QByteArray> completion;
+        auto op = completion.operation();
+        auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+        auto call = live->media()->acquire(nodetool::MediaRef{nodetool::MediaRef::Kind::Asset, assetId},
+                                           {nodetool::MediaUse::Export, nodetool::Priority::Interactive})
+                        .forward([completion, stopCall](nodetool::Result<nodetool::MediaLease> lease) mutable {
+                          if (!lease) { completion.complete(lease.error()); return; }
+                          auto reader = lease.value().openReader();
+                          if (!reader) { completion.complete(nodetool::Error{nodetool::Errc::Internal, "media lease has no reader", {}}); return; }
+                          const auto total = reader->size();
+                          if (total > static_cast<std::uint64_t>(TextLimit)) {
+                            completion.complete(nodetool::Error{nodetool::Errc::Unsupported, "text asset exceeds size limit", {}});
+                            return;
+                          }
+                          QByteArray bytes(static_cast<qsizetype>(total), Qt::Uninitialized);
+                          std::uint64_t offset = 0;
+                          while (offset < total) {
+                            auto got = reader->read(offset, std::span<std::byte>(reinterpret_cast<std::byte *>(bytes.data()) + offset, total - offset), completion.stopToken());
+                            if (!got) { completion.complete(got.error()); return; }
+                            if (got.value() == 0) { break; }
+                            offset += got.value();
+                          }
+                          bytes.resize(static_cast<qsizetype>(offset));
+                          completion.complete(std::move(bytes));
+                        });
+        stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+          if (auto state = call.lock()) { state->cancel(false); }
+        }));
+        return op;
+      }
+      return node_editor::rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Unsupported, "not available in local mode", {}});
+    };
+  } else {
+    trpc_ = node_editor::trpcCall(host);
+    rest_ = node_editor::restCall(host);
+  }
   fetch_ = [weak](const QString &url, qsizetype maxBytes) -> nodetool::Op<QByteArray> {
     auto live = weak.lock();
     if (!live) return node_editor::rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
@@ -474,6 +560,10 @@ void CanvasDropController::fetchAsset(const QString &key) {
     if (kind.isEmpty() || (row.targetNode.isEmpty() ? !catalog_.contains(nodeType(kind)) : !zoneTakes(row.targetKind, kind)) || (!row.file.isEmpty() && kind != row.kind)) { fail(key, tr("The asset type is unsupported or does not match the dropped file")); return; }
     row.assetId = id; row.kind = kind; row.name = asset["name"].toString(id);
     if ((kind == "text" || kind == "dataframe") && !row.hasValue && row.file.isEmpty() && !collectionZone(row.targetKind)) {
+      if (origin_.isEmpty()) {
+        downloadText(key, QUrl(QStringLiteral("asset://") + id));
+        return;
+      }
       auto contentUrl = QUrl(asset["get_url"].toString());
       if (contentUrl.isEmpty()) contentUrl = origin_.resolved(QUrl("/api/content/" + id));
       else if (contentUrl.isRelative() && !contentUrl.toString().startsWith("//")) contentUrl = origin_.resolved(contentUrl);
@@ -533,11 +623,17 @@ void CanvasDropController::lookupDocumentFile(const QString &key) {
   });
 }
 void CanvasDropController::downloadText(const QString &key, const QUrl &url) {
-  if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || !url.userInfo().isEmpty() || (origin_.scheme() == "https" && url.scheme() != "https")) { fail(key, tr("The asset has no supported content URL")); return; }
+  const bool localAsset = url.scheme() == QLatin1String("asset") && !url.host().isEmpty();
+  if (!localAsset && (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || !url.userInfo().isEmpty() || (origin_.scheme() == "https" && url.scheme() != "https"))) {
+    fail(key, tr("The asset has no supported content URL"));
+    return;
+  }
   // The server's own content goes through the session with its credentials, another origin without them.
-  auto op = nodetool::account::qt::sameServerOrigin(url, origin_)
-      ? rest_("GET", url.path(QUrl::FullyEncoded) + (url.hasQuery() ? "?" + url.query(QUrl::FullyEncoded) : QString{}), {})
-      : fetch_(url.toString(), TextLimit);
+  auto op = localAsset
+      ? rest_("GET", QStringLiteral("/api/content/") + url.host(), {})
+      : (nodetool::account::qt::sameServerOrigin(url, origin_)
+             ? rest_("GET", url.path(QUrl::FullyEncoded) + (url.hasQuery() ? "?" + url.query(QUrl::FullyEncoded) : QString{}), {})
+             : fetch_(url.toString(), TextLimit));
   track<QByteArray>(key, transfers_[key].serial, std::move(op), [this, key](nodetool::Result<QByteArray> reply) {
     QString text;
     if (!reply || reply.value().size() > TextLimit || !utf8(reply.value(), text)) { fail(key, tr("Could not read the asset as UTF-8 text (%1)").arg(reply ? tr("not UTF-8") : reason(reply.error()))); return; }

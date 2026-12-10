@@ -2,12 +2,12 @@
  * Size the libuv thread pool before anything uses it.
  *
  * libuv runs file system calls, DNS lookups, crypto, zlib and native addon
- * work (node-av encodes and decodes, sharp) on one pool, four threads unless
- * `UV_THREADPOOL_SIZE` says otherwise. A media encode holds a thread for as
- * long as its muxer writes, so a few encodes at once leave every other file
- * read waiting behind them. libuv reads the size once, when the first job is
- * queued, so a process entry imports this module before any other.
- * An explicit `UV_THREADPOOL_SIZE` wins.
+ * work (sharp, better-sqlite3) on one pool, four threads unless
+ * `UV_THREADPOOL_SIZE` says otherwise. Heavy concurrent image or disk work
+ * holds pool threads, so raising the pool keeps file reads from queueing
+ * behind it. libuv reads the size once, when the first job is queued, so a
+ * process entry imports this module before any other. An explicit
+ * `UV_THREADPOOL_SIZE` wins.
  *
  * Importing first is not enough where something runs before the entry's own
  * code: a loader such as tsx, or the esbuild backend bundle, whose external

@@ -22,16 +22,16 @@ if(NOT TARGET nodetool_app_host)
     add_subdirectory(../app-host ${CMAKE_CURRENT_BINARY_DIR}/app-host EXCLUDE_FROM_ALL)
     set(BUILD_TESTING ${chat_local_build_testing})
 endif()
-# The Host provider guest, without its tests.
+# The client of the provider sidecar, without its tests.
 if(NOT TARGET nodetool_providers)
     set(chat_local_build_testing ${BUILD_TESTING})
     set(BUILD_TESTING OFF)
     add_subdirectory(../providers ${CMAKE_CURRENT_BINARY_DIR}/providers EXCLUDE_FROM_ALL)
     set(BUILD_TESTING ${chat_local_build_testing})
 endif()
-get_target_property(CHAT_LOCAL_PROVIDER_GUEST_BUNDLE nodetool_providers NODETOOL_PROVIDER_GUEST_BUNDLE)
-if(NOT CHAT_LOCAL_PROVIDER_GUEST_BUNDLE)
-    set(CHAT_LOCAL_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/providers/provider-guest.js")
+get_target_property(CHAT_LOCAL_PROVIDER_SIDECAR_SCRIPT nodetool_providers NODETOOL_PROVIDER_SIDECAR_SCRIPT)
+if(NOT CHAT_LOCAL_PROVIDER_SIDECAR_SCRIPT)
+    set(CHAT_LOCAL_PROVIDER_SIDECAR_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/providers/provider-sidecar.mjs")
 endif()
 # The write service module (documents) and the read service module (rows).
 get_target_property(CHAT_LOCAL_SERVICE_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
@@ -49,15 +49,33 @@ target_include_directories(nodetool_chat_local PUBLIC src)
 target_link_libraries(nodetool_chat_local PUBLIC nodetool_chat nodetool_app_host nodetool_providers nodetool_secrets
     nodetool_settings nodetool_datastore nodetool_documents_local nodetool_rows_local nodetool_qt_bridge Qt6::Core)
 target_compile_definitions(nodetool_chat_local PUBLIC
-    NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_LOCAL_PROVIDER_GUEST_BUNDLE}"
+    NODETOOL_PROVIDER_SIDECAR_SCRIPT="${CHAT_LOCAL_PROVIDER_SIDECAR_SCRIPT}"
     NODETOOL_SERVICE_MODULE_DIR="${CHAT_LOCAL_SERVICE_MODULE_DIR}"
     NODETOOL_READ_MODULE_DIR="${CHAT_LOCAL_READ_MODULE_DIR}")
-add_dependencies(nodetool_chat_local provider_guest_bundle documents_write_module_bundle rows_read_module_bundle)
+add_dependencies(nodetool_chat_local provider_sidecar_bundle documents_write_module_bundle rows_read_module_bundle)
 if(MSVC)
     target_compile_options(nodetool_chat_local PRIVATE /W4)
 else()
     target_compile_options(nodetool_chat_local PRIVATE -Wall -Wextra)
 endif()
+
+# Copies the provider sidecar to modules/provider-sidecar.mjs beside `target`.
+# The packages copy that `modules` folder, and openLocalChatBackend looks for
+# the sidecar there (Contents/Resources/modules in a macOS bundle). Call it
+# after nodetool_app_host_ship_daemon, which puts the other modules there.
+function(nodetool_chat_local_ship_sidecar target)
+    get_target_property(_guest_dir ${target} RUNTIME_OUTPUT_DIRECTORY)
+    if(NOT _guest_dir)
+        get_target_property(_guest_dir ${target} BINARY_DIR)
+    endif()
+    get_target_property(_sidecar_script nodetool_providers NODETOOL_PROVIDER_SIDECAR_SCRIPT)
+    add_custom_target(${target}_provider_sidecar
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_guest_dir}/modules"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_sidecar_script}" "${_guest_dir}/modules/provider-sidecar.mjs"
+        VERBATIM)
+    add_dependencies(${target}_provider_sidecar provider_sidecar_bundle)
+    add_dependencies(${target} ${target}_provider_sidecar)
+endfunction()
 
 # A plain executable, not a bundle: the chat against an in-process backend.
 qt_add_executable(nodetool-chat-test src/test_app/main.cpp src/test_app/TestAppSettings.h

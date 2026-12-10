@@ -1,7 +1,6 @@
 #pragma once
 
-#include "server/SessionRpc.h"
-
+#include <nodetool/app_host/assets.h>
 #include <nodetool/media/media.h>
 
 #include <QJsonObject>
@@ -9,9 +8,8 @@
 #include <stop_token>
 
 namespace nt::assets {
-// Blocking media acquisition through MediaStore, decode, and upload.
+// Blocking media acquisition through MediaStore, decode, and import through Assets.
 // Runs on a worker thread.
-QJsonObject extractLinkedAudio(nodetool::MediaStore& media, nt::server::SessionRpcClient& client,
+QJsonObject extractLinkedAudio(nodetool::MediaStore& media, nodetool::app::Assets& assets,
                                const QJsonObject& video, std::stop_token stop = {});
-QJsonObject extractLinkedAudio(nt::server::SessionRpcClient& client, const QJsonObject& video);
 }  // namespace nt::assets

@@ -1,5 +1,7 @@
 #include "aiassist/VoicingDuration.h"
+#include "assets/AssetMedia.h"
 #include "preview/FfmpegSource.h"
+#include "server/GenerationTarget.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -77,6 +79,26 @@ double voicingDurationMs(nt::server::SessionRpcClient& client, const QJsonObject
         }
     }
     const auto facts = nt::probeMedia(stagedPath.toStdString());
+    return facts.opened && std::isfinite(facts.durationSec) && facts.durationSec > 0 ? facts.durationSec * 1000 : 0;
+}
+
+double voicingDurationMs(nt::server::TargetClient& client, const QJsonObject& asset) {
+    if (auto* server = client.server()) {
+        return voicingDurationMs(*server, asset);
+    }
+    const double seconds = asset.value("duration").toDouble();
+    if (std::isfinite(seconds) && seconds > 0) {
+        return seconds * 1000;
+    }
+    const auto media = client.media();
+    if (!media) {
+        return 0;
+    }
+    const auto original = nt::assets::resolveOriginalMedia(*media, asset.value(u"id").toString());
+    if (!original.ok()) {
+        return 0;
+    }
+    const auto facts = nt::probeMedia(original.path.toStdString());
     return facts.opened && std::isfinite(facts.durationSec) && facts.durationSec > 0 ? facts.durationSec * 1000 : 0;
 }
 }  // namespace nt::aiassist

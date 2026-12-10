@@ -1027,6 +1027,54 @@ void watchLocal(const Fixture& f) {
         }
     }
 
+    // 6b. `jsscript` and `application` events of the bus reach the watcher of their kind, and no other.
+    {
+        DocumentGrants appGrants = grants();
+        appGrants.readDocuments = {DocumentKind::JsScript, DocumentKind::Application};
+        appGrants.writeDocuments = {};
+        auto appDocsRes = local::open(store, local::LocalDocumentsOptions{appGrants, nullptr});
+        CHECK(appDocsRes.has_value());
+        if (appDocsRes) {
+            auto appDocs = std::move(appDocsRes).value();
+            auto scriptRx = std::make_shared<ManualReceiver>();
+            auto appRx = std::make_shared<ManualReceiver>();
+            std::vector<DocumentEvent> scriptEvents;
+            std::vector<DocumentEvent> appEvents;
+            auto scriptSub = appDocs->watch(DocumentKind::JsScript, {}, scriptRx,
+                                            [&scriptEvents](const DocumentEvent& ev) { scriptEvents.push_back(ev); });
+            auto appSub = appDocs->watch(DocumentKind::Application, "app-1", appRx,
+                                         [&appEvents](const DocumentEvent& ev) { appEvents.push_back(ev); });
+            store->changes().publish(datastore::ChangeEvent{"jsscript", "js-1", f.projectId, "created",
+                                                            "2026-12-05T00:00:01Z", "other", 1, "u1"});
+            store->changes().publish(datastore::ChangeEvent{"application", "app-1", f.projectId, "updated",
+                                                            "2026-12-05T00:00:02Z", "other", 5, "u1"});
+            store->changes().publish(
+                datastore::ChangeEvent{"application", "app-1", f.projectId, "deleted", std::nullopt, "other", 0, "u1"});
+            store->changes().publish(datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "updated",
+                                                            "2026-12-05T00:00:03Z", "other", 1, "u1"});
+            CHECK(scriptRx->waitAndDrainOne(std::chrono::milliseconds(500)));
+            CHECK(appRx->waitAndDrainOne(std::chrono::milliseconds(500)));
+            CHECK(appRx->waitAndDrainOne(std::chrono::milliseconds(500)));
+            (void)scriptRx->drainAll();
+            (void)appRx->drainAll();
+            CHECK(scriptEvents.size() == 1);
+            if (scriptEvents.size() == 1) {
+                CHECK(scriptEvents[0].kind == DocumentKind::JsScript && scriptEvents[0].id == "js-1");
+                CHECK(scriptEvents[0].event == ChangeEvent::Created);
+                CHECK(scriptEvents[0].revision.updatedAt == "2026-12-05T00:00:01Z");
+            }
+            CHECK(appEvents.size() == 2);
+            if (appEvents.size() == 2) {
+                CHECK(appEvents[0].kind == DocumentKind::Application && appEvents[0].event == ChangeEvent::Updated);
+                CHECK(appEvents[0].revision.updatedAt == "2026-12-05T00:00:02Z" && appEvents[0].revision.schemaVersion == 5);
+                CHECK(appEvents[1].event == ChangeEvent::Deleted && appEvents[1].revision.updatedAt.empty());
+            }
+            scriptSub = {};
+            appSub = {};
+            CHECK(appDocs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+        }
+    }
+
     // 7. Shutting down borrowed LocalDocuments does NOT shut down the shared Datastore.
     CHECK(docsOwnerB->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
     CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
@@ -1146,6 +1194,47 @@ void validateLocal(const Fixture& f) {
         CHECK((refsOf(loaded.value()) == std::vector<std::string>{assetId}));
     }
     CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+
+    // 3b. The save of a JS script and of a mini app has the same strict check in C++, before the write lane.
+    {
+        DocumentGrants appGrants = grants();
+        appGrants.readDocuments = appGrants.writeDocuments = {DocumentKind::JsScript, DocumentKind::Application};
+        auto appOpened = local::LocalDocuments::open(f.options, appGrants);
+        CHECK(appOpened.has_value());
+        if (appOpened) {
+            auto appDocs = std::move(appOpened).value();
+            const Json scriptDoc = {{"schemaVersion", 1},      {"description", ""},        {"code", ""},
+                                    {"inputs", Json::array()}, {"outputs", Json::array()}, {"secrets", Json::array()},
+                                    {"timeoutSeconds", 30},    {"tests", Json::array()},   {"unexpectedExtraKey", 1}};
+            const Json appDoc = {{"schemaVersion", 5},
+                                 {"ui", {{"root", Json::object()}, {"content", Json::array()}}},
+                                 {"operations", Json::array()},
+                                 {"resources", Json::array()},
+                                 {"variables", Json::array()},
+                                 {"unexpectedExtraKey", 1}};
+            const auto refuse = [&](DocumentKind kind, const Json& document, char mutation) {
+                auto refused = std::move(appDocs->save(SaveRequest{kind, "no-such-row", std::string(32, mutation),
+                                                                   {f.updatedAt, 0},
+                                                                   bytes(Json{{"document", document}}.dump()), {}}))
+                                   .wait();
+                CHECK(!refused.has_value() && refused.error().code == Errc::Invalid);
+                if (!refused) {
+                    CHECK((refused.error().unknownFields == std::vector<std::string>{"document.unexpectedExtraKey"}));
+                }
+            };
+            refuse(DocumentKind::JsScript, scriptDoc, '6');
+            refuse(DocumentKind::Application, appDoc, '7');
+            // A valid input passes the C++ check and reaches the write lane, which has no such row.
+            Json validScript = scriptDoc;
+            validScript.erase("unexpectedExtraKey");
+            auto missing = std::move(appDocs->save(SaveRequest{DocumentKind::JsScript, "no-such-row",
+                                                               std::string(32, '8'), {f.updatedAt, 0},
+                                                               bytes(Json{{"document", validScript}}.dump()), {}}))
+                               .wait();
+            CHECK(!missing.has_value() && missing.error().code == Errc::NotFound);
+            CHECK(appDocs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+        }
+    }
 
     // 4. LocalDocuments::save runs JSON parse + strict validation on the work lane (off the caller/UI thread),
     //    returning immediately and honoring cancellation while queued.

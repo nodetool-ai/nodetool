@@ -116,8 +116,10 @@ public:
   Task<std::optional<Json>> next() override {
     if (done_) co_return std::nullopt;
     js::Engine& e = guest_.engine();
-    GuestReply reply = co_await PromiseAwaiter{
-        e, e.call(guest_.api("genNext"), e.undefined(), {gid_})};
+    // GCC 13 crashes on a braced argument list in a statement that awaits
+    // (GCC PR 109227), so the call is a statement of its own.
+    js::Value promise = e.call(guest_.api("genNext"), e.undefined(), {gid_});
+    GuestReply reply = co_await PromiseAwaiter{e, std::move(promise)};
     Json r = reply.parse();
     if (!r.value("ok", false)) {
       done_ = true;
@@ -165,10 +167,14 @@ public:
   Task<Json> run(StreamIO& io) override {
     js::Engine& e = guest_.engine();
     int ioId = guest_.registerIo(&io);
+    struct IoGuard {
+      Guest& guest;
+      int id;
+      ~IoGuard() { guest.unregisterIo(id); }
+    } guard{guest_, ioId};
     js::Value p = e.call(guest_.api("run"), e.undefined(),
                          {id_, e.number(ioId)});
     GuestReply reply = co_await PromiseAwaiter{e, p};
-    guest_.unregisterIo(ioId);
     co_return unwrap(reply);
   }
   bool applyProperties(const Json& properties) override {
@@ -295,6 +301,12 @@ private:
   static constexpr size_t kSweep = 64;
 };
 
+struct Guest::IoTable {
+  std::map<int, StreamIO*> entries;
+  int next = 1;
+  void clear() { entries.clear(); }
+};
+
 Json GuestReply::parse() const {
   Json value = Json::parse(text);
   attachBlobs(value, blobs);
@@ -302,7 +314,10 @@ Json GuestReply::parse() const {
 }
 
 Guest::Guest(js::Engine& engine, HostOptions options)
-    : engine_(engine), options_(std::move(options)), transit_(std::make_shared<Transit>()) {
+    : engine_(engine),
+      options_(std::move(options)),
+      transit_(std::make_shared<Transit>()),
+      ios_(std::make_shared<IoTable>()) {
   installHost();
 }
 
@@ -351,8 +366,13 @@ bool Guest::isBytecode(const std::vector<uint8_t>& bundle) {
 
 std::vector<uint8_t> Guest::compile(const std::string& source,
                                     const std::string& filename) {
+  return compile(engine_, source, filename);
+}
+
+std::vector<uint8_t> Guest::compile(js::Engine& engine, const std::string& source,
+                                    const std::string& filename) {
   std::vector<uint8_t> out(kMagic, kMagic + sizeof kMagic);
-  auto bc = engine_.compileModule(source, filename);
+  auto bc = engine.compileModule(source, filename);
   std::string version = currentQuickJsVersion();
   version.resize(kVersionSize, '\0');
   out.insert(out.end(), version.begin(), version.end());
@@ -454,6 +474,7 @@ std::string Guest::callString(const std::string& fn,
 }
 
 void Guest::begin(const std::string& jobId, const std::string& workflowId) {
+  ios_->clear();
   engine_.call(api("begin"), engine_.undefined(),
                {engine_.string(jobId), engine_.string(workflowId)});
 }
@@ -523,17 +544,19 @@ Task<Json> Guest::callSettled(js::Value promise) {
 }
 
 int Guest::registerIo(StreamIO* io) {
-  int id = nextIo_++;
-  ios_[id] = io;
+  int id = ios_->next++;
+  ios_->entries[id] = io;
   return id;
 }
+
+void Guest::unregisterIo(int id) { ios_->entries.erase(id); }
 
 StreamIO& Guest::io(const js::Value& id) {
   const double d = engine_.toNumber(id);
   if (!(d >= INT_MIN && d <= INT_MAX) || d != std::floor(d))
     throw std::runtime_error("RangeError: expected an integer stream I/O handle");
-  auto it = ios_.find(int(d));
-  if (it == ios_.end()) throw std::runtime_error("unknown stream I/O handle");
+  auto it = ios_->entries.find(int(d));
+  if (it == ios_->entries.end()) throw std::runtime_error("unknown stream I/O handle");
   return *it->second;
 }
 
@@ -646,8 +669,10 @@ void Guest::installHost() {
     (void)Guest::reply(e, e.undefined(), a.at(0));
     return e.undefined();
   }));
-  e.addRunCleanup([transit] {
+  const std::weak_ptr<IoTable> ios = ios_;
+  e.addRunCleanup([transit, ios] {
     if (const auto list = transit.lock()) list->clear();
+    if (const auto table = ios.lock()) table->clear();
   });
 
   for (const auto& capability : host::capabilities()) {

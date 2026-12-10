@@ -24,7 +24,7 @@ describe("FalProvider", () => {
   it("maps ordered reference image URLs and rejects unsupported input before upload", async () => {
     const upload = vi.fn(async (blob: Blob) => `https://fal.test/${blob.type}-${upload.mock.calls.length}`);
     const subscribe = vi.fn().mockResolvedValue({ data: { video: { url: "https://fal.test/out.mp4" } } });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2]).buffer, headers: new Headers() }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, get body() { return new Response(new Uint8Array([1, 2])).body; }, headers: new Headers() }));
     const p = createProvider();
     (p as unknown as { _client: unknown })._client = { subscribe, storage: { upload } };
     await p.referenceToVideo({ images: [new Uint8Array([0x89, 0x50, 0x4e, 0x47]), new Uint8Array([0x89, 0x50, 0x4e, 0x47])], videos: [] }, { model: { id: "fal-ai/veo3.1/reference-to-video", name: "veo", provider: "fal_ai" }, prompt: "keep subject" });
@@ -50,7 +50,7 @@ describe("FalProvider", () => {
   it("passes the combined timeout signal to submission and output download", async () => {
     const subscribe = vi.fn().mockResolvedValue({ data: { video: { url: "https://fal.test/out.mp4" } } });
     const upload = vi.fn().mockResolvedValue("https://fal.test/ref.png");
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer: async () => new Uint8Array([1]).buffer });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, headers: new Headers(), get body() { return new Response(new Uint8Array([1])).body; } });
     vi.stubGlobal("fetch", fetchMock);
     const p = createProvider();
     (p as unknown as { _client: unknown })._client = { subscribe, storage: { upload } };
@@ -198,7 +198,7 @@ describe("FalProvider", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       headers: new Headers(),
-      arrayBuffer: () => Promise.resolve(fakePng.buffer)
+      get body() { return new Response(fakePng).body; }
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -246,7 +246,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -278,7 +278,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -324,7 +324,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -375,7 +375,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -415,7 +415,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -454,7 +454,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
     const p = createProvider();
@@ -501,7 +501,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -543,7 +543,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -583,7 +583,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -665,7 +665,7 @@ describe("FalProvider — TTS", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(mp3.buffer)
+        get body() { return new Response(mp3).body; }
       })
     );
 
@@ -692,7 +692,7 @@ describe("FalProvider — TTS", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new Uint8Array([0xff, 0xfb]).buffer)
+        get body() { return new Response(new Uint8Array([0xff, 0xfb])).body; }
       })
     );
     const p = createProvider("key");
@@ -719,7 +719,7 @@ describe("FalProvider — TTS", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new Uint8Array([0xff, 0xfb]).buffer)
+        get body() { return new Response(new Uint8Array([0xff, 0xfb])).body; }
       })
     );
     const p = createProvider("key");
@@ -734,6 +734,45 @@ describe("FalProvider — TTS", () => {
     expect(subscribeMock).toHaveBeenCalledTimes(1);
 
     vi.unstubAllGlobals();
+  });
+
+  it("sends free voice ids to ElevenLabs and Kling's voice_id field", async () => {
+    const subscribeMock = vi.fn().mockResolvedValue({
+      data: { audio: { url: "https://fal.ai/out.mp3" } }
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers(),
+        arrayBuffer: () => Promise.resolve(new Uint8Array([0xff, 0xfb]).buffer)
+      })
+    );
+    const p = createProvider("key");
+    (p as any)._client = { subscribe: subscribeMock };
+    const inputFor = async (model: string, voice: string) => {
+      subscribeMock.mockClear();
+      await p.textToSpeechEncoded({ text: "hi", model, voice });
+      return subscribeMock.mock.calls[0][1].input as Record<string, unknown>;
+    };
+
+    expect((await inputFor("fal-ai/elevenlabs/tts/eleven-v3", "myClonedVoice01")).voice)
+      .toBe("myClonedVoice01");
+    // A NodeTool voice name and a retired Default voice become ElevenLabs ids.
+    expect((await inputFor("fal-ai/elevenlabs/tts/eleven-v3", "Elara")).voice)
+      .toBe("WQP7cQUF5aAS6Axh5yaa");
+    expect((await inputFor("fal-ai/elevenlabs/tts/multilingual-v2", "Roger")).voice)
+      .toBe("gOupLcAkjEnguROwi4oS");
+    expect((await inputFor("fal-ai/kling-video/v1/tts", "AOT")).voice_id).toBe("AOT");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the NodeTool ElevenLabs voices and Kling's voice_id presets", async () => {
+    const models = await createProvider("key").getAvailableTTSModels();
+    const byId = new Map(models.map((m) => [m.id, m]));
+    expect(byId.get("fal-ai/elevenlabs/tts/eleven-v3")?.voices).toContain("Elara");
+    expect(byId.get("fal-ai/kling-video/v1/tts")?.voices).toContain("AOT");
   });
 });
 
@@ -772,7 +811,7 @@ describe("FalProvider — music", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: async () => new Uint8Array([0xff, 0xfb]).buffer
+        get body() { return new Response(new Uint8Array([0xff, 0xfb])).body; }
       })
     );
     try {
@@ -813,7 +852,7 @@ describe("FalProvider — music", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(mp3.buffer)
+        get body() { return new Response(mp3).body; }
       })
     );
 
@@ -838,5 +877,15 @@ describe("FalProvider — music", () => {
     expect(subscribeMock.mock.calls[0][1].input.prompt).toBe("upbeat synthwave");
 
     vi.unstubAllGlobals();
+  });
+
+  it("refuses reference audio before upload instead of dropping it", async () => {
+    const upload = vi.fn();
+    const subscribe = vi.fn();
+    const p = createProvider();
+    (p as unknown as { _client: unknown })._client = { subscribe, storage: { upload } };
+    await expect(p.referenceToVideo({ images: [new Uint8Array([0x89, 0x50, 0x4e, 0x47])], videos: [], audios: [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])] }, { model: { id: "minimax/h3/reference-to-video", name: "h3", provider: "fal_ai" }, prompt: "x" })).rejects.toThrow("FAL model minimax/h3/reference-to-video does not support reference audio");
+    expect(upload).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
   });
 });

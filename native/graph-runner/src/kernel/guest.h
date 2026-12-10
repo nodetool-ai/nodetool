@@ -51,6 +51,11 @@ public:
   // Compiles bundle source, an ES module, to bytecode for this engine build.
   std::vector<uint8_t> compile(const std::string& source,
                                const std::string& filename);
+  // The same with an engine that has no host installed. Compiling needs no
+  // host, and the host's canvas starts Pango's fontconfig thread, which a
+  // short compile tool would leave running at exit.
+  static std::vector<uint8_t> compile(js::Engine& engine, const std::string& source,
+                                      const std::string& filename);
 
   // Starts a run: the identity node code sees as context.jobId/workflowId.
   void begin(const std::string& jobId, const std::string& workflowId);
@@ -92,7 +97,7 @@ public:
   js::Value api(const std::string& name);
   js::Engine& engine() { return engine_; }
   int registerIo(StreamIO* io);
-  void unregisterIo(int id) { ios_.erase(id); }
+  void unregisterIo(int id);
 
   // Drains the engine's job queue. Installed as the loop pump.
   bool pump() { return engine_.drainJobs() > 0; }
@@ -116,8 +121,10 @@ private:
   // cleanup, which the engine stores and may call after this Guest is
   // gone, can hold weak references. This Guest holds the only strong one.
   std::shared_ptr<Transit> transit_;
-  std::map<int, StreamIO*> ios_;
-  int nextIo_ = 1;
+  // Active StreamIO pointers for running streaming nodes. Shared so the
+  // engine's run cleanup can hold a weak reference without capturing `this`.
+  struct IoTable;
+  std::shared_ptr<IoTable> ios_;
 };
 
 }  // namespace gr

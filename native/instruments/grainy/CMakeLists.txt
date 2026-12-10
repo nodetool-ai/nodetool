@@ -37,5 +37,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         BUNDLE_ID "com.strataaudio.strata"
     )
     target_sources(Strata PRIVATE PluginEntry.cpp)
-    target_link_libraries(Strata PRIVATE nt_instrument_grainy juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(Strata PRIVATE nt_instrument_grainy)
 endif()

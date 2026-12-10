@@ -1,17 +1,27 @@
 #include "RunController.h"
+#include "../host/EditorHost.h"
 #include "../media/LocalMediaStore.h"
+#include <nodetool/app_host/sidecar.h>
 #include <nodetool/graph_runner.h>
+#include <nodetool/provider_bridge.h>
 #include <nodetool/qt/receiver.h>
 #include <nodetool/runs/local.h>
 #include <nodetool/runs/server.h>
+#ifdef NODETOOL_APP_HOST_DAEMON
+#include <nodetool/daemon/client.h>
+#include <nodetool/daemon/model_call.h>
+#endif
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument> // json-boundary: run backend JSON wire codec
+#include <QMetaObject>
 #include <QPointer>
 #include <QRandomGenerator>
 #include <QStringList>
 #include <QTimer>
+#include <atomic>
+#include <string_view>
 #include <utility>
 namespace nodetool::node_editor {
 namespace {
@@ -20,8 +30,15 @@ QString &guestBundleOption() {
   static QString path;
   return path;
 }
+QString &dataDirOption() {
+  // native-rules #14: function-static mutable --data-dir override
+  static QString path;
+  return path;
+}
 // The NodeTool data directory, as getNodetoolDataDir in packages/config.
 QString nodetoolDataDir() {
+  if (!dataDirOption().trimmed().isEmpty()) { return dataDirOption().trimmed(); }
+  if (const auto env = qEnvironmentVariable("NODETOOL_DATA_DIR").trimmed(); !env.isEmpty()) { return env; }
 #ifdef Q_OS_WIN
   auto base = qEnvironmentVariable("APPDATA");
   if (base.isEmpty()) { base = QDir::home().filePath("AppData/Roaming"); }
@@ -49,6 +66,7 @@ QString localAssetDir() {
   return QDir(nodetoolDataDir()).filePath("assets");
 }
 std::filesystem::path pathOf(const QString &path) { return std::filesystem::path(QFile::encodeName(path).toStdString()); }
+gr::SidecarEndpointResolver appSidecarResolver(QString dataDir);
 // One loaded guest serves every controller in the process. Controllers live on
 // the GUI thread, so the weak reference needs no lock.
 std::shared_ptr<gr::GraphRunner> sharedLocalRunner() {
@@ -66,10 +84,21 @@ std::shared_ptr<gr::GraphRunner> sharedLocalRunner() {
   QDir().mkpath(assets);
   // Image outputs stay in this process as pixels. Run messages carry a
   // local-media:// URI, so nothing encodes, copies or bounds them as data.
+  const QString dataDir = nodetoolDataDir();
   auto runner = nodetool::runs::local::startRunner(
-      bundle, pathOf(workspace), pathOf(assets), [store = LocalMediaStore::shared()](gr::OutputImage output) {
+      bundle, pathOf(workspace), pathOf(assets),
+      [store = LocalMediaStore::shared()](gr::OutputImage output) {
         return store->add(QString::fromStdString(output.run), output.width, output.height, std::move(output.rgba))
             .toStdString();
+      },
+      [dataDir](gr::HostOptions &hostOptions) {
+        if (!dataDir.isEmpty()) {
+          const QString sqliteDir = QDir(dataDir).filePath(QStringLiteral("sqlite"));
+          if (QDir().mkpath(sqliteDir)) {
+            hostOptions.sqliteDirectory = pathOf(sqliteDir).string();
+          }
+          (void)gr::installSidecarProviderBridge(hostOptions, appSidecarResolver(dataDir));
+        }
       });
   shared = runner;
   return runner;
@@ -78,9 +107,179 @@ QJsonObject objectOf(const nodetool::Bytes &bytes) { // json-boundary: run backe
   const auto view = bytes.view();
   return QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), qsizetype(view.size()))).object(); // json-boundary: run backend JSON wire decode
 }
+#ifdef NODETOOL_APP_HOST_DAEMON
+std::string assetIdFromUri(std::string_view uri) {
+  if (uri.starts_with("asset://")) { uri.remove_prefix(8); }
+  const auto cut = uri.find_first_of("/?#");
+  if (cut != std::string_view::npos) { uri = uri.substr(0, cut); }
+  const auto dot = uri.find('.');
+  if (dot != std::string_view::npos) { uri = uri.substr(0, dot); }
+  return std::string(uri);
+}
+gr::HostOptions::AssetLocalPath daemonAssetLocalPath(const std::shared_ptr<nodetool::daemon::Client> &client) {
+  return [weak = std::weak_ptr<nodetool::daemon::Client>(client)](std::string uri,
+                                                                  std::function<void(std::string)> done) {
+    if (!done) { return; }
+    const auto self = weak.lock();
+    const std::string id = assetIdFromUri(uri);
+    if (!self || id.empty()) {
+      done({});
+      return;
+    }
+    (void)self->call("assets.localPath", nlohmann::json{{"id", id}})
+        .forward([done = std::move(done)](nodetool::Result<nodetool::daemon::Reply> reply) {
+          if (!reply || !reply.value().result.is_object()) {
+            done({});
+            return;
+          }
+          const auto found = reply.value().result.find("path");
+          done(found != reply.value().result.end() && found->is_string() ? found->get<std::string>() : std::string());
+        });
+  };
+}
+#endif
+// Resolves the app's shared provider sidecar from a host I/O lane thread by
+// hopping onto the Qt event loop where requestSidecar() lives.
+gr::SidecarEndpointResolver appSidecarResolver(QString dataDir) {
+  return [dataDir = std::move(dataDir)](
+             std::stop_token stop,
+             std::function<void(bool ok, gr::SidecarEndpoint endpoint, std::string error)> done) {
+    if (stop.stop_requested()) {
+      done(false, {}, "Run cancelled");
+      return;
+    }
+    auto *app = QCoreApplication::instance();
+    if (!app) {
+      done(false, {}, "The provider sidecar needs a running Qt application.");
+      return;
+    }
+    // Shared between the queued UI-thread invocation and requestSidecar's callback
+    // so `done` is called at most once.
+    struct OneShot {
+      explicit OneShot(std::function<void(bool, gr::SidecarEndpoint, std::string)> cb) : fn(std::move(cb)) {}
+      std::atomic<bool> fired{false};
+      std::function<void(bool, gr::SidecarEndpoint, std::string)> fn;
+      void complete(bool ok, gr::SidecarEndpoint endpoint, std::string error) {
+        if (!fired.exchange(true) && fn) { fn(ok, std::move(endpoint), std::move(error)); }
+      }
+    };
+    auto once = std::make_shared<OneShot>(std::move(done));
+    const bool posted = QMetaObject::invokeMethod(
+        app,
+        [dataDir, stop, once]() {
+          if (stop.stop_requested()) {
+            once->complete(false, {}, "Run cancelled");
+            return;
+          }
+          auto *currentApp = QCoreApplication::instance();
+          if (!currentApp) {
+            once->complete(false, {}, "The provider sidecar needs a running Qt application.");
+            return;
+          }
+          nodetool::app::requestSidecar(
+              dataDir, currentApp, [once](const nodetool::app::SidecarEndpoint &endpoint, const QString &error) {
+                if (!error.isEmpty()) {
+                  once->complete(false, {}, error.toStdString());
+                  return;
+                }
+                once->complete(
+                    true,
+                    gr::SidecarEndpoint{endpoint.url.toString(QUrl::RemoveUserInfo).toStdString(),
+                                        endpoint.token.toStdString()},
+                    {});
+              });
+        },
+        Qt::QueuedConnection);
+    if (!posted) {
+      once->complete(false, {}, "Could not dispatch provider sidecar request to the UI thread.");
+    }
+  };
+}
 } // namespace
 
 void RunController::setGuestBundlePath(const QString &path) { guestBundleOption() = path; }
+void RunController::setDataDir(const QString &path) { dataDirOption() = path; }
+void RunController::watchRunnerReady() {
+  if (!m_runner) { return; }
+  if (m_runner->ready() || !m_runner->loadError().empty()) {
+    emit localReadyChanged();
+    return;
+  }
+  auto *poll = new QTimer(this); // NOLINT(cppcoreguidelines-owning-memory): owned by Qt parent (this)
+  poll->setInterval(100);
+  connect(poll, &QTimer::timeout, this, [this, poll, runner = m_runner] {
+    if (runner != m_runner) {
+      poll->deleteLater();
+      return;
+    }
+    if (runner->ready() || !runner->loadError().empty()) {
+      poll->deleteLater();
+      emit localReadyChanged();
+    }
+  });
+  poll->start();
+}
+void RunController::setLocalHost(const std::shared_ptr<EditorHost> &host) {
+  if (!m_runner || !host || !host->isLocal()) { return; }
+  if (host->app().usesDaemon()) {
+    const auto bundle = nodetool::runs::local::findGuestBundle(
+        pathOf(guestBundleOption()),
+        QCoreApplication::instance() ? pathOf(QCoreApplication::applicationDirPath()) : std::filesystem::path{});
+    if (!bundle.empty()) {
+      const QString dataDir = QString::fromStdString(host->app().dataDir().string());
+#ifdef NODETOOL_APP_HOST_DAEMON
+      const auto daemon = host->app().daemonClient();
+#endif
+      const auto workspace = localWorkspaceDir();
+      const auto assets = localAssetDir();
+      QDir().mkpath(workspace);
+      QDir().mkpath(assets);
+      auto daemonRunner = nodetool::runs::local::startRunner(
+          bundle, pathOf(workspace), pathOf(assets),
+          [store = LocalMediaStore::shared()](gr::OutputImage output) {
+            return store->add(QString::fromStdString(output.run), output.width, output.height, std::move(output.rgba))
+                .toStdString();
+          },
+          [
+#ifdef NODETOOL_APP_HOST_DAEMON
+              daemon,
+#endif
+              dataDir](gr::HostOptions &hostOptions) {
+#ifdef NODETOOL_APP_HOST_DAEMON
+            if (daemon) {
+              hostOptions.context.userId = std::string(daemon->userId());
+              hostOptions.modelCall = nodetool::daemon::modelCall(daemon);
+              if (daemon->supports("assets.localPath.v1")) {
+                hostOptions.assetLocalPath = daemonAssetLocalPath(daemon);
+              }
+            }
+#endif
+            if (!dataDir.isEmpty()) {
+              const QString sqliteDir = QDir(dataDir).filePath(QStringLiteral("sqlite"));
+              if (QDir().mkpath(sqliteDir)) {
+                hostOptions.sqliteDirectory = pathOf(sqliteDir).string();
+              }
+              (void)gr::installSidecarProviderBridge(hostOptions, appSidecarResolver(dataDir));
+            }
+          });
+      if (daemonRunner) {
+        m_runner = std::move(daemonRunner);
+        watchRunnerReady();
+      }
+    }
+  }
+  nodetool::runs::local::LocalOptions options;
+  options.engine = nodetool::runs::local::graphRunnerEngine(m_runner);
+  // A local daemon host has no remote server to fall back to, and all stored
+  // assets live on this machine (in the asset store or project folders).
+  options.allowAnyProject = true;
+  m_localEvents = {};
+  m_local = nodetool::runs::local::make(std::move(options));
+  m_localEvents = m_local->watch(m_receiver, [self = QPointer<RunController>(this)](const nodetool::runs::RunEvent &event) {
+    if (!self) { return; }
+    emit self->runMessage(QString::fromStdString(event.jobId), objectOf(event.message), true);
+  });
+}
 QString RunController::guestBundlePath() {
   if (qEnvironmentVariable("NODETOOL_LOCAL_RUNNER") == "0") { return {}; }
   const auto bundle = nodetool::runs::local::findGuestBundle(
@@ -88,6 +287,7 @@ QString RunController::guestBundlePath() {
       QCoreApplication::instance() ? pathOf(QCoreApplication::applicationDirPath()) : std::filesystem::path{});
   return bundle.empty() ? QString{} : QFile::decodeName(bundle.string().c_str());
 }
+std::shared_ptr<gr::GraphRunner> RunController::localRunner() { return sharedLocalRunner(); }
 std::size_t RunController::finishLocalRunJobs(std::chrono::steady_clock::time_point deadline) {
   return nodetool::runs::local::finishHostJobs(deadline);
 }
@@ -107,27 +307,23 @@ RunController::RunController(QObject *parent) : QObject(parent), m_receiver(node
     emit self->runMessage(QString::fromStdString(event.jobId), objectOf(event.message), true);
   });
   // Run availability changes when the bundle finishes loading.
-  auto *poll = new QTimer(this);
-  poll->setInterval(100);
-  connect(poll, &QTimer::timeout, this, [this, poll] {
-    if (m_runner->ready() || !m_runner->loadError().empty()) {
-      poll->deleteLater();
-      emit localReadyChanged();
-    }
-  });
-  poll->start();
+  watchRunnerReady();
 }
 
 RunController::~RunController() {
-  m_serverTasks.clear();
-  m_serverEvents = {};
-  m_serverLink = {};
-  m_localEvents = {};
-  m_tasks.clear();
-  // The facade's destructor shuts the backend down: it cancels every active
-  // job and waits up to 2 s for each one's last message.
-  m_local.reset();
-  for (const auto &id : std::as_const(m_inProcess)) { LocalMediaStore::instance().releaseRun(id); }
+  try {
+    m_serverTasks.clear();
+    m_serverEvents = {};
+    m_serverLink = {};
+    m_localEvents = {};
+    m_tasks.clear();
+    // The facade's destructor shuts the backend down: it cancels every active
+    // job and waits up to 2 s for each one's last message.
+    m_local.reset();
+    for (const auto &id : std::as_const(m_inProcess)) { LocalMediaStore::instance().releaseRun(id); }
+  } catch (...) {
+    qWarning("RunController::~RunController caught exception during cleanup");
+  }
 }
 
 void RunController::keep(nodetool::Task task) {

@@ -22,6 +22,7 @@ Item {
     signal clearFiltersRequested()
     readonly property var selectedAsset: {
         void browser.assetModel.revision
+        if (typeof browser.assetModel.get !== "function") return null
         return browser.assetModel.indexOf(selectedId) >= 0 ? browser.assetModel.get(selectedId) : null
     }
     readonly property bool filtered: browser.searchText !== "" || browser.typeFilter !== "" || browser.tagFilter !== "" || browser.favoritesOnly

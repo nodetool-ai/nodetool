@@ -18705,6 +18705,13 @@ ClipModel3DStyleBake fromJson_ClipModel3DStyleBake(const nlohmann::json& obj) {
                 out.extras[key] = fromJson_OpaqueJson(val);
             }
         }
+        else if (key == "assetRevision") {
+            if (val.is_string()) {
+                out.assetRevision = val.get<std::string>();
+            } else {
+                out.extras[key] = fromJson_OpaqueJson(val);
+            }
+        }
         else {
             out.extras[key] = fromJson_OpaqueJson(val);
         }
@@ -18722,6 +18729,9 @@ nlohmann::json toJson_ClipModel3DStyleBake(const ClipModel3DStyleBake& value) {
     }
     if (!value.omittedFields_.test(ClipModel3DStyleBake::kOmitted_dependencyHash)) {
         obj["dependencyHash"] = nlohmann::json(value.dependencyHash);
+    }
+    if (value.assetRevision.has_value()) {
+        obj["assetRevision"] = nlohmann::json(*value.assetRevision);
     }
     return obj;
 }
@@ -39439,6 +39449,11 @@ PatchTimelineInputDocumentClipsItemModel3dStyleBake fromJson_PatchTimelineInputD
                 out.omittedFields_.reset(PatchTimelineInputDocumentClipsItemModel3dStyleBake::kOmitted_dependencyHash);
             }
         }
+        else if (key == "assetRevision") {
+            if (val.is_string()) {
+                out.assetRevision = val.get<std::string>();
+            }
+        }
     }
     return out;
 }
@@ -39450,6 +39465,9 @@ nlohmann::json toJson_PatchTimelineInputDocumentClipsItemModel3dStyleBake(const 
     }
     if (!value.omittedFields_.test(PatchTimelineInputDocumentClipsItemModel3dStyleBake::kOmitted_dependencyHash)) {
         obj["dependencyHash"] = nlohmann::json(value.dependencyHash);
+    }
+    if (value.assetRevision.has_value()) {
+        obj["assetRevision"] = nlohmann::json(*value.assetRevision);
     }
     return obj;
 }

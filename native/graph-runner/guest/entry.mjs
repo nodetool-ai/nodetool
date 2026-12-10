@@ -97,10 +97,68 @@ function unavailableMessage(type) {
   return needs.map((r) => `${r.spec}.${r.name} is unavailable in the native runner (${r.reason}: ${r.note})`).join("; ");
 }
 
+const PROVIDER_GENERATION_TYPES = new Set([
+  "nodetool.audio.AudioToAudio",
+  "nodetool.audio.TextToMusic",
+  "nodetool.audio.TextToSpeech",
+  "nodetool.creative.Director",
+  "nodetool.creative.ShotChain",
+  "nodetool.image.EstimateDepth",
+  "nodetool.image.ImageToImage",
+  "nodetool.image.Relight",
+  "nodetool.image.RemoveBackground",
+  "nodetool.image.Segment",
+  "nodetool.image.TextToImage",
+  "nodetool.image.Upscale",
+  "nodetool.image.Vectorize",
+  "nodetool.model3d.ImageTo3D",
+  "nodetool.model3d.RenderToImage",
+  "nodetool.model3d.TextTo3D",
+  "nodetool.script.VoiceScript",
+  "nodetool.script.WriteScript",
+  "nodetool.storyboard.CreateStoryboard",
+  "nodetool.storyboard.RenderClips",
+  "nodetool.storyboard.RenderStills",
+  "nodetool.text.AutomaticSpeechRecognition",
+  "nodetool.text.Embedding",
+  "nodetool.text.Rerank",
+  "nodetool.video.ImageToVideo",
+  "nodetool.video.LipSync",
+  "nodetool.video.ReferenceToVideo",
+  "nodetool.video.TextToVideo",
+  "nodetool.video.VideoToVideo"
+]);
+
+const PROVIDER_PREFIXES = [
+  "anthropic.",
+  "claude_code.",
+  "codex.",
+  "gemini.",
+  "kie.",
+  "lib.browser.",
+  "lib.comfy.",
+  "lib.stable_diffusion_cpp.",
+  "lib.wan2gp.",
+  "mistral.",
+  "nodetool.generators.",
+  "openai.",
+  "vertex.",
+  "xai."
+];
+
 function describe(cls, node) {
   const requires = nodeRequirements[cls.nodeType];
+  const requiresProvider =
+    (cls.nodeType.startsWith("nodetool.agents.") && cls.nodeType !== "nodetool.agents.CreateThread") ||
+    PROVIDER_PREFIXES.some((prefix) => cls.nodeType.startsWith(prefix)) ||
+    PROVIDER_GENERATION_TYPES.has(cls.nodeType);
+  const requiresSqlite =
+    cls.nodeType.startsWith("lib.sqlite.") ||
+    (cls.nodeType.startsWith("vector.") && cls.nodeType !== "vector.RemoveOverlap");
   return {
     ...(requires?.length ? { requires } : {}),
+    ...(requiresProvider ? { requires_provider: true } : {}),
+    ...(requiresSqlite ? { requires_sqlite: true } : {}),
     is_streaming_input: cls.resolveStreamingInput?.(node) ?? cls.isStreamingInput,
     is_streaming_output: hasStreamingOutput(cls),
     is_controlled: cls.isControlled,

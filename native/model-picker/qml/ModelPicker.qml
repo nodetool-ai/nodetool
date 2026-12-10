@@ -27,6 +27,11 @@ Ui.Popover {
     width: Math.min(ModelPickerMetrics.width, parent ? Math.max(0, parent.width - Ui.Metrics.md * 2) : ModelPickerMetrics.width)
     height: Math.min(ModelPickerMetrics.height, parent ? Math.max(0, parent.height - Ui.Metrics.md * 2) : ModelPickerMetrics.height)
     readonly property bool narrow: width < ModelPickerMetrics.narrowWidth
+    function refreshCatalog() {
+        if (!catalog) return
+        if (typeof catalog.refresh === "function") catalog.refresh()
+        else catalog.reload()
+    }
     function openAt(item) {
         if (!catalog) return
         anchor = item
@@ -34,7 +39,8 @@ Ui.Popover {
         highlightedId = currentId
         highlightedProvider = currentProvider
         if (typeof catalog.prepareOpen === "function") catalog.prepareOpen()
-        if (catalog) catalog.reload()
+        const emptyError = catalog.error !== "" && (!catalog.models || catalog.models.length === 0)
+        if (catalog && !catalog.loading && (!catalog.loaded || emptyError)) catalog.reload()
         positionAt(item)
         open()
         Qt.callLater(restoreHighlight)
@@ -135,13 +141,16 @@ Ui.Popover {
                 Keys.onReturnPressed: picker.commitCurrent()
                 Keys.onEscapePressed: picker.close()
             }
-            ActionButton {
+            Ui.EditorButton {
                 objectName: "modelPickerRefresh"
+                variant: Ui.EditorButton.Default
+                density: Ui.EditorButton.Compact
                 iconName: "refresh"
-                display: AbstractButton.IconOnly
-                Layout.preferredWidth: 32
+                text: picker.narrow ? "" : qsTr("Refresh")
+                display: picker.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                 accessibleName: qsTr("Refresh models")
-                onClicked: picker.catalog.reload()
+                description: qsTr("Reload providers and models")
+                onClicked: picker.refreshCatalog()
             }
         }
         Ui.Separator { Layout.fillWidth: true }
@@ -324,11 +333,16 @@ Ui.Popover {
                                 return qsTr("Enable a provider in the sidebar or add an API key in settings.")
                             }
                             actionText: {
-                                if (!picker.catalog || !picker.providerSetupAvailable || picker.catalog.error !== "") return ""
+                                if (!picker.catalog) return ""
+                                if (picker.catalog.error !== "") return qsTr("Refresh")
+                                if (!picker.providerSetupAvailable) return ""
                                 if (emptyPane.providerEmpty) return qsTr("Connect %1").arg(emptyPane.providerName)
                                 return picker.catalog.search.trim() !== "" ? "" : qsTr("Open settings")
                             }
-                            onActionTriggered: picker.requestProviders(emptyPane.providerEmpty ? emptyPane.group : "")
+                            onActionTriggered: {
+                                if (picker.catalog && picker.catalog.error !== "") picker.refreshCatalog()
+                                else picker.requestProviders(emptyPane.providerEmpty ? emptyPane.group : "")
+                            }
                         }
                     }
                     ListView {

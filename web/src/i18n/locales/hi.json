@@ -7855,7 +7855,8 @@
       "website": "वेबसाइट",
       "privacyPolicy": "गोपनीयता नीति",
       "termsOfUse": "उपयोग की शर्तें",
-      "copyValue": "कॉपी करें {{label}}"
+      "copyValue": "कॉपी करें {{label}}",
+      "discord": "Discord समुदाय"
     },
     "agentAccess": {
       "noExpiry": "कोई अनुभव नहीं",
@@ -9154,7 +9155,8 @@
         "video": "नया वीडियो",
         "audio": "पढ़कर सुनाएँ",
         "music": "संगीत बनाएँ"
-      }
+      },
+      "joinDiscord": "Discord से जुड़ें"
     },
     "googleWorkspace": {
       "fetchFailed": "Google कनेक्शन प्राप्त करने में विफल",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "संलग्न डेटा ओवर है {{size}}A file, a file, a file, a file, a file, a file, a file, a file,",
         "sendAction": "भेजें",
         "saveAction": "बचाओ",
-        "saveFailed": "नहीं {{action}} रिपोर्ट: {{error}}"
+        "saveFailed": "नहीं {{action}} रिपोर्ट: {{error}}",
+        "discordHelp": "इस पर बात करनी है? NodeTool Discord में पूछें।"
       }
     }
   },
@@ -12124,7 +12127,11 @@
         "revert": "रिवर्ट",
         "applySvg": "SVG लागू करें",
         "rasterizeLayer": "Rasterize परत",
-        "downloadSvg": "SVG डाउनलोड"
+        "downloadSvg": "SVG डाउनलोड",
+        "methodChat": "चैट मॉडल",
+        "methodLayered": "परतों वाला SVG",
+        "generationMethod": "बनाने का तरीका",
+        "layeredDescription": "अलग-अलग हिस्सों वाला SVG बनाता है और हर हिस्से को अलग परत के रूप में जोड़ता है।"
       },
       "imageEditor": "छवि संपादक",
       "tool": {
@@ -15279,7 +15286,8 @@
       "voice": "आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज आवाज",
       "selectModel": "TTS मॉडल का चयन करें",
       "selectModelDescription": "पाठ-से-स्पीच मॉडल का चयन करें",
-      "selectVoice": "आवाज चुनें"
+      "selectVoice": "आवाज चुनें",
+      "voiceIdHint": "कोई आवाज़ चुनें या कोई भी वॉइस ID लिखें"
     },
     "llama": {
       "loadErrorTitle": "ओलमा मॉडल लोड नहीं कर सका",

@@ -3311,14 +3311,24 @@ qml_callers = ["native/node-editor/qml/Inspector.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/EditorChat.qml"
-category = "pending"
-controls = ["Ui.Surface", "Timer", "ColumnLayout", "Item", "MouseArea", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.ToolbarIconButton", "Ui.Separator", "ChatPanel", "Ui.TextField", "Ui.Banner", "ListView", "Column", "NumberAnimation", "Ui.EditorButton", "Ui.Dialog", "Repeater"]
-signals = ["closeRequested", "reportRequested"]
-test_host = "native/node-editor/tests/ui/ChatWindowComponentTest.cpp"
-test_scope = "build/import"
+path = "native/node-editor/qml/AgentEditingBanner.qml"
+category = "chrome"
+controls = ["Ui.Banner"]
+signals = ["stopRequested"]
+test_host = "native/node-editor/tests/ui/EditorMcpTest.cpp"
+test_scope = "interaction"
 qml_callers = []
-replacement = "unreviewed"
+replacement = "NodeTool.UiPrimitives: Ui.Banner"
+
+[[file]]
+path = "native/node-editor/qml/ProviderSettingsHost.qml"
+category = "chrome"
+controls = ["ProviderSettingsDialog"]
+signals = ["finished"]
+test_host = "native/provider-settings/tests/tst_provider_settings_dialog.cpp"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.ProviderSettings: ProviderSettingsDialog"
 
 [[file]]
 path = "native/node-editor/qml/EditorRoles.qml"
@@ -3899,6 +3909,16 @@ test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
 qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
+
+[[file]]
+path = "native/node-editor/qml/TriggerTestDialog.qml"
+category = "chrome"
+controls = ["Rectangle", "ColumnLayout", "RowLayout", "Ui.Text", "Ui.TextField", "Ui.TextArea", "Ui.Select", "Ui.Checkbox", "Ui.EditorButton", "Ui.Separator", "Ui.Chip", "Ui.ShortcutHint"]
+signals = ["fireRequested", "cancelRequested"]
+test_host = "native/node-editor/tests/ui/EditorTest.cpp"
+test_scope = "build/import"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.TextField, Ui.TextArea, Ui.Select, Ui.Checkbox, Ui.EditorButton, Ui.Separator, Ui.Chip, Ui.ShortcutHint"
 
 [[file]]
 path = "native/node-editor/qml/TypeIcon.qml"

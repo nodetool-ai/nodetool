@@ -24,7 +24,8 @@ std::filesystem::path installedProviderGuestBundle() {
     return {};
   }
   const fs::path appDir = QCoreApplication::applicationDirPath().toStdU16String();
-  for (const fs::path &candidate : {appDir / "provider-guest.js", appDir / ".." / "Resources" / "provider-guest.js"}) {
+  for (const fs::path &candidate :
+       {appDir / "modules" / "provider-sidecar.mjs", appDir / ".." / "Resources" / "modules" / "provider-sidecar.mjs"}) {
     std::error_code ec;
     if (fs::is_regular_file(candidate, ec)) {
       return candidate.lexically_normal();

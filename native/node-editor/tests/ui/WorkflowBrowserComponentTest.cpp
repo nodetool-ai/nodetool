@@ -180,6 +180,21 @@ private slots:
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
         auto *root = view.rootObject();
+        // Text fields use the dark themed input surface rather than an unthemed white background.
+        auto *search = named(root, "workflow-search");
+        QVERIFY(search);
+        auto *searchBg = search->property("background").value<QObject *>();
+        QVERIFY(searchBg);
+        QCOMPARE(searchBg->property("color").value<QColor>(), QColor("#17181a"));
+        // Creating a workflow opens a modal dialog instead of an inline input row.
+        QVERIFY(!visibleNamed(root, "new-workflow-name"));
+        click(view, named(root, "open-create-workflow"));
+        QTRY_VERIFY(visibleNamed(view.contentItem(), "new-workflow-name"));
+        QVERIFY(visibleNamed(view.contentItem(), "create-workflow"));
+        QVERIFY(!named(view.contentItem(), "create-workflow")->isEnabled());
+        click(view, named(view.contentItem(), "cancel-create-workflow"));
+        QTRY_VERIFY(!visibleNamed(view.contentItem(), "new-workflow-name"));
+
         click(view, named(root, "browser-close"));
         QCOMPARE(close.size(), 1);
         // The connect button shows only while the session has no server.
@@ -219,9 +234,21 @@ private slots:
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
         auto *root = view.rootObject();
+        QVERIFY(!named(root, "workflow-project"));
         QTRY_VERIFY(visibleNamed(root, "workflow-group-Today"));
         QVERIFY(visibleNamed(root, "workflow-group-Yesterday"));
         QVERIFY(visibleNamed(root, "workflow-tags"));
+        // Hovering a row shows its action buttons without changing row height or shifting rows below.
+        auto *rowA = named(root, "workflow-row-a");
+        auto *rowB = named(root, "workflow-row-b");
+        QVERIFY(rowA && rowB);
+        const qreal heightBefore = rowA->height();
+        const qreal rowBYBefore = rowB->mapToItem(root, QPointF(0, 0)).y();
+        QTest::mouseMove(&view, rowA->mapToScene(QPointF(rowA->width() / 2, rowA->height() / 2)).toPoint());
+        QTRY_VERIFY(visibleNamed(root, "workflow-more-a"));
+        QCOMPARE(rowA->height(), heightBefore);
+        QCOMPARE(rowB->mapToItem(root, QPointF(0, 0)).y(), rowBYBefore);
+        QTest::mouseMove(&view, QPoint(2, 2));
         // A single click opens after the double-click interval.
         QSignalSpy opened(&browser, &WorkflowBrowser::openRequested);
         click(view, named(root, "workflow-row-b"));
@@ -256,6 +283,7 @@ private slots:
         QTRY_VERIFY(visibleNamed(view.contentItem(), "workflow-menu-edit"));
         click(view, named(view.contentItem(), "workflow-menu-edit"));
         QTRY_VERIFY(visibleNamed(root, "workflow-edit-form"));
+        QTRY_VERIFY(!visibleNamed(view.contentItem(), "workflow-menu-edit"));
         QCOMPARE(named(root, "workflow-edit-description")->property("value").toString(), "Second");
         click(view, named(root, "workflow-edit-close"));
         QTRY_VERIFY(!visibleNamed(root, "workflow-edit-form"));

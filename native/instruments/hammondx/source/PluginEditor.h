@@ -6,6 +6,7 @@
 #include "ui/DrawbarComponent.h"
 #include "ui/RockerSwitch.h"
 #include "ui/LeslieVisualizer.h"
+#include "nt/BackgroundCache.h"
 #include <memory>
 #include <array>
 
@@ -95,6 +96,7 @@ private:
     // Stereo meter state
     float uiMeterL_ = 0.0f;
     float uiMeterR_ = 0.0f;
+    nt::BackgroundCache bgCache_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HammondXEditor)
 };

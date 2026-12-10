@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/database-sqlite",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "type": "module",
   "engines": {
     "node": ">=24.22.1"
@@ -22,13 +22,11 @@
   },
   "dependencies": {
     "@nodetool-ai/models-core": "*",
-    "better-sqlite3": "^12.8.0",
     "drizzle-orm": "^0.45.2"
   },
   "devDependencies": {
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vitest": "^5.0.1",
-    "@types/better-sqlite3": "^7.6.13"
+    "vitest": "^5.0.1"
   },
   "license": "MIT",
   "publishConfig": {

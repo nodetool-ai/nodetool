@@ -669,6 +669,7 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         mutableProj->sourcePath = sourcePath;
         projected = std::move(mutableProj);
     }
+    const auto prevTimeline = m_timeline;
     m_timeline = std::move(projected);
     // The JSON caches hold the previous root (Astra F4). Release it with the document.
     m_jsonView.clear();
@@ -1057,8 +1058,9 @@ bool TimelineModel::previewTrackHeight(const QString& trackId, double heightPx) 
         return t;
     });
     if (nextRoot == m_root) { return false; }
+    const auto prevTimeline = m_timeline;
     const ChangeSet stepChanges = nt::app::diff(m_root, nextRoot);
-    auto nextTimeline = nt::app::projectTimeline(nextRoot, &stepChanges, m_root, m_timeline, m_media, m_mattes);
+    auto nextTimeline = nt::app::projectTimeline(nextRoot, &stepChanges, m_root, prevTimeline, m_media, m_mattes);
     m_root = nextRoot;
     m_timeline = std::move(nextTimeline);
     m_docIndex.update(m_root, &stepChanges);
@@ -1188,6 +1190,14 @@ quint64 TimelineModel::commitRoot(const QString& text, const Root& before, const
         token, mergeId, continuation);
     pushCommand(std::move(command));
     return token;
+}
+
+bool TimelineModel::setName(const QString& name) {
+    if (m_readOnly || !m_root) { return false; }
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty() || trimmed == m_root->nameOr()) { return false; }
+    Document doc = m_root->withName(trimmed);
+    return commitRoot(QStringLiteral("Rename timeline"), m_root, std::make_shared<const Document>(std::move(doc))) != 0;
 }
 
 bool TimelineModel::moveClip(const QString& clipId, double startMs) {

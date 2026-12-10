@@ -12,6 +12,7 @@
 // thread; all backend Op<T> completions and Subscriptions are marshaled back
 // via a receiver-owned QObject anchor (destroyed via deleteLater()).
 
+#include "host/DocumentBackend.h"
 #include "model/DocumentController.h"
 
 #include <nodetool/core/lane.h>
@@ -72,6 +73,9 @@ struct LocalDocumentHostOptions {
     std::string readManifest;
     std::string userId = "1";
     std::string projectId = "default";
+    // The folders of the projects. They are media roots too: the file of a
+    // Markdown asset is read from the one that holds the `workspace_path` of
+    // its row (openMarkdownAsset).
     std::vector<std::filesystem::path> projectFolders;
     std::vector<std::filesystem::path> mediaRoots;
     std::string instanceId;
@@ -146,7 +150,9 @@ nodetool::Result<DocumentHostServices> openRemoteDocumentServices(RemoteDocument
 void retireDocumentHostServicesAsync(DocumentHostServices services);
 
 // Connects DocumentController and DocumentSyncController to the native host
-// stack (Documents, Rows, MediaStore, ChatSession).
+// stack (Documents, Rows, MediaStore, ChatSession). The persistence of the
+// open document is behind a DocumentBackend (DocumentBackend.h), which this
+// class owns: one for a `DocumentKind` document, one for a Markdown asset.
 // Thread affinity: UI thread only.
 class DocumentEditorHost : public QObject {
     Q_OBJECT
@@ -172,6 +178,14 @@ public:
     void openDocument(
         const QString &documentId,
         nodetool::documents::DocumentKind kind = nodetool::documents::DocumentKind::Script);
+    // Opens a Markdown document as Node models it: a `text/markdown` asset
+    // with a file in its project folder and versions in
+    // `text_document_versions` (document editor PRD R11). Needs local services
+    // on the daemon with `assets.text.v1`, and a media store that reads the
+    // file: one whose media roots hold the project folder
+    // (LocalDocumentHostOptions::projectFolders), or one that resolves the
+    // asset (resolveAsset). `assetId` is the full id or its 12-character prefix.
+    void openMarkdownAsset(const QString &assetId);
     void closeDocument();
 
     // Resolves an embed/image asset preview via Rows::get(Asset) and
@@ -182,9 +196,9 @@ public:
     // Refreshes document metadata via Rows::get().
     void refreshDocumentMetadata();
 
-    // Refreshes document snapshots via ServerSession::callTrpc("versions.list")
-    // or the local services' `versions` call when available.
+    // Refreshes the version list from the backend of the open document.
     void refreshSnapshots();
+    // Loads the content of one version and selects it in the controller.
     void loadSnapshotContent(int version);
 
     // Triggers inline selection assist via ChatSession::generateText().
@@ -198,6 +212,8 @@ public:
 
     QString documentId() const { return m_documentId; }
     nodetool::documents::DocumentKind documentKind() const noexcept { return m_documentKind; }
+    // True when the open document is a Markdown asset. documentKind() says nothing then.
+    bool isMarkdownAsset() const noexcept { return m_markdownAsset; }
     bool isOpen() const noexcept { return !m_documentId.isEmpty(); }
     QString activeAssistRequestId() const { return m_activeAssistRequestId; }
 
@@ -222,29 +238,18 @@ signals:
     void assistFinished(const QString &requestId, bool ok, const QString &error);
 
 private:
-    struct DecodedDocumentPayload {
-        QString fileName;
-        QString markdown;
-        QString updatedAt;
-        QString knownBlocksJson;
-        QJsonObject rawEnvelope;
-    };
-
-    static DecodedDocumentPayload decodeEnvelope(
-        const nodetool::documents::DocumentEnvelope &envelope,
-        const QString &fallbackName);
-    static nodetool::Bytes encodeSaveBody(
-        nodetool::documents::DocumentKind kind,
-        const QJsonObject &baseEnvelope,
-        const QString &fileName,
-        const DocumentSaveRequest &request);
     static QString extractAssetId(const QString &embedSrc);
-    static nodetool::rows::Kind rowKindFor(nodetool::documents::DocumentKind kind) noexcept;
 
+    void open(const QString &documentId, nodetool::documents::DocumentKind kind, bool markdownAsset);
+    // A backend for the open document on the attached services. Never null.
+    std::unique_ptr<DocumentBackend> makeBackend() const;
     void trackTask(nodetool::Task task);
     void cancelAllTasks();
-    void subscribeWatch();
-    void handleWatchEvent(const nodetool::documents::DocumentEvent &event);
+    void startWatch();
+    void handleBackendChange(const BackendChange &change);
+    void handleSnapshotSelected();
+    // Saves the draft, then runs `action`. A failed save reports snapshotOperationFailed.
+    void flushThen(const std::function<void()> &action);
     void handleSaveRequest(const DocumentSaveRequest &request, SaveCompletion completion);
     void handleFetchLatest(FetchLatestCompletion completion);
     void syncChatHostContext();
@@ -268,16 +273,17 @@ private:
     std::shared_ptr<nodetool::qt::Receiver> m_receiver;
 
     DocumentHostServices m_services;
-    nodetool::Subscription m_watchSubscription;
+    // The persistence of the open document. Null while none is open. Replaced
+    // on every open, so its completions never outlive the document.
+    std::unique_ptr<DocumentBackend> m_backend;
     std::vector<nodetool::Task> m_inFlightTasks;
     QHash<QString, std::shared_ptr<nodetool::MediaLease>> m_mediaLeases;
 
     QString m_documentId;
     nodetool::documents::DocumentKind m_documentKind = nodetool::documents::DocumentKind::Script;
-    int m_schemaVersion = 0;
-    QJsonObject m_lastEnvelope;
-    QString m_lastMutationKey;
-    QString m_lastMutationId;
+    bool m_markdownAsset = false;
+    // The content of the versions this host loaded, by version number.
+    QHash<int, QString> m_snapshotContents;
     quint64 m_generation = 0;
 
     QString m_activeAssistRequestId;

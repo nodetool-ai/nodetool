@@ -20,7 +20,8 @@ public:
         tailBp.reset();
         tailHpL.reset();
         tailHpR.reset();
-        roomLowPass.reset();
+        roomLowPassL.reset();
+        roomLowPassR.reset();
     }
 
     void reset() override {
@@ -35,7 +36,8 @@ public:
         tailBp.reset();
         tailHpL.reset();
         tailHpR.reset();
-        roomLowPass.reset();
+        roomLowPassL.reset();
+        roomLowPassR.reset();
         tailEnv = 0.0f;
         sampleCounter = 0;
         tailDelaySamples = 0;
@@ -88,7 +90,9 @@ public:
         tailBp.setParams(SvfFilter::Type::BandPass, tailCenter, 0.85f, sr);
         tailHpL.setParams(SvfFilter::Type::HighPass, 380.0f, 0.707f, sr);
         tailHpR.setParams(SvfFilter::Type::HighPass, 380.0f, 0.707f, sr);
-        roomLowPass.setParams(SvfFilter::Type::LowPass, lerpf(2400.0f, 10200.0f, velTone), 0.707f, sr);
+        const float roomLpHz = lerpf(2400.0f, 10200.0f, velTone);
+        roomLowPassL.setParams(SvfFilter::Type::LowPass, roomLpHz, 0.707f, sr);
+        roomLowPassR.setParams(SvfFilter::Type::LowPass, roomLpHz, 0.707f, sr);
     }
 
     void processSample(const VoiceParams& p, float& outL, float& outR) override {
@@ -134,8 +138,8 @@ public:
             float nL = rng.nextGaussian() * noiseSrScale;
             float nR = rng.nextGaussian() * noiseSrScale;
             float tCore = tailBp.process(0.5f * (nL + nR) * tailEnv);
-            float tAirL = roomLowPass.process(tailHpL.process(nL * tailEnv));
-            float tAirR = tailHpR.process(nR * tailEnv);
+            float tAirL = roomLowPassL.process(tailHpL.process(nL * tailEnv));
+            float tAirR = roomLowPassR.process(tailHpR.process(nR * tailEnv));
 
             float slapAmt = 0.55f + 0.75f * p.pitchEnv;
             sumL += (tCore * 0.95f + tAirL * 0.35f) * slapAmt;
@@ -166,7 +170,7 @@ private:
     };
 
     std::array<HandClap, kNumHands> hands;
-    SvfFilter tailBp, tailHpL, tailHpR, roomLowPass;
+    SvfFilter tailBp, tailHpL, tailHpR, roomLowPassL, roomLowPassR;
 
     float vel = 1.0f;
     float skinVelScale = 1.0f;

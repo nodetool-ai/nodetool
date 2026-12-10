@@ -57,6 +57,7 @@ public:
 private:
     std::array<float, ProphetXAudioProcessor::kScopeSize> bufL{};
     std::array<float, ProphetXAudioProcessor::kScopeSize> bufR{};
+    bool wasSilent = false;
 };
 
 // Authentic Prophet-5 Left-Hand Pitch / Modulation Wheel

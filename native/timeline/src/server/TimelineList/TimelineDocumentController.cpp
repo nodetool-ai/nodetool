@@ -29,6 +29,11 @@ TimelineDocumentController::TimelineDocumentController(QObject* parent)
         m_list.setHost(std::move(active));
     }
     connect(&m_list, &TimelineListController::openRequested, this, &TimelineDocumentController::switchTo);
+    connect(&m_list, &TimelineListController::timelineRenamed, this, [this](const QString& id, const QString& name) {
+        if (m_timeline && m_timeline->timelineId() == id) {
+            m_timeline->setName(name);
+        }
+    });
 }
 TimelineDocumentController::~TimelineDocumentController() = default;
 QObject* TimelineDocumentController::session() const { return m_session; }

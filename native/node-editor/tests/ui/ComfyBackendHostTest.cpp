@@ -92,6 +92,8 @@ private:
             send(socket, workflow());
         } else if (route.startsWith("/api/workflows/w1")) {
             send(socket, workflow());
+        } else if (route.startsWith("/trpc/workflows.get")) {
+            send(socket, trpc(workflow()));
         } else if (route.startsWith("/trpc/settings.list")) {
             send(socket, trpc({{"settings", QJsonArray{
                 QJsonObject{{"env_var", "COMFY_TARGET"}, {"value", target}},

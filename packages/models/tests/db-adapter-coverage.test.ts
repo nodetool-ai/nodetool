@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import {
   SQLiteMigrationAdapter,
   PostgresMigrationAdapter,
@@ -12,7 +12,7 @@ describe("SQLiteMigrationAdapter (branches)", () => {
   let adapter: SQLiteMigrationAdapter;
 
   beforeEach(() => {
-    const db = new Database(":memory:");
+    const db = new DatabaseSync(":memory:");
     adapter = new SQLiteMigrationAdapter(db);
   });
 

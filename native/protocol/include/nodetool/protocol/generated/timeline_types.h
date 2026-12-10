@@ -4504,6 +4504,7 @@ using ClipModel3DStyleBackground = std::variant<ClipModel3DStyleBackgroundTrue, 
 struct ClipModel3DStyleBake {
     std::string assetId{};
     std::string dependencyHash{};
+    std::optional<std::string> assetRevision{};
     std::map<std::string, OpaqueJson> extras{};
     static constexpr std::size_t kOmitted_assetId = 0;
     static constexpr std::size_t kOmitted_dependencyHash = 1;
@@ -8486,6 +8487,7 @@ using PatchTimelineInputDocumentClipsItemModel3dStyleBackground = std::variant<P
 struct PatchTimelineInputDocumentClipsItemModel3dStyleBake {
     std::string assetId{};
     std::string dependencyHash{};
+    std::optional<std::string> assetRevision{};
     static constexpr std::size_t kOmitted_assetId = 0;
     static constexpr std::size_t kOmitted_dependencyHash = 1;
     std::bitset<2> omittedFields_{};

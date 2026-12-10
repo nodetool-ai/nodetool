@@ -1,14 +1,21 @@
 #include "ResourcePickerController.h"
+#ifdef QT_GUI_LIB
+#include <QFontDatabase>
+#include <QGuiApplication>
+#endif
 #include <QJsonArray> // json-boundary: tRPC and REST wire values
 #include <QJsonDocument> // json-boundary: list query and row bodies
 #include <QJsonObject> // json-boundary: tRPC and REST wire values
 #include <QPointer>
 #include <QSet>
+#include <algorithm>
 #include <optional>
 #include <stop_token>
 #include <utility>
 #include "../host/EditorHost.h"
+#include "../host/HostCall.h"
 #include "../host/RowJson.h"
+#include <nodetool/app_host/services.h>
 namespace nodetool::node_editor {
 namespace {
 // Missing and forbidden targets are both unavailable to this caller. Unauthorized is a sign-in
@@ -32,12 +39,108 @@ void ResourcePickerController::failWaiting(const QString& message) {
  const auto pending = std::exchange(m_pending, {});
  for (auto it = pending.cbegin(); it != pending.cend(); ++it) { emit failed(it.key(), message); }
 }
+QJsonObject ResourcePickerController::localFontsReply() {
+ static const QStringList bundled{
+     QStringLiteral("Inter"),
+     QStringLiteral("Space Grotesk"),
+     QStringLiteral("Bebas Neue"),
+     QStringLiteral("Playfair Display"),
+     QStringLiteral("Lora"),
+     QStringLiteral("JetBrains Mono")
+ };
+ QJsonArray fonts; // json-boundary: fonts.list entries
+ QSet<QString> seen;
+ for (const QString& family : bundled) {
+  seen.insert(family);
+  fonts.append(QJsonObject{
+      {QStringLiteral("name"), family},
+      {QStringLiteral("source"), QStringLiteral("bundled")},
+      {QStringLiteral("portable"), true}
+  });
+ }
+#ifdef QT_GUI_LIB
+ if (QGuiApplication::instance() != nullptr) {
+  QStringList systemFamilies = QFontDatabase::families();
+  std::sort(systemFamilies.begin(), systemFamilies.end(), [](const QString& a, const QString& b) {
+   return a.compare(b, Qt::CaseInsensitive) < 0;
+  });
+  for (const QString& family : systemFamilies) {
+   if (family.isEmpty() || family.startsWith(QLatin1Char('.')) || seen.contains(family)) { continue; }
+   seen.insert(family);
+   fonts.append(QJsonObject{
+       {QStringLiteral("name"), family},
+       {QStringLiteral("source"), QStringLiteral("system")},
+       {QStringLiteral("portable"), false}
+   });
+  }
+ }
+#endif
+ return QJsonObject{{QStringLiteral("fonts"), fonts}}; // json-boundary: fonts.list reply
+}
+
 void ResourcePickerController::setHost(const std::shared_ptr<EditorHost>& host) {
  if (!host) { setServices(nullptr, {}); return; }
  std::weak_ptr<EditorHost> weak = host;
  setServices(host->rows(), [weak](const QByteArray& method, const QString& name, const QJsonObject& input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC and REST wire values
   auto live = weak.lock();
   if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+  if (live->isLocal()) {
+   if (method == "GET" && name == QLatin1String("fonts.list")) {
+    nodetool::Completion<QJsonValue> completion;
+    auto op = completion.operation();
+    completion.complete(QJsonValue(localFontsReply()));
+    return op;
+   }
+   if (method == "GET" && name == QLatin1String("applications.list") && hasDaemon(live)) {
+    return daemonCallJson(live, QStringLiteral("rows.list"), QJsonObject{{"kind", "application"}}); // json-boundary: daemon RPC params
+   }
+   if (method == "GET" && name == QLatin1String("assets.search") && live->rows()) {
+    QJsonObject listQuery{{"page_size", input.value("page_size").toInt(1000)}}; // json-boundary: list query
+    if (!input.value("project_id").toString().isEmpty()) { listQuery.insert("project_id", input.value("project_id")); }
+    nodetool::rows::ListOptions options;
+    options.rawQueryJson = QJsonDocument(listQuery).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+    nodetool::Completion<QJsonValue> completion;
+    auto op = completion.operation();
+    auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+    auto call = live->rows()->listPage(nodetool::rows::Kind::Asset, std::move(options))
+                    .forward([completion, stopCall](nodetool::Result<nodetool::rows::RowPage> page) mutable {
+                     if (!page) { completion.complete(page.error()); return; }
+                     auto assets = rowjson::assets(page.value());
+                     if (!assets) { completion.complete(assets.error()); return; }
+                     completion.complete(QJsonValue(QJsonObject{{"assets", assets.value()}})); // json-boundary: asset rows
+                    });
+    stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+     if (auto state = call.lock()) { state->cancel(false); }
+    }));
+    return op;
+   }
+   if (method == "GET" && (name == QLatin1String("models.imageByProvider") || name == QLatin1String("models.videoByProvider"))) {
+    const auto providers = live->app().services() ? live->app().services()->providers() : nullptr;
+    if (!providers) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "providers unavailable", {}}); }
+    const std::string inputJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: sidecar RPC input
+    nodetool::Completion<QJsonValue> completion;
+    auto op = completion.operation();
+    auto stopCall = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+    auto call = providers->call(name.toStdString(), inputJson, false)
+                    .forward([completion, stopCall](nodetool::Result<std::string> reply) mutable {
+                     if (!reply) { completion.complete(reply.error()); return; }
+                     const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(reply.value())); // json-boundary: sidecar RPC reply
+                     if (doc.isArray()) { completion.complete(QJsonValue(doc.array())); }
+                     else if (doc.isObject()) { completion.complete(QJsonValue(doc.object())); }
+                     else { completion.complete(QJsonValue(QJsonArray{})); }
+                    });
+    stopCall->emplace(completion.stopToken(), std::function<void()>([call] {
+     if (auto state = call.lock()) { state->cancel(false); }
+    }));
+    return op;
+   }
+   if (method == "REST" && name == QLatin1String("/api/assets") && hasDaemon(live)) {
+    QJsonObject params{{"name", input.value("name")}, {"parentId", input.value("parent_id")}}; // json-boundary: daemon RPC params
+    if (!input.value("project_id").toString().isEmpty()) { params.insert("projectId", input.value("project_id")); }
+    return daemonCallJson(live, QStringLiteral("assets.createFolder"), params);
+   }
+   return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "not available in local mode", {}});
+  }
   if (method == "GET") { return live->rpc().query(name, input); }
   if (method == "POST") { return live->rpc().mutate(name, input); }
   nodetool::Completion<QJsonValue> completion;

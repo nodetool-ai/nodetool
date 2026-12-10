@@ -2,29 +2,91 @@
 
 #include "server/BundledServer.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 
+#include <nodetool/app_host/app_host.h>
+#include <nodetool/daemon/client.h>
+#include <nodetool/session/session.h>
+
+#include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 
+#include <functional>
+#include <stop_token>
+
 namespace {
-constexpr qint64 MaxProjectMetadataBytes = 64 * 1024;
+constexpr qint64 MaxProjectMetadataBytes = qint64{64} * 1024;
 
-bool loose(const QString& projectId) { return projectId.isEmpty() || projectId == u"default"; }
+QString textOf(const std::string& text) { return QString::fromStdString(text); }
 
-// The projects.list row of `projectId`, or Personal's for a loose timeline.
-std::optional<QJsonObject> findProject(const QJsonArray& rows, const QString& projectId) {
-    for (const auto& value : rows) {
-        const auto row = value.toObject();
-        if (loose(projectId) ? row.value("isPersonal").toBool() : row.value("id").toString() == projectId) {
-            return row;
+// One daemon call for the Local group: the method, its params as JSON, and
+// the reply's payload. The client is held weakly, so the host's shutdown is
+// never delayed by the group. A stop of the returned Op cancels the call.
+nodetool::files::DaemonCall daemonCall(std::weak_ptr<nodetool::daemon::Client> weak) {
+    return [weak = std::move(weak)](std::string method, std::string params) -> nodetool::Op<nodetool::Bytes> {
+        nodetool::Completion<nodetool::Bytes> out;
+        auto result = out.operation();
+        const auto client = weak.lock();
+        auto json = nlohmann::json::parse(params, nullptr, false);
+        if (!client || !json.is_object()) {
+            out.complete(nodetool::Error{nodetool::Errc::Offline, "the NodeTool daemon is not connected", {}});
+            return result;
         }
+        using Callback = std::stop_callback<std::function<void()>>;
+        // Shared by the reply and the stop callback, which end in either order.
+        auto holder = std::make_shared<std::unique_ptr<Callback>>();
+        auto inner = client->call(std::move(method), std::move(json)).forward(
+            [out, holder](nodetool::Result<nodetool::daemon::Reply> reply) {
+                if (!reply) { out.complete(reply.error()); return; }
+                out.complete(std::move(reply).value().payload);
+            });
+        *holder = std::make_unique<Callback>(out.stopToken(), std::function<void()>([inner] {
+            if (auto state = inner.lock()) state->cancel(false);
+        }));
+        return result;
+    };
+}
+
+// The Files group of the open timeline: the server's for a timeline on a
+// server, the daemon's for a Local host the daemon serves. A timeline on
+// another server than the active host's gets a session of its own, as
+// serverMediaHost() does for media. Null for any other timeline.
+std::shared_ptr<nodetool::Files> filesFor(const std::shared_ptr<nt::server::TimelineHost>& host,
+                                          const std::optional<nt::server::SaveTarget>& target) {
+    if (target && target->server.isValid() && !target->server.isEmpty()) {
+        if (host && !host->isLocal()
+            && nt::server::hostMatchesRemoteTarget(*host, target->server, target->token, target->expectedInstance)) {
+            return nodetool::files::server(host->session());
+        }
+        nodetool::session::SessionOptions options;
+        options.baseUrl = target->server.toString().toStdString();
+        options.token = target->token.toStdString();
+        options.expectedInstance = target->expectedInstance.toStdString();
+        auto session = nodetool::session::ServerSession::create(std::move(options));
+        if (!session) {
+            qWarning().noquote() << "project folder: no session for" << target->server.toString() << ":"
+                                 << textOf(session.error().message);
+            return nullptr;
+        }
+        return nodetool::files::server(std::move(session).value());
     }
-    return std::nullopt;
+    if (!host || !host->isLocal()) return nullptr;
+    const auto client = host->appHost()->daemonClient();
+    if (!client) return nullptr;
+    return nodetool::files::local(daemonCall(client), host->userId().toStdString());
+}
+
+// Names the target a group was built for.
+QString targetKey(const std::optional<nt::server::SaveTarget>& target) {
+    if (!target) return {};
+    return target->server.toString() + QChar(0) + target->token + QChar(0) + target->expectedInstance;
 }
 }  // namespace
 
@@ -59,12 +121,6 @@ std::optional<ProjectFolderState::LocalProject> ProjectFolderState::findEnclosin
     return std::nullopt;
 }
 
-void ProjectFolderState::Worker::run() {
-    nt::server::SessionRpcClient client(m_target.server, m_target.token, 10000);
-    client.setExpectedInstance(m_target.expectedInstance);
-    result = m_work(client);
-}
-
 QUrl ProjectFolderState::bundledServerUrl() { return nt::server::bundledServerUrl(); }
 
 bool ProjectFolderState::canTransfer() const {
@@ -77,25 +133,34 @@ bool ProjectFolderState::canTransfer() const {
 }
 
 ProjectFolderState::ProjectFolderState(QObject* parent)
-    : QObject(parent), m_target(nt::server::serverSaveTarget()) {
+    : QObject(parent), m_target(nt::server::serverSaveTarget()), m_receiver(nodetool::qt::Receiver::create(this)) {
+    syncFiles();
+    // A host opened or closed after this object asks the new host again.
+    if (auto* hosts = nt::server::activeHostSignals()) {
+        connect(hosts, &nt::server::ActiveHostSignals::servicesChanged, this, [this] {
+            if (syncFiles() && m_wanted) { refresh(); }
+        });
+    }
     connect(&m_lock, &nodetool::account::qt::ProjectLockState::changed, this, [this] {
         applyLock();
         emit changed();
     });
 }
 
-ProjectFolderState::~ProjectFolderState() {
-    if (auto* thread = m_thread.data()) {
-        disconnect(thread, nullptr, this, nullptr);
-        thread->requestInterruption();
-        if (!thread->wait(1000)) {
-            // The worker reads only what it captured. Never delete a running
-            // thread: it deletes itself when it finishes.
-            thread->setParent(nullptr);
-            connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-            if (thread->isFinished()) { thread->deleteLater(); }
-        }
-    }
+ProjectFolderState::~ProjectFolderState() = default;
+
+bool ProjectFolderState::syncFiles() {
+    if (m_explicitFiles) { return false; }
+    const auto host = nt::server::activeTimelineHost();
+    const QString key = targetKey(m_target);
+    if (m_filesBuilt && host == m_filesHost.lock() && key == m_filesKey) { return false; }
+    m_task = {};
+    m_busy = false;
+    m_filesBuilt = true;
+    m_filesHost = host;
+    m_filesKey = key;
+    m_files = filesFor(host, m_target);
+    return true;
 }
 
 void ProjectFolderState::setTimeline(TimelineModel* timeline) {
@@ -146,6 +211,7 @@ void ProjectFolderState::documentChanged() {
     if (!m_explicitTarget) {
         m_target = nt::server::serverSaveTarget();
     }
+    syncFiles();
     // Every edit notifies. Only a new server, project, timeline or local file refreshes.
     if (m_wanted && documentKey() != m_requestKey) { refresh(); }
 }
@@ -217,7 +283,8 @@ bool ProjectFolderState::reveal() {
 void ProjectFolderState::refresh() {
     m_wanted = true;
     if (!m_timeline) { return; }
-    if (!m_target) {
+    // A local timeline file in a project folder keeps that folder.
+    if (!m_files || (!m_target && findEnclosingProjectFolder(documentSourcePath()))) {
         applyLocalFolder();
         return;
     }
@@ -226,114 +293,111 @@ void ProjectFolderState::refresh() {
         return;
     }
     m_requestKey = documentKey();
-    run([project = documentProject(), timeline = documentTimeline()](nt::server::SessionRpcClient& client) {
-        Result result;
-        const auto projects = client.query(QStringLiteral("projects.list"), {});
-        if (!projects.ok()) {
-            result.error = projects.describe();
-            return result;
-        }
-        result.project = findProject(projects.data.toArray(), project);
-        if (!result.project && !loose(project)) {
-            const auto archived = client.query(QStringLiteral("projects.archived"), {});
-            if (archived.ok()) {
-                result.project = findProject(archived.data.toArray(), project);
-            }
-        }
-        if (!result.project || timeline.isEmpty()) { return result; }
-        const auto documents = client.query(QStringLiteral("projects.documents"),
-                                            {{"id", result.project->value("id").toString()}});
-        if (!documents.ok()) {
-            result.error = documents.describe();
-            return result;
-        }
-        result.fileAsked = true;
-        for (const auto& value : documents.data.toArray()) {
-            const auto entry = value.toObject();
-            if (entry.value("type").toString() == u"timeline" && entry.value("ref").toString() == timeline) {
-                if (entry.value("file").isObject()) { result.file = entry.value("file").toObject(); }
-                break;
-            }
-        }
-        return result;
-    });
+    begin();
+    const QString timeline = documentTimeline();
+    m_task = m_files->folder(documentProject().toStdString())
+                 .then(m_receiver, [self = QPointer<ProjectFolderState>(this), timeline](
+                                       nodetool::Result<std::optional<nodetool::ProjectFolder>> folder) {
+                     if (!self) { return; }
+                     if (!folder) {
+                         self->finish({Call::Refresh, {}, {}, false, false, textOf(folder.error().message)});
+                         return;
+                     }
+                     const auto& found = folder.value();
+                     if (found && !timeline.isEmpty() && self->m_files->supports("documentFile")) {
+                         self->askDocumentFile(*found, timeline);
+                         return;
+                     }
+                     self->finish({Call::Refresh, found, {}, false, false, {}});
+                 });
+}
+
+void ProjectFolderState::askDocumentFile(const nodetool::ProjectFolder& project, const QString& timeline) {
+    m_task = m_files->documentFile(project.projectId, "timeline", timeline.toStdString())
+                 // NOLINTNEXTLINE(bugprone-exception-escape): the closure's implicit move moves a ProjectFolder of strings, which does not throw
+                 .then(m_receiver, [self = QPointer<ProjectFolderState>(this), project](
+                                       nodetool::Result<std::optional<nodetool::DocumentFile>> file) {
+                     if (!self) { return; }
+                     if (!file) {
+                         self->finish({Call::Refresh, {}, {}, false, false, textOf(file.error().message)});
+                         return;
+                     }
+                     self->finish({Call::Refresh, project, file.value(), true, false, {}});
+                 });
 }
 
 void ProjectFolderState::locate(const QUrl& folder) {
-    if (!m_target || busy() || !m_loaded) { return; }
+    if (!m_files || !m_files->supports("relocate") || busy() || !m_loaded) { return; }
     const auto path = folder.isLocalFile() ? folder.toLocalFile() : folder.toString();
-    const auto project = m_projectId;
-    run([project, path](nt::server::SessionRpcClient& client) {
-        Result result;
-        result.call = Call::Locate;
-        const auto response = client.mutate(QStringLiteral("projects.relocate"), {{"project_id", project}, {"path", path}});
-        if (!response.ok()) {
-            result.error = QStringLiteral("Could not locate the folder: %1").arg(response.error.message);
-            return result;
-        }
-        result.project = response.data.toObject();
-        result.refreshAfter = true;
-        return result;
-    });
+    begin();
+    m_task = m_files->relocate(m_projectId.toStdString(), path.toStdString())
+                 .then(m_receiver, [self = QPointer<ProjectFolderState>(this)](nodetool::Result<nodetool::ProjectFolder> answer) {
+                     if (!self) { return; }
+                     if (!answer) {
+                         self->finish({Call::Locate, {}, {}, false, false,
+                                       QStringLiteral("Could not locate the folder: %1").arg(textOf(answer.error().message))});
+                         return;
+                     }
+                     self->finish({Call::Locate, answer.value(), {}, false, true, {}});
+                 });
 }
 
 void ProjectFolderState::restoreFile() {
-    if (!m_target || busy() || documentTimeline().isEmpty()) { return; }
-    run([timeline = documentTimeline()](nt::server::SessionRpcClient& client) {
-        Result result;
-        result.call = Call::Restore;
-        const auto response = client.mutate(QStringLiteral("projects.restoreDocumentFile"),
-                                            {{"type", "timeline"}, {"ref", timeline}});
-        if (!response.ok()) {
-            result.error = QStringLiteral("The file was not restored: %1").arg(response.error.message);
-            return result;
-        }
-        result.fileAsked = true;
-        result.file = response.data.toObject().value("file").toObject();
-        return result;
-    });
+    if (!m_files || !m_files->supports("restoreDocumentFile") || busy() || documentTimeline().isEmpty()) { return; }
+    begin();
+    m_task = m_files->restoreDocumentFile("timeline", documentTimeline().toStdString())
+                 .then(m_receiver, [self = QPointer<ProjectFolderState>(this)](
+                                       nodetool::Result<std::optional<nodetool::DocumentFile>> answer) {
+                     if (!self) { return; }
+                     if (!answer) {
+                         self->finish({Call::Restore, {}, {}, false, false,
+                                       QStringLiteral("The file was not restored: %1").arg(textOf(answer.error().message))});
+                         return;
+                     }
+                     // A restore answers the file only: the project stays as it is.
+                     Outcome outcome{Call::Restore, nodetool::ProjectFolder{self->m_projectId.toStdString(), self->m_projectName.toStdString(),
+                                                                            self->m_workspaceId.toStdString(), self->m_folderPath.toStdString(),
+                                                                            self->m_folderAccessible},
+                                     answer.value(), true, false, {}};
+                     self->finish(outcome);
+                 });
 }
 
-void ProjectFolderState::run(Work work) {
-    auto* worker = new Worker(std::move(work), *m_target, this);  // parent: this, until it finishes
-    m_thread = worker;
-    connect(worker, &QThread::finished, this, [this, guard = QPointer<Worker>(worker)] {
-        if (!guard) { return; }
-        const Result result = guard->result;
-        guard->deleteLater();
-        m_thread.clear();
-        receive(result);
-        if (m_refreshPending || result.refreshAfter) {
-            m_refreshPending = false;
-            refresh();
-        }
-        emit changed();
-    });
+void ProjectFolderState::begin() {
+    m_busy = true;
     emit changed();
-    worker->start();
 }
 
-void ProjectFolderState::receive(const Result& result) {
-    switch (result.call) {
-    case Call::Refresh: m_error = result.error; break;
-    case Call::Locate: m_locateError = result.error; break;
-    case Call::Restore: m_restoreError = result.error; break;
+void ProjectFolderState::finish(const Outcome& outcome) {
+    m_busy = false;
+    receive(outcome);
+    if (m_refreshPending || outcome.refreshAfter) {
+        m_refreshPending = false;
+        refresh();
     }
-    if (!result.error.isEmpty()) { return; }
+    emit changed();
+}
+
+void ProjectFolderState::receive(const Outcome& outcome) {
+    switch (outcome.call) {
+    case Call::Refresh: m_error = outcome.error; break;
+    case Call::Locate: m_locateError = outcome.error; break;
+    case Call::Restore: m_restoreError = outcome.error; break;
+    }
+    if (!outcome.error.isEmpty()) { return; }
     m_loaded = true;
     m_localFolder = false;
-    const auto project = result.project.value_or(QJsonObject{});
-    m_projectId = project.value("id").toString();
-    m_projectName = project.value("name").toString();
-    const auto folder = project.value("folder").toObject();
-    m_workspaceId = folder.value("workspace_id").toString();
-    m_folderPath = folder.value("path").toString();
-    m_folderAccessible = folder.isEmpty() || folder.value("is_accessible").toBool(true);
-    if (result.fileAsked) {
-        const auto file = result.file.value_or(QJsonObject{});
-        m_fileState = file.value("state").toString();
-        m_filePath = file.value("path").toString();
-        m_fileError = file.value("error").toString();
+    const auto project = outcome.project.value_or(nodetool::ProjectFolder{});
+    m_projectId = textOf(project.projectId);
+    m_projectName = textOf(project.projectName);
+    m_workspaceId = textOf(project.workspaceId);
+    m_folderPath = textOf(project.path);
+    m_folderAccessible = project.accessible;
+    if (outcome.fileAsked) {
+        const auto file = outcome.file.value_or(nodetool::DocumentFile{});
+        m_fileState = textOf(file.state);
+        m_filePath = textOf(file.path);
+        m_fileError = textOf(file.error);
     }
     updateLock();
 }

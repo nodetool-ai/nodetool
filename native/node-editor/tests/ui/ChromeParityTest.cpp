@@ -317,10 +317,10 @@ private slots:
         EditorWindow window;
         show(window, fixture()["metadata"].toArray());
         auto *rail = panel(window, QStringLiteral("Rail"));
-        const QStringList names{"rail-projects", "rail-documents", "rail-chats", "rail-files", "rail-library",
+        const QStringList names{"rail-documents", "rail-files", "rail-library",
                                 "rail-examples", "rail-nodes", "rail-theme", "rail-panel"};
-        const QStringList labels{"Projects", "Documents", "Chats", "Files", "Library", "Examples", "Nodes", "Light", "Toggle panel"};
-        const QStringList icons{"toolProjects", "folderCopyOutlined", "forumOutlined", "folderOutlined", "collectionsOutlined",
+        const QStringList labels{"Documents", "Files", "Library", "Examples", "Nodes", "Light", "Toggle panel"};
+        const QStringList icons{"folderCopyOutlined", "folderOutlined", "collectionsOutlined",
                                 "exploreOutlined", "hub", "sunny", "code"};
         qreal previous = -1;
         for (int i = 0; i < names.size(); ++i) {
@@ -336,6 +336,7 @@ private slots:
         QVERIFY(find(rail->rootObject(), "rail-theme")->mapToItem(rail->rootObject(), QPointF()).y()
                 > find(rail->rootObject(), "rail-nodes")->mapToItem(rail->rootObject(), QPointF()).y() + 100);
         // The native entries the web does not have stay reachable elsewhere.
+        QVERIFY(!find(rail->rootObject(), "rail-projects"));
         QVERIFY(!find(rail->rootObject(), "rail-inspector"));
         QVERIFY(!find(rail->rootObject(), "rail-output"));
         QVERIFY(!find(rail->rootObject(), "rail-entities"));
@@ -348,11 +349,9 @@ private slots:
         auto *rail = panel(window, QStringLiteral("Rail"));
         const QList<QPair<QString, QString>> tips{
             {"rail-documents", "Documents"},
-            {"rail-chats", "Chats"},
             {"rail-nodes", "Nodes"},
             {"rail-theme", "Switch to light mode"},
             {"rail-panel", "Toggle panel"},
-            {"rail-projects", "Switch or create a project"},
             {"rail-files", "Files"},
             {"rail-library", "Library"},
             {"rail-examples", "Examples"},
@@ -384,11 +383,6 @@ private slots:
         QTRY_VERIFY(window.catalogVisible());
         click(rail, entry("rail-nodes"));
         QTRY_VERIFY(!window.catalogVisible());
-        // Chats shows the native conversation.
-        click(rail, entry("rail-chats"));
-        QTRY_VERIFY(window.chatVisible());
-        click(rail, entry("rail-chats"));
-        QTRY_VERIFY(!window.chatVisible());
         // Examples opens and closes the examples panel, in place of the node library.
         click(rail, entry("rail-examples"));
         QTRY_VERIFY(window.examplesVisible());
@@ -425,15 +419,11 @@ private slots:
         QVERIFY(find(filesPanel->rootObject(), "files-no-folder")->isVisible());
         click(filesPanel, find(filesPanel->rootObject(), "files-close"));
         QTRY_VERIFY(!window.filesVisible());
-        // Projects opens the project menu, as the tab strip's project selector does.
-        click(rail, entry("rail-projects"));
-        QTRY_VERIFY(entry_menu::host(window, "project-menu"));
-        entry_menu::host(window, "project-menu")->hide();
         // A disabled entry changes nothing.
         for (const auto *name : {"rail-library"}) {
             click(rail, entry(name));
             QTest::qWait(30);
-            QVERIFY2(!window.catalogVisible() && !window.browserVisible() && !window.chatVisible(), name);
+            QVERIFY2(!window.catalogVisible() && !window.browserVisible(), name);
         }
         // The theme toggle follows the web: the sun in the dark theme, the moon in the light theme.
         click(rail, entry("rail-theme"));
@@ -670,7 +660,11 @@ private slots:
         QTRY_VERIFY(showsText(popup->rootObject(), QStringLiteral("Upload failed")));
         QTRY_VERIFY(!dot->isVisible());
         QCOMPARE(bell->property("accessibleName").toString(), QStringLiteral("Notifications, no unread notifications"));
-        popup->close();
+        // The close button inside the notifications popover dismisses it.
+        auto *closeNotifications = find(popup->rootObject(), QStringLiteral("notifications-close"));
+        QVERIFY(closeNotifications);
+        click(popup, closeNotifications);
+        QTRY_VERIFY(!panel(window, QStringLiteral("NotificationsPanel")));
 
         // Settings opens the settings page of the connected server.
         UrlCatcher catcher;
@@ -949,11 +943,12 @@ private slots:
         QVERIFY(window.document()->load(fixture()["workflow"].toObject()));
         QTest::qWait(120);
         auto *status = panel(window, QStringLiteral("StatusBar"));
-        auto *output = panel(window, QStringLiteral("RunOutput"));
         const auto top = [&window](QWidget *widget) { return widget->mapTo(&window, QPoint()).y(); };
         QCOMPARE(top(status) + status->height(), window.height());
         click(status, find(status->rootObject(), QStringLiteral("status-logs")));
         QTRY_VERIFY(window.outputVisible());
+        auto *output = panel(window, QStringLiteral("RunOutput"));
+        QVERIFY(output);
         QTRY_VERIFY(output->isVisible());
         QCOMPARE(top(status) + status->height(), window.height());
         QVERIFY(top(output) + output->height() <= top(status));
@@ -1038,33 +1033,6 @@ private slots:
         auto *inspector = panel(window, QStringLiteral("Inspector"));
         QTRY_VERIFY(inspector->isVisible());
         QTRY_COMPARE(inspector->width(), 350);
-    }
-
-    // W28: the web chat window starts open unless the viewport is narrower than 1200 px
-    // (stores/CanvasChatDockStore.ts defaultConversationCollapsed), until the user toggles it.
-    void chatOpensByDefaultOnAWideWindow() {
-        QSettings().remove(QStringLiteral("canvas-chat-dock"));
-        {
-            EditorWindow window;
-            show(window, fixture()["metadata"].toArray());
-            QTRY_VERIFY(window.chatVisible());
-        }
-        {
-            EditorWindow window;
-            window.resize(1024, 700);
-            window.show();
-            QVERIFY(QTest::qWaitForWindowExposed(&window));
-            QTest::qWait(60);
-            QVERIFY(!window.chatVisible());
-            window.resize(1440, 900);
-            QTRY_VERIFY(window.chatVisible());
-            window.toggleChat();
-            QVERIFY(!window.chatVisible());
-        }
-        EditorWindow window;
-        show(window, fixture()["metadata"].toArray());
-        QTest::qWait(60);
-        QVERIFY(!window.chatVisible());
     }
 };
 

@@ -11,7 +11,7 @@ Item {
     property bool compact: false
     EditorRoles { id: roles }
     function syncTheme() {
-        root.commands.present({subgraphAccent: roles.subgraphAccent, controlWire: roles.controlWire, canvas: roles.canvas, grid: roles.grid, node: roles.node, reroutePaper: roles.reroutePaper, rerouteBorder: roles.rerouteBorder, groupHeader: roles.groupHeader, groupFill: roles.groupFill, zoomedTitle: roles.zoomedTitle, previewSelected: roles.previewSelected, outputSelected: roles.outputSelected, panel: roles.panel, overlay: roles.overlay, divider: roles.divider, field: roles.field, checker: roles.checker, shadow: roles.shadow, mediaScrim: roles.mediaScrim, mediaScrimInk: roles.mediaScrimInk, alphaBase: roles.alphaBase, alphaChecker: roles.alphaChecker, primary: Ui.Theme.accentPrimary, progress: Ui.Theme.accentSecondary, text: Ui.Theme.textPrimary, secondary: Ui.Theme.textSecondary, border: roles.divider, focus: Ui.Theme.borderFocus, error: Ui.Theme.statusError, warning: Ui.Theme.statusWarning, success: Ui.Theme.statusSuccess, info: Ui.Theme.statusInfo, sans: Ui.Typography.sansFamily, mono: Ui.Typography.monoFamily, captionSize: Ui.Typography.pixelSize(Ui.Typography.SansCaption), borderWidth: Math.round(Ui.Metrics.border), spaceXs: Math.round(Ui.Metrics.xs), spaceMd: Math.round(Ui.Metrics.md), reducedMotion: Ui.Theme.reducedMotion, motionNormal: Ui.Metrics.motionNormal})
+        root.commands.present({subgraphAccent: roles.subgraphAccent, controlWire: roles.controlWire, canvas: roles.canvas, grid: roles.grid, chrome: roles.chrome, chromeDivider: roles.chromeDivider, node: roles.node, nodeHeader: roles.nodeHeader, nodeHeaderBorder: roles.nodeHeaderBorder, reroutePaper: roles.reroutePaper, rerouteBorder: roles.rerouteBorder, groupHeader: roles.groupHeader, groupFill: roles.groupFill, zoomedTitle: roles.zoomedTitle, previewSelected: roles.previewSelected, outputSelected: roles.outputSelected, panel: roles.panel, overlay: roles.overlay, divider: roles.divider, recessed: roles.recessed, recessedBorder: roles.recessedBorder, field: roles.field, fieldBorder: roles.fieldBorder, portLabel: roles.portLabel, checker: roles.checker, shadow: roles.shadow, mediaScrim: roles.mediaScrim, mediaScrimInk: roles.mediaScrimInk, alphaBase: roles.alphaBase, alphaChecker: roles.alphaChecker, primary: Ui.Theme.accentPrimary, progress: Ui.Theme.accentSecondary, text: Ui.Theme.textPrimary, secondary: Ui.Theme.textSecondary, border: roles.divider, focus: Ui.Theme.borderFocus, error: Ui.Theme.statusError, warning: Ui.Theme.statusWarning, success: Ui.Theme.statusSuccess, info: Ui.Theme.statusInfo, sans: Ui.Typography.sansFamily, mono: Ui.Typography.monoFamily, captionSize: Ui.Typography.pixelSize(Ui.Typography.SansCaption), borderWidth: Math.round(Ui.Metrics.border), spaceXs: Math.round(Ui.Metrics.xs), spaceMd: Math.round(Ui.Metrics.md), reducedMotion: Ui.Theme.reducedMotion, motionNormal: Ui.Metrics.motionNormal})
     }
     Component.onCompleted: syncTheme()
     Connections { target: Ui.Theme; function onEffectiveSchemeChanged() { root.syncTheme() } function onReducedMotionChanged() { root.syncTheme() } }
@@ -96,12 +96,22 @@ Item {
     Rectangle {
         id: frame
         anchors.fill: parent
-        color: roles.overlay
+        color: roles.dock
         radius: Ui.Metrics.radiusOverlay
         border.width: Ui.Metrics.border
-        border.color: roles.divider
+        border.color: roles.dockBorder
         implicitWidth: row.implicitWidth + (Ui.Metrics.xs + Ui.Metrics.border) * 2
         implicitHeight: row.implicitHeight + (Ui.Metrics.xs + Ui.Metrics.border) * 2
+        Rectangle {
+            anchors.top: parent.top
+            anchors.topMargin: Ui.Metrics.border
+            anchors.left: parent.left
+            anchors.leftMargin: Ui.Metrics.radiusOverlay
+            anchors.right: parent.right
+            anchors.rightMargin: Ui.Metrics.radiusOverlay
+            height: Ui.Metrics.border
+            color: roles.dockHighlight
+        }
         RowLayout {
             id: row
             anchors.centerIn: parent
@@ -176,19 +186,20 @@ Item {
                         visible: runButton.hovered && text !== ""
                         text: root.runTooltip
                     }
-                    // A running workflow turns the pill to the panel surface.
-                    background: Rectangle {
+                    // A running workflow turns the pill to the panel surface; idle primary uses a vertical blue gradient with top inner highlight.
+                    background: Ui.Surface {
+                        primaryCta: !root.runActive && runButton.enabled
+                        ctaActive: root.runActive
+                        ctaDisabled: !root.runActive && !runButton.enabled
+                        hovered: runButton.hovered
                         radius: Ui.Metrics.radiusPill
-                        color: root.runActive ? (runButton.hovered ? Ui.Theme.actionHover : Ui.Theme.surfacePanel)
-                            : !runButton.enabled ? Ui.Theme.actionDisabled
-                            : runButton.hovered ? Ui.Theme.accentHover : Ui.Theme.accentPrimary
-                        border.width: runButton.visualFocus ? Ui.Metrics.focus : 0
+                        border.width: runButton.visualFocus ? Ui.Metrics.focus : Ui.Metrics.none
                         border.color: root.runActive ? Ui.Theme.borderFocus : Ui.Theme.textOnAccent
                     }
                     Row {
                         id: runRow
                         anchors.centerIn: parent
-                        spacing: Ui.Metrics.xs
+                        spacing: Ui.Metrics.sm
                         Ui.Icon {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: !root.runActive || root.runLabel === "Error · Retry"
@@ -211,8 +222,17 @@ Item {
                             visible: !root.compact
                             text: root.runLabel
                             role: Ui.Typography.SansLabel
-                            weight: Font.Normal
+                            weight: Font.Medium
                             tone: root.runActive ? Ui.Text.Primary : Ui.Text.OnAccent
+                            tight: true
+                        }
+                        Ui.Text {
+                            objectName: "run-shortcut"
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !root.compact && !root.runActive && root.runLabel === "Run entire workflow"
+                            text: Qt.platform.os === "osx" ? "⌘↵" : "Ctrl+↵"
+                            role: Ui.Typography.MonoCaption
+                            domainColor: roles.runCtaHint
                             tight: true
                         }
                     }

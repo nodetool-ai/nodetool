@@ -7,6 +7,7 @@ import {
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
 import {
+  loadMediaRefBytes,
   readCredentialEnv,
   safeFetch,
   type HostFetchInit,
@@ -17,7 +18,15 @@ import { isString } from "@nodetool-ai/node-sdk";
 
 const XAI_API_BASE = "https://api.x.ai/v1";
 
-type ImageRefLike = { data?: unknown; uri?: string };
+type ImageRefLike = { data?: unknown; uri?: string; asset_id?: string | null };
+
+type ApiProvider = {
+  postApi(
+    endpoint: string,
+    payload: { json: Record<string, unknown> },
+    signal?: AbortSignal
+  ): Promise<Response>;
+};
 
 function getApiKey(secrets: Record<string, string>): string {
   const key = secrets.XAI_API_KEY || readCredentialEnv("XAI_API_KEY") || "";
@@ -25,7 +34,10 @@ function getApiKey(secrets: Record<string, string>): string {
   return key;
 }
 
-function imageToDataUri(image: ImageRefLike): string {
+async function imageToDataUri(
+  image: ImageRefLike,
+  context?: ProcessingContext
+): Promise<string> {
   if (isString(image.data)) {
     if (image.data.startsWith("data:")) return image.data;
     return `data:image/png;base64,${image.data}`;
@@ -33,28 +45,45 @@ function imageToDataUri(image: ImageRefLike): string {
   if (image.data instanceof Uint8Array) {
     return `data:image/png;base64,${Buffer.from(image.data).toString("base64")}`;
   }
+  if (context && (image.asset_id || (image.uri && !/^https?:\/\//i.test(image.uri)))) {
+    const bytes = await loadMediaRefBytes({ type: "image", ...image }, context);
+    if (bytes && bytes.length > 0) {
+      return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+    }
+  }
   if (image.uri) return image.uri;
   throw new Error("Image must include data or uri");
 }
 
 async function xaiPost(
-  apiKey: string,
+  secrets: Record<string, string>,
   endpoint: string,
   body: Record<string, unknown>,
   context?: ProcessingContext
 ): Promise<Record<string, unknown>> {
-  const url = `${XAI_API_BASE}/${endpoint}`;
-  const init: HostFetchInit = {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
-  };
-  const res = context?.host
-    ? await context.host.io.fetch(url, init)
-    : await safeFetch(url, init);
+  let res: Response;
+  if (!secrets.XAI_API_KEY && context?.getProvider) {
+    const provider = (await context.getProvider(PROVIDER_IDS.XAI)) as Partial<ApiProvider>;
+    if (provider.postApi) {
+      res = await provider.postApi(endpoint, { json: body }, context.signal);
+    } else {
+      throw new Error("XAI_API_KEY is not configured");
+    }
+  } else {
+    const apiKey = getApiKey(secrets);
+    const url = `${XAI_API_BASE}/${endpoint}`;
+    const init: HostFetchInit = {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    };
+    res = context?.host
+      ? await context.host.io.fetch(url, init)
+      : await safeFetch(url, init);
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`xAI API error ${res.status}: ${text}`);
@@ -137,7 +166,7 @@ export class ChatComplete extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<ChatCompleteOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -151,7 +180,7 @@ export class ChatComplete extends BaseNode {
     messages.push({ role: "user", content: prompt });
 
     const data = await xaiPost(
-      apiKey,
+      this._secrets,
       "chat/completions",
       {
         model,
@@ -225,7 +254,7 @@ export class WebSearch extends BaseNode {
   declare max_results: number;
 
   async process(context?: ProcessingContext): Promise<WebSearchOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const query = this.query;
     if (!query) throw new Error("Search query cannot be empty");
 
@@ -234,7 +263,7 @@ export class WebSearch extends BaseNode {
     const maxResults = this.max_results;
 
     const data = await xaiPost(
-      apiKey,
+      this._secrets,
       "chat/completions",
       {
         model,
@@ -328,9 +357,9 @@ export class ImageToText extends BaseNode {
   declare max_tokens: number;
 
   async process(context?: ProcessingContext): Promise<ImageToTextOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const image = this.image;
-    if (!image.data && !image.uri) throw new Error("Image is required");
+    if (!image.data && !image.uri && !image.asset_id) throw new Error("Image is required");
 
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
@@ -339,10 +368,10 @@ export class ImageToText extends BaseNode {
     const temperature = this.temperature;
     const maxTokens = this.max_tokens;
 
-    const dataUri = imageToDataUri(image);
+    const dataUri = await imageToDataUri(image, context);
 
     const data = await xaiPost(
-      apiKey,
+      this._secrets,
       "chat/completions",
       {
         model,
@@ -405,7 +434,7 @@ export class GenerateImage extends BaseNode {
   declare model: ModelFieldValue;
 
   async process(context?: ProcessingContext): Promise<GenerateImageOutputs> {
-    const apiKey = getApiKey(this._secrets);
+    if (!context?.getProvider) getApiKey(this._secrets);
     const prompt = this.prompt;
     if (!prompt) throw new Error("Prompt cannot be empty");
 
@@ -414,7 +443,7 @@ export class GenerateImage extends BaseNode {
     // xAI's image endpoint mirrors OpenAI but rejects size/quality/style
     // params — only model, prompt, n and response_format are accepted.
     const data = await xaiPost(
-      apiKey,
+      this._secrets,
       "images/generations",
       {
         model,

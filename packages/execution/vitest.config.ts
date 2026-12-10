@@ -17,6 +17,18 @@ export default defineConfig({
         "../runtime/src/tracing-helpers.ts"
       ),
       "@nodetool-ai/runtime/chat": resolve(__dirname, "../runtime/src/chat.ts"),
+      "@nodetool-ai/runtime/trim-video-window": resolve(
+        __dirname,
+        "../runtime/src/trim-video-window.ts"
+      ),
+      "@nodetool-ai/runtime/speech-audio": resolve(
+        __dirname,
+        "../runtime/src/speech-audio.ts"
+      ),
+      "@nodetool-ai/runtime/ffmpeg-codecs": resolve(
+        __dirname,
+        "../runtime/src/ffmpeg-codecs.ts"
+      ),
       "@nodetool-ai/runtime/context": resolve(
         __dirname,
         "../runtime/src/context.ts"
@@ -36,6 +48,18 @@ export default defineConfig({
       "@nodetool-ai/runtime/provider-transport": resolve(
         __dirname,
         "../runtime/src/providers/provider-transport.ts"
+      ),
+      "@nodetool-ai/runtime/provider-registry": resolve(
+        __dirname,
+        "../runtime/src/providers/builtin-registry.ts"
+      ),
+      "@nodetool-ai/runtime/generation": resolve(
+        __dirname,
+        "../runtime/src/generation.ts"
+      ),
+      "@nodetool-ai/runtime/cost-calculator": resolve(
+        __dirname,
+        "../runtime/src/providers/cost-calculator.ts"
       ),
       "@nodetool-ai/runtime/media/testing": resolve(
         __dirname,
@@ -91,9 +115,17 @@ export default defineConfig({
         __dirname,
         "../timeline/src/examples/node.ts"
       ),
+      "@nodetool-ai/timeline/music/process": resolve(
+        __dirname,
+        "../timeline/src/music/process.ts"
+      ),
       "@nodetool-ai/timeline/ops": resolve(
         __dirname,
         "../timeline/src/ops/index.ts"
+      ),
+      "@nodetool-ai/timeline/generative": resolve(
+        __dirname,
+        "../timeline/src/generative.ts"
       ),
       "@nodetool-ai/timeline": resolve(__dirname, "../timeline/src/index.ts")
     }

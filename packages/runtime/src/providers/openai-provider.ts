@@ -16,19 +16,20 @@ import {
 } from "./base-provider.js";
 import { openAIContextExceeded } from "./context-exceeded.js";
 import { hashSystemPrompt } from "./provider-session.js";
-import { sniffAudioMime } from "./audio-mime.js";
+import { sniffAudioMime, sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
 import type {
   RunBudget,
   TurnBudget,
   TurnReservationHandle
 } from "../turn-budget.js";
 
-/** Extension for each mime `sniffAudioMime` can return; anything else is mp3. */
+/** Extension for each mime `sniffSpeechAudioMimeOrNull` can return; anything else is mp3. */
 const AUDIO_MIME_EXT: Record<string, string> = {
   "audio/wav": "wav",
   "audio/ogg": "ogg",
   "audio/flac": "flac",
-  "audio/mpeg": "mp3"
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a"
 };
 import {
   extractResponsesImages,
@@ -106,6 +107,39 @@ function openAIImageUsage(
     inputImageTokens: response.usage?.input_tokens_details?.image_tokens,
     outputImageTokens: response.usage?.output_tokens_details?.image_tokens
   };
+}
+
+const RELATIVE_API_ENDPOINT_RE = /^[a-zA-Z0-9][a-zA-Z0-9/_-]*$/;
+
+export type ProviderApiFormField =
+  | { name: string; value: string }
+  | { name: string; data: Uint8Array; filename: string; contentType?: string };
+
+export type ProviderApiPayload =
+  | { json: Record<string, unknown> }
+  | { form: ProviderApiFormField[] };
+
+export interface ProviderWebSocket {
+  readonly readyState: number;
+  send(data: string | Uint8Array): void;
+  close(): void;
+  on(event: "open", listener: () => void): this;
+  on(event: "message", listener: (data: Buffer | Uint8Array | string, isBinary?: boolean) => void): this;
+  on(event: "error", listener: (error: Error) => void): this;
+  on(event: "close", listener: () => void): this;
+}
+
+export type ProviderWebSocketRequest =
+  | { endpoint: "realtime"; model: string }
+  | { endpoint: "live" };
+
+/** Open a direct Node.js WebSocket (used on Node.js providers and legacy tests). */
+export async function openNodeWebSocket(
+  url: string,
+  headers: Record<string, string>
+): Promise<ProviderWebSocket> {
+  const { WebSocket } = await import("ws");
+  return new WebSocket(url, { headers }) as unknown as ProviderWebSocket;
 }
 
 interface OpenAIProviderOptions {
@@ -455,6 +489,95 @@ export class OpenAIProvider extends BaseProvider {
    * override these methods with their own catalog; everyone else correctly
    * reports none.
    */
+  protected apiBaseUrl(): string {
+    return "https://api.openai.com/v1";
+  }
+
+  protected apiDefaultHeaders(): Record<string, string> {
+    return {};
+  }
+
+  /**
+   * POST to a relative REST endpoint under this provider's own base URL,
+   * authenticated with the provider's API key. Vendor-specific nodes use this
+   * so credentials never leave the provider host.
+   */
+  async postApi(
+    endpoint: string,
+    payload: ProviderApiPayload,
+    signal?: AbortSignal
+  ): Promise<Response> {
+    if (!RELATIVE_API_ENDPOINT_RE.test(endpoint) || endpoint.includes("..")) {
+      throw new Error(`Invalid provider API endpoint '${endpoint}'`);
+    }
+    const url = `${this.apiBaseUrl().replace(/\/+$/, "")}/${endpoint}`;
+    const headers: Record<string, string> = {
+      ...this.apiDefaultHeaders(),
+      Authorization: `Bearer ${this.apiKey}`
+    };
+    if ("json" in payload) {
+      headers["Content-Type"] = "application/json";
+      return this._fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload.json),
+        signal
+      });
+    }
+    const formData = new FormData();
+    for (const field of payload.form) {
+      if ("value" in field) {
+        formData.append(field.name, field.value);
+      } else {
+        const bytes = new Uint8Array(
+          field.data.buffer,
+          field.data.byteOffset,
+          field.data.byteLength
+        ).slice();
+        formData.append(
+          field.name,
+          new Blob([bytes], field.contentType ? { type: field.contentType } : undefined),
+          field.filename
+        );
+      }
+    }
+    return this._fetch(url, {
+      method: "POST",
+      headers,
+      body: formData,
+      signal
+    });
+  }
+
+  /**
+   * Open an authenticated WebSocket to one of OpenAI's fixed Realtime or
+   * GPT-Live endpoints. Credentials stay on the provider host.
+   */
+  async openWebSocket(
+    request: ProviderWebSocketRequest
+  ): Promise<ProviderWebSocket> {
+    if (this.provider !== PROVIDER_IDS.OPENAI) {
+      throw new Error(`Provider '${this.provider}' does not support OpenAI WebSocket sessions`);
+    }
+    if (request.endpoint === "live") {
+      return openNodeWebSocket("wss://api.openai.com/v1/live/sessions", {
+        Authorization: `Bearer ${this.apiKey}`
+      });
+    }
+    if (request.endpoint === "realtime") {
+      const model = typeof request.model === "string" ? request.model.trim() : "";
+      if (!model) throw new Error("Realtime WebSocket requires a model");
+      return openNodeWebSocket(
+        `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`,
+        {
+          Authorization: `Bearer ${this.apiKey}`,
+          "OpenAI-Beta": "realtime=v1"
+        }
+      );
+    }
+    throw new Error("Unsupported OpenAI WebSocket endpoint");
+  }
+
   protected servesOpenAICatalog(): boolean {
     return this.provider === PROVIDER_IDS.OPENAI;
   }
@@ -2425,7 +2548,7 @@ export class OpenAIProvider extends BaseProvider {
     // made OpenAI reject anything that was not MP3 with "400 Audio file might
     // be corrupted or unsupported" — which is every clip coming through
     // `nodetool.video.ExtractAudio`, since that writes PCM WAV.
-    const audioMime = sniffAudioMime(audioPart);
+    const audioMime = sniffSpeechAudioMimeOrNull(audioPart) ?? "audio/mpeg";
     const audioName = `audio.${AUDIO_MIME_EXT[audioMime] ?? "mp3"}`;
     const fileLike =
       typeof File !== "undefined"

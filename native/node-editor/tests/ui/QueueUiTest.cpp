@@ -566,6 +566,45 @@ private slots:
         QTRY_VERIFY(closedSession.isNull());
         QVERIFY(window.session()->property("queue").toList().isEmpty());
     }
+    void localToolbarRunButtonExecutesWorkflow() {
+        if (RunController::guestBundlePath().isEmpty()) {
+            QSKIP("No local runner guest bundle available");
+        }
+        EditorWindow window;
+        window.resize(1100, 720);
+        window.show();
+        QVERIFY(window.document()->load(QJsonObject{
+            {"id", "local-run-ui-wf"},
+            {"name", "Local Run UI"},
+            {"graph",
+             QJsonObject{
+                 {"nodes",
+                  QJsonArray{QJsonObject{
+                      {"id", "c1"},
+                      {"type", "nodetool.constant.Integer"},
+                      {"data", QJsonObject{{"value", 7}}},
+                      {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 40}, {"y", 40}}}}},
+                  }}},
+                 {"edges", QJsonArray{}},
+             }},
+        }));
+        QTRY_VERIFY_WITH_TIMEOUT(window.session()->localRunnerReady(), 60000);
+        auto toolbar = panel(window, "Toolbar.qml");
+        QVERIFY(toolbar);
+        QTRY_VERIFY(find(toolbar->rootObject(), "run-workflow")->isEnabled());
+        QString terminalStatus;
+        connect(window.session(), &WorkflowSession::runEvent, this,
+                [&](const QString &, const QJsonObject &event) {
+                    if (event["type"] == "job_update") {
+                        const auto status = event["status"].toString();
+                        if (status == "completed" || status == "failed" || status == "cancelled" || status == "error") {
+                            terminalStatus = status;
+                        }
+                    }
+                });
+        click(toolbar, "run-workflow");
+        QTRY_COMPARE_WITH_TIMEOUT(terminalStatus, QStringLiteral("completed"), 30000);
+    }
 };
 QTEST_MAIN(QueueUiTest)
 #include "QueueUiTest.moc"

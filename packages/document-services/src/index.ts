@@ -205,7 +205,8 @@ export function storyboardModelInterfaces(): Pick<
       name,
       document,
       timelineId,
-      baseUpdatedAt
+      baseUpdatedAt,
+      ops
     }) => {
       const existing = await Storyboard.findById(id);
       if (!existing || existing.user_id !== userId) return null;
@@ -217,7 +218,8 @@ export function storyboardModelInterfaces(): Pick<
       const updated = await Storyboard.updateFieldsIfUnchanged(
         id,
         baseUpdatedAt ?? existing.updated_at,
-        fields
+        fields,
+        ops ? { ops: [...ops] } : undefined
       );
       return updated ? updated.toResponse() : null;
     },

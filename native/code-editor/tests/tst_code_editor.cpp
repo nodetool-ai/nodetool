@@ -259,6 +259,24 @@ private slots:
         // Plain mode clears highlighting.
         helper.setLanguage(QStringLiteral("plain"));
         QVERIFY(!formatColorAt(doc, 1, 0).isValid());
+
+        // Blank lines inside multi-line comments and template literals preserve block state.
+        helper.setDark(true);
+        doc.setPlainText(QStringLiteral(
+            "/* block\n"
+            "\n"
+            "   still comment */\n"
+            "const s = `first\n"
+            "\n"
+            "still string`;\n"
+            "const ok = 1;"));
+        helper.setLanguage(QStringLiteral("javascript"));
+        QCoreApplication::processEvents();
+        QCOMPARE(formatColorAt(doc, 0, 0), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 2, 3), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 3, 10), darkPal.string);
+        QCOMPARE(formatColorAt(doc, 5, 0), darkPal.string);
+        QCOMPARE(formatColorAt(doc, 6, 0), darkPal.keyword);
     }
 
     void syntaxHighlightingAndToggleCommentsLuau() {

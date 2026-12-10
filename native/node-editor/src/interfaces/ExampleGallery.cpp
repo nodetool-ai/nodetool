@@ -1,4 +1,6 @@
 #include "ExampleGallery.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +33,34 @@ QString plural(qsizetype count, const QString &noun) {
 
 ExampleGallery::ExampleGallery(QObject *parent) : QObject(parent) {}
 ExampleGallery::~ExampleGallery() = default;
+
+void ExampleGallery::setHost(const std::shared_ptr<EditorHost> &host) {
+    if (!host) { setRest({}); return; }
+    if (!host->isLocal()) { setRest(restCall(host)); return; }
+    if (!hasDaemon(host)) { setRest({}); return; }
+    std::weak_ptr<EditorHost> weak = host;
+    setRest([weak](const QByteArray &method, const QString &path, const QByteArray &body) -> nodetool::Op<QByteArray> {
+        auto live = weak.lock();
+        if (!live) {
+            return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+        }
+        if (method == "GET" && path == QLatin1String("/api/workflows/examples")) {
+            return daemonCallBytes(live, QStringLiteral("workflows.examples"));
+        }
+        if (method == "POST" && path.startsWith(QLatin1String("/api/workflows"))) {
+            const QUrl url(path);
+            const QUrlQuery query(url);
+            QJsonObject input = QJsonDocument::fromJson(body).object(); // json-boundary: example copy payload merge
+            const QString pkg = query.queryItemValue(QStringLiteral("from_example_package"), QUrl::FullyDecoded);
+            const QString name = query.queryItemValue(QStringLiteral("from_example_name"), QUrl::FullyDecoded);
+            if (!pkg.isEmpty()) { input.insert(QStringLiteral("from_example_package"), pkg); }
+            if (!name.isEmpty()) { input.insert(QStringLiteral("from_example_name"), name); }
+            return daemonCallBytes(live, QStringLiteral("workflows.create"), {},
+                                   QJsonDocument(input).toJson(QJsonDocument::Compact)); // json-boundary: daemon RPC body
+        }
+        return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Unsupported, "unsupported local example call", {}});
+    });
+}
 
 void ExampleGallery::setRest(RestCall rest) {
     ++epoch_;

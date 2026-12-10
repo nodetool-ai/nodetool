@@ -19,6 +19,7 @@ import { usePanelStore } from "../../stores/PanelStore";
 import { trpc } from "../../trpc/client";
 import { useRenameDocument } from "../../hooks/useRenameDocument";
 import { useProjectSummaries } from "../../hooks/useProjects";
+import { noteHomeStartUsed } from "../../lib/funnelAnalytics";
 import type { Thread } from "../../stores/ApiTypes";
 import ProjectDocumentCard from "./ProjectDocumentCard";
 import { PROJECT_DOCUMENTS_ID } from "./projectDocumentsAnchor";
@@ -98,6 +99,7 @@ const CurrentProjectDocuments = () => {
   const openDocument = useCallback(
     (document: ProjectDocument) => {
       if (!projectId) return;
+      noteHomeStartUsed("recent_document", "returning");
       openTab({
         type: document.type,
         ref: document.ref,
@@ -109,6 +111,7 @@ const CurrentProjectDocuments = () => {
   );
   const openChat = useCallback(
     (thread: Thread) => {
+      noteHomeStartUsed("recent_chat", "returning");
       openTab({
         type: thread.kind === "create" ? "create" : "chat",
         ref: thread.id,
@@ -119,10 +122,10 @@ const CurrentProjectDocuments = () => {
     },
     [openTab, projectId, t]
   );
-  const showFiles = useCallback(
-    () => handleViewChange("files"),
-    [handleViewChange]
-  );
+  const showFiles = useCallback(() => {
+    noteHomeStartUsed("project_files", "returning");
+    handleViewChange("files");
+  }, [handleViewChange]);
   const renameDocument = useRenameDocument();
   const handleRename = useCallback(
     (document: ProjectDocument, name: string) =>

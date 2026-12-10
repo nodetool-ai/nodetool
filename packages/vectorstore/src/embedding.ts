@@ -5,7 +5,7 @@
  * (OpenAI, Ollama, Gemini, Mistral, Cohere, Voyage AI, Jina AI).
  */
 
-import { getSecret } from "@nodetool-ai/models";
+import { importHidden, safeProcessEnv } from "@nodetool-ai/config";
 import type { EmbeddingFunction } from "./sqlite-vec-store.js";
 
 // ---------------------------------------------------------------------------
@@ -21,6 +21,11 @@ export type EmbeddingProvider =
   | "voyage"
   | "jina";
 
+export type EmbeddingSecretResolver = (
+  key: string,
+  userId?: string
+) => Promise<string | null | undefined>;
+
 export interface ProviderEmbeddingOptions {
   provider: EmbeddingProvider;
   model: string;
@@ -35,6 +40,22 @@ export interface ProviderEmbeddingOptions {
    * key than the global one.
    */
   userId?: string;
+  /**
+   * Optional secret/setting resolver (for example backed by
+   * `ProcessingContext.getSecret` / `getSetting`). When supplied, avoids
+   * loading `@nodetool-ai/models` at runtime.
+   */
+  secretResolver?: EmbeddingSecretResolver;
+  /** Explicit API key (for remote providers) or endpoint URL (for Ollama). */
+  apiKey?: string | null;
+  /** Explicit Ollama base URL (takes precedence over secret/env lookup). */
+  baseUrl?: string | null;
+}
+
+export interface OllamaEmbeddingOptions {
+  userId?: string;
+  baseUrl?: string | null;
+  secretResolver?: EmbeddingSecretResolver;
 }
 
 // ---------------------------------------------------------------------------
@@ -52,6 +73,9 @@ export class ProviderEmbeddingFunction implements EmbeddingFunction {
   private model: string;
   private dimensions?: number;
   private userId: string;
+  private secretResolver?: EmbeddingSecretResolver;
+  private explicitApiKey?: string | null;
+  private explicitBaseUrl?: string | null;
   private _apiKey: string | null = null;
   private _keyResolved = false;
 
@@ -60,12 +84,24 @@ export class ProviderEmbeddingFunction implements EmbeddingFunction {
     this.model = opts.model;
     this.dimensions = opts.dimensions;
     this.userId = opts.userId ?? "1";
+    this.secretResolver = opts.secretResolver;
+    this.explicitApiKey = opts.apiKey;
+    this.explicitBaseUrl = opts.baseUrl;
     this.name = `${opts.provider}/${opts.model}`;
   }
 
   private async resolveApiKey(): Promise<string | null> {
     if (this._keyResolved) return this._apiKey;
     this._keyResolved = true;
+
+    if (this.provider === "ollama" && this.explicitBaseUrl) {
+      this._apiKey = this.explicitBaseUrl;
+      return this._apiKey;
+    }
+    if (this.explicitApiKey) {
+      this._apiKey = this.explicitApiKey;
+      return this._apiKey;
+    }
 
     const envKeyMap = {
       openai: "OPENAI_API_KEY",
@@ -78,13 +114,35 @@ export class ProviderEmbeddingFunction implements EmbeddingFunction {
     } satisfies Record<EmbeddingProvider, string>;
 
     const envKey = envKeyMap[this.provider];
-    // Per-user secret first; fall back to env. Do NOT fall back to a
-    // different user's secret — that would let one user's key power
-    // another user's embedding calls.
-    this._apiKey =
-      (await getSecret(envKey, this.userId).catch(() => null)) ??
-      process.env[envKey] ??
+    const env = safeProcessEnv();
+    const envFallback =
+      env[envKey] ??
+      (this.provider === "ollama" ? env.OLLAMA_HOST : undefined) ??
       null;
+
+    if (this.secretResolver) {
+      const resolved = await this.secretResolver(envKey, this.userId).catch(() => null);
+      this._apiKey = resolved || envFallback;
+      return this._apiKey;
+    }
+
+    // Per-user secret first via dynamic import (hidden from static bundlers so
+    // non-Node/QuickJS bundles never pull `@nodetool-ai/models`); fall back to
+    // env. Do NOT fall back to a different user's secret — that would let one
+    // user's key power another user's embedding calls.
+    let fromStore: string | null = null;
+    try {
+      const models = await importHidden<{
+        getSecret?: (key: string, userId?: string) => Promise<string | null>;
+      }>("@nodetool-ai/models");
+      if (typeof models?.getSecret === "function") {
+        fromStore = await models.getSecret(envKey, this.userId).catch(() => null);
+      }
+    } catch {
+      // Models package unavailable outside the full Node server; rely on env.
+    }
+
+    this._apiKey = fromStore ?? envFallback;
     return this._apiKey;
   }
 
@@ -364,8 +422,21 @@ export class OpenAIEmbeddingFunction extends ProviderEmbeddingFunction {
  * @param model Defaults to `nomic-embed-text`.
  */
 export class OllamaEmbeddingFunction extends ProviderEmbeddingFunction {
-  constructor(model = "nomic-embed-text", userId?: string) {
-    super({ provider: "ollama", model, userId });
+  constructor(
+    model = "nomic-embed-text",
+    userIdOrOpts?: string | OllamaEmbeddingOptions
+  ) {
+    const opts =
+      typeof userIdOrOpts === "string"
+        ? { userId: userIdOrOpts }
+        : (userIdOrOpts ?? {});
+    super({
+      provider: "ollama",
+      model,
+      userId: opts.userId,
+      baseUrl: opts.baseUrl,
+      secretResolver: opts.secretResolver
+    });
   }
 }
 
@@ -442,14 +513,25 @@ export class JinaEmbeddingFunction extends ProviderEmbeddingFunction {
 export function getProviderEmbeddingFunction(
   embeddingModel: string,
   provider?: string | null,
-  opts?: { userId?: string }
+  opts?: {
+    userId?: string;
+    secretResolver?: EmbeddingSecretResolver;
+    apiKey?: string | null;
+    baseUrl?: string | null;
+  }
 ): EmbeddingFunction {
   const userId = opts?.userId;
+  const secretResolver = opts?.secretResolver;
+  const apiKey = opts?.apiKey;
+  const baseUrl = opts?.baseUrl;
   if (provider) {
     return new ProviderEmbeddingFunction({
       provider: provider as EmbeddingProvider,
       model: embeddingModel,
-      userId
+      userId,
+      secretResolver,
+      apiKey,
+      baseUrl
     });
   }
 
@@ -458,31 +540,90 @@ export function getProviderEmbeddingFunction(
     embeddingModel.startsWith("text-embedding-004") ||
     embeddingModel.startsWith("gemini-embedding-")
   ) {
+    if (secretResolver || apiKey) {
+      return new ProviderEmbeddingFunction({
+        provider: "gemini",
+        model: embeddingModel,
+        userId,
+        secretResolver,
+        apiKey
+      });
+    }
     return new GeminiEmbeddingFunction(embeddingModel, userId);
   }
 
   if (embeddingModel.startsWith("text-embedding-")) {
+    if (secretResolver || apiKey) {
+      return new ProviderEmbeddingFunction({
+        provider: "openai",
+        model: embeddingModel,
+        userId,
+        secretResolver,
+        apiKey
+      });
+    }
     return new OpenAIEmbeddingFunction(embeddingModel, undefined, userId);
   }
 
   if (embeddingModel.startsWith("mistral-embed")) {
+    if (secretResolver || apiKey) {
+      return new ProviderEmbeddingFunction({
+        provider: "mistral",
+        model: embeddingModel,
+        userId,
+        secretResolver,
+        apiKey
+      });
+    }
     return new MistralEmbeddingFunction(embeddingModel, userId);
   }
 
   if (embeddingModel.startsWith("embed-")) {
+    if (secretResolver || apiKey) {
+      return new ProviderEmbeddingFunction({
+        provider: "cohere",
+        model: embeddingModel,
+        userId,
+        secretResolver,
+        apiKey
+      });
+    }
     return new CohereEmbeddingFunction(embeddingModel, undefined, userId);
   }
 
   if (embeddingModel.startsWith("voyage-")) {
+    if (secretResolver || apiKey) {
+      return new ProviderEmbeddingFunction({
+        provider: "voyage",
+        model: embeddingModel,
+        userId,
+        secretResolver,
+        apiKey
+      });
+    }
     return new VoyageEmbeddingFunction(embeddingModel, undefined, userId);
   }
 
   if (embeddingModel.startsWith("jina-")) {
+    if (secretResolver || apiKey) {
+      return new ProviderEmbeddingFunction({
+        provider: "jina",
+        model: embeddingModel,
+        userId,
+        secretResolver,
+        apiKey
+      });
+    }
     return new JinaEmbeddingFunction(embeddingModel, undefined, userId);
   }
 
   // Default to Ollama for local models (nomic-embed-text, all-minilm,
   // mxbai-embed-large, etc.). The URL resolves at call time through the
   // secret store and environment, with the localhost default.
-  return new OllamaEmbeddingFunction(embeddingModel, userId);
+  return new OllamaEmbeddingFunction(
+    embeddingModel,
+    secretResolver || baseUrl
+      ? { userId, secretResolver, baseUrl }
+      : userId
+  );
 }

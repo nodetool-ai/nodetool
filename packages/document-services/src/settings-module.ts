@@ -79,6 +79,12 @@ export const settingsUpdateInput = z.object({
 });
 export type SettingsUpdateInput = z.infer<typeof settingsUpdateInput>;
 
+/** The setting keys to read or delete. */
+export const settingsKeysInput = z.object({
+  keys: z.array(z.string())
+});
+export type SettingsKeysInput = z.infer<typeof settingsKeysInput>;
+
 const noInput = z.object({}).optional();
 type NoInput = z.infer<typeof noInput>;
 
@@ -169,6 +175,54 @@ export const settings = defineModule({
           host.afterWrite?.(userId, key);
         }
         return { message: "Settings updated successfully" };
+      }
+    },
+    /**
+     * The values of named keys, catalog or not: an app reads back the keys it
+     * wrote. A key with no row answers its environment value when the catalog
+     * has it, as `list` does, else null. A secret key always answers null:
+     * secret values are not in this module.
+     */
+    get: {
+      shape: "call",
+      effect: "read",
+      input: settingsKeysInput,
+      output: { trusted: true },
+      async run(input: SettingsKeysInput, ctx, host: SettingsHost) {
+        const userId = ctx.caller.userId;
+        const env = (name: string) => (host.cloud ? undefined : host.env(name));
+        // Every definition, whatever the host hides from `list`.
+        const catalog = new Map(userSettingCatalog({}).map((def) => [def.envVar, def]));
+        const values: Array<[string, string | null]> = [];
+        for (const key of input.keys) {
+          const def = catalog.get(key);
+          if (def?.isSecret) {
+            values.push([key, null]);
+            continue;
+          }
+          const stored = (await Setting.find(userId, key))?.value;
+          values.push([key, stored ?? (def ? env(key) : undefined) ?? null]);
+        }
+        return { settings: Object.fromEntries(values) };
+      }
+    },
+    delete: {
+      shape: "call",
+      effect: "write",
+      input: settingsKeysInput,
+      output: { trusted: true },
+      async run(input: SettingsKeysInput, ctx, host: SettingsHost) {
+        const userId = ctx.caller.userId;
+        const hidden = refusedHostSettingKeys(input.keys);
+        if (hidden.length > 0) {
+          throw new SettingsRefusal(hostSettingsRefusalMessage(hidden), hidden[0]);
+        }
+        for (const key of new Set(input.keys)) {
+          await Setting.deleteSetting(userId, key);
+          host.clearSecretCache?.(userId, key);
+          host.afterWrite?.(userId, key);
+        }
+        return { message: "Settings deleted successfully" };
       }
     },
     toolRules: {

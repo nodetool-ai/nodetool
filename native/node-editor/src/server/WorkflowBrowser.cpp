@@ -9,6 +9,7 @@
 #include <QUuid>
 #include <algorithm>
 #include "../host/EditorHost.h"
+#include "../host/HostCall.h"
 #include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
@@ -33,15 +34,26 @@ void WorkflowBrowser::setHost(const std::shared_ptr<EditorHost> &host) {
     return;
   }
   std::weak_ptr<EditorHost> weak = host;
-  setServices(host->rows(), host->documents(), [weak](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
-    auto live = weak.lock();
-    if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
-    return live->rpc().query(procedure, input);
-  });
+  Query query;
+  if (!host->isLocal()) {
+    query = [weak](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+      auto live = weak.lock();
+      if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+      return live->rpc().query(procedure, input);
+    };
+  } else if (hasDaemon(host)) {
+    query = [weak](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: daemon RPC wire values
+      auto live = weak.lock();
+      if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+      return daemonCallJson(live, procedure, input);
+    };
+  }
+  setServices(host->rows(), host->documents(), std::move(query));
 }
 void WorkflowBrowser::reloadShown() {
   if (!m_rowStore || (!m_listed && !m_loading)) { return; }
   refresh();
+  loadTriggers();
 }
 void WorkflowBrowser::setServices(std::shared_ptr<nodetool::rows::Rows> rows,
                                   std::shared_ptr<nodetool::documents::Documents> documents, Query query) {
@@ -271,6 +283,19 @@ void WorkflowBrowser::setProjectId(const QString &id) {
   m_next.clear();
   refresh();
 }
+void WorkflowBrowser::setScopeProject(const QString &id) {
+  if (m_project == id) { return; }
+  const bool shouldReload = m_rowStore && (m_listed || m_loading);
+  if (shouldReload) { cancel(); }
+  m_project = id;
+  m_rows.clear();
+  m_next.clear();
+  if (shouldReload) {
+    refresh();
+  } else {
+    emit changed();
+  }
+}
 void WorkflowBrowser::fail(const QString &message) {
   m_error = message;
   m_loading = false;
@@ -441,7 +466,8 @@ void WorkflowBrowser::loadWorkflow(const QString &id, std::function<void(QJsonOb
       [this, id, done = std::move(done)](nodetool::Result<nodetool::documents::DocumentEnvelope> loaded) {
     if (!loaded) { failRequest(loaded.error()); return; }
     const auto view = loaded.value().body.view();
-    const auto body = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), qsizetype(view.size()))).object(); // json-boundary: workflow document body
+    const auto parsed = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), qsizetype(view.size()))).object(); // json-boundary: workflow document body
+    const auto body = parsed.value(QLatin1String("workflow")).isObject() ? parsed.value(QLatin1String("workflow")).toObject() : parsed;
     if (body["id"].toString() != id || !body["graph"].isObject()) { fail(tr("Server returned an invalid workflow")); return; }
     done(body, loaded.value().revision);
   });

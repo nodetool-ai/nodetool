@@ -291,7 +291,13 @@ struct Field {
             return false;
         }
         click(button);
-        return QTest::qWaitFor([this] { return popup() && popup()->property("opened").toBool(); }, 5000);
+        if (!QTest::qWaitFor([this] { return popup() && popup()->property("opened").toBool(); }, 5000)) {
+            return false;
+        }
+        QSignalSpy synced(window.get(), &QQuickWindow::afterSynchronizing);
+        window->requestUpdate();
+        synced.wait(1000);
+        return true;
     }
     void capture(const QString& name) const {
         const auto directory = qEnvironmentVariable("NODETOOL_MODEL_PICKER_CAPTURE_DIR");
@@ -1007,6 +1013,11 @@ private slots:
         QVERIFY(catalog->loading());
         const auto firstCalls = host.server.heldReplies.size();
         QVERIFY(field.open());
+        QTest::qWait(50);
+        // Opening while already loading must not start a duplicate request.
+        QCOMPARE(host.server.heldReplies.size(), firstCalls);
+        // Clicking refresh invalidates the cache and overtakes the slow response.
+        QVERIFY(field.clickNamed("modelPickerRefresh"));
         QTRY_VERIFY(host.server.heldReplies.size() > firstCalls);
         // The latest request answers first, then the overtaken ones.
         const auto newest = host.server.heldReplies.takeLast();
@@ -1017,6 +1028,67 @@ private slots:
         QVERIFY(!field.find("choose_cloud_stale"));
         QCOMPARE(catalog->models().size(), 1);
         QCOMPARE(catalog->models().first().toMap().value("id").toString(), QStringLiteral("fresh"));
+    }
+    void reopeningModelPickerUsesCachedProvidersAndModels() {
+        Host host;
+        bool includeSecond = false;
+        host.server.routes["models.providers"] = [](const FakeServer::Request&) {
+            return QJsonArray{provider("cloud", {"generate_message", "text_to_image", "upscale_image"}, "remote_api", "Cloud")};
+        };
+        host.server.routes["settings.providerCatalog"] = [](const FakeServer::Request&) {
+            return QJsonArray{providerSetting("cloud", "Cloud", true, {"CLOUD_API_KEY"})};
+        };
+        host.server.routes["models.llmByProvider"] = [&includeSecond](const FakeServer::Request&) {
+            QJsonArray list{QJsonObject{{"id", "m1"}, {"name", "Model 1"}, {"execution", execution("api")}}};
+            if (includeSecond) {
+                list.append(QJsonObject{{"id", "m2"}, {"name", "Model 2"}, {"execution", execution("api")}});
+            }
+            return list;
+        };
+        host.server.routes["models.imageByProvider"] = [](const FakeServer::Request&) {
+            return QJsonArray{QJsonObject{{"id", "img-1"}, {"name", "Image 1"},
+                                          {"supported_tasks", QJsonArray{"text_to_image", "upscale"}},
+                                          {"execution", execution("api")}}};
+        };
+        host.connectAs("cache-user");
+
+        Field llm(*host.engine, host.controller.get(), descriptor("language_model"), QVariant());
+        QTRY_VERIFY(host.catalog(llm)->loaded() && !host.catalog(llm)->loading());
+        const auto providerCallsAfterLoad = host.server.count("models.providers");
+        const auto llmCallsAfterLoad = host.server.count("models.llmByProvider");
+        QCOMPARE(providerCallsAfterLoad, 1);
+        QCOMPARE(llmCallsAfterLoad, 1);
+
+        // Opening and reopening the model picker uses cached providers and models.
+        QVERIFY(llm.open());
+        QTRY_VERIFY(llm.find("choose_cloud_m1"));
+        QTest::keyClick(llm.window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!llm.popup()->property("visible").toBool());
+        QVERIFY(llm.open());
+        QTRY_VERIFY(llm.find("choose_cloud_m1"));
+        QCOMPARE(host.server.count("models.providers"), providerCallsAfterLoad);
+        QCOMPARE(host.server.count("models.llmByProvider"), llmCallsAfterLoad);
+
+        // Opening another field with a different task filter shares the cached providers and image models.
+        Field textToImage(*host.engine, host.controller.get(), descriptor("image_model", "nodetool.image.TextToImage"), QVariant());
+        QTRY_VERIFY(host.catalog(textToImage)->loaded() && !host.catalog(textToImage)->loading());
+        QCOMPARE(host.server.count("models.providers"), providerCallsAfterLoad);
+        const auto imageCallsAfterFirst = host.server.count("models.imageByProvider");
+        QCOMPARE(imageCallsAfterFirst, 1);
+
+        Field upscale(*host.engine, host.controller.get(), descriptor("image_model", "nodetool.image.Upscale"), QVariant());
+        QTRY_VERIFY(host.catalog(upscale)->loaded() && !host.catalog(upscale)->loading());
+        QVERIFY(upscale.open());
+        QTRY_VERIFY(upscale.find("choose_cloud_img-1"));
+        QCOMPARE(host.server.count("models.providers"), providerCallsAfterLoad);
+        QCOMPARE(host.server.count("models.imageByProvider"), imageCallsAfterFirst);
+
+        // Explicit Refresh invalidates the cache and fetches fresh data.
+        includeSecond = true;
+        QVERIFY(llm.clickNamed("modelPickerRefresh"));
+        QTRY_VERIFY(llm.find("choose_cloud_m2"));
+        QCOMPARE(host.server.count("models.providers"), providerCallsAfterLoad + 1);
+        QCOMPARE(host.server.count("models.llmByProvider"), llmCallsAfterLoad + 1);
     }
     // The button text of each web select, which the card chip shares.
     void fieldLabelsFollowEachWebSelect() {

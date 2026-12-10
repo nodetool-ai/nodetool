@@ -4,9 +4,9 @@
  * Tests for hit-testing, mask combination, hasAnyPixels,
  * originX/originY consistency, validation, and basic mask shapes.
  */
+import { combineSelections } from "@nodetool-ai/image-editor/raster.js";
 import {
   selectionHitTest,
-  combineMasks,
   selectionHasAnyPixels,
   createEmptyMask,
   rectSelectionMask,
@@ -103,14 +103,14 @@ describe("selectionHitTest", () => {
 });
 
 /* ================================================================== */
-/*  combineMasks                                                      */
+/*  combineSelections                                                      */
 /* ================================================================== */
-describe("combineMasks", () => {
+describe("combineSelections", () => {
   describe("replace", () => {
     it("returns clone of overlay, ignoring base", () => {
       const base = makeFullMask(4, 4);
       const overlay = makeMask(4, 4, [[1, 1]]);
-      const result = combineMasks(base, overlay, "replace");
+      const result = combineSelections(base, overlay, "replace");
 
       expect(result.width).toBe(4);
       expect(result.height).toBe(4);
@@ -120,7 +120,7 @@ describe("combineMasks", () => {
 
     it("works with null base", () => {
       const overlay = makeMask(4, 4, [[2, 2]]);
-      const result = combineMasks(null, overlay, "replace");
+      const result = combineSelections(null, overlay, "replace");
       expect(result.data[2 * 4 + 2]).toBe(255);
       expect(result.data[0]).toBe(0);
     });
@@ -130,7 +130,7 @@ describe("combineMasks", () => {
     it("merges overlapping selections", () => {
       const base = makeMask(4, 4, [[0, 0]]);
       const overlay = makeMask(4, 4, [[0, 0], [1, 1]]);
-      const result = combineMasks(base, overlay, "add");
+      const result = combineSelections(base, overlay, "add");
 
       // Both pixels present
       expect(result.data[0]).toBeGreaterThanOrEqual(128);
@@ -140,7 +140,7 @@ describe("combineMasks", () => {
     it("adds non-overlapping selections", () => {
       const base = makeMask(4, 4, [[0, 0]]);
       const overlay = makeMask(4, 4, [[3, 3]]);
-      const result = combineMasks(base, overlay, "add");
+      const result = combineSelections(base, overlay, "add");
 
       expect(result.data[0]).toBeGreaterThanOrEqual(128);
       expect(result.data[3 * 4 + 3]).toBeGreaterThanOrEqual(128);
@@ -148,7 +148,7 @@ describe("combineMasks", () => {
 
     it("with null base returns clone of overlay", () => {
       const overlay = makeMask(4, 4, [[1, 0]]);
-      const result = combineMasks(null, overlay, "add");
+      const result = combineSelections(null, overlay, "add");
       expect(result.data[1]).toBe(255);
     });
   });
@@ -157,7 +157,7 @@ describe("combineMasks", () => {
     it("removes overlay from base", () => {
       const base = makeFullMask(4, 4);
       const overlay = makeMask(4, 4, [[1, 1]]);
-      const result = combineMasks(base, overlay, "subtract");
+      const result = combineSelections(base, overlay, "subtract");
 
       // Subtracted pixel should be 0
       expect(result.data[1 * 4 + 1]).toBe(0);
@@ -168,7 +168,7 @@ describe("combineMasks", () => {
     it("subtract with no overlap leaves base unchanged", () => {
       const base = makeMask(4, 4, [[0, 0]]);
       const overlay = makeMask(4, 4, [[3, 3]]);
-      const result = combineMasks(base, overlay, "subtract");
+      const result = combineSelections(base, overlay, "subtract");
 
       expect(result.data[0]).toBe(255);
       expect(result.data[3 * 4 + 3]).toBe(0);
@@ -176,7 +176,7 @@ describe("combineMasks", () => {
 
     it("with null base selects nothing", () => {
       const overlay = makeMask(4, 4, [[2, 2]]);
-      const result = combineMasks(null, overlay, "subtract");
+      const result = combineSelections(null, overlay, "subtract");
       expect(result.data[2 * 4 + 2]).toBe(0);
     });
   });
@@ -185,7 +185,7 @@ describe("combineMasks", () => {
     it("keeps only overlapping pixels", () => {
       const base = makeMask(4, 4, [[0, 0], [1, 1]]);
       const overlay = makeMask(4, 4, [[1, 1], [2, 2]]);
-      const result = combineMasks(base, overlay, "intersect");
+      const result = combineSelections(base, overlay, "intersect");
 
       expect(result.data[1 * 4 + 1]).toBeGreaterThanOrEqual(128);
       expect(result.data[0]).toBe(0);
@@ -194,7 +194,7 @@ describe("combineMasks", () => {
 
     it("with null base selects nothing", () => {
       const overlay = makeMask(4, 4, [[1, 1]]);
-      const result = combineMasks(null, overlay, "intersect");
+      const result = combineSelections(null, overlay, "intersect");
       expect(result.data[1 * 4 + 1]).toBe(0);
     });
   });
@@ -203,7 +203,7 @@ describe("combineMasks", () => {
     it("aligns base to overlay document space", () => {
       const base = makeMask(4, 4, [[0, 0]], 10, 10);
       const overlay = makeMask(4, 4, [[0, 0]], 10, 10);
-      const result = combineMasks(base, overlay, "add");
+      const result = combineSelections(base, overlay, "add");
 
       // Both at same doc position → should combine
       expect(result.data[0]).toBeGreaterThanOrEqual(128);

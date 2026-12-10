@@ -162,7 +162,7 @@ private:
 // Web card heights of the fixture, read from the 1440x900 web capture at 71.3
 // percent zoom. See the whole-window comparison in docs/parity.md.
 const QHash<QString, int> webHeights{
-    {"metadata", 72}, {"size", 94}, {"subject", 129}, {"reference", 120}, {"prompt", 168}, {"generate", 129},
+    {"metadata", 176}, {"size", 94}, {"subject", 129}, {"reference", 120}, {"prompt", 168}, {"generate", 129},
     {"agent", 217}, {"resize", 212}, {"blur", 199}, {"image", 150}, {"caption", 300}, {"width", 300}};
 
 QJsonObject property(const QString &name, const QString &type, QJsonObject extra = {}) {
@@ -449,11 +449,6 @@ class CardBodiesTest final : public QObject {
             const auto loaded = window.document()->load(workflow);
             Q_ASSERT(loaded.ok);
             settle();
-            // Fit fills the canvas only while the chat is closed, which keeps the
-            // card bodies at the zoom their pixel assertions expect.
-            if (window.chatVisible()) {
-                window.toggleChat();
-            }
             window.fit();
             if (window.catalogVisible()) {
                 window.action(QStringLiteral("Toggle nodes"));
@@ -569,8 +564,9 @@ private slots:
     void remainingCardGeometry() {
         Host host;
         const auto &metadata = host.model().layout(host.id("metadata"));
-        QCOMPARE(metadata.size.height(), 72);
         QCOMPARE(metadata.outputY, (QVector<double>{46, 74, 102, 130, 158}));
+        QCOMPARE(metadata.size.height(), 176);
+        QVERIFY(metadata.size.height() >= metadata.outputY.last() + node_metrics::rowHeight / 2.0);
         const auto &geometry = host.window.scene()->nodeGeometry();
         QVERIFY(geometry.boundingRect(host.id("metadata")).bottom() >= 164);
         QCOMPARE(geometry.checkPortHit(host.id("metadata"), QtNodes::PortType::Out, QPointF(280, 158)), QtNodes::PortIndex(4));
@@ -3354,13 +3350,16 @@ private slots:
         QVERIFY(hd->parts[0].right() < hd->parts[1].left());
         QCOMPARE(hd->value, QStringLiteral("1080p Full HD 16:9"));
         const auto &card = host.model().layout(host.id("hd"));
-        QVERIFY(hd->rect.bottom() < card.size.height());
-        // The default 1024 by 1024 matches no preset and shows no caption.
+        QVERIFY(hd->rect.bottom() + node_metrics::imageSizeCaptionHeight < card.size.height());
+        QVERIFY(card.size.height() >= card.outputY.last() + node_metrics::rowHeight / 2.0);
+        // The default 1024 by 1024 matches no preset and shows no caption; both
+        // cards expand automatically to hold all three output ports.
         const auto *plain = host.row("default", NodeRowKind::ImageSize, "value");
         QVERIFY(plain);
         QCOMPARE(plain->optionValues, (QVariantList{1024, 1024}));
         QVERIFY(plain->value.isEmpty());
-        QVERIFY(host.model().layout(host.id("default")).size.height() < card.size.height());
+        const auto &defaultCard = host.model().layout(host.id("default"));
+        QVERIFY(defaultCard.size.height() >= defaultCard.outputY.last() + node_metrics::rowHeight / 2.0);
     }
 
     void imageSizeEditsInPlaceWithOneUndoStepEach() {
@@ -4014,6 +4013,39 @@ private slots:
                 QVERIFY(host.render(name).save(QStringLiteral("%1/synth-%2-%3.png").arg(directory, name, dark ? "dark" : "light")));
             }
         }
+    }
+
+    void triggerCardShowsFireButton() {
+        QJsonObject meta{
+            {"node_type", "nodetool.triggers.ManualTrigger"},
+            {"title", "Manual Trigger"},
+            {"is_trigger", true},
+            {"properties", QJsonArray{QJsonObject{{"name", "name"}, {"type", QJsonObject{{"type", "str"}}}, {"default", "manual_trigger"}}}},
+            {"inline_fields", QJsonArray{"name"}},
+            {"outputs", QJsonArray{
+                QJsonObject{{"name", "data"}, {"type", QJsonObject{{"type", "any"}}}},
+                QJsonObject{{"name", "timestamp"}, {"type", QJsonObject{{"type", "str"}}}},
+                QJsonObject{{"name", "source"}, {"type", QJsonObject{{"type", "str"}}}},
+                QJsonObject{{"name", "event_type"}, {"type", QJsonObject{{"type", "str"}}}},
+            }},
+        };
+        auto catalog = fixture()["metadata"].toArray();
+        catalog.append(meta);
+        auto node = partTwoNode("start", "nodetool.triggers.ManualTrigger", QPointF(0, 0), {{"name", "run_button"}});
+        Host host(withNodes({node}), catalog);
+        const auto &layout = host.model().layout(host.id("start"));
+        std::optional<NodeRow> fire;
+        for (const auto &row : layout.rows) {
+            if (row.kind == NodeRowKind::Action && row.action == QStringLiteral("fireTrigger")) {
+                fire = row;
+                break;
+            }
+        }
+        QVERIFY(fire.has_value());
+        if (!fire) { return; }
+        QCOMPARE(fire->label, QStringLiteral("Fire"));
+        QVERIFY(!fire->rect.isEmpty());
+        QVERIFY(fire->rect.bottom() <= layout.size.height());
     }
 
     void captureCompositeCards() {

@@ -10,6 +10,8 @@
 #include <memory>
 #include <stop_token>
 
+Q_MOC_INCLUDE("model/TimelineModel.h")
+
 // UI thread only. Export workers hand results back by queued signals.
 class FrameExporter : public nt::server::TimelineCacheConsumer<QObject> {
     Q_OBJECT
@@ -33,6 +35,7 @@ public:
     void classBegin() override;
     // Tests: the Host a source capture of a Library asset acquires its original from.
     void setMediaHostForTest(nt::server::MediaHostSource host) { m_host = std::move(host); }
+    void setAssetsForTest(std::shared_ptr<nodetool::app::Assets> assets) { m_testAssets = std::move(assets); }
     TimelineModel* timeline() const { return capture().timeline(); }
     void setTimeline(TimelineModel* model);
     QString state() const { return m_state; }
@@ -71,6 +74,7 @@ private:
     mutable std::unique_ptr<FrameCapture> m_capture;
     QThread* m_worker = nullptr;
     nt::server::MediaHostSource m_host;
+    std::shared_ptr<nodetool::app::Assets> m_testAssets;
     // Stopped by cancel(), so a worker that waits on the Host returns at once.
     std::stop_source m_stop;
     QString m_state = "idle";

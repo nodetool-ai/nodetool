@@ -67,9 +67,13 @@ if(NODETOOL_DAEMON_BUILD_SERVER)
         add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../rows ${CMAKE_CURRENT_BINARY_DIR}/rows EXCLUDE_FROM_ALL)
     endif()
     set(BUILD_TESTING "${_daemon_saved_build_testing}")
-    # The lanes and the lock. This also declares the service module bundles.
-    if(NOT TARGET nodetool_datastore)
+    # writer.lock, nodetool-migrate and its migrate.bin, and the SQLite and image
+    # libraries of the graph runner. The daemon links no Datastore and no graph
+    # runner, so a build of the daemon alone configures neither. A parent
+    # project that added native/datastore already keeps its own choice.
+    if(NOT TARGET nodetool_writer_lock)
         set(BUILD_TESTING OFF)
+        set(NODETOOL_DATASTORE_BUILD_STORE OFF)
         add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../datastore ${CMAKE_CURRENT_BINARY_DIR}/datastore EXCLUDE_FROM_ALL)
         set(BUILD_TESTING "${_daemon_saved_build_testing}")
     endif()
@@ -77,6 +81,10 @@ if(NODETOOL_DAEMON_BUILD_SERVER)
     # The value formats and the master key entry of secrets.v1 (D9).
     if(NOT TARGET nodetool_secret_crypto)
         add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../secrets/crypto ${CMAKE_CURRENT_BINARY_DIR}/secret_crypto EXCLUDE_FROM_ALL)
+    endif()
+    # The generated validators of the document kinds (Q25, daemon-native-store.md).
+    if(NOT TARGET nodetool_protocol)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../protocol ${CMAKE_CURRENT_BINARY_DIR}/protocol EXCLUDE_FROM_ALL)
     endif()
     add_subdirectory(client)
     add_subdirectory(server)

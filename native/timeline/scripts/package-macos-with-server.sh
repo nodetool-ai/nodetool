@@ -5,8 +5,8 @@
 # no arguments the app starts that server (src/server/BundledServer.h) and
 # lists its timelines.
 #
-# The copy keeps the daemon in Contents/Helpers and its modules in
-# Contents/Resources/modules, which package-macos.sh put there.
+# The copy keeps the daemon in Contents/Helpers and the service modules of the
+# in-process store in Contents/Resources/modules, which package-macos.sh put there.
 #
 # The bundle has only an ad-hoc signature, like the bundle of
 # package-macos.sh. check-package-macos.sh does not apply to it: the backend
@@ -25,13 +25,24 @@ app="$build/NodeTool Timeline (with server).app"
 rm -rf "$app"
 cp -R "$build/NodeTool Timeline.app" "$app"
 NT_SERVER_LOG_DIR="$build" scripts/stage-server.sh "$app/Contents/Resources/backend"
+# stage-server.sh replaced the backend folder: stage the provider sidecar again.
+NT_SIDECAR_LOG_DIR="$build" scripts/stage-sidecar.sh "$app/Contents/Resources/backend"
 
 # Every Mach-O file needs a valid signature on Apple silicon.
 codesign --force --deep --sign - "$app" > /dev/null 2>&1
 codesign --verify --deep "$app"
 [[ -x "$app/Contents/Helpers/nodetool-daemon" && -s "$app/Contents/Resources/modules/documents.bin" ]] ||
-    { echo "error: the app has no daemon in Contents/Helpers or no modules in Contents/Resources/modules" >&2; exit 1; }
+    { echo "error: the app has no daemon in Contents/Helpers or no service modules of the in-process store in Contents/Resources/modules" >&2; exit 1; }
 codesign --verify --strict "$app/Contents/Helpers/nodetool-daemon"
+[[ -x "$app/Contents/Helpers/nodetool-migrate" && -s "$app/Contents/Resources/modules/migrate.bin" ]] ||
+    { echo "error: the app has no nodetool-migrate in Contents/Helpers or no migrate.bin in Contents/Resources/modules" >&2; exit 1; }
+codesign --verify --strict "$app/Contents/Helpers/nodetool-migrate"
+[[ -x "$app/Contents/Helpers/nodetool-mcp-relay" ]] ||
+    { echo "error: the app has no nodetool-mcp-relay in Contents/Helpers" >&2; exit 1; }
+codesign --verify --strict "$app/Contents/Helpers/nodetool-mcp-relay"
+[[ -x "$app/Contents/Helpers/ffmpeg" ]] ||
+    { echo "error: the app has no LGPL ffmpeg helper in Contents/Helpers" >&2; exit 1; }
+codesign --verify --strict "$app/Contents/Helpers/ffmpeg"
 
 arch=$(uname -m)
 [[ $arch == x86_64 ]] && arch=x64

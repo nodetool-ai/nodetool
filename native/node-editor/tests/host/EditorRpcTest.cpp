@@ -233,7 +233,7 @@ private slots:
         FakeRunServer server;
         auto host = openHost(this, server.url());
         QVERIFY(host);
-        QJsonObject body{{"pad", QString(64 * 1024, QLatin1Char('x'))}};
+        QJsonObject body{{"pad", QString(qsizetype{64} * 1024, QLatin1Char('x'))}};
         QElapsedTimer timer;
         timer.start();
         auto preflight = await(this, host->rpc().rest("POST", "/api/sdk/v1/preflight",
@@ -264,7 +264,7 @@ private slots:
         // A file larger than one transfer buffer streams whole, byte for byte.
         const auto bigPath = dir.filePath("big.bin");
         QByteArray big(3 * 1024 * 1024 + 7, '\0');
-        for (int i = 0; i < big.size(); ++i) { big[i] = static_cast<char>((i * 31) & 0xFF); }
+        for (int i = 0; i < big.size(); ++i) { big[i] = static_cast<char>((static_cast<unsigned>(i) * 31U) & 0xFFU); }
         QFile bigFile(bigPath);
         QVERIFY(bigFile.open(QIODevice::WriteOnly));
         bigFile.write(big);

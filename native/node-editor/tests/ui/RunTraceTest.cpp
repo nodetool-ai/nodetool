@@ -168,19 +168,9 @@ private slots:
         QTRY_VERIFY(controller->summary()["failureVisible"].toBool());
         hostClick(panel, "trace-failure");
         QTRY_VERIFY(!controller->focus().isEmpty());
-        const auto selectedRun = controller->selectedRunId();
-        const auto selectedSpan = controller->focusedSpanId();
-        QSignalSpy panelChanged(&window, &nodetool::EditorWindow::panelChanged);
-        hostClick(panel, "trace-ask-span");
-        const auto chatRun = [&window] {
-            return window.chatSession()->property("hostContext").toMap()["ui_context"].toMap()["run"].toMap();
-        };
-        QCOMPARE(chatRun()["run_id"].toString(), selectedRun);
-        QCOMPARE(chatRun()["span_id"].toString(), selectedSpan);
-        QTRY_VERIFY(!panelChanged.isEmpty());
-        QCoreApplication::processEvents();
-        QCOMPARE(chatRun()["run_id"].toString(), selectedRun);
-        QCOMPARE(chatRun()["span_id"].toString(), selectedSpan);
+        // In-app chat is removed; agents connect over MCP so ask-agent buttons stay hidden.
+        auto *askSpan = panel->rootObject()->findChild<QQuickItem *>("trace-ask-span");
+        QVERIFY(!askSpan || !askSpan->isVisible());
         hostClick(panel, "trace-logs");
         QTRY_COMPARE(controller->logs().size(), 1);
         hostClick(panel, "trace-log-message-0");

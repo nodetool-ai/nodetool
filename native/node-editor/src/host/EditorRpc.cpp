@@ -116,9 +116,20 @@ nodetool::Op<QByteArray> EditorRpc::fetchExternalWith(const QUrl &parsed, qsizet
     if (!egress) { return failed<QByteArray>(Error{Errc::Invalid, "external fetch needs an egress policy", {}}); }
     // Zero would lift the response limit, and a negative size wraps to a huge one.
     if (maxBytes <= 0) { return failed<QByteArray>(Error{Errc::Invalid, "external fetch needs a positive size limit", {}}); }
-    if (!m_session) { return failed<QByteArray>(localMode()); }
-    auto client = m_session->client();
-    if (!client) { return failed<QByteArray>(Error{Errc::Cancelled, "session closed", {}}); }
+    std::shared_ptr<nodetool::net::Client> client;
+    if (m_session) {
+        client = m_session->client();
+        if (!client) { return failed<QByteArray>(Error{Errc::Cancelled, "session closed", {}}); }
+    } else {
+        // Local/daemon mode has no ServerSession; use a shared public-HTTPS client
+        // so external preview/text URLs work without a NodeTool HTTP server.
+        static std::shared_ptr<nodetool::net::Client> publicClient = [] {
+            nodetool::net::ClientOptions opts;
+            opts.egress = nodetool::net::EgressPolicy::publicHttps();
+            return std::make_shared<nodetool::net::Client>(std::move(opts));
+        }();
+        client = publicClient;
+    }
     nodetool::net::Request request;
     request.url = parsed.toString(QUrl::FullyEncoded).toStdString();
     request.priority = nodetool::Priority::Interactive;

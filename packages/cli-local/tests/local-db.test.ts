@@ -150,9 +150,9 @@ describe("standalone command database startup", () => {
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     let migrationSignal: AbortSignal | null = null;
     const mockConn = {
-      open: true,
+      isOpen: true,
       close: vi.fn(() => {
-        mockConn.open = false;
+        mockConn.isOpen = false;
       })
     };
 
@@ -161,7 +161,7 @@ describe("standalone command database startup", () => {
         _path: string,
         opts?: {
           signal: AbortSignal;
-          onOpenConnection?: (conn: { open: boolean; close(): void } | null) => void;
+          onOpenConnection?: (conn: { isOpen: boolean; close(): void } | null) => void;
         }
       ) => {
         migrationSignal = opts?.signal ?? null;
@@ -191,7 +191,7 @@ describe("standalone command database startup", () => {
     // Active migration connection must be aborted & closed synchronously
     expect(migrationSignal!.aborted).toBe(true);
     expect(mockConn.close).toHaveBeenCalledOnce();
-    expect(mockConn.open).toBe(false);
+    expect(mockConn.isOpen).toBe(false);
 
     await expect(setupPromise).rejects.toThrow(/Writer lock lost/i);
     expect(state.initialize).not.toHaveBeenCalled();

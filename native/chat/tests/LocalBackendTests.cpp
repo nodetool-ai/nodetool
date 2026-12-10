@@ -5,6 +5,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <optional>
 using namespace nt::chat;
 namespace {
 QString text(QAbstractItemModel *model, int row) {
@@ -80,6 +81,20 @@ private slots:
   void cleanup() {
     session.reset();
     backend.reset();
+  }
+  void scriptWithoutProvidersListsTheDefaultProviders() {
+    QCOMPARE(backend->loadScript(R"({"turns": [{"steps": [{"text": "Hi"}]}]})"), QString());
+    std::optional<QJsonValue> providers;
+    backend->call("models.providers", {}, [&](const QJsonValue &result, const QString &error) {
+      QCOMPARE(error, QString());
+      providers = result;
+    });
+    QTRY_VERIFY(providers.has_value());
+    QStringList ids;
+    for (const auto value : providers.value_or(QJsonValue{}).toArray()) {
+      ids.append(value.toObject().value("provider").toString());
+    }
+    QCOMPARE(ids, QStringList({"scripted", "echo"}));
   }
   void rejectsInvalidScript() {
     QVERIFY(!backend->loadScript("{\"turns\": []}").isEmpty());
@@ -254,6 +269,50 @@ private slots:
     session->disconnectFromServer();
     QCOMPARE(session->connectionStatus(), QString("disconnected"));
     QVERIFY(!backend->send({{"command", "stop"}}));
+  }
+  void switchingBackendsTearsDownSessionState() {
+    say("Hello on first backend");
+    waitIdle();
+    QCOMPARE(session->messages()->rowCount(), 2);
+    const QString firstThread = session->selectedThreadId();
+    QVERIFY(!firstThread.isEmpty());
+
+    auto second = std::make_unique<ScriptedChatBackend>();
+    QCOMPARE(second->loadScript(R"({"turns": [{"steps": [{"text": "Second backend reply"}]}]})"),
+             QString());
+    second->setTickInterval(1);
+    session->connectToBackend(second.get());
+    QCOMPARE(session->connectionStatus(), QString("connected"));
+    QTRY_COMPARE(session->selectedThreadId(), second->initialThreadId());
+    QVERIFY(session->selectedThreadId() != firstThread);
+    QCOMPARE(session->messages()->rowCount(), 0);
+
+    // Switching to nullptr tears down the active local backend session cleanly.
+    session->connectToBackend(nullptr);
+    QCOMPARE(session->connectionStatus(), QString("disconnected"));
+    QVERIFY(session->selectedThreadId().isEmpty());
+    QCOMPARE(session->messages()->rowCount(), 0);
+  }
+  void resolveImagePreservesNamedAssetIds() {
+    struct RecordingBackend final : ChatBackend {
+      QString requestedAssetId;
+      void open(Events) override {}
+      void close() override {}
+      void call(const QString &procedure, const QJsonObject &input, Reply reply) override {
+        if (procedure == "assets.get") {
+          requestedAssetId = input["id"].toString();
+          reply(QJsonObject{}, QStringLiteral("not found"));
+          return;
+        }
+        reply(QJsonObject{}, {});
+      }
+      bool send(const QJsonObject &) override { return true; }
+    } recorder;
+
+    ChatSession recordingSession;
+    recordingSession.connectToBackend(&recorder);
+    recordingSession.resolveImage(QStringLiteral("asset://personal:User_42"));
+    QCOMPARE(recorder.requestedAssetId, QStringLiteral("personal:User_42"));
   }
 };
 QTEST_MAIN(LocalBackendTests)

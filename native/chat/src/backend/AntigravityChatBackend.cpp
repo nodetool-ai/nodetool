@@ -14,6 +14,7 @@ constexpr QLatin1StringView kDefaultModel("default");
 constexpr int kResultExitGraceMs = 30000;
 // How long `agy models` may run.
 constexpr int kModelsTimeoutMs = 20000;
+constexpr qsizetype kMaxModelsOutputBytes = qsizetype{4} * 1024 * 1024;
 
 CliChatBackend::Profile agyProfile(AntigravityChatBackend::Options options) {
   if (options.program.isEmpty()) {
@@ -79,6 +80,29 @@ QString outputText(const QJsonValue &output) {
 AntigravityChatBackend::AntigravityChatBackend(Options options, QObject *parent)
     : CliChatBackend(agyProfile(std::move(options)), parent) {}
 
+AntigravityChatBackend::~AntigravityChatBackend() { cancelModelProcesses(); }
+
+void AntigravityChatBackend::close() {
+  cancelModelProcesses();
+  CliChatBackend::close();
+}
+
+void AntigravityChatBackend::cancelModelProcesses() {
+  const auto processes = m_modelOutputs.keys();
+  m_modelOutputs.clear();
+  for (auto *process : processes) {
+    if (!process) {
+      continue;
+    }
+    process->disconnect(this);
+    if (process->state() != QProcess::NotRunning) {
+      process->kill();
+      process->waitForFinished(1000);
+    }
+    process->deleteLater();
+  }
+}
+
 QProcessEnvironment
 AntigravityChatBackend::childEnvironment(const QProcessEnvironment &parent) {
   auto env = withoutNestedSessions(parent);
@@ -141,14 +165,36 @@ void AntigravityChatBackend::listModels(Reply reply) {
   process->setProgram(program());
   process->setArguments({QStringLiteral("models")});
   process->setProcessEnvironment(environment());
+  m_modelOutputs.insert(process, {});
+  connect(process, &QProcess::readyReadStandardOutput, this, [this, process] {
+    const auto chunk = process->readAllStandardOutput();
+    auto it = m_modelOutputs.find(process);
+    if (it != m_modelOutputs.end() && it.value().size() < kMaxModelsOutputBytes) {
+      it.value().append(chunk.left(kMaxModelsOutputBytes - it.value().size()));
+    }
+  });
+  connect(process, &QProcess::readyReadStandardError, process,
+          [process] { (void)process->readAllStandardError(); });
   auto done = [self = QPointer(this), process = QPointer(process),
                generation = generation(), reply = std::move(reply)](bool ok) {
     if (!self || !process) {
       return;
     }
+    const auto it = self->m_modelOutputs.find(process.data());
+    if (it == self->m_modelOutputs.end()) {
+      return;
+    }
+    QByteArray output = std::move(it.value());
+    self->m_modelOutputs.erase(it);
+    if (output.size() < kMaxModelsOutputBytes) {
+      output.append(process->readAllStandardOutput().left(kMaxModelsOutputBytes - output.size()));
+    } else {
+      (void)process->readAllStandardOutput();
+    }
+    (void)process->readAllStandardError();
     ModelRows rows{{kDefaultModel, QStringLiteral("Default")}};
     if (ok) {
-      rows.append(parseModels(process->readAllStandardOutput()));
+      rows.append(parseModels(output));
     }
     process->disconnect(self);
     process->deleteLater();

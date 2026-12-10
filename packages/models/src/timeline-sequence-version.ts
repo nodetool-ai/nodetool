@@ -10,6 +10,7 @@
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
 import { getPortableDb } from "./db-runtime.js";
+import { isSqliteUniqueError } from "@nodetool-ai/models-core/node-sqlite";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import type { TimelineSequence } from "./timeline-sequence.js";
 
@@ -31,9 +32,10 @@ export type TimelineSequenceSnapshotSource = Pick<
  * (timeline_id, version) rejected the row.
  */
 function isUniqueViolation(error: unknown): boolean {
+  if (isSqliteUniqueError(error)) return true;
   const err = error as { code?: string; message?: string } | null;
   if (!err) return false;
-  if (err.code === "23505" || err.code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (err.code === "23505") {
     return true;
   }
   const message = String(err.message ?? "");

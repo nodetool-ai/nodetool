@@ -1,4 +1,5 @@
 #include "PanelBindings.h"
+#include "HostCall.h"
 
 #include <nodetool/qt/receiver.h>
 
@@ -24,13 +25,13 @@ struct PanelCalls {
 
 QString message(const nodetool::Error &error) { return QString::fromStdString(error.message); }
 
-const QString kClosed = QStringLiteral("The server connection closed.");
+QString closedMessage() { return QStringLiteral("The server connection closed."); }
 
 } // namespace
 
 void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHost> &host) {
     const auto origin = files.origin();
-    if (!host) {
+    if (!host || host->isLocal()) {
         files.setBackend(origin, {});
         return;
     }
@@ -42,7 +43,7 @@ void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHo
     backend.trpc = [calls, weak](const QString &procedure, const QJsonObject &input, bool mutation, Backend::JsonReply reply) { // json-boundary: tRPC wire values
         auto live = weak.lock();
         if (!live) {
-            reply({}, kClosed);
+            reply({}, closedMessage());
             return;
         }
         auto op = mutation ? live->rpc().mutate(procedure, input) : live->rpc().query(procedure, input);
@@ -66,7 +67,7 @@ void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHo
     backend.download = [calls, weak, bytes](const QString &path, Backend::BytesReply reply) {
         auto live = weak.lock();
         if (!live) {
-            reply({}, kClosed);
+            reply({}, closedMessage());
             return;
         }
         calls->add(live->rpc().rest(QByteArrayLiteral("GET"), path).then(calls->receiver, bytes(std::move(reply))));
@@ -74,7 +75,7 @@ void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHo
     backend.upload = [calls, weak, bytes](const QString &localFile, const QJsonObject &json, Backend::BytesReply reply) { // json-boundary: asset upload metadata
         auto live = weak.lock();
         if (!live) {
-            reply({}, kClosed);
+            reply({}, closedMessage());
             return;
         }
         calls->add(live->rpc().upload(QStringLiteral("/api/assets"), localFile, json).then(calls->receiver, bytes(std::move(reply))));
@@ -94,10 +95,13 @@ void bindRunTrace(runtrace::RunTraceController &trace, const std::shared_ptr<Edi
     trace.setQuery([calls, weak](const QString &procedure, const QJsonObject &input, runtrace::RunTraceController::Reply reply) { // json-boundary: tRPC wire values
         auto live = weak.lock();
         if (!live) {
-            reply({}, kClosed);
+            reply({}, closedMessage());
             return;
         }
-        calls->add(live->rpc().query(procedure, input).then(calls->receiver, [reply = std::move(reply)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
+        auto op = (live->isLocal() && hasDaemon(live))
+                      ? daemonCallJson(live, procedure, input)
+                      : live->rpc().query(procedure, input);
+        calls->add(std::move(op).then(calls->receiver, [reply = std::move(reply)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
             if (!data) {
                 reply({}, message(data.error()));
             } else {

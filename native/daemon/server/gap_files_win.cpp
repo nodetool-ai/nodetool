@@ -1,5 +1,7 @@
 #include "gap_files.h"
 
+#include "nodetool/daemon/transport.h"
+
 #if defined(_WIN32)
 
 #include "nodetool/daemon/transport_win.h"
@@ -116,13 +118,20 @@ bool fillFrom(const fs::path& source, const fs::path& staging) {
 }
 
 bool writeFileAtomic(const fs::path& path, const std::string& text) {
+    // A new file under a name nobody can predict, so no link at the name is followed.
     fs::path temp = path;
-    temp += L".tmp";
+    temp += "." + transport::randomHex32() + ".tmp";
     {
-        const Win file = openFile(temp, GENERIC_WRITE, CREATE_ALWAYS);
-        if (!file.valid() || !writeAll(file.get(), text.data(), text.size()) || FlushFileBuffers(file.get()) == 0) return false;
+        const Win file = openFile(temp, GENERIC_WRITE, CREATE_NEW);
+        if (!file.valid()) return false;
+        if (!writeAll(file.get(), text.data(), text.size()) || FlushFileBuffers(file.get()) == 0) {
+            removeFile(temp);
+            return false;
+        }
     }
-    return replaceFile(temp, path);
+    if (replaceFile(temp, path)) return true;
+    removeFile(temp);
+    return false;
 }
 
 Renamed renameExclusive(const fs::path& from, const fs::path& to) {

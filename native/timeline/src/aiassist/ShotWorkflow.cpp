@@ -5,6 +5,7 @@
 #include "app/EditRegistry.h"
 #include "scene/TimeRemap.h"
 #include "edit/EditActions.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include "server/SessionRpc.h"
 #include <QDateTime>
@@ -87,9 +88,15 @@ void ShotWorkflow::setTimeline(TimelineModel* timeline) {
     cancel(); m_checkpoint.clear(); if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
     resetProtection();
-    if (!m_call || !m_target) { m_target = nt::server::serverSaveTarget(); }
-    if (timeline) { connect(timeline, &TimelineModel::documentReplaced, this, [this] { cancel(); m_checkpoint.clear(); m_board = {}; m_candidate = {}; resetProtection(); if (!m_call || !m_target) { m_target = nt::server::serverSaveTarget(); } emit changed(); }); }
+    refreshTarget();
+    if (timeline) { connect(timeline, &TimelineModel::documentReplaced, this, [this] { cancel(); m_checkpoint.clear(); m_board = {}; m_candidate = {}; resetProtection(); refreshTarget(); emit changed(); }); }
     emit changed();
+}
+QString ShotWorkflow::documentId() const {
+    return m_timeline ? m_timeline->timeline().document().idOr() : QString();
+}
+void ShotWorkflow::refreshTarget() {
+    if (!m_call || !m_target) { m_target = nt::server::generationTarget(documentId()); }
 }
 void ShotWorkflow::resetProtection() {
     QSet<QString> paths;
@@ -124,8 +131,9 @@ bool ShotWorkflow::checkpoint() {
 }
 void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const QString& kind, const QJsonObject& model) {
     if (busy()) { return; }
-    if (!m_call || !m_target) { m_target = nt::server::serverSaveTarget(); }
-    if (!m_timeline || !m_target || !m_target->expectedInstance.isEmpty()) { fail("Open an authenticated server timeline without an instance pin to render shots."); return; }
+    refreshTarget();
+    if (!m_timeline || !m_target || !m_target->expectedInstance.isEmpty()) { fail("Open a project timeline, or a server timeline without an instance pin, to render shots."); return; }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     const bool hasReviewedRequest = model.contains("reviewedRequest") || model.contains("reviewedRequests");
     const auto reviewedRequests = model.contains("reviewedRequests") ? model.value("reviewedRequests").toArray() : QJsonArray{model.value("reviewedRequest")};
     auto selectedModel = model; selectedModel.remove("reviewedRequest"); selectedModel.remove("reviewedRequests"); selectedModel.remove("productionBatchId");
@@ -150,7 +158,7 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
     auto runtimeModel = selectedModel; runtimeModel.insert("productionBatchId", id());
     m_state = "planning";
     auto* worker = QThread::create([guard, epoch, generation, timeline, target, call, boardSnapshot, shot, kind, runtimeModel, hasReviewedRequest, reviewedRequests] {
-        nt::server::SessionRpcClient server(target.server, target.token);
+        nt::server::TargetClient server(target);
         const auto fresh = call ? call(false, "storyboards.get", {{"id", boardSnapshot.value("id")}}) : server.query("storyboards.get", {{"id", boardSnapshot.value("id")}});
         QString error; std::optional<double> duration; nt::aiassist::ShotRenderPlan enrichedPlan;
         if (!fresh.ok()) { error = fresh.describe(); }
@@ -216,13 +224,14 @@ void ShotWorkflow::startRender() {
     if (m_transport.ready()) {
         m_state = "rendering";
         if (!m_transport.send("generate_media", m_request, m_requestId)) { fail("Could not send shot render."); }
-    } else { m_state = "connecting"; m_transport.configure(m_target->server, m_target->token); m_transport.open(); }
+    } else { m_state = "connecting"; if (m_target) { m_transport.configure(*m_target); } m_transport.open(); }
     emit changed();
 }
 void ShotWorkflow::lookup() { if (current() && m_transport.ready() && !m_requestId.isEmpty()) { m_lookupId = id(); m_transport.send("lookup_generations", {{"request_ids", QJsonArray{m_requestId}}}, m_lookupId); } }
 void ShotWorkflow::recover(const QJsonObject& board, const QString& shotId, const QString& kind) {
     if (m_worker || m_state == "rendering" || m_state == "connecting") { return; }
-    if (!m_call || !m_target) { m_target = nt::server::serverSaveTarget(); } if (!m_timeline || !m_target || !m_target->expectedInstance.isEmpty()) { fail("Open a server timeline to recover this render."); return; }
+    refreshTarget(); if (!m_timeline || !m_target || !m_target->expectedInstance.isEmpty()) { fail("Open a project timeline, or a server timeline without an instance pin, to recover this render."); return; }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     QStringList authorized;
     for (const auto& value : board.value("document").toObject().value("shots").toArray()) { authorized.append(value.toObject().value("id").toString()); }
     const auto resolved = nt::aiassist::resolveId(shotId, authorized);
@@ -239,7 +248,7 @@ void ShotWorkflow::recover(const QJsonObject& board, const QString& shotId, cons
         m_dispatched = pending.value("dispatched").toBool(true); m_stopQueue = pending.value("stopQueue").toBool();
         if (!m_candidate.isEmpty()) { persist(nt::aiassist::appendShotCandidate(m_board, m_shotId, m_kind, m_candidate)); return; }
         if (!m_dispatched && !m_stopQueue) { startRender(); return; }
-        m_state = "recovering"; m_transport.configure(m_target->server, m_target->token); m_transport.open(); emit changed(); return;
+        m_state = "recovering"; m_transport.configure(*m_target); m_transport.open(); emit changed(); return;
     }
     fail("No interrupted render exists for this shot.");
 }
@@ -310,7 +319,7 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
     const auto target = *m_target; const auto call = m_call; const auto candidate = m_candidate; const auto shotId = m_shotId; const auto kind = m_kind; const auto generation = m_generation; const auto epoch = m_epoch; const auto model = m_timeline; const QPointer<ShotWorkflow> guard(this);
     m_state = "saving"; emit changed();
     auto* worker = QThread::create([guard, target, call, board, candidate, shotId, kind, generation, epoch, model, localEdit, mediaClips, resolver, protection, mediaGeneration, expectedAcceptance, acceptance] {
-        nt::server::SessionRpcClient server(target.server, target.token); server.setExpectedInstance(target.expectedInstance);
+        nt::server::TargetClient server(target); server.setExpectedInstance(target.expectedInstance);
         std::vector<nt::Clip> resolvedMedia;
         nt::server::RpcResult mediaError;
         for (const auto& value : mediaClips) {
@@ -318,8 +327,9 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
             const auto asset = call ? call(false, "assets.get", {{"id", assetId}}) : server.getAsset(assetId);
             if (!asset.ok()) { mediaError = asset; break; }
 
-            auto media = resolver ? resolver(server, protection->cachePath(), asset.data.toObject(), raw, *protection, mediaGeneration)
-                : nt::assets::resolveDroppedMedia(server, asset.data.toObject(), raw, *protection, mediaGeneration);
+            // The resolver hook covers the server's media. Local media comes from the host's store.
+            auto media = resolver && server.server() ? resolver(*server.server(), protection->cachePath(), asset.data.toObject(), raw, *protection, mediaGeneration)
+                : nt::server::resolveTargetMedia(server, asset.data.toObject(), raw, *protection, mediaGeneration);
             const auto path = QString::fromStdString(raw.value("mediaType") == "audio" ? media.audioPath : media.mediaPath);
             if (path.isEmpty() || !QFileInfo::exists(path)) { mediaError.error = {"Selected shot media could not be resolved", "MEDIA_UNAVAILABLE", {}, 0}; break; }
             resolvedMedia.push_back(std::move(media));
@@ -375,7 +385,8 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
 }
 void ShotWorkflow::accept(const QJsonObject& board, const QString& shotId, const QString& kind, int index) {
     if (busy() || !m_timeline) { return; }
-    if (!m_call || !m_target) { m_target = nt::server::serverSaveTarget(); } if (!m_target) { fail("Open a server timeline to select a shot take."); return; }
+    refreshTarget(); if (!m_target) { fail("Open a project timeline to select a shot take."); return; }
+    if (const auto refusal = nt::server::localGenerationRefusal(*m_target); !refusal.isEmpty()) { fail(refusal); return; }
     if (!m_checkpoint.isEmpty()) { fail("Recover the pending shot render before selecting another take."); return; }
     QStringList ids; for (const auto& value : board.value("document").toObject().value("shots").toArray()) { ids.append(value.toObject().value("id").toString()); }
     const auto resolved = nt::aiassist::resolveId(shotId, ids); if (!resolved) { fail("The shot is missing or ambiguous."); return; }
@@ -412,7 +423,9 @@ void ShotWorkflow::cancel() {
 }
 void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int frameCount, const QString& action) {
     if (busy() || !m_timeline) { return; }
-    if (!m_call || !m_target) { m_target = nt::server::serverSaveTarget(); } if (!m_target) { fail("Open a server timeline to derive a shot."); return; }
+    refreshTarget(); if (!m_target) { fail("Open a server timeline to derive a shot."); return; }
+    // The frames go up through the server's asset upload, which the sidecar does not serve.
+    if (nt::server::isLocalTarget(*m_target)) { fail("Deriving a shot uploads frames, which needs a NodeTool server."); return; }
     QStringList ids; for (const auto& box : m_timeline->timeline().document().clips) { ids.append(box.get().idOr()); }
     const auto resolved = nt::aiassist::resolveId(clipId, ids); if (!resolved) { fail("The source clip is missing or ambiguous."); return; }
     const auto snapshot = m_timeline->snapshot();

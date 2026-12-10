@@ -119,6 +119,13 @@ Result<Connected> handshake(const DiscoveryInput& input) {
         out.welcome = std::move(welcome).value();
         break;
     }
+    // The daemon chooses the highest version in both ranges (4.3). Any other version is its fault.
+    if (const wire::ProtocolRange offered = input.hello.protocol; out.welcome.protocol < offered.min || out.welcome.protocol > offered.max) {
+        return Error{Errc::Invalid,
+                     "the daemon chose wire version " + std::to_string(out.welcome.protocol) + ", outside " + std::to_string(offered.min) +
+                         " to " + std::to_string(offered.max),
+                     "welcome_protocol"};
+    }
     // The client closes on a welcome that names other paths or breaks the limit rule (4.3, 4.7).
     if (!transport::namesDatabase(input.endpoint, wire::pathFromUtf8(out.welcome.database)) ||
         !transport::namesDatabase(input.endpoint, wire::pathFromUtf8(out.welcome.dataDir) / wire::pathFromUtf8(input.endpoint.fileName))) {
@@ -136,7 +143,7 @@ Result<Connected> handshake(const DiscoveryInput& input) {
 }
 
 Result<Connected> discover(const DiscoveryInput& input) {
-    const auto deadline = Clock::now() + input.options.startTimeout;
+    auto deadline = Clock::now() + input.options.startTimeout;
     int launches = 0;
     std::string lastWinner;
     Error last{Errc::Offline, "no NodeTool daemon serves " + wire::pathUtf8(input.endpoint.database), "no_daemon", true};
@@ -199,15 +206,18 @@ Result<Connected> discover(const DiscoveryInput& input) {
             // The holder runs its exit and still holds the lock. This launch
             // counts toward neither limit, and no daemon starts until the
             // holder is gone: its record changes or its process has ended.
+            // The wait moves the start deadline by its length.
             --launches;
             const std::string holderId = text(result, "instanceId");
-            const auto until = Clock::now() + kDrainWait;
+            const auto drainStart = Clock::now();
+            const auto until = drainStart + kDrainWait;
             while (Clock::now() < until) {
                 const Holder holder = readHolder(input.endpoint.dbDir);
                 if (holder.pid <= 0 || holder.instanceId != holderId) break;
                 if (transport::processGone(holder.pid)) break;
                 if (!sleepFor(std::chrono::milliseconds(200), input.stop)) return cancelled();
             }
+            deadline += Clock::now() - drainStart;
             continue;
         }
         if (kind == "other_database") {

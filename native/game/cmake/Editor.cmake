@@ -77,6 +77,7 @@ if(GAME_EDITOR_CHAT)
                        "${CMAKE_CURRENT_BINARY_DIR}/chat"
                        EXCLUDE_FROM_ALL)
     endif()
+    game_add_foundation(nodetool_chat_local chat-local)
     set(GAME_EDITOR_HAS_CHAT ON)
   endif()
 endif()
@@ -228,7 +229,7 @@ if(GAME_EDITOR_HAS_CHAT)
   add_library(game_editor_chat STATIC
     src/editor/GameChatConnection.cpp
     src/editor/GameChatConnection.h)
-  target_link_libraries(game_editor_chat PUBLIC game_editor_host nodetool_chat nodetool_chat_host_backend nodetool_qt_bridge)
+  target_link_libraries(game_editor_chat PUBLIC game_editor_host nodetool_chat nodetool_chat_local nodetool_qt_bridge)
 endif()
 
 add_executable(game-editor src/editor/Main.cpp)

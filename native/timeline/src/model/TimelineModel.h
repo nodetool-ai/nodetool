@@ -324,6 +324,7 @@ public:
     bool setProjectId(const QString& projectId);
 
     // Moves one clip to a new start on its track, as one undoable edit.
+    Q_INVOKABLE bool setName(const QString& name);
     Q_INVOKABLE bool moveClip(const QString& clipId, double startMs);
 
     // Markers: typed edits on `m_root->markers`.

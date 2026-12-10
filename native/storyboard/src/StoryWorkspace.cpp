@@ -54,7 +54,7 @@ bool StoryWorkspace::retain(const QJsonObject& edited, const QString& error) {
     if (!m_drafts.contains(draftKey)) { m_drafts.insert(draftKey, {current(), edited}); }
     else { m_drafts[draftKey].edited = edited; }
     if (m_drafts.value(draftKey).base == edited) { m_drafts.remove(draftKey); }
-    emit changed(); return true;
+    emit resourceChanged(); emit changed(); return true;
 }
 bool StoryWorkspace::patchShot(const QString& id, const QString& field, const QJsonValue& value) {
     const auto result = nt::storyworkspace::patchShot(QJsonObject::fromVariantMap(resource()), id, field, value);

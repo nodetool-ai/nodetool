@@ -431,10 +431,20 @@ WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *d
   emit changed();
  });
  connect(session, &WorkflowSession::workflowOpened, this, [this] { reset(); m_id = available() ? m_session->workflow()["id"].toString() : QString{}; });
+ connect(session, &WorkflowSession::saved, this, [this] {
+  if (m_panel == QLatin1String("metadata") && available()) { loadTriggers(); }
+ });
  connect(document, &WorkflowDocument::changed, this, &WorkflowVersions::changed);
  connect(session, &WorkflowSession::errorOccurred, this, [this](const QString &error) { m_error = error; emit changed(); });
 }
-void WorkflowVersions::reset() { ++m_epoch; m_selectAfterLoad.clear(); m_pendingLoad.clear(); m_clockTimer.stop(); m_tasks.clear(); m_busy = false; m_rows.clear(); m_selectedIndex = -1; m_compareIndex = -1; m_selected = {}; m_preview.clear(); m_error.clear(); emit changed(); }
+void WorkflowVersions::finishRestore() {
+ if (!m_restoreAutosave.has_value()) { return; }
+ const bool autosave = *m_restoreAutosave;
+ m_restoreAutosave.reset();
+ m_session->setVersionRestoreBusy(false);
+ m_session->setAutosaveEnabled(autosave);
+}
+void WorkflowVersions::reset() { ++m_epoch; m_selectAfterLoad.clear(); m_pendingLoad.clear(); m_clockTimer.stop(); m_tasks.clear(); m_busy = false; finishRestore(); m_triggersBusy = false; m_rows.clear(); m_triggers.clear(); m_selectedIndex = -1; m_compareIndex = -1; m_selected = {}; m_preview.clear(); m_error.clear(); emit changed(); }
 void WorkflowVersions::request(nodetool::documents::VersionCall call, QJsonObject input, std::function<void(QJsonObject)> done) { // json-boundary: workflows.versions.* wire values
  if (m_busy) { return; }
  if (!available()) { m_error = tr("Save this local workflow to a server first."); emit changed(); return; }
@@ -461,7 +471,7 @@ void WorkflowVersions::request(nodetool::documents::VersionCall call, QJsonObjec
    if (!data.isObject() && text.trimmed() != "null") { self->m_error = tr("Invalid server response"); }
    else { done(data.object()); }
   }
-  self->m_busy = false; emit self->changed();
+  self->m_busy = false; self->finishRestore(); emit self->changed();
   // A panel opened while this request ran asked for its own data. Fetch it now.
   if (!self->m_pendingLoad.isEmpty()) { self->load(std::exchange(self->m_pendingLoad, QString{})); }
  }));
@@ -470,7 +480,12 @@ void WorkflowVersions::load(const QString &kind) {
  m_panel = kind;
  m_rows.clear(); m_selectedIndex = -1; m_compareIndex = -1; m_selected = {}; m_preview.clear();
  m_pendingLoad.clear();
- if (kind == "metadata") { m_error = available() ? QString{} : tr("Save this local workflow to a server first."); emit changed(); return; }
+ if (kind == "metadata") {
+  m_error = available() ? QString{} : tr("Save this local workflow to a server first.");
+  emit changed();
+  if (available()) { loadTriggers(); }
+  return;
+ }
  if (m_busy) { m_pendingLoad = kind; emit changed(); return; }
  request(nodetool::documents::VersionCall::List, {}, [this, kind](QJsonObject data) { // json-boundary: tRPC wire values
   // The reply is for a panel that is no longer shown. Its data must not replace the current panel's.
@@ -508,12 +523,15 @@ void WorkflowVersions::inspect(int index) {
 }
 void WorkflowVersions::restore(bool confirmDirty) {
  // Another app holds the project lock, so the server must not rewrite the workflow file.
+ if (m_busy) { return; }
  if (!m_lockReason.isEmpty()) { m_error = m_lockReason; emit changed(); return; }
+ if (!available()) { m_error = tr("Save this local workflow to a server first."); emit changed(); return; }
  if (!m_selected.valid || m_session->saving() || m_session->conflictPending() || m_document->isReadOnly()) { m_error = tr("Resolve server sync before restoring."); emit changed(); return; }
  if (m_session->dirty() && !confirmDirty) { m_error = tr("Unsaved work: confirm replacement. Undo retains the current graph."); emit changed(); return; }
  const auto before = m_document->typedSnapshot();
- const bool autosave = m_session->autosaveEnabled(); m_session->setAutosaveEnabled(false);
- const auto epoch = m_epoch;
+ // Keep autosave paused through the request. finishRestore() restores the preference on completion or reset.
+ m_restoreAutosave = m_session->autosaveEnabled();
+ m_session->setAutosaveEnabled(false);
  m_session->setVersionRestoreBusy(true);
  request(nodetool::documents::VersionCall::Restore, {{"version", m_selected.version}}, [this, before](QJsonObject data) { // json-boundary: tRPC wire values
   if (m_document->typedSnapshot() != before) { m_error = tr("Document changed during restore. Compare server sync before continuing."); m_session->refreshRemoteWorkflow(); return; }
@@ -522,14 +540,7 @@ void WorkflowVersions::restore(bool confirmDirty) {
   if (!result) { m_error = result.error; m_session->refreshRemoteWorkflow(); return; }
   m_session->acknowledgeRestoredVersion(data);
  });
- // Keep autosave paused through the request. Restore the preference on completion.
- // native-rules #1: shared_ptr<Connection> shared by lambda copies, no justification comment
- auto connection = std::make_shared<QMetaObject::Connection>();
- *connection = connect(this, &WorkflowVersions::changed, this, [this, autosave, epoch, connection] {
-  if (m_busy) { return; } disconnect(*connection);
-  if (epoch != m_epoch) { return; }
-  m_session->setVersionRestoreBusy(false); m_session->setAutosaveEnabled(autosave);
- });
+ if (!m_busy) { finishRestore(); }
 }
 void WorkflowVersions::saveMetadata(const QVariantMap &patch) {
  if (!available() || m_busy || m_session->saving() || m_session->conflictPending()) { m_error = tr("Server workflow is unavailable or needs sync."); emit changed(); return; }
@@ -546,5 +557,145 @@ void WorkflowVersions::saveMetadata(const QVariantMap &patch) {
   }
  }
  m_document->reconcileMetadata(snapshot); m_session->save();
+}
+
+void WorkflowVersions::triggerCall(const QString &method, const QJsonObject &params, bool mutation, std::function<void(QJsonValue)> done) { // json-boundary: triggers.* / jobs.trigger* wire values
+ auto host = m_session->host();
+ if (!host || host->revoked()) {
+  m_error = tr("Connect to a server or local daemon to manage triggers.");
+  emit changed();
+  return;
+ }
+ if (!hasDaemon(host) && host->isLocal()) {
+  m_triggers.clear();
+  emit changed();
+  return;
+ }
+ auto op = hasDaemon(host)
+     ? daemonCallJson(host, method, params)
+     : (mutation ? host->rpc().mutate(method, params) : host->rpc().query(method, params));
+ m_triggersBusy = true;
+ m_error.clear();
+ emit changed();
+ const auto epoch = m_epoch;
+ m_tasks.add(std::move(op).then(m_receiver, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<QJsonValue> reply) {
+  if (!self || epoch != self->m_epoch) { return; }
+  self->m_triggersBusy = false;
+  if (!reply) {
+   self->m_error = QString::fromStdString(reply.error().message);
+  } else {
+   done(reply.value());
+  }
+  emit self->changed();
+ }));
+}
+
+WorkflowTriggersModel::WorkflowTriggersModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int WorkflowTriggersModel::rowCount(const QModelIndex &parent) const {
+ return parent.isValid() ? 0 : static_cast<int>(m_rows.size());
+}
+
+QVariant WorkflowTriggersModel::data(const QModelIndex &index, int role) const {
+ if (!index.isValid() || index.row() < 0 || index.row() >= static_cast<int>(m_rows.size())) { return {}; }
+ const auto &row = m_rows[static_cast<std::size_t>(index.row())];
+ switch (role) {
+  case TriggerIdRole: return row.id;
+  case NodeIdRole: return row.nodeId;
+  case KindLabelRole: return row.kindLabel;
+  case ScheduleLabelRole: return row.scheduleLabel;
+  case EnabledRole: return row.enabled;
+  case DisabledReasonRole: return row.disabledReason;
+  case NextFireAtRole: return row.nextFireAt;
+  case LastFiredAtRole: return row.lastFiredAt;
+  case LastErrorRole: return row.lastError;
+  case RunCountRole: return row.runCount;
+  default: return {};
+ }
+}
+
+QHash<int, QByteArray> WorkflowTriggersModel::roleNames() const {
+ return {
+     {TriggerIdRole, QByteArrayLiteral("triggerId")},
+     {NodeIdRole, QByteArrayLiteral("nodeId")},
+     {KindLabelRole, QByteArrayLiteral("kindLabel")},
+     {ScheduleLabelRole, QByteArrayLiteral("scheduleLabel")},
+     {EnabledRole, QByteArrayLiteral("triggerEnabled")},
+     {DisabledReasonRole, QByteArrayLiteral("disabledReason")},
+     {NextFireAtRole, QByteArrayLiteral("nextFireAt")},
+     {LastFiredAtRole, QByteArrayLiteral("lastFiredAt")},
+     {LastErrorRole, QByteArrayLiteral("lastError")},
+     {RunCountRole, QByteArrayLiteral("runCount")},
+ };
+}
+
+void WorkflowTriggersModel::setRows(std::vector<WorkflowTriggerRow> rows) {
+ beginResetModel();
+ m_rows = std::move(rows);
+ endResetModel();
+}
+
+void WorkflowTriggersModel::clear() {
+ if (m_rows.empty()) { return; }
+ beginResetModel();
+ m_rows.clear();
+ endResetModel();
+}
+
+void WorkflowVersions::loadTriggers() {
+ if (!available() || m_id.isEmpty()) {
+  m_triggers.clear();
+  emit changed();
+  return;
+ }
+ triggerCall(QStringLiteral("triggers.listByWorkflow"), {{QStringLiteral("workflowId"), m_id}}, false, [this](QJsonValue value) { // json-boundary: triggers.listByWorkflow wire value
+  std::vector<WorkflowTriggerRow> list;
+  const auto items = value.toObject().value(QStringLiteral("triggers")).toArray();
+  list.reserve(static_cast<std::size_t>(items.size()));
+  for (const auto &entry : items) {
+   const auto obj = entry.toObject();
+   const auto kind = obj.value(QStringLiteral("kind")).toString();
+   QString scheduleLabel;
+   const auto cronExpr = obj.value(QStringLiteral("cron_expr")).toString();
+   const auto cronTz = obj.value(QStringLiteral("cron_tz")).toString();
+   const auto intervalSec = obj.value(QStringLiteral("interval_seconds")).toDouble();
+   if (!cronExpr.isEmpty()) {
+    scheduleLabel = cronTz.isEmpty() ? cronExpr : QStringLiteral("%1 (%2)").arg(cronExpr, cronTz);
+   } else if (intervalSec > 0.0) {
+    scheduleLabel = tr("Every %1s").arg(QString::number(intervalSec));
+   }
+   WorkflowTriggerRow row;
+   row.id = obj.value(QStringLiteral("id")).toString();
+   row.nodeId = obj.value(QStringLiteral("node_id")).toString();
+   row.kindLabel = kind == QLatin1String("schedule") ? tr("Schedule")
+                   : kind == QLatin1String("file_watch") ? tr("File Watch")
+                   : kind == QLatin1String("manual") ? tr("Manual")
+                   : kind == QLatin1String("webhook") ? tr("Webhook") : kind;
+   row.scheduleLabel = scheduleLabel;
+   row.enabled = obj.value(QStringLiteral("enabled")).toBool();
+   row.disabledReason = obj.value(QStringLiteral("disabled_reason")).toString();
+   row.nextFireAt = obj.value(QStringLiteral("next_fire_at")).toString();
+   row.lastFiredAt = obj.value(QStringLiteral("last_fired_at")).toString();
+   row.lastError = obj.value(QStringLiteral("last_error")).toString();
+   row.runCount = obj.value(QStringLiteral("run_count")).toInt();
+   list.push_back(std::move(row));
+  }
+  m_triggers.setRows(std::move(list));
+ });
+}
+
+void WorkflowVersions::startTrigger(const QString &id) {
+ if (id.isEmpty()) { return; }
+ triggerCall(QStringLiteral("jobs.triggerStart"), {{QStringLiteral("id"), id}}, true, [this](QJsonValue) { loadTriggers(); }); // json-boundary: jobs.triggerStart wire value
+}
+
+void WorkflowVersions::stopTrigger(const QString &id) {
+ if (id.isEmpty()) { return; }
+ triggerCall(QStringLiteral("jobs.triggerStop"), {{QStringLiteral("id"), id}}, true, [this](QJsonValue) { loadTriggers(); }); // json-boundary: jobs.triggerStop wire value
+}
+
+void WorkflowVersions::fireTrigger(const QString &id) {
+ if (id.isEmpty()) { return; }
+ triggerCall(QStringLiteral("triggers.fire"), {{QStringLiteral("registrationId"), id}}, true, [this](QJsonValue) { loadTriggers(); }); // json-boundary: triggers.fire wire value
 }
 }

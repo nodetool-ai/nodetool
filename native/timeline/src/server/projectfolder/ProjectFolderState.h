@@ -1,16 +1,24 @@
 #pragma once
 
 // The folder of the open timeline's project and the state of the timeline's
-// file in it (docs/project-folders/prd.md). UI thread only. Server calls run
-// on one worker thread at a time, which reads only the values it captured.
+// file in it (docs/project-folders/prd.md). UI thread only. The calls go to
+// the Files group of the open timeline (nodetool::Files of
+// native/host-files): the server's for a timeline on a server, the daemon's
+// for a Local host. One call runs at a time, from the UI thread, delivered
+// through Op::then on this object's receiver. Destroying this object drops
+// the call's Task, which cancels it.
 //
-// - `projects.list` gives the project's folder: its path, whether the server
-//   can reach it, and the workspace whose files it holds. A loose timeline
-//   (no project, or "default") is in Personal.
-// - `projects.documents` gives the timeline's file: `ok`, `invalid` (a file
-//   edit was refused, with the error) or `missing`.
-// - locate: `projects.relocate` points the project at the folder's new place.
-// - restoreFile: `projects.restoreDocumentFile` writes a missing file again.
+// - folder() gives the project's folder: its path, whether the host can
+//   reach it, and the workspace whose files it holds. A loose timeline (no
+//   project, or "default") is in Personal. A Remote host asks the server
+//   (projects.list), a Local host the daemon's project and workspace rows.
+// - documentFile() gives the timeline's file: `ok`, `invalid` (a file edit
+//   was refused, with the error) or `missing`. A Local host has no answer.
+// - locate: relocate() points the project at the folder's new place.
+// - restoreFile: restoreDocumentFile() writes a missing file again.
+// With no group, a local timeline file finds its folder by
+// `.nodetool/project.json` up the tree. In local mode a timeline file in
+// such a folder uses that folder too.
 // After the first refresh(), a new project or timeline in the document, a
 // successful Locate, and the autosave socket's `documentfile` push for this
 // timeline refresh the state. A refresh asked while a call runs runs once
@@ -27,15 +35,20 @@
 #include "nodetool/account/project_lock.h"
 #include "nodetool/account/qt/ProjectLockState.h"
 
-#include <QJsonObject>
+#include <nodetool/host_files/files.h>
+#include <nodetool/qt/receiver.h>
+
 #include <QObject>
 #include <QPointer>
-#include <QThread>
 #include <QUrl>
 #include <QtQmlIntegration/qqmlintegration.h>
 
-#include <functional>
+#include <memory>
 #include <optional>
+
+namespace nt::server {
+class TimelineHost;
+}
 
 class ProjectFolderState : public QObject {
     Q_OBJECT
@@ -44,6 +57,7 @@ class ProjectFolderState : public QObject {
     // The AutosaveController of the open server timeline, or null.
     Q_PROPERTY(QObject* autosave READ autosave WRITE setAutosave NOTIFY autosaveChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY changed)
+    Q_PROPERTY(bool canSwitchProject READ canSwitchProject NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool loaded READ loaded NOTIFY changed)
     // The project the server answered for: Personal for a loose timeline.
@@ -54,7 +68,7 @@ class ProjectFolderState : public QObject {
     // True when a local timeline file opened from disk sits inside a folder with
     // `.nodetool/project.json` and there is no server save target.
     Q_PROPERTY(bool localFolder READ isLocalFolder NOTIFY changed)
-    // Absolute on the server's disk; empty for a cloud folder.
+    // Absolute on the host's disk; empty for a cloud folder.
     Q_PROPERTY(QString folderPath READ folderPath NOTIFY changed)
     Q_PROPERTY(bool folderAccessible READ folderAccessible NOTIFY changed)
     Q_PROPERTY(QString workspaceId READ workspaceId NOTIFY changed)
@@ -95,7 +109,8 @@ public:
     QObject* autosave() const { return m_autosave; }
     void setAutosave(QObject* autosave);
     bool configured() const { return m_target.has_value(); }
-    bool busy() const { return !m_thread.isNull(); }
+    bool canSwitchProject() const { return m_target.has_value() || m_files != nullptr; }
+    bool busy() const { return m_busy; }
     bool loaded() const { return m_loaded; }
     QString projectId() const { return m_projectId; }
     QString projectName() const { return m_projectName; }
@@ -125,10 +140,22 @@ public:
     // The label of reveal() on this platform.
     Q_INVOKABLE static QString revealLabel();
 
-    // Test seam: the server, instead of the open timeline's (serverSaveTarget).
+    // The Files group of the open timeline's host, or null. Shared with
+    // TimelineProjectFiles, which lists the folder through it.
+    const std::shared_ptr<nodetool::Files>& files() const { return m_files; }
+
+    // Test seam: the open timeline's server, instead of serverSaveTarget().
+    // The group then asks that server.
     void setTarget(const nt::server::SaveTarget& target) {
         m_explicitTarget = true;
         m_target = target;
+        syncFiles();
+        emit changed();
+    }
+    // Test seam: the Files group, instead of the open timeline host's.
+    void setFiles(std::shared_ptr<nodetool::Files> files) {
+        m_explicitFiles = true;
+        m_files = std::move(files);
         emit changed();
     }
 
@@ -139,30 +166,24 @@ signals:
 
 private:
     enum class Call { Refresh, Locate, Restore };
-    struct Result {
+    // What one call answered, read on the UI thread.
+    struct Outcome {
         Call call = Call::Refresh;
-        std::optional<QJsonObject> project;  // the projects.list row, when found
-        std::optional<QJsonObject> file;     // the timeline's file, when the call asked
+        std::optional<nodetool::ProjectFolder> project;  // the project, when found
+        std::optional<nodetool::DocumentFile> file;      // the timeline's file, when the call asked
         bool fileAsked = false;
         bool refreshAfter = false;
         QString error;
     };
-    using Work = std::function<Result(nt::server::SessionRpcClient&)>;
-    // Runs one call on its own thread with its own client. The result is
-    // read on the UI thread after `finished`.
-    class Worker : public QThread {
-    public:
-        Worker(Work work, nt::server::SaveTarget target, QObject* parent)
-            : QThread(parent), m_work(std::move(work)), m_target(std::move(target)) {}
-        Result result;
-    protected:
-        void run() override;
-    private:
-        Work m_work;
-        nt::server::SaveTarget m_target;
-    };
-    void run(Work work);
-    void receive(const Result& result);
+    void begin();
+    // Ends the running call: applies `outcome` and runs a refresh that waited.
+    void finish(const Outcome& outcome);
+    void receive(const Outcome& outcome);
+    // Asks the timeline's file after folder() found `project`.
+    void askDocumentFile(const nodetool::ProjectFolder& project, const QString& timeline);
+    // Builds the group again when the active host or the target changed and
+    // the group is not a test's. True when it did.
+    bool syncFiles();
     void applyLocalFolder();
     void documentChanged();
     QString documentProject() const;
@@ -174,11 +195,19 @@ private:
     // The timeline is read-only while another app holds the lock.
     void applyLock();
 
+    // The open timeline's server: the group's server and the server of a transfer (Publish to Cloud).
     std::optional<nt::server::SaveTarget> m_target;
     bool m_explicitTarget = false;
+    // Shared with TimelineProjectFiles, which lists the folder through it.
+    // Built for m_filesHost and the target that m_filesKey names.
+    std::shared_ptr<nodetool::Files> m_files;
+    std::weak_ptr<nt::server::TimelineHost> m_filesHost;
+    QString m_filesKey;
+    bool m_filesBuilt = false;
+    bool m_explicitFiles = false;
     QPointer<TimelineModel> m_timeline;
     QPointer<nt::server::AutosaveController> m_autosave;
-    QPointer<Worker> m_thread;  // a child of this object while it runs
+    bool m_busy = false;  // a call runs
     bool m_refreshPending = false;
     bool m_wanted = false;  // refresh() was asked once, so document changes refresh
     bool m_loaded = false;
@@ -196,6 +225,10 @@ private:
     QString m_locateError;
     QString m_restoreError;
     bool m_lockedTimeline = false;  // applyLock() made m_timeline read-only
+    // Delivers the calls on this object's thread. Shared with the calls.
+    std::shared_ptr<nodetool::qt::Receiver> m_receiver;
+    // The running call. Declared after the receiver, so it is dropped first.
+    nodetool::Task m_task;
     // Declared last, so the lock state gives back its count before the
     // locks it borrows are destroyed.
     nodetool::account::ProjectLocks m_locks{"timeline"};

@@ -2,15 +2,15 @@
  * Shared database connection state and dialect-agnostic query/transaction
  * helpers.
  *
- * Kept free of driver initializers (`better-sqlite3`, `postgres`,
+ * Kept free of driver initializers (`node:sqlite`, `postgres`,
  * `drizzle-orm/postgres-js`), `schema-pg` runtime imports, and migrations so
  * domain models and guest-safe subpath exports (`./db-sqlite`, `./reads`,
  * `./documents`) never pull in PostgreSQL or migration code.
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import type Database from "better-sqlite3";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import type { NodeSqliteDatabase } from "@nodetool-ai/models-core/node-sqlite";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { Sql } from "postgres";
 import type * as schema from "./schema/index.js";
@@ -20,19 +20,19 @@ import type { DBModel, ModelChangeEvent, ModelChangeMeta } from "./base-model.js
 export type DbDialect = "sqlite" | "postgres";
 
 /**
- * A Drizzle database instance backed by either SQLite (better-sqlite3) or
+ * A Drizzle database instance backed by either SQLite (`node:sqlite`) or
  * PostgreSQL (postgres.js). The two dialects expose the same query-builder
  * surface (`select`/`insert`/`update`/`delete`), so callers can work with
  * either transparently.
  */
 export type NodetoolDatabase =
-  | BetterSQLite3Database<typeof schema>
+  | NodeSqliteDatabase<typeof schema>
   | PgDatabase<PgQueryResultHKT, typeof pgSchema>;
 
 export type DatabaseConnection =
   | {
       dialect: "sqlite";
-      db: BetterSQLite3Database<typeof schema>;
+      db: NodeSqliteDatabase<typeof schema>;
       schema: typeof schema;
     }
   | {
@@ -53,7 +53,7 @@ export interface PendingSqliteInitReservation {
  */
 export interface DbRuntimeState {
   connection: DatabaseConnection | null;
-  sqlite: Database.Database | null;
+  sqlite: DatabaseSync | null;
   activeSqlitePath: string | null;
   pendingSqliteInit: PendingSqliteInitReservation | null;
   pgClient: Sql | null;
@@ -278,7 +278,7 @@ async function runTransaction<T>(
     sqlite.exec("COMMIT");
     return result;
   } catch (error) {
-    if (sqlite.inTransaction) sqlite.exec("ROLLBACK");
+    if (sqlite.isOpen && sqlite.isTransaction) sqlite.exec("ROLLBACK");
     throw error;
   } finally {
     store.active = false;
@@ -295,7 +295,7 @@ async function runTransaction<T>(
  * Synchronous get/run/all methods, transactions, and row locks are outside this
  * contract. Use getDatabase() and narrow its dialect for those operations.
  */
-export function getPortableDb(): BetterSQLite3Database<typeof schema> {
+export function getPortableDb(): NodeSqliteDatabase<typeof schema> {
   return portableDbOf(getDatabase().db);
 }
 
@@ -303,8 +303,8 @@ export function getPortableDb(): BetterSQLite3Database<typeof schema> {
  * The portable surface over `db`, a connection or a PostgreSQL transaction
  * on it, under the contract {@link getPortableDb} describes.
  */
-export function portableDbOf(db: NodetoolDatabase): BetterSQLite3Database<typeof schema> {
-  return db as BetterSQLite3Database<typeof schema>;
+export function portableDbOf(db: NodetoolDatabase): NodeSqliteDatabase<typeof schema> {
+  return db as NodeSqliteDatabase<typeof schema>;
 }
 
 /** @deprecated Use getPortableDb(). Retained for one release for public API compatibility. */
@@ -317,7 +317,7 @@ export const getDb = getPortableDb;
  * getDatabase().db.transaction callback for PostgreSQL transaction types.
  */
 export type DbTransaction = Parameters<
-  Parameters<BetterSQLite3Database<typeof schema>["transaction"]>[0]
+  Parameters<NodeSqliteDatabase<typeof schema>["transaction"]>[0]
 >[0];
 
 /**
@@ -342,10 +342,10 @@ export function getDbType(): DbDialect {
 }
 
 /**
- * Get the underlying better-sqlite3 Database instance for raw queries.
+ * Get the underlying `node:sqlite` DatabaseSync instance for raw queries.
  * Only available when using SQLite.
  */
-export function getRawDb(): Database.Database {
+export function getRawDb(): DatabaseSync {
   if (!dbState.sqlite) {
     throw new Error(
       "SQLite database not initialized. Raw access is only available for SQLite."

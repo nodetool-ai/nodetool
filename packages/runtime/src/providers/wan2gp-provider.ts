@@ -15,13 +15,16 @@ import { createLogger } from "@nodetool-ai/config";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
 import { findInstalledWan2GP, withWan2GPClient } from "./wan2gp-server.js";
-import { captureWan2GPModelAvailability, wan2gpCatalog } from "./wan2gp-models.js";
+import { captureWan2GPModelAvailability, markWan2GPModelAvailable, wan2gpCatalog } from "./wan2gp-models.js";
 import {
+  WAN2GP_DEFAULT_MAX_MEDIA_BYTES,
   WAN2GP_MAX_MEDIA_BYTES,
   Wan2GPClient,
   Wan2GPError,
   wan2gpAudioFilename,
   wan2gpImageFilename,
+  wan2gpVideoFilename,
+  type Wan2GPProgress,
   type Wan2GPRecord
 } from "./wan2gp-client.js";
 import type {
@@ -49,6 +52,53 @@ const log = createLogger("nodetool.runtime.providers.wangp");
 /** Overall deadline for one generation when the caller sets none. */
 const DEFAULT_TIMEOUT_SECONDS = 1800;
 const POLL_INTERVAL_MS = 1_000;
+/** Settings a model's custom_file declaration may name to make the file count. */
+const CUSTOM_FILE_MODES = ["model_mode", "video_prompt_type", "audio_prompt_type"] as const;
+const API_METADATA_KEY = "_api";
+
+export type Wan2GPNodeOutputKind = "image" | "video" | "audio" | "3d";
+
+export interface Wan2GPNodeMediaInputs {
+  imageStart?: Uint8Array;
+  imageStartPromptType?: string;
+  imageEnd?: Uint8Array;
+  referenceImages?: Uint8Array[];
+  videoGuide?: Uint8Array;
+  videoMask?: Uint8Array;
+  videoSource?: Uint8Array;
+  audioGuide?: Uint8Array;
+  customFile?: { filename: string; data: Uint8Array };
+}
+
+export interface Wan2GPNodeGenerationParams {
+  modelType: string;
+  settings?: Wan2GPRecord;
+  mergeModelDefaults?: boolean;
+  seed?: number;
+  media?: Wan2GPNodeMediaInputs;
+  expectedOutputs?: Wan2GPNodeOutputKind[];
+  serverUrl?: string;
+  token?: string;
+  maxTransferBytes?: number;
+  timeoutSeconds?: number;
+  signal?: AbortSignal;
+  onProgress?: (progress: Wan2GPProgress) => void;
+}
+
+export interface Wan2GPNodeGenerationResult {
+  kind: Wan2GPNodeOutputKind;
+  data: Uint8Array;
+  filename?: string;
+}
+
+export interface Wan2GPSearchModelsParams {
+  query?: string;
+  filters?: Wan2GPRecord;
+  limit?: number;
+  serverUrl?: string;
+  token?: string;
+  signal?: AbortSignal;
+}
 
 type Task = "text_to_video" | "image_to_video" | "reference_to_video" | "text_to_image" | "image_to_image";
 
@@ -534,6 +584,142 @@ export class Wan2GPProvider extends BaseProvider {
         } else {
           throw new Wan2GPError(`Wan2GP model ${modelType} takes no input image.`);
         }
+      }
+    );
+  }
+
+  /**
+   * Search models directly on the Wan2GP server with optional filters and limit.
+   * Used by the `lib.wan2gp.ListModels` node.
+   */
+  async searchModels(params: Wan2GPSearchModelsParams = {}): Promise<Wan2GPRecord[]> {
+    const serverUrl = params.serverUrl?.trim() || this.serverUrl;
+    const token = params.token?.trim() || this.token;
+    return withWan2GPClient(
+      { serverUrl, token, signal: params.signal },
+      (client) => client.searchAllModels(params.query ?? "", params.filters ?? {}, params.limit ?? 50)
+    );
+  }
+
+  /**
+   * Run a Wan2GP node generation (upload media, optionally merge model defaults,
+   * submit, poll with progress, download first matching output).
+   * Used by `lib.wan2gp.TextToVideo`, `ImageToVideo`, and `Generate`.
+   */
+  async runNodeGeneration(
+    params: Wan2GPNodeGenerationParams
+  ): Promise<Wan2GPNodeGenerationResult> {
+    const serverUrl = params.serverUrl?.trim() || this.serverUrl;
+    const token = params.token?.trim() || this.token;
+    const maxTransferBytes = params.maxTransferBytes ?? WAN2GP_DEFAULT_MAX_MEDIA_BYTES;
+    const timeoutMs = (params.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000;
+    const signal = params.signal;
+    const install = serverUrl ? null : await findInstalledWan2GP();
+
+    return withWan2GPClient(
+      { serverUrl, token, maxTransferBytes, signal },
+      async (client) => {
+        const userSettings = params.settings ?? {};
+        const defaults = params.mergeModelDefaults
+          ? await client.getModelDefaults(params.modelType)
+          : null;
+
+        const uploadedMedia: Wan2GPRecord = {};
+        const media = params.media;
+
+        if (media?.imageStart && media.imageStart.length > 0) {
+          uploadedMedia.image_start = await client.uploadMedia(
+            wan2gpImageFilename(media.imageStart),
+            media.imageStart
+          );
+          if (media.imageStartPromptType) {
+            uploadedMedia.image_prompt_type = media.imageStartPromptType;
+          }
+        }
+        if (media?.imageEnd && media.imageEnd.length > 0) {
+          uploadedMedia.image_end = await client.uploadMedia(
+            wan2gpImageFilename(media.imageEnd),
+            media.imageEnd
+          );
+        }
+        if (media?.referenceImages && media.referenceImages.length > 0) {
+          const ids: string[] = [];
+          for (const image of media.referenceImages) {
+            ids.push(await client.uploadMedia(wan2gpImageFilename(image), image));
+          }
+          uploadedMedia.image_refs = ids;
+        }
+        if (media?.videoGuide && media.videoGuide.length > 0) {
+          uploadedMedia.video_guide = await client.uploadMedia(
+            wan2gpVideoFilename(media.videoGuide),
+            media.videoGuide
+          );
+        }
+        if (media?.videoMask && media.videoMask.length > 0) {
+          uploadedMedia.video_mask = await client.uploadMedia(
+            wan2gpVideoFilename(media.videoMask),
+            media.videoMask
+          );
+        }
+        if (media?.videoSource && media.videoSource.length > 0) {
+          uploadedMedia.video_source = await client.uploadMedia(
+            wan2gpVideoFilename(media.videoSource),
+            media.videoSource
+          );
+        }
+        if (media?.audioGuide && media.audioGuide.length > 0) {
+          uploadedMedia.audio_guide = await client.uploadMedia(
+            wan2gpAudioFilename(media.audioGuide),
+            media.audioGuide
+          );
+        }
+        if (media?.customFile && media.customFile.data.length > 0) {
+          uploadedMedia.custom_guide = await client.uploadFile(
+            media.customFile.filename,
+            media.customFile.data
+          );
+          const metadata = await client.getModelCapabilities(params.modelType);
+          const inputs = (metadata.media_inputs ?? {}) as Record<string, unknown>;
+          const declared = (inputs.custom_file ?? {}) as Record<string, unknown>;
+          for (const key of CUSTOM_FILE_MODES) {
+            if (key in declared && !(key in userSettings)) {
+              uploadedMedia[key] = declared[key];
+            }
+          }
+        }
+
+        let finalSettings: Wan2GPRecord;
+        if (defaults) {
+          const filteredUser = Object.fromEntries(
+            Object.entries(userSettings).filter(([key]) => key !== API_METADATA_KEY)
+          );
+          finalSettings = {
+            ...defaults,
+            ...filteredUser,
+            ...uploadedMedia,
+            model_type: params.modelType
+          };
+          if (params.seed !== undefined && !("seed" in filteredUser) && !("seed" in uploadedMedia)) {
+            finalSettings.seed = params.seed;
+          }
+        } else {
+          finalSettings = { ...userSettings, ...uploadedMedia };
+        }
+
+        signal?.throwIfAborted();
+        const jobId = await client.submit(finalSettings);
+        const job = await client.pollUntilDone(jobId, {
+          timeoutMs,
+          signal,
+          onProgress: params.onProgress
+        });
+        const { item, data } = await client.downloadFirstOutput(
+          job,
+          params.expectedOutputs ?? ["image", "video", "audio", "3d"]
+        );
+        const kind = item.media_type as Wan2GPNodeOutputKind;
+        if (install) void markWan2GPModelAvailable(String(finalSettings.model_type), install);
+        return { kind, data, filename: item.filename };
       }
     );
   }

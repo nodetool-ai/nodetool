@@ -10,10 +10,14 @@
 #include "preview/StandardHooks.h"
 #include "preview/layers/SceneHooks.h"
 #include "preview/effects/BlendModes.h"
+#include "render2d/Paint.h"
+#include <QImage>
 #include <QJsonArray>
 #include <QtTest>
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <type_traits>
 
@@ -146,6 +150,76 @@ private slots:
         const auto frame = nt::evaluateScene(document, 500);
         QCOMPARE(frame.layers.size(), std::size_t{1});
         QCOMPARE(frame.layers[0].ext.value("effectSourceRect").toArray(), (QJsonArray{0.25, 0, 0.5, 1}));
+    }
+    void automatedInsertForwardsDeviceBlockFrames() {
+        const auto hooks = nt::registerStandardHooks();
+        struct BlockProbe final : nt::audio::BlockProcessor {
+            double rateSeen = 0.0;
+            int blockFramesSeen = -1;
+            void prepare(double rate) override { rateSeen = rate; blockFramesSeen = 0; }
+            void prepare(double rate, int deviceBlockFrames) override {
+                rateSeen = rate;
+                blockFramesSeen = deviceBlockFrames;
+            }
+            void process(std::span<float>, const nt::audio::BlockContext&) noexcept override {}
+        };
+        auto probe = std::make_shared<BlockProbe>();
+        probe->id = "instrument";
+        const auto token = nt::audio::registerMixPlanStage(
+            "test.automated-insert-probe",
+            [probe](const nt::Timeline&, nt::audio::MixPlan& plan) {
+                if (!plan.tracks.empty()) {
+                    plan.tracks[0].processors.push_back(probe);
+                }
+            },
+            50);
+        const auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":64,"height":64,"durationMs":1000,
+          "tracks":[{"id":"a","type":"audio","automation":[{"target":{"kind":"device","deviceId":"instrument","param":"cutoffHz"},
+            "points":[{"timeMs":0,"value":200},{"timeMs":1000,"value":2000}]}]}],
+          "clips":[{"id":"a1","trackId":"a","mediaType":"audio","status":"generated","audioPath":"synthetic",
+            "startMs":0,"durationMs":1000}]})");
+        QVERIFY(parsed.timeline);
+        auto plan = nt::audio::buildMixPlan(*parsed.timeline);
+        nt::audio::unregisterMixPlanStage(token);
+        QCOMPARE(plan.tracks.size(), std::size_t{1});
+        QCOMPARE(plan.tracks[0].processors.size(), std::size_t{1});
+        // Wrapped in AutomatedInsert, not the bare probe.
+        QVERIFY(plan.tracks[0].processors[0].get() != probe.get());
+        nt::audio::prepareMixPlan(plan, 48000.0, 256);
+        QCOMPARE(probe->rateSeen, 48000.0);
+        QCOMPARE(probe->blockFramesSeen, 256);
+    }
+    void cameraDuplicateKeyframesAndNonFiniteBlurSigma() {
+        const auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,"durationMs":1000,
+          "scene":{"camera":{"x":0,"y":0,"depthPx":0,"focalLengthPx":1000,"keyframes":[
+            {"timeMs":0,"x":0,"y":0,"depthPx":0},
+            {"timeMs":500,"x":10,"y":20,"depthPx":0},
+            {"timeMs":500,"x":30,"y":40,"depthPx":0},
+            {"timeMs":1000,"x":100,"y":200,"depthPx":0}
+          ]}},
+          "tracks":[{"id":"v","type":"video"}],
+          "clips":[{"id":"c1","trackId":"v","mediaType":"video","status":"generated","currentAssetId":"v",
+            "startMs":0,"durationMs":1000,"width":640,"height":360,
+            "transform":{"position":{"x":100,"y":50},"scale":{"x":1,"y":1}}}]})");
+        QVERIFY(parsed.timeline);
+        const auto frame = nt::evaluateScene(*parsed.timeline, 500.0);
+        QCOMPARE(frame.layers.size(), std::size_t{1});
+        QVERIFY(frame.layers[0].transform.has_value());
+        QVERIFY(std::isfinite(frame.layers[0].transform->position.x));
+        QVERIFY(std::isfinite(frame.layers[0].transform->position.y));
+        QVERIFY(std::isfinite(frame.layers[0].transform->scale.x));
+        QVERIFY(std::isfinite(frame.layers[0].transform->scale.y));
+
+        QImage img(8, 8, QImage::Format_RGBA8888_Premultiplied);
+        img.fill(Qt::red);
+        for (const double badSigma : {std::numeric_limits<double>::quiet_NaN(),
+                                      std::numeric_limits<double>::infinity(),
+                                      -std::numeric_limits<double>::infinity(),
+                                      0.0, -1.0}) {
+            const QImage out = nt::render2d::blurred(img, badSigma);
+            QCOMPARE(out.size(), img.size());
+            QCOMPARE(out.pixel(0, 0), img.pixel(0, 0));
+        }
     }
 #ifdef NT_STARTUP_REGISTRARS
     void registrarsRegisterEveryHook() {

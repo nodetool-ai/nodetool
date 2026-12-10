@@ -5,6 +5,7 @@
 
 namespace nodetool::node_editor {
 class EditorHost;
+inline constexpr auto kLocalPreviewProvider = "localasset";
 // The tab's asset library, from nodetool_media_library (P4).
 using LibraryBrowser = nodetool::media::AssetLibrary;
 // Reads folders through the host's Rows and sends the other asset calls

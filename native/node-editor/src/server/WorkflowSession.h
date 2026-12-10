@@ -54,6 +54,7 @@ public:
   // guest.js next to the executable are the fallbacks. NODETOOL_LOCAL_RUNNER=0
   // turns in-process runs off.
   static void setGuestBundlePath(const QString &path);
+  static void setDataDir(const QString &path);
   // Gives native host jobs of local runs until `deadline` to finish. They run
   // on the graph runner's process lanes, which outlive every runner. Call it
   // once every session, and with the last one the in-process runner, is
@@ -88,7 +89,9 @@ public:
   void documentChanged();
   // Emits a pending documentChanged() notification now instead of in its queued turn.
   void flushDocumentNotification();
-  QJsonObject catalog() const { return m_catalog; } // json-boundary: REST catalog wire payload
+  QJsonObject catalog() const; // json-boundary: legacy REST catalog wire facade
+  const QVector<schema::NodeMetadata> &typedCatalog() const { return m_typedCatalog; }
+  bool hasCatalog() const { return !m_typedCatalog.isEmpty() || !m_runMetadata.isEmpty(); }
   bool dirty() const { return m_dirty; }
   bool saving() const { return m_saving || m_restoreBusy; }
   bool remoteLoading() const { return m_store.comparing(); }
@@ -127,8 +130,8 @@ public:
   // The services of the connected server and account, or null before the
   // host opens, after a disconnect and when the open failed (D8).
   std::shared_ptr<EditorHost> host() const { return m_host; }
-  // True from openHost until the host opens or fails.
-  bool hostOpening() const { return m_hostOpen.pending(); }
+  // True from openHost/openLocal until the host opens or fails.
+  bool hostOpening() const { return m_hostOpen.pending() || m_localPending; }
   // Local mode (A7): binds the local host for workflow open and save, with no
   // hostChanged. Activity reads stay offline and the catalog comes from the
   // guest snapshot. A read-only host (writer lock held elsewhere) loads
@@ -143,11 +146,17 @@ public:
   Q_INVOKABLE void openWorkflow(const QString &id);
   Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot); // json-boundary: persisted workflow wire snapshot
   Q_INVOKABLE void save();
+  // Creates a new workflow on the daemon/server under `name` and binds this tab to it.
+  Q_INVOKABLE void saveAs(const QString &name);
   // Returns the client-generated job ID. Never automatically resubmits a run.
   QString runTyped(const schema::WorkflowResponse &snapshot,
                    const QJsonObject &params = {}); // json-boundary: dynamic run params map
   Q_INVOKABLE QString run(const QJsonObject &snapshot, // json-boundary: legacy JSON overload
                           const QJsonObject &params = {}); // json-boundary: dynamic run params map
+  // Fires one trigger node in `snapshot` with a trigger_event payload so its
+  // emitTriggerEvent() path runs and streams outputs onto the canvas.
+  Q_INVOKABLE QString fireTriggerNode(const QJsonObject &snapshot, const QString &nodeId,
+                                      const QJsonObject &payload = {}); // json-boundary: trigger event payload
   // Plans targets through the web-compatible generation resolver.
   QString runSelectedTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
                            const QHash<QString, schema::NodeMetadata> &metadata,
@@ -163,6 +172,7 @@ public:
   QString runPreview(const QJsonObject &snapshot, const QStringList &nodeIds, // json-boundary: legacy JSON overload
                      const QJsonArray &metadata, bool localOnly = false); // json-boundary: legacy JSON overload
   void setTypedNodeMetadata(const QVector<schema::NodeMetadata> &metadata);
+  void setTypedNodeMetadata(const QHash<QString, schema::NodeMetadata> &byType) { m_runMetadata = byType; }
   void setNodeMetadata(const QJsonArray &metadata); // json-boundary: legacy JSON overload
   void clearGenerations() { m_history.setWorkflow(schema::WorkflowResponse{}); m_generations.clear(); }
   GenerationHistory *generationHistory() { return &m_history; }
@@ -249,11 +259,13 @@ private:
   QString submitRunTyped(const schema::WorkflowResponse &snapshot, const QJsonObject &params, // json-boundary: dynamic run params map
                          const schema::WorkflowResponse &fullSnapshot,
                          const QHash<QString, schema::NodeMetadata> &metadata,
-                         const QStringList &executed, bool localOnly = false);
+                         const QStringList &executed, bool localOnly = false,
+                         const QJsonObject &triggerEvent = {}); // json-boundary: optional trigger_event payload
   QString submitRunJson(const QJsonObject &snapshot, const QJsonObject &params, // json-boundary: MsgPack/GraphRunner run submission payload
                         const schema::WorkflowResponse &fullSnapshot,
                         const QHash<QString, schema::NodeMetadata> &metadata,
-                        const QStringList &executed, bool localOnly = false);
+                        const QStringList &executed, bool localOnly = false,
+                        const QJsonObject &triggerEvent = {}); // json-boundary: optional trigger_event payload
   void linkChanged();
   // Copies the store's persistence state into the facade and notifies QML.
   void syncStore();
@@ -269,6 +281,7 @@ private:
   bool m_localPending = false;
   // A load is in flight, started at edit m_openEdit.
   bool m_opening = false, m_saveWhenHost = false;
+  QString m_saveAsWhenHost;
   quint64 m_openEdit = 0;
   std::function<bool(const QJsonObject &)> m_graphApplier; // json-boundary: document replaceGraph command boundary
   QVariantList m_mergeConflicts;
@@ -298,7 +311,7 @@ private:
   mutable QJsonObject m_workflow; // json-boundary: persisted workflow wire snapshot
   mutable quint64 m_snapshotEdit = 0;
   bool m_documentNotificationPending = false;
-  QJsonObject m_catalog; // json-boundary: REST catalog wire payload
+  QVector<schema::NodeMetadata> m_typedCatalog;
   QVariantMap m_systemStats;
   quint64 m_epoch = 0, m_edit = 0;
   bool m_dirty = false, m_saving = false;

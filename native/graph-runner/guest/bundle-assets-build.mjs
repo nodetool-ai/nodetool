@@ -92,8 +92,54 @@ module.exports = { "encoding-indexes": new Proxy({}, {
   };
 }
 
+// manifold-3d's WebAssembly binary, kept out of the JS bundle and loaded via
+// __host.bundleAssets (or inlined in unit-test bundles that do not write .assets).
+export function manifoldAssetPlugin() {
+  return {
+    name: "manifold-wasm-asset",
+    setup(b) {
+      b.onResolve({ filter: /^nodetool:manifold-wasm$/ }, () => ({
+        path: "manifold-wasm",
+        namespace: "manifold-wasm"
+      }));
+      b.onLoad({ filter: /.*/, namespace: "manifold-wasm" }, () => {
+        const wasmPath = createRequire(import.meta.url).resolve("manifold-3d/manifold.wasm");
+        const bytes = readFileSync(wasmPath);
+        if (enabled) {
+          const name = addBundleAsset("manifold/manifold.wasm", bytes);
+          return {
+            contents: `import { readBundleAsset } from ${JSON.stringify(runtime)};
+export default function readManifoldWasm() {
+  return readBundleAsset(${JSON.stringify(name)});
+}`,
+            loader: "js",
+            resolveDir: dirname(runtime),
+            watchFiles: [wasmPath]
+          };
+        }
+        return {
+          contents: `const B64 = ${JSON.stringify(bytes.toString("base64"))};
+let cached = null;
+export default function readManifoldWasm() {
+  if (!cached) {
+    const bin = atob(B64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    cached = out;
+  }
+  return cached;
+}`,
+          loader: "js",
+          watchFiles: [wasmPath]
+        };
+      });
+    }
+  };
+}
+
 // The tiktoken ranks, the Rapier WebAssembly module and nothing else that a
-// node needs at load. The font corpus is in host/canvas-build.mjs.
+// node needs at load. The font corpus is in host/canvas-build.mjs; the
+// Manifold WebAssembly binary is registered via manifoldAssetPlugin().
 export function bundleAssetPlugins() {
   return [
     lazyEncodingIndexesPlugin(),

@@ -4,24 +4,32 @@
 #include <nodetool/documents/server.h>
 #include <nodetool/media/local.h>
 #include <nodetool/media/remote.h>
+#include <nodetool/net/client.h>
+#include <nodetool/net/egress.h>
 #include <nodetool/rows/local.h>
 #include <nodetool/rows/server.h>
 #include <nodetool/session/transport.h>
 
 #if defined(NODETOOL_APP_HOST_DAEMON)
 #include <nodetool/daemon/client.h>
+#include <nodetool/daemon/wire/messages.h>
 #endif
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopedValueRollback>
 #include <QThread>
 #include <QUrl>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
+#include <chrono>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -43,6 +51,8 @@ nodetool::documents::DocumentGrants allDocumentGrants(const std::string& ownerId
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
         DocumentKind::NativeGame,
+        DocumentKind::JsScript,
+        DocumentKind::Application,
     };
     grants.writeDocuments = grants.readDocuments;
     return grants;
@@ -73,6 +83,8 @@ nodetool::rows::RowGrants allRowGrants(const std::string& ownerId) {
         DocumentKind::Storyboard,
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
+        DocumentKind::JsScript,
+        DocumentKind::Application,
     };
     return grants;
 }
@@ -89,7 +101,7 @@ std::vector<std::string> defaultKnownSecretNames() {
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "GEMINI_API_KEY",
-        "FAL_KEY",
+        "FAL_API_KEY",
         "REPLICATE_API_TOKEN",
         "ELEVENLABS_API_KEY",
         "HF_TOKEN",
@@ -102,6 +114,23 @@ std::vector<std::string> defaultKnownSecretNames() {
         "HIGGSFIELD_API_KEY_ID",
         "HIGGSFIELD_API_KEY_SECRET",
         "RUNPOD_API_KEY",
+        "MINIMAX_API_KEY",
+        "TOPAZ_API_KEY",
+        "REVE_API_KEY",
+        "ATLASCLOUD_API_KEY",
+        "TOGETHER_API_KEY",
+        "SERPAPI_API_KEY",
+        "MESHY_API_KEY",
+        "RODIN_API_KEY",
+        "TRELLIS_API_KEY",
+        "TRIPO_API_KEY",
+        "HUNYUAN3D_API_KEY",
+        "SHAP_E_API_KEY",
+        "POINT_E_API_KEY",
+        "APIFY_API_TOKEN",
+        "CALENDLY_API_TOKEN",
+        "COMFY_API_KEY",
+        "COMFY_WORKER_TOKEN",
     };
 }
 
@@ -253,6 +282,335 @@ std::optional<fs::path> resolveRegularFileInRoots(const fs::path& candidate,
     }
     return canonical;
 }
+
+fs::path normalizeCanonicalPath(const fs::path& path) {
+    if (path.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    const fs::path canon = fs::weakly_canonical(path, ec);
+    return (ec || canon.empty()) ? path.lexically_normal() : canon;
+}
+
+void appendUniqueExistingDir(std::vector<fs::path>& out, const fs::path& dir) {
+    if (dir.empty()) {
+        return;
+    }
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec) || ec) {
+        return;
+    }
+    const fs::path normalized = normalizeCanonicalPath(dir);
+    if (normalized.empty()) {
+        return;
+    }
+    if (std::ranges::find(out, normalized) == out.end()) {
+        out.push_back(normalized);
+    }
+}
+
+std::vector<fs::path> discoverPackageAssetRoots() {
+    std::vector<fs::path> roots;
+    if (const QString fromEnv = qEnvironmentVariable("NODETOOL_PACKAGE_ASSETS_DIR").trimmed(); !fromEnv.isEmpty()) {
+        appendUniqueExistingDir(roots, toFsPath(fromEnv));
+    }
+    if (const QString examplesEnv = qEnvironmentVariable("NODETOOL_EXAMPLES_DIR").trimmed(); !examplesEnv.isEmpty()) {
+        const fs::path examplesDir = toFsPath(examplesEnv);
+        appendUniqueExistingDir(roots, examplesDir.parent_path() / "assets");
+        appendUniqueExistingDir(roots, examplesDir.parent_path().parent_path() / "assets");
+    }
+
+    auto probeRepoAncestors = [&](fs::path probe) {
+        for (int depth = 0; depth < 7 && !probe.empty(); ++depth) {
+            appendUniqueExistingDir(roots, probe / "packages" / "base-nodes" / "nodetool" / "assets");
+            const fs::path parent = probe.parent_path();
+            if (parent == probe) {
+                break;
+            }
+            probe = parent;
+        }
+    };
+
+    if (QCoreApplication::instance() != nullptr) {
+        const fs::path appDir = toFsPath(QCoreApplication::applicationDirPath());
+        if (!appDir.empty()) {
+            appendUniqueExistingDir(roots, appDir / "assets");
+            appendUniqueExistingDir(roots, appDir / ".." / "Resources" / "assets");
+            appendUniqueExistingDir(roots, appDir / ".." / "Resources" / "backend" / "assets");
+            appendUniqueExistingDir(roots, appDir / ".." / "share" / "nodetool" / "assets");
+            probeRepoAncestors(appDir);
+        }
+    }
+
+    std::error_code ec;
+    const fs::path cwd = fs::current_path(ec);
+    if (!ec && !cwd.empty()) {
+        probeRepoAncestors(cwd);
+    }
+    return roots;
+}
+
+fs::path packageMediaCacheDir() {
+    if (const QString override = qEnvironmentVariable("NODETOOL_PACKAGE_MEDIA_CACHE").trimmed(); !override.isEmpty()) {
+        return toFsPath(override).lexically_normal();
+    }
+    if (const QString cacheOverride = qEnvironmentVariable("NODETOOL_CACHE_DIR").trimmed(); !cacheOverride.isEmpty()) {
+        return (toFsPath(cacheOverride) / "package-media").lexically_normal();
+    }
+#if defined(_WIN32)
+    if (const QString localAppData = qEnvironmentVariable("LOCALAPPDATA").trimmed(); !localAppData.isEmpty()) {
+        return (toFsPath(localAppData) / "nodetool" / "cache" / "package-media").lexically_normal();
+    }
+    if (const QString profile = qEnvironmentVariable("USERPROFILE").trimmed(); !profile.isEmpty()) {
+        return (toFsPath(profile) / "AppData" / "Local" / "nodetool" / "cache" / "package-media").lexically_normal();
+    }
+#else
+    if (const QString xdgCache = qEnvironmentVariable("XDG_CACHE_HOME").trimmed(); !xdgCache.isEmpty()) {
+        const fs::path base = toFsPath(xdgCache);
+        if (base.is_absolute()) {
+            return (base / "nodetool" / "package-media").lexically_normal();
+        }
+    }
+    if (const QString home = qEnvironmentVariable("HOME").trimmed(); !home.isEmpty()) {
+        return (toFsPath(home) / ".cache" / "nodetool" / "package-media").lexically_normal();
+    }
+#endif
+    return {};
+}
+
+constexpr std::string_view kPackageMediaOrigin = "https://media.nodetool.ai";
+constexpr std::uint64_t kMaxPackageMediaManifestBytes = std::uint64_t{16} << 20U;
+constexpr std::uint64_t kMaxPackageMediaObjectBytes = nodetool::net::kDefaultMaxResponseBytes;
+
+struct PackageMediaManifestEntry {
+    std::string baseUrl;
+    std::string sha256;
+    std::uint64_t size = 0;
+};
+
+bool isLowerHexSha256(std::string_view value) noexcept {
+    if (value.size() != 64) {
+        return false;
+    }
+    for (const char ch : value) {
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isSafePackageMediaExtension(std::string_view ext) noexcept {
+    if (ext.size() < 2 || ext.size() > 9 || ext[0] != '.') {
+        return false;
+    }
+    for (std::size_t i = 1; i < ext.size(); ++i) {
+        const char ch = ext[i];
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string normalizePackageMediaBaseUrl(std::string_view raw) {
+    const QUrl url(QString::fromUtf8(raw.data(), static_cast<qsizetype>(raw.size())), QUrl::StrictMode);
+    if (!url.isValid() || url.scheme() != QStringLiteral("https") ||
+        url.host().toLower() != QStringLiteral("media.nodetool.ai") || url.port() != -1 ||
+        !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()) {
+        return {};
+    }
+    std::string normalized = url.toString(QUrl::FullyEncoded).toStdString();
+    if (!normalized.ends_with('/')) {
+        normalized.push_back('/');
+    }
+    return normalized;
+}
+
+std::string packageMediaObjectKey(std::string_view relPath, const PackageMediaManifestEntry& entry) {
+    const auto lastSlash = relPath.rfind('/');
+    const auto lastDot = relPath.rfind('.');
+    std::string ext;
+    if (lastDot != std::string_view::npos && (lastSlash == std::string_view::npos || lastDot > lastSlash)) {
+        ext = toLowerAscii(relPath.substr(lastDot));
+    }
+    if (isSafePackageMediaExtension(ext)) {
+        return entry.sha256 + ext;
+    }
+    return entry.sha256;
+}
+
+std::optional<PackageMediaManifestEntry> readPackageMediaManifestEntry(const fs::path& manifestFile,
+                                                                       std::string_view relPath) {
+    std::error_code ec;
+    const auto fileSize = fs::file_size(manifestFile, ec);
+    if (ec || fileSize == 0 || fileSize > kMaxPackageMediaManifestBytes) {
+        return std::nullopt;
+    }
+    std::ifstream in(manifestFile, std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    QByteArray raw(static_cast<qsizetype>(fileSize), Qt::Uninitialized);
+    in.read(raw.data(), static_cast<std::streamsize>(fileSize));
+    if (!in || in.gcount() != static_cast<std::streamsize>(fileSize)) {
+        return std::nullopt;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject()) {
+        return std::nullopt;
+    }
+    const QJsonObject root = doc.object();
+    if (root.value(u"version").toInt(-1) != 1) {
+        return std::nullopt;
+    }
+    const std::string baseUrl = normalizePackageMediaBaseUrl(root.value(u"base").toString().toStdString());
+    if (baseUrl.empty()) {
+        return std::nullopt;
+    }
+    const QJsonObject files = root.value(u"files").toObject();
+    const QJsonValue entryVal = files.value(QString::fromUtf8(relPath.data(), static_cast<qsizetype>(relPath.size())));
+    if (!entryVal.isObject()) {
+        return std::nullopt;
+    }
+    const QJsonObject entryObj = entryVal.toObject();
+    const std::string sha256 = entryObj.value(u"sha256").toString().toStdString();
+    const QJsonValue sizeVal = entryObj.value(u"size");
+    if (!isLowerHexSha256(sha256) || !sizeVal.isDouble()) {
+        return std::nullopt;
+    }
+    const double rawSize = sizeVal.toDouble(-1.0);
+    if (rawSize < 0.0 || rawSize > static_cast<double>(kMaxPackageMediaObjectBytes) ||
+        static_cast<double>(static_cast<std::uint64_t>(rawSize)) != rawSize) {
+        return std::nullopt;
+    }
+    return PackageMediaManifestEntry{
+        .baseUrl = baseUrl,
+        .sha256 = sha256,
+        .size = static_cast<std::uint64_t>(rawSize),
+    };
+}
+
+// Thread-safe lazy downloader for package media manifest entries.
+// Only creates a nodetool::net::Client when an uncached manifest object is requested,
+// restricted strictly to https://media.nodetool.ai with redirects disabled and SHA-256 verification.
+class PackageMediaDownloader {
+public:
+    PackageMediaDownloader() = default;
+    PackageMediaDownloader(const PackageMediaDownloader&) = delete;
+    PackageMediaDownloader& operator=(const PackageMediaDownloader&) = delete;
+    PackageMediaDownloader(PackageMediaDownloader&&) = delete;
+    PackageMediaDownloader& operator=(PackageMediaDownloader&&) = delete;
+    ~PackageMediaDownloader() {
+        std::unique_ptr<nodetool::net::Client> client;
+        {
+            std::scoped_lock lock(m_mutex);
+            client = std::move(m_client);
+        }
+        if (client) {
+            (void)client->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        }
+    }
+
+    std::optional<fs::path> fetchToCache(const fs::path& cacheDir, const std::string& key,
+                                         const PackageMediaManifestEntry& entry, std::stop_token stop) {
+        if (cacheDir.empty() || key.empty() || stop.stop_requested()) {
+            return std::nullopt;
+        }
+        std::error_code ec;
+        fs::create_directories(cacheDir, ec);
+        if (ec && !fs::is_directory(cacheDir, ec)) {
+            return std::nullopt;
+        }
+        const fs::path canonicalCache = normalizeCanonicalPath(cacheDir);
+        const fs::path target = canonicalCache / key;
+
+        if (!fs::is_symlink(target, ec) && !ec && fs::is_regular_file(target, ec) && !ec &&
+            fs::file_size(target, ec) == entry.size && !ec) {
+            const fs::path canonicalTarget = fs::canonical(target, ec);
+            if (!ec && hasPathWithinRoot(canonicalTarget, canonicalCache)) {
+                return canonicalTarget;
+            }
+        }
+
+        nodetool::net::Client* client = ensureClient();
+        if (client == nullptr) {
+            return std::nullopt;
+        }
+        nodetool::net::Request req;
+        req.method = "GET";
+        req.url = entry.baseUrl + key;
+        req.maxRedirects = 0;
+        req.maxResponseBytes = entry.size;
+        req.timeout = std::chrono::seconds(60);
+
+        auto resp = client->send(std::move(req), stop).wait(stop);
+        if (!resp || resp.value().head.status != 200) {
+            return std::nullopt;
+        }
+        const auto view = resp.value().body.view();
+        if (view.size() != entry.size) {
+            return std::nullopt;
+        }
+        const QByteArray digest = QCryptographicHash::hash(
+            QByteArrayView(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size())),
+            QCryptographicHash::Sha256).toHex();
+        if (std::string_view(digest.constData(), static_cast<std::size_t>(digest.size())) != entry.sha256) {
+            return std::nullopt;
+        }
+
+        const std::uint64_t seq = m_partialSeq.fetch_add(1, std::memory_order_relaxed);
+        const fs::path partial = canonicalCache / (key + "." + std::to_string(seq) + ".partial");
+        {
+            std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                return std::nullopt;
+            }
+            if (!view.empty()) {
+                out.write(reinterpret_cast<const char*>(view.data()), static_cast<std::streamsize>(view.size()));
+            }
+            out.flush();
+            if (!out) {
+                out.close();
+                fs::remove(partial, ec);
+                return std::nullopt;
+            }
+        }
+        fs::rename(partial, target, ec);
+        if (ec) {
+            fs::remove(partial, ec);
+            std::error_code checkEc;
+            if (fs::is_symlink(target, checkEc) || checkEc || !fs::is_regular_file(target, checkEc) || checkEc ||
+                fs::file_size(target, checkEc) != entry.size || checkEc) {
+                return std::nullopt;
+            }
+        }
+        const fs::path canonicalTarget = fs::canonical(target, ec);
+        if (ec || !hasPathWithinRoot(canonicalTarget, canonicalCache)) {
+            return std::nullopt;
+        }
+        return canonicalTarget;
+    }
+
+private:
+    nodetool::net::Client* ensureClient() {
+        std::scoped_lock lock(m_mutex);
+        if (!m_client) {
+            nodetool::net::OriginRule rule;
+            rule.id = "package-media";
+            rule.origins = {std::string(kPackageMediaOrigin)};
+            nodetool::net::ClientOptions opts;
+            opts.maxConcurrent = 2;
+            opts.egress = nodetool::net::EgressPolicy::allowlist({std::move(rule)});
+            m_client = std::make_unique<nodetool::net::Client>(std::move(opts));
+        }
+        return m_client.get();
+    }
+
+    std::mutex m_mutex;
+    std::unique_ptr<nodetool::net::Client> m_client;
+    std::atomic<std::uint64_t> m_partialSeq{0};
+};
 
 std::optional<fs::path> findAssetFileByStemInDir(const fs::path& dir, std::string_view assetId,
                                                  const std::vector<fs::path>& canonicalRoots) {
@@ -430,30 +788,35 @@ QString formatWriterLockError(const nodetool::Error& error, const std::filesyste
 }
 
 namespace {
-// Set on the threads runOffUiThread starts. Work that lands on one of them
-// is already off the UI thread, so it runs inline and never reads the
-// application object, which the UI thread may be destroying.
-thread_local bool tHostWorker = false;
+// Set on the retirement threads runOffUiThread / shareMediaStore start. Work
+// that lands on one of them is already off the UI thread, so it runs inline
+// and never touches the application object, which the UI thread may be destroying.
+thread_local bool g_inRetirementThread = false;
 }  // namespace
 
 std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::MediaStore> store) {
     return {store.release(), [](nodetool::MediaStore* raw) {
         std::unique_ptr<nodetool::MediaStore> owned(raw);
-        if (tHostWorker) {
+        if (g_inRetirementThread) {
             (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
             return;
         }
-        if (!QCoreApplication::instance()) { return; }
+        auto* app = QCoreApplication::instance();
+        if (!app || QCoreApplication::closingDown()) {
+            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            return;
+        }
         // Shutdown joins the lanes, so it runs on its own thread, never on
         // the UI, render or audio thread that drops the last reference.
         auto* thread = QThread::create([owned = std::move(owned)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+            const QScopedValueRollback<bool> scope(g_inRetirementThread, true);
             (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
             owned.reset();
         });
         QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-        thread->moveToThread(QCoreApplication::instance()->thread());
+        thread->moveToThread(app->thread());
         // The application joins a shutdown that is still running before main returns.
-        QObject::connect(QCoreApplication::instance(), &QObject::destroyed, thread, [thread] { thread->wait(); },
+        QObject::connect(app, &QObject::destroyed, thread, [thread] { thread->wait(); },
                          Qt::DirectConnection);
         thread->start();
     }};
@@ -461,19 +824,15 @@ std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::
 
 namespace detail {
 void runOffUiThread(std::function<void()> job) {
-    if (tHostWorker) {
-        job();
-        return;
-    }
     auto* app = QCoreApplication::instance();
-    if (!app) {
+    if (g_inRetirementThread || !app || QCoreApplication::closingDown()) {
         job();
         return;
     }
-    auto* thread = QThread::create([job = std::move(job)] {
-        tHostWorker = true;
+    auto* thread = QThread::create([job = std::move(job)]() mutable {  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+        const QScopedValueRollback<bool> scope(g_inRetirementThread, true);
         job();
-    });  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+    });
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->moveToThread(app->thread());
     QObject::connect(app, &QObject::destroyed, thread, [thread] { thread->wait(); }, Qt::DirectConnection);
@@ -539,6 +898,16 @@ std::shared_ptr<nodetool::Secrets> AppHost::secrets() const noexcept {
     return m_secrets;
 }
 
+std::shared_ptr<const Services> AppHost::services() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_services;
+}
+
+std::shared_ptr<Assets> AppHost::assets() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_assets;
+}
+
 std::shared_ptr<nodetool::daemon::Client> AppHost::daemonClient() const noexcept {
     std::scoped_lock lock(m_shutdownMutex);
     return m_daemon;
@@ -556,10 +925,33 @@ namespace {
 // The capability that carries a method of AppHost::call (daemon.md 4.5). Empty: not a method of call.
 std::string_view capabilityOfMethod(std::string_view method) {
     if (method == "documents.create" || method == "documents.remove" || method == "documents.rename") { return "documents.lifecycle.v1"; }
-    if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes") {
+    if (method == "documents.versions") { return "documents.core.v1"; }
+    if (method == "documents.version" || method == "documents.createVersion" || method == "documents.renameVersion" ||
+        method == "documents.deleteVersion" || method == "documents.restoreVersion") {
+        return "documents.versions.v2";
+    }
+    if (method == "assets.updateMetadata" || method == "assets.stage" || method == "assets.import" || method == "assets.replaceBytes" ||
+        method == "assets.rescan") {
         return "assets.write.v1";
     }
-    if (method == "projects.assignDocument" || method == "projects.create") { return "projects.write.v1"; }
+    if (method == "assets.localPath") { return "assets.localPath.v1"; }
+    if (method == "assets.discard") { return "assets.discard.v1"; }
+    if (method == "assets.createFolder" || method == "assets.delete" || method == "assets.relinkExternal") { return "assets.manage.v1"; }
+    if (method == "projects.assignDocument" || method == "projects.create" || method == "projects.update" ||
+        method == "projects.remove") {
+        return "projects.write.v1";
+    }
+    if (method == "projects.documentByFile") { return "rows.read.v1"; }
+    if (method == "workflows.create" || method == "workflows.remove") { return "rows.write.v1"; }
+    if (method == "workflows.examples" || method == "workflows.example" || method == "workflows.exampleThumbnail") {
+        return "workflows.examples.v1";
+    }
+    if (method == "runs.list" || method == "runs.get" || method == "runs.trace" || method == "runs.logs") { return "runs.traces.v1"; }
+    if (method == "triggers.listByWorkflow" || method == "triggers.running" || method == "triggers.start" || method == "triggers.stop" ||
+        method == "triggers.fire" || method == "jobs.triggersRunning" || method == "jobs.triggerStart" || method == "jobs.triggerStop" ||
+        method == "jobs.cancel") {
+        return "triggers.v1";
+    }
     return {};
 }
 
@@ -665,6 +1057,42 @@ bool AppHost::holdsWriterLock() const noexcept {
     std::scoped_lock lock(m_shutdownMutex);
     return (m_datastore && m_datastore->holdsWriterLock()) || m_fallbackWriterLock.isLocked();
 }
+
+namespace {
+
+// The Services of a local host. The provider sidecar reads the database
+// through the daemon, so a host whose process opened the database itself
+// has no endpoint (sidecar.md, section 4.1).
+std::shared_ptr<const Services> localServices(const AppHost& host) {
+    const QString dataDir = QDir(QString::fromStdU16String(host.dataDir().u16string())).absolutePath();
+    auto endpoints = host.usesDaemon()
+                         ? sidecarResolver(dataDir.toStdString())
+                         : noResolver(nodetool::Error{
+                               nodetool::Errc::Unsupported,
+                               "This feature needs the NodeTool daemon in a local project. Set NODETOOL_DAEMON=1 and "
+                               "open the project again.",
+                               "NODETOOL_DAEMON"});
+    return std::make_shared<const Services>(
+        providersClient(std::move(endpoints)),
+        (QStringLiteral("local") + QChar(0x1f) + dataDir + QChar(0x1f) + host.userId()).toStdString());
+}
+
+// The asset writes of a local host go through AppHost::call. The group holds
+// the host weakly: the host owns the group.
+std::shared_ptr<Assets> localAssets(const std::shared_ptr<AppHost>& host) {
+    const std::weak_ptr<AppHost> weak = host;
+    return assets::local(
+        [weak](std::string method, std::string params) {
+            if (const auto owner = weak.lock()) { return owner->call(std::move(method), std::move(params)); }
+            return failedOp<nodetool::Bytes>({nodetool::Errc::Cancelled, "The project is closed.", {}});
+        },
+        [weak](std::string_view method) {
+            const auto owner = weak.lock();
+            return owner && owner->supports(method);
+        });
+}
+
+}  // namespace
 
 nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions options) {
     const std::string userId = options.userId.empty() ? std::string("1") : options.userId;
@@ -860,6 +1288,16 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         packageSearchRoots.push_back(root / "packages");
         packageSearchRoots.push_back(root);
     }
+    std::vector<fs::path> packageAuthorizedRoots = canonicalRoots;
+    for (const auto& assetRoot : discoverPackageAssetRoots()) {
+        if (std::ranges::find(packageSearchRoots, assetRoot) == packageSearchRoots.end()) {
+            packageSearchRoots.push_back(assetRoot);
+        }
+        if (std::ranges::find(packageAuthorizedRoots, assetRoot) == packageAuthorizedRoots.end()) {
+            packageAuthorizedRoots.push_back(assetRoot);
+        }
+    }
+    const fs::path packageCacheRoot = packageMediaCacheDir();
 
     nodetool::media::local::Options mediaOpts;
     mediaOpts.workThreads = 2;
@@ -872,6 +1310,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::string userId;
             std::vector<fs::path> assetSearchRoots;
             std::vector<fs::path> canonicalRoots;
+#if defined(NODETOOL_APP_HOST_DAEMON)
+            // The daemon of a daemon-mode host, which answers the project-folder file of an asset.
+            std::weak_ptr<nodetool::daemon::Client> weakDaemon;
+#endif
         };
         // Shared so the std::function resolver captures one handle with noexcept copy/move.
         auto resolveCfg = std::make_shared<LocalAssetResolveConfig>(LocalAssetResolveConfig{
@@ -880,6 +1322,9 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             .userId = userId,
             .assetSearchRoots = std::move(assetSearchRoots),
             .canonicalRoots = canonicalRoots,
+#if defined(NODETOOL_APP_HOST_DAEMON)
+            .weakDaemon = host->m_daemon,
+#endif
         });
         mediaOpts.resolveAsset = [resolveCfg](
                                      const nodetool::MediaRef& ref, nodetool::MediaUse use,
@@ -900,6 +1345,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::string contentType;
             std::string fileNameHint;
             std::vector<fs::path> explicitPaths;
+            std::optional<fs::path> externalPath;
 
             if (auto rows = weakRows.lock()) {
                 auto store = weakStore.lock();
@@ -920,6 +1366,13 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                             }
                             contentType = obj.value(u"content_type").toString().toStdString();
                             fileNameHint = obj.value(u"name").toString().toStdString();
+                            if (const QString extRaw = obj.value(u"external_path").toString(); !extRaw.isEmpty()) {
+                                const fs::path extPath =
+                                    extRaw.startsWith(u"file://") ? toFsPath(QUrl(extRaw).toLocalFile()) : toFsPath(extRaw);
+                                if (extPath.is_absolute()) {
+                                    externalPath = extPath;
+                                }
+                            }
                             for (const char* key : {"local_path", "file_path", "source_path", "path", "get_url"}) {
                                 const QString raw = obj.value(QLatin1String(key)).toString();
                                 if (raw.isEmpty()) {
@@ -993,6 +1446,42 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                 }
             }
 
+            // An external-linked asset explicitly points to a user file outside the
+            // data/project roots. Verify it is a regular file and serve it directly.
+            if (externalPath) {
+                std::error_code ec;
+                const fs::path canonical = fs::weakly_canonical(*externalPath, ec);
+                if (!ec && fs::is_regular_file(canonical, ec)) {
+                    std::string ct = contentType.empty() ? inferContentTypeFromExtension(canonical) : contentType;
+                    return nodetool::media::local::ResolvedFile{canonical, nodetool::MediaVariant::Original, std::move(ct)};
+                }
+            }
+
+#if defined(NODETOOL_APP_HOST_DAEMON)
+            // A row names its file by `workspace_path` in its project folder, which the
+            // media roots need not hold. The daemon answers that file and guarantees it is
+            // a regular file inside the asset's project folder, so no root check follows.
+            if (const auto daemon = resolveCfg->weakDaemon.lock();
+                daemon && daemon->supports(nodetool::daemon::wire::capability::kAssetsLocalPath)) {
+                auto reply = daemon->call("assets.localPath", nlohmann::json{{"id", ref.id}}).wait(stop);
+                if (stop.stop_requested()) {
+                    return nodetool::detail::cancelled();
+                }
+                if (reply && reply.value().result.is_object()) {
+                    const auto& result = reply.value().result;
+                    if (const auto found = result.find("path"); found != result.end() && found->is_string()) {
+                        const fs::path file = toFsPath(QString::fromStdString(found->get<std::string>()));
+                        std::error_code ec;
+                        if (fs::is_regular_file(file, ec)) {
+                            std::string ct = contentType.empty() ? inferContentTypeFromExtension(file) : contentType;
+                            return nodetool::media::local::ResolvedFile{file, nodetool::MediaVariant::Original,
+                                                                        std::move(ct)};
+                        }
+                    }
+                }
+            }
+#endif
+
             const std::string extFromType = extensionForContentType(contentType);
             const std::string extFromName = fs::path(fileNameHint).extension().string();
             for (const auto& dir : candidateDirs) {
@@ -1025,9 +1514,23 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     if (options.resolvePackage) {
         mediaOpts.resolvePackage = std::move(options.resolvePackage);
     } else {
-        mediaOpts.resolvePackage = [packageSearchRoots, canonicalRoots](
+        struct LocalPackageResolveConfig {
+            std::vector<fs::path> packageSearchRoots;
+            std::vector<fs::path> packageAuthorizedRoots;
+            fs::path packageCacheRoot;
+            PackageMediaDownloader downloader;
+        };
+        // Shared so the std::function resolver captures one handle with noexcept copy/move.
+        auto pkgCfg = std::make_shared<LocalPackageResolveConfig>();
+        pkgCfg->packageSearchRoots = std::move(packageSearchRoots);
+        pkgCfg->packageAuthorizedRoots = std::move(packageAuthorizedRoots);
+        pkgCfg->packageCacheRoot = std::move(packageCacheRoot);
+        mediaOpts.resolvePackage = [pkgCfg](
                                        const nodetool::MediaRef& ref,
                                        std::stop_token stop) -> nodetool::Result<nodetool::media::local::ResolvedFile> {
+            const auto& searchRoots = pkgCfg->packageSearchRoots;
+            const auto& authorizedRoots = pkgCfg->packageAuthorizedRoots;
+            const auto& cacheRoot = pkgCfg->packageCacheRoot;
             if (stop.stop_requested()) {
                 return nodetool::detail::cancelled();
             }
@@ -1061,16 +1564,51 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
                 pos = next + 1;
             }
 
-            for (const auto& base : packageSearchRoots) {
+            for (const auto& base : searchRoots) {
                 const std::array<fs::path, 2> candidates = {
                     base / std::string(pkg) / relPath,
                     base / std::string(pkg) / "assets" / relPath,
                 };
                 for (const auto& candidate : candidates) {
-                    if (auto resolved = resolveRegularFileInRoots(candidate, canonicalRoots)) {
+                    if (auto resolved = resolveRegularFileInRoots(candidate, authorizedRoots)) {
                         std::string ct = inferContentTypeFromExtension(*resolved);
                         return nodetool::media::local::ResolvedFile{std::move(*resolved),
                                                                     nodetool::MediaVariant::Package, std::move(ct)};
+                    }
+                }
+            }
+
+            if (!cacheRoot.empty()) {
+                const std::string manifestFileName = std::string(pkg) + ".media.json";
+                for (const auto& base : searchRoots) {
+                    const auto manifestPath = resolveRegularFileInRoots(base / manifestFileName, authorizedRoots);
+                    if (!manifestPath) {
+                        continue;
+                    }
+                    const auto entry = readPackageMediaManifestEntry(*manifestPath, rel);
+                    if (!entry) {
+                        continue;
+                    }
+                    const std::string key = packageMediaObjectKey(rel, *entry);
+                    const fs::path canonicalCache = normalizeCanonicalPath(cacheRoot);
+                    const fs::path cached = canonicalCache / key;
+                    std::error_code ec;
+                    if (!fs::is_symlink(cached, ec) && !ec && fs::is_regular_file(cached, ec) && !ec &&
+                        fs::file_size(cached, ec) == entry->size && !ec) {
+                        const fs::path canonicalCached = fs::canonical(cached, ec);
+                        if (!ec && hasPathWithinRoot(canonicalCached, canonicalCache)) {
+                            std::string ct = inferContentTypeFromExtension(canonicalCached);
+                            return nodetool::media::local::ResolvedFile{canonicalCached,
+                                                                        nodetool::MediaVariant::Package, std::move(ct)};
+                        }
+                    }
+                    if (auto downloaded = pkgCfg->downloader.fetchToCache(cacheRoot, key, *entry, stop)) {
+                        std::string ct = inferContentTypeFromExtension(*downloaded);
+                        return nodetool::media::local::ResolvedFile{std::move(*downloaded),
+                                                                    nodetool::MediaVariant::Package, std::move(ct)};
+                    }
+                    if (stop.stop_requested()) {
+                        return nodetool::detail::cancelled();
                     }
                 }
             }
@@ -1124,6 +1662,8 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
             std::move(secretNames), std::move(options.secretChecker), std::move(options.keychainFactory));
     }
 
+    host->m_services = localServices(*host);
+    host->m_assets = localAssets(host);
     return host;
 }
 
@@ -1233,6 +1773,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openRemote(RemoteOptions opt
         host->m_media = shareMediaStore(std::move(openedMedia).value());
     }
 
+    host->m_services = std::make_shared<const Services>(
+        providersClient(serverResolver(session)),
+        (host->m_baseUrl.toString(QUrl::RemoveUserInfo) + QChar(0x1f) + host->m_token).toStdString());
+    host->m_assets = assets::server(session);
     return host;
 }
 
@@ -1246,6 +1790,8 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     std::shared_ptr<nodetool::daemon::Client> daemonHandle;
     nodetool::datastore::WriterLock fallbackLock;
     std::shared_ptr<nodetool::session::ServerSession> sessionHandle;
+    std::shared_ptr<const Services> servicesHandle;
+    std::shared_ptr<Assets> assetsHandle;
     bool ownsSession = false;
     {
         std::scoped_lock lock(m_shutdownMutex);
@@ -1253,6 +1799,8 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
             return nodetool::ShutdownStatus::Complete;
         }
         m_shutdownDone = true;
+        servicesHandle = std::move(m_services);
+        assetsHandle = std::move(m_assets);
         secretsHandle = std::move(m_secrets);
         settingsHandle = std::move(m_settings);
         mediaHandle = std::move(m_media);
@@ -1266,6 +1814,9 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     }
 
     nodetool::ShutdownStatus status = nodetool::ShutdownStatus::Complete;
+    // A panel that still holds a group keeps it: its calls end with the session or the sidecar.
+    servicesHandle.reset();
+    assetsHandle.reset();
     secretsHandle.reset();
     settingsHandle.reset();
     // MediaStore is wrapped via shareMediaStore so active playback/reader consumers keep it

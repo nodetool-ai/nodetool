@@ -132,7 +132,6 @@ export async function verifyRegistryInstall(catalog, { run: runCommand = runRele
     run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", `@nodetool-ai/cli@${catalog.coreVersion}`], { cwd: app, env });
     // Verify registry signatures before executing the newly installed CLI.
     run("npm", ["audit", "signatures"], { cwd: app, env });
-    run("npm", ["rebuild", "better-sqlite3", "--ignore-scripts=false", "--no-audit", "--no-fund"], { cwd: app, env });
     auditInstall(app);
     const cli = join(app, "node_modules/.bin/nodetool");
     const version = run(cli, ["--version"], { cwd: app, env }).trim();
@@ -169,7 +168,6 @@ if (registry.list().length !== ${pack.nodeCount} || registry.list().length === 0
     // loadActual audits the global package's dependencies without creating a lock.
     // The project audits above also cover the CLI and no-save FAL roots themselves.
     audit();
-    run("npm", ["rebuild", "better-sqlite3", "--ignore-scripts=false", "--no-audit", "--no-fund", "--global=false", "--prefix", globalRoot], { cwd: globalRoot, env: globalEnv });
     auditInstall(globalRoot);
     if (process.platform === "linux" && process.arch === "x64") {
       assertCoreInstallSize(run("du", ["-sk", "node_modules"], { cwd: process.platform === "win32" ? prefix : join(prefix, "lib"), env: globalEnv }), CORE_INSTALL_BUDGET_KIB);

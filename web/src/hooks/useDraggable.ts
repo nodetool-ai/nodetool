@@ -136,6 +136,8 @@ export function useDraggable<T extends HTMLElement = HTMLElement>(
       if (opts.disabled || e.button !== 0) {
         return;
       }
+      // SAFETY: pointer targets are elements here. `instanceof` would fail for
+      // an element owned by another window.
       const target = e.target as Element | null;
       if (opts.handle && !target?.closest(opts.handle)) {
         return;

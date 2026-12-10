@@ -1,5 +1,6 @@
 #include "ModelPickerHost.h"
 
+#include <QtEndian>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -10,10 +11,21 @@
 
 #include <nodetool/net/egress.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#endif
 
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -28,11 +40,13 @@ namespace {
 struct FakeRpc {
     std::map<QString, QJsonValue> replies;
     QStringList calls;
+    QList<QJsonValue> inputs;
     QList<nodetool::Completion<QJsonValue>> held;
     bool hold = false;
     Host::Rpc rpc() {
-        return [this](const QString& procedure, const QJsonValue&, bool mutation) {
+        return [this](const QString& procedure, const QJsonValue& input, bool mutation) {
             calls.append((mutation ? "mutate " : "query ") + procedure);
+            inputs.append(input);
             nodetool::Completion<QJsonValue> completion;
             auto op = completion.operation();
             if (hold) {
@@ -112,11 +126,11 @@ private slots:
         const auto route = named.egress->classify(named.url);
         sockaddr_in remote{};
         remote.sin_family = AF_INET;
-        remote.sin_addr.s_addr = htonl(0x0A000001U);
+        remote.sin_addr.s_addr = qToBigEndian<quint32>(0x0A000001U);
         QVERIFY(!named.egress->isAddressAllowed(route, reinterpret_cast<const sockaddr*>(&remote)));
         sockaddr_in local{};
         local.sin_family = AF_INET;
-        local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        local.sin_addr.s_addr = qToBigEndian<quint32>(0x7F000001U);
         QVERIFY(named.egress->isAddressAllowed(route, reinterpret_cast<const sockaddr*>(&local)));
         QVERIFY(!nt::modelpicker::downloadRequest("https://api.example.com", "secret", "1").egress);
         QVERIFY(!nt::modelpicker::downloadRequest("http://localhost:7777", "", "1").egress);
@@ -137,6 +151,82 @@ private slots:
         QCOMPARE(catalog->models().size(), 1);
         QCOMPARE(host.rankedKeys(), QStringList{"alpha:m1"});
         QVERIFY(rpc.calls.contains("query models.providers"));
+    }
+
+    void queriesAreCachedAndCoalescedAcrossCatalogs() {
+        FakeRpc rpc;
+        rpc.replies["models.providers"] = QJsonArray{
+            QJsonObject{{"provider", "alpha"}, {"capabilities", QJsonArray{"generate_message", "text_to_image", "upscale_image"}}}};
+        rpc.replies["models.imageByProvider"] = QJsonArray{
+            QJsonObject{{"id", "img-1"}, {"name", "Img 1"}, {"supported_tasks", QJsonArray{"text_to_image", "upscale"}}}};
+        rpc.replies["models.rankedKeys"] = QJsonArray{"alpha:img-1"};
+        rpc.replies["settings.providerCatalog"] = QJsonArray{};
+        rpc.hold = true;
+
+        Host host;
+        host.configure("server/1", rpc.rpc(), {});
+        // Two different image catalogs created concurrently coalesce onto one RPC per procedure.
+        auto* first = host.catalogFor("image_model", {}, {"text_to_image"});
+        auto* second = host.catalogFor("image_model", {}, {"upscale"}, "nodetool.image.Upscale");
+        QVERIFY(first != second);
+        QCOMPARE(rpc.calls.count("query models.providers"), 1);
+        QCOMPARE(rpc.held.size(), 1);
+
+        // Complete models.providers -> both catalogs fan out, still coalesced to one RPC each.
+        auto providersCompletion = rpc.held.takeFirst();
+        providersCompletion.complete(rpc.replies["models.providers"]);
+        QTRY_COMPARE(rpc.calls.count("query models.imageByProvider"), 1);
+        QCOMPARE(rpc.calls.count("query settings.providerCatalog"), 1);
+        QCOMPARE(rpc.calls.count("query models.rankedKeys"), 1);
+
+        // Complete remaining held RPCs.
+        rpc.hold = false;
+        while (!rpc.held.isEmpty()) {
+            const auto index = rpc.calls.size() - rpc.held.size();
+            const auto proc = rpc.calls.at(index).mid(QStringLiteral("query ").size());
+            rpc.held.takeFirst().complete(rpc.replies[proc]);
+        }
+        QTRY_VERIFY(first->loaded() && second->loaded() && !host.loading());
+        QCOMPARE(first->models().size(), 1);
+        QCOMPARE(second->models().size(), 1);
+
+        // A third catalog with another task filter reuses cached providers and models with zero new RPCs.
+        const auto callsBeforeThird = rpc.calls.size();
+        auto* third = host.catalogFor("image_model", {"alpha"}, {"text_to_image"});
+        QVERIFY(third->loaded() && !third->loading());
+        QCOMPARE(third->models().size(), 1);
+        QCOMPARE(rpc.calls.size(), callsBeforeThird);
+
+        // Explicit refresh clears the cache, sends refresh=true, and populates the canonical cache key.
+        rpc.replies["models.imageByProvider"] = QJsonArray{
+            QJsonObject{{"id", "img-1"}, {"name", "Img 1"}, {"supported_tasks", QJsonArray{"text_to_image", "upscale"}}},
+            QJsonObject{{"id", "img-2"}, {"name", "Img 2"}, {"supported_tasks", QJsonArray{"text_to_image"}}}};
+        first->refresh();
+        QTRY_VERIFY(first->loaded() && !first->loading() && first->models().size() == 2);
+        QCOMPARE(rpc.calls.count("query models.providers"), 2);
+        QCOMPARE(rpc.calls.count("query models.imageByProvider"), 2);
+        const auto refreshIndex = rpc.calls.lastIndexOf("query models.imageByProvider");
+        QVERIFY(refreshIndex >= 0);
+        QCOMPARE(rpc.inputs.at(refreshIndex).toObject().value("refresh").toBool(), true);
+        // Subsequent catalog reads the refreshed models from cache with zero new RPCs.
+        const auto callsAfterRefresh = rpc.calls.size();
+        auto* fourth = host.catalogFor("image_model", {"alpha"}, {"upscale"});
+        QVERIFY(fourth->loaded() && !fourth->loading());
+        QCOMPARE(rpc.calls.size(), callsAfterRefresh);
+
+        // Failed queries are never cached.
+        QString err;
+        host.query("models.transient", QJsonObject{}, [&](QJsonValue, QString message) { err = message; });
+        QTRY_VERIFY(!err.isEmpty());
+        rpc.replies["models.transient"] = QJsonArray{"ok"};
+        QJsonValue recovered;
+        err.clear();
+        host.query("models.transient", QJsonObject{}, [&](QJsonValue value, QString message) {
+            recovered = value;
+            err = message;
+        });
+        QTRY_VERIFY(recovered.isArray() && recovered.toArray().size() == 1);
+        QVERIFY(err.isEmpty());
     }
 
     void configureDropsRepliesOfTheOldAccount() {
@@ -265,12 +355,12 @@ private slots:
 
     void callbackThatDestroysTheHostIsSafe() {
         FakeRpc rpc;
-        auto* host = new Host;
+        auto host = std::make_unique<Host>();
         host->configure("server/1", rpc.rpc(), {});
         bool called = false;
         host->query("models.missing", QJsonObject{}, [&](QJsonValue, QString) {
             called = true;
-            delete host;
+            host.reset();
         });
         QTRY_VERIFY(called);
         QTest::qWait(20);

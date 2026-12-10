@@ -61,7 +61,7 @@ QJsonObject audioTrack(const char* id, const char* name, int index, const char* 
             {"muted", muted}, {"solo", false}, {"heightPx", 64}, {"musicRole", role}};
 }
 QJsonObject audioClip(const char* id, const char* track, double startMs, double durationMs) {
-    return {{"id", id}, {"trackId", track}, {"name", id}, {"mediaType", "audio"}, {"startMs", startMs},
+    return {{"id", id}, {"trackId", track}, {"name", id}, {"mediaType", "audio"}, {"sourceType", "generated"}, {"startMs", startMs},
             {"durationMs", durationMs}, {"currentAssetId", QStringLiteral("asset-%1").arg(id)}, {"status", "generated"}};
 }
 QJsonObject musicDocument(bool withVideo) {

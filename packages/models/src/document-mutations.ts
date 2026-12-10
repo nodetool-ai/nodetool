@@ -58,15 +58,18 @@ export const DocumentMutations = {
       )
       .limit(1);
     if (!row) return null;
-    return {
+    const result: DocumentMutationResult = {
       updatedAt: row.result_updated_at,
       schemaVersion: row.schema_version,
       leftFile:
         row.left_file_json === null
           ? null
-          : (JSON.parse(row.left_file_json) as DocumentFileLocation),
-      ...(row.result_digest === null ? {} : { digest: row.result_digest })
+          : (JSON.parse(row.left_file_json) as DocumentFileLocation)
     };
+    if (row.result_digest !== null) {
+      result.digest = row.result_digest;
+    }
+    return result;
   },
 
   /** Record the result of a save. Call it in the transaction of the save. */

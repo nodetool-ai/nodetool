@@ -1,15 +1,22 @@
 ---
 layout: page
-title: "JavaScript Sandbox"
+title: "JavaScript Sandbox: Run Untrusted Code in QuickJS"
 permalink: /javascript-sandbox
-description: "How NodeTool runs untrusted JavaScript in a QuickJS WebAssembly guest — the capability surface, the limits, the module system, and how the Code node and CodeAct agents use it."
+description: "Run untrusted JavaScript in a QuickJS WebAssembly sandbox with no eval, no ambient modules, CPU and memory limits, and a fetch that refuses private networks."
 ---
 
-**Navigation**: [Architecture](architecture.md) | [Chat &amp; Agents](global-chat-agents.md) | [CodeAct design](codeact-design.md) | [Sandbox packages](sandbox-package-design.md)
+NodeTool runs untrusted JavaScript in QuickJS, a small JavaScript engine compiled to WebAssembly. Code nodes, agent code actions and saved JS scripts all go through one function, `runInSandbox` (`packages/agents/src/js-sandbox.ts`), and get the same protections:
 
-For the saved script document editor that runs in this sandbox, see [JS Scripts](js-scripts.md).
+- The program's heap lives inside the WebAssembly instance, apart from the host's V8 heap.
+- `eval` and `Function` are deleted before user code runs.
+- `import` resolves only the packages the run declared. Dynamic `import()` is always refused.
+- A run stops at its deadline (30 s by default) and its heap is capped (64 MB by default, 512 MB at most).
+- `fetch` refuses loopback, link-local and private addresses, and checks again on every redirect.
+- The program reaches only the host functions the caller granted for that run.
 
-Every piece of JavaScript NodeTool did not write itself runs in one QuickJS WebAssembly guest, built by `runInSandbox` (`packages/agents/src/js-sandbox.ts`). A Code node body, an agent code action and a planner graph program all enter through that function and share the engine, limits, and marshaling rules. A Code node body is the smallest example:
+## Run code in the sandbox
+
+**In a workflow.** Add a Code node (`nodetool.code.Code`) and write its body. Inputs arrive on `inputs`, `emit` streams a value, and `output` posts a final one:
 
 ```js
 // inputs: { rows: [...], threshold: 10 }
@@ -18,7 +25,22 @@ for (const row of kept) await emit("row", row);   // streams as it goes
 await output("count", kept.length);               // final value, posted when the body ends
 ```
 
-The guest has its own heap inside the WASM instance, so a runaway program cannot corrupt the host V8 heap. It reaches only the host bridges the caller granted for that run.
+**From a terminal.** A [JS script](js-scripts.md) is a saved body with declared ports and tests. The [`nodetool jsscript`](cli.md#nodetool-jsscript) commands need the `cli-script` feature:
+
+```bash
+nodetool packs add cli-script --yes
+nodetool jsscript example > script.json   # a runnable script with a saved test
+nodetool jsscript run script.json         # one run in the sandbox
+nodetool jsscript test script.json        # run its saved tests
+```
+
+**From an agent.** A chat or CodeAct agent writes one program per `execute_code` call, and it runs in this sandbox with the `nodetool.*` tools as its API. See [Agents](#agents).
+
+## Why not `node:vm`
+
+Node's own documentation says the `node:vm` module "is not a security mechanism" and must not run untrusted code: a vm context shares the host process, so code that escapes it reaches everything the process can. A QuickJS guest has no Node APIs to escape to. Its only way out is the bridge functions the host passes in, and each bridge checks its own limits.
+
+**Related**: [Architecture](architecture.md) | [Chat &amp; Agents](global-chat-agents.md) | [CodeAct design](codeact-design.md) | [Sandbox packages](sandbox-package-design.md) | [JS Scripts](js-scripts.md)
 
 ## Where it runs
 
@@ -146,8 +168,8 @@ await output("video", await video.toAsset(finished));
 Use `<type>.bytes(handle)` only when code must inspect the encoded payload.
 Use `<type>.toAsset(handle)` or `media.toImage/toAudio/toVideo(handle)` before
 the run ends when the result must persist. Handles do not work in a later run.
-Audio and video transforms use Mediabunny. Browsers use WebCodecs, and Node
-uses Mediabunny's server codec adapter. The sandbox does not expose workflow
+Container probes use Mediabunny. Browsers use WebCodecs, and Node routes codec
+work through `@nodetool-ai/runtime/media` (ffmpeg). The sandbox does not expose workflow
 nodes or their packages.
 
 ### Libraries (imports)
@@ -599,8 +621,8 @@ What an action gets on top of the standard surface:
   files. `probe(path)` reads a file's duration, size, frame rate and streams;
   `edit(operation, opts)` runs one typed operation (trim, concat,
   extract_audio, extract_frames, scale, crop, rotate, convert, add_audio,
-  mix_audio, fade, normalize, overlay) in process, with no ffmpeg binary and
-  no command line. Every path is resolved against the workspace and refused
+  mix_audio, fade, normalize, overlay) through
+  `@nodetool-ai/runtime/media` (ffmpeg), with no command line for the caller to write. Every path is resolved against the workspace and refused
   when it lands outside (symlinks resolved) or names an opener other than a
   file (`://`, `concat:`, `pipe:`, `/dev/…`); an `asset://` URI is copied into
   the workspace first. Fetch what you need with `downloadVideo` or

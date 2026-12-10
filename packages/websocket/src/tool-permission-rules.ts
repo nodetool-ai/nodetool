@@ -2,10 +2,10 @@
  * The user's saved tool rules: which tools run without asking.
  *
  * A rule is either "always allow" or "ask". Ask is the default, so only the
- * always-allow keys are stored, by the `settings` module of
- * `@nodetool-ai/document-services` (service-modules.md S7). A chat turn loads them into the gate's
- * `alwaysAllow` set, the approval card's "Always allow" adds one, and the
- * Settings page lists and edits them.
+ * always-allow keys are stored, through the store port: on the server by the
+ * `settings` module of `@nodetool-ai/document-services` (service-modules.md
+ * S7). A chat turn loads them into the gate's `alwaysAllow` set, the approval
+ * card's "Always allow" adds one, and the Settings page lists and edits them.
  *
  * Design: packages/agents/docs/permission-gate.md § "Saved tool rules".
  */
@@ -19,15 +19,31 @@ import type {
   ToolPermissionGroup,
   ToolPermissionRule
 } from "@nodetool-ai/protocol/api-schemas/settings.js";
-import { settingsClient } from "./lib/settings-client.js";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
+import { serverModelInterfaces } from "./session/model-interfaces.js";
 
 export { TOOL_RULES_SETTING_KEY } from "@nodetool-ai/document-services/settings-module";
 
-/** The rule keys the user set to "Always allow", from the `settings` module. */
+/** The store methods of the saved tool rules. */
+export type ToolRuleStore = Pick<
+  ProcessingContextModelInterfaces,
+  "listToolRules" | "setToolRule"
+>;
+
+function missingToolRules(): Error {
+  return new Error("This store keeps no tool rules");
+}
+
+/**
+ * The rule keys the user set to "Always allow". `store` is where they are
+ * read, by default the server's tables.
+ */
 export async function loadAlwaysAllowedTools(
-  userId: string
+  userId: string,
+  store: ToolRuleStore = serverModelInterfaces()
 ): Promise<Set<string>> {
-  return new Set((await settingsClient.toolRules(undefined, { userId })).alwaysAllow);
+  if (!store.listToolRules) throw missingToolRules();
+  return new Set(await store.listToolRules({ userId }));
 }
 
 /**
@@ -40,25 +56,26 @@ const pendingRuleWrites = new Map<string, Promise<unknown>>();
 
 /**
  * Set one tool's rule and return the full always-allow set after the write.
- * Writing "ask" for a key that has no rule is a no-op.
+ * Writing "ask" for a key that has no rule is a no-op. `store` is where the
+ * rule is written, by default the server's tables.
  */
 export async function setToolRule(
   userId: string,
   ruleKey: string,
-  rule: ToolPermissionRule
+  rule: ToolPermissionRule,
+  store: ToolRuleStore = serverModelInterfaces()
 ): Promise<Set<string>> {
+  const write = store.setToolRule;
+  if (!write) throw missingToolRules();
   const previous = pendingRuleWrites.get(userId) ?? Promise.resolve();
-  const write = previous
+  const next = previous
     .catch(() => undefined)
-    .then(async () => {
-      const { alwaysAllow } = await settingsClient.setToolRule({ name: ruleKey, rule }, { userId });
-      return new Set(alwaysAllow);
-    });
-  pendingRuleWrites.set(userId, write);
+    .then(async () => new Set(await write({ userId, name: ruleKey, rule })));
+  pendingRuleWrites.set(userId, next);
   try {
-    return await write;
+    return await next;
   } finally {
-    if (pendingRuleWrites.get(userId) === write) {
+    if (pendingRuleWrites.get(userId) === next) {
       pendingRuleWrites.delete(userId);
     }
   }

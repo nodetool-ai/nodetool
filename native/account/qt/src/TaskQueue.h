@@ -3,7 +3,9 @@
 #pragma once
 
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -47,7 +49,15 @@ private:
         task = std::move(queue_.front());
         queue_.pop_front();
       }
-      task();
+      if (task) {
+        try {
+          task();
+        } catch (const std::exception& e) {
+          std::fprintf(stderr, "nodetool_account: TaskQueue task threw: %s\n", e.what());
+        } catch (...) {
+          std::fputs("nodetool_account: TaskQueue task threw an unknown exception\n", stderr);
+        }
+      }
     }
   }
 

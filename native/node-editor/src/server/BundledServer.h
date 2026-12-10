@@ -31,6 +31,7 @@ struct ServerStartOptions {
   bool offline = false;   // --offline
   bool headless = false;  // --screenshot, --dump, --save or --replay
   bool restored = false;  // the session already has a server URL
+  bool daemon = false;    // run locally on nodetool-daemon (and provider sidecar)
 };
 
 // The server the editor connects to, or an empty URL for none. --server
@@ -60,14 +61,16 @@ struct StartChoice {
   QUrl server;
 };
 
-// --server wins. Headless, --offline and restored starts use no storage. An
-// interactive start uses the bundled server, then the local server on port
-// 7777 when `answers` reports it live. With neither, it opens local mode, so
-// a live local server keeps the single writer role.
+// --server wins. Headless and --offline use no storage. When daemon mode is
+// active, the editor opens local mode directly on nodetool-daemon without
+// starting or probing a Node server. Otherwise a restored server stays on its
+// saved URL, then bundled/localhost:7777, then local fallback.
 template <typename StartBundled, typename Answers>
 StartChoice chooseStart(const ServerStartOptions& options, StartBundled&& bundled, Answers&& answers) {
   if (!options.given.isEmpty()) return {StartBackend::Server, options.given};
-  if (options.headless || options.offline || options.restored) return {};
+  if (options.headless || options.offline) return {};
+  if (options.daemon) return {StartBackend::Local, {}};
+  if (options.restored) return {};
   if (QUrl url = bundled(); !url.isEmpty()) return {StartBackend::Server, url};
   const QUrl local(QStringLiteral("http://localhost:7777"));
   if (answers(local)) return {StartBackend::Server, local};

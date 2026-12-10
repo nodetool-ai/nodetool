@@ -64,8 +64,11 @@ const styles = (theme: Theme) =>
     ".asset": {
       position: "relative",
       width: "100%",
-      height: "0",
-      paddingBottom: "100%",
+      // A border-box square: with the old zero-height padding square the 1px
+      // border made the tile 2px taller than its cell, which clipped the
+      // bottom border.
+      aspectRatio: "1 / 1",
+      boxSizing: "border-box",
       top: 0,
       bottom: 0,
       background: `linear-gradient(180deg, rgb(${theme.vars.palette.common.whiteChannel} / 0.045) 0%, rgb(${theme.vars.palette.common.blackChannel} / 0.18) 100%), ${theme.vars.palette.background.paper}`,

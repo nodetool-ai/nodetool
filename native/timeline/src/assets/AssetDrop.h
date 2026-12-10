@@ -35,6 +35,11 @@ QJsonObject projectFileAsset(const QJsonArray& assets, const ProjectFileRef& fil
 // audio clip for a video with sound. A null root: no change. Throws `OpError` for a bar or a
 // beat that is not valid.
 nt::app::EditResult dropAssetEdit(const nt::schema::Root& root, const QJsonObject& payload);
+// Adds (or, when `resetExisting` is true, resets) a linked audio placeholder on an audio track
+// for each video clip in `videoClipIds` that has a currentAssetId. Returns a null root when
+// nothing changes.
+nt::app::EditResult extractLinkedAudioEdit(const nt::schema::Root& root, const QStringList& videoClipIds,
+                                           bool resetExisting = false);
 QJsonObject settleLinkedAudio(QJsonObject raw, const QJsonObject& payload);
 double snapAssetDropMs(const QJsonArray& clips, const QString& trackId, double atMs, double snapMs);
 }

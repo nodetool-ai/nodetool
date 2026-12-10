@@ -116,4 +116,6 @@ export {
   registerChatRunTrace, withRegisteredRunTrace, settleRegisteredRunTrace,
   associateTraceMessage, openAppRunTrace
 } from "./run-trace-lifecycle.js";
-export type { RegisterTraceInput } from "./run-trace-lifecycle.js";
+export type { RegisterTraceInput, RunTraceStore } from "./run-trace-lifecycle.js";
+export { runTraceModelInterfaces } from "./run-trace-model-interfaces.js";
+export type { RunTraceModelInterfaces } from "./run-trace-model-interfaces.js";

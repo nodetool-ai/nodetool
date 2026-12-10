@@ -30,9 +30,9 @@ class Catalog : public QObject {
     Q_PROPERTY(QString modelScope READ modelScope WRITE setModelScope NOTIFY changed)
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY changed)
     Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY changed)
-    Q_PROPERTY(QStringList providers READ providers NOTIFY changed)
-    Q_PROPERTY(QStringList cloudProviders READ cloudProviders NOTIFY changed)
-    Q_PROPERTY(QStringList localProviders READ localProviders NOTIFY changed)
+    Q_PROPERTY(QStringList providers READ providers NOTIFY providersChanged)
+    Q_PROPERTY(QStringList cloudProviders READ cloudProviders NOTIFY providersChanged)
+    Q_PROPERTY(QStringList localProviders READ localProviders NOTIFY providersChanged)
     Q_PROPERTY(QAbstractItemModel* results READ results CONSTANT)
     Q_PROPERTY(QVariantList models READ models NOTIFY changed)
     Q_PROPERTY(QVariantMap selectedModel READ selectedModel NOTIFY changed)
@@ -56,6 +56,8 @@ public:
     using Query = std::function<void(const QString&, QJsonObject, Completion)>;
     // A tRPC mutation with a JSON body, such as models.huggingfaceCacheStatus.
     using Mutation = std::function<void(const QString&, QJsonValue, Completion)>;
+    // Runs before an explicit refresh so a host can clear cached queries.
+    using RefreshHook = std::function<void()>;
     // Starts the downloads of one picker row. `rowKey` names the row, and each
     // target is a catalogDownloadTargets entry.
     struct DownloadHandler {
@@ -75,6 +77,7 @@ public:
     // useSeedDefaultModels in the web app does. Off by default.
     void setSelectFirstAvailable(bool enabled) { m_selectFirstAvailable = enabled; }
     void setMutation(Mutation mutation);
+    void setBeforeRefresh(RefreshHook hook);
     void setDownloadHandler(DownloadHandler handler);
     const DownloadHandler& downloadHandler() const { return m_downloadHandler; }
     // The procedure that lists recommended downloads, read on the next reload.
@@ -128,12 +131,17 @@ public:
     bool hasDownloads() const { return !m_recommended.isEmpty(); }
     // Clears the search and the Favorites or Recent view, as the web menu does
     // each time it opens. A provider filter with no models resets after loading.
-    Q_INVOKABLE void prepareOpen();
+    // A host override may also allow the load to start a process.
+    Q_INVOKABLE virtual void prepareOpen();
     Q_INVOKABLE void requestDownload(const QString& id, const QString& provider);
     Q_INVOKABLE void cancelDownload(const QString& id);
     bool loading() const { return m_loading; }
     QString error() const { return m_error; }
-    Q_INVOKABLE void reload();
+    // Virtual: a host that finds its server first, such as the timeline's
+    // ModelCatalogController, takes every reload, also those of setMode.
+    Q_INVOKABLE virtual void reload();
+    // Explicit user refresh: runs the host's refresh hook (if any) before reloading.
+    Q_INVOKABLE virtual void refresh();
     Q_INVOKABLE void selectModel(const QString& id, const QString& provider);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void toggleFavorite(const QString& id, const QString& provider);
@@ -141,9 +149,16 @@ public:
     Q_INVOKABLE QVariantMap resultAt(int index) const { return m_results.at(index); }
 signals:
     void changed();
+    void providersChanged();
     void selectionCommitted(QString id, QString provider);
+protected:
+    // For a host that finds its server before the first query: shows the
+    // loading state while it waits, then the reason when it finds none.
+    void setPending();
+    void setUnavailable(const QString& error);
 private:
     void present();
+    void syncProviderLists();
     void complete(quint64 revision);
     void restoreSelection();
     void loadPreferences();
@@ -156,11 +171,12 @@ private:
     static QString key(const QString& id, const QString& provider);
     Query m_query;
     Mutation m_mutation;
+    RefreshHook m_beforeRefresh;
     DownloadHandler m_downloadHandler;
     ResultModel m_results;
     QString m_identity, m_mode = QStringLiteral("video"), m_scope = QStringLiteral("local");
     QString m_search, m_group = QStringLiteral("All"), m_error;
-    QStringList m_providers, m_favorites, m_recent;
+    QStringList m_providers, m_lastProviders, m_cloudProviders, m_localProviders, m_favorites, m_recent;
     QStringList m_rankedKeys, m_allowedProviders, m_tasks;
     QString m_repositoryType = QStringLiteral("hf.model");
     QHash<QString, QVariantMap> m_providerMeta;
@@ -175,6 +191,7 @@ private:
     QVariantMap m_selected;
     bool m_loading = false;
     bool m_loaded = false;
+    bool m_nextReloadIsRefresh = false;
     bool m_serverDefault = false;
     bool m_selectFirstAvailable = false;
     quint64 m_revision = 0;

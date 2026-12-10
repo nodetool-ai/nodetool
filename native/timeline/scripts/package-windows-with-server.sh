@@ -10,3 +10,5 @@ out=native/timeline/build-ci/package-windows-with-server
 rm -rf "$out"
 cp -R "$plain" "$out"
 NT_SERVER_LOG_DIR=native/timeline/build-ci native/timeline/scripts/stage-server.sh "$out/backend"
+# stage-server.sh replaced the backend folder: stage the provider sidecar again.
+NT_SIDECAR_LOG_DIR=native/timeline/build-ci native/timeline/scripts/stage-sidecar.sh "$out/backend"

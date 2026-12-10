@@ -56,11 +56,10 @@ runs:
           libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xfixes0 \
           libxcb-xinerama0 libxcb-xkb1
 
-    # The LGPL FFmpeg build takes about 7 minutes and links the codec
-    # libraries of the system it was built on, so its key names the native
-    # CI image (or the bare runner image) and the build script. Pushes save it
-    # and pull requests restore it, so pull requests do not each store a copy.
-    - name: Cache key for the LGPL FFmpeg build (Linux)
+    # The native CI image bakes the pinned LGPL FFmpeg into /opt/nt-ffmpeg-lgpl.
+    # Fall back to Actions cache + building from source only when the image lacks
+    # it or native/timeline/scripts/build-ffmpeg-lgpl.sh bumped the version.
+    - name: Check preinstalled LGPL FFmpeg and compute cache key (Linux)
       id: ffmpeg-key
       if: runner.os == 'Linux'
       shell: bash
@@ -68,12 +67,25 @@ runs:
         SCRIPT_HASH: ${{ hashFiles('native/timeline/scripts/build-ffmpeg-lgpl.sh') }}
         IMAGE_HASH: ${{ hashFiles('docker/ci-native/**') }}
       run: |
+        expected_version=$(sed -n 's/^version=//p' native/timeline/scripts/build-ffmpeg-lgpl.sh | head -1)
+        pre=/opt/nt-ffmpeg-lgpl
+        if [[ -f "$pre/lib/pkgconfig/libavcodec.pc" && -x "$pre/bin/ffmpeg" && -f "$pre/.version" \
+              && "$(cat "$pre/.version")" == "$expected_version" ]] \
+           && grep -qw libmp3lame "$pre/configure.log" \
+           && grep -qw libopenh264 "$pre/configure.log" \
+           && grep -qw libopus "$pre/configure.log" \
+           && grep -qw libvpx "$pre/configure.log"; then
+          echo "preinstalled=true" >> "$GITHUB_OUTPUT"
+          echo "Using preinstalled LGPL FFmpeg $expected_version at $pre"
+          exit 0
+        fi
+        echo "preinstalled=false" >> "$GITHUB_OUTPUT"
         if [[ -n "${NODETOOL_CI_IMAGE:-}" ]]; then system="ci-native-$IMAGE_HASH"; else system="${ImageOS:-bare}-${ImageVersion:-unknown}"; fi
         echo "key=native-ffmpeg-lgpl-$system-$SCRIPT_HASH" >> "$GITHUB_OUTPUT"
 
     - name: Restore the LGPL FFmpeg build (Linux)
       id: ffmpeg-cache
-      if: runner.os == 'Linux'
+      if: runner.os == 'Linux' && steps.ffmpeg-key.outputs.preinstalled != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -84,6 +96,8 @@ runs:
     - name: Install dependencies (Linux)
       if: runner.os == 'Linux'
       shell: bash
+      env:
+        FFMPEG_PREINSTALLED: ${{ steps.ffmpeg-key.outputs.preinstalled }}
       run: | # zizmor: ignore[github-env]
         # Vulkan on lavapipe only: the loader sees no other driver.
         icd=$(compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json' | head -1 || true)
@@ -95,16 +109,28 @@ runs:
         echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
         VK_DRIVER_FILES=$icd vulkaninfo --summary | tee "$RUNNER_TEMP/vulkaninfo.txt"
         grep -qi "llvmpipe" "$RUNNER_TEMP/vulkaninfo.txt"
-        pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools qtwebsockets -O "$RUNNER_TEMP/qt"
-        echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
-        # FFmpeg as LGPL shared libraries, as the packages ship it. The script
-        # keeps a restored install whose configure log names the export codecs.
-        bash "$GITHUB_WORKSPACE/.github/scripts/disk-usage.sh" native/timeline/scripts/build-ffmpeg-lgpl.sh
-        echo "PKG_CONFIG_PATH=$GITHUB_WORKSPACE/native/timeline/build-ffmpeg-lgpl/install/lib/pkgconfig" >> "$GITHUB_ENV"
-        echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/native/timeline/build-ffmpeg-lgpl/install/lib" >> "$GITHUB_ENV"
+        if [[ -d "/opt/qt/$QT_VERSION/gcc_64" ]]; then
+          echo "QT_PREFIX=/opt/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+        else
+          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools qtwebsockets -O "$RUNNER_TEMP/qt"
+          echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+        fi
+        if [[ "$FFMPEG_PREINSTALLED" == "true" ]]; then
+          mkdir -p "$GITHUB_WORKSPACE/native/timeline/build-ffmpeg-lgpl"
+          ln -sfn /opt/nt-ffmpeg-lgpl "$GITHUB_WORKSPACE/native/timeline/build-ffmpeg-lgpl/install"
+          cp -f /opt/nt-ffmpeg-lgpl/configure.log "$GITHUB_WORKSPACE/native/timeline/build-ffmpeg-lgpl/configure.log"
+          echo "PKG_CONFIG_PATH=/opt/nt-ffmpeg-lgpl/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/opt/nt-ffmpeg-lgpl/lib" >> "$GITHUB_ENV"
+        else
+          # FFmpeg as LGPL shared libraries, as the packages ship it. The script
+          # keeps a restored install whose configure log names the export codecs.
+          NT_JOBS="$(nproc)" bash "$GITHUB_WORKSPACE/.github/scripts/disk-usage.sh" native/timeline/scripts/build-ffmpeg-lgpl.sh
+          echo "PKG_CONFIG_PATH=$GITHUB_WORKSPACE/native/timeline/build-ffmpeg-lgpl/install/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/native/timeline/build-ffmpeg-lgpl/install/lib" >> "$GITHUB_ENV"
+        fi
 
     - name: Save the LGPL FFmpeg build (Linux)
-      if: runner.os == 'Linux' && github.event_name == 'push' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+      if: runner.os == 'Linux' && steps.ffmpeg-key.outputs.preinstalled != 'true' && github.event_name == 'push' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -202,7 +228,7 @@ runs:
         echo "$RUNNER_TEMP/$gpl/bin" >> "$GITHUB_PATH"
 
     - name: Save vcpkg packages (Windows)
-      if: runner.os == 'Windows' && github.event_name == 'push' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+      if: runner.os == 'Windows' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && steps.vcpkg-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/vcpkg-binary

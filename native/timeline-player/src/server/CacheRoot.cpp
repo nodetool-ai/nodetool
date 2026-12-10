@@ -264,7 +264,7 @@ void AssetCacheRoot::evict(qint64 budget, const QString& justFetched,
             name.endsWith(u".bitmap")) {
             continue;
         }
-        files.push_back({info.absoluteFilePath(), std::max(info.lastRead(), info.lastModified()), info.size()});
+        files.push_back({info.absoluteFilePath(), (std::max)(info.lastRead(), info.lastModified()), info.size()});
         total += info.size();
     }
     if (total <= budget) {

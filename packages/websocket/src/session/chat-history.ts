@@ -1,15 +1,16 @@
 import {
   isCompactionMessage,
   turnContextText,
-  type Message,
   type TurnContextSection
 } from "@nodetool-ai/models";
+import { providerSessionSchema } from "@nodetool-ai/protocol";
 import type {
   MessageContent,
   Message as ProviderMessage,
+  ProcessingContextModelInterfaces,
   ToolCall as ProviderToolCall
 } from "@nodetool-ai/runtime";
-import { isRecord, isString } from "../lib/wire-values.js";
+import { isBoolean, isNumber, isRecord, isString } from "../lib/wire-values.js";
 import {
   findInvokedSkillNames,
   formatInvokedSkillsForPrompt
@@ -23,6 +24,78 @@ import { resolveContentForProvider } from "../resolve-media-urls.js";
  * Everything here is a value-in/value-out conversion: no socket, no database,
  * no connection state. `ChatTurnHandler` is the only caller that has those.
  */
+
+type ChatMessageWrite = NonNullable<
+  ProcessingContextModelInterfaces["createChatMessage"]
+>;
+
+/** A stored chat message, as the store port answers it. */
+export type ChatMessageRecord = Awaited<ReturnType<ChatMessageWrite>>;
+
+/** The columns of a chat message to write through the store port. */
+export type ChatMessageCreate = Parameters<ChatMessageWrite>[0]["message"];
+
+const textOrNull = (value: unknown): string | null =>
+  isString(value) ? value : null;
+
+const listOrNull = (value: unknown): unknown[] | null =>
+  Array.isArray(value) ? value : null;
+
+const namesOrNull = (value: unknown): string[] | null =>
+  Array.isArray(value) ? value.filter(isString) : null;
+
+function turnContextOf(value: unknown): TurnContextSection[] | null {
+  if (!Array.isArray(value)) return null;
+  const sections = value.filter(
+    (entry): entry is TurnContextSection =>
+      isRecord(entry) && isString(entry.key) && isString(entry.text)
+  );
+  return sections.length > 0 ? sections : null;
+}
+
+/**
+ * A message row that a store's `getMessages` answered, as a typed record.
+ * A JSON column arrives parsed. A value of the wrong shape reads as null.
+ */
+export function chatMessageRecordOf(
+  row: Record<string, unknown>
+): ChatMessageRecord {
+  const content = row.content;
+  const session = providerSessionSchema.safeParse(row.provider_session);
+  return {
+    id: textOrNull(row.id) ?? "",
+    user_id: textOrNull(row.user_id) ?? "",
+    thread_id: textOrNull(row.thread_id) ?? "",
+    role: textOrNull(row.role) ?? "",
+    name: textOrNull(row.name),
+    content:
+      isString(content) || Array.isArray(content) || isRecord(content)
+        ? content
+        : null,
+    tool_calls: listOrNull(row.tool_calls),
+    tool_call_id: textOrNull(row.tool_call_id),
+    input_files: listOrNull(row.input_files),
+    output_files: listOrNull(row.output_files),
+    provider: textOrNull(row.provider),
+    model: textOrNull(row.model),
+    cost: isNumber(row.cost) ? row.cost : null,
+    workflow_id: textOrNull(row.workflow_id),
+    graph: isRecord(row.graph) ? row.graph : null,
+    tools: namesOrNull(row.tools),
+    collections: namesOrNull(row.collections),
+    agent_mode: isBoolean(row.agent_mode) ? row.agent_mode : null,
+    help_mode: isBoolean(row.help_mode) ? row.help_mode : null,
+    agent_execution_id: textOrNull(row.agent_execution_id),
+    execution_event_type: textOrNull(row.execution_event_type),
+    workflow_target: textOrNull(row.workflow_target),
+    media_generation: isRecord(row.media_generation)
+      ? row.media_generation
+      : null,
+    provider_session: session.success ? session.data : null,
+    turn_context: turnContextOf(row.turn_context),
+    created_at: textOrNull(row.created_at) ?? ""
+  };
+}
 
 /** What the prompt needs from a skill, whichever tier it came from. */
 export interface SkillEntry {
@@ -46,7 +119,9 @@ export interface SkillEntry {
  * Anthropic rejects a `tool_use` with no `tool_result`. `rows` unchanged when
  * the thread has never been compacted.
  */
-export function historySinceCompaction(rows: readonly Message[]): Message[] {
+export function historySinceCompaction(
+  rows: readonly ChatMessageRecord[]
+): ChatMessageRecord[] {
   for (let i = rows.length - 1; i >= 0; i--) {
     if (isCompactionMessage(rows[i])) return rows.slice(i);
   }
@@ -54,7 +129,7 @@ export function historySinceCompaction(rows: readonly Message[]): Message[] {
 }
 
 export function dbMessageToProviderMessage(
-  m: Message,
+  m: ChatMessageRecord,
   connectionUserId: string | null
 ): ProviderMessage | null {
   const role = m.role as ProviderMessage["role"];
@@ -119,7 +194,9 @@ export function storableViewedImage(
  * {@link storableViewedImage}), shaped as the provider loop built it: role and
  * content only. Null for every other row.
  */
-export function viewedImageMessage(row: Message): ProviderMessage | null {
+export function viewedImageMessage(
+  row: ChatMessageRecord
+): ProviderMessage | null {
   if (row.role !== "tool" || !Array.isArray(row.output_files)) return null;
   const content = storableViewedImage(row.output_files as MessageContent[]);
   return content ? { role: "user", content } : null;
@@ -209,7 +286,7 @@ export interface TurnContextCandidate {
  * longer counts as sent.
  */
 export function lastSentTurnContext(
-  rows: readonly Message[]
+  rows: readonly ChatMessageRecord[]
 ): Map<string, string> {
   const sent = new Map<string, string>();
   for (const row of rows) {

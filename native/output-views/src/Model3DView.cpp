@@ -74,17 +74,29 @@ bool readAccessorElement(const AccessorInfo &accessor, const std::vector<BufferV
   }
   const auto &view = views[size_t(accessor.bufferView)];
   if (view.buffer < 0 || size_t(view.buffer) >= buffers.size()) { return false; }
+  if (accessor.byteOffset < 0 || view.byteOffset < 0 || view.byteLength < 0 || view.byteStride < 0) {
+    return false;
+  }
   const int compBytes = componentSize(accessor.componentType);
   const int compCount = typeComponentCount(accessor.type);
   if (compBytes <= 0 || compCount <= 0) { return false; }
   const qsizetype elemBytes = qsizetype(compBytes) * qsizetype(compCount);
   const qsizetype stride = view.byteStride > 0 ? view.byteStride : elemBytes;
   if (stride < elemBytes) { return false; }
+  if (elemBytes > view.byteLength || accessor.byteOffset > view.byteLength - elemBytes) {
+    return false;
+  }
+  const qsizetype maxRelative = view.byteLength - elemBytes;
+  if (index > (maxRelative - accessor.byteOffset) / stride) {
+    return false;
+  }
   const qsizetype relative = accessor.byteOffset + index * stride;
-  if (relative < 0 || relative + elemBytes > view.byteLength) { return false; }
-  const qsizetype absolute = view.byteOffset + relative;
   const auto &buffer = buffers[size_t(view.buffer)];
-  if (absolute < 0 || absolute + elemBytes > buffer.size()) { return false; }
+  if (elemBytes > buffer.size() || view.byteOffset > buffer.size() - elemBytes ||
+      relative > buffer.size() - elemBytes - view.byteOffset) {
+    return false;
+  }
+  const qsizetype absolute = view.byteOffset + relative;
   outPtr = buffer.constData() + absolute;
   return true;
 }
@@ -395,7 +407,7 @@ bool Model3DView::parseGlb(const QByteArray &bytes) {
     const qsizetype chunkLen = qsizetype(qFromLittleEndian(chunkHeader[0]));
     const quint32 chunkType = qFromLittleEndian(chunkHeader[1]);
     offset += 8;
-    if (chunkLen < 0 || offset + chunkLen > limit) {
+    if (chunkLen < 0 || chunkLen > limit - offset) {
       fail(QStringLiteral("Invalid GLB chunk bounds"));
       return false;
     }
@@ -443,11 +455,20 @@ bool Model3DView::parseGltfJson(const QByteArray &jsonBytes, const QByteArray &b
   views.reserve(size_t(viewArr.size()));
   for (const auto &v : viewArr) {
     const auto obj = v.toObject();
+    const qint64 byteOffset = obj.value(QStringLiteral("byteOffset")).toInteger(0);
+    const qint64 byteLength = obj.value(QStringLiteral("byteLength")).toInteger(0);
+    const qint64 byteStride = obj.value(QStringLiteral("byteStride")).toInteger(0);
+    const qint64 maxSize = std::numeric_limits<qsizetype>::max();
+    if (byteOffset < 0 || byteLength < 0 || byteStride < 0 ||
+        byteOffset > maxSize || byteLength > maxSize || byteStride > maxSize) {
+      views.push_back({-1, 0, 0, 0});
+      continue;
+    }
     views.push_back({
         obj.value(QStringLiteral("buffer")).toInt(-1),
-        qsizetype(obj.value(QStringLiteral("byteOffset")).toInteger(0)),
-        qsizetype(obj.value(QStringLiteral("byteLength")).toInteger(0)),
-        qsizetype(obj.value(QStringLiteral("byteStride")).toInteger(0)),
+        qsizetype(byteOffset),
+        qsizetype(byteLength),
+        qsizetype(byteStride),
     });
   }
 
@@ -456,11 +477,18 @@ bool Model3DView::parseGltfJson(const QByteArray &jsonBytes, const QByteArray &b
   accessors.reserve(size_t(accArr.size()));
   for (const auto &a : accArr) {
     const auto obj = a.toObject();
+    const qint64 byteOffset = obj.value(QStringLiteral("byteOffset")).toInteger(0);
+    const qint64 count = obj.value(QStringLiteral("count")).toInteger(0);
+    const qint64 maxSize = std::numeric_limits<qsizetype>::max();
+    if (byteOffset < 0 || count < 0 || byteOffset > maxSize || count > maxSize) {
+      accessors.push_back({-1, 0, 0, 0, {}});
+      continue;
+    }
     accessors.push_back({
         obj.value(QStringLiteral("bufferView")).toInt(-1),
-        qsizetype(obj.value(QStringLiteral("byteOffset")).toInteger(0)),
+        qsizetype(byteOffset),
         obj.value(QStringLiteral("componentType")).toInt(0),
-        qsizetype(obj.value(QStringLiteral("count")).toInteger(0)),
+        qsizetype(count),
         obj.value(QStringLiteral("type")).toString(),
     });
   }

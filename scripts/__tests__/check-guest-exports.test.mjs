@@ -10,7 +10,6 @@ import {
   checkGuestExport,
   checkGuestExports
 } from "../check-guest-exports.mjs";
-import { PROVIDER_GUEST_RESOLVE_OPTIONS } from "../../native/providers/guest/build.mjs";
 
 test("checkGuestExports passes on all real workspace guest-safe subpath exports", async () => {
   const summary = await checkGuestExports();
@@ -360,14 +359,13 @@ test("checkGuestExport passes nodetool-guest and audits packed dist separately (
   }
 });
 
-test("checkGuestExport shares exact provider guest esbuild resolver settings (A2R-5)", () => {
-  assert.deepEqual(DEV_GUEST_RESOLVE_OPTIONS, PROVIDER_GUEST_RESOLVE_OPTIONS);
+test("checkGuestExport resolves dist with the dev settings minus nodetool-dev (A2R-5)", () => {
   assert.deepEqual(DEV_GUEST_RESOLVE_OPTIONS.mainFields, ["module", "main"]);
   assert.equal(DEV_GUEST_RESOLVE_OPTIONS.conditions.includes("module"), false);
   assert.deepEqual(DIST_GUEST_RESOLVE_OPTIONS, {
-    platform: PROVIDER_GUEST_RESOLVE_OPTIONS.platform,
-    mainFields: PROVIDER_GUEST_RESOLVE_OPTIONS.mainFields,
-    conditions: PROVIDER_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
+    platform: DEV_GUEST_RESOLVE_OPTIONS.platform,
+    mainFields: DEV_GUEST_RESOLVE_OPTIONS.mainFields,
+    conditions: DEV_GUEST_RESOLVE_OPTIONS.conditions.filter((c) => c !== "nodetool-dev")
   });
 });
 

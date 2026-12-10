@@ -9,7 +9,13 @@ interface FitNodeRequest {
   /** Frame these nodes together instead of `nodeId` alone. */
   nodeIds?: string[];
   workflowId?: string;
-  node?: Node;
+  node?: Node<NodeData>;
+}
+
+declare global {
+  interface WindowEventMap {
+    "nodetool:fit-node": CustomEvent<FitNodeRequest>;
+  }
 }
 
 let pendingRequest: FitNodeRequest | null = null;
@@ -65,9 +71,7 @@ export const useFitNodeEvent = (): void => {
         return;
       }
 
-      const node = (eventNode || findNode(nodeId)) as
-        | Node<NodeData>
-        | undefined;
+      const node = eventNode || findNode(nodeId);
       if (!node) {
         if (pendingRequest !== event.detail) {
           console.error("[useFitNodeEvent] node not found", { nodeId });
@@ -90,15 +94,9 @@ export const useFitNodeEvent = (): void => {
       });
     };
 
-    window.addEventListener(
-      "nodetool:fit-node",
-      handleFitNode as EventListener
-    );
+    window.addEventListener("nodetool:fit-node", handleFitNode);
     return () => {
-      window.removeEventListener(
-        "nodetool:fit-node",
-        handleFitNode as EventListener
-      );
+      window.removeEventListener("nodetool:fit-node", handleFitNode);
     };
   }, [findNode, fitView, workflowId]);
 };

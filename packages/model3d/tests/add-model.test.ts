@@ -236,3 +236,58 @@ describe("add_model", () => {
     );
   });
 });
+
+describe("add_model with KHR_animation_pointer", () => {
+  it("moves pointer targets to the model's own nodes and materials", () => {
+    const set = groundSet();
+    const source = triangleGlb();
+    source.json.extensionsUsed = ["KHR_animation_pointer"];
+    source.json.animations = [
+      {
+        name: "Pointer",
+        channels: [
+          {
+            sampler: 0,
+            target: {
+              path: "pointer",
+              extensions: { KHR_animation_pointer: { pointer: "/nodes/0/translation" } }
+            }
+          },
+          {
+            sampler: 0,
+            target: {
+              path: "pointer",
+              extensions: {
+                KHR_animation_pointer: { pointer: "/materials/0/pbrMetallicRoughness/baseColorFactor" }
+              }
+            }
+          }
+        ],
+        samplers: [{ input: 1, output: 2 }]
+      }
+    ];
+    applyOperation(set, { op: "add_model", model: "tri" }, { models: new Map([["tri", source]]) });
+
+    const pointers = set.json.animations![0].channels.map(
+      (channel) =>
+        (channel.target.extensions as { KHR_animation_pointer: { pointer: string } })
+          .KHR_animation_pointer.pointer
+    );
+    const nodeIndex = set.json.nodes!.findIndex((n) => n.mesh !== undefined && n.name === "Tri");
+    const materialIndex = set.json.meshes![set.json.nodes![nodeIndex].mesh as number].primitives[0]
+      .material as number;
+    expect(pointers).toEqual([
+      `/nodes/${nodeIndex}/translation`,
+      `/materials/${materialIndex}/pbrMetallicRoughness/baseColorFactor`
+    ]);
+    // The set's own ground keeps node 0 and material 0.
+    expect(nodeIndex).toBeGreaterThan(0);
+    expect(materialIndex).toBeGreaterThan(0);
+    // The source passed in is not changed.
+    expect(
+      (source.json.animations![0].channels[0].target.extensions as {
+        KHR_animation_pointer: { pointer: string };
+      }).KHR_animation_pointer.pointer
+    ).toBe("/nodes/0/translation");
+  });
+});

@@ -20,6 +20,7 @@ import {
   CassetteProvider,
   FakeProvider,
   getRegisteredProvider,
+  registerLazyProvider,
   registerProvider,
   unregisterProvider,
   type BaseProvider,
@@ -111,12 +112,23 @@ function configureProviderFault(
   });
   return () => {
     if (previous) {
-      registerProvider(
-        providerId,
-        previous.cls,
-        previous.kwargs,
-        previous.optionalKwargs
-      );
+      if (previous.cls) {
+        registerProvider(
+          providerId,
+          previous.cls,
+          previous.kwargs,
+          previous.optionalKwargs,
+          previous.metadata
+        );
+      } else if (previous.load) {
+        registerLazyProvider(
+          providerId,
+          previous.load,
+          previous.kwargs,
+          previous.optionalKwargs,
+          previous.metadata
+        );
+      }
     } else {
       unregisterProvider(providerId);
     }

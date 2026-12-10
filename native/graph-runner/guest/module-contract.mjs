@@ -69,17 +69,17 @@ export const MODULES = {
   [RT]: {
     provider: "host/runtime.mjs",
     exports: {
+      ACESTEP_PROVIDER_ID: unavailable("server-only", "identifies the local ACE-Step music server provider"),
       ACTIVE_MODEL_CONTEXT_KEY: realRuntime("active-model.js"),
       APPROVAL_DECISIONS: realRuntime("permission-gate.js"),
       AntigravityProvider: unavailable("host-binary", "runs the Antigravity CLI (agy)"),
       BaseProvider: realRuntime("providers/base-provider.js"),
-      BlenderExecutorError: blender,
       ClaudeAgentProvider: unavailable("host-binary", "runs the Claude Code CLI (claude)"),
       CodexProvider: unavailable("server-only", "builds a Codex provider from the server's ChatGPT sign-in instead of the context's providers"),
-      DEFAULT_YT_DLP_FORMAT: ytDlp,
-      DIRECT_TOOL_NAMES: pure("a constant of the runtime's core tools"),
+      DEFAULT_YT_DLP_FORMAT: realRuntime("yt-dlp-format.js"),
       GenerationAlreadyAcceptedError: generations,
-      HostBinaryMissingError: hostBinaries,
+      HostBinaryMissingError: impl("host/exec.mjs"),
+      IMAGE_MIME_TO_EXT: realRuntime("providers/image-mime.js"),
       MAX_ARTIFACT_BYTES: hostBinaries,
       MAX_CAPTURED_BYTES: hostBinaries,
       MINIMAX_H3_IMAGE_MODELS: realRuntime("providers/minimax-image.js"),
@@ -89,25 +89,21 @@ export const MODULES = {
       RECOMMENDED_MODELS: pure("the runtime's recommended model list"),
       RecoverableNodeError: realRuntime("recoverable-node-error.js"),
       SVG_MIME: realRuntime("providers/image-mime.js"),
-      WAN2GP_DEFAULT_MAX_MEDIA_BYTES: wan2gp,
-      WAN2GP_MAX_MEDIA_BYTES: wan2gp,
       WEB_SEARCH_TOOL_NAME: realRuntime("providers/types.js"),
-      WebsocketPythonBridge: python,
       WorkspaceReservedPathError: realWorkspace,
       assertLocalPathIsOwn: impl("host/runtime.mjs"),
       assetRefToPromptToken: realRuntime("prompt-asset-refs"),
       budgetFromContext: realRuntime("turn-budget.js"),
+      calculateChatCost: pure("a pure helper of the runtime's cost calculator"),
       calendarCreateEvent: google,
       calendarDeleteEvent: google,
       calendarListCalendars: google,
       calendarListEvents: google,
       clampTimeoutSeconds: hostBinaries,
-      comfyCloudFetch: comfy,
       configureRunTraceStore: unavailable("server-only", "configures the server's run trace store"),
       connectPythonBridgeForGraph: python,
-      countTokens: realRuntime("token-counter.js"),
+      createFalQueueOperations: unavailable("server-only", "the fal queue client of the server's durable generation recovery"),
       createLocalWorkspace: unavailable("server-only", "creates a server workspace instead of using context.workspace"),
-      createPythonBridge: python,
       createRunBudget: realRuntime("turn-budget.js"),
       createSemaphore: pure("a pure helper of the runtime's turn budget"),
       createWorkspace: unavailable("server-only", "creates a server workspace instead of using context.workspace"),
@@ -127,10 +123,10 @@ export const MODULES = {
       driveSearchFiles: google,
       encodeRawRgbaToPng: unavailable("native-addon", "encodes with sharp in the runtime's image codec"),
       estimatePromptTokens: pure("a pure helper of the runtime's provider loop"),
-      executeBlender: blender,
-      executeComfy: comfy,
       expandAssetReferences: realRuntime("prompt-asset-refs"),
+      expandEntitiesForGeneration: realRuntime("prompt-asset-refs"),
       extForImageMime: realRuntime("providers/image-mime.js"),
+      externalMcpAccessFor: unavailable("server-only", "resolves external MCP server access policy on the server"),
       extractImageRegion: unavailable("native-addon", "crops with sharp in the runtime's image codec"),
       extractJson: realRuntime("providers/structured-output.js"),
       fetchExternalMedia: impl("host/media-fetch.mjs"),
@@ -139,8 +135,8 @@ export const MODULES = {
       generationRegistry: generations,
       getCostReconciler: realRuntime("cost-reconciler.js"),
       getProcessSandboxModuleCatalog: unavailable("server-only", "reads the server's sandbox pack catalog"),
-      getProvider: providerRegistry,
       getProviderSecretKey: providerRegistry,
+      getRegisteredProvider: providerRegistry,
       getProviderStreamTrace: realRuntime("providers/loop-tracing.js"),
       getRunTraceScope: realRuntime("run-trace-context.js"),
       getTracer: realRuntime("telemetry.js"),
@@ -152,7 +148,8 @@ export const MODULES = {
       grantsStandingApproval: realRuntime("permission-gate.js"),
       headlessDenialReason: pure("a pure helper of the runtime's permission gate"),
       headlessGate: realRuntime("permission-gate.js"),
-      imageModelSupportsTask: pure("a pure helper of the runtime's image model table"),
+      imageModelSupportsTask: realRuntime("image-model-tasks.js"),
+      imageModelTasks: realRuntime("image-model-tasks.js"),
       inAppRunCostAccount: unavailable("server-only", "part of the server's app run billing"),
       initTelemetry: unavailable("server-only", "starts the server's OpenTelemetry exporter"),
       isApprovingDecision: realRuntime("permission-gate.js"),
@@ -161,8 +158,6 @@ export const MODULES = {
       isPreapproved: realRuntime("permission-gate.js"),
       isProviderConfigured: providerRegistry,
       isProviderGenerationsUnsupported: pure("a pure helper of the runtime's provider generations"),
-      isProviderMessageEvent: realRuntime("providers/types.js"),
-      isProviderSessionUpdate: realRuntime("providers/types.js"),
       isProviderStop: realRuntime("providers/types.js"),
       isRecoverableNodeError: realRuntime("recoverable-node-error.js"),
       isRunBudget: pure("a pure helper of the runtime's turn budget"),
@@ -175,9 +170,9 @@ export const MODULES = {
       loadCanvas: impl("host/canvas.mjs"),
       loadMediaModule: unavailable("native-addon", "loads the runtime's node-av media module"),
       loadMediaRefBytes: impl("host/runtime.mjs"),
-      loadSharpOrThrow: unavailable("native-addon", "loads the libvips addon, which the image nodes replace with the native image adapter"),
+      loadSharpOrThrow: impl("host/sharp.mjs", "loadSharp"),
+      openNodeWebSocket: impl("host/runtime.mjs"),
       mapPromptAssetsToInputs: realRuntime("prompt-asset-refs"),
-      markWan2GPModelAvailable: wan2gp,
       maxConcurrentHostBinaries: hostBinaries,
       mediaResolverFor: realRuntime("active-model.js"),
       memoryKeys: unavailable("server-only", "part of the server's agent memory store"),
@@ -189,24 +184,24 @@ export const MODULES = {
       observeWorkspace: unavailable("server-only", "watches a server workspace"),
       parseObjectTrackingResult: pure("a parser of the runtime's object tracking provider"),
       parseWithTypeCoercion: guest("@nodetool-ai/protocol/zod-schema"),
-      probeVideoDurationSeconds: unavailable("native-addon", "probes with node-av and sharp in the runtime's video frames module"),
+      probeVideoDurationSeconds: impl("host/runtime.mjs"),
       rasterizeSvgInput: impl("host/runtime.mjs"),
       readCredentialEnv: impl("host/runtime.mjs"),
-      rasterizeSvg: unavailable("native-addon", "rasterizes with sharp in the runtime's image codec"),
+      rasterizeSvg: impl("host/runtime.mjs"),
       recordStandingApproval: realRuntime("permission-gate.js"),
       recordTraceEvent: realRuntime("run-trace-context.js"),
       registerCostReconciler: realRuntime("cost-reconciler.js"),
       requireGoogleAccessToken: google,
       resolveEntities: realRuntime("entities"),
       resolvePythonNodeExecutor: python,
-      runHostBinary: hostBinaries,
+      runHostBinary: impl("host/exec.mjs"),
       runNativeWebSearch: realRuntime("providers/native-web-search.js"),
       safeFetch: impl("host/media-fetch.mjs"),
       // The guest keeps no project folders: the asset goes through the assets
       // capability and the file through the files capability, where the node
       // reads it back. See host/runtime.mjs.
       saveRunFileAsset: impl("host/runtime.mjs"),
-      selectedYtDlpFormats: ytDlp,
+      selectedYtDlpFormats: realRuntime("yt-dlp-format.js"),
       // Real state, not a stub: execution's project folder module installs a
       // resolver when it loads, and a stub would throw at bundle start.
       setProjectFolderResolver: realWorkspace,
@@ -217,25 +212,66 @@ export const MODULES = {
       sniffAudioMime: realRuntime("providers/audio-mime.js"),
       sniffAudioMimeOrNull: realRuntime("providers/audio-mime.js"),
       sniffImageMime: realRuntime("providers/image-mime.js"),
-      sniffMedia: pure("a pure helper of the runtime's media type sniffing"),
-      splitYtDlpFormat: ytDlp,
+      sniffMedia: realRuntime("providers/media-mime.js"),
+      splitYtDlpFormat: realRuntime("yt-dlp-format.js"),
       stringifyTraceContent: realRuntime("run-trace-serialization.js"),
       suppressRunTraceContent: realRuntime("run-trace-context.js"),
-      uploadComfyFile: comfy,
-      wan2gpAudioFilename: wan2gp,
-      wan2gpImageFilename: wan2gp,
-      wan2gpVideoFilename: wan2gp,
       withAgentSpanGen: pure("a helper of the runtime's tracing"),
       withRunTrace: realRuntime("run-trace-context.js"),
       withSpan: pure("a helper of the runtime's tracing"),
       withTimelineRenderSlot: impl("host/runtime.mjs"),
-      withWan2GPClient: wan2gp,
       zodToJsonSchema: guest("@nodetool-ai/protocol/zod-schema")
+    }
+  },
+  [`${RT}/context`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      ProcessingContext: impl("host/context.mjs", "GuestContext")
+    }
+  },
+  [`${RT}/cost-calculator`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      calculateChatCost: pure("a pure helper of the runtime's cost calculator")
     }
   },
   [`${RT}/entities`]: {
     provider: "host/runtime.mjs",
     exports: { resolveEntities: realRuntime("entities") }
+  },
+  [`${RT}/generation`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      ACESTEP_PROVIDER_ID: unavailable("server-only", "identifies the local ACE-Step music server provider"),
+      GenerationAlreadyAcceptedError: generations,
+      IMAGE_MIME_TO_EXT: realRuntime("providers/image-mime.js"),
+      createFalQueueOperations: unavailable("server-only", "the fal queue client of the server's durable generation recovery"),
+      detectImageMime: realRuntime("providers/image-mime.js"),
+      expandEntitiesForGeneration: realRuntime("prompt-asset-refs"),
+      fetchExternalMedia: impl("host/media-fetch.mjs"),
+      generateStructured: realRuntime("providers/structured-output.js"),
+      generationDeliveryOf: generations,
+      generationRegistry: generations,
+      getCostReconciler: realRuntime("cost-reconciler.js"),
+      loadMediaModule: unavailable("native-addon", "loads the runtime's node-av media module"),
+      messageText: realRuntime("providers/structured-output.js"),
+      rasterizeSvgInput: impl("host/runtime.mjs")
+    }
+  },
+  [`${RT}/provider-registry`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      getRegisteredProvider: providerRegistry,
+      imageModelTasks: realRuntime("image-model-tasks.js"),
+      listRegisteredProviderIds: providerRegistry
+    }
+  },
+  [`${RT}/ffmpeg-codecs`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      decodeAudioToFloatPcmWithFfmpeg: unavailable("host-binary", "runs the host ffmpeg helper binary"),
+      hasFfmpeg: unavailable("host-binary", "probes for the host ffmpeg helper binary")
+    }
   },
   [`${RT}/media`]: {
     provider: "host/runtime.mjs",
@@ -245,11 +281,13 @@ export const MODULES = {
       concatSegments: host("media.abort", "media.close", "media.finish", "media.muxAudio", "media.next", "media.openEncoder",
         "media.openFilter", "media.probe", "media.write"),
       convertAudioToWav: host("media.close", "media.next", "media.openFilter", "media.probe"),
+      decodeAudioChunks: host("media.close", "media.next", "media.openFilter"),
       decodeAudioToPcm: host("media.close", "media.next", "media.openFilter"),
-      ensureMediabunnyServer: unavailable("server-only", "starts the server's mediabunny helper"),
+      encodeAudioToFile: host("media.encodeAudio"),
       hasEncoder: host("media.hasEncoder"),
+      lastFramePng: host("media.close", "media.next", "media.openFilter"),
       muxAudioWithVideoCopy: host("media.muxAudio"),
-      muxStreamCopy: nodeMedia(),
+      muxStreamCopy: host("media.muxStreamCopy", "media.probe"),
       openFilterComplex: host("media.close", "media.next", "media.openFilter"),
       openFilterGraph: host("media.close", "media.next", "media.openFilter"),
       openRgbaFrameReader: host("media.close", "media.next", "media.openFilter"),
@@ -261,8 +299,8 @@ export const MODULES = {
       probeMedia: host("media.probe"),
       probeVideoStream: host("media.probe"),
       transcodeVideo: nodeMedia(),
-      transformMedia: host("media.abort", "media.close", "media.finish", "media.muxAudio", "media.next", "media.openEncoder",
-        "media.openFilter", "media.probe", "media.write")
+      transformMedia: host("media.abort", "media.close", "media.encodeAudio", "media.finish", "media.muxAudio", "media.next",
+        "media.openEncoder", "media.openFilter", "media.probe", "media.runPipeline", "media.write")
     }
   },
   [`${RT}/media-ref-bytes`]: {
@@ -276,13 +314,19 @@ export const MODULES = {
   [`${RT}/provider-transport`]: {
     provider: "host/runtime.mjs",
     exports: {
-      imageRefFromBytes: pure("a pure helper of the runtime's provider transport"),
-      sleep: pure("a timer helper of the runtime's provider transport")
+      imageRefFromBytes: realRuntime("providers/image-ref.js"),
+      sleep: realRuntime("providers/http-transport.js")
     }
   },
   [`${RT}/safe-url`]: {
     provider: "host/runtime.mjs",
     exports: { isBlockedIpLiteral: realRuntime("providers/safe-url.js") }
+  },
+  [`${RT}/speech-audio`]: {
+    provider: "host/runtime.mjs",
+    exports: {
+      transcribeSpeech: unavailable("server-only", "compacts and uploads speech audio for transcription")
+    }
   },
   [`${RT}/trim-video-window`]: {
     provider: "host/runtime.mjs",
@@ -305,7 +349,6 @@ export const MODULES = {
     exports: {
       assetKeyCandidates: guest("@nodetool-ai/storage/storage-keys"),
       assetObjectKey: guest("@nodetool-ai/storage/storage-keys"),
-      joinStorageKey: guest("@nodetool-ai/storage/storage-keys"),
       normalizeStorageKey: guest("@nodetool-ai/storage/storage-keys")
     }
   },
@@ -338,7 +381,6 @@ export const MODULES = {
       isCloudProfileEnv: unavailable("server-only", "reads the server's deployment profile"),
       isCreditModelAllowed: unavailable("server-only", "reads the server's credit settings"),
       isServerEnvOnlySetting: unavailable("server-only", "reads the server's auth settings"),
-      isSharedServer: unavailable("server-only", "reads the server's auth settings"),
       loadPackageAssetBytes: unavailable("server-only", "reads package files from the server's disk instead of the packageAssets capability"),
       loadPackageAssetJson: impl("shims/config.cjs"),
       managedWorkspaceKey: unavailable("server-only", "names a server workspace"),
@@ -390,7 +432,6 @@ export const MODULES = {
       existsSync: impl("host/fs.mjs"),
       lstatSync: impl("host/fs.mjs"),
       mkdirSync: impl("host/fs.mjs"),
-      openAsBlob: pure("file streams are not part of the files capability"),
       promises: impl("host/fs.mjs"),
       readFile: impl("host/fs.mjs"),
       readFileSync: impl("host/fs.mjs"),
@@ -417,7 +458,7 @@ export const MODULES = {
   "node:path": {
     provider: "host/path.mjs",
     exports: Object.fromEntries(
-      ["basename", "default", "dirname", "extname", "isAbsolute", "join", "normalize", "posix", "relative", "resolve", "sep"]
+      ["basename", "default", "dirname", "extname", "isAbsolute", "join", "normalize", "parse", "posix", "relative", "resolve", "sep"]
         .map((name) => [name, impl("host/path.mjs")])
     ),
     rest: pure("not implemented by guest/host/path.mjs")
@@ -440,6 +481,7 @@ export const MODULES = {
     provider: "host/url.mjs",
     exports: {
       URL: impl("host/url.mjs"),
+      default: impl("host/url.mjs"),
       fileURLToPath: impl("host/url.mjs"),
       pathToFileURL: impl("host/url.mjs")
     },
@@ -479,6 +521,7 @@ export const MODULES = {
   // Node builtins without a guest implementation.
   "node:child_process": { whole: unavailable("host-binary", "starts host processes") },
   "node:cluster": { whole: unavailable("server-only", "forks server processes") },
+  "node:dns": { whole: unavailable("server-only", "performs direct DNS lookups") },
   "node:diagnostics_channel": { whole: pure("Node's diagnostics channels") },
   "node:events": { whole: pure("Node's EventEmitter") },
   "node:http": { whole: unavailable("server-only", "opens network servers and sockets") },
@@ -487,7 +530,15 @@ export const MODULES = {
   "node:net": { whole: unavailable("server-only", "opens network servers and sockets") },
   "node:readline": { whole: unavailable("host-binary", "reads the output of a host program line by line") },
   "node:perf_hooks": { whole: pure("Node's perf_hooks module, not the global performance the guest has") },
-  "node:sqlite": { whole: unavailable("native-addon", "Node's built-in sqlite module; guest sqlite uses better-sqlite3") },
+  "node:sqlite": {
+    provider: "host/node-sqlite.mjs",
+    wrap: true,
+    exports: {
+      DatabaseSync: impl("host/node-sqlite.mjs"),
+      StatementSync: impl("host/node-sqlite.mjs"),
+      default: impl("host/node-sqlite.mjs")
+    }
+  },
   "node:stream": { whole: pure("Node streams") },
   "node:stream/promises": { whole: pure("Node streams") },
   "node:stream/web": { whole: pure("web streams") },
@@ -532,7 +583,6 @@ export const MODULES = {
       getNodeGPUDevice: impl("host/gpu-node.mjs")
     }
   },
-  "better-sqlite3": { provider: "host/sqlite.mjs", wrap: true, exports: { default: impl("host/sqlite.mjs") } },
   "sqlite-vec": { provider: "host/sqlite-vec.mjs", wrap: true, exports: { load: impl("host/sqlite-vec.mjs") } },
   "file-type": {
     provider: "shims/file-type.mjs",
@@ -588,10 +638,25 @@ export const NODE_EXCEPTIONS = {
     exports: ["@nodetool-ai/kernel.Graph", "@nodetool-ai/kernel.WorkflowRunner", "@nodetool-ai/kernel.withExplicitNodeFlags"],
     note: "the C++ kernel runs Subgraph nodes itself (src/kernel/runner.cpp), not the TypeScript body"
   },
+  "nodetool.workflows.workflow_node.Workflow": {
+    exports: ["@nodetool-ai/kernel.Graph", "@nodetool-ai/kernel.WorkflowRunner", "@nodetool-ai/kernel.withExplicitNodeFlags"],
+    note: "the C++ kernel runs Workflow nodes itself (src/kernel/runner.cpp, subgraph.cpp), not the TypeScript body"
+  },
+  "nodetool.workflows.app_node.App": {
+    exports: ["@nodetool-ai/kernel.Graph", "@nodetool-ai/kernel.WorkflowRunner", "@nodetool-ai/kernel.withExplicitNodeFlags"],
+    note: "the C++ kernel runs App nodes itself (src/kernel/runner.cpp, subgraph.cpp), not the TypeScript body"
+  },
+  "nodetool.model3d.Boolean3D": {
+    exports: ["node:module.createRequire"],
+    note: "guest/host/plugins.mjs strips the Node branch of manifold-3d/manifold.js at bundle time and loads manifold.wasm from __host.bundleAssets"
+  },
   "nodetool.timeline.RenderTimeline": {
     exports: [
       "@nodetool-ai/config.getNodetoolCacheDir",
-      "@nodetool-ai/config.resolvePackageAssetPath",
+      "@nodetool-ai/config.loadPackageAssetBytes",
+      "@nodetool-ai/config.runtimeLocations",
+      "@nodetool-ai/config/app-binary-runtime.installedAppBinary",
+      "@nodetool-ai/runtime.createLocalWorkspace",
       "@nodetool-ai/runtime/media.transcodeVideo",
       "node:child_process.execFileSync",
       "node:child_process.spawn",

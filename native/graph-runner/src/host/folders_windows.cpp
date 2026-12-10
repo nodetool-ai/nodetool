@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -89,7 +90,7 @@ int processId() { return _getpid(); }
 const char* platformName() { return "win32"; }
 
 bool processAlive(double value) {
-  if (!(value > 0) || value > 4294967295.0) return false;
+  if (!std::isfinite(value) || value < 1.0 || value > 4294967295.0 || value != std::floor(value)) return false;
   const Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(value)));
   // A process of another user or of the system exists and refuses the open.
   if (!process) return GetLastError() == ERROR_ACCESS_DENIED;

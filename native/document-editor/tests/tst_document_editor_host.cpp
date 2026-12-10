@@ -6,6 +6,15 @@
 #include <nodetool/datastore/datastore.h>
 #include <nodetool/documents/documents.h>
 
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+#include "host/DocumentBackend.h"
+
+#include <nodetool/daemon/client.h>
+#include <nodetool/daemon/text_documents.h>
+#include <nodetool/daemon/document_versions.h>
+#include <nodetool/qt/receiver.h>
+#endif
+
 #include <sqlite3.h>
 
 #include <QFile>
@@ -62,6 +71,115 @@ QByteArray fromBytes(const nodetool::Bytes &bytes) {
         reinterpret_cast<const char *>(view.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
         static_cast<qsizetype>(view.size()));
 }
+
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+
+constexpr auto kMarkdownAssetId = "33333333333333333333333333333333";
+constexpr auto kProjectId = "44444444444444444444444444444444";
+constexpr auto kWorkspaceId = "55555555555555555555555555555555";
+constexpr auto kScriptId = "66666666666666666666666666666666";
+constexpr auto kTimelineId = "77777777777777777777777777777777";
+
+// Runs one statement with text parameters. Test thread only.
+bool execSql(sqlite3 *db, const char *sql, const std::vector<QByteArray> &values) {
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    int index = 0;
+    for (const QByteArray &value : values) {
+        sqlite3_bind_text(stmt, ++index, value.constData(), static_cast<int>(value.size()), SQLITE_TRANSIENT);
+    }
+    const bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
+// The rows of a query on a read-only connection, each column as text. Test thread only.
+QList<QStringList> queryRows(const std::filesystem::path &database, const char *sql) {
+    QList<QStringList> out;
+    sqlite3 *db = nullptr;
+    if (sqlite3_open_v2(database.string().c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+        sqlite3_close(db);
+        return out;
+    }
+    sqlite3_busy_timeout(db, 5000);
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            QStringList row;
+            for (int column = 0; column < sqlite3_column_count(stmt); ++column) {
+                const auto *text = reinterpret_cast<const char *>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 text
+                    sqlite3_column_text(stmt, column));
+                row.append(text ? QString::fromUtf8(text) : QString());
+            }
+            out.append(row);
+        }
+    }
+    sqlite3_finalize(stmt);
+    sqlite3_close(db);
+    return out;
+}
+
+QStringList blockIdsOf(const DocumentController &controller) {
+    QStringList ids;
+    for (const auto &entry : controller.blocks()->entries()) {
+        ids.append(entry.id);
+    }
+    return ids;
+}
+
+bool flushNow(DocumentController &controller, QString *error) {
+    bool done = false;
+    bool ok = false;
+    controller.flushAsync([&](bool flushed, const QString &message) {
+        ok = flushed;
+        *error = message;
+        done = true;
+    });
+    if (!QTest::qWaitFor([&] { return done; }, 20000)) {
+        *error = QStringLiteral("the flush did not settle");
+        return false;
+    }
+    return ok;
+}
+
+// Stops the daemon of one database, on every way out of a test. Test thread only.
+class DaemonStopper {
+public:
+    explicit DaemonStopper(std::filesystem::path database) : m_database(std::move(database)) {}
+    ~DaemonStopper() {
+        try {
+            (void)stop();
+        } catch (...) {  // NOLINT(bugprone-empty-catch): a destructor of a test guard reports nothing
+        }
+    }
+    DaemonStopper(const DaemonStopper &) = delete;
+    DaemonStopper &operator=(const DaemonStopper &) = delete;
+
+    // True when no daemon serves the database any more.
+    bool stop() {
+        for (int attempt = 0; attempt < 300; ++attempt) {
+            nodetool::daemon::ConnectOptions probe;
+            probe.database = m_database;
+            probe.userId = "1";
+            probe.startOnDemand = false;
+            auto connected = nodetool::daemon::Client::connect(std::move(probe));
+            if (!connected) {
+                return true;
+            }
+            (void)connected.value()->call("daemon.stop").wait();
+            (void)connected.value()->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            QTest::qWait(100);
+        }
+        return false;
+    }
+
+private:
+    std::filesystem::path m_database;
+};
+
+#endif  // NODETOOL_DOCUMENT_EDITOR_DAEMON
 
 // Loopback HTTP server implementing tRPC scripts/assets/versions endpoints
 // and `/api/assets/<id>` media download for remote ServerSession tests.
@@ -636,6 +754,363 @@ private slots:
         QCOMPARE(mediaSpy.at(0).at(2).toString(), QStringLiteral("image/png"));
         QVERIFY(mediaSpy.at(0).at(3).toLongLong() > 0);
     }
+
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+    // A Markdown asset on the daemon (document editor PRD R11, daemon.md 7.8):
+    // load, autosave with its cause, block ids across sessions, watch, the
+    // conflict reload, and the version actions. Then the DocumentKind backend
+    // on the same daemon.
+    void daemonMarkdownAssetAndScript() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const std::filesystem::path rootDir =
+            std::filesystem::canonical(std::filesystem::path(tempDir.path().toStdString()));
+        const std::filesystem::path dataDir = rootDir / "data";
+        const std::filesystem::path projectDir = rootDir / "project";
+        std::filesystem::create_directories(dataDir);
+        std::filesystem::create_directories(projectDir);
+        const std::filesystem::path dbPath = dataDir / "nodetool.sqlite3";
+        const std::filesystem::path notesPath = projectDir / "Notes.md";
+        // After tempDir, so the daemon stops before its folder goes.
+        DaemonStopper stopper(dbPath);
+        const QString initial = QStringLiteral("# Notes\n\nAlpha paragraph.\n\nBeta paragraph.\n");
+        {
+            std::ofstream out(notesPath, std::ios::binary);
+            out << initial.toStdString();
+        }
+
+        const std::filesystem::path moduleDir(NODETOOL_DOCUMENTS_MODULE_DIR);
+        const std::string bytecodeStr = readFileBytes(moduleDir / "documents.bin");
+        const std::string manifestStr = readFileBytes(moduleDir / "documents.manifest.json");
+        QVERIFY(!bytecodeStr.empty());
+        nodetool::datastore::DatastoreOptions migrateOpts;
+        migrateOpts.database = dbPath;
+        migrateOpts.writeBytecode = std::vector<std::uint8_t>(bytecodeStr.begin(), bytecodeStr.end());
+        migrateOpts.writeManifest = manifestStr;
+        migrateOpts.userId = "1";
+        migrateOpts.projectFolders = {projectDir};
+        const auto migrated = nodetool::datastore::Datastore::migrateDatabase(migrateOpts);
+        QVERIFY2(migrated.has_value(), migrated ? "" : migrated.error().message.c_str());
+
+        const QByteArray seededAt("2026-12-01T00:00:00.000Z");
+        {
+            sqlite3 *db = nullptr;
+            QCOMPARE(sqlite3_open(dbPath.string().c_str(), &db), SQLITE_OK);
+            QVERIFY(execSql(db,
+                            "INSERT INTO nodetool_workspaces (id, user_id, name, path, is_default, created_at, updated_at) "
+                            "VALUES (?, '1', 'Notes', ?, 0, ?, ?)",
+                            {kWorkspaceId, QByteArray::fromStdString(projectDir.string()), seededAt, seededAt}));
+            QVERIFY(execSql(db,
+                            "INSERT INTO projects (id, user_id, name, kind, created_at, updated_at, workspace_id) "
+                            "VALUES (?, '1', 'Notes', '', ?, ?, ?)",
+                            {kProjectId, seededAt, seededAt, kWorkspaceId}));
+            QVERIFY(execSql(db,
+                            "INSERT INTO nodetool_assets (id, user_id, name, content_type, size, created_at, updated_at, "
+                            "project_id, workspace_path) VALUES (?, '1', 'Notes.md', 'text/markdown', ?, ?, ?, ?, 'Notes.md')",
+                            {kMarkdownAssetId, QByteArray::number(initial.toUtf8().size()), seededAt, seededAt, kProjectId}));
+            const QByteArray scriptDoc = QJsonDocument(QJsonObject{
+                {QStringLiteral("cast"), QJsonArray{}},
+                {QStringLiteral("sections"), QJsonArray{}},
+                {QStringLiteral("setup"),
+                 QJsonObject{{QStringLiteral("stage"), QStringLiteral("done")},
+                             {QStringLiteral("markdown"), QStringLiteral("# Script\n\nOne.")}}},
+            }).toJson(QJsonDocument::Compact);
+            QVERIFY(execSql(db,
+                            "INSERT INTO scripts (id, user_id, project_id, name, document, created_at, updated_at) "
+                            "VALUES (?, '1', ?, 'Script.md', ?, ?, ?)",
+                            {kScriptId, kProjectId, scriptDoc, seededAt, seededAt}));
+            QVERIFY(execSql(db,
+                            "INSERT INTO timeline_sequences (id, user_id, project_id, name, document, created_at, updated_at) "
+                            "VALUES (?, '1', ?, 'Cut', '{\"tracks\":[],\"clips\":[],\"markers\":[]}', ?, ?)",
+                            {kTimelineId, kProjectId, seededAt, seededAt}));
+            sqlite3_close(db);
+        }
+
+        const auto openServices = [&]() {
+            LocalDocumentHostOptions options;
+            options.owner = LocalOwner::Daemon;
+            options.database = dbPath;
+            options.userId = "1";
+            options.projectId.clear();
+            options.projectFolders = {projectDir};
+            options.appName = "tst-document-editor-host";
+            return openLocalDocumentServices(std::move(options));
+        };
+        const QString assetId = QString::fromLatin1(kMarkdownAssetId);
+        std::shared_ptr<nodetool::daemon::Client> daemonHandle;
+        {
+            auto openedA = openServices();
+            QVERIFY2(openedA.has_value(), openedA ? "" : openedA.error().message.c_str());
+            DocumentHostServices servicesA = std::move(openedA).value();
+            daemonHandle = servicesA.daemon;
+            QVERIFY(daemonHandle != nullptr);
+            QVERIFY(daemonHandle->supports(nodetool::daemon::kTextDocumentsCapability));
+            QVERIFY(servicesA.media != nullptr);
+            const auto rowsHandle = servicesA.rows;
+            const auto mediaHandle = servicesA.media;
+
+            DocumentController controller;
+            controller.syncController()->setDebounceMs(20);
+            DocumentEditorHost host(&controller);
+            host.attachServices(std::move(servicesA));
+
+            // 1. Load: the row from Rows, the bytes of the file from the media store.
+            QSignalSpy openedSpy(&host, &DocumentEditorHost::documentOpened);
+            QSignalSpy failedSpy(&host, &DocumentEditorHost::documentOpenFailed);
+            QSignalSpy versionFailedSpy(&host, &DocumentEditorHost::snapshotOperationFailed);
+            host.openMarkdownAsset(assetId);
+            QTRY_VERIFY_WITH_TIMEOUT(openedSpy.size() == 1 || failedSpy.size() == 1, 30000);
+            QVERIFY2(failedSpy.isEmpty(),
+                     failedSpy.isEmpty() ? "" : failedSpy.at(0).at(1).toString().toUtf8().constData());
+            QVERIFY(host.isMarkdownAsset());
+            QCOMPARE(controller.fileName(), QStringLiteral("Notes.md"));
+            QCOMPARE(controller.sourceMarkdown(), initial);
+            QCOMPARE(controller.blocks()->rowCount(), 3);
+            QCOMPARE(openedSpy.at(0).at(1).toString(), QString::fromLatin1(seededAt));
+
+            // 2. Autosave: the file, and the replaced content as an `autosave` version.
+            QString error;
+            controller.blocks()->updateBlockSource(1, QStringLiteral("Alpha edited natively."));
+            QVERIFY2(flushNow(controller, &error), error.toUtf8().constData());
+            QVERIFY(!controller.dirty());
+            QCOMPARE(QString::fromStdString(readFileBytes(notesPath)),
+                     QStringLiteral("# Notes\n\nAlpha edited natively.\n\nBeta paragraph.\n"));
+            auto versions = queryRows(
+                dbPath, "SELECT version, save_type, content FROM text_document_versions WHERE asset_id = "
+                        "'33333333333333333333333333333333' ORDER BY version");
+            QCOMPARE(versions.size(), 1);
+            QCOMPARE(versions.at(0), (QStringList{QStringLiteral("1"), QStringLiteral("autosave"), initial}));
+
+            // The revision of the editor is the revision of the row, block ids included,
+            // so the next save sends no stale base.
+            const auto assetRow = [&]() {
+                return queryRows(dbPath, "SELECT updated_at, metadata FROM nodetool_assets WHERE id = "
+                                         "'33333333333333333333333333333333'");
+            };
+            QCOMPARE(assetRow().at(0).at(0), controller.syncController()->revision());
+            const QJsonObject storedBlocks = QJsonDocument::fromJson(assetRow().at(0).at(1).toUtf8())
+                                                 .object()
+                                                 .value(QStringLiteral("document_blocks"))
+                                                 .toObject();
+            QCOMPARE(storedBlocks.value(QStringLiteral("version")).toInt(), 1);
+            QCOMPARE(storedBlocks.value(QStringLiteral("blocks")).toArray().size(), 3);
+            QCOMPARE(storedBlocks.value(QStringLiteral("blocks")).toArray().at(1).toObject().value(QStringLiteral("id")).toString(),
+                     blockIdsOf(controller).at(1));
+            QSignalSpy failedSaveSpy(controller.syncController(), &DocumentSyncController::saveFailed);
+            controller.blocks()->updateBlockSource(2, QStringLiteral("Beta edited natively."));
+            QVERIFY2(flushNow(controller, &error), error.toUtf8().constData());
+            QCOMPARE(failedSaveSpy.size(), 0);
+
+            // 3. A second editor on its own connection keeps the block ids, and its
+            // save reaches the first editor through the asset events of the daemon.
+            QSignalSpy reloadSpy(&controller, &DocumentController::externalReloaded);
+            {
+                auto openedB = openServices();
+                QVERIFY2(openedB.has_value(), openedB ? "" : openedB.error().message.c_str());
+                DocumentController controllerB;
+                controllerB.syncController()->setDebounceMs(20);
+                DocumentEditorHost hostB(&controllerB);
+                hostB.attachServices(std::move(openedB).value());
+                QSignalSpy openedB2(&hostB, &DocumentEditorHost::documentOpened);
+                hostB.openMarkdownAsset(assetId);
+                QTRY_COMPARE_WITH_TIMEOUT(openedB2.size(), 1, 30000);
+                QCOMPARE(blockIdsOf(controllerB), blockIdsOf(controller));
+                // Own saves of the first editor made no reload there.
+                QCOMPARE(reloadSpy.size(), 0);
+                controllerB.blocks()->updateBlockSource(0, QStringLiteral("# Notes from B"));
+                QVERIFY2(flushNow(controllerB, &error), error.toUtf8().constData());
+                // The text and the block ids are two writes of the row, so one or two reloads.
+                QTRY_VERIFY_WITH_TIMEOUT(
+                    controller.sourceMarkdown().startsWith(QStringLiteral("# Notes from B\n")), 20000);
+                QVERIFY(reloadSpy.size() >= 1);
+                QTRY_COMPARE_WITH_TIMEOUT(controller.syncController()->revision(),
+                                          controllerB.syncController()->revision(), 20000);
+                QCOMPARE(blockIdsOf(controller), blockIdsOf(controllerB));
+            }
+
+            // 4. A stale base answers `conflict` with the current revision and no text...
+            {
+                QObject anchor;
+                MarkdownAssetBackendOptions options;
+                options.assetId = assetId;
+                options.rows = rowsHandle;
+                options.media = mediaHandle;
+                options.daemon = daemonHandle;
+                options.receiver = nodetool::qt::Receiver::create(&anchor);
+                const auto backend = makeMarkdownAssetBackend(std::move(options));
+                DocumentSaveRequest stale;
+                stale.documentId = assetId;
+                stale.markdown = QStringLiteral("stale\n");
+                stale.expectedUpdatedAt = QString::fromLatin1(seededAt);
+                bool settled = false;
+                DocumentSaveResult result;
+                backend->save(stale, {}, [&](const DocumentSaveResult &saved) {
+                    result = saved;
+                    settled = true;
+                });
+                QTRY_VERIFY_WITH_TIMEOUT(settled, 20000);
+                QVERIFY(!result.ok);
+                QVERIFY(result.conflict);
+                QVERIFY(result.latestMarkdown.isNull());
+                QCOMPARE(result.updatedAt, assetRow().at(0).at(0));
+            }
+            // ...and the editor takes that answer to its reload path. The other
+            // write lands while this thread delivers no event, so the save of the
+            // edit goes out with the old revision.
+            const QString beforeConflict = controller.sourceMarkdown();
+            QVERIFY(!controller.dirty());
+            const auto outside = nodetool::daemon::writeTextDocument(
+                                     *daemonHandle,
+                                     nodetool::daemon::TextWrite{
+                                         kMarkdownAssetId,
+                                         QString(beforeConflict).replace(QStringLiteral("Beta edited natively."),
+                                                                         QStringLiteral("Beta from outside.")).toStdString(),
+                                         std::nullopt, {}})
+                                     .wait();
+            QVERIFY2(outside.has_value(), outside ? "" : outside.error().message.c_str());
+            const QString staleRevision = controller.syncController()->revision();
+            QVERIFY(staleRevision != assetRow().at(0).at(0));
+            controller.blocks()->updateBlockSource(1, QStringLiteral("Alpha after the conflict."));
+            QVERIFY2(flushNow(controller, &error), error.toUtf8().constData());
+            QVERIFY(!controller.dirty());
+            const QString merged = QString::fromStdString(readFileBytes(notesPath));
+            QVERIFY2(merged.contains(QStringLiteral("Alpha after the conflict.")) &&
+                         merged.contains(QStringLiteral("Beta from outside.")),
+                     merged.toUtf8().constData());
+            QCOMPARE(controller.sourceMarkdown(), merged);
+            QCOMPARE(assetRow().at(0).at(0), controller.syncController()->revision());
+
+            // 5. The manual version action saves the draft and makes a `manual` version.
+            const auto versionRows = [&]() {
+                return queryRows(dbPath, "SELECT version, save_type, COALESCE(name, '') FROM text_document_versions "
+                                         "WHERE asset_id = '33333333333333333333333333333333' ORDER BY version");
+            };
+            QSignalSpy refreshedSpy(&host, &DocumentEditorHost::snapshotsRefreshed);
+            controller.blocks()->updateBlockSource(1, QStringLiteral("Alpha of the manual version."));
+            controller.requestManualSnapshot();
+            QTRY_COMPARE_WITH_TIMEOUT(refreshedSpy.size(), 1, 20000);
+            QVERIFY2(versionFailedSpy.isEmpty(),
+                     versionFailedSpy.isEmpty() ? "" : versionFailedSpy.at(0).at(0).toString().toUtf8().constData());
+            const QString manualText = QString::fromStdString(readFileBytes(notesPath));
+            QVERIFY(manualText.contains(QStringLiteral("Alpha of the manual version.")));
+            versions = versionRows();
+            QCOMPARE(versions.last().at(1), QStringLiteral("manual"));
+            const int manualVersion = versions.last().at(0).toInt();
+            QCOMPARE(refreshedSpy.last().at(0).toInt(), static_cast<int>(versions.size()));
+            QCOMPARE(controller.snapshots()->rowCount(), static_cast<int>(versions.size()));
+
+            // The content of a version loads when the list selects it.
+            controller.selectSnapshot(1, QString());
+            QTRY_VERIFY_WITH_TIMEOUT(controller.snapshotBlocks()->rowCount() == 3, 20000);
+            QCOMPARE(controller.selectedSnapshotVersion(), 1);
+
+            // 6. Rename, then restore: the file, the editor and a new newest version.
+            controller.requestRenameSnapshot(1, QStringLiteral("First"));
+            QTRY_COMPARE_WITH_TIMEOUT(refreshedSpy.size(), 2, 20000);
+            QCOMPARE(versionRows().at(0).at(2), QStringLiteral("First"));
+            const int openedBefore = static_cast<int>(openedSpy.size());
+            controller.requestRestoreSnapshot(1);
+            QTRY_COMPARE_WITH_TIMEOUT(openedSpy.size(), openedBefore + 1, 20000);
+            QCOMPARE(controller.sourceMarkdown(), initial);
+            QCOMPARE(QString::fromStdString(readFileBytes(notesPath)), initial);
+            versions = versionRows();
+            QCOMPARE(versions.last().at(1), QStringLiteral("restore"));
+            QCOMPARE(versions.last().at(2), QStringLiteral("Restored from First"));
+            QCOMPARE(assetRow().at(0).at(0), controller.syncController()->revision());
+            // The editor saves on after the restore.
+            controller.blocks()->updateBlockSource(1, QStringLiteral("Alpha after the restore."));
+            QVERIFY2(flushNow(controller, &error), error.toUtf8().constData());
+            QCOMPARE(failedSaveSpy.size(), 0);
+
+            // 7. Delete.
+            const int refreshedBefore = static_cast<int>(refreshedSpy.size());
+            controller.requestDeleteSnapshot(manualVersion);
+            QTRY_VERIFY_WITH_TIMEOUT(refreshedSpy.size() > refreshedBefore, 20000);
+            for (const QStringList &row : versionRows()) {
+                QVERIFY(row.at(0).toInt() != manualVersion);
+            }
+            QVERIFY2(versionFailedSpy.isEmpty(),
+                     versionFailedSpy.isEmpty() ? "" : versionFailedSpy.at(0).at(0).toString().toUtf8().constData());
+
+            // 8. The DocumentKind backend on the same daemon: load and save a
+            // script. It keeps no versions there, and says so.
+            host.openDocument(QString::fromLatin1(kScriptId), nodetool::documents::DocumentKind::Script);
+            QTRY_VERIFY_WITH_TIMEOUT(openedSpy.size() == openedBefore + 2 || !failedSpy.isEmpty(), 20000);
+            QVERIFY2(failedSpy.isEmpty(),
+                     failedSpy.isEmpty() ? "" : failedSpy.at(0).at(1).toString().toUtf8().constData());
+            QVERIFY(!host.isMarkdownAsset());
+            QCOMPARE(controller.fileName(), QStringLiteral("Script.md"));
+            controller.blocks()->updateBlockSource(1, QStringLiteral("One edited."));
+            QVERIFY2(flushNow(controller, &error), error.toUtf8().constData());
+            const auto scriptRows = queryRows(
+                dbPath, "SELECT document FROM scripts WHERE id = '66666666666666666666666666666666'");
+            QVERIFY(scriptRows.at(0).at(0).contains(QStringLiteral("One edited.")));
+            controller.requestRestoreSnapshot(1);
+            QTRY_COMPARE_WITH_TIMEOUT(versionFailedSpy.size(), 1, 20000);
+
+            // 9. A kind that keeps versions: the version actions go to the
+            // daemon (documents.versions.v2), and a restore is a save there.
+            QVERIFY(daemonHandle->supports(nodetool::daemon::kDocumentVersionsCapability));
+            const auto timelineVersions = [&]() {
+                return queryRows(dbPath, "SELECT version, save_type, COALESCE(name, ''), fps FROM timeline_sequence_versions "
+                                         "WHERE timeline_id = '77777777777777777777777777777777' ORDER BY version");
+            };
+            const auto timelineRow = [&]() {
+                return queryRows(dbPath, "SELECT fps, updated_at FROM timeline_sequences "
+                                         "WHERE id = '77777777777777777777777777777777'");
+            };
+            host.openDocument(QString::fromLatin1(kTimelineId), nodetool::documents::DocumentKind::Timeline);
+            QTRY_VERIFY_WITH_TIMEOUT(openedSpy.size() == openedBefore + 3 || !failedSpy.isEmpty(), 20000);
+            QVERIFY2(failedSpy.isEmpty(),
+                     failedSpy.isEmpty() ? "" : failedSpy.at(0).at(1).toString().toUtf8().constData());
+            int refreshed = static_cast<int>(refreshedSpy.size());
+            controller.requestManualSnapshot();
+            QTRY_VERIFY_WITH_TIMEOUT(refreshedSpy.size() > refreshed || versionFailedSpy.size() > 1, 20000);
+            QVERIFY2(versionFailedSpy.size() == 1, versionFailedSpy.last().at(0).toString().toUtf8().constData());
+            QCOMPARE(timelineVersions().size(), 1);
+            QCOMPARE(timelineVersions().at(0).at(1), QStringLiteral("manual"));
+            QCOMPARE(controller.snapshots()->rowCount(), 1);
+            refreshed = static_cast<int>(refreshedSpy.size());
+            controller.requestRenameSnapshot(1, QStringLiteral("  First cut "));
+            QTRY_VERIFY_WITH_TIMEOUT(refreshedSpy.size() > refreshed || versionFailedSpy.size() > 1, 20000);
+            QCOMPARE(timelineVersions().at(0).at(2), QStringLiteral("First cut"));
+            // Another writer changes the row. The restore keeps that revision and writes version 1.
+            {
+                sqlite3 *db = nullptr;
+                QCOMPARE(sqlite3_open(dbPath.string().c_str(), &db), SQLITE_OK);
+                QVERIFY(execSql(db, "UPDATE timeline_sequences SET fps = 12 WHERE id = ?", {kTimelineId}));
+                sqlite3_close(db);
+            }
+            const QString revisionBefore = timelineRow().at(0).at(1);
+            controller.requestRestoreSnapshot(1);
+            QTRY_VERIFY_WITH_TIMEOUT(openedSpy.size() == openedBefore + 4 || versionFailedSpy.size() > 1, 20000);
+            QVERIFY2(versionFailedSpy.size() == 1, versionFailedSpy.last().at(0).toString().toUtf8().constData());
+            QCOMPARE(timelineRow().at(0).at(0), QStringLiteral("30"));
+            QVERIFY(timelineRow().at(0).at(1) > revisionBefore);
+            QCOMPARE(timelineRow().at(0).at(1), controller.syncController()->revision());
+            auto kept = timelineVersions();
+            QCOMPARE(kept.size(), 2);
+            QCOMPARE(kept.at(1).at(1), QStringLiteral("restore"));
+            QCOMPARE(kept.at(1).at(2), QStringLiteral("Before restore to v1"));
+            QCOMPARE(kept.at(1).at(3), QStringLiteral("12"));
+            refreshed = static_cast<int>(refreshedSpy.size());
+            controller.requestDeleteSnapshot(1);
+            QTRY_VERIFY_WITH_TIMEOUT(refreshedSpy.size() > refreshed || versionFailedSpy.size() > 1, 20000);
+            kept = timelineVersions();
+            QCOMPARE(kept.size(), 1);
+            QCOMPARE(kept.at(0).at(0), QStringLiteral("2"));
+            QCOMPARE(versionFailedSpy.size(), 1);
+            host.closeDocument();
+        }
+
+        // No daemon stays.
+        if (daemonHandle) {
+            (void)daemonHandle->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+            daemonHandle.reset();
+        }
+        QVERIFY(stopper.stop());
+    }
+#endif  // NODETOOL_DOCUMENT_EDITOR_DAEMON
 
     void remoteLoopbackOpenSaveConflictSnapshotsAndEmbeds() {
         LoopbackDocumentServer server;

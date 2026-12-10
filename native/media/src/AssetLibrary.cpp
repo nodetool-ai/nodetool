@@ -7,6 +7,7 @@
 #include <QJsonDocument> // json-boundary: list query and protocol JSON
 #include <QJsonObject>   // json-boundary: tRPC wire values
 #include <QPointer>
+#include <QUrlQuery>
 #include <nodetool/protocol/generated/assets_codecs.h>
 #include <nodetool/rows/typed.h>
 #include <nlohmann/json.hpp>
@@ -137,7 +138,8 @@ void AssetLibrary::apply(QJsonArray assets, bool global) { // json-boundary: ass
       rows.removeIf([&](const QVariant &value) {
         const auto asset = value.toMap();
         if (!search.isEmpty() && !asset["name"].toString().contains(search, Qt::CaseInsensitive)) { return true; }
-        if (favorites_ && !asset["favorite"].toBool()) { return true; }
+        const bool isFavorite = asset["favorite"].toBool() || asset["metadata"].toMap()["favorite"].toBool();
+        if (favorites_ && !isFavorite) { return true; }
         if (!tag.isEmpty() && !asset["metadata"].toMap()["tags"].toStringList().contains(tag, Qt::CaseInsensitive)) { return true; }
         if (type_.isEmpty()) { return false; }
         auto kind = asset["content_type"] == "folder" ? QStringLiteral("folder") : mediaType(asset);
@@ -151,6 +153,34 @@ void AssetLibrary::apply(QJsonArray assets, bool global) { // json-boundary: ass
       if (leftFolder != rightFolder) { return leftFolder; }
       return left["created_at"].toString() > right["created_at"].toString();
     });
+    if (!localPreviewProvider_.isEmpty()) {
+      for (auto &value : rows) {
+        auto asset = value.toMap();
+        const auto id = asset.value("id").toString();
+        const auto kind = mediaType(asset);
+        if (id.isEmpty() || (kind != QLatin1String("image") && kind != QLatin1String("video") && kind != QLatin1String("audio"))) {
+          continue;
+        }
+        if (asset.value("thumb_url").toString().isEmpty()) {
+          QUrl url;
+          url.setScheme(QStringLiteral("image"));
+          url.setHost(localPreviewProvider_);
+          url.setPath(QLatin1Char('/') + id);
+          QUrlQuery query;
+          query.addQueryItem(QStringLiteral("kind"), kind);
+          auto version = asset.value("updated_at").toString();
+          if (version.isEmpty()) { version = asset.value("created_at").toString(); }
+          if (!version.isEmpty()) { query.addQueryItem(QStringLiteral("v"), version); }
+          url.setQuery(query);
+          const auto preview = url.toString();
+          asset.insert(QStringLiteral("thumb_url"), preview);
+          if (kind == QLatin1String("image") && asset.value("get_url").toString().isEmpty()) {
+            asset.insert(QStringLiteral("get_url"), preview);
+          }
+          value = asset;
+        }
+      }
+    }
     model_.apply(QJsonArray::fromVariantList(rows)); // json-boundary: native/media AssetListModel boundary
     emit changed();
 }
@@ -214,8 +244,14 @@ QString AssetLibrary::mediaType(const QVariantMap &asset) const {
   return {};
 }
 QUrl AssetLibrary::mediaUrl(const QString &path) const {
-  if (path.isEmpty() || base_.isEmpty()) { return {}; }
-  return base_.resolved(QUrl(path));
+  if (path.isEmpty()) { return {}; }
+  const QUrl parsed(path);
+  if (parsed.isValid() && (parsed.scheme() == QLatin1String("image") || parsed.scheme() == QLatin1String("file") ||
+                           parsed.scheme() == QLatin1String("http") || parsed.scheme() == QLatin1String("https"))) {
+    return parsed;
+  }
+  if (base_.isEmpty()) { return {}; }
+  return base_.resolved(parsed);
 }
 void AssetLibrary::dragAsset(const QVariantMap &asset) {
   if (asset.value("id").toString().isEmpty() || asset.value("content_type") == "folder" || dragging_) { return; }

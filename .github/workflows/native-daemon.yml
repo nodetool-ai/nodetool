@@ -5,9 +5,16 @@
 # under AddressSanitizer. The Windows legs also run tst_daemon_pipe_win, the
 # named pipe suite of step S2 (docs/plans/native-apps/daemon.md, section 12).
 #
-# The tests need the service module bundles that the datastore project builds
-# from the TypeScript packages' dist, so a `ts-dist` job builds the packages
-# once and every leg downloads the artifact.
+# The daemon links no JavaScript engine and no graph runner. Its configure
+# step reaches native/graph-runner only for cmake/base-libs.cmake: SQLite, the
+# libvips image adapter of the sketch file, and QuickJS for nodetool-migrate,
+# the child process that runs the migrations. No leg needs FFmpeg, ICU,
+# Tesseract, Wasmtime or wgpu-native.
+#
+# The tests need migrate.bin, which the datastore project builds from the dist
+# of packages/models, and their Node fixtures and oracles import the dist of
+# the TypeScript packages. A `ts-dist` job builds the packages once and every
+# leg downloads the artifact.
 #
 # tst_daemon_two_editors runs the real editor executables, which this project
 # does not build. It is registered only when NODETOOL_DAEMON_TIMELINE_BIN and
@@ -19,7 +26,9 @@ name: Native daemon
 
 on:
   workflow_dispatch:
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "native/daemon/**"
       - "native/datastore/**"
@@ -29,13 +38,22 @@ on:
       - "native/documents/**"
       - "native/rows/**"
       - "native/settings/**"
-      - "packages/document-services/**"
-      - "packages/service-module/**"
+      - "packages/document-services/src/**"
+      - "packages/document-services/package.json"
+      - "packages/service-module/src/**"
+      - "packages/service-module/package.json"
+      - "packages/models/src/**"
+      - "packages/models/package.json"
+      - "packages/config/src/**"
+      - "packages/config/package.json"
+      - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
   push:
-    branches: [main, feat/host-native]
+    branches: [main]
     paths:
       - "native/daemon/**"
       - "native/datastore/**"
@@ -45,22 +63,32 @@ on:
       - "native/documents/**"
       - "native/rows/**"
       - "native/settings/**"
-      - "packages/document-services/**"
-      - "packages/service-module/**"
+      - "packages/document-services/src/**"
+      - "packages/document-services/package.json"
+      - "packages/service-module/src/**"
+      - "packages/service-module/package.json"
+      - "packages/models/src/**"
+      - "packages/models/package.json"
+      - "packages/config/src/**"
+      - "packages/config/package.json"
+      - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
+      - "!**/*.md"
+      - "!native/**/docs/**"
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-daemon-${{ github.ref }}
+  group: native-daemon-${{ github.ref }}${{ github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix' && format('-ignore-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # The pinned libraries of native/graph-runner, which the daemon links for its
-  # service modules. The values match native-graph-runner.yml.
+  # The pinned libvips and libwebp of the image adapter, which the daemon links
+  # for the sketch file. The graph-runner-deps action reads all six values,
+  # which match native-graph-runner.yml.
   VIPS_VERSION: "8.18.7"
   VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
   WEBP_VERSION: "1.6.0"
@@ -74,6 +102,7 @@ env:
 jobs:
   # The Linux legs run in the native CI image (docker/ci-native/).
   ci-image:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     uses: ./.github/workflows/ci-image.yml
     with:
       image: ci-native
@@ -84,6 +113,7 @@ jobs:
   # The package build output is platform-independent: one leg builds it.
   ts-dist:
     name: TypeScript package dist
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -99,6 +129,14 @@ jobs:
           build-packages: "true"
           package-media: "false"
 
+      # The daemon compiles headers generated from the TypeScript migrations
+      # and settingCatalog(). A change on the TypeScript side fails here until
+      # the header is generated again.
+      - name: Check the generated daemon headers
+        run: |
+          node scripts/generate-daemon-migrations.mjs --check
+          node scripts/generate-daemon-settings-catalog.mjs --check
+
       - name: Upload package dist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -108,16 +146,17 @@ jobs:
           if-no-files-found: error
 
   daemon:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.leg.name }}
     needs: [ci-image, ts-dist]
-    runs-on: ${{ matrix.os }}
+    if: ${{ !(github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name != 'full-matrix') }}
+    runs-on: ${{ matrix.leg.os }}
     timeout-minutes: 90
     permissions:
       contents: read
       packages: read
     # An empty image runs the job on the runner itself (macOS).
     container:
-      image: ${{ matrix.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
+      image: ${{ matrix.leg.os == 'ubuntu-24.04' && needs.ci-image.outputs.image || '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -132,37 +171,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux Release
-            os: ubuntu-24.04
-            build_type: Release
-            cmake_args: ""
-          - name: Linux ASan and UBSan
-            os: ubuntu-24.04
-            build_type: RelWithDebInfo
-            cmake_args: "-DNODETOOL_DAEMON_SANITIZE=ON"
-          - name: Linux TSan
-            os: ubuntu-24.04
-            build_type: RelWithDebInfo
-            cmake_args: "-DNODETOOL_DAEMON_TSAN=ON"
-          - name: macOS Release
-            os: macos-15
-            build_type: Release
-            cmake_args: ""
-          # The runner's account is an elevated administrator, which the
-          # other-owner case of tst_daemon_pipe_win needs.
-          - name: Windows Release
-            os: windows-2022
-            build_type: Release
-            cmake_args: ""
-          # MSVC has AddressSanitizer with no leak detection.
-          - name: Windows ASan
-            os: windows-2022
-            build_type: RelWithDebInfo
-            cmake_args: "-DNODETOOL_DAEMON_SANITIZE=ON"
-            asan_options: "abort_on_error=1"
+        # Ordinary PR pushes run Linux Release only; merge_group, main, manual
+        # dispatch, and PRs labeled `full-matrix` run every OS and sanitizer leg.
+        leg: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && '[{"name":"Linux Release","slug":"linux-release","os":"ubuntu-24.04","build_type":"Release","cmake_args":""},{"name":"Linux ASan and UBSan","slug":"linux-asan","os":"ubuntu-24.04","build_type":"RelWithDebInfo","cmake_args":"-DNODETOOL_DAEMON_SANITIZE=ON"},{"name":"Linux TSan","slug":"linux-tsan","os":"ubuntu-24.04","build_type":"RelWithDebInfo","cmake_args":"-DNODETOOL_DAEMON_TSAN=ON"},{"name":"macOS Release","slug":"macos-release","os":"macos-15","build_type":"Release","cmake_args":""},{"name":"Windows Release","slug":"windows-release","os":"windows-2022","build_type":"Release","cmake_args":""},{"name":"Windows ASan","slug":"windows-asan","os":"windows-2022","build_type":"RelWithDebInfo","cmake_args":"-DNODETOOL_DAEMON_SANITIZE=ON","asan_options":"abort_on_error=1"}]' || '[{"name":"Linux Release","slug":"linux-release","os":"ubuntu-24.04","build_type":"Release","cmake_args":""}]') }}
     env:
-      ASAN_OPTIONS: ${{ matrix.asan_options || 'detect_leaks=1:abort_on_error=1' }}
+      ASAN_OPTIONS: ${{ matrix.leg.asan_options || 'detect_leaks=1:abort_on_error=1' }}
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     defaults:
       run:
@@ -183,7 +196,7 @@ jobs:
             echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/tsan.supp"
           } >> "$GITHUB_ENV"
 
-      # The module bundles import the @nodetool-ai packages through their dist.
+      # migrate.bin and the Node fixtures import the @nodetool-ai packages through their dist.
       - name: Install dependencies
         uses: ./.github/actions/setup-build
         with:
@@ -199,13 +212,13 @@ jobs:
           name: daemon-packages-dist
           path: packages
 
-      # libvips, libwebp and Tesseract at the versions native/graph-runner
-      # pins. The action builds them on Linux only.
+      # libvips and libwebp at the versions native/graph-runner pins. The action
+      # builds them on Linux only, with Tesseract, which the daemon does not use.
       - name: Pinned graph runner dependencies
         if: runner.os == 'Linux'
         uses: ./.github/actions/graph-runner-deps
 
-      # native/jobs uses std::stop_token, which the SDK of Xcode 16.4 lacks.
+      # native/core and native/jobs use std::stop_token, which the SDK of Xcode 16.4 lacks.
       - name: Select the newest Xcode (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -217,46 +230,136 @@ jobs:
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
         run: | # zizmor: ignore[github-env]
-          # graph-runner needs FFmpeg's pkg-config files and ICU. ICU is keg-only.
-          brew install ninja pkgconf ccache ffmpeg icu4c vips webp tesseract
-          echo "ICU_ROOT=$(brew --prefix icu4c)" >> "$GITHUB_ENV"
+          # libvips and libwebp for the image adapter of the sketch file.
+          brew install ninja pkgconf vips webp
+          # vips-cpp.pc requires libarchive, which is keg-only. Without its .pc file
+          # pkg-config returns no cflags for vips-cpp, and <vips/vips8> is not found.
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
 
-      # MSVC, and vcpkg's libvips, libwebp and Tesseract with FFmpeg for
-      # native/graph-runner. The action also fetches Qt, which this project
-      # does not use, so that both Windows workflows share one vcpkg cache.
+      # The daemon only needs libvips, libwebp, curl, ninja, pkg-config, and MSVC on
+      # Windows — no Qt, FFmpeg, Wasmtime, HarfBuzz, FreeType, Tesseract or ICU.
+      - name: Cache key for vcpkg packages (Windows)
+        id: vcpkg-key
+        if: runner.os == 'Windows'
+        run: | # zizmor: ignore[github-env]
+          echo "key=native-vcpkg-vips-webp-curl-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "fallback-key=native-vcpkg-harfbuzz-freetype-vips-webp-tesseract-icu-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-binary"),readwrite" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/vcpkg-binary"
+
+      - name: Restore vcpkg packages (Windows)
+        id: vcpkg-cache
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-binary
+          key: ${{ steps.vcpkg-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.vcpkg-key.outputs.fallback-key }}
+
       - name: Install dependencies (Windows)
         if: runner.os == 'Windows'
-        uses: ./.github/actions/setup-native-timeline
-        env:
-          QT_VERSION: "6.12.0"
+        run: | # zizmor: ignore[github-env]
+          for attempt in 1 2 3 4 5; do
+            choco install -y ninja pkgconfiglite || true
+            if command -v pkg-config.exe >/dev/null; then break; fi
+            sleep 60
+          done
+          if ! command -v pkg-config.exe >/dev/null; then
+            echo "::error::Chocolatey could not install pkg-config"
+            exit 1
+          fi
+          vcpkg install "libvips[cplusplus,jpeg,png,webp]" libwebp curl --triplet x64-windows
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
 
-      - name: Restore compiler cache
+      - name: Save vcpkg packages (Windows)
+        if: runner.os == 'Windows' && github.event_name == 'push' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-binary
+          key: ${{ steps.vcpkg-key.outputs.key }}
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-daemon/${{ matrix.leg.slug }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
+
+      - name: Restore compiler cache (fallback)
+        if: env.NT_COMPILER_LAUNCHER == 'ccache'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ccache
-          key: daemon-ccache-${{ matrix.name }}-${{ github.sha }}
-          restore-keys: daemon-ccache-${{ matrix.name }}-
+          key: daemon-ccache-${{ matrix.leg.slug }}-${{ github.sha }}
+          restore-keys: daemon-ccache-${{ matrix.leg.slug }}-
 
       - name: Configure
         env:
-          BUILD_TYPE: ${{ matrix.build_type }}
-          EXTRA_CMAKE: ${{ matrix.cmake_args }}
+          BUILD_TYPE: ${{ matrix.leg.build_type }}
+          EXTRA_CMAKE: ${{ matrix.leg.cmake_args }}
         run: |
           compilers=()
           if [[ "$RUNNER_OS" == Linux ]]; then
-            compilers=(-DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18)
+            compilers=(
+              -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+              -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld"
+            )
+          elif [[ "$RUNNER_OS" == Windows ]]; then
+            # MSVC /fsanitize=address needs MSVC link.exe to auto-link the ASan
+            # runtime libraries; use lld-link only on non-ASan builds.
+            if [[ "$EXTRA_CMAKE" != *"NODETOOL_DAEMON_SANITIZE=ON"* ]]; then
+              lld_link=$(command -v lld-link.exe 2>/dev/null || command -v lld-link 2>/dev/null || true)
+              if [[ -z "$lld_link" ]]; then
+                for cand in \
+                  "/c/Program Files/LLVM/bin/lld-link.exe" \
+                  "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/Llvm/x64/bin/lld-link.exe"; do
+                  if [[ -x "$cand" ]]; then lld_link="$cand"; break; fi
+                done
+              fi
+              if [[ -n "$lld_link" ]]; then
+                compilers+=(-DCMAKE_LINKER="$(cygpath -m "$lld_link")")
+              fi
+            fi
+            # sccache breaks MSVC /Zi + /FS shared vc140.pdb writes (C1041) in
+            # RelWithDebInfo; embed debug info (/Z7) into each object instead.
+            compilers+=(
+              -DCMAKE_POLICY_DEFAULT_CMP0141=NEW
+              -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+            )
           fi
           # EXTRA_CMAKE is unquoted on purpose: it holds zero or one -D option.
           # shellcheck disable=SC2086
           cmake -S native/daemon -B native/daemon/build -G Ninja \
             -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             "${compilers[@]}" $EXTRA_CMAKE
 
       - name: Build
         run: |
           jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
           cmake --build native/daemon/build --parallel "$jobs"
+
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
+
+      - name: Save sccache preprocessor cache
+        if: github.event_name == 'push' && steps.sccache.outputs.preprocessor-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache/preprocessor
+          key: ${{ steps.sccache.outputs.preprocessor-key }}
 
       - name: Test
         run: ctest --test-dir native/daemon/build --output-on-failure --no-tests=error --timeout 600

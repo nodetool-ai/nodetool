@@ -1,48 +1,13 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
-import { importHidden } from "@nodetool-ai/config";
 import type { Platform } from "@nodetool-ai/protocol";
+import { rasterizeSvg } from "@nodetool-ai/runtime";
 
-// SVGToImage rasterizes via the native `sharp` addon, so it is Node-only (its
-// per-class override below wins over the list-level tagAsServer). Document is a
-// pure string generator and stays server-portable.
+// SVGToImage rasterizes via the runtime's `rasterizeSvg` helper (backed by
+// `sharp` on Node), so it stays Node-only (its per-class override below wins
+// over the list-level tagAsServer). Document is a pure string generator and
+// stays server-portable.
 const NODE_ONLY: readonly Platform[] = ["node"];
-
-/** Actionable error thrown by SVGToImage when the native `sharp` addon is absent. */
-const SHARP_UNAVAILABLE_MESSAGE =
-  "SVG to Image requires the native 'sharp' addon, which is only available on a " +
-  "Node server (install/reinstall sharp for this platform/arch — e.g. musl or a " +
-  "serverless target). It is not available in the browser/edge/workers.";
-
-// `sharp` is a native Node addon. Load it via a bundler-hidden import that
-// resolves null off-Node (browser/edge/workers) or when the addon is missing
-// (musl, unbundled serverless, ABI mismatch), so the caller throws a clear
-// actionable error rather than an opaque module-load throw. A rejected attempt
-// is never cached, so a fixed install is picked up on the next call.
-type SharpModule = typeof import("sharp");
-type SharpFn = SharpModule["default"];
-
-/** sharp's CJS export is either the callable itself or a namespace with `default`. */
-function isSharpFn(mod: SharpModule | SharpFn): mod is SharpFn {
-  return typeof mod === "function";
-}
-
-let _sharpPromise: Promise<SharpFn | null> | null = null;
-async function loadSharp(): Promise<SharpFn | null> {
-  if (!_sharpPromise) {
-    const attempt = (async (): Promise<SharpFn | null> => {
-      const mod = await importHidden<SharpModule | SharpFn>("sharp");
-      if (!mod) return null;
-      if (isSharpFn(mod)) return mod;
-      return mod.default ?? null;
-    })();
-    _sharpPromise = attempt;
-    attempt.catch(() => {
-      if (_sharpPromise === attempt) _sharpPromise = null;
-    });
-  }
-  return _sharpPromise.catch(() => null);
-}
 
 type SvgElementLike = {
   name: string;
@@ -246,23 +211,25 @@ export class SVGToImageLibNode extends BaseNode {
   declare scale: number;
 
   async process(): Promise<SVGToImageLibNodeOutputs> {
-    const sharp = await loadSharp();
-    if (!sharp) throw new Error(SHARP_UNAVAILABLE_MESSAGE);
     const content = normalizeContent(this.elements);
     const { width, height, scale } = this;
     const doc = svgDocument(content, width, height, this.viewBox);
-    const svgBuffer = Buffer.from(doc, "utf-8");
-    const pngBuffer = await sharp(svgBuffer, { density: 72 * scale })
-      .resize(width * scale, height * scale)
-      .png()
-      .toBuffer();
+    const svgBytes = new TextEncoder().encode(doc);
+    const { data, width: outWidth, height: outHeight } = await rasterizeSvg(
+      svgBytes,
+      {
+        width: width * scale,
+        height: height * scale,
+        density: 72 * scale
+      }
+    );
     return {
       output: {
         type: "image",
-        data: pngBuffer.toString("base64"),
+        data: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64"),
         mimeType: "image/png",
-        width: width * scale,
-        height: height * scale
+        width: outWidth,
+        height: outHeight
       }
     };
   }

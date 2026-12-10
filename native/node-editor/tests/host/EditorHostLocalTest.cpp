@@ -4,12 +4,17 @@
 #include "host/EditorHost.h"
 #include "host/RowJson.h"
 
+#include <nodetool/media/media.h>
 #include <nodetool/secrets/secrets.h>
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -150,10 +155,136 @@ private slots:
     void missingModulesFail() {
         QTemporaryDir dir; QVERIFY(dir.isValid());
         auto local = options(dir.path());
+        local.owner = nodetool::app::LocalOwner::InProcess;
         local.moduleDir = dir.filePath(QStringLiteral("none"));
         auto opened = EditorHost::openLocal(std::move(local));
         QVERIFY(!opened);
         QCOMPARE(opened.error().code, Errc::NotFound);
+    }
+
+    void daemonModeOpensCreatesListsAndSaves() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) {
+            QSKIP("NODETOOL_DAEMON_PATH is not set");
+        }
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        EditorHost::LocalOptions local;
+        local.owner = nodetool::app::LocalOwner::Daemon;
+        local.dataDir = dir.path();
+        // Daemon mode does not need in-process module bundles.
+        local.moduleDir = dir.filePath(QStringLiteral("none"));
+        auto opened = EditorHost::openLocal(std::move(local));
+        QVERIFY2(opened, opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        QVERIFY(host->isLocal());
+        QVERIFY(host->app().usesDaemon());
+        QVERIFY(!host->readOnly());
+
+        const QJsonObject body{{"name", "Daemon Workflow"},
+                               {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+        auto created = std::move(host->documents()->create(
+                                     documents::DocumentKind::Workflow,
+                                     rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact))))
+                           .wait();
+        QVERIFY2(created, created ? "" : created.error().message.c_str());
+        const QString id = QString::fromStdString(created.value().id);
+        QCOMPARE(workflowIds(*host), QStringList{id});
+
+        auto loaded = std::move(host->documents()->load(documents::DocumentKind::Workflow, id.toStdString())).wait();
+        QVERIFY2(loaded, loaded ? "" : loaded.error().message.c_str());
+        QVERIFY(text(loaded.value().body).contains(QStringLiteral("Daemon Workflow")));
+        QCOMPARE(host->shutdown(), ShutdownStatus::Complete);
+    }
+
+    void localPackageMediaResolvesFromAssetsDirAndManifestCache() {
+        QTemporaryDir dataDir;
+        QTemporaryDir assetsDir;
+        QTemporaryDir cacheDir;
+        QVERIFY(dataDir.isValid() && assetsDir.isValid() && cacheDir.isValid());
+        const QString id = prepare(dataDir.path(), QStringLiteral("PkgMedia"));
+        QVERIFY(!id.isEmpty());
+
+        // 1. Direct file in NODETOOL_PACKAGE_ASSETS_DIR.
+        QVERIFY(QDir(assetsDir.path()).mkpath(QStringLiteral("sample-pkg/clips")));
+        const QByteArray directBytes("direct-package-media");
+        {
+            QFile f(assetsDir.filePath(QStringLiteral("sample-pkg/clips/demo.png")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(directBytes), directBytes.size());
+        }
+
+        // 2. Manifest entry resolved from NODETOOL_PACKAGE_MEDIA_CACHE.
+        const QByteArray cachedBytes("cached-manifest-media-payload");
+        const QByteArray sha256 = QCryptographicHash::hash(cachedBytes, QCryptographicHash::Sha256).toHex();
+        {
+            QFile cachedFile(cacheDir.filePath(QString::fromLatin1(sha256) + QStringLiteral(".jpg")));
+            QVERIFY(cachedFile.open(QIODevice::WriteOnly));
+            QCOMPARE(cachedFile.write(cachedBytes), cachedBytes.size());
+        }
+        {
+            const QJsonObject manifest{
+                {QStringLiteral("version"), 1},
+                {QStringLiteral("base"), QStringLiteral("https://media.nodetool.ai/package-media/")},
+                {QStringLiteral("files"),
+                 QJsonObject{{QStringLiteral("recipe-inputs/cached.jpg"),
+                              QJsonObject{{QStringLiteral("sha256"), QString::fromLatin1(sha256)},
+                                          {QStringLiteral("size"), cachedBytes.size()}}}}},
+            };
+            QFile mf(assetsDir.filePath(QStringLiteral("manifest-pkg.media.json")));
+            QVERIFY(mf.open(QIODevice::WriteOnly));
+            const QByteArray json = QJsonDocument(manifest).toJson(QJsonDocument::Compact);
+            QCOMPARE(mf.write(json), json.size());
+        }
+
+        qputenv("NODETOOL_PACKAGE_ASSETS_DIR", assetsDir.path().toUtf8());
+        qputenv("NODETOOL_PACKAGE_MEDIA_CACHE", cacheDir.path().toUtf8());
+        const auto envGuard = qScopeGuard([] {
+            qunsetenv("NODETOOL_PACKAGE_ASSETS_DIR");
+            qunsetenv("NODETOOL_PACKAGE_MEDIA_CACHE");
+        });
+
+        auto opened = EditorHost::openLocal(options(dataDir.path()));
+        QVERIFY2(opened, opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        QVERIFY(host->media() != nullptr);
+
+        auto directLease = host->media()
+                               ->acquire({MediaRef::Kind::Package, "sample-pkg/clips/demo.png"},
+                                         {MediaUse::Export, Priority::Interactive})
+                               .wait();
+        QVERIFY2(directLease, directLease ? "" : directLease.error().message.c_str());
+        QCOMPARE(directLease.value().variant(), MediaVariant::Package);
+        QCOMPARE(directLease.value().size(), static_cast<std::uint64_t>(directBytes.size()));
+
+        auto cachedLease = host->media()
+                               ->acquire({MediaRef::Kind::Package, "package://manifest-pkg/recipe-inputs/cached.jpg"},
+                                         {MediaUse::Export, Priority::Interactive})
+                               .wait();
+        QVERIFY2(cachedLease, cachedLease ? "" : cachedLease.error().message.c_str());
+        QCOMPARE(cachedLease.value().variant(), MediaVariant::Package);
+        QCOMPARE(cachedLease.value().size(), static_cast<std::uint64_t>(cachedBytes.size()));
+
+        // Traversal is rejected.
+        auto traversal = host->media()
+                             ->acquire({MediaRef::Kind::Package, "sample-pkg/../nodetool.sqlite3"},
+                                       {MediaUse::Export, Priority::Interactive})
+                             .wait();
+        QVERIFY(!traversal);
+        QCOMPARE(traversal.error().code, Errc::Invalid);
+
+        // Repo checkout discovery finds nodetool-base example media without extra mediaRoots.
+        auto repoLease = host->media()
+                             ->acquire({MediaRef::Kind::Package, "nodetool-base/recipe-inputs/coffee.jpg"},
+                                       {MediaUse::Export, Priority::Interactive})
+                             .wait();
+        QVERIFY2(repoLease, repoLease ? "" : repoLease.error().message.c_str());
+        QCOMPARE(repoLease.value().variant(), MediaVariant::Package);
+        QVERIFY(repoLease.value().size() > 0);
+
+        QCOMPARE(host->shutdown(), ShutdownStatus::Complete);
     }
 };
 

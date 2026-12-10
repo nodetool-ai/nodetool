@@ -7855,7 +7855,8 @@
       "website": "Website",
       "privacyPolicy": "Datenschutzerklärung",
       "termsOfUse": "Nutzungsbedingungen",
-      "copyValue": "{{label}} kopieren"
+      "copyValue": "{{label}} kopieren",
+      "discord": "Discord-Community"
     },
     "agentAccess": {
       "noExpiry": "Kein Ablaufdatum",
@@ -9154,7 +9155,8 @@
         "video": "Neues Video",
         "audio": "Vorlesen",
         "music": "Musik generieren"
-      }
+      },
+      "joinDiscord": "Discord beitreten"
     },
     "googleWorkspace": {
       "fetchFailed": "Google-Verbindung konnte nicht abgerufen werden",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "Die angehängten Daten überschreiten {{size}}. Entferne eine Datei und versuche es erneut.",
         "sendAction": "Senden",
         "saveAction": "Speichern",
-        "saveFailed": "Meldung konnte nicht {{action}} werden: {{error}}"
+        "saveFailed": "Meldung konnte nicht {{action}} werden: {{error}}",
+        "discordHelp": "Lieber darüber reden? Frag im NodeTool-Discord."
       }
     }
   },
@@ -12124,7 +12127,11 @@
         "revert": "Zurücksetzen",
         "applySvg": "SVG anwenden",
         "rasterizeLayer": "Ebene rastern",
-        "downloadSvg": "SVG herunterladen"
+        "downloadSvg": "SVG herunterladen",
+        "methodChat": "Chat-Modell",
+        "methodLayered": "Ebenen-SVG",
+        "generationMethod": "Erstellungsmethode",
+        "layeredDescription": "Erstellt ein SVG aus getrennten Teilen und fügt jeden Teil als eigene Ebene hinzu."
       },
       "imageEditor": "Bildeditor",
       "tool": {
@@ -15279,7 +15286,8 @@
       "voice": "Stimme",
       "selectModel": "TTS-Modell auswählen",
       "selectModelDescription": "Text-to-Speech-Modell auswählen",
-      "selectVoice": "Stimme auswählen"
+      "selectVoice": "Stimme auswählen",
+      "voiceIdHint": "Stimme wählen oder eine beliebige Stimm-ID eingeben"
     },
     "llama": {
       "loadErrorTitle": "Ollama-Modelle konnten nicht geladen werden",

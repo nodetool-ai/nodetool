@@ -24,7 +24,8 @@ public:
     virtual bool ready() const = 0;
     virtual bool canRun(const std::string& graphJson) const = 0;
     virtual void submit(std::string jobId, std::string workflowId, std::string graphJson,
-                        std::string paramsJson, Handler onMessage) = 0;
+                        std::string paramsJson, Handler onMessage,
+                        std::string triggerEventJson = {}) = 0;
     virtual bool cancel(const std::string& jobId) = 0;
     virtual bool updateNodeProperties(const std::string& jobId, const std::string& nodeId,
                                       const std::string& propertiesJson) = 0;
@@ -40,6 +41,12 @@ std::unique_ptr<Engine> graphRunnerEngine(std::shared_ptr<gr::GraphRunner> runne
 std::filesystem::path findGuestBundle(const std::filesystem::path& explicitPath,
                                       const std::filesystem::path& executableDir);
 
+// The shipped or checkout package assets root (`<dir>/<pkg>/<path>`):
+// NODETOOL_PACKAGE_ASSETS_DIR, NODETOOL_EXAMPLES_DIR's sibling assets folder,
+// packaged assets next to `bundleDir` or the executable, or a checkout's
+// `packages/base-nodes/nodetool/assets`. Empty when none is found.
+std::filesystem::path findPackageAssetsDir(const std::filesystem::path& bundleDir = {});
+
 // Starts a runner on `bundle` with the editor's host options: GPU on, media on,
 // the media nodes' encoders, a fresh admission ledger, the local user "1".
 // `imageSink` takes the pixels of image outputs and returns the URI that run
@@ -47,14 +54,22 @@ std::filesystem::path findGuestBundle(const std::filesystem::path& explicitPath,
 std::shared_ptr<gr::GraphRunner> startRunner(const std::filesystem::path& bundle,
                                              const std::filesystem::path& workspaceDir,
                                              const std::filesystem::path& assetDir,
-                                             std::function<std::string(gr::OutputImage)> imageSink);
+                                             std::function<std::string(gr::OutputImage)> imageSink,
+                                             std::function<void(gr::HostOptions&)> configureHost = {});
 
 // Value options.
 struct LocalOptions {
     std::unique_ptr<Engine> engine;
     // The local asset store. When set, a run whose nodes name an asset missing
-    // here is not admitted. Assets live at <assetDir>/1/<id>.<ext> or <assetDir>/<id>.<ext>.
+    // here is not admitted unless `assetLookup` resolves it. Assets live at
+    // <assetDir>/1/<id>.<ext> or <assetDir>/<id>.<ext>.
     std::filesystem::path assetDir;
+    // Optional fallback resolver (e.g. daemon assets.localPath) for project-folder
+    // assets that live outside `assetDir`.
+    std::function<bool(const std::string& assetId)> assetLookup;
+    // True when a local daemon owns project folders so pure-local graphs inside
+    // named projects can run without a remote server.
+    bool allowAnyProject = false;
     std::shared_ptr<Lane> work;
 };
 
