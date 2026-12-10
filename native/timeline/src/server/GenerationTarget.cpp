@@ -53,8 +53,8 @@ bool isLocalTarget(const SaveTarget& target) { return target.host && target.host
 
 QString localGenerationRefusal(const SaveTarget& target) {
     if (!isLocalTarget(target) || target.host->appHost()->usesDaemon()) return {};
-    return QStringLiteral("This feature needs the NodeTool daemon in a local project. Set NODETOOL_DAEMON=1 and "
-                          "open the project again.");
+    return QStringLiteral("This feature needs the NodeTool daemon in a local project. Unset NODETOOL_DAEMON=0 "
+                          "and open the project again.");
 }
 
 TargetClient::TargetClient(const SaveTarget& target, int timeoutMs) {

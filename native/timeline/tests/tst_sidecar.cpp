@@ -173,9 +173,9 @@ class SidecarTest : public QObject {
     // `daemon` the daemon owns the folder, else the in-process store.
     bool openHost(bool daemon) {
         if (daemon) {
-            qputenv("NODETOOL_DAEMON", "1");
-        } else {
             qunsetenv("NODETOOL_DAEMON");
+        } else {
+            qputenv("NODETOOL_DAEMON", "0");
             // The in-process store opens an existing database file only.
             QFile database(QDir(dataDir()).filePath("nodetool.sqlite3"));
             if (!database.open(QIODevice::WriteOnly)) return false;

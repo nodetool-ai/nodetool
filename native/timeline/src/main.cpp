@@ -814,25 +814,6 @@ int main(int argc, char** argv) {
             activeHost.reset();
         }
     });
-    if (localDatastoreConfig.enabled) {
-        // Local datastore mode runs directly on nodetool_datastore without BundledServer.
-        const auto openedLocal = nt::app::openLocalDatastoreHost(localDatastoreConfig);
-        if (openedLocal.host) {
-            activeHost = openedLocal.host;
-            nt::server::setActiveTimelineHost(activeHost);
-            // A paid generation that did not finish starts the provider sidecar, which recovers it.
-            nt::server::checkOpenGenerations(*activeHost, &app);
-        } else if (!nt::app::continueOnOwningServer(localDatastoreConfig, openedLocal)) {
-            // A NodeTool server that owns the folder serves the timeline (D2),
-            // pinned to the lock holder's instance. Every other failure ends the start.
-            std::fprintf(stderr, "error: %s: %s\n", qPrintable(nt::app::localOpenErrorCode(openedLocal.failure)),
-                         qPrintable(openedLocal.error));
-            return 1;
-        }
-    } else {
-        // A window opened from one that runs the bundled server keeps that server running.
-        nt::server::joinBundledServer();
-    }
     // NT_QMLPROF=PORT: accept `qmlprofiler --attach localhost -p PORT`.
     if (const int port = qEnvironmentVariableIntValue("NT_QMLPROF"); port > 0) {
         QQmlDebuggingEnabler::enableDebugging(true);
@@ -974,6 +955,32 @@ int main(int argc, char** argv) {
         return 0;
     }
     auto sources = parser.positionalArguments();
+    if (!localDatastoreConfig.enabled && localDatastoreConfig.defaultToDaemon && sources.isEmpty()) {
+        localDatastoreConfig.enabled = true;
+    }
+    if (localDatastoreConfig.enabled) {
+        // Local mode connects to nodetool-daemon by default (or opens in-process with NODETOOL_DAEMON=0).
+        const auto openedLocal = nt::app::openLocalDatastoreHost(localDatastoreConfig);
+        if (openedLocal.host) {
+            activeHost = openedLocal.host;
+            nt::server::setActiveTimelineHost(activeHost);
+            // A paid generation that did not finish starts the provider sidecar, which recovers it.
+            nt::server::checkOpenGenerations(*activeHost, &app);
+        } else if (nt::app::continueOnOwningServer(localDatastoreConfig, openedLocal)) {
+            if (!localDatastoreConfig.timelineId.isEmpty() && sources.size() == 1) {
+                sources[0] = QString::fromStdString(localDatastoreConfig.timelineLabel);
+            }
+        } else {
+            // A NodeTool server that owns the folder serves the timeline (D2),
+            // pinned to the lock holder's instance. Every other failure ends the start.
+            std::fprintf(stderr, "error: %s: %s\n", qPrintable(nt::app::localOpenErrorCode(openedLocal.failure)),
+                         qPrintable(openedLocal.error));
+            return 1;
+        }
+    } else {
+        // A window opened from one that runs the bundled server keeps that server running.
+        nt::server::joinBundledServer();
+    }
     if (sources.isEmpty()) {
         if (const auto startup = nt::app::dispatchDefaultStartup(app, parser)) {
             if (const auto* exitCode = std::get_if<int>(&*startup)) {

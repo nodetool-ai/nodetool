@@ -138,10 +138,10 @@ Folder makeFolder() {
     return f;
 }
 
-// The environment of every editor: the daemon by opt-in, no window, no
-// development path, and a cache folder of the test.
+// The environment of every editor: daemon by default (NODETOOL_DAEMON unset),
+// no window, no development path, and a cache folder of the test.
 std::vector<std::string> editorEnv(const Folder& f, const std::string& user = "1") {
-    return {"NODETOOL_DAEMON=1", "QT_QPA_PLATFORM=offscreen", "NODETOOL_DAEMON_PATH",
+    return {"NODETOOL_DAEMON", "QT_QPA_PLATFORM=offscreen", "NODETOOL_DAEMON_PATH",
             "NODETOOL_WRITE_MODULE_DIR", "NODETOOL_READ_MODULE_DIR", "NODETOOL_DATA_DIR", "NODETOOL_LOCAL_DATASTORE",
             "NODETOOL_TIMELINE_CACHE_DIR=" + (f.scratch / "cache").string(), "NODETOOL_LOCAL_USER_ID=" + user};
 }

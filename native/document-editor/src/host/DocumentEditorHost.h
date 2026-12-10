@@ -57,7 +57,7 @@ namespace nt::document_editor::host {
 // Who owns the local database (docs/plans/native-apps/daemon.md, section 3).
 // InProcess: the factory opens the Datastore and holds writer.lock.
 // Daemon: nodetool-daemon holds both, and the editor is one of its clients.
-// Auto: NODETOOL_DAEMON=1 selects Daemon. Any other value, or none, selects InProcess.
+// Auto: Daemon unless NODETOOL_DAEMON=0 selects InProcess.
 enum class LocalOwner : std::uint8_t { Auto, InProcess, Daemon };
 
 // Immutable options for opening local Datastore-backed host services.

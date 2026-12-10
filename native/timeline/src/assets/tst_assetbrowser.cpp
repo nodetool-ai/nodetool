@@ -2297,6 +2297,7 @@ Item {
         sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr);
 
         nt::server::LocalHostOptions hostOpts;
+        hostOpts.owner = nodetool::app::LocalOwner::InProcess;
         hostOpts.dataDir = toFs(dir.path());
         hostOpts.userId = "local-u";
         auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));

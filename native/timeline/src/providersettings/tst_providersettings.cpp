@@ -123,6 +123,7 @@ private slots:
             QVERIFY(db.open(QIODevice::WriteOnly));
         }
         nt::server::LocalHostOptions opts;
+        opts.owner = nodetool::app::LocalOwner::InProcess;
         const QByteArray utf8 = dir.path().toUtf8();
         opts.dataDir = std::filesystem::path(
             std::u8string_view(reinterpret_cast<const char8_t*>(utf8.constData()), static_cast<std::size_t>(utf8.size())));
@@ -259,6 +260,7 @@ private slots:
             QVERIFY(db.open(QIODevice::WriteOnly));
         }
         nt::server::LocalHostOptions opts;
+        opts.owner = nodetool::app::LocalOwner::InProcess;
         const QByteArray utf8 = dir.path().toUtf8();
         opts.dataDir = std::filesystem::path(
             std::u8string_view(reinterpret_cast<const char8_t*>(utf8.constData()), static_cast<std::size_t>(utf8.size())));
@@ -320,6 +322,7 @@ private slots:
             QVERIFY(db.open(QIODevice::WriteOnly));
         }
         nt::server::LocalHostOptions opts;
+        opts.owner = nodetool::app::LocalOwner::InProcess;
         const QByteArray utf8 = dir.path().toUtf8();
         opts.dataDir = std::filesystem::path(
             std::u8string_view(reinterpret_cast<const char8_t*>(utf8.constData()), static_cast<std::size_t>(utf8.size())));

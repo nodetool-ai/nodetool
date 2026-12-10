@@ -1,12 +1,11 @@
 #pragma once
 
 // Local datastore startup configuration and fail-fast writer.lock host opening.
-// When local datastore mode is active (--local-datastore / --data-dir /
-// --local-db / NODETOOL_LOCAL_DATASTORE=1 / NODETOOL_DAEMON=1), the app needs
-// no Node.js BundledServer process. With NODETOOL_DAEMON=1 nodetool-daemon
-// owns the database and this app is one of its clients
-// (docs/plans/native-apps/daemon.md, section 3). Otherwise the app opens
-// nodetool::datastore::Datastore itself with single-app writer.lock exclusion.
+// Local mode defaults to nodetool-daemon (docs/plans/native-apps/daemon.md,
+// section 3): an interactive launch with no server configured connects to the
+// daemon without spawning a Node.js BundledServer process. Setting
+// NODETOOL_DAEMON=0 opts out to in-process Datastore mode (with --local-datastore
+// / --data-dir / --local-db / NODETOOL_LOCAL_DATASTORE=1) or bundled server mode.
 
 #include "server/TimelineHost.h"
 
@@ -23,6 +22,9 @@ namespace nt::app {
 // Immutable configuration resolved from CLI arguments and environment.
 struct LocalDatastoreConfig {
     bool enabled = false;
+    // True when neither a server flag nor NODETOOL_SERVER_URL nor NODETOOL_DAEMON=0
+    // was set, so an interactive launch with no fixture source opens the daemon.
+    bool defaultToDaemon = false;
     QString dataDir;
     QString database;
     QString writeModuleDir;
@@ -59,9 +61,10 @@ QString localOpenErrorCode(const nodetool::Error& error);
 // NODETOOL_LOCAL_DATASTORE / NODETOOL_DAEMON / NODETOOL_DATA_DIR /
 // NODETOOL_*_MODULE_DIR defaults. Runs before takeServerArgs: when the command
 // line names no server, it also takes `--timeline ID` and puts
-// `local://timeline/ID` into argv as the positional source. NODETOOL_DAEMON=1
-// enables local mode only when the command line names no server. Returns 0 on
-// success or 2 on usage error. `out` must outlive argv.
+// `local://timeline/ID` into argv as the positional source. Without a server
+// flag, NODETOOL_SERVER_URL, or NODETOOL_DAEMON=0, `defaultToDaemon` is set so
+// interactive startup and `--timeline ID` use nodetool-daemon by default.
+// Returns 0 on success or 2 on usage error. `out` must outlive argv.
 int takeLocalDatastoreArgs(int& argc, char** argv, LocalDatastoreConfig& out);
 
 // Opens TimelineHost in Local Datastore mode with fail-fast writer.lock
@@ -69,11 +72,12 @@ int takeLocalDatastoreArgs(int& argc, char** argv, LocalDatastoreConfig& out);
 // daemon's start in daemon mode (up to 10 s).
 LocalDatastoreOpenResult openLocalDatastoreHost(const LocalDatastoreConfig& config);
 
-// A NodeTool server owns the folder and publishes its address (D2): turns the
-// local timeline source into that server's label, in place in argv, and pins
-// saves to the lock holder's instance (NODETOOL_TIMELINE_EXPECT_INSTANCE). The
-// normal server open then runs. False when `result` is another failure or the
-// command line names no timeline. Call before any thread reads the environment.
+// A NodeTool server owns the folder and publishes its address (D2): turns a
+// local timeline source into that server's label in place in argv, or configures
+// NODETOOL_SERVER_URL for the interactive Timelines list when no timeline ID
+// was given, and pins saves to the lock holder's instance
+// (NODETOOL_TIMELINE_EXPECT_INSTANCE). False when `result` is another failure.
+// Call before any thread reads the environment.
 bool continueOnOwningServer(LocalDatastoreConfig& config, const LocalDatastoreOpenResult& result);
 
 }  // namespace nt::app
