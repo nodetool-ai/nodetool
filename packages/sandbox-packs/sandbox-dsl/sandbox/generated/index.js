@@ -5,7 +5,6 @@ import * as codexImage from "./codex.image.js";
 import * as codexText from "./codex.text.js";
 import * as geminiAudio from "./gemini.audio.js";
 import * as geminiImage from "./gemini.image.js";
-import * as geminiNano_banana_3 from "./gemini.nano_banana_3.js";
 import * as geminiText from "./gemini.text.js";
 import * as geminiVideo from "./gemini.video.js";
 import * as kieDynamic_schema from "./kie.dynamic_schema.js";
@@ -104,7 +103,6 @@ export {
   game,
   geminiAudio,
   geminiImage,
-  geminiNano_banana_3,
   geminiText,
   geminiVideo,
   generators,

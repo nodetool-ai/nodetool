@@ -4,7 +4,6 @@ import { GENERATOR_NODES } from "./nodes/generators.js";
 import { DIRECTOR_NODES } from "./nodes/director.js";
 import { SHOTS_NODES } from "./nodes/shots.js";
 import { GEMINI_NODES } from "./nodes/gemini.js";
-import { NANO_BANANA_3_NODES } from "./nodes/nano-banana-3.js";
 import { MISTRAL_NODES } from "./nodes/mistral.js";
 import { OPENAI_NODES } from "./nodes/openai.js";
 import { XAI_NODES } from "./nodes/xai.js";
@@ -35,7 +34,6 @@ export * from "./nodes/anthropic.js";
 // individual classes.
 export { OPENAI_NODES } from "./nodes/openai.js";
 export { GEMINI_NODES } from "./nodes/gemini.js";
-export * from "./nodes/nano-banana-3.js";
 export { XAI_NODES } from "./nodes/xai.js";
 
 export const ALL_LLM_NODES: readonly NodeClass[] = [
@@ -44,7 +42,6 @@ export const ALL_LLM_NODES: readonly NodeClass[] = [
   ...DIRECTOR_NODES,
   ...SHOTS_NODES,
   ...GEMINI_NODES,
-  ...NANO_BANANA_3_NODES,
   ...MISTRAL_NODES,
   ...OPENAI_NODES,
   ...XAI_NODES,

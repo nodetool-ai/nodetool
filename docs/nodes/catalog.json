@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "generated_at": "2026-12-10T06:20:04.039Z",
+  "generated_at": "2026-11-29T19:33:07.762Z",
   "nodes": [
     {
       "type": "anthropic.text.WebSearch",
@@ -380,7 +380,8 @@
           "name": "voice",
           "type": "enum",
           "description": "Standard ElevenLabs voice to use.",
-          "required": true
+          "required": false,
+          "default": "Elara"
         }
       ],
       "outputs": [
@@ -649,510 +650,6 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/gemini/image/imagegeneration",
       "markdown_url": "https://docs.nodetool.ai/nodes/gemini/image/imagegeneration.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.DensePerception",
-      "title": "Nano Banana 3 Dense Perception",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Make a depth map, a surface normal map or an instance segmentation map of an image with Nano Banana 3.\n    {...}, depth, normals, instance segmentation, perception",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "image",
-          "type": "image",
-          "description": "The image to analyse.",
-          "required": true
-        },
-        {
-          "name": "task",
-          "type": "enum",
-          "description": "The map to make.",
-          "required": false,
-          "default": "metric_depth"
-        },
-        {
-          "name": "target",
-          "type": "str",
-          "description": "For instance segmentation, the kind of object to label, such as car.",
-          "required": false,
-          "default": ""
-        },
-        {
-          "name": "prompt",
-          "type": "str",
-          "description": "Optional extra instructions.",
-          "required": false,
-          "default": ""
-        }
-      ],
-      "outputs": [
-        {
-          "name": "output",
-          "type": "image"
-        },
-        {
-          "name": "description",
-          "type": "str"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3denseperception",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3denseperception.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.Edit",
-      "title": "Nano Banana 3 Edit",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Edit images with Nano Banana 3 from a prompt. The first image is the one to change and the rest are references. A mask limits the edit to its white area.\n    {...}, edit, inpainting, image-to-image",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "aspect_ratio",
-          "type": "enum",
-          "description": "The shape of the output image.",
-          "required": false,
-          "default": "1:1"
-        },
-        {
-          "name": "resolution",
-          "type": "enum",
-          "description": "The output size tier. 8K costs about ten times 1K.",
-          "required": false,
-          "default": "1K"
-        },
-        {
-          "name": "seed",
-          "type": "int",
-          "description": "Fixes the random seed for repeatable results. -1 picks one at random.",
-          "required": false,
-          "default": -1
-        },
-        {
-          "name": "images",
-          "type": "list[image]",
-          "description": "The image to edit first, then up to 13 reference images.",
-          "required": false,
-          "default": []
-        },
-        {
-          "name": "prompt",
-          "type": "str",
-          "description": "The change to make.",
-          "required": false,
-          "default": ""
-        },
-        {
-          "name": "mask",
-          "type": "image",
-          "description": "Optional. White marks the area to change, black the area to keep.",
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "name": "output",
-          "type": "image"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3edit",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3edit.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.LayerDecomposition",
-      "title": "Nano Banana 3 Layer Decomposition",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Split an image into full-canvas layers with Nano Banana 3, background first, each with transparency.\n    {...}, layers, decomposition, separate, psd",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "image",
-          "type": "image",
-          "description": "The image to split.",
-          "required": true
-        },
-        {
-          "name": "layers",
-          "type": "list[str]",
-          "description": "Optional names of the layers to extract, bottom to top, such as background, person, text. Overrides the layer count.",
-          "required": false,
-          "default": []
-        },
-        {
-          "name": "num_layers",
-          "type": "int",
-          "description": "How many layers to make when no names are given.",
-          "required": false,
-          "default": 4
-        },
-        {
-          "name": "prompt",
-          "type": "str",
-          "description": "Optional extra instructions.",
-          "required": false,
-          "default": ""
-        }
-      ],
-      "outputs": [
-        {
-          "name": "layers",
-          "type": "list[image]"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3layerdecomposition",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3layerdecomposition.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.Segment",
-      "title": "Nano Banana 3 Segment",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Cut named objects out of an image with Nano Banana 3. Returns a transparent cutout and a mask for each object.\n    {...}, segment, cutout, mask, remove background",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "image",
-          "type": "image",
-          "description": "The image to cut objects from.",
-          "required": true
-        },
-        {
-          "name": "objects",
-          "type": "list[str]",
-          "description": "The objects to cut out, one cutout each, such as mug, spoon. Empty cuts out the main subject, or the object marked in the marked image.",
-          "required": false,
-          "default": []
-        },
-        {
-          "name": "marked_image",
-          "type": "image",
-          "description": "Optional copy of the image with a box, circle or arrow drawn on the object to cut out.",
-          "required": true
-        },
-        {
-          "name": "placement",
-          "type": "enum",
-          "description": "Original keeps each cutout where it sits in the source. Centered puts it in the middle of the canvas.",
-          "required": false,
-          "default": "original"
-        },
-        {
-          "name": "prompt",
-          "type": "str",
-          "description": "Optional extra instructions.",
-          "required": false,
-          "default": ""
-        }
-      ],
-      "outputs": [
-        {
-          "name": "cutouts",
-          "type": "list[image]"
-        },
-        {
-          "name": "masks",
-          "type": "list[image]"
-        },
-        {
-          "name": "labels",
-          "type": "list[str]"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3segment",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3segment.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.SvgLayering",
-      "title": "Nano Banana 3 SVG Layering",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Generate an editable SVG with separate layers from a prompt with Nano Banana 3, with a raster preview.\n    {...}, svg, vector, layers, illustration",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "aspect_ratio",
-          "type": "enum",
-          "description": "The shape of the output image.",
-          "required": false,
-          "default": "1:1"
-        },
-        {
-          "name": "resolution",
-          "type": "enum",
-          "description": "The output size tier. 8K costs about ten times 1K.",
-          "required": false,
-          "default": "1K"
-        },
-        {
-          "name": "seed",
-          "type": "int",
-          "description": "Fixes the random seed for repeatable results. -1 picks one at random.",
-          "required": false,
-          "default": -1
-        },
-        {
-          "name": "prompt",
-          "type": "str",
-          "description": "What the SVG should show.",
-          "required": false,
-          "default": ""
-        },
-        {
-          "name": "images",
-          "type": "list[image]",
-          "description": "Optional images the design should follow.",
-          "required": false,
-          "default": []
-        }
-      ],
-      "outputs": [
-        {
-          "name": "svg",
-          "type": "svg_element"
-        },
-        {
-          "name": "preview",
-          "type": "image"
-        },
-        {
-          "name": "description",
-          "type": "str"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3svglayering",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3svglayering.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.TextToImage",
-      "title": "Nano Banana 3 Text To Image",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Generate an image from a prompt with Nano Banana 3, up to 8K, with an optional transparent background.\n    {...}, text-to-image, generation",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "aspect_ratio",
-          "type": "enum",
-          "description": "The shape of the output image.",
-          "required": false,
-          "default": "1:1"
-        },
-        {
-          "name": "resolution",
-          "type": "enum",
-          "description": "The output size tier. 8K costs about ten times 1K.",
-          "required": false,
-          "default": "1K"
-        },
-        {
-          "name": "seed",
-          "type": "int",
-          "description": "Fixes the random seed for repeatable results. -1 picks one at random.",
-          "required": false,
-          "default": -1
-        },
-        {
-          "name": "prompt",
-          "type": "str",
-          "description": "What the image should show.",
-          "required": false,
-          "default": ""
-        }
-      ],
-      "outputs": [
-        {
-          "name": "output",
-          "type": "image"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3texttoimage",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3texttoimage.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.Upscale",
-      "title": "Nano Banana 3 Upscale",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Upscale an image to 2K, 4K or 8K with Nano Banana 3, adding detail. 8K needs an input of at least 2K.\n    {...}, upscale, upsample, super resolution",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "image",
-          "type": "image",
-          "description": "The image to upscale.",
-          "required": true
-        },
-        {
-          "name": "resolution",
-          "type": "enum",
-          "description": "The output size tier.",
-          "required": false,
-          "default": "4K"
-        }
-      ],
-      "outputs": [
-        {
-          "name": "output",
-          "type": "image"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3upscale",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3upscale.md"
-    },
-    {
-      "type": "gemini.nano_banana_3.VideoToImage",
-      "title": "Nano Banana 3 Video To Image",
-      "namespace": "gemini.nano_banana_3",
-      "description": "Make an image from what happens in a video with Nano Banana 3, such as a key moment, a storyboard or a summary poster.\n    {...}, video-to-image, frame, storyboard, thumbnail",
-      "inputs": [
-        {
-          "name": "provider",
-          "type": "enum",
-          "description": "Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).",
-          "required": true
-        },
-        {
-          "name": "thinking_level",
-          "type": "enum",
-          "description": "How much the model reasons before drawing. Higher is slower and follows complex instructions better.",
-          "required": false,
-          "default": "default"
-        },
-        {
-          "name": "aspect_ratio",
-          "type": "enum",
-          "description": "The shape of the output image.",
-          "required": false,
-          "default": "1:1"
-        },
-        {
-          "name": "resolution",
-          "type": "enum",
-          "description": "The output size tier. 8K costs about ten times 1K.",
-          "required": false,
-          "default": "1K"
-        },
-        {
-          "name": "seed",
-          "type": "int",
-          "description": "Fixes the random seed for repeatable results. -1 picks one at random.",
-          "required": false,
-          "default": -1
-        },
-        {
-          "name": "video",
-          "type": "video",
-          "description": "The video to read.",
-          "required": false,
-          "default": {
-            "type": "video",
-            "uri": "",
-            "asset_id": null,
-            "data": null,
-            "metadata": null
-          }
-        },
-        {
-          "name": "prompt",
-          "type": "str",
-          "description": "The image to make from the video.",
-          "required": false,
-          "default": ""
-        },
-        {
-          "name": "images",
-          "type": "list[image]",
-          "description": "Optional images to guide the style or subject.",
-          "required": false,
-          "default": []
-        }
-      ],
-      "outputs": [
-        {
-          "name": "output",
-          "type": "image"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3videotoimage",
-      "markdown_url": "https://docs.nodetool.ai/nodes/gemini/nano_banana_3/nanobanana3videotoimage.md"
     },
     {
       "type": "gemini.text.Embedding",
@@ -6373,291 +5870,6 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/getaudioinfo",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/getaudioinfo.md"
-    },
-    {
-      "type": "nodetool.audio.live.AllPass",
-      "title": "Live All Pass",
-      "namespace": "nodetool.audio.live",
-      "description": "All-pass biquad filter mapped to the built-in biquad.allpass DSP kernel.\n    audio, live, dsp, filter",
-      "inputs": [
-        {
-          "name": "chunk",
-          "type": "chunk",
-          "description": "Audio signal to filter.",
-          "required": true
-        },
-        {
-          "name": "frequency",
-          "type": "float",
-          "description": "Center frequency in Hz.",
-          "required": false,
-          "default": 1000
-        },
-        {
-          "name": "q",
-          "type": "float",
-          "description": "Filter resonance (quality factor).",
-          "required": true
-        },
-        {
-          "name": "gain_db",
-          "type": "float",
-          "description": "Optional gain in dB (unused for non-shelving filters).",
-          "required": false,
-          "default": 0
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/liveallpass",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/liveallpass.md"
-    },
-    {
-      "type": "nodetool.audio.live.BandPass",
-      "title": "Live Band Pass",
-      "namespace": "nodetool.audio.live",
-      "description": "Band-pass biquad filter mapped to the built-in biquad.bandpass DSP kernel.\n    audio, live, dsp, filter",
-      "inputs": [
-        {
-          "name": "chunk",
-          "type": "chunk",
-          "description": "Audio signal to filter.",
-          "required": true
-        },
-        {
-          "name": "frequency",
-          "type": "float",
-          "description": "Center frequency in Hz.",
-          "required": false,
-          "default": 1000
-        },
-        {
-          "name": "q",
-          "type": "float",
-          "description": "Filter resonance (quality factor).",
-          "required": true
-        },
-        {
-          "name": "gain_db",
-          "type": "float",
-          "description": "Optional gain in dB (unused for non-shelving filters).",
-          "required": false,
-          "default": 0
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livebandpass",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livebandpass.md"
-    },
-    {
-      "type": "nodetool.audio.live.Delay",
-      "title": "Live Delay",
-      "namespace": "nodetool.audio.live",
-      "description": "Fixed-buffer feedback delay mapped to the built-in delay DSP kernel.\n    audio, live, dsp, delay",
-      "inputs": [
-        {
-          "name": "chunk",
-          "type": "chunk",
-          "description": "Audio signal to delay.",
-          "required": true
-        },
-        {
-          "name": "delay_frames",
-          "type": "int",
-          "description": "Structural delay length in audio frames.",
-          "required": false,
-          "default": 4800
-        },
-        {
-          "name": "feedback",
-          "type": "float",
-          "description": "Feedback amount (-0.999 to 0.999).",
-          "required": false,
-          "default": 0.35
-        },
-        {
-          "name": "mix",
-          "type": "float",
-          "description": "Wet/dry mix (0 dry to 1 wet).",
-          "required": false,
-          "default": 0.5
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livedelay",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livedelay.md"
-    },
-    {
-      "type": "nodetool.audio.live.LevelMeter",
-      "title": "Live Level Meter",
-      "namespace": "nodetool.audio.live",
-      "description": "Pass-through audio level meter mapped to the built-in level-meter DSP kernel.\n    audio, live, dsp, meter",
-      "inputs": [
-        {
-          "name": "chunk",
-          "type": "chunk",
-          "description": "Audio signal to meter.",
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livelevelmeter",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livelevelmeter.md"
-    },
-    {
-      "type": "nodetool.audio.live.Mix",
-      "title": "Live Mix",
-      "namespace": "nodetool.audio.live",
-      "description": "Two-input linear audio mixer mapped to the built-in mix DSP kernel.\n    audio, live, dsp, mix",
-      "inputs": [
-        {
-          "name": "in1",
-          "type": "chunk",
-          "description": "First audio signal.",
-          "required": true
-        },
-        {
-          "name": "in2",
-          "type": "chunk",
-          "description": "Second audio signal.",
-          "required": true
-        },
-        {
-          "name": "level1",
-          "type": "float",
-          "description": "Linear gain for input 1.",
-          "required": false,
-          "default": 0.5
-        },
-        {
-          "name": "level2",
-          "type": "float",
-          "description": "Linear gain for input 2.",
-          "required": false,
-          "default": 0.5
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livemix",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livemix.md"
-    },
-    {
-      "type": "nodetool.audio.live.Noise",
-      "title": "Live Noise",
-      "namespace": "nodetool.audio.live",
-      "description": "Deterministic white noise source mapped to the built-in noise DSP kernel.\n    audio, live, dsp, noise",
-      "inputs": [
-        {
-          "name": "amplitude",
-          "type": "float",
-          "description": "Output amplitude (linear).",
-          "required": false,
-          "default": 0.25
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livenoise",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livenoise.md"
-    },
-    {
-      "type": "nodetool.audio.live.Notch",
-      "title": "Live Notch",
-      "namespace": "nodetool.audio.live",
-      "description": "Notch biquad filter mapped to the built-in biquad.notch DSP kernel.\n    audio, live, dsp, filter",
-      "inputs": [
-        {
-          "name": "chunk",
-          "type": "chunk",
-          "description": "Audio signal to filter.",
-          "required": true
-        },
-        {
-          "name": "frequency",
-          "type": "float",
-          "description": "Center frequency in Hz.",
-          "required": false,
-          "default": 1000
-        },
-        {
-          "name": "q",
-          "type": "float",
-          "description": "Filter resonance (quality factor).",
-          "required": true
-        },
-        {
-          "name": "gain_db",
-          "type": "float",
-          "description": "Optional gain in dB (unused for non-shelving filters).",
-          "required": false,
-          "default": 0
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livenotch",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livenotch.md"
-    },
-    {
-      "type": "nodetool.audio.live.SamplePlayer",
-      "title": "Live Sample Player",
-      "namespace": "nodetool.audio.live",
-      "description": "Plays a prepared PCM buffer slot mapped to the built-in sample-player DSP kernel.\n    audio, live, dsp, sampler",
-      "inputs": [
-        {
-          "name": "audio",
-          "type": "audio",
-          "description": "Batch audio asset decoded into a live PCM buffer slot.",
-          "required": true
-        },
-        {
-          "name": "gain",
-          "type": "float",
-          "description": "Playback gain multiplier.",
-          "required": false,
-          "default": 1
-        }
-      ],
-      "outputs": [
-        {
-          "name": "chunk",
-          "type": "chunk"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livesampleplayer",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/audio/live/livesampleplayer.md"
     },
     {
       "type": "nodetool.audio.LoadAudioAssets",
@@ -12743,6 +11955,55 @@
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/crop.md"
     },
     {
+      "type": "nodetool.image.DecomposeLayers",
+      "title": "Decompose Layers",
+      "namespace": "nodetool.image",
+      "description": "Split an image into full-canvas layers, background first, each later layer on transparency, using any model with the layer decomposition task.\n    image, layers, decomposition, separate, psd, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The layer decomposition model to use",
+          "required": true
+        },
+        {
+          "name": "image",
+          "type": "image",
+          "description": "The image to split",
+          "required": true
+        },
+        {
+          "name": "layers",
+          "type": "list[str]",
+          "description": "Optional names of the layers to extract, bottom to top, such as background, person, text. Overrides the layer count.",
+          "required": false,
+          "default": []
+        },
+        {
+          "name": "num_layers",
+          "type": "int",
+          "description": "How many layers to make when no names are given",
+          "required": false,
+          "default": 4
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "Optional extra instructions",
+          "required": false,
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "name": "layers",
+          "type": "list[image]"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/decomposelayers",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/decomposelayers.md"
+    },
+    {
       "type": "nodetool.image.EstimateDepth",
       "title": "Estimate Depth",
       "namespace": "nodetool.image",
@@ -12829,6 +12090,64 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/fit",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/fit.md"
+    },
+    {
+      "type": "nodetool.image.GenerateLayeredSvg",
+      "title": "Generate Layered SVG",
+      "namespace": "nodetool.image",
+      "description": "Generate an editable SVG with separate layers, live text and embedded images from a prompt, using any model with the SVG layering task.\n    image, svg, vector, layers, illustration, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The SVG layering model to use",
+          "required": true
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "What the SVG should show",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "images",
+          "type": "list[image]",
+          "description": "Optional images the design should follow",
+          "required": false,
+          "default": []
+        },
+        {
+          "name": "aspect_ratio",
+          "type": "str",
+          "description": "Aspect ratio of the SVG canvas",
+          "required": false,
+          "default": "1:1"
+        },
+        {
+          "name": "resolution",
+          "type": "str",
+          "description": "Size tier of the canvas and the embedded images",
+          "required": false,
+          "default": "1K"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "svg_element"
+        },
+        {
+          "name": "preview",
+          "type": "image"
+        },
+        {
+          "name": "description",
+          "type": "str"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/generatelayeredsvg",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/generatelayeredsvg.md"
     },
     {
       "type": "nodetool.image.GetMetadata",
@@ -13297,6 +12616,59 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/paste",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/paste.md"
+    },
+    {
+      "type": "nodetool.image.PerceptionMap",
+      "title": "Perception Map",
+      "namespace": "nodetool.image",
+      "description": "Read a per-pixel map off an image: metric depth, surface normals or an instance segmentation map, using any model with the dense perception task.\n    image, depth, normals, normal map, instance segmentation, perception, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The dense perception model to use",
+          "required": true
+        },
+        {
+          "name": "image",
+          "type": "image",
+          "description": "The image to analyse",
+          "required": true
+        },
+        {
+          "name": "task",
+          "type": "enum",
+          "description": "Metric depth (distance from the camera), surface normals (RGB = xyz) or instance segmentation (one color per object)",
+          "required": false,
+          "default": "metric_depth"
+        },
+        {
+          "name": "target",
+          "type": "str",
+          "description": "For instance segmentation, the kind of object to label, such as car",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "Optional extra instructions",
+          "required": false,
+          "default": ""
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "image"
+        },
+        {
+          "name": "description",
+          "type": "str"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/perceptionmap",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/perceptionmap.md"
     },
     {
       "type": "nodetool.image.Relight",
@@ -13838,6 +13210,69 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/vectorizeimage",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/vectorizeimage.md"
+    },
+    {
+      "type": "nodetool.image.VideoToImage",
+      "title": "Video To Image",
+      "namespace": "nodetool.image",
+      "description": "Make an image from what happens in a video, such as a key moment, a storyboard or a poster, using any model with the video-to-image task.\n    image, video, video-to-image, frame, storyboard, thumbnail, AI",
+      "inputs": [
+        {
+          "name": "model",
+          "type": "image_model",
+          "description": "The video-to-image model to use",
+          "required": true
+        },
+        {
+          "name": "video",
+          "type": "video",
+          "description": "The video to read",
+          "required": false,
+          "default": {
+            "type": "video",
+            "uri": "",
+            "asset_id": null,
+            "data": null,
+            "metadata": null
+          }
+        },
+        {
+          "name": "prompt",
+          "type": "str",
+          "description": "The image to make from the video",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "images",
+          "type": "list[image]",
+          "description": "Optional images to guide the style or subject",
+          "required": false,
+          "default": []
+        },
+        {
+          "name": "aspect_ratio",
+          "type": "str",
+          "description": "Aspect ratio of the output image",
+          "required": false,
+          "default": "16:9"
+        },
+        {
+          "name": "resolution",
+          "type": "str",
+          "description": "Output resolution (short edge in pixels)",
+          "required": false,
+          "default": "1K"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output",
+          "type": "image"
+        }
+      ],
+      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/image/videotoimage",
+      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/image/videotoimage.md"
     },
     {
       "type": "nodetool.input.ASRModelInput",
@@ -14696,28 +14131,6 @@
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/input/videomodelinput",
       "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/input/videomodelinput.md"
-    },
-    {
-      "type": "nodetool.live.VideoOut",
-      "title": "Video Out",
-      "namespace": "nodetool.live",
-      "description": "Live picture output sink that presents a realtime shader chain to the session window.\n    video, live, realtime, output, picture, monitor",
-      "inputs": [
-        {
-          "name": "image",
-          "type": "image",
-          "description": "The image or shader output to present in the live picture window.",
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "name": "image",
-          "type": "image"
-        }
-      ],
-      "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/live/videoout",
-      "markdown_url": "https://docs.nodetool.ai/nodes/nodetool/live/videoout.md"
     },
     {
       "type": "nodetool.model3d.Boolean3D",
@@ -17371,7 +16784,7 @@
         {
           "name": "format",
           "type": "enum",
-          "description": "Output container. mp4 is H.264, webm is VP9, mov is ProRes, png_sequence is a zip of PNGs with a manifest.json (those three carry alpha), and wav writes uncompressed PCM audio.",
+          "description": "Output container. mp4 is H.264. webm is VP9, mov is ProRes, and png_sequence is a zip of PNGs with a manifest.json — those three carry alpha.",
           "required": false,
           "default": "mp4"
         },
@@ -17415,19 +16828,6 @@
           "description": "Render at this fraction of the sequence size. 0.5 is a quarter of the pixels and roughly a quarter of the time — a draft to look at before spending on the full render. 1 is full size.",
           "required": false,
           "default": 1
-        },
-        {
-          "name": "audio_sample_rate",
-          "type": "int",
-          "description": "Output audio sample rate in Hz. wav accepts 44100, 48000, 88200, 96000, or 192000; mp4 and mov accept 44100, 48000, 88200, or 96000; webm accepts 48000 only; ignored for png_sequence.",
-          "required": false,
-          "default": 48000
-        },
-        {
-          "name": "audio_bit_depth",
-          "type": "int",
-          "description": "PCM bit depth for WAV exports: 16, 24, or 32 (32-bit IEEE 754 float). Ignored for video and PNG sequence formats.",
-          "required": true
         }
       ],
       "outputs": [
@@ -17438,10 +16838,6 @@
         {
           "name": "frames",
           "type": "document"
-        },
-        {
-          "name": "audio",
-          "type": "audio"
         }
       ],
       "documentation_url": "https://docs.nodetool.ai/nodes/nodetool/timeline/rendertimeline",

@@ -5,7 +5,6 @@ export * as codexImage from "./codex.image.js";
 export * as codexText from "./codex.text.js";
 export * as geminiAudio from "./gemini.audio.js";
 export * as geminiImage from "./gemini.image.js";
-export * as geminiNano_banana_3 from "./gemini.nano_banana_3.js";
 export * as geminiText from "./gemini.text.js";
 export * as geminiVideo from "./gemini.video.js";
 export * as kieDynamic_schema from "./kie.dynamic_schema.js";

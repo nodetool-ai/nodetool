@@ -5,7 +5,7 @@ title: "Node Reference"
 
 A node is one step in a NodeTool workflow. It takes inputs, does one job such as calling a model, resizing an image or branching on a condition, and passes the result to the next node. This reference is generated from the node registry. Each node page shows the node type, its properties with their types, descriptions and defaults, and its outputs.
 
-The reference covers 571 nodes in 87 namespaces, grouped below by what you work with.
+The reference covers 567 nodes in 86 namespaces, grouped below by what you work with.
 
 ## Text and LLMs
 
@@ -35,7 +35,6 @@ Generate, edit, filter and composite images.
 |---|---|---|
 | [codex.image](codex/image/) | GPT Image generation on a ChatGPT sign-in. | 1 |
 | [gemini.image](gemini/image/) | Gemini image generation. | 1 |
-| [gemini.nano_banana_3](gemini/nano_banana_3/) | Nano Banana 3 generation, edit, upscale, SVG layering, video to image, layer decomposition, segmentation and dense perception on Gemini, Vertex AI or fal. | 8 |
 | [lib.grid](lib/grid/) | Slice an image into a grid of tiles. | 1 |
 | [lib.image.channel](lib/image/channel/) | Merge and shuffle image channels. | 2 |
 | [lib.image.color](lib/image/color/) | Brightness, contrast, exposure, hue, saturation, color grading and inversion. | 7 |
@@ -49,7 +48,7 @@ Generate, edit, filter and composite images.
 | [lib.svg](lib/svg/) | Build SVG documents and convert SVG to an image. | 2 |
 | [mistral.vision](mistral/vision/) | Mistral image to text and OCR. | 2 |
 | [nodetool.compare](nodetool/compare/) | Compare two images. | 1 |
-| [nodetool.image](nodetool/image/) | Load, save, resize, crop, composite and upscale images, plus text to image and image to image. | 28 |
+| [nodetool.image](nodetool/image/) | Load, save, resize, crop, composite and upscale images, plus text to image and image to image. | 32 |
 | [nodetool.sketch](nodetool/sketch/) | Create, layer and render sketch documents. | 3 |
 | [openai.image](openai/image/) | OpenAI image creation, editing and variations. | 3 |
 | [reve](reve/) | Reve image creation, editing and remixing. | 3 |

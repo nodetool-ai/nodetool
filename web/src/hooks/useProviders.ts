@@ -71,7 +71,10 @@ const IMAGE_MODEL_CAPABILITIES = [
   "segment_image",
   "vectorize_image",
   "estimate_depth",
-  "svg_layering"
+  "svg_layering",
+  "video_to_image",
+  "layer_decomposition",
+  "dense_perception"
 ];
 
 /** The provider capability that runs each image picker task. */
@@ -90,7 +93,10 @@ const IMAGE_TASK_CAPABILITY: Record<ImageModelTask, string> = {
   vectorize: "vectorize_image",
   segment: "segment_image",
   estimate_depth: "estimate_depth",
-  svg_layering: "svg_layering"
+  svg_layering: "svg_layering",
+  video_to_image: "video_to_image",
+  layer_decomposition: "layer_decomposition",
+  dense_perception: "dense_perception"
 };
 
 /** The provider capabilities that run the given image picker tasks, or all of them. */
