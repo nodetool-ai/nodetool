@@ -46,6 +46,7 @@ const GEMINI_JSON = join(HOME, ".gemini", "settings.json");
 
 const createCaller = createCallerFactory(appRouter);
 const ORIGINAL_PATH = process.env.PATH;
+const ORIGINAL_PATHEXT = process.env.PATHEXT;
 
 function makeCtx(overrides: Partial<Context> = {}): Context {
   return {
@@ -79,6 +80,11 @@ describe("mcpConfig router", () => {
 
   afterEach(() => {
     process.env.PATH = ORIGINAL_PATH;
+    if (ORIGINAL_PATHEXT === undefined) {
+      delete process.env.PATHEXT;
+    } else {
+      process.env.PATHEXT = ORIGINAL_PATHEXT;
+    }
     vi.restoreAllMocks();
   });
 
@@ -311,14 +317,22 @@ url = "http://127.0.0.1:7777/mcp"
     });
 
     it("writes a stdio entry when the MCP CLI is on PATH", async () => {
-      const cli = join("/opt/bin", "nodetool-mcp");
+      const cli = join(
+        "/opt/bin",
+        process.platform === "win32" ? "nodetool-mcp.CMD" : "nodetool-mcp"
+      );
       process.env.PATH = "/opt/bin";
+      if (process.platform === "win32") process.env.PATHEXT = ".CMD";
       (existsSync as ReturnType<typeof vi.fn>).mockImplementation(
         (p: string) => p === cli
       );
       (readFileSync as ReturnType<typeof vi.fn>).mockImplementation(
         (p: string) => {
-          if (p === cli) return "#!/usr/bin/env node\nrequire('./dist/nodetool.js')";
+          if (p === cli) {
+            return process.platform === "win32"
+              ? '@ECHO off\r\nnode "%~dp0\\nodetool.js" %*\r\n'
+              : "#!/usr/bin/env node\nrequire('./dist/nodetool.js')";
+          }
           throw new Error(`unexpected read of ${p}`);
         }
       );
@@ -458,7 +472,7 @@ url = "x"
       (existsSync as ReturnType<typeof vi.fn>).mockReturnValue(false);
       const caller = createCaller(makeCtx());
       const result = await caller.mcpConfig.uninstall({});
-      expect(result.results).toHaveLength(4);
+      expect(result.results).toHaveLength(5);
     });
 
     it("rejects unauthenticated callers", async () => {
