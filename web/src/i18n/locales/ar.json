@@ -1,0 +1,847 @@
+{
+  "common": {
+    "save": "حفظ",
+    "cancel": "إلغاء",
+    "close": "إغلاق",
+    "settings": "الإعدادات"
+  },
+  "language": {
+    "label": "اللغة",
+    "description": "اختر لغة الواجهة. الشاشات التي لم تُترجم بعد ستظهر باللغة الإنجليزية."
+  },
+  "batch2_3": {
+    "common": {
+      "settings": "الإعدادات"
+    },
+    "navigation": {
+      "menu": "القائمة",
+      "openMenu": "فتح قائمة التطبيق",
+      "tutorials": "الدروس",
+      "examples": "الأمثلة",
+      "costs": "التكاليف",
+      "modelManager": "إدارة النماذج",
+      "packageManager": "إدارة الحزم",
+      "assets": "الأصول",
+      "collections": "المجموعات",
+      "memory": "الذاكرة",
+      "settings": "الإعدادات",
+      "help": "المساعدة",
+      "downloads": "التنزيلات"
+    }
+  },
+  "batch2_5": {
+    "gettingStartedChecklist": {
+      "ariaLabel": "قائمة البدء",
+      "progress": "البدء · {{done}}/{{total}}",
+      "dismissAriaLabel": "إخفاء قائمة البدء",
+      "dismiss": "إخفاء",
+      "steps": {
+        "connectProvider": "ربط مزوّد ذكاء اصطناعي",
+        "providerConnected": "تم ربط مزوّد الذكاء الاصطناعي",
+        "startGuidedFlow": "بدء مسار إرشادي",
+        "describeIdea": "صف ما تريد إنشاءه",
+        "openExampleOrBlankDoc": "افتح مثالاً أو مستنداً فارغاً"
+      }
+    }
+  },
+  "batch2_7": {
+    "providerOnboarding": {
+      "title": "ربط مزوّد ذكاء اصطناعي",
+      "allProviders": "عرض جميع المزوّدين في الإعدادات",
+      "done": "تم",
+      "chooseProvider": "اختر حساباً أو مفتاح API لاستخدام النماذج في مسارات العمل.",
+      "capabilityPrompt": "اربط مزوّداً يدعم {{capability}} للمتابعة.",
+      "billing": "تُحتسب تكلفة استخدام API مباشرة على حسابك لدى المزوّد.",
+      "encryptedKeys": "تُشفّر مفاتيح API. يمكنك إدارتها أو حذفها من الإعدادات.",
+      "signInAgain": "سجّل الدخول إلى {{provider}} مجدداً",
+      "waitingSignIn": "بانتظار تسجيل الدخول…",
+      "signInWith": "تسجيل الدخول باستخدام {{account}}",
+      "notNow": "ليس الآن",
+      "expiredDescription": "انتهت جلسة تسجيل الدخول إلى {{account}}، لذلك رفض {{provider}} الطلب. سجّل الدخول مجدداً ثم أعد تشغيل مسار العمل.",
+      "signInWindowNote": "سيُفتح تسجيل الدخول في نافذة جديدة. سيُغلق هذا الحوار عند اكتماله.",
+      "gemini": "Gemini",
+      "extensionConnected": "الإضافة متصلة",
+      "addExtensionTitle": "إضافة ملحق Chrome",
+      "capabilities": {
+        "generate_message": "المحادثة والنماذج اللغوية",
+        "text_to_image": "توليد الصور",
+        "text_to_speech": "تحويل النص إلى كلام",
+        "automatic_speech_recognition": "تحويل الكلام إلى نص",
+        "text_to_music": "توليد الموسيقى",
+        "text_to_video": "توليد الفيديو",
+        "text_to_3d": "توليد مجسمات ثلاثية الأبعاد",
+        "image_to_3d": "توليد مجسمات ثلاثية الأبعاد من الصور",
+        "lip_sync": "مزامنة حركة الشفاه"
+      },
+      "stepPrompt": "لا يوفّر أي من المزوّدين المتصلين لديك هذه الإمكانية. اربط أحد المزوّدين المقترحين لاستخدامها.",
+      "geminiTagline": "المحادثة والصور وفيديو Veo عبر حساب Google وخطة Gemini، باستخدام إضافة Chrome.",
+      "moreProviders": "مزوّدون إضافيون ({{count}})",
+      "searchProviders": "البحث عن المزوّدين",
+      "noProviderMatch": "لا يطابق أي من هؤلاء المزوّدين وعددهم {{count}} البحث «{{query}}». تعرض الإعدادات أيضاً الخوادم المحلية والمزوّدين المخصصين.",
+      "directoryCapabilityNote": "ليس كل مزوّد هنا يدعم {{capability}}. راجع وثائقه قبل إضافة مفتاح.",
+      "setUpInSettings": "الإعدادات",
+      "credentialsRejected": "توقف التنفيذ لأن {{provider}} رفض بيانات الاعتماد. أعد ربطه للمتابعة.",
+      "credentialsRejectedUnknown": "توقف التنفيذ لأن المزوّد رفض بيانات الاعتماد. أعد ربطه للمتابعة.",
+      "stepPromptNone": "اربط أحد المزوّدين المقترحين لتنفيذ هذه الخطوة."
+    }
+  },
+  "screen_nodes": {
+    "addOutput": "إضافة مخرج",
+    "outputNameExists": "يوجد بالفعل مخرج بالاسم «{{name}}»",
+    "name": "الاسم",
+    "cannotStartWithNumber": "لا يمكن أن يبدأ الاسم برقم",
+    "type": "النوع",
+    "firstWorkflowGuide": "دليل مسار العمل الأول",
+    "firstWorkflowTitle": "أنشئ أول مسار عمل مفيد",
+    "firstWorkflowDescription": "صِل مدخل نص بمخرج، ثم شغّل المسار وشاهد النتيجة. لا يحتاج هذا المثال إلى نموذج أو إعداد مزوّد.",
+    "closeGuide": "إغلاق الدليل",
+    "inputAdded": "تمت إضافة المدخل",
+    "outputAdded": "تمت إضافة المخرج",
+    "inputConnectedToOutput": "تم ربط المدخل بالمخرج",
+    "workflowSaved": "تم حفظ مسار العمل",
+    "workflowRunCompleted": "اكتمل تشغيل مسار العمل",
+    "saveToMyNodes": "حفظ في عقدي",
+    "nodeName": "اسم العقدة",
+    "category": "الفئة",
+    "myNodesCategoryHelp": "مكان ظهور العقدة ضمن «عقدي».",
+    "filter": "تصفية",
+    "filterCategory": "تصفية حسب الفئة",
+    "clearFilter": "مسح التصفية"
+  },
+  "screen_modelMenu": {
+    "selectModel": "اختيار نموذج",
+    "searchModels": "البحث عن النماذج",
+    "favorites": "المفضلة",
+    "recent": "الأخيرة",
+    "installingProvider": "جارٍ تثبيت {{installLabel}}",
+    "modelsAppearAfterInstall": "ستظهر النماذج هنا بعد اكتمال التثبيت.",
+    "installProvider": "تثبيت {{installLabel}}",
+    "localProviderInstallDescription": "يشغّل {{provider}} النماذج على هذا الكمبيوتر. ثبّته مرة واحدة ثم نزّل نموذجاً من هنا.",
+    "providerNoModels": "لا توجد نماذج لدى {{provider}} بعد",
+    "connectProviderDescription": "اربط {{provider}} لعرض نماذجه هنا.",
+    "connectProvider": "ربط {{provider}}",
+    "refreshModels": "تحديث النماذج",
+    "loadingModels": "جارٍ تحميل النماذج",
+    "failedToLoadModelsFrom": "تعذّر تحميل النماذج من:",
+    "unknownError": "خطأ غير معروف",
+    "addApiKey": "إضافة مفتاح API",
+    "addApiKeyDescription": "استخدم النماذج السحابية من OpenAI وAnthropic وGoogle وغيرهم.",
+    "missingProvider": "هل ينقصك مزوّد؟",
+    "addProviders": "إضافة مزوّدين",
+    "installing": "جارٍ التثبيت",
+    "installOnThisComputer": "تثبيت {{installLabel}} على هذا الكمبيوتر",
+    "install": "تثبيت",
+    "selectLanguageModel": "اختيار نموذج لغوي",
+    "agentFit": {
+      "noToolsLabel": "لا يدعم الأدوات",
+      "noToolsTooltip": "يفيد هذا النموذج في توليد النصوص فقط؛ فهو لا يدعم استدعاء الأدوات التي تحتاجها الوكلاء.",
+      "freeTierLabel": "الخطة المجانية",
+      "freeTierTooltip": "تفرض النماذج المجانية في OpenRouter حدوداً للدقيقة واليوم. تتطلب مهام الوكلاء استدعاءات كثيرة، لذلك قد تتوقف أو تفشل.",
+      "defaultLabel": "الافتراضي للوكلاء",
+      "defaultTooltip": "يستخدم NodeTool هذا النموذج افتراضياً لمهام الوكلاء. لم تُنشر بعد نتائج اختبارات تقارن أداءه حسب المهمة."
+    },
+    "searchLanguageModels": "البحث عن النماذج اللغوية",
+    "installProviderToUseModel": "ثبّت {{installLabel}} لاستخدام هذا النموذج.",
+    "modelNotReady": "هذا النموذج غير جاهز للاستخدام.",
+    "enableProviderAndAddKey": "فعّل المزوّد وأضف مفتاح API في الإعدادات لاستخدام هذا النموذج",
+    "enableProviderInSidebar": "فعّل المزوّد من الشريط الجانبي لاستخدام هذا النموذج",
+    "addKeyInSettings": "أضف مفتاح API في الإعدادات لاستخدام هذا النموذج",
+    "currentModel": "النموذج الحالي",
+    "availableToDownload": "متاح للتنزيل",
+    "downloadsLandOn": "ستُحفظ التنزيلات في {{target}}، حيث تعمل النماذج في هذه الجلسة",
+    "toTarget": "إلى {{target}}",
+    "noModelsFound": "لم يُعثر على نماذج",
+    "noModelsMatchSearch": "لا يطابق أي نموذج البحث «{{searchTerm}}». جرّب عبارة أخرى أو فعّل مزوّدين إضافيين.",
+    "noModelsYet": "لا توجد نماذج بعد",
+    "noModelsYetDescription": "نزّل نموذجاً محلياً أو أضف مفتاح API لمزوّد سحابي.",
+    "openSettings": "فتح الإعدادات",
+    "noModelsAvailable": "لا توجد نماذج متاحة",
+    "noModelsAvailableDescription": "اربط مزوّداً لعرض النماذج هنا.",
+    "models": "النماذج",
+    "disabledRightClickToEnable": "معطّل. انقر بزر الفأرة الأيمن لتفعيله",
+    "addApiKeyRightClickForOptions": "أضف مفتاح API لاستخدام هذه النماذج. انقر بزر الفأرة الأيمن لعرض الخيارات",
+    "apiKeyRequired": "مفتاح API مطلوب",
+    "modelSources": "مصادر النماذج",
+    "all": "الكل",
+    "allModels": "كل النماذج",
+    "cloud": "سحابي",
+    "providersDidNotLoad": "تعذّر تحميل المزوّدين",
+    "local": "محلي",
+    "disabled": "معطّل",
+    "addApiKeyEllipsis": "إضافة مفتاح API…",
+    "disableProvider": "تعطيل المزوّد",
+    "enableProvider": "تفعيل المزوّد",
+    "openProviderWebsite": "فتح موقع المزوّد",
+    "executionStatusLabel": "{{label}}: {{reason}}",
+    "selectImageModel": "اختيار نموذج صور",
+    "searchImageModels": "البحث عن نماذج الصور",
+    "selectVideoModel": "اختيار نموذج فيديو",
+    "searchTextToVideoModels": "البحث عن نماذج تحويل النص إلى فيديو",
+    "selectAudioToAudioModel": "اختيار نموذج تحويل صوت إلى صوت",
+    "searchAudioToAudioModels": "البحث عن محوّلات الأصوات وعزلها وتنقيتها",
+    "selectTTSModel": "اختيار نموذج تحويل النص إلى كلام",
+    "searchTTSModels": "البحث عن نماذج تحويل النص إلى كلام",
+    "selectEmbeddingModel": "اختيار نموذج التضمين",
+    "searchEmbeddingModels": "البحث عن نماذج التضمين",
+    "selectHuggingFaceModel": "اختيار نموذج Hugging Face",
+    "searchHuggingFaceModels": "البحث عن نماذج Hugging Face",
+    "selectMusicModel": "اختيار نموذج موسيقى",
+    "searchTextToMusicModels": "البحث عن نماذج تحويل النص إلى موسيقى",
+    "selectRerankModel": "اختيار نموذج إعادة الترتيب",
+    "searchRerankModels": "البحث عن نماذج إعادة الترتيب",
+    "selectASRModel": "اختيار نموذج تحويل الكلام إلى نص",
+    "searchASRModels": "البحث عن نماذج تحويل الكلام إلى نص",
+    "selectTransformersJsModel": "اختيار نموذج Transformers.js",
+    "searchTransformersJsModels": "البحث عن نماذج Transformers.js",
+    "thisComputer": "هذا الكمبيوتر",
+    "download": "تنزيل",
+    "useModel": "استخدام {{model}}",
+    "checking": "جارٍ التحقق…",
+    "useThisModel": "استخدام هذا النموذج",
+    "use": "استخدام",
+    "downloadToTarget": "تنزيل {{item}} إلى {{target}}",
+    "downloadSizeToTarget": "تنزيل {{size}} إلى {{target}}",
+    "downloadsToTarget": "التنزيلات إلى {{target}}"
+  },
+  "nodeLibrary": {
+    "title": "العقد",
+    "search": "البحث عن عقد",
+    "clearSearch": "مسح البحث",
+    "providers": "المزوّدون",
+    "allProviders": "كل المزوّدين",
+    "localProvider": "محلي",
+    "providerFilter": "تصفية حسب المزوّد: {{provider}}",
+    "categoriesLabel": "فئات العقد",
+    "noMatches": "لا توجد عقد مطابقة",
+    "hoverHint": "اسحب العقدة إلى مساحة العمل. مرّر المؤشر لعرض التفاصيل.",
+    "drag": "اسحب",
+    "toAdd": "للإضافة",
+    "categories": {
+      "all": "الكل",
+      "favorites": "المفضلة",
+      "recent": "الأخيرة",
+      "image": "صور",
+      "text": "نص",
+      "audio": "صوت",
+      "video": "فيديو",
+      "data": "بيانات",
+      "utility": "أدوات مساعدة"
+    }
+  },
+  "typeFilters": {
+    "image": "صورة",
+    "text": "نص",
+    "audio": "صوت",
+    "video": "فيديو",
+    "number": "رقم",
+    "allInputTypes": "كل أنواع المدخلات",
+    "allOutputTypes": "كل أنواع المخرجات",
+    "local": "محلي",
+    "api": "واجهة API",
+    "output": "مخرج",
+    "filterBy": "تصفية حسب {{type}}",
+    "filters": "عوامل التصفية",
+    "description": "تصفية العقد حسب أنواع بيانات المدخلات والمخرجات",
+    "inputType": "نوع المدخل",
+    "outputType": "نوع المخرج",
+    "searchInputType": "البحث عن نوع مدخل",
+    "searchOutputType": "البحث عن نوع مخرج"
+  },
+  "firstRun": {
+    "ariaLabel": "ابدأ بنتيجة",
+    "heading": "أنشئ شيئاً في أقل من دقيقة",
+    "subline": "كل مثال يبدأ بمحتوى جاهز. جرّب أحدها ثم عدّله وفق فكرتك.",
+    "firstTask": {
+      "prompt": "اقترح ثلاث أفكار لفيديو مدته 30 ثانية عن ثعلب في أول تساقط للثلج، سطراً لكل فكرة.",
+      "actionConnect": "اربط نموذجاً وأرسل"
+    },
+    "game": {
+      "title": "أنشئ لعبة صغيرة",
+      "description": "ثعلب يبحث عن آخر حبة بلوط. افتح التصميم وابدأ الكتابة بنقرة واحدة."
+    },
+    "storyboard": {
+      "title": "أنشئ ستوري بورد لفيلم قصير",
+      "description": "حارس منارة وروبوت تقطعت به السبل. افتح السيناريو وابدأ الكتابة بنقرة واحدة.",
+      "brief": "يعثر حارس منارة على روبوت صغير جرفته العاصفة، ويعلّمه إبقاء الضوء مضاءً."
+    },
+    "template": {
+      "title": "تشغيل قالب",
+      "description": "نص إعلاني بثلاث نبرات، مع تعبئة المنتج مسبقاً. اضغط تشغيل.",
+      "descriptionConnect": "نص إعلاني بثلاث نبرات، مع تعبئة المنتج مسبقاً. سيعمل بعد ربط نموذج."
+    },
+    "opening": "جارٍ الفتح…",
+    "startFailed": "تعذّر فتح المثال: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "وكلاء التطوير المتاحون",
+    "heading": "استخدم {{agents}} مع NodeTool",
+    "description": "عُثر على هذه الأدوات في هذا الكمبيوتر. تحدث معها من NodeTool أو اربطها لتستخدم أدوات NodeTool من الطرفية.",
+    "connect": "ربط {{agents}}",
+    "connecting": "جارٍ الربط…",
+    "connectFailed": "تعذّر الربط. تحقق من إمكانية تعديل ملف إعدادات الوكيل ثم حاول مجدداً.",
+    "connectedHeading": "أصبح بإمكان {{agents}} استخدام NodeTool",
+    "nextStep": "أعد تشغيل {{agents}} ثم اطلب منه:",
+    "examplePrompt": "استخدم NodeTool لعرض مسارات العمل لدي.",
+    "copyPrompt": "نسخ الطلب",
+    "codePromptIntro": "لبناء مسار عمل برمجياً، اطلب:",
+    "codePrompt": "استخدم NodeTool لبناء مسار عمل في ملف TypeScript. ابدأ بالأمر npx nodetool workflows init، ثم افحصه باستخدام tsc واحفظه بالأمر nodetool dsl push.",
+    "done": "تم",
+    "dismiss": "إخفاء",
+    "connected": "متصل",
+    "chatWith": "محادثة {{agent}}",
+    "chatSelected": "محدد للمحادثة",
+    "signInChatGpt": "تسجيل الدخول باستخدام ChatGPT",
+    "signingIn": "بانتظار تسجيل الدخول…",
+    "signInFirst": "سجّل الدخول إلى {{agent}} على هذا الكمبيوتر لاستخدامه هنا.",
+    "connectHint": "يسمح لهم ببناء مسارات العمل وتوليد الوسائط وتعديل مشاريعك في NodeTool من الطرفية الخاصة بهم."
+  },
+  "providerFailure": {
+    "genericTarget": "المزوّد",
+    "title": {
+      "billing": "تعذّر تشغيل {{target}}: لا يوجد رصيد أو إعداد فوترة للحساب.",
+      "quota": "تعذّر تشغيل {{target}}: انتهت الحصة المتاحة لهذا المفتاح.",
+      "auth": "رفض {{target}} مفتاح API.",
+      "model_unavailable": "هذا النموذج غير متاح لمفتاحك لدى {{target}}.",
+      "rate_limit": "يتلقى {{target}} طلبات أكثر من الحد المسموح."
+    },
+    "hint": {
+      "billing": "أضف رصيداً لدى المزوّد أو اختر نموذجاً آخر.",
+      "quota": "قد لا تتيح المفاتيح المجانية حصة لهذا النموذج. فعّل الفوترة أو اختر نموذجاً آخر.",
+      "auth": "تحقق من المفتاح في الإعدادات أو اختر نموذجاً من مزوّد آخر.",
+      "model_unavailable": "أُزيل النموذج من قائمة نماذجك. اختر نموذجاً آخر.",
+      "rate_limit": "انتظر قليلاً ثم حاول مجدداً."
+    },
+    "repeated": "تكرر الخطأ نفسه، لذلك لن يفيد إعادة المحاولة. اختر نموذجاً آخر.",
+    "switchTo": "استخدام {{model}}",
+    "openKeys": "فتح مفاتيح API",
+    "addCredit": "إضافة رصيد",
+    "enableBilling": "تفعيل الفوترة"
+  },
+  "runReadiness": {
+    "addKey": "إضافة مفتاح API",
+    "missingKeysDetail": "يحتاج مسار العمل إلى {{keys}}. أضفها في الإعدادات قبل التشغيل.",
+    "costPerRun": "التكلفة التقريبية لكل تشغيل: {{cost}}",
+    "costUnknown": "التكلفة غير معروفة"
+  },
+  "workflowSteps": {
+    "stepOf": "الخطوة {{current}} من {{total}}",
+    "allDone": "اكتملت الخطوات {{total}}",
+    "waiting": "بانتظار التنفيذ",
+    "running": "قيد التشغيل",
+    "done": "مكتملة",
+    "failed": "فشلت",
+    "progressLabel": "تقدم مسار العمل",
+    "steps": "الخطوات",
+    "addStep": "إضافة خطوة",
+    "removeStep": "إزالة خطوة",
+    "node": "العقدة",
+    "title": "العنوان",
+    "description": "الوصف",
+    "autoHint": "لم تُحدّد خطوات. ستعرض الأداة كل عقد التوليد.",
+    "chooseNode": "اختر عقدة"
+  },
+  "screens4_4": {
+    "mcp": {
+      "installed": "تم تثبيت MCP للعملاء: {{labels}}",
+      "installFailed": "فشل تثبيت MCP: {{error}}",
+      "removed": "أُزيل MCP من: {{labels}}",
+      "bundleNotFound": "تعذّر العثور على حزمة إضافة NodeTool.",
+      "openingBundle": "جارٍ فتح إضافة NodeTool في Claude Desktop. أكّد التثبيت هناك.",
+      "bundleRevealed": "تم إظهار nodetool.mcpb — اسحبها إلى Claude Desktop ← الإعدادات ← الإضافات.",
+      "extensionInstallFailed": "فشل تثبيت الإضافة: {{error}}",
+      "descriptionLead": "استخدم NodeTool من ChatGPT Desktop وGemini CLI وClaude Code وCodex وOpenCode وAntigravity عبر",
+      "modelContextProtocol": "بروتوكول سياق النموذج",
+      "descriptionTail": ". يحصل الوكيل على أدوات لمسارات العمل وتوليد الوسائط والأصول والعقد ومجموعات البيانات في NodeTool.",
+      "installOnMachine": "التثبيت على هذا الكمبيوتر",
+      "connectToServer": "يتصل العميل بهذا الخادم. يعمل الاتصال ما دام NodeTool قيد التشغيل.",
+      "startNodeTool": "يشغّل العميل NodeTool عند الحاجة، سواء كان التطبيق مفتوحاً أم لا.",
+      "remove": "إزالة",
+      "install": "تثبيت",
+      "installAll": "تثبيت الكل",
+      "installFromTerminal": "التثبيت من الطرفية",
+      "terminalDescription": "يسجّل NodeTool لدى وكلاء الطرفية المدعومين على هذا الكمبيوتر. يشغّل الوكيل NodeTool عند الحاجة، لذلك لا يلزم إبقاء التطبيق مفتوحاً.",
+      "runThis": "تشغيل هذا",
+      "copyCommand": "نسخ الأمر"
+    }
+  },
+  "screens4_6": {
+    "settings": {
+      "title": "الإعدادات",
+      "searchPlaceholder": "البحث في الإعدادات",
+      "searchLabel": "البحث في الإعدادات",
+      "tabsLabel": "تبويبات الإعدادات",
+      "tabs": {
+        "general": "عام",
+        "providers": "النماذج والمزوّدون",
+        "integrations": "التكاملات",
+        "privacy": "الخصوصية",
+        "about": "حول"
+      },
+      "docs": {
+        "modelsAndProviders": "النماذج والمزوّدون",
+        "configuration": "الإعدادات"
+      },
+      "noMatchesInTab": "لا توجد نتائج مطابقة ضمن {{tab}}.",
+      "alsoIn": "يوجد أيضاً في",
+      "see": "عرض",
+      "changesApplyImmediately": "تُطبّق التغييرات في هذا التبويب فوراً.",
+      "sections": {
+        "editor": "المحرّر",
+        "updates": "التحديثات",
+        "appearance": "المظهر",
+        "execution": "التنفيذ",
+        "canvasNavigation": "مساحة العمل والتنقل",
+        "autosave": "الحفظ التلقائي وسجل الإصدارات",
+        "notifications": "الإشعارات",
+        "advanced": "متقدم"
+      },
+      "options": {
+        "stable": "مستقر",
+        "nightly": "ليلي",
+        "askEveryTime": "اسأل في كل مرة",
+        "quitApplication": "إنهاء التطبيق",
+        "keepRunningInBackground": "الاستمرار في الخلفية",
+        "panCanvas": "تحريك مساحة العمل",
+        "selectNodesBox": "تحديد العقد بمربع",
+        "full": "كامل",
+        "partial": "جزئي",
+        "dark": "داكن",
+        "light": "فاتح",
+        "hour12": "12 ساعة",
+        "hour24": "24 ساعة"
+      },
+      "sidebar": {
+        "ariaLabel": "أقسام الإعدادات",
+        "categories": {
+          "workspace": "مساحة العمل",
+          "workflow": "مسار العمل",
+          "history": "السجل",
+          "configuration": "التهيئة",
+          "accounts": "الحسابات",
+          "servers": "الخوادم",
+          "credentials": "بيانات الاعتماد",
+          "privacy": "الخصوصية"
+        },
+        "items": {
+          "editor": "المحرّر",
+          "updates": "التحديثات",
+          "vaults": "الخزائن",
+          "appearance": "المظهر",
+          "execution": "التنفيذ",
+          "canvasNavigation": "مساحة العمل والتنقل",
+          "defaultModels": "النماذج الافتراضية",
+          "autosave": "الحفظ التلقائي وسجل الإصدارات",
+          "connectedAccounts": "الحسابات المتصلة",
+          "mcpIntegration": "تكامل MCP",
+          "browserExtension": "إضافة المتصفح",
+          "nodetoolApi": "واجهة NodeTool API",
+          "localModelServers": "خوادم النماذج المحلية",
+          "providerOptions": "خيارات المزوّد",
+          "observability": "المراقبة",
+          "dataAndStorage": "البيانات والتخزين",
+          "other": "أخرى",
+          "productAnalytics": "تحليلات المنتج"
+        }
+      }
+    }
+  },
+  "flowShell": {
+    "common": {
+      "idea": "الفكرة",
+      "design": "التصميم",
+      "build": "البناء",
+      "look": "المظهر",
+      "brief": "الموجز",
+      "continue": "متابعة",
+      "continueToDesign": "الانتقال إلى التصميم",
+      "writeDesign": "كتابة التصميم",
+      "writingDesign": "جارٍ كتابة التصميم",
+      "designUnchanged": "لم يتغير التصميم، لذلك سيُحتفظ به كما هو.",
+      "finishDesignFirst": "أكمل التصميم أولاً",
+      "writeGaps": "اكتب {{gaps}}",
+      "gapTitle": "عنواناً",
+      "gapDesign": "تصميماً",
+      "connectProviderModel": "اربط مزوّداً لاختيار نموذج"
+    },
+    "storyboard": {
+      "pickDirector": "اختر نموذجاً لكتابة السيناريو",
+      "writeOneShot": "اكتب لقطة واحدة على الأقل",
+      "writeShots": "كتابة اللقطات",
+      "readingFile": "جارٍ قراءة الملف",
+      "sentenceOrScript": "اكتب جملة أو أرفق نصك الخاص",
+      "directing": "إخراج {{shots}}",
+      "writingShots": "جارٍ كتابة {{shots}}",
+      "rewritingShots": "جارٍ إعادة كتابة {{shots}}",
+      "next": "راجع المشاهد واللقطات وعدّلها في الخطوة التالية. لن تُولّد الصور الثابتة قبل خطوة المظهر.",
+      "chooseGenre": "اختر النوع أولاً",
+      "directorNoScreenplay": "لم يُرجع المخرج سيناريو.",
+      "story": "القصة",
+      "continueToScreenplay": "الانتقال إلى السيناريو",
+      "redirect": "إعادة إخراج السيناريو",
+      "generateScreenplay": "توليد السيناريو",
+      "setUpReferences": "إعداد المراجع",
+      "saving": "جارٍ حفظ السيناريو",
+      "references": "المراجع",
+      "chooseLook": "اختيار المظهر",
+      "selectReference": "اختر مرجعاً للمتابعة",
+      "skipReferences": "تجاوز المراجع",
+      "generateStoryboard": "توليد الستوري بورد",
+      "emptyShots_one": "صف اللقطة التي لا تحتوي على فعل",
+      "emptyShots_other": "صف اللقطات وعددها {{count}} التي لا تحتوي على فعل",
+      "screenplayResult_one": "اكتب سيناريو من {{count}} لقطة يمكن تحريره كنص",
+      "screenplayResult_other": "اكتب سيناريو من {{count}} لقطة يمكن تحريره كنص",
+      "cameraResult_one": "أضف توجيهات الكاميرا إلى النص المكوّن من {{count}} لقطة",
+      "cameraResult_other": "أضف توجيهات الكاميرا إلى النص المكوّن من {{count}} لقطة",
+      "creatingReferences_one": "جارٍ إنشاء مرجع",
+      "creatingReferences_other": "جارٍ إنشاء {{count}} مراجع"
+    },
+    "script": {
+      "voicingLive": "يجري حالياً تسجيل أصوات هذا النص",
+      "cost": {
+        "unpriced": "{{lines}} سطراً للتسجيل الصوتي",
+        "partial": "التكلفة التقريبية {{cost}} لـ {{priced}} من أصل {{lines}} سطراً، والباقي غير مسعّر. تفريغ توقيت الكلمات يُحتسب بشكل إضافي.",
+        "full": "التكلفة التقريبية لتسجيل {{lines}} سطراً هي {{cost}}. تفريغ توقيت الكلمات يُحتسب بشكل إضافي."
+      },
+      "writerNoScript": "لم يُرجع الكاتب نصاً.",
+      "unassigned": "اختر متحدثاً لـ {{lines}}. لن يُسجّل صوتياً أي سطر بلا متحدث.",
+      "est": {
+        "reimport": "إعادة تجهيز {{lines}} من الملف المستورد مع استبدال التعديلات التي أُجريت أثناء المراجعة",
+        "import": "تجهيز {{lines}} مع الاحتفاظ بكلماتك",
+        "rewrite": "إعادة كتابة {{lines}} لمدة تقارب {{seconds}} ثانية، مع الاستفادة من تعديلاتك كسياق",
+        "write": "كتابة نص لمدة تقارب {{seconds}} ثانية من الكلام",
+        "next": "راجع الأسطر وعدّلها. اختر الأصوات وولّد التسجيلات لاحقاً في قسم الأصوات."
+      },
+      "format": "التنسيق",
+      "voices": "الأصوات",
+      "readingFile": "جارٍ قراءة الملف",
+      "describeOrImport": "صف ما تريد كتابته أو استورد نصك",
+      "rewrite": "إعادة كتابة",
+      "writeScript": "كتابة النص",
+      "continueToReview": "الانتقال إلى المراجعة",
+      "pickFormat": "اختر تنسيق النص",
+      "pickWriter": "اختر نموذج الكتابة",
+      "writing": "جارٍ كتابة النص",
+      "rewriting": "جارٍ إعادة كتابة النص",
+      "continueToVoices": "الانتقال إلى الأصوات",
+      "addLine": "أضف سطراً واحداً على الأقل",
+      "emptyLine": "يجب أن يحتوي كل سطر على كلمات أو أن تحذفه",
+      "voiceScript": "تسجيل النص صوتياً",
+      "chooseVoice": "اختر صوتاً لكل متحدث",
+      "voiceListFailed": "تعذّر تحميل قائمة الأصوات."
+    },
+    "video": {
+      "draft": "صياغة المقاطع",
+      "replanNext": "ستوجّه خطتك المعدّلة إنشاء المقاطع الجديدة وستحل محل المقاطع الحالية.",
+      "uploading": "جارٍ رفع الوسائط",
+      "sayWhat": "صف ما تريد إنشاءه من وسائطك",
+      "describeOrMedia": "صف الفيديو أو أرفق وسائطك الخاصة",
+      "beats": "المقاطع",
+      "continueToBeats": "الانتقال إلى المقاطع",
+      "replan": "إعادة تخطيط المقاطع",
+      "plan": "تخطيط المقاطع",
+      "pickTemplate": "اختر قالب فيديو",
+      "loadingModels": "جارٍ تحميل النماذج القادرة على صياغة المقاطع",
+      "modelListFailed": "تعذّر قراءة قائمة النماذج",
+      "noLanguageProvider": "لا يوجد مزوّد يقدّم نموذجاً لغوياً",
+      "pickModel": "اختر نموذجاً لصياغة المقاطع",
+      "inputsChanged": "تغيّرت المدخلات منذ إعداد هذه الخطة. ستوجّه خطتك المعدّلة إنشاء المقاطع الجديدة.",
+      "reviewNext": "راجع المقاطع وتوقيتها. ستُضاف الوسائط لاحقاً في خطوة المظهر.",
+      "planning": "جارٍ تخطيط المقاطع",
+      "continueToLook": "الانتقال إلى المظهر",
+      "planFirst": "خطّط المقاطع أولاً؛ لا يوجد ما يمكن مراجعته بعد",
+      "replanning": "جارٍ إعادة تخطيط المقاطع",
+      "generateVideo": "توليد الفيديو",
+      "beingPlanned": "يجري تخطيط المقاطع",
+      "fillBeats_one": "أكمل المقطع: يحتاج كل مقطع إلى وصف ومدة",
+      "fillBeats_other": "أكمل المقاطع وعددها {{count}}: يحتاج كل مقطع إلى وصف ومدة"
+    },
+    "workflow": {
+      "readingFile": "جارٍ قراءة الملف",
+      "copyingExample": "جارٍ نسخ المثال",
+      "pickExample": "اختر مثالاً أو عُد إلى فكرتك",
+      "describeTask": "صف المهمة",
+      "plan": "التخطيط",
+      "continueToPlan": "الانتقال إلى الخطة",
+      "replan": "إعادة تخطيط الخطوات",
+      "planSteps": "تخطيط الخطوات",
+      "pickCategory": "اختر فئة مسار العمل",
+      "pickPlanner": "اختر نموذج التخطيط أو استخدم مثالاً جاهزاً",
+      "planResult": "إعداد خطة للمدخلات وخطوات المعالجة والمخرجات ثم فحصها، بحد أقصى {{rounds}} استدعاءات للتخطيط",
+      "planNext": "راجع العقد المقترحة والنماذج المطلوبة. ستُنشأ العقد في خطوة البناء. هذه الخطوة لا تشغّل مسار العمل.",
+      "planUnchanged": "لم تتغير الخطة، لذلك سيُحتفظ بها كما هي.",
+      "checking": "جارٍ فحص الخطة",
+      "planning": "جارٍ تخطيط الخطوات",
+      "continueToSetup": "الانتقال إلى الإعداد",
+      "replanning": "جارٍ إعادة تخطيط الخطوات",
+      "addStep": "إضافة خطوة إلى الخطة",
+      "nameSteps": "امنح كل خطوة ومخرج اسماً",
+      "readingModels": "جارٍ قراءة النماذج التي يوفّرها المزوّدون",
+      "resolveMissing": "عالج العقد أو مزوّدي النماذج المفقودين أعلاه",
+      "buildWorkflow": "بناء مسار العمل",
+      "buildDetail": "يبني المسار ويفحصه ثم يشغّله مرة واحدة",
+      "retryModels": "أعد قراءة النماذج أعلاه",
+      "connectEvery": "اربط مزوّداً لكل نموذج أعلاه",
+      "building": "جارٍ بناء الرسم البياني ثم تشغيله مرة واحدة",
+      "categories": {
+        "contentPipeline": {
+          "title": "خط إنتاج المحتوى",
+          "description": "نص يدخل، ونص محرر ومنسق يخرج."
+        },
+        "mediaBatch": {
+          "title": "معالجة دفعة وسائط",
+          "description": "تنفيذ عملية التصيير نفسها على مجموعة من المدخلات."
+        },
+        "dataExtraction": {
+          "title": "استخراج البيانات",
+          "description": "استخراج حقول منظمة من المستندات أو صفحات الويب."
+        },
+        "researchAgent": {
+          "title": "وكيل بحث",
+          "description": "وكيل يبحث ويقرأ ثم يقدم تقريراً."
+        },
+        "triggerAutomation": {
+          "title": "أتمتة بمشغّل",
+          "description": "يعمل وفق جدول زمني أو طلب webhook دون متابعة مباشرة."
+        },
+        "chatApp": {
+          "title": "تطبيق محادثة",
+          "description": "محادثة تستند إلى بياناتك."
+        }
+      }
+    }
+  },
+  "antigravity": {
+    "install": "تثبيت Antigravity",
+    "installing": "جارٍ تثبيت Antigravity…",
+    "installed": "مثبّت",
+    "notInstalled": "غير مثبّت",
+    "checking": "جارٍ التحقق من التثبيت…",
+    "description": "استخدم حساب Google Antigravity للنماذج اللغوية دون الحاجة إلى مفتاح API.",
+    "installDescription": "ينزّل NodeTool برنامج Antigravity من Google إلى بيانات التطبيق. قد يستغرق ذلك بضع دقائق.",
+    "signIn": "لتسجيل الدخول، انسخ هذا الأمر إلى الطرفية على هذا الكمبيوتر. أكمل تسجيل الدخول إلى Google ثم حدّث النماذج.",
+    "refreshModels": "تحديث النماذج",
+    "statusUnavailable": "الحالة غير متاحة"
+  },
+  "onboardingProviders": {
+    "gemini": {
+      "tagline": "نماذج Gemini للمحادثة والصور، وVeo للفيديو.",
+      "costHint": "تُحتسب التكلفة حسب الرموز، مع مستوى مجاني للتجربة."
+    },
+    "fal": {
+      "tagline": "توليد سريع للصور والفيديو باستخدام FLUX وغيرها.",
+      "costHint": "تُحتسب التكلفة لكل عملية توليد أو لكل ثانية فيديو."
+    },
+    "elevenlabs": {
+      "tagline": "أصوات طبيعية عالية الجودة لتحويل النص إلى كلام.",
+      "costHint": "تُحتسب التكلفة حسب عدد أحرف النص المولّد صوتياً."
+    }
+  },
+  "screen_shared": {
+    "runWarning": {
+      "concurrentTitle": "هل تريد بدء تشغيل آخر لمسار العمل بالكامل؟",
+      "heavyTitle": "هل تريد تشغيل مسار العمل بالكامل؟",
+      "startSecondRun": "بدء تشغيل ثانٍ",
+      "runAnyway": "تشغيل على أي حال",
+      "concurrentBody": "مسار العمل هذا قيد التشغيل بالفعل. سيؤدي بدء تشغيل آخر إلى تشغيل النسختين بالتزامن، وقد ينتج عن ذلك تداخل في الصوت. أوقف التشغيل الحالي أولاً إذا كنت تقصد إعادة تشغيله.",
+      "heavyBody": "سينفّذ هذا التشغيل {{count}} عقدة مزوّد أو نموذج، وهو أعلى من حد التحذير {{threshold}}. قد يستغرق ذلك وقتاً أو يؤدي إلى بلوغ حدود الطلبات لدى المزوّدين.",
+      "dontAskAgain": "عدم السؤال مجدداً في هذه الجلسة"
+    },
+    "staleDeploy": {
+      "title": "يتوفر إصدار جديد من NodeTool",
+      "reloadNow": "إعادة التحميل الآن",
+      "later": "لاحقاً",
+      "chunkError": "تعذّر تحميل جزء من التطبيق بسبب تحديث NodeTool. أعد التحميل للمتابعة.",
+      "updated": "أعد التحميل للانتقال إلى الإصدار الجديد.",
+      "unsavedChanges": "إذا كانت لديك تغييرات غير محفوظة، فسيطلب المتصفح تأكيداً قبل إعادة التحميل."
+    }
+  },
+  "cloudAccount": {
+    "title": "حساب NodeTool Cloud",
+    "description": "تسجيل دخول واحد لهذا التطبيق ومحرّر العقد والجدول الزمني على هذا الكمبيوتر. ينطبق تسجيل الدخول أو الخروج هنا على الثلاثة.",
+    "signedInAs": "تم تسجيل الدخول باسم {{name}}",
+    "server": "الخادم: {{server}}",
+    "signedOut": "لم يتم تسجيل الدخول",
+    "signingIn": "أكمل تسجيل الدخول في المتصفح",
+    "serverEndPending": "تم تسجيل الخروج، لكن الجلسة لم تُنهَ على الخادم بعد",
+    "cloudOff": "ميزات السحابة معطّلة على هذا الكمبيوتر",
+    "noKeychain": "لا يحتوي هذا الكمبيوتر على مخزن آمن لبيانات الاعتماد، لذلك يستمر تسجيل الدخول حتى إغلاق NodeTool.",
+    "signIn": "تسجيل الدخول",
+    "cancel": "إلغاء",
+    "signOut": "تسجيل الخروج",
+    "signOutNote": "تبقى التغييرات غير المرسلة في محرّر العقد أو الجدول الزمني على هذا الكمبيوتر، وتُرسل بعد تسجيل الدخول مجدداً.",
+    "unavailable": "تسجيل الدخول السحابي غير متاح في هذا الإصدار.",
+    "syncStatus": {
+      "savedToCloud": "تم الحفظ في السحابة",
+      "changesWaiting": "تغييرات بانتظار المزامنة",
+      "offline": "غير متصل",
+      "notSaving": "لا يتم الحفظ"
+    }
+  },
+  "assetPicker": {
+    "sourceTabs": "مصدر الأصول",
+    "projectTab": "هذا المشروع",
+    "personalTab": "شخصي",
+    "personalHint": "يؤدي الاختيار من «شخصي» إلى نسخ الملف داخل هذا المشروع.",
+    "copying": "جارٍ النسخ إلى المشروع…",
+    "copyFailed": "تعذّر نسخ الأصل إلى المشروع."
+  },
+  "screen_chat": {
+    "common": {
+      "retry": "إعادة المحاولة",
+      "all": "الكل",
+      "delete": "حذف",
+      "cancel": "إلغاء",
+      "discard": "تجاهل",
+      "stop": "إيقاف",
+      "send": "إرسال",
+      "model": "النموذج"
+    },
+    "textAssist": {
+      "modelForWriting": "نموذج الكتابة",
+      "title": "مساعد الكتابة",
+      "open": "فتح مساعد الكتابة",
+      "suggestion": "اقتراح",
+      "replace": "استبدال النص",
+      "insert": "إدراج",
+      "writing": "جارٍ الكتابة",
+      "refinePlaceholder": "حسّن الاقتراح…",
+      "instructionPlaceholder": "أخبر المساعد بما تريد كتابته…",
+      "instruction": "التوجيه",
+      "sendInstruction": "إرسال التوجيه"
+    }
+  },
+  "screen_properties": {
+    "inspector": {
+      "runs": "مرات التشغيل",
+      "decreaseRuns": "تقليل مرات التشغيل",
+      "increaseRuns": "زيادة مرات التشغيل",
+      "runSelectedNodes": "تشغيل العقد المحددة",
+      "runSelected": "تشغيل المحدد"
+    },
+    "inputs": {
+      "selectOption": "اختر خياراً",
+      "search": "بحث",
+      "searchOptions": "البحث في الخيارات",
+      "editValue": "تحرير القيمة"
+    }
+  },
+  "screen_apps": {
+    "common": {
+      "untitledApp": "تطبيق بلا عنوان",
+      "loadingApp": "جارٍ تحميل التطبيق"
+    },
+    "legacy": {
+      "notFoundTitle": "التطبيق غير موجود",
+      "notFoundDescription": "لا يوجد تطبيق مبني على مسار العمل هذا. افتح لوحة التطبيقات لإنشاء تطبيق.",
+      "backToWorkspace": "العودة إلى مساحة العمل"
+    },
+    "public": {
+      "unavailableTitle": "هذا التطبيق غير متاح",
+      "unavailableDescription": "قد يكون الرابط قد أُلغي أو لم يعد التطبيق منشوراً.",
+      "updatedTitle": "تم تحديث هذا التطبيق",
+      "updatedDescription": "أعد تحميل الصفحة لتشغيل الإصدار الذي نشره المالك للتو.",
+      "nothingToShowTitle": "لا يوجد محتوى للعرض",
+      "nothingToShowDescription": "نُشر هذا التطبيق دون أي عناصر واجهة."
+    }
+  },
+  "screen_models": {
+    "packages": {
+      "title": "مدير الحزم",
+      "subtitle": "ثبّت بيئات التشغيل وحزم العقد من مكان واحد.",
+      "hideConsole": "إخفاء وحدة التحكم",
+      "showConsole": "إظهار وحدة التحكم",
+      "copied": "تم النسخ",
+      "copy": "نسخ",
+      "clear": "مسح",
+      "noOutput": "لا يوجد إخراج بعد. ستظهر السجلات هنا أثناء التثبيت."
+    },
+    "huggingFace": {
+      "showInFileExplorer": "إظهار في مستكشف الملفات",
+      "viewOnHuggingFace": "عرض على Hugging Face",
+      "viewOnOllama": "عرض على Ollama"
+    }
+  },
+  "screens4_3": {
+    "common": {
+      "add": "إضافة",
+      "cancel": "إلغاء",
+      "clear": "مسح",
+      "edit": "تحرير",
+      "name": "الاسم",
+      "optional": "اختياري",
+      "remove": "إزالة",
+      "save": "حفظ"
+    },
+    "customProviders": {
+      "keySet": "المفتاح مضبوط",
+      "noEndpoint": "لم يتم ضبط نقطة نهاية",
+      "testing": "جارٍ الاختبار…",
+      "test": "اختبار",
+      "removed": "تمت إزالة المزوّد",
+      "heading": "نقاط نهاية متوافقة مع OpenAI",
+      "description": "وجّه NodeTool إلى أي وسيط أو بوابة تدعم واجهة OpenAI API. ستظهر نماذج المحادثة والصور والفيديو في العقد المناسبة.",
+      "addEndpoint": "إضافة نقطة نهاية",
+      "emptyTitle": "لا توجد نقاط نهاية بعد",
+      "emptyDescription": "أضف عنوان URL الأساسي ومفتاح API لاستخدام أي مزوّد متوافق مع OpenAI.",
+      "editTitle": "تحرير نقطة النهاية",
+      "addTitle": "إضافة نقطة نهاية متوافقة مع OpenAI",
+      "slug": "المعرّف المختصر",
+      "providerId": "معرّف المزوّد: custom_{{slug}}",
+      "baseUrl": "عنوان URL الأساسي",
+      "baseUrlHelp": "أدرج مسار الإصدار الذي توفره نقطة النهاية، وغالباً يكون /v1.",
+      "apiKey": "مفتاح API",
+      "keepStoredKey": "اترك الحقل فارغاً للاحتفاظ بالمفتاح المحفوظ",
+      "models": "النماذج",
+      "modelsPlaceholder": "اتركه فارغاً لقراءة GET /models",
+      "modelsHelp": "معرّفات النماذج مفصولة بفواصل، لنقاط النهاية التي لا توفر مسار /models.",
+      "imageModels": "نماذج الصور",
+      "videoModels": "نماذج الفيديو",
+      "removeTitle": "إزالة نقطة النهاية؟",
+      "removeConfirm": "هل تريد إزالة {{name}}؟ ستتوقف مسارات العمل التي تشير إلى نماذجها عن حلّها.",
+      "baseUrlRequired": "عنوان URL الأساسي مطلوب.",
+      "baseUrlInvalid": "أدخل عنوان URL كاملاً، مثل https://proxy.example.com/v1",
+      "baseUrlProtocol": "يجب أن يستخدم الرابط بروتوكول http أو https."
+    },
+    "defaultModels": {
+      "heading": "النماذج الافتراضية",
+      "description": "حدّد نموذجاً افتراضياً لكل نوع. ستُملأ هذه القيم تلقائياً عند إنشاء عقد جديدة.",
+      "labels": {
+        "languageModel": "النموذج اللغوي",
+        "imageModel": "نموذج الصور",
+        "upscaleModel": "نموذج تحسين الدقة",
+        "removeBackgroundModel": "نموذج إزالة الخلفية",
+        "embeddingModel": "نموذج التضمين",
+        "ttsModel": "نموذج تحويل النص إلى كلام",
+        "asrModel": "نموذج التعرف على الكلام",
+        "videoModel": "نموذج الفيديو",
+        "codeGeneration": "توليد الشيفرة"
+      }
+    },
+    "externalMcp": {
+      "disabled": "معطّل",
+      "connectedNoTools": "متصل، لكن الخادم لا يوفّر أدوات.",
+      "couldNotConnect": "تعذّر الاتصال.",
+      "connecting": "جارٍ الاتصال…",
+      "disable": "تعطيل",
+      "enable": "تفعيل",
+      "heading": "خوادم خارجية",
+      "description": "امنح الوكيل أدوات أي خادم MCP، مثل Blender وHugging Face أو سكربتاتك الخاصة. يعمل ذلك مع جميع مزوّدي النماذج.",
+      "addServer": "إضافة خادم",
+      "emptyTitle": "لا توجد خوادم خارجية"
+    }
+  },
+  "screen_shell": {
+    "privacy": {
+      "usageStatistics": "إحصاءات الاستخدام",
+      "title": "هل تريد المساعدة في تحسين NodeTool؟",
+      "description": "شارك إحصاءات استخدام مجهولة، مثل عدد مرات تشغيل مسارات العمل ومعدل فشلها. لا تُرسل المطالبات أو محتوى مسارات العمل أو أسماء الملفات أو تفاصيل الحساب.",
+      "details": "عرض البيانات التي تُرسل بالتحديد",
+      "noThanks": "لا، شكراً",
+      "share": "مشاركة الإحصاءات"
+    },
+    "githubStar": {
+      "message": "هل أعجبك NodeTool؟ تساعد نجمة على GitHub الآخرين في العثور عليه.",
+      "action": "إضافة نجمة على GitHub"
+    }
+  }
+}
