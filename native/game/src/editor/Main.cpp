@@ -236,6 +236,7 @@ int main(int argc, char **argv) {
     })
                                    : localGameAssetRef(host->projectFolders(), localDatabase);
     controller.useStorage(std::move(store), std::make_unique<HostGameAssetStage>(host, sessionDir, std::move(refFor)));
+    controller.workspace()->setHost(host);
     chatHost.host = std::move(host);
   }
   if (mode.kind != EditorMode::Kind::Empty) {

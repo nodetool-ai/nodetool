@@ -921,9 +921,11 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 } // namespace
 
 EditorController::EditorController(QObject *parent)
-    : QObject(parent), store_(std::make_unique<FileGameStore>()),
+    : QObject(parent), store_(std::make_unique<FileGameStore>()), appMenu_(this),
       stage_(std::make_unique<FileGameAssetStage>()) {
   connectStore();
+  connect(&workspace_, &GameWorkspaceModel::openGameFileRequested, this,
+          [this](const QString &filePath) { open(filePath, true); });
   registerGameCommands(commandRegistry_);
   setGameCommandContexts(commandRegistry_, false, false);
   consoleLogModel_.setKnownSources({QStringLiteral("validation"), QStringLiteral("runtime"),
@@ -1919,6 +1921,7 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   path_ = std::move(path);
   store_->setLocation(path_);
   stage_->setLocation(path_);
+  workspace_.setLocalDocumentPath(path_);
   selected_.clear();
   selectedIds_.clear();
   activeSceneId_.clear();
@@ -1959,6 +1962,105 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   emit saveStateChanged();
   emit playbackChanged();
   emit diagnosticChanged();
+}
+
+void EditorController::newDocument(bool is2D) {
+  const std::string docId = QUuid::createUuid().toString(QUuid::Id128).toLower().toStdString();
+  if (is2D) {
+    openDocument(Json{
+        {"engine", "native-cpp-1"},
+        {"schemaVersion", 5},
+        {"dimension", "2d"},
+        {"id", docId},
+        {"title", "Untitled 2D Game"},
+        {"initialSceneId", "main"},
+        {"gravity", {{"x", 0.0}, {"y", -18.0}}},
+        {"scenes",
+         Json::array({{{"id", "main"},
+                       {"name", "Main Scene"},
+                       {"entities",
+                        Json::array({{{"id", "player"},
+                                      {"name", "Player"},
+                                      {"transform",
+                                       {{"x", 0.0},
+                                        {"y", 1.0},
+                                        {"rotation", 0.0},
+                                        {"scaleX", 1.0},
+                                        {"scaleY", 1.0}}}}})}}})},
+    });
+    return;
+  }
+  openDocument(Json{
+      {"engine", "native-cpp-1"},
+      {"schemaVersion", 4},
+      {"dimension", "3d"},
+      {"id", docId},
+      {"title", "Untitled 3D Game"},
+      {"initialSceneId", "main"},
+      {"scenes",
+       Json::array({{{"id", "main"},
+                     {"name", "Main Scene"},
+                     {"entities",
+                      Json::array({{{"id", "floor"},
+                                    {"name", "Floor"},
+                                    {"transform",
+                                     {{"position", Json::array({0.0, -0.5, 0.0})},
+                                      {"rotation", Json::array({0.0, 0.0, 0.0, 1.0})},
+                                      {"scale", Json::array({1.0, 1.0, 1.0})}}},
+                                    {"visual",
+                                     {{"kind", "primitive"},
+                                      {"shape", "box"},
+                                      {"color", Json::array({0.35, 0.35, 0.4, 1.0})},
+                                      {"size", Json::array({10.0, 1.0, 10.0})}}}},
+                                   {{"id", "cube"},
+                                    {"name", "Cube"},
+                                    {"transform",
+                                     {{"position", Json::array({0.0, 0.5, 0.0})},
+                                      {"rotation", Json::array({0.0, 0.0, 0.0, 1.0})},
+                                      {"scale", Json::array({1.0, 1.0, 1.0})}}},
+                                    {"visual",
+                                     {{"kind", "primitive"},
+                                      {"shape", "box"},
+                                      {"color", Json::array({0.25, 0.65, 0.9, 1.0})},
+                                      {"size", Json::array({1.0, 1.0, 1.0})}}}}})}}})},
+  });
+}
+
+QString EditorController::addScene(const QString &name) {
+  if (!document_) {
+    return {};
+  }
+  try {
+    std::set<std::string> existingIds;
+    std::visit(
+        [&](const auto &typed) {
+          if constexpr (requires { typed.scenes; }) {
+            for (const auto &scene : typed.scenes) {
+              existingIds.insert(scene.id);
+            }
+          }
+        },
+        document_->typed());
+    int index = static_cast<int>(existingIds.size()) + 1;
+    std::string sceneId;
+    do {
+      sceneId = "scene_" + std::to_string(index++);
+    } while (existingIds.contains(sceneId));
+    const std::string sceneName =
+        name.trimmed().isEmpty() ? ("Scene " + std::to_string(index - 1)) : name.trimmed().toStdString();
+    const Json sceneObj{
+        {"id", sceneId},
+        {"name", sceneName},
+        {"entities", Json::array()},
+    };
+    commit(Json::array({{{"kind", "addScene"}, {"scene", sceneObj}}}), revision());
+    const QString createdId = QString::fromStdString(sceneId);
+    selectScene(createdId);
+    return createdId;
+  } catch (const std::exception &e) {
+    fail(e);
+    return {};
+  }
 }
 
 void EditorController::openDocument(Json doc, QString path) {
@@ -2190,6 +2292,7 @@ void EditorController::finishSave(const nodetool::Result<GameStoreSaved> &result
     savedBase_ = saved;
     path_ = result.value().location;
     stage_->setLocation(path_);
+    workspace_.setLocalDocumentPath(path_);
     // A Save As to another directory cancels a running load. Load against
     // the new root.
     prepareAssets();

@@ -3,12 +3,15 @@
 #include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
 #include "EntityTreeModel.h"
+#include "GameAppMenu.h"
 #include "GameAssetThumbnailProvider.h"
 #include "InspectorModel.h"
 #include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
 #include "SceneListModel.h"
 #include "ScriptListModel.h"
+#include "editor/host/GameWorkspaceModel.h"
+#include <AssetLibrary.h>
 #include <QCoreApplication>
 #include <QObject>
 #include <QQmlComponent>
@@ -26,6 +29,8 @@
 Q_IMPORT_QML_PLUGIN(NodeTool_GameEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_LogPanelPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_CommandsPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_FilesPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ProjectFolderPlugin)
 #if GAME_EDITOR_HAS_MEDIA_PLAYER
 Q_IMPORT_QML_PLUGIN(NodeTool_MediaPlayerPlugin)
 #endif
@@ -71,6 +76,14 @@ void registerGameEditorTypes() {
                                                      "Provided by EditorController");
     qmlRegisterUncreatableType<AnimationGraphModel>("NodeTool.Game", 1, 0, "AnimationGraphModel",
                                                     "Provided by EditorController");
+    qmlRegisterUncreatableType<ProjectListModel>("NodeTool.Game", 1, 0, "ProjectListModel",
+                                                 "Provided by GameWorkspaceModel");
+    qmlRegisterUncreatableType<GameWorkspaceModel>("NodeTool.Game", 1, 0, "GameWorkspaceModel",
+                                                   "Provided by EditorController");
+    qmlRegisterUncreatableType<GameAppMenu>("NodeTool.Game", 1, 0, "GameAppMenu",
+                                            "Provided by EditorController");
+    qmlRegisterUncreatableType<nodetool::media::AssetLibrary>("NodeTool.Game", 1, 0, "AssetLibrary",
+                                                              "Provided by GameWorkspaceModel");
     qmlRegisterType<GameViewport>("NodeTool.Game", 1, 0, "GameViewport");
     return true;
   }();

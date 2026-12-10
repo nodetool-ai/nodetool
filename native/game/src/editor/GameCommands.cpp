@@ -27,11 +27,15 @@ void registerGameCommands(commands::CommandRegistry &registry) {
   const QStringList editing{QString::fromLatin1(kGameContextPlaying)};
 
   // Shell & Editor
+  add("file.new3d", "New 3D game", "File", "shell", "Ctrl+N", {}, {});
+  add("file.new2d", "New 2D game", "File", "shell", "Ctrl+Shift+N", {}, {});
+  add("file.open", "Open game document", "File", "shell", "Ctrl+O", {}, {});
   add("editor.save", "Save game", "Editor", "shell", "Ctrl+S", {}, {});
+  add("file.saveAs", "Save game as", "File", "shell", "Ctrl+Shift+S", {}, {});
   add("editor.undo", "Undo", "Edit", "panel", "Ctrl+Z", {}, editing);
   add("editor.redo", "Redo", "Edit", "panel", "Ctrl+Shift+Z", {}, editing);
   add("editor.commandPalette", "Open command palette", "Editor", "shell", "Ctrl+Shift+K", {}, {});
-  add("editor.shortcuts", "Edit keyboard shortcuts", "Editor", "shell", "", {}, {});
+  add("editor.shortcuts", "Edit keyboard shortcuts", "Editor", "shell", "Ctrl+/", {}, {});
 
   // Playback
   add("play.toggle", "Play or pause", "Play", "shell", "", {}, {});
@@ -70,6 +74,8 @@ void registerGameCommands(commands::CommandRegistry &registry) {
   // Panels & Dock
   add("panel.hierarchy", "Toggle hierarchy panel", "Panels", "shell", "", {}, editing);
   add("panel.inspector", "Toggle inspector panel", "Panels", "shell", "", {}, editing);
+  add("panel.files", "Toggle files panel", "Panels", "shell", "", {}, {});
+  add("panel.library", "Toggle library panel", "Panels", "shell", "", {}, {});
   add("panel.assets", "Toggle assets panel", "Panels", "shell", "", {}, editing);
   add("panel.scripts", "Toggle scripts panel", "Panels", "shell", "", {}, editing);
   add("panel.console", "Toggle console panel", "Panels", "shell", "", {}, {});

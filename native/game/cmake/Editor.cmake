@@ -27,6 +27,24 @@ if(NOT TARGET nodetool_media)
                    EXCLUDE_FROM_ALL)
 endif()
 
+if(NOT TARGET nodetool_files)
+  set(GAME_SAVED_BUILD_TESTING_FILES ${BUILD_TESTING})
+  set(BUILD_TESTING OFF)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../files"
+                   "${CMAKE_CURRENT_BINARY_DIR}/files"
+                   EXCLUDE_FROM_ALL)
+  set(BUILD_TESTING ${GAME_SAVED_BUILD_TESTING_FILES})
+endif()
+
+if(NOT TARGET nodetool_project_folder)
+  set(GAME_SAVED_BUILD_TESTING_PF ${BUILD_TESTING})
+  set(BUILD_TESTING OFF)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../project-folder"
+                   "${CMAKE_CURRENT_BINARY_DIR}/project-folder"
+                   EXCLUDE_FROM_ALL)
+  set(BUILD_TESTING ${GAME_SAVED_BUILD_TESTING_PF})
+endif()
+
 if(NOT TARGET nodetool_commands)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../commands"
                    "${CMAKE_CURRENT_BINARY_DIR}/commands"
@@ -112,12 +130,15 @@ add_library(game_editor_host STATIC
   src/editor/host/HostGameAssetStage.h
   src/editor/host/GameHost.h
   src/editor/host/GameStore.h
+  src/editor/host/GameWorkspaceModel.cpp
+  src/editor/host/GameWorkspaceModel.h
   src/editor/host/HostGameStore.cpp
   src/editor/host/HostGameStore.h
 )
 target_include_directories(game_editor_host PUBLIC src)
 target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_net nodetool_server_session
-  nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host Qt6::Core Qt6::Network)
+  nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host
+  nodetool_files nodetool_media_library Qt6::Core Qt6::Gui Qt6::Network)
 target_link_libraries(game_editor_host PRIVATE gr_sqlite)
 # Local mode (A6a) opens the documents module bundle the build tree makes.
 get_target_property(GAME_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
@@ -136,6 +157,8 @@ add_library(game_editor_model
   src/editor/EditorController.h
   src/editor/EntityTreeModel.cpp
   src/editor/EntityTreeModel.h
+  src/editor/GameAppMenu.cpp
+  src/editor/GameAppMenu.h
   src/editor/GameAssetThumbnailProvider.cpp
   src/editor/GameAssetThumbnailProvider.h
   src/editor/GameChatHost.cpp
@@ -165,10 +188,13 @@ qt_add_library(game_editor_qml STATIC)
 set(GAME_EDITOR_QML_NAMES
   Editor
   EditorContent
+  GameMenuBar
   GameToolbar
+  ProjectSelector
   GameNoticesBar
   GameStatusBar
   HierarchyPanel
+  GameFilesPanel
   ViewportPanel
   ViewportToolbar
   OrientationGizmo3D
@@ -177,6 +203,7 @@ set(GAME_EDITOR_QML_NAMES
   ParticleEditor
   ScriptsPanel
   AssetsPanel
+  GameLibraryPanel
   ConsolePanel
   ProfilerPanel
   AnimationGraphPanel
@@ -210,6 +237,10 @@ target_link_libraries(game_editor_qml PUBLIC
   game_editor_model
   nodetool_ui_primitives
   nodetool_dock
+  nodetool_files
+  nodetool_filesplugin
+  nodetool_project_folder
+  nodetool_project_folderplugin
   nodetool_media
   nodetool_mediaplugin
   nodetool_code_editor
@@ -315,6 +346,24 @@ if(BUILD_TESTING)
     # Run Mesa llvmpipe serially under TSan so uninstrumented rasterizer and
     # shader-cache threads do not race or trigger called_from_lib unload aborts.
     set_property(TEST native-game-chat-host APPEND PROPERTY ENVIRONMENT
+      "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
+  endif()
+
+  game_add_foundation(nodetool_rows_fake rows)
+  add_executable(game-workspace-menus-tests tests/GameWorkspaceAndMenusTest.cpp)
+  target_link_libraries(game-workspace-menus-tests PRIVATE game_editor_qml game_editor_qmlplugin nodetool_rows_fake Qt6::QuickControls2 Qt6::Test)
+  nodetool_use_dock(game-workspace-menus-tests)
+  nodetool_use_code_editor(game-workspace-menus-tests)
+  add_test(NAME native-game-workspace-menus COMMAND game-workspace-menus-tests)
+  set_tests_properties(native-game-workspace-menus PROPERTIES LABELS "player;editor"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RHI_BACKEND=;LIBGL_ALWAYS_SOFTWARE=1")
+  if(GAME_SANITIZERS OR CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*address")
+    set_property(TEST native-game-workspace-menus APPEND PROPERTY ENVIRONMENT_MODIFICATION
+      "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0:malloc_context_size=16"
+      "LSAN_OPTIONS=string_append::fast_unwind_on_malloc=0:malloc_context_size=16")
+  endif()
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
+    set_property(TEST native-game-workspace-menus APPEND PROPERTY ENVIRONMENT
       "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
   endif()
 endif()

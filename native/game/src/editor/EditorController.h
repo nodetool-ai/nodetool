@@ -4,6 +4,7 @@
 #include "AssetBrowserModel.h"
 #include "LogModel.h"
 #include "EntityTreeModel.h"
+#include "GameAppMenu.h"
 #include "GameAssetThumbnailProvider.h"
 #include "GameCommands.h"
 #include "InspectorModel.h"
@@ -13,6 +14,7 @@
 #include "ScriptListModel.h"
 #include "core/Session.h"
 #include "editor/host/GameStore.h"
+#include "editor/host/GameWorkspaceModel.h"
 #include <nodetool/qt/receiver.h>
 #include "player/JsonSaveHost.h"
 #include "player/PlayerInput.h"
@@ -68,6 +70,8 @@ class EditorController final : public QObject {
   Q_PROPERTY(
       nodetool::game::AnimationGraphModel *animationGraphModel READ animationGraphModel CONSTANT)
   Q_PROPERTY(nodetool::commands::CommandRegistry *commandRegistry READ commandRegistry CONSTANT)
+  Q_PROPERTY(nodetool::game::GameWorkspaceModel *workspace READ workspace CONSTANT)
+  Q_PROPERTY(nodetool::game::GameAppMenu *appMenu READ appMenu CONSTANT)
 
   // Active scene and selection state
   Q_PROPERTY(QString activeSceneId READ activeSceneId WRITE selectScene NOTIFY activeSceneChanged)
@@ -96,6 +100,7 @@ class EditorController final : public QObject {
   Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
   // Document and save state
+  Q_PROPERTY(bool hasDocument READ hasDocument NOTIFY documentChanged)
   Q_PROPERTY(QString documentId READ documentId NOTIFY documentChanged)
   Q_PROPERTY(QString documentTitle READ documentTitle NOTIFY documentChanged)
   Q_PROPERTY(int documentSeed READ documentSeed NOTIFY documentChanged)
@@ -205,6 +210,8 @@ public:
   ParticleEmitterModel *particleEmitterModel() noexcept { return &particleEmitterModel_; }
   AnimationGraphModel *animationGraphModel() noexcept { return &animationGraphModel_; }
   commands::CommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
+  GameWorkspaceModel *workspace() noexcept { return &workspace_; }
+  GameAppMenu *appMenu() noexcept { return &appMenu_; }
   std::unique_ptr<GameAssetThumbnailProvider> createThumbnailProvider() const;
 
   // Legacy QVariant accessors
@@ -361,6 +368,8 @@ public:
   // made while a save runs waits for it.
   Q_INVOKABLE bool open(const QString &path, bool recover = true);
   Q_INVOKABLE bool save(const QString &path = {});
+  Q_INVOKABLE void newDocument(bool is2D = false);
+  Q_INVOKABLE QString addScene(const QString &name = {});
   void open(const QString &path, bool recover, std::function<void(bool)> done);
   void save(const QString &path, std::function<void(bool)> done);
   void discardDraft(std::function<void(bool)> done);
@@ -636,6 +645,8 @@ private:
   std::optional<schema::NativeGameDocument> savedBase_;
   // Owned storage seam. Its completions capture a QPointer to this object.
   std::unique_ptr<GameStore> store_;
+  GameWorkspaceModel workspace_;
+  GameAppMenu appMenu_;
   void connectStore();
   void onStoreChanged(const QString &location, bool external);
   void onStoreRemoved(const QString &location);

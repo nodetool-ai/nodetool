@@ -11,6 +11,7 @@
 #include <nodetool/core/result.h>
 #include <nodetool/documents/documents.h>
 #include <nodetool/media/media.h>
+#include <nodetool/rows/rows.h>
 #include <nodetool/secrets/secrets.h>
 #include <nodetool/session/session.h>
 #include <stop_token>
@@ -69,19 +70,29 @@ public:
   static std::shared_ptr<GameHost> adopt(std::shared_ptr<nodetool::documents::Documents> documents,
                                          std::shared_ptr<nodetool::MediaStore> media,
                                          std::shared_ptr<nodetool::session::ServerSession> session = nullptr,
-                                         std::shared_ptr<nodetool::Secrets> secrets = nullptr);
+                                         std::shared_ptr<nodetool::Secrets> secrets = nullptr,
+                                         std::shared_ptr<nodetool::rows::Rows> rows = nullptr,
+                                         QUrl baseUrl = {},
+                                         QString userId = QStringLiteral("1"));
 
   ~GameHost();
   GameHost(const GameHost &) = delete;
   GameHost &operator=(const GameHost &) = delete;
 
+  std::shared_ptr<nodetool::app::AppHost> app() const { return app_; }
   std::shared_ptr<nodetool::documents::Documents> documents() const { return documents_; }
+  // Row queries (projects, assets). Null when adopted without rows.
+  std::shared_ptr<nodetool::rows::Rows> rows() const { return rows_; }
+  // Asset writes (import, folders, rename, move, relink). Null when adopted without an AppHost.
+  std::shared_ptr<nodetool::app::Assets> assets() const { return app_ ? app_->assets() : nullptr; }
   // Null when the host opened without a media cache.
   std::shared_ptr<nodetool::MediaStore> media() const { return media_; }
   // The server connection. Null for a host with no server.
   std::shared_ptr<nodetool::session::ServerSession> session() const { return session_; }
   // Provider keys. Null when the host has none.
   std::shared_ptr<nodetool::Secrets> secrets() const { return secrets_; }
+  const QUrl &baseUrl() const noexcept { return baseUrl_; }
+  const QString &userId() const noexcept { return userId_; }
   bool isRemote() const noexcept { return session_ != nullptr; }
   // Local mode: the granted project folders, which hold games/<id>/assets.
   // Empty for a remote or adopted host.
@@ -110,18 +121,23 @@ public:
            std::shared_ptr<nodetool::session::ServerSession> session,
            std::shared_ptr<nodetool::Secrets> secrets,
            std::vector<std::filesystem::path> projectFolders = {},
-           std::filesystem::path providerGuestBundle = {}, QString readOnlyReason = {});
+           std::filesystem::path providerGuestBundle = {}, QString readOnlyReason = {},
+           std::shared_ptr<nodetool::rows::Rows> rows = nullptr, QUrl baseUrl = {},
+           QString userId = QStringLiteral("1"));
 
 private:
   // Immutable after construction.
   const std::shared_ptr<nodetool::app::AppHost> app_;
   const std::shared_ptr<nodetool::documents::Documents> documents_;
+  const std::shared_ptr<nodetool::rows::Rows> rows_;
   const std::shared_ptr<nodetool::MediaStore> media_;
   const std::shared_ptr<nodetool::session::ServerSession> session_;
   const std::shared_ptr<nodetool::Secrets> secrets_;
   const std::vector<std::filesystem::path> projectFolders_;
   const std::filesystem::path providerGuestBundle_;
   const QString readOnlyReason_;
+  const QUrl baseUrl_;
+  const QString userId_;
 
   std::mutex shutdownMutex_;
   bool shutdownDone_ = false; // guarded by shutdownMutex_

@@ -5706,6 +5706,46 @@ qml_callers = ["native/game/qml/EditorContent.qml"]
 replacement = "NodeTool.UiPrimitives + QtQuick.Shapes: Ui.Select, Ui.NumberField, Ui.Toggle, Ui.Chip, Ui.TextField, Ui.EditorButton, Shape"
 
 [[file]]
+path = "native/game/qml/GameFilesPanel.qml"
+category = "chrome"
+controls = ["Item", "FilesPanel", "Folder.ProjectFolderNotice", "Loader", "Ui.Icon"]
+signals = []
+test_host = "game-workspace-menus-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/EditorContent.qml"]
+replacement = "NodeTool.Files FilesPanel with NodeTool.ProjectFolder notice and optional audio preview"
+
+[[file]]
+path = "native/game/qml/GameLibraryPanel.qml"
+category = "chrome"
+controls = ["Item", "Media.LibraryPanel", "Folder.ProjectFolderNotice", "Connections"]
+signals = ["closeRequested"]
+test_host = "game-workspace-menus-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/EditorContent.qml"]
+replacement = "NodeTool.Media LibraryPanel with NodeTool.ProjectFolder notice"
+
+[[file]]
+path = "native/game/qml/ProjectSelector.qml"
+category = "chrome"
+controls = ["Ui.EditorButton", "Ui.ContextMenu", "Ui.MenuHeader", "Ui.MenuItem", "Ui.MenuSeparator", "Instantiator"]
+signals = ["openFolderRequested"]
+test_host = "game-workspace-menus-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/GameToolbar.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.EditorButton + Ui.ContextMenu over ProjectListModel"
+
+[[file]]
+path = "native/game/qml/GameMenuBar.qml"
+category = "chrome"
+controls = ["Rectangle", "Repeater", "Ui.EditorButton", "Ui.ContextMenu", "Ui.Separator"]
+signals = []
+test_host = "game-workspace-menus-tests"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/EditorContent.qml"]
+replacement = "NodeTool.UiPrimitives: in-window menu bar driven by GameAppMenu"
+
+[[file]]
 path = "native/document-editor/qml/DocumentBlockCanvas.qml"
 category = "chrome"
 controls = ["Rectangle", "ListView", "Ui.ScrollBar", "DocumentTextBlock", "DocumentCodeBlock", "DocumentTableBlock", "DocumentEmbedBlock", "DocumentRawBlock", "Ui.Separator"]

@@ -12,10 +12,14 @@ GameHost::GameHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
                    std::shared_ptr<nodetool::session::ServerSession> session,
                    std::shared_ptr<nodetool::Secrets> secrets,
                    std::vector<std::filesystem::path> projectFolders,
-                   std::filesystem::path providerGuestBundle, QString readOnlyReason)
-    : app_(std::move(app)), documents_(std::move(documents)), media_(std::move(media)),
-      session_(std::move(session)), secrets_(std::move(secrets)), projectFolders_(std::move(projectFolders)),
-      providerGuestBundle_(std::move(providerGuestBundle)), readOnlyReason_(std::move(readOnlyReason)) {}
+                   std::filesystem::path providerGuestBundle, QString readOnlyReason,
+                   std::shared_ptr<nodetool::rows::Rows> rows, QUrl baseUrl, QString userId)
+    : app_(std::move(app)), documents_(std::move(documents)), rows_(std::move(rows)),
+      media_(std::move(media)), session_(std::move(session)), secrets_(std::move(secrets)),
+      projectFolders_(std::move(projectFolders)),
+      providerGuestBundle_(std::move(providerGuestBundle)),
+      readOnlyReason_(std::move(readOnlyReason)), baseUrl_(std::move(baseUrl)),
+      userId_(std::move(userId)) {}
 
 namespace {
 std::filesystem::path installedProviderGuestBundle() {
@@ -97,11 +101,14 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
   }
   auto app = std::move(opened).value();
   auto documents = app->documents();
+  auto rows = app->rows();
   auto media = app->media();
   auto secrets = app->secrets();
+  const auto userId = app->userId();
   return std::make_shared<GameHost>(PrivateTag{}, std::move(app), std::move(documents), std::move(media), nullptr,
                                     std::move(secrets), std::move(options.projectFolders),
-                                    installedProviderGuestBundle(), std::move(readOnlyReason));
+                                    installedProviderGuestBundle(), std::move(readOnlyReason), std::move(rows),
+                                    QUrl{}, userId);
 }
 
 HostChoiceResult openGameHost(
@@ -141,19 +148,27 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openRemote(nodetool::app::
   }
   auto app = std::move(opened).value();
   auto documents = app->documents();
+  auto rows = app->rows();
   auto media = app->media();
   auto session = app->session();
   auto secrets = app->secrets();
+  const auto baseUrl = app->baseUrl();
+  const auto userId = app->userId();
   return std::make_shared<GameHost>(PrivateTag{}, std::move(app), std::move(documents), std::move(media),
-                                    std::move(session), std::move(secrets));
+                                    std::move(session), std::move(secrets), std::vector<std::filesystem::path>{},
+                                    std::filesystem::path{}, QString{}, std::move(rows), baseUrl, userId);
 }
 
 std::shared_ptr<GameHost> GameHost::adopt(std::shared_ptr<nodetool::documents::Documents> documents,
                                           std::shared_ptr<nodetool::MediaStore> media,
                                           std::shared_ptr<nodetool::session::ServerSession> session,
-                                          std::shared_ptr<nodetool::Secrets> secrets) {
+                                          std::shared_ptr<nodetool::Secrets> secrets,
+                                          std::shared_ptr<nodetool::rows::Rows> rows,
+                                          QUrl baseUrl, QString userId) {
   return std::make_shared<GameHost>(PrivateTag{}, nullptr, std::move(documents), std::move(media),
-                                    std::move(session), std::move(secrets));
+                                    std::move(session), std::move(secrets), std::vector<std::filesystem::path>{},
+                                    std::filesystem::path{}, QString{}, std::move(rows), std::move(baseUrl),
+                                    std::move(userId));
 }
 
 nodetool::ShutdownStatus GameHost::shutdown(std::chrono::steady_clock::time_point deadline) {

@@ -27,6 +27,8 @@ Item {
 
     readonly property bool hierarchyShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("hierarchy")
     readonly property bool inspectorShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("inspector")
+    readonly property bool filesShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("files")
+    readonly property bool libraryShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("library")
     readonly property bool scriptsShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("scripts")
     readonly property bool assetsShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("assets")
     readonly property bool consoleShown: dockStore.layoutRevision >= 0 && dockStore.isPanelShown("console")
@@ -68,6 +70,44 @@ Item {
         function onIdleForClose(): void {
             if (root.Window.window) {
                 root.Window.window.close()
+            }
+        }
+    }
+
+    Connections {
+        target: root.editor.appMenu
+        function onShellActionRequested(actionId: string): void {
+            if (actionId === "file.open") {
+                openFileDialog.open()
+            } else if (actionId === "file.saveAs") {
+                saveAsFileDialog.open()
+            } else if (actionId === "file.openFolder") {
+                openProjectFolderDialog.open()
+            } else if (actionId === "file.close") {
+                if (root.Window.window) {
+                    root.Window.window.close()
+                }
+            } else if (actionId === "file.quit") {
+                if (root.Window.window) {
+                    root.Window.window.close()
+                } else {
+                    Qt.quit()
+                }
+            } else if (actionId === "view.fullScreen") {
+                const win = root.Window.window
+                if (win) {
+                    if (win.visibility === Window.FullScreen) {
+                        win.showNormal()
+                    } else {
+                        win.showFullScreen()
+                    }
+                }
+            } else if (actionId === "window.minimize") {
+                if (root.Window.window) {
+                    root.Window.window.showMinimized()
+                }
+            } else if (actionId === "help.about") {
+                aboutDialog.open()
             }
         }
     }
@@ -147,7 +187,15 @@ Item {
     }
 
     function executeCommand(commandId: string): void {
-        if (commandId === "editor.save") {
+        if (commandId === "file.new3d") {
+            root.editor.newDocument(false)
+        } else if (commandId === "file.new2d") {
+            root.editor.newDocument(true)
+        } else if (commandId === "file.open") {
+            openFileDialog.open()
+        } else if (commandId === "file.saveAs") {
+            saveAsFileDialog.open()
+        } else if (commandId === "editor.save") {
             root.saveWithFeedback()
         } else if (commandId === "editor.undo") {
             root.editor.undo()
@@ -219,6 +267,10 @@ Item {
             root.togglePanel("hierarchy")
         } else if (commandId === "panel.inspector") {
             root.togglePanel("inspector")
+        } else if (commandId === "panel.files") {
+            root.togglePanel("files")
+        } else if (commandId === "panel.library") {
+            root.togglePanel("library")
         } else if (commandId === "panel.assets") {
             root.togglePanel("assets")
         } else if (commandId === "panel.scripts") {
@@ -254,41 +306,102 @@ Item {
         Component.onCompleted: {
             dockStore.registerPanel("viewport", qsTr("Viewport"), "viewInAr", "viewport")
             dockStore.registerPanel("hierarchy", qsTr("Hierarchy"), "accountTree", "left")
+            dockStore.registerPanel("files", qsTr("Files"), "folderOutlined", "left")
             dockStore.registerPanel("inspector", qsTr("Inspector"), "tune", "right")
             dockStore.registerPanel("scripts", qsTr("Scripts"), "code", "bottom")
             dockStore.registerPanel("assets", qsTr("Assets"), "collectionsOutlined", "bottom")
+            dockStore.registerPanel("library", qsTr("Library"), "collectionsOutlined", "bottom")
             dockStore.registerPanel("console", qsTr("Console"), "article", "bottom")
             dockStore.registerPanel("profiler", qsTr("Profiler"), "showChart", "bottom")
             dockStore.registerPanel("animation-graph", qsTr("Animation"), "hub", "bottom")
             dockStore.registerPanel("assistant", qsTr("Assistant"), "autoAwesome", "right")
             dockStore.setAvailableIds([
                 "hierarchy",
+                "files",
                 "viewport",
                 "inspector",
                 "scripts",
                 "assets",
+                "library",
                 "console",
                 "profiler",
                 "animation-graph",
                 "assistant"
             ])
             root.editor.registerShellBridge(root, dockStore)
+            root.editor.appMenu.attachToItem(root)
         }
     }
 
     Shortcut {
         sequence: "Ctrl+Shift+K"
+        enabled: !root.editor.appMenu.nativeMenuBarActive
         onActivated: commandPaletteDialog.open()
     }
 
     Shortcut {
+        sequence: "Ctrl+/"
+        enabled: !root.editor.appMenu.nativeMenuBarActive
+        onActivated: shortcutsDialog.open()
+    }
+
+    Shortcut {
+        sequences: [StandardKey.New]
+        enabled: !root.editor.appMenu.nativeMenuBarActive
+        onActivated: root.editor.newDocument(false)
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+N"
+        enabled: !root.editor.appMenu.nativeMenuBarActive
+        onActivated: root.editor.newDocument(true)
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Open]
+        enabled: !root.editor.appMenu.nativeMenuBarActive
+        onActivated: openFileDialog.open()
+    }
+
+    Shortcut {
         sequences: [StandardKey.Save]
+        enabled: !root.editor.appMenu.nativeMenuBarActive
         onActivated: root.saveWithFeedback()
     }
 
     Shortcut {
+        sequences: [StandardKey.SaveAs]
+        enabled: !root.editor.appMenu.nativeMenuBarActive && root.editor.hasDocument
+        onActivated: saveAsFileDialog.open()
+    }
+
+    Shortcut {
+        sequence: "F5"
+        enabled: !root.editor.appMenu.nativeMenuBarActive && root.editor.hasDocument
+        onActivated: root.editor.togglePlayPause()
+    }
+
+    Shortcut {
+        sequence: "F10"
+        enabled: !root.editor.appMenu.nativeMenuBarActive && root.editor.playing && root.editor.paused
+        onActivated: root.editor.step()
+    }
+
+    Shortcut {
+        sequence: "Shift+F5"
+        enabled: !root.editor.appMenu.nativeMenuBarActive && root.editor.playing
+        onActivated: root.editor.stop()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Shift+R"
+        enabled: !root.editor.appMenu.nativeMenuBarActive && root.editor.playing
+        onActivated: root.editor.restartPlay()
+    }
+
+    Shortcut {
         sequence: "Ctrl+Shift+P"
-        enabled: root.editor.externalPlayerAvailable
+        enabled: !root.editor.appMenu.nativeMenuBarActive && root.editor.externalPlayerAvailable
         onActivated: root.launchExternalPlayerWithFeedback()
     }
 
@@ -396,12 +509,20 @@ Item {
         anchors.fill: parent
         spacing: 0
 
+        GameMenuBar {
+            Layout.fillWidth: true
+            appMenu: root.editor.appMenu
+            visible: !root.editor.appMenu.nativeMenuBarActive
+        }
+
         GameToolbar {
             Layout.fillWidth: true
             editor: root.editor
             dockStore: dockStore
             hierarchyVisible: root.hierarchyShown
             inspectorVisible: root.inspectorShown
+            filesVisible: root.filesShown
+            libraryVisible: root.libraryShown
             scriptsVisible: root.scriptsShown
             assetsVisible: root.assetsShown
             consoleVisible: root.consoleShown
@@ -409,6 +530,7 @@ Item {
             animationGraphVisible: root.animationGraphShown
             assistantVisible: root.assistantShown
             onOpenRequested: openFileDialog.open()
+            onOpenProjectFolderRequested: openProjectFolderDialog.open()
             onSaveRequested: root.saveWithFeedback()
             onLaunchExternalPlayerRequested: root.launchExternalPlayerWithFeedback()
             onSavePlayStateRequested: {
@@ -423,6 +545,8 @@ Item {
             }
             onToggleHierarchyRequested: root.togglePanel("hierarchy")
             onToggleInspectorRequested: root.togglePanel("inspector")
+            onToggleFilesRequested: root.togglePanel("files")
+            onToggleLibraryRequested: root.togglePanel("library")
             onToggleScriptsRequested: root.togglePanel("scripts")
             onToggleAssetsRequested: root.togglePanel("assets")
             onToggleConsoleRequested: root.togglePanel("console")
@@ -458,6 +582,16 @@ Item {
                 dock: dockCanvas
                 panelId: "hierarchy"
                 sourceComponent: HierarchyPanel {
+                    editor: root.editor
+                }
+            }
+
+            Dock.StablePanelHost {
+                id: filesHost
+                objectName: "host_files"
+                dock: dockCanvas
+                panelId: "files"
+                sourceComponent: GameFilesPanel {
                     editor: root.editor
                 }
             }
@@ -500,6 +634,17 @@ Item {
                 panelId: "assets"
                 sourceComponent: AssetsPanel {
                     editor: root.editor
+                }
+            }
+
+            Dock.StablePanelHost {
+                id: libraryHost
+                objectName: "host_library"
+                dock: dockCanvas
+                panelId: "library"
+                sourceComponent: GameLibraryPanel {
+                    editor: root.editor
+                    onCloseRequested: dockStore.hidePanel("library")
                 }
             }
 
@@ -633,6 +778,52 @@ Item {
             const localPath = root.fileUrlToLocalPath(selectedFile)
             if (localPath.length > 0) {
                 root.editor.open(localPath)
+            }
+        }
+    }
+
+    FileDialog {
+        id: saveAsFileDialog
+        title: qsTr("Save Native Game Document As")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Game documents (*.json)")]
+        onAccepted: {
+            const localPath = root.fileUrlToLocalPath(selectedFile)
+            if (localPath.length > 0) {
+                root.saveFeedback = root.editor.save(localPath)
+            }
+        }
+    }
+
+    FolderDialog {
+        id: openProjectFolderDialog
+        title: qsTr("Open Project Folder")
+        onAccepted: root.editor.workspace.openLocalFolder(selectedFolder)
+    }
+
+    Ui.Dialog {
+        id: aboutDialog
+        objectName: "aboutGameEditorDialog"
+        title: qsTr("About NodeTool Game Editor")
+        width: Math.min(Ui.Metrics.dialogCompactWidth, root.width - Ui.Metrics.xl)
+
+        contentItem: ColumnLayout {
+            spacing: Ui.Metrics.md
+
+            Ui.Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("NodeTool native game editor powered by Qt Quick, QRhi, Jolt Physics, and Luau.")
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Ui.EditorButton {
+                    objectName: "aboutDialogClose"
+                    text: qsTr("Close")
+                    variant: Ui.EditorButton.Primary
+                    onClicked: aboutDialog.close()
+                }
             }
         }
     }

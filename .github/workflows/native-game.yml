@@ -12,6 +12,8 @@ on:
       # Every directory native/game/cmake/Editor.cmake builds into the editor.
       - "native/ui_primitives/**"
       - "native/dock/**"
+      - "native/files/**"
+      - "native/project-folder/**"
       - "native/media/**"
       - "native/code-editor/**"
       - "native/core/**"
@@ -519,7 +521,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             ${{ matrix.cmake_flags }}
-          cmake --build native/game/build-san --parallel "$(nproc)" --target game-editor-tests game-chat-host-tests game-store-tests game-asset-stage-tests game-player
+          cmake --build native/game/build-san --parallel "$(nproc)" --target game-editor-tests game-chat-host-tests game-workspace-menus-tests game-store-tests game-asset-stage-tests game-player
       - name: Show compiler cache statistics
         if: success() || failure()
         continue-on-error: true
@@ -529,7 +531,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           export ${{ matrix.env_options }}
-          xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir native/game/build-san --output-on-failure --no-tests=error -R '^native-game-(editor|chat-host|store|asset-stage)$'
+          xvfb-run -a -s "-screen 0 1920x1080x24" ctest --test-dir native/game/build-san --output-on-failure --no-tests=error -R '^native-game-(editor|chat-host|workspace-menus|store|asset-stage)$'
 
   editor-libraries:
     name: Editor libraries (commands, log panel)
