@@ -80,7 +80,10 @@
     "three": "^0.185.1",
     "wavesurfer.js": "^7.12.7",
     "zod": "^4.4.3",
-    "zustand": "^5.0.14"
+    "zustand": "^5.0.14",
+    "@emotion/cache": "^11.14.0",
+    "@mui/stylis-plugin-rtl": "^7.3.10",
+    "stylis": "^4.2.0"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000 --strictPort --clearScreen false",
