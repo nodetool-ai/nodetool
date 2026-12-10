@@ -1,6 +1,6 @@
 /**
  * Register the NodeTool MCP server in the config files of local agent
- * harnesses: Claude Code, Codex, OpenCode, and Antigravity.
+ * harnesses: Claude Code, ChatGPT Desktop/Codex, Gemini CLI, OpenCode, and Antigravity.
  *
  * Both `nodetool mcp install` and the Settings → MCP buttons write through this
  * module, so the two surfaces produce the same entry in the same place.
@@ -24,7 +24,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
-export type McpClientId = "claude" | "codex" | "opencode" | "antigravity";
+export type McpClientId = "claude" | "codex" | "opencode" | "antigravity" | "gemini";
 
 export type McpLaunch =
   | { transport: "stdio"; command: string; args: string[] }
@@ -34,14 +34,17 @@ export const MCP_CLIENT_IDS: readonly McpClientId[] = [
   "claude",
   "codex",
   "opencode",
-  "antigravity"
+  "antigravity",
+  "gemini"
 ];
 
 export const MCP_CLIENT_LABELS = {
   claude: "Claude Code",
-  codex: "Codex",
+  // ChatGPT Desktop and Codex use the same ~/.codex/config.toml MCP registry.
+  codex: "ChatGPT Desktop / Codex",
   opencode: "OpenCode",
-  antigravity: "Antigravity"
+  antigravity: "Antigravity",
+  gemini: "Gemini CLI"
 } satisfies Record<McpClientId, string>;
 
 /** The name the server has in every client config. */
@@ -159,6 +162,8 @@ export function mcpClientConfigPath(client: McpClientId, home: string): string {
       return join(home, ".config", "opencode", "opencode.json");
     case "antigravity":
       return join(antigravityConfigDir(home), "mcp_config.json");
+    case "gemini":
+      return join(home, ".gemini", "settings.json");
   }
 }
 
@@ -185,6 +190,8 @@ export function isMcpClientPresent(client: McpClientId, home: string): boolean {
         existsSync(join(home, ".gemini", "antigravity")) ||
         isOnPath("agy")
       );
+    case "gemini":
+      return existsSync(join(home, ".gemini", "settings.json")) || isOnPath("gemini");
   }
 }
 
@@ -255,6 +262,13 @@ function antigravityEntry(launch: McpLaunch): JsonObject {
     : { serverUrl: launch.url, timeoutSeconds: TOOL_TIMEOUT_SEC };
 }
 
+/** Gemini CLI reads MCP servers from ~/.gemini/settings.json. Its timeout is milliseconds. */
+function geminiEntry(launch: McpLaunch): JsonObject {
+  return launch.transport === "stdio"
+    ? { command: launch.command, args: launch.args, timeout: TOOL_TIMEOUT_SEC * 1000 }
+    : { httpUrl: launch.url, timeout: TOOL_TIMEOUT_SEC * 1000 };
+}
+
 function codexBlock(launch: McpLaunch): string {
   const location =
     launch.transport === "stdio"
@@ -274,7 +288,7 @@ function codexBlock(launch: McpLaunch): string {
 }
 
 function launchFromEntry(entry: JsonObject): McpLaunch | null {
-  const url = entry["url"] ?? entry["serverUrl"];
+  const url = entry["httpUrl"] ?? entry["url"] ?? entry["serverUrl"];
   if (typeof url === "string") {
     return { transport: "http", url };
   }
@@ -321,6 +335,10 @@ export function readMcpClientEntry(
       return launchFromEntry(asObject(servers[SERVER_NAME]));
     }
     case "antigravity": {
+      const servers = asObject(readJson(path)["mcpServers"]);
+      return launchFromEntry(asObject(servers[SERVER_NAME]));
+    }
+    case "gemini": {
       const servers = asObject(readJson(path)["mcpServers"]);
       return launchFromEntry(asObject(servers[SERVER_NAME]));
     }
@@ -373,6 +391,15 @@ export function writeMcpClientEntry(
       writeJson(path, config);
       return path;
     }
+    case "gemini": {
+      mkdirSync(join(home, ".gemini"), { recursive: true });
+      const config = readJson(path);
+      const servers = asObject(config["mcpServers"]);
+      servers[SERVER_NAME] = geminiEntry(launch);
+      config["mcpServers"] = servers;
+      writeJson(path, config);
+      return path;
+    }
   }
 }
 
@@ -406,6 +433,14 @@ export function removeMcpClientEntry(client: McpClientId, home: string): boolean
       return true;
     }
     case "antigravity": {
+      const config = readJson(path);
+      const servers = asObject(config["mcpServers"]);
+      if (!(SERVER_NAME in servers)) return false;
+      delete servers[SERVER_NAME];
+      writeJson(path, config);
+      return true;
+    }
+    case "gemini": {
       const config = readJson(path);
       const servers = asObject(config["mcpServers"]);
       if (!(SERVER_NAME in servers)) return false;

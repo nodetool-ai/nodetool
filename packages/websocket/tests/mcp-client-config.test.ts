@@ -196,6 +196,50 @@ describe("Antigravity", () => {
   });
 });
 
+describe("Gemini CLI", () => {
+  it("writes and reads the user-scope settings.json entry", () => {
+    const path = writeMcpClientEntry("gemini", STDIO, home);
+    expect(path).toBe(join(home, ".gemini", "settings.json"));
+    expect(readJsonFile(path).mcpServers.nodetool).toEqual({
+      command: "nodetool-mcp",
+      args: ["serve"],
+      timeout: 900_000
+    });
+    expect(readMcpClientEntry("gemini", home)).toEqual(STDIO);
+  });
+
+  it("writes HTTP using httpUrl and preserves unrelated Gemini settings", () => {
+    const path = join(home, ".gemini", "settings.json");
+    mkdirSync(join(home, ".gemini"), { recursive: true });
+    writeFileSync(path, JSON.stringify({
+      theme: "Default",
+      mcpServers: { other: { command: "other-mcp", args: [] } }
+    }));
+
+    writeMcpClientEntry("gemini", HTTP, home);
+
+    const config = readJsonFile(path);
+    expect(config.theme).toBe("Default");
+    expect(config.mcpServers.other).toEqual({ command: "other-mcp", args: [] });
+    expect(config.mcpServers.nodetool).toEqual({
+      httpUrl: HTTP.url,
+      timeout: 900_000
+    });
+    expect(readMcpClientEntry("gemini", home)).toEqual(HTTP);
+  });
+
+  it("removes only NodeTool and detects Gemini independently of Antigravity", () => {
+    const path = join(home, ".gemini", "settings.json");
+    mkdirSync(join(home, ".gemini"), { recursive: true });
+    writeFileSync(path, JSON.stringify({ mcpServers: { other: { command: "other" } } }));
+    expect(isMcpClientPresent("gemini", home)).toBe(true);
+    writeMcpClientEntry("gemini", STDIO, home);
+    expect(removeMcpClientEntry("gemini", home)).toBe(true);
+    expect(readJsonFile(path).mcpServers).toEqual({ other: { command: "other" } });
+    expect(removeMcpClientEntry("gemini", home)).toBe(false);
+  });
+});
+
 describe("new MCP launches", () => {
   it("starts the explicit MCP CLI instead of a fresh lean-only npx installation", () => {
     expect(stdioLaunch({ npx: true })).toEqual({ transport: "stdio", command: "npx", args: ["-y", "@nodetool-ai/cli-mcp", "serve"] });

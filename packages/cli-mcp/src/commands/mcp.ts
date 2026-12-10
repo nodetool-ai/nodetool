@@ -21,9 +21,12 @@ interface LaunchOptions {
 
 interface TargetOptions {
   claude?: boolean;
+  /** ChatGPT Desktop shares the Codex MCP registry and config file. */
+  chatgpt?: boolean;
   codex?: boolean;
   opencode?: boolean;
   antigravity?: boolean;
+  gemini?: boolean;
 }
 
 type InstallOptions = LaunchOptions & TargetOptions & { verify: boolean };
@@ -44,15 +47,23 @@ export async function resolveLaunch(opts: LaunchOptions): Promise<McpLaunch> {
 }
 
 function selectedTargets(opts: TargetOptions): McpClientId[] {
-  return (["claude", "codex", "opencode", "antigravity"] as const).filter((id) => opts[id]);
+  const selected: McpClientId[] = [];
+  if (opts.claude) selected.push("claude");
+  if (opts.codex || opts.chatgpt) selected.push("codex");
+  if (opts.opencode) selected.push("opencode");
+  if (opts.antigravity) selected.push("antigravity");
+  if (opts.gemini) selected.push("gemini");
+  return selected;
 }
 
 function addTargetOptions(command: Command, verb: string): Command {
   return command
     .option("--claude", `${verb} Claude Code`)
+    .option("--chatgpt", `${verb} ChatGPT Desktop (shared Codex config)`)
     .option("--codex", `${verb} Codex`)
     .option("--opencode", `${verb} OpenCode`)
-    .option("--antigravity", `${verb} Antigravity`);
+    .option("--antigravity", `${verb} Antigravity`)
+    .option("--gemini", `${verb} Gemini CLI`);
 }
 
 function addLaunchOptions(command: Command): Command {
@@ -89,7 +100,7 @@ export function registerMcpClientCommands(mcp: Command): void {
       mcp
         .command("install")
         .description(
-          "Register NodeTool with Claude Code, Codex, OpenCode, and Antigravity. " +
+          "Register NodeTool with Claude Code, ChatGPT Desktop/Codex, Gemini CLI, OpenCode, and Antigravity. " +
             "Without a target flag, installs for every client found on this machine."
         ),
       "Install for"
@@ -114,8 +125,8 @@ export function registerMcpClientCommands(mcp: Command): void {
       }
       if (targets.length === 0) {
         console.error(
-          "No Claude Code, Codex, OpenCode, or Antigravity installation found.\n" +
-            "Pick one with --claude, --codex, --opencode, or --antigravity, or print a config " +
+          "No supported MCP client installation found.\n" +
+            "Pick one with --claude, --chatgpt, --codex, --opencode, --antigravity, or --gemini, or print a config " +
             "for another client with: nodetool mcp config"
         );
         process.exitCode = 1;

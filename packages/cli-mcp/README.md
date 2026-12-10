@@ -1,6 +1,6 @@
 # MCP commands
 
-Register NodeTool with detected MCP clients in one command:
+Register NodeTool with detected MCP clients—including Gemini CLI and Antigravity—in one command. ChatGPT Desktop uses the same MCP registry file as Codex:
 
 ```bash
 npx -y @nodetool-ai/cli-mcp install
