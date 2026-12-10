@@ -315,7 +315,7 @@ export class ManualTriggerNode extends BaseNode {
       event_type: string;
     }
   ): Promise<void> {
-    if (typeof outputs.emitGroup === "function") {
+    if (outputs.emitGroup) {
       await outputs.emitGroup(event);
       return;
     }

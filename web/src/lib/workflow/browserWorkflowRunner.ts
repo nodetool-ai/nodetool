@@ -461,7 +461,6 @@ async function runBrowserGraphJobLocal(
     graph: normalizeGraphForKernel(graph),
     registry: runner.registry,
     params,
-    ...(options.triggerEvent != null ? { triggerEvent: options.triggerEvent } : {}),
     jobId,
     workflowId,
     signal,
@@ -469,6 +468,9 @@ async function runBrowserGraphJobLocal(
       localRunners.set(jobId, workflowRunner);
     }
   };
+  if (options.triggerEvent != null) {
+    runOptions.triggerEvent = options.triggerEvent;
+  }
   if (sandboxModules !== null) {
     runOptions.sandboxModuleCatalog =
       createSeededSandboxModuleCatalog(sandboxModules);

@@ -116,10 +116,10 @@ export function providerResolver(
   return async (providerId, userId) => {
     const secret = storeSecret(store, userId, redactor);
     if (providerId === FAL_PROVIDER_ID && falOrigin) {
-      const FalCtor = (await loadProviderClass(FAL_PROVIDER_ID)) as unknown as new (
+      const FalCtor: new (
         secrets: Record<string, unknown>,
         options?: { origin?: string }
-      ) => BaseProvider;
+      ) => BaseProvider = await loadProviderClass(FAL_PROVIDER_ID);
       return new FalCtor({ FAL_API_KEY: (await secret("FAL_API_KEY")) ?? "" }, { origin: falOrigin });
     }
     return getProvider(providerId, secret);

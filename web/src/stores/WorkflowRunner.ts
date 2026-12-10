@@ -679,16 +679,17 @@ export const createWorkflowRunnerStore = (
         // honor.
         const abortController = new AbortController();
         browserRunAbortControllers.set(jobId, abortController);
-        void runBrowserGraphJob({
+        const browserJob: Parameters<typeof runBrowserGraphJob>[0] = {
           graph: req.graph,
           params,
-          ...(options?.triggerEvent != null
-            ? { triggerEvent: options.triggerEvent }
-            : {}),
           workflowId,
           jobId,
           signal: abortController.signal
-        })
+        };
+        if (options?.triggerEvent != null) {
+          browserJob.triggerEvent = options.triggerEvent;
+        }
+        void runBrowserGraphJob(browserJob)
           .catch((error) => {
             set({
               state: "error",

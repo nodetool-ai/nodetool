@@ -3911,6 +3911,16 @@ qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
 
 [[file]]
+path = "native/node-editor/qml/TriggerTestDialog.qml"
+category = "chrome"
+controls = ["Rectangle", "ColumnLayout", "RowLayout", "Ui.Text", "Ui.TextField", "Ui.TextArea", "Ui.Select", "Ui.Checkbox", "Ui.EditorButton", "Ui.Separator", "Ui.Chip", "Ui.ShortcutHint"]
+signals = ["fireRequested", "cancelRequested"]
+test_host = "native/node-editor/tests/ui/EditorTest.cpp"
+test_scope = "build/import"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.TextField, Ui.TextArea, Ui.Select, Ui.Checkbox, Ui.EditorButton, Ui.Separator, Ui.Chip, Ui.ShortcutHint"
+
+[[file]]
 path = "native/node-editor/qml/TypeIcon.qml"
 category = "pending"
 controls = ["Image"]

@@ -159,9 +159,11 @@ export async function* runWorkflow(
   const request: RunJobRequest = {
     job_id: jobId,
     workflow_id: opts.workflowId,
-    params: opts.params,
-    ...(opts.triggerEvent != null ? { trigger_event: opts.triggerEvent } : {})
+    params: opts.params
   };
+  if (opts.triggerEvent != null) {
+    request.trigger_event = opts.triggerEvent;
+  }
 
   let finished = false;
   let runError: unknown;

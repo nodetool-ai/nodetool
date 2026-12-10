@@ -167,7 +167,6 @@ async function runJob(msg: RunMessage): Promise<void> {
         graph: normalizeGraphForKernel(graph),
         registry: runner.registry,
         params,
-        ...(triggerEvent != null ? { triggerEvent } : {}),
         jobId,
         workflowId,
         signal: controller.signal,
@@ -175,6 +174,9 @@ async function runJob(msg: RunMessage): Promise<void> {
           runners.set(jobId, workflowRunner);
         }
       };
+    if (triggerEvent != null) {
+      runOptions.triggerEvent = triggerEvent;
+    }
     if (sandboxModules != null) {
       runOptions.sandboxModuleCatalog =
         createSeededSandboxModuleCatalog(sandboxModules);
