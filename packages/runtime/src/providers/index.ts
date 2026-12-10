@@ -617,6 +617,8 @@ export type {
   InpaintingParams,
   SegmentImageParams,
   ImageSegmentationMask,
+  SvgLayeringResult,
+  DensePerceptionResult,
   SegmentPoint,
   ImageBox,
   TextToVideoParams,

@@ -451,6 +451,7 @@ export {
   VECTOR_NODES
 } from "@nodetool-ai/core-nodes/nodes/vector";
 export { GEMINI_NODES } from "@nodetool-ai/llm-nodes/nodes/gemini";
+export { NANO_BANANA_3_NODES } from "@nodetool-ai/llm-nodes/nodes/nano-banana-3";
 export {
   ComfyWorkflowNode,
   ComfyWorkerWorkflowNode,
@@ -523,6 +524,7 @@ import { LIB_PEDALBOARD_EXTRA_NODES } from "@nodetool-ai/audio-nodes/nodes/lib-a
 import { KIE_DYNAMIC_NODES } from "@nodetool-ai/integration-nodes/nodes/kie-dynamic";
 import { VECTOR_NODES } from "@nodetool-ai/core-nodes/nodes/vector";
 import { GEMINI_NODES } from "@nodetool-ai/llm-nodes/nodes/gemini";
+import { NANO_BANANA_3_NODES } from "@nodetool-ai/llm-nodes/nodes/nano-banana-3";
 import { COMFY_NODES } from "@nodetool-ai/integration-nodes/nodes/comfy";
 import { STABLE_DIFFUSION_CPP_NODES } from "@nodetool-ai/integration-nodes/nodes/stable-diffusion-cpp";
 export { StableDiffusionCppGenerateNode, STABLE_DIFFUSION_CPP_NODES } from "@nodetool-ai/integration-nodes/nodes/stable-diffusion-cpp";
@@ -600,6 +602,7 @@ export const ALL_BASE_NODES: readonly NodeClass[] = [
   ...KIE_DYNAMIC_NODES,
   ...VECTOR_NODES,
   ...GEMINI_NODES,
+  ...NANO_BANANA_3_NODES,
   ...COMFY_NODES,
   ...STABLE_DIFFUSION_CPP_NODES,
   ...WAN2GP_NODES,

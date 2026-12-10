@@ -43,6 +43,11 @@
         "file": "sandbox/generated/gemini.image.js"
       },
       {
+        "name": "gemini.nano_banana_3",
+        "kind": "js",
+        "file": "sandbox/generated/gemini.nano_banana_3.js"
+      },
+      {
         "name": "gemini.text",
         "kind": "js",
         "file": "sandbox/generated/gemini.text.js"

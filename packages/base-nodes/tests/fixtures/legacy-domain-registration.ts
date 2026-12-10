@@ -50670,6 +50670,1223 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     replaced_by: undefined
   },
   {
+    title: 'Nano Banana 3 Text To Image',
+    description: 'Generate an image from a prompt with Nano Banana 3, up to 8K, with an optional transparent background.\n' +
+      '    nano banana 3, google, gemini, image, text-to-image, generation',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.TextToImage',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '1:1',  '2:3',
+            '3:2',  '3:4',
+            '4:3',  '4:5',
+            '5:4',  '9:16',
+            '16:9', '21:9'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'The shape of the output image.',
+        min: undefined,
+        max: undefined,
+        values: [
+          '1:1',  '2:3',
+          '3:2',  '3:4',
+          '4:3',  '4:5',
+          '5:4',  '9:16',
+          '16:9', '21:9'
+        ],
+        json_schema_extra: undefined,
+        default: '1:1'
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ '1K', '2K', '4K', '8K' ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'The output size tier. 8K costs about ten times 1K.',
+        min: undefined,
+        max: undefined,
+        values: [ '1K', '2K', '4K', '8K' ],
+        json_schema_extra: undefined,
+        default: '1K'
+      },
+      {
+        name: 'seed',
+        type: { type: 'int', type_args: [] },
+        required: false,
+        title: 'Seed',
+        description: 'Fixes the random seed for repeatable results. -1 picks one at random.',
+        min: -1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
+      },
+      {
+        name: 'prompt',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Prompt',
+        description: 'What the image should show.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'background',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'auto', 'transparent', 'opaque' ]
+        },
+        required: false,
+        title: 'Background',
+        description: 'Transparent returns a cutout with an alpha channel, opaque always fills the background, auto lets the model decide.',
+        min: undefined,
+        max: undefined,
+        values: [ 'auto', 'transparent', 'opaque' ],
+        json_schema_extra: undefined,
+        default: 'auto'
+      }
+    ],
+    outputs: [ { name: 'output', type: { type: 'image', type_args: [] } } ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'prompt' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Nano Banana 3 Edit',
+    description: 'Edit images with Nano Banana 3 from a prompt. The first image is the one to change and the rest are references. A mask limits the edit to its white area.\n' +
+      '    nano banana 3, google, gemini, image, edit, inpainting, image-to-image',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.Edit',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '1:1',  '2:3',
+            '3:2',  '3:4',
+            '4:3',  '4:5',
+            '5:4',  '9:16',
+            '16:9', '21:9'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'The shape of the output image.',
+        min: undefined,
+        max: undefined,
+        values: [
+          '1:1',  '2:3',
+          '3:2',  '3:4',
+          '4:3',  '4:5',
+          '5:4',  '9:16',
+          '16:9', '21:9'
+        ],
+        json_schema_extra: undefined,
+        default: '1:1'
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ '1K', '2K', '4K', '8K' ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'The output size tier. 8K costs about ten times 1K.',
+        min: undefined,
+        max: undefined,
+        values: [ '1K', '2K', '4K', '8K' ],
+        json_schema_extra: undefined,
+        default: '1K'
+      },
+      {
+        name: 'seed',
+        type: { type: 'int', type_args: [] },
+        required: false,
+        title: 'Seed',
+        description: 'Fixes the random seed for repeatable results. -1 picks one at random.',
+        min: -1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
+      },
+      {
+        name: 'images',
+        type: {
+          type: 'list',
+          type_args: [ { type: 'image', type_args: [] } ]
+        },
+        required: false,
+        title: 'Images',
+        description: 'The image to edit first, then up to 13 reference images.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'prompt',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Prompt',
+        description: 'The change to make.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'mask',
+        type: { type: 'image', type_args: [] },
+        required: false,
+        title: 'Mask',
+        description: 'Optional. White marks the area to change, black the area to keep.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'background',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'auto', 'transparent', 'opaque' ]
+        },
+        required: false,
+        title: 'Background',
+        description: 'Transparent returns a cutout with an alpha channel, opaque always fills the background, auto lets the model decide.',
+        min: undefined,
+        max: undefined,
+        values: [ 'auto', 'transparent', 'opaque' ],
+        json_schema_extra: undefined,
+        default: 'auto'
+      }
+    ],
+    outputs: [ { name: 'output', type: { type: 'image', type_args: [] } } ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'images', 'prompt', 'mask' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Nano Banana 3 Upscale',
+    description: 'Upscale an image to 2K, 4K or 8K with Nano Banana 3, adding detail. 8K needs an input of at least 2K.\n' +
+      '    nano banana 3, google, gemini, image, upscale, upsample, super resolution',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.Upscale',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'image',
+        type: { type: 'image', type_args: [] },
+        required: true,
+        title: 'Image',
+        description: 'The image to upscale.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'resolution',
+        type: { type: 'enum', type_args: [], values: [ '2K', '4K', '8K' ] },
+        required: false,
+        title: 'Resolution',
+        description: 'The output size tier.',
+        min: undefined,
+        max: undefined,
+        values: [ '2K', '4K', '8K' ],
+        json_schema_extra: undefined,
+        default: '4K'
+      }
+    ],
+    outputs: [ { name: 'output', type: { type: 'image', type_args: [] } } ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'image' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Nano Banana 3 SVG Layering',
+    description: 'Generate an editable SVG with separate layers from a prompt with Nano Banana 3, with a raster preview.\n' +
+      '    nano banana 3, google, gemini, image, svg, vector, layers, illustration',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.SvgLayering',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '1:1',  '2:3',
+            '3:2',  '3:4',
+            '4:3',  '4:5',
+            '5:4',  '9:16',
+            '16:9', '21:9'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'The shape of the output image.',
+        min: undefined,
+        max: undefined,
+        values: [
+          '1:1',  '2:3',
+          '3:2',  '3:4',
+          '4:3',  '4:5',
+          '5:4',  '9:16',
+          '16:9', '21:9'
+        ],
+        json_schema_extra: undefined,
+        default: '1:1'
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ '1K', '2K', '4K', '8K' ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'The output size tier. 8K costs about ten times 1K.',
+        min: undefined,
+        max: undefined,
+        values: [ '1K', '2K', '4K', '8K' ],
+        json_schema_extra: undefined,
+        default: '1K'
+      },
+      {
+        name: 'seed',
+        type: { type: 'int', type_args: [] },
+        required: false,
+        title: 'Seed',
+        description: 'Fixes the random seed for repeatable results. -1 picks one at random.',
+        min: -1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
+      },
+      {
+        name: 'prompt',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Prompt',
+        description: 'What the SVG should show.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'images',
+        type: {
+          type: 'list',
+          type_args: [ { type: 'image', type_args: [] } ]
+        },
+        required: false,
+        title: 'Reference Images',
+        description: 'Optional images the design should follow.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      }
+    ],
+    outputs: [
+      { name: 'svg', type: { type: 'svg_element', type_args: [] } },
+      { name: 'preview', type: { type: 'image', type_args: [] } },
+      { name: 'description', type: { type: 'str', type_args: [] } }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'prompt', 'images' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'svg',
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Nano Banana 3 Video To Image',
+    description: 'Make an image from what happens in a video with Nano Banana 3, such as a key moment, a storyboard or a summary poster.\n' +
+      '    nano banana 3, google, gemini, image, video-to-image, frame, storyboard, thumbnail',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.VideoToImage',
+    layout: 'default',
+    body: 'content_card',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'aspect_ratio',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            '1:1',  '2:3',
+            '3:2',  '3:4',
+            '4:3',  '4:5',
+            '5:4',  '9:16',
+            '16:9', '21:9'
+          ]
+        },
+        required: false,
+        title: 'Aspect Ratio',
+        description: 'The shape of the output image.',
+        min: undefined,
+        max: undefined,
+        values: [
+          '1:1',  '2:3',
+          '3:2',  '3:4',
+          '4:3',  '4:5',
+          '5:4',  '9:16',
+          '16:9', '21:9'
+        ],
+        json_schema_extra: undefined,
+        default: '1:1'
+      },
+      {
+        name: 'resolution',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ '1K', '2K', '4K', '8K' ]
+        },
+        required: false,
+        title: 'Resolution',
+        description: 'The output size tier. 8K costs about ten times 1K.',
+        min: undefined,
+        max: undefined,
+        values: [ '1K', '2K', '4K', '8K' ],
+        json_schema_extra: undefined,
+        default: '1K'
+      },
+      {
+        name: 'seed',
+        type: { type: 'int', type_args: [] },
+        required: false,
+        title: 'Seed',
+        description: 'Fixes the random seed for repeatable results. -1 picks one at random.',
+        min: -1,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: -1
+      },
+      {
+        name: 'video',
+        type: { type: 'video', type_args: [] },
+        required: true,
+        title: 'Video',
+        description: 'The video to read.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'video',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'prompt',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Prompt',
+        description: 'The image to make from the video.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'images',
+        type: {
+          type: 'list',
+          type_args: [ { type: 'image', type_args: [] } ]
+        },
+        required: false,
+        title: 'Reference Images',
+        description: 'Optional images to guide the style or subject.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      }
+    ],
+    outputs: [ { name: 'output', type: { type: 'image', type_args: [] } } ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'video', 'prompt', 'images' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Nano Banana 3 Layer Decomposition',
+    description: 'Split an image into full-canvas layers with Nano Banana 3, background first, each with transparency.\n' +
+      '    nano banana 3, google, gemini, image, layers, decomposition, separate, psd',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.LayerDecomposition',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'image',
+        type: { type: 'image', type_args: [] },
+        required: true,
+        title: 'Image',
+        description: 'The image to split.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'layers',
+        type: { type: 'list', type_args: [ { type: 'str', type_args: [] } ] },
+        required: false,
+        title: 'Layers',
+        description: 'Optional names of the layers to extract, bottom to top, such as background, person, text. Overrides the layer count.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'num_layers',
+        type: { type: 'int', type_args: [] },
+        required: false,
+        title: 'Number Of Layers',
+        description: 'How many layers to make when no names are given.',
+        min: 3,
+        max: 6,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: 4
+      },
+      {
+        name: 'prompt',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Prompt',
+        description: 'Optional extra instructions.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'layers',
+        type: {
+          type: 'list',
+          type_args: [ { type: 'image', type_args: [] } ]
+        }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'image' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: undefined,
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Nano Banana 3 Segment',
+    description: 'Cut named objects out of an image with Nano Banana 3. Returns a transparent cutout and a mask for each object.\n' +
+      '    nano banana 3, google, gemini, image, segment, cutout, mask, remove background',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.Segment',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'image',
+        type: { type: 'image', type_args: [] },
+        required: true,
+        title: 'Image',
+        description: 'The image to cut objects from.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'objects',
+        type: { type: 'list', type_args: [ { type: 'str', type_args: [] } ] },
+        required: false,
+        title: 'Objects',
+        description: 'The objects to cut out, one cutout each, such as mug, spoon. Empty cuts out the main subject, or the object marked in the marked image.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: []
+      },
+      {
+        name: 'marked_image',
+        type: { type: 'image', type_args: [] },
+        required: false,
+        title: 'Marked Image',
+        description: 'Optional copy of the image with a box, circle or arrow drawn on the object to cut out.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'placement',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'original', 'centered' ]
+        },
+        required: false,
+        title: 'Placement',
+        description: 'Original keeps each cutout where it sits in the source. Centered puts it in the middle of the canvas.',
+        min: undefined,
+        max: undefined,
+        values: [ 'original', 'centered' ],
+        json_schema_extra: undefined,
+        default: 'original'
+      },
+      {
+        name: 'prompt',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Prompt',
+        description: 'Optional extra instructions.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      {
+        name: 'cutouts',
+        type: {
+          type: 'list',
+          type_args: [ { type: 'image', type_args: [] } ]
+        }
+      },
+      {
+        name: 'masks',
+        type: {
+          type: 'list',
+          type_args: [ { type: 'image', type_args: [] } ]
+        }
+      },
+      {
+        name: 'labels',
+        type: { type: 'list', type_args: [ { type: 'str', type_args: [] } ] }
+      }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'image', 'marked_image' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'cutouts',
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
+    title: 'Nano Banana 3 Dense Perception',
+    description: 'Make a depth map, a surface normal map or an instance segmentation map of an image with Nano Banana 3.\n' +
+      '    nano banana 3, google, gemini, image, depth, normals, instance segmentation, perception',
+    namespace: 'gemini.nano_banana_3',
+    node_type: 'gemini.nano_banana_3.DensePerception',
+    layout: 'default',
+    body: 'default',
+    properties: [
+      {
+        name: 'provider',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'gemini', 'gemini_vertex', 'fal_ai' ]
+        },
+        required: false,
+        title: 'Provider',
+        description: 'Where to run Nano Banana 3: the Gemini API (GEMINI_API_KEY), Vertex AI (your Google Cloud project) or fal (FAL_API_KEY).',
+        min: undefined,
+        max: undefined,
+        values: [ 'gemini', 'gemini_vertex', 'fal_ai' ],
+        json_schema_extra: undefined,
+        default: 'gemini'
+      },
+      {
+        name: 'thinking_level',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [ 'default', 'minimal', 'medium', 'high' ]
+        },
+        required: false,
+        title: 'Thinking Level',
+        description: 'How much the model reasons before drawing. Higher is slower and follows complex instructions better.',
+        min: undefined,
+        max: undefined,
+        values: [ 'default', 'minimal', 'medium', 'high' ],
+        json_schema_extra: undefined,
+        default: 'default'
+      },
+      {
+        name: 'image',
+        type: { type: 'image', type_args: [] },
+        required: true,
+        title: 'Image',
+        description: 'The image to analyse.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: {
+          type: 'image',
+          uri: '',
+          asset_id: null,
+          data: null,
+          metadata: null
+        }
+      },
+      {
+        name: 'task',
+        type: {
+          type: 'enum',
+          type_args: [],
+          values: [
+            'metric_depth',
+            'surface_normals',
+            'instance_segmentation'
+          ]
+        },
+        required: false,
+        title: 'Task',
+        description: 'The map to make.',
+        min: undefined,
+        max: undefined,
+        values: [ 'metric_depth', 'surface_normals', 'instance_segmentation' ],
+        json_schema_extra: undefined,
+        default: 'metric_depth'
+      },
+      {
+        name: 'target',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Target',
+        description: 'For instance segmentation, the kind of object to label, such as car.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      },
+      {
+        name: 'prompt',
+        type: { type: 'str', type_args: [] },
+        required: false,
+        title: 'Prompt',
+        description: 'Optional extra instructions.',
+        min: undefined,
+        max: undefined,
+        values: undefined,
+        json_schema_extra: undefined,
+        default: ''
+      }
+    ],
+    outputs: [
+      { name: 'output', type: { type: 'image', type_args: [] } },
+      { name: 'description', type: { type: 'str', type_args: [] } }
+    ],
+    recommended_models: [],
+    inline_fields: [],
+    input_fields: [ 'image' ],
+    required_settings: [],
+    required_runtimes: [],
+    is_streaming_input: false,
+    is_streaming_output: false,
+    input_mode: undefined,
+    output_correlation: undefined,
+    is_controlled: false,
+    is_join_node: undefined,
+    is_trigger: undefined,
+    always_emit_output_updates: undefined,
+    audio_sink: undefined,
+    supports_dynamic_inputs: false,
+    allowed_dynamic_slot_types: undefined,
+    supports_dynamic_outputs: undefined,
+    auto_save_asset: true,
+    retry_safe: undefined,
+    append_static_inputs: undefined,
+    cache_ttl: undefined,
+    effect: 'external',
+    primary_output: 'output',
+    model_packs: undefined,
+    platforms: [ 'node', 'workers', 'edge' ],
+    deprecated: undefined,
+    hidden: undefined,
+    replaced_by: undefined
+  },
+  {
     title: 'Run ComfyUI Workflow',
     description: 'Run a ComfyUI workflow on a ComfyUI server.\n' +
       '    comfy, comfyui, workflow, image, diffusion\n' +
