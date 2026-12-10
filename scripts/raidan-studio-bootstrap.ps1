@@ -99,33 +99,54 @@ function Add-ChatGptMcpConfig {
     $configPath = Join-Path $codexHome "config.toml"
     $current = if (Test-Path $configPath) { Get-Content -Path $configPath -Raw } else { "" }
 
-    if ($current -match '(?m)^\[mcp_servers\.nodetool\]\s*$') {
-        Write-Warning "ChatGPT/Codex config already contains [mcp_servers.nodetool]; leaving the existing entry unchanged."
+    $begin = "# BEGIN NODETOOL MCP"
+    $end = "# END NODETOOL MCP"
+    $nodeValue = ConvertTo-TomlString $NodeExe
+    $entryValue = ConvertTo-TomlString $McpEntry
+    $cwdValue = ConvertTo-TomlString $RepoRoot
+    $block = @"
+# BEGIN NODETOOL MCP
+[mcp_servers.nodetool]
+command = $nodeValue
+args = [$entryValue, "serve"]
+cwd = $cwdValue
+env = { NODETOOL_API_URL = "http://127.0.0.1:7777" }
+startup_timeout_sec = 120
+tool_timeout_sec = 900
+# END NODETOOL MCP
+"@
+
+    if ($current -match '(?m)^\[mcp_servers\.nodetool\]\s*$' -and
+        ($current -notmatch [regex]::Escape($begin) -or $current -notmatch [regex]::Escape($end))) {
+        Write-Warning "A NodeTool MCP section already exists in $configPath without installer markers. It was left unchanged."
         return
+    }
+
+    if ($current -match [regex]::Escape($begin)) {
+        $pattern = '(?ms)^# BEGIN NODETOOL MCP\r?\n.*?^# END NODETOOL MCP\r?\n?'
+        $current = [regex]::Replace($current, $pattern, "")
     }
 
     if (Test-Path $configPath) {
         Copy-Item $configPath "$configPath.bak.$(Get-Date -Format yyyyMMdd-HHmmss)"
     }
 
-    $nodeValue = ConvertTo-TomlString $NodeExe
-    $entryValue = ConvertTo-TomlString $McpEntry
-    $cwdValue = ConvertTo-TomlString $RepoRoot
-    $block = @"
+    $prefix = $current.TrimEnd()
+    $newline = [Environment]::NewLine
+    $content = if ([string]::IsNullOrWhiteSpace($prefix)) {
+        $block + $newline
+    }
+    else {
+        $prefix + $newline + $newline + $block + $newline
+    }
 
-[mcp_servers.nodetool]
-command = $nodeValue
-args = [$entryValue, "serve"]
-cwd = $cwdValue
-env = { NODETOOL_API_URL = "http://127.0.0.1:7777" }
-startup_timeout_sec = 30
-tool_timeout_sec = 900
-"@
-
-    Add-Content -Path $configPath -Value $block -Encoding UTF8
+    [System.IO.File]::WriteAllText(
+        $configPath,
+        $content,
+        [System.Text.UTF8Encoding]::new($false)
+    )
     Write-Host "Registered NodeTool in $configPath (shared by ChatGPT Desktop and Codex)." -ForegroundColor Green
 }
-
 function Add-JsonMcpConfig([string]$ConfigPath, [string]$ServerName, [object]$Entry) {
     $configDirectory = Split-Path -Parent $ConfigPath
     New-Item -ItemType Directory -Path $configDirectory -Force | Out-Null
@@ -252,10 +273,29 @@ if (-not $SkipBuild) {
     Invoke-Checked $NpmCmd @("run", "build:packages") $RepoRoot
 
     Write-Step "Building the web application"
-    Invoke-Checked $NpmCmd @("run", "build:web") $RepoRoot
+    Write-Step "Building the web application"
+    Invoke-Checked $NpmCmd @("run", "build", "--workspace=web") $RepoRoot
 
-    Write-Step "Building the Windows Electron installer"
-    Invoke-Checked $NpmCmd @("run", "build:electron") $RepoRoot
+    Write-Step "Building native desktop helpers"
+    Invoke-Checked $NodeExe @("electron\scripts\build-vst-host.mjs", "--test") $RepoRoot
+    Invoke-Checked $NodeExe @("electron\scripts\build-account-helper.mjs", "--test") $RepoRoot
+
+    $ElectronRoot = Join-Path $RepoRoot "electron"
+    Write-Step "Preparing the Electron desktop shell and Chrome extension"
+    Invoke-Checked $NpmCmd @("run", "vite:build") $ElectronRoot
+    Invoke-Checked $NpmCmd @("run", "prepare-backend") $ElectronRoot
+    Invoke-Checked $NpmCmd @("run", "prepare-mcpb") $ElectronRoot
+    Invoke-Checked $NpmCmd @("run", "prepare-chrome-extension") $ElectronRoot
+
+    Write-Step "Building the Windows x64 installer"
+    Invoke-Checked $NpmCmd @("exec", "--", "electron-builder", "--config", "electron-builder.json", "--win", "--x64", "--publish", "never") $ElectronRoot
+
+    Write-Step "Smoke-checking the packaged backend"
+    $packedBackend = Join-Path $RepoRoot "electron\dist\win-unpacked\resources\backend"
+    if (-not (Test-Path $packedBackend)) {
+        throw "Packaged backend was not found at $packedBackend."
+    }
+    Invoke-Checked $NodeExe @("scripts\smoke-backend-bundle.mjs", $packedBackend) $RepoRoot
 }
 else {
     Write-Warning "Build was skipped. MCP registration requires the built cli-mcp package."
@@ -322,7 +362,7 @@ if (-not $SkipBuild) {
 
 Write-Host ""
 Write-Host "Bootstrap preparation finished." -ForegroundColor Green
-Write-Host "Start NodeTool Desktop before calling its MCP tools."
+Write-Host "Restart ChatGPT Desktop, Gemini CLI, and Antigravity CLI to load the NodeTool MCP server."
 Write-Host "In NodeTool Settings, set PROJECTS DIR to: $(Join-Path $DataRoot 'Projects')"
 Write-Host "Connect the NodeTool Chrome extension to the Chrome profile signed into Google Flow."
 Write-Host "No API keys or browser credentials were read, copied, or written by this script."
