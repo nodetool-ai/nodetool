@@ -18,6 +18,7 @@
 #include <QtTest/QtTest>
 #include <nodetool/core/lane.h>
 #include <nodetool/rows/fake.h>
+#include <sqlite3.h>
 
 using namespace nodetool::game;
 namespace rows = nodetool::rows;
@@ -142,6 +143,57 @@ private slots:
     controller.workspace()->assetLibrary()->refresh();
     QTRY_COMPARE_WITH_TIMEOUT(controller.workspace()->assetLibrary()->assetModel()->rowCount(), 2,
                               5000);
+
+    controller.workspace()->setHost(nullptr);
+    (void)fakeRows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+  }
+
+  void personalWorkspaceIdResolvesFromLocalSqliteDatabase() {
+    QTemporaryDir dbDir;
+    QTemporaryDir personalDir;
+    QVERIFY(dbDir.isValid());
+    QVERIFY(personalDir.isValid());
+    {
+      QFile note(personalDir.filePath(QStringLiteral("level.json")));
+      QVERIFY(note.open(QIODevice::WriteOnly));
+      note.write("{}");
+    }
+
+    const QString dbPath = dbDir.filePath(QStringLiteral("nodetool.sqlite3"));
+    sqlite3 *raw = nullptr;
+    QCOMPARE(sqlite3_open(dbPath.toUtf8().constData(), &raw), SQLITE_OK);
+    const std::string sql =
+        "CREATE TABLE nodetool_workspaces (id TEXT PRIMARY KEY, path TEXT);"
+        "INSERT INTO nodetool_workspaces (id, path) VALUES ('ws-personal', '" +
+        personalDir.path().toStdString() + "');";
+    QCOMPARE(sqlite3_exec(raw, sql.c_str(), nullptr, nullptr, nullptr), SQLITE_OK);
+    sqlite3_close(raw);
+
+    auto server = std::make_shared<rows::fake::RowServer>();
+    rows::RowGrants grants;
+    grants.ownerId = "1";
+    grants.readRows = {rows::Kind::Project, rows::Kind::Asset};
+    std::shared_ptr<rows::Rows> fakeRows =
+        rows::fake::make({std::make_shared<nodetool::Lane>(1), "fake", server}, grants);
+
+    // LocalRows emits SQLite columns (workspace_id in extras, no nested folder object).
+    server->put(
+        rows::Kind::Project, "personal:1",
+        R"({"id":"personal:1","name":"Personal","kind":"personal","workspace_id":"ws-personal"})");
+
+    EditorController controller;
+    auto host = GameHost::adopt(nullptr, nullptr, nullptr, nullptr, fakeRows, QUrl{},
+                                QStringLiteral("1"),
+                                std::filesystem::path(dbPath.toStdU16String()));
+    controller.workspace()->setHost(host);
+
+    QTRY_COMPARE_WITH_TIMEOUT(controller.workspace()->folderState(), QStringLiteral("ok"), 5000);
+    QCOMPARE(controller.workspace()->activeProjectName(), QStringLiteral("Personal"));
+    QCOMPARE(controller.workspace()->activeProjectFolderPath(), personalDir.path());
+    QCOMPARE(controller.workspace()->activeProjectWorkspaceId(), QStringLiteral("ws-personal"));
+    QVERIFY(controller.workspace()->revealable());
+    QCOMPARE(controller.workspace()->assetLibrary()->project(), QStringLiteral("personal:1"));
+    QTRY_VERIFY_WITH_TIMEOUT(controller.workspace()->projectFiles()->rowCount() >= 1, 5000);
 
     controller.workspace()->setHost(nullptr);
     (void)fakeRows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));

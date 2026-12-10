@@ -1,5 +1,6 @@
 #include "editor/host/GameWorkspaceModel.h"
 
+#include "editor/host/DatabaseSnapshot.h"
 #include "editor/host/GameHost.h"
 
 #include <QDir>
@@ -37,6 +38,17 @@ QString folderDisplayName(const QString &folderPath) {
   const QFileInfo info(folderPath);
   const QString name = info.fileName();
   return name.isEmpty() ? folderPath : name;
+}
+
+QString extraStringField(const nodetool::rows::Project &row, const char *key) {
+  const auto it = row.extras.find(key);
+  if (it == row.extras.end() || it->second.isNull()) {
+    return {};
+  }
+  const auto wrapped =
+      QByteArrayLiteral("[") + QByteArray::fromStdString(it->second.raw) + QByteArrayLiteral("]");
+  const auto arr = QJsonDocument::fromJson(wrapped).array(); // json-boundary: project extra decode
+  return (!arr.isEmpty() && arr.first().isString()) ? arr.first().toString() : QString();
 }
 
 nodetool::Result<QJsonValue> parseJsonValue(const std::string &text) {
@@ -192,6 +204,28 @@ void ProjectListModel::setSelectedId(const QString &projectId) {
       emit dataChanged(idx, idx, {SelectedRole});
     }
   }
+}
+
+bool ProjectListModel::updateFolder(const QString &projectId, const QString &workspaceId,
+                                    const QString &folderPath, bool accessible) {
+  for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
+    auto &row = rows_[static_cast<std::size_t>(i)];
+    if (row.id != projectId) {
+      continue;
+    }
+    const bool changed = (row.workspaceId != workspaceId) || (row.folderPath != folderPath) ||
+                         !row.hasFolder || (row.folderAccessible != accessible);
+    row.workspaceId = workspaceId;
+    row.folderPath = folderPath;
+    row.hasFolder = !folderPath.isEmpty();
+    row.folderAccessible = accessible;
+    if (changed) {
+      const QModelIndex idx = index(i, 0);
+      emit dataChanged(idx, idx, {WorkspaceIdRole, FolderPathRole});
+    }
+    return changed;
+  }
+  return false;
 }
 
 const ProjectEntry *ProjectListModel::findById(const QString &projectId) const noexcept {
@@ -357,6 +391,7 @@ void GameWorkspaceModel::openLocalFolder(const QUrl &folderUrl) {
   if (existing == entries.end()) {
     entries.push_back(ProjectEntry{
         .id = localKey,
+        .backendProjectId = {},
         .name = folderDisplayName(cleaned),
         .workspaceId = {},
         .folderPath = cleaned,
@@ -586,8 +621,13 @@ void GameWorkspaceModel::refreshProjects() {
             entry.folderPath = QString::fromStdString(row.folder->path.value_or(std::string{}));
             entry.workspaceId = QString::fromStdString(row.folder->workspace_id);
             entry.folderAccessible = row.folder->is_accessible;
+          } else {
+            // Local SQLite rows (and some server payloads) carry workspace_id in extras
+            // without an expanded folder object; resolve it asynchronously below.
+            entry.workspaceId = extraStringField(row, "workspace_id");
           }
           if (row.isPersonal || row.id == personalId || row.id == "default") {
+            personal.backendProjectId = QString::fromStdString(row.id);
             personal.workspaceId = entry.workspaceId;
             personal.folderPath = entry.folderPath;
             personal.hasFolder = entry.hasFolder;
@@ -595,6 +635,7 @@ void GameWorkspaceModel::refreshProjects() {
             continue;
           }
           entry.id = QString::fromStdString(row.id);
+          entry.backendProjectId = entry.id;
           named.push_back(std::move(entry));
         }
         entries.push_back(std::move(personal));
@@ -604,6 +645,7 @@ void GameWorkspaceModel::refreshProjects() {
         if (!self->customLocalFolder_.isEmpty()) {
           entries.push_back(ProjectEntry{
               .id = QStringLiteral("local:") + self->customLocalFolder_,
+              .backendProjectId = {},
               .name = folderDisplayName(self->customLocalFolder_),
               .workspaceId = {},
               .folderPath = self->customLocalFolder_,
@@ -620,10 +662,100 @@ void GameWorkspaceModel::refreshProjects() {
         if (!keepCurrent) {
           self->activeProjectId_.clear();
         }
+        std::vector<std::pair<QString, QString>> unresolved;
         for (auto &entry : entries) {
           entry.selected = (entry.id == self->activeProjectId_);
+          if (!entry.localOnly && !entry.hasFolder && !entry.workspaceId.isEmpty()) {
+            unresolved.emplace_back(entry.id, entry.workspaceId);
+          }
         }
         self->projectsModel_.setEntries(std::move(entries));
+        if (!unresolved.empty()) {
+          const bool activeUnresolved = std::any_of(
+              unresolved.begin(), unresolved.end(),
+              [&](const auto &pair) { return pair.first == self->activeProjectId_; });
+          if (activeUnresolved) {
+            self->projectFiles_.setFolderResolving(true);
+          }
+          self->applyActiveProject();
+          self->resolveMissingFolders(epoch, std::move(unresolved));
+        } else {
+          self->projectFiles_.setFolderResolving(false);
+          self->applyActiveProject();
+        }
+      }));
+}
+
+void GameWorkspaceModel::resolveMissingFolders(
+    quint64 epoch, std::vector<std::pair<QString, QString>> unresolved) {
+  if (!host_ || unresolved.empty()) {
+    projectFiles_.setFolderResolving(false);
+    return;
+  }
+  if (host_->isRemote() && host_->session()) {
+    auto remaining = std::make_shared<int>(static_cast<int>(unresolved.size()));
+    const auto session = host_->session();
+    std::erase_if(tasks_, [](const nodetool::Task &task) { return !task.pending(); });
+    for (const auto &[projectId, workspaceId] : unresolved) {
+      const QJsonObject input{{QStringLiteral("id"), workspaceId}};
+      auto op = wrapTrpcJson(session->callTrpc(
+          "workspaces.get", QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(), false));
+      tasks_.push_back(std::move(op).then(
+          receiver_, [self = QPointer(this), epoch, projectId, workspaceId, remaining](
+                         nodetool::Result<QJsonValue> res) {
+            if (!self || epoch != self->epoch_) {
+              return;
+            }
+            if (res && res.value().isObject()) {
+              const QString path = res.value().toObject().value(QLatin1String("path")).toString();
+              if (!path.isEmpty()) {
+                self->projectsModel_.updateFolder(projectId, workspaceId, path,
+                                                  QFileInfo(path).isDir());
+              }
+            }
+            if (--(*remaining) == 0) {
+              self->projectFiles_.setFolderResolving(false);
+              self->applyActiveProject();
+            } else if (projectId == self->activeProjectId_) {
+              self->projectFiles_.setFolderResolving(false);
+              self->applyActiveProject();
+            }
+          }));
+    }
+    return;
+  }
+
+  const auto dbPath = host_->localDatabase();
+  if (dbPath.empty() || !ioLane_) {
+    projectFiles_.setFolderResolving(false);
+    return;
+  }
+  using FolderMap = std::unordered_map<std::string, std::filesystem::path>;
+  std::erase_if(tasks_, [](const nodetool::Task &task) { return !task.pending(); });
+  auto op = ioLane_->submit<FolderMap>(
+      nodetool::Priority::Interactive,
+      [dbPath](std::stop_token) -> nodetool::Result<FolderMap> {
+        return workspaceFoldersById(dbPath);
+      });
+  tasks_.push_back(std::move(op).then(
+      receiver_,
+      [self = QPointer(this), epoch, unresolved = std::move(unresolved)](
+          nodetool::Result<FolderMap> res) {
+        if (!self || epoch != self->epoch_) {
+          return;
+        }
+        if (res) {
+          const auto &map = res.value();
+          for (const auto &[projectId, workspaceId] : unresolved) {
+            const auto it = map.find(workspaceId.toStdString());
+            if (it != map.end()) {
+              const QString path = QString::fromStdU16String(it->second.u16string());
+              self->projectsModel_.updateFolder(projectId, workspaceId, path,
+                                                QFileInfo(path).isDir());
+            }
+          }
+        }
+        self->projectFiles_.setFolderResolving(false);
         self->applyActiveProject();
       }));
 }
@@ -643,6 +775,7 @@ void GameWorkspaceModel::populateLocalOnlyProjects() {
     }
     entries.push_back(ProjectEntry{
         .id = key,
+        .backendProjectId = {},
         .name = folderDisplayName(cleaned),
         .workspaceId = {},
         .folderPath = cleaned,
@@ -668,6 +801,7 @@ void GameWorkspaceModel::populateLocalOnlyProjects() {
   if (entries.empty()) {
     entries.push_back(ProjectEntry{
         .id = {},
+        .backendProjectId = {},
         .name = tr("Personal"),
         .workspaceId = {},
         .folderPath = {},
@@ -733,6 +867,8 @@ void GameWorkspaceModel::applyActiveProject() {
     assetLibrary_.setProject({});
     assetLibrary_.setProjectWorkspace({});
   } else {
+    const QString effectiveProjectId =
+        entry->backendProjectId.isEmpty() ? entry->id : entry->backendProjectId;
     const bool localExists = !entry->folderPath.isEmpty() && QFileInfo(entry->folderPath).isDir();
     if (!entry->hasFolder) {
       folderState_ = QStringLiteral("none");
@@ -741,7 +877,7 @@ void GameWorkspaceModel::applyActiveProject() {
     } else {
       folderState_ = QStringLiteral("missing");
     }
-    projectFiles_.setProject(entry->id);
+    projectFiles_.setProject(effectiveProjectId);
     projectFiles_.setProjectName(entry->name);
     if (host_ && host_->isRemote()) {
       if (!entry->workspaceId.isEmpty()) {
@@ -756,7 +892,7 @@ void GameWorkspaceModel::applyActiveProject() {
     } else {
       projectFiles_.setFolder({});
     }
-    assetLibrary_.setProject(entry->id);
+    assetLibrary_.setProject(effectiveProjectId);
     assetLibrary_.setProjectWorkspace(entry->workspaceId);
   }
   emit projectChanged();
@@ -773,8 +909,12 @@ void GameWorkspaceModel::importLibraryFiles(const QList<QUrl> &files) {
   }
   const auto assets = host_->assets();
   const quint64 epoch = epoch_;
-  const std::string projectId =
-      activeProjectId_.startsWith(QStringLiteral("local:")) ? std::string{} : activeProjectId_.toStdString();
+  const ProjectEntry *activeEntry = projectsModel_.findById(activeProjectId_);
+  const QString effectiveProjectId =
+      (activeEntry && !activeEntry->localOnly && !activeEntry->backendProjectId.isEmpty())
+          ? activeEntry->backendProjectId
+          : (activeProjectId_.startsWith(QStringLiteral("local:")) ? QString() : activeProjectId_);
+  const std::string projectId = effectiveProjectId.toStdString();
   const std::string parentId = assetLibrary_.folderId().toStdString();
   auto remaining = std::make_shared<int>(static_cast<int>(files.size()));
   auto anySuccess = std::make_shared<bool>(false);

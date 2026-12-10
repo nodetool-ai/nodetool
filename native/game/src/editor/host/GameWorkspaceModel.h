@@ -21,6 +21,8 @@ class GameHost;
 struct ProjectEntry {
   // Empty key represents the account's Personal project (matching web ProjectSelector).
   QString id;
+  // Underlying row id (e.g. "personal:1" for Personal, or equal to `id` for named projects).
+  QString backendProjectId;
   QString name;
   QString workspaceId;
   QString folderPath;
@@ -61,6 +63,8 @@ public:
 
   void setEntries(std::vector<ProjectEntry> entries);
   void setSelectedId(const QString &projectId);
+  bool updateFolder(const QString &projectId, const QString &workspaceId, const QString &folderPath,
+                    bool accessible);
   const ProjectEntry *findById(const QString &projectId) const noexcept;
 
 signals:
@@ -152,6 +156,7 @@ private:
   void bindAssetLibrary();
   void bindProjectFiles();
   void applyActiveProject();
+  void resolveMissingFolders(quint64 epoch, std::vector<std::pair<QString, QString>> unresolved);
   void populateLocalOnlyProjects();
   void setStatusError(const QString &error);
 

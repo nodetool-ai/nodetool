@@ -4,6 +4,7 @@
 #include "editor/host/DatabaseSnapshot.h"
 #include "editor/host/EditorMode.h"
 #include "editor/host/GameHost.h"
+#include "editor/host/GameWorkspaceModel.h"
 #include "editor/host/HostGameAssetStage.h"
 #include "editor/host/HostGameStore.h"
 #include <QCryptographicHash>
@@ -461,6 +462,53 @@ private slots:
         QVERIFY2(editor.externalPlayerAvailable(), "game-player is not beside the test");
         QVERIFY(editor.launchExternalPlayer());
       }
+    }
+    closeOffThread(std::move(opened).value());
+  }
+
+  void workspaceListsRealLocalSqlitePersonalFolder() {
+    LocalFixture fixture;
+    QVERIFY(fixture.make());
+    const QString personalPath = fixture.dir.filePath(QStringLiteral("Personal"));
+    QVERIFY(QDir().mkpath(personalPath));
+    {
+      QFile file(QDir(personalPath).filePath(QStringLiteral("readme.txt")));
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write("hello personal");
+    }
+
+    // Seed a Personal project row linked to a local workspace row in the migrated SQLite DB.
+    const QString dbFile = fixture.dir.filePath(QStringLiteral("data/nodetool.sqlite3"));
+    sqlite3 *raw = nullptr;
+    QCOMPARE(sqlite3_open(dbFile.toUtf8().constData(), &raw), SQLITE_OK);
+    const std::string sql =
+        "INSERT OR REPLACE INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at) "
+        "VALUES ('ws_personal_local', '1', 'Personal', '" +
+        personalPath.toStdString() +
+        "', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');"
+        "INSERT OR REPLACE INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) "
+        "VALUES ('personal:1', '1', 'Personal', 'personal', 'ws_personal_local', "
+        "'2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');";
+    char *errMsg = nullptr;
+    const int rc = sqlite3_exec(raw, sql.c_str(), nullptr, nullptr, &errMsg);
+    const QString errStr = errMsg ? QString::fromUtf8(errMsg) : QString();
+    sqlite3_free(errMsg);
+    sqlite3_close(raw);
+    QVERIFY2(rc == SQLITE_OK, qPrintable(errStr));
+
+    auto opened = openOffThread(fixture.options());
+    QVERIFY2(opened.has_value(), opened.has_value() ? "" : opened.error().message.c_str());
+    {
+      EditorController editor;
+      editor.workspace()->setHost(opened.value());
+      QTRY_COMPARE_WITH_TIMEOUT(editor.workspace()->folderState(), QStringLiteral("ok"), 10000);
+      QCOMPARE(editor.workspace()->activeProjectName(), QStringLiteral("Personal"));
+      QCOMPARE(QDir::cleanPath(editor.workspace()->activeProjectFolderPath()),
+               QDir::cleanPath(personalPath));
+      QCOMPARE(editor.workspace()->activeProjectWorkspaceId(), QStringLiteral("ws_personal_local"));
+      QVERIFY(editor.workspace()->revealable());
+      QTRY_VERIFY_WITH_TIMEOUT(editor.workspace()->projectFiles()->rowCount() >= 1, 5000);
+      editor.workspace()->setHost(nullptr);
     }
     closeOffThread(std::move(opened).value());
   }

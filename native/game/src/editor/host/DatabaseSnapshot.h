@@ -4,6 +4,7 @@
 #include <nodetool/core/result.h>
 #include <optional>
 #include <string>
+#include <unordered_map>
 
 namespace nodetool::game {
 
@@ -23,5 +24,11 @@ nodetool::Result<void> snapshotDatabase(const std::filesystem::path &source,
 // it off the UI thread.
 std::optional<std::filesystem::path> gameWorkspaceFolder(const std::filesystem::path &database,
                                                          const std::string &gameId);
+
+// Maps nodetool_workspaces.id to its absolute local path in `database`.
+// Skips empty or non-absolute (virtual) paths. Opens read-only. Blocks: call
+// it off the UI thread.
+std::unordered_map<std::string, std::filesystem::path>
+workspaceFoldersById(const std::filesystem::path &database);
 
 } // namespace nodetool::game

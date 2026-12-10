@@ -73,7 +73,8 @@ public:
                                          std::shared_ptr<nodetool::Secrets> secrets = nullptr,
                                          std::shared_ptr<nodetool::rows::Rows> rows = nullptr,
                                          QUrl baseUrl = {},
-                                         QString userId = QStringLiteral("1"));
+                                         QString userId = QStringLiteral("1"),
+                                         std::filesystem::path localDatabase = {});
 
   ~GameHost();
   GameHost(const GameHost &) = delete;
@@ -97,6 +98,9 @@ public:
   // Local mode: the granted project folders, which hold games/<id>/assets.
   // Empty for a remote or adopted host.
   const std::vector<std::filesystem::path> &projectFolders() const noexcept { return projectFolders_; }
+  // Local mode: path to the SQLite database (or its read-only snapshot) used to resolve
+  // project workspace folders. Empty for a remote host.
+  const std::filesystem::path &localDatabase() const noexcept { return localDatabase_; }
   // Local mode: the provider guest of an installed editor, which openLocal
   // found beside the executable or in Resources of a macOS bundle. Empty in a
   // build tree, where the chat uses the bundle the build made.
@@ -123,7 +127,7 @@ public:
            std::vector<std::filesystem::path> projectFolders = {},
            std::filesystem::path providerGuestBundle = {}, QString readOnlyReason = {},
            std::shared_ptr<nodetool::rows::Rows> rows = nullptr, QUrl baseUrl = {},
-           QString userId = QStringLiteral("1"));
+           QString userId = QStringLiteral("1"), std::filesystem::path localDatabase = {});
 
 private:
   // Immutable after construction.
@@ -138,6 +142,7 @@ private:
   const QString readOnlyReason_;
   const QUrl baseUrl_;
   const QString userId_;
+  const std::filesystem::path localDatabase_;
 
   std::mutex shutdownMutex_;
   bool shutdownDone_ = false; // guarded by shutdownMutex_

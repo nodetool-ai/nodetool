@@ -92,4 +92,40 @@ std::optional<std::filesystem::path> gameWorkspaceFolder(const std::filesystem::
   return folder;
 }
 
+std::unordered_map<std::string, std::filesystem::path>
+workspaceFoldersById(const std::filesystem::path &database) {
+  std::unordered_map<std::string, std::filesystem::path> out;
+  std::error_code ec;
+  if (database.empty() || !std::filesystem::is_regular_file(database, ec)) {
+    return out;
+  }
+  sqlite3 *raw = nullptr;
+  if (sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
+    Db db(raw);
+    return out;
+  }
+  Db db(raw);
+  sqlite3_busy_timeout(db.get(), 2000);
+  static constexpr char kQuery[] =
+      "SELECT id, path FROM nodetool_workspaces WHERE id IS NOT NULL AND path IS NOT NULL AND path != ''";
+  sqlite3_stmt *statement = nullptr;
+  if (sqlite3_prepare_v2(db.get(), kQuery, -1, &statement, nullptr) != SQLITE_OK) {
+    return out;
+  }
+  std::unique_ptr<sqlite3_stmt, int (*)(sqlite3_stmt *)> owned(statement, sqlite3_finalize);
+  while (sqlite3_step(statement) == SQLITE_ROW) {
+    const auto *idText = sqlite3_column_text(statement, 0);
+    const auto *pathText = sqlite3_column_text(statement, 1);
+    if (idText == nullptr || pathText == nullptr) {
+      continue;
+    }
+    const std::string id(reinterpret_cast<const char *>(idText)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite UTF-8 text
+    std::filesystem::path folder(reinterpret_cast<const char *>(pathText)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite UTF-8 text
+    if (!id.empty() && folder.is_absolute()) {
+      out.emplace(id, std::move(folder));
+    }
+  }
+  return out;
+}
+
 } // namespace nodetool::game

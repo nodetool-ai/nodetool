@@ -13,13 +13,14 @@ GameHost::GameHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
                    std::shared_ptr<nodetool::Secrets> secrets,
                    std::vector<std::filesystem::path> projectFolders,
                    std::filesystem::path providerGuestBundle, QString readOnlyReason,
-                   std::shared_ptr<nodetool::rows::Rows> rows, QUrl baseUrl, QString userId)
+                   std::shared_ptr<nodetool::rows::Rows> rows, QUrl baseUrl, QString userId,
+                   std::filesystem::path localDatabase)
     : app_(std::move(app)), documents_(std::move(documents)), rows_(std::move(rows)),
       media_(std::move(media)), session_(std::move(session)), secrets_(std::move(secrets)),
       projectFolders_(std::move(projectFolders)),
       providerGuestBundle_(std::move(providerGuestBundle)),
       readOnlyReason_(std::move(readOnlyReason)), baseUrl_(std::move(baseUrl)),
-      userId_(std::move(userId)) {}
+      userId_(std::move(userId)), localDatabase_(std::move(localDatabase)) {}
 
 namespace {
 std::filesystem::path installedProviderGuestBundle() {
@@ -56,6 +57,23 @@ std::filesystem::path localDocumentsModuleDir() {
   return fs::path(GAME_DOCUMENTS_MODULE_DIR);
 }
 
+std::filesystem::path localReadsModuleDir() {
+  namespace fs = std::filesystem;
+  const auto holdsModule = [](const fs::path &dir) {
+    std::error_code ec;
+    return fs::is_regular_file(dir / "reads.bin", ec) && fs::is_regular_file(dir / "reads.manifest.json", ec);
+  };
+  if (QCoreApplication::instance()) {
+    const fs::path appDir = QCoreApplication::applicationDirPath().toStdU16String();
+    for (const fs::path &candidate : {appDir / "modules", appDir / ".." / "Resources" / "modules"}) {
+      if (holdsModule(candidate)) {
+        return candidate.lexically_normal();
+      }
+    }
+  }
+  return fs::path(GAME_READS_MODULE_DIR);
+}
+
 nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions options) {
   if (options.dataDir.empty()) {
     return nodetool::Error{nodetool::Errc::Invalid, "local mode needs a data folder", {}};
@@ -70,11 +88,16 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
   local.owner = nodetool::app::LocalOwner::InProcess;
   local.dataDir = options.dataDir;
   local.writeModuleDir = options.moduleDir.empty() ? localDocumentsModuleDir() : options.moduleDir;
+  local.readModuleDir = (!options.moduleDir.empty() &&
+                         std::filesystem::is_regular_file(options.moduleDir / "reads.bin", ec))
+                            ? options.moduleDir
+                            : localReadsModuleDir();
   local.projectFolders = options.projectFolders;
   local.appName = "nodetool-game-editor";
   local.secretItems = options.secretItems;
   auto opened = nodetool::app::AppHost::openLocal(local);
   QString readOnlyReason;
+  std::filesystem::path activeDatabase = options.dataDir / "nodetool.sqlite3";
   if (!opened && opened.error().code == nodetool::Errc::Busy && !options.snapshotDir.empty()) {
     // A6c: another app writes this data folder. Open a copy of its database,
     // so the game loads, and refuse every save. Sources and assets stay in
@@ -94,6 +117,7 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
     }
     local.dataDir = options.snapshotDir;
     local.mediaRoots = {options.dataDir};
+    activeDatabase = options.snapshotDir / "nodetool.sqlite3";
     opened = nodetool::app::AppHost::openLocal(std::move(local));
   }
   if (!opened) {
@@ -108,7 +132,7 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
   return std::make_shared<GameHost>(PrivateTag{}, std::move(app), std::move(documents), std::move(media), nullptr,
                                     std::move(secrets), std::move(options.projectFolders),
                                     installedProviderGuestBundle(), std::move(readOnlyReason), std::move(rows),
-                                    QUrl{}, userId);
+                                    QUrl{}, userId, std::move(activeDatabase));
 }
 
 HostChoiceResult openGameHost(
@@ -164,11 +188,12 @@ std::shared_ptr<GameHost> GameHost::adopt(std::shared_ptr<nodetool::documents::D
                                           std::shared_ptr<nodetool::session::ServerSession> session,
                                           std::shared_ptr<nodetool::Secrets> secrets,
                                           std::shared_ptr<nodetool::rows::Rows> rows,
-                                          QUrl baseUrl, QString userId) {
+                                          QUrl baseUrl, QString userId,
+                                          std::filesystem::path localDatabase) {
   return std::make_shared<GameHost>(PrivateTag{}, nullptr, std::move(documents), std::move(media),
                                     std::move(session), std::move(secrets), std::vector<std::filesystem::path>{},
                                     std::filesystem::path{}, QString{}, std::move(rows), std::move(baseUrl),
-                                    std::move(userId));
+                                    std::move(userId), std::move(localDatabase));
 }
 
 nodetool::ShutdownStatus GameHost::shutdown(std::chrono::steady_clock::time_point deadline) {

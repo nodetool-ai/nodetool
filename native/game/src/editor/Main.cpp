@@ -3,11 +3,14 @@
 #include "editor/host/EditorFiles.h"
 #include "editor/host/EditorMode.h"
 #include "editor/host/GameHost.h"
+#include "editor/host/GameWorkspaceModel.h"
 #include "editor/host/HostGameAssetStage.h"
 #include "editor/host/HostGameStore.h"
 #include <QCoreApplication>
 #include <QStandardPaths>
+#include <atomic>
 #include <nodetool/qt/receiver.h>
+#include <system_error>
 #include <thread>
 #if GAME_EDITOR_HAS_CHAT
 #include "GameChatHost.h"
@@ -177,6 +180,15 @@ int main(int argc, char **argv) {
   if (parser.isSet("game-id")) {
     controller.setCloudGameId(parser.value("game-id").trimmed());
   }
+  const bool interactiveSession = !parser.isSet("screenshot") && !parser.isSet("quit-after");
+  const auto openRemoteHost = [token = sessionOptions.token](const QUrl &url) {
+    nodetool::app::RemoteOptions options;
+    options.baseUrl = url;
+    options.token = token;
+    options.cacheRoot =
+        joinPath(QStandardPaths::writableLocation(QStandardPaths::CacheLocation), QStringLiteral("game-media"));
+    return GameHost::openRemote(std::move(options));
+  };
   if (mode.kind == EditorMode::Kind::Host) {
     sessionDirectory.path = editorSessionDirectory(QCoreApplication::applicationPid());
     // A6b: --server wins. Otherwise a live server at SessionOptions::server
@@ -198,16 +210,8 @@ int main(int argc, char **argv) {
     for (const auto &folder : parser.values("project-folder")) {
       choice.local.projectFolders.emplace_back(QFileInfo(folder).absoluteFilePath().toStdU16String());
     }
-    const auto openRemote = [token = sessionOptions.token](const QUrl &url) {
-      nodetool::app::RemoteOptions options;
-      options.baseUrl = url;
-      options.token = token;
-      options.cacheRoot =
-          joinPath(QStandardPaths::writableLocation(QStandardPaths::CacheLocation), QStringLiteral("game-media"));
-      return GameHost::openRemote(std::move(options));
-    };
     auto chosen = waitOffUiThread<HostChoiceResult>(
-        [choice = std::move(choice), openRemote] { return openGameHost(choice, openRemote, probeServer); });
+        [choice = std::move(choice), openRemoteHost] { return openGameHost(choice, openRemoteHost, probeServer); });
     std::optional<nodetool::Result<std::shared_ptr<GameHost>>> openedHost;
     QString target;
     if (chosen) {
@@ -239,6 +243,80 @@ int main(int argc, char **argv) {
     controller.workspace()->setHost(host);
     chatHost.host = std::move(host);
   }
+  // Background workspace host for interactive launches without --game-id, so
+  // ProjectSelector, Files, and Library connect to a running server or local
+  // NodeTool database immediately without blocking window startup.
+  struct WorkspaceHostOpener {
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>>(true);
+    std::jthread worker;
+    ~WorkspaceHostOpener() {
+      alive->store(false);
+      if (worker.joinable()) {
+        worker.join();
+      }
+    }
+  } workspaceHostOpener;
+  if (mode.kind != EditorMode::Kind::Host &&
+      (interactiveSession || parser.isSet("server") || parser.isSet("data-dir"))) {
+    HostChoice choice;
+    if (parser.isSet("server")) {
+      const QUrl explicitServer(parser.value("server").trimmed(), QUrl::StrictMode);
+      if (explicitServer.isValid() && !explicitServer.host().isEmpty()) {
+        choice.server = explicitServer;
+      }
+    }
+    choice.probe = sessionOptions.server;
+    choice.local.dataDir = localDataDir(optional("data-dir"));
+    sessionDirectory.path = editorSessionDirectory(QCoreApplication::applicationPid());
+    choice.local.snapshotDir = joinPath(sessionDirectory.path, QStringLiteral("read-only")).toStdU16String();
+    for (const auto &folder : parser.values("project-folder")) {
+      choice.local.projectFolders.emplace_back(QFileInfo(folder).absoluteFilePath().toStdU16String());
+    }
+    const bool explicitDataDir = parser.isSet("data-dir");
+    const auto receiver = nodetool::qt::Receiver::create(&controller);
+    const auto alive = workspaceHostOpener.alive;
+    controller.workspace()->projectFiles()->setFolderResolving(true);
+    workspaceHostOpener.worker = std::jthread([choice = std::move(choice), openRemoteHost, explicitDataDir,
+                                               receiver, alive, &controller, &sessionDirectory]() mutable {
+      std::shared_ptr<GameHost> host;
+      std::error_code ec;
+      const bool hasLocalDb =
+          explicitDataDir || std::filesystem::is_regular_file(choice.local.dataDir / "nodetool.sqlite3", ec);
+      if (!choice.server.isEmpty()) {
+        if (auto res = openRemoteHost(choice.server)) {
+          host = std::move(res).value();
+        }
+      } else if (probeSupported(choice.probe) && probeServer(choice.probe, choice.firstProbe)) {
+        if (auto res = openRemoteHost(choice.probe)) {
+          host = std::move(res).value();
+        }
+      } else if (hasLocalDb) {
+        auto chosen = openGameHost(std::move(choice), openRemoteHost, probeServer);
+        if (chosen.host) {
+          host = std::move(chosen.host).value();
+        }
+      }
+      if (!alive->load()) {
+        if (host) {
+          (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+          host.reset();
+        }
+        return;
+      }
+      receiver->post([alive, host = std::move(host), &controller, &sessionDirectory]() mutable {
+        if (!alive->load()) {
+          GameHost::release(std::move(host));
+          return;
+        }
+        if (host) {
+          sessionDirectory.host = host;
+          controller.workspace()->setHost(std::move(host));
+        } else {
+          controller.workspace()->projectFiles()->setFolderResolving(false);
+        }
+      });
+    });
+  }
   if (mode.kind != EditorMode::Kind::Empty) {
     // The document loads on the store's lane. Wait for it before the window exists.
     std::optional<bool> opened;
@@ -264,7 +342,6 @@ int main(int argc, char **argv) {
 #if GAME_EDITOR_HAS_CHAT
   nt::chat::ChatSession chatSession;
   GameChatHost gameChatHost(controller);
-  const bool interactiveSession = !parser.isSet("screenshot") && !parser.isSet("quit-after");
   if (interactiveSession) {
     chatSession.usePreferences(std::make_unique<QSettings>("NodeTool", "GameEditorChat"));
   }

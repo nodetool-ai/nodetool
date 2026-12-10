@@ -140,10 +140,13 @@ target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_n
   nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host
   nodetool_files nodetool_media_library Qt6::Core Qt6::Gui Qt6::Network)
 target_link_libraries(game_editor_host PRIVATE gr_sqlite)
-# Local mode (A6a) opens the documents module bundle the build tree makes.
+# Local mode (A6a) opens the documents and reads module bundles the build tree makes.
 get_target_property(GAME_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
-target_compile_definitions(game_editor_host PRIVATE GAME_DOCUMENTS_MODULE_DIR="${GAME_DOCUMENTS_MODULE_DIR}")
-add_dependencies(game_editor_host documents_write_module_bundle)
+get_target_property(GAME_READS_MODULE_DIR nodetool_rows_local NODETOOL_ROWS_MODULE_DIR)
+target_compile_definitions(game_editor_host PRIVATE
+  GAME_DOCUMENTS_MODULE_DIR="${GAME_DOCUMENTS_MODULE_DIR}"
+  GAME_READS_MODULE_DIR="${GAME_READS_MODULE_DIR}")
+add_dependencies(game_editor_host documents_write_module_bundle rows_read_module_bundle)
 
 add_library(game_editor_model
   src/editor/AddableComponentModel.cpp
@@ -351,7 +354,7 @@ if(BUILD_TESTING)
 
   game_add_foundation(nodetool_rows_fake rows)
   add_executable(game-workspace-menus-tests tests/GameWorkspaceAndMenusTest.cpp)
-  target_link_libraries(game-workspace-menus-tests PRIVATE game_editor_qml game_editor_qmlplugin nodetool_rows_fake Qt6::QuickControls2 Qt6::Test)
+  target_link_libraries(game-workspace-menus-tests PRIVATE game_editor_qml game_editor_qmlplugin nodetool_rows_fake gr_sqlite Qt6::QuickControls2 Qt6::Test)
   nodetool_use_dock(game-workspace-menus-tests)
   nodetool_use_code_editor(game-workspace-menus-tests)
   add_test(NAME native-game-workspace-menus COMMAND game-workspace-menus-tests)

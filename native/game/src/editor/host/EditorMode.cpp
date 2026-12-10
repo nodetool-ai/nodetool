@@ -106,14 +106,17 @@ bool probeSupported(const QUrl &server) {
 std::filesystem::path localDataDir(const QString &dataDirFlag) {
   QString dir = dataDirFlag.trimmed();
   if (dir.isEmpty()) {
+    dir = qEnvironmentVariable("NODETOOL_DATA_DIR").trimmed();
+  }
+  if (dir.isEmpty()) {
 #ifdef Q_OS_WIN
-    QString base = qEnvironmentVariable("APPDATA");
+    QString base = qEnvironmentVariable("APPDATA").trimmed();
     if (base.isEmpty()) {
       base = QDir::home().filePath(QStringLiteral("AppData/Roaming"));
     }
 #else
-    QString base = qEnvironmentVariable("XDG_DATA_HOME");
-    if (base.isEmpty()) {
+    QString base = qEnvironmentVariable("XDG_DATA_HOME").trimmed();
+    if (base.isEmpty() || QDir::isRelativePath(base)) {
       base = QDir::home().filePath(QStringLiteral(".local/share"));
     }
 #endif
