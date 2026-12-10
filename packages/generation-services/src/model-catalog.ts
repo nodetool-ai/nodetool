@@ -9,7 +9,7 @@ import {
   listRegisteredProviderIds,
   type ModelAdapterInfo,
   type ModelArtifactRef
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/provider-registry";
 import type {
   ModelExecutionAvailability,
   UnifiedModel

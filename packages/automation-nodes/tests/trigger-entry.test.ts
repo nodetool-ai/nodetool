@@ -218,6 +218,41 @@ describe("ManualTriggerNode.emitTriggerEvent", () => {
   });
 });
 
+describe("ManualTriggerNode.run", () => {
+  it("emits one manual event when run directly with an empty inbox", async () => {
+    const node = new ManualTriggerNode({ name: "run_button" });
+    const { outputs, emitted } = collectOutputs();
+    const emptyInputs = {
+      any: async function* () {},
+      stream: async function* () {},
+      first: async () => undefined
+    };
+    await node.run(emptyInputs as never, outputs);
+    expect(emitted.get("data")).toEqual({});
+    expect(emitted.get("source")).toBe("run_button");
+    expect(emitted.get("event_type")).toBe("manual");
+    expect(typeof emitted.get("timestamp")).toBe("string");
+  });
+
+  it("does not synthesize an event when waiting times out", async () => {
+    const node = new ManualTriggerNode({
+      name: "run_button",
+      timeout_seconds: 0.02
+    });
+    const { outputs, emitted } = collectOutputs();
+    const stalledInputs = {
+      any: async function* () {
+        await new Promise(() => {});
+        yield ["data", null] as [string, unknown];
+      },
+      stream: async function* () {},
+      first: async () => undefined
+    };
+    await node.run(stalledInputs as never, outputs);
+    expect(emitted.size).toBe(0);
+  });
+});
+
 describe("emitTriggerEvent emits only declared output slots", () => {
   const cases = [
     {

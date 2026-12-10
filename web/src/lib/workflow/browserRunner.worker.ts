@@ -93,6 +93,7 @@ interface RunMessage {
   graph: Parameters<typeof normalizeGraphForKernel>[0];
   params?: Record<string, unknown>;
   workflowId: string;
+  triggerEvent?: import("@nodetool-ai/protocol").RunJobRequest["trigger_event"];
   /**
    * Verified sandbox module sources for this run's Code nodes. The main thread
    * fetches and hash-checks them (it owns the origin, the auth header and the
@@ -112,7 +113,7 @@ interface UpdatePropertiesMessage {
 }
 
 async function runJob(msg: RunMessage): Promise<void> {
-  const { jobId, graph, params = {}, workflowId, sandboxModules } = msg;
+  const { jobId, graph, params = {}, triggerEvent, workflowId, sandboxModules } = msg;
 
   let runner: LoadedBrowserRunner;
   try {
@@ -173,6 +174,9 @@ async function runJob(msg: RunMessage): Promise<void> {
           runners.set(jobId, workflowRunner);
         }
       };
+    if (triggerEvent != null) {
+      runOptions.triggerEvent = triggerEvent;
+    }
     if (sandboxModules != null) {
       runOptions.sandboxModuleCatalog =
         createSeededSandboxModuleCatalog(sandboxModules);

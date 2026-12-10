@@ -5,6 +5,7 @@
 #include <nodetool/protocol/generated/messages_types.h>
 #include <nodetool/protocol/generated/projects_types.h>
 #include <nodetool/protocol/generated/threads_types.h>
+#include <nodetool/protocol/generated/workflows_types.h>
 #include <nodetool/rows/rows.h>
 
 #include <cstddef>
@@ -26,6 +27,8 @@ using Thread = protocol::threads::ThreadResponse;
 using ThreadPage = protocol::threads::ListOutput;
 using Message = protocol::messages::MessageResponse;
 using MessagePage = protocol::messages::ListOutput;
+using Workflow = protocol::workflows::WorkflowResponse;
+using WorkflowPage = protocol::workflows::ListOutput;
 
 // Decoded project list page. Mirrors the generated ListOutput shape while
 // accepting raw JSON arrays (LocalRows / ServerRows) and FakeRows {"items":[...]}.
@@ -87,5 +90,14 @@ Result<MessagePage> decodeMessagePage(std::span<const std::byte> json);
 Result<MessagePage> decodeMessagePage(const Bytes& bytes);
 Result<MessagePage> decodeMessagePage(std::string_view json);
 Result<MessagePage> decodeMessagePage(const RowPage& page);
+
+Result<Workflow> decodeWorkflow(std::span<const std::byte> json);
+Result<Workflow> decodeWorkflow(const Bytes& bytes);
+Result<Workflow> decodeWorkflow(std::string_view json);
+
+Result<WorkflowPage> decodeWorkflowPage(std::span<const std::byte> json);
+Result<WorkflowPage> decodeWorkflowPage(const Bytes& bytes);
+Result<WorkflowPage> decodeWorkflowPage(std::string_view json);
+Result<WorkflowPage> decodeWorkflowPage(const RowPage& page);
 
 } // namespace nodetool::rows

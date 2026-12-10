@@ -1,4 +1,5 @@
 #include <nodetool/session/transport.h>
+#include <nodetool/core/stop_link.h>
 
 #include "egress_util.h"
 
@@ -51,28 +52,7 @@ Bytes copyStringBytes(std::string_view text) {
     return copyBytes(std::as_bytes(std::span(text.data(), text.size())));
 }
 
-// Copyable stop-callback functor (no raw pointers).
-struct ForwardStop {
-    std::stop_source target;
-    void operator()() const noexcept {
-        auto keepAlive = target;
-        keepAlive.request_stop();
-    }
-};
-
-// Thread-safe. Links two external stop tokens into one stop_source.
-// source is declared before callbacks so callbacks deregister before source is destroyed.
-struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), ForwardStop{source}), second(std::move(b), ForwardStop{source}) {}
-    ~StopLink() = default;
-    StopLink(const StopLink&) = delete;
-    StopLink& operator=(const StopLink&) = delete;
-
-    std::stop_source source;
-    std::stop_callback<ForwardStop> first;
-    std::stop_callback<ForwardStop> second;
-};
+// StopLink and ForwardStop come from nodetool/core/stop_link.h.
 
 class StreamBridge;
 
@@ -743,7 +723,7 @@ public:
         netReq.priority = request.priority;
         netReq.maxRedirects = 0; // Callers handle redirects to enforce origin auth policy.
         netReq.connectTimeout = std::chrono::milliseconds(15000);
-        netReq.timeout = useStream ? std::chrono::milliseconds(0) : kRequestTimeout;
+        netReq.timeout = useStream || request.bodyReader ? std::chrono::milliseconds(0) : kRequestTimeout;
         netReq.maxResponseBytes = sink ? std::numeric_limits<std::uint64_t>::max() : maxBufferedBytes;
 
         bool hasContentType = false;
@@ -754,7 +734,12 @@ public:
         }
         if (request.post) {
             if (!hasContentType) netReq.headers.push_back({"Content-Type", "application/json"});
-            if (!request.body.empty()) netReq.body = copyStringBytes(request.body);
+            if (request.bodyReader) {
+                netReq.bodyReader = std::move(request.bodyReader);
+                netReq.contentLength = request.contentLength;
+            } else if (!request.body.empty()) {
+                netReq.body = copyStringBytes(request.body);
+            }
         }
 
         // A4R3-1: Intersect mandatory egress (session default / plaintext-credential loopbackOnly)

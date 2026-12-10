@@ -2,13 +2,16 @@
 #include "canvas/MiniMapItem.h"
 #include "ui/CanvasOverlay.h"
 #include "document/ChildPorts.h"
-#include "properties/CodeHighlighter.h"
 #include "EditorWindow.h"
+#include "run/GenerationWorkflow.h"
 #include "nodetool/account/project_lock.h"
 #include "media/LocalMediaStore.h"
 #include "graph/CardBodies.h"
 #include "document/GroupIntoSubgraph.h"
 #include "InspectorClearance.h"
+#include "host/HostCall.h"
+#include "host/PanelBindings.h"
+#include "library/LocalAssetPreviews.h"
 #include <QDateTime>
 #include <QAbstractAnimation>
 #include <QEasingCurve>
@@ -18,13 +21,13 @@
 #include "layout/AutoLayout.h"
 #include "layout/SelectionLayout.h"
 #include <QMap>
+#include <QtQml/QQmlExtensionPlugin>
 #include <QTextBlock>
 #include <QDrag>
 #include <memory>
 #include <QDragEnterEvent>
 #include <QMimeData>
 #include <QUuid>
-#include "media/VideoFrameView.h"
 #include "graph/InlinePropertyPresenter.h"
 #include "graph/InlineTitlePresenter.h"
 #include "graph/CanvasMediaPresenter.h"
@@ -32,6 +35,15 @@
 #include "graph/CanvasDropController.h"
 #include "graph/NodeCreation.h"
 #include "graph/CompatibleNodePicker.h"
+
+Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_FilesPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ProjectFolderPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_WorkersPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_RunTracePlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_StoryboardPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ScriptPlugin)
 #include "graph/CompatibleNodePlacement.h"
 #include "graph/LineageLayer.h"
 #include "graph/NodeFocus.h"
@@ -85,6 +97,8 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 namespace nodetool {
 namespace {
 // The web node menu lists code snippets as virtual node types. Choosing one
@@ -116,6 +130,11 @@ QVector<node_editor::schema::NodeMetadata> withCodeSnippets(
     if (node.node_type == QLatin1String("nodetool.code.Code")) { codeNode = node; }
   }
   if (!codeNode) { return metadata; }
+  bool anyMissing = false;
+  for (auto it = snippets.cbegin(); it != snippets.cend(); ++it) {
+    if (!types.contains(it.key())) { anyMissing = true; break; }
+  }
+  if (!anyMissing) { return metadata; }
   const auto codeNodeJson = codeNode->toJson();
   auto result = metadata;
   for (auto it = snippets.cbegin(); it != snippets.cend(); ++it) {
@@ -159,7 +178,11 @@ const QMap<QString, node_editor::layout::SelectionAction> selectionActions{
 EditorWindow::EditorWindow(QWidget *parent, EditorWindowOptions options)
     : EditorWindow(parent, nullptr, options) {}
 EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindowOptions options)
-    : QMainWindow(parent), tabOwner_(tabOwner), dynamicPorts_(&document_, tabOwner ? this : nullptr), model_(tabOwner ? this : nullptr) {
+    : QMainWindow(parent),
+      tabOwner_(tabOwner),
+      dynamicPorts_(&document_, tabOwner ? this : nullptr),
+      model_(tabOwner ? this : nullptr),
+      modelPicker_(this, tabOwner ? tabOwner->modelPicker_.pickerHost() : nullptr) {
   if (tabOwner_) {
     projectFolder_.setLocks(tabOwner_->projectLocks_.get());
   }
@@ -208,18 +231,22 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
               metaObject()->method(metaObject()->indexOfMethod("showToolTip(QString)")));
     }
     newTab();
-    // The start-up tab resumes the workflow's conversation. Only tabs opened later start fresh.
-    activeEditor_->chat_.setFreshThreadPending(false);
     installTabShortcuts();
     installApplicationMenu();
+    // Open as workflow rebuilds a recorded generation as the web's eject does.
+    generations_.setWorkflowBuilder([](const nodetool::activity::RecordedGenerationRequest &request) {
+      return node_editor::recordedGenerationWorkflow({.provider = request.provider, .model = request.model, .capability = request.capability,
+                                                      .prompt = request.prompt, .params = request.params},
+                                                     QStringLiteral("Open as workflow"));
+    });
     // The shared Generations list asks the active tab, which holds the session.
-    connect(&generations_, &node_editor::GenerationActivity::refreshRequested, this, [this] { activeEditor_->refreshGenerations(); });
-    connect(&generations_, &node_editor::GenerationActivity::openSourceRequested, this, &EditorWindow::openWorkflow);
-    connect(&generations_, &node_editor::GenerationActivity::openAsWorkflowRequested, this,
+    connect(&generations_, &nodetool::activity::GenerationActivity::refreshRequested, this, [this] { activeEditor_->refreshGenerations(); });
+    connect(&generations_, &nodetool::activity::GenerationActivity::openSourceRequested, this, &EditorWindow::openWorkflow);
+    connect(&generations_, &nodetool::activity::GenerationActivity::openAsWorkflowRequested, this,
             [this](const QJsonObject &workflow) { activeEditor_->openWorkflowDocument(workflow); }); // json-boundary: generation workflow payload
-    connect(&generations_, &node_editor::GenerationActivity::errorOccurred, this, [this](const QString &message) { notify("error", message); });
+    connect(&generations_, &nodetool::activity::GenerationActivity::errorOccurred, this, [this](const QString &message) { notify("error", message); });
     // Every tab's status bar counts the running generations.
-    connect(&generations_, &node_editor::GenerationActivity::rowsChanged, this, [this] {
+    connect(&generations_, &nodetool::activity::GenerationActivity::rowsChanged, this, [this] {
       for (auto *tab : tabs_) { tab->schedulePanelChanged(); }
     });
     installComfy();
@@ -227,8 +254,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   }
   setWindowTitle(tr("NodeTool Workflow[*]"));
   resize(1440, 900);
-  node_editor::registerMediaTypes();
-  node_editor::registerCodeHighlighter();
   connect(&document_, &node_editor::WorkflowDocument::replaced, this, [this] {
     // A loaded workflow has other nodes than the run in progress.
     trackLiveRun({});
@@ -248,20 +273,21 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     QTimer::singleShot(0, this, &EditorWindow::refreshChildReferences);
   });
   installComfy();
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &setup_, &node_editor::SetupController::configure);
+  // A new Connect resets the setup state. The host it opens arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] { setup_.setHost(nullptr); host_.reset(); });
   // Every prediction a run on this socket reports reaches the shared Generations list.
   connect(&session_, &node_editor::WorkflowSession::predictionReceived, this, [this](const QJsonObject &message) { // json-boundary: prediction wire signal
     generationActivity()->ingestPrediction(message, QDateTime::currentMSecsSinceEpoch());
   });
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [this](const QUrl &origin, const QString &token, const QString &user) {
-        packOrigin_ = origin;
-        packToken_ = token;
-        packUser_ = user;
+    connect(&session_, &node_editor::WorkflowSession::serverChanged, this,
+            [this] {
+        packOrigin_ = session_.serverUrl();
+        packToken_ = session_.token();
+        packUser_ = session_.userId();
         syncPackSetup();
     });
 
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
     guideStarted_ = false;
     guideDismissed_ = false;
     refresh();
@@ -284,7 +310,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
         setup_.offerWorkflowTyped(document_.workflowId(), document_.typedGraph().nodes, metadata_);
     });
   // Catalog state goes down to the interface, and its requests come back here.
-  connect(this, &EditorWindow::catalogChanged, this, [this] { nodeCatalog_.setNodes(catalog()); });
+  // Entries are materialized lazily on the first Catalog/NodeMenu open (or
+  // explicit nodeCatalog() read) so hidden tabs do not marshal 3,400+ nodes
+  // into QVariantMaps and QML JS arrays at startup.
+  connect(this, &EditorWindow::catalogChanged, this, [this] {
+    nodeCatalogDirty_ = true;
+    if (catalogPanel_ || nodeMenu_ || nodeCatalogExposed_) { syncNodeCatalogNodes(); }
+  });
   connect(this, &EditorWindow::catalogRecentChanged, this, [this] { nodeCatalog_.setRecent(catalogRecent()); });
   connect(this, &EditorWindow::catalogFavoritesChanged, this, [this] { nodeCatalog_.setFavorites(catalogFavorites()); });
   connect(this, &EditorWindow::panelChanged, this, [this] { nodeCatalog_.setReadOnly(readOnly()); });
@@ -357,7 +389,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   });
   connect(&workflowHeader_, &node_editor::WorkflowHeader::toolTipRequested, this, &EditorWindow::showToolTip);
   connect(&panelLayout_, &node_editor::PanelLayout::toggleBrowserRequested, this, [this] { action("Workflows"); });
-  connect(&panelLayout_, &node_editor::PanelLayout::toggleChatRequested, this, &EditorWindow::toggleChat);
   connect(&panelLayout_, &node_editor::PanelLayout::toggleLibraryRequested, this, [this] { action("Library"); });
   connect(&panelLayout_, &node_editor::PanelLayout::toggleExamplesRequested, this, [this] { action("Examples"); });
   connect(&panelLayout_, &node_editor::PanelLayout::toggleFilesRequested, this, [this] { action("Files"); });
@@ -376,7 +407,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&editorCommands_, &node_editor::EditorCommands::presentationRequested, this, &EditorWindow::presentation);
   connect(&selection_, &node_editor::Selection::nodeMenuRequested, this, &EditorWindow::showNodeMenu);
   connect(&runState_, &node_editor::RunState::authoredRequested, this, &EditorWindow::authoredAction);
-  connect(&runState_, &node_editor::RunState::agentRequested, this, [this](const QString &runId) { askRunAgent(runId); });
   connect(&viewport_, &node_editor::Viewport::commandRequested, this, &EditorWindow::userAction);
   connect(&viewport_, &node_editor::Viewport::popupRequested, this, &EditorWindow::showMiniMapPopup);
   connect(&viewport_, &node_editor::Viewport::colorModeRequested, this, &EditorWindow::setMiniMapColorMode);
@@ -393,18 +423,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
                                         .documentPicker = &documentPicker_});
   model_.setRuntimeModel(&runtime_);
   connect(&session_, &node_editor::WorkflowSession::generationsChanged, this, &EditorWindow::schedulePanelChanged);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this](const QUrl &origin, const QString &token, const QString &userId) {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
+    const auto origin = session_.serverUrl();
+    const auto token = session_.token();
+    const auto userId = session_.userId();
     auto owner = tabOwner_ ? tabOwner_ : this;
     if (owner->tabsOrigin_ != origin || owner->tabsToken_ != token || owner->tabsUser_ != userId) {
       owner->tabsOrigin_ = origin; owner->tabsToken_ = token; owner->tabsUser_ = userId;
-        const auto retained = owner->retainedChatHosts_;
-        owner->retainedChatHosts_.clear();
-        for (const auto &host : retained) {
-            if (host) {
-                host->chat_.disconnectFromServer();
-                host->deleteLater();
-            }
-        }
       for (auto tab : owner->tabs_) {
         if (tab == this) { continue; }
         if (origin.isEmpty()) { tab->session_.disconnectFromServer(); }
@@ -422,16 +447,36 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     if (lineage_) { lineage_->setSelectedLinkIds({}); }
     ++browserEpoch_;
     browserLoadingProjects_ = false;
-    browser_.configure(origin, token, userId);
-    previewAssets_.configure(origin, token, userId);
-    library_.configure(origin, token, userId);
-    projectFolder_.configure(origin, token, userId);
-    projectFiles_.configure(origin, token, userId);
-    exampleGallery_.configure(origin, token, userId);
+    // A server change revokes the old host before the new one opens, and the
+    // session reports no null host for it.
+    browser_.setHost(nullptr);
+    browser_.expectHost(!origin.isEmpty());
+    // The tree lists once the new host opens (bindProjectFiles below).
+    projectFiles_.setBackend(origin, {});
+    exampleGallery_.setHost(nullptr);
+    node_editor::setLibraryHost(library_, nullptr);
+    node_editor::setProjectFolderHost(projectFolder_, nullptr);
+    previewAssets_.setHost(nullptr);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
     if (libraryVisible()) { library_.refresh(); }
     if (examplesVisible()) { exampleGallery_.refresh(); }
     if (canvas_) { refresh(); }
+  });
+  // Classes moved in A2 read only through the host. It opens after the
+  // connect, and each runs the load it was asked for while it had none.
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, this, [this](const std::shared_ptr<node_editor::EditorHost> &host) {
+    // A server host replaces local mode, and a local open still in flight ends.
+    if (host) { localOpen_ = {}; localHost_.reset(); localDetail_.clear(); }
+    bindHost(host);
+  });
+  // Without a host the waiting loads would never finish, so they fail with the reason.
+  connect(&session_, &node_editor::WorkflowSession::hostFailed, this, [this](const QString &message) {
+    browserLoadingProjects_ = false;
+    browser_.failWaiting(message);
+    assetPicker_.failWaiting(message);
+    documentPicker_.failWaiting(message);
+    resourcePicker_.failWaiting(message);
+    childSources_.failWaiting(message);
   });
   connect(&previewAssets_, &node_editor::PreviewSourceAssets::changed, this, [this] { syncRuntimePreviews(); });
   connect(&browser_, &node_editor::WorkflowBrowser::changed, this, [this] {
@@ -448,12 +493,22 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&browser_, &node_editor::WorkflowBrowser::deleteSelectedRequested, this, &EditorWindow::deleteWorkflows);
   connect(&browser_, &node_editor::WorkflowBrowser::reloadRequested, this, [this] { action("Refresh workflows"); });
   browser_.setOpenWorkflowEditor([this](const QString &id, const QVariantMap &patch) { return editOpenWorkflow(id, patch); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &mediaResolver_, &node_editor::MediaResolver::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, &node_editor::RunTraceController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &modelPicker_, &node_editor::ModelPickerController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &assetPicker_, &node_editor::AssetPickerController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &resourcePicker_, &node_editor::ResourcePickerController::configure);
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &documentPicker_, &node_editor::DocumentPickerController::configure);
+  // A Connect clears the previews. The host it opens arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] { mediaResolver_.setHost(nullptr); });
+  // The trace queries once the new host opens (bindRunTrace).
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, &runTrace_, [this] { runTrace_.setQuery({}); });
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, &modelPicker_, [this] { modelPicker_.setHost(nullptr); });
+  connect(&modelPicker_, &node_editor::ModelPickerController::providerSettingsRequested, this, [this](const QUrl &url, const QString &) {
+    if (url.isEmpty()) { openSettings(); }
+  });
+  // A new Connect revokes the old host without a null hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
+    const auto origin = session_.serverUrl();
+    resourcePicker_.setHost(nullptr); childSources_.setHost(nullptr);
+    resourcePicker_.expectHost(!origin.isEmpty()); childSources_.expectHost(!origin.isEmpty());
+    assetPicker_.setHost(nullptr); documentPicker_.setHost(nullptr);
+    assetPicker_.expectHost(!origin.isEmpty()); documentPicker_.expectHost(!origin.isEmpty());
+  });
   // A running job sends many messages each second. Panels follow at most
   // every 100 ms, because each panel refresh re-evaluates many bindings.
   runPanelTimer_ = new QTimer(this);
@@ -475,10 +530,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&runOutput_, &node_editor::RunOutputModel::changed, this, syncRunOutput);
   connect(&runState_, &node_editor::RunState::selectRunRequested, this, [this](const QString &runId) { shownRunOutput_->selectRun(runId); });
   connect(&runState_, &node_editor::RunState::clearOutputRequested, this, [this] { shownRunOutput_->clear(); });
-  connect(&runState_, &node_editor::RunState::cancelRequested, &session_, &node_editor::WorkflowSession::cancelJob);
-  connect(&runState_, &node_editor::RunState::reportJobRequested, this, &EditorWindow::reportJob);
-  connect(&runState_, &node_editor::RunState::openJobWorkflowRequested, this, &EditorWindow::openWorkflow);
-  connect(&runState_, &node_editor::RunState::openJobOutputRequested, this, &EditorWindow::openJobOutput);
+  // Local mode: the window's local host serves this session's open and save (A7).
+  connect(this, &EditorWindow::localHostOpened, &session_, &node_editor::WorkflowSession::setLocalHost);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::cancelRequested, &session_, &node_editor::WorkflowSession::cancelJob);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::reportJobRequested, this, &EditorWindow::reportJob);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::openJobWorkflowRequested, this, &EditorWindow::openWorkflow);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::openJobOutputRequested, this, &EditorWindow::openJobOutput);
   connect(&mediaResolver_, &node_editor::MediaResolver::resolved, this, [this](const QString &key, const QUrl &url) {
     if (!key.startsWith("node-image:")) { return; }
     const auto id = key.mid(11);
@@ -600,8 +657,27 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::documentOpenRequested, this, [this](const QString &kind, const QString &id) { openLinkedDocument(kind, id); });
   // The web opens provider onboarding at the key. Native opens the server's provider settings.
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::providerConnectRequested, this, [this] { packSetup()->openProviderSettings(); });
+  connect(packSetup(), &node_editor::PackSetup::providerSettingsRequested, this, [this] { openSettings(); });
   // The scene selects the card before it asks, so Run selected runs that node.
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::nodeRunRequested, this, [this](const QString &) { action(QStringLiteral("Run selected")); });
+  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::triggerFireRequested, this, [this](const QString &nodeId) {
+    if (readOnly()) {
+      message_ = readOnlyReason();
+      schedulePanelChanged();
+      return;
+    }
+    const auto node = document_.typedNode(nodeId);
+    if (node && (node->type == QLatin1String("nodetool.triggers.WebhookTrigger")
+                 || node->type == QLatin1String("lib.mail.EmailTrigger")
+                 || node->type == QLatin1String("nodetool.triggers.FileWatchTrigger"))) {
+      showTriggerTestDialog(nodeId);
+      return;
+    }
+    fireTriggerWithPayload(nodeId, {});
+  });
+  connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::errorLogsRequested, this, [this](const QString &) {
+    showOutput();
+  });
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::errorReportRequested, this, [this](const QString &resource) {
     node_editor::BugReportContext context{.source = QStringLiteral("Node error")};
     for (const auto id : model_.allNodeIds()) {
@@ -613,7 +689,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     reportBug(context);
   });
   connect(inlinePresenter_, &InlinePropertyPresenter::popupChanged, this, &EditorWindow::positionSelectionToolbar);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
   connect(this, &EditorWindow::documentEpochChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
   inlineTitle_ = new InlineTitlePresenter(model_, canvas_->scene(), *canvas_, engine_, this);
   inlineTitle_->availableViewport = [this] {
@@ -645,15 +721,15 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     return apply({{"op", "batch"}, {"commands", commands}});
   };
   connect(this, &EditorWindow::zoomChanged, inlineTitle_, &InlineTitlePresenter::reposition);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlineTitle_, &InlineTitlePresenter::cancel);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlineTitle_, &InlineTitlePresenter::clearControls);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlineTitle_, &InlineTitlePresenter::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlineTitle_, &InlineTitlePresenter::clearControls);
   connect(this, &EditorWindow::documentEpochChanged, inlineTitle_, &InlineTitlePresenter::cancel);
   connect(inlineTitle_, &InlineTitlePresenter::activated, inlinePresenter_, &InlinePropertyPresenter::cancel);
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::inlineEditRequested, inlineTitle_, &InlineTitlePresenter::cancel);
   canvasMedia_ = new CanvasMediaPresenter(model_, *canvas_, engine_, mediaResolver_, this);
   cardMediaLoader_ = new CardMediaLoader(model_, mediaResolver_, this);
   connect(this, &EditorWindow::zoomChanged, canvasMedia_, &CanvasMediaPresenter::schedule);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasMedia_, &CanvasMediaPresenter::clear);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, canvasMedia_, &CanvasMediaPresenter::clear);
   compatiblePicker_ = new CompatibleNodePicker(model_, canvas_->scene(), *canvas_, engine_, this);
   compatiblePicker_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   compatiblePicker_->recentTypes = [this] { return catalogRecent(); };
@@ -663,9 +739,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
       if (documentEpoch == documentEpoch_ && credentialsEpoch == credentialsEpoch_ && document_.typedNode(id)) selectNode(id);
     });
   });
-  // The AI rows: the chat opens with a draft that names the new Code node.
-  connect(compatiblePicker_, &CompatibleNodePicker::codeRequested, this, [this](const QString &, const QString &draft) { askAgent(draft); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   connect(this, &EditorWindow::documentEpochChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   canvasDrops_ = new CanvasDropController(model_, *canvas_, this);
   connect(canvasDrops_, &CanvasDropController::copyRequested, this, [this](const QString &node, const QString &property) {
@@ -675,7 +749,10 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     return createNativeNode(metadata, position, document_.nodes(), properties);
   };
   canvasDrops_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasDrops_, &CanvasDropController::configure);
+  // An account change drops every transfer. The new host arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, canvasDrops_, &CanvasDropController::cancelAll);
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, canvasDrops_, &CanvasDropController::setHost);
+  canvasDrops_->setHost(session_.host());
   connect(this, &EditorWindow::documentEpochChanged, canvasDrops_, &CanvasDropController::cancelAll);
   connect(&session_, &node_editor::WorkflowSession::stateChanged, this, [this] {
     canvasDrops_->setWorkflowId(session_.serverBound() ? session_.workflow()["id"].toString() : QString{});
@@ -756,7 +833,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     resizeCanvasTabs();
     canvasLayout->addWidget(canvasTabs);
     // The open workflow's file error or missing file, above the canvas.
-    auto fileBanner = panel("DocumentFileBanner", {{"folder", QVariant::fromValue(&projectFolder_)}});
+    auto fileBanner = panel("DocumentFileNotice", {{"folder", QVariant::fromValue(&projectFolder_)}});
     fileBanner->setObjectName("document-file-banner");
     const auto resizeFileBanner = [fileBanner] {
         fileBanner->setFixedHeight(qCeil(fileBanner->rootObject()->implicitHeight()));
@@ -768,65 +845,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     dockHost_->setCentralWidget(canvasColumn);
     canvasColumn->installEventFilter(this);
   dockHost_->setDockOptions(QMainWindow::AnimatedDocks);
-  const auto dock = [this](const QString &title, const QString &file, Qt::DockWidgetArea area,
-                            const QVariantMap &properties = {}) {
-    auto widget = new QDockWidget(title, dockHost_);
-    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
-    widget->setWidget(panel(file, properties));
-    dockHost_->addDockWidget(area, widget);
-    return widget;
-  };
-  // The web node library is a fixed panel over the canvas, so opening it keeps
-  // the canvas size and zoom (web/src/components/panels/PanelLeft.tsx).
-  // The library and the node menu take the catalog interface, not the window.
-  const QVariantMap catalogProperties{{"catalog", QVariant::fromValue(&nodeCatalog_)},
-                                      {"packSetup", QVariant::fromValue(packSetup())}};
-  catalogPanel_ = panel("Catalog", catalogProperties);
-  catalogPanel_->setParent(dockHost_);
-  catalogPanel_->setObjectName("catalog-panel");
-  catalogPanel_->setFocusPolicy(Qt::StrongFocus);
-  catalogPanel_->installEventFilter(this);
-  nodeMenu_ = panel("NodeMenu", catalogProperties);
-  nodeMenu_->setParent(dockHost_);
-  nodeMenu_->setObjectName("node-menu");
-  nodeMenu_->setFocusPolicy(Qt::StrongFocus);
-  nodeMenu_->setAttribute(Qt::WA_AlwaysStackOnTop);
-  nodeMenu_->setClearColor(Qt::transparent);
-  nodeMenu_->installEventFilter(this);
-  nodeMenu_->hide();
-  const QVariantMap chromeProperties{{"panels", QVariant::fromValue(&panelLayout_)},
-                                     {"status", QVariant::fromValue(&statusModel_)}};
-  auto browserProperties = chromeProperties;
-  browserProperties.insert("browser", QVariant::fromValue(&browser_));
-  browserProperties.insert("folder", QVariant::fromValue(&projectFolder_));
-  browserProperties.insert("cloudBrowser", QVariant::fromValue((tabOwner_ ? tabOwner_ : this)->cloudBrowser_.get()));
-  browserDock_ = dock(tr("Workflows"), "WorkflowBrowser", Qt::LeftDockWidgetArea, browserProperties);
-  browserDock_->setObjectName("workflow-browser-dock");
-  browserDock_->hide();
-  auto libraryProperties = chromeProperties;
-  libraryProperties.insert("library", QVariant::fromValue(&library_));
-  libraryProperties.insert("assets", QVariant::fromValue<QObject *>(&assetPicker_));
-  libraryProperties.insert("folder", QVariant::fromValue(&projectFolder_));
-  // The project folder tree, as the web left panel's Files view.
-  filesDock_ = dock(tr("Files"), QStringLiteral("ProjectFilesDock"), Qt::LeftDockWidgetArea,
-                    {{"files", QVariant::fromValue(&projectFiles_)},
-                     {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}});
-  filesDock_->setObjectName("files-dock");
-  filesDock_->hide();
-  if (auto *files = qobject_cast<QQuickWidget *>(filesDock_->widget()); files && files->rootObject()) {
-    connect(files->rootObject(), SIGNAL(closeRequested()), this, SLOT(toggleFiles()));
-  }
-  libraryDock_ = dock(tr("Library"), "LibraryPanel", Qt::LeftDockWidgetArea, libraryProperties);
-  libraryDock_->setObjectName("library-dock");
-  libraryDock_->hide();
-  // The rail's Examples view: the server's workflow examples and the bundled ones.
-  exampleGallery_.setBundled(bundledExamples());
-  examplesDock_ = dock(tr("Examples"), "ExamplesPanel", Qt::LeftDockWidgetArea,
-                       {{"gallery", QVariant::fromValue(&exampleGallery_)},
-                        {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}});
-  examplesDock_->setObjectName("examples-dock");
-  examplesDock_->hide();
+  // Hidden side/bottom docks and floating catalog overlays (Catalog, NodeMenu,
+  // WorkflowBrowser, ProjectFilesDock, LibraryDock, ExamplesPanel, Inspector,
+  // RunOutput) are created lazily on first open via ensure*Dock()/ensure*() so
+  // background tabs do not allocate 8 hidden QQuickWidgets and Metal surfaces.
+  connect(&library_, &node_editor::LibraryBrowser::dragRequested, this,
+          [this](const QVariantMap &asset) { node_editor::startAssetDrag(library_, asset); });
   // The web leaves the panel to the opened document (showTab in useExampleGroups.ts).
   const auto leavePanel = [this] {
     if (examplesVisible()) { toggleExamples(); }
@@ -844,29 +868,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&exampleGallery_, &node_editor::ExampleGallery::copyFailed, this, [this](const QString &message) { notify("error", message); });
   connect(&exampleGallery_, &node_editor::ExampleGallery::connectRequested, this, [this] { action("Connect"); });
   connect(&exampleGallery_, &node_editor::ExampleGallery::closeRequested, this, &EditorWindow::toggleExamples);
-  // The panel's first bindings read the state the window has at this point.
+  // The inspector's backing model stays ready even before the dock is opened.
   nodeInspector_.setRunning(shownRunActive());
   nodeInspector_.setCostEstimate(costEstimate());
   nodeInspector_.fields()->setDocumentEpoch(documentEpoch());
   nodeInspector_.fields()->setCredentialsEpoch(credentialsEpoch());
   syncNodeInspector();
-  inspectorDock_ = dock(tr("Inspector"), "Inspector", Qt::RightDockWidgetArea,
-                        {{"inspector", QVariant::fromValue(&nodeInspector_)}});
-  outputDock_ = dock(tr("Output"), "RunOutput", Qt::BottomDockWidgetArea,
-                     {{"panels", QVariant::fromValue(&panelLayout_)},
-                      {"status", QVariant::fromValue(&statusModel_)},
-                      {"runs", QVariant::fromValue(&runState_)},
-                      {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}});
-  // The output panel opens above the status bar, as the other status bar views do.
-  if (auto *output = qobject_cast<QQuickWidget *>(outputDock_->widget()); output && output->rootObject()) {
-    connect(output->rootObject(), SIGNAL(closeRequested()), outputDock_, SLOT(hide()));
-  }
-  outputDock_->setObjectName("run-output-dock");
-  outputDock_->setAllowedAreas(Qt::BottomDockWidgetArea);
-  outputDock_->hide();
-  inspectorDock_->hide();
-  // The web opens with its side panels closed. See web/src/stores/PanelStore.ts.
-  catalogPanel_->hide();
   syncChrome();
   auto rail = panel("Rail", {{"panels", QVariant::fromValue(&panelLayout_)}});
   rail->setFixedWidth(rail->initialSize().width());
@@ -905,7 +912,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   syncRuns();
   toolbarOverlay_ = canvasOverlay("Toolbar", {{"commands", QVariant::fromValue(&editorCommands_)},
                                         {"runs", QVariant::fromValue(&runState_)}}, 50);
-    initializeChat();
+  initializeAgentTools();
+  agentBannerOverlay_ = canvasOverlay("AgentEditingBanner", {}, 70);
+  agentBannerOverlay_->setObjectName("agent-editing-banner-overlay");
+  agentBannerOverlay_->hide();
+  if (auto *bannerRoot = agentBannerOverlay_->rootObject()) {
+    connect(bannerRoot, SIGNAL(stopRequested()), this, SLOT(stopAgentEditing()));
+  }
   queueOverlay_ = canvasOverlay("QueueOverlay", {{"runs", QVariant::fromValue(&runState_)},
                                           {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}, 40);
   connect(queueOverlay_->rootObject(), SIGNAL(expandedChanged()), this, SLOT(layoutOverlays()));
@@ -989,9 +1002,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&model_, &WorkflowGraphModel::nodePositionUpdated, this, followInfo);
   connect(&model_, &WorkflowGraphModel::runtimeChanged, this, &EditorWindow::syncNodeInfo);
   connect(&model_, &WorkflowGraphModel::runtimeNodeChanged, this, &EditorWindow::syncNodeInfo);
-  connect(inspectorDock_, &QDockWidget::visibilityChanged, this, [this] { schedulePanelChanged(); });
-  connect(outputDock_, &QDockWidget::visibilityChanged, this,
-          [this] { schedulePanelChanged(); });
   connect(canvas_.get(), &CanvasSurface::nodeDoubleClicked, this, [this](QtNodes::NodeId id) {
     if (node_editor::isChildNode(document_.node(model_.resourceId(id)))) { selected_ = model_.resourceId(id); openChild(); return; }
     // A document constant opens its document, as its Edit button does.
@@ -1080,12 +1090,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     });
   connect(&session_, &node_editor::WorkflowSession::catalogChanged, this,
           [this] {
-            auto c = session_.catalog();
-            auto raw = c["nodes"].toArray();
-            if (raw.isEmpty()) {
-              raw = c["data"].toArray();
-            }
-            setCatalog(raw);
+            setTypedCatalog(session_.typedCatalog());
           });
   connect(&session_, &node_editor::WorkflowSession::workflowChanged, this,
           [this] {
@@ -1193,7 +1198,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
               inspectorDismissed_ = false;
               if (selectNode(first.nodeId)) {
                 syncInspector();
-                if (inspectorDock_) { inspectorDock_->show(); }
+                if (auto *dock = ensureInspectorDock()) { dock->show(); }
               }
               schedulePanelChanged();
             } else if (id == run_ && terminal) {
@@ -1227,7 +1232,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
           [this](const auto &) {
             if (!session_.dirty()) {
               document_.undoStack()->setClean();
-              message_ = tr("Saved to server");
+              message_ = session_.host() && session_.host()->isLocal() ? tr("Saved") : tr("Saved to server");
               refresh();
             }
           });
@@ -1263,15 +1268,7 @@ EditorWindow::~EditorWindow() {
     for (auto *dock : findChildren<QDockWidget *>()) {
         dock->disconnect(this);
     }
-    disconnect(this, &EditorWindow::panelChanged, this, &EditorWindow::syncChatContext);
-    disconnect(this, &EditorWindow::tabsChanged, this, &EditorWindow::syncChatContext);
-    disconnect(&document_, &node_editor::WorkflowDocument::changed, this, &EditorWindow::syncChatContext);
   if (!tabOwner_) {
-    for (const auto &host : retainedChatHosts_) {
-        // native-rules #2: naked delete of a member that also has a Qt parent, order managed by hand
-        delete host.data();
-    }
-    retainedChatHosts_.clear();
     const auto tabs = tabs_;
     // Owner panels forward to the active tab and must die before the tabs do.
     for (auto panel : findChildren<QQuickWidget *>()) {
@@ -1320,7 +1317,7 @@ EditorWindow::~EditorWindow() {
   if (priceChipOverlay_ && priceChipOverlay_->rootObject()) { priceChipOverlay_->rootObject()->disconnect(this); }
   miniMapPopup_.reset();
   setupGuide_.reset();
-  chatOverlay_.reset();
+  agentBannerOverlay_.reset();
   toolbarOverlay_.reset();
   queueOverlay_.reset();
   selectionOverlay_.reset();
@@ -1419,7 +1416,7 @@ void EditorWindow::showWorkflowDetails(const QString &kind) {
     dock->setAttribute(Qt::WA_DeleteOnClose);
     dock->setTitleBarWidget(new QWidget(dock));
     dock->setAllowedAreas(Qt::BottomDockWidgetArea);
-    outputDock_->hide();
+    if (outputDock_) { outputDock_->hide(); }
     auto *content = new QQuickWidget(engine_, dock);
     content->setResizeMode(QQuickWidget::SizeRootObjectToView);
     content->setInitialProperties({{"controller", QVariant::fromValue(&versions_)}});
@@ -1464,15 +1461,14 @@ void EditorWindow::showRunTrace() {
   dock->setTitleBarWidget(new QWidget(dock));
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  content->setInitialProperties({{"controller", QVariant::fromValue(&runTrace_)}});
-  content->setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/RunTracePanel.qml"));
+  content->setInitialProperties({{"controller", QVariant::fromValue(&runTrace_)}, {"agentAvailable", false}});
+  content->setSource(QUrl("qrc:/qt/qml/NodeTool/RunTrace/RunTracePanel.qml"));
   dock->setWidget(content);
   if (content->rootObject()) {
     connect(content->rootObject(), SIGNAL(closeRequested()), dock, SLOT(close()));
-    connect(content->rootObject(), SIGNAL(askAgentRequested(QString,QString)), this, SLOT(askRunAgent(QString,QString)));
     connect(content->rootObject(), SIGNAL(reportRequested(QString,QString)), this, SLOT(reportError(QString,QString)));
   }
-  connect(dock, &QDockWidget::visibilityChanged, &runTrace_, &node_editor::RunTraceController::setActive);
+  connect(dock, &QDockWidget::visibilityChanged, &runTrace_, &runtrace::RunTraceController::setActive);
   connect(this, &EditorWindow::documentEpochChanged, dock, &QDockWidget::close);
   connect(this, &EditorWindow::credentialsEpochChanged, dock, &QDockWidget::close);
   connect(dock, &QObject::destroyed, &runTrace_, [this] { runTrace_.setActive(false); });
@@ -1480,7 +1476,7 @@ void EditorWindow::showRunTrace() {
   connect(dock, &QDockWidget::visibilityChanged, this, &EditorWindow::schedulePanelChanged);
   connect(dock, &QObject::destroyed, this, &EditorWindow::schedulePanelChanged);
   runTrace_.setWorkflow(document_.snapshot().value("id").toString(), document_.snapshot().value("name").toString());
-  outputDock_->hide();
+  if (outputDock_) { outputDock_->hide(); }
   dockHost_->addDockWidget(Qt::BottomDockWidgetArea, dock);
   dockHost_->resizeDocks({dock}, {height() / 2}, Qt::Vertical);
   dock->show();
@@ -1575,20 +1571,30 @@ QString EditorWindow::defaultSavePath() const {
   if (name.isEmpty()) { name = tr("Untitled workflow"); }
   return QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(name + QStringLiteral(".json"));
 }
+void EditorWindow::saveAs() {
+  if (!tabOwner_) { activeEditor_->saveAs(); return; }
+  const auto current = document_.snapshot()["name"].toString().trimmed();
+  const auto suggested = current.isEmpty() ? tr("New Workflow") : current;
+  bool ok = false;
+  const auto chosen = QInputDialog::getText(this, tr("Save As"), tr("Workflow name"), QLineEdit::Normal, suggested, &ok).trimmed();
+  if (!ok || chosen.isEmpty()) { return; }
+  session_.saveAs(chosen);
+}
 void EditorWindow::saveLocalCopyAs() {
   const auto snapshot = document_.snapshot();
   QWidget *owner = serverSyncDialog_ ? static_cast<QWidget *>(serverSyncDialog_.data()) : this;
-  const auto path = QFileDialog::getSaveFileName(owner, tr("Save As"), defaultSavePath(), tr("Workflow (*.json)"));
+  const auto title = serverSyncDialog_ ? tr("Save Local Copy") : tr("Export Workflow");
+  const auto path = QFileDialog::getSaveFileName(owner, title, defaultSavePath(), tr("Workflow (*.json)"));
   if (path.isEmpty()) { return; }
   const auto bytes = QJsonDocument(snapshot).toJson(); // json-boundary: local file save codec
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-    QMessageBox::warning(owner, tr("Save As"), file.errorString());
+    QMessageBox::warning(owner, title, file.errorString());
     return;
   }
-  // The menu's Save As names its file. The server sync dialog's copy still leaves the conflict open.
+  // Export writes a standalone .json file. The server sync dialog's copy leaves the conflict open.
   message_ = serverSyncDialog_ ? tr("Saved a local copy. Server changes remain unresolved.")
-                               : tr("Saved a copy to %1").arg(QDir::toNativeSeparators(path));
+                               : tr("Exported workflow to %1").arg(QDir::toNativeSeparators(path));
   schedulePanelChanged();
 }
 void EditorWindow::syncSourcePreviews() {
@@ -1774,6 +1780,88 @@ void EditorWindow::syncRuntimePreviews() {
     }
   }
 }
+// Classes moved in A2 read only through the host. It opens after the
+// connect, or in local mode (openLocal), and each runs the load it was asked
+// for while it had none.
+void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host) {
+  host_ = host;
+  previewAssets_.setHost(host);
+  assetPicker_.setHost(host);
+  documentPicker_.setHost(host);
+  node_editor::bindProjectFiles(projectFiles_, host);
+  node_editor::setProjectFolderHost(projectFolder_, host);
+  if (engine_) { node_editor::installLocalAssetPreviews(*engine_, host); }
+  node_editor::setLibraryHost(library_, host);
+  browser_.setHost(host);
+  browser_.setScopeProject(browserProjectId());
+  resourcePicker_.setHost(host);
+  childSources_.setHost(host);
+  mediaResolver_.setHost(host);
+  if (canvasDrops_) { canvasDrops_->setHost(host); }
+  setup_.setHost(host);
+  node_editor::bindRunTrace(runTrace_, host);
+  // A trace panel opened before the host arrived loads now.
+  if (host && traceVisible()) { runTrace_.refresh(); }
+  modelPicker_.setHost(host);
+  exampleGallery_.setHost(host);
+  if (examplesVisible()) { exampleGallery_.refresh(); }
+  syncPackSetup();
+}
+bool EditorWindow::remoteHost() const {
+  const auto host = host_.lock();
+  return host && !host->isLocal();
+}
+void EditorWindow::openLocal(node_editor::EditorHost::LocalOptions options) {
+  if (!tabOwner_) { activeEditor_->openLocal(std::move(options)); return; }
+  localDetail_ = tr("Opening the local data folder");
+  session_.expectLocalHost();
+  if (tabOwner_) {
+    for (auto *tab : tabOwner_->tabs_) {
+      if (tab && tab != this && tab->session_.serverUrl().isEmpty() && !tab->localHost_) {
+        tab->session_.expectLocalHost();
+      }
+    }
+  }
+  syncChrome();
+  localOpen_ = node_editor::EditorHost::openLocalAsync(std::move(options))
+      .then(localReceiver_, [self = QPointer(this)](nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
+        if (!self) { return; }
+        auto *window = self.data();
+        window->localOpenDone(std::move(opened));
+      });
+}
+void EditorWindow::localOpenDone(nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
+  // A server chosen while the folder opened replaces local mode.
+  if (!session_.serverUrl().isEmpty()) { localDetail_.clear(); syncChrome(); return; }
+  if (!opened) {
+    localDetail_ = tr("Local data folder did not open: %1").arg(QString::fromStdString(opened.error().message));
+    session_.failLocalHost(localDetail_);
+    syncChrome();
+    return;
+  }
+  const auto host = std::move(opened).value();
+  // A writer-lock failure opens read-only and names the other app (A7c).
+  localDetail_ = host->readOnly()
+      ? host->writerLockError()
+      : (host->app().usesDaemon() ? tr("Local daemon") : tr("Local data folder"));
+  localHost_ = host;
+  bindHost(host);
+  syncChrome();
+  emit localHostOpened(host);
+  syncPackSetup();
+  if (generationsVisible()) { refreshGenerations(); }
+  if (tabOwner_) {
+    for (auto *tab : tabOwner_->tabs_) {
+      if (tab == this || !tab->session_.serverUrl().isEmpty() || tab->localHost_) { continue; }
+      tab->localHost_ = host;
+      tab->localDetail_ = localDetail_;
+      tab->bindHost(host);
+      tab->syncChrome();
+      emit tab->localHostOpened(host);
+      tab->syncPackSetup();
+    }
+  }
+}
 bool EditorWindow::browserVisible() const {
   if (!tabOwner_) { return activeEditor_->browserVisible(); } return browserDock_ && !browserDock_->isHidden(); }
 bool EditorWindow::filesVisible() const {
@@ -1783,28 +1871,34 @@ bool EditorWindow::libraryVisible() const {
 bool EditorWindow::examplesVisible() const {
   if (!tabOwner_) { return activeEditor_->examplesVisible(); } return examplesDock_ && !examplesDock_->isHidden(); }
 void EditorWindow::loadBrowser() {
-  if (session_.serverUrl().isEmpty()) { return; }
+  // A local host has no server URL, and its browser loads too.
+  if (session_.serverUrl().isEmpty() && !host_.lock()) { return; }
   // Favourites and view choices other tabs changed since the last load. Its
   // change signal must come before the project load is marked pending.
   browser_.restoreViewSettings();
+  browser_.setScopeProject(browserProjectId());
   browserLoadingProjects_ = true;
   browser_.loadProjects();
   projectFolder_.refresh();
 }
 void EditorWindow::showBrowser(bool visible) {
-  if (!browserDock_ || browserVisible() == visible) { return; }
+  if (browserVisible() == visible) { return; }
   if (visible) {
+    auto *dock = ensureBrowserDock();
+    if (!dock) { return; }
     browserRestoreCatalog_ = catalogVisible();
-    catalogPanel_->hide();
+    if (catalogPanel_) { catalogPanel_->hide(); }
     if (filesDock_) { filesDock_->hide(); }
     if (libraryDock_) { libraryDock_->hide(); }
     if (examplesDock_) { examplesDock_->hide(); }
-    inspectorDock_->hide();
-    browserDock_->show();
+    if (inspectorDock_) { inspectorDock_->hide(); }
+    dock->show();
     loadBrowser();
   } else {
-    browserDock_->hide();
-    if (browserRestoreCatalog_) { catalogPanel_->show(); }
+    if (browserDock_) { browserDock_->hide(); }
+    if (browserRestoreCatalog_) {
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+    }
     syncInspector();
   }
   schedulePanelChanged();
@@ -2012,12 +2106,6 @@ void EditorWindow::renameWorkflow(const QString &name) {
     }
     renameTab(tabOwner_->visibleTabs().indexOf(this), name);
 }
-bool EditorWindow::chatVisible() const {
-    if (!tabOwner_) {
-        return activeEditor_->chatVisible();
-    }
-    return chatVisible_;
-}
 QString EditorWindow::graphSummary() const {
   if (!tabOwner_) { return activeEditor_->graphSummary(); }
   return tr("%1 nodes  ·  %2 edges").arg(document_.nodeCount()).arg(document_.typedEdges().size());
@@ -2078,19 +2166,19 @@ void EditorWindow::syncInspector() {
   dynamicPorts_.setSelectedNode(selected_);
   emit inspectorSynced();
   if (browserVisible()) { return; }
-  if (!inspectorDock_) { return; }
-  // The chat panel needs the room, so a select or an add does not open the
-  // inspector while the chat shows. The inspector button still opens it.
-  const bool show = !inspectorDismissed_ && (!selected_.isEmpty() || readOnly())
-                    && !(chatVisible_ && inspectorDock_->isHidden());
-  inspectorDock_->setVisible(show);
+  const bool show = !inspectorDismissed_ && (!selected_.isEmpty() || readOnly());
+  if (show) {
+    if (auto *dock = ensureInspectorDock()) { dock->setVisible(true); }
+  } else if (inspectorDock_) {
+    inspectorDock_->setVisible(false);
+  }
   // A narrow window shows one side panel at a time and restores the catalog afterward.
   if (show && width() < narrowWindowWidth && catalogVisible()) {
     catalogAutoHidden_ = true;
-    catalogPanel_->hide();
+    if (catalogPanel_) { catalogPanel_->hide(); }
   } else if (catalogAutoHidden_ && (!show || width() >= narrowWindowWidth)) {
     catalogAutoHidden_ = false;
-    catalogPanel_->show();
+    if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
   }
 }
 // useDragHandlers.ts and useAddToGroup.ts: a card dropped on a group joins it
@@ -2283,10 +2371,15 @@ void EditorWindow::layoutOverlays() {
   positionSelectionToolbar();
   if (auto root = toolbarOverlay_->rootObject()) { root->setProperty("compact", area.width() < compactToolbarWidth); }
   const auto toolbar = toolbarOverlay_->sizeHint();
-    if (chatOverlay_) {
-        layoutChat(QSize(area.width(), std::max(0, area.height() - toolbar.height() - 20)));
-        chatOverlay_->setVisible(chatVisible_);
+  if (agentBannerOverlay_) {
+    if (auto *bannerRoot = agentBannerOverlay_->rootObject()) {
+      bannerRoot->setProperty("maximumWidth", std::max(0, area.width() - 2 * 16));
     }
+    const auto bannerSize = agentBannerOverlay_->sizeHint();
+    agentBannerOverlay_->setGeometry(std::max(0, (area.width() - bannerSize.width()) / 2), 12,
+                                     std::min(bannerSize.width(), std::max(0, area.width() - 2 * 16)), bannerSize.height());
+    agentBannerOverlay_->setVisible(agentEditing_);
+  }
   toolbarOverlay_->setGeometry(std::max(0, (area.width() - toolbar.width()) / 2), std::max(0, area.height() - toolbar.height() - 20), toolbar.width(), toolbar.height());
   if (queueOverlay_ && queueOverlay_->rootObject()) {
     auto *queueRoot = queueOverlay_->rootObject();
@@ -2638,27 +2731,51 @@ bool EditorWindow::apply(const QJsonObject &c) { // json-boundary: document comm
   return r.ok;
 }
 void EditorWindow::setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &source) {
+  setTypedCatalogWithIndex(source, {});
+}
+void EditorWindow::setTypedCatalogWithIndex(
+    const QVector<node_editor::schema::NodeMetadata> &source,
+    const QHash<QString, node_editor::schema::NodeMetadata> &preIndexed) {
   if (codeSnippets_.isEmpty()) { codeSnippets_ = loadCodeSnippets(); }
   // A Comfy workflow's tab adds its target's ComfyUI node classes to the catalog.
   baseCatalog_ = source;
-  const auto metadata = withCodeSnippets(node_editor::mergeComfyCatalogTyped(source, comfyRecords_), codeSnippets_);
-  const auto indexed = indexCatalogMetadata(metadata);
+  const bool canReuseIndex = comfyRecords_.isEmpty() && !preIndexed.isEmpty();
+  const auto metadata = canReuseIndex
+      ? source
+      : withCodeSnippets(node_editor::mergeComfyCatalogTyped(source, comfyRecords_), codeSnippets_);
+  const auto indexed = canReuseIndex ? preIndexed : indexCatalogMetadata(metadata);
   if (!tabOwner_) {
     metadata_ = metadata;
     metadataByType_ = indexed;
-    for (auto tab : tabs_) { tab->setTypedCatalog(metadata); }
+    ++catalogGeneration_;
+    cachedCatalogEntries_.clear();
+    for (auto tab : tabs_) { tab->setTypedCatalogWithIndex(metadata, indexed); }
     emit catalogChanged();
     return;
   }
   metadata_ = metadata;
   metadataByType_ = indexed;
+  // Cache the base catalog on the tab owner so subsequent tabs share it via CoW
+  // instead of re-reading and re-parsing nodes.ndjson on every new tab.
+  if (comfyRecords_.isEmpty() && !metadata.isEmpty() && tabOwner_->metadata_.isEmpty()) {
+    tabOwner_->baseCatalog_ = source;
+    tabOwner_->metadata_ = metadata;
+    tabOwner_->metadataByType_ = indexed;
+    ++tabOwner_->catalogGeneration_;
+    tabOwner_->cachedCatalogEntries_.clear();
+    for (auto *sibling : tabOwner_->tabs_) {
+      if (sibling != this && sibling->metadata_.isEmpty()) {
+        sibling->setTypedCatalogWithIndex(metadata, indexed);
+      }
+    }
+  }
   // Panels can bind to the tab or to the window that owns the tabs.
   emit catalogChanged();
   emit tabOwner_->catalogChanged();
   const auto menuMeta = node_editor::comfyMenuMetadataTyped(metadata, comfyWorkflow_);
-  compatiblePicker_->setTypedCatalog(std::vector<node_editor::schema::NodeMetadata>(menuMeta.cbegin(), menuMeta.cend()));
+  compatiblePicker_->setTypedCatalog(menuMeta);
   canvasDrops_->setTypedCatalog(metadataByType_);
-  session_.setTypedNodeMetadata(metadata_);
+  session_.setTypedNodeMetadata(metadataByType_);
   document_.setTypedNodeMetadata(metadataByType_);
   modelPicker_.fillWorkflowDefaultsTyped(&document_, metadataByType_);
   dynamicPorts_.setTypedNodeMetadata(metadataByType_);
@@ -2688,17 +2805,41 @@ void EditorWindow::refresh() {
   invalidateGesture();
   auto selected = selectedIds();
   const QSignalBlocker selectionBlocker(&canvas_->scene().sceneObject());
-  auto presentationMetadata = metadata_;
+  // Project only the distinct node types present in this graph (and any nested
+  // child/subgraph nodes) so refresh() and WorkflowGraphModel do not clone and
+  // re-index the entire 3,400+ node catalog on every tab and refresh.
+  QSet<QString> neededTypes;
+  std::function<void(const node_editor::schema::Graph &)> collectGraphTypes =
+      [&](const node_editor::schema::Graph &graph) {
+        for (const auto &box : graph.nodes) {
+          const auto &node = box.get();
+          if (!node.type.isEmpty()) { neededTypes.insert(node.type); }
+          if (node_editor::isChildNode(node)) {
+            collectGraphTypes(node_editor::childGraph(node));
+          }
+        }
+      };
+  collectGraphTypes(document_.typedGraph());
+  QStringList sortedTypes(neededTypes.cbegin(), neededTypes.cend());
+  sortedTypes.sort();
+  QVector<node_editor::schema::NodeMetadata> presentationMetadata;
+  presentationMetadata.reserve(sortedTypes.size());
   const auto &statuses = setup_.typedStatuses();
-  for (auto &entry : presentationMetadata) {
+  for (const auto &type : sortedTypes) {
+    const auto found = metadataByType_.constFind(type);
+    if (found == metadataByType_.cend()) { continue; }
+    auto entry = *found;
     QStringList missing;
     // json-boundary: required_runtimes is not yet a typed field on NodeMetadataSchema
     for (const auto &value : entry.extras.value(QStringLiteral("required_runtimes")).toArray()) {
       const auto runtime = value.toString();
       if (statuses.contains(runtime) && !statuses.value(runtime)) { missing.append(runtime); }
     }
-    entry.extras.insert(QStringLiteral("native_dependency_warning"),
-                        missing.isEmpty() ? QString{} : tr("Requires %1").arg(missing.join(", ")));
+    if (!missing.isEmpty() || entry.extras.contains(QStringLiteral("native_dependency_warning"))) {
+      entry.extras.insert(QStringLiteral("native_dependency_warning"),
+                          missing.isEmpty() ? QString{} : tr("Requires %1").arg(missing.join(", ")));
+    }
+    presentationMetadata.append(std::move(entry));
   }
   QSet<QString> liveAudioNodes;
   for (const auto &box : document_.typedNodes()) {
@@ -2757,6 +2898,7 @@ QString EditorWindow::connectionStatus() const {
 }
 QString EditorWindow::connectionDetail() const {
     if (!tabOwner_) { return activeEditor_->connectionDetail(); }
+    if (!localDetail_.isEmpty() && session_.serverUrl().isEmpty()) { return localDetail_; }
     return session_.connectionDetail();
 }
 int EditorWindow::nodeCount() const {
@@ -2945,11 +3087,181 @@ void EditorWindow::clearCatalogRecent() {
     for (auto tab : owner->tabs_) { emit tab->catalogRecentChanged(); }
     emit owner->catalogRecentChanged();
 }
-void EditorWindow::syncNodeCatalog() {
+node_editor::NodeCatalog *EditorWindow::nodeCatalog() {
+    if (activeEditor() != this) { return activeEditor()->nodeCatalog(); }
+    nodeCatalogExposed_ = true;
+    syncNodeCatalogNodes();
+    return &nodeCatalog_;
+}
+void EditorWindow::syncNodeCatalogNodes() {
+    if (!nodeCatalogDirty_) { return; }
+    nodeCatalogDirty_ = false;
+    if (tabOwner_ && comfyRecords_.isEmpty() && !comfyWorkflow_ && !tabOwner_->metadata_.isEmpty()) {
+        if (tabOwner_->cachedCatalogGeneration_ != tabOwner_->catalogGeneration_ || tabOwner_->cachedCatalogEntries_.isEmpty()) {
+            tabOwner_->cachedCatalogEntries_ = catalog();
+            tabOwner_->cachedCatalogGeneration_ = tabOwner_->catalogGeneration_;
+        }
+        nodeCatalog_.setNodes(tabOwner_->cachedCatalogEntries_);
+        return;
+    }
     nodeCatalog_.setNodes(catalog());
+}
+void EditorWindow::syncNodeCatalog() {
+    nodeCatalogDirty_ = true;
+    if (catalogPanel_ || nodeMenu_ || nodeCatalogExposed_) { syncNodeCatalogNodes(); }
     nodeCatalog_.setRecent(catalogRecent());
     nodeCatalog_.setFavorites(catalogFavorites());
     nodeCatalog_.setReadOnly(readOnly());
+}
+QQuickWidget *EditorWindow::ensureCatalogPanel() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureCatalogPanel() : nullptr; }
+    syncNodeCatalogNodes();
+    if (catalogPanel_) { return catalogPanel_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap catalogProperties{{"catalog", QVariant::fromValue(&nodeCatalog_)},
+                                        {"packSetup", QVariant::fromValue(packSetup())}};
+    catalogPanel_ = panel("Catalog", catalogProperties);
+    catalogPanel_->setParent(dockHost_);
+    catalogPanel_->setObjectName("catalog-panel");
+    catalogPanel_->setFocusPolicy(Qt::StrongFocus);
+    catalogPanel_->installEventFilter(this);
+    catalogPanel_->hide();
+    return catalogPanel_;
+}
+QQuickWidget *EditorWindow::ensureNodeMenu() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureNodeMenu() : nullptr; }
+    syncNodeCatalogNodes();
+    if (nodeMenu_) { return nodeMenu_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap catalogProperties{{"catalog", QVariant::fromValue(&nodeCatalog_)},
+                                        {"packSetup", QVariant::fromValue(packSetup())}};
+    nodeMenu_ = panel("NodeMenu", catalogProperties);
+    nodeMenu_->setParent(dockHost_);
+    nodeMenu_->setObjectName("node-menu");
+    nodeMenu_->setFocusPolicy(Qt::StrongFocus);
+    nodeMenu_->setAttribute(Qt::WA_AlwaysStackOnTop);
+    nodeMenu_->setClearColor(Qt::transparent);
+    nodeMenu_->installEventFilter(this);
+    nodeMenu_->hide();
+    return nodeMenu_;
+}
+QDockWidget *EditorWindow::ensureBrowserDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureBrowserDock() : nullptr; }
+    if (browserDock_) { return browserDock_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap browserProperties{{"panels", QVariant::fromValue(&panelLayout_)},
+                                        {"status", QVariant::fromValue(&statusModel_)},
+                                        {"browser", QVariant::fromValue(&browser_)},
+                                        {"folder", QVariant::fromValue(&projectFolder_)},
+                                        {"cloudBrowser", QVariant::fromValue(tabOwner_->cloudBrowser_.get())}};
+    auto *widget = new QDockWidget(tr("Workflows"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
+    widget->setWidget(panel("WorkflowBrowser", browserProperties));
+    widget->setObjectName("workflow-browser-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    browserDock_ = widget;
+    return browserDock_;
+}
+QDockWidget *EditorWindow::ensureFilesDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureFilesDock() : nullptr; }
+    if (filesDock_) { return filesDock_; }
+    if (!dockHost_) { return nullptr; }
+    auto *widget = new QDockWidget(tr("Files"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
+    widget->setWidget(panel(QStringLiteral("ProjectFilesDock"),
+                            {{"files", QVariant::fromValue(&projectFiles_)},
+                             {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
+    widget->setObjectName("files-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    if (auto *files = qobject_cast<QQuickWidget *>(widget->widget()); files && files->rootObject()) {
+        connect(files->rootObject(), SIGNAL(closeRequested()), this, SLOT(toggleFiles()));
+    }
+    filesDock_ = widget;
+    return filesDock_;
+}
+QDockWidget *EditorWindow::ensureLibraryDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureLibraryDock() : nullptr; }
+    if (libraryDock_) { return libraryDock_; }
+    if (!dockHost_) { return nullptr; }
+    const QVariantMap libraryProperties{{"panels", QVariant::fromValue(&panelLayout_)},
+                                        {"status", QVariant::fromValue(&statusModel_)},
+                                        {"library", QVariant::fromValue(&library_)},
+                                        {"assets", QVariant::fromValue<QObject *>(&assetPicker_)},
+                                        {"folder", QVariant::fromValue(&projectFolder_)}};
+    auto *widget = new QDockWidget(tr("Library"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
+    widget->setWidget(panel("LibraryDock", libraryProperties));
+    widget->setObjectName("library-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    libraryDock_ = widget;
+    return libraryDock_;
+}
+QDockWidget *EditorWindow::ensureExamplesDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureExamplesDock() : nullptr; }
+    if (examplesDock_) { return examplesDock_; }
+    if (!dockHost_) { return nullptr; }
+    exampleGallery_.setBundled(bundledExamples());
+    auto *widget = new QDockWidget(tr("Examples"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
+    widget->setWidget(panel("ExamplesPanel",
+                            {{"gallery", QVariant::fromValue(&exampleGallery_)},
+                             {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
+    widget->setObjectName("examples-dock");
+    dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
+    widget->hide();
+    examplesDock_ = widget;
+    return examplesDock_;
+}
+QDockWidget *EditorWindow::ensureInspectorDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureInspectorDock() : nullptr; }
+    if (inspectorDock_) { return inspectorDock_; }
+    if (!dockHost_) { return nullptr; }
+    syncNodeInspector();
+    auto *widget = new QDockWidget(tr("Inspector"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
+    widget->setWidget(panel("Inspector", {{"inspector", QVariant::fromValue(&nodeInspector_)}}));
+    dockHost_->addDockWidget(Qt::RightDockWidgetArea, widget);
+    widget->hide();
+    connect(widget, &QDockWidget::visibilityChanged, this, [this] { schedulePanelChanged(); });
+    inspectorDock_ = widget;
+    return inspectorDock_;
+}
+QDockWidget *EditorWindow::ensureOutputDock() {
+    if (!tabOwner_) { return activeEditor_ ? activeEditor_->ensureOutputDock() : nullptr; }
+    if (outputDock_) { return outputDock_; }
+    if (!dockHost_) { return nullptr; }
+    auto *widget = new QDockWidget(tr("Output"), dockHost_);
+    widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
+    widget->setWidget(panel("RunOutput",
+                            {{"panels", QVariant::fromValue(&panelLayout_)},
+                             {"status", QVariant::fromValue(&statusModel_)},
+                             {"runs", QVariant::fromValue(&runState_)},
+                             {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
+    if (auto *output = qobject_cast<QQuickWidget *>(widget->widget()); output && output->rootObject()) {
+        connect(output->rootObject(), SIGNAL(closeRequested()), widget, SLOT(hide()));
+    }
+    widget->setObjectName("run-output-dock");
+    widget->setAllowedAreas(Qt::BottomDockWidgetArea);
+    dockHost_->addDockWidget(Qt::BottomDockWidgetArea, widget);
+    widget->hide();
+    connect(widget, &QDockWidget::visibilityChanged, this, [this] { schedulePanelChanged(); });
+    outputDock_ = widget;
+    return outputDock_;
 }
 void EditorWindow::syncChrome() {
   // The web document bar of a subgraph tab names the workflow (WorkflowDocumentBar.tsx).
@@ -2968,7 +3280,6 @@ void EditorWindow::syncChrome() {
   }
   workflowHeader_.setActions(enabled, source->instantUpdate_, mouseNavigation());
   panelLayout_.setPanels({.browser = browserVisible(),
-                          .chat = chatVisible(),
                           .files = filesVisible(),
                           .library = libraryVisible(),
                           .examples = examplesVisible(),
@@ -3003,9 +3314,10 @@ void EditorWindow::syncRuns() {
   // A subgraph surface shows the run state of the workflow it belongs to.
   const auto *host = workflowHost();
   editorCommands_.setRunning(host->shownRunActive());
-  runState_.setQueue(host->shownQueue());
-  runState_.setConnected(host->session_.connected());
-  runState_.setJobsError(host->session_.jobsError());
+  runState_.jobs()->setQueue(host->shownQueue());
+  runState_.setConnected(host->session_.connected() ||
+                         (host->session_.serverUrl().isEmpty() && host->session_.localRunnerReady()));
+  runState_.jobs()->setJobsError(host->session_.jobsError());
   runState_.setWorkflowId(host->session_.workflow()["id"].toString());
 }
 EditorWindow *EditorWindow::workflowHost() {
@@ -3083,7 +3395,8 @@ void EditorWindow::openNodeMenu() {
         if (activeEditor_) { activeEditor_->openNodeMenu(); }
         return;
     }
-    if (!nodeMenu_ || !nodeMenu_->rootObject() || !dockHost_ || !dockHost_->centralWidget()) { return; }
+    auto *menu = ensureNodeMenu();
+    if (!menu || !menu->rootObject() || !dockHost_ || !dockHost_->centralWidget()) { return; }
     const auto area = dockHost_->centralWidget()->geometry();
     // NodeMenu.tsx: 980 px wide and at most 90% of the window high.
     constexpr int margin = 10;
@@ -3430,12 +3743,6 @@ QRectF EditorWindow::unobstructedViewport() const {
     const auto bottom = selectionOverlay_->geometry().bottom() + 8.0;
     if (bottom < area.height() / 2) { area.setTop(bottom); }
   }
-  // The chat window floats over the canvas's right side. Fitting the graph beside
-  // it keeps an opened workflow's last nodes in sight (UX study 21).
-  if (chatOverlay_ && chatOverlay_->isVisible()) {
-    const auto chatLeft = canvas_->viewportWidget().mapFrom(&canvas_->hostWidget(), chatOverlay_->geometry().topLeft()).x() - 8.0;
-    if (chatLeft > area.left() + area.width() / 2) { area.setRight(chatLeft); }
-  }
   if (!toolbarOverlay_ || !toolbarOverlay_->isVisible()) { return area; }
   const auto toolbarTop = toolbarOverlay_->geometry().top() - 8.0;
   // On a very short canvas the toolbar has to overlap the graph.
@@ -3593,17 +3900,18 @@ void EditorWindow::openExample(const QString &resource) {
 }
 void EditorWindow::toggleFiles() {
     if (!tabOwner_) { activeEditor_->toggleFiles(); return; }
-    if (!filesDock_) { return; }
     // Files shares the left side with the other views of the web left panel.
-    if (filesDock_->isHidden()) {
+    if (!filesVisible()) {
+        auto *dock = ensureFilesDock();
+        if (!dock) { return; }
         showBrowser(false);
-        catalogPanel_->hide();
+        if (catalogPanel_) { catalogPanel_->hide(); }
         if (libraryDock_) { libraryDock_->hide(); }
         if (examplesDock_) { examplesDock_->hide(); }
-        filesDock_->show();
+        dock->show();
         projectFolder_.refresh();
         if (projectFiles_.hasFolder() && !projectFiles_.loading()) { projectFiles_.refresh(); }
-    } else {
+    } else if (filesDock_) {
         filesDock_->hide();
     }
     schedulePanelChanged();
@@ -3611,17 +3919,18 @@ void EditorWindow::toggleFiles() {
 }
 void EditorWindow::toggleExamples() {
     if (!tabOwner_) { activeEditor_->toggleExamples(); return; }
-    if (!examplesDock_) { return; }
     // The examples, the library and the workflow browser share the left side,
     // as views of the web left panel.
-    if (examplesDock_->isHidden()) {
+    if (!examplesVisible()) {
+        auto *dock = ensureExamplesDock();
+        if (!dock) { return; }
         showBrowser(false);
-        catalogPanel_->hide();
+        if (catalogPanel_) { catalogPanel_->hide(); }
         if (filesDock_) { filesDock_->hide(); }
         if (libraryDock_) { libraryDock_->hide(); }
-        examplesDock_->show();
+        dock->show();
         if (exampleGallery_.connected() && !exampleGallery_.loading()) { exampleGallery_.refresh(); }
-    } else {
+    } else if (examplesDock_) {
         examplesDock_->hide();
     }
     schedulePanelChanged();
@@ -3770,7 +4079,6 @@ void EditorWindow::action(const QString &name) {
   if (!tabOwner_) { activeEditor_->action(name); return; }
     ensureProjected();
   if (contextAction(name)) { return; }
-  if (name == "Chat about node") { chatAboutSelection(); return; }
   if (name == "Toggle collapse") {
     // useToggleCollapse.ts: the first card's next state drives the whole selection, in one undo step.
     if (readOnly()) { return; }
@@ -3803,7 +4111,7 @@ void EditorWindow::action(const QString &name) {
   if (name == "Version history" || name == "Workflow metadata") {
     showWorkflowDetails(name == "Version history" ? "versions" : "metadata"); return;
   }
-    if (name == "Save" && inlineChild_ && childParent_) {
+    if ((name == "Save" || name == "Save As") && inlineChild_ && childParent_) {
         flushChild();
         childParent_->action(name);
         return;
@@ -3824,7 +4132,8 @@ void EditorWindow::action(const QString &name) {
   if (name == "Publish to cloud" || name == "Synchronize") { showTransferDialog(); return; }
   if (name == "Run trace") { showRunTrace(); return; }
   if (name == "Canvas uploads") { showCanvasDrops(); return; }
-  if (name == "Save local copy as") { saveLocalCopyAs(); return; }
+  if (name == "Save As") { saveAs(); return; }
+  if (name == "Export" || name == "Save local copy as") { saveLocalCopyAs(); return; }
   if (name == "Arrange selection") {
     MenuBuilder menu;
     for (auto it = selectionActions.cbegin(); it != selectionActions.cend(); ++it) {
@@ -4014,16 +4323,36 @@ void EditorWindow::action(const QString &name) {
     return;
   }
   if (name == "Toggle nodes") {
-    if (browserVisible()) { showBrowser(false); catalogPanel_->show(); return; }
-    if (examplesVisible()) { toggleExamples(); catalogPanel_->show(); return; }
-    if (filesVisible()) { toggleFiles(); catalogPanel_->show(); return; }
+    if (browserVisible()) {
+      showBrowser(false);
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+      return;
+    }
+    if (examplesVisible()) {
+      toggleExamples();
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+      return;
+    }
+    if (filesVisible()) {
+      toggleFiles();
+      if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
+      return;
+    }
     catalogAutoHidden_ = false;
-    catalogPanel_->setVisible(!catalogVisible());
+    if (catalogVisible()) {
+      catalogPanel_->hide();
+    } else if (auto *catalog = ensureCatalogPanel()) {
+      catalog->show();
+    }
     return;
   }
   if (name == "Toggle inspector") {
     inspectorDismissed_ = inspectorVisible();
-    inspectorDock_->setVisible(!inspectorDismissed_);
+    if (!inspectorDismissed_) {
+      if (auto *dock = ensureInspectorDock()) { dock->setVisible(true); }
+    } else if (inspectorDock_) {
+      inspectorDock_->setVisible(false);
+    }
     return;
   }
   if (name == "Clear selection") {
@@ -4159,12 +4488,15 @@ void EditorWindow::action(const QString &name) {
   }
   if (name == "Library") {
     // The library and the workflow browser share the left side, as in the web left panel.
-    const bool show = libraryDock_ && libraryDock_->isHidden();
+    const bool show = !libraryVisible();
     if (show) {
-      showBrowser(false); catalogPanel_->hide();
+      auto *dock = ensureLibraryDock();
+      if (!dock) { return; }
+      showBrowser(false);
+      if (catalogPanel_) { catalogPanel_->hide(); }
       if (examplesDock_) { examplesDock_->hide(); }
       if (filesDock_) { filesDock_->hide(); }
-      libraryDock_->show(); library_.refresh(); projectFolder_.refresh();
+      dock->show(); library_.refresh(); projectFolder_.refresh();
     }
     else if (libraryDock_) { libraryDock_->hide(); }
     schedulePanelChanged();
@@ -4217,39 +4549,38 @@ void EditorWindow::action(const QString &name) {
     if (!p.isEmpty()) {
       openFileInTab(p);
     }
-  } else if (name == "Save" && session_.serverBound()) {
-    // A server workflow saves to the server, as closing its tab does. Save As keeps a local copy.
-    session_.save();
+  } else if (name == "Save" && !session_.serverBound() && !file_.isEmpty()) {
+    // A local .json file saves back to disk; server/daemon and untitled tabs persist via session.
+    saveFile(file_);
   } else if (name == "Save") {
-    auto p = file_.isEmpty()
-                 ? QFileDialog::getSaveFileName(this, tr("Save workflow"), defaultSavePath(),
-                                                tr("Workflow (*.json)"))
-                 : file_;
-    if (!p.isEmpty()) {
-      saveFile(p);
-    }
+    // Save persists the workflow to the daemon or server (creating it on first save).
+    // Save As creates a new workflow under a new name; Export writes a local .json file.
+    session_.save();
   } else if (name == "Run") {
     // The web saves a "Before execution" checkpoint and waits for its reply before it runs
     // (useFloatingToolbarActions.ts handleRun). The run reads the document after that wait.
-    session_.checkpointBeforeRun([this](bool documentUnchanged) {
-      if (!documentUnchanged) { return; }
-      const auto id = session_.run(document_.snapshot());
-      if (!id.isEmpty()) { run_ = id; }
+    QPointer<EditorWindow> self(this);
+    session_.checkpointBeforeRun([self](bool documentUnchanged) {
+      if (!self || !documentUnchanged) { return; }
+      const auto id = self->session_.run(self->document_.snapshot());
+      if (!id.isEmpty()) { self->run_ = id; }
     });
   } else if (name == "Stop") {
-    QString latest;
-    double order = -1;
+    // Match Toolbar.qml's currentJob: stop the oldest non-terminal run (the
+    // active one) rather than a newer queued run sitting behind it.
+    QString target;
+    double order = std::numeric_limits<double>::infinity();
     for (const auto &item : session_.queue()) {
       const auto job = item.toMap();
       if (job["local"].toBool() && !job["terminal"].toBool()
           && job["workflow_id"].toString() == document_.snapshot()["id"].toString()
-          && job["order"].toDouble() > order) {
-          latest = job["jobId"].toString();
+          && job["order"].toDouble() < order) {
+          target = job["jobId"].toString();
           order = job["order"].toDouble();
       }
     }
-    if (!latest.isEmpty()) {
-      session_.stop(latest);
+    if (!target.isEmpty()) {
+      session_.stop(target);
     }
   } else if (name == "Delete") {
     QJsonArray commands; // json-boundary: document command batch
@@ -4454,13 +4785,13 @@ bool EditorWindow::confirmOpen() {
       tr("Save changes before opening another workflow?"),
       QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
   if (choice == QMessageBox::Save) {
-    if (session_.serverBound()) {
-      // The server save answers later, so the open waits for the user to retry.
-      session_.save();
-      return false;
+    if (!session_.serverBound() && !file_.isEmpty()) {
+      action("Save");
+      return document_.undoStack()->isClean();
     }
-    action("Save");
-    return document_.undoStack()->isClean();
+    // The daemon/server save answers later, so the open waits for the user to retry.
+    session_.save();
+    return false;
   }
   return choice == QMessageBox::Discard;
 }
@@ -4475,16 +4806,18 @@ void EditorWindow::presentation(const QVariantMap &roles) {
   QFont linkFont(roles.value("sans").toString());
   linkFont.setPixelSize(roles.value("captionSize", node_metrics::fontValue).toInt());
   lineage_->setTheme({color("secondary"), color("primary"), linkFont});
+  const auto chromeBg = color("chrome").isValid() ? color("chrome") : color("panel");
+  const auto chromeRule = color("chromeDivider").isValid() ? color("chromeDivider") : color("border");
   QPalette palette;
-  palette.setColor(QPalette::Window, color("panel"));
+  palette.setColor(QPalette::Window, chromeBg);
   palette.setColor(QPalette::WindowText, color("text"));
   palette.setColor(QPalette::Base, color("canvas"));
   palette.setColor(QPalette::Text, color("text"));
-  palette.setColor(QPalette::Button, color("panel"));
+  palette.setColor(QPalette::Button, chromeBg);
   palette.setColor(QPalette::ButtonText, color("text"));
   setPalette(palette);
   const auto css = [](const QColor &c) { return QStringLiteral("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(c.alphaF()); };
-  dockHost_->setStyleSheet(QStringLiteral("QMainWindow::separator { background: %1; width: 1px; height: 1px; }").arg(css(color("border"))));
+  dockHost_->setStyleSheet(QStringLiteral("QMainWindow::separator { background: %1; width: 1px; height: 1px; }").arg(css(chromeRule)));
   const auto px = [&](const char *name) { return roles.value(name).toInt(); };
   // Menus render through Ui.ContextMenu. The QMenus left are the application
   // menu bar's and the Examples menu, and the native tooltip that
@@ -4518,10 +4851,11 @@ void EditorWindow::layoutCatalog() {
   catalogPanel_->raise();
 }
 void EditorWindow::showOutput() {
-  if (!outputDock_->isHidden()) { return; }
-  outputDock_->show();
+  auto *dock = ensureOutputDock();
+  if (!dock || !dock->isHidden()) { return; }
+  dock->show();
   // Half the window, as the Generations, Workers, Versions and Trace panels open.
-  dockHost_->resizeDocks({outputDock_}, {height() / 2}, Qt::Vertical);
+  dockHost_->resizeDocks({dock}, {height() / 2}, Qt::Vertical);
 }
 void EditorWindow::resizeEvent(QResizeEvent *event) {
   if (!tabOwner_) { QMainWindow::resizeEvent(event); return; }
@@ -4532,7 +4866,7 @@ void EditorWindow::resizeEvent(QResizeEvent *event) {
 void EditorWindow::closeEvent(QCloseEvent *event) {
   auto owner = tabOwner_ ? tabOwner_ : this;
   if (owner->activeEditor_) {
-      owner->activeEditor_->flushChild();
+    owner->activeEditor_->flushChild();
   }
   const QList<QPointer<EditorWindow>> pending(owner->tabs_.cbegin(), owner->tabs_.cend());
   for (const auto &tab : pending) {
@@ -4558,7 +4892,7 @@ void nodetool::EditorWindow::setupAction(const QString &name) {
     }
     if (name == "choose") {
         guideStarted_ = true;
-        catalogPanel_->show();
+        if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
         refresh();
         return;
     }
@@ -4571,7 +4905,7 @@ void nodetool::EditorWindow::setupAction(const QString &name) {
         const auto inputMeta = metadataByType_.constFind(QStringLiteral("nodetool.input.StringInput"));
         const auto outputMeta = metadataByType_.constFind(QStringLiteral("nodetool.output.Output"));
         if (inputMeta == metadataByType_.cend() || outputMeta == metadataByType_.cend()) {
-            catalogPanel_->show();
+            if (auto *catalog = ensureCatalogPanel()) { catalog->show(); }
             message_ = tr("Choose String Input from the node catalog. Connect "
                           "to a server if it is unavailable.");
             schedulePanelChanged();

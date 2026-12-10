@@ -13,8 +13,16 @@ import {
 import type { RawData, WebSocket } from "ws";
 
 import type { Tier1Commands } from "./commands.js";
+import type { ProviderWsBridge } from "./provider-bridge.js";
 
 const HEARTBEAT_MS = 25_000;
+
+const PROVIDER_BRIDGE_COMMANDS: ReadonlySet<string> = new Set([
+  "provider_open",
+  "provider_close",
+  "provider_call",
+  "provider_cancel"
+]);
 
 // The encoder of the full server (packages/websocket/src/messagepack.ts):
 // no records, and `undefined` as nil for other MessagePack implementations.
@@ -57,16 +65,38 @@ export class SidecarSession {
   private heartbeat: NodeJS.Timeout | undefined;
   private queue: Promise<void> = Promise.resolve();
   private commands: Tier1Commands | null = null;
+  private commandsPromise: Promise<Tier1Commands> | null = null;
+  private providerBridge: ProviderWsBridge | null = null;
+  private providerBridgePromise: Promise<ProviderWsBridge> | null = null;
 
   constructor(
     private readonly socket: WebSocket,
-    private readonly makeCommands: (session: SidecarSession) => Tier1Commands,
-    private readonly logError: (message: string, error: unknown) => void
+    private readonly makeCommands: (session: SidecarSession) => Tier1Commands | Promise<Tier1Commands>,
+    private readonly logError: (message: string, error: unknown) => void,
+    private readonly makeProviderBridge?: (session: SidecarSession) => ProviderWsBridge | Promise<ProviderWsBridge>
   ) {}
+
+  private getCommands(): Promise<Tier1Commands> {
+    if (this.commands) return Promise.resolve(this.commands);
+    this.commandsPromise ??= Promise.resolve(this.makeCommands(this)).then((commands) => {
+      this.commands = commands;
+      return commands;
+    });
+    return this.commandsPromise;
+  }
+
+  private getProviderBridge(): Promise<ProviderWsBridge | null> {
+    if (!this.makeProviderBridge) return Promise.resolve(null);
+    if (this.providerBridge) return Promise.resolve(this.providerBridge);
+    this.providerBridgePromise ??= Promise.resolve(this.makeProviderBridge(this)).then((bridge) => {
+      this.providerBridge = bridge;
+      return bridge;
+    });
+    return this.providerBridgePromise;
+  }
 
   /** Start reading frames. Resolves when the socket has closed and every detached reply settled. */
   run(): Promise<void> {
-    this.commands = this.makeCommands(this);
     this.heartbeat = setInterval(() => {
       this.send({ type: "ping", ts: Date.now() / 1000 }).catch((error: unknown) => {
         this.logError("Failed to send heartbeat ping", error);
@@ -80,7 +110,7 @@ export class SidecarSession {
       this.socket.on("close", () => {
         clearInterval(this.heartbeat);
         void this.queue
-          .then(() => this.commands?.settled())
+          .then(() => Promise.allSettled([this.commands?.settled(), this.providerBridge?.closeAll()]))
           .finally(resolve);
       });
     });
@@ -139,6 +169,16 @@ export class SidecarSession {
       });
       return;
     }
+    if (this.makeProviderBridge && PROVIDER_BRIDGE_COMMANDS.has(data.command)) {
+      try {
+        const bridge = await this.getProviderBridge();
+        bridge?.handle(data);
+      } catch (error) {
+        this.logError("Provider bridge failed to load", error);
+        await this.reply({ error: "provider_error", message: error instanceof Error ? error.message : String(error) });
+      }
+      return;
+    }
     const envelope = webSocketCommandEnvelopeSchema.safeParse(data);
     if (!envelope.success) {
       await this.reply({ error: "invalid_command", details: `Malformed command envelope: ${issues(envelope.error)}` });
@@ -156,7 +196,8 @@ export class SidecarSession {
       }
     }
     try {
-      const response = await this.commands?.handle(
+      const commands = await this.getCommands();
+      const response = await commands.handle(
         command,
         envelope.data.data ?? {},
         envelope.data.request_id ?? undefined

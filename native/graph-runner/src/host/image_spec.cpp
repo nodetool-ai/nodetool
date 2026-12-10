@@ -326,6 +326,52 @@ private:
     if (background && !(valid & kBackground)) fail("Image creation needs a background colour");
     return out;
   }
+  ImageSpec::Fit fit() {
+    if (peek() != '"') mistyped();
+    const Word word = string();
+    const std::string_view name = word.view();
+    if (name == "fill") return ImageSpec::Fit::Fill;
+    if (name == "contain") return ImageSpec::Fit::Contain;
+    if (name == "cover") return ImageSpec::Fit::Cover;
+    fail("Unsupported image resize fit");
+  }
+  ImageSpec::Kernel kernel() {
+    if (peek() != '"') mistyped();
+    const Word word = string();
+    const std::string_view name = word.view();
+    if (name == "lanczos3") return ImageSpec::Kernel::Lanczos3;
+    if (name == "nearest") return ImageSpec::Kernel::Nearest;
+    if (name == "cubic") return ImageSpec::Kernel::Cubic;
+    if (name == "mitchell") return ImageSpec::Kernel::Mitchell;
+    if (name == "lanczos2") return ImageSpec::Kernel::Lanczos2;
+    if (name == "linear") return ImageSpec::Kernel::Linear;
+    fail("Unsupported image resize kernel");
+  }
+  ImageSpec::Size resize() {
+    object();
+    ImageSpec::Size out;
+    unsigned valid = 0;
+    members([&](std::string_view key) {
+      if (key == "width") {
+        out.width = dimension();
+        valid |= kWidth;
+      } else if (key == "height") {
+        out.height = dimension();
+        valid |= kHeight;
+      } else if (key == "fit") {
+        spec_.resizeFit = fit();
+      } else if (key == "kernel") {
+        spec_.resizeKernel = kernel();
+      } else if (key == "background") {
+        spec_.resizeBackground = colour();
+        spec_.resizeHasBackground = true;
+      } else {
+        skip(2);
+      }
+    });
+    if ((valid & (kWidth | kHeight)) != (kWidth | kHeight)) fail("Invalid image dimension");
+    return out;
+  }
   ImageSpec::Color colour() {
     object();
     ImageSpec::Color out;
@@ -420,7 +466,11 @@ private:
       } else if (key == "create") {
         spec_.create = size(true, true);
       } else if (key == "resize") {
-        spec_.resize = size(false, false);
+        spec_.resize = resize();
+      } else if (key == "density") {
+        const double value = numeric().value;
+        if (!std::isfinite(value) || value <= 0 || value > 2400) fail("Invalid image density");
+        spec_.density = value;
       } else if (key == "extract") {
         spec_.extract = rect();
       } else if (key == "webp") {

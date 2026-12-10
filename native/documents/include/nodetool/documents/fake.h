@@ -4,6 +4,7 @@
 #include <nodetool/documents/documents.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,17 +26,27 @@ public:
     void loseNextReply(Errc code);
     // The next save fails with `code` before it reaches the row.
     void failNext(Errc code);
+    // The next unforced autosave fails with Busy and this retry-after, as the
+    // server's rate limit does. Manual and checkpoint saves pass.
+    void rateLimitNextAutosave(std::int64_t retryAfterMs);
     // Another writer commits `body` now.
     void writeConcurrently(DocumentKind kind, const std::string& id, std::string body);
     // A held save waits on the work lane until release or a stop.
     void hold(bool on);
     void moveToProject(DocumentKind kind, const std::string& id, std::string projectId);
+    // The reply JSON of every later workflowVersions(call, ...). A call without
+    // a scripted reply fails with NotFound.
+    void scriptVersions(VersionCall call, std::string reply);
+    // "<call> <input JSON>" of every workflowVersions call, oldest first.
+    std::vector<std::string> versionCalls() const;
     // Delivers a document event to matching watch() subscribers on their receivers.
     void publish(DocumentEvent event);
 
     std::size_t writes(DocumentKind kind, const std::string& id) const;
     std::string body(DocumentKind kind, const std::string& id) const;
     std::string revision(DocumentKind kind, const std::string& id) const;
+    // SaveOptions::saveType of every committed save, oldest first ("" for manual).
+    std::vector<std::string> saveTypes(DocumentKind kind, const std::string& id) const;
     // The thread role of every save, recorded where the save ran.
     std::vector<ThreadRole> saveRoles() const;
     bool saving() const;

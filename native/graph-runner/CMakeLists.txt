@@ -100,6 +100,7 @@ add_library(gr_kernel STATIC
   src/host/secrets.cpp
   src/host/http.cpp
   src/host/process.cpp
+  src/host/exec.cpp
   src/host/timers.cpp
   src/host/kernels.cpp)
 target_include_directories(gr_kernel PUBLIC src include)
@@ -150,9 +151,13 @@ target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
 # The library hosts link: one worker thread with a loaded guest. Its public
 # header (include/nodetool/graph_runner.h) exposes no engine or JSON types.
-add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_jobs.cpp src/module_runtime.cpp)
+add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_bridge.cpp src/provider_jobs.cpp src/module_runtime.cpp)
 target_include_directories(nodetool_graph_runner PUBLIC include ${GR_CORE_INCLUDE_DIR})
 target_link_libraries(nodetool_graph_runner PRIVATE gr_kernel gr_js Threads::Threads)
+if(GR_HTTP_ENABLED)
+  target_compile_definitions(nodetool_graph_runner PRIVATE GR_HAVE_CURL)
+  target_link_libraries(nodetool_graph_runner PRIVATE nodetool_net)
+endif()
 
 # The CLI and the tests build only when this is the top-level project.
 if(PROJECT_IS_TOP_LEVEL)
@@ -166,12 +171,12 @@ if(PROJECT_IS_TOP_LEVEL)
   nodetool_stage_graph_runner_runtime(nodetool-graph-runner)
   target_link_libraries(nodetool-graph-runner PRIVATE nodetool_graph_runner
                         nlohmann_json::nlohmann_json)
-  # --data-dir: the runner reaches a NodeTool daemon through the client library
-  # (docs/plans/native-apps/daemon.md, section 10). The client needs the
-  # service interfaces only, so their local and server backends stay off.
-  # The daemon has no Windows transport before S2.
-  option(NODETOOL_GRAPH_RUNNER_DAEMON "Let nodetool-graph-runner use a NodeTool daemon with --data-dir" ON)
-  if(NODETOOL_GRAPH_RUNNER_DAEMON AND NOT WIN32)
+  # --data-dir (and the default data folder): the runner reaches a NodeTool
+  # daemon through the client library (docs/plans/native-apps/daemon.md,
+  # section 10). The client needs the service interfaces only, so their local
+  # and server backends stay off.
+  option(NODETOOL_GRAPH_RUNNER_DAEMON "Let nodetool-graph-runner use a NodeTool daemon" ON)
+  if(NODETOOL_GRAPH_RUNNER_DAEMON)
     set(_gr_saved_build_testing "${BUILD_TESTING}")
     set(BUILD_TESTING OFF)
     if(NOT TARGET nodetool_core)
@@ -194,6 +199,11 @@ if(PROJECT_IS_TOP_LEVEL)
     set(BUILD_TESTING "${_gr_saved_build_testing}")
     target_link_libraries(nodetool-graph-runner PRIVATE nodetool_daemon_client)
     target_compile_definitions(nodetool-graph-runner PRIVATE NODETOOL_GRAPH_RUNNER_DAEMON=1)
+    if(GR_HTTP_ENABLED)
+      target_sources(nodetool-graph-runner PRIVATE src/sidecar_supervisor.cpp)
+      target_link_libraries(nodetool-graph-runner PRIVATE nodetool_net)
+      target_compile_definitions(nodetool-graph-runner PRIVATE NODETOOL_GRAPH_RUNNER_SIDECAR=1)
+    endif()
   endif()
   if(NODETOOL_GRAPH_RUNNER_REALTIME)
     target_link_libraries(nodetool-graph-runner PRIVATE nodetool_realtime_offline nodetool_realtime_live)
@@ -210,6 +220,9 @@ if(PROJECT_IS_TOP_LEVEL)
   add_executable(gr_cancel_listener_tests unittests/cancel-listeners.cpp)
   target_link_libraries(gr_cancel_listener_tests PRIVATE gr_kernel gr_js)
   add_test(NAME gr_cancel_listener_tests COMMAND gr_cancel_listener_tests)
+  add_executable(gr_subgraph_workflow_app_tests unittests/subgraph_workflow_app.cpp)
+  target_link_libraries(gr_subgraph_workflow_app_tests PRIVATE gr_kernel gr_js)
+  add_test(NAME gr_subgraph_workflow_app_tests COMMAND gr_subgraph_workflow_app_tests)
   add_executable(gr_state_tests unittests/execution_state.cpp)
   target_link_libraries(gr_state_tests PRIVATE gr_kernel gr_js)
   add_executable(gr_unittests unittests/main.cpp)

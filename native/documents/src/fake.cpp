@@ -42,6 +42,7 @@ struct DocumentServer::State {
         std::string projectId;
         unsigned revision = 0;
         std::size_t writes = 0;
+        std::vector<std::string> saveTypes;
     };
 
     mutable std::mutex mutex;
@@ -51,8 +52,11 @@ struct DocumentServer::State {
     std::vector<std::weak_ptr<Watch>> watches;
     std::optional<Errc> lose;
     std::optional<Errc> fail;
+    std::optional<std::int64_t> rateLimit;
     bool held = false;
     unsigned saving = 0;
+    std::map<VersionCall, std::string> versionReplies;
+    std::vector<std::string> versionCalls;
     std::vector<ThreadRole> roles;
 
     static std::string name(unsigned revision) { return "r" + std::to_string(revision); }
@@ -88,6 +92,17 @@ struct DocumentServer::State {
             return result;
         }
         if (found == rows.end()) return Error{Errc::NotFound, "document is gone", request.id};
+        const auto& options = request.options;
+        if (!options.saveType.empty() && options.saveType != "autosave" && options.saveType != "checkpoint") {
+            return Error{Errc::Invalid, "saveType is autosave, checkpoint or empty", {}};
+        }
+        if (options.saveType == "autosave" && !options.force) {
+            if (auto wait = std::exchange(rateLimit, std::nullopt)) {
+                Error busy{Errc::Busy, "autosave rate limited", {}, true};
+                busy.retryAfterMs = *wait;
+                return busy;
+            }
+        }
         auto& existing = found->second;
         if (request.base.updatedAt != name(existing.revision)) {
             return Error{Errc::Conflict, "document changed", name(existing.revision)};
@@ -95,6 +110,7 @@ struct DocumentServer::State {
         existing.body = text(request.body);
         ++existing.revision;
         ++existing.writes;
+        existing.saveTypes.push_back(options.saveType);
         SaveResult result{{name(existing.revision), 0}, existing.projectId, false};
         mutations.insert_or_assign(key, result);
         if (auto code = std::exchange(lose, std::nullopt)) return Error{*code, "scripted lost reply", {}, true};
@@ -146,6 +162,16 @@ void DocumentServer::failNext(Errc code) {
     m_state->fail = code;
 }
 
+void DocumentServer::rateLimitNextAutosave(std::int64_t retryAfterMs) {
+    std::lock_guard lock(m_state->mutex);
+    m_state->rateLimit = retryAfterMs;
+}
+
+std::vector<std::string> DocumentServer::saveTypes(DocumentKind kind, const std::string& id) const {
+    std::lock_guard lock(m_state->mutex);
+    return m_state->row(kind, id).saveTypes;
+}
+
 void DocumentServer::writeConcurrently(DocumentKind kind, const std::string& id, std::string body) {
     std::lock_guard lock(m_state->mutex);
     auto& existing = m_state->row(kind, id);
@@ -164,6 +190,16 @@ void DocumentServer::hold(bool on) {
 void DocumentServer::moveToProject(DocumentKind kind, const std::string& id, std::string projectId) {
     std::lock_guard lock(m_state->mutex);
     m_state->row(kind, id).projectId = std::move(projectId);
+}
+
+void DocumentServer::scriptVersions(VersionCall call, std::string reply) {
+    std::lock_guard lock(m_state->mutex);
+    m_state->versionReplies.insert_or_assign(call, std::move(reply));
+}
+
+std::vector<std::string> DocumentServer::versionCalls() const {
+    std::lock_guard lock(m_state->mutex);
+    return m_state->versionCalls;
 }
 
 void DocumentServer::publish(DocumentEvent event) { m_state->publish(std::move(event)); }
@@ -245,6 +281,19 @@ public:
                 std::lock_guard lock(rows->mutex);
                 if (!rows->rows.erase({kind, id})) return Error{Errc::NotFound, "document not found", id};
                 return {};
+            });
+    }
+
+    Op<Bytes> workflowVersions(VersionCall call, Bytes input) override {
+        return m_work->submit<Bytes>(
+            Priority::Default, [session = m_session, rows = m_rows, call, input = std::move(input)](std::stop_token) -> Result<Bytes> {
+                const bool write = call != VersionCall::List && call != VersionCall::Get;
+                if (auto denied = check(*session, DocumentKind::Workflow, write)) return *denied;
+                std::lock_guard lock(rows->mutex);
+                rows->versionCalls.push_back(std::string(versionCallName(call)) + " " + DocumentServer::State::text(input));
+                const auto found = rows->versionReplies.find(call);
+                if (found == rows->versionReplies.end()) return Error{Errc::NotFound, "no scripted version reply", {}};
+                return DocumentServer::State::bytes(found->second);
             });
     }
 

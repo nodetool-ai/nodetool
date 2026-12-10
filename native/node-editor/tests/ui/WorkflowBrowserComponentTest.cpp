@@ -1,4 +1,5 @@
 // WorkflowBrowser.qml on its own: a fixture WorkflowBrowser, PanelLayout and
+#include "../host/TestEditorHost.h"
 // StatusModel, no EditorWindow, graph runner, QtNodes or server. The executable
 // links only the interface library and the QML module.
 #include "interfaces/PanelLayout.h"
@@ -27,6 +28,7 @@
 #include <algorithm>
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ProjectFolderPlugin)
 
 using nodetool::node_editor::PanelLayout;
 using nodetool::node_editor::ProjectFolder;
@@ -71,7 +73,7 @@ QQuickItem *visibleNamed(QQuickItem *root, const QString &name) {
     return item && item->isVisible() ? item : nullptr;
 }
 
-// Answers every request with one workflow page, so the panel has rows.
+// Answers every request with one workflow page as tRPC `result.data`, so the panel has rows.
 class PageServer final : public QTcpServer {
 public:
     QByteArray page;
@@ -82,8 +84,9 @@ public:
             connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                 if (!socket->peek(socket->bytesAvailable()).contains("\r\n\r\n")) { return; }
                 socket->readAll();
+                const auto body = "{\"result\":{\"data\":" + page + "}}";
                 socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
-                              QByteArray::number(page.size()) + "\r\n\r\n" + page);
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
                 socket->disconnectFromHost();
             });
         });
@@ -177,6 +180,21 @@ private slots:
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
         auto *root = view.rootObject();
+        // Text fields use the dark themed input surface rather than an unthemed white background.
+        auto *search = named(root, "workflow-search");
+        QVERIFY(search);
+        auto *searchBg = search->property("background").value<QObject *>();
+        QVERIFY(searchBg);
+        QCOMPARE(searchBg->property("color").value<QColor>(), QColor("#17181a"));
+        // Creating a workflow opens a modal dialog instead of an inline input row.
+        QVERIFY(!visibleNamed(root, "new-workflow-name"));
+        click(view, named(root, "open-create-workflow"));
+        QTRY_VERIFY(visibleNamed(view.contentItem(), "new-workflow-name"));
+        QVERIFY(visibleNamed(view.contentItem(), "create-workflow"));
+        QVERIFY(!named(view.contentItem(), "create-workflow")->isEnabled());
+        click(view, named(view.contentItem(), "cancel-create-workflow"));
+        QTRY_VERIFY(!visibleNamed(view.contentItem(), "new-workflow-name"));
+
         click(view, named(root, "browser-close"));
         QCOMPARE(close.size(), 1);
         // The connect button shows only while the session has no server.
@@ -198,7 +216,9 @@ private slots:
         PanelLayout panels;
         StatusModel status;
         status.setStatus({.connected = true});
-        browser.configure(server.url());
+        const auto host = nodetool::node_editor::testhost::openHost(server.url());
+        QVERIFY(host);
+        browser.setHost(host);
         browser.setNow(QDateTime::fromString("2026-11-13T12:00:00Z", Qt::ISODate));
         browser.refresh();
         QTRY_VERIFY(!browser.loading());
@@ -214,9 +234,21 @@ private slots:
         view.show();
         QVERIFY(QTest::qWaitForWindowExposed(&view));
         auto *root = view.rootObject();
+        QVERIFY(!named(root, "workflow-project"));
         QTRY_VERIFY(visibleNamed(root, "workflow-group-Today"));
         QVERIFY(visibleNamed(root, "workflow-group-Yesterday"));
         QVERIFY(visibleNamed(root, "workflow-tags"));
+        // Hovering a row shows its action buttons without changing row height or shifting rows below.
+        auto *rowA = named(root, "workflow-row-a");
+        auto *rowB = named(root, "workflow-row-b");
+        QVERIFY(rowA && rowB);
+        const qreal heightBefore = rowA->height();
+        const qreal rowBYBefore = rowB->mapToItem(root, QPointF(0, 0)).y();
+        QTest::mouseMove(&view, rowA->mapToScene(QPointF(rowA->width() / 2, rowA->height() / 2)).toPoint());
+        QTRY_VERIFY(visibleNamed(root, "workflow-more-a"));
+        QCOMPARE(rowA->height(), heightBefore);
+        QCOMPARE(rowB->mapToItem(root, QPointF(0, 0)).y(), rowBYBefore);
+        QTest::mouseMove(&view, QPoint(2, 2));
         // A single click opens after the double-click interval.
         QSignalSpy opened(&browser, &WorkflowBrowser::openRequested);
         click(view, named(root, "workflow-row-b"));
@@ -251,6 +283,7 @@ private slots:
         QTRY_VERIFY(visibleNamed(view.contentItem(), "workflow-menu-edit"));
         click(view, named(view.contentItem(), "workflow-menu-edit"));
         QTRY_VERIFY(visibleNamed(root, "workflow-edit-form"));
+        QTRY_VERIFY(!visibleNamed(view.contentItem(), "workflow-menu-edit"));
         QCOMPARE(named(root, "workflow-edit-description")->property("value").toString(), "Second");
         click(view, named(root, "workflow-edit-close"));
         QTRY_VERIFY(!visibleNamed(root, "workflow-edit-form"));
@@ -277,7 +310,7 @@ private slots:
             project("p2", "Draft", QJsonValue::Null)})};
         server.answers["/trpc/projects.relocate"] = {400, R"({"error":{"message":"Relocating a folder works only on a local server"}})"};
         ProjectFolder folder;
-        folder.configure(server.url(), {}, "1");
+        const auto host1=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host1);nodetool::node_editor::setProjectFolderHost(folder, host1);
         QTRY_COMPARE(folder.folderState(), QString("ok"));
         QCOMPARE(folder.projectName(), QString("Personal"));
         QCOMPARE(folder.folderPath(), here);
@@ -359,7 +392,7 @@ private slots:
         server.answers["/trpc/projects.documents"] = {200, documents(QJsonObject{
             {"path", "Workflows/Lights.workflow.json"}, {"state", "invalid"}, {"error", "Unexpected token } in JSON"}})};
         ProjectFolder folder;
-        folder.configure(server.url(), {}, "1");
+        const auto host2=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host2);nodetool::node_editor::setProjectFolderHost(folder, host2);
         folder.setProject("p1");
         folder.setDocument("wf-1");
         QTRY_COMPARE(folder.fileState(), QString("invalid"));
@@ -368,7 +401,7 @@ private slots:
         QQuickView view;
         view.setInitialProperties({{"folder", QVariant::fromValue(&folder)}});
         view.setResizeMode(QQuickView::SizeRootObjectToView);
-        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileBanner.qml"));
+        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileNotice.qml"));
         QCOMPARE(view.status(), QQuickView::Ready);
         view.resize(700, 160);
         view.show();
@@ -428,7 +461,7 @@ private slots:
         acc::ProjectLocks locks("node-editor");
         ProjectFolder folder;
         folder.setLocks(&locks);
-        folder.configure(server.url(), {}, "1");
+        const auto host3=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host3);nodetool::node_editor::setProjectFolderHost(folder, host3);
         folder.setProject("p1");
         QTRY_COMPARE(folder.lock()->state(), QString("heldElsewhere"));
         QVERIFY(folder.lock()->readOnly());
@@ -436,7 +469,7 @@ private slots:
         QQuickView view;
         view.setInitialProperties({{"folder", QVariant::fromValue(&folder)}});
         view.setResizeMode(QQuickView::SizeRootObjectToView);
-        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileBanner.qml"));
+        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileNotice.qml"));
         QCOMPARE(view.status(), QQuickView::Ready);
         view.resize(700, 400);
         view.show();

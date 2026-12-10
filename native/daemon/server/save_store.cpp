@@ -3,6 +3,7 @@
 #include "save_files.h"
 #include "save_kinds.h"
 #include "save_sql.h"
+#include "trigger_store.h"
 
 #include "nodetool/daemon/transport.h"
 
@@ -319,6 +320,12 @@ Committed commitSave(sqlite3* db, const KindInfo& kind, const SaveRequest& reque
     }
     const auto written = rowOf(db, kind, request.userId, request.id);
     if (!written) return {sqlFailure(db, "the written row was not read"), {}, {}};
+
+    if (kind.kind == Kind::Workflow) {
+        if (!triggers::syncWorkflowTriggers(db, request.userId, request.id, savesql::textOf(*written, "graph"))) {
+            return {sqlFailure(db, "the workflow triggers were not synced"), {}, {}};
+        }
+    }
 
     // 8. The snapshot, best effort.
     // A restore takes none: its content is the restored version, and the revision it replaced was kept above.

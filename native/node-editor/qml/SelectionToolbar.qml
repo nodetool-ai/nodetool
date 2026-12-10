@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
 
 // A single selected card gets the web node toolbar (NodeToolButtons.tsx): Run,
-// Disable, Duplicate, Chat and More, floating above the card. A selected group,
+// Disable, Duplicate, and More, floating above the card. A selected group,
 // comment or reroute and a multi-selection keep the canvas toolbar.
 Ui.Surface {
     id: root
@@ -45,7 +45,6 @@ Ui.Surface {
                 active: root.selection.mostlyDisabled
             }
             Action { command: "Duplicate"; iconName: "copy" }
-            Action { command: "Chat about node"; iconName: "forumOutlined"; enabled: true }
             Action {
                 command: "More node actions"
                 iconName: "moreVert"

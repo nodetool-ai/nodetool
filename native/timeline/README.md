@@ -1724,7 +1724,9 @@ the timeline moves to another project. Personal and a loose timeline send
   timeline list has no socket, so it hears of no push.
 
 `ProjectFolderState` (`src/server/projectfolder/`) reads the folder from
-`projects.list` and the timeline's file from `projects.documents`:
+`projects.list` and the timeline's file from `projects.documents`. The
+timeline binds it to the shared `ProjectFolderNotice` and `DocumentFileBanner`
+of [`native/project-folder`](../project-folder/README.md):
 
 - The Library header shows the folder's path, with Show in file manager when
   the folder exists on this machine. A folder the server cannot reach shows

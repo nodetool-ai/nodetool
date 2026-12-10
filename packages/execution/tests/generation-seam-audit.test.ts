@@ -117,6 +117,12 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
     file: "packages/runtime/src/node-context/generation.ts",
     why: "the seam's dispatch, shared by ProcessingContext and the native guest context"
   },
+  // WebSocket RPC bridge forwarding calls already dispatched through the native
+  // guest context generation seam.
+  {
+    file: "packages/sidecar/src/provider-bridge.ts",
+    why: "provider RPC bridge invoked by the native guest context generation seam"
+  },
   // Wrapped in `runGenerationWith` (design § 8, S5/S6).
   {
     file: "packages/websocket/src/session/chat-turn.ts",

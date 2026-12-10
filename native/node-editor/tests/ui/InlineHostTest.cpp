@@ -61,7 +61,7 @@ private slots:
     open();
     QTRY_VERIFY(presenter->active());
     const auto token = presenter->generation();
-    window.session()->credentialsChanged(QUrl{}, {}, "different-user");
+    window.session()->serverChanged();
     QVERIFY(!presenter->active());
     presenter->commit("stale edit", token);
     QCoreApplication::processEvents();

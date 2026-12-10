@@ -5,6 +5,7 @@
 #include "save_files.h"
 #include "save_json.h"
 #include "save_kinds.h"
+#include "trigger_store.h"
 
 #include "nodetool/daemon/transport.h"
 #include "nodetool/daemon/wire/paths.h"
@@ -422,6 +423,13 @@ LifecycleOutcome create(sqlite3* db, const fs::path& database, const KindInfo& k
             } catch (Refusal& refusal) {
                 // The lane answers a document that the model refuses with Internal, and so does this.
                 throw store::refuse(ErrorCode::Internal, refusal.error.message);
+            }
+            if (kind.kind == Kind::Workflow) {
+                if (const auto created = ownRow(db, kind, userId, id)) {
+                    if (!triggers::syncWorkflowTriggers(db, userId, id, text(*created, "graph"))) {
+                        throw store::refuse(ErrorCode::Internal, std::string("the workflow triggers were not synced: ") + sqlite3_errmsg(db));
+                    }
+                }
             }
         }
         if (beforeCommit) beforeCommit(db, id);

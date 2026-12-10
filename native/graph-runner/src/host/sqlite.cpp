@@ -545,7 +545,9 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
                                   std::to_string(holder->pid) + ") and opens only through it: " + filename);
     }
   }
-  const int flags = (readonly ? SQLITE_OPEN_READONLY
+  // A query-only host opens the file read-only, so no connection of it writes
+  // the -wal or checkpoints into the database without the writer lock.
+  const int flags = (readonly || (st.queryOnly && !memory) ? SQLITE_OPEN_READONLY
                               : mustExist ? SQLITE_OPEN_READWRITE
                                           : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) |
                     SQLITE_OPEN_NOMUTEX | (memory ? 0 : SQLITE_OPEN_NOFOLLOW);

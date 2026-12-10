@@ -1,4 +1,5 @@
 #include <nodetool/session/session.h>
+#include <nodetool/core/stop_link.h>
 
 #include "egress_util.h"
 
@@ -7,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -106,35 +108,7 @@ net::ClientOptions makeSessionClientOptions(unsigned connections,
     return opts;
 }
 
-// Copyable stop-callback functor (no raw pointers).
-// Copies stop_source onto the stack before request_stop() so synchronous destruction of the
-// owning StopLink inside a downstream stop_callback never causes a use-after-free.
-struct ForwardStop {
-    std::stop_source target;
-    void operator()() const noexcept {
-        auto keepAlive = target;
-        keepAlive.request_stop();
-    }
-};
-
-// Thread-safe. Links up to four external stop tokens into one stop_source.
-// source is declared before stop_callbacks so callbacks deregister before source is destroyed.
-struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b, std::stop_token c = {}, std::stop_token d = {})
-        : cbA(std::move(a), ForwardStop{source}),
-          cbB(std::move(b), ForwardStop{source}),
-          cbC(std::move(c), ForwardStop{source}),
-          cbD(std::move(d), ForwardStop{source}) {}
-    ~StopLink() = default;
-    StopLink(const StopLink&) = delete;
-    StopLink& operator=(const StopLink&) = delete;
-
-    std::stop_source source;
-    std::stop_callback<ForwardStop> cbA;
-    std::stop_callback<ForwardStop> cbB;
-    std::stop_callback<ForwardStop> cbC;
-    std::stop_callback<ForwardStop> cbD;
-};
+// StopLink and ForwardStop come from nodetool/core/stop_link.h.
 
 // Safe wrapper for signedOut(): catches all exceptions and fails closed (returns true).
 bool safeCallSignedOut(const std::function<bool()>& fn) noexcept {
@@ -181,6 +155,75 @@ void reapLaneAsync(std::shared_ptr<Lane> lane) noexcept {
     } catch (...) {
         std::fprintf(stderr, "nodetool::session: reapLaneAsync failed to spawn reaper thread\n");
     }
+}
+
+bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+        return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+    });
+}
+
+// Adds the session's extra headers to each request for the session's own origin,
+// then forwards to `inner`. A request to any other origin gets none.
+class HeaderTransport final : public Transport {
+public:
+    HeaderTransport(std::shared_ptr<Transport> inner, std::string baseOrigin,
+                    std::vector<std::pair<std::string, std::string>> headers)
+        : m_inner(std::move(inner)), m_baseOrigin(std::move(baseOrigin)), m_headers(std::move(headers)) {}
+    void send(Request request, Sink sink, Reply reply, std::stop_token stop) override {
+        if (nodetool::net::originOf(request.url) == m_baseOrigin) {
+            for (const auto& [name, value] : m_headers) {
+                const bool present = std::any_of(request.headers.begin(), request.headers.end(), [&](const auto& entry) {
+                    return equalsIgnoreCaseAscii(entry.first, name);
+                });
+                if (!present) request.headers.emplace(name, value);
+            }
+        }
+        m_inner->send(std::move(request), std::move(sink), std::move(reply), std::move(stop));
+    }
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        return m_inner->shutdown(deadline);
+    }
+    void watchSession(std::function<bool()> signedOut, std::function<void()> expired) override {
+        m_inner->watchSession(std::move(signedOut), std::move(expired));
+    }
+    void requestStop() override { m_inner->requestStop(); }
+    bool isOwnedThread(std::thread::id id) const noexcept override { return m_inner->isOwnedThread(id); }
+
+private:
+    const std::shared_ptr<Transport> m_inner;
+    const std::string m_baseOrigin;
+    const std::vector<std::pair<std::string, std::string>> m_headers;
+};
+
+// RFC 7230 tchar, ASCII only: std::isalnum depends on the locale and can accept bytes >= 0x80.
+bool isTokenChar(char c) noexcept {
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
+    return std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
+}
+
+// A field value byte the transport may send: HTAB, visible ASCII, space and obs-text. Refuses
+// NUL, the other C0 controls (CR and LF among them) and DEL.
+bool isFieldValueByte(char c) noexcept {
+    const auto u = static_cast<unsigned char>(c);
+    return u == '\t' || (u >= 0x20 && u != 0x7F);
+}
+
+bool validExtraHeader(const std::pair<std::string, std::string>& header) {
+    const std::string& name = header.first;
+    const std::string& value = header.second;
+    if (name.empty() || !std::all_of(name.begin(), name.end(), isTokenChar)) return false;
+    if (!std::all_of(value.begin(), value.end(), isFieldValueByte)) return false;
+    // Credentials, framing and hop-by-hop headers stay with the session and the transport.
+    for (const std::string_view reserved : {"authorization", "proxy-authorization", "host", "content-length",
+                                            "transfer-encoding", "connection", "cookie", "x-api-key", "api-key",
+                                            "x-goog-api-key", "te", "upgrade", "expect"}) {
+        if (equalsIgnoreCaseAscii(name, reserved)) return false;
+    }
+    const auto hasPrefix = [&name](std::string_view prefix) {
+        return name.size() >= prefix.size() && equalsIgnoreCaseAscii(std::string_view(name).substr(0, prefix.size()), prefix);
+    };
+    return !hasPrefix("x-nodetool-") && !hasPrefix("x-forwarded-");
 }
 
 } // namespace
@@ -847,17 +890,18 @@ Result<std::shared_ptr<ServerSession>> ServerSession::createImpl(
     if (options.authorizer && options.accountKey.empty()) {
         return Error{Errc::Invalid, "ServerSession with an authorizer requires accountKey", {}};
     }
+    for (const auto& header : options.extraHeaders) {
+        if (!validExtraHeader(header)) {
+            return Error{Errc::Invalid, "ServerSession extra header is not allowed", header.first};
+        }
+    }
     const bool loopback = isLoopbackOrigin(origin);
-    const bool hasCredentials =
-        !options.token.empty() || static_cast<bool>(options.authorizer) || !options.accountKey.empty();
-    const bool hasAuthMechanism = !options.token.empty() || static_cast<bool>(options.authorizer);
-    if (!loopback) {
-        if (!hasAuthMechanism) {
-            return Error{Errc::Invalid, "remote ServerSession requires token or authorizer credentials", {}};
-        }
-        if (hasCredentials && !origin.starts_with("https://")) {
-            return Error{Errc::Invalid, "remote ServerSession with credentials requires https://", {}};
-        }
+    // The account key names a cache scope, not a secret, so it alone is no credential.
+    const bool hasCredentials = !options.token.empty() || static_cast<bool>(options.authorizer);
+    // Open policy: https:// opens with or without credentials, loopback http:// opens with or
+    // without credentials, and non-loopback http:// opens only without credentials.
+    if (!loopback && hasCredentials && !origin.starts_with("https://")) {
+        return Error{Errc::Invalid, "remote ServerSession with credentials requires https://", {}};
     }
     // A4R2-1: Plaintext http:// with credentials MUST enforce resolved loopback socket addresses
     // on every HTTP, pinned-identity, and WebSocket request so /etc/hosts or resolver aliases
@@ -877,6 +921,9 @@ Result<std::shared_ptr<ServerSession>> ServerSession::createImpl(
                 : std::shared_ptr<Transport>(
                       makeTransport(client, /*ownsClientShutdown=*/false, options.streamInactivityTimeout,
                                     sessionEgress));
+        if (!options.extraHeaders.empty()) {
+            transport = std::make_shared<HeaderTransport>(std::move(transport), origin, options.extraHeaders);
+        }
         auto auth = std::make_shared<AuthCoordinator>(options.authorizer, options.token, transport);
         return std::make_shared<ServerSession>(
             PrivateTag{}, std::move(options), origin, std::move(sessionEgress),

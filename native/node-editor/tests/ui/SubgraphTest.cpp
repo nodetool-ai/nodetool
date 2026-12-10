@@ -6,7 +6,7 @@
 #include "interfaces/RunState.h"
 #include "interfaces/StatusModel.h"
 #include "interfaces/WorkflowHeader.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "ui/EditorWindow.h"
 #include <QCryptographicHash>
 #include <QDir>
@@ -62,7 +62,7 @@ public:
           }
           if (bytes.startsWith("GET /trpc/jobs.list")) {
               respond(socket, {{"result", QJsonObject{{"data", QJsonObject{{"jobs", QJsonArray{}}}}}}});
-          } else if (bytes.startsWith("GET /api/workflows/linked")) {
+          } else if (bytes.startsWith("GET /trpc/workflows.get") || bytes.startsWith("GET /api/workflows/linked")) {
             pending = socket;
           } else {
             respond(socket, {{"nodes", QJsonArray{}}});
@@ -153,8 +153,8 @@ private slots:
     QVERIFY(w.selectNode("child"));
     QVERIFY(click(w, "selection-open-child"));
     QTRY_VERIFY(server.pending);
-    auto response =
-        QJsonObject{{"id", "linked"}, {"updated_at", "r1"}, {"graph", graph()}};
+    auto response = QJsonObject{
+        {"result", QJsonObject{{"data", QJsonObject{{"id", "linked"}, {"updated_at", "r1"}, {"graph", graph()}}}}}};
     auto socket = server.pending;
     server.pending.clear();
     // A newly opened linked tab is clean until the response arrives.
@@ -179,7 +179,11 @@ private slots:
     QVERIFY(w.selectNode("child"));
     QVERIFY(click(w, "selection-open-child"));
     QTRY_VERIFY(server.pending);
-    ChildServer::respond(server.pending, {{"message", "Child not found"}}, 404);
+    ChildServer::respond(
+        server.pending,
+        {{"error", QJsonObject{{"message", "Child not found"},
+                               {"data", QJsonObject{{"code", "NOT_FOUND"}, {"httpStatus", 404}}}}}},
+        404);
     server.pending.clear();
     QTRY_VERIFY2(w.message().contains("404") ||
                      w.message().contains("not found"),
@@ -522,7 +526,7 @@ private slots:
     QCOMPARE(parentOutput->runs().size(), 1);
     QCOMPARE(window.runOutput()->runs().size(), 0);
     QTRY_COMPARE(window.runState()->outputRuns().size(), 1);
-    QTRY_VERIFY(!window.runState()->queue().isEmpty());
+    QTRY_VERIFY(!window.runState()->jobs()->queue().isEmpty());
   }
   void documentBarUndoesTheWorkflowFromASubgraph() {
     // WorkflowDocumentBar.tsx reads the workflow's NodeStore, so its Undo on a

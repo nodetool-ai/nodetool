@@ -1,5 +1,6 @@
 #include "row_write_store.h"
 
+#include "examples_store.h"
 #include "lifecycle_store.h"
 #include "row_generic.h"
 #include "row_write_internal.h"
@@ -394,25 +395,57 @@ RowWriteOutcome workflowCreate(const Call& call) {
         valid = valid && detail::isString(input, key, false, true);
     }
     const auto graph = input.find("graph");
-    const bool sent = graph != input.end() && graph->is_object();
+    bool sent = graph != input.end() && graph->is_object();
     if (valid && sent) valid = protocol::workflows::validate_graph(Json::parse(graph->dump())).success;
     if (!valid) throw detail::invalidInput("rowsWrite.workflows.create");
     const std::string projectId = member(input, "project_id").value_or("default");
     detail::requireScope(call, projectId, "the new workflow");
+
+    Ordered seededExample = Ordered::object();
+    const auto fromName = member(input, "from_example_name");
+    const auto fromPkg = member(input, "from_example_package");
+    const bool graphEmpty = !sent || !graph->contains("nodes") || !graph->at("nodes").is_array() || graph->at("nodes").empty();
+    if (fromName && !fromName->empty() && graphEmpty) {
+        auto loaded = examples::loadExample(fromPkg.value_or(""), *fromName);
+        if (!loaded) {
+            throw store::refuse(ErrorCode::NotFound, loaded.error().message);
+        }
+        seededExample = Ordered::parse(loaded.value().dump());
+        if (const auto exGraph = seededExample.find("graph"); exGraph != seededExample.end() && exGraph->is_object()) {
+            if (!protocol::workflows::validate_graph(Json::parse(exGraph->dump())).success) {
+                throw store::refuse(ErrorCode::Validation, "example workflow graph is invalid");
+            }
+            sent = true;
+        }
+    }
     if (!sent) throw store::refuse(ErrorCode::Validation, "graph is required and must have nodes and edges arrays");
 
     // The fields the server's workflow service passes to the lifecycle.
     Ordered body = Ordered::object();
     for (const char* key : {"name", "tool_name", "package_name", "path", "tags", "description", "thumbnail", "thumbnail_url"}) {
-        if (input.contains(key)) body[key] = input[key];
+        if (input.contains(key)) {
+            body[key] = input[key];
+        } else if (seededExample.contains(key) && !seededExample[key].is_null()) {
+            body[key] = seededExample[key];
+        }
     }
     body["access"] = member(input, "access").value_or("private") == "public" ? "public" : "private";
     for (const char* key : {"graph", "settings", "run_mode", "workspace_id"}) {
-        if (input.contains(key)) body[key] = input[key];
+        if (std::string_view(key) == "graph" && graphEmpty && seededExample.contains("graph")) {
+            body["graph"] = seededExample["graph"];
+        } else if (input.contains(key)) {
+            body[key] = input[key];
+        } else if (seededExample.contains(key) && !seededExample[key].is_null()) {
+            body[key] = seededExample[key];
+        }
     }
     body["project_id"] = projectId;
     for (const char* key : {"html_app", "app_doc", "scope"}) {
-        if (input.contains(key)) body[key] = input[key];
+        if (input.contains(key)) {
+            body[key] = input[key];
+        } else if (seededExample.contains(key) && !seededExample[key].is_null()) {
+            body[key] = seededExample[key];
+        }
     }
     const std::string id = transport::randomHex32();
     body["id"] = id;

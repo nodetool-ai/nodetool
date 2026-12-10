@@ -25,7 +25,7 @@ import {
   type GenerationRecord,
   type GenerationRecordUpdate,
   type ProcessingContextModelInterfaces
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/generation";
 import {
   appRunGenerationMetadata,
   appRunIdOf,

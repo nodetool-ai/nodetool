@@ -408,11 +408,13 @@ void cancelsQueuedJobs() {
   Collector first;
   Collector second;
   runner.submit("first", "wf", editorGraph(1000000000), "", first.handler());
+  CHECK(first.waitFor([&] { return !first.messages.empty(); }));
   runner.submit("second", "wf", editorGraph(3), "", second.handler());
   CHECK(runner.cancel("second"));
+  // A queued job settles immediately without waiting for the active run.
+  CHECK(second.waitTerminal() == "cancelled");
   CHECK(runner.cancel("first"));
   CHECK(first.waitTerminal() == "cancelled");
-  CHECK(second.waitTerminal() == "cancelled");
   std::lock_guard lock(second.mutex);
   CHECK(second.messages.size() == 1);
 }

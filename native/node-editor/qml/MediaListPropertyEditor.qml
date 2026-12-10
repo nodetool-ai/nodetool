@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.OutputViews
 
 ColumnLayout {
     id: root

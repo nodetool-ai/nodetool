@@ -437,6 +437,11 @@ export {
   resolvePythonNodeExecutor
 } from "./python-graph-resolver.js";
 export { loadMediaRefBytes, type MediaRefValue, type MediaRefContext, type MediaRefByteOptions } from "./media-ref-bytes.js";
+export {
+  openNodeWebSocket,
+  type ProviderWebSocket,
+  type ProviderWebSocketRequest
+} from "./providers/openai-provider.js";
 export { loadMediaModule } from "./media-loader.js";
 export {
   IMAGE_EDIT_TASK,

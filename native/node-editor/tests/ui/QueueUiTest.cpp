@@ -1,7 +1,7 @@
 #include "../support/OverlayProbe.h"
 #include "ui/CanvasSurface.h"
 #include "interfaces/RunState.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "ui/DockedOverlay.h"
 #include "ui/EditorWindow.h"
 #include <QApplication>
@@ -35,9 +35,9 @@ public:
         sync();
         QObject::connect(&output, &RunOutputModel::changed, &runs, [this] { sync(); });
         QObject::connect(&runs, &RunState::selectRunRequested, &output, &RunOutputModel::selectRun);
-        QObject::connect(&runs, &RunState::cancelRequested, &runs, [this](const QString &id) { stopped = id; });
+        QObject::connect(runs.jobs(), &nodetool::activity::JobQueue::cancelRequested, &runs, [this](const QString &id) { stopped = id; });
     }
-    void setRows(const QVariantList &rows) { runs.setQueue(rows); }
+    void setRows(const QVariantList &rows) { runs.jobs()->setQueue(rows); }
     RunState runs;
     QString stopped;
 
@@ -565,6 +565,45 @@ private slots:
         QTRY_COMPARE(window.workflowTabs().size(), 1);
         QTRY_VERIFY(closedSession.isNull());
         QVERIFY(window.session()->property("queue").toList().isEmpty());
+    }
+    void localToolbarRunButtonExecutesWorkflow() {
+        if (RunController::guestBundlePath().isEmpty()) {
+            QSKIP("No local runner guest bundle available");
+        }
+        EditorWindow window;
+        window.resize(1100, 720);
+        window.show();
+        QVERIFY(window.document()->load(QJsonObject{
+            {"id", "local-run-ui-wf"},
+            {"name", "Local Run UI"},
+            {"graph",
+             QJsonObject{
+                 {"nodes",
+                  QJsonArray{QJsonObject{
+                      {"id", "c1"},
+                      {"type", "nodetool.constant.Integer"},
+                      {"data", QJsonObject{{"value", 7}}},
+                      {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 40}, {"y", 40}}}}},
+                  }}},
+                 {"edges", QJsonArray{}},
+             }},
+        }));
+        QTRY_VERIFY_WITH_TIMEOUT(window.session()->localRunnerReady(), 60000);
+        auto toolbar = panel(window, "Toolbar.qml");
+        QVERIFY(toolbar);
+        QTRY_VERIFY(find(toolbar->rootObject(), "run-workflow")->isEnabled());
+        QString terminalStatus;
+        connect(window.session(), &WorkflowSession::runEvent, this,
+                [&](const QString &, const QJsonObject &event) {
+                    if (event["type"] == "job_update") {
+                        const auto status = event["status"].toString();
+                        if (status == "completed" || status == "failed" || status == "cancelled" || status == "error") {
+                            terminalStatus = status;
+                        }
+                    }
+                });
+        click(toolbar, "run-workflow");
+        QTRY_COMPARE_WITH_TIMEOUT(terminalStatus, QStringLiteral("completed"), 30000);
     }
 };
 QTEST_MAIN(QueueUiTest)

@@ -1,10 +1,12 @@
 #include "daemon.h"
 
+#include "examples_store.h"
 #include "feed.h"
 #include "gap_store.h"
 #include "lifecycle_store.h"
 #include "migrate_helper.h"
 #include "read_store.h"
+#include "run_trace_reads.h"
 #include "save_store.h"
 #include "grants.h"
 #include "row_generic.h"
@@ -15,6 +17,7 @@
 #include "secrets_service.h"
 #include "settings_store.h"
 #include "text_versions.h"
+#include "trigger_service.h"
 #include "version_store.h"
 #include "start.h"
 
@@ -146,14 +149,15 @@ std::string_view textOf(std::span<const std::byte> bytes) noexcept {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-// A row's revision, camelCase or, for a workflow row, snake_case. `schemaVersion` may be null (Q11).
+// A row's revision, camelCase or, for a workflow row (wrapped in {role, workflow}), snake_case. `schemaVersion` may be null (Q11).
 Json revisionOf(const Json& row) {
-    std::string updatedAt = stringOf(row, "updatedAt");
-    if (updatedAt.empty()) updatedAt = stringOf(row, "updated_at");
+    const Json& target = (row.is_object() && row.contains("workflow") && row["workflow"].is_object()) ? row["workflow"] : row;
+    std::string updatedAt = stringOf(target, "updatedAt");
+    if (updatedAt.empty()) updatedAt = stringOf(target, "updated_at");
     Json version = nullptr;
-    if (row.is_object()) {
-        const auto it = row.contains("schemaVersion") ? row.find("schemaVersion") : row.find("schema_version");
-        if (it != row.end() && it->is_number_integer()) version = *it;
+    if (target.is_object()) {
+        const auto it = target.contains("schemaVersion") ? target.find("schemaVersion") : target.find("schema_version");
+        if (it != target.end() && it->is_number_integer()) version = *it;
     }
     return {{"updatedAt", std::move(updatedAt)}, {"schemaVersion", std::move(version)}};
 }
@@ -210,6 +214,8 @@ struct Parts {
     // The C++ store of rows.write.v1, projects.update and projects.remove (7.6). Owned by the daemon until step 6 of the exit.
     // Required: serve() does not start without it (Q24).
     std::unique_ptr<RowWriteStore> rowWrites = nullptr;
+    // The C++ trigger scheduler, file-watcher, and runner manager (triggers.v1).
+    std::unique_ptr<TriggerService> triggers = nullptr;
 };
 
 // One encoded frame in a connection's outbound queue.
@@ -263,9 +269,14 @@ public:
         m_capabilities.emplace_back(wire::capability::kRowsWrite);
         // The row write store also runs the generic row writes, and the read store their lists (gap C14).
         m_capabilities.emplace_back(wire::capability::kRowsGeneric);
+        m_capabilities.emplace_back(wire::capability::kWorkflowExamples);
+        m_capabilities.emplace_back(wire::capability::kRunTraces);
+        m_triggers = std::move(parts.triggers);
+        if (m_triggers) m_capabilities.emplace_back(wire::capability::kTriggers);
     }
 
     int run();
+    void publishEvent(const wire::ChangeEvent& event) { publish(event); }
 
 private:
     struct OpenRequest {
@@ -341,6 +352,7 @@ private:
     void onTextVersionDone(TextVersionOutcome outcome);
     void acceptVersion(Connection& conn, const wire::Request& request);
     void onVersionDone(VersionOutcome outcome);
+    void acceptTrigger(Connection& conn, const wire::Request& request);
     // settings.v1 (7.3).
     void onSettingsDone(SettingsOutcome outcome);
     void releaseRunning();
@@ -384,7 +396,7 @@ private:
     void pumpReads();
     // Puts an accepted read in the read queue, with the cursor of now.
     void queueRead(ReadJob job);
-    void onReadDone(ReadJob job, std::optional<WireError> error, std::string text);
+    void onReadDone(ReadJob job, std::optional<WireError> error, std::string text, std::string contentType = {});
 
     void beginDrain(const std::string& reason);
     int finish(bool writeSettled);
@@ -416,6 +428,8 @@ private:
     // secrets.v1 (7.4). The daemon does not start without its store (Q24).
     void startSecrets(std::unique_ptr<SecretStore> store);
     std::unique_ptr<SecretsService> m_secrets;
+    // triggers.v1: daemon-owned trigger scheduler, file-watcher, and job runner.
+    std::unique_ptr<TriggerService> m_triggers;
     transport::Fd m_listener;
     Log& m_log;
     std::vector<std::string> m_capabilities;
@@ -821,7 +835,8 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         }
     }
     const bool takesPayload = method == "documents.save" || method.starts_with("settings.") || isRowWriteMethod(method) ||
-                              rowgeneric::serves(method) || method == "documents.create" || textversions::takesPayload(method);
+                              rowwrites::serves(method) || rowgeneric::serves(method) || method == "documents.create" ||
+                              textversions::takesPayload(method);
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
         return;
@@ -830,7 +845,8 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         acceptSave(conn, request, std::move(payload));
     } else if (rowgeneric::serves(method)) {
         acceptGenericWrite(conn, request, std::move(payload));
-    } else if (method == "documents.load" || method == "documents.versions" || method == "projects.documentByFile" || method.starts_with("rows.")) {
+    } else if (method == "documents.load" || method == "documents.versions" || method == "projects.documentByFile" || method.starts_with("rows.") ||
+               runtraces::serves(method) || examples::serves(method)) {
         acceptRead(conn, request);
     } else if (settingsstore::serves(method)) {
         // All four run under the scheduler with the key `setting` (D12). The
@@ -859,6 +875,11 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         acceptRowWrite(conn, request, std::move(payload));
     } else if (method.starts_with("secrets.") && m_secrets) {
         m_secrets->accept(conn.id, conn.hello.userId, conn.hello.instance, request);
+    } else if (m_triggers &&
+               (method == "triggers.listByWorkflow" || method == "triggers.running" || method == "triggers.start" || method == "triggers.stop" ||
+                method == "triggers.fire" || method == "jobs.triggersRunning" || method == "jobs.triggerStart" || method == "jobs.triggerStop" ||
+                method == "jobs.cancel")) {
+        acceptTrigger(conn, request);
     } else if (method == "changes.subscribe") {
         auto subscribe = wire::parseSubscribeParams(params);
         if (!subscribe || subscribe.value().kinds.empty()) {
@@ -1064,13 +1085,25 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
         if (!isDocumentKind(job.kind)) return refuseWith(ErrorCode::Validation, "unknown document kind " + job.kind);
         if (id.empty()) return refuseWith(ErrorCode::Validation, method + " needs an id");
         job.procedure = method == "documents.versions" ? "versions.list" : "documents.load";
-        job.input = Json{{"kind", job.kind}, {"id", id}}.dump();
+        Json readInput{{"kind", job.kind}, {"id", id}};
+        if (method == "documents.versions") {
+            if (const auto it = params.find("includeGraph"); it != params.end() && it->is_boolean()) {
+                readInput["includeGraph"] = *it;
+            }
+            if (const auto it = params.find("limit"); it != params.end() && it->is_number_integer()) {
+                readInput["limit"] = *it;
+            }
+        }
+        job.input = readInput.dump();
     } else if (method == "projects.documentByFile") {
         const std::string path = stringOf(params, "path");
         if (id.empty()) return refuseWith(ErrorCode::Validation, "projects.documentByFile needs an id");
         if (path.empty()) return refuseWith(ErrorCode::Validation, "projects.documentByFile needs a path");
         job.procedure = "projects.documentByFile";
         job.input = Json{{"id", id}, {"path", path}}.dump();
+    } else if (runtraces::serves(method) || examples::serves(method)) {
+        job.procedure = method;
+        job.input = params.is_object() ? params.dump() : std::string("{}");
     } else if (method == "rows.list" && rowgeneric::descriptor(job.kind) != nullptr) {
         // The read store checks kind, where, order, limit, cursor and columns (gap C14).
         job.procedure = std::string(rowgeneric::kListProcedure);
@@ -1306,8 +1339,102 @@ void Daemon::onVersionDone(VersionOutcome outcome) {
             event.writerInstance = job.writerInstance;
             publish(event);
         }
+        if (m_triggers) m_triggers->notify();
     }
     m_scheduler.settled();
+}
+
+void Daemon::acceptTrigger(Connection& conn, const wire::Request& request) {
+    const std::string& method = request.method;
+    const Json& params = request.params;
+    const std::uint64_t connId = conn.id;
+    const std::uint64_t reqId = request.id;
+    const std::string userId = conn.hello.userId;
+    const std::string writerInstance = conn.hello.instance;
+
+    auto onDone = [mailbox = m_mailbox, connId, reqId, writerInstance](TriggerRpcOutcome outcome) mutable {
+        mailbox->post([connId, reqId, writerInstance, outcome = std::move(outcome)](Daemon& self) mutable {
+            if (outcome.error) {
+                self.refuse(connId, reqId, std::move(*outcome.error));
+                return;
+            }
+            Json result = outcome.payload.empty() ? Json::object() : Json::parse(outcome.payload, nullptr, false);
+            if (result.is_discarded()) result = Json::object();
+            self.respond(connId, reqId, std::move(result));
+            for (auto& event : outcome.events) {
+                event.writerInstance = writerInstance;
+                self.publish(event);
+            }
+        });
+    };
+
+    if (method == "triggers.listByWorkflow") {
+        std::string workflowId = stringOf(params, "workflowId");
+        if (workflowId.empty()) workflowId = stringOf(params, "workflow_id");
+        if (workflowId.empty()) {
+            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "workflowId is required"));
+            return;
+        }
+        m_triggers->listByWorkflow(userId, std::move(workflowId), std::move(onDone));
+        return;
+    }
+    if (method == "triggers.running" || method == "jobs.triggersRunning") {
+        m_triggers->listRunning(userId, std::move(onDone));
+        return;
+    }
+    if (method == "triggers.start" || method == "jobs.triggerStart") {
+        const std::string id = stringOf(params, "id");
+        if (id.empty()) {
+            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "id is required"));
+            return;
+        }
+        m_triggers->startTrigger(userId, id, std::move(onDone));
+        return;
+    }
+    if (method == "triggers.stop" || method == "jobs.triggerStop") {
+        const std::string id = stringOf(params, "id");
+        if (id.empty()) {
+            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "id is required"));
+            return;
+        }
+        m_triggers->stopTrigger(userId, id, std::move(onDone));
+        return;
+    }
+    if (method == "triggers.fire") {
+        std::string regId = stringOf(params, "registrationId");
+        if (regId.empty()) regId = stringOf(params, "registration_id");
+        if (regId.empty()) regId = stringOf(params, "id");
+        if (regId.empty()) {
+            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "registrationId is required"));
+            return;
+        }
+        Json payload = Json::object();
+        if (params.is_object() && params.contains("payload") && !params["payload"].is_null()) {
+            payload = params["payload"];
+        }
+        std::optional<std::string> idemKey;
+        if (params.is_object()) {
+            if (const auto it = params.find("idempotencyKey"); it != params.end() && it->is_string()) {
+                idemKey = it->get<std::string>();
+            } else if (const auto it2 = params.find("idempotency_key"); it2 != params.end() && it2->is_string()) {
+                idemKey = it2->get<std::string>();
+            }
+        }
+        m_triggers->fireTrigger(userId, std::move(regId), std::move(payload), std::move(idemKey), std::move(onDone));
+        return;
+    }
+    if (method == "jobs.cancel") {
+        std::string jobId = stringOf(params, "id");
+        if (jobId.empty()) jobId = stringOf(params, "jobId");
+        if (jobId.empty()) jobId = stringOf(params, "job_id");
+        if (jobId.empty()) {
+            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "id is required"));
+            return;
+        }
+        m_triggers->cancelJob(userId, std::move(jobId), std::move(onDone));
+        return;
+    }
+    refuse(connId, reqId, WireError::make(ErrorCode::Unsupported, "unknown trigger method " + method));
 }
 
 // The settings store's worker ended the operation. The body is the response
@@ -1712,6 +1839,7 @@ void Daemon::onSaveDone(SaveOutcome outcome) {
                 if (const auto it = m_connections.find(out.connection); it != m_connections.end()) queueEvent(*it->second, out.frame);
             }
         }
+        if (m_triggers) m_triggers->notify();
     }
     m_scheduler.settled();
 }
@@ -1737,6 +1865,7 @@ void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
             event.writerInstance = job.writerInstance;
             publish(event);
         }
+        if (m_triggers) m_triggers->notify();
     }
     m_scheduler.settled();
 }
@@ -1759,7 +1888,7 @@ void Daemon::onPersonalDone(RowWriteOutcome outcome) {
             // The drain refused the queued reads and runs no other read.
             refuse(job.connection, job.requestId,
                    WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", m_drainReason}}));
-        } else if (m_connections.contains(job.connection)) {
+        } else if (const auto connIt = m_connections.find(job.connection); connIt != m_connections.end()) {
             ReadJob read;
             read.connection = job.connection;
             read.requestId = job.requestId;
@@ -1767,7 +1896,13 @@ void Daemon::onPersonalDone(RowWriteOutcome outcome) {
             read.method = job.method;
             read.procedure = std::string(rowPrefix("project")) + ".list";
             read.userId = job.userId;
-            read.input = job.input;
+            Json readInput = Json::parse(job.input, nullptr, false);
+            if (!readInput.is_object()) readInput = Json::object();
+            readInput.erase("scope");
+            if (const Scope scope = scopeOf(*connIt->second); !scope.all) {
+                readInput["scope"] = scope.toJson();
+            }
+            read.input = readInput.dump();
             read.kind = "project";
             queueRead(std::move(read));
         }
@@ -1796,6 +1931,7 @@ void Daemon::onLifecycleDone(LifecycleOutcome outcome) {
             event.writerInstance = job.writerInstance;
             publish(event);
         }
+        if (m_triggers) m_triggers->notify();
     }
     m_scheduler.settled();
 }
@@ -1814,20 +1950,26 @@ void Daemon::pumpReads() {
         const std::string userId = job.userId;
         const std::string procedure = job.procedure;
         std::string input = std::move(job.input);
-        readAs(userId, procedure, std::move(input),
-               [job = std::move(job)](Daemon& self, std::optional<WireError> error, std::string body) mutable {
-                   self.m_readBusy = false;
-                   self.onReadDone(std::move(job), std::move(error), std::move(body));
-               });
+        m_readStore->submit(ReadRequest{userId, procedure, std::move(input)},
+                            [mailbox = m_mailbox, job = std::move(job)](ReadOutcome outcome) mutable {
+                                mailbox->post([job = std::move(job), outcome = std::move(outcome)](Daemon& self) mutable {
+                                    self.m_readBusy = false;
+                                    self.onReadDone(std::move(job), std::move(outcome.error), std::move(outcome.body),
+                                                    std::move(outcome.contentType));
+                                });
+                            });
     }
 }
 
-void Daemon::onReadDone(ReadJob job, std::optional<WireError> error, std::string text) {
+void Daemon::onReadDone(ReadJob job, std::optional<WireError> error, std::string text, std::string contentType) {
     if (error) {
         refuse(job.connection, job.requestId, std::move(*error));
         return;
     }
-    Json result = {{"cursor", wire::toJson(job.cursor)}};
+    Json result = examples::serves(job.method) ? Json::object() : Json{{"cursor", wire::toJson(job.cursor)}};
+    if (!contentType.empty()) {
+        result["content_type"] = std::move(contentType);
+    }
     const auto body = std::as_bytes(std::span<const char>(text));
     if (job.method == "documents.load") {
         result["revision"] = revisionOf(Json::parse(textOf(body), nullptr, false));
@@ -1874,6 +2016,7 @@ Json Daemon::status() const {
             {"readsWaiting", m_reads.size()},
             {"foldersReads", m_foldersReads},
             {"foldersReadMs", m_foldersMs},
+            {"triggersActive", m_triggers && m_triggers->hasActiveWork()},
             {"draining", m_draining}};
 }
 
@@ -1966,6 +2109,11 @@ int Daemon::run() {
             pumpWrites();
             pumpReads();
         }
+        if (m_triggers && m_triggers->hasActiveWork()) {
+            m_idleSince.reset();
+        } else if (m_connections.empty() && !m_idleSince) {
+            m_idleSince = Clock::now();
+        }
         if (!m_draining && m_idleSince && m_options.idleTimeout.count() > 0 && m_connections.empty() &&
             Clock::now() - *m_idleSince >= m_options.idleTimeout) {
             beginDrain("idle");
@@ -2003,6 +2151,11 @@ int Daemon::finish(bool writeSettled) {
     }
     // 6. Shut the C++ store's threads down (11.1). A key loader that still
     // blocks in the OS store cannot be cancelled: the process ends as in step 8.
+    if (m_triggers && m_triggers->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the trigger service did not stop before the exit deadline");
+        ::_exit(kExitDrainTimedOut);
+    }
+    m_triggers.reset();
     if (m_secrets && m_secrets->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
         m_log.line("error", "the secrets store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
@@ -2068,6 +2221,10 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
     ServeOptions options;
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string& flag = args[i];
+        if (flag == "--disable-triggers") {
+            options.disableTriggers = true;
+            continue;
+        }
         if (i + 1 >= args.size()) return Error{Errc::Invalid, flag + " needs a value", {}};
         const std::string& value = args[++i];
         if (flag == "--database") {
@@ -2084,6 +2241,10 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
             options.migrateHelper = wire::pathFromUtf8(value);
             continue;
         }
+        if (flag == "--graph-runner") {
+            options.graphRunner = wire::pathFromUtf8(value);
+            continue;
+        }
         const auto number = parseNumber(value);
         if (!number) return Error{Errc::Invalid, flag + " needs a number, not " + value, {}};
         if (flag == "--idle-timeout-ms") options.idleTimeout = std::chrono::milliseconds(*number);
@@ -2098,6 +2259,7 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
         else if (flag == "--stall-timeout-ms") options.stallTimeout = std::chrono::milliseconds(*number);
         else if (flag == "--write-wait-ms") options.writeWait = std::chrono::milliseconds(*number);
         else if (flag == "--migrate-timeout-ms") options.migrateTimeout = std::chrono::milliseconds(*number);
+        else if (flag == "--trigger-sweep-ms") options.triggerSweepInterval = std::chrono::milliseconds(std::max<std::uint64_t>(*number, 50));
         else return Error{Errc::Invalid, "unknown flag " + flag, {}};
     }
     if (options.database.empty()) return Error{Errc::Invalid, "serve needs --database <path>", {}};
@@ -2215,10 +2377,15 @@ int serve(ServeOptions options) {
         stopStore();
         return failed(listener.error().message);
     }
+    const auto cleanupListener = [&] {
+        listener.value() = transport::Fd{};
+        transport::removeEndpoint(endpoint.value());
+    };
 
     // The C++ store of the gap operations. Its open runs the import recovery of 4.8, before any client connects.
     auto gap = GapStore::open({endpoint.value().database, instanceId});
     if (!gap) {
+        cleanupListener();
         secrets.value().reset();
         stopStore();
         return failed(gap.error().message);
@@ -2227,6 +2394,7 @@ int serve(ServeOptions options) {
     // The C++ save of documents.save (Q25), with the folder set the daemon replaces (D13).
     auto save = SaveStore::open({endpoint.value().database, roots});
     if (!save) {
+        cleanupListener();
         secrets.value().reset();
         gap.value().reset();
         stopStore();
@@ -2238,6 +2406,7 @@ int serve(ServeOptions options) {
     auto nativeLifecycle = LifecycleStore::open(endpoint.value().database);
     if (!nativeReads || !nativeLifecycle) {
         const std::string message = !nativeReads ? nativeReads.error().message : nativeLifecycle.error().message;
+        cleanupListener();
         if (nativeReads) nativeReads.value().reset();
         if (nativeLifecycle) nativeLifecycle.value().reset();
         secrets.value().reset();
@@ -2250,6 +2419,7 @@ int serve(ServeOptions options) {
     // The C++ store of Markdown document versions (7.8), with the folder set the daemon replaces (D13).
     auto textVersions = TextVersionStore::open({endpoint.value().database, roots});
     if (!textVersions) {
+        cleanupListener();
         nativeReads.value().reset();
         nativeLifecycle.value().reset();
         secrets.value().reset();
@@ -2262,6 +2432,7 @@ int serve(ServeOptions options) {
     // The C++ store of settings.v1 (7.3). The host keys are empty but in a test build (7.4).
     auto settings = SettingsStore::open({endpoint.value().database, hostConfiguredSecretKeys()});
     if (!settings) {
+        cleanupListener();
         textVersions.value().reset();
         nativeReads.value().reset();
         nativeLifecycle.value().reset();
@@ -2275,6 +2446,7 @@ int serve(ServeOptions options) {
     // The C++ store of rows.write.v1 and of the project writes (7.6).
     auto rowWrites = RowWriteStore::open(endpoint.value().database);
     if (!rowWrites) {
+        cleanupListener();
         settings.value().reset();
         textVersions.value().reset();
         nativeReads.value().reset();
@@ -2289,6 +2461,22 @@ int serve(ServeOptions options) {
     // The C++ store of one document version (7.1, gap C4). Without it the daemon serves with no documents.versions.v2.
     auto versionStore = VersionStore::open({endpoint.value().database, roots});
     if (!versionStore) log.line("warn", versionStore.error().message);
+
+    // The C++ trigger scheduler, file-watcher, and job runner manager (triggers.v1).
+    const char* envDisableTriggers = std::getenv("NODETOOL_DISABLE_TRIGGERS");
+    const bool triggersDisabled = options.disableTriggers ||
+                                  (envDisableTriggers != nullptr && std::string_view(envDisableTriggers) == "1");
+    TriggerService::Options triggerOpts;
+    triggerOpts.database = endpoint.value().database;
+    triggerOpts.dataDir = endpoint.value().dbDir;
+    triggerOpts.graphRunner = options.graphRunner;
+    triggerOpts.sweepInterval = options.triggerSweepInterval;
+    triggerOpts.backgroundSweeps = !triggersDisabled;
+    triggerOpts.onEvent = [mailbox](wire::ChangeEvent ev) {
+        mailbox->post([ev = std::move(ev)](Daemon& self) mutable { self.publishEvent(ev); });
+    };
+    auto triggerService = TriggerService::open(std::move(triggerOpts));
+    if (!triggerService) log.line("warn", triggerService.error().message);
 
     // 8. Write daemon.json and report `serving`.
     wire::DaemonRecord record;
@@ -2314,6 +2502,7 @@ int serve(ServeOptions options) {
     parts.settings = std::move(settings).value();
     parts.rowWrites = std::move(rowWrites).value();
     parts.secrets = std::move(secrets).value();
+    if (triggerService) parts.triggers = std::move(triggerService).value();
     // 9. The idle timer starts with the loop.
     Daemon daemon(std::move(parts), log);
     return daemon.run();

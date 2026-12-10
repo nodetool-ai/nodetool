@@ -1,14 +1,62 @@
 #pragma once
 #include "WorkflowSession.h"
 #include "../document/WorkflowDocument.h"
+#include <QAbstractListModel>
 #include <QDateTime>
 #include <QTimer>
+#include "../host/HostCall.h"
+#include <nodetool/documents/documents.h>
+#include <nodetool/qt/receiver.h>
 #include <functional>
 #include <optional>
+#include <vector>
 namespace nodetool::node_editor {
+
+struct WorkflowTriggerRow {
+ QString id;
+ QString nodeId;
+ QString kindLabel;
+ QString scheduleLabel;
+ bool enabled = false;
+ QString disabledReason;
+ QString nextFireAt;
+ QString lastFiredAt;
+ QString lastError;
+ int runCount = 0;
+};
+
+class WorkflowTriggersModel final : public QAbstractListModel {
+ Q_OBJECT
+public:
+ enum Role {
+  TriggerIdRole = Qt::UserRole + 1,
+  NodeIdRole,
+  KindLabelRole,
+  ScheduleLabelRole,
+  EnabledRole,
+  DisabledReasonRole,
+  NextFireAtRole,
+  LastFiredAtRole,
+  LastErrorRole,
+  RunCountRole,
+ };
+ explicit WorkflowTriggersModel(QObject *parent = nullptr);
+ int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+ QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+ QHash<int, QByteArray> roleNames() const override;
+ void setRows(std::vector<WorkflowTriggerRow> rows);
+ void clear();
+ int count() const { return static_cast<int>(m_rows.size()); }
+private:
+ std::vector<WorkflowTriggerRow> m_rows;
+};
+
 class WorkflowVersions final : public QObject {
  Q_OBJECT
  Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
+ Q_PROPERTY(QAbstractListModel *triggers READ triggers CONSTANT)
+ Q_PROPERTY(int triggerCount READ triggerCount NOTIFY changed)
+ Q_PROPERTY(bool triggersBusy READ triggersBusy NOTIFY changed)
  Q_PROPERTY(QString preview READ preview NOTIFY changed)
  Q_PROPERTY(QString error READ error NOTIFY changed)
  Q_PROPERTY(bool busy READ busy NOTIFY changed)
@@ -67,6 +115,9 @@ public:
  Q_INVOKABLE void deleteSelected();
  WorkflowVersions(WorkflowSession *session, WorkflowDocument *document, QObject *parent = nullptr);
  QVariantList rows() const { return m_rows; }
+ QAbstractListModel *triggers() { return &m_triggers; }
+ int triggerCount() const { return m_triggers.count(); }
+ bool triggersBusy() const { return m_triggersBusy; }
  QString preview() const { return m_preview; }
  QString error() const { return m_error; }
  bool busy() const { return m_busy; }
@@ -78,6 +129,10 @@ public:
  Q_INVOKABLE void inspect(int index);
  Q_INVOKABLE void restore(bool confirmDirty);
  Q_INVOKABLE void saveMetadata(const QVariantMap &patch);
+ Q_INVOKABLE void loadTriggers();
+ Q_INVOKABLE void startTrigger(const QString &id);
+ Q_INVOKABLE void stopTrigger(const QString &id);
+ Q_INVOKABLE void fireTrigger(const QString &id);
 signals:
  void changed();
  void clockChanged();
@@ -89,14 +144,16 @@ private:
     // Loads a panel's data again after a mutation, unless another panel was opened since.
     void reloadIfShowing(const QString &kind);
     void selectVersionId(const QString &id);
- void request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done); // json-boundary: tRPC HTTP wire boundary
+ void request(nodetool::documents::VersionCall call, QJsonObject input, std::function<void(QJsonObject)> done); // json-boundary: workflows.versions.* wire values
+ void triggerCall(const QString &method, const QJsonObject &params, bool mutation, std::function<void(QJsonValue)> done); // json-boundary: triggers.* / jobs.trigger* wire values
  void reset();
  void finishRestore();
  WorkflowSession *m_session;
  WorkflowDocument *m_document;
- QNetworkAccessManager m_network;
- QUrl m_origin;
- QString m_token, m_user, m_id, m_error, m_preview;
+ // The version history through the host's Documents: the server's
+ // workflows.versions.* or the local documents module. Null without a host.
+ std::shared_ptr<nodetool::documents::Documents> m_documents;
+ QString m_id, m_error, m_preview;
  QString m_lockReason;
  mutable bool m_diffValid = false;
  mutable QVariantMap m_diff;
@@ -109,10 +166,12 @@ private:
      bool valid = false;
  };
  QVariantList m_rows;
+ WorkflowTriggersModel m_triggers;
  SelectedVersion m_selected;
  quint64 m_epoch = 0;
  bool m_busy = false;
  std::optional<bool> m_restoreAutosave;
+ bool m_triggersBusy = false;
  QString m_pendingLoad;
     std::function<QDateTime()> m_now = [] { return QDateTime::currentDateTimeUtc(); };
     QTimer m_clockTimer;
@@ -124,5 +183,8 @@ private:
     // The panel the most recent load() served. A queued or late reload for another panel is dropped.
     QString m_panel;
     qreal m_panelMinimumWidth = 0;
+ std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
+ // Declared after m_receiver, so destroyed first.
+ HostTasks m_tasks;
 };
 }

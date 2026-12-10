@@ -31,6 +31,7 @@ struct ServerStartOptions {
   bool offline = false;   // --offline
   bool headless = false;  // --screenshot, --dump, --save or --replay
   bool restored = false;  // the session already has a server URL
+  bool daemon = false;    // run locally on nodetool-daemon (and provider sidecar)
 };
 
 // The server the editor connects to, or an empty URL for none. --server
@@ -43,6 +44,37 @@ QUrl chooseServer(const ServerStartOptions& options, StartBundled&& bundled) {
   if (options.headless || options.offline || options.restored) return {};
   if (QUrl url = bundled(); !url.isEmpty()) return url;
   return QUrl(QStringLiteral("http://localhost:7777"));
+}
+
+// Whether a server at `url` answers GET /health with 200 within `timeoutMs`.
+// It runs a local event loop, so call it only at startup.
+bool serverAnswers(const QUrl& url, int timeoutMs = 1500);
+
+// The storage an editor start uses (A7b of the node editor migration plan).
+enum class StartBackend {
+  None,    // no storage: --offline, a headless run, or a restored server
+  Server,  // remote mode on `server`
+  Local,   // local mode on the data folder, with no server process
+};
+struct StartChoice {
+  StartBackend backend = StartBackend::None;
+  QUrl server;
+};
+
+// --server wins. Headless and --offline use no storage. When daemon mode is
+// active, the editor opens local mode directly on nodetool-daemon without
+// starting or probing a Node server. Otherwise a restored server stays on its
+// saved URL, then bundled/localhost:7777, then local fallback.
+template <typename StartBundled, typename Answers>
+StartChoice chooseStart(const ServerStartOptions& options, StartBundled&& bundled, Answers&& answers) {
+  if (!options.given.isEmpty()) return {StartBackend::Server, options.given};
+  if (options.headless || options.offline) return {};
+  if (options.daemon) return {StartBackend::Local, {}};
+  if (options.restored) return {};
+  if (QUrl url = bundled(); !url.isEmpty()) return {StartBackend::Server, url};
+  const QUrl local(QStringLiteral("http://localhost:7777"));
+  if (answers(local)) return {StartBackend::Server, local};
+  return {StartBackend::Local, {}};
 }
 
 }  // namespace nodetool::node_editor

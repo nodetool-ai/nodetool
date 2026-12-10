@@ -82,8 +82,19 @@ export function emitWarning(warning, ...rest) {
 export function getuid() { return 1000; }
 export function getgid() { return 1000; }
 
+// Guest-local defaults that apply when a run's environment does not override
+// them. Kept non-enumerable on the prototype so Object.keys(process.env)
+// remains empty until explicit guest or host-granted variables are written.
+const envDefaults = Object.create(null);
+Object.defineProperty(envDefaults, "NODETOOL_TIMELINE_RENDERER", {
+  value: "node",
+  writable: true,
+  configurable: true,
+  enumerable: false
+});
+
 // A guest-local environment. Neither host environment nor secrets are copied.
-export const env = Object.create(null);
+export const env = Object.create(envDefaults);
 export function cwd() { return "/"; }
 export function resetProcessEnvironment() {
   for (const key of Object.keys(env)) delete env[key];

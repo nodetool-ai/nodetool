@@ -1,3 +1,5 @@
+#include "../host/TestEditorHost.h"
+#include <QWebSocket>
 #include "ui/EditorWindow.h"
 #include <QDir>
 #include <QJsonDocument>
@@ -74,14 +76,16 @@ class ChatServer : public QObject {
                         socket->disconnectFromHost();
                         return;
                     }
-                    if (target.startsWith("/api/workflows")) {
-                        const auto body = QJsonDocument(QJsonObject{
-                                              {"id", CreatedWorkflowId},
+                    if (target.startsWith("/api/workflows") || target.startsWith("/trpc/workflows.get?")) {
+                        const QJsonObject row{{"id", CreatedWorkflowId},
                                               {"name", "Spiral"},
                                               {"access", "private"},
                                               {"updated_at", "2026-11-15T00:00:00Z"},
-                                              {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}})
-                                              .toJson(QJsonDocument::Compact);
+                                              {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+                        // The chat tool creates over REST. The session loads through Documents (tRPC).
+                        const auto body = QJsonDocument(target.startsWith("/trpc/")
+                                                            ? QJsonObject{{"result", QJsonObject{{"data", row}}}}
+                                                            : row).toJson(QJsonDocument::Compact);
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: "
                                       "close\r\nContent-Length: " +
                                       QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -188,50 +192,44 @@ class EditorChatToolsTest final : public QObject {
              {"future_workflow", 23},
              {"graph",
               QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}, {"future_graph", 17}}}}));
-        window.chatSession()->connectToServer(server.url());
-        QTRY_VERIFY(server.peer);
-        QTRY_COMPARE(window.chatSession()->connectionStatus(), QString("connected"));
-        window.chatSession()->upsertThread({{"id", ThreadId}, {"workflow_id", "workflow-tools"}});
-        window.chatSession()->selectThread(ThreadId);
-        QTRY_VERIFY(!window.chatSession()->historyLoading());
     }
-    QJsonObject call(nodetool::EditorWindow &window, ChatServer &server, const QString &name,
+    QJsonObject call(nodetool::EditorWindow &window, ChatServer &, const QString &name,
                      QJsonObject args) {
-        const auto id = QString::number(++nextCall_);
-        window.chatSession()->applyEvent({{"type", "tool_call"},
-                                          {"thread_id", ThreadId},
-                                          {"tool_call_id", id},
-                                          {"name", name},
-                                          {"args", args}});
+        ++nextCall_;
+        bool replied = false;
+        QJsonObject payload;
+        window.dispatchAgentTool(name, args, [&](QJsonObject result) {
+            payload = std::move(result);
+            replied = true;
+        });
         QElapsedTimer timer;
         timer.start();
-        while (timer.elapsed() < 1000) {
+        while (!replied && timer.elapsed() < 1000) {
             QCoreApplication::processEvents();
-            for (const auto &frame : server.frames) {
-                if (frame["tool_call_id"] == id && frame["type"] == "tool_result") {
-                    return frame;
-                }
-            }
         }
-        return {};
+        if (!replied) {
+            return {};
+        }
+        const bool ok = !(payload.contains("ok") && payload["ok"].isBool() && !payload["ok"].toBool());
+        QJsonObject frame{{"ok", ok}, {"result", payload}};
+        if (!ok && payload["error"].isString()) {
+            frame["error"] = payload["error"];
+        }
+        return frame;
     }
     static QJsonObject add(const QString &id) {
         return {{"id", id}, {"type", "fixture.Text"}, {"position", QJsonObject{{"x", 0}, {"y", 0}}}};
     }
   private slots:
-    void loadBindsChatContext() {
-        // A thread sent workflow_id null because the context only followed
-        // panel and tab changes, and a workflow load emits neither.
+    void loadBindsWorkflowId() {
         nodetool::EditorWindow window;
         QVERIFY(window.document()->load(
             {{"id", "workflow-loaded"},
              {"name", "Loaded"},
              {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}));
-        const auto context = window.chatSession()->property("hostContext").toMap();
-        QCOMPARE(context["workflow_id"].toString(), QString("workflow-loaded"));
-        const auto focused = context["ui_context"].toMap()["focused"].toMap();
-        QCOMPARE(focused["id"].toString(), QString("workflow-loaded"));
-        QCOMPARE(focused["type"].toString(), QString("workflow"));
+        QCOMPARE(window.workflowId(), QString("workflow-loaded"));
+        QCOMPARE(window.openWorkflowIds(), QStringList{"workflow-loaded"});
+        QCOMPARE(window.tabForWorkflow("workflow-loaded"), window.activeEditor());
     }
     void toolsAndUndo() {
         ChatServer server;
@@ -334,9 +332,6 @@ class EditorChatToolsTest final : public QObject {
         const auto before = window.document()->snapshot();
         window.newTab();
         // An explicit old workflow is edited in the background, as on web.
-        auto *currentChat = window.chatSession();
-        currentChat->connectToServer(server.url());
-        QTest::qWait(20);
         auto args = add("old-target");
         args["workflow_id"] = "workflow-tools";
         QVERIFY(call(window, server, "ui_add_node", args)["ok"].toBool());
@@ -415,13 +410,11 @@ class EditorChatToolsTest final : public QObject {
         nodetool::EditorWindow window;
         setup(window, server);
         QVERIFY(!call(window, server, "ui_search_models", {{"kind", "text_generation"}})["ok"].toBool());
-        window.session()->credentialsChanged(server.url(), "fixture-token", "fixture-user");
-        window.askAgent({});
-        QTRY_VERIFY(server.peer);
-        QTRY_COMPARE(window.chatSession()->connectionStatus(), QString("connected"));
-        window.chatSession()->upsertThread({{"id", ThreadId}, {"workflow_id", "workflow-tools"}});
-        window.chatSession()->selectThread(ThreadId);
-        QTRY_VERIFY(!window.chatSession()->historyLoading());
+        window.session()->serverChanged();
+        // The chat tools call through the host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), "fixture-token", "fixture-user");
+        QVERIFY(editorHost);
+        emit window.session()->hostChanged(editorHost);
         const auto models = call(window, server, "ui_search_models", {{"kind", "text_generation"}});
         QVERIFY2(models["ok"].toBool(), qPrintable(QString::fromUtf8(QJsonDocument(models).toJson())));
         QCOMPARE(models["result"].toObject()["models"].toArray().size(), 1);
@@ -433,20 +426,6 @@ class EditorChatToolsTest final : public QObject {
         QVERIFY(
             !call(window, server, "ui_open_document", {{"type", "sketch"}, {"id", "workflow-tools"}})["ok"]
                  .toBool());
-        const auto before = window.document()->snapshot();
-        auto *oldPeer = server.peer.data();
-        window.session()->credentialsChanged({}, {}, {});
-        if (oldPeer) {
-            oldPeer->sendTextMessage(
-                QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "tool_call"},
-                                                            {"thread_id", ThreadId},
-                                                            {"tool_call_id", "stale-account"},
-                                                            {"name", "ui_add_node"},
-                                                            {"args", add("stale-node")}})
-                                      .toJson()));
-        }
-        QTest::qWait(30);
-        QCOMPARE(window.document()->snapshot(), before);
     }
     void runWorkflow() {
         ChatServer server;
@@ -454,12 +433,7 @@ class EditorChatToolsTest final : public QObject {
         setup(window, server);
         QVERIFY(!call(window, server, "ui_run_workflow", {{"workflow_id", "workflow-tools"}})["ok"].toBool());
         window.session()->connectToServer(server.url(), {}, "fixture-user");
-        window.askAgent({});
         QTRY_VERIFY(window.session()->connected());
-        QTRY_COMPARE(window.chatSession()->connectionStatus(), QString("connected"));
-        window.chatSession()->upsertThread({{"id", ThreadId}, {"workflow_id", "workflow-tools"}});
-        window.chatSession()->selectThread(ThreadId);
-        QTRY_VERIFY(!window.chatSession()->historyLoading());
         const auto result =
             call(window, server, "ui_run_workflow",
                  {{"workflow_id", "workflow-tools"}, {"params", QJsonObject{{"input", "fixture"}}}});
@@ -481,28 +455,18 @@ class EditorChatToolsTest final : public QObject {
                                                   {"data", QJsonObject{{"properties", QJsonObject{{"name", "spiral"}}}}}}}},
                           {"edges", QJsonArray{}}}}}));
         window.session()->connectToServer(server.url(), {}, "fixture-user");
-        window.askAgent({});
         QTRY_VERIFY(window.session()->connected());
-        QTRY_COMPARE(window.chatSession()->connectionStatus(), QString("connected"));
-        window.chatSession()->upsertThread({{"id", ThreadId}, {"workflow_id", "workflow-tools"}});
-        window.chatSession()->selectThread(ThreadId);
-        QTRY_VERIFY(!window.chatSession()->historyLoading());
         QSignalSpy submitted(window.session(), &nodetool::node_editor::WorkflowSession::runSubmitted);
-        window.chatSession()->applyEvent({{"type", "tool_call"},
-                                          {"thread_id", ThreadId},
-                                          {"tool_call_id", "wait-run"},
-                                          {"name", "ui_run_workflow"},
-                                          {"args", QJsonObject{{"workflow_id", "workflow-tools"}, {"wait", true}}}});
+        QJsonObject waitReply;
+        bool waitDone = false;
+        window.dispatchAgentTool(QStringLiteral("ui_run_workflow"),
+                                 QJsonObject{{"workflow_id", "workflow-tools"}, {"wait", true}},
+                                 [&](QJsonObject result) {
+                                     waitReply = std::move(result);
+                                     waitDone = true;
+                                 });
         QTRY_COMPARE(submitted.size(), 1);
         const auto job = submitted.first().first().toString();
-        const auto answered = [&server] {
-            for (const auto &frame : server.frames) {
-                if (frame["tool_call_id"] == "wait-run" && frame["type"] == "tool_result") {
-                    return frame;
-                }
-            }
-            return QJsonObject{};
-        };
         auto *session = window.session();
         emit session->runEvent(job, {{"type", "job_update"}, {"job_id", job}, {"status", "running"}});
         emit session->runEvent(job, {{"type", "output_update"}, {"job_id", job}, {"node_id", "out"},
@@ -510,11 +474,11 @@ class EditorChatToolsTest final : public QObject {
         emit session->runEvent(job, {{"type", "node_update"}, {"job_id", job}, {"node_id", "step"},
                                      {"status", "error"}, {"error", "inputs.size is undefined"}});
         QTest::qWait(30);
-        QVERIFY(answered().isEmpty());
+        QVERIFY(!waitDone);
         emit session->runEvent(job, {{"type", "job_update"}, {"job_id", job}, {"status", "failed"},
                                      {"error", "Node step failed"}});
-        QTRY_VERIFY(!answered().isEmpty());
-        const auto report = answered()["result"].toObject();
+        QTRY_VERIFY(waitDone);
+        const auto report = waitReply;
         QCOMPARE(report["job_id"].toString(), job);
         QCOMPARE(report["status"].toString(), QString("error"));
         QCOMPARE(report["error"].toString(), QString("Node step failed"));
@@ -596,10 +560,7 @@ class EditorChatToolsTest final : public QObject {
         QVERIFY2(focused["ok"].toBool(), qPrintable(QString::fromUtf8(QJsonDocument(focused).toJson())));
         QCOMPARE(focused["result"].toObject()["focused"].toArray(), QJsonArray{"b"});
         QCOMPARE(focused["result"].toObject()["missing"].toArray(), QJsonArray{"gone"});
-        // The chat context reports the canvas selection.
-        QTRY_COMPARE(window.chatSession()->property("hostContext").toMap()["ui_context"].toMap()["selection"]
-                         .toMap()["node_ids"].toStringList(),
-                     QStringList{"b"});
+        QTRY_COMPARE(window.selection(), QString("b"));
         QVERIFY(!call(window, server, "ui_focus_nodes", {{"node_ids", QJsonArray{"gone"}}})["ok"].toBool());
 
         const auto undone = call(window, server, "ui_undo", {{"based_on_revision", last["document_revision"]}});
@@ -629,29 +590,6 @@ class EditorChatToolsTest final : public QObject {
         QCOMPARE(window.document()->snapshot(), before);
         QVERIFY(!call(window, server, "ui_delete_node", {{"node_id", "abcdef"}})["ok"].toBool());
         QCOMPARE(window.document()->snapshot(), before);
-    }
-    void malformedArgumentEnvelope() {
-        ChatServer server;
-        nodetool::EditorWindow window;
-        setup(window, server);
-        for (const auto &name : {"ui_get_graph", "ui_paste", "ui_add_node"}) {
-            const auto id = QString::number(++nextCall_);
-            window.chatSession()->applyEvent({{"type", "tool_call"},
-                                              {"thread_id", ThreadId},
-                                              {"tool_call_id", id},
-                                              {"name", name},
-                                              {"args", QJsonArray{}}});
-            QTRY_VERIFY(server.count("tool_call_id", id) > 0);
-            for (const auto &frame : server.frames) {
-                if (frame["tool_call_id"] != id) {
-                    continue;
-                }
-                QVERIFY(!frame["ok"].toBool());
-                QVERIFY(frame["result"].toObject()["error"].isString());
-            }
-        }
-        QVERIFY(window.document()->nodes().isEmpty());
-        QCOMPARE(window.document()->undoStack()->count(), 0);
     }
     // generateLargeDataset in web/src/utils/__tests__/nodeSearch.test.ts.
     static QJsonArray generatedCatalog(int count) {
@@ -694,12 +632,7 @@ class EditorChatToolsTest final : public QObject {
         ChatServer server;
         nodetool::EditorWindow window;
         setup(window, server);
-        QJsonArray advertised;
-        for (const auto &frame : server.frames) {
-            if (frame["type"] == "client_tools_manifest") {
-                advertised = frame["tools"].toArray();
-            }
-        }
+        const QJsonArray advertised = nodetool::EditorWindow::agentToolManifest();
         QCOMPARE(advertised.size(), implemented.size());
         for (const auto &entry : advertised) {
             const auto tool = entry.toObject();
@@ -785,16 +718,13 @@ class EditorChatToolsTest final : public QObject {
             for (int batch = 0; batch < 3; ++batch) {
                 QElapsedTimer timer;
                 timer.start();
-                // Dispatch, the edit and its result revision run synchronously in applyEvent.
+                // Dispatch, the edit and its result revision run synchronously.
                 // Canvas projection waits for the event loop and is not timed.
                 for (int i = 0; i < calls; ++i) {
-                    window.chatSession()->applyEvent(
-                        {{"type", "tool_call"},
-                         {"thread_id", ThreadId},
-                         {"tool_call_id", QString("cost-%1-%2-%3").arg(count).arg(batch).arg(i)},
-                         {"name", "ui_move_node"},
-                         {"args", QJsonObject{{"node_id", "n0"},
-                                              {"position", QJsonObject{{"x", i}, {"y", batch}}}}}});
+                    window.dispatchAgentTool(
+                        QStringLiteral("ui_move_node"),
+                        QJsonObject{{"node_id", "n0"}, {"position", QJsonObject{{"x", i}, {"y", batch}}}},
+                        [](QJsonObject) {});
                 }
                 const double cost = double(timer.nsecsElapsed()) / calls / 1000;
                 best = batch == 0 ? cost : std::min(best, cost);

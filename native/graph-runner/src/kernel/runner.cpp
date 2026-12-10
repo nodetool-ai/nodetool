@@ -541,9 +541,16 @@ void Runner::initializeInboxes() {
 Executor& Runner::resolveExecutor(const Node& node) {
   auto it = executors_.find(node.id);
   if (it != executors_.end()) return *it->second;
-  auto created = node.type == "nodetool.workflows.subgraph.Subgraph"
-    ? makeSubgraphExecutor(catalog_, *this, node.id, options_)
-    : catalog_.create(node.raw);
+  std::unique_ptr<Executor> created;
+  if (node.type == "nodetool.workflows.subgraph.Subgraph") {
+    created = makeSubgraphExecutor(catalog_, *this, node.id, options_, InnerGraphMode::Subgraph);
+  } else if (node.type == "nodetool.workflows.workflow_node.Workflow") {
+    created = makeSubgraphExecutor(catalog_, *this, node.id, options_, InnerGraphMode::Workflow);
+  } else if (node.type == "nodetool.workflows.app_node.App") {
+    created = makeSubgraphExecutor(catalog_, *this, node.id, options_, InnerGraphMode::App);
+  } else {
+    created = catalog_.create(node.raw);
+  }
   if (!created) throw std::runtime_error("Unknown node type: " + node.type);
   // native-rules #12: lambda captures raw this and is stored in the executor, runs later
   created = statefulExecutor(std::move(created), node, options_.executionPolicy, [this] { return cancelled_; });

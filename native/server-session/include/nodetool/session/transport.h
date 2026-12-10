@@ -7,8 +7,10 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -31,6 +33,10 @@ struct Request {
     bool head = false;
     bool post = false;
     std::string body;
+    // A POST body read in pieces on Net, so a large file is never held in
+    // memory. It replaces `body`, and the request then has no total timeout.
+    nodetool::net::BodyReader bodyReader;
+    std::optional<std::uint64_t> contentLength;
     // Runs once on Net with the status and lower-case headers before the first sink call.
     // False ends the transfer before any body byte reaches the sink.
     std::function<bool(int, const std::map<std::string, std::string>&)> accept;

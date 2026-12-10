@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace nodetool::jobs {
@@ -224,6 +225,14 @@ struct HostOptions {
   // Native media requires explicit file and encoder grants.
   bool allowMedia = false;
   std::vector<std::string> mediaEncoders;
+  // Allowlisted external executables for the `exec` capability
+  // (src/host/exec.cpp): maps a logical program id (for example "blender",
+  // "yt-dlp", "nodetool-timeline") to a verified absolute binary path.
+  // Empty grants no subprocess execution.
+  std::unordered_map<std::string, std::string> execPrograms;
+  // Optional scratch directory the `exec` capability permits as a working
+  // directory (in addition to workspaceDir, writeRoots and readRoots).
+  std::string execScratchDir;
   // Kernel result cache and durable deliveries. Empty keeps state in memory.
   // Persistence grants access only to execution-state.sqlite in this directory.
   std::string executionStateDirectory;
@@ -387,5 +396,13 @@ std::string defaultBundleAssetsDir(const std::string& bundlePath);
 
 // Whether `bundle` is bytecode written by compileBundle().
 bool isBundleBytecode(const std::vector<uint8_t>& bundle);
+
+// Installs the default public-HTTPS `http:request` binary async operation on
+// `options.context`, backed by nodetool_net under the safeFetch egress policy
+// (HTTPS to public hosts only, every redirect hop and connected socket address
+// verified). Supports GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS with
+// custom headers and text or binary bodies. Returns false when libcurl is
+// unavailable or `http:request` is already granted.
+bool installSafeHttpRequest(HostOptions& options);
 
 }  // namespace gr

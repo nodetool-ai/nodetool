@@ -57,7 +57,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         width: parent.width
         height: Ui.Metrics.border
-        color: roles.divider
+        color: roles.chromeDivider
     }
     Row {
         id: bar
@@ -117,7 +117,7 @@ Rectangle {
                 anchors.right: parent.right
                 width: Ui.Metrics.border
                 height: parent.height
-                color: roles.divider
+                color: roles.chromeDivider
             }
         }
         // The strip takes only the width its tabs need, so the new-tab button
@@ -133,9 +133,14 @@ Rectangle {
             reorderable: true
             minTabWidth: roles.tabMinWidth
             maxTabWidth: roles.tabMaxWidth
+            contentSpacing: Ui.Metrics.md
             titleTooltipDelay: roles.tabTitleTooltipDelay
-            selectedColor: roles.canvas
-            dividerColor: roles.divider
+            selectedColor: roles.tabActive
+            dividerColor: roles.chromeDivider
+            indicatorEdge: Qt.TopEdge
+            indicatorThickness: Ui.Metrics.border
+            indicatorColor: roles.tabHighlight
+            modifiedColor: roles.tabModified
             busyLabel: "Running"
             renameLabel: "Tab name"
             objectNameFor: function (role, index) {

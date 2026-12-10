@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.OutputViews
 
 // The body of the web Logs view (components/panels/TracePanel.tsx): the run picker,
 // the empty state and compact rows. It opens above the status bar, with a title
@@ -54,13 +55,6 @@ Rectangle {
                 enabled: options.length > 0
                 density: Ui.EditorButton.Compact
                 onValueCommitted: value => root.runs.selectRun(value)
-            }
-            Ui.EditorButton {
-                objectName: "askRunAgent"
-                visible: root.hasRuns
-                density: Ui.EditorButton.Compact
-                text: qsTr("Ask agent")
-                onClicked: root.runs.askAgent(root.runs.selectedRunId)
             }
             Item { Layout.fillWidth: true }
             Ui.EditorButton {

@@ -43,6 +43,12 @@ inline constexpr std::string_view kAssetsManage = "assets.manage.v1";
 inline constexpr std::string_view kRowsWrite = "rows.write.v1";
 // rows.put, rows.patch, rows.batch, and where and order of rows.list (7.2, gap C14).
 inline constexpr std::string_view kRowsGeneric = "rows.generic.v1";
+// Shipped workflow examples, graphs and thumbnails (workflows.examples, workflows.example, workflows.exampleThumbnail).
+inline constexpr std::string_view kWorkflowExamples = "workflows.examples.v1";
+// Run traces and span logs (runs.list, runs.get, runs.trace, runs.logs).
+inline constexpr std::string_view kRunTraces = "runs.traces.v1";
+// Daemon-owned trigger scheduling, file-watching, and job dispatch.
+inline constexpr std::string_view kTriggers = "triggers.v1";
 } // namespace capability
 
 struct ProtocolRange {

@@ -2,11 +2,14 @@
 #include "../model/generated/NodeEditorSchema.h"
 #include <QHash>
 #include <QJsonArray> // json-boundary: legacy JSON overload
-#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary and legacy JSON facades
-#include <QNetworkAccessManager>
+#include "../host/HostCall.h"
+#include <QJsonObject> // json-boundary: tRPC wire values and legacy JSON facades
+#include <nodetool/qt/receiver.h>
+#include <nodetool/rows/rows.h>
 #include <QUrl>
 #include <QProcess>
 #include <QPointer>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -30,6 +33,12 @@ struct SetupTemplateEntry {
     bool hasPackageName = false;
     QVariantMap fields;
 };
+// Runtimes, built-in packs and workflow templates. Runtimes come from the
+// nodetool CLI (QProcess). The first-workflow check reads Rows, and packs and
+// templates go to EditorRpc (A4 of
+// docs/plans/native-apps/node-editor-migration.md).
+//
+// UI thread only. Replies arrive on the UI thread through receiver_.
 class SetupController final : public QObject {
     Q_OBJECT
     Q_PROPERTY(
@@ -81,8 +90,11 @@ public:
     }
     const QHash<QString, bool> &typedStatuses() const { return statuses_; }
     QJsonObject statuses() const; // json-boundary: legacy JSON facade
-    void configure(const QUrl &origin, const QString &token,
-                   const QString &user);
+    // Resets every state and reads through the host's services. Null leaves
+    // none: each request then fails with "Connect to a server".
+    void setHost(const std::shared_ptr<EditorHost> &host);
+    // The seam setHost uses. `origin` decides whether the CLI may install.
+    void setServices(QUrl origin, std::shared_ptr<nodetool::rows::Rows> rows, TrpcCall call, bool sidecarRuntimes = false);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void enable(const QString &id);
     Q_INVOKABLE void retry() {
@@ -103,7 +115,12 @@ signals:
 
 private:
     void loadRuntimes(bool preserveState = false);
+    void applyRuntimeRows(const QJsonArray &packages); // json-boundary: sidecar/CLI runtime rows decode
     void startInstalls(const QStringList &ids);
+    void startSidecarInstalls(const QStringList &ids);
+    void pollSidecarJob();
+    void applySidecarJob(const QJsonObject &job); // json-boundary: sidecar runtimes.job wire decode
+    void stopSidecarJob();
     void nextInstall();
     void stopProcess();
     void releaseInstallScope();
@@ -112,6 +129,9 @@ private:
     QString cli_;
     QProcess listProcess_;
     QProcess installProcess_;
+    QTimer sidecarPollTimer_;
+    QString sidecarJobId_;
+    bool sidecarRuntimes_ = false;
     QVector<SetupRuntimeEntry> runtimes_;
     QString progress_, guidance_, checkedWorkflow_;
     QStringList queue_, lastRuntimes_, offered_, guidanceIds_;
@@ -120,16 +140,21 @@ private:
     bool ownsInstallScope_ = false;
     qint64 processGroup_ = 0;
     void signalInstall(bool force);
-    void request(const QString &route, const QJsonObject &body, bool mutation, // json-boundary: tRPC HTTP wire boundary
-                 std::function<void(QJsonObject)> done, // json-boundary: tRPC HTTP wire boundary
-                 bool identityOnly = false);
-    QNetworkAccessManager network_;
+    void request(const QString &route, const QJsonObject &body, bool mutation, // json-boundary: tRPC wire values
+                 std::function<void(QJsonObject)> done); // json-boundary: tRPC wire values
     QUrl origin_;
-    QString token_, user_, state_, error_, last_;
+    bool localMode_ = false;
+    // Shared with the host. Null without one.
+    std::shared_ptr<nodetool::rows::Rows> rows_;
+    TrpcCall call_;
+    QString state_, error_, last_;
     QVector<SetupPackEntry> packs_;
     QVector<SetupTemplateEntry> templates_;
     QHash<QString, bool> statuses_;
     quint64 epoch_ = 0, identityEpoch_ = 0;
     bool firstWorkflowEligible_ = false;
+    std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
+    // Declared after receiver_, so destroyed first.
+    HostTasks tasks_;
 };
 } // namespace nodetool::node_editor

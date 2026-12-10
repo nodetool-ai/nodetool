@@ -9,7 +9,9 @@
     "./src/storage-workspace.ts",
     "./dist/storage-workspace.js",
     "./src/providers/index.ts",
-    "./dist/providers/index.js"
+    "./dist/providers/index.js",
+    "./src/providers/builtin-registry.ts",
+    "./dist/providers/builtin-registry.js"
   ],
   "engines": {
     "node": ">=22.0.0"
@@ -40,7 +42,6 @@
     "msgpackr": "^1.11.2",
     "openai": "^6.35.0",
     "replicate": "^1.4.0",
-    "undici": "^7.30.1",
     "ws": "^8.23.1",
     "zod": "^4.4.3",
     "@nodetool-ai/antigravity-cli": "*",
@@ -187,6 +188,30 @@
       "types": "./dist/providers/provider-transport.d.ts",
       "import": "./dist/providers/provider-transport.js",
       "default": "./dist/providers/provider-transport.js"
+    },
+    "./provider-registry": {
+      "nodetool-dev": "./src/providers/builtin-registry.ts",
+      "types": "./dist/providers/builtin-registry.d.ts",
+      "import": "./dist/providers/builtin-registry.js",
+      "default": "./dist/providers/builtin-registry.js"
+    },
+    "./generation": {
+      "nodetool-dev": "./src/generation.ts",
+      "types": "./dist/generation.d.ts",
+      "import": "./dist/generation.js",
+      "default": "./dist/generation.js"
+    },
+    "./cost-calculator": {
+      "nodetool-dev": "./src/providers/cost-calculator.ts",
+      "types": "./dist/providers/cost-calculator.d.ts",
+      "import": "./dist/providers/cost-calculator.js",
+      "default": "./dist/providers/cost-calculator.js"
+    },
+    "./python-websocket-bridge": {
+      "nodetool-dev": "./src/python-websocket-bridge.ts",
+      "types": "./dist/python-websocket-bridge.d.ts",
+      "import": "./dist/python-websocket-bridge.js",
+      "default": "./dist/python-websocket-bridge.js"
     },
     "./safe-url": {
       "nodetool-dev": "./src/providers/safe-url.ts",

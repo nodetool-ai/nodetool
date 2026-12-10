@@ -137,6 +137,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Mistral API nodes | `packages/llm-nodes/src/nodes/mistral.ts` | fixed host (`api.mistral.ai` via `host.io.fetch` / `safeFetch`) |
 | xAI API nodes | `packages/llm-nodes/src/nodes/xai.ts` | fixed host (`api.x.ai` via `host.io.fetch` / `safeFetch`) |
 | default provider `downloadMedia` for endpoint results | `packages/runtime/src/providers/base-provider.ts` | provider response |
+| sidecar provider bridge `downloadMedia` fallback | `packages/sidecar/src/provider-bridge.ts` | provider response |
 | shared streaming provider result download | `packages/runtime/src/providers/result-download.ts` | provider response |
 | provider result downloads | `packages/runtime/src/providers/{fal,replicate,kie,topaz,meshy,rodin,minimax,evolink,gemini,anthropic}-provider.ts` | provider response |
 | durable FAL output recovery | `packages/generation-services/src/recovery-adapters.ts` | provider response |

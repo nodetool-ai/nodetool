@@ -25,13 +25,13 @@ import {
   type GenerationOutputState,
   type GenerationRecord,
   type ProcessingContextModelInterfaces
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/generation";
 import {
   composeGenerativeTakePatch,
   createMediaEditRequest,
   createMediaEditSourceContext,
   ensureBaselineTake
-} from "@nodetool-ai/timeline";
+} from "@nodetool-ai/timeline/generative";
 import type { GenerationAppRunHooks } from "./app-runs.js";
 import { stableGenerationOutputAssetId } from "./fal-output-decoder.js";
 import {

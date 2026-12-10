@@ -43,6 +43,8 @@ export interface RunWorkflowOptions {
   registry: NodeRegistry;
   /** The run's params, exactly as the job request carries them. */
   params?: RunJobRequest["params"];
+  /** Optional wake-up payload for a trigger-driven run. */
+  triggerEvent?: RunJobRequest["trigger_event"];
   jobId?: string;
   workflowId?: string;
 
@@ -159,6 +161,9 @@ export async function* runWorkflow(
     workflow_id: opts.workflowId,
     params: opts.params
   };
+  if (opts.triggerEvent != null) {
+    request.trigger_event = opts.triggerEvent;
+  }
 
   let finished = false;
   let runError: unknown;

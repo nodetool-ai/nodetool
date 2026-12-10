@@ -3,35 +3,29 @@
  * NodeTool starts on demand, or one the user runs and names in
  * WAN2GP_MCP_URL.
  *
- * Every call goes over MCP through `withWan2GPClient` in the runtime, which
- * the `wangp` provider also uses.
+ * Every call goes through the `wangp` provider resolved from the processing
+ * context, so the nodes stay decoupled from the Node-only Wan2GP MCP client.
  */
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
+import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import {
-  WAN2GP_DEFAULT_MAX_MEDIA_BYTES,
-  WAN2GP_MAX_MEDIA_BYTES,
-  Wan2GPClient,
-  findInstalledWan2GP,
   loadMediaRefBytes,
-  markWan2GPModelAvailable,
   readCredentialEnv,
-  withWan2GPClient,
-  wan2gpAudioFilename,
-  wan2gpImageFilename,
-  wan2gpVideoFilename,
   type MediaRefValue,
   type ProcessingContext,
   type Wan2GPProgress,
   type Wan2GPRecord
 } from "@nodetool-ai/runtime";
 
+/** Safe default for one media transfer (512 MiB). */
+const WAN2GP_DEFAULT_MAX_MEDIA_BYTES = 512 * 1024 ** 2;
+/** Absolute upper bound for one media transfer (8 GiB). */
+const WAN2GP_MAX_MEDIA_BYTES = 8 * 1024 ** 3;
 /** Wan2GP's latent grid needs a resolution that is a multiple of this. */
 const RESOLUTION_MULTIPLE = 16;
 /** Reserved API metadata in a settings dict, not a generation setting. */
 const API_KEY = "_api";
-/** Settings a model's custom_file declaration may name to make the file count. */
-const CUSTOM_FILE_MODES = ["model_mode", "video_prompt_type", "audio_prompt_type"] as const;
 
 const MIME_TYPES: Record<string, string> = {
   png: "image/png",
@@ -156,6 +150,73 @@ async function mediaBytes(value: MediaRefValue, context: ProcessingContext | und
 
 type OutputKind = "image" | "video" | "audio" | "3d";
 
+interface Wan2GPNodeMediaInputs {
+  imageStart?: Uint8Array;
+  imageStartPromptType?: string;
+  imageEnd?: Uint8Array;
+  referenceImages?: Uint8Array[];
+  videoGuide?: Uint8Array;
+  videoMask?: Uint8Array;
+  videoSource?: Uint8Array;
+  audioGuide?: Uint8Array;
+  customFile?: { filename: string; data: Uint8Array };
+}
+
+interface Wan2GPNodeGenerationParams {
+  modelType: string;
+  settings?: Wan2GPRecord;
+  mergeModelDefaults?: boolean;
+  seed?: number;
+  media?: Wan2GPNodeMediaInputs;
+  expectedOutputs?: OutputKind[];
+  serverUrl?: string;
+  token?: string;
+  maxTransferBytes?: number;
+  timeoutSeconds?: number;
+  signal?: AbortSignal;
+  onProgress?: (progress: Wan2GPProgress) => void;
+}
+
+interface Wan2GPNodeGenerationResult {
+  kind: OutputKind;
+  data: Uint8Array;
+  filename?: string;
+}
+
+interface Wan2GPSearchModelsParams {
+  query?: string;
+  filters?: Wan2GPRecord;
+  limit?: number;
+  serverUrl?: string;
+  token?: string;
+  signal?: AbortSignal;
+}
+
+interface Wan2GPNodeProvider {
+  runNodeGeneration(params: Wan2GPNodeGenerationParams): Promise<Wan2GPNodeGenerationResult>;
+  searchModels(params?: Wan2GPSearchModelsParams): Promise<Wan2GPRecord[]>;
+}
+
+async function requireWan2GPProvider(
+  context: ProcessingContext | undefined
+): Promise<Wan2GPNodeProvider> {
+  if (!context || typeof context.getProvider !== "function") {
+    throw new Error("Wan2GP nodes need a processing context with provider access.");
+  }
+  const provider = (await context.getProvider(
+    PROVIDER_IDS.WANGP
+  )) as Partial<Wan2GPNodeProvider>;
+  if (
+    typeof provider.runNodeGeneration !== "function" ||
+    typeof provider.searchModels !== "function"
+  ) {
+    throw new Error(
+      "The configured wangp provider does not support Wan2GP node operations."
+    );
+  }
+  return provider as Wan2GPNodeProvider;
+}
+
 function outputRef(kind: OutputKind, data: Uint8Array, filename: string | undefined): Record<string, unknown> {
   const extension = filename?.split(".").pop()?.toLowerCase() ?? "";
   const base64 = Buffer.from(data).toString("base64");
@@ -212,21 +273,6 @@ abstract class Wan2GPNodeBase extends BaseNode {
   @prop({ type: "int", default: -1, min: -1, title: "Seed", description: "Random seed. Use -1 to let Wan2GP pick a new seed for every run." })
   declare seed: number;
 
-  protected async uploadImage(client: Wan2GPClient, context: ProcessingContext | undefined, image: MediaRefValue): Promise<string> {
-    const data = await mediaBytes(image, context, "image");
-    return client.uploadMedia(wan2gpImageFilename(data), data);
-  }
-
-  protected async uploadVideo(client: Wan2GPClient, context: ProcessingContext | undefined, video: MediaRefValue): Promise<string> {
-    const data = await mediaBytes(video, context, "video");
-    return client.uploadMedia(wan2gpVideoFilename(data), data);
-  }
-
-  protected async uploadAudio(client: Wan2GPClient, context: ProcessingContext | undefined, audio: MediaRefValue): Promise<string> {
-    const data = await mediaBytes(audio, context, "audio");
-    return client.uploadMedia(wan2gpAudioFilename(data), data);
-  }
-
   private postProgress(context: ProcessingContext | undefined, progress: Wan2GPProgress): void {
     const nodeId = this.__node_id;
     if (!context || !nodeId) return;
@@ -241,39 +287,30 @@ abstract class Wan2GPNodeBase extends BaseNode {
     });
   }
 
-  /** Submit one generation, follow it, and return its first output as a ref. */
+  /** Submit one generation through the `wangp` provider and return its first output as a ref. */
   protected async runGeneration(
     context: ProcessingContext | undefined,
-    buildSettings: (client: Wan2GPClient) => Promise<Wan2GPRecord>,
-    expected?: OutputKind
+    request: Omit<
+      Wan2GPNodeGenerationParams,
+      "serverUrl" | "token" | "maxTransferBytes" | "timeoutSeconds" | "signal" | "onProgress"
+    >
   ): Promise<{ kind: OutputKind; ref: Record<string, unknown> }> {
-    const signal = context?.signal;
-    const connection = {
-      serverUrl: await resolveWan2GPServerUrl(this.server_url, context),
+    const provider = await requireWan2GPProvider(context);
+    const serverUrl = await resolveWan2GPServerUrl(this.server_url, context);
+    const token = await resolveWan2GPToken(context);
+    const result = await provider.runNodeGeneration({
+      ...request,
+      serverUrl,
+      token,
       maxTransferBytes: this.max_media_bytes,
-      signal,
-      token: await resolveWan2GPToken(context)
-    };
-    // The install that runs the generation, read before it starts, records the download.
-    const install = connection.serverUrl ? null : await findInstalledWan2GP();
-    return withWan2GPClient(connection, async (client) => {
-      const settings = await buildSettings(client);
-      signal?.throwIfAborted();
-      const jobId = await client.submit(settings);
-      const job = await client.pollUntilDone(jobId, {
-        timeoutMs: this.timeout_seconds * 1000,
-        signal,
-        onProgress: (progress) => this.postProgress(context, progress)
-      });
-      const { item, data } = await client.downloadFirstOutput(
-        job,
-        expected ? [expected] : ["image", "video", "audio", "3d"]
-      );
-      const kind = item.media_type as OutputKind;
-      // A finished run downloaded whatever the model lacked.
-      if (install) void markWan2GPModelAvailable(String(settings.model_type), install);
-      return { kind, ref: outputRef(kind, data, item.filename) };
+      timeoutSeconds: this.timeout_seconds,
+      signal: context?.signal,
+      onProgress: (progress) => this.postProgress(context, progress)
     });
+    return {
+      kind: result.kind,
+      ref: outputRef(result.kind, result.data, result.filename)
+    };
   }
 }
 
@@ -348,7 +385,11 @@ export class Wan2GPTextToVideoNode extends Wan2GPVideoNodeBase {
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
     const settings = this.buildSettings();
-    const { ref } = await this.runGeneration(context, async () => settings, "video");
+    const { ref } = await this.runGeneration(context, {
+      modelType: this.model_type,
+      settings,
+      expectedOutputs: ["video"]
+    });
     return { output: ref };
   }
 }
@@ -374,12 +415,14 @@ export class Wan2GPImageToVideoNode extends Wan2GPVideoNodeBase {
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
     const image = this.image;
     if (!connected(image)) throw new Error("Image To Video needs a starting image.");
-    wan2gpResolutionString(this.width, this.height);
-    const { ref } = await this.runGeneration(
-      context,
-      async (client) => this.videoSettings(this.model_type, this.prompt, await this.uploadImage(client, context, image)),
-      "video"
-    );
+    const settings = this.videoSettings(this.model_type, this.prompt);
+    const imageStart = await mediaBytes(image, context, "image");
+    const { ref } = await this.runGeneration(context, {
+      modelType: this.model_type,
+      settings,
+      media: { imageStart, imageStartPromptType: "S" },
+      expectedOutputs: ["video"]
+    });
     return { output: ref };
   }
 }
@@ -453,47 +496,60 @@ export class Wan2GPGenerateNode extends Wan2GPNodeBase {
   })
   declare custom_file_name: string;
 
-  /** Merge the model defaults, the uploaded media and the user settings. */
-  async buildSettings(client: Wan2GPClient, context: ProcessingContext | undefined): Promise<Wan2GPRecord> {
-    const userSettings = this.settings ?? {};
+  /** Collect raw media bytes for every connected media input. */
+  private async collectMediaInputs(
+    context: ProcessingContext | undefined
+  ): Promise<Wan2GPNodeMediaInputs> {
     const custom = this.custom_file;
-    const customName = connected(custom) ? wan2gpCustomFilename(custom, this.custom_file_name ?? "") : null;
-    const defaults = await client.getModelDefaults(this.model_type);
-    const media: Wan2GPRecord = {};
-    for (const [key, image] of [["image_start", this.image], ["image_end", this.image_end]] as const) {
-      if (connected(image)) media[key] = await this.uploadImage(client, context, image);
+    const customName = connected(custom)
+      ? wan2gpCustomFilename(custom, this.custom_file_name ?? "")
+      : null;
+    const media: Wan2GPNodeMediaInputs = {};
+    if (connected(this.image)) {
+      media.imageStart = await mediaBytes(this.image, context, "image");
+    }
+    if (connected(this.image_end)) {
+      media.imageEnd = await mediaBytes(this.image_end, context, "image");
     }
     const references = (this.reference_images ?? []).filter(connected);
     if (references.length > 0) {
-      const ids: string[] = [];
-      for (const image of references) ids.push(await this.uploadImage(client, context, image));
-      media.image_refs = ids;
-    }
-    for (const [key, video] of [
-      ["video_guide", this.video],
-      ["video_mask", this.video_mask],
-      ["video_source", this.source_video]
-    ] as const) {
-      if (connected(video)) media[key] = await this.uploadVideo(client, context, video);
-    }
-    if (connected(this.audio)) media.audio_guide = await this.uploadAudio(client, context, this.audio);
-    if (customName !== null && connected(custom)) {
-      const data = await mediaBytes(custom, context, "custom file");
-      media.custom_guide = await client.uploadFile(customName, data);
-      // A model's defaults can leave its custom file unused: yue2 reads its
-      // score only in audio_prompt_type "1". A mode set in settings is kept.
-      const metadata = await client.getModelCapabilities(this.model_type);
-      const inputs = (metadata.media_inputs ?? {}) as Record<string, unknown>;
-      const declared = (inputs.custom_file ?? {}) as Record<string, unknown>;
-      for (const key of CUSTOM_FILE_MODES) {
-        if (key in declared && !(key in userSettings)) media[key] = declared[key];
+      const images: Uint8Array[] = [];
+      for (const image of references) {
+        images.push(await mediaBytes(image, context, "image"));
       }
+      media.referenceImages = images;
     }
-    return wan2gpMergedSettings({ defaults, modelType: this.model_type, seed: this.seed, userSettings, media });
+    if (connected(this.video)) {
+      media.videoGuide = await mediaBytes(this.video, context, "video");
+    }
+    if (connected(this.video_mask)) {
+      media.videoMask = await mediaBytes(this.video_mask, context, "video");
+    }
+    if (connected(this.source_video)) {
+      media.videoSource = await mediaBytes(this.source_video, context, "video");
+    }
+    if (connected(this.audio)) {
+      media.audioGuide = await mediaBytes(this.audio, context, "audio");
+    }
+    if (customName !== null && connected(custom)) {
+      media.customFile = {
+        filename: customName,
+        data: await mediaBytes(custom, context, "custom file")
+      };
+    }
+    return media;
   }
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
-    const { ref } = await this.runGeneration(context, (client) => this.buildSettings(client, context));
+    const media = await this.collectMediaInputs(context);
+    const { ref } = await this.runGeneration(context, {
+      modelType: this.model_type,
+      settings: this.settings ?? {},
+      mergeModelDefaults: true,
+      seed: this.seed,
+      media,
+      expectedOutputs: ["image", "video", "audio", "3d"]
+    });
     return { output: ref };
   }
 }
@@ -548,17 +604,20 @@ export class Wan2GPListModelsNode extends BaseNode {
   }
 
   async process(context?: ProcessingContext): Promise<Record<string, unknown>> {
-    const connection = {
+    const provider = await requireWan2GPProvider(context);
+    const models = await provider.searchModels({
+      query: this.query ?? "",
+      filters: this.filters(),
+      limit: this.limit,
       serverUrl: await resolveWan2GPServerUrl(this.server_url, context),
-      signal: context?.signal,
-      token: await resolveWan2GPToken(context)
-    };
-    return withWan2GPClient(connection, async (client) => {
-      const models = await client.searchAllModels(this.query ?? "", this.filters(), this.limit);
-      return {
-        output: models.map((model) => Object.fromEntries(ROW_KEYS.filter((key) => key in model).map((key) => [key, model[key]])))
-      };
+      token: await resolveWan2GPToken(context),
+      signal: context?.signal
     });
+    return {
+      output: models.map((model) =>
+        Object.fromEntries(ROW_KEYS.filter((key) => key in model).map((key) => [key, model[key]]))
+      )
+    };
   }
 }
 

@@ -53,13 +53,16 @@ int main(int argc, char** argv) try {
         unavailable = "The relay cannot read the folder of " + title + ": " + folder.error().message +
                       ". A sandbox can block it: run this MCP server outside the client's sandbox.";
     }
-    const mcp::CodeSurface surface{app, title, "nodetool-" + app};
+    const mcp::CodeSurface surface =
+        app == "node-editor"
+            ? mcp::CodeSurface{"workflow", title, "nodetool-" + app, "workflow_id", "workflow"}
+            : mcp::CodeSurface{app, title, "nodetool-" + app};
     mcp::RelayOptions options;
     options.dir = dir;
     options.app = app;
     options.appTitle = title;
     options.info = {"nodetool-" + app, NODETOOL_MCP_VERSION,
-                    "Call execute_code with `return await " + app + ".help()` first to see what the app can do."};
+                    "Call execute_code with `return await " + surface.primary + ".help()` first to see what the app can do."};
 #if defined(NODETOOL_MCP_HAS_SIDECAR)
     if (useSidecar) {
         mcp::SidecarConfig sidecar;

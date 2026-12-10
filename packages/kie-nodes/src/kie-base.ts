@@ -4,8 +4,8 @@
  * lives in the runtime `KieProvider`, reached through the processing context.
  */
 
+import { importHidden } from "@nodetool-ai/config";
 import {
-  getProvider,
   loadMediaRefBytes,
   registerCostReconciler,
   sniffMedia
@@ -335,16 +335,36 @@ function isKieBillingProvider(value: unknown): value is KieBillingProvider {
   );
 }
 
+async function resolveKieBillingProvider(
+  secrets: Record<string, string> | undefined,
+  context?: ProcessingContext
+): Promise<KieBillingProvider | null> {
+  if (context && typeof context.getProvider === "function") {
+    const provider = await context.getProvider(KIE);
+    return isKieBillingProvider(provider) ? provider : null;
+  }
+  const runtime = await importHidden<{
+    getProvider?: (
+      id: string,
+      resolver?: (key: string) => string | undefined
+    ) => Promise<KieBillingProvider | null>;
+  }>("@nodetool-ai/runtime").catch(() => null);
+  if (typeof runtime?.getProvider !== "function") return null;
+  const provider = await runtime.getProvider(KIE, (key) => secrets?.[key]);
+  return isKieBillingProvider(provider) ? provider : null;
+}
+
 /**
  * Register the kie reconciler so the tracker can refine kie estimates. The
  * provider reads the task's billed credits with its own key; the credit price
  * stays here.
  */
 export function registerKieCostReconciler(): void {
-  registerCostReconciler(KIE, async ({ requestId, secrets }) => {
-    const provider = await getProvider(KIE, (key) => secrets?.[key]);
-    if (!isKieBillingProvider(provider)) return null;
-    const billed = await provider.fetchBillingCost(requestId);
+  registerCostReconciler(KIE, async (input) => {
+    const context = (input as { context?: ProcessingContext }).context;
+    const provider = await resolveKieBillingProvider(input.secrets, context);
+    if (!provider) return null;
+    const billed = await provider.fetchBillingCost(input.requestId);
     if (!billed || !Number.isFinite(billed.creditsConsumed)) return null;
     return {
       cost: billed.creditsConsumed * KIE_USD_PER_CREDIT,

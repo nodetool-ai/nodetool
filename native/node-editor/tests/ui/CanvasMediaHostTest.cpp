@@ -5,7 +5,6 @@
 #include <QClipboard>
 #include "ui/EditorWindow.h"
 #include "canvas/CanvasStyle.h"
-#include "media/VideoFrameView.h"
 #include <QApplication>
 #include <QDataStream>
 #include <QFile>
@@ -602,10 +601,12 @@ private slots:
     QVERIFY(model.hasRuntimeOutput(meshNode));
     QVERIFY(model.hasRuntimeOutput(outNode));
 
-    // Errors still show on every card (matching BaseNode NodeErrors on web).
+    // Errors still show on every card via the NodeErrors banner below the header.
     emit window.session()->runEvent("parity-run", {{"type", "node_update"}, {"job_id", "parity-run"},
       {"node_id", mathId}, {"status", "error"}, {"error", "Division by zero"}});
-    QTRY_VERIFY(model.hasRuntimeOutput(mathNode));
+    QTRY_VERIFY(!model.layout(mathNode).errorBanner.isEmpty());
+    QCOMPARE(model.layout(mathNode).errorBanner.text, QStringLiteral("Division by zero"));
+    QVERIFY(!model.hasRuntimeOutput(mathNode));
   }
   void missingFieldShownOnNodeAndInspector() {
     const QString bgId = "bg";
@@ -721,8 +722,9 @@ private slots:
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  nodetool::node_editor::registerMediaTypes();
   CanvasMediaHostTest test;
   return QTest::qExec(&test, argc, argv);
 }
 #include "CanvasMediaHostTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

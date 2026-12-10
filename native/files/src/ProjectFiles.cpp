@@ -1,26 +1,23 @@
 #include "ProjectFiles.h"
 
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QHttpMultiPart>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
 #include <QMetaObject>
 #include <QMimeDatabase>
-#include <QNetworkCookieJar>
-#include <QNetworkReply>
 #include <QPointer>
-#include <QUrlQuery>
+#include <QThreadPool>
 #include <algorithm>
 #include <memory>
 
 namespace nodetool::files {
 namespace {
-constexpr qint64 ResponseLimit = 16 * 1024 * 1024;
 // A timeline larger than this shows no summary rather than parse on the UI thread.
 constexpr qint64 TimelineLimit = 2 * 1024 * 1024;
 constexpr auto Root = ".";
@@ -85,6 +82,8 @@ QString resolveEntryUnderRoot(const QString &rootCanonical, const QString &relat
     }
     const bool isLast = i + 1 == segments.size();
     if (info.isDir()) {
+      // Guard against directory symlinks pointing to current or an ancestor (symlink loop).
+      if (canonical == rootCanonical || canonical == current || current.startsWith(canonical + '/')) { return {}; }
       if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { return {}; }
       current = canonical;
     } else {
@@ -101,11 +100,6 @@ QString parentOf(const QString &path) {
 }
 // The asset API spells the root "", the tree ".".
 QString assetDirectory(const QString &path) { return path == QLatin1String(Root) ? QString() : path; }
-QString replyError(QNetworkReply *reply) {
-  const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-  if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300) { return {}; }
-  return QObject::tr("HTTP %1").arg(status);
-}
 QString iconOf(const QString &kind) {
   static const QHash<QString, QString> icons{
       {"folder", "folderOutlined"}, {"image", "image"}, {"audio", "audiotrack"}, {"video", "movie"},
@@ -116,7 +110,7 @@ QString iconOf(const QString &kind) {
 }  // namespace
 
 ProjectFiles::ProjectFiles(QObject *parent)
-    : QAbstractListModel(parent), m_network(this), m_watcher(this), m_watchDebounce(this) {
+    : QAbstractListModel(parent), m_watcher(this), m_watchDebounce(this) {
   m_watchDebounce.setSingleShot(true);
   m_watchDebounce.setInterval(200);
   connect(this, &ProjectFiles::selectionChanged, this, &ProjectFiles::updatePreview);
@@ -133,16 +127,19 @@ ProjectFiles::~ProjectFiles() {
   clearRequests();
 }
 
-void ProjectFiles::configure(const QUrl &origin, const QString &token, const QString &userId) {
+template <typename F> auto ProjectFiles::guarded(F reply) {
+  return [guard = QPointer<ProjectFiles>(this), generation = m_generation, reply = std::move(reply)](auto &&...args) {
+    if (guard && guard->m_generation == generation) { reply(std::forward<decltype(args)>(args)...); }
+  };
+}
+
+void ProjectFiles::setBackend(const QUrl &origin, Backend backend) {
   stopLocalWatch();
   clearRequests();
   m_localOnly = false;
   m_localRootCanonical.clear();
-  m_network.clearAccessCache();
-  m_network.setCookieJar(new QNetworkCookieJar(&m_network));  // m_network owns the jar.
+  m_backend = std::move(backend);
   m_origin = origin;
-  m_token = token;
-  m_user = userId;
   const auto workspace = m_workspace;
   m_workspace.clear();
   setFolder(workspace, m_localPath);
@@ -447,8 +444,8 @@ void ProjectFiles::receiveTimeline(quint64 ticket, const QJsonObject &timeline, 
   emit previewChanged();
 }
 
-QUrl ProjectFiles::downloadUrl(const QUrl &origin, const QString &workspaceId, const QString &path) {
-  if (origin.isEmpty() || workspaceId.isEmpty() || path.isEmpty()) { return {}; }
+QString ProjectFiles::downloadPath(const QString &workspaceId, const QString &path) {
+  if (workspaceId.isEmpty() || path.isEmpty()) { return {}; }
   const QString decodedWorkspace = QUrl::fromPercentEncoding(workspaceId.toUtf8());
   if (workspaceId == QLatin1String(".") || workspaceId == QLatin1String("..")
       || workspaceId.contains('/') || workspaceId.contains('\\') || workspaceId.contains(QChar('\0'))
@@ -474,8 +471,15 @@ QUrl ProjectFiles::downloadUrl(const QUrl &origin, const QString &workspaceId, c
     hasSegment = true;
   }
   if (!hasSegment) { return {}; }
+  return QString::fromLatin1(encoded);
+}
+
+QUrl ProjectFiles::downloadUrl(const QUrl &origin, const QString &workspaceId, const QString &path) {
+  if (origin.isEmpty()) { return {}; }
+  const auto encoded = downloadPath(workspaceId, path);
+  if (encoded.isEmpty()) { return {}; }
   auto url = origin;
-  url.setPath(QString::fromLatin1(encoded), QUrl::StrictMode);
+  url.setPath(encoded, QUrl::StrictMode);
   if (!url.isValid()) { return {}; }
   url.setQuery(QString());
   url.setFragment(QString());
@@ -731,11 +735,7 @@ void ProjectFiles::clearRequests() {
   m_timelineTicket = 0;
   m_refreshTickets.clear();
   m_rootTicket = 0;
-  for (auto *reply : m_network.findChildren<QNetworkReply *>()) {
-    reply->disconnect(this);
-    reply->abort();
-    reply->deleteLater();
-  }
+  ++m_generation;
 }
 
 void ProjectFiles::receiveListing(quint64 ticket, const QJsonArray &entries, const QString &error) {
@@ -817,9 +817,58 @@ void ProjectFiles::syncLocalWatch() {
   if (!toAdd.isEmpty()) { m_watcher.addPaths(toAdd); }
 }
 
+namespace {
+QString resolveLocalEntryInRoot(const QString &rootCanonical, const QString &relativePath, bool requireDir) {
+  return resolveEntryUnderRoot(rootCanonical, relativePath, requireDir);
+}
+
+QJsonArray listLocalDirectoryInRoot(const QString &rootCanonical, const QString &relativePath, QString &error) {
+  const QString dirPath = resolveLocalEntryInRoot(rootCanonical, relativePath, true);
+  if (dirPath.isEmpty()) {
+    error = QObject::tr("Directory not found");
+    return {};
+  }
+  const QDir dir(dirPath);
+  if (!dir.isReadable()) {
+    error = QObject::tr("Access denied");
+    return {};
+  }
+  QJsonArray result;
+  const auto entries = dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+  const bool isRoot = relativePath.isEmpty() || relativePath == QLatin1String(Root);
+  for (const auto &info : entries) {
+    const QString name = info.fileName();
+    if (name.isEmpty() || name == QLatin1String(Reserved) || info.isShortcut()) { continue; }
+    const QString canonical = info.canonicalFilePath();
+    if (canonical.isEmpty() || !canonical.startsWith(rootCanonical + '/')) { continue; }
+    const QString canonicalRel = canonical.mid(rootCanonical.size() + 1);
+    if (canonicalRel == QLatin1String(Reserved) || canonicalRel.startsWith(QLatin1String(".nodetool/"))
+        || canonicalRel.contains(QLatin1String("/.nodetool/")) || canonicalRel.endsWith(QLatin1String("/.nodetool"))) {
+      continue;
+    }
+    const bool isDir = info.isDir();
+    if (isDir) {
+      // Reject ancestor symlink loops pointing back to root, dirPath, or any ancestor of dirPath.
+      if (canonical == rootCanonical || canonical == dirPath || dirPath.startsWith(canonical + '/')) { continue; }
+      if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { continue; }
+    } else if (!info.isFile()) {
+      continue;
+    }
+    const QString entryPath = isRoot ? name : relativePath + '/' + name;
+    result.append(QJsonObject{
+        {"name", name},
+        {"path", entryPath},
+        {"is_dir", isDir},
+        {"size", isDir ? 0 : qint64(info.size())},
+    });
+  }
+  return result;
+}
+} // namespace
+
 QString ProjectFiles::resolveLocalEntry(const QString &relativePath, bool requireDir) const {
-  if (!m_localOnly || m_localRootCanonical.isEmpty()) { return {}; }
-  return resolveEntryUnderRoot(m_localRootCanonical, relativePath, requireDir);
+  if (!m_localOnly) { return {}; }
+  return resolveLocalEntryInRoot(m_localRootCanonical, relativePath, requireDir);
 }
 
 QUrl ProjectFiles::localFileUrl(const QString &relativePath) const {
@@ -838,84 +887,36 @@ QString ProjectFiles::localFileOnDisk(const QString &relativePath) const {
 }
 
 QJsonArray ProjectFiles::listLocalDirectory(const QString &relativePath, QString &error) const {
-  const QString dirPath = resolveLocalEntry(relativePath, true);
-  if (dirPath.isEmpty()) {
-    error = tr("Directory not found");
-    return {};
-  }
-  const QDir dir(dirPath);
-  if (!dir.isReadable()) {
-    error = tr("Access denied");
-    return {};
-  }
-  QJsonArray result;
-  const auto entries = dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-  const bool isRoot = relativePath.isEmpty() || relativePath == QLatin1String(Root);
-  for (const auto &info : entries) {
-    const QString name = info.fileName();
-    if (name.isEmpty() || name == QLatin1String(Reserved) || info.isShortcut()) { continue; }
-    const QString canonical = info.canonicalFilePath();
-    if (canonical.isEmpty() || !canonical.startsWith(m_localRootCanonical + '/')) { continue; }
-    const QString canonicalRel = canonical.mid(m_localRootCanonical.size() + 1);
-    if (canonicalRel == QLatin1String(Reserved) || canonicalRel.startsWith(QLatin1String(".nodetool/"))
-        || canonicalRel.contains(QLatin1String("/.nodetool/")) || canonicalRel.endsWith(QLatin1String("/.nodetool"))) {
-      continue;
-    }
-    const bool isDir = info.isDir();
-    if (isDir && QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { continue; }
-    if (!isDir && !info.isFile()) { continue; }
-    const QString entryPath = isRoot ? name : relativePath + '/' + name;
-    result.append(QJsonObject{
-        {"name", name},
-        {"path", entryPath},
-        {"is_dir", isDir},
-        {"size", isDir ? 0 : qint64(info.size())},
-    });
-  }
-  return result;
+  return listLocalDirectoryInRoot(m_localRootCanonical, relativePath, error);
 }
 
 void ProjectFiles::requestListing(quint64 ticket, const QString &path) {
   if (m_localOnly) {
-    QString error;
-    const QJsonArray entries = listLocalDirectory(path, error);
-    QMetaObject::invokeMethod(
-        this,
-        [guard = QPointer<ProjectFiles>(this), ticket, entries, error] {
-          if (guard) { guard->receiveListing(ticket, entries, error); }
-        },
-        Qt::QueuedConnection);
+    const QString rootCanonical = m_localRootCanonical;
+    QPointer<ProjectFiles> guard(this);
+    QThreadPool::globalInstance()->start([guard, ticket, rootCanonical, path] {
+      QString error;
+      const QJsonArray entries = listLocalDirectoryInRoot(rootCanonical, path, error);
+      if (auto *app = QCoreApplication::instance()) {
+        QMetaObject::invokeMethod(
+            app,
+            [guard, ticket, entries, error] {
+              if (guard) { guard->receiveListing(ticket, entries, error); }
+            },
+            Qt::QueuedConnection);
+      }
+    });
     return;
   }
-  auto url = m_origin.resolved(QUrl("/trpc/workspace.listFiles"));
-  QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", m_workspace}, {"path", path}})
-                                                    .toJson(QJsonDocument::Compact)));
-  url.setQuery(query);
-  QNetworkRequest request(url);
-  request.setTransferTimeout(30000);
-  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  if (!m_token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8()); }
-  if (!m_user.isEmpty()) { request.setRawHeader("x-user-id", m_user.toUtf8()); }
-  auto *reply = m_network.get(request);  // m_network owns the reply until deleteLater.
-  connect(reply, &QNetworkReply::readyRead, reply, [reply] {
-    if (reply->bytesAvailable() > ResponseLimit) { reply->abort(); }
-  });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, ticket] {
-    reply->deleteLater();
-    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const auto envelope = QJsonDocument::fromJson(reply->readAll()).object();
-    if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
-      auto failure = envelope["error"].toObject();
-      if (failure["json"].isObject()) { failure = failure["json"].toObject(); }
-      const auto message = failure["message"].toString();
-      receiveListing(ticket, {}, message.isEmpty() ? tr("HTTP %1").arg(status) : message);
-      return;
-    }
-    QJsonValue data = envelope["result"].toObject()["data"];
-    if (data.isObject() && data.toObject().contains("json")) { data = data.toObject()["json"]; }
-    receiveListing(ticket, data.toArray(), data.isArray() ? QString() : tr("Invalid response"));
-  });
+  if (!m_backend) { return; }
+  m_backend.trpc(QStringLiteral("workspace.listFiles"), QJsonObject{{"id", m_workspace}, {"path", path}}, false,
+                 guarded([this, ticket](const QJsonValue &data, const QString &error) {
+                   if (!error.isEmpty()) {
+                     receiveListing(ticket, {}, error);
+                   } else {
+                     receiveListing(ticket, data.toArray(), data.isArray() ? QString() : tr("Invalid response"));
+                   }
+                 }));
 }
 
 void ProjectFiles::requestTimeline(quint64 ticket, const QString &path) {
@@ -943,8 +944,9 @@ void ProjectFiles::requestTimeline(quint64 ticket, const QString &path) {
         Qt::QueuedConnection);
     return;
   }
-  const QUrl url = downloadUrl(m_origin, m_workspace, path);
-  if (!url.isValid() || url.isEmpty()) {
+  if (!m_backend.download) { return; }
+  const QString encodedPath = downloadPath(m_workspace, path);
+  if (encodedPath.isEmpty()) {
     QMetaObject::invokeMethod(
         this,
         [guard = QPointer<ProjectFiles>(this), ticket] {
@@ -953,24 +955,15 @@ void ProjectFiles::requestTimeline(quint64 ticket, const QString &path) {
         Qt::QueuedConnection);
     return;
   }
-  QNetworkRequest request(url);
-  request.setTransferTimeout(30000);
-  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  if (!m_token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8()); }
-  if (!m_user.isEmpty()) { request.setRawHeader("x-user-id", m_user.toUtf8()); }
-  auto *reply = m_network.get(request);  // m_network owns the reply until deleteLater.
-  connect(reply, &QNetworkReply::readyRead, reply, [reply] {
-    if (reply->bytesAvailable() > TimelineLimit) { reply->abort(); }
-  });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, ticket] {
-    reply->deleteLater();
-    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
-      receiveTimeline(ticket, {}, tr("HTTP %1").arg(status));
-      return;
+  m_backend.download(encodedPath, guarded([this, ticket](const QByteArray &body, const QString &error) {
+    if (!error.isEmpty()) {
+      receiveTimeline(ticket, {}, error);
+    } else if (body.size() > TimelineLimit) {
+      receiveTimeline(ticket, {}, tr("File too large"));
+    } else {
+      receiveTimeline(ticket, QJsonDocument::fromJson(body).object(), {});
     }
-    receiveTimeline(ticket, QJsonDocument::fromJson(reply->readAll()).object(), {});
-  });
+  }));
 }
 
 QString ProjectFiles::projectDirectoryId(const QString &projectId, const QString &path) {
@@ -1037,9 +1030,9 @@ int ProjectFiles::copyIn(const QList<QUrl> &urls, const QString &directory) {
   return started;
 }
 
-bool ProjectFiles::connected() const { return m_localOnly || !m_origin.isEmpty(); }
+bool ProjectFiles::connected() const { return m_localOnly || bool(m_backend); }
 
-bool ProjectFiles::canChangeFiles() const { return !m_localOnly && !m_origin.isEmpty(); }
+bool ProjectFiles::canChangeFiles() const { return !m_localOnly && bool(m_backend); }
 
 void ProjectFiles::changeFinished(const QString &workspaceId, const QString &error) {
   if (workspaceId != m_workspace) { return; }
@@ -1048,101 +1041,59 @@ void ProjectFiles::changeFinished(const QString &workspaceId, const QString &err
 }
 
 void ProjectFiles::requestMove(const QString &source, bool isDirectory, const QString &directory) {
+  if (!m_backend) { return; }
   const auto workspace = m_workspace;
   const auto project = m_project;
-  const auto authorize = [this](QNetworkRequest &request) {
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    if (!m_token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8()); }
-    if (!m_user.isEmpty()) { request.setRawHeader("x-user-id", m_user.toUtf8()); }
-  };
+  const auto trpc = m_backend.trpc;
   // assets.update with the target directory as the parent (moveEntry in the
   // web workspaceTreeActions.ts).
-  const auto update = [this, workspace, project, directory, authorize](const QString &id) {
-    QNetworkRequest request(m_origin.resolved(QUrl("/trpc/assets.update")));
-    authorize(request);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    const QJsonObject input{{"id", id}, {"parent_id", projectDirectoryId(project, directory)}};
-    auto *reply = m_network.post(request, QJsonDocument(input).toJson(QJsonDocument::Compact));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, workspace] {
-      reply->deleteLater();
-      const auto error = replyError(reply);
-      changeFinished(workspace, error.isEmpty() ? QString() : tr("Could not move the entry (%1).").arg(error));
-    });
+  const auto update = [this, trpc, workspace, project, directory](const QString &id) {
+    trpc(QStringLiteral("assets.update"), QJsonObject{{"id", id}, {"parent_id", projectDirectoryId(project, directory)}}, true,
+         guarded([this, workspace](const QJsonValue &, const QString &error) {
+           changeFinished(workspace, error.isEmpty() ? QString() : tr("Could not move the entry (%1).").arg(error));
+         }));
   };
   if (isDirectory) {
     update(projectDirectoryId(project, source));
     return;
   }
   // A file is the asset whose workspace_path it is (assetOfFile on the web).
-  auto url = m_origin.resolved(QUrl("/trpc/assets.list"));
-  QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"project_id", project},
-                                                                           {"parent_id", projectDirectoryId(project, parentOf(source))}})
-                                                    .toJson(QJsonDocument::Compact)));
-  url.setQuery(query);
-  QNetworkRequest request(url);
-  authorize(request);
-  auto *reply = m_network.get(request);
-  connect(reply, &QNetworkReply::readyRead, reply, [reply] {
-    if (reply->bytesAvailable() > ResponseLimit) { reply->abort(); }
-  });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, workspace, source, update] {
-    reply->deleteLater();
-    if (workspace != m_workspace) { return; }
-    if (const auto error = replyError(reply); !error.isEmpty()) {
-      changeFinished(workspace, tr("Could not move the entry (%1).").arg(error));
-      return;
-    }
-    auto data = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["data"].toObject();
-    if (data["json"].isObject()) { data = data["json"].toObject(); }
-    for (const auto &value : data["assets"].toArray()) {
-      const auto asset = value.toObject();
-      if (asset["workspace_path"].toString() == source) {
-        update(asset["id"].toString());
-        return;
-      }
-    }
-    emit changeFailed(tr("%1 is not an asset, so it cannot move.").arg(source));
-  });
+  trpc(QStringLiteral("assets.list"),
+       QJsonObject{{"project_id", project}, {"parent_id", projectDirectoryId(project, parentOf(source))}}, false,
+       guarded([this, workspace, source, update](const QJsonValue &data, const QString &error) {
+         if (workspace != m_workspace) { return; }
+         if (!error.isEmpty()) {
+           changeFinished(workspace, tr("Could not move the entry (%1).").arg(error));
+           return;
+         }
+         for (const auto &value : data.toObject()["assets"].toArray()) {
+           const auto asset = value.toObject();
+           if (asset["workspace_path"].toString() == source) {
+             update(asset["id"].toString());
+             return;
+           }
+         }
+         emit changeFailed(tr("%1 is not an asset, so it cannot move.").arg(source));
+       }));
 }
 
 void ProjectFiles::requestUpload(const QString &localFile, const QString &directory) {
   // POST /api/assets as the web createAsset does: the server writes the file
   // into the project's folder at `directory`.
-  auto multipart = std::make_unique<QHttpMultiPart>(QHttpMultiPart::FormDataType);
-  auto *file = new QFile(localFile, multipart.get());
-  if (!file->open(QIODevice::ReadOnly)) {
-    emit changeFailed(tr("Could not read %1.").arg(QFileInfo(localFile).fileName()));
+  if (!m_backend.upload) { return; }
+  const QFileInfo info(localFile);
+  if (!info.isReadable()) {
+    emit changeFailed(tr("Could not read %1.").arg(info.fileName()));
     return;
   }
-  const auto mime = QMimeDatabase{}.mimeTypeForFile(localFile).name();
-  QHttpPart metadata;
-  metadata.setHeader(QNetworkRequest::ContentDispositionHeader, "form-data; name=\"json\"");
-  metadata.setBody(QJsonDocument(QJsonObject{{"name", QFileInfo(localFile).fileName()},
-                                             {"content_type", mime},
-                                             {"project_id", m_project},
-                                             {"directory", directory}})
-                       .toJson(QJsonDocument::Compact));
-  multipart->append(metadata);
-  QHttpPart data;
-  data.setHeader(QNetworkRequest::ContentTypeHeader, mime);
-  // The file name is metadata. A fixed multipart filename avoids header injection.
-  data.setHeader(QNetworkRequest::ContentDispositionHeader, "form-data; name=\"file\"; filename=\"upload\"");
-  data.setBodyDevice(file);
-  multipart->append(data);
-  QNetworkRequest request(m_origin.resolved(QUrl("/api/assets")));
-  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  if (!m_token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8()); }
-  if (!m_user.isEmpty()) { request.setRawHeader("x-user-id", m_user.toUtf8()); }
-  auto *reply = m_network.post(request, multipart.get());
-  multipart.release()->setParent(reply);  // The reply owns the multipart from here.
   const auto workspace = m_workspace;
-  const auto name = QFileInfo(localFile).fileName();
-  connect(reply, &QNetworkReply::finished, this, [this, reply, workspace, name] {
-    reply->deleteLater();
-    const auto error = replyError(reply);
+  const auto name = info.fileName();
+  const QJsonObject json{{"name", name},
+                         {"content_type", QMimeDatabase{}.mimeTypeForFile(localFile).name()},
+                         {"project_id", m_project},
+                         {"directory", directory}};
+  m_backend.upload(localFile, json, guarded([this, workspace, name](const QByteArray &, const QString &error) {
     changeFinished(workspace, error.isEmpty() ? QString() : tr("Could not copy %1 into the project (%2).").arg(name, error));
-  });
+  }));
 }
 }  // namespace nodetool::files

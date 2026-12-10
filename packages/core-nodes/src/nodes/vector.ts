@@ -5,6 +5,7 @@
  */
 
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { tagAsUniversal } from "@nodetool-ai/nodes-utils";
 import {
   getDefaultVectorProvider,
@@ -668,7 +669,9 @@ export class IndexAggregatedTextNode extends BaseNode {
   })
   declare aggregation: string;
 
-  async process(): Promise<IndexAggregatedTextNodeOutputs> {
+  async process(
+    context?: ProcessingContext
+  ): Promise<IndexAggregatedTextNodeOutputs> {
     const collectionInput = (this.collection ?? { name: "" }) as { name: string };
     const name = collectionInput.name ?? "";
     if (!name.trim()) throw new Error("Collection name cannot be empty");
@@ -700,7 +703,23 @@ export class IndexAggregatedTextNode extends BaseNode {
     );
 
     // Embed all chunks in one batched call against a single Ollama instance.
-    const embeddingFn = new OllamaEmbeddingFunction(model);
+    const ollamaOpts = context
+      ? {
+          secretResolver: async (key: string): Promise<string | null> => {
+            const secret =
+              typeof context.getSecret === "function"
+                ? await context.getSecret(key)
+                : null;
+            if (secret) return secret;
+            return typeof context.getSetting === "function"
+              ? await context.getSetting(key)
+              : null;
+          }
+        }
+      : undefined;
+    const embeddingFn = ollamaOpts
+      ? new OllamaEmbeddingFunction(model, ollamaOpts)
+      : new OllamaEmbeddingFunction(model);
     const embeddings = await embeddingFn.generate(texts);
 
     const dim = embeddings[0].length;

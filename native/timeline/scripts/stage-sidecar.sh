@@ -41,8 +41,10 @@ if [[ ! -x "$dest/runtime/$binary" ]]; then
     chmod 755 "$dest/runtime/$binary"
 fi
 cp "$bundle" "$dest/sidecar.mjs"
-# The provider data files the bundle reads beside itself (model manifests, the
-# Comfy GPU catalog), as packages/sidecar/scripts/bundle.mjs staged them.
+rm -f "$dest"/sidecar-*.mjs
+# The provider data files and split ES module chunks the bundle reads beside
+# itself (model manifests, the Comfy GPU catalog, lazy provider/route chunks),
+# as packages/sidecar/scripts/bundle.mjs staged them.
 assets="$root/packages/sidecar/dist/sidecar-assets.json"
 [[ -s "$assets" ]] ||
     { echo "error: no $assets: build the CMake target nodetool_sidecar_bundle first" >&2; exit 1; }

@@ -1,5 +1,4 @@
 #include "ui/EditorWindow.h"
-#include "media/VideoFrameView.h"
 #include <QApplication>
 #include <QDockWidget>
 #include <QtEndian>
@@ -12,6 +11,8 @@
 #include <QTextBlock>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QDir>
 #include <QQuickWidget>
 #include <QQuickItem>
@@ -171,12 +172,27 @@ private slots:
      connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
    });
    EditorWindow window; window.resize(1400, 1000); window.show(); window.action("Output");
-   window.runOutput()->beginRun("reference");
-   window.runOutput()->ingest("reference", {{"type", "output_update"}, {"job_id", "reference"}, {"node_id", "node"},
-     {"value", QJsonObject{{"type", "text"}, {"uri", QString("http://127.0.0.1:%1/text").arg(server.serverPort())}}}});
    QQuickWidget *panel = nullptr;
    for (auto widget : window.findChildren<QQuickWidget *>()) if (widget->source().fileName() == "RunOutput.qml") panel = widget;
    QVERIFY(panel);
+   // The resolver reads a plain-http URL only on the server's origin, so the test server stands in for it.
+   auto resolver = qobject_cast<node_editor::MediaResolver *>(panel->rootObject()->property("resolver").value<QObject *>());
+   QVERIFY(resolver);
+   QNetworkAccessManager network;
+   const QUrl origin(QString("http://127.0.0.1:%1").arg(server.serverPort()));
+   resolver->setServices({{}, origin, [&network, origin](const QString &path) {
+     auto done = std::make_shared<nodetool::Completion<QByteArray>>();
+     auto reply = network.get(QNetworkRequest(origin.resolved(QUrl(path))));
+     QObject::connect(reply, &QNetworkReply::finished, reply, [reply, done] {
+       reply->deleteLater();
+       if (reply->error() != QNetworkReply::NoError) { done->complete(nodetool::Error{nodetool::Errc::Offline, reply->errorString().toStdString(), {}}); return; }
+       done->complete(reply->readAll());
+     });
+     return done->operation();
+   }, {}, {}});
+   window.runOutput()->beginRun("reference");
+   window.runOutput()->ingest("reference", {{"type", "output_update"}, {"job_id", "reference"}, {"node_id", "node"},
+     {"value", QJsonObject{{"type", "text"}, {"uri", origin.toString() + "/text"}}}});
    QTRY_VERIFY(visualItem(panel->rootObject(), "output-text-retry"));
    auto retry = visualItem(panel->rootObject(), "output-text-retry");
    QTest::mouseClick(panel, Qt::LeftButton, Qt::NoModifier, retry->mapToScene(QPointF(retry->width()/2, retry->height()/2)).toPoint());
@@ -364,8 +380,9 @@ private slots:
 };
 int main(int argc, char **argv) {
  QApplication app(argc, argv);
- node_editor::registerMediaTypes();
  RichOutputHostTest test;
  return QTest::qExec(&test, argc, argv);
 }
 #include "RichOutputHostTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

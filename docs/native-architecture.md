@@ -76,7 +76,7 @@ Each part is its own CMake library (D26):
 | `chat` | Providers, Secrets, Settings, Rows, Media | `chat`, `settings`, `providers` | M11, M12, M13 |
 | `timeline` | Media, Documents, Rows, Secrets, Settings, Generations, Runs, Files | `documents`, `library`, `providers`, `settings` | M7 (remaining readers), M10, M12, M14, M15 |
 | `timeline-player` | Media, Documents | `documents` | M7, M8 |
-| `node-editor` | Runs, Files (catalog), Rows, Documents, Secrets, Settings, Media | `documents`, `library`, `settings` | M11, M12, M15, M16 |
+| `node-editor` | Runs, Files (catalog), Rows, Documents, Secrets, Settings, Media. All network I/O goes through `EditorHost` and `nodetool_net`. Local mode opens `AppHost` on the data folder | `documents`, `reads`, `library`, `settings` | M11, M12, M15, M16 (migration A0 to A8 done) |
 | `model-picker` | Providers, Files (catalog), Secrets | `providers` | M12, M16 |
 | `files` | Files, Rows, Media | `library` | M11, M16 |
 | `game` | Media, Documents | `documents` (`nativeGames`) | M7, S10 |

@@ -9,7 +9,7 @@
  * only its cancellation intent is recorded.
  */
 import { deriveGenerationStatus } from "@nodetool-ai/protocol";
-import { generationRegistry, type GenerationRecord } from "@nodetool-ai/runtime";
+import { generationRegistry, type GenerationRecord } from "@nodetool-ai/runtime/generation";
 import type { GenerationStore } from "./store.js";
 
 export type GenerationCancelOutcome =

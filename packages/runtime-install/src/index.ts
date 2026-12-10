@@ -31,3 +31,20 @@ export {
   runtimeRegistryFor,
   type RuntimeLifecycleOperation,
 } from "./packages/registry.js";
+export {
+  RuntimeJobConflictError,
+  RuntimeJobManager,
+  UnknownRuntimeError,
+  installRuntimeIds,
+  installableRuntimes,
+  listRuntimes,
+  removeRuntimeIds,
+  validateInstallableRuntimeIds,
+  type RuntimeInstallOptions,
+  type RuntimeJobKind,
+  type RuntimeJobSnapshot,
+  type RuntimeJobStatus,
+  type RuntimeListResult,
+  type RuntimeRemoveOptions,
+  type RuntimeRow,
+} from "./service.js";

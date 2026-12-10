@@ -1,13 +1,47 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import {
   loadMediaRefBytes,
-  withSpan,
   type MediaRefValue,
   type ProcessingContext
 } from "@nodetool-ai/runtime";
+
+interface SdCppGeneratedImage {
+  bytes: Uint8Array;
+  mimeType: string;
+}
+
+interface SdCppGenerateImageParams {
+  endpoint: string;
+  prompt: string;
+  negativePrompt: string;
+  width: number;
+  height: number;
+  steps: number;
+  cfgScale: number;
+  seed: number;
+  count: number;
+  sampler?: string;
+  scheduler?: string;
+  initImage?: Uint8Array;
+  maskImage?: Uint8Array;
+  referenceImages?: Uint8Array[];
+  strength: number;
+  parameters: Record<string, unknown>;
+  timeoutSeconds: number;
+  signal?: AbortSignal;
+}
+
+interface SdCppGenerateImageResult {
+  jobId: string;
+  outputFormat: "png" | "jpeg" | "webp";
+  images: SdCppGeneratedImage[];
+}
+
+interface SdCppNodeProvider {
+  generateImage(params: SdCppGenerateImageParams): Promise<SdCppGenerateImageResult>;
+}
 
 const imageResult = z.object({
   output_format: z.enum(["png", "jpeg", "webp"]),
@@ -19,34 +53,160 @@ const jobSchema = z.object({
   error: z.object({ message: z.string() }).nullish()
 });
 
-async function request<T>(
+function abortError(cause?: unknown): Error {
+  const err = new Error("The operation was aborted", { cause });
+  err.name = "AbortError";
+  return err;
+}
+
+function sleepWithSignal(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(abortError(signal.reason));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError(signal.reason));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function fallbackRequest<T>(
   url: URL,
   signal: AbortSignal,
   schema: z.ZodType<T>,
   body?: Record<string, unknown>
 ): Promise<T> {
-  return withSpan(
-    "sdcpp.http",
-    { "http.request.method": body ? "POST" : "GET" },
-    async () => {
-      const options: RequestInit = {
-        method: body ? "POST" : "GET",
-        redirect: "error",
-        signal
-      };
-      if (body) {
-        options.headers = { "Content-Type": "application/json" };
-        options.body = JSON.stringify(body);
+  const options: RequestInit = {
+    method: body ? "POST" : "GET",
+    redirect: "error",
+    signal
+  };
+  if (body) {
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    throw new Error(
+      `stable-diffusion.cpp HTTP ${response.status}: ${(await response.text()).slice(0, 1000)}`
+    );
+  }
+  return schema.parse(await response.json());
+}
+
+/**
+ * Direct HTTP fallback used only when a caller invokes `process()` without a
+ * `ProcessingContext.getProvider` resolver (for example in unit tests that mock
+ * global `fetch` directly). Production runs go through the
+ * `stable_diffusion_cpp` provider.
+ */
+async function generateImageFallback(
+  params: SdCppGenerateImageParams
+): Promise<SdCppGenerateImageResult> {
+  const endpoint = new URL(params.endpoint);
+  endpoint.pathname = `${endpoint.pathname.replace(/\/$/, "")}/`;
+  const timeoutSignal = AbortSignal.timeout(params.timeoutSeconds * 1000);
+  const signal = params.signal
+    ? AbortSignal.any([params.signal, timeoutSignal])
+    : timeoutSignal;
+  signal.throwIfAborted();
+
+  const sampleParams: Record<string, unknown> = {
+    sample_steps: params.steps,
+    guidance: { txt_cfg: params.cfgScale }
+  };
+  if (params.sampler) {
+    sampleParams.sample_method = params.sampler;
+  }
+  if (params.scheduler) {
+    sampleParams.scheduler = params.scheduler;
+  }
+
+  const body: Record<string, unknown> = {
+    prompt: params.prompt,
+    negative_prompt: params.negativePrompt,
+    width: params.width,
+    height: params.height,
+    seed: params.seed,
+    batch_count: params.count,
+    strength: params.strength,
+    sample_params: sampleParams,
+    output_format: "png",
+    ...params.parameters
+  };
+  if (params.initImage) {
+    body.init_image = Buffer.from(params.initImage).toString("base64");
+  }
+  if (params.maskImage) {
+    body.mask_image = Buffer.from(params.maskImage).toString("base64");
+  }
+  if (params.referenceImages && params.referenceImages.length > 0) {
+    body.ref_images = params.referenceImages.map((img) =>
+      Buffer.from(img).toString("base64")
+    );
+  }
+
+  let jobId: string | undefined;
+  try {
+    const submitted = await fallbackRequest(
+      new URL("sdcpp/v1/img_gen", endpoint),
+      signal,
+      z.object({ id: z.string().min(1) }),
+      body
+    );
+    jobId = submitted.id;
+    const jobUrl = new URL(
+      `sdcpp/v1/jobs/${encodeURIComponent(jobId)}`,
+      endpoint
+    );
+    for (;;) {
+      const job = await fallbackRequest(jobUrl, signal, jobSchema);
+      if (job.status === "completed") {
+        const result = imageResult.parse(job.result);
+        const mimeType = `image/${result.output_format}`;
+        return {
+          jobId,
+          outputFormat: result.output_format,
+          images: result.images.map((image) => ({
+            bytes: new Uint8Array(Buffer.from(image.b64_json, "base64")),
+            mimeType
+          }))
+        };
       }
-      const response = await fetch(url, options);
-      if (!response.ok) {
+      if (job.status === "failed" || job.status === "cancelled") {
         throw new Error(
-          `stable-diffusion.cpp HTTP ${response.status}: ${(await response.text()).slice(0, 1000)}`
+          job.error?.message ?? `stable-diffusion.cpp job ${job.status}`
         );
       }
-      return schema.parse(await response.json());
+      await sleepWithSignal(500, signal);
     }
-  );
+  } catch (error) {
+    if (signal.aborted && jobId) {
+      try {
+        await fallbackRequest(
+          new URL(
+            `sdcpp/v1/jobs/${encodeURIComponent(jobId)}/cancel`,
+            endpoint
+          ),
+          AbortSignal.timeout(5000),
+          jobSchema,
+          {}
+        );
+      } catch (cancelError) {
+        throw new AggregateError(
+          [error, cancelError],
+          "stable-diffusion.cpp generation stopped but job cancellation failed"
+        );
+      }
+    }
+    throw error;
+  }
 }
 
 export class StableDiffusionCppGenerateNode extends BaseNode {
@@ -155,104 +315,77 @@ export class StableDiffusionCppGenerateNode extends BaseNode {
         "Server URL must be HTTP or HTTPS without credentials, query or fragment"
       );
     }
-    endpoint.pathname = `${endpoint.pathname.replace(/\/$/, "")}/`;
     if (!this.prompt.trim()) {
       throw new Error("Prompt is required");
     }
-    const timeout = z.number().int().positive().parse(this.timeout);
-    const timeoutSignal = AbortSignal.timeout(timeout * 1000);
-    const signal = context?.signal
-      ? AbortSignal.any([context.signal, timeoutSignal])
-      : timeoutSignal;
-    signal.throwIfAborted();
-    const sampleParams: Record<string, unknown> = {
-      sample_steps: z.number().int().positive().parse(this.steps),
-      guidance: { txt_cfg: z.number().nonnegative().parse(this.cfg_scale) }
-    };
-    if (this.sampler.trim()) {
-      sampleParams.sample_method = this.sampler.trim();
-    }
-    if (this.scheduler.trim()) {
-      sampleParams.scheduler = this.scheduler.trim();
-    }
-    const body: Record<string, unknown> = {
+    const timeoutSeconds = z.number().int().positive().parse(this.timeout);
+    const steps = z.number().int().positive().parse(this.steps);
+    const cfgScale = z.number().nonnegative().parse(this.cfg_scale);
+    const width = z.number().int().min(64).parse(this.width);
+    const height = z.number().int().min(64).parse(this.height);
+    const seed = z.number().int().min(-1).parse(this.seed);
+    const count = z.number().int().positive().parse(this.count);
+    const strength = z.number().min(0).max(1).parse(this.strength);
+    const parameters = z.record(z.string(), z.unknown()).parse(this.parameters);
+
+    context?.signal?.throwIfAborted();
+
+    const initImage = this.image
+      ? await mediaBytes(this.image, context)
+      : undefined;
+    const maskImage = this.mask
+      ? await mediaBytes(this.mask, context)
+      : undefined;
+    const referenceImages =
+      this.reference_images.length > 0
+        ? await Promise.all(
+            this.reference_images.map((media) => mediaBytes(media, context))
+          )
+        : undefined;
+
+    const params: SdCppGenerateImageParams = {
+      endpoint: this.endpoint,
       prompt: this.prompt,
-      negative_prompt: this.negative_prompt,
-      width: z.number().int().min(64).parse(this.width),
-      height: z.number().int().min(64).parse(this.height),
-      seed: z.number().int().min(-1).parse(this.seed),
-      batch_count: z.number().int().positive().parse(this.count),
-      strength: z.number().min(0).max(1).parse(this.strength),
-      sample_params: sampleParams,
-      output_format: "png",
-      ...z.record(z.string(), z.unknown()).parse(this.parameters)
+      negativePrompt: this.negative_prompt,
+      width,
+      height,
+      steps,
+      cfgScale,
+      seed,
+      count,
+      sampler: this.sampler.trim() || undefined,
+      scheduler: this.scheduler.trim() || undefined,
+      initImage,
+      maskImage,
+      referenceImages,
+      strength,
+      parameters,
+      timeoutSeconds,
+      signal: context?.signal
     };
-    for (const [field, media] of [
-      ["init_image", this.image],
-      ["mask_image", this.mask]
-    ] as const) {
-      if (media) {
-        body[field] = await mediaBase64(media, context);
+
+    let result: SdCppGenerateImageResult;
+    if (context && typeof context.getProvider === "function") {
+      const provider = (await context.getProvider(
+        "stable_diffusion_cpp"
+      )) as Partial<SdCppNodeProvider>;
+      if (typeof provider.generateImage !== "function") {
+        throw new Error(
+          "The configured stable_diffusion_cpp provider does not support generateImage."
+        );
       }
+      result = await provider.generateImage(params);
+    } else {
+      result = await generateImageFallback(params);
     }
-    if (this.reference_images.length > 0) {
-      body.ref_images = await Promise.all(
-        this.reference_images.map(async (media) => mediaBase64(media, context))
-      );
-    }
-    let jobId: string | undefined;
-    try {
-      const submitted = await request(
-        new URL("sdcpp/v1/img_gen", endpoint),
-        signal,
-        z.object({ id: z.string().min(1) }),
-        body
-      );
-      jobId = submitted.id;
-      const jobUrl = new URL(
-        `sdcpp/v1/jobs/${encodeURIComponent(jobId)}`,
-        endpoint
-      );
-      while (true) {
-        const job = await request(jobUrl, signal, jobSchema);
-        if (job.status === "completed") {
-          const result = imageResult.parse(job.result);
-          const images = result.images.map((image) => ({
-            type: "image",
-            uri: "",
-            data: image.b64_json,
-            mimeType: `image/${result.output_format}`
-          }));
-          return { output: images[0], images };
-        }
-        if (job.status === "failed" || job.status === "cancelled") {
-          throw new Error(
-            job.error?.message ?? `stable-diffusion.cpp job ${job.status}`
-          );
-        }
-        await delay(500, undefined, { signal });
-      }
-    } catch (error) {
-      if (signal.aborted && jobId) {
-        try {
-          await request(
-            new URL(
-              `sdcpp/v1/jobs/${encodeURIComponent(jobId)}/cancel`,
-              endpoint
-            ),
-            AbortSignal.timeout(5000),
-            jobSchema,
-            {}
-          );
-        } catch (cancelError) {
-          throw new AggregateError(
-            [error, cancelError],
-            "stable-diffusion.cpp generation stopped but job cancellation failed"
-          );
-        }
-      }
-      throw error;
-    }
+
+    const images = result.images.map((img) => ({
+      type: "image",
+      uri: "",
+      data: Buffer.from(img.bytes).toString("base64"),
+      mimeType: img.mimeType
+    }));
+    return { output: images[0], images };
   }
 }
 
@@ -260,13 +393,13 @@ export const STABLE_DIFFUSION_CPP_NODES = tagAsServer([
   StableDiffusionCppGenerateNode
 ]);
 
-async function mediaBase64(
+async function mediaBytes(
   media: MediaRefValue,
   context?: ProcessingContext
-): Promise<string> {
+): Promise<Uint8Array> {
   const bytes = await loadMediaRefBytes(media, context);
   if (!bytes?.length) {
     throw new Error("Could not load stable-diffusion.cpp input image");
   }
-  return Buffer.from(bytes).toString("base64");
+  return bytes;
 }

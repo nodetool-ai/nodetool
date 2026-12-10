@@ -17,6 +17,7 @@ add_library(nodetool_daemon_server STATIC
     daemon.cpp
     asset_directories.cpp
     asset_manage.cpp
+    examples_store.cpp
     gap_store.cpp
     grants.cpp
     lifecycle_store.cpp
@@ -26,6 +27,7 @@ add_library(nodetool_daemon_server STATIC
     row_write_projects.cpp
     row_write_store.cpp
     rows_write.cpp
+    run_trace_reads.cpp
     save_files.cpp
     save_json.cpp
     save_kinds.cpp
@@ -36,6 +38,9 @@ add_library(nodetool_daemon_server STATIC
     version_store.cpp
     secrets_store.cpp
     secrets_service.cpp
+    trigger_cron.cpp
+    trigger_store.cpp
+    trigger_service.cpp
     cli.cpp)
 target_include_directories(nodetool_daemon_server PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)

@@ -17,6 +17,8 @@
  * the native picker shows. The answer has no list then, also not the
  * providers that need no key: their optional settings are secrets too.
  */
+import { createHash } from "node:crypto";
+
 import { createLogger, settingCatalog } from "@nodetool-ai/config";
 import { ClientErrorCode, DaemonError } from "@nodetool-ai/daemon-client";
 import {
@@ -24,8 +26,7 @@ import {
   resolveModelExecutionAvailability,
   toUnifiedLanguageModel,
   toUnifiedModel
-} from "@nodetool-ai/generation-services";
-import { rankedModelKeys } from "@nodetool-ai/model-pricing";
+} from "@nodetool-ai/generation-services/model-catalog";
 import { isCustomProviderId, type UnifiedModel } from "@nodetool-ai/protocol";
 import { providerCreditsInput, type ProviderCreditsOutput } from "@nodetool-ai/protocol/api-schemas/settings.js";
 import {
@@ -39,11 +40,85 @@ import {
   readProviderCredit,
   resolveCredentialValue,
   type BaseProvider
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/provider-registry";
 
 import { TrpcRouteError, type RouteContext, type TrpcRoute } from "./trpc.js";
 
 const log = createLogger("nodetool.sidecar.models");
+
+const MODEL_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
+const MODEL_LIST_CACHE_MAX_ENTRIES = 256;
+
+interface CachedModels {
+  models: UnifiedModel[];
+  expiresAt: number;
+}
+
+const modelListCache = new Map<string, CachedModels>();
+const inFlightByProvider = new Map<string, Promise<UnifiedModel[]>>();
+const inFlightProviders = new Map<string, Promise<Awaited<ReturnType<typeof providers>>>>();
+const inFlightProviderCatalog = new Map<string, Promise<Awaited<ReturnType<typeof providerCatalog>>>>();
+
+/** Clears cached model lists (for tests). */
+export function clearModelRouteCache(): void {
+  modelListCache.clear();
+  inFlightByProvider.clear();
+  inFlightProviders.clear();
+  inFlightProviderCatalog.clear();
+}
+
+function readCachedModels(key: string): UnifiedModel[] | undefined {
+  const entry = modelListCache.get(key);
+  if (!entry) return undefined;
+  if (Date.now() >= entry.expiresAt) {
+    modelListCache.delete(key);
+    return undefined;
+  }
+  return entry.models;
+}
+
+function writeCachedModels(key: string, models: UnifiedModel[]): void {
+  const now = Date.now();
+  if (modelListCache.size >= MODEL_LIST_CACHE_MAX_ENTRIES) {
+    for (const [existingKey, existing] of modelListCache) {
+      if (now >= existing.expiresAt) modelListCache.delete(existingKey);
+    }
+    if (modelListCache.size >= MODEL_LIST_CACHE_MAX_ENTRIES) {
+      const oldest = modelListCache.keys().next().value;
+      if (oldest !== undefined) modelListCache.delete(oldest);
+    }
+  }
+  modelListCache.set(key, { models, expiresAt: now + MODEL_LIST_CACHE_TTL_MS });
+}
+
+async function credentialFingerprint(providerId: string, secret: Secret): Promise<string> {
+  const registration = getRegisteredProvider(providerId);
+  if (!registration) return "";
+  const keys = [...new Set([...Object.keys(registration.kwargs), ...Object.keys(registration.optionalKwargs)])]
+    .filter((key) => !key.startsWith("_"))
+    .sort();
+  const entries = await Promise.all(
+    keys.map(async (key) => [key, (await resolveCredentialValue(key, secret)) ?? ""] as const)
+  );
+  const hash = createHash("sha256");
+  for (const [key, value] of entries) {
+    hash.update(key);
+    hash.update("\0");
+    hash.update(value);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+function coalesceInFlight<T>(map: Map<string, Promise<T>>, key: string, run: () => Promise<T>): Promise<T> {
+  const existing = map.get(key);
+  if (existing) return existing;
+  const promise = run().finally(() => {
+    if (map.get(key) === promise) map.delete(key);
+  });
+  map.set(key, promise);
+  return promise;
+}
 
 type Secret = RouteContext["secret"];
 
@@ -98,6 +173,11 @@ function providerOf(input: unknown, name: string): string {
     throw new TrpcRouteError("BAD_REQUEST", `${name} needs a provider.`);
   }
   return provider;
+}
+
+/** Whether a `*ByProvider` call asked to bypass the remote model cache. */
+function refreshOf(input: unknown): boolean {
+  return typeof input === "object" && input !== null && (input as { refresh?: unknown }).refresh === true;
 }
 
 /** How a `*ByProvider` query lists and finishes the models of one provider. */
@@ -169,17 +249,47 @@ function byProviderRoute(spec: ByProvider): TrpcRoute {
     kind: "query",
     async handle(input, { secret }) {
       const provider = providerOf(input, spec.name);
-      const models = await safeProviderCall(
-        spec.name,
-        provider,
-        async () => {
-          const instance = await instantiateProvider(provider, keychainAware(secret));
-          return instance ? spec.list(instance) : [];
-        },
-        [] as UnifiedModel[]
-      );
-      const resolve = spec.execution === "always" || (spec.execution === "adapter" && models.some((m) => m.adapter));
-      return resolve ? resolveModelExecutionAvailability(models, providerExecutionMap([provider])) : models;
+      const forceRefresh = refreshOf(input);
+      const awareSecret = keychainAware(secret);
+      if (!(await isProviderConfigured(provider, awareSecret))) {
+        return [];
+      }
+      const registration = getRegisteredProvider(provider);
+      const remoteApi = (registration?.metadata.access ?? "remote_api") === "remote_api";
+      const fingerprint = await credentialFingerprint(provider, awareSecret);
+      const cacheKey = `${spec.name}\0${provider}\0${fingerprint}`;
+
+      if (remoteApi && !forceRefresh) {
+        const cached = readCachedModels(cacheKey);
+        if (cached) return cached;
+      }
+
+      const load = async (): Promise<UnifiedModel[]> => {
+        let succeeded = false;
+        const models = await safeProviderCall(
+          spec.name,
+          provider,
+          async () => {
+            const instance = await getProvider(provider, awareSecret);
+            if (!instance) return [];
+            const listed = await spec.list(instance);
+            succeeded = true;
+            return listed;
+          },
+          [] as UnifiedModel[]
+        );
+        const resolve = spec.execution === "always" || (spec.execution === "adapter" && models.some((m) => m.adapter));
+        const finished = resolve ? resolveModelExecutionAvailability(models, providerExecutionMap([provider])) : models;
+        if (remoteApi && succeeded) {
+          writeCachedModels(cacheKey, finished);
+        }
+        return finished;
+      };
+
+      if (forceRefresh) {
+        return load();
+      }
+      return coalesceInFlight(inFlightByProvider, cacheKey, load);
     }
   };
 }
@@ -207,21 +317,25 @@ async function providers(secret: Secret) {
 /** `settings.providerCatalog`: every registered provider, whether its keys resolve, and the keys it accepts. */
 async function providerCatalog(secret: Secret) {
   const visibleKeys = new Set(settingCatalog().map((definition) => definition.envVar));
-  const result: Array<{ provider: string; name: string; configured: boolean; keys: string[] }> = [];
-  for (const provider of listRegisteredProviderIds()) {
-    const registration = getRegisteredProvider(provider);
-    if (!registration || isCustomProviderId(provider)) continue;
-    const keys = [...new Set([...Object.keys(registration.kwargs), ...Object.keys(registration.optionalKwargs)])].filter(
-      (key) => visibleKeys.has(key)
+  const eligible = listRegisteredProviderIds()
+    .filter((provider) => !isCustomProviderId(provider))
+    .map((provider) => ({ provider, registration: getRegisteredProvider(provider) }))
+    .filter((entry): entry is { provider: string; registration: NonNullable<ReturnType<typeof getRegisteredProvider>> } =>
+      Boolean(entry.registration)
     );
-    result.push({
-      provider,
-      name: registration.metadata.displayName,
-      configured: await isProviderConfigured(provider, secret),
-      keys
-    });
-  }
-  return result;
+  return Promise.all(
+    eligible.map(async ({ provider, registration }) => {
+      const keys = [...new Set([...Object.keys(registration.kwargs), ...Object.keys(registration.optionalKwargs)])].filter(
+        (key) => visibleKeys.has(key)
+      );
+      return {
+        provider,
+        name: registration.metadata.displayName,
+        configured: await isProviderConfigured(provider, secret),
+        keys
+      };
+    })
+  );
 }
 
 /**
@@ -262,17 +376,27 @@ async function providerCredits(input: unknown, secret: Secret): Promise<Provider
 }
 
 export const modelRoutes: readonly TrpcRoute[] = [
-  { name: "models.providers", kind: "query", handle: (_input, { secret }) => providers(keychainAware(secret)) },
+  {
+    name: "models.providers",
+    kind: "query",
+    handle: (_input, { secret, userId }) =>
+      coalesceInFlight(inFlightProviders, userId, () => providers(keychainAware(secret)))
+  },
   {
     name: "settings.providerCatalog",
     kind: "query",
-    handle: (_input, { secret }) => providerCatalog(keychainAware(secret))
+    handle: (_input, { secret, userId }) =>
+      coalesceInFlight(inFlightProviderCatalog, userId, () => providerCatalog(keychainAware(secret)))
   },
   {
     name: "settings.providerCredits",
     kind: "query",
     handle: (input, { secret }) => providerCredits(input, keychainAware(secret))
   },
-  { name: "models.rankedKeys", kind: "query", handle: async () => rankedModelKeys() },
+  {
+    name: "models.rankedKeys",
+    kind: "query",
+    handle: async () => (await import("@nodetool-ai/model-pricing")).rankedModelKeys()
+  },
   ...BY_PROVIDER.map(byProviderRoute)
 ];

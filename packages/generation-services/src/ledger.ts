@@ -25,7 +25,7 @@ import {
   getCostReconciler,
   type AppRunContext,
   type GenerationRecord
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/generation";
 import {
   appRunGenerationMetadata,
   type GenerationAppRunHooks

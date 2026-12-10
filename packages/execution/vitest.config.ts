@@ -49,6 +49,18 @@ export default defineConfig({
         __dirname,
         "../runtime/src/providers/provider-transport.ts"
       ),
+      "@nodetool-ai/runtime/provider-registry": resolve(
+        __dirname,
+        "../runtime/src/providers/builtin-registry.ts"
+      ),
+      "@nodetool-ai/runtime/generation": resolve(
+        __dirname,
+        "../runtime/src/generation.ts"
+      ),
+      "@nodetool-ai/runtime/cost-calculator": resolve(
+        __dirname,
+        "../runtime/src/providers/cost-calculator.ts"
+      ),
       "@nodetool-ai/runtime/media/testing": resolve(
         __dirname,
         "../runtime/src/media/testing.ts"
@@ -110,6 +122,10 @@ export default defineConfig({
       "@nodetool-ai/timeline/ops": resolve(
         __dirname,
         "../timeline/src/ops/index.ts"
+      ),
+      "@nodetool-ai/timeline/generative": resolve(
+        __dirname,
+        "../timeline/src/generative.ts"
       ),
       "@nodetool-ai/timeline": resolve(__dirname, "../timeline/src/index.ts")
     }

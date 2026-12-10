@@ -21,7 +21,7 @@ static QJsonObject codeNode(QString code) { return {{"id","code"},{"type","nodet
 class CodePropertyTest : public QObject {
  Q_OBJECT
  static QQuickItem* find(QQuickItem* root) {
-  if(root->objectName()=="code-editor") return root;
+  if(root->objectName()=="codeTextArea") return root;
   for(auto child:root->childItems()) if(auto found=find(child)) return found;
   return nullptr;
  }

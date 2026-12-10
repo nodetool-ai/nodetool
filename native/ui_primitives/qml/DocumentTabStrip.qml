@@ -24,10 +24,12 @@ Item {
     // How much shorter than the strip an unchosen tab is, measured from the bottom.
     property real unchosenInset: 0
     property int indicatorEdge: Qt.BottomEdge
+    property real indicatorThickness: Ui.Metrics.focus
     property color selectedColor: Ui.Theme.surfacePanel
     property color hoverColor: Ui.Theme.actionHover
     property color dividerColor: Ui.Theme.borderSubtle
     property color indicatorColor: Ui.Theme.accentPrimary
+    property color modifiedColor: Ui.Theme.statusWarning
     // Delay before a cut-off title shows its full text.
     property int titleTooltipDelay: Ui.Metrics.tooltipDelay
     property real closeIconSize: Ui.Metrics.iconXs
@@ -228,15 +230,16 @@ Item {
                         Rectangle {
                             objectName: root.objectNameFor("modified", tab.index)
                             visible: tab.entry.modified === true && !tab.renaming
-                            implicitWidth: Ui.Metrics.md
-                            implicitHeight: Ui.Metrics.md
+                            implicitWidth: Ui.Metrics.sm
+                            implicitHeight: Ui.Metrics.sm
                             radius: Ui.Metrics.radiusPill
-                            color: Ui.Theme.statusWarning
+                            color: root.modifiedColor
                             Accessible.name: root.modifiedLabel
                         }
                         Ui.CloseButton {
                             objectName: root.objectNameFor("close", tab.index)
                             visible: tab.closable
+                            Layout.leftMargin: tab.entry.modified === true && !tab.renaming ? Ui.Metrics.xs : Ui.Metrics.none
                             iconSize: root.closeIconSize
                             iconTone: hovered ? Ui.Text.Primary : root.closeIdleTone
                             implicitWidth: Ui.Metrics.iconSm
@@ -261,7 +264,7 @@ Item {
                         anchors.top: root.indicatorEdge === Qt.TopEdge ? parent.top : undefined
                         anchors.bottom: root.indicatorEdge === Qt.BottomEdge ? parent.bottom : undefined
                         width: parent.width
-                        height: Ui.Metrics.focus
+                        height: root.indicatorThickness
                         visible: tab.active && !dropIndicator.visible
                         color: tab.entry.accent !== undefined ? tab.entry.accent : root.indicatorColor
                     }

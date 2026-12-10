@@ -17,6 +17,7 @@ import type {
   StreamingInputs,
   StreamingOutputs
 } from "@nodetool-ai/node-sdk";
+import { IS_NODE } from "@nodetool-ai/config";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
   sniffImageMime,
@@ -2568,6 +2569,20 @@ export class AddSubtitlesVideoNode extends BaseNode {
         .trim() || "Sans";
     const fontWeight = normalizeSubtitleFontWeight(fontObj?.weight);
     const align = String(this.align ?? "bottom");
+
+    if (!IS_NODE) {
+      const transformed = await addSubtitlesCanvasOverlay({
+        bytes,
+        cues,
+        fontSize,
+        fontColor,
+        fontName,
+        fontWeight,
+        align,
+        context
+      });
+      return { output: videoRef(transformed) };
+    }
 
     let yExpr: string;
     if (align === "top") {

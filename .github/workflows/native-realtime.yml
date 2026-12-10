@@ -218,6 +218,30 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }} --parallel "$(nproc)"
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --no-tests=error
+      # native/core's own suite, including the StopLink cases, under the same
+      # sanitizer as this matrix entry.
+      - name: Configure core
+        working-directory: native/core
+        run: |
+          case "${{ matrix.preset }}" in
+            sanitize) flags="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" ;;
+            tsan) flags="-fsanitize=thread" ;;
+            *) flags="" ;;
+          esac
+          cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="$flags"
+      - name: Build core
+        working-directory: native/core
+        run: cmake --build build-ci
+      - name: Test core
+        working-directory: native/core
+        # The sanitizers slow the 0.2 ms UI submission budget past its limit,
+        # so they run the lifetime cases only.
+        run: |
+          if [[ "${{ matrix.preset }}" == "release" ]]; then
+            ctest --test-dir build-ci --output-on-failure --no-tests=error
+          else
+            for c in stop-link stop-link-threads lane-drop; do build-ci/tst_core "$c"; done
+          fi
       # native/audio-io is the realtime engine's device layer (design 14.4).
       - name: Configure audio-io
         working-directory: native/audio-io

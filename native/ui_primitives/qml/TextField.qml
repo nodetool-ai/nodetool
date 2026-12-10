@@ -5,8 +5,8 @@ Basic.TextField {
     id: root
     // Node and NodeEditing draw the node editor field frame: a quiet fill with no idle border. NodeEditing is the editor overlaid on a painted card field, which always shows its focus border.
     enum Variant { Field, Node, NodeEditing }
-    property int variant: Ui.TextField.Field
-    readonly property bool nodeFrame: variant !== Ui.TextField.Field
+    property int variant: TextField.Field
+    readonly property bool nodeFrame: variant !== TextField.Field
     property string value: ""
     property string accessibleName: ""
     property string suffix: ""
@@ -105,13 +105,13 @@ Basic.TextField {
     }
     background: Rectangle {
         readonly property color hoverBorder: Qt.tint(Theme.borderControl, Theme.actionPressed)
-        color: root.variant === Ui.TextField.Node ? (!root.enabled ? Theme.fieldSurfaceDisabled : root.activeFocus ? Theme.fieldSurfaceFocus : Theme.fieldSurface)
-            : root.variant === Ui.TextField.NodeEditing ? Theme.surfaceInput
+        color: root.variant === TextField.Node ? (!root.enabled ? Theme.fieldSurfaceDisabled : root.activeFocus ? Theme.fieldSurfaceFocus : Theme.fieldSurface)
+            : root.variant === TextField.NodeEditing ? Theme.surfaceInput
             : root.enabled ? Theme.surfaceInput : Theme.actionDisabled
         radius: Metrics.radiusControl
-        border.width: root.variant === Ui.TextField.NodeEditing || root.activeFocus ? Metrics.focus : Metrics.border
+        border.width: root.variant === TextField.NodeEditing || root.activeFocus ? Metrics.focus : Metrics.border
         // Hover lifts the quiet control border, so a field reads as editable before it takes focus.
-        border.color: !root.valid ? Theme.borderError : root.variant === Ui.TextField.NodeEditing || root.activeFocus ? Theme.borderFocus : root.nodeFrame ? "transparent" : root.hovered && root.enabled && !root.readOnly ? hoverBorder : Theme.borderControl
+        border.color: !root.valid ? Theme.borderError : root.variant === TextField.NodeEditing || root.activeFocus ? Theme.borderFocus : root.nodeFrame ? "transparent" : root.hovered && root.enabled && !root.readOnly ? hoverBorder : Theme.borderControl
     }
     function clearField() {
         editing = false

@@ -7,6 +7,9 @@ const bytes = (input) => {
   return input;
 };
 
+const RESIZE_FITS = new Set(['fill', 'contain', 'cover']);
+const RESIZE_KERNELS = new Set(['nearest', 'cubic', 'mitchell', 'lanczos3']);
+
 /**
  * The sharp chains used by image nodes, evaluated by native libvips. metadata
  * and toBuffer copy their inputs at the call and run on the run's CPU lane.
@@ -14,13 +17,33 @@ const bytes = (input) => {
 export async function loadSharp() {
   return (input, options = {}) => {
     const spec = { raw: options.raw, create: input?.create };
+    if (options.density !== undefined) spec.density = options.density;
     const overlays = [];
     const source = () => spec.create ? new Uint8Array() : bytes(input);
     const pipeline = {
       metadata: async () => codec().metadata(source(), JSON.stringify(spec)),
-      resize: (width, height, options = {}) => {
-        if (options.fit !== 'fill') throw new Error('Native sharp resize supports fit: fill');
-        spec.resize = { width, height }; return pipeline;
+      resize: (widthOrOptions, height, options = {}) => {
+        let width = widthOrOptions;
+        let opts = options;
+        if (widthOrOptions !== null && typeof widthOrOptions === 'object') {
+          opts = widthOrOptions;
+          width = opts.width;
+          height = opts.height;
+        }
+        const fit = opts.fit ?? 'cover';
+        if (!RESIZE_FITS.has(fit)) {
+          throw new Error(`Native sharp resize supports fit: fill, contain, cover (got ${String(fit)})`);
+        }
+        const resizeSpec = { width, height, fit };
+        if (opts.kernel !== undefined) {
+          if (!RESIZE_KERNELS.has(opts.kernel)) {
+            throw new Error(`Native sharp resize supports kernel: nearest, cubic, mitchell, lanczos3 (got ${String(opts.kernel)})`);
+          }
+          resizeSpec.kernel = opts.kernel;
+        }
+        if (opts.background !== undefined) resizeSpec.background = opts.background;
+        spec.resize = resizeSpec;
+        return pipeline;
       },
       greyscale: () => { spec.greyscale = true; return pipeline; },
       ensureAlpha: () => { spec.ensureAlpha = true; return pipeline; },

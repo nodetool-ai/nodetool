@@ -108,6 +108,14 @@ export class OpenAICompatProvider extends OpenAIProvider {
     return this._compatConfig.baseURL;
   }
 
+  protected override apiBaseUrl(): string {
+    return this._compatConfig.baseURL;
+  }
+
+  protected override apiDefaultHeaders(): Record<string, string> {
+    return this._compatConfig.defaultHeaders ?? {};
+  }
+
   /**
    * Decode an OpenAI-shaped `GET /models` listing into language models tagged
    * with this provider's id.

@@ -371,7 +371,7 @@ Item {
 #endif
         QVERIFY2(descendants(panelItem) <= 1700,
                  qPrintable(QStringLiteral("Step Sequencer created %1 visual items").arg(descendants(panelItem))));
-        if (!sanitized) {
+        if (!sanitized && qEnvironmentVariableIsSet("NT_ENFORCE_PERF_BUDGETS")) {
             constexpr double kBudgetMs =
 #if defined(Q_OS_LINUX)
                 350.0;

@@ -652,7 +652,7 @@
     "web/src/components/node_menu/NodeLibrary.tsx": {
       "native": [
         "native/node-editor/qml/Catalog.qml",
-        "native/node-editor/qml/LibraryPanel.qml"
+        "native/media/qml/LibraryPanel.qml"
       ],
       "status": "partial",
       "note": "Toolbar Add node and the sidebar open the docked library without the menu layout.",
@@ -1482,8 +1482,8 @@
     },
     "web/src/components/node/ImageView.tsx": {
       "native": [
-        "native/node-editor/qml/ImageViewer.qml",
-        "native/node-editor/qml/MediaPreview.qml"
+        "native/output-views/qml/ImageViewer.qml",
+        "native/output-views/qml/MediaPreview.qml"
       ],
       "inventory": "F28"
     },
@@ -1672,15 +1672,15 @@
     },
     "web/src/components/node/output/Actions.tsx": {
       "native": [
-        "native/node-editor/qml/RichOutput.qml",
-        "native/node-editor/qml/MediaPreview.qml"
+        "native/output-views/qml/RichOutput.qml",
+        "native/output-views/qml/MediaPreview.qml"
       ],
       "note": "Copy on hover over text, JSON and value outputs. Preview cards keep their own Copy.",
       "inventory": "F30"
     },
     "web/src/components/node/output/AgentStatusRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/RichOutput.qml",
+        "native/output-views/qml/RichOutput.qml",
         "native/node-editor/src/run/RunOutputModel.cpp"
       ],
       "note": "Accent bar, icon, kind label and message, colored by kind and severity."
@@ -1693,7 +1693,7 @@
     },
     "web/src/components/node/output/AssetGrid.tsx": {
       "native": [
-        "native/node-editor/qml/MediaGallery.qml"
+        "native/output-views/qml/MediaGallery.qml"
       ],
       "note": "Hover Copy, Download and Open, Select mode with Compare and Clear. Native adds Download of the selection into a folder.",
       "inventory": "F30"
@@ -1712,7 +1712,7 @@
     },
     "web/src/components/node/output/DataframeRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/DataframeOutput.qml"
+        "native/output-views/qml/DataframeOutput.qml"
       ],
       "inventory": "F31"
     },
@@ -1730,13 +1730,13 @@
     },
     "web/src/components/node/output/ImageComparisonRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/ImageComparisonOutput.qml"
+        "native/output-views/qml/ImageComparisonOutput.qml"
       ],
       "inventory": "F31"
     },
     "web/src/components/node/output/JSONRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/RichOutput.qml",
+        "native/output-views/qml/RichOutput.qml",
         "native/node-editor/qml/CodeSyntax.qml"
       ],
       "status": "partial",
@@ -1745,13 +1745,13 @@
     },
     "web/src/components/node/output/markdown.tsx": {
       "native": [
-        "native/node-editor/qml/TextOutput.qml"
+        "native/output-views/qml/TextOutput.qml"
       ],
       "inventory": "F31"
     },
     "web/src/components/node/output/ObjectRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/ObjectOutput.qml"
+        "native/output-views/qml/ObjectOutput.qml"
       ],
       "inventory": "F31"
     },
@@ -1783,13 +1783,13 @@
     },
     "web/src/components/node/output/TextRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/TextOutput.qml"
+        "native/output-views/qml/TextOutput.qml"
       ],
       "inventory": "F31"
     },
     "web/src/components/node/output/ToolCallRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/RichOutput.qml"
+        "native/output-views/qml/RichOutput.qml"
       ],
       "inventory": "F31"
     },
@@ -1801,7 +1801,7 @@
     },
     "web/src/components/node/OutputQuickActionButtons.tsx": {
       "native": [
-        "native/node-editor/qml/MediaPreview.qml"
+        "native/output-views/qml/MediaPreview.qml"
       ],
       "status": "partial",
       "note": "Copy and Download exist. Grid hover actions, multi-select compare, batch download and the viewer's edit, transform and open-workflow actions are open.",
@@ -1809,7 +1809,7 @@
     },
     "web/src/components/node/OutputRenderer.tsx": {
       "native": [
-        "native/node-editor/qml/RichOutput.qml",
+        "native/output-views/qml/RichOutput.qml",
         "native/node-editor/src/run/RunOutputModel.cpp"
       ],
       "status": "partial",
@@ -1821,14 +1821,14 @@
     },
     "web/src/components/node/PreviewImageGrid.tsx": {
       "native": [
-        "native/node-editor/qml/MediaGallery.qml",
+        "native/output-views/qml/MediaGallery.qml",
         "native/node-editor/src/media/MediaGalleryModel.cpp"
       ],
       "inventory": "F30"
     },
     "web/src/components/node/PreviewNode/PreviewActions.tsx": {
       "native": [
-        "native/node-editor/qml/MediaPreview.qml"
+        "native/output-views/qml/MediaPreview.qml"
       ],
       "status": "partial",
       "note": "See OutputQuickActionButtons.",
@@ -2108,7 +2108,7 @@
     },
     "web/src/components/panels/PanelLeft.tsx": {
       "native": [
-        "native/node-editor/qml/LibraryPanel.qml",
+        "native/media/qml/LibraryPanel.qml",
         "native/node-editor/qml/Rail.qml",
         "native/node-editor/qml/ExamplesPanel.qml"
       ],
@@ -2693,7 +2693,7 @@
     },
     "web/src/components/workspaces/useFolderPicker.tsx": {
       "native": [
-        "native/node-editor/qml/ProjectFolderNotice.qml"
+        "native/project-folder/qml/ProjectFolderNotice.qml"
       ],
       "status": "partial",
       "note": "Native locates a missing folder with a platform FolderDialog. The web server-side folder browser for a remote server has no native counterpart."

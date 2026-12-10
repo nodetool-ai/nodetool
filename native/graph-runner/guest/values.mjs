@@ -133,6 +133,39 @@ export function toWire(value) {
   return { text: toJson(value), blobs: undefined };
 }
 
+/**
+ * Like {@link toWire}, but collects raw Uint8Array/ArrayBuffer views directly
+ * in `blobs` for `__host.context.callAsync(op, text, blobs)` without calling
+ * `__host.blob`. Falls back to base64 JSON when the value contains a literal
+ * `"__blob__"` key.
+ */
+export function toBinaryWire(value) {
+  const blobs = [];
+  let reserved = false;
+  const mark = (bytes, tags) => {
+    blobs.push(bytes);
+    return tags;
+  };
+  const text = JSON.stringify(value, function (key, current) {
+    const raw = this[key];
+    if (raw instanceof Uint8Array) {
+      const plain = raw.constructor === Uint8Array ? raw : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      return mark(plain, isBuffer(raw) ? { [BLOB]: blobs.length, __buffer__: true } : { [BLOB]: blobs.length });
+    }
+    if (raw instanceof ArrayBuffer) return mark(raw, { [TYPED]: "ArrayBuffer", [BLOB]: blobs.length });
+    if (ArrayBuffer.isView(raw)) {
+      const name = raw instanceof DataView ? "DataView" : raw[Symbol.toStringTag];
+      if (VIEWS[name]) {
+        return mark(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), { [TYPED]: name, [BLOB]: blobs.length });
+      }
+    }
+    if (current !== null && typeof current === "object" && Object.hasOwn(current, BLOB)) reserved = true;
+    return current;
+  });
+  if (!reserved) return { text, blobs: blobs.length ? blobs : undefined };
+  return { text: toJson(value), blobs: undefined };
+}
+
 /** toWire for a value a guest function returns: the text, or `{ text, blobs }`. */
 export function wireReply(value) {
   const wire = toWire(value);

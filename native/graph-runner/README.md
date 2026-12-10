@@ -96,38 +96,25 @@ and the next load evaluates every module until `compile` runs again.
 ## Run
 
 ```bash
-./build/nodetool-graph-runner run --bundle build/guest.bin \
+./build/nodetool-graph-runner run [--bundle build/guest.bin] \
   --graph tests/graphs/repeat-collect.json [--params '{"n": 42}'] [--repeat 3] \
+  [--data-dir <dir>] [--user <id>] [--no-daemon] \
+  [--sqlite-dir <dir> [--models-db <file>]] \
   [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>] \
-  [--secrets <file.json>] [--allow-http] [--allow-media] \
+  [--secrets <file.json>] [--allow-http] [--allow-media | --no-media] \
   [--media-encoder <name>]... \
-  [--sqlite-dir <dir> [--models-db <file>]] [--data-dir <dir> [--user <id>]] \
   [--package-assets <dir>] [--fake-providers] \
   [--host-threads <n>] [--job-summary] [--no-gpu] [--gpu-readback-intermediate]
 ```
 
-These options set the host grants described in
-[What node code can reach](#what-node-code-can-reach). Without them node
-code reaches no file, secret or network. `--workspace` creates the directory
-when it is missing, and `--secrets` reads a JSON object of key to value.
-`--allow-media` sets `allowMedia` without encoders, so node code can probe
-and decode media in the workspace; pass repeatable `--media-encoder <name>` to
-allowlist encoders. `--models-db` names a model database file inside
-`--sqlite-dir`. With `--asset-dir` it lets `context.createAsset` save media
-outputs. `--data-dir` names a NodeTool data folder whose database a
-[daemon](../../docs/plans/native-apps/daemon.md) owns. The runner connects to
-that daemon, starts it when none runs, and sends every model method of the run
-to it as `--user` (`HostOptions::modelCall`, served in the guest by
-`guest/host/models-daemon.mjs`). No model database opens in the runner, so
-`--data-dir` and `--models-db` exclude each other. `--package-assets` sets `packageAssetsDir`, and `--fake-providers`
-sets `fakeProviders`.
-`--host-threads <n>` gives each process lane `n` threads (see
-[Native jobs and lanes](#native-jobs-and-lanes)), and `--host-threads 0` runs
-native jobs inline on the runner thread. After the last run the CLI destroys
-the runner and gives the lanes 2 s to finish. If a lane thread is still
-running a job then, the CLI prints a warning and exits with
-`std::quick_exit` and the run's exit status, so static destructors never run
-under a live job.
+By default `run` uses the same local defaults as the desktop app:
+
+- **Bundle**: `--bundle`, `NODETOOL_GUEST_BUNDLE`, or `guest.bin` / `guest.js` beside `nodetool-graph-runner`.
+- **Data dir and daemon**: `--data-dir`, `NODETOOL_DATA_DIR`, or the OS default NodeTool data folder. When built with `NODETOOL_GRAPH_RUNNER_DAEMON` (on by default), `run` connects to the [daemon](../../docs/plans/native-apps/daemon.md) of `<data-dir>/nodetool.sqlite3` as `--user` (`"1"` by default), starts `nodetool-daemon` when none runs, sends every model method through `HostOptions::modelCall` (`guest/host/models-daemon.mjs`), and resolves asset files through `assets.localPath`. Pass `--no-daemon`, set `NODETOOL_DAEMON=0`, or pass `--models-db` to run without the daemon.
+- **Workspace and assets**: `--workspace` (defaults to `NODETOOL_WORKSPACES_DIR/<user>` or `<data-dir>/workspaces/<user>`) and `--asset-dir` (defaults to `ASSET_FOLDER`, `STORAGE_PATH`, or `<data-dir>/assets`), created when missing.
+- **GPU and media**: GPU is on (`--no-gpu` disables it), and media is on (`--no-media` disables it) with the app's encoder allowlist (`libx264`, `aac`, `libmp3lame`, `libopus`). Pass repeatable `--media-encoder <name>` to replace that list.
+
+Network fetches (`--allow-http`), secrets (`--secrets <file.json>`), read-only roots (`--read-root`), `--package-assets`, and `--fake-providers` stay opt-in. `--models-db` names a model database file inside `--sqlite-dir` and excludes `--data-dir`. `--host-threads <n>` gives each process lane `n` threads (see [Native jobs and lanes](#native-jobs-and-lanes)), and `--host-threads 0` runs native jobs inline on the runner thread. After the last run the CLI destroys the runner and gives the lanes 2 s to finish. If a lane thread is still running a job then, the CLI prints a warning and exits with `std::quick_exit` and the run's exit status, so static destructors never run under a live job.
 
 Additional CLI subcommands:
 - `compile --bundle <guest.js> --out <guest.bin>`: compiles a guest ES module bundle to QuickJS bytecode and updates `<stem>.assets/types.json`.
@@ -274,7 +261,8 @@ refuses any existing file-backed database whose applied migration version
 differs from `expectedVersion` or lacks migration tracking (allowing fresh or
 matching databases), `HostOptions::sqliteQueryOnly` enforces
 `PRAGMA query_only` on every opened file database so the guest cannot disable
-it, and `HostOptions::sqliteConnections`
+it, and opens each file database with `SQLITE_OPEN_READONLY`, so no connection
+writes the `-wal` or checkpoints without the writer lock, and `HostOptions::sqliteConnections`
 ([`include/nodetool/sqlite_connections.h`](include/nodetool/sqlite_connections.h))
 registers open handles so another thread can interrupt a running statement with
 `sqlite3_interrupt`.

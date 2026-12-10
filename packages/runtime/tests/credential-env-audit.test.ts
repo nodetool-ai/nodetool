@@ -31,10 +31,7 @@ const REPO_ROOT = path.resolve(
 const PACKAGES = path.join(REPO_ROOT, "packages");
 
 /** Reviewed reads by a computed name, keyed by file. */
-const REVIEWED_COMPUTED_READS: Record<string, string> = {
-  "packages/blender-nodes/src/runner.ts":
-    "Copies the fixed ALLOWED_ENV_KEYS list into the Blender child environment."
-};
+const REVIEWED_COMPUTED_READS: Record<string, string> = {};
 
 /** Reviewed uses of `process.env` as a whole, keyed by file. */
 const REVIEWED_WHOLE_ENV: Record<string, string> = {

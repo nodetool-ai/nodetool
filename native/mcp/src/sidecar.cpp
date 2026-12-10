@@ -63,7 +63,7 @@ namespace {
 constexpr std::array<std::string_view, 5> kProviderTools{
     "find_model", "list_providers", "list_models", "generate_text", "transcribe_audio",
 };
-constexpr std::array<const char*, 2> kRoutingArgs{"project", "timeline_id"};
+constexpr std::array<const char*, 3> kRoutingArgs{"project", "timeline_id", "workflow_id"};
 constexpr std::string_view kProtocolVersion = "2025-06-18";
 constexpr std::string_view kMcpPath = "/mcp";
 constexpr std::string_view kHealthPath = "/health";
@@ -138,9 +138,11 @@ fs::path backendFolder(const fs::path& selfDir) {
 #elif defined(_WIN32)
     return selfDir / "backend";
 #else
-    const fs::path share = selfDir.parent_path() / "share" / "nodetool-timeline" / "backend";
-    std::error_code ec;
-    if (fs::exists(share, ec)) return share;
+    for (const char* app : {"nodetool-timeline", "nodetool-node-editor"}) {
+        const fs::path share = selfDir.parent_path() / "share" / app / "backend";
+        std::error_code ec;
+        if (fs::exists(share, ec)) return share;
+    }
     return selfDir / "backend";
 #endif
 }

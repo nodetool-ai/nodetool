@@ -1,4 +1,6 @@
 #include "EditorWindow.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include "EditorChatSearch.h"
 #include "document/ConnectionTypes.h"
 #include "graph/BodyConnectionRules.h"
@@ -11,8 +13,9 @@
 #include <QFile>
 #include <QJSEngine>
 #include <QJsonDocument> // json-boundary: chat tool JSON protocol and HTTP wire codec
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include "host/HostCall.h"
+#include <nodetool/app_host/services.h>
+#include <nodetool/qt/receiver.h>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QTimer>
@@ -22,16 +25,41 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include "nodetool/account/qt/ServerToken.h"
 
 namespace nodetool {
-namespace {
-struct ToolAccount {
-    QUrl origin;
-    QString token;
-    QString user;
+// The agent tools' server calls (A6 of docs/plans/native-apps/node-editor-migration.md).
+// UI thread only. A credentials change bumps the epoch and drops the calls in flight.
+struct EditorWindow::AgentToolState {
     quint64 epoch = 0;
+    std::shared_ptr<nodetool::qt::Receiver> receiver;
+    node_editor::HostTasks tasks;
 };
+
+namespace {
+const QMap<QString, QStringList> &agentToolRequiredFields() {
+    static const QMap<QString, QStringList> required{
+        {"ui_get_graph", {}},
+        {"ui_add_node", {"id", "type", "position"}},
+        {"ui_connect_nodes", {"source_node_id", "source_handle", "target_node_id", "target_handle"}},
+        {"ui_move_node", {"node_id", "position"}},
+        {"ui_set_node_title", {"node_id", "title"}},
+        {"ui_delete_node", {"node_id"}},
+        {"ui_delete_edge", {"edge_id"}},
+        {"ui_update_node_data", {"node_id", "data"}},
+        {"ui_search_nodes", {"query"}},
+        {"ui_search_models", {"kind"}},
+        {"ui_switch_tab", {"tab_index"}},
+        {"ui_copy", {"text"}},
+        {"ui_paste", {}},
+        {"ui_open_workflow", {"workflow_id"}},
+        {"ui_new_workflow", {}},
+        {"ui_apply_graph_patch", {}},
+        {"ui_focus_nodes", {"node_ids"}},
+        {"ui_undo", {"based_on_revision"}},
+        {"ui_run_workflow", {"workflow_id"}},
+        {"ui_open_document", {"type", "id"}}};
+    return required;
+}
 bool valueMatchesTyped(const QJsonValue &value, const node_editor::schema::PropertyTypeMetadata &type, int depth = 0) { // json-boundary: chat tool dynamic property value validation
     if (depth > 128) {
         return false;
@@ -321,69 +349,130 @@ QJsonObject runReport(node_editor::WorkflowDocument &document, const node_editor
 }
 } // namespace
 
-void EditorWindow::initializeChatTools() {
+QJsonArray EditorWindow::agentToolManifest() { // json-boundary: MCP/agent tool schema manifest
+    const auto &required = agentToolRequiredFields();
+    // The manifest is the web registry's own JSON schema for these tools,
+    // written by scripts/generate-chat-web-fixtures.mjs.
+    QJsonArray tools;
+    QFile manifest(":/editor/chat/tool-manifest.json");
+    if (manifest.open(QIODevice::ReadOnly)) {
+        for (const auto &entry : QJsonDocument::fromJson(manifest.readAll()).array()) { // json-boundary: bundled tool-manifest.json resource decode
+            if (required.contains(entry.toObject()["name"].toString())) {
+                tools.append(entry);
+            }
+        }
+    }
+    return tools;
+}
+
+void EditorWindow::setAgentEditing(bool running, std::function<void()> onStop) {
+    if (!tabOwner_) {
+        for (auto *tab : tabs_) {
+            tab->setAgentEditing(running, onStop);
+        }
+        return;
+    }
+    agentEditing_ = running;
+    stopAgentEdit_ = running ? std::move(onStop) : std::function<void()>{};
+    if (agentBannerOverlay_) {
+        layoutOverlays();
+    }
+}
+
+void EditorWindow::stopAgentEditing() {
+    if (!tabOwner_) {
+        if (activeEditor_) {
+            activeEditor_->stopAgentEditing();
+        }
+        return;
+    }
+    if (stopAgentEdit_) {
+        auto fn = stopAgentEdit_;
+        fn();
+    }
+}
+
+QString EditorWindow::workflowId() const {
+    if (!tabOwner_) {
+        return activeEditor_ ? activeEditor_->workflowId() : QString();
+    }
+    return document_.workflowId();
+}
+
+QStringList EditorWindow::openWorkflowIds() const {
+    const auto *owner = tabOwner_ ? tabOwner_ : this;
+    QStringList ids;
+    for (const auto *tab : owner->tabs_) {
+        const auto id = tab->document_.workflowId();
+        if (!id.isEmpty() && !ids.contains(id)) {
+            ids.append(id);
+        }
+    }
+    return ids;
+}
+
+EditorWindow *EditorWindow::tabForWorkflow(const QString &id) const {
+    const auto *owner = tabOwner_ ? tabOwner_ : this;
+    if (id.isEmpty()) {
+        return owner->activeEditor_;
+    }
+    QList<EditorWindow *> matches;
+    for (auto *tab : owner->tabs_) {
+        const auto &tabId = tab->document_.workflowId();
+        if (tabId == id) {
+            return tab;
+        }
+        if (QRegularExpression("^[0-9a-f]{12}$").match(id).hasMatch() &&
+            QRegularExpression("^[0-9a-f]{32}$").match(tabId).hasMatch() &&
+            tabId.startsWith(id)) {
+            matches.append(tab);
+        }
+    }
+    return matches.size() == 1 ? matches.first() : nullptr;
+}
+
+void EditorWindow::initializeAgentTools() {
     document_.setProperty(RevisionIdentity, QUuid::createUuid().toString(QUuid::Id128));
     connect(&document_, &node_editor::WorkflowDocument::changed, this, [this] {
         const auto edit = document_.property(RevisionEdit).toULongLong();
         document_.setProperty(RevisionEdit, edit + 1);
     });
-    const QMap<QString, QStringList> required{
-        {"ui_get_graph", {}},
-        {"ui_add_node", {"id", "type", "position"}},
-        {"ui_connect_nodes", {"source_node_id", "source_handle", "target_node_id", "target_handle"}},
-        {"ui_move_node", {"node_id", "position"}},
-        {"ui_set_node_title", {"node_id", "title"}},
-        {"ui_delete_node", {"node_id"}},
-        {"ui_delete_edge", {"edge_id"}},
-        {"ui_update_node_data", {"node_id", "data"}},
-        {"ui_search_nodes", {"query"}},
-        {"ui_search_models", {"kind"}},
-        {"ui_switch_tab", {"tab_index"}},
-        {"ui_copy", {"text"}},
-        {"ui_paste", {}},
-        {"ui_open_workflow", {"workflow_id"}},
-        {"ui_new_workflow", {}},
-        {"ui_apply_graph_patch", {}},
-        {"ui_focus_nodes", {"node_ids"}},
-        {"ui_undo", {"based_on_revision"}},
-        {"ui_run_workflow", {"workflow_id"}},
-        {"ui_open_document", {"type", "id"}}};
-    // The manifest is the web registry's own JSON schema for these tools,
-    // written by scripts/generate-chat-web-fixtures.mjs.
-    QVariantList tools;
-    QFile manifest(":/editor/chat/tool-manifest.json");
-    if (manifest.open(QIODevice::ReadOnly)) {
-        for (const auto &entry : QJsonDocument::fromJson(manifest.readAll()).array()) { // json-boundary: bundled tool-manifest.json resource decode
-            if (required.contains(entry.toObject()["name"].toString())) {
-                tools.append(entry.toObject().toVariantMap());
-            }
+    agentTools_ = std::make_shared<AgentToolState>();
+    agentTools_->receiver = nodetool::qt::Receiver::create(this);
+    connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [account = agentTools_] {
+        ++account->epoch;
+        account->tasks.clear();
+    });
+}
+
+void EditorWindow::dispatchAgentTool(const QString &name, const QJsonObject &args, // json-boundary: MCP/agent tool JSON protocol
+                                     std::function<void(QJsonObject)> reply) {
+    if (!tabOwner_) {
+        if (activeEditor_) {
+            activeEditor_->dispatchAgentTool(name, args, std::move(reply));
+        } else if (reply) {
+            reply({{"ok", false}, {"error", "No editor tab is open."}});
         }
+        return;
     }
-    chat_.setHostTools(tools);
-    // native-rules #1: shared_ptr<ToolAccount> shared by lambdas, no justification comment
-    auto account = std::make_shared<ToolAccount>();
-    auto *network = new QNetworkAccessManager(this);
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [account, network](const QUrl &origin, const QString &token, const QString &user) {
-                ++account->epoch;
-                account->origin = origin;
-                account->token = token;
-                account->user = user;
-                for (auto *reply : network->findChildren<QNetworkReply *>()) {
-                    reply->abort();
-                }
-            });
-    connect(
-        &chat_, &nt::chat::ChatSession::hostToolRequested, this,
-        [this, required, account, network](const QString &call, const QString &name,
-                                           const QVariantMap &args) {
-            auto input = QJsonObject::fromVariantMap(args); // json-boundary: chat tool JSON protocol
-            const auto fail = [this, &call](const QString &error) {
-                chat_.completeHostTool(call, {}, error);
-            };
-            const auto complete = [this, &call](const QJsonObject &result) { // json-boundary: chat tool JSON protocol
-                chat_.completeHostTool(call, result.toVariantMap());
-            };
+    if (!agentTools_) {
+        initializeAgentTools();
+    }
+    const auto &required = agentToolRequiredFields();
+    const auto account = agentTools_;
+    auto input = args;
+    // Shared with async tool callbacks so every dispatch replies at most once.
+    auto sendReply = std::make_shared<std::function<void(QJsonObject)>>(std::move(reply));
+    const auto fail = [sendReply](const QString &error) {
+        if (auto fn = std::exchange(*sendReply, {})) {
+            fn({{"ok", false}, {"error", error}});
+        }
+    };
+    const auto complete = [sendReply](const QJsonObject &result) { // json-boundary: chat tool JSON protocol
+        if (auto fn = std::exchange(*sendReply, {})) {
+            fn(result);
+        }
+    };
             if (!required.contains(name)) {
                 fail("Unknown tool: " + name);
                 return;
@@ -496,18 +585,18 @@ void EditorWindow::initializeChatTools() {
             }
             // Opens a workflow by id and completes the call with `result` once its
             // tab has loaded it.
-            const auto openAndComplete = [this, owner, account](const QString &call, const QString &id,
-                                                                const QJsonObject &result) { // json-boundary: chat tool JSON protocol
+            const auto openAndComplete = [this, owner, account, complete, fail](const QString &id,
+                                                                                const QJsonObject &result) { // json-boundary: chat tool JSON protocol
                 const auto epoch = account->epoch;
                 // Qt parent: this window. The timer deletes itself when it finishes.
-                auto *timer = new QTimer(this);
+                auto *timer = new QTimer(this); // NOLINT(cppcoreguidelines-owning-memory): parented to this
                 timer->setInterval(20);
-                // native-rules #1: shared_ptr<int> counter shared by lambda copies, no justification comment
+                // Shared by timer callbacks so elapsed time survives across ticks.
                 auto elapsed = std::make_shared<int>(0);
                 connect(timer, &QTimer::timeout, this,
-                        [this, owner, timer, elapsed, id, call, result, account, epoch] {
+                        [owner = QPointer<EditorWindow>(owner), timer, elapsed, id, result, account, epoch, complete, fail] {
                             *elapsed += timer->interval();
-                            if (account->epoch != epoch) {
+                            if (!owner || account->epoch != epoch) {
                                 timer->deleteLater();
                                 return;
                             }
@@ -519,22 +608,22 @@ void EditorWindow::initializeChatTools() {
                                     QRegularExpression("^[0-9a-f]{32}$").match(loaded).hasMatch() &&
                                     loaded.startsWith(id);
                                 if (loaded == id || prefix) {
-                                    auto reply = result;
+                                    auto replyObj = result;
                                     for (const auto key : {QStringLiteral("id"), QStringLiteral("workflow_id")}) {
-                                        if (reply.contains(key)) {
-                                            reply[key] = loaded;
+                                        if (replyObj.contains(key)) {
+                                            replyObj[key] = loaded;
                                         }
                                     }
-                                    if (reply.contains("url")) {
-                                        reply["url"] = "workflow://" + loaded;
+                                    if (replyObj.contains("url")) {
+                                        replyObj["url"] = "workflow://" + loaded;
                                     }
-                                    chat_.completeHostTool(call, reply.toVariantMap());
+                                    complete(replyObj);
                                     timer->deleteLater();
                                     return;
                                 }
                             }
                             if (*elapsed >= 15000) {
-                                chat_.completeHostTool(call, {}, "Workflow editor did not load");
+                                fail("Workflow editor did not load");
                                 timer->deleteLater();
                             }
                         });
@@ -543,7 +632,7 @@ void EditorWindow::initializeChatTools() {
             };
             if ((name == "ui_open_workflow" || name == "ui_open_document") && !target) {
                 const auto id = name == "ui_open_document" ? input["id"].toString() : workflowId;
-                openAndComplete(call, id,
+                openAndComplete(id,
                                 name == "ui_open_document"
                                     ? QJsonObject{{"ok", true}, // json-boundary: chat tool JSON protocol
                                                   {"type", "workflow"},
@@ -558,42 +647,51 @@ void EditorWindow::initializeChatTools() {
                     fail("Invalid input: name");
                     return;
                 }
-                if (account->origin.isEmpty()) {
+                const auto liveHost = host_.lock();
+                const auto title = input["name"].toString().trimmed();
+                const QJsonObject body{{"name", title.isEmpty() ? QStringLiteral("New Workflow") : title}, // json-boundary: workflow creation wire request
+                                       {"access", "private"},
+                                       {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: workflow creation wire request
+                const auto epoch = account->epoch;
+                if (liveHost && liveHost->isLocal() && liveHost->documents()) {
+                    const auto bytes = node_editor::rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: documents.create workflow input
+                    account->tasks.add(
+                        liveHost->documents()
+                            ->create(nodetool::documents::DocumentKind::Workflow, bytes)
+                            .then(account->receiver, [account, epoch, openAndComplete, fail](nodetool::Result<nodetool::documents::DocumentEnvelope> made) {
+                                if (account->epoch != epoch) { return; }
+                                if (!made || made.value().id.empty()) {
+                                    fail("Could not create the workflow: " +
+                                         (made ? QStringLiteral("invalid reply") : QString::fromStdString(made.error().message).left(200)));
+                                    return;
+                                }
+                                const QString id = QString::fromStdString(made.value().id);
+                                openAndComplete(id, {{"ok", true}, {"workflow_id", id}, {"url", "workflow://" + id}});
+                            }));
+                    return;
+                }
+                const auto rest = node_editor::restCall(liveHost);
+                if (!rest) {
                     fail("Connect to a server to create a workflow");
                     return;
                 }
-                const auto title = input["name"].toString().trimmed();
-                QNetworkRequest request(account->origin.resolved(QUrl("/api/workflows")));
-                request.setTransferTimeout(30000);
-                request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-                request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                                     QNetworkRequest::ManualRedirectPolicy);
-                nodetool::account::qt::attachServerToken(request, account->origin, account->token);
-                request.setRawHeader("x-user-id", account->user.toUtf8());
-                const QJsonObject body{{"name", title.isEmpty() ? QStringLiteral("New Workflow") : title}, // json-boundary: REST workflow creation wire request
-                                       {"access", "private"},
-                                       {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: REST workflow creation wire request
-                auto *reply = network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: REST HTTP wire codec
-                const auto epoch = account->epoch;
-                connect(reply, &QNetworkReply::finished, this,
-                        [this, reply, call, account, epoch, openAndComplete] {
-                    reply->deleteLater();
+                account->tasks.add(rest("POST", QStringLiteral("/api/workflows"), QJsonDocument(body).toJson(QJsonDocument::Compact)) // json-boundary: REST wire codec
+                    .then(account->receiver, [account, epoch, openAndComplete, fail](nodetool::Result<QByteArray> reply) {
                     if (account->epoch != epoch) {
                         return;
                     }
-                    const auto created = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: REST HTTP wire decode
-                    const auto id = created["id"].toString();
-                    if (reply->error() != QNetworkReply::NoError || id.isEmpty()) {
-                        chat_.completeHostTool(call, {}, "Could not create the workflow: " + reply->errorString());
+                    const auto id = reply ? QJsonDocument::fromJson(reply.value()).object()["id"].toString() : QString(); // json-boundary: REST wire decode
+                    if (id.isEmpty()) {
+                        fail("Could not create the workflow: " + (reply ? QStringLiteral("invalid reply") : QString::fromStdString(reply.error().message).left(200)));
                         return;
                     }
-                    openAndComplete(call, id,
+                    openAndComplete(id,
                                     {{"ok", true}, {"workflow_id", id}, {"url", "workflow://" + id}});
-                });
+                }));
                 return;
             }
             if (!target) {
-                fail("Workflow is not open in this chat host.");
+                fail("Workflow is not open in this editor window.");
                 return;
             }
             auto &document = target->document_;
@@ -792,39 +890,111 @@ void EditorWindow::initializeChatTools() {
                     fail("Invalid model kind");
                     return;
                 }
-                if (account->origin.isEmpty()) {
+                const auto liveHost = host_.lock();
+                const auto epoch = account->epoch;
+                const auto limit = std::clamp(input["limit"].toInt(20), 1, 50);
+                if (liveHost && liveHost->isLocal()) {
+                    const auto providers = liveHost->app().services() ? liveHost->app().services()->providers() : nullptr;
+                    if (!providers) {
+                        fail("Provider service is unavailable");
+                        return;
+                    }
+                    using nodetool::app::ModelKind;
+                    ModelKind modelKind = ModelKind::Language;
+                    if (kind == "text_to_image" || kind == "image_to_image") { modelKind = ModelKind::Image; }
+                    else if (kind == "text_to_video" || kind == "image_to_video" || kind == "video_to_video" || kind == "reference_to_video") { modelKind = ModelKind::Video; }
+                    else if (kind == "text_to_speech") { modelKind = ModelKind::Speech; }
+                    else if (kind == "text_to_music") { modelKind = ModelKind::Music; }
+                    else if (kind == "audio_to_audio") { modelKind = ModelKind::AudioToAudio; }
+                    else if (kind == "speech_to_text") { modelKind = ModelKind::Transcription; }
+                    else if (kind == "embedding") { modelKind = ModelKind::Embedding; }
+
+                    const auto finishModels = [kind, limit, complete](const QJsonArray &all) {
+                        QJsonArray models; // json-boundary: chat tool JSON protocol
+                        for (const auto &entry : all) {
+                            const auto raw = entry.toObject();
+                            QJsonObject model; // json-boundary: chat tool JSON protocol
+                            for (const auto &key : {"type", "provider", "repo_id", "path", "downloaded", "description"}) {
+                                model[key] = raw.contains(key) ? raw[key] : QJsonValue(QJsonValue::Null); // json-boundary: chat tool JSON protocol
+                            }
+                            model["id"] = raw["id"].toString(raw["repo_id"].toString(raw["name"].toString()));
+                            model["name"] = raw["name"].toString(raw["id"].toString(raw["repo_id"].toString()));
+                            models.append(model);
+                            if (models.size() >= limit) { break; }
+                        }
+                        complete(QJsonObject{{"ok", true}, // json-boundary: chat tool JSON protocol
+                                             {"kind", kind},
+                                             {"count", models.size()},
+                                             {"models", models},
+                                             {"usage", "Pass the chosen entry directly as the node's "
+                                                       "`model` property: ui_update_node_data({ node_id, "
+                                                       "data: { properties: { model: <entry> } } })"}});
+                    };
+
+                    account->tasks.add(providers->listProviders().then(
+                        account->receiver, [account, epoch, providers, kind, modelKind, finishModels, fail](nodetool::Result<std::vector<nodetool::app::ProviderInfo>> listed) {
+                            if (account->epoch != epoch) { return; }
+                            if (!listed) {
+                                fail("Could not enumerate models");
+                                return;
+                            }
+                            std::vector<std::string> ids;
+                            const std::string kindStd = kind.toStdString();
+                            for (const auto &p : listed.value()) {
+                                const bool hasCap = p.capabilities.empty() ||
+                                                    std::find(p.capabilities.begin(), p.capabilities.end(), kindStd) != p.capabilities.end();
+                                if (hasCap) { ids.push_back(p.id); }
+                            }
+                            if (ids.empty()) {
+                                finishModels(QJsonArray{});
+                                return;
+                            }
+                            struct Collector {
+                                int remaining = 0;
+                                QJsonArray collected;
+                            };
+                            auto collector = std::make_shared<Collector>();
+                            collector->remaining = static_cast<int>(ids.size());
+                            for (const auto &pid : ids) {
+                                nodetool::app::ModelQuery mq;
+                                mq.kind = modelKind;
+                                mq.provider = pid;
+                                account->tasks.add(providers->listModels(std::move(mq)).then(
+                                    account->receiver, [account, epoch, collector, finishModels](nodetool::Result<std::vector<nodetool::app::ModelInfo>> result) {
+                                        if (account->epoch != epoch) { return; }
+                                        if (result) {
+                                            for (const auto &m : result.value()) {
+                                                if (!m.entry.isEmpty()) {
+                                                    collector->collected.append(m.entry);
+                                                } else {
+                                                    collector->collected.append(QJsonObject{{"id", QString::fromStdString(m.id)},
+                                                                                            {"name", QString::fromStdString(m.name)},
+                                                                                            {"provider", QString::fromStdString(m.provider)}}); // json-boundary: chat tool JSON protocol
+                                                }
+                                            }
+                                        }
+                                        if (--collector->remaining == 0) { finishModels(collector->collected); }
+                                    }));
+                            }
+                        }));
+                    return;
+                }
+                const auto trpc = node_editor::trpcCall(liveHost);
+                if (!trpc) {
                     fail("Connect to a server to search models");
                     return;
                 }
-                auto url = account->origin.resolved(QUrl("/trpc/models.availableForKind"));
-                QUrlQuery query;
-                query.addQueryItem(
-                    "input", QString::fromUtf8(
-                                 QJsonDocument(QJsonObject{{"kind", kind}}).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
-                url.setQuery(query);
-                QNetworkRequest request(url);
-                request.setTransferTimeout(30000);
-                request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                                     QNetworkRequest::ManualRedirectPolicy);
-                nodetool::account::qt::attachServerToken(request, account->origin, account->token);
-                request.setRawHeader("x-user-id", account->user.toUtf8());
-                auto *reply = network->get(request);
-                const auto epoch = account->epoch;
-                const auto limit = std::clamp(input["limit"].toInt(20), 1, 50);
-                connect(
-                    reply, &QNetworkReply::finished, this, [this, reply, account, epoch, call, kind, limit] {
-                        reply->deleteLater();
+                account->tasks.add(trpc("models.availableForKind", QJsonObject{{"kind", kind}}, false)
+                    .then(account->receiver, [account, epoch, kind, limit, complete, fail](nodetool::Result<QJsonValue> response) { // json-boundary: tRPC wire value
                         if (account->epoch != epoch) {
                             return;
                         }
-                        const QJsonValue response = // json-boundary: tRPC HTTP wire decode
-                            QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["data"]; // json-boundary: tRPC HTTP wire decode
-                        if (reply->error() != QNetworkReply::NoError || !response.isArray()) {
-                            chat_.completeHostTool(call, {}, "Could not enumerate models");
+                        if (!response || !response.value().isArray()) {
+                            fail("Could not enumerate models");
                             return;
                         }
                         QJsonArray models; // json-boundary: chat tool JSON protocol
-                        for (const auto &entry : response.toArray()) {
+                        for (const auto &entry : response.value().toArray()) {
                             const auto raw = entry.toObject();
                             QJsonObject model; // json-boundary: chat tool JSON protocol
                             for (const auto &key :
@@ -839,16 +1009,14 @@ void EditorWindow::initializeChatTools() {
                                 break;
                             }
                         }
-                        chat_.completeHostTool(
-                            call, QJsonObject{{"ok", true}, // json-boundary: chat tool JSON protocol
-                                              {"kind", kind},
-                                              {"count", models.size()},
-                                              {"models", models},
-                                              {"usage", "Pass the chosen entry directly as the node's "
-                                                        "`model` property: ui_update_node_data({ node_id, "
-                                                        "data: { properties: { model: <entry> } } })"}}
-                                      .toVariantMap());
-                    });
+                        complete(QJsonObject{{"ok", true}, // json-boundary: chat tool JSON protocol
+                                             {"kind", kind},
+                                             {"count", models.size()},
+                                             {"models", models},
+                                             {"usage", "Pass the chosen entry directly as the node's "
+                                                       "`model` property: ui_update_node_data({ node_id, "
+                                                       "data: { properties: { model: <entry> } } })"}});
+                    }));
                 return;
             }
             if (target->readOnly()) {
@@ -898,16 +1066,14 @@ void EditorWindow::initializeChatTools() {
                 const auto seconds = input["timeout_seconds"].toInt(300);
                 // Owned by the target editor through its Qt parent. It ends the wait,
                 // and closing the tab destroys it with its connections and timer.
-                auto *waiter = new QObject(target);
-                const QPointer<EditorWindow> self(this);
+                auto *waiter = new QObject(target); // NOLINT(cppcoreguidelines-owning-memory): parented to target
                 const QPointer<EditorWindow> editor(target);
-                const auto finish = [self, editor, waiter, call, job](const QString &status, const QString &error) {
-                    if (!self || !editor || waiter->property("done").toBool()) {
+                const auto finish = [editor, waiter, job, complete](const QString &status, const QString &error) {
+                    if (!editor || waiter->property("done").toBool()) {
                         return;
                     }
                     waiter->setProperty("done", true);
-                    self->chat_.completeHostTool(
-                        call, runReport(editor->document_, editor->runtime_, job, status, error).toVariantMap());
+                    complete(runReport(editor->document_, editor->runtime_, job, status, error));
                     waiter->deleteLater();
                 };
                 connect(&target->session_, &node_editor::WorkflowSession::runEvent, waiter,
@@ -1140,6 +1306,5 @@ void EditorWindow::initializeChatTools() {
             result["source"] = "editor";
             result["document_revision"] = documentRevision(document);
             complete(result);
-        });
 }
 } // namespace nodetool

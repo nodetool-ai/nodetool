@@ -1,11 +1,11 @@
 #include "SetupController.h"
-#include <QJsonDocument> // json-boundary: tRPC HTTP wire and CLI --json codec
-#include <QNetworkReply>
-#include <QUrlQuery>
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
+#include <QJsonDocument> // json-boundary: CLI --json codec
 #include <QStandardPaths>
 #include <QRegularExpression>
 #include <QTimer>
-#include <QHostAddress>
+#include <nodetool/net/egress.h>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QSet>
@@ -13,7 +13,6 @@
 #include <csignal>
 #include <unistd.h>
 #endif
-#include "nodetool/account/qt/ServerToken.h"
 namespace nodetool::node_editor {
 namespace {
 QVector<SetupPackEntry> decodeSetupPacks(const QJsonArray &array) { // json-boundary: tRPC packs reply decode
@@ -62,12 +61,52 @@ QJsonObject SetupController::statuses() const { // json-boundary: legacy JSON fa
     for (auto it = statuses_.cbegin(); it != statuses_.cend(); ++it) { result.insert(it.key(), it.value()); }
     return result;
 }
-void SetupController::configure(const QUrl &origin, const QString &token,
-                                const QString &user) {
+void SetupController::setHost(const std::shared_ptr<EditorHost> &host) {
+    if (!host) {
+        localMode_ = false;
+        setServices({}, nullptr, {}, false);
+        return;
+    }
+    localMode_ = host->isLocal();
+    const bool sidecarRuntimes = host->isLocal() && hasSidecarProcedure(host, QStringLiteral("runtimes.list"));
+    if (host->isLocal()) {
+        std::weak_ptr<EditorHost> weak = host;
+        TrpcCall localCall = [weak](const QString &procedure, const QJsonValue &input, bool mutation) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+            auto live = weak.lock();
+            if (!live) {
+                return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+            }
+            if (hasSidecarProcedure(live, procedure)) {
+                return sidecarCallJson(live, procedure, input, mutation);
+            }
+            if (procedure == QLatin1String("packs.listBuiltins")) {
+                nodetool::Completion<QJsonValue> done;
+                auto op = done.operation();
+                done.complete(QJsonValue(QJsonObject{{"packs", QJsonArray{}}})); // json-boundary: tRPC wire values
+                return op;
+            }
+            if (hasDaemon(live) && procedure == QLatin1String("workflows.examples")) {
+                return daemonCallJson(live, QStringLiteral("workflows.examples"), input.toObject());
+            }
+            if (hasDaemon(live) && procedure == QLatin1String("workflows.create")) {
+                return daemonCallJson(live, QStringLiteral("workflows.create"), {},
+                                      QJsonDocument(input.toObject()).toJson(QJsonDocument::Compact)); // json-boundary: daemon RPC payload
+            }
+            return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Unsupported, "not available in local mode", {}});
+        };
+        setServices(host->baseUrl(), host->rows(), std::move(localCall), sidecarRuntimes);
+        return;
+    }
+    setServices(host->baseUrl(), host->rows(), trpcCall(host), false);
+}
+void SetupController::setServices(QUrl origin, std::shared_ptr<nodetool::rows::Rows> rows, TrpcCall call, bool sidecarRuntimes) {
     stopProcess();
+    stopSidecarJob();
+    sidecarRuntimes_ = sidecarRuntimes;
     listProcess_.disconnect(this);
     listProcess_.kill();
     listProcess_.waitForFinished(1000);
+    tasks_.clear();
     runtimes_.clear();
     checkedWorkflow_.clear();
     offered_.clear();
@@ -82,9 +121,9 @@ void SetupController::configure(const QUrl &origin, const QString &token,
     ++identityEpoch_;
     firstWorkflowEligible_ = false;
     ++epoch_;
-    origin_ = origin;
-    token_ = token;
-    user_ = user;
+    origin_ = std::move(origin);
+    rows_ = std::move(rows);
+    call_ = std::move(call);
     packs_.clear();
     templates_.clear();
     statuses_.clear();
@@ -92,71 +131,56 @@ void SetupController::configure(const QUrl &origin, const QString &token,
     state_.clear();
     error_.clear();
     emit changed();
-    if (!origin.isEmpty()) {
-        refresh();
-        request(
-            "workflows.list", {{"limit", 1}}, false,
-            [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
-                if (data["workflows"].isArray()) {
-                    firstWorkflowEligible_ =
-                        data["workflows"].toArray().isEmpty();
-                }
-            },
-            true);
+    if (!call_) {
+        return;
+    }
+    refresh();
+    if (rows_) {
+        nodetool::rows::ListOptions options;
+        options.limit = 1;
+        const auto epoch = identityEpoch_;
+        tasks_.add(rows_->listPage(nodetool::rows::Kind::Workflow, std::move(options))
+                       .then(receiver_, [self = QPointer(this), epoch](nodetool::Result<nodetool::rows::RowPage> page) {
+                           if (!self || epoch != self->identityEpoch_ || !page) {
+                               return;
+                           }
+                           const auto workflows = rowjson::workflows(page.value());
+                           if (!workflows) {
+                               return;
+                           }
+                           self->firstWorkflowEligible_ = workflows.value().isEmpty();
+                           emit self->changed();
+                       }));
     }
 }
-void SetupController::request(const QString &route, const QJsonObject &body, // json-boundary: tRPC HTTP wire boundary
+void SetupController::request(const QString &route, const QJsonObject &body, // json-boundary: tRPC wire values
                               bool mutation,
-                              std::function<void(QJsonObject)> done, // json-boundary: tRPC HTTP wire boundary
-                              bool identityOnly) {
-    if (origin_.isEmpty()) {
+                              std::function<void(QJsonObject)> done) { // json-boundary: tRPC wire values
+    if (!call_) {
         state_ = "failed";
         error_ = tr("Connect to a server to check dependencies.");
         emit changed();
         return;
     }
-    auto url = origin_;
-    url.setPath("/trpc/" + (route.contains('.') ? route : "packs." + route));
-    if (!mutation) {
-        QUrlQuery query;
-        query.addQueryItem(
-            "input", QString::fromUtf8(
-                         QJsonDocument(body).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
-        url.setQuery(query);
-    }
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    nodetool::account::qt::attachServerToken(request, origin_, token_);
-    request.setRawHeader("X-User-Id", user_.toUtf8());
-    auto reply = mutation ? network_.post(request, QJsonDocument(body).toJson( // json-boundary: tRPC HTTP wire codec
-                                                       QJsonDocument::Compact)) // json-boundary: tRPC HTTP wire codec
-                          : network_.get(request);
-    const auto epoch = identityOnly ? identityEpoch_ : epoch_;
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply, epoch, done, identityOnly] {
-                reply->deleteLater();
-                if (epoch != (identityOnly ? identityEpoch_ : epoch_)) {
-                    return;
-                }
-                const auto response =
-                    QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
-                if (reply->error() != QNetworkReply::NoError ||
-                    response.contains("error")) {
-                    if (identityOnly) {
-                        return;
-                    }
-                    state_ = "failed";
-                    error_ = tr("Could not update dependencies. Check the "
-                                "server connection and retry.");
-                    emit changed();
-                    return;
-                }
-                done(response["result"].toObject()["data"].toObject());
-                emit changed();
-            });
+    const auto epoch = epoch_;
+    tasks_.add(call_(route.contains('.') ? route : "packs." + route, body, mutation)
+                   .then(receiver_, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
+                       if (!self || epoch != self->epoch_) {
+                           return;
+                       }
+                       if (!data) {
+                           self->state_ = "failed";
+                           self->error_ = tr("Could not update dependencies. Check the "
+                                             "server connection and retry.");
+                           emit self->changed();
+                           return;
+                       }
+                       done(data.value().toObject());
+                       emit self->changed();
+                   }));
 }
 void SetupController::refresh() {
-    if (installProcess_.state() != QProcess::NotRunning) {
+    if (installProcess_.state() != QProcess::NotRunning || !sidecarJobId_.isEmpty()) {
         return;
     }
     ++epoch_;
@@ -165,9 +189,11 @@ void SetupController::refresh() {
     error_.clear();
     emit changed();
     loadRuntimes();
-    request("listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+    request("listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
         packs_ = decodeSetupPacks(data["packs"].toArray());
-        state_ = "ready";
+        if (state_ == "loading") {
+            state_ = "ready";
+        }
     });
 }
 void SetupController::enable(const QString &id) {
@@ -190,13 +216,27 @@ void SetupController::enable(const QString &id) {
     error_.clear();
     emit changed();
     request("setBuiltinEnabled", {{"id", id}, {"enabled", true}}, true,
-            [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+            [this](const QJsonObject &data) { // json-boundary: tRPC wire value
                 packs_ = decodeSetupPacks(data["packs"].toArray());
                 state_ = "installed";
                 emit registryRefreshRequested();
             });
 }
 void SetupController::cancel() {
+    if (sidecarRuntimes_ && (!sidecarJobId_.isEmpty() || state_ == "installing")) {
+        const auto jobId = sidecarJobId_;
+        ++epoch_;
+        stopSidecarJob();
+        if (call_) {
+            const QJsonObject body = jobId.isEmpty() ? QJsonObject{} : QJsonObject{{QStringLiteral("jobId"), jobId}}; // json-boundary: sidecar runtimes.cancel payload
+            tasks_.add(call_(QStringLiteral("runtimes.cancel"), body, true)
+                           .then(receiver_, [](nodetool::Result<QJsonValue>) {}));
+        }
+        state_ = "cancelled";
+        error_ = tr("Installation cancelled. The package may be partially installed. Refresh its status before retrying.");
+        emit changed();
+        return;
+    }
     if (installProcess_.state() != QProcess::NotRunning) {
         cancelled_ = true;
         queue_.clear();
@@ -225,7 +265,7 @@ void nodetool::node_editor::SetupController::browseTemplates() {
     state_ = "loading";
     error_.clear();
     emit changed();
-    request("workflows.examples", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+    request("workflows.examples", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
         templates_ = decodeTemplates(data["workflows"].toArray());
         state_ = "templates";
     });
@@ -249,7 +289,7 @@ void nodetool::node_editor::SetupController::chooseTemplate(int index) {
     body["from_example_package"] = item.hasPackageName ? item.packageName : QStringLiteral("nodetool-base");
     request(
         "workflows.create", body, true,
-        [this](const QJsonObject &workflow) { emit templateChosen(workflow); }); // json-boundary: tRPC HTTP wire boundary
+        [this](const QJsonObject &workflow) { emit templateChosen(workflow); }); // json-boundary: tRPC wire value
 }
 
 namespace nodetool::node_editor {
@@ -262,6 +302,7 @@ bool safeRuntimeId(const QString &id) {
 }
 SetupController::~SetupController() {
     stopProcess();
+    stopSidecarJob();
     listProcess_.disconnect(this);
     listProcess_.kill();
     listProcess_.waitForFinished(1000);
@@ -299,14 +340,65 @@ void SetupController::releaseInstallScope() {
     }
 }
 bool SetupController::localServer() const {
+    if (localMode_ || sidecarRuntimes_) { return true; }
     const auto host = origin_.host().toLower();
     return (origin_.scheme() == "http" || origin_.scheme() == "https")
-        && (host == "localhost" || QHostAddress(host).isLoopback());
+        && (host == "localhost" || nodetool::net::isLoopbackIpLiteral(host.toStdString()));
 }
 bool SetupController::canInstall() const {
-    return localServer() && !cli_.isEmpty();
+    return (localServer() && !cli_.isEmpty()) || sidecarRuntimes_;
+}
+void SetupController::applyRuntimeRows(const QJsonArray &packages) { // json-boundary: sidecar/CLI runtime rows decode
+    runtimes_.clear();
+    if (localServer()) {
+        statuses_.clear();
+    }
+    for (const auto &value : packages) {
+        const auto row = value.toObject();
+        const auto id = row["id"].toString();
+        if (!safeRuntimeId(id) || !row["installed"].isBool()) {
+            continue;
+        }
+        const bool installed = row["installed"].toBool();
+        const QString statusStr = installed ? QStringLiteral("installed") : QStringLiteral("missing");
+        auto fields = row.toVariantMap();
+        fields.insert(QStringLiteral("status"), statusStr);
+        if (!fields.contains(QStringLiteral("installCommand")) || fields.value(QStringLiteral("installCommand")).toString().isEmpty()) {
+            fields.insert(QStringLiteral("installCommand"), QStringLiteral("nodetool runtime add ") + id);
+        }
+        runtimes_.append({id, statusStr, installed, std::move(fields)});
+        if (localServer()) {
+            statuses_.insert(id, installed);
+        }
+    }
 }
 void SetupController::loadRuntimes(bool preserveState) {
+    if (sidecarRuntimes_ && call_) {
+        const auto epoch = epoch_;
+        tasks_.add(call_(QStringLiteral("runtimes.list"), QJsonObject{}, false)
+                       .then(receiver_, [self = QPointer(this), epoch, preserveState](nodetool::Result<QJsonValue> reply) { // json-boundary: sidecar runtimes.list wire value
+                           if (!self || epoch != self->epoch_) {
+                               return;
+                           }
+                           if (!reply || !reply.value().isObject() || !reply.value().toObject()["packages"].isArray()) {
+                               const QString reason = reply
+                                   ? QStringLiteral("invalid response")
+                                   : QString::fromStdString(reply.error().message);
+                               self->error_ = tr("Could not load local runtimes (%1).").arg(reason);
+                               if (!preserveState) {
+                                   self->state_ = "failed";
+                               }
+                               emit self->changed();
+                               return;
+                           }
+                           self->applyRuntimeRows(reply.value().toObject()["packages"].toArray());
+                           if (!preserveState && self->state_ == "loading") {
+                               self->state_ = "ready";
+                           }
+                           emit self->changed();
+                       }));
+        return;
+    }
     if (!cli_.isEmpty()) {
         if (listProcess_.state() != QProcess::NotRunning) {
             return;
@@ -323,26 +415,7 @@ void SetupController::loadRuntimes(bool preserveState) {
                 emit changed();
                 return;
             }
-            runtimes_.clear();
-            if (localServer()) {
-                statuses_.clear();
-            }
-            for (const auto &value : data["packages"].toArray()) {
-                const auto row = value.toObject();
-                const auto id = row["id"].toString();
-                if (!safeRuntimeId(id) || !row["installed"].isBool()) {
-                    continue;
-                }
-                const bool installed = row["installed"].toBool();
-                const QString statusStr = installed ? QStringLiteral("installed") : QStringLiteral("missing");
-                auto fields = row.toVariantMap();
-                fields.insert(QStringLiteral("status"), statusStr);
-                fields.insert(QStringLiteral("installCommand"), QStringLiteral("nodetool runtime add ") + id);
-                runtimes_.append({id, statusStr, installed, std::move(fields)});
-                if (localServer()) {
-                    statuses_.insert(id, installed);
-                }
-            }
+            applyRuntimeRows(data["packages"].toArray());
             emit changed();
         });
         connect(&listProcess_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -354,7 +427,7 @@ void SetupController::loadRuntimes(bool preserveState) {
         listProcess_.start(cli_, {"runtime", "list", "--json"});
     }
     if (cli_.isEmpty() || !localServer()) {
-        request("runtimeStatuses", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+        request("runtimeStatuses", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
             statuses_.clear();
             const auto rows = decodeRuntimeStatuses(data["statuses"].toArray());
             for (const auto &row : rows) {
@@ -381,7 +454,7 @@ void SetupController::installAll() {
     startInstalls(ids);
 }
 void SetupController::startInstalls(const QStringList &ids) {
-    if (installProcess_.state() != QProcess::NotRunning || ids.isEmpty()) {
+    if (installProcess_.state() != QProcess::NotRunning || !sidecarJobId_.isEmpty() || ids.isEmpty()) {
         return;
     }
     for (const auto &id : ids) {
@@ -423,7 +496,116 @@ void SetupController::startInstalls(const QStringList &ids) {
     cancelled_ = false;
     progress_.clear();
     error_.clear();
+    if (sidecarRuntimes_ && call_) {
+        startSidecarInstalls(ids);
+        return;
+    }
     nextInstall();
+}
+void SetupController::stopSidecarJob() {
+    sidecarPollTimer_.stop();
+    sidecarPollTimer_.disconnect(this);
+    sidecarJobId_.clear();
+    releaseInstallScope();
+}
+void SetupController::startSidecarInstalls(const QStringList &ids) {
+    state_ = "installing";
+    for (auto &row : runtimes_) {
+        if (row.id == ids.first()) {
+            row.status = QStringLiteral("installing");
+            row.fields.insert(QStringLiteral("status"), row.status);
+        }
+    }
+    emit changed();
+    const auto epoch = epoch_;
+    const QJsonObject payload{{QStringLiteral("ids"), QJsonArray::fromStringList(ids)}}; // json-boundary: sidecar runtimes.install payload
+    tasks_.add(call_(QStringLiteral("runtimes.install"), payload, true)
+                   .then(receiver_, [self = QPointer(this), epoch](nodetool::Result<QJsonValue> reply) { // json-boundary: sidecar runtimes.install reply
+                       if (!self || epoch != self->epoch_) {
+                           return;
+                       }
+                       if (!reply || !reply.value().isObject()) {
+                           self->stopSidecarJob();
+                           self->state_ = "failed";
+                           self->error_ = tr("Could not start installation (%1).")
+                                              .arg(reply ? QStringLiteral("invalid response")
+                                                         : QString::fromStdString(reply.error().message));
+                           emit self->changed();
+                           return;
+                       }
+                       const auto job = reply.value().toObject();
+                       self->sidecarJobId_ = job["jobId"].toString();
+                       self->applySidecarJob(job);
+                   }));
+}
+void SetupController::pollSidecarJob() {
+    if (sidecarJobId_.isEmpty() || !call_) {
+        return;
+    }
+    const auto epoch = epoch_;
+    const auto jobId = sidecarJobId_;
+    tasks_.add(call_(QStringLiteral("runtimes.job"), QJsonObject{{QStringLiteral("jobId"), jobId}}, false)
+                   .then(receiver_, [self = QPointer(this), epoch, jobId](nodetool::Result<QJsonValue> reply) { // json-boundary: sidecar runtimes.job reply
+                       if (!self || epoch != self->epoch_ || jobId != self->sidecarJobId_) {
+                           return;
+                       }
+                       if (!reply || !reply.value().isObject()) {
+                           self->stopSidecarJob();
+                           self->state_ = "failed";
+                           self->error_ = tr("Lost connection while checking installation progress.");
+                           emit self->changed();
+                           return;
+                       }
+                       self->applySidecarJob(reply.value().toObject());
+                   }));
+}
+void SetupController::applySidecarJob(const QJsonObject &job) { // json-boundary: sidecar runtimes.job wire decode
+    progress_ = job["progress"].toString();
+    if (job["packages"].isArray()) {
+        applyRuntimeRows(job["packages"].toArray());
+    }
+    const auto currentId = job["currentId"].toString();
+    if (!currentId.isEmpty()) {
+        for (auto &row : runtimes_) {
+            if (row.id == currentId) {
+                row.status = QStringLiteral("installing");
+                row.fields.insert(QStringLiteral("status"), row.status);
+            }
+        }
+    }
+    const auto status = job["status"].toString();
+    if (status == QLatin1String("running")) {
+        state_ = "installing";
+        sidecarPollTimer_.setSingleShot(true);
+        sidecarPollTimer_.disconnect(this);
+        connect(&sidecarPollTimer_, &QTimer::timeout, this, &SetupController::pollSidecarJob);
+        sidecarPollTimer_.start(250);
+        emit changed();
+        return;
+    }
+    stopSidecarJob();
+    if (status == QLatin1String("succeeded")) {
+        state_ = "installed";
+        error_.clear();
+        emit registryRefreshRequested();
+        emit changed();
+        return;
+    }
+    if (status == QLatin1String("cancelled")) {
+        state_ = "cancelled";
+        error_ = job["error"].toString();
+        if (error_.isEmpty()) {
+            error_ = tr("Installation cancelled. The package may be partially installed. Refresh its status before retrying.");
+        }
+        emit changed();
+        return;
+    }
+    state_ = "failed";
+    error_ = job["error"].toString();
+    if (error_.isEmpty()) {
+        error_ = tr("Installation failed.");
+    }
+    emit changed();
 }
 void SetupController::readProgress() {
     progress_ += QString::fromUtf8(installProcess_.readAllStandardOutput());

@@ -12,15 +12,20 @@
 namespace nodetool::documents::modules::documents {
 
 inline constexpr std::string_view kName = "documents";
-inline constexpr int kVersion = 6;
+inline constexpr int kVersion = 8;
 inline constexpr int kHostApi = 1;
 
-inline constexpr std::array<std::string_view, 20> kProcedures = {
+inline constexpr std::array<std::string_view, 25> kProcedures = {
     "migrate",
     "save",
     "create",
     "remove",
     "load",
+    "versions.list",
+    "versions.get",
+    "versions.create",
+    "versions.restore",
+    "versions.delete",
     "settings.list",
     "settings.update",
     "settings.get",
@@ -66,6 +71,26 @@ template<class Instance> Op<Bytes> remove(Instance& instance, std::string input,
 // call, read
 template<class Instance> Op<Bytes> load(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("load", std::move(input), priority);
+}
+// call, read
+template<class Instance> Op<Bytes> versionsList(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("versions.list", std::move(input), priority);
+}
+// call, read
+template<class Instance> Op<Bytes> versionsGet(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("versions.get", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> versionsCreate(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("versions.create", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> versionsRestore(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("versions.restore", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> versionsDelete(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("versions.delete", std::move(input), priority);
 }
 // call, read
 template<class Instance> Op<Bytes> settingsList(Instance& instance, std::string input, Priority priority = Priority::Default) {

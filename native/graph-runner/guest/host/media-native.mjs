@@ -110,17 +110,30 @@ export async function openVideoFrameEncoder(options) {
   };
 }
 const filterSpec = Symbol("native media filter");
+function filterNeedsAllowNonRgba(options) {
+  if (options.allowNonRgba !== undefined) return Boolean(options.allowNonRgba);
+  if (options.outputKind !== "video") return false;
+  const graph = String(options.graph ?? "").trim();
+  const outLabel = options.output ? `[${options.output}]` : "";
+  const escaped = outLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = escaped
+    ? new RegExp(`(?:^|[,;\\]])\\s*format\\s*=\\s*(?:pix_fmts\\s*=\\s*)?rgba\\s*${escaped}`, "i")
+    : /(?:^|[,;\]])\s*format\s*=\s*(?:pix_fmts\s*=\s*)?rgba\s*(?:\[[^\]]+\])?\s*$/i;
+  return !pattern.test(graph);
+}
 export async function openFilterComplex(options) {
   poll(options.signal);
+  const allowNonRgba = filterNeedsAllowNonRgba(options);
+  const openOpts = allowNonRgba ? { ...options, allowNonRgba: true } : options;
   let id = null;
   let opening = null;
   let closed = false;
   const stream = {
-    [filterSpec]: options,
+    [filterSpec]: openOpts,
     async *[Symbol.asyncIterator]() {
       if (closed) return;
       try {
-        opening ??= host().openFilter(options);
+        opening ??= host().openFilter(openOpts);
         id = await opening;
         for (;;) {
           poll(options.signal);
@@ -128,6 +141,7 @@ export async function openFilterComplex(options) {
           if (!frame) return;
           yield {
             ...frame,
+            getMetadata: () => ({ getAll: () => ({ ...(frame.metadata ?? {}) }) }),
             toBuffer: () => frame.pcm ?? frame.rgba,
             free() {}
           };
@@ -164,6 +178,7 @@ export async function openFilterGraph(options) {
     graph: `[in]${options.filter}[out]`,
     output: "out",
     outputKind: options.kind,
+    ...(options.allowNonRgba !== undefined ? { allowNonRgba: options.allowNonRgba } : {}),
     batchSec: options.batchSec,
     s16: options.s16,
     signal: options.signal
@@ -255,10 +270,96 @@ export async function decodeAudioToPcm(path, options) {
 }
 export async function muxAudioWithVideoCopy(options) {
   poll(options.signal);
-  const spec = options.audio?.[filterSpec];
+  const { audio, signal: _signal, ...rest } = options;
+  const spec = audio?.[filterSpec];
   if (!spec)
     throw new Error("Native audio mux requires a native filter stream");
-  await host().muxAudio({ ...options, audio: undefined, filter: spec });
+  await host().muxAudio({ ...rest, filter: spec });
+}
+export async function encodeAudioToFile(options) {
+  poll(options.signal);
+  const { audio, signal: _signal, ...rest } = options;
+  const spec = audio?.[filterSpec];
+  if (!spec)
+    throw new Error("Native audio encode requires a native filter stream");
+  await host().encodeAudio({ ...rest, filter: spec });
+}
+
+const COPY_CODECS = {
+  mp4: {
+    video: new Set(["h264", "hevc", "av1", "vp9", "mpeg4"]),
+    audio: new Set(["aac", "mp3", "opus", "flac", "alac", "ac3", "eac3"])
+  },
+  mov: {
+    video: new Set(["h264", "hevc", "av1", "vp9", "mpeg4", "prores"]),
+    audio: new Set(["aac", "mp3", "opus", "flac", "alac", "ac3", "eac3", "pcm_s16le"])
+  },
+  webm: {
+    video: new Set(["vp8", "vp9", "av1"]),
+    audio: new Set(["opus", "vorbis"])
+  },
+  mkv: null
+};
+
+function holdsCopyCodecs(container, video, audio) {
+  const codecs = COPY_CODECS[container];
+  if (!codecs) return true;
+  return (!video || codecs.video.has(video)) && (!audio || codecs.audio.has(audio));
+}
+
+export function copyContainerFor(video, audio) {
+  if (holdsCopyCodecs("webm", video, audio)) return "webm";
+  if (holdsCopyCodecs("mp4", video, audio)) return "mp4";
+  return "mkv";
+}
+
+export async function streamCodecs(filePath, signal) {
+  const info = await probeMedia(filePath, { signal });
+  return {
+    video: info.video?.codec ?? null,
+    audio: info.audio?.codec ?? null
+  };
+}
+
+export async function muxStreamCopy(opts) {
+  const { signal } = opts;
+  poll(signal);
+  const sameFile = opts.videoPath === opts.audioPath;
+  const video = (await streamCodecs(opts.videoPath, signal)).video;
+  if (!video) throw new Error(`${opts.videoPath} has no video stream`);
+  const audio = (await streamCodecs(opts.audioPath, signal)).audio;
+  if (!audio && !sameFile) throw new Error(`${opts.audioPath} has no audio stream`);
+  const requested = String(opts.container ?? "auto").trim().toLowerCase().replace(/^\./, "");
+  const container =
+    requested === "" || requested === "auto" ? copyContainerFor(video, audio) : requested;
+  if (!Object.hasOwn(COPY_CODECS, container)) {
+    throw new Error(
+      `Cannot write container "${opts.container}": use auto, mp4, mov, webm or mkv`
+    );
+  }
+  const pair = audio ? `${video} video with ${audio} audio` : `${video} video`;
+  if (!holdsCopyCodecs(container, video, audio)) {
+    throw new Error(
+      `Cannot stream-copy ${pair} into ${container} without re-encoding. ` +
+        `Use container auto or mkv.`
+    );
+  }
+  const outPath = `${opts.outStem}.${container}`;
+  try {
+    await host().muxStreamCopy({
+      videoPath: opts.videoPath,
+      ...(audio ? { audioPath: opts.audioPath } : {}),
+      outPath,
+      container
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw new Error(
+      `Could not stream-copy ${pair} into ${container}: ` +
+        `${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  return { outPath, container, video, audio };
 }
 
 // The timeline's explicit rough-cut fallback. Pictures are streamed, not retained as a whole movie.
@@ -404,27 +505,43 @@ export async function convertAudioToWav(source, outPath, options = {}) {
 }
 
 // As transformMedia in @nodetool-ai/runtime/media/transform.ts, on the host's
-// filter, encoder and mux operations. The host has no packet copy except
-// muxAudio's video copy, so:
-// - a video `copy` of an unseeked input with an audio stream keeps the
-//   packets; any other `copy` is decoded and encoded again;
-// - an audio `copy` is encoded again with `audioCodec`;
-// - the output always has a video stream, and audio ends with the video.
+// filter, encoder, audio encoder and mux operations.
 export async function transformMedia(opts) {
   poll(opts.signal);
   const { inputs, signal } = opts;
   if (!opts.video && !opts.audio) throw new Error("The output has no stream");
-  if (!opts.video)
-    throw new Error(
-      "Native transformMedia cannot write an audio-only file: the native media host has no audio file encoder"
-    );
+  const audioPlan = await resolvePlan(opts.audio, "audio", inputs, signal);
+  if (!opts.video) {
+    if (!audioPlan) throw new Error("No input stream reached the output");
+    const firstIndex = "graph" in audioPlan ? 0 : (audioPlan.input ?? 0);
+    const probed = inputs[firstIndex]
+      ? await probeMedia(inputs[firstIndex].filePath, { signal }).catch(() => null)
+      : null;
+    const sampleRate = probed?.audio?.sampleRate || 48000;
+    const codec = opts.audioCodec ?? "aac";
+    const rawChannels = probed?.audio?.channels || 2;
+    const channels = codec === "libmp3lame" || codec === "mp3" ? Math.min(rawChannels, 2) : rawChannels;
+    const audio = await openFilterComplex({ ...planFilter(audioPlan, "audio", inputs, ""), signal });
+    try {
+      await encodeAudioToFile({
+        audio: audio.frames(),
+        outPath: opts.outPath,
+        codec,
+        sampleRate,
+        channels,
+        signal
+      });
+    } finally {
+      await audio.close();
+    }
+    return;
+  }
   const { unlink } = await import("node:fs/promises");
   const input = (index) => {
     const found = inputs[index];
     if (!found) throw new Error(`There is no input ${index}`);
     return found;
   };
-  const audioPlan = await resolvePlan(opts.audio, "audio", inputs, signal);
   let videoPlan = opts.video;
   let picturePath = null;
   let temp = null;
@@ -447,6 +564,7 @@ export async function transformMedia(opts) {
         audio: audio.frames(),
         outPath: opts.outPath,
         codec: opts.audioCodec ?? "aac",
+        ...(opts.shortest !== undefined ? { shortest: opts.shortest } : {}),
         signal
       });
     } finally {
@@ -519,8 +637,21 @@ async function encodePicture(plan, inputs, outPath, opts, signal) {
   const info = await probeMedia(first.filePath, { signal });
   if (!info.video && !("graph" in plan)) throw new Error(`${first.filePath} has no video stream`);
   const fps = info.video?.nominalFps || info.video?.averageFps || 30;
+  const filter = planFilter(plan, "video", inputs, `fps=${fps},format=rgba`);
+  const spec = opts.videoEncoder ?? { codec: "libx264", pixelFormat: "yuv420p" };
+  if (typeof host().runPipeline === "function") {
+    poll(signal);
+    await host().runPipeline({
+      filter,
+      outPath,
+      fps,
+      spec,
+      ...(opts.muxerOptions ? { muxerOptions: opts.muxerOptions } : {})
+    });
+    return;
+  }
   const run = await openFilterComplex({
-    ...planFilter(plan, "video", inputs, `fps=${fps},format=rgba`),
+    ...filter,
     signal
   });
   let encoder = null;
@@ -532,7 +663,7 @@ async function encodePicture(plan, inputs, outPath, opts, signal) {
         width: frame.width,
         height: frame.height,
         input: "rgba",
-        spec: opts.videoEncoder ?? { codec: "libx264", pixelFormat: "yuv420p" },
+        spec,
         muxerOptions: opts.muxerOptions,
         signal
       });
@@ -595,6 +726,29 @@ export async function* pngFrames(opts) {
       yield await image.encodePngAsync(frame.rgba, frame.width, frame.height);
       count += 1;
     }
+  } finally {
+    await run.close();
+  }
+}
+
+// As lastFramePng: the last frame of `filePath` as PNG, or null when it has no picture.
+export async function lastFramePng(opts) {
+  const seekSec = Math.max(0, (opts.durationSec ?? 0) - (opts.tailSec ?? 1));
+  const run = await openFilterGraph({
+    filePath: opts.filePath,
+    kind: "video",
+    filter: [seekSec > 0 ? "trim=start=0" : null, "format=rgba"].filter(Boolean).join(","),
+    seekSec,
+    signal: opts.signal
+  });
+  const image = globalThis.__host?.image;
+  if (!image) throw new Error("The native runner has no host image codec capability");
+  let last = null;
+  try {
+    for await (const frame of run.frames()) {
+      last = frame;
+    }
+    return last ? await image.encodePngAsync(last.rgba, last.width, last.height) : null;
   } finally {
     await run.close();
   }

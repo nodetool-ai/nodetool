@@ -404,6 +404,11 @@ endif()
 if(NOT TARGET nodetool_files)
     add_subdirectory(../files ${CMAKE_CURRENT_BINARY_DIR}/files)
 endif()
+# The shared project folder notice and file banner. The timeline backs them
+# with its own ProjectFolderState, so it links the QML module only.
+if(NOT TARGET nodetool_project_folder)
+    add_subdirectory(../project-folder ${CMAKE_CURRENT_BINARY_DIR}/project-folder)
+endif()
 # The Files group of the host: the project folder and its files, Remote or Local.
 if(NOT TARGET nodetool_host_files)
     add_subdirectory(../host-files ${CMAKE_CURRENT_BINARY_DIR}/host-files)
@@ -513,7 +518,7 @@ target_include_directories(timeline_qml PUBLIC src/model src/playback src/previe
 target_link_libraries(timeline_qml PRIVATE Qt6::QuickPrivate)
 target_link_libraries(timeline_qml PUBLIC nt_juce_editor nt_fablesynth_ui)
 target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio nodetool_dock nodetool_activity nodetool_provider_settings
-    nodetool_model_picker nodetool_media nodetool_files nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
+    nodetool_model_picker nodetool_media nodetool_files nodetool_project_folder nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
 
 function(nt_add_timeline_qml target)
     # OUTPUT_DIRECTORY belonged to the former per-executable module. Keep the
@@ -532,7 +537,7 @@ function(nt_add_timeline_qml target)
     nodetool_use_activity(${target})
     nodetool_use_provider_settings(${target})
     target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,timeline_qml>"
-        nodetool_timeline_playerplugin nodetool_model_pickerplugin nodetool_mediaplugin nodetool_filesplugin nodetool_entitiesplugin nodetool_storyboardplugin nodetool_chatplugin)
+        nodetool_timeline_playerplugin nodetool_model_pickerplugin nodetool_mediaplugin nodetool_filesplugin nodetool_project_folderplugin nodetool_entitiesplugin nodetool_storyboardplugin nodetool_chatplugin)
 endfunction()
 nt_add_timeline_qml(nodetool-timeline)
 # Compile-only check of the Linux hardware path on macOS: with a

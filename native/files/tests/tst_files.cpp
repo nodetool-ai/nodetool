@@ -40,7 +40,7 @@ int rowOf(const ProjectFiles &files, const QString &path) {
 }
 
 void open(FakeProjectFiles &files, const QJsonArray &root) {
-  files.configure(Origin, "token", "user");
+  files.setFakeBackend(Origin);
   files.setFolder("ws1");
   QVERIFY(files.answer(".", root));
 }
@@ -90,9 +90,65 @@ double median(QVector<double> values) {
 class FilesTest : public QObject {
   Q_OBJECT
 private slots:
+  void listsAndMovesThroughTheInjectedBackendAndDropsStaleReplies() {
+    struct Call {
+      QString procedure;
+      QJsonObject input;
+      bool mutation = false;
+      ProjectFiles::Backend::JsonReply reply;
+    };
+    QVector<Call> calls;
+    auto backend = [&calls] {
+      ProjectFiles::Backend b;
+      b.trpc = [&calls](const QString &procedure, const QJsonObject &input, bool mutation, ProjectFiles::Backend::JsonReply reply) {
+        calls.append({procedure, input, mutation, std::move(reply)});
+      };
+      return b;
+    };
+    ProjectFiles files;
+    files.setBackend(Origin, backend());
+    files.setProject("p1");
+    files.setFolder("ws1");
+    QCOMPARE(calls.size(), 1);
+    QCOMPARE(calls.at(0).procedure, QStringLiteral("workspace.listFiles"));
+    QCOMPARE(calls.at(0).input, (QJsonObject{{"id", "ws1"}, {"path", "."}}));
+    QVERIFY(!calls.at(0).mutation);
+    calls.at(0).reply(QJsonArray{FakeProjectFiles::entry("a.png", false, 3), FakeProjectFiles::entry("dir", true)}, {});
+    QCOMPARE(files.rowCount(), 2);
+
+    // A file move asks assets.list for its asset, then assets.update.
+    QVERIFY(files.moveEntry("a.png", "dir"));
+    QCOMPARE(calls.size(), 2);
+    QCOMPARE(calls.at(1).procedure, QStringLiteral("assets.list"));
+    calls.at(1).reply(QJsonObject{{"assets", QJsonArray{QJsonObject{{"id", "asset1"}, {"workspace_path", "a.png"}}}}}, {});
+    QCOMPARE(calls.size(), 3);
+    QCOMPARE(calls.at(2).procedure, QStringLiteral("assets.update"));
+    QVERIFY(calls.at(2).mutation);
+    QCOMPARE(calls.at(2).input["id"].toString(), QStringLiteral("asset1"));
+    QSignalSpy failed(&files, &ProjectFiles::changeFailed);
+    calls.at(2).reply({}, QStringLiteral("HTTP 409"));
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(failed.at(0).at(0).toString().contains("HTTP 409"));
+
+    // A new backend drops the replies of the old one.
+    const auto stale = calls.last().reply;
+    const int before = int(calls.size());
+    files.setBackend(Origin, backend());
+    QCOMPARE(calls.size(), before + 1);
+    stale(QJsonArray{FakeProjectFiles::entry("stale.txt")}, {});
+    QCOMPARE(rowOf(files, "stale.txt"), -1);
+    calls.last().reply({}, QStringLiteral("offline"));
+    QVERIFY(files.error().contains("offline"));
+
+    // No backend: nothing lists.
+    calls.clear();
+    files.setBackend(Origin, {});
+    QVERIFY(calls.isEmpty());
+  }
+
   void sortsFoldersFirstInNaturalOrderAndHidesReservedEntry() {
     FakeProjectFiles files;
-    files.configure(Origin, "token", "user");
+    files.setFakeBackend(Origin);
     files.setFolder("ws1");
     QCOMPARE(files.requests.size(), 1);
     QCOMPARE(files.requests.first().path, QStringLiteral("."));
@@ -317,7 +373,7 @@ private slots:
 
   void rootFailureAndEmptyFolderAreStates() {
     FakeProjectFiles files;
-    files.configure(Origin, {}, {});
+    files.setFakeBackend(Origin);
     QVERIFY(!files.hasFolder());
     QVERIFY(files.requests.isEmpty());
     files.setFolder("ws1");
@@ -378,7 +434,7 @@ private slots:
 
   void dropsRepliesForAnEarlierFolder() {
     FakeProjectFiles files;
-    files.configure(Origin, {}, {});
+    files.setFakeBackend(Origin);
     files.setFolder("ws1");
     const auto stale = files.requests.takeFirst();
     files.setFolder("ws2");
@@ -420,7 +476,7 @@ private slots:
 
   void panelShowsStatesAndRows() {
     FakeProjectFiles files;
-    files.configure(Origin, {}, {});
+    files.setFakeBackend(Origin);
     auto view = panel(files);
     QVERIFY2(view->rootObject(), "FilesPanel did not load");
     auto *root = view->rootObject();
@@ -574,7 +630,7 @@ private slots:
 
   void panelShowsProjectHeaderRevealLoadingAndUnavailableStates() {
     FakeProjectFiles files;
-    files.configure(Origin, {}, {});
+    files.setFakeBackend(Origin);
     auto view = panel(files);
     auto *root = view->rootObject();
     QVERIFY2(root, "FilesPanel did not load");
@@ -726,7 +782,7 @@ private slots:
     QVERIFY(clip.open(QIODevice::WriteOnly));
     clip.close();
     FakeProjectFiles files;
-    files.configure(Origin, "token", "user");
+    files.setFakeBackend(Origin);
     files.setFolder("ws1", dir.path());
     QVERIFY(files.answer(".", {FakeProjectFiles::entry("clip.mp4", false, 10), FakeProjectFiles::entry("song.wav", false, 10),
                                FakeProjectFiles::entry("a.png", false, 10)}));
@@ -749,7 +805,7 @@ private slots:
     QVERIFY(shot.open(QIODevice::WriteOnly));
     shot.close();
     FakeProjectFiles files;
-    files.configure(Origin, "token", "user");
+    files.setFakeBackend(Origin);
     files.setFolder("ws1", dir.path());
     QVERIFY(files.answer(".", {FakeProjectFiles::entry("shot.png", false, 10), FakeProjectFiles::entry("away.png", false, 10)}));
     const auto local = QUrl::fromLocalFile(QFileInfo(dir.filePath("shot.png")).canonicalFilePath());
@@ -768,7 +824,7 @@ private slots:
     QVERIFY(meta.open(QIODevice::WriteOnly));
     meta.close();
     FakeProjectFiles synced;
-    synced.configure(Origin, "token", "user");
+    synced.setFakeBackend(Origin);
     synced.setFolder("ws1", dir.path());
     QVERIFY(synced.answer(".", {FakeProjectFiles::entry(".nodetool/secret.png", false, 10),
                                 FakeProjectFiles::entry("shot.png", false, 10)}));
@@ -832,7 +888,7 @@ private slots:
     for (int i = 0; i < 200; ++i) { children.append(FakeProjectFiles::entry(QStringLiteral("folder 0/frame %1.png").arg(i))); }
 
     FakeProjectFiles files;
-    files.configure(Origin, {}, {});
+    files.setFakeBackend(Origin);
     files.setFolder("ws1");
     auto view = panel(files, {320, 600});
     auto *list = named(view->rootObject(), "files-list");
@@ -903,7 +959,7 @@ private slots:
 
   void singleClickOpenKindsActivatesMatchingFilesOnly() {
     FakeProjectFiles files;
-    files.configure(Origin, {}, {});
+    files.setFakeBackend(Origin);
     files.setFolder("ws1");
     auto view = panel(files);
     QVERIFY2(view->rootObject(), "FilesPanel did not load");

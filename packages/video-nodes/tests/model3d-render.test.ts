@@ -7,9 +7,10 @@
  * so CI environments without a browser still pass.
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import type { ProcessingContext } from "@nodetool-ai/runtime";
 
 import {
   computeFraming,
@@ -252,6 +253,112 @@ describe("RenderToImage node metadata", () => {
     const node = new RenderToImageNode();
     node.model = { type: "model_3d", uri: "", data: null };
     await expect(node.process()).rejects.toThrow(/empty/i);
+  });
+
+  it("has zero static imports of render3d-headless or chrome-launcher", () => {
+    const source = readFileSync(
+      fileURLToPath(new URL("../src/nodes/model3d/render.ts", import.meta.url)),
+      "utf8"
+    );
+    expect(source).not.toMatch(/\bimport\s*\([^)]*render3d-headless/);
+    expect(source).not.toMatch(/^\s*import\b.*render3d-headless/m);
+    expect(source).not.toMatch(/^\s*import\b.*chrome-launcher/m);
+    expect(source).not.toMatch(/\bimport\s*\([^)]*chrome-launcher/);
+  });
+
+  it("delegates rendering to context.getProvider('browser').renderModel3D when available", async () => {
+    const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 8, 7, 6]);
+    const renderModel3D = vi.fn(async () => fakePng);
+    const getProvider = vi.fn(async (id: string) => {
+      expect(id).toBe("browser");
+      return { renderModel3D };
+    });
+    const controller = new AbortController();
+    const context = {
+      getProvider,
+      signal: controller.signal
+    } as unknown as ProcessingContext;
+
+    const glb = createTriangleGlb();
+    const node = new RenderToImageNode();
+    node.model = {
+      type: "model_3d",
+      format: "glb",
+      data: Buffer.from(glb).toString("base64")
+    };
+    node.width = 512;
+    node.height = 384;
+    node.azimuth = 60;
+    node.elevation = 20;
+    node.fov = 45;
+    node.zoom = 1.25;
+    node.lighting = "soft";
+    node.light_intensity = 1.5;
+    node.background_color = "#223344";
+    node.transparent = true;
+
+    const result = await node.process(context);
+
+    expect(getProvider).toHaveBeenCalledWith("browser");
+    expect(renderModel3D).toHaveBeenCalledOnce();
+    const [callArgs] = renderModel3D.mock.calls[0] as unknown as [
+      {
+        glbBytes: Uint8Array;
+        width: number;
+        height: number;
+        azimuthDeg: number;
+        elevationDeg: number;
+        fovDeg: number;
+        zoom: number;
+        lighting: string;
+        lightIntensity: number;
+        backgroundColor: string;
+        transparent: boolean;
+        signal?: AbortSignal;
+      }
+    ];
+    expect([...callArgs.glbBytes]).toEqual([...glb]);
+    expect(callArgs.width).toBe(512);
+    expect(callArgs.height).toBe(384);
+    expect(callArgs.azimuthDeg).toBe(60);
+    expect(callArgs.elevationDeg).toBe(20);
+    expect(callArgs.fovDeg).toBe(45);
+    expect(callArgs.zoom).toBe(1.25);
+    expect(callArgs.lighting).toBe("soft");
+    expect(callArgs.lightIntensity).toBe(1.5);
+    expect(callArgs.backgroundColor).toBe("#223344");
+    expect(callArgs.transparent).toBe(true);
+    expect(callArgs.signal).toBe(controller.signal);
+
+    expect(result).toEqual({
+      output: {
+        type: "image",
+        uri: "",
+        asset_id: null,
+        data: Buffer.from(fakePng).toString("base64")
+      }
+    });
+  });
+
+  it("propagates browser provider renderModel3D errors without falling back", async () => {
+    const renderModel3D = vi.fn(async () => {
+      throw new Error("RenderToImage (render): invalid mesh");
+    });
+    const context = {
+      getProvider: vi.fn(async () => ({ renderModel3D }))
+    } as unknown as ProcessingContext;
+
+    const node = new RenderToImageNode();
+    node.model = {
+      type: "model_3d",
+      format: "glb",
+      data: Buffer.from(createTriangleGlb()).toString("base64")
+    };
+
+    await expect(node.process(context)).rejects.toThrow(
+      "RenderToImage (render): invalid mesh"
+    );
+    expect(renderModel3D).toHaveBeenCalledOnce();
   });
 });
 

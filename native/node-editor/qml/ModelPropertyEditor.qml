@@ -151,6 +151,29 @@ ColumnLayout {
         contentItem: RowLayout {
             spacing: Ui.Metrics.sm
             layoutDirection: button.mirrored ? Qt.RightToLeft : Qt.LeftToRight
+            Rectangle {
+                visible: secondaryText.text !== ""
+                color: Ui.Theme.graphMicroButton
+                radius: Ui.Metrics.xs
+                border.width: Ui.Metrics.border
+                border.color: Ui.Theme.graphFieldBorder
+                Layout.preferredWidth: Math.min(secondaryText.implicitWidth + Ui.Metrics.md, button.width * 0.4)
+                Layout.preferredHeight: secondaryText.implicitHeight + Ui.Metrics.xs
+                Layout.alignment: Qt.AlignVCenter
+                Ui.Text {
+                    id: secondaryText
+                    objectName: "model-secondary-" + root.descriptor.name
+                    anchors.centerIn: parent
+                    width: parent.width - Ui.Metrics.md
+                    horizontalAlignment: Text.AlignHCenter
+                    role: Ui.Typography.SansCaption
+                    weight: Font.Medium
+                    tight: true
+                    text: root.fieldText.secondary
+                    tone: Ui.Text.Secondary
+                    elide: Text.ElideRight
+                }
+            }
             Ui.Text {
                 objectName: "model-label-" + root.descriptor.name
                 role: Ui.Typography.SansLabel
@@ -158,22 +181,9 @@ ColumnLayout {
                 text: root.fieldText.label
                 tone: !button.enabled ? Ui.Text.Disabled : root.fieldText.active ? Ui.Text.Primary : Ui.Text.Secondary
                 elide: Text.ElideRight
-                Layout.fillWidth: secondaryText.text === ""
-                Layout.maximumWidth: implicitWidth
-                Layout.minimumWidth: 0
-                Layout.fillHeight: false
-            }
-            Ui.Text {
-                id: secondaryText
-                objectName: "model-secondary-" + root.descriptor.name
-                role: Ui.Typography.SansCaption
-                tight: true
-                text: root.fieldText.secondary
-                visible: text !== ""
-                tone: Ui.Text.Secondary
-                elide: Text.ElideRight
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                Layout.fillHeight: false
             }
             Ui.Icon {
                 objectName: "model-key-warning-" + root.descriptor.name

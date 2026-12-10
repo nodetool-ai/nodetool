@@ -18,7 +18,6 @@ import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { promisify } from "node:util";
 import * as zlib from "node:zlib";
 import { z } from "zod";
 
@@ -30,7 +29,12 @@ import { readZipEntries } from "./sd-cpp-runtime.js";
  */
 async function execFileAsync(file: string, args: readonly string[]): Promise<void> {
   const { execFile } = await import("node:child_process");
-  await promisify(execFile)(file, args);
+  await new Promise<void>((resolve, reject) => {
+    execFile(file, args, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
 }
 
 export type AppBinaryId = "blender" | "chrome";

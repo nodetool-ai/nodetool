@@ -5,6 +5,7 @@
 #include <nodetool/protocol/generated/messages_codecs.h>
 #include <nodetool/protocol/generated/projects_codecs.h>
 #include <nodetool/protocol/generated/threads_codecs.h>
+#include <nodetool/protocol/generated/workflows_codecs.h>
 
 #include <nlohmann/json.hpp>
 
@@ -301,6 +302,28 @@ Result<MessagePage> decodeMessagePage(std::span<const std::byte> json) { return 
 Result<MessagePage> decodeMessagePage(const Bytes& bytes) { return decodeMessagePage(bytes.view()); }
 Result<MessagePage> decodeMessagePage(const RowPage& page) {
     auto decoded = decodeMessagePage(page.body);
+    if (decoded && !decoded.value().next.has_value() && !page.nextCursor.empty()) {
+        decoded.value().next = page.nextCursor;
+    }
+    return decoded;
+}
+
+Result<Workflow> decodeWorkflow(std::string_view json) {
+    return decodeObjectRow<Workflow>(json, "workflow", protocol::workflows::fromJson_WorkflowResponse);
+}
+Result<Workflow> decodeWorkflow(std::span<const std::byte> json) { return decodeWorkflow(viewAsString(json)); }
+Result<Workflow> decodeWorkflow(const Bytes& bytes) { return decodeWorkflow(bytes.view()); }
+
+Result<WorkflowPage> decodeWorkflowPage(std::string_view json) {
+    return decodeObjectPage<WorkflowPage>(json, "workflows", "next", "workflow",
+                                          protocol::workflows::fromJson_ListOutput);
+}
+Result<WorkflowPage> decodeWorkflowPage(std::span<const std::byte> json) {
+    return decodeWorkflowPage(viewAsString(json));
+}
+Result<WorkflowPage> decodeWorkflowPage(const Bytes& bytes) { return decodeWorkflowPage(bytes.view()); }
+Result<WorkflowPage> decodeWorkflowPage(const RowPage& page) {
+    auto decoded = decodeWorkflowPage(page.body);
     if (decoded && !decoded.value().next.has_value() && !page.nextCursor.empty()) {
         decoded.value().next = page.nextCursor;
     }

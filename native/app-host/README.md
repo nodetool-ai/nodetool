@@ -5,10 +5,13 @@ uses. It has two modes:
 
 - **Local.** One `Datastore` on a data folder holds `writer.lock`. The local
   backends of `Documents`, `Rows`, `MediaStore`, `Settings` and `Secrets` use
-  it. No Node.js server is necessary.
+  it. No Node.js server is necessary. `LocalOptions::readOnly` opens without
+  `writer.lock` and without the write module, on a read-only SQLite handle,
+  for an app that found the lock held (`Errc::Busy`).
 - **Remote.** One `ServerSession` serves the server backends of the same
   services. A caller can lend its own session with
-  `RemoteOptions::session`.
+  `RemoteOptions::session`. `RemoteOptions::extraHeaders` goes to the
+  session that `AppHost` creates (`SessionOptions::extraHeaders`).
 
 The timeline's `TimelineHost` wraps `AppHost` and adds its change client.
 The node editor's `EditorHost` wraps it and adds `EditorRpc`. See
@@ -33,6 +36,7 @@ cmake --build native/app-host/build --target tst_app_host
 QT_QPA_PLATFORM=offscreen ctest --test-dir native/app-host/build -R app_host
 ```
 
-`tst_app_host` covers a local open, writer-lock contention, a remote open
+`tst_app_host` covers a local open, writer-lock contention, a `readOnly` open
+beside the lock holder, a remote open
 against a loopback server, a borrowed session, and shutdown within its
 deadline.

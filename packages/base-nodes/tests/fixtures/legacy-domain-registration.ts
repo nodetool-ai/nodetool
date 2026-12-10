@@ -19082,9 +19082,30 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     required_settings: [],
     required_runtimes: [],
     is_streaming_input: true,
-    is_streaming_output: false,
+    is_streaming_output: true,
     input_mode: undefined,
-    output_correlation: undefined,
+    output_correlation: {
+      data: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      timestamp: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      source: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      event_type: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      }
+    },
     is_controlled: false,
     is_join_node: undefined,
     is_trigger: true,
@@ -19251,7 +19272,38 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_streaming_input: false,
     is_streaming_output: true,
     input_mode: undefined,
-    output_correlation: undefined,
+    output_correlation: {
+      tick: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      elapsed_seconds: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      interval_seconds: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      timestamp: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      source: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      event_type: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      }
+    },
     is_controlled: false,
     is_join_node: undefined,
     is_trigger: true,
@@ -19380,7 +19432,28 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_streaming_input: false,
     is_streaming_output: true,
     input_mode: undefined,
-    output_correlation: undefined,
+    output_correlation: {
+      scheduled_at: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      timestamp: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      source: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      event_type: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      }
+    },
     is_controlled: false,
     is_join_node: undefined,
     is_trigger: true,
@@ -19718,7 +19791,33 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
     is_streaming_input: false,
     is_streaming_output: true,
     input_mode: undefined,
-    output_correlation: undefined,
+    output_correlation: {
+      event: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      path: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      dest_path: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      is_directory: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      },
+      timestamp: {
+        kind: 'iteration',
+        source: '__execution__',
+        group: 'events'
+      }
+    },
     is_controlled: false,
     is_join_node: undefined,
     is_trigger: true,

@@ -40,6 +40,7 @@ All public symbols live in `namespace nodetool::datastore` and reuse `Op<T>`, `R
 - **`ReadLane`**: one thread (`ThreadRole::HostLane`) that eager-loads `reads.bin` + `reads.manifest.json` (default 256 MiB heap) upon `open` with SQLite `query_only` (`SqliteGrant{database, true}`).
 - **Bundle loading & path defaults**: inline `writeBytecode`/`readBytecode` take precedence over `writeModuleDir`/`readModuleDir`. When `DatastoreOptions::database` is empty and `dataDir` is set, the database path defaults to `dataDir / "nodetool.sqlite3"`.
 - **Manifest validation & errors**: both lanes parse `gr::ModuleManifest` on `open`; unlisted procedures fail immediately with `Errc::Unsupported`. Guest error codes map to `Errc` (`Cancelled`, `Invalid`, `NotFound`, `NotGranted`, `Conflict`, `Unauthorized`, `Unsupported`, fallback `Internal`). On `Conflict`, `WriteLane` copies `data.currentUpdatedAt` from the guest error JSON into `Error::subject`.
+- **Read-only open**: `DatastoreOptions::readOnly` skips `writer.lock` and the write module and opens only the `ReadLane`, whose SQLite handle is read-only. Write calls fail with `Errc::NotGranted`. An app uses it after `open` failed with `Errc::Busy`, so the lock holder keeps the single writer role.
 - **Migrations**: `Datastore::migrateDatabase` and `migrateDatabaseApplied` (worker threads only) create missing parent directories, acquire `writer.lock` under `instanceId = "migrate"`, run the write module's `migrate` procedure at `Priority::Interactive`, shut down the temporary `WriteLane` (5 s deadline), and return the count of applied migrations.
 
 ### Commit-Path `ChangeBus` Publication
@@ -176,7 +177,7 @@ From the repository root, run `npm run test:affected:native` to build and execut
 - **`datastore_writer_lock_symlink`**: rejects symlinked, dangling-symlink, and directory `writer.lock` paths without modifying target files.
 - **`datastore_change_bus_basic`**: multi-subscriber delivery, unsubscribe silencing queued thunks, destroyed `Receiver`, re-entrant unsubscribe inside callbacks.
 - **`datastore_change_bus_concurrent`**: 4 publisher threads concurrent with subscriber churn and receiver-thread affinity checks.
-- **`datastore_datastore_open`**: `NotFound` before migration, `migrateDatabaseApplied`, write/read RPCs, commit-path `ChangeEvent` delivery, `writeCaller()`, `Unsupported` procedure refusal, single-app contention, read-only datastore lock retention, shared `WriterLock` across both lanes, and reopen persistence.
+- **`datastore_datastore_open`**: `NotFound` before migration, `migrateDatabaseApplied`, write/read RPCs, commit-path `ChangeEvent` delivery, `writeCaller()`, `Unsupported` procedure refusal, single-app contention, read-only datastore lock retention, a `readOnly` open beside the lock holder (reads work, writes fail `Errc::NotGranted`), shared `WriterLock` across both lanes, and reopen persistence.
 - **`datastore_datastore_schema`**: rejects unlocked or mismatched-directory `WriterLock`, verifies UTF-8 paths (`café-utf8`), and refuses writes with `Errc::SchemaMismatch` when `document_mutations` is missing.
 - **`datastore_datastore_cancel`**: pre-stopped `std::stop_token` fast fail without SQLite mutation, synchronous external cancellation of a queued write blocked behind an external SQLite transaction, and 40-iteration concurrent `ReadLane` cancellation stress.
 

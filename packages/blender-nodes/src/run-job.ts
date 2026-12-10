@@ -7,7 +7,8 @@
  * never touches a runner.
  */
 
-import { HostBinaryMissingError, isHostError, withSpan } from "@nodetool-ai/runtime";
+import { safeProcessEnv } from "@nodetool-ai/config";
+import { HostBinaryMissingError, isHostError } from "@nodetool-ai/runtime";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import { isCloudProfileActive, missingRuntimePackageOf } from "@nodetool-ai/protocol";
 
@@ -24,6 +25,7 @@ import {
   LocalBlenderRunner,
   MAX_OUTPUT_COUNT,
   WorkerBlenderRunner,
+  withOptionalSpan,
   type BlenderRunner,
   type BlenderRunOptions,
   type BlenderRunResult
@@ -61,7 +63,7 @@ export async function resolveBlenderRunner(
   const workerUrl = (
     "workerUrl" in options
       ? options.workerUrl
-      : process.env["NODETOOL_WORKER_URL"]
+      : safeProcessEnv()["NODETOOL_WORKER_URL"]
   )?.trim();
   if (!workerUrl) {
     return new LocalBlenderRunner({ binaryPath: blenderPath ?? undefined });
@@ -201,7 +203,7 @@ export async function runBlenderJob(
     runOptions = { ...options, scratchParent: await workspace.scratchDir() };
   }
 
-  return withSpan(
+  return withOptionalSpan(
     "blender.run",
     {
       "blender.version": binary?.version.join("."),

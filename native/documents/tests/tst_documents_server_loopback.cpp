@@ -250,6 +250,17 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
     if (method == "POST" && path == "/trpc/timeline.delete") {
         return {200, R"({"result":{"data":{"deleted":true}}})"};
     }
+    if (method == "POST" && path == "/trpc/workflows.autosave") {
+        if (jsonString(input, "id") == "limited" && !input.value("force", false)) {
+            return {200,
+                    R"json({"result":{"data":{"version":null,"message":"Autosave skipped (rate limited)","skipped":true,"updated_at":"2026-12-03T10:00:00.000Z"}}})json"};
+        }
+        return {200,
+                R"({"result":{"data":{"version":{"id":"v1","version":2,"workflow_id":"w","save_type":"autosave","created_at":null},"message":"Autosaved successfully","skipped":false,"updated_at":"2026-12-03T10:00:04.000Z","project_id":"p"}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.update") {
+        return {200, R"({"result":{"data":{"id":"w","project_id":"p","updated_at":"2026-12-03T10:00:05.000Z"}}})"};
+    }
     if (method == "POST" && path == "/trpc/timeline.update") {
         if (jsonString(input, "id") == "gone") {
             return {404,
@@ -268,6 +279,31 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
                     R"({"result":{"data":{"id":"t","projectId":"p2","updatedAt":"2026-12-03T10:00:01.000Z","schemaVersion":3,"replayed":true}}})"};
         }
         return {200, R"({"result":{"data":{"id":"t","projectId":"p","updatedAt":"2026-12-03T10:00:03.000Z"}}})"};
+    }
+    if (method == "GET" && path == "/trpc/workflows.versions.list") {
+        if (jsonString(input, "id") == "denied") {
+            return {403,
+                    R"({"error":{"message":"Forbidden","code":-32003,"data":{"code":"FORBIDDEN","httpStatus":403}}})"};
+        }
+        if (jsonString(input, "id") == "long") {
+            // A history longer than one default page: the oldest version
+            // comes back only when the caller lifts the limit.
+            Json versions = Json::array();
+            for (int i = 200; i > 100; --i) versions.push_back({{"id", "v" + std::to_string(i)}, {"version", i}});
+            if (input.value("limit", 100) > 100) versions.push_back({{"id", "v1"}, {"version", 1}, {"name", "oldest"}});
+            return {200, Json{{"result", {{"data", {{"versions", versions}}}}}}.dump()};
+        }
+        return {200,
+                R"({"result":{"data":{"versions":[{"id":"v2","version":2,"name":"b"},{"id":"v1","version":1,"name":"a"}]}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.versions.create") {
+        return {200, R"({"result":{"data":{"id":"v3","version":3,"name":"c"}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.versions.restore") {
+        return {200, R"({"result":{"data":{"id":"w","updated_at":"2026-12-03T10:00:06.000Z","graph":{"nodes":[],"edges":[]}}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.versions.delete") {
+        return {200, R"({"result":{"data":{"ok":true}}})"};
     }
     return {404, "{}"};
 }
@@ -759,6 +795,58 @@ void run(const std::string& name) {
         return;
     }
 
+    if (name == "drop") {
+        // Dropping a pending load stops its StopLink while the auth waiter callback destroys that
+        // link: the forwarded stop must not run on a freed stop state. The authorizer parks until
+        // the last waiter drops, so each drop provably reaches a parked waiter.
+        // What this proves: the stop reaches the parked waiter and nothing crashes under the
+        // sanitizers. Timing decides whether the link is destroyed inside the forwarded stop, so
+        // tst_core stop-link and stop-link-threads cover that order deterministically.
+        auto waitFor = [](auto predicate) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!predicate()) {
+                if (std::chrono::steady_clock::now() > deadline) return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return true;
+        };
+        RouterServer router(std::string(kSecret), false);
+        std::atomic<int> entered{0};
+        std::atomic<int> cancelled{0};
+        std::atomic<bool> parkAuth{true};
+        server::ServerOptions options;
+        options.baseUrl = router.base();
+        options.accountKey = "acct-1";
+        options.authorizer = [&](std::stop_token stop) -> Result<server::Authorization> {
+            ++entered;
+            while (parkAuth.load() && !stop.stop_requested()) std::this_thread::sleep_for(std::chrono::microseconds(50));
+            if (stop.stop_requested()) {
+                ++cancelled;
+                return Error{Errc::Cancelled, "cancelled", {}};
+            }
+            return server::Authorization{"tok-docs", [] { return false; }};
+        };
+        DocumentGrants grants;
+        grants.ownerId = "u1";
+        grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
+        auto opened = server::open(std::move(options), grants);
+        CHECK(opened);
+        auto docs = std::move(opened).value();
+        for (int i = 0; i < 50; ++i) {
+            const int before = cancelled.load();
+            {
+                auto dropped = docs->load(DocumentKind::Timeline, "t");
+                CHECK(waitFor([&] { return entered.load() > i; }));
+            }
+            CHECK(waitFor([&] { return cancelled.load() > before; }));
+        }
+        parkAuth = false;
+        auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
+        CHECK(loaded && loaded.value().revision.updatedAt == "2026-12-03T10:00:00.000Z");
+        CHECK(docs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        return;
+    }
+
     if (name == "app-kinds") {
         // Requests: a JS script goes to the jsScripts router and a mini app to applications.
         struct Sample {
@@ -878,6 +966,7 @@ void run(const std::string& name) {
     DocumentGrants grants;
     grants.ownerId = "u1";
     grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
+    if (name == "autosave" || name == "versions") grants.writeDocuments.push_back(DocumentKind::Workflow);
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
     auto docs = std::move(opened).value();
@@ -891,7 +980,35 @@ void run(const std::string& name) {
             .wait();
     };
 
-    if (name == "conflict") {
+    if (name == "autosave") {
+        const auto workflowSave = [&](std::string id, SaveOptions options) {
+            SaveRequest request{DocumentKind::Workflow, std::move(id), std::string(kMutation), {"r0", 0},
+                                jsonBytes(R"({"graph":{"nodes":[],"edges":[]},"name":"W","description":"d","tags":["x"]})"), {}};
+            request.options = std::move(options);
+            return docs->save(std::move(request)).wait();
+        };
+        // A manual save stays on workflows.update with the whole body.
+        auto manual = workflowSave("w", {});
+        CHECK(manual && manual.value().revision.updatedAt == "2026-12-03T10:00:05.000Z");
+        CHECK(router.last().contains("tags") && !router.last().contains("save_type"));
+        // An autosave sends the strict autosave input.
+        auto saved = workflowSave("w", {"autosave", false, "Before run", 5});
+        CHECK(saved && saved.value().revision.updatedAt == "2026-12-03T10:00:04.000Z" && saved.value().projectId == "p");
+        const auto sent = router.last();
+        CHECK(jsonString(sent, "save_type") == "autosave" && jsonString(sent, "description") == "Before run");
+        CHECK(jsonString(sent, "expected_updated_at") == "r0" && jsonString(sent, "mutation_id") == kMutation);
+        CHECK(sent.contains("graph") && jsonString(sent, "name") == "W" && !sent.contains("tags") && !sent.contains("force"));
+        // The rate limit maps to Busy with the retry-after.
+        auto limited = workflowSave("limited", {"autosave", false, {}, 5});
+        CHECK(!limited && limited.error().code == Errc::Busy && limited.error().retryable &&
+              limited.error().retryAfterMs == 30000);
+        auto forced = workflowSave("limited", {"autosave", true, {}, 5});
+        CHECK(forced && router.last().value("force", false));
+        auto checkpoint = workflowSave("w", {"checkpoint", false, {}, 5});
+        CHECK(checkpoint && jsonString(router.last(), "save_type") == "checkpoint");
+        auto invalid = workflowSave("w", {"weekly", false, {}, 5});
+        CHECK(!invalid && invalid.error().code == Errc::Invalid);
+    } else if (name == "conflict") {
         auto result = save("t", kMutation, "stale");
         CHECK(!result);
         CHECK(result.error().code == Errc::Conflict);
@@ -934,6 +1051,35 @@ void run(const std::string& name) {
         CHECK(jsonString(sent, "editingInstance") == docs->instanceId());
         CHECK(sent.contains("fps") && sent["fps"].get<int>() == 30 && sent.contains("document") &&
               sent["document"].is_object());
+    } else if (name == "versions") {
+        const auto versions = [&](VersionCall call, std::string_view input) {
+            return docs->workflowVersions(call, jsonBytes(std::string(input).c_str())).wait();
+        };
+        auto listed = versions(VersionCall::List, R"({"id":"w"})");
+        CHECK(listed && Json::parse(textOf(listed.value()))["versions"].size() == 2);
+        auto byId = versions(VersionCall::Get, R"({"id":"w","version_id":"v1"})");
+        CHECK(byId && Json::parse(textOf(byId.value()))["name"] == "a");
+        auto byNumber = versions(VersionCall::Get, R"({"id":"w","version":2})");
+        CHECK(byNumber && Json::parse(textOf(byNumber.value()))["id"] == "v2");
+        auto missing = versions(VersionCall::Get, R"({"id":"w","version":9})");
+        CHECK(!missing && missing.error().code == Errc::NotFound);
+        auto oldById = versions(VersionCall::Get, R"({"id":"long","version_id":"v1"})");
+        CHECK(oldById && Json::parse(textOf(oldById.value()))["name"] == "oldest");
+        auto oldByNumber = versions(VersionCall::Get, R"({"id":"long","version":1})");
+        CHECK(oldByNumber && Json::parse(textOf(oldByNumber.value()))["id"] == "v1");
+        auto longMissing = versions(VersionCall::Get, R"({"id":"long","version":0})");
+        CHECK(!longMissing && longMissing.error().code == Errc::NotFound);
+        auto denied = versions(VersionCall::List, R"({"id":"denied"})");
+        CHECK(!denied && denied.error().code == Errc::NotGranted);
+        auto created = versions(VersionCall::Create, R"({"id":"w","name":"c"})");
+        CHECK(created && Json::parse(textOf(created.value()))["version"] == 3);
+        CHECK(jsonString(router.last(), "name") == "c");
+        auto restored = versions(VersionCall::Restore, R"({"id":"w","version":1})");
+        CHECK(restored && Json::parse(textOf(restored.value()))["updated_at"] == "2026-12-03T10:00:06.000Z");
+        CHECK(router.last().value("version", 0) == 1);
+        auto deleted = versions(VersionCall::Delete, R"({"id":"w","version_id":"v1"})");
+        CHECK(deleted && Json::parse(textOf(deleted.value()))["ok"] == true);
+        CHECK(jsonString(router.last(), "version_id") == "v1");
     } else if (name == "crud") {
         auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
         CHECK(loaded && loaded.value().revision.updatedAt == "2026-12-03T10:00:00.000Z" &&

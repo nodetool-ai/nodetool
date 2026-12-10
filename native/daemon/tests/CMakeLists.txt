@@ -121,6 +121,9 @@ target_compile_definitions(tst_daemon_sketch_file PRIVATE
     NODETOOL_NATIVE_STORE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-native-store-fixtures.mjs"
     NODETOOL_SKETCH_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
 
+# triggers.v1: cron/tz, registration sync, scheduler/file-watch/dispatcher, and idle-exit inhibit.
+daemon_test(triggers)
+
 # tst_daemon_two_editors, the S1 acceptance test, runs the real editor
 # executables, which this project does not build. Each cache entry names one.
 # The default is the editor in its own build folder, when that exists at

@@ -20,9 +20,11 @@ inline constexpr int defaultWidth = 280;
 inline constexpr int rerouteWidth = 60;
 inline constexpr int rerouteHeight = 20;
 inline constexpr int rerouteLabelGap = 6;
-inline constexpr int radius = 8;
+inline constexpr int radius = 10;
 inline constexpr int borderWidth = 1;
 inline constexpr int padding = 8;
+inline constexpr int headerPaddingX = 12;
+inline constexpr int headerBandBottom = 33;
 inline constexpr int micro = 2;
 inline constexpr int headerHeight = 24;
 inline constexpr int titleOffset = 28;
@@ -78,6 +80,16 @@ inline constexpr int chipGap = 4;
 inline constexpr int warningBandHeight = 30;
 inline constexpr int warningButtonHeight = 20;
 inline constexpr int warningButtonInset = 16;
+// web/src/components/node/NodeErrors.tsx: tinted error banner below the header
+// with wrapped message text and a row of outlined action buttons.
+inline constexpr int errorBannerRadius = 8;
+inline constexpr int errorBannerPadding = 8;
+inline constexpr int errorBannerGap = 8;
+inline constexpr int errorBannerMaxTextHeight = 160;
+inline constexpr int errorActionHeight = 22;
+inline constexpr int errorActionIcon = 12;
+inline constexpr int errorActionPadX = 7;
+inline constexpr int errorActionIconGap = 4;
 // The CheckerDropzone empty states of OutputNode.tsx and PreviewNode.tsx.
 inline constexpr int outputPlaceholderHeight = 80;
 inline constexpr int outputMinimumHeight = 150;
@@ -175,15 +187,15 @@ inline constexpr int layerButton = 28;
 inline constexpr int fieldRadius = 6;
 inline constexpr double handleDiameter = 12;
 inline constexpr double handleRing = 2;
-inline constexpr double wireWidth = 1.5;
-inline constexpr double wireSelectedWidth = 2;
-inline constexpr double wireHoverWidth = 4;
-inline constexpr double wireGlowWidth = 6;
-inline constexpr double wireOpacity = 0.5;
+inline constexpr double wireWidth = 2.0;
+inline constexpr double wireSelectedWidth = 2.5;
+inline constexpr double wireHoverWidth = 3.5;
+inline constexpr double wireGlowWidth = 8.0;
+inline constexpr double wireOpacity = 0.65;
 inline constexpr double wireGlowOpacity = 0.25;
-// The web's edge hover drop-shadow, 0 0 3px at 15 percent white. A wider faint stroke stands in for the blur.
-inline constexpr double wireHoverGlowOpacity = 0.1;
-inline constexpr double wireHoverGlowSpread = 3;
+// Subtle 4px halo on active and hovered edges in the edge color at 25 percent opacity.
+inline constexpr double wireHoverGlowOpacity = 0.25;
+inline constexpr double wireHoverGlowSpread = 4.5;
 inline constexpr double wireHitWidth = 10;
 // The web's streaming-edge width while a message flows, and its stream count pill padding.
 inline constexpr double wireStreamingWidth = 4;
@@ -203,7 +215,7 @@ inline constexpr double wireMaxReverseOffset = 200;
 // QtNodes grows connection bounds by its PointDiameter setting. This covers the
 // hit stroke plus the short reverse wires whose offset exceeds its control points.
 inline constexpr double wireBoundsMargin = 16;
-inline constexpr double gridGap = 25;
+inline constexpr double gridGap = 20;
 inline constexpr double gridCross = 3;
 inline constexpr int fontTitle = 13;
 inline constexpr int fontLabel = 13;
@@ -299,6 +311,8 @@ struct NodeRow {
   bool bare = false;
   // A Multiline row that holds source code: a monospace field with a line gutter.
   bool code = false;
+  // The NodeTool.CodeEditor language of a code row, as CodePropertyEditor.qml picks it.
+  QString codeLanguage;
   double y = 0;
   double height = 0;
   double fieldY = 0;
@@ -355,6 +369,19 @@ struct NodeRow {
   QRectF listZone;
 };
 
+// Runtime error banner matching web/src/components/node/NodeErrors.tsx:
+// sits below the header above the body, with wrapped error text and an
+// outlined action bar (Logs, Report, Copy) flowing beneath it.
+struct NodeErrorBanner {
+  QRectF rect;
+  QRectF textRect;
+  QString text;
+  QRectF logsRect;
+  QRectF reportRect;
+  QRectF copyRect;
+  bool isEmpty() const { return rect.isEmpty(); }
+};
+
 struct NodeLayout {
   QSize size{node_metrics::defaultWidth, 72};
   // The selected body tab shows an input's image, so the run result is hidden.
@@ -400,6 +427,7 @@ struct NodeLayout {
     QRectF outputFormRect() const { return QRectF(node_metrics::padding, footerRect().y() - node_metrics::handleRowStep * (runningProgress ? 2 : 1), size.width() - 2 * node_metrics::padding, node_metrics::handleRowStep); }
     QString childCount;
     QRectF footerRect() const { return QRectF(0, size.height() - node_metrics::handleRowStep, size.width(), node_metrics::handleRowStep); }
+  NodeErrorBanner errorBanner;
   QVector<NodeRow> rows;
   // The image arriving at each image handle of a body that reads its source,
   // by handle name. CardMediaLoader loads their thumbnails.

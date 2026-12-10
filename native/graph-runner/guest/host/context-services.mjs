@@ -1,10 +1,11 @@
+import { readFile, writeFile, unlink } from "node:fs/promises";
 import { hostResponse, installFetch } from "./fetch.mjs";
 import { installCryptoGlobals } from "./crypto.mjs";
 // Only explicitly supplied callbacks are reachable. There is no provider registry,
 // database singleton, process environment or credential fallback in this module.
 import { PERMISSION_GATE_CONTEXT_KEY } from "guest-real:@nodetool-ai/runtime/permission-gate.js";
 import { BaseProvider } from "guest-real:@nodetool-ai/runtime/providers/base-provider.js";
-import { fromJson, toJson } from "../values.mjs";
+import { fromJson, fromReply, toBinaryWire, toJson } from "../values.mjs";
 import { hasProviderJobs, runProviderJob } from "./provider-jobs.mjs";
 // The logic of these members is shared with ProcessingContext. The guest
 // supplies the hosts (runtime/src/node-context/context-host.ts): the context
@@ -29,6 +30,150 @@ export function abortError(message = "Run cancelled") {
   return error;
 }
 
+const FILE_REF_THRESHOLD_BYTES = 1_048_576;
+const FILE_REF_TAG = "__file__";
+
+function isPlainObject(value) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer
+  ) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function isFileRef(value) {
+  if (!isPlainObject(value)) return false;
+  const keys = Object.keys(value);
+  return keys.length === 1 && keys[0] === FILE_REF_TAG && typeof value[FILE_REF_TAG] === "string";
+}
+
+function resolveScratchDir(context) {
+  const dir =
+    context?.workspace?.localDir ??
+    context?.workspaceDir ??
+    globalThis.__host?.files?.cwd?.() ??
+    null;
+  if (typeof dir !== "string" || dir.length === 0 || dir === "/") return null;
+  if (!dir.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(dir)) return null;
+  return dir;
+}
+
+function bridgeFileUuid() {
+  const hostUuid = globalThis.__host?.context?.randomUUID;
+  if (typeof hostUuid === "function") return hostUuid();
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+}
+
+function hasLargeBytes(value) {
+  if (value instanceof Uint8Array) return value.byteLength >= FILE_REF_THRESHOLD_BYTES;
+  if (Array.isArray(value)) return value.some(hasLargeBytes);
+  if (isPlainObject(value)) return Object.values(value).some(hasLargeBytes);
+  return false;
+}
+
+function hasFileRef(value) {
+  if (isFileRef(value)) return true;
+  if (Array.isArray(value)) return value.some(hasFileRef);
+  if (isPlainObject(value)) return Object.values(value).some(hasFileRef);
+  return false;
+}
+
+function stripTrailingSlashes(dir) {
+  let end = dir.length;
+  while (end > 0 && (dir[end - 1] === "/" || dir[end - 1] === "\\")) {
+    end -= 1;
+  }
+  return dir.slice(0, end);
+}
+
+async function dehydrateLargeBytes(value, scratchDir, spilledFiles) {
+  if (value instanceof Uint8Array) {
+    if (value.byteLength >= FILE_REF_THRESHOLD_BYTES) {
+      const base = stripTrailingSlashes(scratchDir);
+      const filePath = `${base}/bridge-${bridgeFileUuid()}.bin`;
+      try {
+        await writeFile(filePath, value);
+        spilledFiles.push(filePath);
+        return { [FILE_REF_TAG]: filePath };
+      } catch {
+        // Fall back to inline binary wire transport when scratchDir is not writable.
+        return value;
+      }
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = await Promise.all(
+      value.map(async (item) => {
+        const next = await dehydrateLargeBytes(item, scratchDir, spilledFiles);
+        if (next !== item) changed = true;
+        return next;
+      })
+    );
+    return changed ? out : value;
+  }
+  if (isPlainObject(value)) {
+    let changed = false;
+    const entries = await Promise.all(
+      Object.entries(value).map(async ([k, v]) => {
+        const next = await dehydrateLargeBytes(v, scratchDir, spilledFiles);
+        if (next !== v) changed = true;
+        return [k, next];
+      })
+    );
+    return changed ? Object.fromEntries(entries) : value;
+  }
+  return value;
+}
+
+async function hydrateFileRefs(value, scratchDir) {
+  if (isFileRef(value)) {
+    const filePath = value[FILE_REF_TAG];
+    const raw = await readFile(filePath);
+    const bytes = raw.constructor === Uint8Array
+      ? raw
+      : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+    if (scratchDir) {
+      const prefix = `${stripTrailingSlashes(scratchDir)}/bridge-`;
+      if (filePath.startsWith(prefix) && filePath.endsWith(".bin")) {
+        try { await unlink(filePath); } catch {}
+      }
+    }
+    return bytes;
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = await Promise.all(
+      value.map(async (item) => {
+        const next = await hydrateFileRefs(item, scratchDir);
+        if (next !== item) changed = true;
+        return next;
+      })
+    );
+    return changed ? out : value;
+  }
+  if (isPlainObject(value)) {
+    let changed = false;
+    const entries = await Promise.all(
+      Object.entries(value).map(async ([k, v]) => {
+        const next = await hydrateFileRefs(v, scratchDir);
+        if (next !== v) changed = true;
+        return [k, next];
+      })
+    );
+    return changed ? Object.fromEntries(entries) : value;
+  }
+  return value;
+}
+
 export function contextCall(context, name, args) {
   context.signal.throwIfAborted();
   const host = globalThis.__host?.context;
@@ -43,18 +188,61 @@ export function contextCall(context, name, args) {
     if (error?.name === "AbortError") context.signal.throwIfAborted();
     throw error;
   };
+  const isBinary = Boolean(host.isBinary?.(name));
+  const scratchDir = isBinary ? resolveScratchDir(context) : null;
+  const finish = async (value) => {
+    context.signal.throwIfAborted();
+    const decoded = fromReply(value);
+    if (!hasFileRef(decoded)) return decoded;
+    const hydrated = await hydrateFileRefs(decoded, scratchDir);
+    context.signal.throwIfAborted();
+    return hydrated;
+  };
+  if (isBinary && scratchDir && hasLargeBytes(args)) {
+    const spilledFiles = [];
+    const cleanup = async () => {
+      for (const filePath of spilledFiles) {
+        try { await unlink(filePath); } catch {}
+      }
+    };
+    return (async () => {
+      try {
+        const dehydrated = await dehydrateLargeBytes(args, scratchDir, spilledFiles);
+        context.signal.throwIfAborted();
+        const envelope =
+          isPlainObject(dehydrated) && !("scratchDir" in dehydrated)
+            ? { ...dehydrated, scratchDir }
+            : dehydrated;
+        const wire = toBinaryWire(envelope);
+        const value = await (wire.blobs
+          ? host.callAsync(name, wire.text, wire.blobs)
+          : host.callAsync(name, wire.text));
+        return await finish(value);
+      } catch (error) {
+        asAbort(error);
+      } finally {
+        await cleanup();
+      }
+    })();
+  }
   let reply;
   try {
-    reply = host.isAsync?.(name)
-      ? host.callAsync(name, toJson(args))
-      : host.call(name, toJson(args));
+    if (isBinary) {
+      const envelope =
+        scratchDir && isPlainObject(args) && !("scratchDir" in args)
+          ? { ...args, scratchDir }
+          : args;
+      const wire = toBinaryWire(envelope);
+      reply = wire.blobs ? host.callAsync(name, wire.text, wire.blobs) : host.callAsync(name, wire.text);
+    } else if (host.isAsync?.(name)) {
+      reply = host.callAsync(name, toJson(args));
+    } else {
+      reply = host.call(name, toJson(args));
+    }
   } catch (error) {
     asAbort(error);
   }
-  return Promise.resolve(reply).then((value) => {
-    context.signal.throwIfAborted();
-    return fromJson(value);
-  }, asAbort);
+  return Promise.resolve(reply).then(finish, asAbort);
 }
 
 export class ContextAbortSignal {
@@ -193,34 +381,78 @@ function runSignal(context, signal) {
 }
 
 export function nativeProvider(context, provider) {
-  const invoke = (method, args) =>
-    contextCall(context, `provider:${provider}:${method}`, args);
+  const invoke = (method, args) => {
+    const host = globalThis.__host?.context;
+    const exact = `provider:${provider}:${method}`;
+    if (host?.has(exact)) return contextCall(context, exact, args);
+    if (method === "open" && host?.has("provider:*:open")) {
+      return contextCall(context, "provider:*:open", { provider, args });
+    }
+    if (method === "next" && host?.has("provider:*:next")) {
+      return contextCall(context, "provider:*:next", { provider, ...args });
+    }
+    if (host?.has("provider:*:call")) {
+      return contextCall(context, "provider:*:call", { provider, method, args });
+    }
+    return contextCall(context, exact, args);
+  };
+  const openStream = async function* (args, stream) {
+    // Cursor operations preserve incremental delivery and let the embedding
+    // adapter release in-flight model work when the consumer stops early.
+    const host = globalThis.__host?.context;
+    const exact = `provider:${provider}:open`;
+    const cursor = host?.has(exact)
+      ? await contextCall(context, exact, args)
+      : host?.has("provider:*:open")
+        ? await contextCall(context, "provider:*:open", {
+            provider,
+            ...(stream ? { stream } : {}),
+            args
+          })
+        : await contextCall(context, exact, args);
+    try {
+      for (;;) {
+        const item = await invoke("next", { cursor });
+        if (item.done) return;
+        yield item.value;
+      }
+    } finally {
+      const h = globalThis.__host?.context;
+      const close = `provider:${provider}:close`;
+      // Cleanup must run even after cancellation, on either transport.
+      if (h?.isAsync?.(close)) await h.callAsync(close, toJson({ cursor }));
+      else if (h?.has(close)) h.call(close, toJson({ cursor }));
+      else if (h?.isAsync?.("provider:*:close")) {
+        await h.callAsync("provider:*:close", toJson({ provider, cursor }));
+      } else if (h?.has("provider:*:close")) {
+        h.call("provider:*:close", toJson({ provider, cursor }));
+      }
+    }
+  };
   const adapter = Object.assign(new BaseProvider(provider), {
     provider,
-    async *generateMessages(args) {
-      // Cursor operations preserve incremental delivery and let the embedding
-      // adapter release in-flight model work when the consumer stops early.
-      const cursor = await invoke("open", args);
-      try {
-        for (;;) {
-          const item = await invoke("next", { cursor });
-          if (item.done) return;
-          yield item.value;
-        }
-      } finally {
-        const host = globalThis.__host?.context;
-        const close = `provider:${provider}:close`;
-        // Cleanup must run even after cancellation, on either transport.
-        if (host?.isAsync?.(close)) await host.callAsync(close, toJson({ cursor }));
-        else if (host?.has(close)) host.call(close, toJson({ cursor }));
-      }
+    generateMessages(args) {
+      return openStream(args, undefined);
     },
+    textToSpeech(args) {
+      return openStream(args, "text_to_speech");
+    },
+    textToSpeechEncoded: (args) => invoke("textToSpeechEncoded", args),
+    textToMusic: (args) => invoke("textToMusic", args),
+    audioToAudio: (audio, options) => invoke("audioToAudio", { audio, options }),
+    getAvailableImageModels: () => invoke("getAvailableImageModels", {}),
     generateMessage: (args) => invoke("generateMessage", args),
     generateText: (args) => invoke("generateText", args),
     generateObject: (args) => invoke("generateObject", args),
     async postModel(model, method, body, signal = context.signal) {
       signal?.throwIfAborted();
       const result = await invoke("postModel", { model, method, body });
+      signal?.throwIfAborted();
+      return hostResponse(result);
+    },
+    async postApi(endpoint, payload, signal = context.signal) {
+      signal?.throwIfAborted();
+      const result = await invoke("postApi", { endpoint, payload });
       signal?.throwIfAborted();
       return hostResponse(result);
     },
@@ -245,9 +477,177 @@ export function nativeProvider(context, provider) {
       uploadMedia: (upload) => job("uploadMedia", upload),
       downloadMedia: (url, signal) => job("downloadMedia", { url, signal })
     });
+  } else if (host.has("provider:*:call")) {
+    Object.assign(adapter, {
+      supportsEndpointCalls: () => true,
+      callEndpoint: ({ signal, onProgress: _onProgress, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("callEndpoint", args);
+      },
+      uploadMedia: ({ signal, onProgress: _onProgress, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("uploadMedia", args);
+      },
+      fetchBillingCost: (requestId) => invoke("fetchBillingCost", { requestId }),
+      runNodeGeneration: ({ signal, onProgress: _onProgress, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("runNodeGeneration", args);
+      },
+      searchModels: ({ signal, ...args } = {}) => {
+        signal?.throwIfAborted();
+        return invoke("searchModels", args);
+      },
+      generateImage: ({ signal, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("generateImage", args);
+      },
+      runComfyWorkflow: ({ signal, onEvent: _onEvent, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("runComfyWorkflow", args);
+      },
+      runComfyOnCloud: ({ signal, onEvent: _onEvent, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("runComfyOnCloud", args);
+      },
+      runComfyOnWorker: ({ signal, onEvent: _onEvent, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("runComfyOnWorker", args);
+      },
+      runComfyGraph: ({ signal, onEvent: _onEvent, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("runComfyGraph", args);
+      },
+      screenshot: ({ signal, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("screenshot", args);
+      },
+      renderModel3D: ({ signal, ...args }) => {
+        signal?.throwIfAborted();
+        return invoke("renderModel3D", args);
+      },
+      downloadMedia: async (url, signal = context.signal) => {
+        signal?.throwIfAborted();
+        const bytes = await invoke("downloadMedia", { url });
+        signal?.throwIfAborted();
+        return bytes;
+      }
+    });
   }
-  if (host.has(`provider:${provider}:webSearch`))
+  if (host.has(`provider:${provider}:webSearch`) || host.has("provider:*:call"))
     adapter.webSearch = (args) => invoke("webSearch", args);
+  if (host.has("provider:*:call")) {
+    adapter.nativeWebSearch = (args) => invoke("nativeWebSearch", args);
+  }
+  if (host.has("provider:*:open") && host.has("provider:*:call")) {
+    adapter.openWebSocket = async (args) => {
+      const listeners = new Map();
+      const emit = (event, ...values) => {
+        const set = listeners.get(event);
+        if (!set) return;
+        for (const fn of [...set]) {
+          try {
+            fn(...values);
+          } catch {
+            // Listener failures are handled by the caller's own error hooks.
+          }
+        }
+      };
+      let cursor = null;
+      let readyState = 0;
+      let locallyClosed = false;
+      let sendQueue = Promise.resolve();
+
+      const closeCursor = async () => {
+        const active = cursor;
+        if (!active) return;
+        cursor = null;
+        const h = globalThis.__host?.context;
+        if (h?.isAsync?.("provider:*:close")) {
+          await h.callAsync("provider:*:close", toJson({ provider, cursor: active }));
+        } else if (h?.has("provider:*:close")) {
+          h.call("provider:*:close", toJson({ provider, cursor: active }));
+        }
+      };
+
+      const socket = {
+        get readyState() {
+          return readyState;
+        },
+        on(event, fn) {
+          if (!listeners.has(event)) listeners.set(event, new Set());
+          listeners.get(event).add(fn);
+          return socket;
+        },
+        off(event, fn) {
+          listeners.get(event)?.delete(fn);
+          return socket;
+        },
+        send(data) {
+          if (readyState !== 1 || locallyClosed) return;
+          sendQueue = sendQueue.then(async () => {
+            if (!cursor || locallyClosed) return;
+            try {
+              await invoke("wsSend", { cursor, data });
+            } catch (error) {
+              if (!locallyClosed) {
+                emit("error", error instanceof Error ? error : new Error(String(error)));
+              }
+            }
+          });
+        },
+        close() {
+          if (locallyClosed) return;
+          locallyClosed = true;
+          const wasClosed = readyState === 3;
+          readyState = 3;
+          void sendQueue.finally(closeCursor).finally(() => {
+            if (!wasClosed) emit("close");
+          });
+        }
+      };
+
+      const onAbort = () => socket.close();
+      context.signal.addEventListener("abort", onAbort, { once: true });
+
+      void (async () => {
+        try {
+          const opened = await contextCall(context, "provider:*:open", {
+            provider,
+            stream: "websocket",
+            args
+          });
+          cursor = opened;
+          if (locallyClosed || context.signal.aborted) {
+            await closeCursor();
+            return;
+          }
+          readyState = 1;
+          emit("open");
+          for (;;) {
+            const item = await invoke("next", { cursor });
+            if (item.done) break;
+            if (locallyClosed) break;
+            emit("message", item.value);
+          }
+          if (!locallyClosed) {
+            readyState = 3;
+            emit("close");
+          }
+        } catch (error) {
+          if (!locallyClosed) {
+            readyState = 3;
+            emit("error", error instanceof Error ? error : new Error(String(error)));
+            emit("close");
+          }
+        } finally {
+          context.signal.removeEventListener("abort", onAbort);
+          await closeCursor();
+        }
+      })();
+
+      return socket;
+    };
+  }
   Object.defineProperty(adapter, "supportsNativeWebSearch", {
     get: () =>
       host.has(`provider:${provider}:metadata`) &&
@@ -315,9 +715,17 @@ const NO_GENERATION_REGISTRY = Object.freeze({ register() {}, settle() {} });
 
 const PROVIDER_GRANT_METHODS = ["open", "generateMessage", "generateText", "generateObject", "postModel", "webSearch", "jobs:start"];
 
+function hasWildcardProviderGrant() {
+  const host = globalThis.__host?.context;
+  return !!(host?.has("provider:*:open") || host?.has("provider:*:call"));
+}
+
 /** Whether the host granted any provider method for this id. */
 function providerGranted(id) {
-  return PROVIDER_GRANT_METHODS.some((method) => globalThis.__host?.context?.has(`provider:${id}:${method}`));
+  return (
+    hasWildcardProviderGrant() ||
+    PROVIDER_GRANT_METHODS.some((method) => globalThis.__host?.context?.has(`provider:${id}:${method}`))
+  );
 }
 
 export class ContextServices {
@@ -411,6 +819,7 @@ export class ContextServices {
     return (
       this._providers.has(id) ||
       !!this._providerResolver ||
+      hasWildcardProviderGrant() ||
       !!globalThis.__host?.context?.has(`provider:${id}:open`) ||
       hasProviderJobs(id)
     );
@@ -456,7 +865,7 @@ export class ContextServices {
     const value = this.hasModelInterface("getSetting")
       ? await this._callModel("getSetting", { key })
       : null;
-    return value || this.environment[key] || null;
+    return value || this.environment[key] || globalThis.process?.env?.[key] || null;
   }
   createMessage(req) {
     return this._callModel("createMessage", { req });
@@ -544,6 +953,20 @@ export class ContextServices {
   runGeneration(req) {
     const grant = `prediction:${req.provider}:${req.capability}`;
     const host = globalThis.__host?.context;
+    const wildcardGeneration =
+      req.capability !== "generate_message" &&
+      !host?.has(grant) &&
+      !this._providers.has(req.provider) &&
+      this._providerResolver === null &&
+      host?.has("provider:*:call");
+    if (wildcardGeneration) {
+      return runGenerationWith(
+        this.generationHost(),
+        req,
+        () => contextCall(this, "provider:*:call", { provider: req.provider, method: "runGeneration", args: req }),
+        { withoutProvider: true }
+      );
+    }
     const local =
       req.capability === "generate_message" ||
       (!host?.has(grant) &&
@@ -561,6 +984,17 @@ export class ContextServices {
     return resolveMessageMediaUris(this, messages);
   }
   providerSupportsStreamingTTS(providerId) {
+    if (
+      !this._providers.has(providerId) &&
+      this._providerResolver === null &&
+      globalThis.__host?.context?.has("provider:*:call")
+    ) {
+      return contextCall(this, "provider:*:call", {
+        provider: providerId,
+        method: "supportsStreamingTTS",
+        args: {}
+      });
+    }
     return providerSupportsStreamingTTS(this, providerId);
   }
   textToSpeechEncoded(req) {

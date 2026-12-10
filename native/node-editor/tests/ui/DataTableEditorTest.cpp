@@ -3,7 +3,6 @@
 // Links the QML module and the media QML types, so it builds in the
 // components-only configuration.
 #include "interfaces/PropertyHost.h"
-#include "media/VideoFrameView.h"
 
 #include <QClipboard>
 #include <QGuiApplication>
@@ -19,6 +18,7 @@
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 namespace {
 
@@ -69,7 +69,6 @@ class DataTableEditorTest : public QObject {
     }
 
 private slots:
-    void initTestCase() { nodetool::node_editor::registerMediaTypes(); }
 
     // ListProperty.tsx: the value type comes from the first value; ListTable and
     // TableActions add, delete, duplicate, sort and copy.

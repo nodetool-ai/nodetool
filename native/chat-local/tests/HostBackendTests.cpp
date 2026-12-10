@@ -290,13 +290,14 @@ private slots:
     waitIdle();
     QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
     QVERIFY(fetchedPage());
+    QTRY_VERIFY_WITH_TIMEOUT(!backend->storing(), 15000);
     const auto before = openai->requests().size();
     const auto firstThread = session->selectedThreadId();
     start(dataDir);
     // The first thread is stored with its tool result. A new thread starts
     // the scenario again.
     session->createThread();
-    QTRY_VERIFY_WITH_TIMEOUT(session->selectedThreadId() != firstThread, 15000);
+    QTRY_VERIFY_WITH_TIMEOUT(session->selectedThreadId() != firstThread && !session->historyLoading(), 15000);
     useOpenAI();
     say("SCENARIO:agent-web");
     waitIdle();

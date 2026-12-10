@@ -1,4 +1,5 @@
 #include "interfaces/GenerationReplay.h"
+#include "../host/TestEditorHost.h"
 #include "ui/EditorWindow.h"
 #include <QBuffer>
 #include <QDir>
@@ -6,7 +7,6 @@
 #include <QJsonDocument>
 #include <QQmlContext>
 #include "media/MediaResolver.h"
-#include "media/VideoFrameView.h"
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QQuickWindow>
@@ -30,7 +30,7 @@ public:
  QJsonObject saved=workflow();bool deleted=false;QByteArray png,red;
  Server(){QImage image(8,8,QImage::Format_RGB32);image.fill(Qt::blue);QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);image.save(&buffer,"PNG");image.fill(Qt::red);QBuffer redBuffer(&red);redBuffer.open(QIODevice::WriteOnly);image.save(&redBuffer,"PNG");listen(QHostAddress::LocalHost);connect(this,&QTcpServer::newConnection,this,[this]{auto socket=nextPendingConnection();socket->setParent(this);connect(socket,&QTcpSocket::readyRead,this,[this,socket]{const auto request=socket->readAll();if(request.startsWith("GET /ws")){socket->disconnectFromHost();return;}QByteArray body;
  if(request.startsWith("GET /api/nodes/")){body=QJsonDocument(metadata()).toJson(QJsonDocument::Compact);}
- else if(request.startsWith("GET /api/workflows/")){body=QJsonDocument(saved).toJson(QJsonDocument::Compact);}
+ else if(request.startsWith("GET /trpc/workflows.get?")){body=trpc(saved);}
  else if(request.startsWith("GET /trpc/assets.list")){body=trpc({{"assets",deleted?QJsonArray{}:QJsonArray{asset(First),asset(Second),asset(Image)}},{"next",QJsonValue::Null}});}
  else if(request.startsWith("GET /trpc/assets.get")){body=trpc(asset(request.contains(OtherImage.toUtf8())?OtherImage:Image));}
  else if(request.startsWith(("GET /api/content/"+OtherImage).toUtf8())){body=red;}
@@ -49,11 +49,10 @@ class GenerationHistoryUiTest final:public QObject{
  Q_OBJECT
 private slots:
  void distinctMediaPreviewsHaveIndependentRequests(){
-  node_editor::registerMediaTypes();
   Server server;node_editor::ExecutionGenerationStore store;store.submitted("multi",workflow(),metadata(),{NodeId});
   const auto media=[](const QString &id){return QJsonObject{{"type","image"},{"asset_id",id},{"uri","asset://"+id}};};
   store.ingest("multi",{{"type","generation_complete"},{"node_id",NodeId},{"outputs",QJsonObject{{"first",media(Image)},{"second",media(OtherImage)}}}},1000);
-  node_editor::GenerationHistory history(&store);history.configure(server.url(),{},"1");history.setWorkflow(workflow());history.selectNode(NodeId);node_editor::GenerationReplay replay;replay.setGenerationHistory(&history);replay.setSelection(NodeId);node_editor::MediaResolver resolver;resolver.configure(server.url(),{});
+  node_editor::GenerationHistory history(&store);const auto host1=nodetool::node_editor::testhost::openHost(server.url(),{},"1");QVERIFY(host1);history.setHost(host1);history.setWorkflow(workflow());history.selectNode(NodeId);node_editor::GenerationReplay replay;replay.setGenerationHistory(&history);replay.setSelection(NodeId);node_editor::MediaResolver resolver;resolver.setHost(host1);
   QQuickWidget widget;widget.setResizeMode(QQuickWidget::SizeRootObjectToView);widget.setInitialProperties({{"generations",QVariant::fromValue(&replay)},{"resolver",QVariant::fromValue<QObject *>(&resolver)}});widget.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/GenerationHistory.qml"));widget.resize(350,700);widget.show();QVERIFY(widget.status()==QQuickWidget::Ready);
   QList<QQuickItem*> images;const auto collect=[&](auto &&self,QQuickItem *item)->void{if(item->objectName()=="preview-image"){images.append(item);}for(auto child:item->childItems()){self(self,child);}};
   QTRY_VERIFY([&]{images.clear();collect(collect,widget.rootObject());return images.size()==2;}());
@@ -78,3 +77,5 @@ private slots:
 };
 QTEST_MAIN(GenerationHistoryUiTest)
 #include "GenerationHistoryUiTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

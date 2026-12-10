@@ -34,7 +34,7 @@ void FilesGroupModel::setGroup(std::shared_ptr<nodetool::Files> group, const QUr
     if (pictureOrigin != m_pictureOrigin) {
         m_pictureOrigin = pictureOrigin;
         // Only the picture URLs read the origin: every request goes to the group.
-        configure(pictureOrigin, {}, {});
+        setBackend(pictureOrigin, {});
         return;
     }
     if (changed && hasFolder()) { refresh(); }

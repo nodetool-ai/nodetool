@@ -14,7 +14,7 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 #include <cmath>
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 
 using namespace nodetool;
 
@@ -143,7 +143,7 @@ private slots:
         click(window, "a");
         expectAbove(window, "a");
         for (const auto &name : {"selection-run-selected", "selection-disable-selected", "selection-duplicate",
-                                 "selection-chat-about-node", "selection-more-node-actions"}) {
+                                 "selection-more-node-actions"}) {
             QVERIFY2(button(window, name), name);
         }
         for (const auto &name : {"selection-delete", "selection-group-selection", "selection-link-selected", "selection-arrange-selection"}) {
@@ -304,20 +304,6 @@ private slots:
         QTest::mouseClick(toolbar(window)->inputWidget(), Qt::LeftButton, Qt::NoModifier, center(duplicate));
         QTRY_COMPARE(window.document()->nodes().size(), 6);
         QCOMPARE(window.document()->undoStack()->index(), 1);
-    }
-
-    // The chat button opens the chat with a draft that names the node.
-    void chatButtonOpensTheChat() {
-        // The dock state persists between windows, so start from a collapsed chat.
-        QSettings().setValue("canvas-chat-dock/collapsed", true);
-        EditorWindow window;
-        load(window);
-        click(window, "a");
-        QQuickItem *chat = nullptr;
-        QTRY_VERIFY((chat = button(window, "selection-chat-about-node")));
-        QVERIFY(!window.chatVisible());
-        QTest::mouseClick(toolbar(window)->inputWidget(), Qt::LeftButton, Qt::NoModifier, center(chat));
-        QTRY_VERIFY(window.chatVisible());
     }
 
     // A double-click on the header collapses the card to a 40 px strip and

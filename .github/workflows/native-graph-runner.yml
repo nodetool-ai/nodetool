@@ -9,7 +9,7 @@
 # builds these three from SHA-256-pinned sources into a cached prefix.
 #
 # The `host` job builds and tests each flat native domain module
-# (native/{account,core,net,qt-bridge,app-host,datastore,server-session,media-store,documents,rows,protocol,providers,secrets,settings})
+# (native/{account,core,net,qt-bridge,app-host,datastore,server-session,media-store,documents,rows,runs,protocol,providers,secrets,settings})
 # as its own CMake project, in the same three legs. A
 # pull request builds only the components its changed files affect
 # (`test-affected-native.mjs --components`), each in its own matrix job.
@@ -45,6 +45,7 @@ on:
       - "native/media-store/**"
       - "native/documents/**"
       - "native/rows/**"
+      - "native/runs/**"
       - "native/protocol/**"
       - "native/providers/**"
       - "native/secrets/**"
@@ -62,6 +63,7 @@ on:
       - "packages/models-core/src/**"
       - "packages/database-sqlite/src/**"
       - "packages/audio-nodes/src/nodes/realtime-audio.ts"
+      - "packages/cli-workflow/tests/dual-cli-workflows*"
       - "native/realtime/**"
       - ".github/workflows/native-graph-runner.yml"
       - "docker/ci-native/**"
@@ -84,6 +86,7 @@ on:
       - "native/media-store/**"
       - "native/documents/**"
       - "native/rows/**"
+      - "native/runs/**"
       - "native/protocol/**"
       - "native/providers/**"
       - "native/secrets/**"
@@ -101,6 +104,7 @@ on:
       - "packages/models-core/src/**"
       - "packages/database-sqlite/src/**"
       - "packages/audio-nodes/src/nodes/realtime-audio.ts"
+      - "packages/cli-workflow/tests/dual-cli-workflows*"
       - "native/realtime/**"
       - ".github/workflows/native-graph-runner.yml"
       - "!**/*.md"
@@ -147,11 +151,12 @@ jobs:
           # The native paths of the push filter above, plus the whole backend
           # packages the runner bundles or starts, as one path per word.
           WATCHED_PATHS: >-
-            native/graph-runner native/account native/core native/net native/qt-bridge native/app-host native/datastore native/server-session native/media-store native/documents native/rows native/protocol native/providers native/secrets native/settings native/legacy-server-client native/jobs native/kernels native/node-editor
+            native/graph-runner native/account native/core native/net native/qt-bridge native/app-host native/datastore native/server-session native/media-store native/documents native/rows native/runs native/protocol native/providers native/secrets native/settings native/legacy-server-client native/jobs native/kernels native/node-editor
             packages/audio-nodes packages/kernels packages/models packages/models-core packages/database-sqlite
             packages/sdk packages/runtime-core packages/protocol packages/document-services
             packages/project-services/src packages/service-module/src packages/config/src packages/asset-services/src packages/storage/src
             packages/runtime/src packages/chat/src packages/agents/src packages/websocket/src/trpc
+            packages/cli-workflow/tests packages/base-nodes/nodetool/examples
             native/realtime .github/workflows/native-graph-runner.yml
         run: |
           set -euo pipefail
@@ -357,8 +362,31 @@ jobs:
           echo "VK_ICD_FILENAMES=$driver" >> "$GITHUB_ENV"
           echo "VK_DRIVER_FILES=$driver" >> "$GITHUB_ENV"
 
-      - name: Check Linux signal-effect parity
+      # Fast CLI parity tier (every PR, push to main, merge_group, nightly, dispatch):
+      # 1. Stream-level kernel conformance across native/graph-runner/tests/graphs/.
+      # 2. End-to-end dual-CLI workflow parity comparing Node.js (`nodetool workflows run`)
+      #    against the native binary (`nodetool-graph-runner run`).
+      - name: Check CLI stream conformance
         if: matrix.leg.name == 'Release'
+        run: |
+          node native/graph-runner/tools/conformance.mjs \
+            --runner native/graph-runner/build/nodetool-graph-runner \
+            --bundle native/graph-runner/build/guest.bin
+
+      - name: Check dual-CLI workflow parity (Node.js + C++)
+        if: matrix.leg.name == 'Release'
+        env:
+          NODETOOL_REQUIRE_NATIVE_CLI: "1"
+        run: |
+          # Container jobs expose the checkout at GITHUB_WORKSPACE.
+          NODETOOL_GRAPH_RUNNER="$GITHUB_WORKSPACE/native/graph-runner/build/nodetool-graph-runner" \
+          NODETOOL_GUEST_BUNDLE="$GITHUB_WORKSPACE/native/graph-runner/build/guest.bin" \
+            npm test --workspace=@nodetool-ai/cli-workflow -- dual-cli-workflows
+
+      # Targeted signal-effect parity on ordinary PRs, merge_group, and pushes to main
+      # (full parity below already covers this node on nightly, dispatch, and full-matrix PRs).
+      - name: Check Linux signal-effect parity
+        if: ${{ matrix.leg.name == 'Release' && !(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-matrix'))) }}
         working-directory: native/graph-runner
         run: |
           # Match the ephemeral-runner setup in .github/actions/chromium-sandbox.
@@ -371,7 +399,7 @@ jobs:
             --only nodetool.audio.realtime.Streaming --check 2>&1 | tee build/audio-parity.log
 
       - name: Save Linux signal-effect parity results
-        if: ${{ !cancelled() && matrix.leg.name == 'Release' }}
+        if: ${{ !cancelled() && matrix.leg.name == 'Release' && !(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-matrix'))) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audio-signal-parity
@@ -379,6 +407,47 @@ jobs:
             native/graph-runner/build/parity/result.json
             native/graph-runner/build/audio-parity.log
           if-no-files-found: error
+
+      # Full parity tier (nightly schedule, manual dispatch, or PRs labeled `full-matrix`):
+      # 1. All nodes in ALL_BASE_NODES against native/graph-runner/parity/baseline.json.
+      # 2. All shipped example workflows against native/graph-runner/parity/examples-baseline.json,
+      #    reusing the compiled parity guest bundle built by step 1.
+      - name: Check all-node parity against baseline
+        if: ${{ matrix.leg.name == 'Release' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-matrix'))) }}
+        working-directory: native/graph-runner
+        run: |
+          set -euo pipefail
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          node parity/run.mjs --runner build/nodetool-graph-runner --check 2>&1 | tee build/all-node-parity.log
+
+      - name: Check shipped example workflows on native CLI
+        if: ${{ matrix.leg.name == 'Release' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-matrix'))) }}
+        working-directory: native/graph-runner
+        run: |
+          set -euo pipefail
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bundle=build/parity/guest-parity.bin
+          if [[ ! -f "$bundle" ]]; then bundle=build/parity/guest-parity.js; fi
+          node parity/examples.mjs --runner build/nodetool-graph-runner \
+            --bundle "$bundle" --out build/parity-examples --check 2>&1 | tee build/example-parity.log
+
+      - name: Save full native CLI parity results
+        if: ${{ !cancelled() && matrix.leg.name == 'Release' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-matrix'))) }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-cli-parity
+          path: |
+            native/graph-runner/build/parity/result.json
+            native/graph-runner/build/parity/summary.md
+            native/graph-runner/build/all-node-parity.log
+            native/graph-runner/build/parity-examples/result.json
+            native/graph-runner/build/parity-examples/summary.md
+            native/graph-runner/build/example-parity.log
+          if-no-files-found: warn
 
       # Catch private-driver tracking regressions before the long host suite.
       - name: Check private realtime GPU mutex tracking
@@ -505,6 +574,111 @@ jobs:
           node scripts/native-lint.mjs --build native/node-editor/build --require-clazy --base HEAD^1 \
             --paths native/node-editor/
 
+  # The node editor's tests that need no GPU (ctest label `render` excluded),
+  # under AddressSanitizer with UndefinedBehaviorSanitizer and under
+  # ThreadSanitizer (native/AGENTS.md rule 15, node editor migration G7). The
+  # test step reports without failing the job until the findings recorded in
+  # docs/plans/native-apps/node-editor-migration-baseline.md are fixed.
+  node-editor-sanitize:
+    name: Node editor (${{ matrix.name }})
+    needs: [changes, ci-image]
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001 --privileged
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ASan and UBSan
+            flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
+          - name: TSan
+            flags: "-fsanitize=thread"
+    env:
+      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      GR_TEST_TIME_SCALE: "2"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Point ccache and the sanitizers at the workspace
+        run: | # zizmor: ignore[github-env]
+          {
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/lsan.supp"
+            echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/tsan.supp"
+          } >> "$GITHUB_ENV"
+
+      # The editor compiles the graph runner, whose guest bundle reads the
+      # node packages' dist/ output.
+      - name: Set up and build backend packages
+        uses: ./.github/actions/setup-build
+        with:
+          package-media: "false"
+          free-disk: background
+
+      - name: Pinned native dependencies
+        uses: ./.github/actions/graph-runner-deps
+
+      - name: Install Qt 6.12
+        run: | # zizmor: ignore[github-env]
+          pipx run aqtinstall install-qt linux desktop 6.12.0 linux_gcc_64 \
+            -m qtmultimedia qtwebsockets qtshadertools -O "$RUNNER_TEMP/qt"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
+
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: node-editor-ccache-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: node-editor-ccache-${{ matrix.name }}-
+
+      - name: Configure
+        env:
+          SAN_FLAGS: ${{ matrix.flags }}
+        run: |
+          cmake -S native/node-editor -B native/node-editor/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
+            -DCMAKE_EXE_LINKER_FLAGS="$SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$SAN_FLAGS"
+
+      - name: Build
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: cmake --build native/node-editor/build --parallel 2
+
+      - name: Build guest bundle
+        working-directory: native/graph-runner
+        run: node guest/build.mjs
+
+      - name: Test (non-render)
+        continue-on-error: true
+        run: |
+          env -u DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            ctest --test-dir native/node-editor/build -LE render --output-on-failure \
+            --no-tests=error --timeout 600
+
   # The flat native domain modules a change affects: each is a CMake project
   # with its own ctest tests. Affected components are batched into at most two
   # groups (standalone core modules and graph-runner/Qt modules) per sanitizer
@@ -554,7 +728,7 @@ jobs:
             else
               # Only run the full graph-runner build legs when graph-runner, its direct
               # dependencies, its backend contract files, or node-editor changed.
-              if ! grep -qE '^(native/(graph-runner|core|jobs|kernels|net|realtime|daemon/(wire|client)|node-editor)/|packages/(runtime-core|models|models-core|database-sqlite|audio-nodes)/)' <<< "$changed"; then
+              if ! grep -qE '^(native/(graph-runner|core|jobs|kernels|net|realtime|daemon/(wire|client)|node-editor)/|packages/(runtime-core|models|models-core|database-sqlite|audio-nodes)/|packages/cli-workflow/tests/dual-cli-workflows)' <<< "$changed"; then
                 run_runner=false
               fi
               if ! grep -qE '^(native/(node-editor|graph-runner|realtime|jobs|kernels|core|net|timeline-player|ui_primitives)/|packages/audio-nodes/)' <<< "$changed"; then
@@ -563,7 +737,7 @@ jobs:
             fi
           fi
           selected=$(node scripts/test-affected-native.mjs --components --json --base HEAD^1 "${all[@]}" \
-            | jq -c '[.[] | select(.name | IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings"))]')
+            | jq -c '[.[] | select(.name | IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "runs", "protocol", "providers", "secrets", "settings"))]')
           groups=$(jq -c '
             def has_runner: (.dependsOn // []) | index("graph-runner") != null;
             [

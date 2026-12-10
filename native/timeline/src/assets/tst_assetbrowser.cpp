@@ -2056,21 +2056,21 @@ Item {
         QVERIFY(browser);
         QTRY_COMPARE(browser->folderWorkspaceId(), QString("ws-p1"));
         const auto named = [&](const char* name) { return explorer->findChild<QQuickItem*>(QString::fromLatin1(name)); };
-        QVERIFY(named("projectFolderNotFound"));
-        QTRY_VERIFY(named("projectFolderNotFound")->isVisible());
-        QVERIFY(named("projectFolderNotFound")->property("message").toString().startsWith("Folder not found. The folder of Film was moved"));
-        QVERIFY(!named("projectFolderReveal")->isVisible());
+        QVERIFY(named("project-folder-missing"));
+        QTRY_VERIFY(named("project-folder-missing")->isVisible());
+        QVERIFY(named("project-folder-missing")->property("message").toString().startsWith("<b>Folder not found</b><br>The folder of Film was moved"));
+        QVERIFY(!named("project-folder-reveal")->isVisible());
         folder.locate(QUrl::fromLocalFile(here));
-        QTRY_VERIFY(named("projectFolderLocateError")->isVisible());
-        QCOMPARE(named("projectFolderLocateError")->property("text").toString(),
+        QTRY_VERIFY(named("project-folder-locate-error")->isVisible());
+        QCOMPARE(named("project-folder-locate-error")->property("message").toString(),
                  QString("Could not locate the folder: Opening a folder is available on local installs only"));
         accessible = true;
         folder.refresh();
-        QTRY_VERIFY(named("projectFolderPath")->isVisible());
-        QVERIFY(!named("projectFolderNotFound")->isVisible());
-        QCOMPARE(named("projectFolderPath")->property("text").toString(), here);
-        QVERIFY(named("projectFolderReveal")->isVisible());
-        QCOMPARE(named("projectFolderReveal")->property("text").toString(), ProjectFolderState::revealLabel());
+        QTRY_VERIFY(named("project-folder-path")->isVisible());
+        QVERIFY(!named("project-folder-missing")->isVisible());
+        QCOMPARE(named("project-folder-path")->property("text").toString(), here);
+        QVERIFY(named("project-folder-reveal")->isVisible());
+        QCOMPARE(named("project-folder-reveal")->property("text").toString(), ProjectFolderState::revealLabel());
         // The selected asset's file state.
         browser->applyAssets(QJsonArray{
             QJsonObject{{"id", "gone"}, {"name", "take.mp4"}, {"content_type", "video/mp4"}, {"offline", true}},
@@ -2116,7 +2116,13 @@ Item {
         folder.setTimeline(&model);
         QQmlEngine engine;
         m_testCache.install(engine);
-        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/DocumentFileBanner.qml"));
+        // The shared banner with the bindings TimelineEditor.qml gives it.
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport NodeTool.ProjectFolder\n"
+            "DocumentFileBanner { property var folder: null; fileState: folder ? folder.fileState : \"\"; "
+            "filePath: folder ? folder.filePath : \"\"; fileError: folder ? folder.fileError : \"\"; "
+            "restoreError: folder ? folder.restoreError : \"\"; busy: folder ? folder.busy : false; "
+            "onRestoreRequested: folder.restoreFile() }", QUrl());
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> object(component.createWithInitialProperties({{"width", 480},
             {"folder", QVariant::fromValue(&folder)}}));
@@ -2130,16 +2136,16 @@ Item {
         QVERIFY(!banner->isVisible());  // nothing before the state is known
         folder.refresh();
         const auto named = [&](const char* name) { return banner->findChild<QQuickItem*>(QString::fromLatin1(name)); };
-        QTRY_VERIFY(named("documentFileInvalid")->isVisible());
-        QCOMPARE(named("documentFileInvalid")->property("message").toString(),
-                 QString("This file has an error. Timelines/Opening.timeline.json was not loaded: \"document\" must be an object. "
+        QTRY_VERIFY(named("document-file-invalid")->isVisible());
+        QCOMPARE(named("document-file-invalid")->property("message").toString(),
+                 QString("<b>This file has an error</b><br>Timelines/Opening.timeline.json was not loaded: \"document\" must be an object. "
                          "The last valid version stays open and still runs."));
-        QVERIFY(!named("documentFileMissing")->isVisible());
+        QVERIFY(!named("document-file-missing")->isVisible());
         file = {{"path", "Timelines/Opening.timeline.json"}, {"state", "missing"}, {"error", QJsonValue::Null}};
         folder.refresh();
-        QTRY_VERIFY(named("documentFileMissing")->isVisible());
-        QVERIFY(!named("documentFileInvalid")->isVisible());
-        auto* restore = named("documentFileMissing")->findChild<QQuickItem*>("bannerActionButton");
+        QTRY_VERIFY(named("document-file-missing")->isVisible());
+        QVERIFY(!named("document-file-invalid")->isVisible());
+        auto* restore = named("document-file-missing")->findChild<QQuickItem*>("bannerActionButton");
         QVERIFY(restore && restore->isVisible());
         QCOMPARE(restore->property("text").toString(), QString("Restore"));
         QVERIFY(QMetaObject::invokeMethod(restore, "clicked"));

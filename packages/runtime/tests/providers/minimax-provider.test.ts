@@ -1,6 +1,9 @@
+import { createServer } from "node:http";
 import { describe, it, expect, vi } from "vitest";
-import { Agent as UndiciAgent } from "undici";
-import { MinimaxProvider } from "../../src/providers/minimax-provider.js";
+import {
+  MinimaxProvider,
+  postJsonWithLongTimeout
+} from "../../src/providers/minimax-provider.js";
 import type {
   ImageModel,
   Message,
@@ -163,13 +166,44 @@ describe("MinimaxProvider", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     const [url, init] = fetchFn.mock.calls[0];
     expect(url).toBe(`https://${host}/v1/images/generations`);
-    expect(init.dispatcher).toBeInstanceOf(UndiciAgent);
     expect(JSON.parse(init.body)).toEqual({
       model: id, prompt: "a lighthouse", n: 1, response_format: "b64_json", size: "2720x1536"
     });
     await expect(provider.imageToImage([new Uint8Array([1])], { model, prompt: "edit" }))
       .rejects.toThrow(/reference images/);
     expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("posts H3 JSON via node:http without undici and honors timeout", async () => {
+    const server = createServer((req, res) => {
+      let raw = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => { raw += chunk; });
+      req.on("end", () => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ echo: JSON.parse(raw), auth: req.headers.authorization }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") throw new Error("expected TCP address");
+      const res = await postJsonWithLongTimeout(
+        `http://127.0.0.1:${addr.port}/v1/images/generations`,
+        { Authorization: "Bearer secret", "Content-Type": "application/json" },
+        JSON.stringify({ model: "MiniMax-H3-Image" }),
+        5_000,
+        undefined,
+        globalThis.fetch
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        echo: { model: "MiniMax-H3-Image" },
+        auth: "Bearer secret"
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it("returns the billed H3 images in a partially successful batch", async () => {

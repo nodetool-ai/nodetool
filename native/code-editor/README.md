@@ -1,6 +1,6 @@
 # NodeTool Code Editor
 
-`native/code-editor` provides the `NodeTool.CodeEditor` Qt Quick module: a syntax-highlighted, line-numbered code editor (`CodeEditor`) backed by a C++ `QTextDocument` helper (`CodeDocumentHelper`). It is a shared UI component under `native/`, consumed by the native game editor (`native/game`, via `ScriptsPanel.qml` and `cmake/Editor.cmake`) and its UI tests. The module depends only on `nodetool_ui_primitives` and Qt 6 (`Core`, `Gui`, `Qml`, `Quick`); it has no Host, datastore, or network dependencies.
+`native/code-editor` provides the `NodeTool.CodeEditor` Qt Quick module: a syntax-highlighted, line-numbered code editor (`CodeEditor`) backed by a C++ `QTextDocument` helper (`CodeDocumentHelper`). It is a shared UI component under `native/`, consumed by the native game editor (`native/game`, via `ScriptsPanel.qml` and `cmake/Editor.cmake`), the document editor (`native/document-editor`) and the node editor (`native/node-editor`: the code property editor, the code dialog, JSON output highlighting and the painted code field on cards). The module depends only on `nodetool_ui_primitives` and Qt 6 (`Core`, `Gui`, `Qml`, `Quick`); it has no Host, datastore, or network dependencies.
 
 ## Targets & Dependencies
 
@@ -18,7 +18,7 @@ Defined in [CMakeLists.txt](CMakeLists.txt) (requires CMake 3.22+, C++20, and Qt
 
 ### `CodeEditor` (`qml/CodeEditor.qml`)
 
-`Rectangle` (`objectName: "codeEditor"`, `pragma ComponentBehavior: Bound`) wrapping a non-wrapping monospace `Ui.TextArea` (`Ui.Typography.MonoCode`, `Ui.TextArea.Plain`), a `Flickable` (`codeScroll`) with vertical and horizontal `Ui.ScrollBar`s, a virtualized line-number gutter (`codeGutter`), current-line and error-line overlays (`codeCurrentLine`, `codeErrorLine`), and a focus/error frame border (`codeFrameBorder`).
+`Rectangle` (`objectName: "codeEditor"`, `pragma ComponentBehavior: Bound`) wrapping a monospace `Ui.TextArea` (no wrap unless `wordWrap`) (`Ui.Typography.MonoCode`, `Ui.TextArea.Plain`), a `Flickable` (`codeScroll`) with vertical and horizontal `Ui.ScrollBar`s, a virtualized line-number gutter (`codeGutter`), current-line and error-line overlays (`codeCurrentLine`, `codeErrorLine`), and a focus/error frame border (`codeFrameBorder`).
 
 | Member | Kind | Type / Signature | Behavior |
 | --- | --- | --- | --- |
@@ -27,6 +27,13 @@ Defined in [CMakeLists.txt](CMakeLists.txt) (requires CMake 3.22+, C++20, and Qt
 | `readOnly` | Property | `bool` (default `false`) | Blocks mutating shortcuts and `commit()`; preserves selection and `goToLine()`. |
 | `errorLine` | Property | `int` (default `-1`) | 0-based line highlighted with `Ui.Theme.statusErrorSurface` and `Ui.Theme.borderError`; negative hides it. |
 | `accessibleName` | Property | `string` (default `qsTr("Code editor")`) | Forwarded to the inner `Ui.TextArea.accessibleName`. |
+| `wordWrap` | Property | `bool` (default `false`) | Wraps long lines and hides the horizontal scroll bar. The gutter numbers each source line once. |
+| `explicitCommit` | Property | `bool` (default `false`) | The host commits: focus loss keeps the draft, `Ctrl/Cmd+S` and `Ctrl/Cmd+Enter` emit `saveRequested()`, and `Escape` emits `cancelRequested()`. |
+| `modEnterCommits` | Property | `bool` (default `true`) | Set `false` when the host binds `Ctrl/Cmd+Enter` to its own action. `Ctrl/Cmd+S` still commits. |
+| `gutterPinned` | Property | `bool` (default `false`) | Keeps the gutter at the left edge during horizontal scroll, over a panel fill. |
+| `chromeless` | Property | `bool` (default `false`) | No scroll bars, no gutter divider, and no frame until the editor has focus. |
+| `textPixelSize`, `fixedGutterWidth`, `textInset`, `textPadding` | Properties | `int` (0), `real` (0), `real` (`Ui.Metrics.md`), `real` (`Ui.Metrics.sm`) | Geometry for a host that lays the editor over code it paints itself. Zero keeps the `MonoCode` size and the computed gutter width. `migration.toml` records the `font.pixelSize` exception. |
+| `wrappedGutterLineNumbers`, `wrappedGutterYs` | Readonly properties | `list<int>`, `list<real>` | In wrap mode, the visible 0-based source lines and their y offsets, index-aligned. |
 | `dirty` | Readonly property | `bool` | `true` when `draftText` differs from the last synced/committed baseline. |
 | `cursorLine`, `cursorColumn`, `lineCount` | Readonly properties | `int` | 0-based caret line and column and total line count (`>= 1`) from `CodeDocumentHelper`. |
 | `draftText` | Readonly property | `string` | Live uncommitted text inside the inner `Ui.TextArea`. |
@@ -35,11 +42,14 @@ Defined in [CMakeLists.txt](CMakeLists.txt) (requires CMake 3.22+, C++20, and Qt
 | `valuePreviewed(value)` | Signal | `string` | Emitted after each text or helper-driven edit with the current draft. |
 | `valueCommitted(value)` | Signal | `string` | Emitted on blur, `Ctrl/Cmd+S`, `Ctrl/Cmd+Enter`, or `commit()` when text changed from baseline. |
 | `editCanceled()` | Signal | — | Emitted when `cancel()` or `Escape` reverts a draft, or `commit()` completes without changes. |
+| `saveRequested()`, `cancelRequested()` | Signals | — | Emitted in `explicitCommit` mode in place of committing and cancelling. |
 | `focusEditor()` | Method | `void` | Forces active focus onto the inner `Ui.TextArea` (`Qt.MouseFocusReason`). |
 | `commit()`, `cancel()` | Methods | `void` | Commits the current draft or reverts it to `value` and emits the corresponding lifecycle signal. |
 | `resetValue(newText)` | Method | `string` | Replaces baseline and editor text without emitting edit signals (for switching files or scripts). |
 | `goToLine(line)` | Method | `int` | Moves caret to the start of 0-based `line`, scrolls it to one-third viewport height, and resets `contentX` to `0`. |
 | `ensureCursorVisible()` | Method | `void` | Scrolls the `Flickable` vertically and horizontally to keep `cursorRectangle` inside the viewport. |
+| `copyAll()` | Method | `void` | Copies the whole draft and keeps the selection and the scroll position. |
+| `discardDraft()` | Method | `void` | Reverts the draft to `value` without a signal. |
 
 **Keyboard shortcuts** (handled in `codeTextArea`'s `Keys.onPressed`):
 - `Escape`: cancels an active or dirty edit and restores `value`.
@@ -63,6 +73,7 @@ Global-namespace `QObject` registered with `QML_ELEMENT` in `NodeTool.CodeEditor
 | `languageFamily(const QString &)` | Static C++ method | Normalizes trimmed lowercase aliases to a highlighter family or empty string. |
 | `syntaxPalette(bool dark)` | Static C++ method | Returns `CodeDocumentHelper::Palette` (`comment`, `keyword`, `key`, `string`, `number`, `function`, `builtin`). |
 | `lineStartPosition(int line)` | `Q_INVOKABLE` | Clamped `O(log N)` block start offset via `QTextDocument::findBlockByNumber`. |
+| `lineOfPosition(int position)` | `Q_INVOKABLE` | Clamped `O(log N)` 0-based line of a character offset via `QTextDocument::findBlock`. |
 | `indentSelection(int selStart, int selEnd, bool outdent)` | `Q_INVOKABLE` | Two-space indent/outdent; returns `false` on no-op. |
 | `toggleComments(int selStart, int selEnd)` | `Q_INVOKABLE` | Toggles `# ` (Python), `-- ` (Luau), or `// ` (other families). |
 | `autoIndentNewline(int selStart, int selEnd)` | `Q_INVOKABLE` | Inserts indented newline and optional closing line between matching brackets. |

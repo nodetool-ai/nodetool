@@ -192,7 +192,29 @@ export const useFloatingToolbarActions = (): FloatingToolbarActions => {
 
       // Access current state directly to avoid re-renders on every node drag
       const { nodes, edges } = nodeStore.getState();
-      run({}, workflow, nodes, edges, undefined, undefined, true);
+      const manualTrigger = nodes.find(
+        (node) =>
+          !node.data?.bypassed &&
+          node.type === "nodetool.triggers.ManualTrigger"
+      );
+      const triggerEvent = manualTrigger
+        ? {
+            node_id: manualTrigger.id,
+            payload: {},
+            input_id: `${manualTrigger.id}-${Date.now()}`
+          }
+        : undefined;
+      run(
+        {},
+        workflow,
+        nodes,
+        edges,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        triggerEvent ? { triggerEvent } : undefined
+      );
       setTimeout(() => {
         const w = getWorkflowById(workflow.id);
         if (w) {

@@ -43,8 +43,10 @@ Bytes bytesOf(const std::string& text) {
     return Bytes(std::move(out));
 }
 
-// A row's revision, camelCase or, for a workflow row, snake_case.
-Revision revisionOf(const Json& row) {
+// A row's revision, camelCase or, for a workflow row, snake_case. A workflow
+// load answers {role, workflow}, so the revision is in the nested row.
+Revision revisionOf(const Json& reply) {
+    const Json& row = reply.contains("workflow") && reply["workflow"].is_object() ? reply["workflow"] : reply;
     Revision revision;
     if (row.contains("updatedAt") && row["updatedAt"].is_string()) revision.updatedAt = row["updatedAt"];
     else if (row.contains("updated_at") && row["updated_at"].is_string()) revision.updatedAt = row["updated_at"];
@@ -82,6 +84,17 @@ Result<std::string> buildLocalSaveInput(const SaveRequest& request) {
         return Error{Errc::Invalid, "save input is not a JSON object", {}};
     }
     Json input = request.kind == DocumentKind::Workflow ? Json{{"body", body}} : body;
+    if (request.kind == DocumentKind::Workflow && !request.options.saveType.empty()) {
+        const auto& options = request.options;
+        if (options.saveType != "autosave" && options.saveType != "checkpoint") {
+            return Error{Errc::Invalid, "saveType is autosave, checkpoint or empty", {}};
+        }
+        // saveWorkflowDocument makes a version row of this type and prunes old autosaves.
+        // The local backend has no rate limit, so force has no effect.
+        Json version{{"saveType", options.saveType}, {"maxAutosaves", options.maxAutosaves}};
+        if (!options.description.empty()) version["description"] = options.description;
+        input["body"]["version"] = std::move(version);
+    }
     input["kind"] = saveKindName(request.kind);
     input["id"] = request.id;
     input["baseUpdatedAt"] = request.base.updatedAt;
@@ -364,7 +377,11 @@ Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Pri
     const std::string input = Json{{"kind", documentKindName(kind)}, {"id", id}}.dump();
     Completion<DocumentEnvelope> out;
     auto op = out.operation();
-    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "load", input, p, m_shared->opsStop.get_token());
+    // A read-only datastore has no write module: the read module loads the same row.
+    auto& store = *m_shared->store;
+    auto callOp = !store.hasWriteProcedure("load") && store.hasReadProcedure("documents.load")
+        ? store.callReadAs(std::move(ownerId), "documents.load", input, p, m_shared->opsStop.get_token())
+        : store.callWriteAs(std::move(ownerId), "load", input, p, m_shared->opsStop.get_token());
     linkOp(std::move(callOp), std::move(out),
            [guard = std::move(guard), kind, id = std::move(id)](Result<Bytes> reply,
                                                                 Completion<DocumentEnvelope> done) mutable {
@@ -468,6 +485,43 @@ Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
                    return;
                }
                done.complete(Result<void>{});
+           });
+    return op;
+}
+
+Op<Bytes> LocalDocuments::workflowVersions(VersionCall call, Bytes input) {
+    const bool write = call != VersionCall::List && call != VersionCall::Get;
+    const std::string procedure = "versions." + std::string(versionCallName(call));
+    std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) {
+            return failed<Bytes>(Error{Errc::Cancelled, "Documents is shutting down", {}});
+        }
+        const bool ok = write ? granted(m_shared->grants.writeDocuments, DocumentKind::Workflow)
+                              : granted(m_shared->grants.readDocuments, DocumentKind::Workflow) ||
+                                    granted(m_shared->grants.writeDocuments, DocumentKind::Workflow);
+        if (!ok) {
+            return failed<Bytes>(Error{Errc::NotGranted, "document grant denied", write ? "writeDocuments" : "readDocuments"});
+        }
+        if (!m_shared->store->hasWriteProcedure(procedure)) {
+            return failed<Bytes>(Error{Errc::Unsupported, procedure + " is not in the local backend", {}});
+        }
+        ownerId = m_shared->grants.ownerId;
+        guard = beginActiveOpLocked(m_shared);
+    }
+    const Json body = Json::parse(textOf(input), nullptr, false);
+    if (body.is_discarded() || !body.is_object()) {
+        return failed<Bytes>(Error{Errc::Invalid, "version input is not a JSON object", {}});
+    }
+    Completion<Bytes> out;
+    auto op = out.operation();
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), procedure, body.dump(), Priority::Interactive,
+                                               m_shared->opsStop.get_token());
+    linkOp(std::move(callOp), std::move(out),
+           [guard = std::move(guard)](Result<Bytes> reply, Completion<Bytes> done) mutable {
+               done.complete(std::move(reply));
            });
     return op;
 }

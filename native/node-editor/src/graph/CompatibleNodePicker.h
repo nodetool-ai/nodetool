@@ -42,7 +42,7 @@ public:
                        QuickCanvas &canvas, QQmlEngine *engine,
                        QObject *parent = nullptr);
   ~CompatibleNodePicker() override;
-  void setTypedCatalog(std::vector<node_editor::schema::NodeMetadata> catalog);
+  void setTypedCatalog(const QVector<node_editor::schema::NodeMetadata> &catalog);
   void setCatalog(const QJsonArray &catalog); // json-boundary: legacy JSON facade
   QVariantList rows() const;
   QVariantList fixedRows() const;
@@ -89,7 +89,7 @@ private:
   QuickCanvas &canvas_;
   QPointer<QQmlEngine> engine_;
   std::unique_ptr<CanvasOverlay> widget_;
-  std::vector<node_editor::schema::NodeMetadata> catalog_;
+  QVector<node_editor::schema::NodeMetadata> catalog_;
   // One row with its search text folded once, and the node fields the ranking reads.
   struct Candidate { QVariantMap row; QString text, label; CatalogSearchNode node; };
   QVector<Candidate> candidates_;

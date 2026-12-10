@@ -463,6 +463,14 @@ public:
         std::lock_guard lock(m_mutex);
         return m_sameConnProofQueries;
     }
+    int stalled() const {
+        std::lock_guard lock(m_mutex);
+        return m_stalled;
+    }
+    int stallsClosed() const {
+        std::lock_guard lock(m_mutex);
+        return m_stallsClosed;
+    }
     bool sawAuthOnReady() const {
         std::lock_guard lock(m_mutex);
         return m_sawAuthOnReady;
@@ -643,12 +651,20 @@ private:
                 m_last = input;
             }
             if (m_stall) {
+                {
+                    std::lock_guard lock(m_mutex);
+                    ++m_stalled;
+                }
                 // Leave socket open until client closes or server shuts down.
                 while (!m_stop.load()) {
                     const int rc = pollSocket(client.get(), POLLIN, 20);
                     if (rc > 0) {
                         char c = 0;
-                        if (::recv(client.get(), &c, 1, MSG_PEEK) <= 0) return;
+                        if (::recv(client.get(), &c, 1, MSG_PEEK) <= 0) {
+                            std::lock_guard lock(m_mutex);
+                            ++m_stallsClosed;
+                            return;
+                        }
                     }
                 }
                 return;
@@ -672,6 +688,8 @@ private:
     std::condition_variable m_wsCv;
     int m_wsConnections = 0;                // guarded by m_mutex
     int m_readyCount = 0;                   // guarded by m_mutex
+    int m_stalled = 0;                      // guarded by m_mutex
+    int m_stallsClosed = 0;                 // guarded by m_mutex
     int m_sameConnProofQueries = 0;         // guarded by m_mutex
     bool m_sawAuthOnReady = false;          // guarded by m_mutex
     std::vector<std::string> m_wsOutbound;  // guarded by m_mutex
@@ -900,6 +918,104 @@ void run(const std::string& name) {
         CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
         CHECK(sharedSession->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
               ShutdownStatus::Complete);
+        return;
+    }
+
+    if (name == "drop") {
+        // Dropping a pending op stops its StopLink while the downstream callback may destroy that
+        // link: the forwarded stop must not run on a freed stop state. Each phase proves that the
+        // drop reached the parked stage instead of relying on a crash.
+        // What this proves: each drop reaches the parked auth, transfer or identity stage, the stop
+        // arrives there, and nothing crashes under the sanitizers. It does not prove that the
+        // downstream callback destroyed the link inside the forwarded stop: timing decides that.
+        // tst_core stop-link and stop-link-threads cover that order deterministically.
+        auto waitFor = [](auto predicate) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!predicate()) {
+                if (std::chrono::steady_clock::now() > deadline) return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return true;
+        };
+        RowGrants g;
+        g.ownerId = "u1";
+        g.readRows = {Kind::Asset};
+
+        // 1. Auth link: the authorizer parks until the last waiter drops and cancels it.
+        {
+            RouterServer router;
+            std::atomic<int> entered{0};
+            std::atomic<int> cancelled{0};
+            std::atomic<bool> parkAuth{true};
+            server::ServerOptions opts;
+            opts.baseUrl = router.base();
+            opts.accountKey = "acct-1";
+            opts.authorizer = [&](std::stop_token stop) -> Result<server::Authorization> {
+                ++entered;
+                while (parkAuth.load() && !stop.stop_requested()) std::this_thread::sleep_for(std::chrono::microseconds(50));
+                if (stop.stop_requested()) {
+                    ++cancelled;
+                    return Error{Errc::Cancelled, "cancelled", {}};
+                }
+                return server::Authorization{"tok-rows", [] { return false; }};
+            };
+            auto opened = server::open(std::move(opts), g);
+            CHECK(opened);
+            auto rows = std::move(opened).value();
+            for (int i = 0; i < 50; ++i) {
+                const int before = cancelled.load();
+                {
+                    auto dropped = rows->get(Kind::Asset, "a1");
+                    CHECK(waitFor([&] { return entered.load() > i; }));
+                }
+                CHECK(waitFor([&] { return cancelled.load() > before; }));
+            }
+            parkAuth = false;
+            auto one = rows->get(Kind::Asset, "a1").wait();
+            CHECK(one && textOf(one.value()).find("one.png") != std::string::npos);
+            CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        }
+
+        // 2. Transfer link: the request reaches a stalled server and the drop closes its socket.
+        {
+            RouterServer router(true);
+            server::ServerOptions opts;
+            opts.baseUrl = router.base();
+            opts.token = "tok-rows";
+            auto opened = server::open(std::move(opts), g);
+            CHECK(opened);
+            auto rows = std::move(opened).value();
+            for (int i = 0; i < 20; ++i) {
+                {
+                    auto dropped = rows->get(Kind::Asset, "a1");
+                    CHECK(waitFor([&] { return router.stalled() > i; }));
+                }
+                CHECK(waitFor([&] { return router.stallsClosed() > i; }));
+            }
+            CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        }
+
+        // 3. Identity link: a pinned query passes /ready, stalls, and the drop closes its socket.
+        {
+            const std::string kSecret = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+            RouterServer router(true, kSecret);
+            server::ServerOptions opts;
+            opts.baseUrl = router.base();
+            opts.token = "tok-rows";
+            opts.expectedInstance = kSecret;
+            auto opened = server::open(std::move(opts), g);
+            CHECK(opened);
+            auto rows = std::move(opened).value();
+            for (int i = 0; i < 20; ++i) {
+                {
+                    auto dropped = rows->get(Kind::Asset, "a1");
+                    CHECK(waitFor([&] { return router.stalled() > i; }));
+                }
+                CHECK(waitFor([&] { return router.stallsClosed() > i; }));
+            }
+            CHECK(router.readyCount() >= 20);
+            CHECK(rows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        }
         return;
     }
 

@@ -37,6 +37,7 @@
     "@nodetool-ai/model-pricing": "*",
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/runtime": "*",
+    "@nodetool-ai/runtime-install": "*",
     "msgpackr": "^1.11.2",
     "ws": "^8.23.1"
   },

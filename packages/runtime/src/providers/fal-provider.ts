@@ -1056,7 +1056,16 @@ export class FalProvider extends BaseProvider {
 
   private async getClient(): Promise<FalClient> {
     if (this._client) return this._client;
-    const { createFalClient } = await import("@fal-ai/client");
+    const falMod = await import("@fal-ai/client");
+    // In esbuild ESM code-splitting, dynamically importing a CommonJS package
+    // exposes its exports on `.default` rather than as top-level named exports.
+    const createFalClient =
+      falMod.createFalClient ??
+      (falMod as unknown as { default?: { createFalClient?: typeof falMod.createFalClient } }).default
+        ?.createFalClient;
+    if (typeof createFalClient !== "function") {
+      throw new Error("Failed to resolve createFalClient from @fal-ai/client");
+    }
     const origin = this._origin;
     const client = createFalClient({
       credentials: this.apiKey,

@@ -25,32 +25,42 @@ if(BUILD_TESTING)
     # Apply after targets are declared, including in the components-only build.
     cmake_language(DEFER CALL node_editor_isolate_tests "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets QuickWidgets Qml Quick QuickControls2 Svg Network WebSockets Multimedia Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets QuickWidgets Qml Quick QuickControls2 Svg Multimedia ShaderTools Test)
+# The editor does its network I/O through nodetool_net. Only tests that run
+# fake servers link the Qt network modules (A8).
+if(BUILD_TESTING)
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
+endif()
 qt_standard_project_setup(REQUIRES 6.12)
 include(cmake/Schema.cmake)
-include(cmake/OutputValues.cmake)
 # Configures only the QML components, their interfaces, the chat module and the
 # parity harness host (native/parity/host), without QtNodes, the graph runner
 # or the editor window. A components-only build needs Qt and nothing else.
 option(NODETOOL_NODE_EDITOR_COMPONENTS_ONLY "Build only the QML components and the parity host" OFF)
 option(NODETOOL_NODE_EDITOR_RHI_TESTS "Run node editor GPU tests under Xvfb" OFF)
 option(NODETOOL_PARITY_HOST "Build the native/parity component host" ON)
+# The account service with its Qt half, for the Account control (native cloud
+# sign-in, WP1.11). It comes first, because the modules below add the account
+# library without its Qt half when it is not yet a target.
+set(NODETOOL_ACCOUNT_QT ON)
+add_subdirectory(../account account)
 add_subdirectory(../ui_primitives ui_primitives)
 add_subdirectory(../model-picker model-picker)
+if(NOT TARGET nodetool_provider_settings)
+    add_subdirectory(../provider-settings provider-settings EXCLUDE_FROM_ALL)
+endif()
 add_subdirectory(../media media)
 add_subdirectory(../files files)
+add_subdirectory(../workers workers)
+add_subdirectory(../run-trace run-trace)
+add_subdirectory(../code-editor code-editor)
+add_subdirectory(../output-views output-views)
 if(NOT TARGET nodetool_storyboard)
     add_subdirectory(../storyboard storyboard)
 endif()
 if(NOT TARGET nodetool_script)
     add_subdirectory(../script script)
 endif()
-# The account service with its Qt half, for the Account control (native cloud
-# sign-in, WP1.11). Before chat, whose secrets module adds the account service
-# without its Qt half when no nodetool_account target exists yet.
-set(NODETOOL_ACCOUNT_QT ON)
-add_subdirectory(../account account)
-add_subdirectory(../chat chat)
 # The C++ interfaces that editor QML components take as required properties,
 # with what they need and nothing of the editor window. A component test links
 # these, node_editor_qml and the UI primitives only.
@@ -62,9 +72,7 @@ add_library(node_editor_interfaces STATIC
  src/graph/NodeDocumentation.cpp src/graph/NodeDocumentation.h
  src/interfaces/PropertyHost.cpp src/interfaces/PropertyHost.h
  src/interfaces/GenerationReplay.cpp src/interfaces/GenerationReplay.h
- src/interfaces/GenerationActivity.cpp src/interfaces/GenerationActivity.h
- src/interfaces/GenerationRowsModel.cpp src/interfaces/GenerationRowsModel.h
- src/interfaces/WorkerFleet.cpp src/interfaces/WorkerFleet.h
+ src/host/WorkerFleetBinding.cpp src/host/WorkerFleetBinding.h
  src/run/GenerationWorkflow.cpp src/run/GenerationWorkflow.h
  src/interfaces/DocumentTabs.cpp src/interfaces/DocumentTabs.h
  src/interfaces/ExampleGallery.cpp src/interfaces/ExampleGallery.h
@@ -77,7 +85,6 @@ add_library(node_editor_interfaces STATIC
  src/interfaces/RunState.cpp src/interfaces/RunState.h
  src/interfaces/Viewport.cpp src/interfaces/Viewport.h
  src/interfaces/FirstWorkflowGuide.cpp src/interfaces/FirstWorkflowGuide.h
- src/interfaces/ChatWindow.cpp src/interfaces/ChatWindow.h
  src/interfaces/Assign.h
  src/graph/CatalogCategories.cpp src/graph/CatalogCategories.h
  src/graph/CatalogSearch.cpp src/graph/CatalogSearch.h
@@ -90,11 +97,11 @@ add_library(node_editor_interfaces STATIC
  src/graph/TypeStyle.cpp src/graph/TypeStyle.h
  src/library/LibraryBrowser.cpp src/library/LibraryBrowser.h)
 target_include_directories(node_editor_interfaces PUBLIC src)
-# nodetool_media for the asset list model that LibraryBrowser fills.
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_schema node_editor_output_values nodetool_media nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
+# nodetool_media_library for AssetLibrary, the Library panel's model.
+# node_editor_host for the panels that read through EditorHost (A2).
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host nodetool_activity Qt6::Core Qt6::Gui)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
-qt_extract_metatypes(node_editor_output_values)
 # The editor's QML as the NodeTool.NodeEditor module, compiled by qmlcachegen.
 # Files load as qrc:/qt/qml/NodeTool/NodeEditor/<File>.qml: the alias drops the
 # qml/ source directory from the resource path.
@@ -119,11 +126,12 @@ qt_add_qml_module(node_editor_qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NodeTool/NodeEditor
     QML_FILES ${node_editor_qml_files}
-    SOURCES src/qml/EditorQmlTypes.h src/qml/OutputStyle.cpp src/qml/OutputStyle.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
+    SOURCES src/qml/EditorQmlTypes.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
 # The generated type registrations include EditorQmlTypes.h by its bare name.
 target_include_directories(node_editor_qml PRIVATE src/qml)
-target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_ui_primitives Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_output_views nodetool_output_viewsplugin nodetool_ui_primitives nodetool_provider_settings nodetool_provider_settingsplugin nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 if(NODETOOL_PARITY_HOST)
+    add_subdirectory(../chat chat)
     add_subdirectory(../parity/host parity-host)
 endif()
 # The table editors through the QML module alone, so they build in the
@@ -132,52 +140,25 @@ if(BUILD_TESTING)
     # PropertyField loads every field type, so the test builds the editor's media
     # QML types and links the model picker, as node_editor_inspector_component_tests does.
     qt_add_executable(node_editor_data_table_tests tests/ui/DataTableEditorTest.cpp
-     src/media/MediaResolver.cpp src/media/MediaResolver.h
-     src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-     src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-     src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-     src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-     src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+     src/media/MediaResolver.cpp src/media/MediaResolver.h)
     target_link_libraries(node_editor_data_table_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Test)
     nodetool_use_ui_primitives(node_editor_data_table_tests)
     add_test(NAME node_editor_data_table COMMAND node_editor_data_table_tests)
     set_tests_properties(node_editor_data_table PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # The Generations panel and the queue history, with the same media QML types.
     qt_add_executable(node_editor_generations_panel_tests tests/ui/GenerationsPanelTest.cpp
-     src/media/MediaResolver.cpp src/media/MediaResolver.h
-     src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-     src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-     src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-     src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-     src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+     src/media/MediaResolver.cpp src/media/MediaResolver.h)
     target_link_libraries(node_editor_generations_panel_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Test)
     nodetool_use_ui_primitives(node_editor_generations_panel_tests)
     add_test(NAME node_editor_generations_panel COMMAND node_editor_generations_panel_tests)
     set_tests_properties(node_editor_generations_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # The Examples panel, with the same media QML types for its preview images.
     qt_add_executable(node_editor_examples_panel_tests tests/ui/ExamplesPanelTest.cpp
-     src/media/MediaResolver.cpp src/media/MediaResolver.h
-     src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-     src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-     src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-     src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-     src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+     src/media/MediaResolver.cpp src/media/MediaResolver.h)
     target_link_libraries(node_editor_examples_panel_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Network Qt6::Test)
     nodetool_use_ui_primitives(node_editor_examples_panel_tests)
     add_test(NAME node_editor_examples_panel COMMAND node_editor_examples_panel_tests)
     set_tests_properties(node_editor_examples_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
-    # WorkerFleet and WorkersPanel.qml with a scripted transport: no server.
-    qt_add_executable(node_editor_workers_panel_tests tests/ui/WorkersPanelTest.cpp)
-    target_link_libraries(node_editor_workers_panel_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Test)
-    nodetool_use_ui_primitives(node_editor_workers_panel_tests)
-    add_test(NAME node_editor_workers_panel COMMAND node_editor_workers_panel_tests)
-    set_tests_properties(node_editor_workers_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # WorkflowBrowser.qml with a fixture browser, panel layout and status: no
     # EditorWindow, graph runner, QtNodes or server.
     qt_add_executable(node_editor_workflow_browser_component_tests tests/ui/WorkflowBrowserComponentTest.cpp)
@@ -203,13 +184,107 @@ if(BUILD_TESTING)
     set_tests_properties(node_editor_account_control_component PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 if(NODETOOL_NODE_EDITOR_COMPONENTS_ONLY)
+    add_subdirectory(../project-folder project-folder)
+    add_subdirectory(../activity activity EXCLUDE_FROM_ALL)
     return()
 endif()
 include(cmake/GraphRunner.cmake)
+# The shared host composition (native/app-host) that EditorHost wraps, and the
+# Qt receiver its completions use. It comes after the graph runner, so the
+# datastore does not configure the runner a second way.
+foreach(part_target IN ITEMS nodetool_app_host nodetool_qt_bridge)
+    if(NOT TARGET ${part_target})
+        string(REPLACE "nodetool_" "" part_dir "${part_target}")
+        string(REPLACE "_" "-" part_dir "${part_dir}")
+        set(_editor_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../${part_dir} ${part_dir} EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_editor_saved_build_testing}")
+    endif()
+endforeach()
+# The app's MCP server: execute_code on gr_js, the local endpoint and nodetool-mcp-relay.
+if(NOT TARGET nodetool_mcp)
+    add_subdirectory(../mcp ${CMAKE_CURRENT_BINARY_DIR}/mcp)
+endif()
+# The project folder notice, file banner and folder model (native/project-folder).
+# It comes after the row and Qt bridge targets, which its model and test need.
+add_subdirectory(../project-folder project-folder)
+# The generations, job queue and account jobs models (native/activity, P5).
+# After the Qt bridge, so its nodetool_activity_host target is defined.
+add_subdirectory(../activity activity EXCLUDE_FROM_ALL)
+# Workflow runs (native/runs): the in-process and server run backends.
+if(NOT TARGET nodetool_runs)
+    set(_editor_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../runs runs EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_editor_saved_build_testing}")
+endif()
+# EditorHost and EditorRpc: the editor's services over the shared ServerSession
+# (A1 of docs/plans/native-apps/node-editor-migration.md).
+add_library(node_editor_host STATIC
+ src/host/EditorHost.cpp src/host/EditorHost.h
+ src/host/EditorRpc.cpp src/host/EditorRpc.h
+ src/host/RowJson.cpp src/host/RowJson.h
+ src/host/HostCall.cpp src/host/HostCall.h)
+target_include_directories(node_editor_host PUBLIC src)
+target_link_libraries(node_editor_host PUBLIC nodetool_runs_server nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
+# The documents and reads module bundles that local mode (A7) opens.
+get_target_property(_editor_documents_module_dir nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
+get_target_property(_editor_rows_module_dir nodetool_rows_local NODETOOL_ROWS_MODULE_DIR)
+set(_editor_module_files "${_editor_documents_module_dir}/documents.bin" "${_editor_documents_module_dir}/documents.manifest.json"
+    "${_editor_rows_module_dir}/reads.bin" "${_editor_rows_module_dir}/reads.manifest.json")
+# RunController: routes runs to the native/runs local and server backends.
+add_library(node_editor_run STATIC src/run/RunController.cpp src/run/RunController.h src/media/LocalMediaStore.h
+ src/server/ActivityReads.cpp src/server/ActivityReads.h src/server/CatalogSource.cpp src/server/CatalogSource.h)
+target_include_directories(node_editor_run PUBLIC src)
+target_link_libraries(node_editor_run PUBLIC node_editor_host node_editor_schema nodetool_runs_local nodetool_activity_host Qt6::Core)
+if(BUILD_TESTING)
+ qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp
+  src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h)
+ target_link_libraries(node_editor_rpc_tests PRIVATE node_editor_host Qt6::Network Qt6::WebSockets Qt6::Test)
+ add_test(NAME node_editor_rpc COMMAND node_editor_rpc_tests)
+ set_tests_properties(node_editor_rpc PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+ # EditorHost in local mode on a temporary data folder (A7).
+ set(_editor_test_module_dir "${CMAKE_CURRENT_BINARY_DIR}/editor-host-modules")
+ add_custom_command(OUTPUT "${_editor_test_module_dir}/documents.bin" "${_editor_test_module_dir}/reads.bin"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${_editor_test_module_dir}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_editor_module_files} "${_editor_test_module_dir}"
+  DEPENDS documents_write_module_bundle rows_read_module_bundle
+          "${_editor_documents_module_dir}/documents.bin" "${_editor_rows_module_dir}/reads.bin")
+ add_custom_target(node_editor_host_test_modules DEPENDS "${_editor_test_module_dir}/documents.bin" "${_editor_test_module_dir}/reads.bin")
+ qt_add_executable(node_editor_host_local_tests tests/host/EditorHostLocalTest.cpp)
+ target_link_libraries(node_editor_host_local_tests PRIVATE node_editor_host Qt6::Test)
+ target_compile_definitions(node_editor_host_local_tests PRIVATE NODETOOL_EDITOR_MODULE_DIR="${_editor_test_module_dir}")
+ add_dependencies(node_editor_host_local_tests node_editor_host_test_modules)
+ add_test(NAME node_editor_host_local COMMAND node_editor_host_local_tests)
+ set(_editor_host_local_env "QT_QPA_PLATFORM=offscreen")
+ if(TARGET nodetool-daemon)
+  add_dependencies(node_editor_host_local_tests nodetool-daemon)
+  list(APPEND _editor_host_local_env "NODETOOL_DAEMON_PATH=$<TARGET_FILE:nodetool-daemon>")
+ endif()
+ set_tests_properties(node_editor_host_local PROPERTIES ENVIRONMENT "${_editor_host_local_env}" TIMEOUT 120)
+ # WorkflowSession in local mode on a temporary data folder (A7 done-when).
+ qt_add_executable(node_editor_session_local_tests tests/host/WorkflowSessionLocalTest.cpp)
+ target_link_libraries(node_editor_session_local_tests PRIVATE node_editor_core gr_sqlite Qt6::Test)
+ target_compile_definitions(node_editor_session_local_tests PRIVATE NODETOOL_EDITOR_MODULE_DIR="${_editor_test_module_dir}")
+ add_dependencies(node_editor_session_local_tests node_editor_host_test_modules)
+ if(TARGET nodetool-daemon)
+  add_dependencies(node_editor_session_local_tests nodetool-daemon)
+ endif()
+ add_test(NAME node_editor_session_local COMMAND node_editor_session_local_tests)
+ set_tests_properties(node_editor_session_local PROPERTIES ENVIRONMENT "${_editor_host_local_env}" TIMEOUT 120)
+ qt_add_executable(node_editor_child_source_loader_tests tests/host/ChildSourceLoaderTest.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h)
+ target_link_libraries(node_editor_child_source_loader_tests PRIVATE node_editor_host nodetool_documents_fake Qt6::Test)
+ add_test(NAME node_editor_child_source_loader COMMAND node_editor_child_source_loader_tests)
+ # AssetLibrary from native/media over the scripted row backend.
+ qt_add_executable(media-library-tests ../media/tests/tst_media_library.cpp)
+ target_link_libraries(media-library-tests PRIVATE nodetool_media_library nodetool_rows_fake Qt6::Test)
+ add_test(NAME media-library-tests COMMAND media-library-tests)
+ set_tests_properties(media-library-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 add_library(node_editor_core STATIC
  third_party/qtnodes/AbstractGraphModel.cpp third_party/qtnodes/AbstractGraphModel.hpp
  third_party/qtnodes/Definitions.hpp
- src/server/AccountJobs.cpp src/server/AccountJobs.h
  src/server/StoryDocumentSource.cpp src/server/StoryDocumentSource.h
  src/server/SetupController.cpp src/server/SetupController.h
  src/layout/AutoLayout.cpp src/layout/AutoLayout.h
@@ -223,10 +298,9 @@ add_library(node_editor_core STATIC
  src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h
  src/properties/AssetPickerController.cpp src/properties/AssetPickerController.h
  src/properties/ModelPickerController.cpp src/properties/ModelPickerController.h
- src/properties/CodeHighlighter.cpp src/properties/CodeHighlighter.h
  src/properties/CodeInference.cpp src/properties/CodeInference.h src/document/ChildPorts.cpp src/document/ChildPorts.h src/document/ChildSources.cpp src/document/ChildSources.h
  src/properties/DynamicPortsController.cpp src/properties/DynamicPortsController.h src/properties/ComfyWorkflowLoader.cpp src/properties/ComfyWorkflowLoader.h src/properties/CompositorLayoutEditor.cpp src/properties/CompositorLayoutEditor.h
- src/server/MsgPack.cpp src/server/WorkflowSession.cpp src/server/WorkflowSession.h
+ src/server/WorkflowSession.cpp src/server/WorkflowSession.h src/server/WorkflowStore.cpp src/server/WorkflowStore.h
  src/server/BundledServer.cpp src/server/BundledServer.h
  src/graph/WorkflowGraphModel.cpp src/graph/WorkflowGraphModel.h
  src/graph/NodeLayout.cpp src/graph/NodeLayout.h
@@ -258,7 +332,6 @@ add_library(node_editor_core STATIC
  src/graph/BodyConnectionRules.cpp src/graph/BodyConnectionRules.h
  src/graph/NodeCreation.cpp src/graph/NodeCreation.h
  src/graph/RerouteTypes.cpp src/graph/RerouteTypes.h
- src/run/RunTraceController.cpp src/run/RunTraceController.h
  src/run/GenerationHistory.cpp src/run/GenerationHistory.h
  src/run/PreviewSourceAssets.cpp src/run/PreviewSourceAssets.h
  src/run/PartialRunPlanner.cpp src/run/PartialRunPlanner.h
@@ -267,23 +340,27 @@ add_library(node_editor_core STATIC
  src/run/OutputCollectionModel.cpp src/run/OutputCollectionModel.h
  src/run/NodeRuntimeModel.cpp src/run/NodeRuntimeModel.h
  src/media/MediaResolver.cpp src/media/MediaResolver.h
- src/media/PcmStream.cpp src/media/PcmStream.h
- src/media/AudioVisualAnalysis.h
- src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
- src/media/AudioWaveform.cpp src/media/AudioWaveform.h
- src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h
- src/media/VideoFrameView.cpp src/media/VideoFrameView.h
- src/media/Model3DView.cpp src/media/Model3DView.h
- src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
- src/ui/EditorChat.cpp src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
- src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
+ src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
+ src/mcp/EditorMcpJson.h src/mcp/EditorMcpProxy.cpp src/mcp/EditorMcpProxy.h
+ src/mcp/EditorMcpHost.cpp src/mcp/EditorMcpHost.h
+ src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/TriggerTestDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
+ src/host/PanelBindings.cpp src/host/PanelBindings.h
+ src/library/LocalAssetPreviews.cpp src/library/LocalAssetPreviews.h
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
  src/ui/CanvasOverlay.h src/ui/CanvasSurface.h
  src/ui/QuickCanvas.cpp src/ui/QuickCanvas.h)
+qt_add_shaders(node_editor_core "node_editor_canvas_shaders"
+    BATCHABLE
+    PREFIX "/nodetool/nodeeditor"
+    BASE src/canvas
+    FILES src/canvas/shaders/grid.vert src/canvas/shaders/grid.frag)
 target_include_directories(node_editor_core PUBLIC src third_party)
 target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
-target_link_libraries(node_editor_core PRIVATE nodetool_graph_runner)
-target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(NODE_EDITOR_FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
+target_link_libraries(node_editor_core PRIVATE nodetool_graph_runner PkgConfig::NODE_EDITOR_FFMPEG)
+target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host nodetool_mcp_code nodetool_mcp_local)
+target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)
 set_target_properties(nodetool-node-editor PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUNDLE}
@@ -291,9 +368,37 @@ set_target_properties(nodetool-node-editor PROPERTIES MACOSX_BUNDLE ${NT_MACOS_B
 include(../account/cmake/MacCodeSign.cmake)
 nodetool_macos_dev_sign(nodetool-node-editor "ai.nodetool.node-editor")
 nodetool_stage_graph_runner_runtime(nodetool-node-editor)
+# nodetool-daemon and its modules beside the editor, where AppHost's daemon client looks for them.
+if(COMMAND nodetool_app_host_ship_daemon)
+    nodetool_app_host_ship_daemon(nodetool-node-editor)
+endif()
+nodetool_mcp_ship_relay(nodetool-node-editor)
+# The provider sidecar bundle (packages/sidecar/dist/sidecar.mjs) used for providers in daemon mode.
+if(NOT TARGET nodetool_sidecar_bundle)
+    find_program(NT_NPM npm)
+    add_custom_target(nodetool_sidecar_bundle
+        COMMAND ${CMAKE_COMMAND} -DNT_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.. -DNT_NPM=${NT_NPM}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/../timeline/cmake/SidecarBundle.cmake
+        COMMENT "Bundling the provider sidecar (packages/sidecar/dist/sidecar.mjs)"
+        VERBATIM)
+endif()
 target_link_libraries(nodetool-node-editor PRIVATE node_editor_core)
 nodetool_use_ui_primitives(nodetool-node-editor)
+nodetool_use_provider_settings(nodetool-node-editor)
 include(cmake/WindowsRuntime.cmake)
+# Local mode reads the module bundles beside the executable. Building them
+# needs node and the built packages (npm run build:packages).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../packages/document-services/dist")
+    set(_editor_stage_modules_default ON)
+else()
+    set(_editor_stage_modules_default OFF)
+endif()
+option(NODETOOL_NODE_EDITOR_STAGE_MODULES "Stage the local-mode module bundles beside nodetool-node-editor" ${_editor_stage_modules_default})
+if(NODETOOL_NODE_EDITOR_STAGE_MODULES)
+    add_dependencies(nodetool-node-editor documents_write_module_bundle rows_read_module_bundle)
+    add_custom_command(TARGET nodetool-node-editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_editor_module_files} "$<TARGET_FILE_DIR:nodetool-node-editor>")
+endif()
 target_link_libraries(node_editor_core PUBLIC node_editor_interfaces node_editor_qml node_editor_qmlplugin)
 qt_add_resources(node_editor_core editor_assets PREFIX /editor/resources BASE resources FILES resources/nodetool_48px.png)
 # The workflows the Examples menu opens. Each one runs in process on the local runner.
@@ -351,21 +456,14 @@ if(BUILD_TESTING)
     qt_add_executable(node_editor_remaining_property_tests tests/ui/RemainingPropertyTest.cpp
         src/document/WorkflowDocument.cpp src/document/WorkflowDocument.h
         src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h
-        src/properties/AssetPickerController.cpp src/properties/AssetPickerController.h
-        src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-        src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-        src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-        src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-        src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+        src/properties/AssetPickerController.cpp src/properties/AssetPickerController.h)
     node_editor_use_code_inference(node_editor_remaining_property_tests)
     target_include_directories(node_editor_remaining_property_tests PRIVATE src)
-    target_link_libraries(node_editor_remaining_property_tests PRIVATE nodetool_account_server_token Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::Multimedia)
+    target_link_libraries(node_editor_remaining_property_tests PRIVATE node_editor_host nodetool_output_views nodetool_output_viewsplugin nodetool_account_server_token Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::Multimedia)
     qt_add_resources(node_editor_remaining_property_tests remaining_property_qml PREFIX /editor BASE qml FILES
         qml/RemainingResourcePropertyEditor.qml qml/PathPropertyEditor.qml qml/FilePropertyEditor.qml
         qml/ToolsPropertyEditor.qml qml/MediaParameterPropertyEditor.qml qml/AssetPropertyEditor.qml
-        qml/MediaPreview.qml qml/EditorRoles.qml)
+        qml/EditorRoles.qml)
     nodetool_use_ui_primitives(node_editor_remaining_property_tests)
     add_test(NAME node_editor_remaining_property COMMAND node_editor_remaining_property_tests)
     set_tests_properties(node_editor_remaining_property PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
@@ -613,25 +711,11 @@ target_link_libraries(node_editor_run_output_component_tests PRIVATE node_editor
 nodetool_use_ui_primitives(node_editor_run_output_component_tests)
 add_test(NAME node_editor_run_output_component COMMAND node_editor_run_output_component_tests)
 set_tests_properties(node_editor_run_output_component PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
-# The ChatWindow interface through the QML module: no EditorWindow, chat
-# session, graph runner or QtNodes.
-qt_add_executable(node_editor_chat_window_component_tests tests/ui/ChatWindowComponentTest.cpp)
-target_link_libraries(node_editor_chat_window_component_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin Qt6::Quick Qt6::Test)
-nodetool_use_ui_primitives(node_editor_chat_window_component_tests)
-add_test(NAME node_editor_chat_window_component COMMAND node_editor_chat_window_component_tests)
-set_tests_properties(node_editor_chat_window_component PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
  # Inspector.qml with a fixture inspector: no EditorWindow, graph runner or
  # QtNodes. The property fields preview media, so it builds the editor's media
  # QML types and links the model picker, as node_editor_asset_picker_tests does.
  qt_add_executable(node_editor_inspector_component_tests tests/ui/InspectorComponentTest.cpp
-  src/media/MediaResolver.cpp src/media/MediaResolver.h
-  src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-  src/media/VideoFrameView.cpp src/media/VideoFrameView.h
- src/media/Model3DView.cpp src/media/Model3DView.h
- src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-  src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-  src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-  src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+  src/media/MediaResolver.cpp src/media/MediaResolver.h)
  target_link_libraries(node_editor_inspector_component_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Test)
  nodetool_use_ui_primitives(node_editor_inspector_component_tests)
  add_test(NAME node_editor_inspector_component COMMAND node_editor_inspector_component_tests)
@@ -901,11 +985,13 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
-    qt_add_executable(node_editor_chat_tests tests/ui/EditorChatTest.cpp)
-    target_link_libraries(node_editor_chat_tests PRIVATE node_editor_core Qt6::Test)
-    nodetool_use_ui_primitives(node_editor_chat_tests)
-    add_test(NAME node_editor_chat COMMAND node_editor_chat_tests)
-    set_tests_properties(node_editor_chat PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    qt_add_executable(node_editor_mcp_tests tests/ui/EditorMcpTest.cpp)
+    target_link_libraries(node_editor_mcp_tests PRIVATE node_editor_core Qt6::Test)
+    target_compile_definitions(node_editor_mcp_tests PRIVATE NT_MCP_RELAY="$<TARGET_FILE:nodetool-mcp-relay>")
+    nodetool_use_ui_primitives(node_editor_mcp_tests)
+    add_dependencies(node_editor_mcp_tests nodetool-mcp-relay)
+    add_test(NAME node_editor_mcp COMMAND node_editor_mcp_tests)
+    set_tests_properties(node_editor_mcp PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software" TIMEOUT 120)
 endif()
 
 if(BUILD_TESTING)
@@ -1006,15 +1092,24 @@ if(BUILD_TESTING)
         node_editor_quick_canvas_dpr1.5 node_editor_quick_canvas_dpr2 PROPERTIES RUN_SERIAL TRUE)
     set_tests_properties(node_editor_large_graph PROPERTIES RUN_SERIAL TRUE)
     nodetool_node_editor_test_sanitizers()
-    if(APPLE)
-        get_property(node_editor_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-        foreach(test_target IN LISTS node_editor_test_targets)
-            if(test_target MATCHES "_tests$")
+    get_property(node_editor_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(test_target IN LISTS node_editor_test_targets)
+        if(test_target MATCHES "_tests$")
+            # Fake servers in tests use QTcpServer and QWebSocketServer.
+            target_link_libraries(${test_target} PRIVATE Qt6::Network Qt6::WebSockets)
+            if(APPLE)
                 target_sources(${test_target} PRIVATE tests/support/MainQueuePump.cpp)
                 target_link_libraries(${test_target} PRIVATE "-framework CoreFoundation")
             endif()
-        endforeach()
-    endif()
+        endif()
+    endforeach()
 endif()
 
 nodetool_stage_editor_executables()
+
+# No file under src/ names a Qt network class (migration steps A0 and A8).
+if(BUILD_TESTING)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME node_editor_io_guard
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_editor_io.py)
+endif()

@@ -5,8 +5,12 @@
 // asset storage, secrets and http through context.mjs and media-fetch.mjs.
 // Exports the guest lacks are absent; the parity profile names them.
 import { loadMediaRefBytes as loadReal } from "guest-real:@nodetool-ai/runtime/media-ref-bytes";
+import { isSvgBytes, sniffImageMime } from "guest-real:@nodetool-ai/runtime/providers/image-mime.js";
+import { mp4DurationSeconds } from "guest-real:@nodetool-ai/runtime/providers/video-duration.js";
 import { fetchExternalMedia } from "./media-fetch.mjs";
+import { probeDurationSec } from "./media-native.mjs";
 import * as fs from "./fs.mjs";
+import * as os from "./os.mjs";
 import * as path from "./path.mjs";
 import {
   NestedFolders,
@@ -41,6 +45,8 @@ export {
   SVG_MIME
 } from "guest-real:@nodetool-ai/runtime/providers/image-mime.js";
 export { sniffAudioMime, sniffAudioMimeOrNull } from "guest-real:@nodetool-ai/runtime/providers/audio-mime.js";
+export { sniffMedia, sniffMediaMime, MEDIA_KINDS } from "guest-real:@nodetool-ai/runtime/providers/media-mime.js";
+export { imageRefFromBytes } from "guest-real:@nodetool-ai/runtime/providers/image-ref.js";
 export { extractJson, messageText } from "guest-real:@nodetool-ai/runtime/providers/structured-output.js";
 export { MINIMAX_H3_IMAGE_MODELS, minimaxImageData } from "guest-real:@nodetool-ai/runtime/providers/minimax-image.js";
 export { RecoverableNodeError, isRecoverableNodeError } from "guest-real:@nodetool-ai/runtime/recoverable-node-error.js";
@@ -90,6 +96,11 @@ export { ACTIVE_MODEL_CONTEXT_KEY, mediaResolverFor } from "guest-real:@nodetool
 export { countTokens } from "guest-real:@nodetool-ai/runtime/token-counter.js";
 export { generateStructured } from "guest-real:@nodetool-ai/runtime/providers/structured-output.js";
 export { runNativeWebSearch } from "guest-real:@nodetool-ai/runtime/providers/native-web-search.js";
+export function openNodeWebSocket() {
+  throw new Error("Direct WebSocket is unavailable in the native runner; use context.getProvider()");
+}
+export { imageModelSupportsTask, imageModelTasks } from "guest-real:@nodetool-ai/runtime/image-model-tasks.js";
+export { sleep } from "guest-real:@nodetool-ai/runtime/providers/http-transport.js";
 export { parseWithTypeCoercion } from "@nodetool-ai/protocol/zod-schema";
 export { budgetFromContext, createRunBudget } from "guest-real:@nodetool-ai/runtime/turn-budget.js";
 export { BaseProvider } from "guest-real:@nodetool-ai/runtime/providers/base-provider.js";
@@ -106,6 +117,13 @@ export { stringifyTraceContent } from "guest-real:@nodetool-ai/runtime/run-trace
 export { getProviderStreamTrace } from "guest-real:@nodetool-ai/runtime/providers/loop-tracing.js";
 export { isChunk } from "@nodetool-ai/protocol";
 
+export {
+  DEFAULT_YT_DLP_FORMAT,
+  selectedYtDlpFormats,
+  splitYtDlpFormat
+} from "guest-real:@nodetool-ai/runtime/yt-dlp-format.js";
+export { HostBinaryMissingError, runHostBinary } from "./exec.mjs";
+export { loadSharp as loadSharpOrThrow } from "./sharp.mjs";
 export { loadCanvas } from "./canvas.mjs";
 export { getTracer } from "guest-real:@nodetool-ai/runtime/telemetry.js";
 export { suppressRunTraceContent } from "guest-real:@nodetool-ai/runtime/run-trace-context.js";
@@ -198,10 +216,178 @@ export async function withTimelineRenderSlot(render, signal) {
   return await render();
 }
 
-// As rasterizeSvgInput in @nodetool-ai/runtime: raster bytes pass through.
-// SVG needs sharp, which the native runner does not have.
+/**
+ * As probeVideoDurationSeconds in @nodetool-ai/runtime: reads MP4 mvhd in
+ * memory when possible, else probes through the host's media capability.
+ * Accepts either video bytes or a granted file path, and either an AbortSignal
+ * or `{ signal }`.
+ */
+export async function probeVideoDurationSeconds(bytesOrPath, signalOrOptions) {
+  const signal =
+    signalOrOptions && typeof signalOrOptions === "object" && "aborted" in signalOrOptions
+      ? signalOrOptions
+      : signalOrOptions?.signal;
+  signal?.throwIfAborted?.();
+  if (typeof bytesOrPath === "string") {
+    const durationSec = await probeDurationSec(bytesOrPath, { signal });
+    return durationSec !== null && durationSec > 0 ? durationSec : null;
+  }
+  if (!(bytesOrPath instanceof Uint8Array)) {
+    throw new TypeError("probeVideoDurationSeconds requires video bytes or a file path");
+  }
+  const mp4Duration = mp4DurationSeconds(bytesOrPath);
+  if (mp4Duration !== null) {
+    signal?.throwIfAborted?.();
+    return mp4Duration;
+  }
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "nodetool-probe-"));
+  const filePath = path.join(dir, "input.bin");
+  try {
+    await fs.promises.writeFile(filePath, bytesOrPath);
+    const durationSec = await probeDurationSec(filePath, { signal });
+    return durationSec !== null && durationSec > 0 ? durationSec : null;
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+const SVG_REFERENCE_OPENER = /(url\(|(?:xlink:)?href\s*=\s*)/i;
+const MAX_SVG_REFERENCE_VALUE = 2048;
+const SVG_VALUE_END = new Set([")", '"', "'", ">", " ", "\t", "\n", "\r", "\f"]);
+const MAX_SVG_BYTES = 8 * 1024 * 1024;
+const SVG_FALLBACK_SIDE = 1024;
+const MAX_SVG_RASTER_SIDE = 4096;
+export const SVG_GENERATION_SIDE = 2048;
+
+function svgReferenceValue(piece) {
+  let i = 0;
+  while (i < piece.length && " \t\n\r\f".includes(piece[i])) i++;
+  if (piece[i] === '"' || piece[i] === "'") i++;
+  const start = i;
+  const limit = Math.min(piece.length, start + MAX_SVG_REFERENCE_VALUE);
+  while (i < limit && !SVG_VALUE_END.has(piece[i])) i++;
+  return piece.slice(start, i);
+}
+
+function firstExternalSvgReference(markup) {
+  const parts = markup.split(SVG_REFERENCE_OPENER);
+  for (let i = 2; i < parts.length; i += 2) {
+    const value = svgReferenceValue(parts[i]);
+    if (value && !value.startsWith("#") && !value.slice(0, 5).toLowerCase().startsWith("data:")) {
+      return value;
+    }
+  }
+  return null;
+}
+
+function parseSvgIntrinsicSize(markup) {
+  const openTag = /<svg\b([^>]*)>/i.exec(markup)?.[1] ?? "";
+  const attr = (name) => {
+    const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(openTag);
+    return match ? (match[1] ?? match[2] ?? "").trim() : "";
+  };
+  const lengthPx = (raw) => {
+    if (!raw || raw.endsWith("%")) return 0;
+    const value = Number.parseFloat(raw);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
+  let width = lengthPx(attr("width"));
+  let height = lengthPx(attr("height"));
+  if (!(width > 0 && height > 0)) {
+    const vb = attr("viewBox").split(/[\s,]+/).map(Number);
+    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0 && Number.isFinite(vb[2]) && Number.isFinite(vb[3])) {
+      width ||= vb[2];
+      height ||= vb[3];
+    }
+  }
+  return { width, height };
+}
+
+function pngDimensions(bytes) {
+  if (
+    bytes.byteLength >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16, false), height: view.getUint32(20, false) };
+  }
+  return null;
+}
+
+/**
+ * As rasterizeSvg in @nodetool-ai/runtime: screens out external references and
+ * rasterizes SVG bytes to PNG through `__host.image.rasterizeSvg`.
+ */
+export async function rasterizeSvg(input, opts = {}) {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  if (!(bytes instanceof Uint8Array)) {
+    throw new TypeError("rasterizeSvg requires SVG bytes or markup");
+  }
+  if (bytes.byteLength > MAX_SVG_BYTES) {
+    throw new Error(
+      `SVG is ${bytes.byteLength} bytes, over the ${MAX_SVG_BYTES}-byte limit for rasterization.`
+    );
+  }
+  const markup = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const external = firstExternalSvgReference(markup);
+  if (external !== null) {
+    throw new Error(
+      `Refusing to render an SVG that references "${external}". ` +
+        `The renderer would fetch it from this host's filesystem or network. ` +
+        `Inline the resource as a data: URI, or drop the reference.`
+    );
+  }
+  const image = globalThis.__host?.image;
+  if (typeof image?.rasterizeSvg !== "function") {
+    throw new Error("SVG rasterization is unavailable: host image.rasterizeSvg is not installed");
+  }
+
+  let width = typeof opts.width === "number" && opts.width > 0 ? Math.round(opts.width) : 0;
+  let height = typeof opts.height === "number" && opts.height > 0 ? Math.round(opts.height) : 0;
+  let density = typeof opts.density === "number" && opts.density > 0 ? opts.density : 72;
+
+  if (!(width > 0 || height > 0)) {
+    const intrinsic = parseSvgIntrinsicSize(markup);
+    const srcSide = Math.max(intrinsic.width, intrinsic.height);
+    const targetMin = Math.min(opts.minSide ?? SVG_FALLBACK_SIDE, MAX_SVG_RASTER_SIDE);
+    const targetMax = opts.maxSide && opts.maxSide > 0
+      ? Math.min(opts.maxSide, MAX_SVG_RASTER_SIDE)
+      : MAX_SVG_RASTER_SIDE;
+    if (srcSide > 0) {
+      let scale = srcSide < targetMin ? targetMin / srcSide : 1;
+      if (srcSide * scale > targetMax) scale = targetMax / srcSide;
+      width = Math.max(1, Math.round(intrinsic.width * scale));
+      height = Math.max(1, Math.round(intrinsic.height * scale));
+      if (opts.density === undefined) density = Math.max(72, Math.ceil(72 * scale));
+    } else {
+      const side = Math.min(targetMin, targetMax);
+      width = side;
+      height = side;
+    }
+  }
+
+  const rawPng = await image.rasterizeSvg(bytes, width, height, density);
+  const data = rawPng instanceof Uint8Array ? rawPng : new Uint8Array(rawPng);
+  const dims = pngDimensions(data) ?? (typeof image.info === "function" ? image.info(data) : null);
+  return {
+    data,
+    width: dims?.width ?? width,
+    height: dims?.height ?? height
+  };
+}
+
+/**
+ * As rasterizeSvgInput in @nodetool-ai/runtime: raster bytes pass through,
+ * SVG bytes are rasterized to PNG via rasterizeSvg.
+ */
 export async function rasterizeSvgInput(bytes) {
-  const { isSvgBytes: isSvg, sniffImageMime: sniff } = await import("guest-real:@nodetool-ai/runtime/providers/image-mime.js");
-  if (sniff(bytes) !== null || !isSvg(bytes)) return bytes;
-  throw new Error("SVG rasterization is unavailable in the native runner: it needs sharp. Export the SVG as PNG first.");
+  if (sniffImageMime(bytes) !== null || !isSvgBytes(bytes)) return bytes;
+  const { data } = await rasterizeSvg(bytes, {
+    minSide: SVG_GENERATION_SIDE,
+    maxSide: SVG_GENERATION_SIDE
+  });
+  return data;
 }

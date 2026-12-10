@@ -10,9 +10,12 @@ import { creditAccountFor } from "./provider-credits.js";
 const log = createLogger("nodetool.runtime.provider-registry");
 
 /** A provider class as the registry constructs it: from its resolved kwargs. */
-type ProviderConstructor = new (
+export type ProviderConstructor = new (
   kwargs: Record<string, unknown>
 ) => BaseProvider;
+
+/** Deferred loader for a provider class, imported on first instantiation. */
+export type ProviderLoader = () => Promise<ProviderConstructor>;
 
 export type ProviderAccess = "in_process" | "local_service" | "remote_api";
 
@@ -23,7 +26,9 @@ export interface ProviderRegistrationMetadata {
 }
 
 export interface ProviderRegistration {
-  cls: ProviderConstructor;
+  cls?: ProviderConstructor;
+  load?: ProviderLoader;
+  loadPromise?: Promise<ProviderConstructor>;
   kwargs: Record<string, unknown>;
   // Keys that should be resolved from the secret store / env when available,
   // but are NOT required for the provider to be considered configured. The
@@ -59,6 +64,34 @@ export function registerProvider(
   }
   _PROVIDER_REGISTRY.set(providerId, {
     cls,
+    kwargs,
+    optionalKwargs,
+    metadata: {
+      access: metadata.access ?? "remote_api",
+      displayName: metadata.displayName ?? providerId
+    }
+  });
+}
+
+/**
+ * Register a provider whose class module is loaded lazily on the first
+ * {@link getProvider} call. Metadata and credential checks stay synchronous
+ * without importing the provider's SDK upfront.
+ */
+export function registerLazyProvider(
+  providerId: string,
+  load: ProviderLoader,
+  kwargs: Record<string, unknown> = {},
+  optionalKwargs: Record<string, unknown> = {},
+  metadata: Partial<ProviderRegistrationMetadata> = {}
+): void {
+  for (const [key, value] of Object.entries(kwargs)) {
+    if ((value === "" || value == null) && isCredentialKeyName(key)) {
+      registerUserCredentialKey(key);
+    }
+  }
+  _PROVIDER_REGISTRY.set(providerId, {
+    load,
     kwargs,
     optionalKwargs,
     metadata: {
@@ -133,6 +166,37 @@ export async function resolveCredentialValue(
 }
 
 /**
+ * Resolve and cache the constructor for a registered provider, triggering its
+ * lazy loader once if needed.
+ */
+export async function loadProviderClass(
+  providerId: string
+): Promise<ProviderConstructor> {
+  const registration = _PROVIDER_REGISTRY.get(providerId);
+  if (!registration) {
+    throw new Error(`No provider registered for "${providerId}"`);
+  }
+  if (registration.cls) {
+    return registration.cls;
+  }
+  if (!registration.load) {
+    throw new Error(`Provider "${providerId}" has no constructor`);
+  }
+  registration.loadPromise ??= registration.load().then(
+    (cls) => {
+      registration.cls = cls;
+      registration.loadPromise = undefined;
+      return cls;
+    },
+    (error: unknown) => {
+      registration.loadPromise = undefined;
+      throw error;
+    }
+  );
+  return registration.loadPromise;
+}
+
+/**
  * Build a fresh provider instance, resolving any unset credential kwargs via
  * `getSecret` first, then `process.env` as fallback. The caller owns any
  * caching — instance reuse is a property of a ProcessingContext, not a module
@@ -179,7 +243,8 @@ export async function getProvider(
     kwargs[key] = fallback;
   }
 
-  const provider = new registration.cls(kwargs);
+  const ProviderClass = await loadProviderClass(providerId);
+  const provider = new ProviderClass(kwargs);
   const secretKey = getProviderSecretKey(providerId);
   const credential = secretKey ? kwargs[secretKey] : undefined;
   // Test doubles registered here need not extend BaseProvider.

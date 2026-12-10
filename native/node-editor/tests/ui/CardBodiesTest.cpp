@@ -1,3 +1,4 @@
+#include "../host/TestEditorHost.h"
 #include "../support/OverlayCanvasFixture.h"
 #include "../support/CanvasProbe.h"
 #include "ui/CanvasSurface.h"
@@ -52,13 +53,13 @@ class Server final : public QTcpServer {
 public:
     QHash<QString, QJsonObject> assets;
     int uploads = 0;
-    // The workflows /api/workflows/<id> answers, the apps applications.get
+    // The workflows workflows.get answers, the apps applications.get
     // answers, and the /api/comfy/resolve-workflow answer.
     QHash<QString, QJsonObject> workflows;
     QHash<QString, QJsonObject> applications;
     QJsonObject comfySchema;
     QByteArray comfyRequest;
-    // The request heads of /api/workflows/<id>, to check the headers sent.
+    // The request heads of workflows.get, to check the headers sent.
     QList<QByteArray> workflowRequests;
     std::function<void()> beforeWorkflowListReply;
 
@@ -126,8 +127,17 @@ private:
             QJsonArray rows;
             for (const auto &application : applications) { rows.append(QJsonObject{{"id", application["id"]}, {"name", application["name"]}}); }
             data = rows;
+        } else if (target.startsWith("/trpc/workflows.get")) {
+            workflowRequests.append(bytes.left(end));
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+            const auto workflow = workflows.value(input["id"].toString());
+            if (workflow.isEmpty()) {
+                send(socket, R"({"error":{"message":"Workflow not found","data":{"code":"NOT_FOUND","httpStatus":404}}})", 404);
+                return;
+            }
+            data = workflow;
         } else if (target.startsWith("/trpc/applications.get")) {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
             data = applications.value(input["id"].toString());
         } else if (target.startsWith("/trpc/workflows.list")) {
             if (beforeWorkflowListReply) { std::exchange(beforeWorkflowListReply, {})(); }
@@ -135,7 +145,7 @@ private:
             for (const auto &workflow : workflows) { rows.append(QJsonObject{{"id", workflow["id"]}, {"name", workflow["name"]}}); }
             data = QJsonObject{{"workflows", rows}, {"next", QJsonValue::Null}};
         } else if (target.startsWith("/trpc/assets.get")) {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
             data = assets.value(input["id"].toString());
         }
         send(socket, QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson(QJsonDocument::Compact));
@@ -152,7 +162,7 @@ private:
 // Web card heights of the fixture, read from the 1440x900 web capture at 71.3
 // percent zoom. See the whole-window comparison in docs/parity.md.
 const QHash<QString, int> webHeights{
-    {"metadata", 72}, {"size", 94}, {"subject", 129}, {"reference", 120}, {"prompt", 168}, {"generate", 129},
+    {"metadata", 176}, {"size", 94}, {"subject", 129}, {"reference", 120}, {"prompt", 168}, {"generate", 129},
     {"agent", 217}, {"resize", 212}, {"blur", 199}, {"image", 150}, {"caption", 300}, {"width", 300}};
 
 QJsonObject property(const QString &name, const QString &type, QJsonObject extra = {}) {
@@ -439,11 +449,6 @@ class CardBodiesTest final : public QObject {
             const auto loaded = window.document()->load(workflow);
             Q_ASSERT(loaded.ok);
             settle();
-            // Fit fills the canvas only while the chat is closed, which keeps the
-            // card bodies at the zoom their pixel assertions expect.
-            if (window.chatVisible()) {
-                window.toggleChat();
-            }
             window.fit();
             if (window.catalogVisible()) {
                 window.action(QStringLiteral("Toggle nodes"));
@@ -559,8 +564,9 @@ private slots:
     void remainingCardGeometry() {
         Host host;
         const auto &metadata = host.model().layout(host.id("metadata"));
-        QCOMPARE(metadata.size.height(), 72);
         QCOMPARE(metadata.outputY, (QVector<double>{46, 74, 102, 130, 158}));
+        QCOMPARE(metadata.size.height(), 176);
+        QVERIFY(metadata.size.height() >= metadata.outputY.last() + node_metrics::rowHeight / 2.0);
         const auto &geometry = host.window.scene()->nodeGeometry();
         QVERIFY(geometry.boundingRect(host.id("metadata")).bottom() >= 164);
         QCOMPARE(geometry.checkPortHit(host.id("metadata"), QtNodes::PortType::Out, QPointF(280, 158)), QtNodes::PortIndex(4));
@@ -1130,7 +1136,11 @@ private slots:
     void agentModelChipUsesSharedPicker() {
         Server server;
         Host host;
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         QTRY_COMPARE(host.data("agent")["model"].toObject()["id"].toString(), QStringLiteral("gpt-5-mini"));
         const auto seeded = host.data("agent").value("model");
         const auto undo = host.undoCount();
@@ -1199,7 +1209,11 @@ private slots:
         graph["nodes"] = nodes;
         workflow["graph"] = graph;
         Host host(workflow);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         const auto *zone = host.row("reference", NodeRowKind::DropZone, "value");
         QVERIFY(zone);
@@ -1271,7 +1285,11 @@ private slots:
     void dropZoneClickOpensFilePicker() {
         Server server;
         Host host;
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         auto *drops = host.window.findChild<CanvasDropController *>();
         QVERIFY(drops);
@@ -2270,7 +2288,11 @@ private slots:
         Server server;
         Host host(withNodes({partTwoNode("paint", "nodetool.image.Painter", QPointF(0, 700), {{"canvas_width", 200}, {"canvas_height", 100}})}),
                   allMetadata());
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         const auto nodes = host.window.document()->graph()["nodes"].toArray().size();
         QTemporaryDir directory;
@@ -2938,7 +2960,11 @@ private slots:
         auto catalog = fixture()["metadata"].toArray();
         for (const auto &entry : compositeMetadata()) { catalog.append(entry); }
         Host host(withNodes({partTwoNode("workflow", "nodetool.workflows.workflow_node.Workflow", QPointF(0, 900))}), catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         const auto *row = host.row("workflow", NodeRowKind::Field, "workflow_id");
         QVERIFY(row);
@@ -2965,7 +2991,7 @@ private slots:
         // The headers every native server client sends.
         QVERIFY(!server.workflowRequests.isEmpty());
         QVERIFY(server.workflowRequests.first().toLower().contains("x-user-id: 1"));
-        QVERIFY(server.workflowRequests.first().contains("Bearer card-token"));
+        QVERIFY(server.workflowRequests.first().toLower().contains("bearer card-token"));
         // The node derives its input from the workflow's String Input.
         QCOMPARE(host.window.document()->node("workflow")["dynamic_inputs"].toObject().keys(), QStringList{QStringLiteral("topic")});
         QCOMPARE(host.row("workflow", NodeRowKind::Field, "workflow_id")->value, QStringLiteral("Caption images"));
@@ -2989,7 +3015,11 @@ private slots:
         auto catalog = fixture()["metadata"].toArray();
         for (const auto &entry : compositeMetadata()) { catalog.append(entry); }
         Host host(withNodes({partTwoNode("app", "nodetool.workflows.app_node.App", QPointF(0, 900))}), catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         const auto *row = host.row("app", NodeRowKind::Field, "app_id");
         QVERIFY(row);
@@ -3066,6 +3096,27 @@ private slots:
 
     // ComfyWorkflowLoader: the header button opens the dialog, the server
     // parses the pasted JSON, and Apply stores the prompt and slots once.
+    // A rebind to another host drops the parse in flight: its late reply changes nothing.
+    void comfyLoaderDropsAReplyFromTheOldHost() {
+        node_editor::ComfyWorkflowLoader loader;
+        nodetool::Completion<QByteArray> old;
+        loader.setRest([&old](const QByteArray &, const QString &, const QByteArray &) { return old.operation(); });
+        loader.setText(QStringLiteral("{\"6\": {}}"));
+        QTRY_VERIFY(loader.busy());
+        int fresh = 0;
+        loader.setRest([&fresh](const QByteArray &, const QString &, const QByteArray &) {
+            ++fresh;
+            nodetool::Completion<QByteArray> done;
+            done.complete(nodetool::Error{nodetool::Errc::Offline, "down", {}});
+            return done.operation();
+        });
+        QVERIFY(!loader.busy());
+        old.complete(QByteArray(R"({"prompt":{"6":{}},"available_params":[]})"));
+        QTest::qWait(50);
+        QVERIFY(!loader.ready());
+        QVERIFY(loader.error().isEmpty());
+        QCOMPARE(fresh, 0);
+    }
     void comfyLoaderAppliesTheResolvedWorkflowInOneStep() {
         Server server;
         server.comfySchema = QJsonObject{
@@ -3090,7 +3141,11 @@ private slots:
         graph["edges"] = edges;
         workflow["graph"] = graph;
         Host host(workflow, catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         host.click("comfy", host.model().layout(host.id("comfy")).headerActionRect().center());
         QDialog *dialog = nullptr;
@@ -3160,7 +3215,11 @@ private slots:
     void modelConstantEditsThroughTheSharedPickerInOneStep() {
         Server server;
         Host host(withNodes({constantNode("LanguageModelConstant", {}, QPointF(0, 900))}), constantsCatalog());
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         // The shared picker seeds an empty model field with its default first.
         QTRY_VERIFY(host.data("languagemodelconstant").contains("value"));
@@ -3291,13 +3350,16 @@ private slots:
         QVERIFY(hd->parts[0].right() < hd->parts[1].left());
         QCOMPARE(hd->value, QStringLiteral("1080p Full HD 16:9"));
         const auto &card = host.model().layout(host.id("hd"));
-        QVERIFY(hd->rect.bottom() < card.size.height());
-        // The default 1024 by 1024 matches no preset and shows no caption.
+        QVERIFY(hd->rect.bottom() + node_metrics::imageSizeCaptionHeight < card.size.height());
+        QVERIFY(card.size.height() >= card.outputY.last() + node_metrics::rowHeight / 2.0);
+        // The default 1024 by 1024 matches no preset and shows no caption; both
+        // cards expand automatically to hold all three output ports.
         const auto *plain = host.row("default", NodeRowKind::ImageSize, "value");
         QVERIFY(plain);
         QCOMPARE(plain->optionValues, (QVariantList{1024, 1024}));
         QVERIFY(plain->value.isEmpty());
-        QVERIFY(host.model().layout(host.id("default")).size.height() < card.size.height());
+        const auto &defaultCard = host.model().layout(host.id("default"));
+        QVERIFY(defaultCard.size.height() >= defaultCard.outputY.last() + node_metrics::rowHeight / 2.0);
     }
 
     void imageSizeEditsInPlaceWithOneUndoStepEach() {
@@ -3376,7 +3438,11 @@ private slots:
     void dataFrameDropZoneTakesACsvFile() {
         Server server;
         Host host(withNodes({partTwoNode("frame", "nodetool.constant.DataFrame", QPointF(0, 900))}), constantsCatalog());
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         const auto *zone = host.row("frame", NodeRowKind::DropZone, "value");
         QVERIFY(zone);
@@ -3652,7 +3718,11 @@ private slots:
         auto catalog = allMetadata();
         catalog.append(metadata);
         Host host(withNodes({partTwoNode("tray", "nodetool.control.Collection", QPointF(0, 700), {{"items", QJsonArray{}}})}), catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
+        // The pickers read through a host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        QVERIFY(editorHost);
+        emit host.window.session()->hostChanged(editorHost);
         settle();
         const auto id = host.id("tray");
         QCOMPARE(host.model().layout(id).body, CardBody::Collection);
@@ -3943,6 +4013,39 @@ private slots:
                 QVERIFY(host.render(name).save(QStringLiteral("%1/synth-%2-%3.png").arg(directory, name, dark ? "dark" : "light")));
             }
         }
+    }
+
+    void triggerCardShowsFireButton() {
+        QJsonObject meta{
+            {"node_type", "nodetool.triggers.ManualTrigger"},
+            {"title", "Manual Trigger"},
+            {"is_trigger", true},
+            {"properties", QJsonArray{QJsonObject{{"name", "name"}, {"type", QJsonObject{{"type", "str"}}}, {"default", "manual_trigger"}}}},
+            {"inline_fields", QJsonArray{"name"}},
+            {"outputs", QJsonArray{
+                QJsonObject{{"name", "data"}, {"type", QJsonObject{{"type", "any"}}}},
+                QJsonObject{{"name", "timestamp"}, {"type", QJsonObject{{"type", "str"}}}},
+                QJsonObject{{"name", "source"}, {"type", QJsonObject{{"type", "str"}}}},
+                QJsonObject{{"name", "event_type"}, {"type", QJsonObject{{"type", "str"}}}},
+            }},
+        };
+        auto catalog = fixture()["metadata"].toArray();
+        catalog.append(meta);
+        auto node = partTwoNode("start", "nodetool.triggers.ManualTrigger", QPointF(0, 0), {{"name", "run_button"}});
+        Host host(withNodes({node}), catalog);
+        const auto &layout = host.model().layout(host.id("start"));
+        std::optional<NodeRow> fire;
+        for (const auto &row : layout.rows) {
+            if (row.kind == NodeRowKind::Action && row.action == QStringLiteral("fireTrigger")) {
+                fire = row;
+                break;
+            }
+        }
+        QVERIFY(fire.has_value());
+        if (!fire) { return; }
+        QCOMPARE(fire->label, QStringLiteral("Fire"));
+        QVERIFY(!fire->rect.isEmpty());
+        QVERIFY(fire->rect.bottom() <= layout.size.height());
     }
 
     void captureCompositeCards() {

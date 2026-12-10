@@ -833,16 +833,6 @@ qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.EditorButton, Ui.Dialog, Ui.Text, Ui.ToolbarIconButton, Ui.Separator, Ui.NumberField, Ui.Select"
 
 [[file]]
-path = "native/timeline/qml/DocumentFileBanner.qml"
-category = "chrome"
-controls = ["Column", "Ui.Banner", "Ui.Text"]
-signals = []
-test_host = "tst_assetbrowser"
-test_scope = "interaction"
-qml_callers = ["native/timeline/qml/TimelineEditor.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Banner, Ui.Text"
-
-[[file]]
 path = "native/timeline/qml/SaveBanners.qml"
 category = "chrome"
 controls = ["Ui.EditorButton", "Rectangle", "Ui.Icon", "Ui.Text", "ToolButton"]
@@ -1391,16 +1381,6 @@ test_host = "tst_assetbrowser"
 test_scope = "build/import"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Text"
-
-[[file]]
-path = "native/timeline/qml/assets/ProjectFolderNotice.qml"
-category = "chrome"
-controls = ["ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton", "Ui.Banner", "FolderDialog"]
-signals = []
-test_host = "tst_assetbrowser"
-test_scope = "interaction"
-qml_callers = ["native/timeline/qml/assets/AssetExplorer.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.EditorButton, Ui.Banner"
 
 [[file]]
 path = "native/timeline/qml/assets/AssetExplorer.qml"
@@ -3037,7 +3017,7 @@ controls = ["ProjectLockState", "Item", "ColumnLayout", "RowLayout", "Ui.Banner"
 signals = []
 test_host = "native/node-editor/tests/ui/WorkflowBrowserComponentTest.cpp"
 test_scope = "interaction"
-qml_callers = ["native/node-editor/qml/DocumentFileBanner.qml", "native/timeline/qml/TimelineEditor.qml"]
+qml_callers = ["native/node-editor/qml/DocumentFileNotice.qml", "native/timeline/qml/TimelineEditor.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Banner, Ui.Dialog, Ui.Text, Ui.EditorButton"
 
 [[file]]
@@ -3161,33 +3141,23 @@ qml_callers = ["native/node-editor/qml/ModelPropertyEditor.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/ChartOutput.qml"
+path = "native/output-views/qml/ChartOutput.qml"
 category = "pending"
 controls = ["ColumnLayout", "RowLayout", "Ui.Text", "Ui.EditorButton", "Rectangle", "ChartView", "Ui.TextArea", "Ui.Dialog"]
 signals = []
 test_host = "native/node-editor/tests/ui/OutputRenderersTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "unreviewed"
 
 [[file]]
 path = "native/node-editor/qml/CodeEditorDialog.qml"
 category = "pending"
-controls = ["Rectangle", "Timer", "ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.Chip", "Ui.EditorButton", "Ui.Separator", "CodeEditorSurface", "Item", "Ui.ShortcutHint"]
+controls = ["Rectangle", "Timer", "ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.Chip", "Ui.EditorButton", "Ui.Separator", "CodeEditor", "Item", "Ui.ShortcutHint"]
 signals = ["saveRequested", "cancelRequested"]
 test_host = "native/node-editor/tests/ui/CodeEditorDialogTest.cpp"
 test_scope = "build/import"
 qml_callers = []
-replacement = "unreviewed"
-
-[[file]]
-path = "native/node-editor/qml/CodeEditorSurface.qml"
-category = "pending"
-controls = ["Rectangle", "EditorRoles", "Flickable", "Item", "Repeater", "Text", "Ui.TextArea", "Loader"]
-signals = ["editCanceled", "editStarted", "valueCommitted", "saveRequested", "cancelRequested"]
-test_host = "native/node-editor/tests/ui/CodeEditorDialogTest.cpp"
-test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/CodeEditorDialog.qml", "native/node-editor/qml/CodePropertyEditor.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3199,16 +3169,6 @@ test_host = "native/node-editor/tests/ui/CodePropertyTest.cpp"
 test_scope = "build/import"
 qml_callers = ["native/node-editor/qml/InlinePropertyEditor.qml", "native/node-editor/qml/PropertyField.qml"]
 replacement = "unreviewed"
-
-[[file]]
-path = "native/node-editor/qml/CodeSyntax.qml"
-category = "chrome"
-controls = ["Item", "CodeHighlighter"]
-signals = []
-test_host = "native/node-editor/tests/ui/EditorTest.cpp"
-test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/CodePropertyEditor.qml"]
-replacement = "Node editor geometry in Ui.Metrics and Ui.Theme tokens"
 
 [[file]]
 path = "native/node-editor/qml/CollectionPropertyEditor.qml"
@@ -3301,23 +3261,23 @@ qml_callers = ["native/node-editor/qml/InlinePropertyEditor.qml", "native/node-e
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/DataframeOutput.qml"
+path = "native/output-views/qml/DataframeOutput.qml"
 category = "chrome"
 controls = ["ColumnLayout", "TextMetrics", "Ui.EditorButton", "Component", "Column", "Row", "Repeater", "Rectangle", "Ui.Text", "MouseArea", "ListView", "Ui.ScrollBar", "Loader", "Ui.Dialog"]
 signals = []
 test_host = "native/node-editor/tests/ui/RichOutputHostTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.EditorButton, Ui.Text, Ui.ScrollBar, Ui.Dialog"
 
 [[file]]
-path = "native/node-editor/qml/DocumentOutput.qml"
+path = "native/output-views/qml/DocumentOutput.qml"
 category = "pending"
 controls = ["ColumnLayout", "MediaClipboard", "Connections", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton", "Rectangle", "Timer", "Ui.TextArea", "FileDialog", "Ui.Dialog", "Flickable", "Ui.ScrollBar"]
 signals = []
 test_host = "native/node-editor/tests/ui/OutputRenderersTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3351,14 +3311,24 @@ qml_callers = ["native/node-editor/qml/Inspector.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/EditorChat.qml"
-category = "pending"
-controls = ["Ui.Surface", "Timer", "ColumnLayout", "Item", "MouseArea", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.ToolbarIconButton", "Ui.Separator", "ChatPanel", "Ui.TextField", "Ui.Banner", "ListView", "Column", "NumberAnimation", "Ui.EditorButton", "Ui.Dialog", "Repeater"]
-signals = ["closeRequested", "reportRequested"]
-test_host = "native/node-editor/tests/ui/ChatWindowComponentTest.cpp"
-test_scope = "build/import"
+path = "native/node-editor/qml/AgentEditingBanner.qml"
+category = "chrome"
+controls = ["Ui.Banner"]
+signals = ["stopRequested"]
+test_host = "native/node-editor/tests/ui/EditorMcpTest.cpp"
+test_scope = "interaction"
 qml_callers = []
-replacement = "unreviewed"
+replacement = "NodeTool.UiPrimitives: Ui.Banner"
+
+[[file]]
+path = "native/node-editor/qml/ProviderSettingsHost.qml"
+category = "chrome"
+controls = ["ProviderSettingsDialog"]
+signals = ["finished"]
+test_host = "native/provider-settings/tests/tst_provider_settings_dialog.cpp"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.ProviderSettings: ProviderSettingsDialog"
 
 [[file]]
 path = "native/node-editor/qml/EditorRoles.qml"
@@ -3367,18 +3337,8 @@ controls = ["QtObject"]
 signals = []
 test_host = "native/node-editor/tests/visual/Fixture.qml"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/CanvasTabStrip.qml", "native/node-editor/qml/CardMediaPlayer.qml", "native/node-editor/qml/Catalog.qml", "native/node-editor/qml/DynamicPorts.qml", "native/node-editor/qml/HeaderRow.qml", "native/node-editor/qml/ImageComparisonOutput.qml", "native/node-editor/qml/Inspector.qml", "native/node-editor/qml/LibraryPanel.qml", "native/node-editor/qml/MiniMapControls.qml", "native/node-editor/qml/NodeMenu.qml", "native/node-editor/qml/NotificationsPanel.qml", "native/node-editor/qml/Rail.qml", "native/node-editor/qml/RunOutput.qml", "native/node-editor/qml/StatusBar.qml", "native/node-editor/qml/TabBar.qml", "native/node-editor/qml/Toolbar.qml", "native/node-editor/qml/ViewportIndicator.qml", "native/node-editor/qml/WorkflowBrowser.qml"]
+qml_callers = ["native/node-editor/qml/CanvasTabStrip.qml", "native/node-editor/qml/CardMediaPlayer.qml", "native/node-editor/qml/Catalog.qml", "native/node-editor/qml/DynamicPorts.qml", "native/node-editor/qml/HeaderRow.qml", "native/output-views/qml/ImageComparisonOutput.qml", "native/node-editor/qml/Inspector.qml", "native/node-editor/qml/MiniMapControls.qml", "native/node-editor/qml/NodeMenu.qml", "native/node-editor/qml/NotificationsPanel.qml", "native/node-editor/qml/Rail.qml", "native/node-editor/qml/RunOutput.qml", "native/node-editor/qml/StatusBar.qml", "native/node-editor/qml/TabBar.qml", "native/node-editor/qml/Toolbar.qml", "native/node-editor/qml/ViewportIndicator.qml", "native/node-editor/qml/WorkflowBrowser.qml"]
 replacement = "Node editor geometry in Ui.Metrics and Ui.Theme tokens"
-
-[[file]]
-path = "native/node-editor/qml/DocumentFileBanner.qml"
-category = "chrome"
-controls = ["Rectangle", "EditorRoles", "ColumnLayout", "ProjectLockBanner", "Ui.Banner"]
-signals = []
-test_host = "native/node-editor/tests/ui/WorkflowBrowserComponentTest.cpp"
-test_scope = "interaction"
-qml_callers = []
-replacement = "NodeTool.UiPrimitives: Ui.Banner"
 
 [[file]]
 path = "native/node-editor/qml/ExamplesPanel.qml"
@@ -3441,13 +3401,13 @@ qml_callers = []
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/ImageComparisonOutput.qml"
+path = "native/output-views/qml/ImageComparisonOutput.qml"
 category = "pending"
 controls = ["ColumnLayout", "EditorRoles", "Item", "Connections", "Image", "Ui.Text", "ComparisonLayer", "Rectangle", "Ui.Chip", "Column", "Repeater", "Row", "Ui.EditorButton", "Ui.Icon", "HoverHandler", "DragHandler"]
 signals = []
 test_host = "native/node-editor/tests/ui/ImageComparisonTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/ImageViewer.qml", "native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/ImageViewer.qml", "native/output-views/qml/RichOutput.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3461,13 +3421,13 @@ qml_callers = ["native/node-editor/qml/InlinePropertyEditor.qml", "native/node-e
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.NumberField, Ui.EditorButton, Ui.Select"
 
 [[file]]
-path = "native/node-editor/qml/ImageViewer.qml"
+path = "native/output-views/qml/ImageViewer.qml"
 category = "chrome"
 controls = ["Window", "Connections", "Ui.Surface", "ColumnLayout", "RowLayout", "Ui.Text", "Ui.EditorButton", "Item", "Loader", "Component", "ImageComparisonOutput", "MediaPreview"]
 signals = []
 test_host = "native/node-editor/tests/ui/MediaUiTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/MediaGallery.qml"]
+qml_callers = ["native/output-views/qml/MediaGallery.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.Text, Ui.EditorButton"
 
 [[file]]
@@ -3511,17 +3471,27 @@ qml_callers = ["native/node-editor/qml/QueueOverlay.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/LibraryPanel.qml"
+path = "native/media/qml/LibraryPanel.qml"
 category = "chrome"
-controls = ["Rectangle", "EditorRoles", "Ui.EditorButton", "Ui.Text", "ColumnLayout", "RowLayout", "LibraryLabel", "LibraryButton", "Ui.TextField", "Timer", "Ui.MenuButton", "Ui.ContextMenu", "Repeater", "Ui.MenuItem", "Flickable", "Row", "Ui.Banner", "Ui.Slider", "Media.AssetGrid", "FileDialog", "Ui.Dialog", "Connections"]
-signals = []
+controls = ["Rectangle", "Ui.EditorButton", "Ui.Text", "ColumnLayout", "RowLayout", "LibraryLabel", "LibraryButton", "Ui.TextField", "Timer", "Ui.MenuButton", "Ui.ContextMenu", "Repeater", "Ui.MenuItem", "Flickable", "Row", "Loader", "Ui.Banner", "Ui.Slider", "AssetGrid", "FileDialog", "Ui.Dialog"]
+signals = ["closeRequested", "connectRequested", "importRequested", "reportRequested"]
 test_host = "native/node-editor/tests/ui/LibraryPanelTest.cpp"
 test_scope = "build/import"
-qml_callers = []
+qml_callers = ["native/node-editor/qml/LibraryDock.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.EditorButton, Ui.Text, Ui.TextField, Ui.MenuButton, Ui.ContextMenu, Ui.MenuItem, Ui.Banner, Ui.Slider, Ui.Dialog"
 
 [[file]]
-path = "native/node-editor/qml/MediaGallery.qml"
+path = "native/node-editor/qml/LibraryDock.qml"
+category = "chrome"
+controls = ["Media.LibraryPanel", "Folder.ProjectFolderNotice", "Connections"]
+signals = []
+test_host = "native/node-editor/tests/ui/LibraryPanelTest.cpp"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.Media: LibraryPanel"
+
+[[file]]
+path = "native/output-views/qml/MediaGallery.qml"
 category = "pending"
 controls = ["ColumnLayout", "MediaViewerHost", "ImageViewer", "MediaGalleryModel", "Ui.Text", "Flow", "Ui.EditorButton", "Loader", "Component", "MediaPreview", "Ui.TextArea", "Item", "GridView", "Ui.ScrollBar", "Ui.Surface", "MouseArea"]
 signals = []
@@ -3551,13 +3521,13 @@ qml_callers = ["native/node-editor/qml/PropertyField.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.ChipMenu"
 
 [[file]]
-path = "native/node-editor/qml/MediaPreview.qml"
+path = "native/output-views/qml/MediaPreview.qml"
 category = "pending"
 controls = ["Item", "Timer", "Connections", "MediaClipboard", "MediaPlayer", "AudioOutput", "FileDialog", "Window", "ColumnLayout", "Ui.Text", "Image", "Translate", "MouseArea", "VideoFrameView", "AudioWaveform", "Rectangle", "Ui.Slider", "RowLayout", "Ui.EditorButton", "Flow", "Ui.Select"]
 signals = ["imageActivated"]
 test_host = "native/node-editor/tests/ui/MediaUiTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/AssetPropertyEditor.qml", "native/node-editor/qml/GenerationHistory.qml", "native/node-editor/qml/ImageViewer.qml", "native/node-editor/qml/MediaGallery.qml", "native/node-editor/qml/MediaListPropertyEditor.qml", "native/node-editor/qml/RemainingResourcePropertyEditor.qml"]
+qml_callers = ["native/node-editor/qml/AssetPropertyEditor.qml", "native/node-editor/qml/GenerationHistory.qml", "native/output-views/qml/ImageViewer.qml", "native/output-views/qml/MediaGallery.qml", "native/node-editor/qml/MediaListPropertyEditor.qml", "native/node-editor/qml/RemainingResourcePropertyEditor.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3581,13 +3551,13 @@ qml_callers = []
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/Model3DOutput.qml"
+path = "native/output-views/qml/Model3DOutput.qml"
 category = "pending"
 controls = ["ColumnLayout", "Connections", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton", "Rectangle", "Model3DView", "MouseArea", "FileDialog", "Ui.Dialog"]
 signals = []
 test_host = "native/node-editor/tests/ui/OutputRenderersTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3641,13 +3611,13 @@ qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EmptyState, Ui.ScrollBar, Ui.EditorButton"
 
 [[file]]
-path = "native/node-editor/qml/ObjectOutput.qml"
+path = "native/output-views/qml/ObjectOutput.qml"
 category = "pending"
 controls = ["ColumnLayout", "Repeater", "Ui.Text", "Loader"]
 signals = []
 test_host = "native/node-editor/tests/ui/EditorTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3721,13 +3691,13 @@ qml_callers = ["native/node-editor/qml/PropertyField.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/RichOutput.qml"
+path = "native/output-views/qml/RichOutput.qml"
 category = "chrome"
 controls = ["ColumnLayout", "RowLayout", "Ui.EditorButton", "LiveAudioVisualizer", "Ui.Text", "Ui.TextArea", "Loader", "Component", "ImageComparisonOutput", "DataframeOutput", "ObjectOutput", "Repeater", "TextOutput"]
 signals = []
 test_host = "native/node-editor/tests/ui/RichOutputHostTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/CanvasMedia.qml", "native/node-editor/qml/ObjectOutput.qml", "native/node-editor/qml/RunOutput.qml"]
+qml_callers = ["native/node-editor/qml/CanvasMedia.qml", "native/output-views/qml/ObjectOutput.qml", "native/node-editor/qml/RunOutput.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.EditorButton, Ui.Text, Ui.TextArea"
 
 [[file]]
@@ -3741,11 +3711,11 @@ qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Select, Ui.EditorButton, Ui.Text, Ui.EmptyState, Ui.ScrollBar, Ui.Separator"
 
 [[file]]
-path = "native/node-editor/qml/RunTracePanel.qml"
+path = "native/run-trace/qml/RunTracePanel.qml"
 category = "chrome"
 controls = ["Rectangle", "ColumnLayout", "RowLayout", "Ui.Text", "Item", "Ui.EditorButton", "Ui.Select", "Ui.Banner", "Ui.CheckBox", "Ui.TextField", "GridLayout", "TraceSpanPicker", "Ui.ScrollArea", "TraceSpanLane", "TraceLogList", "TraceSpanDetails", "TraceLogDetails"]
 signals = ["closeRequested", "askAgentRequested", "reportRequested"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.Select, Ui.Banner, Ui.CheckBox, Ui.TextField, Ui.ScrollArea"
@@ -3801,13 +3771,13 @@ qml_callers = ["native/node-editor/qml/ActionPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.Tooltip"
 
 [[file]]
-path = "native/node-editor/qml/SketchOutput.qml"
+path = "native/output-views/qml/SketchOutput.qml"
 category = "pending"
 controls = ["ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton", "Rectangle", "Image", "Ui.Dialog"]
 signals = []
 test_host = "native/node-editor/tests/ui/OutputRenderersTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3841,23 +3811,23 @@ qml_callers = ["native/node-editor/qml/Inspector.qml", "native/node-editor/qml/S
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/TextOutput.qml"
+path = "native/output-views/qml/TextOutput.qml"
 category = "chrome"
 controls = ["ColumnLayout", "Connections", "Ui.Text", "Ui.EditorButton", "Timer", "Ui.TextArea"]
 signals = []
 test_host = "native/node-editor/tests/ui/RichOutputHostTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.TextArea"
 
 [[file]]
-path = "native/node-editor/qml/TimelineOutput.qml"
+path = "native/output-views/qml/TimelineOutput.qml"
 category = "pending"
 controls = ["ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Rectangle", "Repeater"]
 signals = []
 test_host = "native/node-editor/tests/ui/OutputRenderersTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RichOutput.qml"]
+qml_callers = ["native/output-views/qml/RichOutput.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3881,64 +3851,74 @@ qml_callers = ["native/node-editor/qml/PropertyField.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/TraceAttributeList.qml"
+path = "native/run-trace/qml/TraceAttributeList.qml"
 category = "chrome"
 controls = ["Item", "ColumnLayout", "Ui.Text", "Repeater", "RowLayout", "Ui.ScrollArea", "Ui.TextArea"]
 signals = []
 test_host = "native/node-editor/tests/ui/EditorTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/TraceLogDetails.qml", "native/node-editor/qml/TraceSpanDetails.qml"]
+qml_callers = ["native/run-trace/qml/TraceLogDetails.qml", "native/run-trace/qml/TraceSpanDetails.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.ScrollArea, Ui.TextArea"
 
 [[file]]
-path = "native/node-editor/qml/TraceLogDetails.qml"
+path = "native/run-trace/qml/TraceLogDetails.qml"
 category = "chrome"
 controls = ["ColumnLayout", "Ui.Text", "Flow", "Ui.EditorButton", "Ui.ScrollArea", "TraceAttributeList", "Connections"]
 signals = ["askAgentRequested"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.ScrollArea"
 
 [[file]]
-path = "native/node-editor/qml/TraceLogList.qml"
+path = "native/run-trace/qml/TraceLogList.qml"
 category = "pending"
 controls = ["ColumnLayout", "RowLayout", "Ui.Text", "ListView", "Ui.ScrollBar", "Ui.EditorButton"]
 signals = ["logSelected", "spanFocused"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/TraceSpanDetails.qml"
+path = "native/run-trace/qml/TraceSpanDetails.qml"
 category = "chrome"
 controls = ["ColumnLayout", "RowLayout", "Ui.Text", "Ui.EditorButton", "Ui.ScrollArea", "Ui.Banner", "TraceAttributeList", "Repeater", "Connections"]
 signals = ["askAgentRequested", "reportRequested"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.ScrollArea, Ui.Banner"
 
 [[file]]
-path = "native/node-editor/qml/TraceSpanLane.qml"
+path = "native/run-trace/qml/TraceSpanLane.qml"
 category = "pending"
 controls = ["Item", "ColumnLayout", "RowLayout", "Ui.Text", "ListView", "Ui.ScrollBar", "Ui.EditorButton", "Rectangle"]
 signals = ["spanFocused"]
 test_host = "native/node-editor/tests/ui/EditorTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/TraceSpanPicker.qml"
+path = "native/run-trace/qml/TraceSpanPicker.qml"
 category = "pending"
 controls = ["Ui.EditorButton", "RowLayout", "Ui.Text", "Ui.Icon", "Ui.Popover", "ColumnLayout", "Ui.TextField", "ListView", "Ui.ScrollBar", "Ui.Status"]
 signals = []
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
+
+[[file]]
+path = "native/node-editor/qml/TriggerTestDialog.qml"
+category = "chrome"
+controls = ["Rectangle", "ColumnLayout", "RowLayout", "Ui.Text", "Ui.TextField", "Ui.TextArea", "Ui.Select", "Ui.Checkbox", "Ui.EditorButton", "Ui.Separator", "Ui.Chip", "Ui.ShortcutHint"]
+signals = ["fireRequested", "cancelRequested"]
+test_host = "native/node-editor/tests/ui/EditorTest.cpp"
+test_scope = "build/import"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.TextField, Ui.TextArea, Ui.Select, Ui.Checkbox, Ui.EditorButton, Ui.Separator, Ui.Chip, Ui.ShortcutHint"
 
 [[file]]
 path = "native/node-editor/qml/TypeIcon.qml"
@@ -4009,6 +3989,30 @@ test_host = "native/node-editor/tests/models/ResourcePickerTest.cpp"
 test_scope = "build/import"
 qml_callers = ["native/node-editor/qml/PropertyField.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.TextField, Ui.Select"
+
+[[exception]]
+path = "native/code-editor/qml/CodeEditor.qml"
+object = "root/scroll/editor"
+binding = "font.pixelSize"
+rule = "typography"
+owner = "Code editor overlay geometry"
+reason = "A host that lays the editor over code it paints itself, such as a node editor card, must match its pixel size. The default is the MonoCode role size."
+
+[[exception]]
+path = "native/code-editor/qml/CodeEditor.qml"
+object = "root/scroll/gutter/Repeater[0]/Ui.Text[0]"
+binding = "font.pixelSize"
+rule = "typography"
+owner = "Code editor overlay geometry"
+reason = "A host that lays the editor over code it paints itself, such as a node editor card, must match its pixel size. The default is the MonoCode role size."
+
+[[exception]]
+path = "native/code-editor/qml/CodeEditor.qml"
+object = "root/scroll/gutter/gutterRepeater/lineLabel"
+binding = "font.pixelSize"
+rule = "typography"
+owner = "Code editor overlay geometry"
+reason = "A host that lays the editor over code it paints itself, such as a node editor card, must match its pixel size. The default is the MonoCode role size."
 
 [[exception]]
 path = "native/timeline/qml/takes/TakeGridView.qml"
@@ -4902,11 +4906,11 @@ owner = "Chat media grid"
 reason = "A media tile is a picture, as in MediaOutputGroup.tsx. Clicking it, or Space and Return when it has focus, opens the large preview, and the tile exposes itself as an accessible button."
 
 [[file]]
-path = "native/node-editor/qml/WorkersPanel.qml"
+path = "native/workers/qml/WorkersPanel.qml"
 category = "chrome"
 controls = []
 signals = ["closeRequested"]
-test_host = "native/node-editor/tests/ui/WorkersPanelTest.cpp"
+test_host = "native/workers/tests/tst_workers.cpp"
 test_scope = "interaction"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives"
@@ -4922,34 +4926,54 @@ qml_callers = []
 replacement = "NodeTool.Files FilesPanel with the NodeTool.MediaPlayer player"
 
 [[file]]
-path = "native/node-editor/qml/WorkerProfilesDialog.qml"
+path = "native/workers/qml/WorkerProfilesDialog.qml"
 category = "chrome"
 controls = []
 signals = []
-test_host = "native/node-editor/tests/ui/WorkersPanelTest.cpp"
+test_host = "native/workers/tests/tst_workers.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/WorkersPanel.qml"]
+qml_callers = ["native/workers/qml/WorkersPanel.qml"]
 replacement = "NodeTool.UiPrimitives"
 
 [[file]]
-path = "native/node-editor/qml/WorkerApiKeyCard.qml"
+path = "native/workers/qml/WorkerApiKeyCard.qml"
 category = "chrome"
 controls = []
 signals = []
-test_host = "native/node-editor/tests/ui/WorkersPanelTest.cpp"
+test_host = "native/workers/tests/tst_workers.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/WorkerProfilesDialog.qml", "native/node-editor/qml/WorkersPanel.qml"]
+qml_callers = ["native/workers/qml/WorkerProfilesDialog.qml", "native/workers/qml/WorkersPanel.qml"]
 replacement = "NodeTool.UiPrimitives"
 
 [[file]]
-path = "native/node-editor/qml/ProjectFolderNotice.qml"
+path = "native/project-folder/qml/ProjectFolderNotice.qml"
 category = "chrome"
-controls = ["ColumnLayout", "RowLayout", "Ui.Text", "Ui.EditorButton", "Ui.Banner", "FolderDialog"]
+controls = ["ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton", "Ui.Banner", "FolderDialog"]
+signals = ["revealRequested", "locateRequested"]
+test_host = "native/project-folder/tests/tst_project_folder.cpp"
+test_scope = "interaction"
+qml_callers = ["native/node-editor/qml/LibraryDock.qml", "native/node-editor/qml/WorkflowBrowser.qml", "native/timeline/qml/assets/AssetExplorer.qml", "native/timeline/qml/files/FilesDock.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.EditorButton, Ui.Banner"
+
+[[file]]
+path = "native/project-folder/qml/DocumentFileBanner.qml"
+category = "chrome"
+controls = ["ColumnLayout", "Ui.Banner"]
+signals = ["restoreRequested"]
+test_host = "native/project-folder/tests/tst_project_folder.cpp"
+test_scope = "interaction"
+qml_callers = ["native/node-editor/qml/DocumentFileNotice.qml", "native/timeline/qml/TimelineEditor.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Banner"
+
+[[file]]
+path = "native/node-editor/qml/DocumentFileNotice.qml"
+category = "chrome"
+controls = ["Rectangle", "EditorRoles", "ColumnLayout", "ProjectLockBanner", "Folder.DocumentFileBanner"]
 signals = []
 test_host = "native/node-editor/tests/ui/WorkflowBrowserComponentTest.cpp"
 test_scope = "interaction"
-qml_callers = ["native/node-editor/qml/LibraryPanel.qml", "native/node-editor/qml/WorkflowBrowser.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.Banner"
+qml_callers = []
+replacement = "NodeTool.ProjectFolder: DocumentFileBanner"
 
 [[file]]
 path = "native/node-editor/qml/ProviderPriceChip.qml"

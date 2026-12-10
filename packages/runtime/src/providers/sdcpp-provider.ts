@@ -17,6 +17,7 @@ import {
 } from "@nodetool-ai/config";
 import { missingRuntimePackageError } from "@nodetool-ai/protocol";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
+import { withSpan } from "../tracing-helpers.js";
 import type {
   ImageModel,
   ImageToImageParams,
@@ -43,13 +44,54 @@ import { readSafetensorsTensorNames } from "./safetensors-header.js";
 
 export const SD_CPP_PROVIDER_ID = "stable_diffusion_cpp";
 
+export interface SdCppGeneratedImage {
+  bytes: Uint8Array;
+  mimeType: string;
+}
+
+export interface SdCppGenerateImageParams {
+  endpoint?: string;
+  prompt: string;
+  negativePrompt?: string;
+  width?: number;
+  height?: number;
+  steps?: number;
+  cfgScale?: number;
+  seed?: number;
+  count?: number;
+  sampler?: string;
+  scheduler?: string;
+  initImage?: Uint8Array;
+  maskImage?: Uint8Array;
+  referenceImages?: Uint8Array[];
+  strength?: number;
+  parameters?: Record<string, unknown>;
+  timeoutSeconds?: number;
+  signal?: AbortSignal;
+}
+
+export interface SdCppGenerateImageResult {
+  jobId: string;
+  outputFormat: "png" | "jpeg" | "webp";
+  images: SdCppGeneratedImage[];
+}
+
 const imageResult = z.object({
   output_format: z.string(),
+  images: z.array(z.object({ b64_json: z.string().min(1) })).min(1)
+});
+const externalImageResult = z.object({
+  output_format: z.enum(["png", "jpeg", "webp"]),
   images: z.array(z.object({ b64_json: z.string().min(1) })).min(1)
 });
 const jobSchema = z.object({
   status: z.enum(["queued", "generating", "completed", "failed", "cancelled"]),
   result: imageResult.nullish(),
+  error: z.object({ message: z.string() }).nullish()
+});
+const externalJobSchema = z.object({
+  status: z.enum(["queued", "generating", "completed", "failed", "cancelled"]),
+  result: externalImageResult.nullish(),
   error: z.object({ message: z.string() }).nullish()
 });
 
@@ -158,6 +200,130 @@ export class StableDiffusionCppProvider extends BaseProvider {
       ...imageFields,
       sample_params: sampleParams(model, params)
     });
+  }
+
+  /**
+   * Submit an `img_gen` job to a running `sd-server` endpoint, poll until
+   * completion, cancel on abort/timeout, and return decoded image bytes.
+   */
+  async generateImage(
+    params: SdCppGenerateImageParams
+  ): Promise<SdCppGenerateImageResult> {
+    const endpoint = new URL(params.endpoint ?? "http://127.0.0.1:1234");
+    if (
+      !["http:", "https:"].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash
+    ) {
+      throw new Error(
+        "Server URL must be HTTP or HTTPS without credentials, query or fragment"
+      );
+    }
+    endpoint.pathname = `${endpoint.pathname.replace(/\/$/, "")}/`;
+    if (!params.prompt?.trim()) {
+      throw new Error("Prompt is required");
+    }
+    const timeoutSeconds = z.number().int().positive().parse(params.timeoutSeconds ?? 600);
+    const timeoutSignal = AbortSignal.timeout(timeoutSeconds * 1000);
+    const signal = params.signal
+      ? AbortSignal.any([params.signal, timeoutSignal])
+      : timeoutSignal;
+    signal.throwIfAborted();
+
+    const sampleParamsBody: Record<string, unknown> = {
+      sample_steps: z.number().int().positive().parse(params.steps ?? 20),
+      guidance: { txt_cfg: z.number().nonnegative().parse(params.cfgScale ?? 7) }
+    };
+    const sampler = params.sampler?.trim();
+    if (sampler) {
+      sampleParamsBody.sample_method = sampler;
+    }
+    const scheduler = params.scheduler?.trim();
+    if (scheduler) {
+      sampleParamsBody.scheduler = scheduler;
+    }
+
+    const body: Record<string, unknown> = {
+      prompt: params.prompt,
+      negative_prompt: params.negativePrompt ?? "",
+      width: z.number().int().min(64).parse(params.width ?? 512),
+      height: z.number().int().min(64).parse(params.height ?? 512),
+      seed: z.number().int().min(-1).parse(params.seed ?? -1),
+      batch_count: z.number().int().positive().parse(params.count ?? 1),
+      strength: z.number().min(0).max(1).parse(params.strength ?? 0.75),
+      sample_params: sampleParamsBody,
+      output_format: "png",
+      ...z.record(z.string(), z.unknown()).parse(params.parameters ?? {})
+    };
+    if (params.initImage) {
+      body.init_image = Buffer.from(params.initImage).toString("base64");
+    }
+    if (params.maskImage) {
+      body.mask_image = Buffer.from(params.maskImage).toString("base64");
+    }
+    if (params.referenceImages && params.referenceImages.length > 0) {
+      body.ref_images = params.referenceImages.map((img) =>
+        Buffer.from(img).toString("base64")
+      );
+    }
+
+    let jobId: string | undefined;
+    try {
+      const submitted = await requestExternalJson(
+        new URL("sdcpp/v1/img_gen", endpoint),
+        signal,
+        z.object({ id: z.string().min(1) }),
+        body
+      );
+      jobId = submitted.id;
+      const jobUrl = new URL(
+        `sdcpp/v1/jobs/${encodeURIComponent(jobId)}`,
+        endpoint
+      );
+      for (;;) {
+        const job = await requestExternalJson(jobUrl, signal, externalJobSchema);
+        if (job.status === "completed") {
+          const result = externalImageResult.parse(job.result);
+          const mimeType = `image/${result.output_format}`;
+          return {
+            jobId,
+            outputFormat: result.output_format,
+            images: result.images.map((image) => ({
+              bytes: new Uint8Array(Buffer.from(image.b64_json, "base64")),
+              mimeType
+            }))
+          };
+        }
+        if (job.status === "failed" || job.status === "cancelled") {
+          throw new Error(
+            job.error?.message ?? `stable-diffusion.cpp job ${job.status}`
+          );
+        }
+        await sleepWithAbortError(500, signal);
+      }
+    } catch (error) {
+      if (signal.aborted && jobId) {
+        try {
+          await requestExternalJson(
+            new URL(
+              `sdcpp/v1/jobs/${encodeURIComponent(jobId)}/cancel`,
+              endpoint
+            ),
+            AbortSignal.timeout(5000),
+            externalJobSchema,
+            {}
+          );
+        } catch (cancelError) {
+          throw new AggregateError(
+            [error, cancelError],
+            "stable-diffusion.cpp generation stopped but job cancellation failed"
+          );
+        }
+      }
+      throw error;
+    }
   }
 
   private async spec(id: string): Promise<SdCppModelSpec> {
@@ -441,6 +607,59 @@ async function requestJson<T>(
     );
   }
   return schema.parse(await response.json());
+}
+
+function makeAbortError(cause?: unknown): Error {
+  const error = new Error("The operation was aborted", { cause });
+  error.name = "AbortError";
+  return error;
+}
+
+function sleepWithAbortError(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.reject(makeAbortError(signal.reason));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(makeAbortError(signal.reason));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function requestExternalJson<T>(
+  url: URL,
+  signal: AbortSignal,
+  schema: z.ZodType<T>,
+  body?: Record<string, unknown>
+): Promise<T> {
+  return withSpan(
+    "sdcpp.http",
+    { "http.request.method": body ? "POST" : "GET" },
+    async () => {
+      const options: RequestInit = {
+        method: body ? "POST" : "GET",
+        redirect: "error",
+        signal
+      };
+      if (body) {
+        options.headers = { "Content-Type": "application/json" };
+        options.body = JSON.stringify(body);
+      }
+      const response = await fetch(url, options);
+      if (!response.ok) {
+        throw new Error(
+          `stable-diffusion.cpp HTTP ${response.status}: ${(await response.text()).slice(0, 1000)}`
+        );
+      }
+      return schema.parse(await response.json());
+    }
+  );
 }
 
 /** Submit one img_gen job and poll it to completion, cancelling on abort. */

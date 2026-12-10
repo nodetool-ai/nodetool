@@ -1,10 +1,13 @@
 #include "host/image_vips.h"
 #include <vips/vips8>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <memory>
-#include <regex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -13,6 +16,7 @@ namespace {
 using vips::VImage;
 constexpr size_t maxPixels = 16777216;
 constexpr size_t maxEncoded = 64 * 1024 * 1024;
+constexpr size_t maxSvgBytes = 2 * 1024 * 1024;
 
 const char* formatName(ImageSpec::Format format) {
   switch (format) {
@@ -23,12 +27,175 @@ const char* formatName(ImageSpec::Format format) {
   return "png";
 }
 
+VipsKernel vipsKernel(ImageSpec::Kernel kernel) {
+  switch (kernel) {
+    case ImageSpec::Kernel::Nearest: return VIPS_KERNEL_NEAREST;
+    case ImageSpec::Kernel::Linear: return VIPS_KERNEL_LINEAR;
+    case ImageSpec::Kernel::Cubic: return VIPS_KERNEL_CUBIC;
+    case ImageSpec::Kernel::Mitchell: return VIPS_KERNEL_MITCHELL;
+    case ImageSpec::Kernel::Lanczos2: return VIPS_KERNEL_LANCZOS2;
+    case ImageSpec::Kernel::Lanczos3: break;
+  }
+  return VIPS_KERNEL_LANCZOS3;
+}
+
 void checkSize(int w, int h) {
   if (w < 1 || h < 1 || size_t(w) * size_t(h) > maxPixels) throw std::runtime_error("Image exceeds native pixel limit");
 }
 VImage alpha(VImage image) {
   return image.has_alpha() ? image : image.bandjoin(255);
 }
+
+bool looksLikeSvg(const std::vector<uint8_t>& bytes) {
+  size_t i = 0;
+  if (bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) i = 3;
+  while (i < bytes.size() && (bytes[i] == ' ' || bytes[i] == '\t' || bytes[i] == '\n' || bytes[i] == '\r')) ++i;
+  if (i >= bytes.size() || bytes[i] != '<') return false;
+  const size_t limit = std::min<size_t>(bytes.size(), i + 512);
+  std::string head;
+  head.reserve(limit - i);
+  for (size_t j = i; j < limit; ++j) {
+    head.push_back(char(std::tolower(static_cast<unsigned char>(bytes[j]))));
+  }
+  return head.find("<svg") != std::string::npos;
+}
+
+bool isWordBoundary(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '/' || c == '>' || c == '\0';
+}
+
+// Rejects any SVG markup that could trigger XXE, external resource loads,
+// scripts, or file/network fetches inside librsvg. Allows self-contained
+// vector markup (paths, shapes, text, defs, gradients, masks, clipPaths,
+// internal `#fragment` references).
+void validateSafeSvg(const std::vector<uint8_t>& bytes) {
+  if (bytes.empty() || bytes.size() > maxSvgBytes) {
+    throw std::runtime_error("Native SVG exceeds native markup limit");
+  }
+  for (uint8_t b : bytes) {
+    if (b == 0) throw std::runtime_error("Native SVG must be valid UTF-8 text");
+  }
+  std::string lower;
+  lower.resize(bytes.size());
+  for (size_t i = 0; i < bytes.size(); ++i) {
+    lower[i] = char(std::tolower(static_cast<unsigned char>(bytes[i])));
+  }
+  if (lower.find("<svg") == std::string::npos) {
+    throw std::runtime_error("Native SVG must contain an <svg> root element");
+  }
+  for (const char* forbidden : {"<!doctype", "<!entity", "<?xml-stylesheet", "xi:include", "@import"}) {
+    if (lower.find(forbidden) != std::string::npos) {
+      throw std::runtime_error("Native SVG must be resource-free markup");
+    }
+  }
+  for (const char* tag : {"<image", "<feimage", "<script", "<foreignobject", "<iframe", "<embed", "<object"}) {
+    const std::string_view needle(tag);
+    size_t pos = 0;
+    while ((pos = lower.find(needle, pos)) != std::string::npos) {
+      const char next = (pos + needle.size() < lower.size()) ? lower[pos + needle.size()] : '\0';
+      if (isWordBoundary(next)) {
+        throw std::runtime_error("Native SVG must be resource-free markup");
+      }
+      pos += needle.size();
+    }
+  }
+  // Check every url(...) reference (including optional whitespace before '('):
+  // only internal `#id` fragments are permitted.
+  {
+    size_t pos = 0;
+    while ((pos = lower.find("url", pos)) != std::string::npos) {
+      const bool boundaryBefore =
+          pos == 0 || (!std::isalnum(static_cast<unsigned char>(lower[pos - 1])) &&
+                       lower[pos - 1] != '_' && lower[pos - 1] != '-');
+      size_t p = pos + 3;
+      while (p < lower.size() && std::isspace(static_cast<unsigned char>(lower[p]))) ++p;
+      if (!boundaryBefore || p >= lower.size() || lower[p] != '(') {
+        pos += 3;
+        continue;
+      }
+      ++p;
+      while (p < lower.size() && std::isspace(static_cast<unsigned char>(lower[p]))) ++p;
+      if (p < lower.size() && (lower[p] == '\'' || lower[p] == '"')) ++p;
+      while (p < lower.size() && std::isspace(static_cast<unsigned char>(lower[p]))) ++p;
+      if (p >= lower.size() || lower[p] != '#') {
+        throw std::runtime_error("Native SVG must not reference external url() resources");
+      }
+      const size_t close = lower.find(')', p);
+      if (close == std::string::npos) {
+        throw std::runtime_error("Native SVG has unterminated url()");
+      }
+      for (size_t k = p + 1; k < close; ++k) {
+        const char ch = lower[k];
+        if (ch == ':' || ch == '/' || ch == '\\' || ch == '&') {
+          throw std::runtime_error("Native SVG must not reference external url() resources");
+        }
+      }
+      pos = close + 1;
+    }
+  }
+  // Check every href= and src= attribute: only internal `#id` fragments are permitted.
+  for (const char* attr : {"href", "src"}) {
+    const std::string_view needle(attr);
+    size_t pos = 0;
+    while ((pos = lower.find(needle, pos)) != std::string::npos) {
+      const char prev = pos > 0 ? lower[pos - 1] : ' ';
+      const bool validPrefix = std::isspace(static_cast<unsigned char>(prev)) || prev == ':';
+      size_t p = pos + needle.size();
+      while (p < lower.size() && std::isspace(static_cast<unsigned char>(lower[p]))) ++p;
+      if (validPrefix && p < lower.size() && lower[p] == '=') {
+        ++p;
+        while (p < lower.size() && std::isspace(static_cast<unsigned char>(lower[p]))) ++p;
+        if (p >= lower.size() || (lower[p] != '"' && lower[p] != '\'')) {
+          throw std::runtime_error("Native SVG must be resource-free markup");
+        }
+        const char quote = lower[p++];
+        const size_t end = lower.find(quote, p);
+        if (end == std::string::npos) {
+          throw std::runtime_error("Native SVG has unterminated attribute");
+        }
+        if (p >= end || lower[p] != '#') {
+          throw std::runtime_error("Native SVG must not reference external href/src resources");
+        }
+        for (size_t k = p + 1; k < end; ++k) {
+          const char ch = lower[k];
+          if (ch == ':' || ch == '/' || ch == '\\' || ch == '&') {
+            throw std::runtime_error("Native SVG must not reference external href/src resources");
+          }
+        }
+        pos = end + 1;
+      } else {
+        pos += needle.size();
+      }
+    }
+  }
+}
+
+VImage loadSvgBuffer(const std::vector<uint8_t>& bytes, double density, double scale = 1.0) {
+  validateSafeSvg(bytes);
+  if (!vips_type_find("VipsOperation", "svgload_buffer")) {
+    throw std::runtime_error("Native SVG rasterization is unavailable: libvips lacks svgload_buffer");
+  }
+  const double dpi = (std::isfinite(density) && density > 0.0 && density <= 2400.0) ? density : 72.0;
+  VipsImage* raw = nullptr;
+  int rc = 0;
+  if (std::isfinite(scale) && scale > 0.0 && std::abs(scale - 1.0) > 1e-6) {
+    rc = vips_svgload_buffer(const_cast<uint8_t*>(bytes.data()), bytes.size(), &raw,
+                             "dpi", dpi, "scale", scale, nullptr);
+  } else {
+    rc = vips_svgload_buffer(const_cast<uint8_t*>(bytes.data()), bytes.size(), &raw,
+                             "dpi", dpi, nullptr);
+  }
+  if (rc != 0 || !raw) {
+    const std::string err = vips_error_buffer();
+    vips_error_clear();
+    throw std::runtime_error("Native SVG rasterization failed: " +
+                             (err.empty() ? std::string("vips_svgload_buffer failed") : err));
+  }
+  VImage image(raw, vips::STEAL);
+  checkSize(image.width(), image.height());
+  return image;
+}
+
 VImage open(const std::vector<uint8_t>& bytes, const ImageSpec& spec) {
   if (spec.raw) {
     const int w = spec.raw->width, h = spec.raw->height, c = spec.raw->channels;
@@ -48,25 +215,13 @@ VImage open(const std::vector<uint8_t>& bytes, const ImageSpec& spec) {
       .copy(VImage::option()->set("interpretation", VIPS_INTERPRETATION_sRGB));
   }
   if (bytes.empty() || bytes.size() > maxEncoded) throw std::runtime_error("Invalid encoded image size");
-  // Restrict loaders to in-memory raster formats. SVG and container loaders can
-  // resolve external resources outside the files capability's grants.
+  // Restrict loaders to in-memory raster formats and validated resource-free SVG.
   const char* loader = vips_foreign_find_load_buffer(bytes.data(), bytes.size());
   const std::string name = loader ? loader : "";
-  bool textSvg = false;
-  if (name == "VipsForeignLoadSvgBuffer") {
-    // Only the exact resource-free SVG shape emitted by draw.RenderText.
-    if (bytes.size() > 8192) throw std::runtime_error("RenderText SVG exceeds native markup limit");
-    const std::string xml(bytes.begin(), bytes.end());
-    static const std::regex shape(R"SVG(<svg xmlns="http://www.w3.org/2000/svg" width="([0-9]+)" height="([0-9]+)"><text x="[^"<]*" y="[^"<]*" font-size="[^"<]*" fill="[^"<]*" font-family="[^"<]*" text-anchor="(start|middle|end)">[^<]*</text></svg>)SVG");
-    static const std::regex resource(R"(url\s*\()", std::regex::icase);
-    std::smatch match;
-    if (!std::regex_match(xml, match, shape) || xml.find("&#") != std::string::npos || std::regex_search(xml, resource)) {
-      throw std::runtime_error("Native sharp: SVG must be resource-free RenderText markup");
-    }
-    checkSize(std::stoi(match[1]), std::stoi(match[2]));
-    textSvg = true;
+  if (name == "VipsForeignLoadSvgBuffer" || (name.empty() && looksLikeSvg(bytes))) {
+    return loadSvgBuffer(bytes, spec.density);
   }
-  if (!textSvg && name != "VipsForeignLoadPngBuffer" && name != "VipsForeignLoadJpegBuffer" &&
+  if (name != "VipsForeignLoadPngBuffer" && name != "VipsForeignLoadJpegBuffer" &&
       name != "VipsForeignLoadWebpBuffer" && name != "VipsForeignLoadNsgifBuffer") {
     throw std::runtime_error("Native sharp: encoded format is not an allowed in-memory raster format");
   }
@@ -83,6 +238,7 @@ const char* formatOf(const std::vector<uint8_t>& b, const ImageSpec& spec) {
   if (b.size() >= 8 && b[0] == 137 && b[1] == 80) return "png";
   if (b.size() >= 2 && b[0] == 255 && b[1] == 216) return "jpeg";
   if (b.size() >= 6 && b[0] == 'G') return "gif";
+  if (looksLikeSvg(b)) return "svg";
   return "unknown";
 }
 }  // namespace
@@ -133,11 +289,72 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
   if (spec.resize) {
     const int w = spec.resize->width, h = spec.resize->height;
     checkSize(w, h);
-    if (image.width() != w || image.height() != h) {
-      const bool hasAlpha = image.has_alpha(); const auto originalFormat = image.format();
-      if (hasAlpha) image = image.premultiply().cast(originalFormat);
-      image = image.resize(double(w) / image.width(), VImage::option()->set("vscale", double(h) / image.height())->set("kernel", VIPS_KERNEL_LANCZOS3));
-      if (hasAlpha) image = image.unpremultiply().cast(originalFormat);
+    const VipsKernel kernel = vipsKernel(spec.resizeKernel);
+    auto scaleImage = [&](VImage img, double hscale, double vscale) -> VImage {
+      const bool hasAlpha = img.has_alpha();
+      const auto originalFormat = img.format();
+      const bool premul = hasAlpha && kernel != VIPS_KERNEL_NEAREST;
+      if (premul) img = img.premultiply().cast(originalFormat);
+      img = img.resize(hscale, VImage::option()->set("vscale", vscale)->set("kernel", kernel));
+      if (premul) img = img.unpremultiply().cast(originalFormat);
+      return img;
+    };
+    if (spec.resizeFit == ImageSpec::Fit::Fill) {
+      if (image.width() != w || image.height() != h) {
+        image = scaleImage(image, double(w) / image.width(), double(h) / image.height());
+      }
+    } else if (spec.resizeFit == ImageSpec::Fit::Contain) {
+      const double scale = std::min(double(w) / image.width(), double(h) / image.height());
+      const int scaledW = std::max(1, std::min(w, int(std::round(image.width() * scale))));
+      const int scaledH = std::max(1, std::min(h, int(std::round(image.height() * scale))));
+      if (image.width() != scaledW || image.height() != scaledH) {
+        image = scaleImage(image, double(scaledW) / image.width(), double(scaledH) / image.height());
+      }
+      if (image.width() > w || image.height() > h) {
+        image = image.extract_area(0, 0, std::min(image.width(), w), std::min(image.height(), h));
+      }
+      if (image.width() != w || image.height() != h) {
+        const auto& bg = spec.resizeBackground;
+        if (bg.alpha < 1.0 && !image.has_alpha()) {
+          if (image.bands() < 3 && !spec.greyscale) {
+            image = image.colourspace(VIPS_INTERPRETATION_sRGB);
+          }
+          image = alpha(image);
+        }
+        std::vector<double> bgColor;
+        const int bands = image.bands();
+        if (bands == 1) {
+          bgColor = {0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b};
+        } else if (bands == 2) {
+          bgColor = {0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b, bg.alpha * 255.0};
+        } else if (bands == 3) {
+          bgColor = {bg.r, bg.g, bg.b};
+        } else {
+          bgColor = {bg.r, bg.g, bg.b, bg.alpha * 255.0};
+        }
+        const int left = (w - image.width()) / 2;
+        const int top = (h - image.height()) / 2;
+        image = image.embed(left, top, w, h,
+                            VImage::option()->set("extend", VIPS_EXTEND_BACKGROUND)->set("background", bgColor));
+      }
+    } else if (spec.resizeFit == ImageSpec::Fit::Cover) {
+      const double scale = std::max(double(w) / image.width(), double(h) / image.height());
+      const int scaledW = std::max(w, int(std::round(image.width() * scale)));
+      const int scaledH = std::max(h, int(std::round(image.height() * scale)));
+      checkSize(scaledW, scaledH);
+      if (image.width() != scaledW || image.height() != scaledH) {
+        image = scaleImage(image, double(scaledW) / image.width(), double(scaledH) / image.height());
+      }
+      if (image.width() < w || image.height() < h) {
+        const int fixW = std::max(w, image.width());
+        const int fixH = std::max(h, image.height());
+        image = scaleImage(image, double(fixW) / image.width(), double(fixH) / image.height());
+      }
+      if (image.width() > w || image.height() > h) {
+        const int left = (image.width() - w) / 2;
+        const int top = (image.height() - h) / 2;
+        image = image.crop(left, top, w, h);
+      }
     }
   }
   if (spec.extract) {
@@ -171,4 +388,48 @@ VipsOutput vipsTransform(const std::vector<uint8_t>& bytes, const ImageSpec& spe
   const auto* data = static_cast<const uint8_t*>(buffer);
   return {std::vector<uint8_t>(data, data + length), info(image, formatName(format))};
 }
+
+std::vector<uint8_t> vipsRasterizeSvg(const std::vector<uint8_t>& svgBytes,
+                                      int width, int height, double density,
+                                      uint64_t maxBytes) {
+  requireVips();
+  if (width < 0 || height < 0) {
+    throw std::runtime_error("Native SVG rasterization: width and height must be non-negative");
+  }
+  if (width > 0 && height > 0) {
+    checkSize(width, height);
+  } else if (width > 65535 || height > 65535) {
+    throw std::runtime_error("Image exceeds native pixel limit");
+  }
+  auto image = loadSvgBuffer(svgBytes, density, 1.0);
+  if (width > 0 || height > 0) {
+    const double sx = width > 0 ? double(width) / double(image.width()) : 0.0;
+    const double sy = height > 0 ? double(height) / double(image.height()) : 0.0;
+    const double scale = (width > 0 && height > 0) ? std::max(sx, sy) : (width > 0 ? sx : sy);
+    if (std::isfinite(scale) && scale > 0.0 && std::abs(scale - 1.0) > 1e-6) {
+      image = loadSvgBuffer(svgBytes, density, scale);
+    }
+    const int targetW = width > 0 ? width : image.width();
+    const int targetH = height > 0 ? height : image.height();
+    checkSize(targetW, targetH);
+    if (image.width() != targetW || image.height() != targetH) {
+      const bool hasAlpha = image.has_alpha();
+      const auto originalFormat = image.format();
+      if (hasAlpha) image = image.premultiply().cast(originalFormat);
+      image = image.resize(double(targetW) / image.width(),
+                           VImage::option()->set("vscale", double(targetH) / image.height())
+                                           ->set("kernel", VIPS_KERNEL_LANCZOS3));
+      if (hasAlpha) image = image.unpremultiply().cast(originalFormat);
+    }
+  }
+  image = image.colourspace(VIPS_INTERPRETATION_sRGB).cast(VIPS_FORMAT_UCHAR);
+  void* buffer = nullptr;
+  size_t length = 0;
+  image.write_to_buffer(".png", &buffer, &length);
+  std::unique_ptr<void, decltype(&g_free)> owner(buffer, g_free);
+  if (length > maxBytes) throw std::runtime_error("Image output exceeds its reserved size");
+  const auto* data = static_cast<const uint8_t*>(buffer);
+  return std::vector<uint8_t>(data, data + length);
+}
+
 }  // namespace gr::host

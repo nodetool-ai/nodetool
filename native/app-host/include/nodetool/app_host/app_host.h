@@ -69,6 +69,10 @@ struct LocalOptions {
     std::string instanceId;
     // Names the app in writer.lock. Empty falls back to "nodetool".
     std::string appName;
+    // Opens without writer.lock and without the write module, on a read-only
+    // SQLite handle (DatastoreOptions::readOnly). Use it after openLocal
+    // failed with Errc::Busy: the lock holder keeps the single writer role.
+    bool readOnly = false;
     // The manifest.json of a mini app and its id (daemon.md 5.3). Set only by
     // the mini app host, and only with the daemon as owner: the daemon then
     // limits the session to the grants of the manifest key `capabilities.data`.
@@ -102,6 +106,8 @@ struct RemoteOptions {
     QString cacheRoot;
     std::vector<std::filesystem::path> sharedFolders;
     nodetool::session::Authorizer authorizer;
+    // Passed to SessionOptions::extraHeaders when AppHost creates the session.
+    std::vector<std::pair<std::string, std::string>> extraHeaders;
     unsigned connections = 6;
     // Optional pre-built ServerSession shared across domains. When supplied, AppHost
     // borrows it and shuts down only the domain facades it created, leaving session->shutdown()
@@ -113,12 +119,15 @@ struct RemoteOptions {
 // Formats a user-facing error message when writer.lock contention fails openLocal().
 QString formatWriterLockError(const nodetool::Error& error, const std::filesystem::path& dataDir = {});
 
-// Shares a MediaStore whose last release shuts it down on a thread of its own.
+// Shares a MediaStore whose last release shuts it down on a thread of its own,
+// or inline when the release runs on a runOffUiThread helper.
 std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::MediaStore> store);
 
 namespace detail {
 // Runs `job` on a helper QThread when QCoreApplication exists (joined on
-// QCoreApplication::destroyed), or synchronously otherwise.
+// QCoreApplication::destroyed), or synchronously otherwise. A call from a
+// helper thread runs inline and does not read QCoreApplication, so a host
+// dropped there cannot race the application's destruction.
 void runOffUiThread(std::function<void()> job);
 }  // namespace detail
 

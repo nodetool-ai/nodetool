@@ -18,6 +18,7 @@
     { "path": "../generation-services" },
     { "path": "../model-pricing" },
     { "path": "../protocol" },
-    { "path": "../runtime" }
+    { "path": "../runtime" },
+    { "path": "../runtime-install" }
   ]
 }

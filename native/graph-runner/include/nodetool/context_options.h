@@ -1,11 +1,13 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <vector>
 namespace nodetool::jobs {
 // A run's account in the admission ledger
 // (native/jobs/include/nodetool/jobs/admission.h). Opaque to embedders.
@@ -13,16 +15,44 @@ class RunAccount;
 } // namespace nodetool::jobs
 namespace gr::host {
 
-// What an asynchronous context callback reports: a JSON response, or an
-// error the guest sees as a rejected Error.
+// Raw binary buffer carried alongside JSON text across the QuickJS/C++ context boundary.
+using ContextBlob = std::vector<uint8_t>;
+
+// JSON text paired with out-of-band binary buffers referenced via `{"__blob__": <index>}`
+// markers (matching native/graph-runner/guest/values.mjs).
+//
+// Thread affinity: none. A plain value moved into the callback.
+struct ContextPayload {
+  std::string text;
+  std::vector<ContextBlob> blobs;
+
+  size_t totalBytes() const noexcept {
+    size_t total = text.size();
+    for (const auto& blob : blobs) total += blob.size();
+    return total;
+  }
+};
+
+// What an asynchronous context callback reports: a JSON response (with optional
+// binary buffers referenced by `{"__blob__": <index>}` markers), or an error
+// the guest sees as a rejected Error.
 //
 // Thread affinity: none. A plain value, moved into the completion.
 struct ContextResult {
-  static ContextResult value(std::string json) { return {true, std::move(json)}; }
-  static ContextResult error(std::string message) { return {false, std::move(message)}; }
+  static ContextResult value(std::string json, std::vector<ContextBlob> blobs = {}) {
+    return {true, std::move(json), std::move(blobs)};
+  }
+  static ContextResult error(std::string message) { return {false, std::move(message), {}}; }
+  size_t totalBytes() const noexcept {
+    size_t total = text.size();
+    for (const auto& blob : blobs) total += blob.size();
+    return total;
+  }
   bool ok = true;
   // The JSON response when ok, otherwise the error message.
   std::string text;
+  // Optional binary buffers referenced by `{"__blob__": <index>}` markers in `text`.
+  std::vector<ContextBlob> blobs;
 };
 
 // One run of a graph, as host code tells runs apart. The runner creates one
@@ -118,11 +148,16 @@ struct ContextOptions {
   // destroyed. Captures must therefore own what they use, never a raw
   // pointer to the embedder's runner or window.
   using AsyncCallback = std::function<void(std::string request, std::stop_token stop, ContextCompletion done)>;
+  // Binary-capable asynchronous operation: receives JSON text plus out-of-band
+  // binary buffers (`{"__blob__": <index>}`) and may return binary buffers in
+  // ContextResult without base64 encoding.
+  using BinaryAsyncCallback = std::function<void(ContextPayload request, std::stop_token stop, ContextCompletion done)>;
   std::map<std::string, Callback> operations;
   // Operations called through the asynchronous transport. A name may be in
-  // one map only: a name in both fails when the context is installed. Both
-  // maps share the call count, payload limits and cancellation checks.
+  // one map only: a name in multiple maps fails when the context is installed.
+  // All maps share the call count, payload limits and cancellation checks.
   std::map<std::string, AsyncCallback> asyncOperations;
+  std::map<std::string, BinaryAsyncCallback> binaryAsyncOperations;
   std::function<bool()> cancelled;
   std::string modelOptionsJson = "{}";
   std::string userId = "default";

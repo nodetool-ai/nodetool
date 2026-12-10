@@ -10,6 +10,7 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   findRelay,
+  readNativeRelayEntry,
   readTimelineEntry,
   relayCandidates,
   removeTimelineEntry,
@@ -178,5 +179,68 @@ describe("nodetool-mcp install --timeline", () => {
     });
     expect(await run(["uninstall", "--timeline", "--claude"])).toBeUndefined();
     expect(readTimelineEntry("claude", home)).toBeNull();
+  });
+});
+
+describe("nodetool-mcp install --node-editor", () => {
+  it("searches the NodeTool Node Editor bundle and dev builds", () => {
+    const list = relayCandidates({
+      target: "node-editor",
+      explicit: "/x/relay",
+      home: "/h",
+      platform: "darwin",
+      cwd: "/nowhere",
+      moduleDir: "/nowhere"
+    });
+    expect(list).toEqual([
+      "/x/relay",
+      "/Applications/NodeTool Node Editor.app/Contents/Helpers/nodetool-mcp-relay",
+      "/h/Applications/NodeTool Node Editor.app/Contents/Helpers/nodetool-mcp-relay"
+    ]);
+
+    const root = join(home, "repo");
+    mkdirSync(join(root, "native", "node-editor", "build-release"), { recursive: true });
+    const exe = join(root, "native", "node-editor", "build-release", "nodetool-mcp-relay");
+    writeFileSync(exe, "");
+    expect(
+      findRelay({
+        target: "node-editor",
+        home,
+        platform: "linux",
+        cwd: join(root, "packages"),
+        moduleDir: "/nowhere"
+      })
+    ).toBe(exe);
+  });
+
+  it("installs, checks status, and uninstalls nodetool-node-editor without touching nodetool-timeline", async () => {
+    const relay = fakeRelay();
+    await run(["install", "--timeline", "--claude", "--no-verify", "--relay", relay]);
+    probeMcpLaunch.mockResolvedValue({ tools: ["execute_code", "run_workflow"], elapsedMs: 4 });
+    expect(await run(["install", "--node-editor", "--claude", "--relay", relay])).toBeUndefined();
+    const config = JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"));
+    expect(config.mcpServers["nodetool-node-editor"]).toMatchObject({
+      command: relay,
+      args: ["--app", "node-editor", "--title", "NodeTool Node Editor"]
+    });
+    expect(config.mcpServers["nodetool-timeline"]).toMatchObject({
+      command: relay,
+      args: ["--app", "timeline"]
+    });
+    expect(await run(["status", "--node-editor", "--check"])).toBeUndefined();
+    expect(probeMcpLaunch).toHaveBeenLastCalledWith({
+      transport: "stdio",
+      command: relay,
+      args: ["--app", "node-editor", "--title", "NodeTool Node Editor"]
+    });
+    expect(await run(["uninstall", "--node-editor", "--claude"])).toBeUndefined();
+    expect(readNativeRelayEntry("node-editor", "claude", home)).toBeNull();
+    expect(readTimelineEntry("claude", home)).not.toBeNull();
+  });
+
+  it("rejects --timeline and --node-editor together", async () => {
+    expect(await run(["install", "--timeline", "--node-editor", "--claude", "--no-verify"])).toBe(1);
+    expect(await run(["status", "--timeline", "--node-editor"])).toBe(1);
+    expect(await run(["uninstall", "--timeline", "--node-editor", "--claude"])).toBe(1);
   });
 });
