@@ -1,4 +1,6 @@
 /** @jsxImportSource @emotion/react */
+import AppsOutlinedIcon from "@mui/icons-material/AppsOutlined";
+import { PROTO } from "../proto/simpleEntry";
 /**
  * Left-panel sidebar (top-level) and node-browser sub-tabs.
  *
@@ -243,7 +245,15 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   }
 };
 
-export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
+export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = PROTO
+  ? [
+      { ...LEFT_PANEL_CATEGORY_BY_ID.library, label: "Media" },
+      LEFT_PANEL_CATEGORY_BY_ID.entities,
+      { ...LEFT_PANEL_CATEGORY_BY_ID.storyboards, label: "Scenes" },
+      { ...LEFT_PANEL_CATEGORY_BY_ID.examples, label: "Tools", icon: <AppsOutlinedIcon /> },
+      { ...LEFT_PANEL_CATEGORY_BY_ID.files, label: "Files" }
+    ]
+  : [
   LEFT_PANEL_CATEGORY_BY_ID.chats,
   LEFT_PANEL_CATEGORY_BY_ID.files,
   LEFT_PANEL_CATEGORY_BY_ID.library,
@@ -274,7 +284,7 @@ export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
  */
 export const LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
   ...LEFT_PANEL_DIRECT,
-  LEFT_PANEL_CATEGORY_BY_ID.more,
+  ...(PROTO ? [] : [LEFT_PANEL_CATEGORY_BY_ID.more]),
   LEFT_PANEL_CATEGORY_BY_ID.nodes
 ];
 

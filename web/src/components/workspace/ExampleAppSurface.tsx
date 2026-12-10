@@ -7,10 +7,12 @@ import {
   EditorButton,
   FlexColumn,
   LoadingSpinner,
+  ModeSwitch,
   SaveStatus,
   SPACING
 } from "../ui_primitives";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
+import { PROTO } from "../../proto/simpleEntry";
 
 const ExampleAppUseView = React.lazy(
   () => import("../portal/ExampleAppUseView")
@@ -46,18 +48,26 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
     <>
       <WorkspaceDocumentBar
         tab={tab}
-        status={<SaveStatus state="readOnly" />}
+        status={PROTO ? undefined : <SaveStatus state="readOnly" />}
+        mode={PROTO ? (
+          <ModeSwitch<"use" | "edit">
+            ariaLabel="Tool mode"
+            value="use"
+            options={[{ value: "use", label: "Use" }, { value: "edit", label: "Edit" }]}
+            onChange={(next) => { if (next === "edit") install.mutate({ slug, name: title }); }}
+          />
+        ) : undefined}
         actions={
           <>
             <Box ref={setRunActionsHost} sx={{ display: "contents" }} />
-            <EditorButton
+            {!PROTO && <EditorButton
               variant="contained"
               density="normal"
               loading={installing}
               onClick={() => install.mutate({ slug, name: title })}
             >
               {installing ? "Installing…" : "Edit app"}
-            </EditorButton>
+            </EditorButton>}
           </>
         }
       />

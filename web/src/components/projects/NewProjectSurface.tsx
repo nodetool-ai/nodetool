@@ -75,7 +75,8 @@ import {
   Text,
   TextInput,
   Tooltip,
-  TYPOGRAPHY
+  TYPOGRAPHY,
+  Z_INDEX
 } from "../ui_primitives";
 import type {
   Asset,
@@ -131,6 +132,10 @@ import LocalAgentsCard from "../onboarding/LocalAgentsCard";
 import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import CurrentProjectDocuments from "./CurrentProjectDocuments";
 import RecentProjects from "./RecentProjects";
+import { PROTO } from "../../proto/simpleEntry";
+import AssetGrid from "../assets/AssetGrid";
+import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
+import { AssetGridStoreProvider } from "../../stores/AssetGridStore";
 import StartCreationTypes, { type CreationTypeCard } from "./StartCreationTypes";
 import StartStudios from "./StartStudios";
 import LanguageModelMenuDialog from "../model_menu/LanguageModelMenuDialog";
@@ -2435,9 +2440,9 @@ const NewProjectSurface = ({
         <FlexColumn
           sx={{
             width: "100%",
-            maxWidth: `${COLUMN_WIDTH}px`,
-            gap: { xs: SPACING.xxl, sm: SPACING.xxxl },
-            pt: SPACING.xl
+            maxWidth: PROTO ? "none" : `${COLUMN_WIDTH}px`,
+            gap: PROTO ? 0 : { xs: SPACING.xxl, sm: SPACING.xxxl },
+            pt: PROTO ? 0 : SPACING.xl
           }}
         >
           {/* The getting-started steps read as a thin bar above the page rather
@@ -2458,24 +2463,33 @@ const NewProjectSurface = ({
               installed on this machine. Renders nothing otherwise. A first
               run keeps the prompt above the fold, so the card waits for the
               first result (UX study 25, C4). */}
-          {!showFirstRun && <LocalAgentsCard />}
+          {!PROTO && !showFirstRun && <LocalAgentsCard />}
 
           <FlexColumn gap={SPACING.xl}>
             {/* The prompt's `/` and `@` menus open downward when
                 the field is too near the top of the viewport for them to fit
                 above it (`mentionMenuPosition`). */}
+            {PROTO && (
+              <Box className="proto-home" sx={{ pt: 1, height: "calc(100vh - 68px)", display: "flex", flexDirection: "column", "& .asset-grid-container, & > *": { flex: 1, minHeight: 0 } }}>
+                <ContextMenuProvider>
+                <AssetGridStoreProvider persistKey="proto-home-grid">
+                  <AssetGrid maxItemSize={6} isFullscreenAssets hideActions />
+                </AssetGridStoreProvider>
+                </ContextMenuProvider>
+              </Box>
+            )}
             <FlexColumn
               component="section"
               aria-label={t("pass3_32.projects.home.describeRegion")}
               gap={SPACING.xl}
-              sx={{
+              sx={PROTO ? { position: "fixed", bottom: 44, left: "calc(50% + 44px)", transform: "translateX(-50%)", width: "min(760px, calc(100vw - 140px))", zIndex: Z_INDEX.sticky } : {
                 width: "100%",
                 maxWidth: `${COMPOSER_WIDTH}px`,
                 alignSelf: "center",
                 pt: showOnboarding ? 0 : { xs: SPACING.xl, sm: SPACING.xxxl }
               }}
             >
-              <FlexColumn gap={SPACING.sm} align="center">
+              <FlexColumn gap={SPACING.sm} align="center" sx={PROTO ? { display: "none" } : undefined}>
                 <Text size="giant" component="h1" sx={{ textAlign: "center" }}>
                   {t("pass3_32.projects.home.heading")}
                 </Text>
@@ -2509,13 +2523,13 @@ const NewProjectSurface = ({
                   value={prompt}
                   autoFocus
                   multiline
-                  minRows={2}
+                  minRows={PROTO ? 1 : 2}
                   maxRows={12}
                   variant="standard"
                   label={t("pass3_32.projects.home.chatPromptLabel")}
                   hideLabel
                   inputRef={promptRef}
-                  placeholder={t("pass3_32.projects.home.promptPlaceholder")}
+                  placeholder={PROTO ? "What do you want to make? Type / for a skill, @ for a reference." : t("pass3_32.projects.home.promptPlaceholder")}
                   onChange={(event) => setPrompt(event.target.value)}
                   onKeyDown={handlePromptKeyDown}
                   slotProps={{ input: { disableUnderline: true } }}
@@ -2716,7 +2730,7 @@ const NewProjectSurface = ({
                     {/* Off: the work files into the open project. On: the next
                         send or card makes a project named after the prompt.
                         A first run has one project, so the toggle waits. */}
-                    {!simpleHome && (
+                    {!simpleHome && !PROTO && (
                     <Tooltip
                       title={t("pass3_32.projects.home.newProjectHint")}
                       placement="bottom"
@@ -2791,7 +2805,7 @@ const NewProjectSurface = ({
 
             </FlexColumn>
 
-            <Box id="guided-flows">
+            <Box id="guided-flows" sx={PROTO ? { display: "none" } : undefined}>
               <StartCreationTypes
                 primary={creationCards.primary}
                 more={creationCards.more}
@@ -2874,7 +2888,7 @@ const NewProjectSurface = ({
 
           {/* Returning Home keeps recent work in view. A first run has
               nothing to go back to yet. */}
-          {!simpleHome && (
+          {!simpleHome && !PROTO && (
             <>
               <RecentProjects />
               <CurrentProjectDocuments />
