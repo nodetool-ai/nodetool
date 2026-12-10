@@ -45,6 +45,8 @@ export const tabDisplayTitle = (
     isPageTabKey(tab.ref) &&
     tab.title === PAGE_TAB_TITLES[tab.ref]
   ) {
+    if (tab.ref === "scenes") return "Scenes";
+    if (tab.ref === "examples" && localStorage.getItem("proto-simple") === "1") return "Tools";
     return translate(`i18n-next51.page.titles.${tab.ref}`);
   }
   if (tab.type === "chat" && tab.title === NEW_CONVERSATION_TITLE) {

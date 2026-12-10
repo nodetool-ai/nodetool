@@ -1,3 +1,4 @@
+import { PROTO } from "../../proto/simpleEntry";
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -15,6 +16,7 @@ import type { LeftPanelView } from "../../stores/PanelStore";
  * Rail labels whose translation key differs from the view id. Files says
  * "Project files" so it is not read as the Library (study 26, A9).
  */
+const PROTO_RAIL: Partial<Record<LeftPanelView, string>> = { library: "Media", storyboards: "Scenes", examples: "Tools", files: "Files" };
 const RAIL_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
   files: "projectFiles"
 };
@@ -24,6 +26,7 @@ export const railLabel = (
   category: LeftPanelTopLevelCategory,
   t: TFunction
 ): string =>
+  PROTO && PROTO_RAIL[category.id] ? (PROTO_RAIL[category.id] as string) :
   t(
     `i18n-next50-node-menu.quickAccess.${RAIL_LABEL_KEYS[category.id] ?? category.id}`,
     { defaultValue: category.label }
