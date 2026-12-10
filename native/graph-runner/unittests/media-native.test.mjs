@@ -431,7 +431,7 @@ if (typeof globalThis.__host.media.encodeAudio === "function") {
   const cropRun = await openFilterGraph({
     filePath: path,
     kind: "video",
-    filter: "cropdetect=24:16:0"
+    filter: "cropdetect=limit=24:round=2:reset=0:skip=0"
   });
   let sawCropTag = false;
   try {

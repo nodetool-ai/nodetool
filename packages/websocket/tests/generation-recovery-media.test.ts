@@ -29,8 +29,8 @@ import { isVersionStale } from "@nodetool-ai/protocol";
 const fetchExternalMedia = vi.fn();
 const storeAssetWithThumbnail = vi.fn();
 
-vi.mock("@nodetool-ai/runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@nodetool-ai/runtime")>()),
+vi.mock("@nodetool-ai/runtime/generation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nodetool-ai/runtime/generation")>()),
   fetchExternalMedia: (...args: unknown[]) => fetchExternalMedia(...args)
 }));
 vi.mock("@nodetool-ai/asset-services/thumbnail", async (importOriginal) => ({

@@ -1232,7 +1232,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
           [this](const auto &) {
             if (!session_.dirty()) {
               document_.undoStack()->setClean();
-              file_.clear();
               message_ = session_.host() && session_.host()->isLocal() ? tr("Saved") : tr("Saved to server");
               refresh();
             }
@@ -4544,6 +4543,9 @@ void EditorWindow::action(const QString &name) {
     if (!p.isEmpty()) {
       openFileInTab(p);
     }
+  } else if (name == "Save" && !session_.serverBound() && !file_.isEmpty()) {
+    // A local .json file saves back to disk; server/daemon and untitled tabs persist via session.
+    saveFile(file_);
   } else if (name == "Save") {
     // Save persists the workflow to the daemon or server (creating it on first save).
     // Save As creates a new workflow under a new name; Export writes a local .json file.
@@ -4777,6 +4779,10 @@ bool EditorWindow::confirmOpen() {
       tr("Save changes before opening another workflow?"),
       QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
   if (choice == QMessageBox::Save) {
+    if (!session_.serverBound() && !file_.isEmpty()) {
+      action("Save");
+      return document_.undoStack()->isClean();
+    }
     // The daemon/server save answers later, so the open waits for the user to retry.
     session_.save();
     return false;

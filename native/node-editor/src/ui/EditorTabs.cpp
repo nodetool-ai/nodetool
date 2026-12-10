@@ -504,6 +504,10 @@ bool EditorWindow::confirmTabClose(bool closeAfterSave) {
         QMetaObject::invokeMethod(storyWorkspace_, "save");
         return false;
     }
+    if (!session_.serverBound() && !file_.isEmpty()) {
+        action("Save");
+        return !hasUnsavedChanges();
+    }
     closeAfterServerSave_ = closeAfterSave;
     session_.save();
     return false;
@@ -1241,7 +1245,7 @@ void EditorWindow::openChild() {
             child->childParent_.clear();
         }
     });
-  if (key != "graph" && !id.isEmpty() && host_.lock()) {
+  if (key != "graph" && !id.isEmpty() && (!session_.serverUrl().isEmpty() || host_.lock())) {
       child->requestedWorkflow_ = id;
       child->session_.openWorkflow(id);
   }

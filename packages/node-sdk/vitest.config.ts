@@ -25,6 +25,18 @@ export default defineConfig({
         __dirname,
         "../runtime/src/providers/provider-transport.ts"
       ),
+      "@nodetool-ai/runtime/provider-registry": resolve(
+        __dirname,
+        "../runtime/src/providers/builtin-registry.ts"
+      ),
+      "@nodetool-ai/runtime/generation": resolve(
+        __dirname,
+        "../runtime/src/generation.ts"
+      ),
+      "@nodetool-ai/runtime/cost-calculator": resolve(
+        __dirname,
+        "../runtime/src/providers/cost-calculator.ts"
+      ),
       "@nodetool-ai/runtime/media/testing": resolve(
         __dirname,
         "../runtime/src/media/testing.ts"

@@ -546,7 +546,7 @@ private slots:
     WorkflowSession session;
     QTRY_VERIFY_WITH_TIMEOUT(session.localRunnerReady(), 60000);
     QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
-    QVERIFY(session.run(snapshot(3, "vector.Count")).isEmpty());
+    QVERIFY(session.run(snapshot(3, "comfy.KSampler")).isEmpty());
     QCOMPARE(errors.count(), 1);
     QCOMPARE(errors.first().first().toString(), QString("Connect before running"));
     QVERIFY(session.queue().isEmpty());

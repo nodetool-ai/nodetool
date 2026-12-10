@@ -870,10 +870,11 @@ void WorkflowSession::syncStore() {
       m_workflow.insert("id", m_id);
       m_workflow.insert("updated_at", m_revision);
       const auto stored = m_store.snapshot();
-      if ((idChanged || m_workflow.value("name").toString().isEmpty()) && !stored.value("name").toString().isEmpty()) {
+      const bool adoptStored = idChanged && !m_store.dirty();
+      if ((adoptStored || m_workflow.value("name").toString().isEmpty()) && !stored.value("name").toString().isEmpty()) {
         m_workflow.insert("name", stored.value("name"));
       }
-      if ((idChanged || m_workflow.value("project_id").toString().isEmpty()) && !stored.value("project_id").toString().isEmpty()) {
+      if ((adoptStored || m_workflow.value("project_id").toString().isEmpty()) && !stored.value("project_id").toString().isEmpty()) {
         m_workflow.insert("project_id", stored.value("project_id"));
       }
       emit workflowChanged();
