@@ -1,0 +1,127 @@
+name: Raidan Studio - NodeTool Windows Build
+
+on:
+  push:
+    branches:
+      - raidan/desktop-build-v0.8.21
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: raidan-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x64 installer and focused tests
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - name: Check out the exact feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js from .nvmrc
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Set up Python for node-gyp
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure node-gyp Python
+        shell: pwsh
+        run: |
+          $python = (Get-Command python).Source
+          "npm_config_python=$python" >> $env:GITHUB_ENV
+          "NODE_GYP_FORCE_PYTHON=$python" >> $env:GITHUB_ENV
+          python --version
+          node --version
+          npm --version
+
+      - name: Install the locked workspace dependencies
+        shell: bash
+        run: npm ci --no-audit --no-fund
+
+      - name: Check TypeScript compiler roles
+        shell: bash
+        run: npm run check:typescript
+
+      - name: Build workspace packages
+        shell: bash
+        env:
+          NODE_OPTIONS: --max_old_space_size=4096
+        run: npm run build:packages
+
+      - name: Test MCP protocol schema
+        shell: bash
+        run: npm run test --workspace=packages/protocol -- tests/api-schemas-mcp-config.test.ts
+
+      - name: Test MCP client config and router
+        shell: bash
+        run: npm run test --workspace=packages/websocket -- tests/mcp-client-config.test.ts tests/trpc-mcp-config.test.ts
+
+      - name: Test Arabic catalog, locale detection, and RTL theme
+        shell: bash
+        run: >
+          npm run test --workspace=web --
+          src/i18n/__tests__/catalogs.test.ts
+          src/i18n/__tests__/i18n.test.ts
+          src/i18n/__tests__/browserLocale.test.ts
+          src/components/themes/__tests__/textSizeTheme.test.ts
+
+      - name: Build the web application
+        shell: bash
+        env:
+          NODE_OPTIONS: --max_old_space_size=4096
+        run: npm run build --workspace=web
+
+      - name: Build native desktop helpers
+        shell: bash
+        run: |
+          node electron/scripts/build-vst-host.mjs --test
+          node electron/scripts/build-account-helper.mjs --test
+
+      - name: Prepare and package the Windows desktop application
+        shell: bash
+        env:
+          NODE_OPTIONS: --max_old_space_size=4096
+          DEBUG: electron-builder
+        run: |
+          set -euo pipefail
+          cd electron
+          npm run vite:build
+          npm run prepare-backend
+          npm run prepare-mcpb
+          npm run prepare-chrome-extension
+          npx electron-builder --config electron-builder.json --win --x64 --dir --publish never
+
+      - name: Smoke-boot the packaged backend
+        shell: bash
+        run: node scripts/smoke-backend-bundle.mjs electron/dist/win-unpacked/resources/backend
+
+      - name: Build the unsigned NSIS installer
+        shell: bash
+        env:
+          NODE_OPTIONS: --max_old_space_size=4096
+          DEBUG: electron-builder
+        run: |
+          set -euo pipefail
+          cd electron
+          npx electron-builder --config electron-builder.json --config.win.signAndEditExecutable=false --win --x64 --prepackaged dist/win-unpacked --publish never
+
+      - name: Verify the installer artifact
+        shell: bash
+        run: test -f electron/dist/Nodetool-Setup-0.8.21.exe
+
+      - name: Upload the Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: NodeTool-0.8.21-Windows-x64
+          path: electron/dist/Nodetool-Setup-0.8.21.exe
+          if-no-files-found: error
+          retention-days: 14
