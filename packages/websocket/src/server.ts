@@ -206,6 +206,7 @@ import {
 } from "@trpc/server/adapters/fastify";
 import { appRouter, type AppRouter } from "./trpc/router.js";
 import { createContextFactory } from "./trpc/context.js";
+import { compressTrpcPayload } from "./lib/trpc-compression.js";
 import type { WorkerHealth } from "./trpc/context.js";
 import {
   getHttpRateLimitConfig,
@@ -3068,6 +3069,15 @@ const createContext = createContextFactory({
   repointPythonBridge,
   probeWorkerHealth
 });
+
+// Model catalogs and other large tRPC listings go out gzipped. Production
+// Caddy does not compress, so without this the image picker alone moved
+// about 800 KB of JSON.
+app.addHook("onSend", async (request, _reply, payload) =>
+  request.url.startsWith("/trpc/")
+    ? compressTrpcPayload(payload, request.headers["accept-encoding"])
+    : payload
+);
 
 await app.register(fastifyTRPCPlugin, {
   prefix: "/trpc",

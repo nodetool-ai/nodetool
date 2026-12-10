@@ -246,6 +246,12 @@ shapes are the Zod schemas in `packages/protocol/src/api-schemas/` and in the
 router files under `packages/websocket/src/trpc/routers/`. The `AppRouter` type
 exported by `@nodetool-ai/websocket/trpc` gives a typed client every shape.
 
+`models.imageByProvider` and `models.videoByProvider` accept an optional
+`tasks` array, such as `["remove_background"]`, and return only the models
+that run those tasks. An image model qualifies when it runs any of the tasks,
+and a video model when it runs all of them. The server gzips a tRPC reply
+larger than 16 KB when the request sends `Accept-Encoding: gzip`.
+
 ## Headless Mode: Running Workflows via CLI/API
 
 ### Quick Start: Run a Workflow via cURL

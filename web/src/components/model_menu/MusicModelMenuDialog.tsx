@@ -26,7 +26,7 @@ function MusicModelMenuDialog({
   modelPacks
 }: MusicModelMenuDialogProps) {
   const { t } = useTranslation();
-  const modelData = useMusicModelsByProvider();
+  const modelData = useMusicModelsByProvider({ enabled: open });
   return (
     <ModelMenuDialogBase<MusicModel>
       open={open}

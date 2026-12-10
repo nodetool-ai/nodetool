@@ -10,7 +10,7 @@ import type {
   UnifiedModel
 } from "../../stores/ApiTypes";
 import {
-  useImageModelsByProvider,
+  useProviderModelLookup,
   type ImageModelTask
 } from "../../hooks/useModelsByProvider";
 import ModelSelectButton from "./shared/ModelSelectButton";
@@ -48,16 +48,12 @@ const ImageModelSelect: React.FC<ImageModelSelectProps> = ({
   const addRecent = useModelPreferencesStore((s) => s.addRecent);
   const inStudio = useInStudio();
 
-  const { models: fetchedModels } = useImageModelsByProvider();
-
-  const currentSelectedModelDetails = useMemo(() => {
-    if (!fetchedModels || !value) {
-      return null;
-    }
-    return fetchedModels.find(
-      (m) => m.id === value && (!provider || m.provider === provider)
-    );
-  }, [fetchedModels, value, provider]);
+  // Only the selected model's provider is fetched, to show its name.
+  const currentSelectedModelDetails = useProviderModelLookup(
+    "image",
+    provider,
+    value
+  );
 
   const selectedProvider = currentSelectedModelDetails?.provider ?? provider;
   const missingKey = useProviderKeyMissing(value ? selectedProvider : undefined);

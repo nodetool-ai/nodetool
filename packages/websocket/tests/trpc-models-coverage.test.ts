@@ -372,6 +372,49 @@ describe("models router — extra coverage", () => {
       ]);
     });
 
+    it("imageByProvider keeps only the models that run one of the tasks", async () => {
+      isConfigured.mockResolvedValue(true);
+      getProv.mockResolvedValue(
+        makeProvider({
+          getAvailableImageModels: vi.fn().mockResolvedValue([
+            { id: "gen", name: "Gen", provider: "fal", supportedTasks: ["text_to_image"] },
+            { id: "up", name: "Up", provider: "fal", supportedTasks: ["upscale"] },
+            { id: "cut", name: "Cut", provider: "fal", supportedTasks: ["remove_background"] }
+          ])
+        })
+      );
+      const caller = createCaller(makeCtx());
+      const result = await caller.models.imageByProvider({
+        provider: "fal",
+        tasks: ["upscale", "remove_background"]
+      });
+      expect(result.map((m) => m.id)).toEqual(["up", "cut"]);
+    });
+
+    it("videoByProvider keeps only the models that run every task", async () => {
+      isConfigured.mockResolvedValue(true);
+      getProv.mockResolvedValue(
+        makeProvider({
+          getAvailableVideoModels: vi.fn().mockResolvedValue([
+            { id: "both", name: "Both", provider: "x", supportedTasks: ["text_to_video", "image_to_video"] },
+            { id: "text", name: "Text", provider: "x", supportedTasks: ["text_to_video"] },
+            { id: "untagged", name: "Untagged", provider: "x" }
+          ])
+        })
+      );
+      const caller = createCaller(makeCtx());
+      const both = await caller.models.videoByProvider({
+        provider: "x",
+        tasks: ["text_to_video", "image_to_video"]
+      });
+      expect(both.map((m) => m.id)).toEqual(["both"]);
+      const text = await caller.models.videoByProvider({
+        provider: "x",
+        tasks: ["text_to_video"]
+      });
+      expect(text.map((m) => m.id)).toEqual(["both", "text", "untagged"]);
+    });
+
     it("ttsByProvider returns [] when provider unconfigured", async () => {
       isConfigured.mockResolvedValue(false);
       const caller = createCaller(makeCtx());
