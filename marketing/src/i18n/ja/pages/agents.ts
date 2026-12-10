@@ -4,9 +4,9 @@ import type { LocalizedPageContent } from "@/i18n/content";
 export const agents: LocalizedPageContent = {
   route: "/agents",
   name: "エージェント",
-  title: "NodeToolエージェント | オープンソースのクリエイティブハーネス、エージェントに制作ツールを",
+  title: "AIエージェントで画像・動画を制作 | NodeTool",
   description:
-    "AIエージェントに、画像、動画、音声、ワークフローを作って編集するツールを渡します。NodeToolの内蔵エージェントを使うか、MCP経由でClaude Code、Codex、Cursorをつなぎます。作業内容を確認し、いつでも引き継げます。",
+    "NodeToolの内蔵エージェント、またはMCPでつないだClaude Code、Codex、Cursorが、画像、動画、音声、ワークフローを作って編集します。作業はすべて確認でき、いつでも引き継げます。",
   hero: {
     kicker: "オープンソースのクリエイティブハーネス",
     h1: "エージェントに、制作ツールを一式渡す。",
@@ -46,7 +46,7 @@ export const agents: LocalizedPageContent = {
         "構文エラーがある、未定義の名前を参照している、出力を設定していないCodeノード",
         "このインストールで見つからないプロバイダーキー",
       ],
-      links: [{ label: "Claude Code、Codex、Cursorは一つのコマンドでつなげます", href: "/mcp" }],
+      links: [{ label: "Claude Code、Codex、OpenCodeは一つのコマンドでつなげます", href: "/mcp" }],
     },
     {
       kind: "cards",

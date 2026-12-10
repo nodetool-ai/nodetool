@@ -1,4 +1,5 @@
 import { eq, desc, and, sql, inArray, isNull, count, max, type SQL } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import type {
   TimelineSequence as TimelineSequenceDoc,
   TimelineTrack,
@@ -20,8 +21,13 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { allowLegacyProjectWritesForTests, getPortableDb } from "./db.js";
+import {
+  allowLegacyProjectWritesForTests,
+  getPortableDb,
+  heldNotifications
+} from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
+import { DocumentMutations } from "./document-mutations.js";
 import { timelineSequences } from "./schema/timeline-sequences.js";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import { saveKeepingRevision, type KeepRevision } from "./kept-revision.js";
@@ -240,6 +246,7 @@ export class TimelineSequence extends DBModel {
   override async delete(): Promise<void> {
     await deleteWithFile(timelineFileSync, this, async () => {
       await super.delete();
+      await DocumentMutations.removeDocument("timeline", this.id);
       return this;
     });
   }
@@ -257,7 +264,8 @@ export class TimelineSequence extends DBModel {
    * `previous` is the file the row had in the project it left, if it moved.
    */
   async syncFile(previous: DocumentFileLocation | null = null): Promise<void> {
-    await timelineFileSync?.saved(this, previous);
+    // The caller of `withHeldEffects` syncs the file after its commit.
+    if (!heldNotifications()) await timelineFileSync?.saved(this, previous);
     this.rememberFileProject();
   }
 
@@ -618,7 +626,7 @@ export class TimelineSequence extends DBModel {
       .where(
         and(
           eq(timelineSequences.user_id, userId),
-          eq(timelineSequences.project_id, projectId)
+          projectScopeCondition(timelineSequences.project_id, userId, projectId)
         )
       )
       .orderBy(desc(timelineSequences.updated_at))
@@ -699,6 +707,8 @@ export class TimelineSequence extends DBModel {
    * fields and/or the document in one write. Applies only when the row's
    * `updated_at` still equals `expectedUpdatedAt`; returns null on conflict so
    * the caller can report "modified since last load" instead of clobbering.
+   * `parsedDocument` is the value `fields.document` serializes. A caller that
+   * holds it saves a parse of the text.
    */
   static async updateFieldsIfUnchanged(
     id: string,
@@ -715,11 +725,12 @@ export class TimelineSequence extends DBModel {
       schema_version: number;
     }>,
     meta?: ModelChangeMeta,
-    keep?: KeepRevision
+    keep?: KeepRevision,
+    parsedDocument?: TimelineDocument
   ): Promise<TimelineSequence | null> {
     const write: typeof fields = { ...fields };
     if (fields.document !== undefined) {
-      const doc = JSON.parse(fields.document) as TimelineDocument;
+      const doc = parsedDocument ?? (JSON.parse(fields.document) as TimelineDocument);
       validateTimelineDocument(doc);
       // A document write without a duration is a stale duration. A caller that
       // states one (a version restore, which carries the duration recorded with
@@ -854,13 +865,13 @@ function timelineDependents(id: string): DependentTable[] {
   ];
 }
 
-registerDeletedDocumentKind("timeline", {
-  *restore(tx, payload) {
+const timelineDeletedDocumentKind = {
+  *restore(tx: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[0], payload: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[1]) {
     const id = String(payload.row["id"]);
     yield insertDocumentRow(tx, timelineSequences, payload.row);
     yield* insertDependents(tx, timelineDependents(id), payload.dependents);
   },
-  async restored(payload) {
+  async restored(payload: Parameters<NonNullable<Parameters<typeof registerDeletedDocumentKind>[1]["restored"]>>[0]) {
     const restored = await TimelineSequence.findById(String(payload.row["id"]));
     if (!restored) return;
     ModelObserver.notify(restored, ModelChangeEvent.CREATED);
@@ -868,4 +879,10 @@ registerDeletedDocumentKind("timeline", {
     // gets its file at its next save.
     await restored.syncFile();
   }
-});
+};
+
+export function ensureTimelineRestoreHandler(): void {
+  registerDeletedDocumentKind("timeline", timelineDeletedDocumentKind);
+}
+
+ensureTimelineRestoreHandler();

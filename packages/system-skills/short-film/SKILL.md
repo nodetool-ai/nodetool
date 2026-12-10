@@ -7,6 +7,8 @@ description: "Direct a narrative scene or short film in NodeTool with characters
 the gating this skill assumes. Everything below is what narrative work adds on top.
 For a trailer or teaser, also load `/trailer-template`: it sets the eight beats, the
 drop and the title card, and this skill sets the cast, the look and the blocking.
+Shot design itself, from intent to size, lens, movement, blocking and performance,
+is in `/film-language` and the `film-*` skills it indexes.
 
 ## What makes this job type its own
 
@@ -91,12 +93,14 @@ one person is alone.
 Recurring locations are worth a **location entity** — those apply to every shot on the
 board, which is how a single street stays the same street across six cuts.
 
-## Direct mode earns its place here
+## Clips come from the cast, not the stills
 
-Dialogue that must look synced, and heavy camera movement, both come out stiffer from
-a still. Set those shots to `render_mode: "direct"`; the direct clip prompt carries
-the camera fields, the scene lighting and the board style itself. Keep the establishing and static
-shots on `keyframe` — they are the ones where holding the look matters most.
+Every clip renders from the reference images of the cast and location entities
+(`render_mode: "reference"`, the default). The stills are the board's picture of
+each shot, for review. Never send a still to the video model: a still as the
+start frame pins the clip to one composition and it comes back near-static.
+Give each character and location a clean reference image before clips. Set
+`render_mode: "direct"` only on a shot with no cast or location in it.
 
 ## Brief
 
@@ -113,8 +117,8 @@ with ui_storyboard_set_screenplay in one call; if not, set the style, narration
 and music prompt with set_board and tell me the title and logline need the tab.
 
 Cast every character as an entity from a reference you show me first, plus a
-location entity for the street. Set the shots that carry spoken lines to
-render_mode direct.
+location entity for the street. Clips render from those entity references,
+never from the stills.
 
 If I gave no logline: a night courier loses the package. Wet asphalt, sodium and
 cyan, and she whispers "That wasn't a drop."

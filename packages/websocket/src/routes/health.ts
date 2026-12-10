@@ -7,10 +7,22 @@ import { pingDb } from "@nodetool-ai/models";
 import { chatTurnRegistry } from "../chat-turn-registry.js";
 import { isDraining } from "../drain.js";
 import { jobRunRegistry } from "../job-run-registry.js";
+import { isLocalHostHeader, isLoopbackAddress } from "../lib/localhost-trust.js";
+import type { ServerInstance } from "../lib/server-instance.js";
 
 const serverStartTime = Date.now();
 
+/**
+ * Set by `scripts/bundle-backend.mjs` through esbuild `define`. The bundled
+ * `server.mjs` has no `package.json` two directories up, so without it the
+ * packaged desktop app and the Docker image reported "unknown".
+ */
+declare const __NODETOOL_VERSION__: string | undefined;
+
 export function getVersion(): string {
+  if (typeof __NODETOOL_VERSION__ === "string" && __NODETOOL_VERSION__) {
+    return __NODETOOL_VERSION__;
+  }
   try {
     const packageJsonPath = resolve(
       dirname(fileURLToPath(import.meta.url)),
@@ -41,7 +53,56 @@ export function serverProofFor(key: string, port: number, nonce: string): string
   return createHmac("sha256", key).update(`nodetool-health:${port}:${nonce}`).digest("hex");
 }
 
-const healthRoute: FastifyPluginAsync = async (app) => {
+/** Request and response headers of the write proof that `ServerIdentity` checks. */
+export const INSTANCE_NONCE_HEADER = "x-nodetool-instance-nonce";
+export const INSTANCE_PROOF_HEADER = "x-nodetool-instance-proof";
+/** Request and response headers of the shared folder proof. */
+export const FOLDER_NONCE_HEADER = "x-nodetool-folder-nonce";
+export const FOLDER_PROOF_HEADER = "x-nodetool-folder-proof";
+/** The canonical data folder path, percent-encoded UTF-8. */
+export const FOLDER_PATH_HEADER = "x-nodetool-folder-path";
+
+/**
+ * Lowercase hex only. The instance proof signs the nonce with the bare secret,
+ * so a nonce must never equal the label the folder key is derived from.
+ */
+export const INSTANCE_NONCE = /^[0-9a-f]{32,128}$/;
+
+export function isValidInstanceNonce(nonce: unknown): nonce is string {
+  return typeof nonce === "string" && INSTANCE_NONCE.test(nonce);
+}
+
+export interface HealthRouteOptions {
+  /** The instance of a server in local mode, or null. */
+  serverInstance?: () => ServerInstance | null;
+}
+
+
+/**
+ * Longest wait for the database ping in GET /health. A pool whose connections
+ * are all held queues `select 1` behind them forever. Without a bound the
+ * endpoint never answers, and a rolling deploy reads the timeout as a dead
+ * server instead of a degraded database. Kept under the 5s that the deploy
+ * script and the Docker health check allow.
+ */
+export const HEALTH_DB_PING_TIMEOUT_MS = 2000;
+
+async function pingDbWithin(timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Database ping exceeded ${timeoutMs}ms`)),
+      timeoutMs
+    );
+  });
+  try {
+    await Promise.race([pingDb(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const healthRoute: FastifyPluginAsync<HealthRouteOptions> = async (app, options) => {
   const proofKey = process.env["NODETOOL_SERVER_PROOF_KEY"]?.trim() || null;
 
   /**
@@ -65,7 +126,7 @@ const healthRoute: FastifyPluginAsync = async (app) => {
     let dbStatus: "ok" | "error" = "ok";
 
     try {
-      await pingDb();
+      await pingDbWithin(HEALTH_DB_PING_TIMEOUT_MS);
     } catch {
       dbStatus = "error";
     }
@@ -91,10 +152,34 @@ const healthRoute: FastifyPluginAsync = async (app) => {
   /**
    * GET /ready — simple liveness probe.
    * Always returns 200 if the server is accepting requests.
-   * No authentication required.
+   * No authentication required. A server with an instance file also answers
+   * the instance and folder nonces.
    */
-  app.get("/ready", async (_req, reply) => {
-    return reply.status(200).send({ status: "ok" });
+  app.get("/ready", async (req, reply) => {
+    const instance = options.serverInstance?.() ?? null;
+    if (instance) {
+      const nonce = req.headers[INSTANCE_NONCE_HEADER];
+      if (isValidInstanceNonce(nonce)) {
+        // On the raw response, because scratch servers set their own proof
+        // there and a Fastify header would replace it.
+        reply.raw.setHeader(INSTANCE_PROOF_HEADER, instance.instanceProof(nonce));
+      }
+      const folderNonce = req.headers[FOLDER_NONCE_HEADER];
+      if (
+        isValidInstanceNonce(folderNonce) &&
+        // The path names the user's folder, so only this machine gets it.
+        isLoopbackAddress(req.socket.remoteAddress) &&
+        isLocalHostHeader(req.headers.host, [])
+      ) {
+        reply.header(FOLDER_PATH_HEADER, encodeURIComponent(instance.dataDir));
+        reply.header(FOLDER_PROOF_HEADER, `v1 ${instance.folderProof(folderNonce)}`);
+      }
+    }
+    const payload =
+      instance?.dbPath !== null && instance?.dbPath !== undefined
+        ? { status: "ok", db_path: instance.dbPath }
+        : { status: "ok" };
+    return reply.status(200).send(payload);
   });
 
   /**

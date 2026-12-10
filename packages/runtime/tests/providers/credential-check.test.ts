@@ -196,6 +196,14 @@ describe("checkCredential region settings", () => {
     );
   });
 
+  it("probes Black Forest Labs' free credit balance", async () => {
+    expect(await probedUrl("BFL_API_KEY", {})).toBe("https://api.bfl.ai/v1/credits");
+  });
+
+  it("probes the Giky balance", async () => {
+    expect(await probedUrl("GIKY_API_KEY", {})).toBe("https://gikyapi.com/v1/balance");
+  });
+
   it("falls back to the environment when the setting cannot be read", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(respond(401));
     const result = await checkCredential("DASHSCOPE_API_KEY", "k", {

@@ -107,6 +107,23 @@ Component.onCompleted: { Ui.Theme.uiScale=testScale; AutomationUIState.showAutom
         window->update();
         QVERIFY(frame.count()>0 || frame.wait(2000));
     }
+    void openOptionsMenu(const QString& id, QQuickItem*& menuItemOut, QObject*& menuOut) {
+        click("timelineOptionsButton");
+        menuOut = root->findChild<QObject*>("timelineOptionsMenu");
+        QVERIFY(menuOut);
+        QTRY_VERIFY(menuOut->property("opened").toBool());
+        const QString name = QStringLiteral("menu-item-") + id;
+        QQuickItem* found = nullptr;
+        QTRY_VERIFY2((found = item(name)) && found->isVisible() && found->width() > 0 && found->height() > 0 && found->y() > 0, qPrintable(name));
+        menuItemOut = found;
+    }
+    void clickOption(const QString& id) {
+        QQuickItem* menuItem = nullptr;
+        QObject* menu = nullptr;
+        openOptionsMenu(id, menuItem, menu);
+        if (QTest::currentTestFailed()) return;
+        click(QStringLiteral("menu-item-") + id);
+    }
 private slots:
     void init() {
         model.setReadOnly(false);
@@ -2162,8 +2179,13 @@ lane: ({id:"virtual-volume",target:{kind:"mixer",param:"volumeDb"},points:[{time
     }
     void showAutomationUsesCurveIconAU1() {
         QVERIFY(openTracks(false));
-        QTRY_VERIFY(item("show-automation"));
-        QCOMPARE(item("show-automation")->property("iconName").toString(),QString("automationCurve"));
+        QQuickItem* menuItem = nullptr;
+        QObject* menu = nullptr;
+        openOptionsMenu("automation", menuItem, menu);
+        if (QTest::currentTestFailed()) return;
+        QCOMPARE(menuItem->property("iconName").toString(), QString("automationCurve"));
+        QVERIFY(QMetaObject::invokeMethod(menu, "close"));
+        QTRY_VERIFY(!menu->property("visible").toBool());
     }
     void writeRecordsWithAutomationAndMixerHidden() {
         model.applyEdit("setTrackAutomationMode",{{"trackId","a"},{"mode","write"}});
@@ -2262,10 +2284,10 @@ Component.onCompleted: { AutomationUIState.showAutomation=true; AutomationUIStat
         QVERIFY(!item("track-automation-a"));
         QTRY_VERIFY(item("automation-row-a") && item("automation-row-a")->isVisible());
         QVERIFY(item("automation-lane-lane"));
-        click("show-automation");
+        clickOption("automation");
         QTRY_VERIFY(!item("automation-row-a") || !item("automation-row-a")->isVisible());
         QVERIFY(!item("automation-lane-lane"));
-        click("show-automation");
+        clickOption("automation");
         QTRY_VERIFY(item("automation-row-a") && item("automation-row-a")->isVisible());
     }
     void globalToggleSurvivesMusicToolbar() {
@@ -2279,10 +2301,10 @@ property var dockStore: ({workspace:"Music"})
 TracksRegion { anchors.fill:parent; timeline:host.timeline; clock:host.clock }
 })",{{"clock",QVariant::fromValue(&clock)}}));
         QTRY_VERIFY(item("musicToolbar") && item("musicToolbar")->isVisible());
-        auto* toggle=item("show-automation"); QVERIFY(toggle);
-        QVERIFY(toggle->isVisible());
-        QVERIFY(!item("timelineToolViewport")->isAncestorOf(toggle));
-        click("show-automation");
+        auto* optionsButton=item("timelineOptionsButton"); QVERIFY(optionsButton);
+        QVERIFY(optionsButton->isVisible());
+        QVERIFY(!item("timelineToolViewport")->isAncestorOf(optionsButton));
+        clickOption("automation");
         QTRY_VERIFY(item("automation-row-a") && item("automation-row-a")->isVisible());
     }
     void automationTrackTypes_data() {
@@ -2335,7 +2357,7 @@ TracksRegion { anchors.fill:parent; timeline:host.timeline; clock:host.clock }
         QTRY_COMPARE(below->mapToScene({0,0}).y(),belowLane->mapToScene({0,0}).y());
         QCOMPARE(below->height(),belowLane->height());
         QCOMPARE(below->mapToScene({0,0}).y(),add->mapToScene({0,add->height()}).y());
-        click("show-automation");
+        clickOption("automation");
         QTRY_COMPARE(below->mapToScene({0,0}).y(),item("trackHeader-a")->mapToScene({0,item("trackHeader-a")->height()}).y());
         QTRY_COMPARE(below->mapToScene({0,0}).y(),belowLane->mapToScene({0,0}).y());
     }
@@ -2525,17 +2547,16 @@ ChannelStrip { x:130; width:120; height:360; timeline:parent.timeline; master:tr
         QFETCH(bool, popupWindow);
         QVERIFY(open(R"(Item { width:800; height:640; required property TimelineModel timeline
  required property PlaybackClock clock
- MixerToolbar { timeline:parent.timeline }
- PanelSlot { slot:"bottom"; y:100; width:parent.width }
- TracksRegion { y:100; width:800; height:400; visible: !AutomationUIState.mixerOpen; timeline:parent.timeline; clock:parent.clock }
+ TracksRegion { y:0; width:800; height:340; timeline:parent.timeline; clock:parent.clock }
+ PanelSlot { slot:"bottom"; y:340; width:parent.width }
  Component.onCompleted: { AutomationUIState.mixerOpen=false; AutomationUIState.shownAutomationTrackIds=[] }
 })",{{"clock",QVariant::fromValue(&clock)}}));
-        click("mixer-toggle");
+        clickOption("mixer");
         QTRY_VERIFY(item("mixer-strip-a"));
         QVERIFY(item("mixer-strip-a")->isVisible());
-        click("mixer-toggle");
+        clickOption("mixer");
         QTRY_VERIFY(!item("mixer-strip-a")->isVisible());
-        click("show-automation");
+        clickOption("automation");
         QTRY_VERIFY(item("automation-lane-lane"));
         auto* row=item("automation-row-a"); QVERIFY(row);
         QVERIFY(QMetaObject::invokeMethod(row,"choose",Q_ARG(QVariant,QVariant::fromValue(QVariantMap{{"key","mixer:pan"}}))));

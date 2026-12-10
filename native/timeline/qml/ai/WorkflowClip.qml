@@ -61,53 +61,39 @@ ColumnLayout {
     ClipInspectorController { id: inspector; timeline: root.timeline; clipId: root.clipId; active: root.active }
     AssetBrowser { id: assetBrowser; timeline: root.timeline }
 
-    RowLayout {
+    readonly property bool inputsCurrent: controller.workflowInputClipId === clipId
+    readonly property bool inputsReady: inputsCurrent && !controller.workflowInputsLoading && controller.workflowInputsError === ""
+    ColumnLayout {
         Layout.fillWidth: true
-        Ui.Text { role: Ui.Typography.SansLabel; text: "Workflow: " + (inspector.clipName || "Clip"); tone: Ui.Text.Secondary; Layout.fillWidth: true; elide: Text.ElideRight }
-        Ui.EditorButton {
-            objectName: "generateWorkflowClip"
-            text: root.controller.busy ? "Cancel" : "Run workflow"
-            enabled: root.controller.ready && !inspector.locked && (root.controller.busy ||
-                     (root.controller.workflowInputClipId === root.clipId && !root.controller.workflowInputsLoading && root.controller.workflowInputsError === ""))
-            onClicked: root.controller.busy ? root.controller.cancel() : root.controller.submitWorkflow(root.clipId)
-        }
-    }
-    Ui.Text { role: Ui.Typography.SansLabel;
-        visible: root.controller.workflowInputClipId === root.clipId && root.controller.workflowInputsLoading
-        text: "Loading workflow inputs…"
-        tone: Ui.Text.Secondary
+        spacing: Ui.Metrics.micro
+        Ui.Text { role: Ui.Typography.SansLabel; text: "Workflow"; Layout.fillWidth: true }
+        Ui.Text { role: Ui.Typography.SansCaption; text: inspector.clipName || "Clip"; tone: Ui.Text.Secondary; Layout.fillWidth: true; elide: Text.ElideRight }
     }
     RowLayout {
-        visible: root.controller.workflowInputClipId === root.clipId && root.controller.workflowInputsError !== ""
+        visible: root.inputsCurrent && root.controller.workflowInputsLoading
         Layout.fillWidth: true
-        Ui.Text { role: Ui.Typography.SansLabel; text: root.controller.workflowInputsError; tone: Ui.Text.Error; wrapMode: Text.Wrap; Layout.fillWidth: true }
-        Ui.EditorButton { text: "Retry"; onClicked: root.controller.loadWorkflowInputs(root.clipId) }
+        spacing: Ui.Metrics.sm
+        Ui.BusyIndicator { running: parent.visible; accessibleName: "Loading workflow inputs" }
+        Ui.Text { role: Ui.Typography.SansCaption; text: "Loading workflow inputs…"; tone: Ui.Text.Secondary; Layout.fillWidth: true }
     }
-    Ui.Text { role: Ui.Typography.SansLabel;
-        visible: root.controller.workflowInputClipId === root.clipId && !root.controller.workflowInputsLoading && root.controller.workflowInputsError === ""
-        objectName: "workflowCost"
-        text: "Estimated run cost: " + (root.controller.workflowCostLabel || (root.controller.workflowCostDetail === "Estimating cost…" ? "Estimating…" : "Unknown"))
-        tone: Ui.Text.Secondary
-        wrapMode: Text.Wrap
+    Ui.Banner {
+        visible: root.inputsCurrent && root.controller.workflowInputsError !== ""
         Layout.fillWidth: true
-    }
-    Ui.Text { role: Ui.Typography.SansLabel;
-        visible: root.controller.workflowInputClipId === root.clipId && !!root.controller.workflowCostDetail
-        text: root.controller.workflowCostDetail || ""
-        tone: Ui.Text.Secondary
-        wrapMode: Text.Wrap
-        Layout.fillWidth: true
+        status: Ui.Status.Error
+        message: root.controller.workflowInputsError
+        retryable: true
+        onRetryRequested: root.controller.loadWorkflowInputs(root.clipId)
     }
     Repeater {
-        model: root.controller.workflowInputClipId === root.clipId ? root.controller.workflowInputs : []
+        model: root.inputsCurrent ? root.controller.workflowInputs : []
         delegate: ColumnLayout {
             id: field
             required property var modelData
             readonly property var row: modelData
             Layout.fillWidth: true
             spacing: Ui.Metrics.xs
-            Ui.Text { role: Ui.Typography.SansLabel; text: field.row.label || field.row.name; Layout.fillWidth: true; wrapMode: Text.Wrap }
-            Ui.Text { role: Ui.Typography.SansLabel; visible: !!field.row.description; text: field.row.description || ""; tone: Ui.Text.Secondary; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Ui.Text { role: Ui.Typography.SansLabel; visible: field.row.kind !== "boolean"; text: field.row.label || field.row.name; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Ui.Text { role: Ui.Typography.SansCaption; visible: !!field.row.description; text: field.row.description || ""; tone: Ui.Text.Secondary; Layout.fillWidth: true; wrapMode: Text.Wrap }
             Loader {
                 Layout.fillWidth: true
                 sourceComponent: field.row.kind === "boolean" ? booleanField : field.row.kind === "color" ? colorField : field.row.kind === "select" ? selectField :
@@ -139,6 +125,11 @@ ColumnLayout {
                             Ui.EditorButton {
                                 objectName: "workflowInputRemove_" + field.row.name + "_" + listItem.index
                                 text: "Remove"
+                                variant: Ui.EditorButton.Flat
+                                density: Ui.EditorButton.Compact
+                                iconName: "close"
+                                display: AbstractButton.IconOnly
+                                accessibleName: "Remove item " + (listItem.index + 1)
                                 enabled: !inspector.locked
                                 onClicked: {
                                     const next = listControl.items.slice()
@@ -155,12 +146,13 @@ ColumnLayout {
                             objectName: "workflowInputListText_" + field.row.name
                             visible: field.row.kind === "text_list"
                             Layout.fillWidth: true
-                                                        placeholderText: "Add text"
+                            placeholderText: "Add text"
                             enabled: !inspector.locked
                             accessibleName: (field.row.label || field.row.name) + " text item"
                         }
                         Ui.EditorButton {
                             visible: field.row.kind === "text_list"
+                            iconName: "add"
                             text: "Add text"
                             enabled: !inspector.locked && listText.text !== ""
                             onClicked: { root.put(field.row, [...listControl.items, listText.text]); listText.clear() }
@@ -168,6 +160,7 @@ ColumnLayout {
                         Ui.EditorButton {
                             id: listAssetButton
                             objectName: "workflowInputListAsset_" + field.row.name
+                            iconName: "add"
                             text: "Add asset"
                             enabled: !inspector.locked
                             onClicked: { root.pickerRow = field.row; root.pickerClipId = root.clipId; assetPicker.returnFocusTo = listAssetButton; assetBrowser.refresh(); assetPicker.open() }
@@ -177,7 +170,7 @@ ColumnLayout {
             }
             Component {
                 id: imageSizeField
-                RowLayout {
+                ColumnLayout {
                     id: sizeControl
                     readonly property var sizeValue: field.row.value && typeof field.row.value === "object" ? field.row.value : ({width: 1024, height: 1024})
                     property bool locked: false
@@ -231,43 +224,37 @@ ColumnLayout {
                         delete next.preset
                         root.put(field.row, next)
                     }
-                    Ui.Text { role: Ui.Typography.SansLabel; text: "Width"; tone: Ui.Text.Secondary }
-                    Ui.TextField {
-                        objectName: "workflowInputWidth_" + field.row.name
+                    spacing: Ui.Metrics.xs
+                    RowLayout {
                         Layout.fillWidth: true
-                                                value: String(sizeControl.sizeValue.width ?? 1024)
-                        enabled: !inspector.locked
-                        inputMethodHints: Qt.ImhDigitsOnly
-                        accessibleName: (field.row.label || field.row.name) + " width"
-                        onValueCommitted: sizeControl.setDimension("width", text)
+                        spacing: Ui.Metrics.sm
+                        Ui.Text { role: Ui.Typography.SansCaption; text: "W"; tone: Ui.Text.Secondary; Accessible.ignored: true }
+                        Ui.TextField {
+                            objectName: "workflowInputWidth_" + field.row.name
+                            Layout.fillWidth: true
+                            value: String(sizeControl.sizeValue.width ?? 1024)
+                            enabled: !inspector.locked
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            accessibleName: (field.row.label || field.row.name) + " width"
+                            onValueCommitted: sizeControl.setDimension("width", text)
                     }
-                    Ui.Text { role: Ui.Typography.SansLabel; text: "Height"; tone: Ui.Text.Secondary }
+                    Ui.Text { role: Ui.Typography.SansCaption; text: "H"; tone: Ui.Text.Secondary; Accessible.ignored: true }
                     Ui.TextField {
                         objectName: "workflowInputHeight_" + field.row.name
                         Layout.fillWidth: true
-                                                value: String(sizeControl.sizeValue.height ?? 1024)
+                        value: String(sizeControl.sizeValue.height ?? 1024)
                         enabled: !inspector.locked
                         inputMethodHints: Qt.ImhDigitsOnly
                         accessibleName: (field.row.label || field.row.name) + " height"
                         onValueCommitted: sizeControl.setDimension("height", text)
                     }
-                    Ui.Select {
-                        objectName: "workflowInputPreset_" + field.row.name
-                        options: sizeControl.presets.map((preset, index) => ({label:preset.label,value:index}))
-                        value: -1
-                        displayText: "Presets"
-                        enabled: !inspector.locked
-                        accessibleName: (field.row.label || field.row.name) + " preset"
-                        onValueCommitted: index => {
-                            const preset = sizeControl.presets[index]
-                            const next = Object.assign({}, sizeControl.sizeValue, {width: preset.width, height: preset.height, preset: preset.label})
-                            if (sizeControl.locked) sizeControl.aspect = preset.width / preset.height
-                            root.put(field.row, next)
-                        }
-                    }
                     Ui.EditorButton {
                         objectName: "workflowInputLock_" + field.row.name
                         text: sizeControl.locked ? "Unlock ratio" : "Lock ratio"
+                        iconName: sizeControl.locked ? "lock" : "lockOpen"
+                        display: AbstractButton.IconOnly
+                        variant: Ui.EditorButton.Flat
+                        active: sizeControl.locked
                         enabled: !inspector.locked
                         onClicked: {
                             if (!sizeControl.locked) sizeControl.aspect = (sizeControl.sizeValue.width || 1024) / (sizeControl.sizeValue.height || 1024)
@@ -275,7 +262,10 @@ ColumnLayout {
                         }
                     }
                     Ui.EditorButton {
-                        text: "Swap"
+                        text: "Swap width and height"
+                        iconName: "swapHoriz"
+                        display: AbstractButton.IconOnly
+                        variant: Ui.EditorButton.Flat
                         enabled: !inspector.locked
                         onClicked: {
                             const next = Object.assign({}, sizeControl.sizeValue, {width: sizeControl.sizeValue.height, height: sizeControl.sizeValue.width})
@@ -284,7 +274,27 @@ ColumnLayout {
                             root.put(field.row, next)
                         }
                     }
-                    Ui.EditorButton { text: "Clear"; enabled: !inspector.locked; onClicked: root.put(field.row, null) }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Ui.Metrics.sm
+                        Ui.Select {
+                            objectName: "workflowInputPreset_" + field.row.name
+                            Layout.fillWidth: true
+                            options: sizeControl.presets.map((preset, index) => ({label:preset.label,value:index}))
+                            value: -1
+                            displayText: "Presets"
+                            enabled: !inspector.locked
+                            accessibleName: (field.row.label || field.row.name) + " preset"
+                            onValueCommitted: index => {
+                                const preset = sizeControl.presets[index]
+                                const next = Object.assign({}, sizeControl.sizeValue, {width: preset.width, height: preset.height, preset: preset.label})
+                                if (sizeControl.locked) sizeControl.aspect = preset.width / preset.height
+                                root.put(field.row, next)
+                            }
+                    }
+                    Ui.EditorButton { text: "Clear"; variant: Ui.EditorButton.Flat; enabled: !inspector.locked; onClicked: root.put(field.row, null) }
+                    }
                 }
             }
             Component {
@@ -343,7 +353,17 @@ ColumnLayout {
                             root.put(field.row, value)
                         }
                     }
-                    Ui.Text { role: Ui.Typography.SansLabel; visible: modelCatalog.error !== ""; text: modelCatalog.error; tone: Ui.Text.Error; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                    Ui.Banner {
+                        Layout.fillWidth: true
+                        visible: modelCatalog.error !== ""
+                        status: Ui.Status.Error
+                        message: modelCatalog.error
+                        actionText: "Providers"
+                        onActionTriggered: {
+                            const dialog = Context.itemNamed(root.Window.window ? root.Window.window.contentItem : null, "providerSettingsDialog")
+                            if (dialog) dialog.open()
+                        }
+                    }
                     Ui.Select {
                         objectName: "workflowInputVoice_" + field.row.name
                         visible: field.row.kind === "tts_model" && modelControl.selectedId !== "" && modelControl.selected.voices && modelControl.selected.voices.length > 0
@@ -354,7 +374,14 @@ ColumnLayout {
                         accessibleName: (field.row.label || field.row.name) + " voice"
                         onValueCommitted: next => root.put(field.row, Object.assign({}, modelControl.selected, {selected_voice: next}))
                     }
-                    Ui.EditorButton { text: "Clear"; enabled: !inspector.locked; onClicked: root.put(field.row, null) }
+                    Ui.EditorButton {
+                        Layout.alignment: Qt.AlignRight
+                        text: "Clear model"
+                        variant: Ui.EditorButton.Flat
+                        density: Ui.EditorButton.Compact
+                        enabled: !inspector.locked && modelControl.selectedId !== ""
+                        onClicked: root.put(field.row, null)
+                    }
                 }
             }
             Component {
@@ -371,7 +398,7 @@ ColumnLayout {
                 id: colorField
                 Ui.TextField {
                     objectName: "workflowInput_" + field.row.name
-                                        value: typeof field.row.value === "string" ? field.row.value : (field.row.value && field.row.value.value) || ""
+                    value: typeof field.row.value === "string" ? field.row.value : (field.row.value && field.row.value.value) || ""
                     enabled: !inspector.locked
                     placeholderText: "#RRGGBB"
                     accessibleName: field.row.label || field.row.name
@@ -394,7 +421,7 @@ ColumnLayout {
                 Ui.TextField {
                     id: numberInput
                     objectName: "workflowInput_" + field.row.name
-                                        value: field.row.hasValue ? String(field.row.value) : ""
+                    value: field.row.hasValue ? String(field.row.value) : ""
                     enabled: !inspector.locked
                     inputMethodHints: Qt.ImhFormattedNumbersOnly
                     accessibleName: field.row.label || field.row.name
@@ -412,12 +439,13 @@ ColumnLayout {
             Component {
                 id: textField
                 ColumnLayout {
+                    spacing: Ui.Metrics.none
                     Ui.TextField {
                         objectName: "workflowInput_" + field.row.name
                         visible: !field.row.multiline
                         Layout.fillWidth: true
                         value: field.row.hasValue ? String(field.row.value) : ""
-                                                maximumLength: field.row.maxLength > 0 ? field.row.maxLength : 32767
+                        maximumLength: field.row.maxLength > 0 ? field.row.maxLength : 32767
                         enabled: !inspector.locked
                         accessibleName: field.row.label || field.row.name
                         onValueCommitted: root.put(field.row, text)
@@ -426,9 +454,9 @@ ColumnLayout {
                         objectName: "workflowInputMultiline_" + field.row.name
                         visible: !!field.row.multiline
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 80
+                        Layout.preferredHeight: Ui.Metrics.touch * 2
                         value: field.row.hasValue ? String(field.row.value) : ""
-                                                wrapMode: TextEdit.Wrap
+                        wrapMode: TextEdit.Wrap
                         enabled: !inspector.locked
                         accessibleName: field.row.label || field.row.name
                         onValueCommitted: root.put(field.row, field.row.maxLength > 0 ? text.slice(0, field.row.maxLength) : text)
@@ -439,14 +467,16 @@ ColumnLayout {
                 id: structuredField
                 ColumnLayout {
                     id: structured
+                    spacing: Ui.Metrics.xs
                     property string jsonError: ""
                     Ui.TextArea {
                         id: jsonInput
                         objectName: "workflowInputJson_" + field.row.name
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 70
+                        Layout.preferredHeight: Ui.Metrics.touch * 2
+                        role: Ui.Typography.MonoCode
                         value: field.row.hasValue ? JSON.stringify(field.row.value, null, 2) : ""
-                                                wrapMode: TextEdit.Wrap
+                        wrapMode: TextEdit.Wrap
                         enabled: !inspector.locked
                         accessibleName: (field.row.label || field.row.name) + " JSON"
                     }
@@ -473,9 +503,43 @@ ColumnLayout {
                             onClicked: { root.pickerRow = field.row; root.pickerClipId = root.clipId; assetPicker.returnFocusTo = structuredAssetButton; assetBrowser.refresh(); assetPicker.open() }
                         }
                     }
-                    Ui.Text { role: Ui.Typography.SansLabel; visible: structured.jsonError !== ""; text: structured.jsonError; tone: Ui.Text.Error }
+                    Ui.Text { role: Ui.Typography.SansCaption; visible: structured.jsonError !== ""; text: structured.jsonError; tone: Ui.Text.Error; Layout.fillWidth: true; wrapMode: Text.Wrap }
                 }
             }
+        }
+    }
+    ColumnLayout {
+        visible: root.inputsReady || root.controller.busy
+        Layout.fillWidth: true
+        Layout.topMargin: Ui.Metrics.xs
+        spacing: Ui.Metrics.xs
+        Ui.EditorButton {
+            objectName: "generateWorkflowClip"
+            Layout.fillWidth: true
+            variant: root.controller.busy ? Ui.EditorButton.Default : Ui.EditorButton.Primary
+            iconName: root.controller.busy ? "stop" : "playArrow"
+            text: root.controller.busy ? "Cancel" : "Run workflow"
+            accessibleName: root.controller.busy ? "Cancel workflow run" : "Run workflow"
+            enabled: root.controller.ready && !inspector.locked && (root.controller.busy || root.inputsReady)
+            disabledReason: !root.controller.ready ? "Generation is not ready yet." : inspector.locked ? "Unlock the clip to run its workflow." : ""
+            onClicked: root.controller.busy ? root.controller.cancel() : root.controller.submitWorkflow(root.clipId)
+        }
+        Ui.Text {
+            role: Ui.Typography.SansCaption
+            visible: root.inputsReady
+            objectName: "workflowCost"
+            text: "Estimated run cost: " + (root.controller.workflowCostLabel || (root.controller.workflowCostDetail === "Estimating cost…" ? "Estimating…" : "Unknown"))
+            tone: Ui.Text.Secondary
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+        Ui.Text {
+            role: Ui.Typography.SansCaption
+            visible: root.inputsCurrent && !!root.controller.workflowCostDetail
+            text: root.controller.workflowCostDetail || ""
+            tone: Ui.Text.Secondary
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
         }
     }
     // The dialog is reparented to the window overlay rather than laid out here.
@@ -501,10 +565,11 @@ ColumnLayout {
                     contentAlignment: Qt.AlignLeft
                     required property var modelData
                     width: ListView.view.width
-                    visible: root.pickerRow && root.assetMatches(modelData, root.pickerRow.kind)
+                    visible: Boolean(root.pickerRow && root.assetMatches(modelData, root.pickerRow.kind))
                     height: visible ? implicitHeight : 0
                     text: (modelData.content_type === "folder" ? "Folder: " : "") + (modelData.name || modelData.id)
                     onClicked: {
+                        if (!root.pickerRow) return
                         if (modelData.content_type === "folder" && root.pickerRow.kind !== "folder") assetBrowser.openFolder(modelData.id)
                         else root.pickAsset(modelData)
                     }

@@ -214,7 +214,7 @@ describe("renderShots", () => {
   });
 
   it("keeps a keyframe shot fresh when board production references select the reference route", async () => {
-    const doc = { ...board([shot({ id: "s1", index: 0, motion: "Orbit the bottle", keyframe: { type: "image" as const, asset_id: "still" } })]), style: "golden light", creative_context: { schema_version: 1 as const, reference_bindings: [{ kind: "product" as const, asset_id: "product-1" }] } };
+    const doc = { ...board([shot({ id: "s1", index: 0, render_mode: "keyframe", motion: "Orbit the bottle", keyframe: { type: "image" as const, asset_id: "still" } })]), style: "golden light", creative_context: { schema_version: 1 as const, reference_bindings: [{ kind: "product" as const, asset_id: "product-1" }] } };
     const { host, requests, state } = fakeHost(doc, { loadMedia: async () => BYTES });
     await renderShots(host, { id: "b1" }, planShotRenders(doc, [], "clip"));
     expect(requests[0].capability).toBe("reference_to_video");
@@ -336,7 +336,7 @@ describe("renderShots", () => {
   it("animates the selected still and records the clip's real length", async () => {
     const still = { type: "image" as const, asset_id: "k1", uri: "asset://k1" };
     const doc = board([
-      { ...shot({ id: "s1", index: 0 }), keyframe: still, status: "keyframe_ready" }
+      { ...shot({ id: "s1", index: 0, render_mode: "keyframe" }), keyframe: still, status: "keyframe_ready" }
     ]);
     const loadMedia = vi.fn(async () => BYTES);
     const { host, state, requests } = fakeHost(doc, {
@@ -431,7 +431,7 @@ describe("renderShots", () => {
   });
 
   it("refuses a keyframe-mode clip with no still, and spends nothing", async () => {
-    const doc = board([shot({ id: "s1", index: 0 })]);
+    const doc = board([shot({ id: "s1", index: 0, render_mode: "keyframe" })]);
     const { host, requests } = fakeHost(doc);
     const plans = planShotRenders(doc, NO_ENTITIES, "clip");
 
@@ -475,6 +475,55 @@ describe("renderShots", () => {
     expect(outcomes[0].ok).toBe(true);
     expect(inner.state.document.shots[0].keyframe?.asset_id).toBe("asset-1");
     expect(inner.state.document.shots[1].notes).toBe("edited elsewhere");
+  });
+
+  it("marks the shot as rendering while the provider works", async () => {
+    const doc = board([shot({ id: "s1", index: 0 })]);
+    const { host, state } = fakeHost(doc);
+    const generate = host.runGeneration;
+    let during: string | undefined;
+    host.runGeneration = async (request) => {
+      during = state.document.shots[0].status;
+      return generate(request);
+    };
+    const plans = planShotRenders(doc, NO_ENTITIES, "keyframe");
+
+    await renderShots(host, { id: "b1" }, plans, { newId: ids() });
+
+    expect(during).toBe("keyframe_generating");
+    expect(state.document.shots[0].status).toBe("keyframe_ready");
+  });
+
+  it("lands a finished render after several lost writes", async () => {
+    const doc = board([shot({ id: "s1", index: 0 })]);
+    const inner = fakeHost(doc);
+    let generated = false;
+    let lost = 0;
+    const host: StoryboardRenderHost = {
+      ...inner.host,
+      runGeneration: async (request) => {
+        generated = true;
+        return inner.host.runGeneration(request);
+      },
+      // An open editor keeps saving: the write that carries the paid render
+      // loses three times before it gets through.
+      updateStoryboard: async (args) => {
+        if (generated && lost < 3) {
+          lost++;
+          return null;
+        }
+        return inner.host.updateStoryboard(args);
+      }
+    };
+    const plans = planShotRenders(doc, NO_ENTITIES, "keyframe");
+
+    const outcomes = await renderShots(host, { id: "b1" }, plans, {
+      newId: ids()
+    });
+
+    expect(lost).toBe(3);
+    expect(outcomes[0].ok).toBe(true);
+    expect(inner.state.document.shots[0].keyframe?.asset_id).toBe("asset-1");
   });
 
   it("gives up after the retry and says the render could not be saved", async () => {

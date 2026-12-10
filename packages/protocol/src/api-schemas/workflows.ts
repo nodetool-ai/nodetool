@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { strictSchema } from "./strict-schema.js";
 import { isRecord } from "../predicates.js";
 import { exampleNeeds } from "../example-needs.js";
-import { documentSchemaVersion, editingInstanceId } from "./sync.js";
+import { documentMutationId, documentSchemaVersion, editingInstanceId } from "./sync.js";
 
 // ── WorkflowRunMode ──────────────────────────────────────────────────────────
 
@@ -395,14 +396,24 @@ export type CreateInput = z.infer<typeof createInput>;
 // ── update (PUT /api/workflows/:id) ──────────────────────────────────────────
 
 export const updateInput = workflowBody.extend({
+  /** Strict: a save with a key the schema does not declare is refused. */
+  graph: strictSchema(graph).nullable().optional(),
   id: z.string().min(1),
   expected_updated_at: z.string().optional(),
   /** See {@link editingInstanceId}. */
   editing_instance: editingInstanceId.optional(),
   /** The document schema version of `graph`, see `sync.ts`. */
-  schema_version: documentSchemaVersion.optional()
+  schema_version: documentSchemaVersion.optional(),
+  /** See {@link documentMutationId}. */
+  mutation_id: documentMutationId.optional()
 });
 export type UpdateInput = z.infer<typeof updateInput>;
+
+/** The answer of `workflows.update`: the stored workflow, and whether the save was committed before. */
+export const updateOutput = workflowResponse.extend({
+  replayed: z.literal(true).optional()
+});
+export type UpdateOutput = z.infer<typeof updateOutput>;
 
 // ── delete (DELETE /api/workflows/:id) ───────────────────────────────────────
 
@@ -438,11 +449,7 @@ export type RunOutput = z.infer<typeof runOutput>;
 
 export const autosaveInput = z.object({
   id: z.string().min(1),
-  graph: z.object({
-    nodes: z.array(graphNode),
-    edges: z.array(graphEdge),
-    links: z.array(graphLink).optional()
-  }),
+  graph: strictSchema(graph),
   name: z.string().optional(),
   description: z.string().optional(),
   access: z.string().optional(),
@@ -454,7 +461,9 @@ export const autosaveInput = z.object({
   /** See {@link editingInstanceId}. */
   editing_instance: editingInstanceId.optional(),
   /** The document schema version of `graph`, see `sync.ts`. */
-  schema_version: documentSchemaVersion.optional()
+  schema_version: documentSchemaVersion.optional(),
+  /** See {@link documentMutationId}. */
+  mutation_id: documentMutationId.optional()
 });
 export type AutosaveInput = z.infer<typeof autosaveInput>;
 
@@ -471,7 +480,11 @@ export const autosaveOutput = z.object({
   message: z.string(),
   skipped: z.boolean(),
   updated_at: z.string().nullable(),
-  etag: z.string().nullable().optional()
+  etag: z.string().nullable().optional(),
+  project_id: z.string().optional(),
+  schema_version: documentSchemaVersion.optional(),
+  /** The save was committed before. Nothing was written again. */
+  replayed: z.boolean().optional()
 });
 export type AutosaveOutput = z.infer<typeof autosaveOutput>;
 
@@ -1169,6 +1182,18 @@ export const gameSetup = z
      * `designSourceOf`.
      */
     design_source: z.string().optional(),
+    /**
+     * Slot keys the design parser filled because the designer skipped them,
+     * as `slot_prompts.<id>` and `cast.<id>`, so the review can still point
+     * them out after a reload.
+     */
+    design_filled: z.array(z.string()).optional(),
+    /**
+     * What each slot of the recorded game was drawn from: the slot id mapped
+     * to `${provider}:${model}` and the full prompt, one per line. A rebuild
+     * skips a slot whose art is still bound and whose source is unchanged.
+     */
+    drawn_slots: z.record(z.string(), z.string()).optional(),
     style_entity_id: z.string().optional(),
     /** `${provider}:${id}` tile id of the text-to-image model. */
     image_model: z.string().optional(),

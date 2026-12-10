@@ -517,6 +517,10 @@ export class CassetteProvider extends BaseProvider {
    * The inner provider's answer, so a cassette over Gemini keeps sending whole
    * clips instead of being downgraded to sampled frames by the base fallback.
    */
+  override supportsVideoInputForModel(model: string): boolean {
+    return this.inner.supportsVideoInputForModel(model);
+  }
+
   override get supportsVideoInput(): boolean {
     return this.inner.supportsVideoInput;
   }

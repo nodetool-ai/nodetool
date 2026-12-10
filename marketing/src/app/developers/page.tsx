@@ -6,9 +6,12 @@ import {
   Captions,
   Cpu,
   Film,
+  FileCode,
   Image as ImageIcon,
+  MessagesSquare,
   Server,
   Terminal,
+  TerminalSquare,
   Workflow,
 } from "lucide-react";
 import FaqBlock from "../../components/FaqBlock";
@@ -149,6 +152,24 @@ const deeperLinks = [
     href: "https://docs.nodetool.ai/javascript-sandbox",
   },
   {
+    icon: TerminalSquare,
+    title: "CLI",
+    body: "Run workflows, LLM calls and agents from a terminal or CI job.",
+    href: "https://docs.nodetool.ai/cli.html",
+  },
+  {
+    icon: FileCode,
+    title: "TypeScript DSL",
+    body: "Build a workflow graph in typed TypeScript and open it in the editor.",
+    href: "https://docs.nodetool.ai/developer/ts-dsl-guide.html",
+  },
+  {
+    icon: MessagesSquare,
+    title: "OpenAI-compatible Chat API",
+    body: "Point an OpenAI client at /v1/chat/completions for hosted or Ollama models.",
+    href: "https://docs.nodetool.ai/chat-api.html",
+  },
+  {
     icon: Workflow,
     title: "Workflow API",
     body: "Run, list, and export workflows over HTTP and WebSocket.",
@@ -274,7 +295,7 @@ export default function DevelopersPage() {
               priority={false}
               hasSound
               alt="Motion-graphics cut of an agent session that generates the art, music, and sound effects for the Kindle platformer"
-              caption="A 36-second motion-graphics cut. Turn the sound on to hear the music and effects. The sprites, backdrops, music, sound effects, and gameplay capture are the files from Kindle's build. The session is sped up."
+              caption="A 48-second motion-graphics cut. Turn the sound on to hear the music and effects. The sprites, backdrops, music, sound effects, and gameplay capture are the files from Kindle's build. The session is sped up."
             />
           </div>
         </div>
@@ -441,7 +462,7 @@ export default function DevelopersPage() {
               When you want to see under the hood.
             </h2>
           </header>
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {deeperLinks.map((link) => (
               <li key={link.title}>
                 <TrackedLink

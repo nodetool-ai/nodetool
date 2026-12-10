@@ -129,6 +129,7 @@ DrumXAudioProcessor::DrumXAudioProcessor()
 
 void DrumXAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/) {
     engine.prepare(static_cast<float>(sampleRate));
+    setLatencySamples(engine.getLatencySamples());
     syncParametersToEngine();
 }
 
@@ -179,7 +180,7 @@ void DrumXAudioProcessor::syncParametersToEngine() {
     engine.setSwing(seqSwingPtr->load(std::memory_order_relaxed));
 }
 
-void DrumXAudioProcessor::pushEngineParamsToApvts() {
+void DrumXAudioProcessor::pushKitPresetToApvts(const drumx::KitPreset& preset) {
     auto setParam = [this](const juce::String& id, float value) {
         if (auto* p = apvts.getParameter(id)) {
             p->setValueNotifyingHost(p->convertTo0to1(value));
@@ -187,7 +188,7 @@ void DrumXAudioProcessor::pushEngineParamsToApvts() {
     };
 
     for (int v = 0; v < drumx::NumVoices; ++v) {
-        const auto& vp = engine.voiceParams[v];
+        const auto& vp = preset.voices[static_cast<size_t>(v)];
         setParam(voiceParamId(v, "tune"), vp.tune);
         setParam(voiceParamId(v, "decay"), vp.decay);
         setParam(voiceParamId(v, "tone"), vp.tone);
@@ -202,31 +203,33 @@ void DrumXAudioProcessor::pushEngineParamsToApvts() {
         setParam(voiceParamId(v, "solo"), vp.solo ? 1.0f : 0.0f);
     }
 
-    setParam("room_mix", engine.roomParams.mix);
-    setParam("room_size", engine.roomParams.size);
-    setParam("room_damp", engine.roomParams.damping);
+    setParam("room_mix", preset.room.mix);
+    setParam("room_size", preset.room.size);
+    setParam("room_damp", preset.room.damping);
 
-    setParam("master_punch", engine.masterParams.punch);
-    setParam("master_glue", engine.masterParams.glueComp);
-    setParam("master_compmix", engine.masterParams.compMix);
-    setParam("master_tape", engine.masterParams.tapeDrive);
-    setParam("master_sub", engine.masterParams.subWeight);
-    setParam("master_out", engine.masterParams.outputGain);
+    setParam("master_punch", preset.master.punch);
+    setParam("master_glue", preset.master.glueComp);
+    setParam("master_compmix", preset.master.compMix);
+    setParam("master_tape", preset.master.tapeDrive);
+    setParam("master_sub", preset.master.subWeight);
+    setParam("master_out", preset.master.outputGain);
 }
 
 void DrumXAudioProcessor::applyKitPreset(int presetIdx) {
     currentKitIdx = std::clamp(presetIdx, 0, drumx::DrumEngine::kNumKitPresets - 1);
-    engine.loadKitPreset(currentKitIdx);
-    pushEngineParamsToApvts();
+    const drumx::KitPreset preset = engine.getKitPreset(currentKitIdx);
+    pushKitPresetToApvts(preset);
+    pendingHihatPedal.store(preset.hihatPedal, std::memory_order_release);
 }
 
 void DrumXAudioProcessor::applyPatternPreset(int patternIdx) {
     currentPatternIdx = std::clamp(patternIdx, 0, drumx::DrumEngine::kNumPatternPresets - 1);
-    engine.loadPatternPreset(currentPatternIdx);
+    const drumx::GroovePattern pat = engine.getPatternPreset(currentPatternIdx);
+    engine.setPattern(pat);
     if (auto* p = apvts.getParameter("seq_bpm"))
-        p->setValueNotifyingHost(p->convertTo0to1(engine.getBpm()));
+        p->setValueNotifyingHost(p->convertTo0to1(pat.defaultBpm));
     if (auto* p = apvts.getParameter("seq_swing"))
-        p->setValueNotifyingHost(p->convertTo0to1(engine.getSwing()));
+        p->setValueNotifyingHost(p->convertTo0to1(pat.defaultSwing));
 }
 
 void DrumXAudioProcessor::clearPattern() {
@@ -235,8 +238,8 @@ void DrumXAudioProcessor::clearPattern() {
 
 void DrumXAudioProcessor::randomizePattern() {
     juce::Random r;
-    engine.clearPattern();
-    auto& steps = engine.activePattern.steps;
+    drumx::GroovePattern pat;
+    auto& steps = pat.steps;
 
     // Musical groove generator: anchor kick on 0, backbeat snare on 4 & 12, lively hats & fills
     steps[drumx::Kick][0] = { true, 1.0f, false };
@@ -268,6 +271,7 @@ void DrumXAudioProcessor::randomizePattern() {
     if (r.nextFloat() < 0.45f) steps[drumx::HighTom][13] = { true, 0.82f, false };
     if (r.nextFloat() < 0.50f) steps[drumx::LowTom][15]  = { true, 0.88f, false };
     if (r.nextFloat() < 0.45f) steps[drumx::Cymbal][0]   = { true, 0.78f, false };
+    engine.setPattern(pat);
 }
 
 void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
@@ -286,6 +290,9 @@ void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         }
     }
 
+    const float pedal = pendingHihatPedal.exchange(-1.0f, std::memory_order_acq_rel);
+    if (pedal >= 0.0f) engine.setHiHatPedalPressure(pedal);
+
     // Consume pending UI pad hits cleanly on audio thread
     for (int v = 0; v < drumx::NumVoices; ++v) {
         float vel = pendingUiVelocity[v].exchange(0.0f, std::memory_order_acq_rel);
@@ -294,9 +301,31 @@ void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         }
     }
 
+    auto handleMidi = [&](const juce::MidiMessage& msg) {
+        if (msg.isNoteOn()) {
+            int vIdx = drumx::DrumEngine::midiNoteToVoice(msg.getNoteNumber());
+            if (vIdx >= 0) {
+                engine.triggerVoice(vIdx, msg.getFloatVelocity());
+            }
+        } else if (msg.isAllSoundOff()) {
+            // CC120: silence voices, overheads, room and master tails.
+            engine.reset();
+        }
+    };
+
     const int numSamples = buffer.getNumSamples();
+    const int numChannels = buffer.getNumChannels();
+    if (numSamples <= 0 || numChannels <= 0) {
+        for (const auto meta : midiMessages) {
+            handleMidi(meta.getMessage());
+        }
+        midiMessages.clear();
+        return;
+    }
     auto* outL = buffer.getWritePointer(0);
-    auto* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
+    auto* outR = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
+    for (int ch = 2; ch < numChannels; ++ch)
+        buffer.clear(ch, 0, numSamples);
 
     auto midiIt = midiMessages.cbegin();
     const auto midiEnd = midiMessages.cend();
@@ -304,20 +333,24 @@ void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     for (int i = 0; i < numSamples; ++i) {
         // Sample-accurate MIDI triggering
         while (midiIt != midiEnd && (*midiIt).samplePosition <= i) {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn()) {
-                int vIdx = drumx::DrumEngine::midiNoteToVoice(msg.getNoteNumber());
-                if (vIdx >= 0) {
-                    engine.triggerVoice(vIdx, msg.getFloatVelocity());
-                }
-            }
+            handleMidi((*midiIt).getMessage());
             ++midiIt;
         }
 
         float sL = 0.0f, sR = 0.0f;
         engine.processSample(sL, sR);
-        outL[i] = sL;
-        if (outR != nullptr) outR[i] = sR;
+        if (outR != nullptr) {
+            outL[i] = sL;
+            outR[i] = sR;
+        } else {
+            outL[i] = 0.5f * (sL + sR);
+        }
+    }
+
+    // Drain any MIDI events with samplePosition >= numSamples
+    while (midiIt != midiEnd) {
+        handleMidi((*midiIt).getMessage());
+        ++midiIt;
     }
 
     midiMessages.clear();
@@ -325,18 +358,21 @@ void DrumXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
 void DrumXAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
-    // Serialize active sequencer pattern alongside APVTS state
+    state.setProperty("schemaVersion", 1, nullptr);
+    // Serialize active sequencer pattern alongside APVTS state (lock-free snapshot)
+    const drumx::GroovePattern pat = engine.getPatternSnapshot();
     juce::ValueTree patTree("PATTERN");
-    patTree.setProperty("kitIdx", currentKitIdx, nullptr);
-    patTree.setProperty("patIdx", currentPatternIdx, nullptr);
+    patTree.setProperty("schemaVersion", 1, nullptr);
+    patTree.setProperty("kitIdx", std::clamp(currentKitIdx, 0, drumx::DrumEngine::kNumKitPresets - 1), nullptr);
+    patTree.setProperty("patIdx", std::clamp(currentPatternIdx, 0, drumx::DrumEngine::kNumPatternPresets - 1), nullptr);
     for (int v = 0; v < drumx::NumVoices; ++v) {
         for (int s = 0; s < drumx::GroovePattern::kNumSteps; ++s) {
-            const auto& cell = engine.activePattern.steps[v][s];
+            const auto& cell = pat.steps[static_cast<size_t>(v)][static_cast<size_t>(s)];
             if (cell.active) {
                 juce::ValueTree c("CELL");
                 c.setProperty("v", v, nullptr);
                 c.setProperty("s", s, nullptr);
-                c.setProperty("vel", cell.velocity, nullptr);
+                c.setProperty("vel", drumx::clampf(cell.velocity, 0.15f, 1.0f), nullptr);
                 c.setProperty("flam", cell.flam, nullptr);
                 patTree.addChild(c, -1, nullptr);
             }
@@ -350,30 +386,48 @@ void DrumXAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
 }
 
 void DrumXAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
+    if (data == nullptr || sizeInBytes <= 0) return;
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
     if (xml != nullptr && xml->hasTagName(apvts.state.getType())) {
         auto tree = juce::ValueTree::fromXml(*xml);
+        const int schemaVersion = static_cast<int>(tree.getProperty("schemaVersion", 1));
+        if (schemaVersion < 1) return;
+
         auto patTree = tree.getChildWithName("PATTERN");
         if (patTree.isValid()) {
-            currentKitIdx = patTree.getProperty("kitIdx", 0);
-            currentPatternIdx = patTree.getProperty("patIdx", 0);
-            engine.clearPattern();
+            currentKitIdx = std::clamp(static_cast<int>(patTree.getProperty("kitIdx", 0)),
+                                       0, drumx::DrumEngine::kNumKitPresets - 1);
+            pendingHihatPedal.store(engine.getKitPreset(currentKitIdx).hihatPedal, std::memory_order_release);
+            currentPatternIdx = std::clamp(static_cast<int>(patTree.getProperty("patIdx", 0)),
+                                           0, drumx::DrumEngine::kNumPatternPresets - 1);
+            drumx::GroovePattern pat;
             for (int i = 0; i < patTree.getNumChildren(); ++i) {
                 auto c = patTree.getChild(i);
-                int v = c.getProperty("v", -1);
-                int s = c.getProperty("s", -1);
+                int v = static_cast<int>(c.getProperty("v", -1));
+                int s = static_cast<int>(c.getProperty("s", -1));
                 if (v >= 0 && v < drumx::NumVoices && s >= 0 && s < drumx::GroovePattern::kNumSteps) {
-                    engine.activePattern.steps[v][s] = {
+                    float vel = static_cast<float>(c.getProperty("vel", 0.85));
+                    if (!std::isfinite(vel)) vel = 0.85f;
+                    pat.steps[static_cast<size_t>(v)][static_cast<size_t>(s)] = {
                         true,
-                        static_cast<float>(c.getProperty("vel", 0.85)),
+                        drumx::clampf(vel, 0.15f, 1.0f),
                         static_cast<bool>(c.getProperty("flam", false))
                     };
                 }
             }
+            engine.setPattern(pat);
             tree.removeChild(patTree, nullptr);
         }
         apvts.replaceState(tree);
-        syncParametersToEngine();
+        // Clamp any out-of-range or non-finite restored APVTS parameter values safely
+        for (auto* param : getParameters()) {
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param)) {
+                float norm = ranged->getValue();
+                if (!std::isfinite(norm)) norm = ranged->getDefaultValue();
+                norm = drumx::clampf(norm, 0.0f, 1.0f);
+                if (norm != ranged->getValue()) ranged->setValueNotifyingHost(norm);
+            }
+        }
     }
 }
 

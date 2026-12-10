@@ -57,7 +57,7 @@ graph TD
 
 ## How to Use
 
-1. Open NodeTool, click **Examples** in the app menu, and load "Movie Posters"
+1. Open NodeTool, click **Examples** on the left rail, and load "Movie Posters"
 2. Fill in your movie details:
    - **Movie Title**: "Singularity" (or your movie name)
    - **Genre**: "Sci-Fi Thriller" (choose any genre)

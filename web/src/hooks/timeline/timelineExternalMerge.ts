@@ -44,7 +44,11 @@ export type TimelineTypedDocument = Pick<
 
 export const timelineTypedDocumentOf = (
   document: TimelineMergeDoc
-): TimelineTypedDocument => document as unknown as TimelineTypedDocument;
+): TimelineTypedDocument =>
+  // SAFETY: the merge adapter reads every slot of a TimelineMergeDoc from a
+  // store state or a validated sequence, so the slots already hold the typed
+  // store shapes. The adapter's generic doc type only erases them.
+  document as unknown as TimelineTypedDocument;
 
 /** The merge-engine view of a store state or document snapshot. */
 export const timelineMergeDocumentOf = (
@@ -145,18 +149,30 @@ const replaceById = <T extends { id: string }>(items: T[], incoming: T): T[] =>
     ? items.map((item) => (item.id === incoming.id ? incoming : item))
     : [...items, incoming];
 
+/**
+ * The external value a conflict refused, typed as the slot its unit names.
+ * The merge engine is generic over its document, so `MergeConflict.external`
+ * is `unknown`.
+ */
+function externalAs<T>(conflict: MergeConflict): T {
+  // SAFETY: `timelineMergeAdapter` fills `external` from the slot that
+  // `conflict.unit.kind` or `conflict.unit.id` names, and each caller asks for
+  // the type of that slot.
+  return conflict.external as T;
+}
+
 export function applyAcceptedTimelineConflict(
   state: TimelineStoreState,
   conflict: MergeConflict
 ): void {
   if (conflict.reason === "dangling") return;
   if (conflict.reason === "replaced" && conflict.external != null) {
-    const doc = conflict.external as TimelineMergeDoc;
+    const doc = externalAs<TimelineMergeDoc>(conflict);
     state.applyExternalMerge(timelineTypedDocumentOf(doc));
     return;
   }
   if (conflict.unit.kind === "clip" && conflict.external != null) {
-    const clip = conflict.external as TimelineClip;
+    const clip = externalAs<TimelineClip>(conflict);
     if (state.clips.some((candidate) => candidate.id === clip.id)) {
       state.patchClip(clip.id, clip);
     } else {
@@ -166,19 +182,19 @@ export function applyAcceptedTimelineConflict(
   }
   if (conflict.unit.kind === "track" && conflict.external != null) {
     state.applyExternalMerge({
-      tracks: replaceById(state.tracks, conflict.external as TimelineTrack)
+      tracks: replaceById(state.tracks, externalAs<TimelineTrack>(conflict))
     });
     return;
   }
   if (conflict.unit.kind === "trackFolder" && conflict.external != null) {
     state.applyExternalMerge({
-      trackFolders: replaceById(state.trackFolders, conflict.external as TimelineStoreState["trackFolders"][number])
+      trackFolders: replaceById(state.trackFolders, externalAs<TimelineStoreState["trackFolders"][number]>(conflict))
     });
     return;
   }
   if (conflict.unit.kind === "marker" && conflict.external != null) {
     state.applyExternalMerge({
-      markers: replaceById(state.markers, conflict.external as TimelineMarker)
+      markers: replaceById(state.markers, externalAs<TimelineMarker>(conflict))
     });
     return;
   }
@@ -186,7 +202,7 @@ export function applyAcceptedTimelineConflict(
     state.applyExternalMerge({
       mediaTracks: replaceById(
         state.mediaTracks,
-        conflict.external as MediaTrack
+        externalAs<MediaTrack>(conflict)
       )
     });
     return;
@@ -195,14 +211,14 @@ export function applyAcceptedTimelineConflict(
     state.applyExternalMerge({
       transcript: replaceById(
         state.transcript,
-        conflict.external as TranscriptLine
+        externalAs<TranscriptLine>(conflict)
       )
     });
     return;
   }
   if (conflict.unit.kind === "field") {
     if (conflict.unit.id === "storyboardMaterializations") {
-      state.applyExternalMerge({ storyboardMaterializations: conflict.external as TimelineStoreState["storyboardMaterializations"] });
+      state.applyExternalMerge({ storyboardMaterializations: externalAs<TimelineStoreState["storyboardMaterializations"]>(conflict) });
       return;
     }
     if (conflict.unit.id === "camera2d") {
@@ -211,25 +227,25 @@ export function applyAcceptedTimelineConflict(
     }
     if (conflict.unit.id === "tempo") {
       state.applyExternalMerge({
-        tempo: conflict.external as TimelineStoreState["tempo"]
+        tempo: externalAs<TimelineStoreState["tempo"]>(conflict)
       });
       return;
     }
     if (conflict.unit.id === "master") {
       state.applyExternalMerge({
-        master: conflict.external as TimelineStoreState["master"]
+        master: externalAs<TimelineStoreState["master"]>(conflict)
       });
       return;
     }
     if (conflict.unit.id === "music") {
       state.applyExternalMerge({
-        music: conflict.external as TimelineStoreState["music"]
+        music: externalAs<TimelineStoreState["music"]>(conflict)
       });
       return;
     }
     if (conflict.unit.id === "setup") {
       state.applyExternalMerge({
-        setup: (conflict.external ?? null) as TimelineStoreState["setup"]
+        setup: externalAs<TimelineStoreState["setup"] | null>(conflict) ?? null
       });
       return;
     }
@@ -243,7 +259,7 @@ export function applyAcceptedTimelineConflict(
       conflict.unit.id === "height"
     ) {
       state.setProjectSettings({
-        [conflict.unit.id]: conflict.external as number
+        [conflict.unit.id]: externalAs<number>(conflict)
       });
     }
     return;

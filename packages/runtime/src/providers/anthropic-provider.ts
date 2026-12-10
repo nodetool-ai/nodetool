@@ -15,7 +15,7 @@ import {
   isObjectLike,
   isRecord,
   isString
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 
 const log = createLogger("nodetool.runtime.providers.anthropic");
 import type {

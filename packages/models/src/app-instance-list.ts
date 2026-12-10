@@ -1,7 +1,7 @@
 import { and, desc, eq, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import { appInstanceMetadataResponse } from "@nodetool-ai/protocol/api-schemas/app-runs.js";
-import { getDatabase } from "./db.js";
+import { getDatabase } from "./db-runtime.js";
 import {
   AppRunError,
   resolveAppInstanceApplicationId

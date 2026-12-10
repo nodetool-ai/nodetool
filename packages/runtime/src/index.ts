@@ -31,6 +31,7 @@ export {
   type GenerationResult,
   type GenerationRunOptions,
   type GenerationLifecycleHooks,
+  type GenerationOutputAsset,
   GenerationAlreadyAcceptedError,
   type InjectedTool,
   type NodeContext,
@@ -41,6 +42,41 @@ export {
   type StorageListResult,
   type StorageStat
 } from "./context.js";
+// The durable generation, asset-source and timeline types of the store port.
+export type {
+  AssetFromFileParams,
+  AssetFromStreamParams,
+  AssetSourceParams,
+  ConditionalRowWrite,
+  ConditionalWrite,
+  DocumentChangeOp,
+  DueGenerationAttempt,
+  AssetBytesEntry,
+  GenerationAcceptance,
+  GenerationAcceptInput,
+  GenerationAttachmentChange,
+  GenerationAttachmentRecord,
+  GenerationAttachmentStatus,
+  GenerationAttemptRecord,
+  GenerationAttemptTransition,
+  GenerationLeaseFence,
+  GenerationOutputRecord,
+  GenerationOutputState,
+  GenerationOutputStatus,
+  GenerationProviderStatus,
+  GenerationCostColumns,
+  GenerationRecord,
+  GenerationRecordCreate,
+  GenerationRecordExpect,
+  GenerationRecordUpdate,
+  GenerationSubmissionStatus,
+  GenerationTransition,
+  StagedAssetImport,
+  StagedAssetImportResult,
+  TimelineDocumentRevision,
+  TimelineSaveResult,
+  WriteRefusal
+} from "@nodetool-ai/runtime-core";
 
 // The run's workspace, as an interface over any storage backend. Importing
 // `storage-workspace.js` here also installs the factory ProcessingContext uses
@@ -225,11 +261,24 @@ export {
   runWithGenerationReceipt,
   currentGenerationReceipt,
   currentGenerationProviderRequestOptions,
+  currentGenerationMediaSink,
   isAuthoritativeProviderTerminalError,
   GenerationScopeError,
   type GenerationReceiptScopeOptions,
   type GenerationProviderRequestOptions
 } from "./generation-receipt.js";
+export {
+  streamedMediaMarker,
+  streamedMediaOf,
+  type GenerationMediaSink,
+  type StreamedMedia,
+  type StreamedMediaSlot
+} from "./streamed-media.js";
+export {
+  downloadResultBytes,
+  downloadResultMedia,
+  MAX_RESULT_DOWNLOAD_BYTES
+} from "./providers/result-download.js";
 export {
   HIGGSFIELD_BASE,
   HiggsfieldApiError,
@@ -299,7 +348,13 @@ export {
   type ZodOrJsonSchema
 } from "@nodetool-ai/protocol/zod-schema";
 export { VariableChannel } from "./variable-channel.js";
-export { countTokens, truncateToTokens, initializeTokenCounter } from "./token-counter.js";
+export {
+  countTokens,
+  truncateToTokens,
+  estimateMessageTokens,
+  withEstimateMargin,
+  ESTIMATE_SAFETY_MARGIN
+} from "./token-counter.js";
 export {
   PythonStdioBridge,
   type PythonBridgeOptions,
@@ -491,6 +546,7 @@ export {
   PERMISSION_GATE_CONTEXT_KEY,
   decidePermission,
   grantsStandingApproval,
+  recordStandingApproval,
   headlessDenialReason,
   headlessGate,
   isApprovingDecision,

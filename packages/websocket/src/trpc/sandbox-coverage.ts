@@ -410,6 +410,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "read capability as creating an external reference. Only the " +
       "desktop renderer, acting on a file the user picked, may do it."
   },
+  "assets.resolve": {
+    elsewhere:
+      "get_asset returns one asset with its URLs. The batch form, with " +
+      "local file paths on a local server, exists for a native client " +
+      "that resolves a document's media before it plays."
+  },
   "assets.search": { capability: "asset_search" },
   "assets.update": { capability: "update_asset" },
   "cloudLocal.drafts.accept": { withheld: CLOUD_LOCAL_WITHHELD },
@@ -1465,6 +1471,9 @@ export const SANDBOX_API_COVERAGE: Readonly<
   "nativeGames.get": { capability: "native_cpp_game_get" },
   "nativeGames.save": {
     elsewhere: "native_cpp_game_edit validates typed document operations and saves the resulting draft with revision CAS. Sandboxed code uses that operation instead of replacing a native document directly."
+  },
+  "games.rename": {
+    gap: "The Game flow renames the game it built when the creator changed the name before a rebuild. No sandbox capability renames a game yet."
   },
   "games.saveDraft": { capability: "edit_native_game" },
   "games.saveDraftDocument": {

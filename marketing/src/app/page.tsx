@@ -17,6 +17,7 @@ import TestimonialsSection from "../components/TestimonialsSection";
 import { ArrowRight, Download } from "lucide-react";
 import { SmartDownloadButton } from "./SmartDownloadButton";
 import { track } from "../lib/analytics";
+import { DISCORD_URL } from "../lib/community";
 
 
 const sectionContainer = "mx-auto max-w-7xl px-6 lg:px-8";
@@ -163,7 +164,7 @@ export default function Home() {
         <StoryboardTeaser
           slugs={HOME_FILMS}
           kicker="Made in NodeTool"
-          heading="Finished films, with the brief behind each."
+          heading="Three 15-second films, with the brief behind each."
           body="Each film started as a short brief. Open one to watch it and see every shot with its camera and direction."
           showBrief
         />
@@ -176,7 +177,7 @@ export default function Home() {
         <SurfaceShowcase
           surfaceIds={["storyboard"]}
           heading="Approve the still before you pay for the clip."
-          intro="The storyboard holds one still per shot. Only the shots you approve become video."
+          intro="The storyboard holds one still per shot."
           copy={HOME_SURFACE_COPY}
         />
 
@@ -200,13 +201,11 @@ export default function Home() {
               id="closing-cta-title"
               className="text-3xl md:text-4xl font-bold tracking-tight text-white"
             >
-              Start making with NodeTool.
+              Direct your first film.
             </h2>
             <p className="mt-4 text-lg text-slate-300">
-              Download Studio, the free desktop app for macOS, Windows, and
-              Linux. Sign in with your ChatGPT or Claude plan, add your own
-              provider keys, or run supported models locally. Or try NodeTool
-              in your browser, where it is still in alpha.
+              Download Studio, free for macOS, Windows, and Linux. Or try
+              Cloud in your browser, where it is still in alpha.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <SmartDownloadButton
@@ -220,7 +219,7 @@ export default function Home() {
                 onClick={() => track("Try Cloud", { placement: "closing" })}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-6 py-3.5 text-sm font-semibold text-blue-200 transition-all hover:border-blue-400 hover:bg-blue-500/20 focus-ring"
               >
-                Try it in your browser
+                Try Cloud (alpha)
               </a>
             </div>
             <p className="mt-8 text-sm leading-relaxed text-slate-400">
@@ -236,7 +235,7 @@ export default function Home() {
               </a>
               ,{" "}
               <a
-                href="https://discord.gg/WmQTWZRcYE"
+                href={DISCORD_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => track("Join Discord")}

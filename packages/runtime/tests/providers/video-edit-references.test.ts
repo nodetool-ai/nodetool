@@ -28,7 +28,7 @@ describe("provider video edit reference mapping", () => {
     const upload = vi.fn(async (blob: Blob) => `https://fal.test/${blob.type}`);
     const subscribe = vi.fn().mockResolvedValue({ data: { video: { url: "https://fal.test/out.mp4" } } });
     vi.mocked(createFalClient).mockReturnValue({ subscribe, storage: { upload } } as unknown as ReturnType<typeof createFalClient>); // Only the exercised SDK boundaries are needed.
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer: async () => new Uint8Array([9]).buffer }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, headers: new Headers(), get body() { return new Response(new Uint8Array([9])).body; } }));
     const provider = new FalProvider({ FAL_API_KEY: "test" });
     await provider.videoToVideo(video, {
       model: { id: "fal-ai/wan/v2.7/edit-video", name: "Edit", provider: "fal_ai" },

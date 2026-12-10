@@ -1,41 +1,13 @@
 /**
- * The Simple / Expert switch, and in Simple mode the layer count and canvas
- * size that Expert mode shows in its status bar.
+ * The Simple / Expert switch of the sketch editor's document bar. Where the
+ * bar already shows View/Edit (an image tab) the choice sits in ⋮ instead.
  */
 
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 
-import { Chip, FlexRow, ModeSwitch, SPACING } from "../../ui_primitives";
-import { useSketchStore } from "../state/useSketchStore";
+import { ModeSwitch } from "../../ui_primitives";
 import type { SketchEditorMode } from "../../../stores/sketch/SketchEditorMode";
-
-export const SimpleDocumentChips = memo(function SimpleDocumentChips() {
-  const { t } = useTranslation();
-  const layerCount = useSketchStore(
-    (s) => s.document.layers.filter((layer) => layer.type !== "group").length
-  );
-  const width = useSketchStore((s) => s.document.canvas.width);
-  const height = useSketchStore((s) => s.document.canvas.height);
-  return (
-    <FlexRow align="center" gap={SPACING.xs} className="sketch-simple__chips">
-      <Chip
-        compact
-        variant="outlined"
-        icon={<LayersOutlinedIcon />}
-        label={t("i18n-next4.sketch.simple.layerCount", { count: layerCount })}
-        data-testid="sketch-simple-layer-count"
-      />
-      <Chip
-        compact
-        variant="outlined"
-        label={t("i18n-next4.sketch.simple.canvasSize", { width, height })}
-        data-testid="sketch-simple-canvas-size"
-      />
-    </FlexRow>
-  );
-});
 
 export interface SketchModeSwitchProps {
   mode: SketchEditorMode;

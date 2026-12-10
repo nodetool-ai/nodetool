@@ -5,7 +5,7 @@
 #include "nodetool/account/cloud_savers.h"
 #include "nodetool/account/cloud_sharing.h"
 #include "nodetool/account/crypto.h"
-#include "nodetool/account/qt/QtHttpTransport.h"
+#include "nodetool/account/net_http_transport.h"
 #include "TaskQueue.h"
 
 #include <QCoreApplication>
@@ -141,7 +141,7 @@ CloudDocument::CloudDocument(CloudDocumentServices services, QObject* parent)
       documentId_(QString::fromStdString(services.documentId)),
       role_(QString::fromStdString(services.role)) {
   if (!services.transport) {
-    services.transport = std::make_unique<QtHttpTransport>();
+    services.transport = std::make_unique<NetHttpTransport>();
   }
   if (!services.nowMs) {
     services.nowMs = systemNowMs;

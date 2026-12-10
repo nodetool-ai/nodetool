@@ -469,6 +469,7 @@ describe("clip generation on a script-linked board", () => {
     index: 0,
     action: "a lighthouse",
     status: "keyframe_ready",
+    render_mode: "keyframe",
     keyframe: { type: "image", uri: "asset://still-1", asset_id: "still-1" },
     duration_seconds: 8,
     script_line_ids: ["line-1"]
@@ -563,7 +564,18 @@ describe("clip generation on a script-linked board", () => {
     name: "Clip Model"
   });
 
-  it("sends the keyframe as the image-to-video source with every param", async () => {
+  it("never sends the still of a shot with no mode, and renders it from the prompt", async () => {
+    const { render_mode: _mode, ...defaultShot } = linkedShot;
+    shotToSeed = defaultShot;
+    seedBoard(null);
+    useStoryboardStore.getState().setVideoModel(LINKED, videoModel);
+    const data = await renderClip(defaultShot);
+    expect(data).not.toHaveProperty("source_asset_id");
+    expect(data).not.toHaveProperty("reference_images");
+    expect(data).not.toHaveProperty("capability");
+  });
+
+  it("sends a keyframe-mode shot's still as the image-to-video source with every param", async () => {
     seedBoard(null);
     useStoryboardStore.getState().setVideoModel(LINKED, videoModel);
     const data = await renderClip(linkedShot);
@@ -1170,6 +1182,7 @@ describe("a start that fails", () => {
       ...shot,
       id: "shot-clip-send-fail",
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", asset_id: "still-2" }
     };
     useStoryboardStore.getState().upsertShot(BOARD, clipShot);
@@ -1282,6 +1295,7 @@ describe("prompts come from the shared shot-prompt module", () => {
       ...directed,
       id: "shot-directed-clip",
       status: "keyframe_ready",
+      render_mode: "keyframe",
       keyframe: { type: "image", uri: "asset://still-3", asset_id: "still-3" }
     };
     seed(withStill);

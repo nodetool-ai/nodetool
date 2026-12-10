@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { nativeGameDocument, type NativeGameDocument } from "@nodetool-ai/protocol/native-game";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { games } from "./schema/games.js";
 import { Game, type GameDraftWorkspace } from "./game.js";
 import { ModelObserver, ModelChangeEvent, nextUpdatedAtAfter } from "./base-model.js";

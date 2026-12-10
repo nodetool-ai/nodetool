@@ -12,18 +12,25 @@ Item {
     Ui.Surface { anchors.fill: parent; variant: Ui.Surface.Panel }
     RowLayout {
         id: threadHeader
+        // The same height and inset as the conversation header beside it.
+        anchors.top: parent.top
+        anchors.topMargin: Ui.Metrics.xs
         anchors.left: parent.left
         anchors.right: parent.right
+        height: Math.max(implicitHeight, Ui.Metrics.comfortable)
         spacing: Ui.Metrics.md
         Ui.Text {
             role: Ui.Typography.SansLabel
             text: qsTr("Chats")
+            elide: Text.ElideRight
             Layout.fillWidth: true
             Layout.leftMargin: Ui.Metrics.lg
         }
         Ui.EditorButton {
             objectName: "newChat"
+            Layout.rightMargin: Ui.Metrics.md
             text: qsTr("New chat")
+            iconName: "add"
             variant: Ui.EditorButton.Flat
             enabled: !!root.session && root.session.connectionStatus === "connected"
             onClicked: {

@@ -10353,6 +10353,9 @@
                           },
                           "dependencyHash": {
                             "type": "string"
+                          },
+                          "assetRevision": {
+                            "type": "string"
                           }
                         },
                         "required": [

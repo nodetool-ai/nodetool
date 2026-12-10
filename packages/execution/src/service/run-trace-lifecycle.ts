@@ -1,19 +1,30 @@
 /** Durable owner registration precedes execution, while OTel owns span ancestry. */
 import { trace, SpanStatusCode, type SpanContext } from "@opentelemetry/api";
-import {
-  registerRunTrace,
-  registerRunTraceParents,
-  getRunTrace,
-  Workflow,
-  registerRunTraceParent,
-  setRunTraceRoot,
-  settleRunTrace
-} from "@nodetool-ai/models";
 import type { AppRunRecord } from "@nodetool-ai/protocol/api-schemas/app-runs.js";
 import type { RunTraceParent } from "@nodetool-ai/protocol";
-import { ProcessingContext, withRunTrace, withSpan, getRunTraceScope, type RunTraceScope } from "@nodetool-ai/runtime";
+import { ProcessingContext, withRunTrace, withSpan, getRunTraceScope, type ProcessingContextModelInterfaces, type RunTraceScope } from "@nodetool-ai/runtime";
 import { ensureRunTraceTelemetry } from "../run-trace-store.js";
 import { rememberBrowserTracePolicy } from "../browser-trace-policy.js";
+import { runTraceModelInterfaces } from "./run-trace-model-interfaces.js";
+
+/**
+ * The store port methods of a run trace. A store without `registerRunTrace`
+ * keeps no trace: the run executes with no scope, and every later step of
+ * its trace does nothing.
+ */
+export type RunTraceStore = Pick<ProcessingContextModelInterfaces, "registerRunTrace" | "getRunTrace" | "setRunTraceRoot" | "registerRunTraceParents" | "settleRunTrace">;
+
+type RunTraceOutcome = Parameters<NonNullable<RunTraceStore["settleRunTrace"]>>[0]["outcome"];
+
+/** The server's tables, for a caller that names no store. */
+const serverTables: RunTraceStore = runTraceModelInterfaces();
+
+/** The store of each registered scope, so the root, parents and outcome of a run go where its record is. */
+const scopeStores = new WeakMap<RunTraceScope, RunTraceStore>();
+
+function storeOf(scope: RunTraceScope): RunTraceStore {
+  return scopeStores.get(scope) ?? serverTables;
+}
 
 export interface RegisterTraceInput {
   readonly kind: "app" | "workflow" | "chat";
@@ -24,21 +35,29 @@ export interface RegisterTraceInput {
   readonly parents: readonly RunTraceParent[];
   readonly parentSpanContext?: SpanContext;
   readonly inlineWorkflow?: boolean;
+  /** Where the trace is kept. Unset, the server's tables. */
+  readonly store?: RunTraceStore;
 }
 
-export async function registerContextRunTrace(context: ProcessingContext, input: RegisterTraceInput): Promise<RunTraceScope> {
+/** Register the run of `context` on its trace. Undefined when the store keeps no traces. */
+export async function registerContextRunTrace(context: ProcessingContext, input: RegisterTraceInput): Promise<RunTraceScope | undefined> {
+  const store = input.store ?? serverTables;
+  if (!store.registerRunTrace) { return undefined; }
   await ensureRunTraceTelemetry();
   const inherited = context.runTraceContext ?? getRunTraceScope();
   const sameTrace = inherited && (!input.traceId || input.traceId === inherited.traceId);
-  const registration = await registerRunTrace(context.userId, {
-    id: input.id,
-    kind: input.kind,
-    sourceId: input.sourceId,
-    traceId: input.traceId ?? inherited?.traceId,
-    parentRunId: sameTrace && inherited.runId !== input.id ? inherited.runId : undefined,
-    origin: input.origin ?? inherited?.origin ?? "agent",
-    parents: [...input.parents],
-    inlineWorkflow: input.inlineWorkflow
+  const registration = await store.registerRunTrace({
+    userId: context.userId,
+    run: {
+      id: input.id,
+      kind: input.kind,
+      sourceId: input.sourceId,
+      traceId: input.traceId ?? inherited?.traceId,
+      parentRunId: sameTrace && inherited.runId !== input.id ? inherited.runId : undefined,
+      origin: input.origin ?? inherited?.origin ?? "agent",
+      parents: input.parents,
+      inlineWorkflow: input.inlineWorkflow
+    }
   });
   const scope: RunTraceScope = {
     userId: context.userId,
@@ -49,17 +68,18 @@ export async function registerContextRunTrace(context: ProcessingContext, input:
     policy: inherited?.policy ?? { contentSuppressed: false },
     ...(input.parentSpanContext ? { parentSpanContext: input.parentSpanContext } : sameTrace && inherited.parentSpanContext ? { parentSpanContext: inherited.parentSpanContext } : {})
   };
+  scopeStores.set(scope, store);
   if (inherited && !sameTrace) {
     // Copied chat/tool content remains attributable when an app opens a fresh trace.
-    const parent = await getRunTrace(inherited.userId, inherited.runId);
-    if (parent) { await registerRunTraceParents(scope.userId, scope.runId, parent.parents); }
+    const parent = await storeOf(inherited).getRunTrace?.({ userId: inherited.userId, runId: inherited.runId });
+    if (parent) { await store.registerRunTraceParents?.({ userId: scope.userId, runId: scope.runId, parents: parent.parents }); }
   }
   context.runTraceContext = scope;
   rememberBrowserTracePolicy(scope);
   return scope;
 }
 
-export async function registerAppRunTrace(context: ProcessingContext, run: AppRunRecord, parentSpanContext?: SpanContext): Promise<RunTraceScope> {
+export async function registerAppRunTrace(context: ProcessingContext, run: AppRunRecord, parentSpanContext?: SpanContext): Promise<RunTraceScope | undefined> {
   return registerContextRunTrace(context, {
     kind: "app", id: run.id, sourceId: run.id, traceId: run.trace_id, origin: run.origin,
     parents: [
@@ -70,21 +90,19 @@ export async function registerAppRunTrace(context: ProcessingContext, run: AppRu
   });
 }
 
-export async function registerWorkflowRunTrace(context: ProcessingContext, input: { readonly jobId: string; readonly workflowId: string | null; readonly inlineGraph?: boolean; readonly origin?: RegisterTraceInput["origin"]; readonly parentSpanContext?: SpanContext }): Promise<RunTraceScope> {
-  const persistedWorkflow = input.workflowId && input.inlineGraph
-    ? await Workflow.find(context.userId, input.workflowId)
-    : null;
-  const workflowParent = input.workflowId && (!input.inlineGraph || persistedWorkflow)
+export async function registerWorkflowRunTrace(context: ProcessingContext, input: { readonly jobId: string; readonly workflowId: string | null; readonly inlineGraph?: boolean; readonly origin?: RegisterTraceInput["origin"]; readonly parentSpanContext?: SpanContext; readonly store?: RunTraceStore }): Promise<RunTraceScope | undefined> {
+  // The store names the workflow of an inline graph only when its row exists.
+  const workflowParent = input.workflowId && !input.inlineGraph
     ? [{ kind: "workflow" as const, id: input.workflowId }]
     : [];
   return registerContextRunTrace(context, {
     kind: "workflow", sourceId: input.jobId, origin: input.origin, parentSpanContext: input.parentSpanContext,
-    parents: [{ kind: "job", id: input.jobId }, ...workflowParent], inlineWorkflow: input.inlineGraph
+    parents: [{ kind: "job", id: input.jobId }, ...workflowParent], inlineWorkflow: input.inlineGraph, store: input.store
   });
 }
 
-export async function registerChatRunTrace(context: ProcessingContext, input: { readonly messageId: string; readonly threadId: string }): Promise<RunTraceScope> {
-  return registerContextRunTrace(context, { kind: "chat", sourceId: input.messageId, origin: "ui", parents: [{ kind: "message", id: input.messageId }, { kind: "thread", id: input.threadId }] });
+export async function registerChatRunTrace(context: ProcessingContext, input: { readonly messageId: string; readonly threadId: string; readonly store?: RunTraceStore }): Promise<RunTraceScope | undefined> {
+  return registerContextRunTrace(context, { kind: "chat", sourceId: input.messageId, origin: "ui", parents: [{ kind: "message", id: input.messageId }, { kind: "thread", id: input.threadId }], store: input.store });
 }
 
 export async function withRegisteredRunTrace<T>(context: ProcessingContext, kind: "app.run" | "chat.turn" | "workflow.run", fn: () => Promise<T>): Promise<T> {
@@ -94,7 +112,7 @@ export async function withRegisteredRunTrace<T>(context: ProcessingContext, kind
     // The kernel already opens workflow.run inside this execution context.
     if (kind === "workflow.run") { return fn(); }
     return withSpan(kind, { "run.id": scope.runId }, async (span) => {
-      if (span) { await setRunTraceRoot(scope.userId, scope.runId, span.spanContext().spanId); }
+      if (span) { await storeOf(scope).setRunTraceRoot?.({ userId: scope.userId, runId: scope.runId, spanId: span.spanContext().spanId }); }
       return fn();
     });
   });
@@ -105,26 +123,30 @@ export async function settleRegisteredRunTrace(context: ProcessingContext, statu
   if (scope) {
     rememberBrowserTracePolicy(scope, true);
     if (status !== "completed") { trace.getActiveSpan()?.setStatus({ code: SpanStatusCode.ERROR }); }
-    const outcome: Parameters<typeof settleRunTrace>[2] = { status, secretValues: context.getResolvedSecretValues(), contentSuppressed: scope.policy.contentSuppressed };
+    const outcome: RunTraceOutcome = { status, secretValues: context.getResolvedSecretValues(), contentSuppressed: scope.policy.contentSuppressed };
     if (costUsd !== undefined) { outcome.costUsd = costUsd; }
     if (error) { outcome.error = scope.policy.contentSuppressed ? "Execution failed" : error; }
-    await settleRunTrace(scope.userId, scope.runId, outcome);
+    await storeOf(scope).settleRunTrace?.({ userId: scope.userId, runId: scope.runId, outcome });
   }
 }
 
 export async function associateTraceMessage(context: ProcessingContext, messageId: string): Promise<void> {
   const scope = context.runTraceContext;
-  if (scope) { await registerRunTraceParent(scope.userId, scope.runId, { kind: "message", id: messageId }); }
+  if (scope) { await storeOf(scope).registerRunTraceParents?.({ userId: scope.userId, runId: scope.runId, parents: [{ kind: "message", id: messageId }] }); }
 }
 
 /** WebSocket jobs keep an app root open while their separately registered job runs. */
 export async function openAppRunTrace(context: ProcessingContext, run: AppRunRecord, parentSpanContext?: SpanContext): Promise<(status: "completed" | "failed" | "cancelled", error?: string | null, costUsd?: number | null) => Promise<void>> {
   const scope = await registerAppRunTrace(context, run, parentSpanContext);
+  if (!scope) { return async () => undefined; }
+  const store = storeOf(scope);
   const { getTracer } = await import("@nodetool-ai/runtime");
   const span = withRunTrace(scope, () => getTracer()?.startSpan("app.run", { attributes: { "run.id": scope.runId } }));
   if (span) {
-    await setRunTraceRoot(scope.userId, scope.runId, span.spanContext().spanId);
-    context.runTraceContext = { ...scope, parentSpanContext: span.spanContext() };
+    await store.setRunTraceRoot?.({ userId: scope.userId, runId: scope.runId, spanId: span.spanContext().spanId });
+    const rooted: RunTraceScope = { ...scope, parentSpanContext: span.spanContext() };
+    scopeStores.set(rooted, store);
+    context.runTraceContext = rooted;
   }
   let closed = false;
   return async (status, error, costUsd) => {
@@ -133,9 +155,9 @@ export async function openAppRunTrace(context: ProcessingContext, run: AppRunRec
     span?.setStatus({ code: status === "completed" ? SpanStatusCode.OK : SpanStatusCode.ERROR });
     span?.end();
     rememberBrowserTracePolicy(scope, true);
-    const outcome: Parameters<typeof settleRunTrace>[2] = { status, secretValues: context.getResolvedSecretValues(), contentSuppressed: scope.policy.contentSuppressed };
+    const outcome: RunTraceOutcome = { status, secretValues: context.getResolvedSecretValues(), contentSuppressed: scope.policy.contentSuppressed };
     if (costUsd !== undefined) { outcome.costUsd = costUsd; }
     if (error) { outcome.error = scope.policy.contentSuppressed ? "Execution failed" : error; }
-    await settleRunTrace(scope.userId, scope.runId, outcome);
+    await store.settleRunTrace?.({ userId: scope.userId, runId: scope.runId, outcome });
   };
 }

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { encrypt } from "@nodetool-ai/security-core";
 import { loadInstalledCommandFeature } from "@nodetool-ai/pack-manager";
-import { DEFAULT_TEXT_MODEL, createProgram, exampleWorkflow, runCli } from "../src/lean/program.js";
+import { DEFAULT_TEXT_MODEL, createProgram, exampleWorkflow, runCli, runsOnCoreHost } from "../src/lean/program.js";
 
 const cliVersion = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
@@ -27,9 +27,17 @@ describe("lean execution CLI", () => {
   it.each([["--trace-file", "trace.json"], ["--trace-stdout", "json"], ["--no-trace-stdout"]])("routes workflow tracing flags %s to its explicit command feature", async (...flags) => {
     const run = vi.fn(async (_argv: readonly string[]) => {});
     vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
-    const argv = ["node", "nodetool", ...flags, "run", "workflow.json", "--json"];
+    const argv = ["node", "nodetool", ...flags, "run", "workflow.json", "--params", "{}", "--json"];
     await runCli(argv);
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
+    // The feature's `run` takes authored source only: a JSON file goes to `workflows run`.
+    expect(run).toHaveBeenCalledWith([...flags, "workflows", "run", "workflow.json", "--params", "{}", "--json"]);
+  });
+  it("keeps a traced authored-source run on the feature's `run` command", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    const argv = ["node", "nodetool", "--trace-file", "trace.json", "run", "flow.ts"];
+    await runCli(argv);
     expect(run).toHaveBeenCalledWith(argv.slice(2));
   });
   it("reports system info and credential presence without exposing values", async () => {
@@ -105,6 +113,25 @@ describe("lean execution CLI", () => {
     const argv = ["node", "nodetool", command, "test", "--json", "fixture"];
     await runCli(argv);
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), command === "eval" ? "cli-harness" : "cli-script");
+    expect(run).toHaveBeenCalledWith(argv.slice(2));
+  });
+  it.each([
+    ["deploy", "users-list", "prod", "--token", "admin-token"],
+    ["generations", "preview", "--port", "0", "--token=gallery-token"],
+    ["runs", "list", "--api-url", "http://127.0.0.1:7777"],
+    ["export-dsl", "wf", "--api-url", "https://host/nodetool"]
+  ])("hands a feature's own %s %s flags to it in the order they were typed", async (...args) => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    await runCli(["node", "nodetool", ...args]);
+    expect(run).toHaveBeenCalledWith(args[0] === "export-dsl" ? ["workflows", ...args] : args);
+  });
+  it("still finds the authored-source file when --token comes before it", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    const argv = ["node", "nodetool", "run", "--token", "t", "flow.ts"];
+    await runCli(argv);
+    expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
     expect(run).toHaveBeenCalledWith(argv.slice(2));
   });
   it("reports missing authored-source feature before parsing its feature-specific flags", async () => {
@@ -267,11 +294,46 @@ describe("lean execution CLI", () => {
       expect(JSON.parse(validated.join(""))).toEqual({ valid: true, issues: [] });
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
+  it("keeps a core-only JSON workflow on the native host when cli-workflow is installed", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "nodetool-lean-core-route-"));
+    try {
+      const example = join(directory, "flow.json");
+      await writeFile(example, JSON.stringify(exampleWorkflow("fixture-model")));
+      const pack = join(directory, "pack.json");
+      await writeFile(pack, JSON.stringify({ graph: { nodes: [{ id: "a", type: "nodetool.image.Resize" }], edges: [] } }));
+      // The example's openai.text.ChatComplete exists only on the core host.
+      expect(await runsOnCoreHost("validate", [example])).toBe(true);
+      expect(await runsOnCoreHost("run", [example, "--params", "{}"])).toBe(true);
+      expect(await runsOnCoreHost("run", [`--params={}`, example])).toBe(true);
+      // Flags only the feature's `workflows run` has, and pack nodes, still go to the feature.
+      expect(await runsOnCoreHost("run", [example, "--json"])).toBe(false);
+      expect(await runsOnCoreHost("validate", [pack])).toBe(false);
+      expect(await runsOnCoreHost("validate", [join(directory, "missing.json")])).toBe(false);
+
+      const run = vi.fn(async (_argv: readonly string[]) => {});
+      vi.mocked(loadInstalledCommandFeature).mockClear().mockResolvedValue({ run });
+      const written: string[] = [];
+      const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; });
+      try { await runCli(["node", "nodetool", "validate", example], {}, directory); }
+      finally { write.mockRestore(); vi.mocked(loadInstalledCommandFeature).mockReset(); }
+      expect(run).not.toHaveBeenCalled();
+      expect(JSON.parse(written.join(""))).toEqual({ valid: true, issues: [] });
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
   it("explains missing server credentials instead of a schema error", async () => {
     const masterKey = "0123456789abcdef0123456789abcdef";
     await expect(createProgram({ env: { SECRETS_MASTER_KEY: masterKey } }).parseAsync(["node", "nodetool", "serve"])).rejects.toThrow("Set NODETOOL_API_TOKEN");
     await expect(createProgram({ env: { SECRETS_MASTER_KEY: masterKey, NODETOOL_TOKENS: "null" } }).parseAsync(["node", "nodetool", "serve"])).rejects.toThrow("NODETOOL_TOKENS must be a JSON object");
     await expect(createProgram({ env: { NODETOOL_API_TOKEN: "x".repeat(40) } }).parseAsync(["node", "nodetool", "serve"])).rejects.toThrow("Set SECRETS_MASTER_KEY");
+  });
+  it("refuses an empty or malformed serve port instead of binding a random one", async () => {
+    const env = { SECRETS_MASTER_KEY: "0123456789abcdef0123456789abcdef", NODETOOL_API_TOKEN: "x".repeat(40) };
+    for (const bad of ["", " ", "abc", "1e3", "-1", "65536"]) {
+      await expect(createProgram({ env }).parseAsync(["node", "nodetool", "serve", "--port", bad])).rejects.toThrow("--port (or PORT) must be a whole number from 0 to 65535");
+    }
+    await expect(createProgram({ env: { ...env, PORT: "7x" } }).parseAsync(["node", "nodetool", "serve"])).rejects.toThrow('(got "7x")');
+    const serve = createProgram({ env: { ...env, PORT: "" } }).commands.find(command => command.name() === "serve");
+    expect(serve?.options.find(option => option.long === "--port")?.defaultValue).toBe("7777");
   });
   it("points 404 responses at the server URL", async () => {
     const program = createProgram({ env: { NODETOOL_API_TOKEN: "fixture-token" }, fetch: async () => new Response("Not Found", { status: 404 }) });

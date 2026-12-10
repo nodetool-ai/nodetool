@@ -67,7 +67,7 @@ The server accepts these credentials. The token prefixes are listed in the [API 
 | SSO session | Everything | SSO mode only. Created by the server after an OIDC sign-in. Expires after `OIDC_SESSION_TTL_SECONDS` |
 | Access token | Everything, in every mode | Created by a signed-in person for an agent or MCP client, and revocable. A token that fails its check falls through to the mode's own rules |
 | MCP OAuth token | `/mcp` only | Issued by the MCP OAuth flow. Refused with `invalid_token` anywhere else, or after the server moved to another address. See [MCP production](mcp-production.md) |
-| Desktop session | Everything except `/mcp` | Issued when a person signs in from the NodeTool desktop apps. See [Desktop sign-in](#desktop-sign-in) |
+| Desktop session | Everything, including `/mcp` | Issued when a person signs in from the NodeTool desktop apps. See [Desktop sign-in](#desktop-sign-in) |
 | Deployed app session | `/ws` only | Issued to a visitor of a deployed mini app, and confined to that app |
 | Messaging-bridge token | Everything, as the linked user | Used by messaging bridges such as the Telegram bot. Enabled only when `NODETOOL_INTEGRATION_TOKEN` is set to 16 or more characters |
 | `SERVER_AUTH_TOKEN` | Everything, as user `1` | Local mode only. See [Static token and API users](#static-token-and-api-users) |
@@ -91,6 +91,7 @@ These paths skip session auth. They are still covered by the per-IP rate limiter
 - `/api/integrations/*`. Each handler requires `NODETOOL_INTEGRATION_TOKEN`.
 - `GET /api/apps/:token` and `POST /api/apps/:token/session`, the deployed mini app routes (production only).
 - `GET /api/shared-workflows/:token`, the read behind a workflow's public share link.
+- `GET /api/shared-storyboards/:token` and `GET /api/shared-storyboards/:token/shots/:shotId/still` or `/clip`, the reads behind a storyboard's review link.
 - The MCP OAuth surface: `/.well-known/oauth-protected-resource*`, `/.well-known/oauth-authorization-server*`, `/oauth/authorize`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`, and `/oauth/session/end`, which ends a desktop session by its revocation handle.
 - Static web app files, when the server serves the bundled UI. Paths under `/api`, `/ws`, `/v1`, `/trpc`, and `/mcp` still require auth.
 
@@ -202,7 +203,7 @@ An admin can disable an account on the Admin page. The server then refuses that 
 
 ### The Admin page
 
-Admins manage people on the **Admin** page. The app menu shows it only to admins in SSO mode. Everything on it is also available through the admin API, and the directory through [`nodetool deploy accounts-list` and `accounts-set`](cli.md#sso-accounts-on-the-deployment).
+Admins manage people on the **Admin** page. The **More** panel shows it only to admins in SSO mode. Everything on it is also available through the admin API, and the directory through [`nodetool deploy accounts-list` and `accounts-set`](cli.md#sso-accounts-on-the-deployment).
 
 The page lists everyone who has signed in at least once. Nobody needs to be added in advance, because the first sign-in creates the account. Search by name, email or user ID, and filter by **Status**. Each row shows the person's groups, role, status, last activity, and what they spent this period against their limits. Its buttons do the following:
 
@@ -235,7 +236,7 @@ An admin can turn off what a person may do, on the Admin page. Every permission 
 | `use_server_keys` | Any of the above that the server's own provider key would pay for. Keys the person saves in Settings, and local models with no key, still work |
 | `manage_own_keys` | Saving or deleting provider keys in Settings, and saving custom providers |
 | `share_links` | Creating viewer or editor links for workflows and documents |
-| `share_public` | Making a workflow public and creating public workflow links |
+| `share_public` | Making a workflow public, creating public workflow links, and creating storyboard review links |
 | `publish_apps` | Publishing, releasing and deploying mini apps |
 | `install_packs` | Changing pack trust, turning built-in packs on or off, and reloading packs, which affect every user |
 

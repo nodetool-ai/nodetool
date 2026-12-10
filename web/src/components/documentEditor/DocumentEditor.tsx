@@ -58,6 +58,7 @@ import {
 } from "lexical";
 import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
 import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
+import HistoryIcon from "@mui/icons-material/History";
 import { useMediaQuery } from "@mui/material";
 
 import type { Asset } from "../../stores/ApiTypes";
@@ -92,13 +93,12 @@ import {
   EditorButton,
   FlexColumn,
   FlexRow,
-  GAP,
   LoadingSpinner,
+  MenuItemPrimitive,
   ModeSwitch,
   ResizableDock,
   ResizeHandle,
   SaveStatus,
-  ToolbarDivider,
   UndoRedoButtons,
   cn,
   type DocumentBarRender,
@@ -112,10 +112,12 @@ import { DOCUMENT_NODES, MarkdownDocumentBinding } from "./markdownBlockCodec";
 import { insertEmbeds, setLink } from "./documentCommands";
 import DocumentToolbar from "./DocumentToolbar";
 import DocumentTitleHeader from "./DocumentTitleHeader";
-import DocumentDisplayControls, {
+import {
+  documentDisplayMenuItems,
   documentPaperThemeClass,
   useDocumentDisplayPreferences
 } from "./DocumentDisplayControls";
+import { DocumentMoreMenu } from "../workspace/documentBarParts";
 import DocumentSaveAsDialog from "./DocumentSaveAsDialog";
 import DocumentPersistentSelectionPlugin from "./DocumentPersistentSelectionPlugin";
 import DocumentProposalPanel, {
@@ -819,52 +821,45 @@ const DocumentEditorBody = ({ asset, documentBar }: DocumentEditorProps) => {
         onChange={changeView}
       />
     ),
-    view: narrow ? undefined : (
+    // The bar keeps one action: Export. Version history and the page view
+    // (zoom, paper) sit in ⋮, the same place every other editor keeps them.
+    actions: (
       <>
-        <DocumentDisplayControls
-          zoom={display.zoom}
-          onZoomIn={display.zoomIn}
-          onZoomOut={display.zoomOut}
-          onResetZoom={display.resetZoom}
-          paperTheme={display.paperTheme}
-          onPaperThemeChange={display.setPaperTheme}
+        <EditorButton
+          variant="outlined"
+          density="compact"
+          disabled={loadState !== "ready"}
+          onClick={() => setSaveAsOpen(true)}
+        >
+          {t("documentEditor.bar.export", "Export…")}
+        </EditorButton>
+        <DocumentMoreMenu
+          items={(close) => [
+            <MenuItemPrimitive
+              key="versions"
+              icon={<HistoryIcon fontSize="small" />}
+              label={t("documentEditor.versions.toggle", "Version history")}
+              checkable="checkbox"
+              checked={snapshotsMode}
+              disabled={loadState !== "ready" || narrow}
+              dividerAfter
+              onClick={() => {
+                close();
+                setSnapshotsMode((current) => !current);
+              }}
+            />,
+            ...documentDisplayMenuItems({
+              zoom: display.zoom,
+              onZoomIn: display.zoomIn,
+              onZoomOut: display.zoomOut,
+              onResetZoom: display.resetZoom,
+              paperTheme: display.paperTheme,
+              onPaperThemeChange: display.setPaperTheme,
+              close,
+              t
+            })
+          ]}
         />
-        <ToolbarDivider />
-        <FlexRow align="center" gap={GAP.tight}>
-          <EditorButton
-            variant="outlined"
-            density="compact"
-            tooltip={t(
-              "documentEditor.bar.snapshotTooltip",
-              "Save a snapshot of the current document"
-            )}
-            disabled={
-              savingSnapshot || versions.isSaving || loadState !== "ready"
-            }
-            onClick={() => void handleTakeSnapshot()}
-          >
-            {t("documentEditor.bar.snapshot", "Snapshot")}
-          </EditorButton>
-          <EditorButton
-            variant={snapshotsMode ? "contained" : "outlined"}
-            density="compact"
-            aria-pressed={snapshotsMode}
-            disabled={loadState !== "ready"}
-            onClick={() => setSnapshotsMode((current) => !current)}
-          >
-            {snapshotsMode
-              ? t("documentEditor.bar.closeSnapshots", "Close Snapshots")
-              : t("documentEditor.bar.openSnapshots", "Open Snapshots")}
-          </EditorButton>
-          <EditorButton
-            variant="outlined"
-            density="compact"
-            disabled={loadState !== "ready"}
-            onClick={() => setSaveAsOpen(true)}
-          >
-            {t("documentEditor.bar.saveAs", "Save As")}
-          </EditorButton>
-        </FlexRow>
       </>
     )
   };
@@ -1042,6 +1037,9 @@ const DocumentEditorBody = ({ asset, documentBar }: DocumentEditorProps) => {
                     onRename={versions.renameVersion}
                     onRestore={handleRestoreSnapshot}
                     onDelete={handleDeleteSnapshot}
+                    onSaveVersion={() => void handleTakeSnapshot()}
+                    isSavingVersion={savingSnapshot || versions.isSaving}
+                    onClose={() => setSnapshotsMode(false)}
                     isMutating={
                       versions.isRenaming ||
                       versions.isRestoring ||

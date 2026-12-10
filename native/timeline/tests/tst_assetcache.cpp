@@ -10,12 +10,19 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QNetworkRequest>
 #include <QtTest>
 
 #include <atomic>
+#ifndef Q_OS_WIN
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+#include <future>
 
 using nt::server::AssetCache;
 using nt::server::AssetCacheRoot;
@@ -95,14 +102,15 @@ private slots:
         auto slow = ServedFile{pattern(5 * 1024 * 1024, 1)};
         slow.chunkDelayMs = 10;
         m_http->setFile("/slow.mp4", slow);
-        FetchResult result;
+        std::promise<FetchResult> fetched;
+        auto pending = fetched.get_future();
         const auto root = m_cacheRoot;
         const auto file = remote("/slow.mp4", "v1", 5 * 1024 * 1024);
-        auto worker = std::unique_ptr<QThread>(QThread::create([&result, root, file] {
+        auto worker = std::unique_ptr<QThread>(QThread::create([&fetched, root, file] {
             AssetCache cache(root, "server", "user", [](QNetworkRequest& request) {
                 request.setTransferTimeout(500);
             });
-            result = cache.fetch("asset", "original", file);
+            fetched.set_value(cache.fetch("asset", "original", file));
         }));
         worker->start();
         QVERIFY(QTest::qWaitFor([&] { return m_http->countRequests("GET", "/slow.mp4") > 0; }, 2000));
@@ -111,6 +119,7 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return worker->isFinished(); }, 10000));
         worker->wait();
         QVERIFY2(cancelled, "interruption must cancel an active trickling download");
+        const auto result = pending.get();
         QVERIFY(!result.ok());
         QVERIFY(!result.error.isEmpty());
     }
@@ -125,7 +134,7 @@ private slots:
         });
         const QDir folder(QFileInfo(cache.pathFor("asset", "original", file)).absolutePath());
         QVERIFY(QDir().mkpath(folder.path()));
-        QFile lock(folder.filePath(".lock"));
+        QFile lock(folder.filePath(".compat.lock"));
         QVERIFY(lock.open(QIODevice::WriteOnly));
         QVERIFY(lock.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1), QFileDevice::FileModificationTime));
         lock.close();
@@ -144,7 +153,7 @@ private slots:
         QVERIFY2(first.ok(), qPrintable(first.error));
         QVERIFY(!first.hit);
         QCOMPARE(readAll(first.path), data);
-        QVERIFY(first.path.endsWith(QStringLiteral("/http_127.0.0.1_1/1/a1/original/v1.mp4")));
+        QVERIFY(first.path.endsWith(QStringLiteral("/http_127.0.0.1_1/1/a1/original/v1.media")));
         QFile cachedFile(first.path);
         QVERIFY(cachedFile.open(QIODevice::ReadWrite));
         QVERIFY(cachedFile.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1), QFileDevice::FileModificationTime));
@@ -434,6 +443,28 @@ private slots:
         replacement.evict(1, {});
         QVERIFY(!QFile::exists(path));
     }
+
+#ifndef Q_OS_WIN
+    // The Host cache publishes under the variant folder's .lock. The legacy
+    // eviction must take the same lock, or it can unlink a file mid-publish.
+    void evictionHonoursHostPublishLock() {
+        m_http->setFile("/published.mp4", ServedFile{pattern(1000, 25)});
+        const AssetCacheRoot root(m_dir.path());
+        AssetCache cache(root, "server", "user");
+        const auto fetched = cache.fetch("published", "original", remote("/published.mp4", "v1", 1000));
+        QVERIFY2(fetched.ok(), qPrintable(fetched.error));
+        const auto lockPath = QFileInfo(fetched.path).absolutePath() + "/.lock";
+        const int lock = ::open(QFile::encodeName(lockPath).constData(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        QVERIFY(lock >= 0);
+        const auto closeLock = qScopeGuard([lock] { ::close(lock); });
+        QCOMPARE(::flock(lock, LOCK_EX | LOCK_NB), 0);
+        root.evict(1, {});
+        QVERIFY2(QFile::exists(fetched.path), "eviction removed a file under the Host publish lock");
+        ::flock(lock, LOCK_UN);
+        root.evict(1, {});
+        QVERIFY(!QFile::exists(fetched.path));
+    }
+#endif
 
     void emptyGuardDoesNotBlockLease() {
         const QString guardPath = m_dir.filePath(".lease-guard");

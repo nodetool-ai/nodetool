@@ -22,6 +22,8 @@ jest.mock("../../../hooks/useProviders", () => ({
   })
 }));
 jest.mock("../GoogleWorkspaceCard", () => () => null);
+jest.mock("../DefaultModelsMenu", () => () => null);
+jest.mock("../RemoteSettingsMenu", () => () => null);
 // The custom-provider section lists the user's endpoints over tRPC; this suite
 // has no server, and an empty catalog is the state it renders here.
 jest.mock("../../../trpc/client", () => ({
@@ -92,7 +94,8 @@ describe("APIKeysTabContent on a hosted deployment", () => {
         callbackUrl: null,
         isSubmittingManual: false,
         submitManualCode: jest.fn(),
-        cancelManual: jest.fn()
+        cancelManual: jest.fn(),
+        error: null
       });
   });
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createCatalog, type Catalog } from "./catalog.js";
-import { fragmentSchema, presetSchema } from "./schema.js";
+import { fragmentSchema, isPlainFragment, presetSchema } from "./schema.js";
 
 const text = z.string().max(4096);
 const httpsUrl = z.url().max(2048).refine(value => {
@@ -23,7 +23,7 @@ export const packPresetSchema = presetSchema.omit({ workflow: true, family_param
     fragments => Object.hasOwn(fragments, "default") &&
       Object.keys(fragments).length <= 32 &&
       Object.values(fragments).every(fragment =>
-        typeof fragment === "string" ? text.safeParse(fragment).success :
+        isPlainFragment(fragment) ? text.safeParse(fragment).success :
           Object.values(fragment).every(value => text.safeParse(value).success)),
     "Pack prompt fragments require default and at most 4096 characters per clause"
   ),

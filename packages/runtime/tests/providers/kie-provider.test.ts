@@ -158,6 +158,13 @@ describe("KieProvider reference-to-video", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("refuses reference audio before upload instead of dropping it", async () => {
+    const { fetchMock } = mockKieFlow([]);
+    const provider = new KieProvider({ KIE_API_KEY: "k" });
+    await expect(provider.referenceToVideo({ images: [new Uint8Array([1])], videos: [], audios: [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])] }, { model: { id: "bytedance/seedance-2", name: "seedance", provider: "kie" }, prompt: "x" })).rejects.toThrow("Kie model bytedance/seedance-2 does not support reference audio");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("rejects a reference-only model through image-to-video before fetch", async () => {
     const { fetchMock } = mockKieFlow([]);
     const provider = new KieProvider({ KIE_API_KEY: "k" });
@@ -407,5 +414,67 @@ describe("KieProvider — TTS", () => {
     expect(result?.data).toEqual(mp3);
     expect((created[0].input as Record<string, unknown>).text).toBe("hello");
     expect((created[0].input as Record<string, unknown>).voice).toBe("James");
+  });
+
+  it("textToSpeechEncoded shapes the voice for each KIE speech model", async () => {
+    const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+    const created: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes("/jobs/createTask")) {
+          created.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return jsonResponse({ data: { taskId: "t1" } });
+        }
+        if (u.includes("/jobs/recordInfo")) {
+          return jsonResponse({
+            data: {
+              state: "success",
+              resultJson: JSON.stringify({ resultUrls: ["https://kie.result/out.mp3"] })
+            }
+          });
+        }
+        return {
+          ok: true,
+          headers: new Headers(),
+          arrayBuffer: async () => mp3.buffer
+        } as unknown as Response;
+      })
+    );
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const inputFor = async (model: string, voice: string) => {
+      created.length = 0;
+      await p.textToSpeechEncoded({ text: "hello", model, voice });
+      return created[0].input as Record<string, unknown>;
+    };
+
+    // Any ElevenLabs voice id passes, listed or not.
+    expect(
+      (await inputFor("elevenlabs/text-to-speech-turbo-2-5", "myClonedVoiceId01"))
+        .voice
+    ).toBe("myClonedVoiceId01");
+    // A NodeTool voice name becomes its ElevenLabs id.
+    expect(
+      (await inputFor("elevenlabs/text-to-speech-turbo-2-5", "Elara")).voice
+    ).toBe("WQP7cQUF5aAS6Axh5yaa");
+    // The dialogue model takes one turn carrying the voice.
+    expect(await inputFor("elevenlabs/text-to-dialogue-v3", "myClonedVoiceId01")).toEqual({
+      dialogue: [{ text: "hello", voice: "myClonedVoiceId01" }]
+    });
+    // Gemini TTS takes a speaker list and dialogue turns.
+    expect(await inputFor("google/gemini-3-8-flash-tts", "Kore")).toEqual({
+      speakers: [{ speaker_id: "Speaker 1", voice_name: "Kore" }],
+      dialogue_turns: [{ speaker_id: "Speaker 1", text: "hello" }]
+    });
+  });
+
+  it("lists the NodeTool ElevenLabs voices on KIE ElevenLabs models", async () => {
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const models = await p.getAvailableTTSModels();
+    const turbo = models.find((m) => m.id === "elevenlabs/text-to-speech-turbo-2-5");
+    expect(turbo?.voices?.[0]).toBe("Alicia");
+    expect(turbo?.voices).toContain("Elara");
+    expect(turbo?.voices).toContain("EkK5I93UQWFDigLMpZcX");
   });
 });

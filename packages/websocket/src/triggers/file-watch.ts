@@ -78,6 +78,8 @@ interface RunFileWatchSweepOptions {
   notify?: (event: FileWatchNotifyEvent) => void;
   /** Injectable clock for deterministic tests. Defaults to `Date.now`. */
   now?: () => number;
+  /** Live cancellation predicate checked across every async boundary (`A1R8-6`). */
+  readonly isCancelled?: () => boolean;
   /** Injectable watcher boundary for deterministic tests. */
   watch?: (
     watchPath: string,
@@ -96,9 +98,21 @@ interface StartFileWatchOptions extends RunFileWatchSweepOptions {
   intervalMs?: number;
 }
 
+export interface StopFileWatchOptions {
+  /**
+   * Live predicate (or boolean) controlling whether catch-up cursors may be
+   * scanned and persisted to SQLite. Checked before each directory scan and
+   * before each `TriggerRegistration.updateColumns()` write so mid-teardown
+   * `writer.lock` loss immediately skips remaining scans and DB writes
+   * (`A1R7-5`). Defaults to `true`.
+   */
+  readonly persistCursors?: boolean | (() => boolean);
+}
+
 /** Cancels a running `startFileWatch` timer and closes every open watcher,
- * persisting catch-up snapshots along the way — see `stopFileWatch`. */
-export type FileWatchHandle = () => Promise<void>;
+ * persisting catch-up snapshots only while `persistCursors` permits it —
+ * see `stopFileWatch`. */
+export type FileWatchHandle = (options?: StopFileWatchOptions) => Promise<void>;
 
 interface WatchedRegistration {
   watcher: fs.FSWatcher;
@@ -195,6 +209,7 @@ async function deliverFileWatchEvent(
   opts: RunFileWatchSweepOptions,
   inputId: string
 ): Promise<void> {
+  if (opts.isCancelled?.()) return;
   const nowMs = (opts.now ?? Date.now)();
   const payload = {
     event: eventType,
@@ -212,6 +227,7 @@ async function deliverFileWatchEvent(
       payload
     });
   } catch (err) {
+    if (opts.isCancelled?.()) return;
     const error = err instanceof Error ? err : new Error(String(err));
     // Column writes, not `save()`: this object was read when the watcher
     // attached, and upserting it would undo a Stop or reset the failure count
@@ -226,6 +242,7 @@ async function deliverFileWatchEvent(
     return;
   }
 
+  if (opts.isCancelled?.()) return;
   await TriggerRegistration.updateColumns(registration.id, {
     last_fired_at: new Date(nowMs).toISOString(),
     last_error: null
@@ -420,6 +437,9 @@ async function runCatchUpEvents(
   filter: FileWatchFilter,
   opts: RunFileWatchSweepOptions
 ): Promise<void> {
+  const cancelled = (): boolean => opts.isCancelled?.() === true;
+  if (cancelled()) return;
+
   const cursorRaw = registration.cursor;
   if (!cursorRaw) return;
 
@@ -432,14 +452,17 @@ async function runCatchUpEvents(
     return;
   }
 
+  if (cancelled()) return;
   const { snapshot: current } = scanDirectorySnapshot(
     watchPath,
     recursive,
     filter
   );
+  if (cancelled()) return;
   const changes = diffSnapshots(previous, current);
 
   for (const change of changes) {
+    if (cancelled()) return;
     if (!isWatchedFileEvent(change.event, filter.events)) continue;
     const inputId = `${registration.id}:catchup:${change.event}:${change.path}:${change.mtimeMs}`;
     await deliverFileWatchEvent(
@@ -450,8 +473,10 @@ async function runCatchUpEvents(
       opts,
       inputId
     );
+    if (cancelled()) return;
   }
 
+  if (cancelled()) return;
   // Consume the cursor: the live watcher takes over from here, and leaving
   // the stale snapshot in place would replay the same diff on every future
   // restart until the next clean stop overwrites it.
@@ -468,9 +493,13 @@ export async function runFileWatchSweepOnce(
   state: FileWatchState,
   opts: RunFileWatchSweepOptions
 ): Promise<void> {
+  const cancelled = (): boolean => opts.isCancelled?.() === true;
+  if (cancelled()) return;
+
   const registrations = await TriggerRegistration.findEnabledByKind(
     "file_watch"
   );
+  if (cancelled()) return;
   const enabledIds = new Set(registrations.map((r) => r.id));
 
   for (const [id, entry] of [...state.entries()]) {
@@ -481,6 +510,8 @@ export async function runFileWatchSweepOnce(
   }
 
   for (const registration of registrations) {
+    if (cancelled()) return;
+
     const snapshot = configSnapshotKey(registration.config_json);
     const existing = state.get(registration.id);
     if (existing && existing.configSnapshot === snapshot) continue;
@@ -494,9 +525,11 @@ export async function runFileWatchSweepOnce(
     const watchPath = resolveWatchPath(config);
 
     if (!fs.existsSync(watchPath)) {
+      if (cancelled()) return;
       await TriggerRegistration.updateColumns(registration.id, {
         last_error: `Watch path does not exist: ${watchPath}`
       });
+      if (cancelled()) return;
       continue;
     }
 
@@ -507,9 +540,12 @@ export async function runFileWatchSweepOnce(
     const catchUp = readBool(config, "catch_up", false);
 
     if (catchUp) {
+      if (cancelled()) return;
       await runCatchUpEvents(registration, watchPath, recursive, filter, opts);
+      if (cancelled()) return;
     }
 
+    if (cancelled()) return;
     let watcher: fs.FSWatcher;
     try {
       watcher = attachWatcher(
@@ -521,6 +557,7 @@ export async function runFileWatchSweepOnce(
         opts
       );
     } catch (err) {
+      if (cancelled()) return;
       const error = err instanceof Error ? err : new Error(String(err));
       await TriggerRegistration.updateColumns(registration.id, {
         last_error: `Failed to watch path: ${watchPath} (${error.message})`
@@ -529,15 +566,18 @@ export async function runFileWatchSweepOnce(
         `File-watch registration ${registration.id} failed to attach a watcher`,
         error
       );
+      if (cancelled()) return;
       continue;
     }
 
-    if (registration.last_error) {
-      await TriggerRegistration.updateColumns(registration.id, {
-        last_error: null
-      });
+    if (cancelled()) {
+      watcher.close();
+      return;
     }
 
+    // A1R8-6: Register the newly attached watcher in `state` BEFORE any
+    // subsequent `await` (such as clearing `last_error`) so `stop()` is
+    // guaranteed to close it even if a DB write rejects or races with stop.
     state.set(registration.id, {
       watcher,
       configSnapshot: snapshot,
@@ -547,7 +587,22 @@ export async function runFileWatchSweepOnce(
       filter,
       catchUp
     });
+
+    if (registration.last_error) {
+      if (cancelled()) return;
+      await TriggerRegistration.updateColumns(registration.id, {
+        last_error: null
+      });
+      if (cancelled()) return;
+    }
   }
+}
+
+function shouldPersistCursors(options?: StopFileWatchOptions): boolean {
+  if (options?.persistCursors === undefined) return true;
+  return typeof options.persistCursors === "function"
+    ? options.persistCursors()
+    : options.persistCursors;
 }
 
 /**
@@ -559,15 +614,19 @@ export async function runFileWatchSweepOnce(
  * block anything.
  */
 async function captureCatchUpSnapshot(
-  entry: WatchedRegistration
+  entry: WatchedRegistration,
+  options?: StopFileWatchOptions
 ): Promise<void> {
-  if (!entry.catchUp) return;
+  if (!entry.catchUp || !shouldPersistCursors(options)) return;
 
   const { snapshot, truncated } = scanDirectorySnapshot(
     entry.watchPath,
     entry.recursive,
     entry.filter
   );
+
+  // Re-check live ownership right before touching SQLite (`A1R7-5`).
+  if (!shouldPersistCursors(options)) return;
 
   const fields: Parameters<typeof TriggerRegistration.updateColumns>[1] = {
     cursor: JSON.stringify(snapshot)
@@ -587,14 +646,24 @@ async function captureCatchUpSnapshot(
   }
 }
 
-/** Close every watcher tracked by `state`, persisting a catch-up snapshot
- * for each catch-up-enabled registration, and clear the state. */
-export async function stopFileWatch(state: FileWatchState): Promise<void> {
-  for (const entry of state.values()) {
-    entry.watcher.close();
-    await captureCatchUpSnapshot(entry);
-  }
+/** Close every watcher tracked by `state` FIRST, then persist catch-up
+ * snapshots for catch-up-enabled registrations only while `persistCursors`
+ * remains true, and clear the state (`A1R7-5`). */
+export async function stopFileWatch(
+  state: FileWatchState,
+  options?: StopFileWatchOptions
+): Promise<void> {
+  const entries = [...state.values()];
   state.clear();
+  for (const entry of entries) {
+    entry.watcher.close();
+  }
+  for (const entry of entries) {
+    if (!shouldPersistCursors(options)) {
+      break;
+    }
+    await captureCatchUpSnapshot(entry, options);
+  }
 }
 
 /**
@@ -609,11 +678,17 @@ export function startFileWatch(opts: StartFileWatchOptions): FileWatchHandle {
   const state = createFileWatchState();
 
   let sweepPromise: Promise<void> | null = null;
+  let stopping = false;
+
+  const sweepOpts: RunFileWatchSweepOptions = {
+    ...opts,
+    isCancelled: () => stopping || opts.isCancelled?.() === true
+  };
 
   const sweep = (): void => {
-    if (sweepPromise) return;
+    if (stopping || sweepPromise) return;
 
-    sweepPromise = runFileWatchSweepOnce(state, opts)
+    sweepPromise = runFileWatchSweepOnce(state, sweepOpts)
       .catch((err) => {
         log.warn(
           "File-watch sweep failed",
@@ -631,12 +706,30 @@ export function startFileWatch(opts: StartFileWatchOptions): FileWatchHandle {
     timer.unref();
   }
 
-  return async () => {
+  return async (stopOptions?: StopFileWatchOptions) => {
+    stopping = true;
     clearInterval(timer);
-    // A sweep that was already running can attach watchers after this call
-    // begins. Wait for it before closing the state so the returned promise
-    // means that teardown is complete.
+    // Close already-attached watchers FIRST before awaiting any in-flight
+    // sweep or snapshot work (`A1R7-5`).
+    const alreadyAttached = [...state.values()];
+    state.clear();
+    for (const entry of alreadyAttached) {
+      entry.watcher.close();
+    }
+    // A sweep that was already running can attach additional watchers after
+    // this call begins. Wait for it and close any newly attached watchers.
     await sweepPromise;
-    await stopFileWatch(state);
+    const lateAttached = [...state.values()];
+    state.clear();
+    for (const entry of lateAttached) {
+      entry.watcher.close();
+    }
+    const allEntries = [...alreadyAttached, ...lateAttached];
+    for (const entry of allEntries) {
+      if (!shouldPersistCursors(stopOptions)) {
+        break;
+      }
+      await captureCatchUpSnapshot(entry, stopOptions);
+    }
   };
 }

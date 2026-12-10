@@ -64,8 +64,7 @@ export function useTimelineProjectSettings(): UseTimelineProjectSettingsResult {
           baseUpdatedAt: state.baseUpdatedAt ?? undefined,
           ...patch
         });
-        const updatedAt = (response as { updatedAt?: unknown } | undefined)
-          ?.updatedAt;
+        const updatedAt = response?.updatedAt;
         // Only roll the token forward while the store still holds the saved
         // sequence — otherwise we'd poison a newly loaded sequence's token.
         // Only the canvas fields were written, so only they move in the base.

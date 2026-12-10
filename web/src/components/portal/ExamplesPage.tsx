@@ -14,7 +14,7 @@ import DashboardExampleTimelines from "./DashboardExampleTimelines";
 import DashboardTemplates from "./DashboardTemplates";
 
 /**
- * Full-screen Examples page. Reachable from the logo menu; wraps the shipped
+ * Full-screen Examples page. Reachable from the rail's Examples icon; wraps the shipped
  * examples for each editor in separate tabs. The tab lives in
  * `ExamplesPageStore`, so the start page can open it on a given kind.
  */

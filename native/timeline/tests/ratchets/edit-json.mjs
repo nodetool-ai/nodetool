@@ -36,14 +36,16 @@ let total = 0;
 let inspected = 0;
 for (const root of roots) {
   for (const path of files(join(timeline, root))) {
-    const name = relative(timeline, path);
+    // Forward slashes, so the test-file pattern also matches Windows paths.
+    const name = relative(timeline, path).replaceAll("\\", "/");
     if (test.test(name)) { continue; }
     const text = readFileSync(path, "utf8");
     if (!editFile.test(text) && !editName.test(name)) { continue; }
     ++inspected;
     const lines = [];
     let count = 0;
-    text.split("\n").forEach((line, index) => {
+    // A Windows checkout has CRLF line ends, and `.` does not match `\r`.
+    text.split(/\r?\n/).forEach((line, index) => {
       if (line.includes("json-boundary")) { return; }
       // A `json-bridge` mark sits in a comment, so it counts before the comment is cut.
       const marks = (line.match(/json-bridge/g) ?? []).length;

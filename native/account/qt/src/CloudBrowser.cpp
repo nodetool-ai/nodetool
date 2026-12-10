@@ -2,7 +2,7 @@
 
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/cloud_client.h"
-#include "nodetool/account/qt/QtHttpTransport.h"
+#include "nodetool/account/net_http_transport.h"
 #include "TaskQueue.h"
 
 #include <QMetaObject>
@@ -83,7 +83,7 @@ struct CloudBrowser::Shared {
 
 CloudBrowser::CloudBrowser(std::string kind, std::unique_ptr<HttpTransport> transport, QObject* parent)
     : QObject(parent), shared_state_(std::make_shared<Shared>()), kind_(std::move(kind)) {
-  shared_state_->transport = transport ? std::move(transport) : std::make_unique<QtHttpTransport>();
+  shared_state_->transport = transport ? std::move(transport) : std::make_unique<NetHttpTransport>();
   shared_state_->browser = this;
   tasks_ = std::make_unique<detail::TaskQueue>();
 }

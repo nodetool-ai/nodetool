@@ -91,6 +91,9 @@ describe("useOAuthConnection", () => {
       expect(mockAddNotification).toHaveBeenCalledWith(expect.objectContaining({
         content: "Sign-in timed out. Please try again."
       }));
+      expect(result.current.error).toBe("Sign-in timed out. Please try again.");
+      await act(async () => { await result.current.connect(); });
+      expect(result.current.error).toBeNull();
     } finally {
       jest.useRealTimers();
     }
@@ -145,7 +148,7 @@ describe("useOAuthConnection", () => {
     });
 
     await waitFor(() => expect(result.current.isConnected).toBe(true));
-    expect(result.current.label).toBe("OpenAI");
+    expect(result.current.label).toBe("ChatGPT");
     expect(result.current.canDisconnect).toBe(true);
   });
 
@@ -436,7 +439,7 @@ describe("useOAuthConnection", () => {
       expect(result.current.isConnecting).toBe(false);
       expect(mockAddNotification).toHaveBeenCalledWith(
         expect.objectContaining({
-          content: "Successfully connected to OpenAI",
+          content: "Successfully connected to ChatGPT",
           type: "success",
           alert: true
         })

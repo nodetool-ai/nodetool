@@ -1,13 +1,20 @@
-// HttpTransport over QNetworkAccessManager, for the Qt apps.
+// Backwards-compatible HttpTransport in the qt namespace, backed by
+// nodetool::account::NetHttpTransport (`nodetool_net`).
 #pragma once
 
 #include "nodetool/account/http_transport.h"
+#include "nodetool/account/net_http_transport.h"
+
+#include <memory>
+#include <mutex>
 
 namespace nodetool::account::qt {
 
-// Thread affinity: thread-safe. Each send() creates its own network access
-// manager and event loop on the calling thread, so calls share nothing.
-// send() blocks, so it runs on a worker thread, never the UI thread.
+// Thread affinity: thread-safe. `mutex_` guards `transport_`; `send()` captures
+// a local `std::shared_ptr<NetHttpTransport>` under `mutex_` and holds it for
+// the full duration of the request so concurrent copy or move assignment never
+// destroys an in-flight transport. `send()` blocks on the calling worker
+// thread, never the UI thread.
 //
 // Redirects are never followed: a redirect would carry the credential to
 // another URL. A redirect status is returned to the caller as it is.
@@ -19,7 +26,22 @@ namespace nodetool::account::qt {
 // not sent to any other origin.
 class QtHttpTransport final : public HttpTransport {
 public:
+  QtHttpTransport();
+  ~QtHttpTransport() override = default;
+  // Each copy lazily initializes its own NetHttpTransport.
+  QtHttpTransport(const QtHttpTransport&);
+  QtHttpTransport& operator=(const QtHttpTransport&);
+  QtHttpTransport(QtHttpTransport&& other);
+  QtHttpTransport& operator=(QtHttpTransport&& other);
+
   HttpResponse send(const HttpRequest& request) override;
+
+private:
+  mutable std::mutex mutex_;
+  // Shared between `*this` and in-flight `send()` calls (unique ownership is
+  // impossible because concurrent assignment must not destroy a live transport
+  // while another thread is inside `send()`). Guarded by `mutex_`.
+  std::shared_ptr<NetHttpTransport> transport_;
 };
 
 } // namespace nodetool::account::qt

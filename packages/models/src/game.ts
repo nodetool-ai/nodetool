@@ -12,7 +12,7 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db.js";
+import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
 import { games } from "./schema/games.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";
 import { gameRevisionMessages } from "./schema/game-revision-messages.js";
@@ -225,6 +225,22 @@ export class Game extends DBModel {
       .limit(2);
     if (rows.length > 1) throw new AmbiguousGameIdError();
     return rows[0] ? new Game(rows[0]) : null;
+  }
+
+  /** Rename an owned game. Null when the caller owns no such game. */
+  static async rename(userId: string, id: string, name: string): Promise<Game | null> {
+    const game = await Game.findOwned(userId, id);
+    if (!game) return null;
+    const rows = await getPortableDb()
+      .update(games)
+      .set({ name, updated_at: new Date().toISOString() })
+      .where(and(eq(games.user_id, userId), eq(games.id, game.id)))
+      .returning();
+    const row = rows[0];
+    if (!row) return null;
+    const renamed = new Game(row);
+    ModelObserver.notify(renamed, ModelChangeEvent.UPDATED);
+    return renamed;
   }
 
   static async listByProject(userId: string, projectId: string): Promise<Game[]> {

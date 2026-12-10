@@ -1,5 +1,5 @@
 #include "ai/WorkflowCost.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include <QJsonArray>
 #include <algorithm>
 #include <cmath>
@@ -50,7 +50,7 @@ WorkflowCost workflowCostFromPreflight(const QJsonObject& response, const QStrin
     }
     return result;
 }
-WorkflowCost estimateWorkflowCost(nt::server::ServerClient& client, const QString& workflowId,
+WorkflowCost estimateWorkflowCost(nt::server::SessionRpcClient& client, const QString& workflowId,
                                   const QJsonObject& inputs) {
     const auto response = client.preflightWorkflow(workflowId, inputs);
     if (!response.ok()) {

@@ -206,11 +206,11 @@ const boardId = board.storyboard_id;
 
 ### 2. Roster and models
 
-The full contract — the fifteen `edit_storyboard` ops, every key `set_board` accepts (`music_prompt` among them), and which fields and entities each shot's prompt receives — is in `storyboard-core` § Tool contract. Models come from `find_model` — pass each result's `.ref`; there is no default, and an unset model fails the render. For the cast, the look and the blocking, load `short-film`; this skill only sets where the beats go.
+The full contract — every `edit_storyboard` op, every key `set_board` accepts (`music_prompt` among them), and which fields and entities each shot's prompt receives — is in `storyboard-core` § Tool contract. Models come from `find_model` — pass each result's `.ref`; there is no default, and an unset model fails the render. For the cast, the look and the blocking, load `short-film`; this skill only sets where the beats go.
 
 ```js
 const stills = await find_model({ capability: "text_to_image" });
-const clips = await find_model({ capability: "image_to_video" });
+const clips = await find_model({ capability: "reference_to_video" });
 await edit_storyboard({
   storyboard_id: boardId,
   ops: [{ op: "set_board", entity_ids: roster,
@@ -218,7 +218,7 @@ await edit_storyboard({
 });
 ```
 
-Each result also names a `prompting_skill`. Load it before step 3: the shot `action`, `motion` and `camera` are the prompt the generator reads (`motion`, `action`, then the camera movement, for a keyframe clip), and a trailer's receptions and its drop are worded differently for a line that wants beats in order (Hailuo), a shot list (Kling) or a sound brief (Seedance).
+Each result also names a `prompting_skill`. Load it before step 3: the shot `action`, `motion` and `camera` are the prompt the generator reads (`motion`, `action`, the camera fields, the scene lighting and the style), and a trailer's receptions and its drop are worded differently for a line that wants beats in order (Hailuo), a shot list (Kling) or a sound brief (Seedance).
 
 ### 3. One shot per row
 
@@ -233,8 +233,8 @@ await edit_storyboard({
     action: "INCITING (0:09–0:10.5): the turn — <one nameable event>, Mara in frame",
     camera: { framing: "close", lens: "50mm", angle: "eye", movement: "static" },
     motion: "<what moves, with counts — 'she looks up once', not 'tense'>",
-    duration_seconds: 1.5,
-    render_mode: "keyframe"
+    duration_seconds: 1.5
+    // render_mode stays unset: the clip renders from the cast references
   }]
 });
 ```
@@ -245,7 +245,7 @@ Rules for the shot text:
 - A reception shot's `action` names whose face it is and what it reads. Its `motion` is a single small physical event.
 - The drop shot's `motion` is stillness, stated: "nothing moves except the water".
 - The title card and any on-screen text are **not** shots. Type goes in post (`caption-titles`), because generators render text unreliably.
-- `render_mode: "direct"` only for a heavy-motion climax shot. Receptions and the drop stay on `keyframe`, where the face holds.
+- Clips render from the cast entity references (`render_mode: "reference"`, the default), which is what holds a face across receptions and the drop. Never send a still to the video model: it comes back near-static.
 
 ### 4. The audio bed lives on the board, not on the shots
 

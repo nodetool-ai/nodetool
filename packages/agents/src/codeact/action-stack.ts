@@ -6,8 +6,8 @@
  * capability registry.
  */
 
-import { parseCodeBody } from "@nodetool-ai/node-sdk";
-import { entryBodyLineOffset } from "../js-sandbox-worker/interpreter.js";
+import { parseCodeBody } from "@nodetool-ai/node-sdk/code-analysis";
+import { entryBodyLineOffset } from "./entry-line-offset.js";
 
 /**
  * A stack frame pointing into the guest's `user-code` module. Both shapes

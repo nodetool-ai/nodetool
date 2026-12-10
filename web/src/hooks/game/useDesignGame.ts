@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   GAME_DESIGNER_SYSTEM_PROMPT,
   GAME_DESIGN_STAGE,
@@ -31,7 +32,7 @@ import { readGameSetup } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
 import { useWorkflowManagerStore } from "../../contexts/WorkflowManagerContext";
 import { useGameSetupWriter } from "./useGameSetup";
-import { recordFirstResult } from "../../lib/analytics";
+import { noteFirstResult } from "../../lib/firstResult";
 
 /** One designer call's output allowance, as `design_game` asks for. */
 export const GAME_DESIGNER_MAX_OUTPUT_TOKENS = 4096;
@@ -54,13 +55,12 @@ export interface UseDesignGameResult {
   /** Slot ids the last design had to fill from the template's own words. */
   filled: readonly string[];
   error: string | null;
+  /** Drops the last failure, which belongs to the visit that saw it. */
+  clearError: () => void;
 }
 
-/** Why an answer that arrived was not stored. */
-export const DESIGN_SET_ASIDE_REASON =
-  "The brief or template changed while the design was being written. Write the design again.";
-
 export const useDesignGame = (workflowId: string): UseDesignGameResult => {
+  const { t } = useTranslation();
   const store = useWorkflowManagerStore();
   const { setGame } = useGameSetupWriter(workflowId);
   const [designing, setDesigning] = useState(false);
@@ -92,12 +92,14 @@ export const useDesignGame = (workflowId: string): UseDesignGameResult => {
       const brief = input.brief.trim();
       const template = findNativeGameTemplate(input.template);
       if (brief.length === 0) {
-        const reason = "Describe the game before designing it.";
+        const reason = t("flowShell.game.reasons.describeFirst");
         setError(reason);
         return reason;
       }
       if (!template) {
-        const reason = `The built-in engine has no ${input.template} template. Pick one above.`;
+        const reason = t("flowShell.game.reasons.noTemplate", {
+          template: input.template
+        });
         setError(reason);
         return reason;
       }
@@ -112,8 +114,8 @@ export const useDesignGame = (workflowId: string): UseDesignGameResult => {
         readSource() === origin;
       const setAside = () =>
         controller.signal.aborted
-          ? "Designing was canceled."
-          : DESIGN_SET_ASIDE_REASON;
+          ? t("flowShell.game.reasons.canceled")
+          : t("flowShell.game.reasons.setAside");
       setError(null);
       setDesigning(true);
       try {
@@ -155,18 +157,19 @@ export const useDesignGame = (workflowId: string): UseDesignGameResult => {
         const parsed = parseGameDesign(raw, template.manifest);
         if (!parsed) {
           const reason = input.model?.id
-            ? "The designer did not return a design. Try again, or pick another model."
-            : "Pick a model to design this, or start from one of the examples.";
+            ? t("flowShell.game.reasons.noDesign")
+            : t("flowShell.game.reasons.pickModel");
           setError(reason);
           return reason;
         }
         setFilled(parsed.filled);
         await setGame({
           design: parsed.design,
+          design_filled: [...parsed.filled],
           design_source: designSourceOf(template.id, brief),
           stage: GAME_DESIGN_STAGE
         });
-        recordFirstResult("game");
+        noteFirstResult("game");
         return null;
       } catch (cause) {
         if (!isCurrent()) {
@@ -182,7 +185,7 @@ export const useDesignGame = (workflowId: string): UseDesignGameResult => {
         }
       }
     },
-    [readSource, setGame]
+    [readSource, setGame, t]
   );
 
   const cancelDesign = useCallback(() => {
@@ -197,7 +200,9 @@ export const useDesignGame = (workflowId: string): UseDesignGameResult => {
     setError(null);
   }, []);
 
-  return { designGame, cancelDesign, designing, filled, error };
+  const clearError = useCallback(() => setError(null), []);
+
+  return { designGame, cancelDesign, designing, filled, error, clearError };
 };
 
 export default useDesignGame;

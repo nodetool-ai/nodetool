@@ -1,5 +1,6 @@
 // The first launch's keyboard choice. It floats over the editor, takes no focus
 // and blocks nothing: the document is open behind it and keys keep working.
+pragma ComponentBehavior: Bound
 import QtQuick
 import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui

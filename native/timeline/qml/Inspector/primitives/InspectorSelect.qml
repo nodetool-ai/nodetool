@@ -5,7 +5,8 @@ Ui.Select {
     id: root
     property string label: ""
     property bool disabled: false
-    property bool grow: false
+    // In an InspectorRow a growing select fills the control column.
+    property bool grow: true
     signal change(string value)
     value: ""
     options: []

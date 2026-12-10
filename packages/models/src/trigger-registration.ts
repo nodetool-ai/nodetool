@@ -9,7 +9,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { triggerRegistrations } from "./schema/trigger-registrations.js";
 
 export class TriggerRegistration extends DBModel {

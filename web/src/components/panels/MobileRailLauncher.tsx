@@ -50,8 +50,8 @@ const styles = (theme: Theme) =>
  * content.
  *
  * The sheet it opens is mobile's single navigation surface: document
- * categories plus the app pages the desktop logo menu holds, so there is no
- * second menu button beside it.
+ * categories plus the More panel's app pages, so there is no second menu
+ * button beside it.
  */
 const MobileRailLauncher: React.FC = () => {
   const theme = useTheme();

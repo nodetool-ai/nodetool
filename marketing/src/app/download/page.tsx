@@ -7,6 +7,8 @@ import JsonLd from "@/components/JsonLd";
 import ReadMoreLinks from "@/components/ReadMoreLinks";
 import DownloadPanel from "@/components/DownloadPanel";
 import DownloadStarter from "@/components/DownloadStarter";
+import TrackedLink from "@/components/TrackedLink";
+import { DISCORD_URL } from "@/lib/community";
 import { breadcrumbSchema } from "@/lib/jsonld";
 import { DEFAULT_OG_IMAGES } from "@/lib/defaultOgImage";
 import { languageAlternates } from "@/i18n/routes";
@@ -31,18 +33,18 @@ export const metadata: Metadata = {
 const requirements = [
   {
     icon: KeyRound,
-    title: "An API key, or none at all",
-    body: "Open the app, import a workflow, and read every node in it before you connect anything. Running a workflow that calls a hosted model needs a key for that provider, and you pay the provider directly.",
+    title: "A plan, a key, or neither",
+    body: "Sign in with a ChatGPT or Claude plan and the agent runs on it. Add a provider key and pay that provider its list price. Local models through Ollama or MLX need neither.",
   },
   {
     icon: HardDrive,
     title: "Room for the app, and nothing else",
-    body: "The installer size is on each button above. Open-weight models are an optional extra: download them only if you want to run inference on your own machine, and allow roughly 20 GB for a starter set. Nothing downloads on its own.",
+    body: "The installer size is on each button above. Open-weight models are an optional extra: download them only if you want to run inference on your own machine, and allow 4 to 20 GB per model. Nothing downloads on its own.",
   },
   {
     icon: ShieldCheck,
     title: "No graphics card required",
-    body: "A GPU only matters for local models. If you work through hosted providers, a plain laptop is enough — the rendering happens at the provider you chose.",
+    body: "A GPU only matters for local models. If you work through hosted providers, a plain laptop is enough, because the rendering happens at the provider you chose.",
   },
 ];
 
@@ -168,6 +170,27 @@ export default function DownloadPage() {
                 </div>
               ))}
             </div>
+            <p className="mt-6 text-sm text-slate-400">
+              Stuck on a step?{" "}
+              <TrackedLink
+                href={DISCORD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                event="Join Discord"
+                eventProps={{ placement: "download" }}
+                className="text-blue-300 underline underline-offset-2 hover:text-blue-200"
+              >
+                Ask in the NodeTool Discord
+              </TrackedLink>{" "}
+              or read the{" "}
+              <a
+                href="https://docs.nodetool.ai/installation"
+                className="text-blue-300 underline underline-offset-2 hover:text-blue-200"
+              >
+                installation guide
+              </a>
+              .
+            </p>
           </div>
         </section>
 
@@ -179,9 +202,8 @@ export default function DownloadPage() {
                   Installed it. Now what?
                 </h2>
                 <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-400">
-                  Each recipe is a chain of workflows you import as one file,
-                  with the run it produced shown on the page. Import one, read
-                  it, and add a key when you want to run it.
+                  Open a new project and give the agent one sentence. Or
+                  follow a recipe step by step.
                 </p>
               </div>
               <a

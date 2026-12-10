@@ -11,6 +11,8 @@ import type {
   ImageToVideoParams,
   Message,
   ProviderStreamItem,
+  ReferenceToVideoInputs,
+  ReferenceToVideoParams,
   TextToImageParams,
   TextToVideoParams,
   VideoEndFrame,
@@ -47,29 +49,38 @@ interface VideoSpec {
   aspectRatios: string[];
   endFrame: VideoEndFrame;
   maxImageBytes: number;
+  /**
+   * Reference images one `/omni-video/<id>` request takes without a reference
+   * video. 0 means the model has no omni endpoint for reference-to-video.
+   */
+  maxReferenceImages: number;
 }
 
 const MB = 1024 * 1024;
 const RATIOS_3 = ["16:9", "9:16", "1:1"];
-const RATIOS_4 = ["21:9", "16:9", "9:16", "1:1"];
+const RATIOS_6 = ["21:9", "16:9", "9:16", "1:1", "4:3", "3:4"];
 
 // Kling has no model listing endpoint, so the models are listed by hand from
-// the per-model pages at https://kling.ai/document-api/llms.txt.
+// the per-model pages at https://kling.ai/document-api/llms.txt. Kling 4.0 and
+// 4.0 Flash gained 4:3 and 3:4 on 2026-11-14 and Kling 4.0 gained 4k on
+// 2026-11-19 (https://kling.ai/document-api/updates/api.md).
 const VIDEO_SPECS: readonly VideoSpec[] = [
-  { id: "kling-4.0", name: "Kling 4.0", omni: false, resolutions: ["720p", "1080p"], durations: range(3, 30), aspectRatios: RATIOS_4, endFrame: "optional", maxImageBytes: 30 * MB },
-  { id: "kling-4.0-flash", name: "Kling 4.0 Flash", omni: false, resolutions: ["720p"], durations: range(3, 20), aspectRatios: RATIOS_4, endFrame: "none", maxImageBytes: 30 * MB },
-  { id: "kling-3.0-turbo", name: "Kling 3.0 Turbo", omni: false, resolutions: ["720p", "1080p"], durations: range(3, 15), aspectRatios: RATIOS_3, endFrame: "none", maxImageBytes: 50 * MB },
-  { id: "kling-3.0", name: "Kling 3.0", omni: false, resolutions: ["720p", "1080p", "4k"], durations: range(3, 15), aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB },
-  { id: "kling-3.0-omni", name: "Kling 3.0 Omni", omni: true, resolutions: ["720p", "1080p", "4k"], durations: range(3, 15), aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB },
-  { id: "kling-o1", name: "Kling O1", omni: true, resolutions: ["720p", "1080p"], durations: range(3, 10), aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB },
-  { id: "kling-2.6", name: "Kling 2.6", omni: false, resolutions: ["720p", "1080p"], durations: [5, 10], aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB }
+  { id: "kling-4.0", name: "Kling 4.0", omni: false, resolutions: ["720p", "1080p", "4k"], durations: range(3, 30), aspectRatios: RATIOS_6, endFrame: "optional", maxImageBytes: 30 * MB, maxReferenceImages: 10 },
+  { id: "kling-4.0-flash", name: "Kling 4.0 Flash", omni: false, resolutions: ["720p"], durations: range(3, 20), aspectRatios: RATIOS_6, endFrame: "none", maxImageBytes: 30 * MB, maxReferenceImages: 10 },
+  { id: "kling-3.0-turbo", name: "Kling 3.0 Turbo", omni: false, resolutions: ["720p", "1080p"], durations: range(3, 15), aspectRatios: RATIOS_3, endFrame: "none", maxImageBytes: 50 * MB, maxReferenceImages: 0 },
+  { id: "kling-3.0", name: "Kling 3.0", omni: false, resolutions: ["720p", "1080p", "4k"], durations: range(3, 15), aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB, maxReferenceImages: 0 },
+  { id: "kling-3.0-omni", name: "Kling 3.0 Omni", omni: true, resolutions: ["720p", "1080p", "4k"], durations: range(3, 15), aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB, maxReferenceImages: 7 },
+  { id: "kling-o1", name: "Kling O1", omni: true, resolutions: ["720p", "1080p"], durations: range(3, 10), aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB, maxReferenceImages: 7 },
+  { id: "kling-2.6", name: "Kling 2.6", omni: false, resolutions: ["720p", "1080p"], durations: [5, 10], aspectRatios: RATIOS_3, endFrame: "optional", maxImageBytes: 50 * MB, maxReferenceImages: 0 }
 ];
 
 const VIDEO_MODELS: readonly VideoModel[] = VIDEO_SPECS.map((spec) => ({
   id: spec.id,
   name: spec.name,
   provider: PROVIDER_IDS.KLING,
-  supportedTasks: ["text_to_video", "image_to_video"],
+  supportedTasks: spec.maxReferenceImages > 0
+    ? ["text_to_video", "image_to_video", "reference_to_video"]
+    : ["text_to_video", "image_to_video"],
   durations: spec.durations,
   resolutions: spec.resolutions,
   aspectRatios: spec.aspectRatios,
@@ -79,24 +90,31 @@ const VIDEO_MODELS: readonly VideoModel[] = VIDEO_SPECS.map((spec) => ({
 interface ImageSpec {
   id: string;
   name: string;
-  path: "/v1/images/generations" | "/v1/images/omni-image";
+  /**
+   * The two legacy paths take `model_name` in the body and are polled by task
+   * id. `/image-generation/<id>` takes `contents` and `settings` and is polled
+   * through GET /tasks, like the video endpoints.
+   */
+  path: "/v1/images/generations" | "/v1/images/omni-image" | "/image-generation/kling-4.0";
   resolutions: string[];
   aspectRatios: string[];
-  /** Omni image models take up to 10 references; Image 3.0 takes one. */
+  /** Omni image models and Image 4.0 take up to 10 references; Image 3.0 takes one. */
   maxReferences: number;
+  maxReferenceBytes: number;
 }
 
 const IMAGE_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"];
 
 // Hand-listed for the same reason as the video models.
+// Image 4.0: https://kling.ai/document-api/api/image/4-0/image-generation.md
 const IMAGE_SPECS: readonly ImageSpec[] = [
-  { id: "kling-v3", name: "Kling Image 3.0", path: "/v1/images/generations", resolutions: ["1k", "2k"], aspectRatios: IMAGE_RATIOS, maxReferences: 1 },
-  { id: "kling-v3-omni", name: "Kling Image 3.0 Omni", path: "/v1/images/omni-image", resolutions: ["1k", "2k", "4k"], aspectRatios: IMAGE_RATIOS, maxReferences: 10 },
-  { id: "kling-image-o1", name: "Kling Image O1", path: "/v1/images/omni-image", resolutions: ["1k", "2k"], aspectRatios: IMAGE_RATIOS, maxReferences: 10 }
+  { id: "kling-image-4.0", name: "Kling Image 4.0", path: "/image-generation/kling-4.0", resolutions: ["2k", "4k", "8k"], aspectRatios: IMAGE_RATIOS, maxReferences: 10, maxReferenceBytes: 30 * MB },
+  { id: "kling-v3", name: "Kling Image 3.0", path: "/v1/images/generations", resolutions: ["1k", "2k"], aspectRatios: IMAGE_RATIOS, maxReferences: 1, maxReferenceBytes: 10 * MB },
+  { id: "kling-v3-omni", name: "Kling Image 3.0 Omni", path: "/v1/images/omni-image", resolutions: ["1k", "2k", "4k"], aspectRatios: IMAGE_RATIOS, maxReferences: 10, maxReferenceBytes: 10 * MB },
+  { id: "kling-image-o1", name: "Kling Image O1", path: "/v1/images/omni-image", resolutions: ["1k", "2k"], aspectRatios: IMAGE_RATIOS, maxReferences: 10, maxReferenceBytes: 10 * MB }
 ];
 
 const INPUT_MIMES = new Set(["image/jpeg", "image/png"]);
-const MAX_REFERENCE_IMAGE_BYTES = 10 * MB;
 const IMAGE_POLL_INTERVAL_MS = 5000;
 const VIDEO_POLL_INTERVAL_MS = 10000;
 const IMAGE_TIMEOUT_SECONDS = 10 * 60;
@@ -111,15 +129,16 @@ const EnvelopeSchema = z.object({
   data: z.unknown().optional()
 });
 
-// Video endpoints follow the newer design: model in the path, tasks polled through GET /tasks.
-const VideoTaskSchema = z.object({
+// Video endpoints and Image 4.0 follow the newer design: model in the path,
+// tasks polled through GET /tasks.
+const TaskSchema = z.object({
   id: z.string(),
   status: z.string(),
   message: z.string().nullish(),
   outputs: z.array(z.object({ type: z.string(), url: z.string().nullish() })).nullish()
 });
-type VideoTask = z.infer<typeof VideoTaskSchema>;
-const VIDEO_TERMINAL = new Set(["succeeded", "failed"]);
+type Task = z.infer<typeof TaskSchema>;
+const TASK_TERMINAL = new Set(["succeeded", "failed"]);
 
 // Image endpoints follow the legacy design: model_name in the body, polled by task id.
 const ImageTaskSchema = z.object({
@@ -203,7 +222,7 @@ export class KlingProvider extends BaseProvider {
   private readonly baseURL: string;
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {
-    return ["text_to_image", "image_to_image", "text_to_video", "image_to_video"];
+    return ["text_to_image", "image_to_image", "text_to_video", "image_to_video", "reference_to_video"];
   }
 
   static override requiredSecrets(): string[] {
@@ -261,7 +280,7 @@ export class KlingProvider extends BaseProvider {
       ? { contents: [{ type: "prompt", text: prompt }], settings }
       : { prompt, settings };
     const path = spec.omni ? `/omni-video/${spec.id}` : `/text-to-video/${spec.id}`;
-    return this.generateVideo(path, body, params.signal, params.timeoutSeconds ?? VIDEO_TIMEOUT_SECONDS);
+    return this.generateTask(path, body, "video", params.signal, params.timeoutSeconds ?? VIDEO_TIMEOUT_SECONDS);
   }
 
   override async imageToVideo(image: Uint8Array, params: ImageToVideoParams): Promise<Uint8Array> {
@@ -289,12 +308,64 @@ export class KlingProvider extends BaseProvider {
     contents.push({ type: "first_frame", url: encodeImage(image, "first frame", spec.maxImageBytes) });
     if (endImage) contents.push({ type: "last_frame", url: encodeImage(endImage, "last frame", spec.maxImageBytes) });
     const path = spec.omni ? `/omni-video/${spec.id}` : `/image-to-video/${spec.id}`;
-    return this.generateVideo(path, { contents, settings }, params.signal, params.timeoutSeconds ?? VIDEO_TIMEOUT_SECONDS);
+    return this.generateTask(path, { contents, settings }, "video", params.signal, params.timeoutSeconds ?? VIDEO_TIMEOUT_SECONDS);
+  }
+
+  /**
+   * Omni reference-to-video: reference images go in as `refer_image` items with
+   * ids `image_1`, `image_2`, … that the prompt can cite as `@image_1`
+   * (https://kling.ai/document-api/api/video/4-0/video-omni.md). Kling reads
+   * reference videos from a URL only and has no upload endpoint, so video
+   * references are refused rather than dropped.
+   */
+  override async referenceToVideo(inputs: ReferenceToVideoInputs, params: ReferenceToVideoParams): Promise<Uint8Array> {
+    const spec = videoSpec(params.model.id);
+    if (spec.maxReferenceImages === 0) {
+      throw new Error(`Kling ${spec.id} does not support reference-to-video. Use Kling 4.0, 4.0 Flash, 3.0 Omni or O1`);
+    }
+    if (inputs.videos.some((video) => video.length > 0) || (inputs.audios ?? []).some((audio) => audio.length > 0)) {
+      throw new Error("Kling reads reference videos and audio from a public URL only, so NodeTool sends reference images only");
+    }
+    const images = inputs.images.filter((image) => image.length > 0);
+    if (images.length === 0) throw new Error("Kling reference-to-video requires at least one reference image");
+    if (images.length > spec.maxReferenceImages) {
+      throw new Error(`Kling ${spec.id} accepts at most ${spec.maxReferenceImages} reference images`);
+    }
+    if (!params.prompt?.trim()) throw new Error("Kling reference-to-video requires a prompt");
+    const settings = this.videoSettings(spec, params);
+    if (params.aspectRatio) {
+      settings.aspect_ratio = requireRatio(spec.id, spec.aspectRatios, params.aspectRatio);
+    } else if (spec.omni) {
+      // 3.0 Omni and O1 require aspect_ratio without a first frame; 4.0 and 4.0 Flash default to adaptive.
+      settings.aspect_ratio = "16:9";
+    }
+    const contents: Record<string, string>[] = [
+      { type: "prompt", text: withNegative(params.prompt, params.negativePrompt) },
+      ...images.map((image, index) => ({
+        type: "refer_image",
+        id: `image_${index + 1}`,
+        url: encodeImage(image, `reference image ${index + 1}`, spec.maxImageBytes)
+      }))
+    ];
+    return this.generateTask(
+      `/omni-video/${spec.id}`,
+      { contents, settings },
+      "video",
+      params.signal,
+      params.timeoutSeconds ?? VIDEO_TIMEOUT_SECONDS
+    );
   }
 
   override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
     if (!params.prompt?.trim()) throw new Error("Kling text-to-image requires a prompt");
     const spec = imageSpec(params.model.id);
+    if (spec.path === "/image-generation/kling-4.0") {
+      // `auto` infers the ratio from the references, so a text-only request gets 1:1.
+      const settings = this.image4Settings(spec, params, params.aspectRatio, params.width, params.height);
+      settings.aspect_ratio ??= "1:1";
+      const contents = [{ type: "prompt", text: withNegative(params.prompt, params.negativePrompt) }];
+      return this.generateTask(spec.path, { contents, settings }, "image", params.signal, IMAGE_TIMEOUT_SECONDS);
+    }
     const body = this.imageBody(spec, params, params.aspectRatio, params.width, params.height);
     if (spec.path === "/v1/images/generations") {
       if (params.negativePrompt?.trim()) body.negative_prompt = params.negativePrompt.trim();
@@ -314,12 +385,20 @@ export class KlingProvider extends BaseProvider {
     if (sources.length > spec.maxReferences) {
       throw new Error(`Kling ${spec.id} accepts at most ${spec.maxReferences} reference image${spec.maxReferences === 1 ? "" : "s"}`);
     }
+    const encoded = sources.map((image, index) =>
+      encodeImage(image, sources.length > 1 ? `reference image ${index + 1}` : "reference image", spec.maxReferenceBytes)
+    );
+    if (spec.path === "/image-generation/kling-4.0") {
+      const settings = this.image4Settings(spec, params, params.aspectRatio, params.targetWidth, params.targetHeight);
+      const contents: Record<string, string>[] = [
+        { type: "prompt", text: withNegative(params.prompt, params.negativePrompt) },
+        ...encoded.map((url, index) => ({ type: "refer_image", id: `image_${index + 1}`, url }))
+      ];
+      return this.generateTask(spec.path, { contents, settings }, "image", params.signal, IMAGE_TIMEOUT_SECONDS);
+    }
     const body = this.imageBody(spec, params, params.aspectRatio, params.targetWidth, params.targetHeight);
     // negative_prompt is not accepted alongside an image, so it joins the prompt.
     body.prompt = withNegative(params.prompt, params.negativePrompt);
-    const encoded = sources.map((image, index) =>
-      encodeImage(image, sources.length > 1 ? `reference image ${index + 1}` : "reference image", MAX_REFERENCE_IMAGE_BYTES)
-    );
     if (spec.path === "/v1/images/generations") {
       body.image = encoded[0];
     } else {
@@ -356,6 +435,18 @@ export class KlingProvider extends BaseProvider {
     return body;
   }
 
+  /** Image 4.0 `settings`: one single image, with resolution and ratio validated like the legacy body. */
+  private image4Settings(
+    spec: ImageSpec,
+    params: TextToImageParams | ImageToImageParams,
+    ratio?: string | null,
+    width?: number | null,
+    height?: number | null
+  ): Record<string, unknown> {
+    const { model_name: _model, prompt: _prompt, ...settings } = this.imageBody(spec, params, ratio, width, height);
+    return { result_type: "single", ...settings };
+  }
+
   private headers(json = false): Record<string, string> {
     const headers: Record<string, string> = { Authorization: `Bearer ${this.apiKey}` };
     if (json) headers["Content-Type"] = "application/json";
@@ -373,9 +464,11 @@ export class KlingProvider extends BaseProvider {
     return envelope.data.data;
   }
 
-  private async generateVideo(
+  /** Create a task on a newer-design endpoint, poll GET /tasks, and download its first `kind` output. */
+  private async generateTask(
     path: string,
     body: Record<string, unknown>,
+    kind: "video" | "image",
     signal: AbortSignal | undefined,
     timeoutSeconds: number
   ): Promise<Uint8Array> {
@@ -383,34 +476,34 @@ export class KlingProvider extends BaseProvider {
     // Creation is billed, so it is never retried.
     const createdData = await this.unwrap(
       await fetch(`${this.baseURL}${path}`, { method: "POST", headers: this.headers(true), body: JSON.stringify(body), signal }),
-      "video creation"
+      `${kind} creation`
     );
     const created = z.object({ id: z.string(), status: z.string() }).safeParse(createdData);
-    if (!created.success) throw new Error("Kling video creation returned no task id");
+    if (!created.success) throw new Error(`Kling ${kind} creation returned no task id`);
     const id = created.data.id;
     await recordGenerationReceiptAsync({ provider_request_id: id });
 
-    const task = await this.poll<VideoTask>(
+    const task = await this.poll<Task>(
       `${this.baseURL}/tasks?task_ids=${encodeURIComponent(id)}`,
       { id, status: created.data.status },
       (data) => {
-        const tasks = z.array(VideoTaskSchema).safeParse(data);
+        const tasks = z.array(TaskSchema).safeParse(data);
         const found = tasks.success ? tasks.data.find((candidate) => candidate.id === id) : undefined;
-        if (!found) throw new Error(`Kling video status returned no task ${id}`);
+        if (!found) throw new Error(`Kling ${kind} status returned no task ${id}`);
         return found;
       },
       (current) => current.status,
-      VIDEO_TERMINAL,
-      VIDEO_POLL_INTERVAL_MS,
-      "video",
+      TASK_TERMINAL,
+      kind === "video" ? VIDEO_POLL_INTERVAL_MS : IMAGE_POLL_INTERVAL_MS,
+      kind,
       signal,
       timeoutSeconds
     );
     if (task.status !== "succeeded") {
-      throw new Error(`Kling video task ${id} ${task.status}: ${task.message || "no reason given"}`);
+      throw new Error(`Kling ${kind} task ${id} ${task.status}: ${task.message || "no reason given"}`);
     }
-    const url = task.outputs?.find((output) => output.type === "video" && output.url)?.url;
-    if (!url) throw new Error(`Kling video task ${id} succeeded without a video URL`);
+    const url = task.outputs?.find((output) => output.type === kind && output.url)?.url;
+    if (!url) throw new Error(`Kling ${kind} task ${id} succeeded without a${kind === "image" ? "n" : ""} ${kind} URL`);
     return this.download(url, signal);
   }
 

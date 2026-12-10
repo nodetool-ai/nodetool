@@ -4,10 +4,12 @@
  * Studio shows `STUDIO_VOICES` — one curated model per voice, on the managed
  * `nodetool` provider, so a beginner never picks a provider. The workspace
  * shows what the configured providers actually expose, flattened to one item
- * per (model, voice), ready for the step's model and voice dropdowns.
+ * per (model, voice), ready for the step's model and voice dropdowns. A model
+ * with no preset voices is one item with an empty voice.
  */
 
 import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 
 import { trpc } from "../../../lib/trpc";
@@ -41,6 +43,7 @@ export interface SetupVoicesResult {
 }
 
 export function useSetupVoices(): SetupVoicesResult {
+  const { t } = useTranslation();
   const inStudio = useInStudio();
   const {
     data: models,
@@ -65,16 +68,20 @@ export function useSetupVoices(): SetupVoicesResult {
         voice: option.id
       }));
     }
-    return (models ?? []).flatMap((model) =>
-      (model.voices ?? []).map((voice) => ({
+    // A model with no preset voices still reads lines in its own voice, so
+    // it is one option with an empty voice rather than none at all.
+    return (models ?? []).flatMap((model) => {
+      const modelLabel = model.name || model.id;
+      const voices = model.voices?.length ? model.voices : [""];
+      return voices.map((voice) => ({
         id: `${model.provider}:${model.id}:${voice}`,
-        label: voice,
-        modelLabel: model.name || model.id,
+        label: voice || modelLabel,
+        modelLabel,
         provider: String(model.provider),
         model: model.id,
         voice
-      }))
-    );
+      }));
+    });
   }, [inStudio, models]);
 
   const retry = useCallback(() => {
@@ -88,7 +95,7 @@ export function useSetupVoices(): SetupVoicesResult {
       !inStudio && isError
         ? error instanceof Error
           ? error.message
-          : "The voice list could not be loaded."
+          : t("flowShell.script.voiceListFailed")
         : null,
     retry,
     noProvider: !inStudio && !isLoading && !isError && voices.length === 0

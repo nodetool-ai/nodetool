@@ -54,6 +54,47 @@ const QSet<QString> &textBasenames() {
                                    "notice", "copying", "makefile", "dockerfile", "procfile"};
   return names;
 }
+QString resolveEntryUnderRoot(const QString &rootCanonical, const QString &relativePath, bool requireDir) {
+  if (rootCanonical.isEmpty()) { return {}; }
+  if (relativePath.contains('\\') || relativePath.contains(QChar('\0')) || relativePath.startsWith('/')
+      || QDir::isAbsolutePath(relativePath)) {
+    return {};
+  }
+  const QString cleaned = QDir::cleanPath(relativePath.isEmpty() ? QStringLiteral(".") : relativePath);
+  if (cleaned == QLatin1String(Root)) {
+    return requireDir && QFileInfo(rootCanonical).isDir() ? rootCanonical : QString();
+  }
+  const auto segments = cleaned.split('/', Qt::SkipEmptyParts);
+  if (segments.isEmpty()) { return {}; }
+  const QString rootPrefix = rootCanonical.endsWith('/') ? rootCanonical : rootCanonical + '/';
+  QString current = rootCanonical;
+  for (qsizetype i = 0; i < segments.size(); ++i) {
+    const auto &segment = segments.at(i);
+    if (segment == QLatin1String(".") || segment == QLatin1String("..") || segment == QLatin1String(Reserved)) {
+      return {};
+    }
+    const QFileInfo info(QDir(current).filePath(segment));
+    // Qt treats a Windows .lnk shortcut as a link and reports its target's
+    // properties, so a shortcut is never resolved, listed or opened.
+    if (!info.exists() || info.isShortcut()) { return {}; }
+    const QString canonical = info.canonicalFilePath();
+    if (canonical.isEmpty() || !canonical.startsWith(rootPrefix)) { return {}; }
+    const QString rel = canonical.mid(rootPrefix.size());
+    for (const auto &part : rel.split('/', Qt::SkipEmptyParts)) {
+      if (part == QLatin1String(Reserved)) { return {}; }
+    }
+    const bool isLast = i + 1 == segments.size();
+    if (info.isDir()) {
+      if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { return {}; }
+      current = canonical;
+    } else {
+      if (!isLast || requireDir || !info.isFile()) { return {}; }
+      return canonical;
+    }
+  }
+  return requireDir ? current : QString();
+}
+
 QString parentOf(const QString &path) {
   const auto slash = path.lastIndexOf('/');
   return slash > 0 ? path.left(slash) : QString();
@@ -129,7 +170,7 @@ void ProjectFiles::setFolder(const QString &workspaceId, const QString &localPat
   beginResetModel();
   m_rows.clear();
   endResetModel();
-  if (hasFolder() && !m_origin.isEmpty()) {
+  if (hasFolder() && connected()) {
     m_listings.insert(Root, {});
     m_rootTicket = list(Root);
   }
@@ -215,7 +256,7 @@ QString ProjectFiles::revealLabel() {
 
 bool ProjectFiles::loading() const {
   if (m_folderResolving) { return true; }
-  if (!hasFolder() || (!m_localOnly && m_origin.isEmpty())) { return false; }
+  if (!hasFolder() || !connected()) { return false; }
   const auto root = m_listings.constFind(Root);
   return root == m_listings.cend() || root->state == Listing::Loading;
 }
@@ -249,7 +290,7 @@ QVariant ProjectFiles::data(const QModelIndex &index, int role) const {
   // Only image rows load a picture. The others leave the Image source empty.
   case ThumbnailUrlRole:
     if (row.kind != QLatin1String("image")) { return QUrl(); }
-    return m_localOnly ? localFileUrl(row.path) : downloadUrl(m_origin, m_workspace, row.path);
+    return pictureUrl(row.path);
   case SelectedRole: return !row.placeholder && row.path == m_selected;
   default: return {};
   }
@@ -343,19 +384,22 @@ QString ProjectFiles::timelineSummary(const QJsonObject &timeline) {
 
 QUrl ProjectFiles::previewImageUrl() const {
   if (m_preview.kind != QLatin1String("image")) { return {}; }
-  return m_localOnly ? localFileUrl(m_preview.path) : downloadUrl(m_origin, m_workspace, m_preview.path);
+  return pictureUrl(m_preview.path);
+}
+
+QUrl ProjectFiles::pictureUrl(const QString &relativePath) const {
+  // An Image request carries no Authorization header, so a file on this
+  // machine loads from disk and only the others from the server.
+  if (m_localOnly) { return localFileUrl(relativePath); }
+  if (const auto file = localFileOnDisk(relativePath); !file.isEmpty()) { return QUrl::fromLocalFile(file); }
+  return downloadUrl(m_origin, m_workspace, relativePath);
 }
 
 QUrl ProjectFiles::previewMediaUrl() const {
   static const QSet<QString> playable{"video", "audio", "model3d"};
   if (!playable.contains(m_preview.kind)) { return {}; }
   if (m_localOnly) { return localFileUrl(m_preview.path); }
-  if (!m_localPath.isEmpty() && QFileInfo(m_localPath).isDir()) {
-    const auto file = QDir(m_localPath).filePath(QDir::cleanPath(m_preview.path));
-    if (QFileInfo(file).canonicalFilePath().startsWith(QFileInfo(m_localPath).canonicalFilePath() + '/')) {
-      return QUrl::fromLocalFile(file);
-    }
-  }
+  if (const auto file = localFileOnDisk(m_preview.path); !file.isEmpty()) { return QUrl::fromLocalFile(file); }
   return downloadUrl(m_origin, m_workspace, m_preview.path);
 }
 
@@ -388,7 +432,7 @@ void ProjectFiles::updatePreview() {
   const bool reread = next.kind == QLatin1String("timeline") && (next.path != m_preview.path || next.size != m_preview.size);
   m_preview = next;
   m_timelineTicket = 0;
-  if (reread && next.size <= TimelineLimit && (m_localOnly || !m_origin.isEmpty())) {
+  if (reread && next.size <= TimelineLimit && connected()) {
     m_timelineTicket = ++m_nextTicket;
     requestTimeline(m_timelineTicket, next.path);
   }
@@ -405,13 +449,34 @@ void ProjectFiles::receiveTimeline(quint64 ticket, const QJsonObject &timeline, 
 
 QUrl ProjectFiles::downloadUrl(const QUrl &origin, const QString &workspaceId, const QString &path) {
   if (origin.isEmpty() || workspaceId.isEmpty() || path.isEmpty()) { return {}; }
-  QByteArray encoded = "/api/workspaces/" + QUrl::toPercentEncoding(workspaceId) + "/download";
-  for (const auto &segment : QDir::cleanPath(path).split('/', Qt::SkipEmptyParts)) {
-    if (segment == QLatin1String(".")) { continue; }
-    encoded += '/' + QUrl::toPercentEncoding(segment);
+  const QString decodedWorkspace = QUrl::fromPercentEncoding(workspaceId.toUtf8());
+  if (workspaceId == QLatin1String(".") || workspaceId == QLatin1String("..")
+      || workspaceId.contains('/') || workspaceId.contains('\\') || workspaceId.contains(QChar('\0'))
+      || decodedWorkspace == QLatin1String(".") || decodedWorkspace == QLatin1String("..")
+      || decodedWorkspace.contains('/') || decodedWorkspace.contains('\\')
+      || decodedWorkspace.contains(QChar('\0'))) {
+    return {};
   }
+  if (path.contains('\\') || path.contains(QChar('\0')) || path.startsWith('/') || QDir::isAbsolutePath(path)) {
+    return {};
+  }
+  QByteArray encoded = "/api/workspaces/" + QUrl::toPercentEncoding(workspaceId) + "/download";
+  bool hasSegment = false;
+  for (const auto &segment : path.split('/', Qt::SkipEmptyParts)) {
+    if (segment == QLatin1String(".")) { continue; }
+    if (segment == QLatin1String("..")) { return {}; }
+    const QString decoded = QUrl::fromPercentEncoding(segment.toUtf8());
+    if (decoded == QLatin1String(".") || decoded == QLatin1String("..")
+        || decoded.contains('/') || decoded.contains('\\') || decoded.contains(QChar('\0'))) {
+      return {};
+    }
+    encoded += '/' + QUrl::toPercentEncoding(segment);
+    hasSegment = true;
+  }
+  if (!hasSegment) { return {}; }
   auto url = origin;
-  url.setPath(QString::fromLatin1(encoded), QUrl::TolerantMode);
+  url.setPath(QString::fromLatin1(encoded), QUrl::StrictMode);
+  if (!url.isValid()) { return {}; }
   url.setQuery(QString());
   url.setFragment(QString());
   return url;
@@ -632,7 +697,7 @@ void ProjectFiles::reveal(const QString &path) {
 }
 
 void ProjectFiles::refresh() {
-  if (!hasFolder() || (!m_localOnly && m_origin.isEmpty())) { return; }
+  if (!hasFolder() || !connected()) { return; }
   if (!m_refreshTickets.isEmpty()) {
     m_refreshAgain = true;
     return;
@@ -754,44 +819,22 @@ void ProjectFiles::syncLocalWatch() {
 
 QString ProjectFiles::resolveLocalEntry(const QString &relativePath, bool requireDir) const {
   if (!m_localOnly || m_localRootCanonical.isEmpty()) { return {}; }
-  if (relativePath.contains('\\') || QDir::isAbsolutePath(relativePath)) { return {}; }
-  const QString cleaned = QDir::cleanPath(relativePath.isEmpty() ? QStringLiteral(".") : relativePath);
-  if (cleaned == QLatin1String(Root)) {
-    return requireDir && QFileInfo(m_localRootCanonical).isDir() ? m_localRootCanonical : QString();
-  }
-  const auto segments = cleaned.split('/', Qt::SkipEmptyParts);
-  if (segments.isEmpty()) { return {}; }
-  QString current = m_localRootCanonical;
-  for (qsizetype i = 0; i < segments.size(); ++i) {
-    const auto &segment = segments.at(i);
-    if (segment == QLatin1String(".") || segment == QLatin1String("..") || segment == QLatin1String(Reserved)) {
-      return {};
-    }
-    const QFileInfo info(QDir(current).filePath(segment));
-    // Qt treats a Windows .lnk shortcut as a link and reports its target's
-    // properties, so a shortcut is never resolved, listed or opened.
-    if (!info.exists() || info.isShortcut()) { return {}; }
-    const QString canonical = info.canonicalFilePath();
-    if (canonical.isEmpty() || !canonical.startsWith(m_localRootCanonical + '/')) { return {}; }
-    const QString rel = canonical.mid(m_localRootCanonical.size() + 1);
-    for (const auto &part : rel.split('/', Qt::SkipEmptyParts)) {
-      if (part == QLatin1String(Reserved)) { return {}; }
-    }
-    const bool isLast = i + 1 == segments.size();
-    if (info.isDir()) {
-      if (QFileInfo::exists(QDir(canonical).filePath(QStringLiteral(".nodetool")))) { return {}; }
-      current = canonical;
-    } else {
-      if (!isLast || requireDir) { return {}; }
-      return canonical;
-    }
-  }
-  return requireDir ? current : QString();
+  return resolveEntryUnderRoot(m_localRootCanonical, relativePath, requireDir);
 }
 
 QUrl ProjectFiles::localFileUrl(const QString &relativePath) const {
   const QString resolved = resolveLocalEntry(relativePath, false);
   return resolved.isEmpty() ? QUrl() : QUrl::fromLocalFile(resolved);
+}
+
+QString ProjectFiles::localFileOnDisk(const QString &relativePath) const {
+  if (m_localOnly) {
+    return resolveLocalEntry(relativePath, false);
+  }
+  if (m_localPath.isEmpty()) { return {}; }
+  const QFileInfo root(m_localPath);
+  if (!root.isDir()) { return {}; }
+  return resolveEntryUnderRoot(root.canonicalFilePath(), relativePath, false);
 }
 
 QJsonArray ProjectFiles::listLocalDirectory(const QString &relativePath, QString &error) const {
@@ -900,7 +943,17 @@ void ProjectFiles::requestTimeline(quint64 ticket, const QString &path) {
         Qt::QueuedConnection);
     return;
   }
-  QNetworkRequest request(downloadUrl(m_origin, m_workspace, path));
+  const QUrl url = downloadUrl(m_origin, m_workspace, path);
+  if (!url.isValid() || url.isEmpty()) {
+    QMetaObject::invokeMethod(
+        this,
+        [guard = QPointer<ProjectFiles>(this), ticket] {
+          if (guard) { guard->receiveTimeline(ticket, {}, tr("Invalid path")); }
+        },
+        Qt::QueuedConnection);
+    return;
+  }
+  QNetworkRequest request(url);
   request.setTransferTimeout(30000);
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
   if (!m_token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + m_token.toUtf8()); }
@@ -938,6 +991,12 @@ QVariantMap ProjectFiles::dragData(int row) const {
     data.insert(DragMime, QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "project-file"}, {"payload", payload}})
                                                 .toJson(QJsonDocument::Compact)));
   }
+  if (!entry.isDir) {
+    // RFC 2483: one URL per line, each line ends with CRLF.
+    if (const auto file = localFileOnDisk(entry.path); !file.isEmpty()) {
+      data.insert(UriListMime, QString::fromUtf8(QUrl::fromLocalFile(file).toEncoded()) + QStringLiteral("\r\n"));
+    }
+  }
   return data;
 }
 
@@ -960,7 +1019,7 @@ bool ProjectFiles::canMoveInto(const QString &source, const QString &directory) 
 }
 
 bool ProjectFiles::moveEntry(const QString &source, const QString &directory) {
-  if (m_localOnly || m_origin.isEmpty() || m_project.isEmpty() || !canMoveInto(source, directory)) { return false; }
+  if (!canChangeFiles() || m_project.isEmpty() || !canMoveInto(source, directory)) { return false; }
   const int row = indexOfPath(source);
   if (row < 0 || m_rows.at(row).placeholder) { return false; }
   requestMove(source, m_rows.at(row).isDir, directory);
@@ -968,7 +1027,7 @@ bool ProjectFiles::moveEntry(const QString &source, const QString &directory) {
 }
 
 int ProjectFiles::copyIn(const QList<QUrl> &urls, const QString &directory) {
-  if (m_localOnly || m_origin.isEmpty() || m_project.isEmpty()) { return 0; }
+  if (!canChangeFiles() || m_project.isEmpty()) { return 0; }
   int started = 0;
   for (const auto &url : urls) {
     if (!url.isLocalFile() || !QFileInfo(url.toLocalFile()).isFile()) { continue; }
@@ -977,6 +1036,10 @@ int ProjectFiles::copyIn(const QList<QUrl> &urls, const QString &directory) {
   }
   return started;
 }
+
+bool ProjectFiles::connected() const { return m_localOnly || !m_origin.isEmpty(); }
+
+bool ProjectFiles::canChangeFiles() const { return !m_localOnly && !m_origin.isEmpty(); }
 
 void ProjectFiles::changeFinished(const QString &workspaceId, const QString &error) {
   if (workspaceId != m_workspace) { return; }

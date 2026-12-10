@@ -5,7 +5,12 @@ import { useTheme } from "@mui/material/styles";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CancelIcon from "@mui/icons-material/Cancel";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import { VERSION, GIT_COMMIT_HASH, BUILD_NUMBER } from "../../config/constants";
+import {
+  VERSION,
+  GIT_COMMIT_HASH,
+  BUILD_NUMBER,
+  DISCORD_INVITE_URL
+} from "../../config/constants";
 import { isElectron, isProduction } from "../../lib/env";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import ErrorBanner from "../support/ErrorBanner";
@@ -437,6 +442,17 @@ Ollama: ${systemInfo.ollamaInstalled ? systemInfo.ollamaVersion || "Installed" :
             }}
           >
             {t("screens4_1.about.githubRepository")}
+          </a>
+          <a
+            href={DISCORD_INVITE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              color: "var(--palette-primary-main)",
+              textDecoration: "none"
+            }}
+          >
+            {t("screens4_1.about.discord")}
           </a>
           <a
             href="https://forum.nodetool.ai"

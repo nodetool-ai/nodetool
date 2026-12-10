@@ -3,6 +3,7 @@
  * stage the document carries, and a last step that writes `done` before it
  * asks for a single take (PRD § 9.1–9.3, criteria 1 and 2).
  */
+import { createAppI18n } from "../../../../i18n/i18n";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
@@ -315,18 +316,46 @@ describe("useScriptSetupFlow", () => {
     expect(briefs.every((brief) => brief.includes("It left by six."))).toBe(true);
   });
 
+  it("counts a one-line import as one line", async () => {
+    const store = useScriptStore.getState();
+    store.setSetup(SCRIPT_ID, {
+      stage: "format",
+      brief: "",
+      format: "voiceover",
+      writer_model: { id: "gpt-5-mini", provider: "openai" }
+    });
+    store.setSetup(
+      SCRIPT_ID,
+      scriptSourcePatch(importedFromFile("note.txt", "The tide came in at noon."))
+    );
+    renderFlow();
+    const estimate = await screen.findByRole("group", {
+      name: "Before you generate"
+    });
+    await userEvent.hover(estimate);
+    expect(
+      await screen.findByText(/Prepare 1 existing line, keeping your words/)
+    ).toBeInTheDocument();
+  });
+
   it("says how many lines a partial voice estimate covers (F6)", () => {
-    expect(formatCost(0.42, 5, 3)).toBe(
+    expect(formatCost(0.42, 5, 3, createAppI18n("en").t)).toBe(
       "About $0.42 for 3 of 5 lines, the rest unpriced. Word timing transcription is extra."
     );
-    expect(formatCost(0.42, 5, 5)).toBe(
+    expect(formatCost(0.42, 5, 5, createAppI18n("en").t)).toBe(
       "About $0.42 to voice 5 lines. Word timing transcription is extra."
     );
-    expect(formatCost(0.1, 1, 1)).toBe(
+    expect(formatCost(0.1, 1, 1, createAppI18n("en").t)).toBe(
       "About $0.10 to voice 1 line. Word timing transcription is extra."
     );
-    expect(formatCost(0, 1, 0)).toBe("1 line to voice");
-    expect(formatCost(0, 0, 0)).toBeUndefined();
+    expect(formatCost(0, 1, 0, createAppI18n("en").t)).toBe("1 line to voice");
+  });
+
+  it("states a voice estimate below one cent instead of rounding it to nothing", () => {
+    expect(formatCost(0.003, 1, 1, createAppI18n("en").t)).toBe(
+      "About $0.003 to voice 1 line. Word timing transcription is extra."
+    );
+    expect(formatCost(0, 0, 0, createAppI18n("en").t)).toBeUndefined();
   });
 
   it("collapses format and review into one stepper entry", () => {

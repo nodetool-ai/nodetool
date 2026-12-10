@@ -2,8 +2,8 @@
  * `parseWavBytes` is the only decode path with no native-addon or subprocess
  * dependency, so it must cover the WAV variants that real encoders emit:
  * 8/16/24/32-bit integer PCM, 32-bit IEEE float, and WAVE_FORMAT_EXTENSIBLE.
- * This is what lets edge/workers/browser runtimes (no ffmpeg, no
- * node-web-audio-api) decode audio at all.
+ * This is what lets edge/workers/browser runtimes (no libav, no
+ * WebAudio) decode audio at all.
  */
 import { describe, it, expect } from "vitest";
 import { parseWavBytes } from "@nodetool-ai/audio-nodes";

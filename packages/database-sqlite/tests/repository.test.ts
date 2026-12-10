@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Database from "better-sqlite3";
-import { describe, expect, it } from "vitest";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { describe, expect, it, vi } from "vitest";
 import { createSqliteRepository } from "../src/index.js";
 
 describe("SQLite repository", () => {
@@ -15,7 +15,7 @@ describe("SQLite repository", () => {
       const created = await repository.put("workflows", "alice", { name: "saved", graph });
       expect(created.id).toMatch(/^[0-9a-f]{32}$/);
       repository.close();
-      const legacy = new Database(path);
+      const legacy = new DatabaseSync(path);
       const row = legacy.prepare("SELECT graph FROM nodetool_workflows WHERE id = ?").get(created.id);
       expect(row).toEqual({ graph: JSON.stringify(graph) });
       legacy.prepare("UPDATE nodetool_workflows SET name = ? WHERE id = ?").run("legacy edit", created.id);
@@ -54,7 +54,7 @@ describe("SQLite repository", () => {
   it("upgrades historical execution tables without creating optional feature tables", async () => {
     const directory = mkdtempSync(join(tmpdir(), "lean-legacy-db-"));
     const path = join(directory, "db.sqlite");
-    const legacy = new Database(path);
+    const legacy = new DatabaseSync(path);
     legacy.exec(`CREATE TABLE nodetool_assets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL);
       INSERT INTO nodetool_assets VALUES ('legacy-asset', 'alice', '{"sketchDocumentId":"legacy-sketch"}', 'historical-time');`);
     legacy.close();
@@ -64,7 +64,7 @@ describe("SQLite repository", () => {
         metadata: { sketchDocumentId: "legacy-sketch" }, sketch_document_id: "legacy-sketch", updated_at: "historical-time", project_id: "default", favorite: false, workspace_path: null,
         content_hash: null
       });
-      const native = new Database(path);
+      const native = new DatabaseSync(path);
       expect(native.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all()).toEqual([
         { name: "_nodetool_core_migrations" }, { name: "nodetool_assets" }, { name: "nodetool_jobs" }, { name: "nodetool_secrets" }, { name: "nodetool_workflows" }
       ]);
@@ -76,14 +76,14 @@ describe("SQLite repository", () => {
   it("rolls back historical repairs when an existing identity constraint is invalid", () => {
     const directory = mkdtempSync(join(tmpdir(), "lean-invalid-db-"));
     const path = join(directory, "db.sqlite");
-    const legacy = new Database(path);
+    const legacy = new DatabaseSync(path);
     legacy.exec(`CREATE TABLE nodetool_secrets (id TEXT PRIMARY KEY, user_id TEXT, key TEXT, encrypted_value TEXT);
       INSERT INTO nodetool_secrets VALUES ('first', 'alice', 'DUPLICATE', 'first-ciphertext');
       INSERT INTO nodetool_secrets VALUES ('second', 'alice', 'DUPLICATE', 'second-ciphertext');`);
     legacy.close();
     try {
       expect(() => createSqliteRepository(path)).toThrow("migration failed");
-      const inspect = new Database(path);
+      const inspect = new DatabaseSync(path);
       try {
         expect(inspect.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).toEqual([{ name: "nodetool_secrets" }]);
         expect(inspect.prepare("SELECT encrypted_value FROM nodetool_secrets ORDER BY id").all()).toEqual([{ encrypted_value: "first-ciphertext" }, { encrypted_value: "second-ciphertext" }]);
@@ -103,5 +103,160 @@ describe("SQLite repository", () => {
       const job = await repository.put("jobs", "alice", { workflow_id: "workflow", status: "running" });
       expect(await repository.put("jobs", "alice", { id: job.id, status: "cancelled" })).toMatchObject({ workflow_id: "workflow", status: "cancelled" });
     } finally { repository.close(); }
+  });
+
+  it("invokes beforeDriverOp immediately before INSERT/DELETE after get() awaits in put() and delete() (A1R6-8)", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "lean-guard-db-"));
+    const path = join(directory, "db.sqlite");
+    let failOnCall = Number.POSITIVE_INFINITY;
+    let callCount = 0;
+    const repository = createSqliteRepository(path, {
+      beforeDriverOp: () => {
+        callCount += 1;
+        if (callCount >= failOnCall) {
+          throw new Error("Writer lock lost before driver statement");
+        }
+      }
+    });
+    try {
+      const created = await repository.put("secrets", "alice", {
+        key: "API_KEY",
+        description: "initial",
+        encrypted_value: "v1"
+      });
+
+      // Simulate lock loss right after `get()` inside `put(existingId)`:
+      // call 1 = get() SELECT, call 2 = INSERT/UPDATE (must abort BEFORE writing!)
+      callCount = 0;
+      failOnCall = 2;
+      await expect(
+        repository.put("secrets", "alice", {
+          id: created.id,
+          key: "API_KEY",
+          description: "mutated",
+          encrypted_value: "v2"
+        })
+      ).rejects.toThrow(/Writer lock lost before driver statement/);
+
+      // Verify the row was NOT modified on disk
+      failOnCall = Number.POSITIVE_INFINITY;
+      expect(await repository.get("secrets", "alice", created.id)).toMatchObject({
+        description: "initial",
+        encrypted_value: "v1"
+      });
+
+      // Simulate lock loss right after `get()` inside `delete(existingId)`:
+      // call 1 = get() SELECT, call 2 = DELETE (must abort BEFORE deleting!)
+      callCount = 0;
+      failOnCall = 2;
+      await expect(
+        repository.delete("secrets", "alice", created.id)
+      ).rejects.toThrow(/Writer lock lost before driver statement/);
+
+      // Verify the row is STILL intact on disk
+      failOnCall = Number.POSITIVE_INFINITY;
+      expect(await repository.get("secrets", "alice", created.id)).toMatchObject({
+        id: created.id,
+        encrypted_value: "v1"
+      });
+    } finally {
+      repository.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("executes SQLite driver statements synchronously after beforeDriverOp with zero intervening microtasks for list, get, put, and delete (A1R7-11)", async () => {
+    const events: string[] = [];
+    let tracing = false;
+
+    const origPrepare = DatabaseSync.prototype.prepare;
+    const prepareSpy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+      this: DatabaseSync,
+      source: string
+    ) {
+      const stmt = origPrepare.call(this, source);
+      if (!tracing) {
+        return stmt;
+      }
+      const origAll = stmt.all.bind(stmt);
+      const origRun = stmt.run.bind(stmt);
+      const origGet = stmt.get.bind(stmt);
+      stmt.all = ((...args: SQLInputValue[]) => {
+        events.push("sql:all");
+        return origAll(...args);
+      }) as typeof stmt.all;
+      stmt.run = ((...args: SQLInputValue[]) => {
+        events.push("sql:run");
+        return origRun(...args);
+      }) as typeof stmt.run;
+      stmt.get = ((...args: SQLInputValue[]) => {
+        events.push("sql:get");
+        return origGet(...args);
+      }) as typeof stmt.get;
+      return stmt;
+    });
+
+    const repository = createSqliteRepository(":memory:", {
+      beforeDriverOp: () => {
+        if (!tracing) return;
+        events.push("guard");
+        queueMicrotask(() => {
+          events.push("microtask");
+        });
+      }
+    });
+
+    const assertNoMicrotaskBetweenGuardAndSql = (opEvents: string[]) => {
+      let guardCount = 0;
+      for (let i = 0; i < opEvents.length; i += 1) {
+        if (opEvents[i] === "guard") {
+          guardCount += 1;
+          expect(opEvents[i + 1]).toMatch(/^sql:(all|run|get)$/);
+        }
+      }
+      expect(guardCount).toBeGreaterThan(0);
+    };
+
+    try {
+      tracing = true;
+
+      // 1. put() (create)
+      events.length = 0;
+      const created = await repository.put("secrets", "alice", {
+        key: "TRACE_KEY",
+        encrypted_value: "v1"
+      });
+      await Promise.resolve();
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events.filter((e) => e.startsWith("sql:"))).toEqual(["sql:run", "sql:all"]);
+
+      // 2. list()
+      events.length = 0;
+      const listed = await repository.list("secrets", "alice");
+      await Promise.resolve();
+      expect(listed).toHaveLength(1);
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events).toEqual(["guard", "sql:all", "microtask"]);
+
+      // 3. get() (full id)
+      events.length = 0;
+      const fetched = await repository.get("secrets", "alice", created.id);
+      await Promise.resolve();
+      expect(fetched?.id).toBe(created.id);
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events).toEqual(["guard", "sql:all", "microtask"]);
+
+      // 4. delete()
+      events.length = 0;
+      const deleted = await repository.delete("secrets", "alice", created.id);
+      await Promise.resolve();
+      expect(deleted).toBe(true);
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events.filter((e) => e.startsWith("sql:"))).toEqual(["sql:all", "sql:run"]);
+    } finally {
+      tracing = false;
+      prepareSpy.mockRestore();
+      repository.close();
+    }
   });
 });

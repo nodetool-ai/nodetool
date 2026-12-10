@@ -29,7 +29,8 @@ export function createApiClient(apiUrl: string) {
   return {
     workflows: {
       list: endpoint("workflows.list", workflows.listOutput),
-      get: endpoint("workflows.get", workflows.workflowResponse)
+      get: endpoint("workflows.get", workflows.workflowResponse),
+      create: mutation("workflows.create", workflows.workflowResponse)
     },
     jobs: {
       list: endpoint("jobs.list", jobs.listOutput),
@@ -37,7 +38,8 @@ export function createApiClient(apiUrl: string) {
     },
     assets: {
       list: endpoint("assets.list", assets.listOutput),
-      get: endpoint("assets.get", assets.assetResponse)
+      get: endpoint("assets.get", assets.assetResponse),
+      search: endpoint("assets.search", assets.searchOutput)
     },
     triggers: {
       running: endpoint("jobs.triggersRunning", triggers.runningTriggersOutput),

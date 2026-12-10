@@ -10,7 +10,6 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
 namespace prophetx
 {
@@ -28,6 +27,7 @@ class ProphetSynth
 {
 public:
     static constexpr int kMaxVoices = 10;
+    static constexpr size_t kMaxUnisonStack = 64;
 
     ProphetSynth() noexcept
     {
@@ -48,14 +48,33 @@ public:
         volSmoother.prepare(sr, 10.0);
         modWheelSmoother.prepare(sr, 8.0);
         pitchBendSmoother.prepare(sr, 6.0);
+        mixOscASmoother.prepare(sr, 10.0);
+        mixOscBSmoother.prepare(sr, 10.0);
+        mixNoiseSmoother.prepare(sr, 10.0);
+        filtEnvAmtSmoother.prepare(sr, 10.0);
+        oscAPwSmoother.prepare(sr, 10.0);
+        oscBPwSmoother.prepare(sr, 10.0);
+        unisonDetuneSmoother.prepare(sr, 10.0);
 
+        paramsInitialized = false;
         reset();
     }
 
     void reset() noexcept
     {
         lfo.reset();
-        fx.reset();
+        dsp::ProphetFx::Settings fxSet;
+        fxSet.chorusOn      = params.fxChorusOn;
+        fxSet.chorusMix     = params.fxChorusMix;
+        fxSet.delayOn       = params.fxDelayOn;
+        fxSet.delayTime     = params.fxDelayTime;
+        fxSet.delayFeedback = params.fxDelayFeedback;
+        fxSet.delayMix      = params.fxDelayMix;
+        fxSet.reverbOn      = params.fxReverbOn;
+        fxSet.reverbSize    = params.fxReverbSize;
+        fxSet.reverbMix     = params.fxReverbMix;
+        fx.reset(&fxSet);
+
         for (auto& v : voices)
             v.reset();
 
@@ -66,24 +85,48 @@ public:
         hasPlayedAnyNote = false;
         noteCounter = 0;
         roundRobinCursor = 0;
-        unisonNoteStack.clear();
+        unisonNoteCount = 0;
 
         cutoffSmoother.reset(params.filterCutoff);
         resSmoother.reset(params.filterRes);
         volSmoother.reset(params.masterVolume);
         modWheelSmoother.reset(0.0f);
         pitchBendSmoother.reset(0.0f);
+        mixOscASmoother.reset(params.mixOscA);
+        mixOscBSmoother.reset(params.mixOscB);
+        mixNoiseSmoother.reset(params.mixNoise);
+        filtEnvAmtSmoother.reset(params.filterEnvAmt);
+        oscAPwSmoother.reset(params.oscAPw);
+        oscBPwSmoother.reset(params.oscBPw);
+        unisonDetuneSmoother.reset(params.unisonDetune);
         activeVoiceMask.store(0u, std::memory_order_relaxed);
+        activeVoiceLimitAtomic.store((params.voiceMode == 1) ? 10 : 5, std::memory_order_relaxed);
     }
 
     void setParams(const ProphetParams& newParams) noexcept
     {
         const bool wasUnison = params.unison;
-        const int oldMaxV = getActiveVoiceLimit();
+        const int oldMaxV = (params.voiceMode == 1) ? 10 : 5;
         params = newParams;
-        const int newMaxV = getActiveVoiceLimit();
+        if (!paramsInitialized)
+        {
+            // First real parameter set after prepare(): snap, do not glide from defaults.
+            cutoffSmoother.reset(params.filterCutoff);
+            resSmoother.reset(params.filterRes);
+            volSmoother.reset(params.masterVolume);
+            mixOscASmoother.reset(params.mixOscA);
+            mixOscBSmoother.reset(params.mixOscB);
+            mixNoiseSmoother.reset(params.mixNoise);
+            filtEnvAmtSmoother.reset(params.filterEnvAmt);
+            oscAPwSmoother.reset(params.oscAPw);
+            oscBPwSmoother.reset(params.oscBPw);
+            unisonDetuneSmoother.reset(params.unisonDetune);
+            paramsInitialized = true;
+        }
+        const int newMaxV = (params.voiceMode == 1) ? 10 : 5;
+        activeVoiceLimitAtomic.store(newMaxV, std::memory_order_relaxed);
 
-        // If switching between Unison and Poly, or shrinking 10V -> 5V, cleanly release extra voices
+        // If switching between Unison and Poly, or shrinking 10V -> 5V, cleanly release extra voices (zero click)
         if (wasUnison != params.unison)
         {
             allNotesOff();
@@ -91,7 +134,7 @@ public:
         else if (newMaxV < oldMaxV)
         {
             for (int i = newMaxV; i < kMaxVoices; ++i)
-                voices[static_cast<size_t>(i)].reset();
+                voices[static_cast<size_t>(i)].noteOff(false);
         }
     }
 
@@ -99,7 +142,7 @@ public:
 
     int getActiveVoiceLimit() const noexcept
     {
-        return (params.voiceMode == 1) ? 10 : 5;
+        return activeVoiceLimitAtomic.load(std::memory_order_relaxed);
     }
 
     // MIDI / Performance inputs
@@ -116,13 +159,16 @@ public:
 
         if (params.unison)
         {
-            // Push note onto mono unison stack (remove duplicates first)
-            for (auto it = unisonNoteStack.begin(); it != unisonNoteStack.end(); )
+            // Push note onto fixed-capacity mono unison stack (zero allocation)
+            removeUnisonNote(midiNote);
+            if (unisonNoteCount < kMaxUnisonStack)
+                unisonNoteStack[unisonNoteCount++] = midiNote;
+            else
             {
-                if (*it == midiNote) it = unisonNoteStack.erase(it);
-                else ++it;
+                for (size_t i = 1; i < kMaxUnisonStack; ++i)
+                    unisonNoteStack[i - 1] = unisonNoteStack[i];
+                unisonNoteStack[kMaxUnisonStack - 1] = midiNote;
             }
-            unisonNoteStack.push_back(midiNote);
 
             const bool anyHeld = hasAnyHeldVoice(vCount);
             const float maxDetuneSemis = 0.35f * dsp::clampf(params.unisonDetune, 0.0f, 1.0f); // up to ±35 cents
@@ -217,16 +263,12 @@ public:
 
         if (params.unison)
         {
-            for (auto it = unisonNoteStack.begin(); it != unisonNoteStack.end(); )
-            {
-                if (*it == midiNote) it = unisonNoteStack.erase(it);
-                else ++it;
-            }
+            removeUnisonNote(midiNote);
 
-            if (!unisonNoteStack.empty())
+            if (unisonNoteCount > 0)
             {
                 // Return to previously held note (classic mono unison last-note priority)
-                const int prevNote = unisonNoteStack.back();
+                const int prevNote = unisonNoteStack[unisonNoteCount - 1];
                 for (int i = 0; i < vCount; ++i)
                     voices[static_cast<size_t>(i)].legatoRetarget(prevNote, 0.85f, ++noteCounter);
                 lastPlayedNote = static_cast<float>(prevNote);
@@ -274,9 +316,29 @@ public:
     void allNotesOff() noexcept
     {
         sustainPedal = false;
-        unisonNoteStack.clear();
+        unisonNoteCount = 0;
         for (auto& v : voices)
             v.noteOff(false);
+    }
+
+    // All Sound Off: silence voices and FX tails (chorus, delay, reverb) at once.
+    void allSoundOff() noexcept
+    {
+        allNotesOff();
+        for (auto& v : voices)
+            v.reset();
+        dsp::ProphetFx::Settings fxSet;
+        fxSet.chorusOn      = params.fxChorusOn;
+        fxSet.chorusMix     = params.fxChorusMix;
+        fxSet.delayOn       = params.fxDelayOn;
+        fxSet.delayTime     = params.fxDelayTime;
+        fxSet.delayFeedback = params.fxDelayFeedback;
+        fxSet.delayMix      = params.fxDelayMix;
+        fxSet.reverbOn      = params.fxReverbOn;
+        fxSet.reverbSize    = params.fxReverbSize;
+        fxSet.reverbMix     = params.fxReverbMix;
+        fx.reset(&fxSet);
+        activeVoiceMask.store(0u, std::memory_order_relaxed);
     }
 
     void renderSample(float& outLeft, float& outRight) noexcept
@@ -285,6 +347,13 @@ public:
         ProphetParams p = params;
         p.filterCutoff = cutoffSmoother.process(params.filterCutoff);
         p.filterRes    = resSmoother.process(params.filterRes);
+        p.mixOscA      = mixOscASmoother.process(params.mixOscA);
+        p.mixOscB      = mixOscBSmoother.process(params.mixOscB);
+        p.mixNoise     = mixNoiseSmoother.process(params.mixNoise);
+        p.filterEnvAmt = filtEnvAmtSmoother.process(params.filterEnvAmt);
+        p.oscAPw       = oscAPwSmoother.process(params.oscAPw);
+        p.oscBPw       = oscBPwSmoother.process(params.oscBPw);
+        p.unisonDetune = unisonDetuneSmoother.process(params.unisonDetune);
 
         const float pitchBendSemis = pitchBendSmoother.process(pitchBendNorm) * 2.0f; // Classic ±2 semitone Prophet wheel
         const float modWheelVal    = modWheelSmoother.process(modWheelNorm);
@@ -297,13 +366,13 @@ public:
         const float wheelDepth = dsp::clampf(modWheelVal + p.wheelInitial, 0.0f, 1.0f);
         const float wheelModSignal = srcBlend * wheelDepth;
 
-        // Sum active voices
+        // Sum all active voices (including voices fading out after 10->5 switch)
         const int vCount = getActiveVoiceLimit();
         float sumL = 0.0f;
         float sumR = 0.0f;
         uint32_t mask = 0u;
 
-        for (int i = 0; i < vCount; ++i)
+        for (int i = 0; i < kMaxVoices; ++i)
         {
             auto& v = voices[static_cast<size_t>(i)];
             if (v.isActive())
@@ -385,7 +454,19 @@ private:
         calibrations = kTable;
     }
 
+    void removeUnisonNote(int midiNote) noexcept
+    {
+        size_t out = 0;
+        for (size_t i = 0; i < unisonNoteCount; ++i)
+        {
+            if (unisonNoteStack[i] != midiNote)
+                unisonNoteStack[out++] = unisonNoteStack[i];
+        }
+        unisonNoteCount = out;
+    }
+
     double sr = 48000.0;
+    bool paramsInitialized = false;
     ProphetParams params;
     dsp::ProphetLfo lfo;
     dsp::ProphetFx fx;
@@ -397,6 +478,13 @@ private:
     dsp::OnePoleSmoother volSmoother;
     dsp::OnePoleSmoother modWheelSmoother;
     dsp::OnePoleSmoother pitchBendSmoother;
+    dsp::OnePoleSmoother mixOscASmoother;
+    dsp::OnePoleSmoother mixOscBSmoother;
+    dsp::OnePoleSmoother mixNoiseSmoother;
+    dsp::OnePoleSmoother filtEnvAmtSmoother;
+    dsp::OnePoleSmoother oscAPwSmoother;
+    dsp::OnePoleSmoother oscBPwSmoother;
+    dsp::OnePoleSmoother unisonDetuneSmoother;
 
     bool sustainPedal = false;
     float pitchBendNorm = 0.0f;
@@ -405,9 +493,11 @@ private:
     bool hasPlayedAnyNote = false;
     uint64_t noteCounter = 0;
     int roundRobinCursor = 0;
-    std::vector<int> unisonNoteStack;
+    std::array<int, kMaxUnisonStack> unisonNoteStack{};
+    size_t unisonNoteCount = 0;
 
     std::atomic<uint32_t> activeVoiceMask{ 0u };
+    std::atomic<int> activeVoiceLimitAtomic{ 5 };
 };
 
 } // namespace prophetx

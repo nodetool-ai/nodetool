@@ -70,7 +70,7 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
     activeShotId: activeShot,
     timelineId: mockTimelineId
   }),
-  useStoryboardStore: <T,>(
+  useStoryboardStore: Object.assign(<T,>(
     selector: (s: {
       // The toolbar's render estimates read the board's two models straight
       // off the store, so the mocked state carries the slice they select.
@@ -110,6 +110,11 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
       setSetup: mockSetSetup,
       setStylePreset: mockSetStylePreset
     }),
+    {
+      // A batch render reads each shot as its turn comes.
+      getState: () => ({ getBoard: () => ({ shots: mockShots }) })
+    }
+  ),
   useStoryboardCanUndo: () => false,
   useStoryboardCanRedo: () => false
 }));
@@ -674,7 +679,10 @@ describe("StoryboardBoard toolbar", () => {
     expect(
       screen.getByRole("button", { name: "Render stills (1)" })
     ).toHaveAttribute("aria-current", "step");
-    expect(screen.getByRole("button", { name: "Render clips" })).toBeDisabled();
+    // A clip renders from references, so it does not wait for the still.
+    expect(
+      screen.getByRole("button", { name: "Render clips (1)" })
+    ).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Create timeline" })
     ).toBeDisabled();
@@ -696,7 +704,9 @@ describe("StoryboardBoard toolbar", () => {
     expect(
       screen.getByRole("button", { name: "Render stills (1)" })
     ).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Render clips" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Render clips (1)" })
+    ).toBeEnabled();
 
     await user.click(settings);
     expect(settings).toHaveAttribute("aria-expanded", "true");
@@ -834,6 +844,7 @@ describe("StoryboardBoard toolbar", () => {
     mockShots = [
       {
         ...makeShot("s1"),
+        render_mode: "keyframe",
         status: "keyframe_ready",
         keyframe: { type: "image", asset_id: "still-1" }
       },
@@ -892,6 +903,7 @@ describe("StoryboardBoard toolbar", () => {
     mockShots = [
       {
         ...makeShot("s1"),
+        render_mode: "keyframe",
         status: "keyframe_ready",
         keyframe: { type: "image", asset_id: "still-1" }
       },
@@ -954,13 +966,14 @@ describe("StoryboardBoard toolbar", () => {
   });
 
   it("puts each batch's price on its own button", () => {
-    // Two shots await a still; only the one already holding a keyframe can be
-    // animated, so the two buttons quote different batches.
+    // Two keyframe-mode shots await a still; only the one already holding a
+    // keyframe can be animated, so the two buttons quote different batches.
     mockShots = [
-      makeShot("s1"),
-      makeShot("s2"),
+      { ...makeShot("s1"), render_mode: "keyframe" },
+      { ...makeShot("s2"), render_mode: "keyframe" },
       {
         ...makeShot("s3"),
+        render_mode: "keyframe",
         status: "keyframe_ready",
         keyframe: { type: "image", asset_id: "asset-1" },
         duration_seconds: 4

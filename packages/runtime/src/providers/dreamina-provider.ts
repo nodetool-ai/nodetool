@@ -5,11 +5,12 @@ import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { fetchExternalMedia } from "../external-media-fetch.js";
 import { recordGenerationReceiptAsync } from "../generation-receipt.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
-import { createDreaminaMusic, type DreaminaMusic } from "./dreamina-music.js";
+import { DREAMINA_SEED_AUDIO_MODELS, generateSeedAudio } from "./dreamina-audio.js";
+import { createDreaminaMusic, type DreaminaMusic, type DreaminaMusicApi } from "./dreamina-music.js";
 import { DREAMINA_IMAGE_MODELS, DREAMINA_RECAST_MODES, DREAMINA_VIDEO_MODELS } from "./dreamina-models.js";
 import { createExtensionTab, ExtensionTabStallError } from "./extension-tab.js";
 import { filePendingStore, pendingJobKey, type DreaminaPendingStore } from "./dreamina-pending.js";
-import type { EncodedAudioResult, ImageModel, Message, MusicModel, ImageToImageParams, ImageToVideoParams, ProviderStreamItem, ReferenceToVideoInputs, ReferenceToVideoParams, TextToImageParams, TextToMusicParams, TextToVideoParams, VideoModel, NamedReferenceImage, VideoRecreateMode, VideoToVideoParams } from "./types.js";
+import type { EncodedAudioResult, ImageModel, Message, MusicModel, ImageToImageParams, ImageToVideoParams, ProviderStreamItem, ReferenceToVideoInputs, ReferenceToVideoParams, TextToImageParams, TextToMusicParams, TextToSpeechParams, TextToVideoParams, TTSModel, VideoModel, NamedReferenceImage, VideoRecreateMode, VideoToVideoParams } from "./types.js";
 
 const log = createLogger("nodetool.runtime.providers.dreamina");
 
@@ -940,10 +941,11 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export class DreaminaProvider extends BaseProvider {
   private configCache: { at: number; models: DreaminaModelConfig[] } | null = null;
   private videoConfigCache: { at: number; models: DreaminaVideoModelConfig[] } | null = null;
-  private readonly music: DreaminaMusic = createDreaminaMusic({ callApi, submitAndAwait, download, appId: Number(APP_ID), daVersion: DA_VERSION });
+  private readonly audioApi: DreaminaMusicApi = { callApi, submitAndAwait, download, appId: Number(APP_ID), daVersion: DA_VERSION };
+  private readonly music: DreaminaMusic = createDreaminaMusic(this.audioApi);
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {
-    return ["text_to_image", "image_to_image", "text_to_video", "image_to_video", "reference_to_video", "video_to_video", "text_to_music"];
+    return ["text_to_image", "image_to_image", "text_to_video", "image_to_video", "reference_to_video", "video_to_video", "text_to_music", "text_to_speech"];
   }
 
   static override requiredSecrets(): string[] { return []; }
@@ -1142,6 +1144,16 @@ export class DreaminaProvider extends BaseProvider {
   override async textToMusic(params: TextToMusicParams): Promise<EncodedAudioResult> {
     await checkTab();
     return this.music.generate(params);
+  }
+
+  override async getAvailableTTSModels(): Promise<TTSModel[]> {
+    return [...DREAMINA_SEED_AUDIO_MODELS];
+  }
+
+  /** Seed Audio 1.0 and 1.5: the text is a prompt for the whole track (voices, effects, ambience, music). The voice is ignored. */
+  override async textToSpeechEncoded(params: TextToSpeechParams): Promise<EncodedAudioResult> {
+    await checkTab();
+    return generateSeedAudio(this.audioApi, params);
   }
 
   private async generateVideo(params: TextToVideoParams, requested: { references: readonly Uint8Array[]; videos?: readonly Uint8Array[]; audios?: readonly Uint8Array[]; first?: Uint8Array; last?: Uint8Array; named?: readonly NamedReferenceImage[] }): Promise<Uint8Array> {

@@ -20,6 +20,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { Screenplay } from "@nodetool-ai/protocol";
 import {
   DIRECTOR_SYSTEM_PROMPT,
@@ -61,6 +62,7 @@ import {
   verifyImportedFdx,
   verifyImportedPlainText
 } from "../../lib/storyboard/verifyImportedText";
+import { refusalText } from "../../components/setup/refusalText";
 
 interface UseDirectScreenplayResult {
   /**
@@ -127,6 +129,7 @@ const preserveNonDirectorIntent = (
 };
 
 export const useDirectScreenplay = (): UseDirectScreenplayResult => {
+  const { t } = useTranslation();
   const [directing, setDirecting] = useState(false);
   const [usedFallback, setUsedFallback] = useState(false);
   const [error, setErrorState] = useState<string | null>(null);
@@ -358,7 +361,7 @@ export const useDirectScreenplay = (): UseDirectScreenplayResult => {
   return {
     direct,
     directing,
-    error,
+    error: refusalText(error, t),
     errorRef,
     usedFallback,
     acceptFallback: useCallback(() => setUsedFallback(false), [])

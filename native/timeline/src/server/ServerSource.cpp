@@ -1,8 +1,10 @@
 #include "server/ServerSource.h"
 
-#include "server/AssetCache.h"
-#include "server/ServerClient.h"
+#include "server/CacheRoot.h"
 #include "server/ServerTimelineProbe.h"
+#include "server/SessionRpc.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 
 #include <QDir>
 #include <QFile>
@@ -35,7 +37,7 @@ struct Args {
     bool cloud = false;
     QString role;
     // Set with the token by setCloudToken.
-    RequestAuthorizer authorizer;
+    RpcAuthorizer authorizer;
     std::string label;  // the positional argument put into argv
 };
 
@@ -61,6 +63,22 @@ QString defaultCacheDir() {
 
 bool isServerUrl(const QUrl& url) {
     return url.isValid() && (url.scheme() == u"http" || url.scheme() == u"https") && !url.host().isEmpty();
+}
+
+std::optional<SaveTarget> activeServerTargetFields() {
+    if (args().active && args().cloud) return std::nullopt;
+    const auto& loaded = loadedSource();
+    const Args& a = loaded ? *loaded : args();
+    if (!a.active || a.list || a.cloud) return std::nullopt;
+    SaveTarget t;
+    t.server = QUrl(a.server);
+    t.token = a.token;
+    t.timelineId = a.timeline;
+    // Set by scripts/scratch-server.mjs: saves go only to that server instance.
+    t.expectedInstance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+    t.backupDir = QDir(a.cacheDir).filePath(safePathPart(serverKeyFor(t.server)) + u'/' +
+                                            safePathPart(userKeyFor({}, t.token)) + QStringLiteral("/timelines"));
+    return t;
 }
 
 }  // namespace
@@ -164,8 +182,8 @@ bool listTimelinesRequested() { return args().active && args().list; }
 
 int listTimelinesMain() {
     const Args& a = args();
-    ServerClient client(QUrl(a.server), a.token);
-    const QueryResult r = client.listTimelines();
+    SessionRpcClient client(QUrl(a.server), a.token);
+    const RpcResult r = client.listTimelines();
     if (!r.ok()) {
         std::fprintf(stderr, "error: timeline.list: %s\n", qPrintable(r.describe()));
         return 1;
@@ -180,34 +198,22 @@ std::optional<CloudSource> cloudTimelineSource() {
     return CloudSource{QUrl(a.server), a.timeline, a.role};
 }
 
-void setCloudToken(const QString& token, RequestAuthorizer authorizer) {
+void setCloudToken(const QString& token, RpcAuthorizer authorizer) {
     if (!args().cloud) return;
     args().token = token;
     args().authorizer = std::move(authorizer);
 }
 
 std::optional<SaveTarget> serverSaveTarget() {
-    if (args().active && args().cloud) return std::nullopt;
-    const Args& a = loadedSource() ? *loadedSource() : args();
-    if (!a.active || a.list || a.cloud) return std::nullopt;
-    SaveTarget t;
-    t.server = QUrl(a.server);
-    t.token = a.token;
-    t.timelineId = a.timeline;
-    // Set by scripts/scratch-server.mjs: saves go only to that server instance.
-    t.expectedInstance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
-    const ServerClient client(t.server, t.token);
-    t.backupDir = QDir(a.cacheDir).filePath(safePathPart(client.serverKey()) + u'/' + safePathPart(client.userKey()) +
-                                            QStringLiteral("/timelines"));
-    return t;
+    return activeServerTargetFields();
 }
 
 QString timelineCacheDirectory() {
     return args().active ? args().cacheDir : defaultCacheDir();
 }
 
-std::unique_ptr<ServerClient> MediaSource::client(int timeoutMs) const {
-    auto result = std::make_unique<ServerClient>(server, token, timeoutMs);
+std::unique_ptr<SessionRpcClient> MediaSource::client(int timeoutMs) const {
+    auto result = std::make_unique<SessionRpcClient>(server, token, timeoutMs);
     result->setExpectedInstance(expectedInstance);
     if (authorizer) result->setAuthorizer(authorizer);
     return result;
@@ -218,7 +224,7 @@ std::optional<MediaSource> mediaSource() {
         const Args& a = args();
         return MediaSource{QUrl(a.server), a.token, a.authorizer, QString()};
     }
-    const auto target = serverSaveTarget();
+    const auto target = activeServerTargetFields();
     if (!target) return std::nullopt;
     return MediaSource{target->server, target->token, {}, target->expectedInstance};
 }
@@ -236,6 +242,7 @@ void setActiveServerTarget(const QUrl& server, const QString& timelineId, const 
 
 void clearActiveServerTarget() {
     loadedSource().reset();
+    args().active = false;
 }
 
 void writeLoaderReport(const QUrl& server, const QString& timelineId, const QJsonObject& report,
@@ -270,6 +277,38 @@ void writeLoaderReport(const QUrl& server, const QString& timelineId, const QJso
 }
 
 ParseResult loadTimelineSource(const QString& source, const AssetCacheRoot& cache) {
+    static constexpr QLatin1StringView kLocalTimelinePrefix("local://timeline/");
+    if (source.startsWith(kLocalTimelinePrefix)) {
+        const QString timelineId = source.sliced(kLocalTimelinePrefix.size());
+        ParseResult result;
+        if (timelineId.isEmpty()) {
+            result.error = QStringLiteral("Local timeline URI is missing a timeline ID.");
+            return result;
+        }
+        auto host = activeTimelineHost();
+        auto docs = host ? host->documents() : nullptr;
+        if (!host || !host->isLocal() || !docs) {
+            result.error = QStringLiteral("Open a local datastore to load %1.").arg(source);
+            return result;
+        }
+        clearActiveServerTarget();
+        ServerOpenOptions options;
+        options.timelineId = timelineId;
+        options.cacheRoot = cache;
+        options.documents = std::move(docs);
+        options.media = host->media();
+        options.rawBackupSubdir = localAutosaveSubdir(*host);
+        ServerOpenResult opened = openProbedServerTimeline(options);
+        if (!opened.timeline) {
+            result.error = opened.error;
+            result.unsupportedColorSpaceVersion = opened.unsupportedColorSpaceVersion;
+            result.unsupportedColorSpaceVersionText = opened.unsupportedColorSpaceVersionText;
+            return result;
+        }
+        result.timeline = std::move(opened.timeline);
+        return result;
+    }
+
     Args selected = args();
     if (!selected.active || source.toStdString() != selected.label) {
         QUrl url(source);
@@ -286,8 +325,7 @@ ParseResult loadTimelineSource(const QString& source, const AssetCacheRoot& cach
         selected.token = qEnvironmentVariable("NODETOOL_API_TOKEN");
     }
     selected.cacheDir = cache.path();
-    loadedSource() = std::move(selected);
-    const Args& a = *loadedSource();
+    const Args& a = loadedSource().emplace(std::move(selected));
 
     const ServerOpenOptions options{
         .server = QUrl(a.server), .timelineId = a.timeline, .cacheRoot = cache,

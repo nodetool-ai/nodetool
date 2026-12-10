@@ -16,16 +16,31 @@ FretboardView::FretboardView(const GuitarTelemetry& telemetryRef)
 
 void FretboardView::refresh(int pickupPosIdx, int guitarBodyIdx)
 {
+    bool changed = (pickupPos != pickupPosIdx) || (guitarBody != guitarBodyIdx);
     pickupPos = pickupPosIdx;
     guitarBody = guitarBodyIdx;
+    bool anyActive = false;
     for (int s = 0; s < 6; ++s)
     {
-        frets[static_cast<size_t>(s)]    = telemetry.activeFret[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        midis[static_cast<size_t>(s)]    = telemetry.activeMidi[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        energies[static_cast<size_t>(s)] = telemetry.stringEnergy[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        phases[static_cast<size_t>(s)]   = telemetry.stringPhase[static_cast<size_t>(s)].load(std::memory_order_relaxed);
-        gates[static_cast<size_t>(s)]    = telemetry.stringGate[static_cast<size_t>(s)].load(std::memory_order_relaxed);
+        const auto idx = static_cast<size_t>(s);
+        const int f = telemetry.activeFret[idx].load(std::memory_order_relaxed);
+        const int m = telemetry.activeMidi[idx].load(std::memory_order_relaxed);
+        const float e = telemetry.stringEnergy[idx].load(std::memory_order_relaxed);
+        const float p = telemetry.stringPhase[idx].load(std::memory_order_relaxed);
+        const bool g = telemetry.stringGate[idx].load(std::memory_order_relaxed);
+        if (f != frets[idx] || m != midis[idx] || g != gates[idx])
+            changed = true;
+        if (e > 1.0e-4f || g)
+            anyActive = true;
+        frets[idx] = f;
+        midis[idx] = m;
+        energies[idx] = e > 1.0e-4f ? e : 0.0f;
+        phases[idx] = p;
+        gates[idx] = g;
     }
+    if (!changed && !anyActive && wasIdle)
+        return;
+    wasIdle = !anyActive;
     repaint();
 }
 
@@ -313,8 +328,35 @@ void FretboardView::paint(juce::Graphics& g)
             g.drawLine(nutX, sy, bridgeAnchorX, sy, gaugeThick);
         }
 
-        // Glowing Fretted Note Pill Badge!
-        if (isActive && midi >= 0)
+        // Currently held (gated) note: vivid, unmistakable marker + lit string
+        const bool isHeld = gates[static_cast<size_t>(s)] && fret >= 0 && midi >= 0;
+        if (isHeld)
+        {
+            float cx = nutX + 16.0f;
+            if (fret > 0)
+            {
+                const int cf = std::min(fret, kNumFrets);
+                cx = 0.5f * (fretX[static_cast<size_t>(cf - 1)] + fretX[static_cast<size_t>(cf)]);
+            }
+            const juce::Colour hot(0xFFFF7A00);
+            g.setColour(hot.withAlpha(0.45f));
+            g.drawLine(fretAnchorX, sy, bridgeAnchorX, sy, gaugeThick + 6.0f);
+            g.setColour(juce::Colour(0xFFFFD36B));
+            g.drawLine(fretAnchorX, sy, bridgeAnchorX, sy, gaugeThick + 1.0f);
+
+            const auto pillR = juce::Rectangle<float>(cx - 18.0f, sy - 11.0f, 36.0f, 22.0f);
+            g.setColour(hot.withAlpha(0.45f));
+            g.fillRoundedRectangle(pillR.expanded(5.0f), 14.0f);
+            g.setColour(hot);
+            g.fillRoundedRectangle(pillR, 11.0f);
+            g.setColour(juce::Colours::white);
+            g.drawRoundedRectangle(pillR, 11.0f, 2.0f);
+            g.setColour(juce::Colour(0xFF140F0B));
+            g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+            g.drawFittedText(midiNoteName(midi), pillR.toNearestInt(), juce::Justification::centred, 1);
+        }
+        // Glowing Fretted Note Pill Badge (released, decaying)
+        else if (isActive && midi >= 0)
         {
             // Open strings sit cleanly just right of the ivory nut so left tuning labels are never obscured
             float pillCx = nutX + 16.0f;

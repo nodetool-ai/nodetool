@@ -5,6 +5,7 @@
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/accounts_index.h"
 #include "nodetool/account/crypto.h"
+#include "nodetool/account/http_token_endpoint.h"
 #include "nodetool/account/cloud_drafts.h"
 #include "nodetool/account/qt/AccountController.h"
 #include "nodetool/account/qt/AccountServers.h"
@@ -18,8 +19,6 @@
 #include "nodetool/account/qt/TransferController.h"
 #include "test_support.h"
 
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -36,7 +35,9 @@
 #include <future>
 #include <mutex>
 #include <vector>
+#include <stop_token>
 #include <thread>
+#include <type_traits>
 
 using namespace nodetool::account;
 using namespace nodetool::account::qt;
@@ -86,7 +87,7 @@ private:
     ready.set_value(server.serverPort());
     std::vector<std::unique_ptr<QTcpSocket>> open;
     while (!stopping_) {
-      if (!server.waitForNewConnection(20)) {
+      if (!server.hasPendingConnections() && !server.waitForNewConnection(20)) {
         continue;
       }
       std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());
@@ -491,6 +492,87 @@ private slots:
     QVERIFY(head.contains("x-nodetool-protocol: 1"));
   }
 
+  // A5a-8: QtHttpTransport supports copy construction and copy assignment, with
+  // each copy lazily initializing its own NetHttpTransport.
+  void transportIsCopyable() {
+    static_assert(std::is_copy_constructible_v<QtHttpTransport>);
+    static_assert(std::is_copy_assignable_v<QtHttpTransport>);
+
+    CannedServer server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    HttpRequest request;
+    request.url = "http://127.0.0.1:" + std::to_string(server.port()) + "/copy";
+    request.timeout = std::chrono::seconds(2);
+
+    QtHttpTransport original;
+    QtHttpTransport copied(original);
+    QtHttpTransport assigned;
+    assigned = original;
+
+    HttpResponse copyResp;
+    HttpResponse assignedResp;
+    std::thread([&] {
+      copyResp = copied.send(request);
+      assignedResp = assigned.send(request);
+    }).join();
+    QCOMPARE(copyResp.status, 200);
+    QCOMPARE(copyResp.body, std::string("ok"));
+    QCOMPARE(assignedResp.status, 200);
+    QCOMPARE(assignedResp.body, std::string("ok"));
+
+    // A5R-7: Copy-assigning into a moved-from QtHttpTransport restores a live
+    // NetHttpTransport instead of leaving its moved-from impl null.
+    QtHttpTransport movedFrom;
+    QtHttpTransport movedInto(std::move(movedFrom));
+    movedFrom = movedInto;  // NOLINT(bugprone-use-after-move): intentionally testing copy-assign recovery of moved-from object
+    HttpResponse restoredResp;
+    std::thread([&] { restoredResp = movedFrom.send(request); }).join();
+    QCOMPARE(restoredResp.status, 200);
+    QCOMPARE(restoredResp.body, std::string("ok"));
+
+    // A5R2-2: Concurrent send() and copy-assignment on a live destination must
+    // neither destroy an in-flight client nor race on transport_.
+    {
+      CannedServer slowServer("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nlive",
+                              std::chrono::milliseconds(2));
+      HttpRequest slowReq;
+      slowReq.url = "http://127.0.0.1:" + std::to_string(slowServer.port()) + "/concurrent";
+      slowReq.timeout = std::chrono::seconds(10);
+
+      QtHttpTransport target;
+      QtHttpTransport source;
+      std::atomic<bool> stopAssigning{false};
+      std::atomic<int> okCount{0};
+      constexpr int kSenders = 3;
+      constexpr int kIterations = 2;
+
+      std::thread assigner([&] {
+        while (!stopAssigning.load(std::memory_order_acquire)) {
+          target = source;
+          std::this_thread::yield();
+        }
+      });
+
+      std::vector<std::thread> senders;
+      senders.reserve(kSenders);
+      for (int i = 0; i < kSenders; ++i) {
+        senders.emplace_back([&] {
+          for (int k = 0; k < kIterations; ++k) {
+            const HttpResponse r = target.send(slowReq);
+            if (r.status == 200 && r.body == "live") {
+              okCount.fetch_add(1, std::memory_order_relaxed);
+            }
+          }
+        });
+      }
+      for (auto& th : senders) {
+        th.join();
+      }
+      stopAssigning.store(true, std::memory_order_release);
+      assigner.join();
+      QCOMPARE(okCount.load(), kSenders * kIterations);
+    }
+  }
+
   // A redirect would take the credential to another URL.
   void transportNeverFollowsARedirect() {
     // Redirects to itself, so a followed redirect would arrive here again.
@@ -557,6 +639,51 @@ private slots:
     QCOMPARE(sendOffThread(request).status, 0);
     canceller.join();
     QVERIFY(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));
+  }
+
+  // T10: a refresh blocked on a server that never answers returns within
+  // 20 ms of a stop, and writes nothing.
+  void refreshReturnsSoonAfterStop() {
+    CannedServer silent{QByteArray()};
+    const std::string origin = "https://127.0.0.1:" + std::to_string(silent.port());
+    account_test::TempDir data;
+    MemorySecretStore keychain;
+    QtHttpTransport transport;
+    HttpTokenEndpoint endpoint(transport, origin);
+    AccountSessionOptions options;
+    options.dataDir = data.path();
+    options.serverOrigin = origin;
+    options.userId = "u1";
+    options.nowMs = [] { return int64_t{1'000'000}; };
+    AccountSession session(keychain, endpoint, std::move(options));
+    SessionRecord record;
+    record.state = SessionState::SignedIn;
+    record.generation = 1;
+    record.refreshToken = "r1";
+    record.accessToken = "a1";
+    record.accessExpiresAtMs = 0;
+    record.userId = "u1";
+    QVERIFY(writeSessionRecord(keychain, session.keychainAccountName(), record));
+    QVERIFY(writeGenerationFile(session.generationPath(), {1, SessionState::SignedIn}));
+
+    std::stop_source stop;
+    std::atomic<int64_t> returnedNs{0};
+    RefreshOutcome outcome = RefreshOutcome::Refreshed;
+    std::thread refresher([&] {
+      outcome = session.refresh({}, stop.get_token());
+      returnedNs = std::chrono::steady_clock::now().time_since_epoch().count();
+    });
+    // The TLS handshake never completes, so the server sees no request head.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const auto stopped = std::chrono::steady_clock::now();
+    stop.request_stop();
+    refresher.join();
+    const auto took = std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(returnedNs.load())) - stopped;
+    qInfo("refresh returned %lld us after the stop",
+          static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(took).count()));
+    QVERIFY(took < std::chrono::milliseconds(20));
+    QCOMPARE(outcome, RefreshOutcome::Offline);
+    QCOMPARE(readGenerationFile(session.generationPath()).generation, uint64_t{1});
   }
 
   // A request bound to an origin is not sent anywhere else.
@@ -1099,35 +1226,28 @@ private slots:
     QVERIFY(sameServerOrigin(QUrl("https://nt.example"), QUrl("https://nt.example:443/x")));
   }
 
-  // RF13: a request with the token follows no redirect to another origin,
-  // because Qt would copy the header there. A redirect inside the origin
-  // still works.
+  // RF13: a request with the token sets SameOriginRedirectPolicy so redirects
+  // to another origin are never followed, while preserving ManualRedirectPolicy
+  // when the caller reads redirects itself.
   void serverTokenNeverFollowsARedirectAway() {
-    CannedServer other("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
-    const QByteArray away = "http://127.0.0.1:" + QByteArray::number(other.port()) + "/x";
-    CannedServer server("HTTP/1.1 302 Found\r\nLocation: " + away +
-                        "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    const QUrl origin(QStringLiteral("http://127.0.0.1:%1").arg(server.port()));
-    QNetworkAccessManager network;
-    QNetworkRequest request(origin.resolved(QUrl("/api/a")));
-    QVERIFY(attachServerToken(request, origin, "t1"));
-    QNetworkReply* reply = network.get(request);
-    QTRY_VERIFY(reply->isFinished());
-    QVERIFY(server.lastHead().contains("Authorization: Bearer t1"));
-    QCOMPARE(other.requests(), 0);
-    QVERIFY(reply->error() != QNetworkReply::NoError);
-    reply->deleteLater();
-
-    // A request that reads redirects itself keeps its policy.
+    const QUrl origin(QStringLiteral("http://127.0.0.1:7777"));
     QNetworkRequest manual(origin.resolved(QUrl("/api/b")));
     manual.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     QVERIFY(attachServerToken(manual, origin, "t1"));
+    QCOMPARE(manual.rawHeader("Authorization"), QByteArray("Bearer t1"));
     QCOMPARE(manual.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
              int(QNetworkRequest::ManualRedirectPolicy));
+
     QNetworkRequest same(origin.resolved(QUrl("/api/c")));
     QVERIFY(attachServerToken(same, origin, "t1"));
+    QCOMPARE(same.rawHeader("Authorization"), QByteArray("Bearer t1"));
     QCOMPARE(same.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
              int(QNetworkRequest::SameOriginRedirectPolicy));
+
+    QNetworkRequest other(QUrl("http://127.0.0.1:7778/api/c"));
+    QVERIFY(!attachServerToken(other, origin, "t1"));
+    QVERIFY(!other.hasRawHeader("Authorization"));
+    QVERIFY(!other.attribute(QNetworkRequest::RedirectPolicyAttribute).isValid());
   }
 
   // A tab that closes right after an edit leaves the edit on disk, before

@@ -6,7 +6,7 @@ import type { AdLabels, RecipeLabels, StoryboardLabels } from "@/i18n/detailLabe
 import { JA_STORYBOARD_CATEGORIES } from "./catalog";
 
 export const JA_STORYBOARD_LABELS: StoryboardLabels = {
-  metaTitle: "{title}：AI 絵コンテの作例 | NodeTool",
+  metaTitle: "{title}：AI絵コンテの作例と完成映像 | NodeTool",
   back: "絵コンテ一覧",
   kind: "絵コンテ",
   length: "長さ",

@@ -82,7 +82,7 @@ private slots:
         QJsonObject sent;
         http.setPost([&sent](const QByteArray&, const QByteArray& body) {
             sent = QJsonDocument::fromJson(body).object().value("document").toObject();
-            return QByteArray(R"({"result":{"data":{"id":"seq","updatedAt":"u1","stripped":[]}}})");
+            return QByteArray(R"({"result":{"data":{"id":"seq","updatedAt":"u1"}}})");
         });
         QUndoStack undo;
         auto draft = raw;

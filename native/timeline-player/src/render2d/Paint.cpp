@@ -477,7 +477,7 @@ void boxBlurV(const uchar* srcBits, int srcStride, uchar* dstBits, int dstStride
 } // namespace
 
 QImage blurred(const QImage& image, double sigma) {
-    if (sigma <= 0 || image.isNull() || image.width() <= 0 || image.height() <= 0) {
+    if (!std::isfinite(sigma) || sigma <= 0 || image.isNull() || image.width() <= 0 || image.height() <= 0) {
         return image;
     }
     const QImage input = image.format() == QImage::Format_RGBA8888_Premultiplied

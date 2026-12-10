@@ -239,7 +239,9 @@ export function registerDbCommands(program: Command): void {
       .option("--json", "Output as JSON")
   ).action(async (opts: RollbackOptions) => {
     await runCliAction(async () => {
-      const steps = Number.parseInt(opts.steps ?? "1", 10);
+      // Digits only: parseInt rolled back 2 migrations for "2.5" and 1 for "1e3".
+      const raw = (opts.steps ?? "1").trim();
+      const steps = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
       if (!Number.isInteger(steps) || steps < 1) {
         throw new Error("--steps must be a positive integer");
       }

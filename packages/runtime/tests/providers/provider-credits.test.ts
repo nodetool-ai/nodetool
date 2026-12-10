@@ -147,6 +147,25 @@ describe("fetchProviderCredit", () => {
     expect(credit?.remaining).toBe(5);
   });
 
+  it("reads the Black Forest Labs credit balance with the x-key header", async () => {
+    const { credit, fetchImpl } = await read("bfl", { credits: 1250 });
+    expect(credit).toMatchObject({ state: "available", remaining: 1250, unit: "credits" });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://api.bfl.ai/v1/credits");
+    expect(init.headers).toMatchObject({ "x-key": "key-123" });
+    expect((await read("bfl", { credits: 0 })).credit?.state).toBe("exhausted");
+  });
+
+  it("reads the Giky USD balance with a bearer key and skips unlimited keys", async () => {
+    const { credit, fetchImpl } = await read("giky", { currency: "USD", credits_per_usd: 100, credits: 1250, usd: 12.5, quota_per_usd: 1, unlimited_key: false });
+    expect(credit).toMatchObject({ state: "available", remaining: 12.5, unit: "currency", currency: "USD" });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://gikyapi.com/v1/balance");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer key-123" });
+    expect((await read("giky", { usd: 0, unlimited_key: false })).credit?.state).toBe("exhausted");
+    expect((await read("giky", { usd: null, unlimited_key: true })).credit).toBeNull();
+  });
+
   it("answers null for a provider without an endpoint, and never throws", async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error("boom"));
     expect(await fetchProviderCredit("openai", "k", { fetchImpl: fetchImpl as unknown as typeof fetch })).toBeNull();
@@ -156,7 +175,7 @@ describe("fetchProviderCredit", () => {
 
   it("covers the providers the findings table lists", () => {
     expect(creditEndpointProviderIds().sort()).toEqual([
-      "atlascloud", "comfy_cloud", "deepseek", "elevenlabs", "evolink", "fal_ai",
+      "atlascloud", "bfl", "comfy_cloud", "deepseek", "elevenlabs", "evolink", "fal_ai", "giky",
       "kie", "meshy", "moonshot", "openrouter", "topaz"
     ]);
   });

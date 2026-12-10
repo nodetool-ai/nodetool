@@ -38,6 +38,8 @@ public:
 
     void prepare(float sampleRate) noexcept {
         sr = std::max(sampleRate, 8000.0f);
+        // Physical ~12 kHz control rate for nonlinear tension updates (SR-invariant!)
+        ctrlInterval = std::max(1, static_cast<int>(std::lround(sr / 12000.0f)));
         reset();
     }
 
@@ -47,17 +49,18 @@ public:
             baseFreqs[i] = 100.0f;
             modeWeights[i] = 0.0f;
         }
-        for (auto& mode : coupledModes) { mode.reset(); }
-        tensionEnv = 0.0f;
-        tensionDecay = 0.999f;
-        pitchModDepth = 0.0f;
+        for (auto& cm : coupledModes) {
+            cm.reset();
+        }
+        tensionK = 0.0f;
+        energySmooth = 0.0f;
         controlCounter = 0;
         coupledAmount = 0.0f;
+        fundamentalRadiationBoost = 1.0f;
     }
 
     // Approximate Bessel J_m(x) accurate enough for strike-position modal weighting
     static float besselJ(int m, float x) noexcept {
-        // Series / asymptotic approximation: 8-term power series is exact for x <= 10.5
         float halfX = 0.5f * x;
         float term = 1.0f;
         for (int k = 1; k <= m; ++k) term *= halfX / static_cast<float>(k);
@@ -74,22 +77,28 @@ public:
     // Configure membrane for a strike
     // strikePos: 0.0 = dead center, 1.0 = near rim
     // stiffness: 0.0 .. 0.15 (stretches higher partials)
-    // tensionBend: semitones/ratio of instantaneous impact pitch lift (0 .. 1.5)
+    // nonlinearTensionK: physical Berger-membrane tension stiffness k in f = f0 * sqrt(1 + k * E)
+    //                    (larger k -> deeper velocity-dependent pitch glide on loud hits!)
     void trigger(float fundamentalHz,
                  float decaySec,
                  float strikePos,
                  float velocity,
                  float stiffness,
-                 float tensionBend,
-                 float tensionDecayMs,
+                 float nonlinearTensionK,
+                 float /*legacyDecayMs*/,
                  float resonantHeadCoupling,
-                 float shellAirLoading = 0.04f) noexcept {
+                 float shellAirLoading = 0.04f,
+                 FastRandom* rng = nullptr,
+                 float strikeAngle = 0.0f,
+                 float phaseSpread = 0.35f,
+                 float monopoleBoost = 1.0f) noexcept {
         float r = clampf(strikePos, 0.05f, 0.92f);
         coupledAmount = clampf(resonantHeadCoupling, 0.0f, 1.0f);
-        pitchModDepth = std::max(0.0f, tensionBend) * (0.35f + 0.65f * velocity);
-        tensionEnv = 1.0f;
-        tensionDecay = std::exp(-1.0f / std::max(1.0f, tensionDecayMs * 0.001f * sr));
+        tensionK = std::max(0.0f, nonlinearTensionK);
+        fundamentalRadiationBoost = std::max(0.5f, monopoleBoost);
+        energySmooth = 0.0f;
         controlCounter = 0;
+        energyCoeff = std::exp(-1.0f / (0.0005f * sr));
 
         // Compute normalization so modal bank peak stays cleanly scaled regardless of NumModes
         float weightSum = 0.0f;
@@ -101,13 +110,18 @@ public:
                 ratio *= std::sqrt(1.0f + stiffness * ratio * ratio);
             }
 
-            float f = clampf(fundamentalHz * ratio, 22.0f, sr * 0.44f);
+            // Tiny per-mode tension anisotropy variation from local head stress
+            float modeDetune = (rng && i > 0) ? (1.0f + rng->nextBipolar() * 0.0045f) : 1.0f;
+            float f = clampf(fundamentalHz * ratio * modeDetune, 22.0f, sr * 0.44f);
             baseFreqs[static_cast<size_t>(i)] = f;
 
             float jVal = besselJ(spec.m, spec.alpha * r);
-            float velBright = (i == 0) ? 1.0f : std::pow(clampf(velocity, 0.15f, 1.0f), 0.18f * static_cast<float>(std::min(i, 6)));
-            float baseScale = (i == 0) ? 1.25f : (1.0f / std::pow(spec.ratio, 0.72f));
-            float w = jVal * baseScale * velBright;
+            // Azimuthal strike angle modulates non-axisymmetric modes (m > 0) via cos(m * theta)
+            float azMod = (spec.m == 0) ? 1.0f : (0.72f + 0.28f * std::cos(static_cast<float>(spec.m) * strikeAngle));
+            // Stronger velocity-to-brightness spectral tilt (higher modes scale steeper with velocity)
+            float velBright = (i == 0) ? 1.0f : std::pow(clampf(velocity, 0.12f, 1.0f), 0.28f * static_cast<float>(std::min(i, 7)));
+            float baseScale = (i == 0) ? (1.25f * fundamentalRadiationBoost) : (1.0f / std::pow(spec.ratio, 0.72f));
+            float w = jVal * azMod * baseScale * velBright;
             modeWeights[static_cast<size_t>(i)] = w;
             weightSum += std::fabs(w);
         }
@@ -121,34 +135,61 @@ public:
             modeWeights[ui] = w;
 
             float modeDecay = decaySec / std::pow(spec.dampingFactor, 1.12f);
-            modes[ui].setFreqAndDecay(f * (1.0f + pitchModDepth), modeDecay, sr, w);
+            // Mode phase variation: small on fundamental so punch stays coherent, wider on overtones
+            float phaseRad = 0.0f;
+            if (rng) {
+                float spread = (i == 0) ? (0.10f * phaseSpread) : (phaseSpread * (0.45f + 0.55f * std::min(1.0f, static_cast<float>(i) / 4.0f)));
+                phaseRad = rng->nextBipolar() * spread;
+            }
+            // Start at resting fundamental; instantaneous energy E immediately lifts f = f0*sqrt(1 + k*E)!
+            modes[ui].setFreqAndDecay(f, modeDecay, sr, w, phaseRad);
 
             if (i < 4 && coupledAmount > 0.01f) {
                 float detune = (i == 0) ? 1.026f : (1.0f + 0.018f * (i % 2 == 0 ? 1.0f : -1.0f));
-                coupledModes[ui].setFreqAndDecay(f * detune * (1.0f + pitchModDepth * 0.7f),
-                                                 modeDecay * 1.15f, sr, w * coupledAmount * 0.36f);
+                float cPhase = rng ? (rng->nextBipolar() * 0.25f * phaseSpread) : 0.0f;
+                coupledModes[ui].setFreqAndDecay(f * detune, modeDecay * 1.15f, sr, w * coupledAmount * 0.36f, cPhase);
             }
         }
     }
 
-    // Drive the membrane with exciter force (Hertzian pulse + stick noise)
+    // Read current axisymmetric (0,1) fundamental displacement & velocity for air-cavity coupling
+    inline float getFundamentalDisp() const noexcept { return modes[0].im; }
+    inline float getFundamentalVel()  const noexcept { return modes[0].re; }
+    inline float getFundamentalEnergy() const noexcept { return modes[0].energy(); }
+    inline float getBaseFreq(int idx) const noexcept { return baseFreqs[static_cast<size_t>(idx)]; }
+
+    // Inject bidirectional cavity-air / sympathetic force directly into mode i velocity state
+    inline void injectModeForce(int idx, float forceImpulse) noexcept {
+        modes[static_cast<size_t>(idx)].re += forceImpulse;
+    }
+
+    // Drive the membrane with exciter force (Hunt-Crossley / Hertzian impulse)
     inline float process(float exciterForce, float& fundamentalEnergyOut) noexcept {
-        // Update nonlinear tension pitch bend every 8 samples (fast, smooth, ultra-low CPU)
-        if (pitchModDepth > 0.0005f && tensionEnv > 0.0002f) {
-            if ((controlCounter & 7) == 0) {
-                // Combine impact pitch drop with instantaneous fundamental amplitude tension
-                float ampStretch = std::min(0.18f, std::sqrt(modes[0].energy()) * 0.06f);
-                float bendFactor = 1.0f + pitchModDepth * tensionEnv + ampStretch;
+        // Compute total instantaneous membrane energy E (modes[i].energy() = re^2 + im^2 = exact Hilbert envelope^2)
+        float instE = modes[0].energy()
+                    + 0.45f * modes[1].energy()
+                    + 0.30f * modes[2].energy()
+                    + 0.25f * modes[3].energy();
+        energySmooth = flushDenormal(energySmooth * energyCoeff + (1.0f - energyCoeff) * instE);
+
+        // Amplitude-dependent tension pitch rise: f_i = f_{0,i} * sqrt(1 + k * E)
+        // Updated at fixed ~12 kHz control rate (SR-invariant & ultra-low CPU!)
+        if (tensionK > 0.001f) {
+            if (controlCounter == 0) {
+                float clampedE = std::min(energySmooth, 6.0f);
+                float stretchFactor = std::sqrt(1.0f + tensionK * clampedE);
+                stretchFactor = std::min(stretchFactor, 4.2f);
                 for (int i = 0; i < NumModes; ++i) {
-                    modes[i].updateFrequencyFast(baseFreqs[i] * bendFactor, sr);
+                    // Fundamental & lower modes stretch strongest; higher bending modes also lift smoothly
+                    float modeStretch = (i == 0) ? stretchFactor : (1.0f + (stretchFactor - 1.0f) * (1.0f / (1.0f + 0.12f * static_cast<float>(i))));
+                    modes[i].updateFrequencyFast(baseFreqs[i] * modeStretch, sr);
                     if (i < 4 && coupledAmount > 0.01f) {
                         float detune = (i == 0) ? 1.028f : (1.0f + 0.019f * (i % 2 == 0 ? 1.0f : -1.0f));
-                        coupledModes[i].updateFrequencyFast(baseFreqs[i] * detune * (1.0f + pitchModDepth * tensionEnv * 0.7f), sr);
+                        coupledModes[i].updateFrequencyFast(baseFreqs[i] * detune * (1.0f + (modeStretch - 1.0f) * 0.65f), sr);
                     }
                 }
             }
-            tensionEnv *= tensionDecay;
-            ++controlCounter;
+            if (++controlCounter >= ctrlInterval) controlCounter = 0;
         }
 
         float sum = 0.0f;
@@ -174,10 +215,12 @@ private:
     std::array<ModalResonator, 4> coupledModes;
     std::array<float, NumModes> baseFreqs{};
     std::array<float, NumModes> modeWeights{};
-    float tensionEnv = 0.0f;
-    float tensionDecay = 0.999f;
-    float pitchModDepth = 0.0f;
+    float tensionK = 0.0f;
+    float energySmooth = 0.0f;
+    float energyCoeff = 0.96f;
     float coupledAmount = 0.0f;
+    float fundamentalRadiationBoost = 1.0f;
+    int ctrlInterval = 4;
     int controlCounter = 0;
 };
 

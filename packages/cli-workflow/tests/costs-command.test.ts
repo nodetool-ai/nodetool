@@ -188,13 +188,16 @@ describe("costs list", () => {
     expect(stdout).toContain("unpriced");
   });
 
-  it("exits(1) on a non-numeric --limit before touching the DB", async () => {
-    const program = await buildProgram();
-    const { exitCode, stderr } = await captureOutput(() =>
-      program.parseAsync(["node", "cli", "costs", "list", "--limit", "abc"])
-    );
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("Invalid --limit");
+  it("refuses a malformed --limit, including a trailing typo, before touching the DB", async () => {
+    for (const bad of ["abc", "5x", "0", "2.5"]) {
+      const program = await buildProgram();
+      for (const command of program.commands.flatMap((c) => [c, ...c.commands])) {
+        command.exitOverride().configureOutput({ writeErr: () => undefined });
+      }
+      await expect(
+        program.parseAsync(["node", "cli", "costs", "list", "--limit", bad])
+      ).rejects.toMatchObject({ code: "commander.invalidArgument" });
+    }
     expect(paginate).not.toHaveBeenCalled();
   });
 });

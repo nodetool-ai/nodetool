@@ -151,6 +151,8 @@ export function useWheelBatch(
         active = true;
         begin();
       }
+      // SAFETY: the listener is registered for "wheel" only, and `Element`'s
+      // overloads type its handler as a plain `Event`.
       onTickRef.current((e as WheelEvent).deltaY > 0 ? -1 : 1);
       mark();
       if (timeout !== null) clearTimeout(timeout);

@@ -25,7 +25,6 @@ import { useChatDraftStore } from "../../../stores/ChatDraftStore";
 import { useChatViewThread } from "../../../hooks/chat/useChatViewThread";
 import useThreadModel from "../../../hooks/chat/useThreadModel";
 import { useInStudio } from "../../../studio/StudioContext";
-import type { DocsTopic } from "../../../config/docsLinks";
 import type { BuildUiContextOptions } from "../../../lib/chat/uiContext";
 
 const styles = (_theme: Theme) =>
@@ -36,10 +35,12 @@ const styles = (_theme: Theme) =>
       display: "flex",
       flexDirection: "column"
     },
+    // The dock's header actions sit 8px in from the window edge. The
+    // composer lines up with them instead of touching the edge.
     "& .chat-view": {
-      padding: `0 ${getSpacingPx(SPACING.xs)} ${getSpacingPx(
-        SPACING.xs
-      )} ${getSpacingPx(SPACING.xs)}`
+      padding: `0 ${getSpacingPx(SPACING.md)} ${getSpacingPx(
+        SPACING.md
+      )} ${getSpacingPx(SPACING.md)}`
     },
     "& .chat-input-section": {
       width: "100%",
@@ -60,8 +61,6 @@ interface AssistantChatPanelProps {
   welcomeTitle: string;
   welcomeBody: string;
   WelcomeIcon?: typeof AutoAwesomeIcon;
-  docsTopic?: DocsTopic;
-  docsLabel?: string;
   composerPlaceholder?: string;
   requireToolSupport?: boolean;
   onThreadId?: (threadId: string | null) => void;
@@ -95,8 +94,6 @@ const AssistantChatPanel = ({
   welcomeTitle,
   welcomeBody,
   WelcomeIcon = AutoAwesomeIcon,
-  docsTopic,
-  docsLabel,
   composerPlaceholder,
   requireToolSupport = true,
   onThreadId,
@@ -242,8 +239,6 @@ const AssistantChatPanel = ({
         onNewChat={handleNewChat}
         onSelectThread={selectThread}
         threadId={threadId}
-        docsTopic={docsTopic}
-        docsLabel={docsLabel}
         extraActions={headerActions}
       />
       <div style={{ flex: 1, minHeight: 0 }}>

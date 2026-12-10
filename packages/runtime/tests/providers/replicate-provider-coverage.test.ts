@@ -412,15 +412,74 @@ describe("ReplicateProvider coverage", () => {
     const out = await provider.textToSpeechEncoded({
       text: "hello",
       model: "jaaari/kokoro-82m",
-      voice: "af",
+      voice: "AF_BELLA",
       speed: 1.2
     });
     expect(out?.data).toEqual(pcm);
     expect(out?.mimeType).toBe("audio/mpeg");
     const input = runMock.mock.calls[0][1].input;
     expect(input.text).toBe("hello");
-    expect(input.voice).toBe("af");
+    expect(input.voice).toBe("af_bella");
     expect(input.speed).toBe(1.2);
+  });
+
+  it("textToSpeechEncoded puts the voice in each model's own voice field", async () => {
+    const runMock = vi
+      .fn()
+      .mockResolvedValue(fakeFileOutput(new Uint8Array([1, 2, 3])));
+    const provider = createProvider({ run: runMock });
+    const call = async (model: string, voice: string) => {
+      runMock.mockClear();
+      await provider.textToSpeechEncoded({ text: "hi", model, voice });
+      return runMock.mock.calls[0][1].input as Record<string, unknown>;
+    };
+
+    // MiniMax and Inworld take any voice id, including cloned voices.
+    expect(await call("minimax/speech-2.8-hd", "my-cloned-voice")).toEqual({
+      text: "hi",
+      voice_id: "my-cloned-voice"
+    });
+    expect(await call("inworld/tts-1.5-max", "Ashley")).toEqual({
+      text: "hi",
+      voice_id: "Ashley"
+    });
+    // ElevenLabs v3 on Replicate reads its text from `prompt`.
+    expect(await call("elevenlabs/v3", "rachel")).toEqual({
+      prompt: "hi",
+      voice: "Rachel"
+    });
+    // Qwen3 TTS names its preset field `speaker`.
+    expect(await call("qwen/qwen3-tts", "Aiden")).toEqual({
+      text: "hi",
+      speaker: "Aiden"
+    });
+    // A voice id outside Chatterbox Pro's presets goes to `custom_voice`.
+    expect(await call("resemble-ai/chatterbox-pro", "voice_123")).toEqual({
+      prompt: "hi",
+      custom_voice: "voice_123"
+    });
+  });
+
+  it("textToSpeechEncoded refuses a voice a closed preset list lacks before running", async () => {
+    const runMock = vi.fn();
+    const provider = createProvider({ run: runMock });
+    await expect(
+      provider.textToSpeechEncoded({
+        text: "hi",
+        model: "elevenlabs/v3",
+        voice: "WQP7cQUF5aAS6Axh5yaa"
+      })
+    ).rejects.toThrow(/has no voice "WQP7cQUF5aAS6Axh5yaa".*Rachel/);
+    expect(runMock).not.toHaveBeenCalled();
+  });
+
+  it("getAvailableTTSModels lists each model's preset voices", async () => {
+    const models = await createProvider().getAvailableTTSModels();
+    const byId = new Map(models.map((m) => [m.id, m]));
+    expect(byId.get("elevenlabs/v3")?.voices).toContain("Rachel");
+    expect(byId.get("qwen/qwen3-tts")?.voices).toContain("Aiden");
+    // A free-form voice_id model has no presets to list.
+    expect(byId.get("minimax/speech-2.8-hd")?.voices).toBeUndefined();
   });
 
   // --- textToMusic ---

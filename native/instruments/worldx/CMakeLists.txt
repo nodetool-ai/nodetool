@@ -31,5 +31,5 @@ if(NT_INSTRUMENTS_PLUGIN_FORMATS)
         PRODUCT_NAME "WORLDX"
     )
     target_sources(WorldX PRIVATE PluginEntry.cpp)
-    target_link_libraries(WorldX PRIVATE nt_instrument_worldx juce::juce_audio_utils juce::juce_dsp)
+    target_link_libraries(WorldX PRIVATE nt_instrument_worldx)
 endif()

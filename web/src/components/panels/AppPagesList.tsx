@@ -10,7 +10,6 @@ import {
   Caption,
   CONTROL,
   Divider,
-  EmptyState,
   ListGroup,
   ListItemRow,
   SectionHeader,
@@ -40,40 +39,25 @@ const styles = (theme: Theme) =>
 interface AppPagesListProps {
   /** Dismisses the sheet so the opened destination isn't hidden behind it. */
   readonly onAction: () => void;
-  /** Shared query from the consolidated panel search. */
-  readonly query?: string;
   /** Labels these destinations as a section of the consolidated panel. */
   readonly showSectionTitle?: boolean;
-  /** Show a no-results message when a shared query filters every destination. */
-  readonly showEmptyState?: boolean;
-  /** Mobile combines both menus; desktop shows sidebar destinations only. */
-  readonly scope?: "all" | "sidebar";
 }
 
 /**
- * The app-level destinations (Settings, Help, Downloads, …) as rows in the
- * mobile browse sheet. On desktop the same list is the logo popover
- * (RailAppMenu); mobile folds it into the one sheet the hamburger opens rather
- * than carrying a second menu button in the top row.
+ * The app-level destinations (Tutorials, Help, Downloads, …) as rows in the
+ * rail's More panel, on desktop and in the mobile browse sheet. Entries with
+ * placement "palette" stay out: they have a door on every screen.
  */
 const AppPagesList: React.FC<AppPagesListProps> = ({
   onAction,
-  query = "",
-  showSectionTitle = false,
-  showEmptyState = false,
-  scope = "sidebar"
+  showSectionTitle = false
 }) => {
   const theme = useTheme();
   const { t } = useTranslation();
   const listStyles = useMemo(() => styles(theme), [theme]);
   const actions = useAppMenuActions(onAction);
-  const normalizedQuery = query.trim().toLowerCase();
   const filteredActions = actions.filter(
-    (action) =>
-      (scope === "all" || action.placement !== "logo") &&
-      `${action.label} ${action.secondary ?? ""}`
-        .toLowerCase()
-        .includes(normalizedQuery)
+    (action) => action.placement === "more"
   );
 
   return (
@@ -105,15 +89,6 @@ const AppPagesList: React.FC<AppPagesListProps> = ({
           </React.Fragment>
         ))}
       </ListGroup>
-      {filteredActions.length === 0 && showEmptyState && (
-        <EmptyState
-          variant="no-results"
-          title={t("i18n-next58.panels.noPanelsFound")}
-          description={t("i18n-next58.panels.noPanelsMatchSearch")}
-          size="small"
-        />
-      )}
-
     </div>
   );
 };

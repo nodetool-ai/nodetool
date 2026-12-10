@@ -49,6 +49,8 @@ import {
   MEDIA_GALLERY_HOST_CLASS,
   MediaGalleryProvider
 } from "../MediaGallery";
+import { SetupFlow } from "../SetupFlow";
+import type { SetupStep } from "../types";
 
 const libraryAsset = (id: string): Asset => ({
   id,
@@ -157,4 +159,60 @@ it("shows no expand control outside a gallery", () => {
     </ThemeProvider>
   );
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
+});
+
+it("closes an open gallery when the flow moves to another step", async () => {
+  const user = userEvent.setup();
+  type Stage = "look" | "build";
+  const body = (caption: string) => () => (
+    <div className={MEDIA_GALLERY_HOST_CLASS}>
+      <GalleryExpandButton
+        locator={`https://samples.test/${caption}.mp4`}
+        kind="video"
+        caption={caption}
+      />
+    </div>
+  );
+  const steps: SetupStep<Stage>[] = [
+    {
+      stage: "look",
+      label: "Look",
+      primaryLabel: "Build",
+      render: body("Look")
+    },
+    {
+      stage: "build",
+      label: "Build",
+      primaryLabel: "Open",
+      render: body("Build")
+    }
+  ];
+  const view = (stage: Stage) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <ThemeProvider theme={mockTheme}>
+        <SetupFlow<Stage>
+          config={{
+            labels: { title: "Game", subline: "" },
+            steps,
+            stage,
+            onStageChange: jest.fn()
+          }}
+        />
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view("look"));
+
+  await user.click(
+    screen.getByRole("button", { name: "View Look fullscreen" })
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Gallery" })
+  ).toBeInTheDocument();
+
+  // The agent moves the flow on while the creator has the gallery open.
+  rerender(view("build"));
+  expect(
+    screen.queryByRole("dialog", { name: "Gallery" })
+  ).not.toBeInTheDocument();
 });

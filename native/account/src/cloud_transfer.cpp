@@ -4,8 +4,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-
 #include <chrono>
+#include <cstdint>
 #include <utility>
 
 namespace nodetool::account {
@@ -31,6 +31,47 @@ std::string str(const json& object, const char* key) {
     return object[key].get<std::string>();
   }
   return {};
+}
+
+bool flag(const json& object, const char* key, bool fallback = false) {
+  if (!object.is_object()) {
+    return fallback;
+  }
+  const auto it = object.find(key);
+  return it != object.end() && it->is_boolean() ? it->get<bool>() : fallback;
+}
+
+std::size_t countOf(const json& object, const char* key) {
+  if (!object.is_object()) {
+    return 0;
+  }
+  const auto it = object.find(key);
+  if (it == object.end()) {
+    return 0;
+  }
+  if (it->is_number_unsigned()) {
+    return it->get<std::size_t>();
+  }
+  if (it->is_number_integer() && it->get<std::int64_t>() >= 0) {
+    return static_cast<std::size_t>(it->get<std::int64_t>());
+  }
+  return 0;
+}
+
+json arrayOf(const json& object, const char* key) {
+  if (!object.is_object()) {
+    return json::array();
+  }
+  const auto it = object.find(key);
+  return it != object.end() && it->is_array() ? *it : json::array();
+}
+
+json objectOf(const json& object, const char* key) {
+  if (!object.is_object()) {
+    return json::object();
+  }
+  const auto it = object.find(key);
+  return it != object.end() && it->is_object() ? *it : json::object();
 }
 
 std::string apiCodeOf(const std::string& body, int status) {
@@ -184,7 +225,8 @@ LocalTransferClient::Answer LocalTransferClient::post(const std::string& procedu
     return out;
   }
   out.status = TransferStatus::Ok;
-  out.data = unwrap(parsed["result"].value("data", json())).dump();
+  const auto dataIt = parsed["result"].find("data");
+  out.data = unwrap(dataIt != parsed["result"].end() ? *dataIt : json()).dump(-1, ' ', false, json::error_handler_t::replace);
   return out;
 }
 
@@ -228,6 +270,9 @@ LocalTransferClient::Answer LocalTransferClient::mutate(const std::string& proce
     return {TransferStatus::Refused, "NOT_LOCAL_SERVER", {}};
   }
   json input = json::parse(inputJson, nullptr, false);
+  if (!input.is_object()) {
+    input = json::object();
+  }
   input["origin"] = session_.serverOrigin();
   input["account_id"] = session_.accountId();
   if (!withToken) {
@@ -283,7 +328,7 @@ SendCapture LocalTransferClient::captureSend(const std::string& projectId, const
   if (str(data, "status") == "collect_first") {
     out.collectFirst = true;
     out.message = str(data, "message");
-    for (const json& path : data.value("external", json::array())) {
+    for (const json& path : arrayOf(data, "external")) {
       if (path.is_string()) {
         out.external.push_back(path.get<std::string>());
       }
@@ -296,36 +341,36 @@ SendCapture LocalTransferClient::captureSend(const std::string& projectId, const
     return out;
   }
   out.transferId = str(data, "transfer_id");
-  out.firstPublication = data.value("first_publication", false);
-  for (const json& op : data.value("operations", json::array())) {
+  out.firstPublication = flag(data, "first_publication", false);
+  for (const json& op : arrayOf(data, "operations")) {
     out.operations.push_back({str(op, "op"), str(op, "kind"), str(op, "document_id"), str(op, "name"),
                               str(op, "captured_hash"), str(op, "base_hash")});
   }
-  for (const json& op : data.value("file_operations", json::array())) {
+  for (const json& op : arrayOf(data, "file_operations")) {
     out.fileOperations.push_back(
         {str(op, "op"), str(op, "asset_id"), str(op, "path"), str(op, "hash"), str(op, "base_hash")});
   }
-  for (const json& item : data.value("documents", json::array())) {
+  for (const json& item : arrayOf(data, "documents")) {
     out.documents.push_back({str(item, "kind"), str(item, "local_id"), str(item, "cloud_id"), str(item, "name")});
   }
-  for (const json& file : data.value("missing_files", json::array())) {
-    TransferMissingFile missing{str(file, "asset_id"), str(file, "reason"), {}, file.dump()};
-    for (const json& ref : file.value("documents", json::array())) {
+  for (const json& file : arrayOf(data, "missing_files")) {
+    TransferMissingFile missing{str(file, "asset_id"), str(file, "reason"), {}, file.dump(-1, ' ', false, json::error_handler_t::replace)};
+    for (const json& ref : arrayOf(file, "documents")) {
       missing.documents.emplace_back(str(ref, "kind"), str(ref, "document_id"));
     }
     out.missingFiles.push_back(std::move(missing));
   }
-  for (const json& item : data.value("missing_document_files", json::array())) {
+  for (const json& item : arrayOf(data, "missing_document_files")) {
     out.missingDocumentFiles.push_back({str(item, "kind"), str(item, "id"), str(item, "name"), "document_file_missing"});
   }
-  for (const json& item : data.value("skipped", json::array())) {
+  for (const json& item : arrayOf(data, "skipped")) {
     out.skipped.push_back({str(item, "kind"), str(item, "id"), str(item, "name"), str(item, "detail")});
   }
-  for (const json& item : data.value("deleted_locally", json::array())) {
+  for (const json& item : arrayOf(data, "deleted_locally")) {
     out.deletedLocally.push_back(
         {str(item, "kind"), str(item, "local_id"), str(item, "cloud_id"), str(item, "base_hash")});
   }
-  for (const json& item : data.value("deleted_workspace_files", json::array())) {
+  for (const json& item : arrayOf(data, "deleted_workspace_files")) {
     out.deletedWorkspaceFiles.push_back({str(item, "path"), str(item, "base_hash")});
   }
   return out;
@@ -392,7 +437,7 @@ SendRun LocalTransferClient::runSend(const std::string& transferId, const std::v
   const std::string status = str(data, "status");
   if (status == "committed") {
     out.committed = true;
-    out.cloudProjectId = str(data.value("result", json::object()), "project_id");
+    out.cloudProjectId = str(objectOf(data, "result"), "project_id");
     return out;
   }
   if (status == "missing_files_unconfirmed") {
@@ -404,7 +449,7 @@ SendRun LocalTransferClient::runSend(const std::string& transferId, const std::v
     out.reason = "INVALID_RESPONSE";
     return out;
   }
-  for (const json& failure : data.value("failures", json::array())) {
+  for (const json& failure : arrayOf(data, "failures")) {
     out.failures.push_back({str(failure, "code"), str(failure, "kind"), str(failure, "document_id"),
                             str(failure, "stored_hash"), str(failure, "message")});
   }
@@ -472,7 +517,7 @@ LocalTransferClient::Collect LocalTransferClient::collectLinked(const std::strin
       out.notCollected.push_back(str(file, "name") + ": " + str(file, "reason"));
     }
   }
-  out.interrupted = data.value("interrupted", false);
+  out.interrupted = flag(data, "interrupted", false);
   return out;
 }
 
@@ -504,7 +549,7 @@ static bool readReceiveDocuments(const json& list, std::vector<ReceiveDocument>&
     document.name = str(item, "name");
     document.contentHash = str(item, "content_hash");
     document.localHash = str(item, "local_hash");
-    document.changedFiles = item.value("changed_files", std::size_t{0});
+    document.changedFiles = countOf(item, "changed_files");
     document.state = *state;
     const std::string decision = str(item, "decision");
     if (decision == "receive") {
@@ -512,7 +557,7 @@ static bool readReceiveDocuments(const json& list, std::vector<ReceiveDocument>&
     } else if (decision == "keep_local") {
       document.decision = ReceiveChoice::KeepLocal;
     }
-    document.missingFiles = item.value("missing_files", json::array()).size();
+    document.missingFiles = arrayOf(item, "missing_files").size();
     out.push_back(std::move(document));
   }
   return true;
@@ -543,14 +588,19 @@ ReceiveCapture LocalTransferClient::captureReceive(const std::string& projectId)
     return out;
   }
   const json data = json::parse(answer.data, nullptr, false);
-  out.setId = str(data, "set_id");
-  if (!readReceiveDocuments(data.value("documents", json::array()), out.documents) ||
-      !readReceiveWorkspaceFiles(data.value("workspace_files", json::array()), out.workspaceFiles)) {
+  if (!data.is_object()) {
     out.status = TransferStatus::Refused;
     out.reason = "INVALID_RESPONSE";
     return out;
   }
-  for (const json& path : data.value("cloud_deleted_workspace_files", json::array())) {
+  out.setId = str(data, "set_id");
+  if (!readReceiveDocuments(arrayOf(data, "documents"), out.documents) ||
+      !readReceiveWorkspaceFiles(arrayOf(data, "workspace_files"), out.workspaceFiles)) {
+    out.status = TransferStatus::Refused;
+    out.reason = "INVALID_RESPONSE";
+    return out;
+  }
+  for (const json& path : arrayOf(data, "cloud_deleted_workspace_files")) {
     if (path.is_string()) {
       out.cloudDeletedWorkspaceFiles.push_back(path.get<std::string>());
     }
@@ -585,26 +635,26 @@ ReceiveRun LocalTransferClient::runReceive(const std::string& setId,
   const json data = json::parse(answer.data, nullptr, false);
   out.outcome = str(data, "status");
   if (out.outcome == "finished") {
-    const json result = data.value("result", json::object());
-    out.received = namesOf(result.value("received", json::array()));
-    out.changedDuringReceive = namesOf(result.value("changed_during_receive", json::array()));
-    out.notReceived = namesOf(result.value("not_received", json::array()));
-    out.missingFiles = result.value("missing_files", json::array()).size();
+    const json result = objectOf(data, "result");
+    out.received = namesOf(arrayOf(result, "received"));
+    out.changedDuringReceive = namesOf(arrayOf(result, "changed_during_receive"));
+    out.notReceived = namesOf(arrayOf(result, "not_received"));
+    out.missingFiles = arrayOf(result, "missing_files").size();
     // A workspace file kept beside the local one is received under its kept path.
-    for (const json& path : result.value("received_workspace_files", json::array())) {
+    for (const json& path : arrayOf(result, "received_workspace_files")) {
       if (path.is_string()) {
         out.received.push_back(path.get<std::string>());
       }
     }
-    for (const json& kept : result.value("kept_beside_workspace_files", json::array())) {
+    for (const json& kept : arrayOf(result, "kept_beside_workspace_files")) {
       out.received.push_back(str(kept, "kept_path"));
     }
   } else if (out.outcome == "waiting_for_review") {
     // The set to review, which may be a new one, and its documents (F50).
     out.setId = str(data, "set_id");
-    out.reviewProvided = data.contains("documents");
-    if (!readReceiveDocuments(data.value("documents", json::array()), out.documents) ||
-        !readReceiveWorkspaceFiles(data.value("workspace_files", json::array()), out.workspaceFiles)) {
+    out.reviewProvided = data.is_object() && data.contains("documents") && data["documents"].is_array();
+    if (!readReceiveDocuments(arrayOf(data, "documents"), out.documents) ||
+        !readReceiveWorkspaceFiles(arrayOf(data, "workspace_files"), out.workspaceFiles)) {
       out.status = TransferStatus::Refused;
       out.reason = "INVALID_RESPONSE";
     }
@@ -622,8 +672,8 @@ TransferResume LocalTransferClient::resume() {
   out.reason = answer.reason;
   if (answer.status == TransferStatus::Ok) {
     const json data = json::parse(answer.data, nullptr, false);
-    out.sends = data.value("sends", json::array()).size();
-    out.receives = data.value("receives", json::array()).size();
+    out.sends = arrayOf(data, "sends").size();
+    out.receives = arrayOf(data, "receives").size();
   }
   return out;
 }

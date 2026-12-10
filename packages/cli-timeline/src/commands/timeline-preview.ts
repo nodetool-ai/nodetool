@@ -43,8 +43,8 @@ export function previewToken(host: string, given: string | undefined): string | 
   return isLoopbackHost(host) ? undefined : randomBytes(16).toString("hex");
 }
 
-function parsePort(value: string): number {
-  const port = Number(value);
+export function parsePort(value: string): number {
+  const port = /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`--port must be a whole number from 0 to 65535 (got "${value}").`);
   }
@@ -94,12 +94,12 @@ export function timelinePreviewRenderer(
 }
 
 async function storyboardLoader(): Promise<(id: string) => Promise<StoryboardRecord | null>> {
-  const { initDb, Storyboard } = await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
+  const { Storyboard } = await import("@nodetool-ai/models");
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
   let ready = false;
   return async (id: string) => {
     if (!ready) {
-      initDb(getDefaultDbPath());
+      await setupLocalDb({ unlockSecrets: false });
       ready = true;
     }
     const row = await Storyboard.findById(id);

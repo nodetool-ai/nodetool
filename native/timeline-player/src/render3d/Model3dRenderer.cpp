@@ -459,7 +459,7 @@ bool Model3dRenderer::ensureStaticResources(QRhi* rhi, QRhiResourceUpdateBatch* 
     }
 
     if (!m_identitySkinUbuf) {
-        m_identitySkinUbuf.reset(rhi->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::UniformBuffer, sizeof(SkinUniforms)));
+        m_identitySkinUbuf.reset(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, sizeof(SkinUniforms)));
         if (!m_identitySkinUbuf || !m_identitySkinUbuf->create()) {
             return false;
         }
@@ -468,7 +468,7 @@ bool Model3dRenderer::ensureStaticResources(QRhi* rhi, QRhiResourceUpdateBatch* 
         for (std::size_t i = 0; i < kMaxSkinJoints; ++i) {
             std::memcpy(identitySkin.jointMatrices[i], id.data(), sizeof(id));
         }
-        updates->uploadStaticBuffer(m_identitySkinUbuf.get(), &identitySkin);
+        updates->updateDynamicBuffer(m_identitySkinUbuf.get(), 0, sizeof(identitySkin), &identitySkin);
     }
 
     if (!m_fallbackWhiteTex) {
@@ -597,6 +597,7 @@ bool Model3dRenderer::ensureTarget(QRhi* rhi, QSize size, RetireQueue* retire) {
 
     int sampleCount = 1;
     if (rhi->backend() != QRhi::Null &&
+        rhi->driverInfo().deviceType != QRhiDriverInfo::CpuDevice &&
         rhi->isFeatureSupported(QRhi::MultisampleRenderBuffer) &&
         rhi->supportedSampleCounts().contains(4)) {
         sampleCount = 4;
@@ -621,7 +622,7 @@ bool Model3dRenderer::ensureTarget(QRhi* rhi, QSize size, RetireQueue* retire) {
     QRhiColorAttachment colorAttachment;
     if (sampleCount > 1) {
         next->msaaColorBuf.reset(rhi->newRenderBuffer(
-            QRhiRenderBuffer::Color, size, sampleCount));
+            QRhiRenderBuffer::Color, size, sampleCount, {}, QRhiTexture::RGBA8));
         if (!next->msaaColorBuf || !next->msaaColorBuf->create()) {
             return false;
         }
@@ -1233,15 +1234,17 @@ QRhiTexture* Model3dRenderer::render(QRhi* rhi,
     const QColor clearColor = clearColorForPass(
         request.pass, request.backgroundTransparent, request.backgroundColor);
     cb->beginPass(m_target->rt.get(), clearColor, {1.0f, 0}, passUpdates);
-    cb->setViewport(QRhiViewport(
+    const QRhiViewport viewport(
         0.0f, 0.0f,
         static_cast<float>(m_target->size.width()),
-        static_cast<float>(m_target->size.height())));
+        static_cast<float>(m_target->size.height()));
 
     QRhiGraphicsPipeline* activePipe = nullptr;
     for (const PreparedDraw& draw : prepared) {
         if (draw.pipeline != activePipe) {
             cb->setGraphicsPipeline(draw.pipeline);
+            // QRhi Vulkan requires setViewport() after a graphics pipeline is bound.
+            cb->setViewport(viewport);
             activePipe = draw.pipeline;
         }
         const QRhiCommandBuffer::DynamicOffset dynOff(1, draw.dynamicOffset);

@@ -57,6 +57,13 @@ Azure does not report what a deployment serves, so the models are the names in `
 - For custom deployment names, append `=underlying-model`, for example `speech-prod=gpt-4o-mini-tts` or `transcription-prod=whisper-1`. The underlying model controls media capabilities, including speech instructions and word timestamps, while requests still route to the deployment name. An explicit kind may precede the mapping, such as `speech-prod:tts=gpt-4o-mini-tts`.
 - Without `AZURE_OPENAI_API_VERSION` the provider calls the v1 API at `<endpoint>/openai/v1`. A dated version such as `2025-04-01-preview` switches to the `/openai/deployments/<name>` routes.
 - Under the cloud profile the endpoint must be a public https host.
+
+Microsoft AI (MAI) models on a Foundry resource do not use OpenAI's wire format. The provider sends them to their own routes, chosen by the deployment name or its `=underlying-model` mapping:
+
+- `MAI-Image-*` deployments, such as `MAI-Image-2.7`, generate through `/mai/v1/images/generations` and edit through `/mai/v1/images/edits` on `<resource>.services.ai.azure.com`. Edits take up to five source images and no mask. Sizes are fitted to at least 768 pixels per side and the model's pixel budget.
+- `MAI-Transcribe-*` names, such as `MAI-Transcribe-2.5`, transcribe through the Speech `transcriptions:transcribe` API on `<resource>.cognitiveservices.azure.com`. The name goes in the request as the model, so list it even though it is not a deployment. Comma-separated terms in the prompt become the phrase list, and word timestamps are supported.
+- `MAI-Voice-*` names, such as `MAI-Voice-2.1-Flash`, are speech models that synthesize through the Speech text-to-speech API in `AZURE_SPEECH_REGION`, for example `eastus`. Voices are the MAI prebuilt voices, such as `en-US-Harper`.
+- The resource name comes from the endpoint host, so `openai.azure.com`, `services.ai.azure.com` and `cognitiveservices.azure.com` endpoints all work. The same resource key authenticates every route.
 - A deployment named after its model, such as `gpt-5.5`, is priced from the Azure rates in `@pydantic/genai-prices`.
 
 ### Amazon Bedrock
@@ -126,6 +133,7 @@ The provider card in **Settings → Models & Providers** shows remaining credit 
 | AtlasCloud | `GET /public/v1/balance` | Available balance. |
 | Evolink | `GET /v1/credits` | The smaller of the key's and the account's remaining credits. |
 | Comfy Cloud | `GET cloud.comfy.org/api/billing/usage/timeseries` | `summary.balance`, in cents. |
+| Giky | `GET /v1/balance` | Prepaid balance in USD. An unlimited key reports nothing. |
 
 ### Failure classification
 

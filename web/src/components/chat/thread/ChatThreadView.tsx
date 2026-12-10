@@ -671,6 +671,7 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({
                       message={approval.message}
                       description={approval.description}
                       args={approval.args}
+                      alwaysAsk={approval.alwaysAsk}
                       onResolve={resolveApproval}
                     />
                   ))}

@@ -205,6 +205,12 @@ const renderEditor = () => {
   );
 };
 
+/** Version history lives in the document bar's ⋮ menu. */
+const toggleVersionHistory = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: /Version history/ }));
+};
+
 describe("DocumentEditor", () => {
   it("shows the file formatted: heading, task and table", async () => {
     renderEditor();
@@ -280,12 +286,10 @@ describe("DocumentEditor", () => {
       screen.queryByRole("separator", { name: "Resize snapshots list and assistant" })
     ).toBeNull();
 
-    // Top bar has Snapshot, Open Snapshots, and Save As actions.
-    expect(screen.getByRole("button", { name: "Snapshot" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Open Snapshots" })
-    ).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: "Save As" })).toBeInTheDocument();
+    // The bar has Export… and a ⋮ menu; versions and display settings are in ⋮.
+    expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Snapshot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Snapshots" })).toBeNull();
 
     // Clickable title header renames file with preserved .md extension.
     await user.click(screen.getByRole("button", { name: "Rename document notes" }));
@@ -298,21 +302,25 @@ describe("DocumentEditor", () => {
     );
 
     // Zoom and paper theme update .doc-scroll presentation without mutating file.
-    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: /Version history/ })
+    ).toHaveAttribute("aria-checked", "false");
+    await user.click(screen.getByRole("menuitem", { name: /Zoom in/ }));
     const scrollEl = container.querySelector(".doc-scroll") as HTMLElement;
     expect(scrollEl.style.getPropertyValue("--doc-zoom")).toBe("1.1");
 
-    await user.click(screen.getByRole("button", { name: "Paper theme" }));
-    await user.click(screen.getByRole("menuitemradio", { name: "White paper" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /White paper/ }));
     expect(scrollEl).toHaveClass("doc-paper-white");
   });
 
-  it("saves a manual snapshot without opening Snapshots Mode", async () => {
+  it("saves a version from the Versions panel", async () => {
     const user = userEvent.setup();
     renderEditor();
 
     await screen.findByRole("heading", { name: "Launch notes" });
-    await user.click(screen.getByRole("button", { name: "Snapshot" }));
+    await toggleVersionHistory(user);
+    await user.click(screen.getByRole("button", { name: "Save version" }));
 
     await waitFor(() => {
       expect(trpcClient.textDocuments.createVersion.mutate).toHaveBeenCalledWith({
@@ -326,13 +334,9 @@ describe("DocumentEditor", () => {
       useNotificationStore
         .getState()
         .notifications.some(
-          (n) => n.type === "success" && n.content === "Snapshot saved"
+          (n) => n.type === "success" && n.content === "Version saved"
         )
     ).toBe(true);
-
-    // Remains in Default Mode.
-    expect(screen.getByRole("button", { name: "Open Snapshots" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Snapshot preview")).toBeNull();
   });
 
   it("saves a manual snapshot on Cmd+S / Ctrl+S in both formatted and markdown views, and ignores inert tabs", async () => {
@@ -391,10 +395,9 @@ describe("DocumentEditor", () => {
     await screen.findByRole("heading", { name: "Launch notes" });
 
     // Enter Snapshots Mode.
-    await user.click(screen.getByRole("button", { name: "Open Snapshots" }));
+    await toggleVersionHistory(user);
 
-    const closeButton = screen.getByRole("button", { name: "Close Snapshots" });
-    expect(closeButton).toHaveAttribute("aria-pressed", "true");
+    const closeButton = screen.getByRole("button", { name: "Close version history" });
 
     // Left panel remains editable.
     const liveEditor = screen.getByLabelText("notes.md");
@@ -410,7 +413,7 @@ describe("DocumentEditor", () => {
     expect(screen.getByText("Read-only")).toBeInTheDocument();
 
     // Right panel has Snapshot List, horizontal ResizeHandle, and AI Assistant.
-    expect(screen.getByText("Snapshots")).toBeInTheDocument();
+    expect(screen.getByText("Versions")).toBeInTheDocument();
     expect(screen.getByText("Initial draft")).toBeInTheDocument();
     const splitHandle = screen.getByRole("separator", {
       name: "Resize snapshots list and assistant"
@@ -435,7 +438,6 @@ describe("DocumentEditor", () => {
 
     // Exit Snapshots Mode back to two-panel Default Mode.
     await user.click(closeButton);
-    expect(screen.getByRole("button", { name: "Open Snapshots" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Snapshot preview")).toBeNull();
     expect(
       screen.queryByRole("separator", { name: "Resize snapshots list and assistant" })
@@ -529,9 +531,9 @@ describe("DocumentEditor", () => {
 
     await screen.findByRole("heading", { name: "Launch notes" });
 
-    await user.click(screen.getByRole("button", { name: "Save As" }));
+    await user.click(screen.getByRole("button", { name: "Export…" }));
 
-    expect(await screen.findByText("Save as")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Filename")).toBeInTheDocument();
     const filenameInput = screen.getByLabelText("Filename");
     expect(filenameInput).toHaveValue("notes");
     expect(screen.getByLabelText("Destination folder")).toHaveValue("docs");
@@ -558,7 +560,7 @@ describe("DocumentEditor", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByText("Save as")).toBeNull();
+      expect(screen.queryByLabelText("Filename")).toBeNull();
     });
   });
 
@@ -582,7 +584,7 @@ describe("DocumentEditor", () => {
     await screen.findByRole("heading", { name: "Launch notes" });
 
     // Open Snapshots Mode.
-    await user.click(screen.getByRole("button", { name: "Open Snapshots" }));
+    await toggleVersionHistory(user);
     const initialDraftItem = await screen.findByText("Initial draft");
 
     // Right-click snapshot -> Restore -> Cancel does not restore.
@@ -671,7 +673,7 @@ describe("DocumentEditor", () => {
     await screen.findByRole("heading", { name: "Launch notes" });
 
     // Open Snapshots Mode and trigger a snapshot restore that rejects.
-    await user.click(screen.getByRole("button", { name: "Open Snapshots" }));
+    await toggleVersionHistory(user);
     const initialDraftItem = await screen.findByText("Initial draft");
     fireEvent.contextMenu(initialDraftItem);
     await user.click(await screen.findByRole("menuitem", { name: "Restore" }));

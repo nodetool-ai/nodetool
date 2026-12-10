@@ -1,4 +1,6 @@
 #include "preview/PreviewCompositor.h"
+#include "media/ScopedThreadRole.h"
+
 #include "motion/wipe/Wipe.h"
 
 #include "model/TimelineSource.h"
@@ -121,12 +123,17 @@ public:
         m_matteStage.reset();
         m_pool.clear();
         m_surfaces.clear();
-        if (m_rhi && !m_retire.empty()) m_rhi->finish();
+        bool captureInFlight = false;
+        {
+            std::lock_guard lock(m_captureMutex);
+            captureInFlight = m_captureInFlight;
+        }
+        if (m_rhi && (!m_retire.empty() || captureInFlight)) m_rhi->finish();
         m_retire.clear();
     }
 
-    PreviewCompositorRenderer()
-        : m_steadyOriginNs(std::chrono::duration_cast<std::chrono::nanoseconds>(
+    explicit PreviewCompositorRenderer(std::shared_ptr<nt::FrameCache> cache)
+        : m_pool(std::move(cache)), m_steadyOriginNs(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                std::chrono::steady_clock::now().time_since_epoch())
                                .count()) {
         m_clock.start();
@@ -309,7 +316,7 @@ private:
     double m_capturedTimeMs = 0.0;
     bool m_captureInFlight = false;
     QRhiReadbackResult m_readback;
-    // native-rules #10: guards m_captured and related fields, but the guarded data is not documented
+    // Guards m_captured, m_capturedTimeMs, m_capturedRequest, and m_captureInFlight.
     std::mutex m_captureMutex;
     QImage m_captured;
     bool m_waitingForFrames = false;  // a still is pending on decode
@@ -322,7 +329,39 @@ private:
     std::vector<FrameStat> m_pendingStats;
 };
 
-PreviewCompositor::PreviewCompositor(QQuickItem* parent) : QQuickRhiItem(parent) {}
+PreviewCompositor::PreviewCompositor(QQuickItem* parent, std::shared_ptr<nt::FrameCache> cache)
+    : QQuickRhiItem(parent), m_cache(std::move(cache)) {}
+
+PreviewCompositor::PreviewCompositor(QQuickItem* parent) : PreviewCompositor(parent, {}) {
+    attachWindowCache(window());
+    m_windowCacheConnection = connect(this, &QQuickItem::windowChanged, this, &PreviewCompositor::attachWindowCache);
+}
+
+void PreviewCompositor::attachWindowCache(QQuickWindow* window) {
+    m_cache.reset();
+    if (!window) return;
+    constexpr auto property = "_nt_frameCache";
+    struct WindowCache {
+        std::weak_ptr<nt::FrameCache> cache;
+        QMetaObject::Connection invalidated;
+    };
+    auto binding = window->property(property).value<WindowCache>();
+    m_cache = binding.cache.lock();
+    if (!m_cache) {
+        disconnect(binding.invalidated);
+        m_cache = std::make_shared<nt::FrameCache>();
+        binding.cache = m_cache;
+        binding.invalidated = connect(window, &QQuickWindow::sceneGraphInvalidated, window, [weak = binding.cache] {
+            if (auto cache = weak.lock()) cache->clear();
+        }, Qt::DirectConnection);
+        window->setProperty(property, QVariant::fromValue(binding));
+    }
+}
+
+PreviewCompositor::~PreviewCompositor() {
+    // QQuickItem can emit windowChanged while its base destructor detaches the item.
+    disconnect(m_windowCacheConnection);
+}
 
 void PreviewCompositor::setCanvasRegion(const QRectF& region) {
     if (!std::isfinite(region.x()) || !std::isfinite(region.y()) ||
@@ -520,13 +559,22 @@ void PreviewCompositor::setClock(PlaybackClock* clock) {
 }
 
 QQuickRhiItemRenderer* PreviewCompositor::createRenderer() {
-    // native-rules #2: naked new, ownership passes to Qt with no documented parent
-    return new PreviewCompositorRenderer();
+    // Qt takes ownership of the renderer.
+    return std::make_unique<PreviewCompositorRenderer>(m_cache).release();
 }
 
 void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
+    const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Render);
     if (m_rhi != rhi()) {
-        // New QRhi (first run, or a device change): drop every resource.
+        // New QRhi (first run, or a device change): drain in-flight GPU work
+        // and readbacks on the old device before tearing down its resources.
+        if (m_rhi) {
+            m_rhi->finish();
+            std::lock_guard lock(m_captureMutex);
+            m_captureInFlight = false;
+        }
+        m_readback = QRhiReadbackResult();
+        for (auto& [key, entry] : m_sources) { retireSource(entry); }
         m_sources.clear();
         m_backdropStages.clear();
         m_effectStages.clear();
@@ -557,6 +605,9 @@ void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
     }
     if (!m_interop) {
         m_interop = nt::hw::PlatformInterop::create(m_rhi);
+#if NT_HW_D3D11VA
+        m_pool.setDevice(m_interop ? m_interop->device() : nullptr);
+#endif
     }
     if (!m_vbuf) {
         m_vs = loadShader(QStringLiteral(":/shaders/composite.vert.qsb"));
@@ -574,6 +625,7 @@ void PreviewCompositorRenderer::initialize(QRhiCommandBuffer*) {
 }
 
 void PreviewCompositorRenderer::synchronize(QQuickRhiItem* rhiItem) {
+    const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Render);
     auto* item = static_cast<PreviewCompositor*>(rhiItem);
 #ifdef NT_SCENE_PRECISION_TEST
     m_workingObserver = item->workingObserver;
@@ -1708,6 +1760,7 @@ PreviewCompositorRenderer::TapResult PreviewCompositorRenderer::renderSceneTap(Q
 }
 
 void PreviewCompositorRenderer::render(QRhiCommandBuffer* cb) {
+    const auto role = nt::scopedThreadRole(nodetool::ThreadRole::Render);
     const qint64 startNs = m_clock.nsecsElapsed();
     ++m_frame;
 
@@ -1773,10 +1826,18 @@ void PreviewCompositorRenderer::render(QRhiCommandBuffer* cb) {
     }
 #endif
     m_waitingForFrames = m_captureWanted && !m_captureImmediate && !settled;
-    if (m_captureWanted && !m_captureInFlight && ((m_captureImmediate && !blurred) || settled)) {
+    bool captureInFlight = false;
+    {
+        std::lock_guard lock(m_captureMutex);
+        captureInFlight = m_captureInFlight;
+    }
+    if (m_captureWanted && !captureInFlight && ((m_captureImmediate && !blurred) || settled)) {
         m_captureWanted = false;
         const double captureTime = m_timeMs;
-        m_captureInFlight = true;
+        {
+            std::lock_guard lock(m_captureMutex);
+            m_captureInFlight = true;
+        }
         m_readback = QRhiReadbackResult();
         const auto format = m_canvas->format() == QRhiTexture::RGBA16F
             ? QImage::Format_RGBA16FPx4_Premultiplied : QImage::Format_RGBA8888_Premultiplied;

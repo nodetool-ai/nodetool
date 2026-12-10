@@ -198,43 +198,46 @@ juce::AudioProcessorValueTreeState::ParameterLayout BassXAudioProcessor::createP
 
 BassParameters BassXAudioProcessor::readParameters() const noexcept
 {
+    static_assert(std::atomic<float>::is_always_lock_free, "Atomic float must be lock-free on audio thread");
+    constexpr auto relaxed = std::memory_order_relaxed;
+
     BassParameters out;
-    out.bassType      = static_cast<BassType>(static_cast<int>(pBassType->load()));
-    out.playStyle     = static_cast<PlayStyle>(static_cast<int>(pPlayStyle->load()));
-    out.stringType    = static_cast<StringType>(static_cast<int>(pStringType->load()));
-    out.pluckPosition = pPluckPosition->load();
-    out.brightness    = pBrightness->load();
-    out.sustain       = pSustain->load();
-    out.fretBuzz      = pFretBuzz->load();
-    out.stringAge     = pStringAge->load();
-    out.fingerNoise   = pFingerNoise->load();
-    out.bodyResonance = pBodyResonance->load();
-    out.slideTimeMs   = pSlideTimeMs->load();
+    out.bassType      = static_cast<BassType>(static_cast<int>(pBassType->load(relaxed)));
+    out.playStyle     = static_cast<PlayStyle>(static_cast<int>(pPlayStyle->load(relaxed)));
+    out.stringType    = static_cast<StringType>(static_cast<int>(pStringType->load(relaxed)));
+    out.pluckPosition = pPluckPosition->load(relaxed);
+    out.brightness    = pBrightness->load(relaxed);
+    out.sustain       = pSustain->load(relaxed);
+    out.fretBuzz      = pFretBuzz->load(relaxed);
+    out.stringAge     = pStringAge->load(relaxed);
+    out.fingerNoise   = pFingerNoise->load(relaxed);
+    out.bodyResonance = pBodyResonance->load(relaxed);
+    out.slideTimeMs   = pSlideTimeMs->load(relaxed);
 
-    out.pickupBlend   = pPickupBlend->load();
-    out.toneKnob      = pToneKnob->load();
-    out.pickupHeight  = pPickupHeight->load();
-    out.activeBassDb  = pActiveBass->load();
-    out.activeMidDb   = pActiveMid->load();
-    out.activeTrebleDb= pActiveTreble->load();
+    out.pickupBlend   = pPickupBlend->load(relaxed);
+    out.toneKnob      = pToneKnob->load(relaxed);
+    out.pickupHeight  = pPickupHeight->load(relaxed);
+    out.activeBassDb  = pActiveBass->load(relaxed);
+    out.activeMidDb   = pActiveMid->load(relaxed);
+    out.activeTrebleDb= pActiveTreble->load(relaxed);
 
-    out.subOctaveMix  = pSubOctave->load();
-    out.compAmount    = pCompAmount->load();
-    out.compPunch     = pCompPunch->load();
+    out.subOctaveMix  = pSubOctave->load(relaxed);
+    out.compAmount    = pCompAmount->load(relaxed);
+    out.compPunch     = pCompPunch->load(relaxed);
 
-    out.ampModel      = static_cast<AmpModel>(static_cast<int>(pAmpModel->load()));
-    out.ampDrive      = pAmpDrive->load();
-    out.ampBass       = pAmpBass->load();
-    out.ampMid        = pAmpMid->load();
-    out.ampTreble     = pAmpTreble->load();
-    out.ultraLo       = pUltraLo->load() > 0.5f;
-    out.ultraHi       = pUltraHi->load() > 0.5f;
+    out.ampModel      = static_cast<AmpModel>(static_cast<int>(pAmpModel->load(relaxed)));
+    out.ampDrive      = pAmpDrive->load(relaxed);
+    out.ampBass       = pAmpBass->load(relaxed);
+    out.ampMid        = pAmpMid->load(relaxed);
+    out.ampTreble     = pAmpTreble->load(relaxed);
+    out.ultraLo       = pUltraLo->load(relaxed) > 0.5f;
+    out.ultraHi       = pUltraHi->load(relaxed) > 0.5f;
 
-    out.cabinetType   = static_cast<CabinetType>(static_cast<int>(pCabinetType->load()));
-    out.cabMix        = pCabMix->load();
-    out.chorusMix     = pChorusMix->load();
-    out.roomMix       = pRoomMix->load();
-    out.masterGainDb  = pMasterGain->load();
+    out.cabinetType   = static_cast<CabinetType>(static_cast<int>(pCabinetType->load(relaxed)));
+    out.cabMix        = pCabMix->load(relaxed);
+    out.chorusMix     = pChorusMix->load(relaxed);
+    out.roomMix       = pRoomMix->load(relaxed);
+    out.masterGainDb  = pMasterGain->load(relaxed);
     return out;
 }
 
@@ -299,6 +302,7 @@ void BassXAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock
     tubeAmp.prepare(sr);
     cabinet.prepare(sr);
     masterChain.prepare(sr);
+    setLatencySamples(tubeAmp.getLatencySamples());
     keyboardState.reset();
 }
 
@@ -335,7 +339,17 @@ void BassXAudioProcessor::handleMidiMessage(const juce::MidiMessage& msg, const 
     {
         voiceEngine.noteOff(msg.getNoteNumber(), params);
     }
-    else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+    else if (msg.isAllSoundOff())
+    {
+        // CC120: silence voices and every tail (preallocated buffers only, no allocation)
+        voiceEngine.reset();
+        subOctaver.reset();
+        compressor.reset();
+        tubeAmp.reset();
+        cabinet.reset();
+        masterChain.reset();
+    }
+    else if (msg.isAllNotesOff())
     {
         voiceEngine.allNotesOff();
     }
@@ -361,18 +375,23 @@ void BassXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    const BassParameters params = readParameters();
     if (numSamples <= 0 || numChannels <= 0)
+    {
+        for (const auto meta : midiMessages)
+            handleMidiMessage(meta.getMessage(), params);
         return;
+    }
 
     // Merge interactive UI fretboard/keyboard MIDI events into the buffer
 #if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
 #endif
 
-    const BassParameters params = readParameters();
-
     auto* outL = buffer.getWritePointer(0);
     auto* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
+    for (int ch = 2; ch < numChannels; ++ch)
+        buffer.clear(ch, 0, numSamples);
 
     float blockPeakL = 0.0f;
     float blockPeakR = 0.0f;
@@ -408,9 +427,15 @@ void BassXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         // 6. High-passed stereo BBD bass chorus + studio room + mono-low tightener + limiter
         const auto stereo = masterChain.process(sig, params);
 
-        outL[i] = stereo.left;
         if (outR != nullptr)
+        {
+            outL[i] = stereo.left;
             outR[i] = stereo.right;
+        }
+        else
+        {
+            outL[i] = 0.5f * (stereo.left + stereo.right);
+        }
 
         blockPeakL = std::max(blockPeakL, std::fabs(stereo.left));
         blockPeakR = std::max(blockPeakR, std::fabs(stereo.right));
@@ -493,6 +518,7 @@ const juce::String BassXAudioProcessor::getProgramName(int index)
 void BassXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("schemaVersion", 1, nullptr);
     state.setProperty("presetIndex", currentPresetIndex.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -505,8 +531,12 @@ void BassXAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
         if (xml->hasTagName(apvts.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml(*xml);
-            currentPresetIndex.store(static_cast<int>(tree.getProperty("presetIndex", 0)));
-            apvts.replaceState(tree);
+            const int schemaVersion = static_cast<int>(tree.getProperty("schemaVersion", 1));
+            if (schemaVersion >= 1)
+            {
+                currentPresetIndex.store(static_cast<int>(tree.getProperty("presetIndex", 0)));
+                apvts.replaceState(tree);
+            }
         }
     }
 }

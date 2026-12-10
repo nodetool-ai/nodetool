@@ -323,9 +323,27 @@ TypedGraphMergeResult mergeWorkflowGraphsTyped(const schema::Graph& base, const 
                                  base.edges, local.edges, remote.edges, touches, conflicts);
     const auto nodes = mergeRows(QStringLiteral("node"), nodeKey, nodeLabel, mergeNodeUnit,
                                  base.nodes, local.nodes, remote.nodes, touches, conflicts);
-    // An edge whose endpoint no longer exists is dropped and listed.
+    // Clear parent_id on surviving nodes whose parent group was deleted.
     QSet<QString> nodeIds;
     for (const auto& box : nodes) { nodeIds.insert(box.get().id); }
+    schema::Rows<schema::GraphNode> cleanedNodes;
+    {
+        auto t = cleanedNodes.transient();
+        for (const auto& box : nodes) {
+            const auto& node = box.get();
+            const auto parent = node.parent_idOr();
+            if (!parent.isEmpty() && !nodeIds.contains(parent)) {
+                auto updated = node;
+                updated.parent_id.reset();
+                updated.extras.remove(QLatin1String("parent_id"));
+                t.push_back(schema::Box<schema::GraphNode>{std::move(updated)});
+            } else {
+                t.push_back(box);
+            }
+        }
+        cleanedNodes = t.persistent();
+    }
+    // An edge whose endpoint no longer exists is dropped and listed.
     schema::Rows<schema::GraphEdge> connected;
     {
         auto t = connected.transient();
@@ -343,11 +361,21 @@ TypedGraphMergeResult mergeWorkflowGraphsTyped(const schema::Graph& base, const 
     schema::Graph merged;
     merged.extras = mergeRootMembers(local.extras, base.extras, local.extras, remote.extras,
                                      {QStringLiteral("nodes"), QStringLiteral("edges"), QStringLiteral("links")});
-    merged.nodes = std::move(nodes);
+    merged.nodes = std::move(cleanedNodes);
     merged.edges = std::move(connected);
-    const auto links = mergeLinks(base.links, local.links, remote.links);
-    if (!links.empty() || local.links.has_value()) {
-        merged.links = std::move(links);
+    const auto mergedLinks = mergeLinks(base.links, local.links, remote.links);
+    schema::List<schema::GraphLink> connectedLinks;
+    {
+        auto t = connectedLinks.transient();
+        for (const auto& link : mergedLinks) {
+            if (nodeIds.contains(link.source) && nodeIds.contains(link.target)) {
+                t.push_back(link);
+            }
+        }
+        connectedLinks = t.persistent();
+    }
+    if (!connectedLinks.empty() || local.links.has_value()) {
+        merged.links = std::move(connectedLinks);
     } else {
         merged.links.reset();
     }

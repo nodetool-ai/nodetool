@@ -515,6 +515,35 @@ describe("scripts capability behaviour", () => {
       });
     });
 
+    it("takes a flat voice_id beside provider and model", async () => {
+      const row = await makeScript(
+        [line({ id: "l1", speakerId: "sp1" })],
+        [{ id: "sp1", name: "MOM", voice: null }] as never
+      );
+      const result = (await run(ctx().context).invoke("edit_script", {
+        script_id: row.id,
+        ops: [
+          {
+            op: "set_speaker_voice",
+            target: "MOM",
+            provider: "kie",
+            model: "elevenlabs/text-to-speech-turbo-2-5",
+            voice_id: "myClonedVoiceId01"
+          }
+        ]
+      })) as { applied: number; failed: number };
+      expect(result).toMatchObject({ applied: 1, failed: 0 });
+
+      const read = (await run(ctx().context).invoke("get_script", {
+        script_id: row.id
+      })) as { cast: Array<{ voice: unknown }> };
+      expect(read.cast[0].voice).toEqual({
+        provider: "kie",
+        model: "elevenlabs/text-to-speech-turbo-2-5",
+        voice: "myClonedVoiceId01"
+      });
+    });
+
     it("still refuses one that names no voice, and says which key is missing", async () => {
       const row = await makeScript(
         [line({ id: "l1", speakerId: "sp1" })],

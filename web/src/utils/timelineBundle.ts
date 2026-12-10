@@ -6,6 +6,7 @@
  *   POST /api/timelines/import-zip     → a new timeline from such an archive,
  *                                        or from a Premiere Pro XML zip
  */
+import { noteCutExported } from "../lib/analytics";
 import { restFetch } from "../lib/rest-fetch";
 import type { RouterOutputs } from "../trpc/client";
 import { saveResponseAsFile } from "./downloadResponse";
@@ -56,6 +57,7 @@ export async function exportTimelineZip(
     throw new Error(detail || `Export failed (${res.status})`);
   }
   await saveResponseAsFile(res, `${sanitizeName(fallbackName)}.zip`);
+  noteCutExported("timeline", "project_zip");
 }
 
 /**
@@ -80,6 +82,33 @@ export async function exportTimelinePremiere(
     10
   );
   await saveResponseAsFile(res, `${sanitizeName(fallbackName)}-premiere.zip`);
+  noteCutExported("timeline", "premiere_xml");
+  return Number.isFinite(warnings) ? warnings : null;
+}
+
+/**
+ * Download one timeline as a zip holding an FCPXML sequence for Final Cut Pro
+ * and DaVinci Resolve and the media it uses. Resolves to how many clips the
+ * export report flags, or null when the server did not say.
+ */
+export async function exportTimelineFcpxml(
+  timelineId: string,
+  fallbackName: string
+): Promise<number | null> {
+  const res = await restFetch(
+    `/api/timelines/${encodeURIComponent(timelineId)}/export-fcpxml`,
+    { method: "GET" }
+  );
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(detail || `Export failed (${res.status})`);
+  }
+  const warnings = Number.parseInt(
+    res.headers.get("x-nodetool-export-warnings") ?? "",
+    10
+  );
+  await saveResponseAsFile(res, `${sanitizeName(fallbackName)}-fcpxml.zip`);
+  noteCutExported("timeline", "fcpxml");
   return Number.isFinite(warnings) ? warnings : null;
 }
 
@@ -105,6 +134,7 @@ export async function exportTimelineMedia(
     10
   );
   await saveResponseAsFile(res, `${sanitizeName(fallbackName)}-media.zip`);
+  noteCutExported("timeline", "media_zip");
   return Number.isFinite(missing) ? missing : null;
 }
 

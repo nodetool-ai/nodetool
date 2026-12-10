@@ -45,6 +45,7 @@ import {
   loadCliSkillCatalog
 } from "./chat-codeact.js";
 import { createChatContext } from "./chat-context.js";
+import { compactHistory } from "./chat-compact.js";
 import { isNumber, isRecord, isString } from "@nodetool-ai/cli-common/predicates";
 import { parsePermissionMode } from "./permission-gate.js";
 import ReadlineInput from "./readline-input.js";
@@ -720,33 +721,17 @@ export function App({
       return;
     }
     setStatus("Compacting");
-    const prov = await createProvider(provider);
-    let summary = "";
-    for await (const item of prov.generateMessagesTraced({
+    const compacted = await compactHistory({
+      provider: await createProvider(provider),
       model,
-      signal,
-      messages: [
-        {
-          role: "user",
-          content: `Summarize decisions, files, tool results and outstanding work to continue this conversation. ${instructions}\n\n${JSON.stringify(history.current)}`
-        }
-      ]
-    })) {
-      if (signal.aborted) {
-        return;
-      }
-      if ("type" in item && item.type === "chunk" && isString(item.content)) {
-        summary += item.content;
-      }
+      history: history.current,
+      instructions,
+      signal
+    });
+    if (!compacted) {
+      return;
     }
-    if (!summary.trim()) {
-      throw new Error("The model returned an empty summary. Context was kept.");
-    }
-    // The first system message is replaced by applySystemPrompt on each turn.
-    history.current = [
-      { role: "system", content: "" },
-      { role: "system", content: `Retained conversation context:\n${summary}` }
-    ];
+    history.current = compacted;
     providerSession.current = null;
     refreshContextTokens();
     add("system", "Conversation compacted. Context retained.");

@@ -90,6 +90,7 @@ public:
 
 private:
     TelemetrySnapshot snap_{};
+    bool wasSilent_ = false;
 };
 
 // 16-Step Cinematic Ostinato Sequencer Strip (edits selected pad lane, shows live playhead + velocity bars)
@@ -111,6 +112,7 @@ private:
     int selectedPad_ = 0;
     int activeStep_ = -1;
     StepPattern pattern_{};
+    bool initialized_ = false;
 };
 
 } // namespace impactx::ui

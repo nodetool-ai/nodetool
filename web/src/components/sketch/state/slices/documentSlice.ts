@@ -2,7 +2,7 @@
  * Document Slice — document state, layer CRUD, group actions, canvas operations.
  */
 
-import { createVectorLayer } from "../../vectorLayer";
+import { createVectorLayer, type VectorLayerEntry } from "../../vectorLayer";
 import { initialHistory } from "./historySlice";
 
 import type { StateCreator } from "zustand";
@@ -174,6 +174,8 @@ export interface DocumentSlice {
 
   // Layer actions
   addVectorLayer: (name: string, source: string) => string;
+  /** Add several vector layers, bottom to top, as one undo step. */
+  addVectorLayers: (entries: VectorLayerEntry[]) => string[];
   setVectorLayerSource: (layerId: string, source: string) => void;
   rasterizeVectorLayer: (layerId: string, data: string, expectedSource: string | null) => void;
   setActiveLayer: (layerId: string) => void;
@@ -269,6 +271,25 @@ export const createDocumentSlice: StateCreator<
       activeTool: "move"
     }));
     return layer.id;
+  },
+
+  addVectorLayers: (entries) => {
+    const layers = entries.map((entry) => createVectorLayer(entry.name, entry.source));
+    const top = layers[layers.length - 1];
+    if (!top) {
+      return [];
+    }
+    get().pushHistory("import SVG layers", undefined, { timing: "before" });
+    set((state) => ({
+      document: withUpdatedDocumentTimestamp({
+        ...state.document,
+        layers: [...state.document.layers, ...layers],
+        activeLayerId: top.id
+      }),
+      selectedLayerIds: [],
+      activeTool: "move"
+    }));
+    return layers.map((layer) => layer.id);
   },
 
   setVectorLayerSource: (layerId, source) => {
@@ -613,8 +634,17 @@ export const createDocumentSlice: StateCreator<
     set((state) => ({
       document: withUpdatedDocumentTimestamp({
         ...state.document,
+        // The layer's own pixels win over its image reference when it is
+        // hydrated, so a new image replaces them. Otherwise a layer painted
+        // on after one generation kept showing that paint after the next.
         layers: state.document.layers.map((layer) =>
-          layer.id === layerId ? { ...layer, imageReference } : layer
+          layer.id === layerId
+            ? {
+                ...layer,
+                imageReference,
+                data: imageReference ? null : layer.data
+              }
+            : layer
         )
       }),
       history: state.history.map((entry) =>

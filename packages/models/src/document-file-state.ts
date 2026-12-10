@@ -10,7 +10,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { storyboards } from "./schema/storyboards.js";
 import { scripts } from "./schema/scripts.js";
 import { applications } from "./schema/applications.js";

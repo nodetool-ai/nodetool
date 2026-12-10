@@ -209,6 +209,7 @@ QList<Command> buildAllowed() {
     actions(family("clipLabel.", markerColors()), clips);
     actions({"nudgeLeft", "nudgeRight", "nudgeLeftLarge", "nudgeRightLarge", "slideLeft", "slideRight"}, clips, selected);
     // Audio.
+    action("extractClipAudio", clips);
     actions({"clipVolumeUp", "clipVolumeDown", "clipVolumeUpMore", "clipVolumeDownMore"}, clips, selected);
     actions(family("audioRole.", {"dialogue", "music", "sfx", "ambience", "none"}), clips);
     for (const auto* id : {"matchLoudness", "duckMusic"}) {
@@ -216,6 +217,7 @@ QList<Command> buildAllowed() {
         out.last().background = true;
     }
     action("assist.removeFillers");
+    out.last().background = true;
     // Keyframes on the selected clip.
     action("addKeyframe", clipsAtTime);
     actions({"nextKeyframe", "prevKeyframe"}, clips);

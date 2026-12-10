@@ -40,7 +40,8 @@
 
 /** @jsxImportSource @emotion/react */
 import { css } from "@emotion/react";
-import React, { memo, useEffect, useMemo, useRef } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { noteEditorModeSet } from "../../lib/analytics";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { useTheme } from "@mui/material/styles";
@@ -102,9 +103,12 @@ import { useSketchWorkflowFreshnessCheck } from "../../hooks/sketch/useSketchWor
 import { ColorFieldPicker } from "./ColorFieldPicker";
 import { SKETCH_PRESET_SWATCHES, colorToHex6 } from "./types";
 import { useSketchStore } from "./state/useSketchStore";
-import { useSketchEditorMode } from "../../stores/sketch/SketchEditorMode";
+import {
+  useSketchEditorMode,
+  type SketchEditorMode
+} from "../../stores/sketch/SketchEditorMode";
 import { SimpleSketchSidebar } from "./simple/SimpleSketchSidebar";
-import { SimpleDocumentChips, SketchModeSwitch } from "./simple/SketchModeControls";
+import { SketchModeSwitch } from "./simple/SketchModeControls";
 
 const styles = (theme: Theme) =>
   css({
@@ -220,6 +224,11 @@ interface SketchEditorProps {
    * with the save status and Undo/Redo, and leave the tool top bar.
    */
   documentBar?: DocumentBarRender;
+  /**
+   * Simple / Expert goes in the ⋮ menu instead of the bar, because the host's
+   * bar already shows View/Edit. A bar shows one mode control.
+   */
+  modeInMenu?: boolean;
   ref?: React.Ref<SketchEditorHandle>;
 }
 
@@ -234,6 +243,7 @@ function SketchEditor({
   headerActions,
   menuItems,
   documentBar,
+  modeInMenu = false,
   ref
 }: SketchEditorProps) {
   const { t } = useTranslation();
@@ -254,7 +264,16 @@ function SketchEditor({
   // Expert mode is the full dock. The choice is remembered per user. The
   // mobile layout is always Simple and offers no switch; the remembered
   // choice comes back once the editor is wide again.
-  const { mode: storedEditorMode, setMode: setEditorMode } = useSketchEditorMode();
+  const { mode: storedEditorMode, setMode: storeEditorMode } = useSketchEditorMode();
+  const setEditorMode = useCallback(
+    (mode: SketchEditorMode) => {
+      if (mode !== storedEditorMode) {
+        noteEditorModeSet(modeInMenu ? "image" : "sketch", mode);
+      }
+      storeEditorMode(mode);
+    },
+    [storedEditorMode, storeEditorMode, modeInMenu]
+  );
   const simpleMode = isMobile || storedEditorMode === "simple";
   const mobilePanelsOpen = useSketchStore((s) => s.mobilePanelsOpen);
   const setMobilePanelsOpen = useSketchStore((s) => s.setMobilePanelsOpen);
@@ -473,6 +492,17 @@ function SketchEditor({
   }, [assistantPanelOpen, dockStore]);
   const lastAssistantDockHidden = useRef(assistantDockHidden);
   useEffect(() => {
+    // The effect above may have just changed the dock in this same commit, so
+    // `assistantDockHidden` can be stale here. Acting on it would flip the
+    // flag back and the two effects would chase each other (the phone layout
+    // closes the assistant on mount, which started that loop). Wait for the
+    // render that carries the new layout.
+    const hiddenNow = dockStore
+      .getState()
+      .layout.hidden.includes("assistant");
+    if (hiddenNow !== assistantDockHidden) {
+      return;
+    }
     if (lastAssistantDockHidden.current === assistantDockHidden) {
       return;
     }
@@ -480,13 +510,12 @@ function SketchEditor({
     if (assistantDockHidden === assistantPanelOpen) {
       setAssistantPanelOpen(!assistantDockHidden);
     }
-  }, [assistantDockHidden, assistantPanelOpen, setAssistantPanelOpen]);
+  }, [assistantDockHidden, assistantPanelOpen, dockStore, setAssistantPanelOpen]);
 
   const layoutMenu = useMemo(
     () => (
       <>
-        {!isMobile && simpleMode && <SimpleDocumentChips />}
-        {!isMobile && (
+        {!isMobile && !modeInMenu && (
           <SketchModeSwitch mode={storedEditorMode} onChange={setEditorMode} />
         )}
         {!isMobile && !simpleMode && (
@@ -498,6 +527,7 @@ function SketchEditor({
       dockStore,
       dockRegistrations,
       isMobile,
+      modeInMenu,
       simpleMode,
       storedEditorMode,
       setEditorMode
@@ -814,6 +844,8 @@ function SketchEditor({
           inlineActions={headerActions}
           menuItems={menuItems}
           layoutMenu={layoutMenu}
+          editorMode={modeInMenu && !isMobile ? storedEditorMode : undefined}
+          onSetEditorMode={setEditorMode}
         />
       )}
       <FlexRow

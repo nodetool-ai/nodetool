@@ -63,7 +63,10 @@ export interface GenerateFromBeatsOptions {
    * that carries a line normally wants it read.
    */
   voiceover?: boolean;
-  /** Voice for the voiceover clips. Without one no voiceover clip is made. */
+  /**
+   * Voice for the voiceover clips. Empty for a model with no preset voices.
+   * Without a voice model no voiceover clip is made.
+   */
   voice?: string;
   voiceProvider?: string;
   voiceModel?: string;
@@ -208,7 +211,7 @@ const beatDurationMs = (beat: TimelineBeat): number =>
 const isKnownTransition = (
   value: string
 ): value is (typeof KNOWN_TRANSITION_TYPE_LIST)[number] =>
-  (KNOWN_TRANSITION_TYPE_LIST as readonly string[]).includes(value);
+  KNOWN_TRANSITION_TYPE_LIST.some((known) => known === value);
 
 /** The music the plan asks for, in one line the model can render. */
 const musicPrompt = (brief: string): string =>
@@ -450,7 +453,7 @@ export async function generateFromBeats(
     );
     const videoTrack = videoTrackId(store);
     const voiceTrack =
-      wantsVoiceover && voice && voiced.length > 0
+      wantsVoiceover && voiceModel && voiced.length > 0
         ? trackByName(store, VOICEOVER_TRACK, "audio")
         : null;
     const musicTrack = wantsMusic
@@ -550,7 +553,8 @@ export async function generateFromBeats(
           prompt: line,
           provider: voiceProvider,
           model: voiceModel,
-          voice,
+          // An empty voice is a model with no preset voices: it uses its own.
+          voice: voice || undefined,
           name: `Beat ${index + 1} voiceover`
         });
         store.getState().patchClip(voiceClipId, { beatId: beat.id });

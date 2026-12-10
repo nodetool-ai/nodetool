@@ -41,6 +41,10 @@ const MEDIA_METHODS = [
   "segmentImage",
   "relightImage",
   "vectorizeImage",
+  "svgLayering",
+  "videoToImage",
+  "decomposeLayers",
+  "densePerception",
   "textToSpeech",
   "textToSpeechEncoded",
   "textToMusic",
@@ -100,7 +104,7 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
     why: "fake provider implementation, called through the seam like any provider"
   },
   {
-    file: "packages/websocket/src/session/music-generation.ts",
+    file: "packages/generation-services/src/handlers/music.ts",
     why: "timeline music generation runs inside run.generate()"
   },
   // The seam itself.
@@ -119,11 +123,11 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
     why: "chat direct generation, inside runGenerationWith"
   },
   {
-    file: "packages/websocket/src/session/inference.ts",
+    file: "packages/generation-services/src/handlers/direct-generation.ts",
     why: "generate_media RPC, inside runGenerationWith"
   },
   {
-    file: "packages/websocket/src/session/media-generation.ts",
+    file: "packages/generation-services/src/handlers/media-run.ts",
     why:
       "generateSpeechBytes, extracted from the two entries above and still " +
       "called only from inside their run.generate() — which is " +

@@ -21,11 +21,11 @@ import { KO_ANNOUNCEMENT } from "../i18n/ko/chrome";
 
 /** Bump the id when the message changes so a past dismissal does not hide it. */
 const ANNOUNCEMENT = {
-  id: "cloud-alpha-2026-11",
-  text: "NodeTool Cloud is in alpha. Direct films and run workflows in the browser, on your own keys.",
-  short: "NodeTool Cloud is in alpha.",
-  href: "/cloud",
-  cta: "Try it",
+  id: "live-demo-2026-12",
+  text: "Try the timeline and node editors in your browser, no sign-in.",
+  short: "Try the editors in your browser.",
+  href: "/demo",
+  cta: "Open the live demo",
   dismiss: "Dismiss announcement",
 };
 
@@ -73,7 +73,11 @@ export default function AnnouncementBar() {
           <span className="sm:hidden">{copy.short}</span>{" "}
           <a
             href={copy.href}
-            onClick={() => track("Cloud CTA", { placement: "announcement" })}
+            onClick={() =>
+              copy.href === "/demo"
+                ? track("View Demo", { action: "open-page", placement: "announcement" })
+                : track("Cloud CTA", { placement: "announcement" })
+            }
             className="font-semibold text-blue-300 underline underline-offset-2 hover:text-blue-200 focus-ring"
           >
             {copy.cta} →

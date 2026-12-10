@@ -39,6 +39,9 @@
     },
     {
       "path": "../cli-execution"
+    },
+    {
+      "path": "../cli-local"
     }
   ],
   "exclude": [

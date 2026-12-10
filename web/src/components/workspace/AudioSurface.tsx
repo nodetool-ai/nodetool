@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 
 import type {
   WorkspaceTab,
@@ -17,7 +16,7 @@ import {
   FlexColumn,
   FlexRow,
   ResizableDock,
-  ToolbarIconButton
+  AssistantToggle
 } from "../ui_primitives";
 import AssetAgentPanel from "./AssetAgentPanel";
 import DocumentLoadStatus from "./DocumentLoadStatus";
@@ -52,12 +51,9 @@ const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
   const [editorOpened, setEditorOpened] = useState(mode === "edit");
   const [assistantOpen, setAssistantOpen] = useState(true);
   const assistantToggle = isMobile ? undefined : (
-    <ToolbarIconButton
-      icon={<AutoAwesomeIcon />}
-      tooltip={t("i18n-next51.audio.assistant")}
-      active={assistantOpen}
-      aria-pressed={assistantOpen}
-      onClick={() => setAssistantOpen((open) => !open)}
+    <AssistantToggle
+      open={assistantOpen}
+      onToggle={() => setAssistantOpen((open) => !open)}
     />
   );
   const { host: barHost, render: documentBar } = useDocumentBarHost(

@@ -85,6 +85,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Games     | `/api/games/{id}/build-executable` | `POST`            | Session auth                     | NDJSON                      | Compile the desktop app project with cargo on this machine; `403` on a cloud profile, `503` without cargo |
 | Timelines | `/api/timelines/{id}/export-zip`   | `GET`             | Session auth                     | streaming                   | One sequence and the bytes of every asset its clips name, as a zip; `404` when the caller does not own it |
 | Timelines | `/api/timelines/{id}/export-premiere` | `GET`          | Session auth                     | streaming                   | One sequence as a Premiere Pro XML (xmeml) plus its media and an export report, as a zip; `404` when the caller does not own it |
+| Timelines | `/api/timelines/{id}/export-fcpxml` | `GET`           | Session auth                     | streaming                   | One sequence as an FCPXML 1.10 file plus its media and an export report, as a zip; `404` when the caller does not own it |
 | Timelines | `/api/timelines/{id}/export-media` | `GET`             | Session auth                     | streaming                   | Every clip's media file plus `clips.csv`, as a zip; `404` when the caller does not own it |
 | Timelines | `/api/timelines/import-zip`       | `POST`            | Session auth                     | no                          | Multipart upload of such a zip, or of a zip holding a Premiere Pro XML and its media; stores the assets and creates a new timeline pointing at them |
 | Providers | `/api/fal/credits`                | `GET`             | Session auth                     | no                          | The server's fal.ai account balance; `204` when no `FAL_API_KEY` is configured |
@@ -109,7 +110,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Extension | `/api/extension/download`         | `GET`             | Session auth                     | no                          | The built Chrome extension as a zip; `404` when the server has no build |
 | Workflow WS | `/ws`                           | WebSocket         | Session auth. Bearer header or `api_key` query | yes                         | Workflow execution, chat, job control, live editor tools, and live updates (MessagePack or JSON) |
 | Download WS | `/ws/download`                  | WebSocket         | Session auth. Off in production                | yes                         | Model/file downloads |
-| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place. A request with the header `x-nodetool-local-paths: 1` gets the same path as `local_path` on each asset from `assets.get`, `assets.list` and `assets.recursive` |
+| Storage   | `/api/storage/*`                  | `HEAD/GET`        | Session auth                     | streaming for `GET`         | Asset bytes at `<userId>/<assetId>.<ext>`, scoped to the caller. Read-only: writes and deletes go through the asset API (tRPC `assets.delete` removes an asset's stored objects). On a local server with file storage, tRPC `storage.localPaths` returns the file behind a storage URL or asset id, so a native client on the same machine reads it in place. A request with the header `x-nodetool-local-paths: 1` gets the same path as `local_path` on each asset from `assets.get`, `assets.list` and `assets.recursive`. tRPC `assets.resolve` answers, for up to 200 asset ids, the original, the preview proxy and the thumbnail of each with URL, content type, size and `updated_at`. It adds local paths only where `storage.localPaths` answers them, and an unknown or unreadable id is an error for that id alone. Every response with file bytes has a strong `ETag`. `If-Match` answers `412` when the file changed, `If-None-Match` answers `304` when it did not, and `Range` with an `If-Range` of another version answers the full file |
 | Account   | `/api/account/export`             | `GET`             | An authenticated identity, even in Local mode | no                  | Everything this server holds about the caller, as one JSON download |
 | Account   | `/api/account`                    | `DELETE`          | An authenticated identity, even in Local mode | no                  | Erase the caller's data. The body must be `{"confirm": "DELETE MY ACCOUNT"}` |
 | Files     | `/api/files/local`                | `GET`, `HEAD`     | Session auth                                   | streaming                   | One local file by absolute path, with `Range` support, for `file://` previews. `403` when `NODETOOL_ENV=production` |
@@ -119,6 +120,8 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Apps      | `/api/apps/{token}`               | `GET`             | none (the token is the credential)             | no                          | A deployed mini app's released document. Production only |
 | Apps      | `/api/apps/{token}/session`       | `POST`            | none (the token is the credential)             | no                          | Mint the short-lived `nda_` session a deployed app's visitor runs on. Production only |
 | Workflows | `/api/shared-workflows/{token}`   | `GET`             | none (the token is the credential)             | no                          | A workflow's name, description, tags, and graph behind a public share link |
+| Storyboards | `/api/shared-storyboards/{token}` | `GET`           | none (the token is the credential)             | no                          | A storyboard's name, aspect ratio, and shots behind a review link |
+| Storyboards | `/api/shared-storyboards/{token}/shots/{shotId}/still` and `.../clip` | `GET` | none (the token is the credential) | byte ranges | The current still or clip of one shot behind a review link |
 | Timelines | `/api/timelines/{id}/track-object` | `POST`           | Session auth                                   | no                          | Track a subject through a clip with the `track_object` capability |
 | Timelines | `/api/timelines/{id}/bake-audio-animation` | `POST`   | Session auth                                   | no                          | Turn an audio clip's loudness or beats into keyframes on another clip |
 | Timelines | `/api/timelines/{id}/isolate-subject` | `POST`        | Session auth                                   | no                          | Cut a clip's subject out with a matte model |
@@ -136,7 +139,7 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Admin     | `/admin/secrets/import`           | `POST`            | Session auth                                   | no                          | Stub — always `501`. Bulk secret import is not part of the standalone server |
 | Health    | `/health`                         | `GET`             | none                                           | no                          | JSON: `{status, timestamp, uptime, turns, jobs, services}`. `503` when the database check fails or the server is draining |
 | Health    | `/api/health`                     | `GET`             | none                                           | no                          | JSON: `{version, uptime}` |
-| Liveness  | `/ready`                          | `GET`             | none                                           | no                          | Always `200` with `{status:"ok"}` |
+| Liveness  | `/ready`                          | `GET`             | none                                           | no                          | Always `200` with `{status:"ok"}`. A local server also answers the [shared folder proof](api-server.md#shared-folder-proof) |
 
 > **Session auth** means the request must carry a credential unless Local mode trusts the caller. Rows marked `none` skip session auth. The server does not read an `AUTH_PROVIDER` variable. The mode comes from `SUPABASE_URL` and `SUPABASE_KEY`, as described in [Authentication](authentication.md). The SDK discovery routes (`capabilities`, `models`, `node-types`) also skip session auth unless the server enforces auth or the SDK authentication flag is set. The workflow routes (`workflows`, `workflow-interfaces`) read the caller's library and always need session auth.
 
@@ -152,7 +155,7 @@ Credentials a client can present:
 | SSO session token | `nts_` | Everything, in SSO mode. Expires after `OIDC_SESSION_TTL_SECONDS` |
 | Access token minted in Settings → MCP | `ntk_` | Everything, in every mode. A failed check falls through to the mode's own rules |
 | MCP OAuth access token | `nta_` | `/mcp` only. Refused with `invalid_token` anywhere else |
-| Desktop session token | `ntd_` | Everything except `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
+| Desktop session token | `ntd_` | Everything, including `/mcp`. Lives 15 minutes and is renewed with an `ntr_` refresh token |
 | Deployed app session | `nda_` | `/ws` only, confined to one app |
 | Delegated token from a messaging bridge | `ndt_` | Everything, for the linked user. Only when `NODETOOL_INTEGRATION_TOKEN` is set. See [Linking an External Messaging Account](#linking-an-external-messaging-account) |
 | `SERVER_AUTH_TOKEN` | none | Everything, as user `1`, in Local mode only |
@@ -200,7 +203,7 @@ Procedures by router. Nested routers appear as a dotted path.
 |---|---|---|
 | `agentAccess` | `mcpConnection`, `listTokens`, `getOauthRequest`, `listOauthGrants` | `createToken`, `revokeToken`, `approveOauthRequest`, `denyOauthRequest`, `revokeOauthGrant` |
 | `applications` | `list`, `get`, `versions`, `released`, `releasedDocument`, `deployment`, `budget`, `usage`, `invocations` | `create`, `update`, `delete`, `publish`, `deploy`, `undeploy`, `setBudget`, `beginInvocation`, `settleInvocation`, `release` |
-| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
+| `assets` | `list`, `get`, `externalImportConfig`, `recursive`, `search`, `resolve` | `createUpload`, `finalizeUpload`, `createExternal`, `relinkExternal`, `collect`, `ensureProxy`, `update`, `delete` |
 | `codeGen` | — | `generate` |
 | `collections` | `list` | `create`, `update`, `delete` |
 | `costs` | `dashboard` | — |
@@ -948,6 +951,18 @@ relative `media/<file>` paths. The response carries
 percent-encoded JSON (`clipsExported`, `warnings`, and `omitted` for messages
 that did not fit the header, which stay in `export-report.txt`), and is named
 `<timeline name>-premiere.zip` by the same rule as above.
+
+`GET /api/timelines/{id}/export-fcpxml` writes the same package for Final Cut
+Pro and DaVinci Resolve. The zip holds `<timeline name>.fcpxml` (FCPXML 1.10),
+`media/`, and `export-report.txt`, and the response carries the same
+`x-nodetool-export-warnings` and `x-nodetool-export-report` headers. It is
+named `<timeline name>-fcpxml.zip`.
+
+```bash
+curl "http://localhost:7777/api/timelines/<timeline_id>/export-fcpxml" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -o my-cut-fcpxml.zip
+```
 
 `GET /api/timelines/{id}/export-media` packs only the media: the original file
 of every video, image, and audio clip under `media/`, named as in the Premiere
@@ -2951,6 +2966,27 @@ no session auth. It answers `404` with
 or edit token. A public link grants no role. A signed-in user copies the
 workflow into their own workflows with the `workflows.sharing.duplicatePublic`
 tRPC mutation, which creates a new private workflow.
+
+### Storyboard Review Links
+
+`GET /api/shared-storyboards/{token}` returns the name, aspect ratio, and shots
+of the storyboard behind a review link. Each shot carries its `id`, 1-based
+`scene` and `shot` numbers, `action`, `duration_seconds`, and the flags
+`has_still` and `has_clip`. The response names no owner, prompt, model, or
+asset id.
+
+`GET /api/shared-storyboards/{token}/shots/{shotId}/still` and `.../clip`
+return the shot's current still as an image and its current clip as a video.
+They accept a single `Range` header. Media is addressed by shot and slot, so
+the token reaches no earlier take and no other asset of the owner.
+
+The owner mints the link with `documentSharing.createLink`, `type:
+"storyboard"`, and `role: "public"`, which needs the `share_public`
+permission, and revokes it with `documentSharing.revokeLink`. The token is the
+credential, so the routes use no session auth. They answer `404` with
+`{"detail": "This storyboard is not available"}` for an unknown, revoked, view,
+or edit token, and for media the board does not show. A review link grants no
+role, and `documentSharing.accept` refuses it.
 
 ### Provider Callbacks
 

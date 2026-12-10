@@ -103,7 +103,12 @@ export function timelineMediaEditGenerator(run: CapabilityRun) {
         source_context: source
       },
       origin: { surface: "capability" },
-      persist: { name: `video-edit-${source.clipId}`, mime: "video/mp4" },
+      // Only the saved asset is read back, so the result streams into it.
+      persist: {
+        name: `video-edit-${source.clipId}`,
+        mime: "video/mp4",
+        stream: true
+      },
       destination: {
         document_id: source.sequenceId,
         target_type: "timeline_clip",

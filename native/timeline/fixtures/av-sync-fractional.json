@@ -15,6 +15,15 @@
       "visible": true,
       "locked": false,
       "muted": false
+    },
+    {
+      "id": "a",
+      "name": "Audio",
+      "type": "audio",
+      "index": 1,
+      "visible": true,
+      "locked": false,
+      "muted": false
     }
   ],
   "clips": [
@@ -30,10 +39,26 @@
       "status": "generated",
       "locked": false,
       "versions": [],
+      "linkId": "fb-link",
       "mediaPath": "media/flash-beep-720p30.mov",
       "width": 1280,
       "height": 720,
       "opacity": 1.0
+    },
+    {
+      "id": "fb-audio",
+      "trackId": "a",
+      "name": "in-point 0.05 frame past the grid (audio)",
+      "startMs": 500,
+      "durationMs": 11000,
+      "inPointMs": 1500.0010416666667,
+      "mediaType": "audio",
+      "sourceType": "imported",
+      "status": "generated",
+      "locked": false,
+      "versions": [],
+      "linkId": "fb-link",
+      "mediaPath": "media/flash-beep-720p30.mov"
     }
   ],
   "markers": [],

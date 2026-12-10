@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CommutedExciter.h"
+#include "DspSafety.h"
 #include "FdtdStiffString.h"
 #include "ModalSoundboard.h"
 #include "ModalString.h"
@@ -36,6 +37,7 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        declickPole_ = physix_rt::expDecayPole(0.0026, fs_);
         hammer_.prepare(fs_);
         commutedExciter_.prepare(fs_);
         waveguide_.prepare(fs_);
@@ -86,6 +88,10 @@ public:
         silentSamples_ = 0;
         paradigm_      = params.paradigm;
         spec_          = computePianoSpec(midiNote, params);
+        const double keyNorm = std::clamp((static_cast<double>(midiNote_) - 21.0) / 87.0, 0.0, 1.0);
+        const double pan     = 0.25 + 0.50 * keyNorm;
+        panL_ = std::cos(pan * 0.5 * kPi);
+        panR_ = std::sin(pan * 0.5 * kPi);
 
         // Domain-decomposed Hybrid mode (Section VII):
         // Nonlinear Hunt-Crossley Felt Hammer -> 3-String Coupled Weinreich Waveguide (zero numerical dispersion!)
@@ -167,6 +173,15 @@ public:
         }
     }
 
+    void forceRelease(const PianoParams& params)
+    {
+        if (!active_)
+            return;
+        keyHeld_   = false;
+        sustained_ = false;
+        engageDamper(params, true);
+    }
+
     void updateParameters(const PianoParams& params)
     {
         if (!active_)
@@ -177,15 +192,15 @@ public:
             || paradigm_ == SynthesisParadigm::Commuted
             || (paradigm_ == SynthesisParadigm::Hybrid && !useFdtdInHybrid_))
         {
-            waveguide_.updateCoefficients(params);
+            waveguide_.updateCoefficients(spec_, params);
         }
         else if (paradigm_ == SynthesisParadigm::Modal)
         {
-            modal_.updateCoefficients(params);
+            modal_.updateCoefficients(spec_, params);
         }
         else
         {
-            fdtd_.updateParameters(params);
+            fdtd_.updateParameters(spec_, params);
         }
     }
 
@@ -233,11 +248,11 @@ public:
             return 0.0;
         }
 
-        // Exponentially decay any voice-steal de-click offset (~3 ms)
+        // Exponentially decay any voice-steal de-click offset (~3 ms, SR-invariant)
         if (std::abs(declickOffset_) > 1.0e-7)
         {
             sample += declickOffset_;
-            declickOffset_ *= 0.992;
+            declickOffset_ *= declickPole_;
         }
         else
         {
@@ -268,6 +283,8 @@ public:
 
     bool   isActive() const noexcept { return active_; }
     int    getMidiNote() const noexcept { return midiNote_; }
+    double getPanL() const noexcept { return panL_; }
+    double getPanR() const noexcept { return panR_; }
     uint64_t getAge() const noexcept { return ageSamples_; }
     const NotePhysicalSpec& getSpec() const noexcept { return spec_; }
     double getHammerForce() const noexcept
@@ -285,10 +302,10 @@ public:
     const ModalString&     getModal() const noexcept { return modal_; }
 
 private:
-    void engageDamper(const PianoParams& params)
+    void engageDamper(const PianoParams& params, bool forceTreble = false)
     {
         // Highest treble piano strings (above ~F6 / MIDI 89) have no dampers on a real piano!
-        if (midiNote_ >= 89)
+        if (!forceTreble && midiNote_ >= 89)
             return;
 
         if (paradigm_ == SynthesisParadigm::Waveguide
@@ -319,6 +336,9 @@ private:
     NotePhysicalSpec  spec_{};
     double            lastSample_      = 0.0;
     double            declickOffset_   = 0.0;
+    double            declickPole_     = 0.992;
+    double            panL_            = 0.70710678;
+    double            panR_            = 0.70710678;
 
     PianoHammer     hammer_;
     CommutedExciter commutedExciter_;
@@ -336,6 +356,7 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        peakDecay_ = physix_rt::expDecayPole(0.0052, fs_);
         for (auto& v : voices_)
             v.prepare(fs_);
         soundboard_.prepare(fs_);
@@ -450,6 +471,13 @@ public:
             v.onSustainChanged(down, params_);
     }
 
+    void allNotesOff()
+    {
+        params_.sustainPedal = false;
+        for (auto& v : voices_)
+            v.forceRelease(params_);
+    }
+
     void renderSample(float& outL, float& outR) noexcept
     {
         double bridgeSum = 0.0;
@@ -468,15 +496,13 @@ public:
             bridgeSum += s;
             maxHammer = std::max(maxHammer, v.getHammerForce());
 
-            // Subtle stereo piano key-position panning (bass left -> treble right)
-            const double keyNorm = std::clamp((static_cast<double>(v.getMidiNote()) - 21.0) / 87.0, 0.0, 1.0);
-            const double pan     = 0.25 + 0.50 * keyNorm;
-            dryL += s * std::cos(pan * 0.5 * kPi);
-            dryR += s * std::sin(pan * 0.5 * kPi);
+            // Cached stereo piano key-position panning (bass left -> treble right)
+            dryL += s * v.getPanL();
+            dryR += s * v.getPanR();
         }
 
         lastBridgeSum_ = std::clamp(bridgeSum, -8.0, 8.0);
-        peakHammerForce_ = std::max(peakHammerForce_ * 0.996, maxHammer);
+        peakHammerForce_ = physix_rt::flushDenormal(std::max(peakHammerForce_ * peakDecay_, maxHammer));
 
         // Modal soundboard radiation
         double boardL = 0.0, boardR = 0.0;
@@ -547,6 +573,7 @@ private:
 
     double lastBridgeSum_   = 0.0;
     double peakHammerForce_ = 0.0;
+    double peakDecay_       = 0.996;
     int    lastVoiceIndex_  = 0;
     int    scopeWriteIdx_   = 0;
     std::array<float, 128> scopeRing_{};

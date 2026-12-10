@@ -175,7 +175,7 @@ const forwardWorkflowMessage = (
       isString(message.status)
         ? message.status
         : isObjectLike(message.status)
-          ? (message.status as Record<string, unknown>)
+          ? message.status
         : undefined;
     useStatusStore
       .getState()
@@ -451,8 +451,7 @@ export const useGenerateClip = (clipId: string): UseGenerateClipResult => {
         !!clip.model &&
         (clip.prompt ?? "").trim().length > 0 &&
         (clip.bindingKind !== "image-to-image" || !!clip.sourceClipId) &&
-        (clip.bindingKind !== "image-to-video" || !!clip.sourceClipId) &&
-        (clip.bindingKind !== "text-to-audio" || !!clip.voice)
+        (clip.bindingKind !== "image-to-video" || !!clip.sourceClipId)
       : !!clip.workflowId;
 
   const generateClip = useCallback(async () => {

@@ -9,9 +9,9 @@ import { LOCAL_RUNTIMES } from "../shared";
 export const pricing: LocalizedPageContent = {
   route: "/pricing",
   name: "料金",
-  title: "料金 | Studioは無料、Cloudアルファも無料、プロバイダーには直接支払い · NodeTool",
+  title: "料金：Studioは無料、AIの利用料はプロバイダーに直接 | NodeTool",
   description:
-    "NodeTool Studioは無料のオープンソースです。現在のCloudアルファは無料で、将来のCloudの料金は未発表です。どちらのエディションでも、プロバイダーの料金は別にかかります。",
+    "NodeTool Studioは無料のオープンソースです。Cloudは現在アルファ版で無料、今後の料金は未発表です。どちらでも、AIプロバイダーの利用料は各社に直接支払います。",
   hero: {
     kicker: "料金",
     h1: "ダウンロードは無料。プロバイダーの価格に、上乗せなし。",
@@ -74,7 +74,7 @@ export const pricing: LocalizedPageContent = {
       id: "byok",
       title: "自分のキーを使うとは、どういうことですか？",
       body: [
-        "使うプロバイダーの、自分のAPIキーを追加します。たとえばFAL、KIE、OpenAI、Anthropic、Gemini、Replicateです。すべてのリクエストはそれらのプロバイダーに直接送られ、公開されている価格をプロバイダーに支払います。NodeToolは独自のクレジットを発行せず、プロバイダー価格への上乗せもしません。Cloudのアクセスと料金はアルファの間に変わることがあるので、特定のプランを前提にする前に、Cloudのページを確認してください。",
+        "使うプロバイダーの、自分のAPIキーを追加します。たとえばFAL、KIE、OpenAI、Anthropic、Gemini、Replicateです。すべてのリクエストはそれらのプロバイダーに直接送られ、公開されている価格をプロバイダーに支払います。自分のキーを使う場合、NodeToolはプロバイダー価格に上乗せしません。Cloudのアクセスと料金はアルファの間に変わることがあるので、特定のプランを前提にする前に、Cloudのページを確認してください。",
       ],
     },
   ],
@@ -84,12 +84,12 @@ export const pricing: LocalizedPageContent = {
       {
         question: "「自分のキーを使う」とは、私にとってどういうことですか？",
         answer:
-          "自分のキーを使う（BYOK）とは、自分のプロバイダーAPIキーを接続することです。リクエストはそれらのプロバイダーに送られ、公開されている料金をプロバイダーに直接支払います。NodeToolは上乗せもクレジット制度もありません。",
+          "自分のキーを使う（BYOK）とは、自分のプロバイダーAPIキーを接続することです。リクエストはそれらのプロバイダーに送られ、公開されている料金をプロバイダーに直接支払います。自分のキーを使う場合、NodeToolは何も上乗せしません。",
       },
       {
         question: "ChatGPT、Claude、Geminiのサブスクリプションを使えますか？",
         answer:
-          "はい、Studioで使えます。ChatGPTまたはClaudeでサインインすると、エージェントはAPIキーではなくそのサブスクリプションで動きます。NodeTool Chrome拡張機能を使うと、サインイン中のChatGPTまたはGeminiのタブもNodeToolが使います。ChatGPTは画像を生成し、Geminiはチャット、画像、動画を実行します。これらの実行はプランの上限に対してカウントされるため、呼び出しごとの従量課金は発生しません。すべての実行は、ChatGPTまたはGeminiの履歴に残ります。",
+          "はい、Studioで使えます。ChatGPTまたはClaudeでサインインすると、エージェントはAPIキーではなくそのサブスクリプションで動きます。ChatGPTは画像も生成します。Geminiは、サインインしているブラウザのNodeTool Chrome拡張機能を通じて、チャット、画像、動画を実行します。これらの実行はプランの上限に対してカウントされるため、呼び出しごとの従量課金は発生しません。",
       },
       {
         question: "NodeToolの料金はいくらですか？",

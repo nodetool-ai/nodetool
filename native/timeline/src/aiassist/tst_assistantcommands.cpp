@@ -11,11 +11,16 @@
 #include "app/MenuRegistry.h"
 #include "edit/trim/TrimMode.h"
 #include "export/FrameCapture.h"
+#include "assets/ClipMediaResolver.h"
+#include "server/ServerSource.h"
 #include "takes/TakeSwitcher.h"
+#include "../../tests/TestHttpServer.h"
 #include "wiring/KeyActions.h"
 #include "wiring/WiringFixture.h"
+#include <QDataStream>
 #include <QJsonArray>
 #include <QSignalSpy>
+#include <QUrlQuery>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QElapsedTimer>
@@ -148,6 +153,69 @@ private slots:
     }
     void init() { loadDocument(); }
 
+    // A clip that the Assistant adds resolves its media as a dropped clip does, so the lane
+    // draws its waveform. The asset is one second of a 16-bit mono square wave.
+    void addMediaClipResolvesMedia() {
+        const QString assetId = QStringLiteral("abcdefabcdef00000000000000000042");
+        QByteArray wav;
+        {
+            QDataStream out(&wav, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            const quint32 rate = 8000;
+            const quint32 bytes = rate * 2;
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + bytes);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << rate << quint32(rate * 2) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << bytes;
+            for (quint32 i = 0; i < rate; ++i) { out << qint16(i / 40 % 2 == 0 ? 12000 : -12000); }
+        }
+        TestHttpServer http;
+        http.setFile("/tone.wav", ServedFile{wav});
+        const QJsonObject asset{{"id", assetId}, {"name", "tone.wav"}, {"content_type", "audio/wav"},
+            {"get_url", "/tone.wav"}, {"size", wav.size()}, {"duration", 1}};
+        http.setJson([asset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        nt::server::setActiveServerTarget(http.base(), TIMELINE, {}, cache.path());
+        const auto clearTarget = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        // The editor attaches the resolver to its model (main.cpp).
+        ClipMediaResolver::attach(model, m_testCache.root());
+        AssistantCommands placing(model, clock);
+        placing.setEditor(view->rootObject());
+
+        const auto result = placing.execute("ui_timeline_run_command", {{"timeline_id", TIMELINE}, {"command", "add_media_clip"},
+            {"params", QVariantMap{{"trackId", TRACK_A}, {"startMs", 7000}, {"asset", asset.toVariantMap()}}}});
+        QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
+        const auto placed = [&]() -> const nt::Clip* {
+            for (const auto& row : model.timeline().clips) {
+                if (row.node.get().currentAssetIdOr() == assetId) { return &row; }
+            }
+            return nullptr;
+        };
+        QVERIFY(placed());
+        QCOMPARE(model.undoStack()->count(), 1);
+        QTRY_VERIFY2_WITH_TIMEOUT(placed() && !placed()->audioPath.empty(),
+                                  "the Assistant's clip has no resolved media, so the lane draws no waveform", 5000);
+        const QString source = QString::fromStdString(placed()->audioPath);
+        QVERIFY2(QFileInfo::exists(source), qPrintable(source));
+        const std::function<QQuickItem*(QQuickItem*)> waveform = [&](QQuickItem* root) -> QQuickItem* {
+            if (root->objectName() == u"waveform" && root->property("source").toString() == source) { return root; }
+            for (auto* child : root->childItems()) {
+                if (auto* found = waveform(child)) { return found; }
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(waveform(view->contentItem()), "the lane built no waveform for the clip", 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(waveform(view->contentItem())->property("loaded").toBool(), "the waveform has no peaks", 5000);
+        QCOMPARE(model.undoStack()->count(), 1);
+    }
     void saveResultSurvivesEditsDuringSave_data() {
         QTest::addColumn<bool>("saveOk");
         QTest::newRow("failure") << false;
@@ -799,6 +867,11 @@ for line in sys.stdin:
         QVERIFY(!result.value("ok").toBool());
         QVERIFY(result.value("error").toString().contains("nothing to do"));
     }
+    void removeFillersWithoutFillersSaysWhy() {
+        const auto result = run("assist.removeFillers", {});
+        QVERIFY(!result.value("ok").toBool());
+        QVERIFY2(result.value("error").toString().contains("No filler words"), qPrintable(result.value("error").toString()));
+    }
     void rangeCommands() {
         const auto extract = run("extractRange", {{"inMs", 2000.0}, {"outMs", 4000.0}});
         QVERIFY2(extract.value("ok").toBool(), qPrintable(extract.value("error").toString()));
@@ -1060,14 +1133,9 @@ for line in sys.stdin:
         QCOMPARE(model.undoStack()->count(), 0);
     }
     void pluginToolsDispatchAsynchronously() {
-        const QDir build(QCoreApplication::applicationDirPath());
-        const auto host = build.absoluteFilePath("../../vst-host/build/tst_vsthostprotocol_artefacts/Release/tst_vsthostprotocol");
-        const auto plugin = build.absoluteFilePath("../../vst-host/build/GainEffect_artefacts/Release/VST3/NodeTool Test Gain.vst3");
-        QVERIFY(QFileInfo::exists(host));
-        QVERIFY(QFileInfo::exists(plugin));
-        const auto client = nt::audio::vst::sharedVstHostClient();
-        client->setOverrideExecutable(host);
-        client->setExtraScanDirs({QFileInfo(plugin).absolutePath()});
+        if (!useTestPluginHost()) {
+            QSKIP("NodeToolVstHost or GainEffect.vst3 not built in native/vst-host/build");
+        }
         QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
         const QVariantMap args{{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"plugin", "NodeTool Test Gain"}};
         const auto pending = commands->execute("ui_timeline_load_plugin", args, "plugin-load");
@@ -1103,7 +1171,9 @@ for line in sys.stdin:
     // D21, R13: the plugin host runs on a worker with the captured root. The
     // reply is refused when the editor state changed in between.
     void pluginReplyAfterADocumentEditIsRefused() {
-        QVERIFY(useTestPluginHost());
+        if (!useTestPluginHost()) {
+            QSKIP("NodeToolVstHost or GainEffect.vst3 not built in native/vst-host/build");
+        }
         QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
         const QVariantMap args{{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"plugin", "NodeTool Test Gain"}};
         QVERIFY(commands->execute("ui_timeline_load_plugin", args, "edit-race").value("deferred").toBool());
@@ -1120,7 +1190,9 @@ for line in sys.stdin:
         QCOMPARE(model.undoStack()->count(), 1);
     }
     void pluginReplyAfterAGestureStartIsRefused() {
-        QVERIFY(useTestPluginHost());
+        if (!useTestPluginHost()) {
+            QSKIP("NodeToolVstHost or GainEffect.vst3 not built in native/vst-host/build");
+        }
         QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
         const QVariantMap args{{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"plugin", "NodeTool Test Gain"}};
         const auto root = model.documentSnapshot();
@@ -1137,7 +1209,9 @@ for line in sys.stdin:
     }
     // An undo back to the captured root passes the pointer comparison.
     void pluginReplyAfterAnUndoToTheCapturedRootApplies() {
-        QVERIFY(useTestPluginHost());
+        if (!useTestPluginHost()) {
+            QSKIP("NodeToolVstHost or GainEffect.vst3 not built in native/vst-host/build");
+        }
         QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
         const QVariantMap args{{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"plugin", "NodeTool Test Gain"}};
         QVERIFY(run("setTrackName", {{"track_id", TRACK_A}, {"name", "Before the plugin"}}).value("ok").toBool());

@@ -22,6 +22,10 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: { send: jest.fn().mockResolvedValue(undefined) }
 }));
 
+const mockRecordFirstResult = jest.fn();
+jest.mock("../../../lib/firstResult", () => ({
+  noteFirstResult: (...args: unknown[]) => mockRecordFirstResult(...args)
+}));
 let assetListData: { assets: unknown[] } | undefined = { assets: [] };
 let sessionRecords: unknown[] = [];
 const mockNameSession = jest.fn(async (..._args: [string, string]) => undefined);
@@ -400,6 +404,29 @@ describe("CreateSurface", () => {
         expect.stringContaining("prompt other"),
         expect.stringContaining("prompt mine")
       ]);
+    });
+
+    // UX review, Home F1: a finished take retires Home's first-run starters.
+    it("records a first result once its own take has finished", () => {
+      mockRecordFirstResult.mockClear();
+      sessionRecords = [record("done")];
+      renderSurface({ sessionId: "s1" });
+      expect(mockRecordFirstResult).toHaveBeenCalledWith("create");
+    });
+
+    it("records no first result before a take has finished", () => {
+      mockRecordFirstResult.mockClear();
+      sessionRecords = [record("running", { status: "running", asset_ids: [] })];
+      renderSurface({ sessionId: "s1" });
+      expect(mockRecordFirstResult).not.toHaveBeenCalled();
+    });
+
+    // UX review, Home F7: a carried-in prompt is already written.
+    it("points an empty tab with a written prompt at Generate", () => {
+      setDraft({ prompt: "a red bicycle" }, "s1");
+      renderSurface({ sessionId: "s1" });
+      expect(screen.getByText(/Press Generate to make your first take/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Write a prompt" })).not.toBeInTheDocument();
     });
 
     it("has no scope choice in the Create view without a session", () => {

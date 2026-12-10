@@ -19,7 +19,7 @@ function(nt_trim_model_tests)
     set_tests_properties(tst_trimmode PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED media
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # The frames come from the renderer, so this one needs what --stills needs.
-    add_test(NAME tst_trimmode_frames COMMAND tst_trimmode framesMatchStills)
+    add_test(NAME tst_trimmode_frames COMMAND ${NT_XVFB_PREFIX} $<TARGET_FILE:tst_trimmode> framesMatchStills)
     set_tests_properties(tst_trimmode_frames PROPERTIES LABELS render TIMEOUT 400 FIXTURES_REQUIRED media
         ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:")
 endfunction()

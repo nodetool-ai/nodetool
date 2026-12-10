@@ -32,6 +32,7 @@ namespace strata::dsp
     void GranularEngine::prepare(double sr, int /*maxBlockSize*/)
     {
         sampleRate = std::max(8000.0, sr);
+        (void) getWindowLut(); // Pre-initialize window LUT off audio thread
         for (auto& v : voices)
         {
             v.ampEnv.prepare(sampleRate);
@@ -52,11 +53,16 @@ namespace strata::dsp
             v.pulseSampleAccum = 0.0;
             v.pulseStepIndex = 0;
             v.subPhase = 0.0;
+            v.filterUpdateCounter = 0u;
             v.ampEnv.reset();
             v.filter.reset();
         }
         for (auto& g : grains)
             g.active = false;
+
+        voiceAgeCounter = 0;
+        rngState = 0x5EED1234u;
+        lastHoldState = false;
 
         uiActiveGrains.store(0, std::memory_order_relaxed);
         uiActiveVoices.store(0, std::memory_order_relaxed);
@@ -64,14 +70,25 @@ namespace strata::dsp
 
     void GranularEngine::setSample(std::shared_ptr<const SampleData> newSample)
     {
-        if (newSample == activeSample)
+        if (newSample.get() == activeSampleRaw)
             return;
 
-        // Clear active grains referencing old sample memory safely before swap
         for (auto& g : grains)
             g.active = false;
 
-        activeSample = std::move(newSample);
+        ownedSample = std::move(newSample);
+        activeSampleRaw = ownedSample.get();
+    }
+
+    void GranularEngine::setSampleRaw(const SampleData* newSample) noexcept
+    {
+        if (newSample == activeSampleRaw)
+            return;
+
+        for (auto& g : grains)
+            g.active = false;
+
+        activeSampleRaw = newSample;
     }
 
     float GranularEngine::nextRandom() noexcept
@@ -131,6 +148,7 @@ namespace strata::dsp
         v.grainTriggerAccum = 0.0; // Spawn first grain immediately on attack
         v.pulseSampleAccum = 0.0;
         v.pulseStepIndex = 0;
+        v.filterUpdateCounter = 0u;
         v.filter.reset();
         v.ampEnv.noteOn();
     }
@@ -186,9 +204,10 @@ namespace strata::dsp
         const int i1 = static_cast<int>(pos);
         const float frac = static_cast<float>(pos - static_cast<double>(i1));
 
-        const int i0 = (i1 - 1 + numSamples) % numSamples;
-        const int i2 = (i1 + 1) % numSamples;
-        const int i3 = (i1 + 2) % numSamples;
+        // Branch-only index wrap (zero integer % divisions in the 128-grain inner loop!)
+        const int i0 = (i1 == 0) ? (numSamples - 1) : (i1 - 1);
+        const int i2 = (i1 + 1 < numSamples) ? (i1 + 1) : (i1 + 1 - numSamples);
+        const int i3 = (i1 + 2 < numSamples) ? (i1 + 2) : (i1 + 2 - numSamples);
 
         const float y0 = data[i0];
         const float y1 = data[i1];
@@ -304,7 +323,7 @@ namespace strata::dsp
     {
         setHoldMode(params.holdMode);
 
-        auto sample = activeSample;
+        const SampleData* sample = activeSampleRaw;
         if (sample == nullptr || sample->buffer.getNumSamples() < 64)
             return;
 
@@ -319,8 +338,9 @@ namespace strata::dsp
         const double beatsPerSec = std::clamp(params.bpm, 40.0, 240.0) / 60.0;
         const double basePulseSamples = (divisionToBeats(params.pulseDivision) / beatsPerSec) * sampleRate;
 
-        // Scan advancement rate per sample in normalized [0..1] buffer units
-        const double scanPerSample = static_cast<double>(params.scanSpeed) / static_cast<double>(srcLen);
+        // Sample-rate-invariant scan advancement rate per sample in normalized [0..1] buffer units
+        const double srcSr = (sample->sampleRate > 0.0) ? sample->sampleRate : 48000.0;
+        const double scanPerSample = (static_cast<double>(params.scanSpeed) * (srcSr / sampleRate)) / static_cast<double>(srcLen);
         const double baseCloudPeriod = sampleRate / std::max(0.5, static_cast<double>(params.density));
 
         // Update envelope parameters & filter settings once per sub-block
@@ -463,8 +483,8 @@ namespace strata::dsp
                 auto& v = voices[static_cast<size_t>(vi)];
                 if (!v.active) continue;
 
-                // Update per-voice filter every 16 samples to save CPU while staying silky smooth
-                if ((n & 15) == 0)
+                // Persistent per-voice 16-sample filter update counter (100% block-size invariant!)
+                if ((v.filterUpdateCounter++ & 15u) == 0u)
                 {
                     const float keyTrack = std::pow(2.0f, static_cast<float>(v.midiNote - 60) / 36.0f);
                     const float envOct = params.filterEnvAmt * voiceEnvVal[vi] * 3.2f;
@@ -508,8 +528,7 @@ namespace strata::dsp
             }
         }
 
-        const int writeIdx = 1 - visualReadIdx.load(std::memory_order_relaxed);
-        auto& vis = visualBuffers[writeIdx];
+        auto& vis = visualBuffers[static_cast<size_t>(visualWriteIdx)];
         int activeG = 0;
         int visCount = 0;
         for (const auto& g : grains)
@@ -529,7 +548,10 @@ namespace strata::dsp
         for (int i = visCount; i < kVisualGrainSlots; ++i)
             vis[static_cast<size_t>(i)].active = false;
 
-        visualReadIdx.store(writeIdx, std::memory_order_release);
+        const uint32_t prevMid = visualMidState.exchange(
+            static_cast<uint32_t>(visualWriteIdx) | kVisualDirtyBit,
+            std::memory_order_acq_rel);
+        visualWriteIdx = static_cast<int>(prevMid & kVisualIndexMask);
         uiPlayheadPos.store(leadPlayhead, std::memory_order_relaxed);
         uiActiveGrains.store(activeG, std::memory_order_relaxed);
         uiActiveVoices.store(activeV, std::memory_order_relaxed);
@@ -538,7 +560,14 @@ namespace strata::dsp
 
     void GranularEngine::copyVisualGrains(std::array<GrainVisualPoint, kVisualGrainSlots>& dest) const noexcept
     {
-        const int idx = visualReadIdx.load(std::memory_order_acquire);
-        dest = visualBuffers[idx];
+        const uint32_t cur = visualMidState.load(std::memory_order_acquire);
+        if ((cur & kVisualDirtyBit) != 0u)
+        {
+            const uint32_t prev = visualMidState.exchange(
+                static_cast<uint32_t>(visualReadIdx),
+                std::memory_order_acq_rel);
+            visualReadIdx = static_cast<int>(prev & kVisualIndexMask);
+        }
+        dest = visualBuffers[static_cast<size_t>(visualReadIdx)];
     }
 }

@@ -40,7 +40,7 @@ const secrets = {
   huggingface: ["HF_TOKEN"]
 };
 
-// Packs whose nodes decode or encode media need "media-codecs" (node-av), and
+// Packs whose nodes demux, decode or encode media need "media-codecs", and
 // packs that render on the GPU need "webgpu". The default CLI and cli-chat
 // leave both out.
 const runtimeLibraries = {

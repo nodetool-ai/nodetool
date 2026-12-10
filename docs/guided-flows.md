@@ -24,7 +24,7 @@ A guided flow is a short sequence of steps that ends in a document you keep edit
 
 ## Start a flow
 
-**From the new-project screen.** The flow cards are **Create video**, **Create storyboard**, **Create app**, and **Create workflow**. **Explore all creation types** adds **Script**, **Game**, and **Reference**. **Create image**, and **Read aloud** under **Explore all creation types**, open a Create tab instead. Text typed in the prompt box is not sent to a flow unless you click its card.
+**From the new-project screen.** The flow cards are **Create video**, **Create storyboard**, **Create app**, and **Create workflow**. **More ways to start** adds **Script**, **Game**, and **Reference**. **Create image**, and **Read aloud** under **More ways to start**, open a Create tab instead. Text typed in the prompt box is not sent to a flow unless you click its card.
 
 **From the tab bar.** The **+ New** menu lists flows under **Guided flows**. Each choice creates an untitled document in the selected project and opens it as a tab, except **App**, which opens its flow and creates the app only when the build succeeds. A failed start shows the notification "Could not start the guided flow".
 

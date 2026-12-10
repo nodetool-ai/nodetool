@@ -1,20 +1,35 @@
 import { randomBytes } from "node:crypto";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
+import { drizzle } from "@nodetool-ai/models-core/node-sqlite";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 import { assets, jobs, secrets, workflows, resolveResourceId, type Repository, type ResourceDocument, type ResourceKind } from "@nodetool-ai/models-core";
 import { migrateSqliteCore } from "./migrations.js";
 
 const tables = { workflows, assets, jobs, secrets };
 
+export interface SqliteRepositoryOptions {
+  /**
+   * Optional synchronous liveness guard invoked immediately before every SQLite
+   * driver statement, including statements executed after an `await` inside
+   * `list`, `get`, `put`, and `delete` (`A1R6-8`).
+   */
+  readonly beforeDriverOp?: () => void;
+}
+
 /** Open the lean repository using the same tables and codecs as the full server. */
-export function createSqliteRepository(path: string): Repository {
-  const client = new Database(path);
-  client.pragma("journal_mode = WAL");
-  client.pragma("busy_timeout = 5000");
+export function createSqliteRepository(
+  path: string,
+  options?: SqliteRepositoryOptions
+): Repository {
+  const beforeDriverOp = options?.beforeDriverOp;
+  beforeDriverOp?.();
+  const client = new DatabaseSync(path);
+  client.exec("PRAGMA journal_mode = WAL");
+  client.exec("PRAGMA busy_timeout = 5000");
   const db = drizzle(client);
   try {
+    beforeDriverOp?.();
     migrateSqliteCore(client);
   } catch (cause) {
     client.close();
@@ -22,13 +37,15 @@ export function createSqliteRepository(path: string): Repository {
   }
   async function list(kind: ResourceKind, userId: string): Promise<ResourceDocument[]> {
     const table = tables[kind];
-    const rows = await db.select().from(table).where(eq(table.user_id, userId));
+    beforeDriverOp?.();
+    const rows = db.select().from(table).where(eq(table.user_id, userId)).all();
     return rows;
   }
   async function get(kind: ResourceKind, userId: string, id: string): Promise<ResourceDocument | null> {
     const table = tables[kind];
     if (!/^[0-9a-f]{12}$/.test(id)) {
-      const rows = await db.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1);
+      beforeDriverOp?.();
+      const rows = db.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1).all();
       return rows[0] ?? null;
     }
     return resolveResourceId(await list(kind, userId), id);
@@ -54,7 +71,8 @@ export function createSqliteRepository(path: string): Repository {
       const parameters = sql.join(values.map(({ value }) => sql`${value}`), sql`, `);
       const updates = sql.join(values.filter(({ name }) => name !== "id" && name !== "created_at").map(({ name }) => sql`${sql.identifier(name)} = excluded.${sql.identifier(name)}`), sql`, `);
       const tableName = getTableConfig(table).name;
-      await db.run(sql`INSERT INTO ${sql.identifier(tableName)} (${names}) VALUES (${parameters}) ON CONFLICT(id) DO UPDATE SET ${updates} WHERE ${sql.identifier(tableName)}.user_id = ${userId}`);
+      beforeDriverOp?.();
+      db.run(sql`INSERT INTO ${sql.identifier(tableName)} (${names}) VALUES (${parameters}) ON CONFLICT(id) DO UPDATE SET ${updates} WHERE ${sql.identifier(tableName)}.user_id = ${userId}`);
       const saved = await get(kind, userId, id);
       if (!saved) { throw new Error("Resource ID is already owned by another user"); }
       return saved;
@@ -63,9 +81,10 @@ export function createSqliteRepository(path: string): Repository {
       const existing = await get(kind, userId, id);
       if (!existing) { return false; }
       const table = tables[kind];
-      await db.delete(table).where(and(eq(table.id, existing.id), eq(table.user_id, userId)));
+      beforeDriverOp?.();
+      db.delete(table).where(and(eq(table.id, existing.id), eq(table.user_id, userId))).run();
       return true;
     },
-    close() { client.close(); }
+    close() { if (client.isOpen) { client.close(); } }
   };
 }

@@ -56,6 +56,12 @@ export interface DialogActionButtonsProps {
    */
   cancelDisabled?: boolean;
   /**
+   * Keeps Cancel live while the confirm action loads, for an action that
+   * Cancel stops.
+   * @default false
+   */
+  cancelableWhileLoading?: boolean;
+  /**
    * Variant for destructive actions (delete, remove)
    * @default false
    */
@@ -89,6 +95,7 @@ export const DialogActionButtons = memo(
         isLoading = false,
         confirmDisabled = false,
         cancelDisabled = false,
+        cancelableWhileLoading = false,
         destructive = false,
         className,
         confirmButtonProps,
@@ -105,11 +112,13 @@ export const DialogActionButtons = memo(
         }
       }, [onConfirm, isLoading, confirmDisabled]);
 
+      const cancelHeld =
+        cancelDisabled || (isLoading && !cancelableWhileLoading);
       const handleCancel = useCallback(() => {
-        if (!isLoading && !cancelDisabled) {
+        if (!cancelHeld) {
           onCancel();
         }
-      }, [onCancel, isLoading, cancelDisabled]);
+      }, [onCancel, cancelHeld]);
 
       return (
         <DialogActions
@@ -119,7 +128,7 @@ export const DialogActionButtons = memo(
           <Button
             className="button-cancel"
             onClick={handleCancel}
-            disabled={isLoading || cancelDisabled}
+            disabled={cancelHeld}
             color="inherit"
             sx={{ transition: MOTION.all }}
             {...cancelButtonProps}

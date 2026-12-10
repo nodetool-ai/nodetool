@@ -33,7 +33,7 @@ QQuickItem *named(QQuickItem *root, const QString &name) {
     return nullptr;
 }
 
-QColor formatColorAt(const QTextDocument &doc, int blockNumber, int column) {
+QTextCharFormat formatAt(const QTextDocument &doc, int blockNumber, int column) {
     const QTextBlock block = doc.findBlockByNumber(blockNumber);
     if (!block.isValid() || block.layout() == nullptr) {
         return {};
@@ -41,10 +41,15 @@ QColor formatColorAt(const QTextDocument &doc, int blockNumber, int column) {
     const auto formats = block.layout()->formats();
     for (const auto &range : formats) {
         if (column >= range.start && column < range.start + range.length) {
-            return range.format.foreground().color();
+            return range.format;
         }
     }
     return {};
+}
+
+QColor formatColorAt(const QTextDocument &doc, int blockNumber, int column) {
+    const QTextCharFormat fmt = formatAt(doc, blockNumber, column);
+    return fmt.hasProperty(QTextFormat::ForegroundBrush) ? fmt.foreground().color() : QColor{};
 }
 
 constexpr auto kHarnessQml = R"QML(
@@ -248,6 +253,24 @@ private slots:
         // Plain mode clears highlighting.
         helper.setLanguage(QStringLiteral("plain"));
         QVERIFY(!formatColorAt(doc, 1, 0).isValid());
+
+        // Blank lines inside multi-line comments and template literals preserve block state.
+        helper.setDark(true);
+        doc.setPlainText(QStringLiteral(
+            "/* block\n"
+            "\n"
+            "   still comment */\n"
+            "const s = `first\n"
+            "\n"
+            "still string`;\n"
+            "const ok = 1;"));
+        helper.setLanguage(QStringLiteral("javascript"));
+        QCoreApplication::processEvents();
+        QCOMPARE(formatColorAt(doc, 0, 0), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 2, 3), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 3, 10), darkPal.string);
+        QCOMPARE(formatColorAt(doc, 5, 0), darkPal.string);
+        QCOMPARE(formatColorAt(doc, 6, 0), darkPal.keyword);
     }
 
     void syntaxHighlightingAndToggleCommentsLuau() {
@@ -325,6 +348,191 @@ private slots:
         QCOMPARE(doc.toPlainText(), QStringLiteral("  bare"));
         QVERIFY(helper.toggleComments(2, 2));
         QCOMPARE(doc.toPlainText(), QStringLiteral("  -- bare"));
+    }
+
+    void syntaxHighlightingMarkdown() {
+        QCOMPARE(CodeDocumentHelper::languageFamily(QStringLiteral("markdown")), QStringLiteral("markdown"));
+        QCOMPARE(CodeDocumentHelper::languageFamily(QStringLiteral("md")), QStringLiteral("markdown"));
+        QCOMPARE(CodeDocumentHelper::languageFamily(QStringLiteral(" MD ")), QStringLiteral("markdown"));
+
+        QTextDocument doc;
+        doc.setPlainText(QStringLiteral(
+            "---\n"                                                            // 0: frontmatter open
+            "title: NodeTool Guide\n"                                          // 1: yaml key: value
+            "\n"                                                               // 2: blank inside frontmatter
+            "# yaml comment\n"                                                 // 3: yaml comment
+            "  - native\n"                                                     // 4: yaml list item
+            "---\n"                                                            // 5: frontmatter close
+            "# Top Heading\n"                                                  // 6: H1
+            "###### Small `code` Heading\n"                                    // 7: H6 with inline code
+            "#nospace ####### seven\n"                                         // 8: not headings
+            "> Quoted text and **bold**\n"                                     // 9: blockquote
+            "---\n"                                                            // 10: horizontal rule (not frontmatter)
+            "***\n"                                                            // 11: horizontal rule
+            "___\n"                                                            // 12: horizontal rule
+            "* * *\n"                                                          // 13: spaced horizontal rule
+            "- bullet\n"                                                       // 14: unordered list '-'
+            "* star\n"                                                         // 15: unordered list '*'
+            "+ plus\n"                                                         // 16: unordered list '+'
+            "1. ordered\n"                                                     // 17: ordered list
+            "- [ ] todo\n"                                                     // 18: unchecked task
+            "- [x] done\n"                                                     // 19: checked task (x)
+            "- [X] DONE\n"                                                     // 20: checked task (X)
+            "Inline `**raw**` and ``has ` tick``\n"                            // 21: inline code spans
+            "See [NodeTool](https://nodetool.ai/a_b) and ![Logo](img_(1).png)\n" // 22: link + image embed
+            "**bold** __bold2__ *em* _em2_ ***both*** ~~strike~~\n"            // 23: emphasis & strikethrough
+            "snake_case_name \\*escaped\\* ```inline```\n"                     // 24: non-emphasis & single-line ticks
+            "```cpp\n"                                                         // 25: backtick fence open
+            "# not a heading\n"                                                // 26: fence body
+            "\n"                                                               // 27: blank inside fence
+            "int x = 1;\n"                                                     // 28: fence body after blank
+            "```\n"                                                            // 29: backtick fence close
+            "````\n"                                                           // 30: 4-backtick fence open
+            "```\n"                                                            // 31: 3 ticks inside 4-tick fence (body)
+            "````\n"                                                           // 32: 4-backtick fence close
+            "~~~python\n"                                                      // 33: tilde fence open
+            "```\n"                                                            // 34: backticks inside tilde fence (body)
+            "print(1)\n"                                                       // 35: tilde fence body
+            "~~~\n"                                                            // 36: tilde fence close
+            "## After Fences"));                                               // 37: normal heading after fences
+
+        CodeDocumentHelper helper;
+        helper.setDark(true);
+        helper.setLanguage(QStringLiteral("markdown"));
+        helper.setTextDocument(&doc);
+        QCoreApplication::processEvents();
+
+        const auto darkPal = CodeDocumentHelper::syntaxPalette(true);
+
+        // YAML frontmatter (lines 0..5).
+        QCOMPARE(formatColorAt(doc, 0, 0), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 1, 0), darkPal.key);     // title
+        QCOMPARE(formatColorAt(doc, 1, 5), darkPal.comment); // :
+        QCOMPARE(formatColorAt(doc, 1, 7), darkPal.string);  // NodeTool Guide
+        QCOMPARE(formatColorAt(doc, 3, 0), darkPal.comment); // # yaml comment
+        QCOMPARE(formatColorAt(doc, 4, 2), darkPal.number);  // -
+        QCOMPARE(formatColorAt(doc, 4, 4), darkPal.string);  // native
+        QCOMPARE(formatColorAt(doc, 5, 0), darkPal.comment); // closing ---
+
+        // ATX headings (lines 6..8).
+        QCOMPARE(formatColorAt(doc, 6, 0), darkPal.key);
+        QCOMPARE(formatColorAt(doc, 6, 2), darkPal.key);
+        QCOMPARE(formatAt(doc, 6, 2).fontWeight(), QFont::Bold);
+        QCOMPARE(formatColorAt(doc, 7, 0), darkPal.key);
+        QCOMPARE(formatColorAt(doc, 7, 13), darkPal.string); // `code` inside H6
+        QCOMPARE(formatAt(doc, 7, 13).fontWeight(), QFont::Bold);
+        QVERIFY(!formatColorAt(doc, 8, 0).isValid()); // #nospace is not a heading
+        QVERIFY(!formatColorAt(doc, 8, 9).isValid()); // ####### is not a heading
+
+        // Blockquote (line 9).
+        QCOMPARE(formatColorAt(doc, 9, 0), darkPal.comment);
+        QVERIFY(formatAt(doc, 9, 2).fontItalic());
+        QCOMPARE(formatColorAt(doc, 9, 18), darkPal.number); // **bold** inside quote
+        QCOMPARE(formatAt(doc, 9, 18).fontWeight(), QFont::Bold);
+        QVERIFY(formatAt(doc, 9, 18).fontItalic());
+
+        // Horizontal rules (lines 10..13), including --- after frontmatter closed.
+        QCOMPARE(formatColorAt(doc, 10, 0), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 11, 0), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 12, 0), darkPal.comment);
+        QCOMPARE(formatColorAt(doc, 13, 0), darkPal.comment);
+
+        // List markers and GFM task checkboxes (lines 14..20).
+        QCOMPARE(formatColorAt(doc, 14, 0), darkPal.number);  // -
+        QCOMPARE(formatColorAt(doc, 15, 0), darkPal.number);  // *
+        QCOMPARE(formatColorAt(doc, 16, 0), darkPal.number);  // +
+        QCOMPARE(formatColorAt(doc, 17, 0), darkPal.number);  // 1.
+        QCOMPARE(formatColorAt(doc, 18, 0), darkPal.number);  // -
+        QCOMPARE(formatColorAt(doc, 18, 2), darkPal.keyword); // [ ]
+        QCOMPARE(formatColorAt(doc, 19, 2), darkPal.keyword); // [x]
+        QCOMPARE(formatColorAt(doc, 20, 2), darkPal.keyword); // [X]
+
+        // Inline code spans (line 21): inner **raw** must remain code string, not bold.
+        QCOMPARE(formatColorAt(doc, 21, 7), darkPal.string);
+        QCOMPARE(formatColorAt(doc, 21, 10), darkPal.string);
+        QVERIFY(formatAt(doc, 21, 10).fontWeight() != QFont::Bold);
+        QCOMPARE(formatColorAt(doc, 21, 22), darkPal.string); // ``has ` tick``
+        QCOMPARE(formatColorAt(doc, 21, 28), darkPal.string);
+
+        // Links and image embeds (line 22): underscores in URL must not trigger italic.
+        QCOMPARE(formatColorAt(doc, 22, 4), darkPal.function);  // [NodeTool]
+        QCOMPARE(formatColorAt(doc, 22, 14), darkPal.builtin);  // (https://nodetool.ai/a_b)
+        QCOMPARE(formatColorAt(doc, 22, 36), darkPal.builtin);  // _ inside URL
+        QVERIFY(!formatAt(doc, 22, 36).fontItalic());
+        QCOMPARE(formatColorAt(doc, 22, 44), darkPal.keyword);  // !
+        QCOMPARE(formatColorAt(doc, 22, 45), darkPal.function); // [Logo]
+        QCOMPARE(formatColorAt(doc, 22, 51), darkPal.builtin);  // (img_(1).png)
+        QCOMPARE(formatColorAt(doc, 22, 62), darkPal.builtin);  // closing )
+
+        // Bold, italic, bold+italic, strikethrough (line 23).
+        QCOMPARE(formatColorAt(doc, 23, 2), darkPal.number); // **bold**
+        QCOMPARE(formatAt(doc, 23, 2).fontWeight(), QFont::Bold);
+        QCOMPARE(formatColorAt(doc, 23, 11), darkPal.number); // __bold2__
+        QCOMPARE(formatAt(doc, 23, 11).fontWeight(), QFont::Bold);
+        QCOMPARE(formatColorAt(doc, 23, 20), darkPal.keyword); // *em*
+        QVERIFY(formatAt(doc, 23, 20).fontItalic());
+        QCOMPARE(formatColorAt(doc, 23, 25), darkPal.keyword); // _em2_
+        QVERIFY(formatAt(doc, 23, 25).fontItalic());
+        QCOMPARE(formatColorAt(doc, 23, 33), darkPal.number); // ***both***
+        QCOMPARE(formatAt(doc, 23, 33).fontWeight(), QFont::Bold);
+        QVERIFY(formatAt(doc, 23, 33).fontItalic());
+        QCOMPARE(formatColorAt(doc, 23, 43), darkPal.comment); // ~~strike~~
+        QVERIFY(formatAt(doc, 23, 43).fontStrikeOut());
+
+        // Intraword underscores, escaped emphasis, and single-line triple-backtick code (line 24).
+        QVERIFY(!formatColorAt(doc, 24, 5).isValid());  // snake_case_name
+        QVERIFY(!formatColorAt(doc, 24, 18).isValid()); // \*escaped\*
+        QCOMPARE(formatColorAt(doc, 24, 28), darkPal.string); // ```inline```
+
+        // Fenced code blocks across lines (lines 25..37).
+        QCOMPARE(formatColorAt(doc, 25, 0), darkPal.comment); // ```
+        QCOMPARE(formatColorAt(doc, 25, 3), darkPal.builtin); // cpp info string
+        QCOMPARE(formatColorAt(doc, 26, 0), darkPal.string);  // # not a heading (body)
+        QCOMPARE(formatColorAt(doc, 28, 0), darkPal.string);  // int x = 1; after blank line
+        QCOMPARE(formatColorAt(doc, 29, 0), darkPal.comment); // closing ```
+        QVERIFY(darkPal.comment != darkPal.string);
+
+        // 4-backtick fence stays open across 3-backtick inner line.
+        QCOMPARE(formatColorAt(doc, 30, 0), darkPal.comment); // ````
+        QCOMPARE(formatColorAt(doc, 31, 0), darkPal.string);  // ``` stays body
+        QCOMPARE(formatColorAt(doc, 32, 0), darkPal.comment); // ```` closes
+
+        // Tilde fence stays open across backtick inner line.
+        QCOMPARE(formatColorAt(doc, 33, 0), darkPal.comment); // ~~~
+        QCOMPARE(formatColorAt(doc, 33, 3), darkPal.builtin); // python info string
+        QCOMPARE(formatColorAt(doc, 34, 0), darkPal.string);  // ``` stays body
+        QCOMPARE(formatColorAt(doc, 35, 0), darkPal.string);  // print(1)
+        QCOMPARE(formatColorAt(doc, 36, 0), darkPal.comment); // ~~~ closes
+
+        // Normal Markdown resumes after fences close.
+        QCOMPARE(formatColorAt(doc, 37, 0), darkPal.key);
+        QCOMPARE(formatAt(doc, 37, 0).fontWeight(), QFont::Bold);
+
+        // "md" alias produces identical highlighting.
+        helper.setLanguage(QStringLiteral("md"));
+        QCOMPARE(formatColorAt(doc, 1, 0), darkPal.key);
+        QCOMPARE(formatColorAt(doc, 6, 0), darkPal.key);
+        QCOMPARE(formatColorAt(doc, 22, 4), darkPal.function);
+        QCOMPARE(formatColorAt(doc, 26, 0), darkPal.string);
+        QCOMPARE(formatColorAt(doc, 37, 0), darkPal.key);
+
+        // Switching to light theme rehighlights all Markdown tokens with light palette.
+        helper.setDark(false);
+        const auto lightPal = CodeDocumentHelper::syntaxPalette(false);
+        QVERIFY(lightPal.key != darkPal.key);
+        QVERIFY(lightPal.string != darkPal.string);
+        QCOMPARE(formatColorAt(doc, 1, 0), lightPal.key);
+        QCOMPARE(formatColorAt(doc, 6, 0), lightPal.key);
+        QCOMPARE(formatColorAt(doc, 9, 0), lightPal.comment);
+        QCOMPARE(formatColorAt(doc, 18, 0), lightPal.number);
+        QCOMPARE(formatColorAt(doc, 18, 2), lightPal.keyword);
+        QCOMPARE(formatColorAt(doc, 21, 7), lightPal.string);
+        QCOMPARE(formatColorAt(doc, 22, 4), lightPal.function);
+        QCOMPARE(formatColorAt(doc, 22, 14), lightPal.builtin);
+        QCOMPARE(formatColorAt(doc, 25, 0), lightPal.comment);
+        QCOMPARE(formatColorAt(doc, 25, 3), lightPal.builtin);
+        QCOMPARE(formatColorAt(doc, 26, 0), lightPal.string);
+        QCOMPARE(formatColorAt(doc, 37, 0), lightPal.key);
     }
 
     void indentOutdentToggleCommentsAndAutoIndent() {

@@ -8,13 +8,20 @@
 // ── Database Connection ─────────────────────────────────────────────
 export {
   initDb,
+  initReadOnlyDb,
+  initWritableDb,
+  isSqliteBusyError,
+  isSqliteUniqueError,
   initPostgresDb,
   initTestDb,
   migrateSqliteDb,
   initMigratedDb,
   getPortableDb,
   inTransaction,
+  withHeldEffects,
+  withSavepoint,
   withTransaction,
+  type HeldNotification,
   getDb,
   getDatabase,
   getDbType,
@@ -82,6 +89,7 @@ export {
   createTimeOrderedUuid,
   computeEtag
 } from "./base-model.js";
+export { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 export type {
   ModelObserverCallback,
   ModelChangeMeta,
@@ -157,17 +165,25 @@ export type {
   TableErasureReport
 } from "./personal-data.js";
 
-export { Workflow, setWorkflowFileSync } from "./workflow.js";
-export { DocumentFileMoveError } from "./document-file-sync.js";
+export { Workflow, setWorkflowFileSync, workflowFileLeftBy } from "./workflow.js";
+export {
+  DocumentFileMoveError,
+  getFolderLockOps,
+  setDefaultFolderLockOps,
+  withFolderLockOps
+} from "./document-file-sync.js";
 export type {
   DocumentFileLocation,
   DocumentFileRow,
-  DocumentFileSync
+  DocumentFileSync,
+  FolderLockHandle,
+  FolderLockOps
 } from "./document-file-sync.js";
 export type {
   AccessLevel,
   WorkflowGraph,
-  WorkflowSummary
+  WorkflowSummary,
+  WorkflowUpdateFields
 } from "./workflow.js";
 
 export { WorkflowVersion } from "./workflow-version.js";
@@ -198,6 +214,16 @@ export {
   type DocumentRefSetFiles,
   type DocumentRefSetRow
 } from "./document-refs.js";
+export {
+  DocumentMutations,
+  DOCUMENT_MUTATION_LIMIT,
+  DOCUMENT_MUTATION_MAX_AGE_MS,
+  type DocumentMutationResult
+} from "./document-mutations.js";
+export {
+  lockDocumentRow,
+  syncCommittedDocumentFile
+} from "./committed-document.js";
 export {
   getUserSharing,
   listPublicWorkflows,
@@ -398,6 +424,12 @@ export {
 } from "./project.js";
 export type { PersonalMigrationReport, ProjectResponse } from "./project.js";
 export {
+  answeredProjectId,
+  isLooseProjectId,
+  personalProjectId,
+  projectScopeCondition
+} from "./project-scope.js";
+export {
   listProjectDocuments,
   listProjectEntities,
   scriptStatus,
@@ -581,9 +613,13 @@ export {
 export {
   DEFAULT_ANALYTICS_RETENTION_DAYS,
   pruneAnalyticsEvents,
+  recordAnalyticsDailyCount,
   recordAnalyticsEvents
 } from "./analytics-event.js";
-export type { AnalyticsEventInput } from "./analytics-event.js";
+export type {
+  AnalyticsDailyCountInput,
+  AnalyticsEventInput
+} from "./analytics-event.js";
 export { createBugReport } from "./bug-report.js";
 export type { BugReportRow, CreateBugReportInput } from "./bug-report.js";
 export {
@@ -694,6 +730,8 @@ export {
   MIGRATION_LOCK_TABLE,
   detectDatabaseState,
   SQLiteMigrationAdapter,
+  AbortableSQLiteMigrationAdapter,
+  runGuardedSqliteMigration,
   PostgresMigrationAdapter,
   PostgresJsMigrationAdapter,
   migrations,
@@ -705,7 +743,11 @@ export type {
   MigrationDef,
   Migration,
   AppliedMigration,
-  MigrationStatus
+  MigrationStatus,
+  AbortableSQLiteMigrationAdapterOptions,
+  CloseableSqliteHandle,
+  GuardedMigrationLockHandle,
+  GuardedSqliteMigrationOptions
 } from "./migrations/index.js";
 
 export {
@@ -826,7 +868,6 @@ export {
   setDocumentRetentionDays,
   documentRetentionDays,
   listDeletedDocuments,
-  restoreDeletedDocument,
   endDeletedDocumentRestorePeriod,
   purgeDeletedDocuments,
   deletedDocumentExists,
@@ -844,6 +885,7 @@ export {
   type DeletedDocumentRow,
   type RestoreDeletedOutcome
 } from "./deleted-document.js";
+export { restoreDeletedDocument } from "./deleted-document-restore.js";
 export {
   BLOB_HASH_PATTERN,
   BLOB_LOCK_TIMEOUT_MS,

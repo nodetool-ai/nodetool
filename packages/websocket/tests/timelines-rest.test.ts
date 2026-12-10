@@ -216,6 +216,43 @@ describe("timeline zip routes", () => {
     ).toMatchObject({ clipsExported: 1, omitted: 0 });
   });
 
+  it("exports a Final Cut zip with the FCPXML sequence, its media and a report", async () => {
+    const asset = await seedAsset();
+    const seq = await seedTimeline(USER_ID, asset.id);
+
+    const res = await server.inject({
+      url: `/api/timelines/${seq.id}/export-fcpxml`
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-disposition"]).toBe(
+      'attachment; filename="My_Cut-fcpxml.zip"'
+    );
+    const entries = unzipSync(new Uint8Array(res.rawPayload));
+    const mediaFile = `media/shot-${asset.id.slice(0, 8)}.mp4`;
+    expect(Object.keys(entries).sort()).toEqual(
+      ["My_Cut.fcpxml", "export-report.txt", mediaFile].sort()
+    );
+    expect(entries[mediaFile]).toEqual(VIDEO);
+    const xml = strFromU8(entries["My_Cut.fcpxml"]);
+    expect(xml).toContain('<fcpxml version="1.10">');
+    expect(xml).toContain(`src="${mediaFile}"`);
+    expect(strFromU8(entries["export-report.txt"])).toContain(
+      "choose File > Import > XML and pick My_Cut.fcpxml"
+    );
+  });
+
+  it("answers 404 for a Final Cut export of someone else's timeline", async () => {
+    const asset = await seedAsset("user-2");
+    const seq = await seedTimeline("user-2", asset.id);
+
+    const res = await server.inject({
+      url: `/api/timelines/${seq.id}/export-fcpxml`
+    });
+
+    expect(res.statusCode).toBe(404);
+  });
+
   it("exports a media zip with each clip's file and a clip list", async () => {
     const asset = await seedAsset();
     const seq = await seedTimeline(USER_ID, asset.id);

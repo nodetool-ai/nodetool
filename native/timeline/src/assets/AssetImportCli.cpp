@@ -1,6 +1,7 @@
 #include "assets/AssetImport.h"
 #include "assets/AssetDuration.h"
 #include "assets/AssetDrop.h"
+#include "server/SessionRpc.h"
 #include <QJsonArray>
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -11,7 +12,7 @@ int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) { return 2; }
     const QUrl url(QString::fromLocal8Bit(argv[1]));
     if (!url.isValid() || url.port() == 7777 || url.host().isEmpty()) { return 2; }
-    nt::server::ServerClient client(url);
+    nt::server::SessionRpcClient client(url);
     client.setExpectedInstance(qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE"));
     if (argc == 4) {
         const auto fields = QJsonDocument::fromJson(QByteArray(argv[3])).object();
@@ -20,7 +21,9 @@ int main(int argc, char** argv) {
         std::printf("%s\n", QJsonDocument(uploaded.data.toObject()).toJson(QJsonDocument::Compact).constData());
         return 0;
     }
-    const auto result = nt::assets::importFile(client, QString::fromLocal8Bit(argv[2]));
+    const auto assets = nt::assets::serverAssets(url, {}, qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE"));
+    if (!assets) { std::fprintf(stderr, "Could not create server asset session.\n"); return 1; }
+    const auto result = nt::assets::importFile(*assets, QString::fromLocal8Bit(argv[2]));
     auto unknownDuration = result.asset;
     unknownDuration.remove("duration");
     const auto resolved = nt::assets::withProbedVideoDuration(client, unknownDuration);

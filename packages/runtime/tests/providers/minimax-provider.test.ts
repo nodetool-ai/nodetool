@@ -8,6 +8,8 @@ import type {
 } from "../../src/providers/types.js";
 import {
   chatJsonResponse,
+  chatSSEResponse,
+  requestBodyOf,
   mockChatFetch
 } from "./helpers/compat-fetch.js";
 
@@ -55,6 +57,7 @@ describe("MinimaxProvider", () => {
     );
     const models = await provider.getAvailableLanguageModels();
     expect(models.map((m) => m.id)).toContain("MiniMax-M3.1-Flash");
+    expect(models.map((m) => m.id)).toContain("MiniMax-M4");
     expect(models.map((m) => m.id)).toContain("MiniMax-M2.7");
     expect(models.every((m) => m.provider === "minimax")).toBe(true);
   });
@@ -697,6 +700,73 @@ describe("MinimaxProvider", () => {
     ).rejects.toThrow("style prompt");
   });
 
+  it.each([undefined, "low", "medium", "high", "xhigh", "max"] as const)(
+    "sends M4 effort %s and the requested output budget",
+    async (effort) => {
+      const fetchFn = mockChatFetch(chatJsonResponse({ choices: [{ message: { content: "43" } }] }));
+      const provider = new MinimaxProvider({ MINIMAX_API_KEY: "k" }, { fetchFn });
+      const args = { model: "MiniMax-M4", messages: [], effort, maxTokens: 262_144 };
+      expect((await provider.generateMessage(args)).content).toBe("43");
+      const wire = requestBodyOf(fetchFn);
+      expect(wire.max_tokens).toBe(262_144);
+      expect(wire).not.toHaveProperty("max_completion_tokens");
+      expect(wire.reasoning_effort).toBe(effort);
+      await expect(provider.generateMessage({ ...args, maxTokens: 262_145 })).rejects.toThrow("262144");
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("sends M4 video as video and keeps the existing Flash defaults", async () => {
+    const fetchFn = mockChatFetch(chatJsonResponse({ choices: [{ message: { content: "ok" } }] }));
+    const provider = new MinimaxProvider({ MINIMAX_API_KEY: "k" }, { fetchFn });
+    const model = "MiniMax-M4";
+    expect(await provider.getContextWindow(model)).toBe(1_000_000);
+    expect(provider.supportsVideoInputForModel(model)).toBe(true);
+    expect(provider.supportsVideoInputForModel("MiniMax-M3.1-Flash")).toBe(false);
+    await provider.generateMessage({ model, messages: [{ role: "user", content: [
+      { type: "video", video: { mimeType: "video/mp4", data: "AQI=" } }
+    ] }] });
+    expect(requestBodyOf(fetchFn).messages).toEqual([{ role: "user", content: [
+      { type: "video_url", video_url: { url: "data:video/mp4;base64,AQI=" } }
+    ] }]);
+    await provider.generateMessage({ model: "MiniMax-M3.1-Flash", messages: [], effort: "max" });
+    const flash = requestBodyOf(fetchFn, 1);
+    expect(flash).toHaveProperty("max_completion_tokens");
+    expect(flash).not.toHaveProperty("reasoning_effort");
+  });
+
+  it.each([false, true])("replays tool reasoning on its original model (stream=%s)", async (stream) => {
+    const tool = { id: "call-1", type: "function", function: { name: "lookup_color", arguments: '{"slot":23}' } };
+    const first = stream ? chatSSEResponse([
+      { choices: [{ delta: { reasoning_content: "step " } }] },
+      { choices: [{ delta: { reasoning_content: "one", tool_calls: [{ index: 0, ...tool }] }, finish_reason: "tool_calls" }] }
+    ]) : chatJsonResponse({ choices: [{ message: { content: null, reasoning_content: "step one", tool_calls: [tool] } }] });
+    const fetchFn = mockChatFetch(chatJsonResponse({ choices: [{ message: { content: "cobalt" } }] }));
+    fetchFn.mockResolvedValueOnce(first);
+    const provider = new MinimaxProvider({ MINIMAX_API_KEY: "k" }, { fetchFn });
+    const args = { model: "MiniMax-M4", messages: [] };
+    let assistant: Message;
+    if (stream) {
+      const calls = [];
+      for await (const item of provider.generateMessages(args)) {
+        if ("args" in item && "id" in item) calls.push(item);
+      }
+      assistant = { role: "assistant", content: null, toolCalls: calls };
+    } else {
+      assistant = await provider.generateMessage(args);
+    }
+    const call = assistant.toolCalls?.[0];
+    expect(call?.args).toEqual({ slot: 23 });
+    const messages: Message[] = [assistant, { role: "tool", content: "cobalt", toolCallId: call?.id }];
+    await provider.generateMessage({ ...args, messages });
+    expect(requestBodyOf(fetchFn, 1).messages).toMatchObject([
+      { role: "assistant", reasoning_content: "step one", tool_calls: [{ id: "call-1" }] },
+      { role: "tool", tool_call_id: "call-1" }
+    ]);
+    const other = await provider.convertMessage(assistant, "MiniMax-M3.1-Flash");
+    expect(other).not.toHaveProperty("reasoning_content");
+  });
+
   it("generates a chat completion via the compat chat client", async () => {
     const fetchMock = mockChatFetch(
       chatJsonResponse({
@@ -983,5 +1053,22 @@ describe("MinimaxProvider region", () => {
       await hostsFor({ MINIMAX_REGION: "china", MINIMAX_IMAGE_REGION: "international" })
     ).toEqual(paths(CN, INTL));
     expect(await hostsFor({ MINIMAX_IMAGE_REGION: "china" })).toEqual(paths(INTL, CN));
+  });
+});
+
+describe("MinimaxProvider reference-to-video audio", () => {
+  it("refuses reference audio instead of dropping it", async () => {
+    const mockFetch = vi.fn();
+    const provider = new MinimaxProvider(
+      { MINIMAX_API_KEY: "k" },
+      { client: {} as any, fetchFn: mockFetch as any }
+    );
+    await expect(
+      provider.referenceToVideo(
+        { images: [new Uint8Array([1, 2, 3])], videos: [], audios: [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])] },
+        { model: { id: "S2V-01", name: "Subject", provider: "minimax" }, prompt: "wave" }
+      )
+    ).rejects.toThrow("MiniMax model S2V-01 does not support reference audio");
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

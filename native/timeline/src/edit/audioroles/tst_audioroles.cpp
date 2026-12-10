@@ -851,6 +851,79 @@ private slots:
         QVERIFY2(std::abs(lufsOf(rendered) + 45) <= 0.3, qPrintable(QString::number(lufsOf(rendered)) + " LUFS, wanted -45"));
     }
 
+    // "so" at 0.2-0.6 s, a quieter filler at 0.75-0.95 s, "then" at 1.1-1.6 s. The transcript puts the
+    // filler 60 ms late, so its word time ends inside "then" (issue #8145).
+    QByteArray fillerDocument(bool joined = false) {
+        const auto voice = wav(joined ? "filler-joined.wav" : "filler.wav", speech(2, 0.4f, [joined](double t) {
+            return (t >= 0.2 && t < 0.6) || (t >= 0.75 && t < (joined ? 1.6 : 0.95)) || (t >= 1.1 && t < 1.6);
+        }));
+        auto clip = audioClip("dlg", "voice", voice, 0, 2000, "dialogue");
+        const auto word = [](const char* text, double startMs, double endMs) {
+            return QJsonObject{{"word", text}, {"startMs", startMs}, {"endMs", endMs}};
+        };
+        clip.insert("caption", QJsonObject{{"words", QJsonArray{word("so", 200, 600), word("um", 810, 1160), word("then", 1160, 1600)}}});
+        return document({audioTrack("voice", 0)}, {clip}, 2000);
+    }
+    // The clip that follows the cut, which plays the source from its in point.
+    const nt::schema::TimelineClip* tailAfterCut(const TimelineModel& model) {
+        for (const auto& box : model.root()->clips) {
+            if (box->startMsOr() > 0) return &box.get();
+        }
+        return nullptr;
+    }
+
+    void fillerCutAtTheWordTimesClipsTheNextWord() {
+        // The reproduction: without the audio, the cut ends at the word time, 60 ms into "then".
+        auto model = load(fillerDocument());
+        QVERIFY(model->applyEdit("assist.removeFillers", {}));
+        const auto* tail = tailAfterCut(*model);
+        QVERIFY(tail);
+        QCOMPARE(tail->inPointMsOr(), 1160.0);
+        QVERIFY(tail->inPointMsOr() > 1100);
+    }
+
+    void removeFillersCutsOnTheQuietBesideTheFiller() {
+        auto model = load(fillerDocument());
+        auto* roles = AudioRoles::forTimeline(model.get());
+        QSignalSpy finished(roles, &AudioRoles::finished);
+        roles->removeFillers();
+        QVERIFY(roles->busy());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QVERIFY(finished.first().at(1).toBool());
+        const auto* tail = tailAfterCut(*model);
+        QVERIFY(tail);
+        // The tail starts in the quiet between the filler and "then", with 50 ms of air before the word.
+        QVERIFY2(tail->inPointMsOr() >= 950 && tail->inPointMsOr() <= 1100 - 50 + 1, qPrintable(QString::number(tail->inPointMsOr())));
+        // The word time of the start, 810 ms, lies inside the filler. The cut starts at the filler's onset
+        // instead, after 50 ms of air behind "so".
+        QVERIFY2(tail->startMsOr() >= 650 && tail->startMsOr() <= 750, qPrintable(QString::number(tail->startMsOr())));
+        QCOMPARE(model->undoStack()->count(), 1);
+        QVERIFY2(roles->message().contains("Cut 1 filler") && roles->message().contains("onto quiet"), qPrintable(roles->message()));
+        model->undoStack()->undo();
+        QCOMPARE(model->root()->clips.size(), std::size_t{1});
+    }
+
+    void aFillerRunningIntoSpeechIsLeftInPlace() {
+        auto model = load(fillerDocument(true));
+        const auto before = model->documentObject();  // json-boundary: whole-document snapshot compare
+        auto* roles = AudioRoles::forTimeline(model.get());
+        QSignalSpy finished(roles, &AudioRoles::finished);
+        roles->removeFillers();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+        QVERIFY(!finished.first().at(1).toBool());
+        QCOMPARE(model->documentObject(), before);  // json-boundary: whole-document snapshot compare
+        QCOMPARE(model->undoStack()->count(), 0);
+        QVERIFY2(roles->message().contains("Nothing was cut") && roles->message().contains("\"um\" at 0:00.8"), qPrintable(roles->message()));
+    }
+
+    void removeFillersWithoutFillersSaysSo() {
+        auto model = load(document({audioTrack("voice", 0)}, {audioClip("dlg", "voice", wav("plain.wav", tone(1, 220, 0.1f)), 0, 1000)}, 1000));
+        auto* roles = AudioRoles::forTimeline(model.get());
+        roles->removeFillers();
+        QVERIFY(!roles->busy());
+        QVERIFY(roles->message().contains("No filler words"));
+    }
+
     void actionsAreRegistered() {
         QStringList keys;
         for (const auto& action : nt::wiring::keyActions()) keys.append(action.name);

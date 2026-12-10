@@ -84,7 +84,10 @@ beforeAll(async () => {
     createdAt: "",
     updatedAt: "",
     transcript: [],
-    tracks: [{ id: "video", type: "video", index: 0, visible: true }],
+    tracks: [
+      { id: "video", type: "video", index: 0, visible: true },
+      { id: "audio", type: "audio", index: 1, visible: true }
+    ],
     clips: [
       {
         id: "clip",
@@ -94,6 +97,21 @@ beforeAll(async () => {
         sourceType: "imported",
         status: "generated",
         currentAssetId: "clip",
+        linkId: "sync-link",
+        startMs: CLIP_START_MS,
+        durationMs: 2500,
+        inPointMs: IN_POINT_MS,
+        outPointMs: IN_POINT_MS + 2500
+      },
+      {
+        id: "clip-audio",
+        trackId: "audio",
+        name: "Flash Audio",
+        mediaType: "audio",
+        sourceType: "imported",
+        status: "generated",
+        currentAssetId: "clip",
+        linkId: "sync-link",
         startMs: CLIP_START_MS,
         durationMs: 2500,
         inPointMs: IN_POINT_MS,

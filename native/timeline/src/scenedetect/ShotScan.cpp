@@ -1,5 +1,6 @@
 #include "scenedetect/ShotScan.h"
 #include "scenedetect/SceneDetect.h"
+#include "media/LeaseIo.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -34,14 +35,23 @@ struct SwsFree {
 class Scanner {
 public:
     std::string error;
+    // Declared before format_: the format context borrows its pb until it closes.
+    std::unique_ptr<nt::LeaseIo> io_;
 
-    bool open(const std::string& path) {
-        if (path.empty()) {
+    bool open(const ScanRequest& request) {
+        if (!request.lease && request.path.empty()) {
             error = "no media";
             return false;
         }
         AVFormatContext* raw = nullptr;
-        if (avformat_open_input(&raw, path.c_str(), nullptr, nullptr) < 0) {
+        int opened = AVERROR(ENOMEM);
+        if (!request.lease) {
+            opened = avformat_open_input(&raw, request.path.c_str(), nullptr, nullptr);
+        } else if ((raw = avformat_alloc_context())) {
+            // The lease open takes the context and frees it on failure.
+            opened = nt::LeaseIo::openInput(&raw, nt::MediaInput{nt::LeasedInput(request.lease->clone())}, request.stop, io_);
+        }
+        if (opened < 0) {
             error = "cannot open media";
             return false;
         }
@@ -221,7 +231,7 @@ ScanResult scanShots(const ScanRequest& request, const std::function<bool(std::s
     ScanResult result;
     if (request.sourceTimesMs.empty()) { return result; }
     Scanner scanner;
-    if (!scanner.open(request.path)) {
+    if (!scanner.open(request)) {
         result.error = scanner.error;
         return result;
     }

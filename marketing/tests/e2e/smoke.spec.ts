@@ -101,7 +101,7 @@ test.describe("marketing smoke", () => {
     page
   }) => {
     await page.goto("/");
-    const cta = page.getByRole("link", { name: /download nodetool/i }).first();
+    const cta = page.getByRole("link", { name: /download studio/i }).first();
     await expect(cta).toBeVisible();
     await expect(cta).toHaveAttribute("href", "/download");
   });
@@ -115,11 +115,11 @@ test.describe("marketing smoke", () => {
     // removing one.
     await expect(page.locator("#content h2")).toHaveText([
       "Made it once? Run it again.",
-      "Finished films, with the brief behind each.",
+      "Three 15-second films, with the brief behind each.",
       "From people making things with NodeTool.",
       "Approve the still before you pay for the clip.",
       "Frequently asked questions",
-      "Start making with NodeTool."
+      "Direct your first film."
     ]);
     // Three cards: films, the agent, the live timeline. Node workflows have
     // their own section, and developer surfaces stay on /developers.
@@ -130,15 +130,21 @@ test.describe("marketing smoke", () => {
     for (const href of ["/studio", "/agents", "/ai-video-editor"]) {
       await expect(pillars.and(page.locator(`[href="${href}"]`))).toHaveCount(1);
     }
-    // The plan sign-in sits by Download, and "alpha" stays out of the buttons.
+    // The plan sign-in sits by Download. The hero buttons carry no "alpha",
+    // and the closing Cloud link is the one label that does (NARRATIVE.md).
     await expect(
       page.getByText(/the agent can also run on your ChatGPT or Claude plan/i)
     ).toBeVisible();
     await expect(
       page
-        .locator('section[aria-labelledby="hero-title"], section[aria-labelledby="closing-cta-title"]')
+        .locator('section[aria-labelledby="hero-title"]')
         .getByRole("link", { name: /alpha/i })
     ).toHaveCount(0);
+    await expect(
+      page
+        .locator('section[aria-labelledby="closing-cta-title"]')
+        .getByRole("link", { name: "Try Cloud (alpha)", exact: true })
+    ).toHaveCount(1);
     // Each film shows the brief it started from.
     await expect(page.getByText("Brief:")).toHaveCount(3);
     await expect(page.getByText(/Made with working creatives/i)).toHaveCount(0);
@@ -364,15 +370,22 @@ test.describe("marketing smoke", () => {
 
     await page.goto("/alternatives/lm-studio");
     await expect(page).toHaveTitle(
-      "LM Studio Alternatives for Local AI Workflows | NodeTool"
+      "6 LM Studio Alternatives: Open Source Local LLM Apps"
     );
     await expect(
       page.locator('section[aria-labelledby="alt-list-title"] h3')
-    ).toHaveText([/^NodeTool/, "Jan"]);
+    ).toHaveText([
+      /^NodeTool/,
+      "Jan",
+      "Ollama",
+      "llama.cpp",
+      "AnythingLLM",
+      "GPT4All"
+    ]);
 
     await page.goto("/alternatives/figma-weave");
     await expect(page).toHaveTitle(
-      "Figma Weave Alternative: Open-Source, Self-Hosted | NodeTool"
+      "8 Figma Weave Alternatives: Open Source & Online Canvases"
     );
 
     await page.goto("/alternatives/weavy");

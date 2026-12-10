@@ -140,3 +140,20 @@ it("offers several takes and uses the one the creator picks", async () => {
   await user.click(screen.getByRole("button", { name: "Use this take" }));
   expect(onPick).toHaveBeenCalledWith("take-2");
 });
+
+it("keeps Cancel live mid-render and says the render may still bill", async () => {
+  const user = userEvent.setup();
+  rpcRequest.mockReturnValue(new Promise(() => undefined));
+  const { onClose } = renderDialog();
+
+  await user.click(
+    screen.getByRole("button", { name: "Select text_to_image model" })
+  );
+  await user.click(screen.getByRole("button", { name: "Generate reference" }));
+
+  expect(
+    await screen.findByText(/The provider may still finish this render/)
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

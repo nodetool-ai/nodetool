@@ -6,8 +6,16 @@
 
 #include <quickjs.h>
 
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <unordered_set>
+
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#else
+#include <malloc.h>
+#endif
 
 // The link guard of src/js/thread_owner.h: this build's mode, and the
 // symbol both modes define, so objects of both modes cannot share a binary.
@@ -18,6 +26,52 @@ int gr_thread_check_mode_defined = GR_THREAD_CHECKS;
 
 namespace gr::js {
 namespace {
+
+size_t usableSize(const void* ptr) {
+  if (!ptr) return 0;
+#if defined(__APPLE__)
+  return malloc_size(ptr);
+#elif defined(_WIN32)
+  return _msize(const_cast<void*>(ptr));
+#else
+  return malloc_usable_size(const_cast<void*>(ptr));
+#endif
+}
+
+// The bytes the runtime holds from the system allocator. QuickJS keeps the
+// same count but exposes it only through a walk of the whole heap.
+// Thread affinity: the engine's owner thread allocates; heapBytes() may read
+// from any thread, so the count is atomic.
+struct HeapCounter {
+  std::atomic<size_t> bytes{0};
+};
+
+void* countedCalloc(void* opaque, size_t count, size_t size) {
+  void* ptr = std::calloc(count, size);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
+  static_cast<HeapCounter*>(opaque)->bytes.fetch_add(usableSize(ptr), std::memory_order_relaxed);
+  return ptr;
+}
+void* countedMalloc(void* opaque, size_t size) {
+  void* ptr = std::malloc(size);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
+  static_cast<HeapCounter*>(opaque)->bytes.fetch_add(usableSize(ptr), std::memory_order_relaxed);
+  return ptr;
+}
+void countedFree(void* opaque, void* ptr) {
+  static_cast<HeapCounter*>(opaque)->bytes.fetch_sub(usableSize(ptr), std::memory_order_relaxed);
+  std::free(ptr);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
+}
+void* countedRealloc(void* opaque, void* ptr, size_t size) {
+  auto* counter = static_cast<HeapCounter*>(opaque);
+  const size_t before = usableSize(ptr);
+  void* moved = std::realloc(ptr, size);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
+  // A failed realloc leaves `ptr` allocated. realloc(ptr, 0) may free it.
+  if (moved || size == 0) {
+    counter->bytes.fetch_sub(before, std::memory_order_relaxed);
+    counter->bytes.fetch_add(usableSize(moved), std::memory_order_relaxed);
+  }
+  return moved;
+}
+const JSMallocFunctions kCountedMalloc = {countedCalloc, countedMalloc, countedFree, countedRealloc, usableSize};
 
 // The engine's worker thread owns every value (invariant I5). The owner
 // reference exists only in builds with thread checks.
@@ -53,7 +107,7 @@ struct HostFunctionBox {
 class QuickJsEngine final : public Engine {
 public:
   QuickJsEngine() {
-    rt_ = JS_NewRuntime();
+    rt_ = JS_NewRuntime2(&kCountedMalloc, &heap_);
     JS_SetMaxStackSize(rt_, kJsStackBytes);
     JS_SetMemoryLimit(rt_, kJsHeapBytes);
     ctx_ = JS_NewContext(rt_);
@@ -328,16 +382,26 @@ public:
   Value externalArrayBuffer(uint8_t* data, size_t size, std::shared_ptr<NativePayload> owner) override {
     own();
     if (externalBufferRoots_.size() >= 4096) throw JsError("Native buffer view limit exceeded");
-    auto retained = std::make_unique<std::shared_ptr<NativePayload>>(std::move(owner));
-    auto value = JS_NewArrayBuffer(ctx_, data, size, 0,
-      [](JSRuntime*, void* opaque, void*, size_t newSize) -> void* {
-        // native-rules #2: naked delete in an ArrayBuffer free callback
-        if (newSize == 0) delete static_cast<std::shared_ptr<NativePayload>*>(opaque);
-        return nullptr;
-      },
-      retained.get(), false);
-    check(value);
-    retained.release();
+    JSValue value = JS_UNDEFINED;
+    if (!data || size == 0) {
+      // QuickJS discards the custom realloc/free callback for null/empty buffers.
+      // No native pointer is exposed, so let `owner` release normally.
+      static constexpr uint8_t kEmpty = 0;
+      value = check(JS_NewArrayBufferCopy(ctx_, &kEmpty, 0));
+    } else {
+      auto retained = std::make_unique<std::shared_ptr<NativePayload>>(std::move(owner));
+      value = JS_NewArrayBuffer(ctx_, data, size, 0,
+        [](JSRuntime*, void* opaque, void*, size_t newSize) -> void* {
+          if (newSize == 0) {
+            std::unique_ptr<std::shared_ptr<NativePayload>> owned(
+                static_cast<std::shared_ptr<NativePayload>*>(opaque));
+          }
+          return nullptr;
+        },
+        retained.get(), false);
+      check(value);
+      retained.release();
+    }
     externalBuffers_.insert(JS_VALUE_GET_PTR(value));
     externalBufferRoots_.push_back(JS_DupValue(ctx_, value));
     return wrap(value);
@@ -359,14 +423,22 @@ public:
   }
   Value adoptBytes(std::unique_ptr<AdoptedBytes> bytes) override {
     own();
-    uint8_t* rawData = bytes->data();
-    const size_t rawSize = bytes->size();
-    // On failure the buffer was never made, and `bytes` still owns the data.
-    JSValue buffer = check(JS_NewArrayBuffer(ctx_, rawData, rawSize, 0, &adoptedRealloc, bytes.get(), false));
-    // The buffer owns it from here on: adoptedRealloc destroys it when the
-    // buffer is finalized or detached, also if the array below fails.
-    (void)bytes.release();
-    if (rawData && rawSize > 0) adoptedData_.insert(rawData);
+    uint8_t* rawData = bytes ? bytes->data() : nullptr;
+    const size_t rawSize = bytes ? bytes->size() : 0;
+    JSValue buffer = JS_UNDEFINED;
+    if (!rawData || rawSize == 0) {
+      // QuickJS discards the custom realloc/free callback when buf == nullptr
+      // (or empty), so create an empty buffer and let `bytes` destruct normally.
+      static constexpr uint8_t kEmpty = 0;
+      buffer = check(JS_NewArrayBufferCopy(ctx_, &kEmpty, 0));
+    } else {
+      // On failure the buffer was never made, and `bytes` still owns the data.
+      buffer = check(JS_NewArrayBuffer(ctx_, rawData, rawSize, 0, &adoptedRealloc, bytes.get(), false));
+      // The buffer owns it from here on: adoptedRealloc destroys it when the
+      // buffer is finalized or detached, also if the array below fails.
+      (void)bytes.release();
+      adoptedData_.insert(rawData);
+    }
     JSValueConst argv[] = {buffer};
     JSValue array = JS_NewTypedArray(ctx_, 1, argv, JS_TYPED_ARRAY_UINT8);
     JS_FreeValue(ctx_, buffer);
@@ -605,6 +677,8 @@ public:
     JS_RunGC(rt_);
   }
 
+  size_t heapBytes() const override { return heap_.bytes.load(std::memory_order_relaxed); }
+
   void setMemoryLimit(size_t bytes) override {
     own();
     JS_SetMemoryLimit(rt_, bytes);
@@ -711,6 +785,8 @@ private:
   std::vector<JSValue> externalBufferRoots_;
   std::function<bool()> interrupt_;
   // native-rules #6: raw JSRuntime freed by hand in the destructor, no custom deleter
+  // Outlives rt_: members are destroyed after the destructor frees the runtime.
+  HeapCounter heap_;
   JSRuntime* rt_ = nullptr;
   // The latest exception throwPending() surfaced, owned here.
   JSValue lastException_ = JS_UNDEFINED;

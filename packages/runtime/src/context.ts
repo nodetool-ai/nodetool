@@ -2,7 +2,10 @@ import type { AppRunContext, AppRunCostAccount, AppRunDocumentRef } from "./run-
 import { getRunTraceScope, type RunTraceScope } from "./run-trace-context.js";
 import { traceStorageAdapter } from "./traced-storage.js";
 import { CostLedger } from "@nodetool-ai/runtime-core/cost-ledger";
-import type { GenerationHost } from "./node-context/context-host.js";
+import type {
+  GenerationHost,
+  GenerationStreamAssetArgs
+} from "./node-context/context-host.js";
 import * as generation from "./node-context/generation.js";
 import { waitForRetry } from "./node-context/generation.js";
 import * as messageMedia from "./node-context/message-media.js";
@@ -64,7 +67,11 @@ import {
   isRecord,
   isString
 } from "@nodetool-ai/protocol";
-import { getNodeBuiltinSync, readPackageMedia } from "@nodetool-ai/config";
+import {
+  getNodeBuiltinSync,
+  readPackageMedia,
+  stripTrailingSlashes
+} from "@nodetool-ai/config";
 import type { StorageAdapter, StorageEntry } from "@nodetool-ai/storage";
 import type {
   AssetCreateParamsLike,
@@ -79,6 +86,7 @@ import type {
   NodeContextTypes,
   PersistedRecordLike,
   ProcessingContextModelInterfaces,
+  StagedAssetImport,
   ThreadMessagesResultLike
 } from "@nodetool-ai/runtime-core";
 import {
@@ -109,20 +117,11 @@ import {
 // lazily so this module loads in browser / Edge runtimes. `resolveWorkspacePath`
 // and the `randomUUID` fallback both degrade gracefully when these are
 // unavailable.
-/**
- * ProcessingContext variable key carrying the provider/model the currently
- * running agent loop is itself talking to. Every loop that executes tools
- * (chat turns, `StepExecutor` sub-agents) stamps it, so a tool that launches
- * another harness inherits the caller's model by default instead of demanding
- * one or falling back to a server env default.
- */
-export const ACTIVE_MODEL_CONTEXT_KEY = "active_agent_model";
-
-/** The value stored under {@link ACTIVE_MODEL_CONTEXT_KEY}. */
-export interface ActiveModelSelection {
-  provider: string;
-  model: string;
-}
+export {
+  ACTIVE_MODEL_CONTEXT_KEY,
+  mediaResolverFor,
+  type ActiveModelSelection
+} from "./active-model.js";
 
 const nodeCrypto =
   getNodeBuiltinSync<typeof import("node:crypto")>("node:crypto");
@@ -152,6 +151,9 @@ const safeProcessEnv = (): Record<string, string | undefined> =>
   typeof process !== "undefined" && process.env ? process.env : {};
 
 // Eager local bindings; unavailable off-Node, throw at call time.
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 function notOnNode(api: string): never {
   throw new Error(
     `${api} is unavailable in this runtime — configure a StorageAdapter instead`
@@ -306,6 +308,10 @@ export type ProviderCapability =
   | "segment_image"
   | "vectorize_image"
   | "estimate_depth"
+  | "svg_layering"
+  | "video_to_image"
+  | "layer_decomposition"
+  | "dense_perception"
   | "text_to_video"
   | "image_to_video"
   | "reference_to_video"
@@ -378,6 +384,15 @@ export interface GenerationRequest extends ProviderPredictionRequest {
      * (`shot.png`, `shot-2.png`).
      */
     path?: string;
+    /**
+     * Stream each provider result download straight into its asset, where
+     * the provider and the host support it, instead of holding the file in
+     * memory. Set it only when the call returns the provider's media output
+     * unchanged and the caller reads the saved `assets`: a streamed result
+     * reaches `output` as an empty marker buffer, not as bytes. Ignored with
+     * `path`.
+     */
+    stream?: boolean;
   };
   /** Caller-side cancellation, chained with `cancel_generation`'s. */
   signal?: AbortSignal;
@@ -440,6 +455,35 @@ export interface GenerationRunOptions {
   /** Awaitable host hooks at the provider queue acceptance/binding boundary. */
   onProviderRequestAccepted?: GenerationReceiptScopeOptions["onProviderRequestAccepted"];
   onProviderRequestBound?: GenerationReceiptScopeOptions["onProviderRequestBound"];
+  /**
+   * The asset identity of media output `mediaIndex`, asked just before the
+   * seam saves it. `providerResult` is the result the provider recorded
+   * before its downloads, and `mediaIndex` counts the media the seam saves,
+   * in the order of `assetIds`. Null: the store picks a new id.
+   */
+  generationOutputAsset?: (input: {
+    readonly generationId: string;
+    readonly request: GenerationRequest;
+    readonly providerResult: unknown;
+    readonly mediaIndex: number;
+  }) => GenerationOutputAsset | null;
+}
+
+/**
+ * How a durable host names the asset of one generation output, so the live
+ * save and a recovery save of the same output make one asset.
+ */
+export interface GenerationOutputAsset {
+  /**
+   * The id a replay finds again. A store that accepts it saves the asset
+   * under it. A store that stages imports ignores it and calls `onStaged`.
+   */
+  readonly id: string;
+  /**
+   * Record the staged import on the output under the attempt lease, before
+   * the store publishes it. When it throws, nothing is published.
+   */
+  readonly onStaged: (staged: StagedAssetImport) => Promise<void>;
 }
 
 /** Host-owned durable lifecycle callbacks injected into a context. */
@@ -449,6 +493,7 @@ export type GenerationLifecycleHooks = Pick<
   | "onProviderRequestAccepted"
   | "onProviderRequestBound"
   | "onGenerationTerminal"
+  | "generationOutputAsset"
 >;
 
 /**
@@ -474,6 +519,10 @@ export type ProviderPredictionResult = Awaited<
       | "relightImage"
       | "segmentImage"
       | "vectorizeImage"
+      | "svgLayering"
+      | "videoToImage"
+      | "decomposeLayers"
+      | "densePerception"
       | "videoToVideo"
       | "trackObject"
       | "extendVideo"
@@ -2802,6 +2851,33 @@ export class ProcessingContext implements RuntimeNodeContext {
   }
 
   /**
+   * Save an asset from a stream of bytes through the port's
+   * `createAssetFromStream`, without holding the file in memory. The
+   * generation seam calls it for a result it streams (`persist.stream`).
+   */
+  async createAssetFromStream(
+    args: GenerationStreamAssetArgs
+  ): Promise<unknown> {
+    const fn = this.requireModelInterface("createAssetFromStream");
+    recordInvocationAsset();
+    return fn({
+      userId: this.userId,
+      workflowId: this.workflowId,
+      jobId: this.jobId,
+      projectId: this.projectId,
+      name: args.name,
+      contentType: args.contentType,
+      stream: args.stream,
+      parentId: args.parentId,
+      nodeId: args.nodeId,
+      metadata: args.metadata,
+      ...(args.signal && { signal: args.signal }),
+      ...(args.id !== undefined && { id: args.id }),
+      ...(args.onStaged && { onStaged: args.onStaged })
+    });
+  }
+
+  /**
    * Replace an owned asset's bytes, keeping its id. Null when the asset is
    * missing or belongs to someone else.
    */
@@ -3243,6 +3319,119 @@ export class ProcessingContext implements RuntimeNodeContext {
     );
   }
 
+  /** Base URL of the NodeTool API, without trailing slashes. */
+  private apiBaseUrl(): string {
+    const url =
+      this.environment.NODETOOL_API_URL ??
+      safeProcessEnv().NODETOOL_API_URL ??
+      "http://localhost:7777";
+    return stripTrailingSlashes(url);
+  }
+
+  private downloadAssetFile(url: string): Promise<Uint8Array> {
+    return this.downloadFile(url, { retry: { maxRetries: 1, backoffMs: 200 } });
+  }
+
+  /**
+   * Bytes of a `package://` asset: the configured package-assets dir first,
+   * then the server's package-asset route. Appends each miss to `attempts`.
+   */
+  private async resolvePackageAssetBytes(
+    packageRef: { packageName: string; path: string },
+    uri: string,
+    attempts: string[]
+  ): Promise<Uint8Array | null> {
+    const root =
+      this.environment.NODETOOL_PACKAGE_ASSETS_DIR ??
+      safeProcessEnv().NODETOOL_PACKAGE_ASSETS_DIR;
+    if (root) {
+      const segments = `${packageRef.packageName}/${packageRef.path}`
+        .split("/")
+        .filter((s) => s && s !== ".");
+      const filePath = segments.includes("..")
+        ? null
+        : resolve(join(root, ...segments));
+      if (filePath && !relative(resolve(root), filePath).startsWith("..")) {
+        try {
+          const bytes = (await readFile(filePath)) as Uint8Array;
+          attempts.push(`package asset: ${filePath}`);
+          return bytes;
+        } catch (error) {
+          attempts.push(
+            `package asset miss: ${filePath} (${describeError(error)})`
+          );
+        }
+      }
+      try {
+        const bytes = await readPackageMedia(
+          [root],
+          packageRef.packageName,
+          packageRef.path
+        );
+        if (bytes) {
+          attempts.push(`package media: ${uri}`);
+          return bytes;
+        }
+      } catch (error) {
+        attempts.push(`package media miss: ${uri} (${describeError(error)})`);
+      }
+    }
+    const httpPath = packageAssetHttpPath(uri);
+    if (!httpPath) {
+      return null;
+    }
+    const url = `${this.apiBaseUrl()}${httpPath}`;
+    try {
+      const bytes = await this.downloadAssetFile(url);
+      attempts.push(`downloaded: ${url}`);
+      return bytes;
+    } catch (error) {
+      attempts.push(`package asset http miss: ${url} (${describeError(error)})`);
+      return null;
+    }
+  }
+
+  /** Download an http(s) asset URL, through `safeFetch` unless private media is allowed. */
+  private async downloadHttpAsset(url: string): Promise<Uint8Array> {
+    if (privateMediaFetchAllowed()) {
+      return this.downloadAssetFile(url);
+    }
+    const response = await safeFetch(url, undefined, undefined, (input, init) =>
+      this._fetch(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url,
+        init
+      )
+    );
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /** The asset row for the first id candidate that has one, also trying each id without the owner prefix. */
+  private async findAssetRow(
+    idCandidates: string[]
+  ): Promise<AssetInfoEntry | null> {
+    const ownerPrefix = `${this.userId}/`;
+    const rowIdCandidates = new Set(idCandidates);
+    for (const candidate of idCandidates) {
+      if (candidate.startsWith(ownerPrefix)) {
+        rowIdCandidates.add(candidate.slice(ownerPrefix.length));
+      }
+    }
+    for (const candidate of rowIdCandidates) {
+      const asset = await this.getAssetInfo(candidate);
+      if (asset) {
+        return asset;
+      }
+    }
+    return null;
+  }
+
   /**
    * Resolve an `asset://<id>[.ext]` reference (or bare id / storage URI) to its
    * raw bytes.
@@ -3278,80 +3467,21 @@ export class ProcessingContext implements RuntimeNodeContext {
         }
         attempts.push(`storage miss: ${uri}`);
       } catch (error) {
-        attempts.push(
-          `storage error: ${uri} (${error instanceof Error ? error.message : String(error)})`
-        );
+        attempts.push(`storage error: ${uri} (${describeError(error)})`);
       }
       return null;
     };
 
     // Constant package assets (`package://<pkg>/<path>`) ship with the install
-    // — they have stable URIs and don't live in per-user storage. Resolve from
-    // the bundled package-assets dir when configured, else over HTTP from the
-    // server's package-asset route.
+    // — they have stable URIs and don't live in per-user storage.
     const packageRef = parsePackageAssetUri(trimmed);
     if (packageRef) {
-      const root =
-        this.environment.NODETOOL_PACKAGE_ASSETS_DIR ??
-        safeProcessEnv().NODETOOL_PACKAGE_ASSETS_DIR;
-      if (root) {
-        const segments = `${packageRef.packageName}/${packageRef.path}`
-          .split("/")
-          .filter((s) => s && s !== ".");
-        if (!segments.some((s) => s === "..")) {
-          const filePath = resolve(join(root, ...segments));
-          const within = !relative(resolve(root), filePath).startsWith("..");
-          if (within) {
-            try {
-              const bytes = (await readFile(filePath)) as Uint8Array;
-              attempts.push(`package asset: ${filePath}`);
-              return { bytes, attempts };
-            } catch (error) {
-              attempts.push(
-                `package asset miss: ${filePath} (${error instanceof Error ? error.message : String(error)})`
-              );
-            }
-          }
-        }
-        try {
-          const bytes = await readPackageMedia(
-            [root],
-            packageRef.packageName,
-            packageRef.path
-          );
-          if (bytes) {
-            attempts.push(`package media: ${trimmed}`);
-            return { bytes, attempts };
-          }
-        } catch (error) {
-          attempts.push(
-            `package media miss: ${trimmed} (${error instanceof Error ? error.message : String(error)})`
-          );
-        }
-      }
-      const httpPath = packageAssetHttpPath(trimmed);
-      if (httpPath) {
-        let pkgBaseUrl =
-          this.environment.NODETOOL_API_URL ??
-          safeProcessEnv().NODETOOL_API_URL ??
-          "http://localhost:7777";
-        while (pkgBaseUrl.endsWith("/")) {
-          pkgBaseUrl = pkgBaseUrl.slice(0, -1);
-        }
-        const url = `${pkgBaseUrl}${httpPath}`;
-        try {
-          const bytes = await this.downloadFile(url, {
-            retry: { maxRetries: 1, backoffMs: 200 }
-          });
-          attempts.push(`downloaded: ${url}`);
-          return { bytes, attempts };
-        } catch (error) {
-          attempts.push(
-            `package asset http miss: ${url} (${error instanceof Error ? error.message : String(error)})`
-          );
-        }
-      }
-      return { bytes: null, attempts };
+      const bytes = await this.resolvePackageAssetBytes(
+        packageRef,
+        trimmed,
+        attempts
+      );
+      return { bytes, attempts };
     }
 
     // A concrete storage URI / http URL handed in directly.
@@ -3364,33 +3494,11 @@ export class ProcessingContext implements RuntimeNodeContext {
       }
       if (/^https?:\/\//.test(trimmed)) {
         try {
-          let bytes: Uint8Array;
-          if (privateMediaFetchAllowed()) {
-            bytes = await this.downloadFile(trimmed, {
-              retry: { maxRetries: 1, backoffMs: 200 }
-            });
-          } else {
-            const response = await safeFetch(
-              trimmed,
-              undefined,
-              undefined,
-              (input, init) =>
-                this._fetch(
-                  typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
-                  init
-                )
-            );
-            if (!response.ok) {
-              throw new Error(`HTTP ${response.status} ${response.statusText}`);
-            }
-            bytes = new Uint8Array(await response.arrayBuffer());
-          }
+          const bytes = await this.downloadHttpAsset(trimmed);
           attempts.push(`downloaded: ${trimmed}`);
           return { bytes, attempts };
         } catch (error) {
-          attempts.push(
-            `http error: ${trimmed} (${error instanceof Error ? error.message : String(error)})`
-          );
+          attempts.push(`http error: ${trimmed} (${describeError(error)})`);
           return { bytes: null, attempts };
         }
       }
@@ -3400,24 +3508,14 @@ export class ProcessingContext implements RuntimeNodeContext {
     // reference that resolves to one is read by key and never by listing.
     let assetRowFound = false;
     if (this.hasModelInterface("getAssetInfo")) {
-      let asset: AssetInfoEntry | null = null;
-      const ownerPrefix = `${this.userId}/`;
-      const rowIdCandidates = new Set(idCandidates);
-      for (const candidate of idCandidates) {
-        if (candidate.startsWith(ownerPrefix)) {
-          rowIdCandidates.add(candidate.slice(ownerPrefix.length));
-        }
-      }
-      for (const candidate of rowIdCandidates) {
-        asset = await this.getAssetInfo(candidate);
-        if (asset) {
-          break;
-        }
-      }
+      const asset = await this.findAssetRow(idCandidates);
       if (asset) {
         assetRowFound = true;
         idCandidates = assetFileNameCandidates(asset.id, asset.content_type);
-      } else if (options?.requireOwnedAsset && !this.isOwnProjectStorageRoute(trimmed)) {
+      } else if (
+        options?.requireOwnedAsset &&
+        !this.isOwnProjectStorageRoute(trimmed)
+      ) {
         attempts.push(`asset unavailable or not owned: ${trimmed}`);
         return { bytes: null, attempts };
       }
@@ -3442,44 +3540,28 @@ export class ProcessingContext implements RuntimeNodeContext {
           try {
             const listing = await adapter.list(prefix);
             const match = findListedAsset(listing.entries, bareId);
-            if (match) {
-              const bytes = await tryStorageUri(adapter, match.uri);
-              if (bytes) {
-                return { bytes, attempts };
-              }
+            const bytes = match ? await tryStorageUri(adapter, match.uri) : null;
+            if (bytes) {
+              return { bytes, attempts };
             }
           } catch (error) {
-            attempts.push(
-              `storage list error (${error instanceof Error ? error.message : String(error)})`
-            );
+            attempts.push(`storage list error (${describeError(error)})`);
           }
         }
       }
     }
 
-    // HTTP fallback: the server streams bytes at `/api/storage/<key>`.
-    let baseUrl =
-      this.environment.NODETOOL_API_URL ??
-      safeProcessEnv().NODETOOL_API_URL ??
-      "http://localhost:7777";
-    while (baseUrl.endsWith("/")) {
-      baseUrl = baseUrl.slice(0, -1);
-    }
-    for (const candidate of idCandidates) {
-      if (!candidate.includes(".")) {
-        continue; // the storage route is keyed by filename (`<id>.<ext>`)
-      }
+    // HTTP fallback: the server streams bytes at `/api/storage/<key>`. The
+    // route is keyed by filename (`<id>.<ext>`), so extensionless ids skip it.
+    const baseUrl = this.apiBaseUrl();
+    for (const candidate of idCandidates.filter((c) => c.includes("."))) {
       const url = `${baseUrl}/api/storage/${encodeURIComponent(candidate)}`;
       try {
-        const bytes = await this.downloadFile(url, {
-          retry: { maxRetries: 1, backoffMs: 200 }
-        });
+        const bytes = await this.downloadAssetFile(url);
         attempts.push(`downloaded: ${url}`);
         return { bytes, attempts };
       } catch (error) {
-        attempts.push(
-          `http miss: ${url} (${error instanceof Error ? error.message : String(error)})`
-        );
+        attempts.push(`http miss: ${url} (${describeError(error)})`);
       }
     }
 
@@ -3497,9 +3579,7 @@ export class ProcessingContext implements RuntimeNodeContext {
           const downloadUrl = getUrl.startsWith("/")
             ? `${baseUrl}${getUrl}`
             : getUrl;
-          const bytes = await this.downloadFile(downloadUrl, {
-            retry: { maxRetries: 1, backoffMs: 200 }
-          });
+          const bytes = await this.downloadAssetFile(downloadUrl);
           attempts.push(`downloaded: ${downloadUrl}`);
           return { bytes, attempts };
         }
@@ -3514,7 +3594,7 @@ export class ProcessingContext implements RuntimeNodeContext {
         }
       } catch (error) {
         attempts.push(
-          `api lookup error for ${candidate}: ${error instanceof Error ? error.message : String(error)}`
+          `api lookup error for ${candidate}: ${describeError(error)}`
         );
       }
     }
@@ -3818,9 +3898,9 @@ export class ProcessingContext implements RuntimeNodeContext {
    * reject while resolving the message, which is where the video bytes have
    * already been fetched and inlined.
    */
-  async providerSupportsVideoInput(providerId: string): Promise<boolean> {
+  async providerSupportsVideoInput(providerId: string, model?: string): Promise<boolean> {
     const provider = await this.getProvider(providerId);
-    return provider.supportsVideoInput;
+    return model ? provider.supportsVideoInputForModel(model) : provider.supportsVideoInput;
   }
 
   /**
@@ -4240,20 +4320,3 @@ export class ProcessingContext implements RuntimeNodeContext {
   }
 }
 
-/**
- * The media resolver to hand `BaseProvider.generateLoop`, or undefined when
- * this context cannot dereference one.
- *
- * `view_image` answers with an `asset://` reference and the loop turns it into
- * pixels for the one request that needs them, so every host that drives a tool
- * loop passes this. A partial context — a test double, a host object built
- * from a subset of the interface — has no method to call, and the loop then
- * sends the reference through untouched rather than throwing mid-turn.
- */
-export function mediaResolverFor(
-  context: Pick<ProcessingContext, "resolveMessageMediaUris"> | undefined | null
-): ((messages: Message[]) => Promise<Message[]>) | undefined {
-  if (!context || !isCallable(context.resolveMessageMediaUris))
-    return undefined;
-  return (messages) => context.resolveMessageMediaUris(messages);
-}

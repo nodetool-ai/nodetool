@@ -53,6 +53,10 @@
 
 #include "ui/TimelineViewState.h"
 
+#include <nodetool/media/media.h>
+#include <optional>
+#include <stop_token>
+
 class QQuickWindow;
 
 namespace nt::ui {
@@ -72,6 +76,10 @@ inline constexpr int FILMSTRIP_CELL_PX = 60;
 // How long a file's open and stream probe may take: a stalled read (a slow
 // disk, a pipe) gives up after it. 0: no limit.
 inline constexpr int OPEN_TIMEOUT_MS = 20000;
+// The poster of a video or image, as thumbnail.ts makes it: at most
+// THUMB_MAX_DIM px on a side, and a video's frame one second in.
+inline constexpr int POSTER_MAX_PX = 512;
+inline constexpr double POSTER_FRAME_SEC = 1.0;
 
 struct Thumbnail {
     double timeSec = 0;
@@ -100,6 +108,24 @@ std::vector<Thumbnail> extractThumbnails(const QString& path, int count = THUMBN
 // Other platforms check cancellation before and after the image read.
 std::vector<Thumbnail> loadImageThumbnail(const QString& path, int width = 2 * THUMBNAIL_WIDTH_PX,
                                           const std::atomic<bool>* cancel = nullptr, int openTimeoutMs = OPEN_TIMEOUT_MS);
+// The same decodes through a Host media lease. The lease fixes the revision, so
+// no file version is checked. `stop` wakes a read that waits for bytes.
+// native-rules #1: std::shared_ptr result with no comment on why unique ownership is impossible
+std::shared_ptr<const AudioPeaks> computeAudioPeaks(const nodetool::MediaLease& lease, int count,
+                                                    const std::atomic<bool>* cancel, int openTimeoutMs,
+                                                    std::stop_token stop = {});
+std::vector<Thumbnail> extractThumbnails(const nodetool::MediaLease& lease, int count, int width,
+                                         const std::atomic<bool>* cancel, int openTimeoutMs,
+                                         std::stop_token stop = {});
+std::vector<Thumbnail> loadImageThumbnail(const nodetool::MediaLease& lease, int width,
+                                          const std::atomic<bool>* cancel, std::stop_token stop = {});
+// The frame POSTER_FRAME_SEC into the video, or its first frame when the clip
+// is shorter, `width` px wide. Null on failure or cancel.
+QImage extractPosterFrame(const nodetool::MediaLease& lease, int width, const std::atomic<bool>* cancel,
+                          int openTimeoutMs, std::stop_token stop = {});
+QImage extractPosterFrame(const QString& path, int width, const std::atomic<bool>* cancel, int openTimeoutMs);
+// The key that results decoded from `lease` are cached and announced under.
+QString leaseMediaKey(const nodetool::MediaLease& lease);
 // The thumbnails with their atlas.
 // native-rules #1: std::shared_ptr result with no comment on why unique ownership is impossible
 std::shared_ptr<const ThumbnailSet> makeThumbnailSet(std::vector<Thumbnail> thumbs);
@@ -139,6 +165,12 @@ public:
     // kind: "video" or "image".
     std::shared_ptr<const ThumbnailSet> thumbnails(const QString& path, const QString& kind,
                                                    const QObject* subscriber);
+    // The same through a Host media lease. The job reads a clone of the lease,
+    // and the ready signals carry leaseMediaKey(lease).
+    // native-rules #1: std::shared_ptr result with no comment on why unique ownership is impossible
+    std::shared_ptr<const AudioPeaks> peaks(const nodetool::MediaLease& lease, const QObject* subscriber);
+    std::shared_ptr<const ThumbnailSet> thumbnails(const nodetool::MediaLease& lease, const QString& kind,
+                                                   const QObject* subscriber);
     // `subscriber` no longer waits for anything (it also stops when destroyed).
     void unsubscribe(const QObject* subscriber);
 
@@ -175,13 +207,16 @@ private:
         QString version;
         QString diskKey;
         QString diskDirectory;
+        // Set for a lease job. The job reads this clone and holds the pin while it runs.
+        std::optional<nodetool::MediaLease> lease;
+        std::stop_source stop;
         bool diskHit = false;
         int openTimeoutMs = OPEN_TIMEOUT_MS;
         std::atomic<bool> cancel{false};
         QSet<const QObject*> subscribers;
     };
     void start(const QString& key, const QString& path, const QString& kind, const QString& version,
-               const QObject* subscriber);
+               const QObject* subscriber, std::optional<nodetool::MediaLease> lease = std::nullopt);
     void subscribe(const std::shared_ptr<Job>& job, const QObject* subscriber);
     void finish(const std::shared_ptr<Job>& job, std::shared_ptr<const AudioPeaks> peaks,
                 std::shared_ptr<const ThumbnailSet> thumbs);

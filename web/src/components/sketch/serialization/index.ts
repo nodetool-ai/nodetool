@@ -21,7 +21,7 @@ import {
   normalizeSketchDocument,
   SKETCH_NODE_INPUT_IMAGE_LAYER_NAME
 } from "../types";
-import { blendModeToComposite } from "../drawingUtils";
+import { blendModeToCanvasOp } from "@nodetool-ai/gpu";
 import {
   decodeSketchLayerData,
   encodeSketchLayerData
@@ -64,21 +64,6 @@ function shouldStripSerializedLayerData(layer: Layer): boolean {
     layer.exposedAsInput === true ||
     layer.name === SKETCH_NODE_INPUT_IMAGE_LAYER_NAME
   );
-}
-
-export function serializeLayerData(
-  image: string | null,
-  bounds: LayerRasterBounds
-): string {
-  return encodeSketchLayerData(image, bounds);
-}
-
-export function deserializeLayerData(
-  data: string | null | undefined,
-  fallbackWidth: number,
-  fallbackHeight: number
-) {
-  return decodeSketchLayerData(data, fallbackWidth, fallbackHeight);
 }
 
 export function serializeDocument(doc: SketchDocument): string {
@@ -158,7 +143,7 @@ async function layerDataToCanvas(
   canvas: HTMLCanvasElement;
   bounds: LayerRasterBounds;
 }> {
-  const decoded = deserializeLayerData(data, fallbackWidth, fallbackHeight);
+  const decoded = decodeSketchLayerData(data, fallbackWidth, fallbackHeight);
   // A layer can link its pixels as an `asset://` locator, which an <img>
   // cannot load. Resolve it to the asset URL first.
   const source =
@@ -190,7 +175,17 @@ async function layerDataToCanvas(
 export function getLayerDataImageUrl(
   data: string | null | undefined
 ): string | null {
-  return deserializeLayerData(data, 1, 1).image;
+  return decodeSketchLayerData(data, 1, 1).image;
+}
+
+/**
+ * The image a layer list shows for a layer: its own pixels, else the image
+ * it references, as a generated or placed layer holds only a reference.
+ */
+export function getLayerThumbnailLocator(
+  layer: Pick<Layer, "data" | "imageReference">
+): string | null {
+  return getLayerDataImageUrl(layer.data) ?? (layer.imageReference?.uri || null);
 }
 
 async function drawLayerToContext(
@@ -212,7 +207,7 @@ async function drawLayerToContext(
     ? getAncestorGroupOpacityProduct(doc.layers, layer, null)
     : 1;
   ctx.globalAlpha = layer.opacity * ancestorOpacity;
-  ctx.globalCompositeOperation = blendModeToComposite(layer.blendMode ?? "normal");
+  ctx.globalCompositeOperation = blendModeToCanvasOp(layer.blendMode ?? "normal");
   const tx = isAffineTransform(layer.transform) ? layer.transform.x : 0;
   const ty = isAffineTransform(layer.transform) ? layer.transform.y : 0;
   if (layer.type === "vector") {
@@ -327,7 +322,7 @@ export function exportSelectedRasterLayer(
     return null;
   }
 
-  const decoded = deserializeLayerData(
+  const decoded = decodeSketchLayerData(
     data,
     doc.canvas.width,
     doc.canvas.height
@@ -406,7 +401,7 @@ export function loadImageWithDimensions(
       }
       ctx.drawImage(img, 0, 0);
       resolve({
-        data: serializeLayerData(canvas.toDataURL("image/png"), {
+        data: encodeSketchLayerData(canvas.toDataURL("image/png"), {
           x: 0,
           y: 0,
           width: img.naturalWidth,

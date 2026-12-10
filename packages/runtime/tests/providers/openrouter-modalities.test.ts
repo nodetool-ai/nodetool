@@ -147,6 +147,18 @@ describe("OpenRouterProvider modalities", () => {
     });
   });
 
+  it("names MP4 audio m4a, the container a copied AAC track arrives in", async () => {
+    const fetchFn = routedFetch({
+      [`${BASE}/audio/transcriptions`]: () => json({ text: "hi" })
+    });
+    const provider = makeProvider(fetchFn);
+    // An ISO BMFF file: a box size, then `ftyp` and the M4A brand.
+    const m4a = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+    await provider.automaticSpeechRecognition({ audio: m4a, model: "deepgram/nova-3" });
+    const [, init] = fetchFn.mock.calls[0];
+    expect(JSON.parse(String(init?.body)).input_audio.format).toBe("m4a");
+  });
+
   it("rejects empty audio and surfaces API failures", async () => {
     const fetchFn = routedFetch({
       [`${BASE}/audio/transcriptions`]: () => new Response("nope", { status: 400 })

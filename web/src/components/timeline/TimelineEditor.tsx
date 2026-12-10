@@ -37,6 +37,7 @@ import { UnsupportedTimeline } from "./UnsupportedTimeline";
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { noteEditorModeSet } from "../../lib/analytics";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useStore } from "zustand";
@@ -71,6 +72,7 @@ import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import {
   exportTimelineMedia,
+  exportTimelineFcpxml,
   exportTimelinePremiere,
   exportTimelineZip
 } from "../../utils/timelineBundle";
@@ -150,7 +152,7 @@ import {
   TimelineSimpleModeContext,
   useTimelineEditorMode
 } from "../../stores/timeline/TimelineEditorMode";
-import { TimelineFormatChips, TimelineModeSwitch } from "./TimelineModeControls";
+import { TimelineModeSwitch } from "./TimelineModeControls";
 import { useTimelineDockLayoutStore } from "../../stores/timeline/useTimelineDockLayoutStore";
 import { TIMELINE_SIDE_PANEL_IDS, type TimelinePanelId } from "../../stores/timeline/TimelineDockLayout";
 import { DockCanvas, type DockMaximizeController } from "../dock/DockCanvas";
@@ -631,7 +633,14 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const navigate = useNavigate();
   const theme = useTheme();
   const isMobile = useTimelineIsMobile();
-  const { mode: editorMode, setMode: setEditorMode } = useTimelineEditorMode();
+  const { mode: editorMode, setMode: storeEditorMode } = useTimelineEditorMode();
+  const setEditorMode = useCallback(
+    (mode: typeof editorMode) => {
+      if (mode !== editorMode) noteEditorModeSet("timeline", mode);
+      storeEditorMode(mode);
+    },
+    [editorMode, storeEditorMode]
+  );
   const simpleMode = editorMode === "simple";
   /** Phones and Simple mode stack the preview over the tracks, with no dock. */
   const stacked = isMobile || simpleMode;
@@ -758,13 +767,13 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     [exportVideo, sequence?.name]
   );
 
-  // Server-packed archives: the whole project, a Premiere Pro XML with its
-  // media, or the media alone. Each saves the visible document first.
+  // Server-packed archives: the whole project, a Premiere Pro XML or an
+  // FCPXML with its media, or the media alone. Each saves the visible document first.
   const [exportingArchive, setExportingArchive] = useState<
-    "bundle" | "premiere" | "media" | null
+    "bundle" | "premiere" | "fcpxml" | "media" | null
   >(null);
   const exportArchive = useCallback(
-    async (kind: "bundle" | "premiere" | "media") => {
+    async (kind: "bundle" | "premiere" | "fcpxml" | "media") => {
       if (!sequenceId) return;
       setExportingArchive(kind);
       const notify = useNotificationStore.getState().addNotification;
@@ -789,12 +798,18 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
           }
           return;
         }
-        const warnings = await exportTimelinePremiere(sequenceId, name);
+        const warnings =
+          kind === "fcpxml"
+            ? await exportTimelineFcpxml(sequenceId, name)
+            : await exportTimelinePremiere(sequenceId, name);
         if (warnings) {
           notify({
             type: "warning",
             dismissable: true,
-            content: t("i18n-next25.timeline.export.premiereWarnings", { count: warnings })
+            content:
+              kind === "fcpxml"
+                ? t("i18n-next25.timeline.export.fcpxmlWarnings", { count: warnings })
+                : t("i18n-next25.timeline.export.premiereWarnings", { count: warnings })
           });
         }
       } catch (error) {
@@ -820,6 +835,11 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   );
   const isExportingBundle = exportingArchive === "bundle";
   const isExportingPremiere = exportingArchive === "premiere";
+  const handleExportFinalCut = useCallback(
+    () => void exportArchive("fcpxml"),
+    [exportArchive]
+  );
+  const isExportingFinalCut = exportingArchive === "fcpxml";
   const handleExportMedia = useCallback(
     () => void exportArchive("media"),
     [exportArchive]
@@ -1193,18 +1213,17 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     allowInInputs: true
   });
 
-  // A phone's bar has no room for the switch, so the ⋮ menu carries the mode.
-  const modeControls = isMobile ? undefined : (
-    <>
-      {simpleMode && !sequenceUnavailable && (
-        <TimelineFormatChips onOpenSettings={handleOpenSettings} />
-      )}
+  // A bar shows one mode control. In a workspace tab that is View/Edit, so
+  // Simple / Expert sits in the ⋮ menu, as it does on phones. The Studio page
+  // has no View/Edit and keeps the switch.
+  const modeControls =
+    isMobile || tab ? undefined : (
       <TimelineModeSwitch mode={editorMode} onChange={setEditorMode} />
-    </>
-  );
+    );
 
-  // Simple mode keeps the title, undo, the save state and Export. The rest
-  // of the bar (workspaces, panel toggles, the ⋮ menu) is Expert mode's.
+  // Simple mode keeps undo, the save state, the assistant, Export and a short
+  // ⋮ menu (the mode and Project settings). Workspaces, panel toggles and the
+  // other exports are Expert mode's.
   const documentBar = simpleMode ? (
     <TimelineDocumentBar
       tab={tab}
@@ -1221,6 +1240,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       assistantVisible={simpleAssistantOpen}
       onExportVideo={sequenceUnavailable ? undefined : handleExportVideo}
       isExporting={isExporting}
+      onOpenSettings={sequenceUnavailable ? undefined : handleOpenSettings}
     />
   ) : (
     <TimelineDocumentBar
@@ -1250,6 +1270,8 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       isExportingBundle={isExportingBundle}
       onExportPremiere={sequenceUnavailable ? undefined : handleExportPremiere}
       isExportingPremiere={isExportingPremiere}
+      onExportFinalCut={sequenceUnavailable ? undefined : handleExportFinalCut}
+      isExportingFinalCut={isExportingFinalCut}
       onExportMedia={sequenceUnavailable ? undefined : handleExportMedia}
       isExportingMedia={isExportingMedia}
       hasCode={!sequenceUnavailable && hasCode}

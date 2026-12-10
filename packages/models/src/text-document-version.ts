@@ -10,7 +10,8 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
+import { isSqliteUniqueError } from "@nodetool-ai/models-core/node-sqlite";
 import { textDocumentVersions } from "./schema/text-document-versions.js";
 
 export type TextDocumentSaveType =
@@ -35,9 +36,10 @@ export function textDocumentContentHash(content: string): string {
 
 /** See JsScriptVersion: the unique (asset_id, version) index decides races. */
 function isUniqueViolation(error: unknown): boolean {
+  if (isSqliteUniqueError(error)) return true;
   const err = error as { code?: string; message?: string } | null;
   if (!err) return false;
-  if (err.code === "23505" || err.code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (err.code === "23505") {
     return true;
   }
   const message = String(err.message ?? "");

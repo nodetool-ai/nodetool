@@ -4,7 +4,9 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { usePanelStore } from "../../../stores/PanelStore";
+import useCanvasChatDockStore from "../../../stores/CanvasChatDockStore";
 import FirstWorkflowGuide from "../FirstWorkflowGuide";
+import { TOOLBAR_WIDTH } from "../../../config/constants";
 
 const renderGuide = (
   overrides: Partial<React.ComponentProps<typeof FirstWorkflowGuide>> = {}
@@ -108,5 +110,36 @@ describe("FirstWorkflowGuide", () => {
     // guide's title and its starter button.
     const guide = screen.getByLabelText("First workflow guide");
     expect(getComputedStyle(guide).left).toContain("450px");
+  });
+
+  it("leaves room for the open canvas chat window at its default place", () => {
+    usePanelStore.setState((state) => ({
+      panel: { ...state.panel, isVisible: false }
+    }));
+    useCanvasChatDockStore.setState({
+      conversationCollapsed: false,
+      position: { x: 0, y: 0 },
+      windowWidth: 420
+    });
+
+    renderGuide();
+
+    // The chat window floats over the canvas's right side; centered on the
+    // whole canvas, it covered the guide's right half. Rail + 420px window
+    // + 16px gap.
+    const guide = screen.getByLabelText("First workflow guide");
+    expect(getComputedStyle(guide).left).toContain(`${TOOLBAR_WIDTH + 436}px`);
+  });
+
+  it("ignores a closed canvas chat window", () => {
+    usePanelStore.setState((state) => ({
+      panel: { ...state.panel, isVisible: false }
+    }));
+    useCanvasChatDockStore.setState({ conversationCollapsed: true });
+
+    renderGuide();
+
+    const guide = screen.getByLabelText("First workflow guide");
+    expect(getComputedStyle(guide).left).not.toContain("486px");
   });
 });

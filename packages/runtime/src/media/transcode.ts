@@ -1,6 +1,6 @@
 /**
- * Re-encode a file's video through a filter chain with node-av: the
- * in-process form of `ffmpeg -i in -map 0:v:0 -vf <filter> <codec args> out`.
+ * Re-encode a file's video through a filter chain via `ffmpeg`:
+ * `ffmpeg -i in -map 0:v:0 -vf <filter> <codec args> out`.
  * Frame timestamps pass through, so a variable-rate source stays variable.
  */
 

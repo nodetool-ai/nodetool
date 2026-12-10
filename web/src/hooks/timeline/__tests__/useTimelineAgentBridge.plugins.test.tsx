@@ -3,10 +3,7 @@
  */
 import { renderHook } from "@testing-library/react";
 import { DEFAULT_TEMPO, makeTrack } from "@nodetool-ai/timeline";
-import {
-  FrontendToolRegistry,
-  type FrontendToolState
-} from "../../../lib/tools/frontendTools";
+import { runFrontendTool as runTool } from "../../../test-utils/frontendToolState";
 import "../../../lib/tools/builtin/timeline";
 import {
   createTimelineStore,
@@ -52,20 +49,6 @@ jest.mock("../useModel3DBake", () => ({
 }));
 
 const SEQ_ID = "seq-vst-bridge";
-const toolCtx = {
-  getState: () => ({}) as FrontendToolState,
-  abortSignal: new AbortController().signal
-};
-
-async function runTool(
-  name: string,
-  args: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-  const tool = FrontendToolRegistry.get(name);
-  if (!tool) throw new Error(`Tool not registered: ${name}`);
-  return (await tool.execute(args as never, toolCtx)) as Record<string, unknown>;
-}
-
 describe("useTimelineAgentBridge VST/AU plugin tools", () => {
   const originalApi = window.api;
 

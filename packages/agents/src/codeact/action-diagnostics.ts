@@ -14,7 +14,10 @@
  */
 
 import type { Pattern } from "acorn";
-import { parseCodeBody, type CodeBodyStatement } from "@nodetool-ai/node-sdk";
+import {
+  parseCodeBody,
+  type CodeBodyStatement
+} from "@nodetool-ai/node-sdk/code-analysis";
 import { annotateActionStack, reparseSyntaxError } from "./action-stack.js";
 export {
   actionLineOffset,
@@ -24,7 +27,7 @@ export {
 import {
   RESERVED_ACTION_BINDINGS,
   RESERVED_BINDINGS_SENTENCE
-} from "./tool-api.js";
+} from "./tool-api-core.js";
 
 /**
  * The failure fields of an action observation: the guest error plus its stack

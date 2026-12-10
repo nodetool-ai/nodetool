@@ -30,8 +30,11 @@ export default function DockPanelHeader({ title, icon, label, children, fill = f
     paddingInline: getSpacingPx(SPACING.sm), borderBottom: `1px solid ${theme.vars.palette.divider}`,
     color: "text.secondary", userSelect: "none"
   }}>
-    {label && <FlexRow align="center" gap={SPACING.xs} sx={{ ...TYPOGRAPHY.sans.label, minWidth: 0, pl: SPACING.xs,
+    {label && <FlexRow align="center" gap={SPACING.xs} sx={{ ...TYPOGRAPHY.sans.label, flexShrink: 0, whiteSpace: "nowrap", pl: SPACING.xs,
       "& svg": { flexShrink: 0 } }}>{icon}<span>{label}</span></FlexRow>}
-    <FlexRow align="center" gap={SPACING.micro} sx={fill ? { flex: 1, minWidth: 0 } : { marginLeft: "auto", flexShrink: 0 }}>{children}</FlexRow>
+    {/* Controls wider than a narrow panel (a phone) scroll sideways. Without
+        a minimum width they slid over the label. */}
+    <FlexRow align="center" gap={SPACING.micro} sx={fill ? { flex: 1, minWidth: 0 } : {
+      marginLeft: "auto", minWidth: 0, overflowX: "auto", scrollbarWidth: "none", "& > *": { flexShrink: 0 } }}>{children}</FlexRow>
   </FlexRow>;
 }

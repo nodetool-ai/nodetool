@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeEach } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import {
   SQLiteMigrationAdapter,
   MigrationRunner,
@@ -22,8 +22,8 @@ import type {
 } from "../src/migrations/index.js";
 
 function createInMemoryAdapter(): SQLiteMigrationAdapter {
-  const db = new Database(":memory:");
-  db.pragma("journal_mode = WAL");
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA journal_mode = WAL");
   return new SQLiteMigrationAdapter(db);
 }
 
@@ -423,7 +423,7 @@ describe("MigrationRunner", () => {
 // ── Built-in migrations smoke test ───────────────────────────────────
 
 describe("Built-in migrations", () => {
-  const EXPECTED_BUILT_IN_MIGRATION_COUNT = 144;
+  const EXPECTED_BUILT_IN_MIGRATION_COUNT = 151;
 
   it("should have correct count of migrations", () => {
     expect(migrations.length).toBe(EXPECTED_BUILT_IN_MIGRATION_COUNT);

@@ -11,6 +11,10 @@
  * when it cannot resolve one; pointing it at one file in `media/` relinks the
  * rest, because the names match.
  *
+ * The same planner writes the Final Cut Pro / DaVinci Resolve export when
+ * `target` is `fcpxml`: `<name>.fcpxml` in place of the xmeml file, with the
+ * same media folder and report.
+ *
  * Like the timeline bundle, the planner is storage-agnostic: the caller
  * supplies `fetchAsset` and `probe`, so the HTTP route and a test with an
  * in-memory adapter share it.
@@ -22,7 +26,8 @@ import {
   interchangeAssetIds,
   type InterchangeAsset,
   type InterchangeReport,
-  type InterchangeSequence
+  type InterchangeSequence,
+  type InterchangeTarget
 } from "@nodetool-ai/timeline";
 import type { FetchedTimelineAsset } from "@nodetool-ai/project-services/timeline-bundle";
 import {
@@ -48,6 +53,8 @@ export interface PremiereFetchedAsset extends FetchedTimelineAsset {
 
 export interface PlanPremiereExportOptions {
   sequence: InterchangeSequence;
+  /** Which editor the sequence is written for. Premiere when absent. */
+  target?: InterchangeTarget;
   /** Resolve one asset by id; null when its row or bytes are gone. */
   fetchAsset: (assetId: string) => Promise<PremiereFetchedAsset | null>;
   /** Read duration and audio presence from the media itself. */
@@ -89,9 +96,10 @@ export async function planPremiereExport(
   options: PlanPremiereExportOptions
 ): Promise<PremiereExportPlan> {
   const { sequence } = options;
+  const target = options.target ?? "premiere_xml";
   const assets = new Map<string, InterchangeAsset>();
   const media: PremiereExportPlan["media"] = [];
-  for (const assetId of interchangeAssetIds(sequence, "premiere_xml")) {
+  for (const assetId of interchangeAssetIds(sequence, target)) {
     const fetched = await options.fetchAsset(assetId);
     // A file too large for a zip entry without Zip64 is reported as missing,
     // the same way the timeline bundle leaves it out.
@@ -112,10 +120,11 @@ export async function planPremiereExport(
     media.push({ file, source: fetched.source });
   }
   const { xml, report } = exportInterchange(sequence, {
-    target: "premiere_xml",
+    target,
     resolveAsset: (assetId) => assets.get(assetId)
   });
-  return { xmlName: `${safeName(sequence.name)}.xml`, xml, report, media };
+  const extension = target === "fcpxml" ? "fcpxml" : "xml";
+  return { xmlName: `${safeName(sequence.name)}.${extension}`, xml, report, media };
 }
 
 /** Header budget for the report. Node refuses a header block over 16 KiB. */
@@ -149,19 +158,33 @@ export function premiereReportText(
   sequenceName: string,
   plan: Pick<PremiereExportPlan, "xmlName" | "report">
 ): string {
-  const lines = [
-    `${sequenceName}: Adobe Premiere Pro export`,
-    "",
-    `In Premiere Pro, choose File > Import and pick ${plan.xmlName}.`,
-    "Keep the media folder next to it. If Premiere asks to link media, locate",
-    "one file in the media folder and Premiere relinks the others.",
-    "",
-    `Clips exported: ${plan.report.clipsExported}`
-  ];
+  const fcpxml = plan.report.target === "fcpxml";
+  const lines = fcpxml
+    ? [
+        `${sequenceName}: Final Cut Pro and DaVinci Resolve export`,
+        "",
+        `In Final Cut Pro, choose File > Import > XML and pick ${plan.xmlName}.`,
+        `In DaVinci Resolve, choose File > Import > Timeline and pick ${plan.xmlName}.`,
+        "Keep the media folder next to it. If the editor shows clips as offline,",
+        "relink them to the files in the media folder.",
+        "",
+        `Clips exported: ${plan.report.clipsExported}`
+      ]
+    : [
+        `${sequenceName}: Adobe Premiere Pro export`,
+        "",
+        `In Premiere Pro, choose File > Import and pick ${plan.xmlName}.`,
+        "Keep the media folder next to it. If Premiere asks to link media, locate",
+        "one file in the media folder and Premiere relinks the others.",
+        "",
+        `Clips exported: ${plan.report.clipsExported}`
+      ];
   if (plan.report.warnings.length > 0) {
     lines.push(
       "",
-      "Needs attention (render these clips to video in NodeTool, or rebuild them in Premiere):",
+      fcpxml
+        ? "Needs attention (render these clips to video in NodeTool, or rebuild them in the editor):"
+        : "Needs attention (render these clips to video in NodeTool, or rebuild them in Premiere):",
       ...plan.report.warnings.map((warning) => `- ${warning.message}`)
     );
   }

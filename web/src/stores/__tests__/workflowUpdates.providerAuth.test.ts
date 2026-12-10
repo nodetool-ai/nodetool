@@ -62,7 +62,7 @@ describe("handleUpdate — provider auth failures", () => {
     const state = useProviderOnboardingStore.getState();
     expect(state.open).toBe(true);
     expect(state.highlightSecretKey).toBe("OPENAI_API_KEY");
-    expect(state.reason).toMatch(/openai/i);
+    expect(state.authFailure?.provider).toMatch(/openai/i);
   });
 
   it("opens once per run, not once per failing node", () => {
@@ -87,7 +87,7 @@ describe("handleUpdate — provider auth failures", () => {
   });
 
   it.each([
-    ["codex", "openai", "Codex"],
+    ["codex", "openai", "ChatGPT"],
     ["claude_agent_sdk", "claude", "Claude"]
   ])(
     "offers the %s sign-in instead of the API-key onboarding",

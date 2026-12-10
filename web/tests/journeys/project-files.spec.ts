@@ -25,7 +25,7 @@ test("a new project's folder shows in Files", async ({ page }) => {
 
   const files = new ProjectFilesPage(page);
   await files.open(project.id);
-  await files.railButton("Files").click();
+  await files.railButton("Project files").click();
 
   await expect(files.heading(name)).toBeVisible();
   await expect(files.tree().getByText("notes.txt", { exact: true })).toBeVisible();
@@ -70,7 +70,7 @@ test("opening a workflow file in Files opens the workflow editor", async ({ page
 
   const files = new ProjectFilesPage(page);
   await files.open(project.id);
-  await files.railButton("Files").click();
+  await files.railButton("Project files").click();
   await files.tree().getByText("Workflows", { exact: true }).click();
   await files.tree().getByText("Fox.workflow.json", { exact: true }).dblclick();
 

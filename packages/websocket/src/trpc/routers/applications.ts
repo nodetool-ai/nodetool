@@ -73,6 +73,7 @@ import {
   loadOwnedApplication as loadOwned,
   releasedApplicationDocument,
   updateApplication,
+  updateApplicationOutput,
   updateApplicationInput as updateInput
 } from "../../lib/applications-service.js";
 import {
@@ -105,7 +106,7 @@ export const applicationsRouter = router({
 
   update: protectedProcedure
     .input(updateInput)
-    .output(applicationResponse)
+    .output(updateApplicationOutput)
     .mutation(({ ctx, input }) => updateApplication(ctx.userId, input)),
 
   delete: protectedProcedure

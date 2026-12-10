@@ -15,6 +15,7 @@
 // stack (native/AGENTS.md rule 12).
 #include "host/capabilities.h"
 #include "host/context.h"
+#include "host/model_call_grants.h"
 #include "js/engine.h"
 #include "kernel/async_jobs.h"
 #include "kernel/cancel_state.h"
@@ -1623,12 +1624,61 @@ void abandonedAwaitPostsNoStep(Suite& t) {
   loop.run();
 }
 
+// HostOptions::modelCall becomes the host functions `models.call` and
+// `assets.localPath`, and the model options name the daemon service
+// (docs/plans/native-apps/daemon.md, section 10). A refusal rejects with the
+// daemon's error body.
+void modelCallGrantServesTheDaemonModelService(Suite& t) {
+  nodetool::jobs::InlineExecutor io;
+  auto seen = std::make_shared<Shared<std::string>>();
+  gr::HostOptions options;
+  options.context.modelOptionsJson = R"({"databasePath":"models.sqlite"})";
+  options.modelCall = [seen](std::string method, std::string params, std::string payload,
+                             gr::HostOptions::ModelCallDone done) {
+    seen->set(method + "|" + params + "|" + payload);
+    if (method == "threads.remove") return done(false, R"({"code":"not_found","message":"no thread"})");
+    done(true, R"({"result":{},"payload":{"id":"t1"}})");
+  };
+  options.assetLocalPath = [](std::string uri, std::function<void(std::string)> done) {
+    done(uri == "asset://a1" ? "/media/a1.png" : "");
+  };
+  gr::host::grantModelCall(options, options.context);
+  CHECK(Json::parse(options.context.modelOptionsJson) == Json({{"daemon", true}}));
+  Harness h(options, io);
+  CHECK(h.str("String(__host.context.has('models.call') && __host.context.has('assets.localPath'))") == "true");
+  h.callAsync("models.call", R"({"method":"threads.create","params":{"a":1},"payload":"{\"title\":\"T\"}"})");
+  CHECK(h.runUntil("log.length === 1") == RunExit::Done);
+  CHECK(seen->get() == R"(threads.create|{"a":1}|{"title":"T"})");
+  h.callAsync("models.call", R"({"method":"threads.remove"})");
+  h.callAsync("models.call", R"({"params":{}})");
+  h.callAsync("assets.localPath", R"({"uri":"asset://a1"})");
+  h.callAsync("assets.localPath", R"({"uri":"asset://none"})");
+  CHECK(h.runUntil("log.length === 5") == RunExit::Done);
+  const auto log = h.logged();
+  CHECK(log.size() == 5);
+  if (log.size() == 5) {
+    CHECK(log[0] == R"(ok:{"result":{},"payload":{"id":"t1"}})");
+    CHECK(log[1].find(R"("code":"not_found")") != std::string::npos);
+    CHECK(log[2].find(R"("code":"validation")") != std::string::npos);
+    CHECK(log[3] == R"(ok:"/media/a1.png")");
+    CHECK(log[4] == "ok:null");
+  }
+  // A name of the grant that the embedder set itself is a configuration error.
+  gr::HostOptions clash;
+  clash.modelCall = options.modelCall;
+  clash.context.asyncOperations["models.call"] = [](std::string, std::stop_token, ContextCompletion) {};
+  bool threw = false;
+  try { gr::host::grantModelCall(clash, clash.context); } catch (const std::invalid_argument&) { threw = true; }
+  CHECK(threw);
+}
+
 int main(int argc, char** argv) {
   Suite suite(argc > 1 ? argv[1] : "");
   const std::vector<std::pair<const char*, void (*)(Suite&)>> tests = {
       {"abandonedAwaitPostsNoStep", abandonedAwaitPostsNoStep},
       {"retainedDoneFromAnotherThread", retainedDoneFromAnotherThread},
       {"inlineDoneSettlesAsMacrotask", inlineDoneSettlesAsMacrotask},
+      {"modelCallGrantServesTheDaemonModelService", modelCallGrantServesTheDaemonModelService},
       {"movedFromCompletionIsInert", movedFromCompletionIsInert},
       {"moveAssignOverPendingDropsIt", moveAssignOverPendingDropsIt},
       {"missingDoneFails", missingDoneFails},

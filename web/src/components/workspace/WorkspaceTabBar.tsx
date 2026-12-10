@@ -3,6 +3,7 @@ import { css } from "@emotion/react";
 import React, {
   Fragment,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -39,12 +40,15 @@ import {
 import NotificationButton from "../panels/NotificationButton";
 import SettingsHeaderButton from "../panels/SettingsHeaderButton";
 import OpenMenu from "./OpenMenu";
+import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import WorkspaceTabItem from "./WorkspaceTabItem";
 import MobileDocumentSelector from "./MobileDocumentSelector";
+import { useMobileBackNavigation } from "./useMobileBackNavigation";
 import MobileRailLauncher from "../panels/MobileRailLauncher";
 import ProjectSelector from "../projects/ProjectSelector";
 import { ActivityIndicator } from "../timeline/ActivityIndicator";
 import { TYPE_COLOR, TYPE_GLYPH } from "./tabTypeIdentity";
+import { useOpenNewProjectTab } from "../../hooks/useProjects";
 
 const styles = (theme: Theme) =>
   css({
@@ -79,9 +83,10 @@ const styles = (theme: Theme) =>
       display: "flex",
       alignItems: "center",
       gap: getSpacingPx(SPACING.sm),
-      minWidth: "120px",
+      // Tabs narrow before the strip scrolls, so more of them stay in view.
+      minWidth: "96px",
       maxWidth: "220px",
-      flex: "0 0 auto",
+      flex: "0 1 auto",
       padding: `0 ${getSpacingPx(SPACING.lg)}`,
       cursor: "pointer",
       color: theme.vars.palette.text.secondary,
@@ -274,6 +279,8 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   const theme = useTheme();
   const tabBarStyles = useMemo(() => styles(theme), [theme]);
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  useMobileBackNavigation(isMobile);
+  const openProjectHome = useOpenNewProjectTab();
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeTabId = useWorkspaceTabsStore((state) => state.activeTabId);
   const setActiveTab = useWorkspaceTabsStore((state) => state.setActiveTab);
@@ -306,7 +313,21 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   const homeIsActive = !activeTab || activeTab.type === "project-new";
 
   const newTabButtonRef = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  // The strip hides its scrollbar, so a tab opened past its right edge was
+  // active but out of sight. Bring the active tab into view whenever it or the
+  // number of tabs changes.
+  useEffect(() => {
+    const active = tabsRef.current?.querySelector<HTMLElement>(".tab.active");
+    if (active && typeof active.scrollIntoView === "function") {
+      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [activeTabId, tabs.length]);
+  // In a store so Home's getting-started checklist can open the same menu.
+  const menuOpen = useNewTabMenuStore((state) => state.open);
+  const setMenuOpen = useNewTabMenuStore((state) => state.setOpen);
+  const toggleMenu = useNewTabMenuStore((state) => state.toggle);
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     id: string;
@@ -416,6 +437,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   );
 
   const handleCancelRename = useCallback(() => setEditingTabId(null), []);
+  const canRenameTab = useCallback((tab: WorkspaceTab) => tabCanRename(tab.type), []);
 
   // Phones keep the labelled "+ New" button in the document row.
   const mobileNewTabButton = (
@@ -426,7 +448,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       aria-label={t("i18n-next51.tabBar.openOrCreateTab")}
       aria-haspopup="menu"
       aria-expanded={menuOpen}
-      onClick={() => setMenuOpen((v) => !v)}
+      onClick={toggleMenu}
     >
       <span className="new-tab-plus" aria-hidden>
         +
@@ -455,8 +477,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       <div css={tabBarStyles} className="workspace-tabbar is-mobile">
         <div className="mobile-row app-row">
           {/* The sheet this opens is mobile's one navigation surface:
-            document categories plus the app pages the desktop logo menu
-            holds. */}
+            document categories plus the More panel's app pages. */}
           <MobileRailLauncher />
           <ProjectSelector mobile />
           <div className="right-actions">
@@ -475,6 +496,9 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
             onActivate={setActiveTab}
             onClose={handleClose}
             onCloseAll={handleCloseAll}
+            onOpenHome={openProjectHome}
+            canRename={canRenameTab}
+            onRename={commitRename}
           />
           {mobileNewTabButton}
         </div>
@@ -489,7 +513,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       className="workspace-tabbar"
     >
       <ProjectSelector />
-      <div className="tabs">
+      <div className="tabs" ref={tabsRef}>
         {visibleTabs.map((tab) => (
           <Fragment key={tab.id}>
             <WorkspaceTabItem
@@ -522,7 +546,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
         tooltip={t("i18n-next51.tabBar.openOrCreateTab")}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((v) => !v)}
+        onClick={toggleMenu}
       />
       <div className="tabbar-spacer" />
 

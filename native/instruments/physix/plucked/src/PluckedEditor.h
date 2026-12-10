@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluckedProcessor.h"
+#include "nt/BackgroundCache.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 class TensionFretVisualizer final : public juce::Component
@@ -8,7 +9,13 @@ class TensionFretVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_plucked::PluckedTelemetry& t)
     {
+        const bool silent = t.activeVoices == 0 && t.fretImpactLevel < 1.0e-4f
+            && nt::isAudioSilent(t.tensionHistory.data(), static_cast<int>(t.tensionHistory.size()))
+            && nt::isAudioSilent(t.fretHistory.data(), static_cast<int>(t.fretHistory.size()));
         telemetry_ = t;
+        if (silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -103,6 +110,7 @@ public:
 
 private:
     physix_plucked::PluckedTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class PluckedScopeVisualizer final : public juce::Component
@@ -110,7 +118,12 @@ class PluckedScopeVisualizer final : public juce::Component
 public:
     void setTelemetry(const physix_plucked::PluckedTelemetry& t)
     {
+        const bool silent = t.activeVoices == 0
+            && nt::isAudioSilent(t.scopeSamples.data(), static_cast<int>(t.scopeSamples.size()));
         telemetry_ = t;
+        if (silent && wasSilent_)
+            return;
+        wasSilent_ = silent;
         repaint();
     }
 
@@ -155,6 +168,7 @@ public:
 
 private:
     physix_plucked::PluckedTelemetry telemetry_{};
+    bool wasSilent_ = false;
 };
 
 class PhysixPluckedAudioProcessorEditor final : public juce::AudioProcessorEditor,
@@ -207,6 +221,8 @@ private:
     bool               isSeeking_ = false;
 
     juce::MidiKeyboardComponent keyboard_;
+    bool lastPlaying_ = false;
+    bool stateInit_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixPluckedAudioProcessorEditor)
 };

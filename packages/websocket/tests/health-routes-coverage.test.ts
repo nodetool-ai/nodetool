@@ -8,7 +8,7 @@ vi.mock("@nodetool-ai/models", async (orig) => {
 });
 
 import { pingDb } from "@nodetool-ai/models";
-import healthRoute, { getVersion } from "../src/routes/health.js";
+import healthRoute, { getVersion, HEALTH_DB_PING_TIMEOUT_MS } from "../src/routes/health.js";
 import { startDrain, _resetDrainForTest } from "../src/drain.js";
 import { chatTurnRegistry } from "../src/chat-turn-registry.js";
 
@@ -50,6 +50,25 @@ describe("health routes", () => {
     expect(body.status).toBe("degraded");
     expect(body.services.database).toBe("error");
     expect(body.services.server).toBe("ok");
+  });
+
+  it("GET /health returns 503 degraded when the database ping hangs", async () => {
+    // A pool whose only connection is stuck queues `select 1` forever. The
+    // endpoint must still answer, or a rolling deploy reads a timeout and a
+    // wedged pool looks like a dead server.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      pingDbMock.mockReturnValue(new Promise<never>(() => {}));
+      const pending = app.inject({ method: "GET", url: "/health" });
+      await vi.advanceTimersByTimeAsync(HEALTH_DB_PING_TIMEOUT_MS);
+      const res = await pending;
+      expect(res.statusCode).toBe(503);
+      const body = res.json();
+      expect(body.status).toBe("degraded");
+      expect(body.services.database).toBe("error");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GET /health reports the turn and job counts when healthy", async () => {
@@ -112,5 +131,17 @@ describe("getVersion", () => {
     const v = getVersion();
     expect(typeof v).toBe("string");
     expect(v.length).toBeGreaterThan(0);
+  });
+
+  // The bundled server.mjs has no package.json to read: the bundler stamps
+  // the version in, and it must win over the file lookup.
+  it("prefers the version the backend bundle defines", () => {
+    vi.stubGlobal("__NODETOOL_VERSION__", "9.8.7");
+    try {
+      expect(getVersion()).toBe("9.8.7");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(getVersion()).not.toBe("9.8.7");
   });
 });

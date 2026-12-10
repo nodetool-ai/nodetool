@@ -10,6 +10,16 @@ describe("getAssetFileName", () => {
   it("maps image and audio types to their extensions", () => {
     expect(getAssetFileName("a1", "image/png")).toBe("a1.png");
     expect(getAssetFileName("a1", "audio/wav")).toBe("a1.wav");
+    expect(getAssetFileName("a1", "audio/vnd.wave")).toBe("a1.wav");
+    expect(getAssetFileName("a1", "audio/wave")).toBe("a1.wav");
+    expect(getAssetFileName("a1", "audio/aiff")).toBe("a1.aiff");
+    expect(getAssetFileName("a1", "audio/x-aiff")).toBe("a1.aiff");
+    expect(getAssetFileName("a1", "audio/mp4")).toBe("a1.m4a");
+    expect(getAssetFileName("a1", "audio/mp4a-latm")).toBe("a1.m4a");
+    expect(getAssetFileName("a1", "audio/flac")).toBe("a1.flac");
+    expect(getAssetFileName("a1", "audio/mpeg")).toBe("a1.mp3");
+    expect(getAssetFileName("a1", "audio/opus")).toBe("a1.opus");
+    expect(getAssetFileName("a1", "Audio/VND.Wave; codecs=1")).toBe("a1.wav");
   });
 
   it("maps glTF binary assets to .glb, not .bin", () => {

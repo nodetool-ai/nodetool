@@ -15,6 +15,8 @@ Ui.Surface {
     property string kind: "scripts"
     property string fixedKind: ""
     property var mediaBrowser: null
+    // A TimelineFileDrop, or null when the host resolves no dropped files.
+    property QtObject fileDrop: null
     // Lists documents for the link dialog without replacing the open document.
     property var picker: null
     readonly property bool linkedMode: fixedKind !== ""
@@ -49,6 +51,118 @@ Ui.Surface {
         takePlayer.preview(take.assetId, "audio", take.durationMs || 0)
     }
     function seconds(ms) { return ms > 0 ? (ms / 1000).toFixed(1) + " s" : "" }
+    function duration(ms) {
+        if (ms < 60000) return seconds(ms)
+        const total = Math.round(ms / 1000)
+        return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0")
+    }
+    // Line, section and speaker edits save the script at once. Text stays a line draft until Save line.
+    readonly property bool linesEditable: !controller.busy && !workspace.dirty && !lineEdits.saving
+    // The line that takes focus once the save that creates or keeps it finishes.
+    property string focusLineId: ""
+    property bool focusAtEnd: false
+    // The pauses the line menu offers, in milliseconds.
+    readonly property list<int> pauseChoices: [0, 500, 1000, 2000]
+    function pauseLabel(ms) { return ms === 0 ? "No pause after" : "Pause " + ms / 1000 + " s after" }
+    function neighbourLine(lineId, step) { return controller.neighbourScriptLine(lineId, step) }
+    function focusLine(lineId, atEnd) {
+        for (let index = 0; index < scriptLines.count; ++index) {
+            const item = scriptLines.itemAt(index)
+            if (item && item.lineId === lineId && !item.isSection) { item.focusText(atEnd); return true }
+        }
+        return false
+    }
+    function focusAfterSave(lineId, atEnd) {
+        if (lineId === "") return
+        focusLineId = lineId
+        focusAtEnd = atEnd
+    }
+    function applyPendingFocus() {
+        if (focusLineId === "" || controller.busy) return
+        const lineId = focusLineId
+        focusLineId = ""
+        focusLine(lineId, focusAtEnd)
+    }
+    function removeLine(lineId) {
+        const next = neighbourLine(lineId, 1) || neighbourLine(lineId, -1)
+        if (lineEdits.removeLine(lineId)) focusAfterSave(next, false)
+    }
+    function splitLine(row, field) {
+        const start = Math.min(field.selectionStart, field.selectionEnd)
+        const end = Math.max(field.selectionStart, field.selectionEnd)
+        focusAfterSave(lineEdits.splitLine(row.id, field.text.slice(0, start), field.text.slice(end)), false)
+    }
+    function moveLine(lineId, step) { if (lineEdits.moveLine(lineId, step)) focusAfterSave(lineId, true) }
+    function appendLine() {
+        const sections = document.sections || []
+        focusAfterSave(sections.length > 0 ? lineEdits.appendLineToSection(sections[sections.length - 1].id) : lineEdits.addSection(""), false)
+    }
+    // Enter splits the line at the caret and Shift+Enter keeps a newline. Backspace
+    // removes an empty line without takes. Up and Down at the text edge move to the
+    // next line, Alt+Up and Alt+Down move the line, and Ctrl+Enter voices it.
+    function lineKey(event, row, field, lineDirty) {
+        if (field.inputMethodComposing || !panel.linesEditable) return
+        const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+        const command = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+        if (enter && command) {
+            event.accepted = true
+            if (lineDirty) lineEdits.saveLine(row.id)
+            else if (row.hasVoice && field.text.trim() !== "" && !voicing.busy) voiceLine(row.id)
+        } else if (enter && !(event.modifiers & Qt.ShiftModifier)) {
+            event.accepted = true
+            splitLine(row, field)
+        } else if (event.key === Qt.Key_Backspace && field.text === "" && (row.takes || []).length === 0) {
+            event.accepted = true
+            const previous = neighbourLine(row.id, -1)
+            if (lineEdits.removeLine(row.id)) focusAfterSave(previous, true)
+        } else if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && (event.modifiers & Qt.AltModifier)) {
+            event.accepted = true
+            moveLine(row.id, event.key === Qt.Key_Up ? -1 : 1)
+        } else if (event.key === Qt.Key_Up && field.cursorPosition === 0 && field.selectedText === "") {
+            const previous = neighbourLine(row.id, -1)
+            if (previous !== "") { event.accepted = true; focusLine(previous, true) }
+        } else if (event.key === Qt.Key_Down && field.cursorPosition === field.length && field.selectedText === "") {
+            const next = neighbourLine(row.id, 1)
+            if (next !== "") { event.accepted = true; focusLine(next, false) }
+        }
+    }
+    function openLineMenu(row, anchor) {
+        const pause = row.pauseAfterMs || 0
+        lineMenu.lineId = row.id
+        lineMenu.entries = [
+            {id: "insertAbove", label: "Insert line above", icon: "insertAbove"},
+            {id: "insertBelow", label: "Insert line below", icon: "insertBelow"},
+            {id: "duplicate", label: "Duplicate line", icon: "duplicate"},
+            {separator: true},
+            {id: "moveUp", label: "Move up", icon: "arrowUpward", shortcut: "Alt+Up", enabled: lineEdits.canMoveLine(row.id, -1)},
+            {id: "moveDown", label: "Move down", icon: "arrowDownward", shortcut: "Alt+Down", enabled: lineEdits.canMoveLine(row.id, 1)},
+            {separator: true}
+        ].concat(pauseChoices.map(ms => ({id: "pause" + ms, label: pauseLabel(ms), checked: pause === ms})), [
+            {separator: true},
+            {id: "delete", label: "Delete line", icon: "deleteOutline", destructive: true}
+        ])
+        lineMenu.openAt(anchor)
+    }
+    function lineMenuAction(action) {
+        const lineId = lineMenu.lineId
+        if (action === "insertAbove" || action === "insertBelow") focusAfterSave(lineEdits.insertLine(lineId, action === "insertAbove"), false)
+        else if (action === "duplicate") focusAfterSave(lineEdits.duplicateLine(lineId), true)
+        else if (action === "moveUp" || action === "moveDown") moveLine(lineId, action === "moveUp" ? -1 : 1)
+        else if (action === "delete") removeLine(lineId)
+        else if (action.startsWith("pause")) {
+            const ms = Number(action.slice(5))
+            lineEdits.updateLine(lineId, {pauseAfterMs: ms > 0 ? ms : null})
+        }
+    }
+    function openSectionMenu(sectionId, anchor) {
+        sectionMenu.sectionId = sectionId
+        sectionMenu.entries = [
+            {id: "addLine", label: "Add line to section", icon: "add"},
+            {separator: true},
+            {id: "delete", label: "Delete section and its lines", icon: "deleteOutline", destructive: true}
+        ]
+        sectionMenu.openAt(anchor)
+    }
     readonly property var resource: workspace.resource
     readonly property bool hasDocument: !!resource.id && !(linkedMode && unlinked)
     readonly property var document: hasDocument ? resource.document || ({}) : ({})
@@ -68,15 +182,18 @@ Ui.Surface {
     }
     readonly property var scriptStats: {
         controller.scriptDraftRevision
-        let lines = 0, words = 0
+        let lines = 0, words = 0, voicedMs = 0
         for (const row of controller.scriptRows) {
             if (row.kind !== "line") continue
             ++lines
             const text = (row.text || "").trim()
             if (text) words += text.split(/\s+/).length
+            if (row.currentTakeMs > 0) voicedMs += row.currentTakeMs + (row.pauseAfterMs || 0)
         }
-        return {lines, words}
+        return {lines, words, voicedMs}
     }
+    readonly property string scriptSummary: scriptStats.lines + (scriptStats.lines === 1 ? " line · " : " lines · ") + scriptStats.words + (scriptStats.words === 1 ? " word" : " words")
+        + (scriptStats.voicedMs > 0 ? " · " + duration(scriptStats.voicedMs) + " voiced" : "")
     readonly property string documentKind: document.shots !== undefined ? "storyboards" : "scripts"
     readonly property bool showsBoard: hasDocument && documentKind === "storyboards" && kind !== "entities"
     signal linkedResourceRequested(string kind, string id)
@@ -197,6 +314,27 @@ Ui.Surface {
         function onChanged() {
             if (!panel.controller.busy && panel.steps.length > 0) Qt.callLater(panel.advance)
             if (!panel.controller.busy && panel.voiceNext) { panel.voiceNext = false; Qt.callLater(panel.voiceQueued) }
+            if (!panel.controller.busy && panel.focusLineId !== "") Qt.callLater(panel.applyPendingFocus)
+        }
+    }
+    ScriptLineEditor {
+        id: lineEdits
+        objectName: "scriptLineEdits"
+        controller: panel.controller
+    }
+    Ui.ContextMenu {
+        id: lineMenu
+        objectName: "workspaceLineMenu"
+        property string lineId: ""
+        onEntryTriggered: action => panel.lineMenuAction(action)
+    }
+    Ui.ContextMenu {
+        id: sectionMenu
+        objectName: "workspaceSectionMenu"
+        property string sectionId: ""
+        onEntryTriggered: action => {
+            if (action === "addLine") panel.focusAfterSave(lineEdits.appendLineToSection(sectionId), false)
+            else if (action === "delete") lineEdits.removeSection(sectionId)
         }
     }
     CandidatePreview {
@@ -250,7 +388,7 @@ Ui.Surface {
                 }
                 Ui.Text {
                     width: parent.width
-                    text: (document.shots ? document.shots.length + (document.shots.length === 1 ? " shot" : " shots") : panel.scriptStats.lines + (panel.scriptStats.lines === 1 ? " line" : " lines")) + (workspace.dirty || controller.scriptDirty ? " · Edited" : "")
+                    text: (document.shots ? document.shots.length + (document.shots.length === 1 ? " shot" : " shots") : panel.scriptSummary) + (workspace.dirty || controller.scriptDirty ? " · Edited" : "")
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                     elide: Text.ElideRight
@@ -394,13 +532,76 @@ Ui.Surface {
                 WorkspaceLabel { text: workspace.dirty || controller.scriptDirty ? "Edited" : "Saved"; role: Ui.Typography.SansCaption; tone: workspace.dirty || controller.scriptDirty ? Ui.Text.Warning : Ui.Text.Secondary }
             }
             WorkspaceLabel {
-                text: document.shots ? document.shots.length + (document.shots.length === 1 ? " shot" : " shots") : panel.scriptStats.lines + (panel.scriptStats.lines === 1 ? " line · " : " lines · ") + panel.scriptStats.words + (panel.scriptStats.words === 1 ? " word" : " words")
+                text: document.shots ? document.shots.length + (document.shots.length === 1 ? " shot" : " shots") : panel.scriptSummary
                 visible: panel.kind !== "entities"
                 role: Ui.Typography.SansCaption
             }
             Ui.Separator { Layout.fillWidth: true }
         }
+        RowLayout {
+            objectName: "workspaceScriptToolbar"
+            Layout.fillWidth: true
+            visible: panel.hasDocument && !!document.sections && panel.kind === "scripts"
+            spacing: Ui.Metrics.xs
+            Ui.ToolbarIconButton {
+                objectName: "workspaceScriptUndo"
+                iconName: "undo"
+                text: "Undo script edit"
+                description: text
+                enabled: lineEdits.canUndo && panel.linesEditable && !controller.scriptDirty
+                disabledReason: lineEdits.canUndo && controller.scriptDirty ? "Save or discard the line drafts first." : ""
+                onClicked: lineEdits.undo()
+            }
+            Ui.ToolbarIconButton {
+                objectName: "workspaceScriptRedo"
+                iconName: "redo"
+                text: "Redo script edit"
+                description: text
+                enabled: lineEdits.canRedo && panel.linesEditable && !controller.scriptDirty
+                disabledReason: lineEdits.canRedo && controller.scriptDirty ? "Save or discard the line drafts first." : ""
+                onClicked: lineEdits.redo()
+            }
+            Ui.Text {
+                Layout.fillWidth: true
+                text: lineEdits.saving ? "Saving…" : ""
+                role: Ui.Typography.SansCaption
+                tone: Ui.Text.Secondary
+                elide: Text.ElideRight
+            }
+            WorkspaceButton {
+                objectName: "workspaceAddSection"
+                quiet: true
+                iconName: "playlistAdd"
+                text: "Add section"
+                enabled: panel.linesEditable
+                onClicked: panel.focusAfterSave(lineEdits.addSection("New section"), false)
+            }
+        }
+        WorkspaceLabel {
+            Layout.fillWidth: true
+            visible: lineEdits.error !== "" && panel.hasDocument
+            text: lineEdits.error
+            tone: Ui.Text.Warning
+        }
+        Connections {
+            target: panel.fileDrop
+            function onStateChanged() {
+                if (panel.fileDrop && panel.fileDrop.error !== "") {
+                    storyboardBoard.dropError = panel.fileDrop.error
+                    panel.fileDrop.clearError()
+                }
+            }
+            function onResolved(shotId, kind, assetId, uri) {
+                if (panel.workspace.assignShotMedia(shotId, kind, assetId, uri)) {
+                    panel.workspace.save()
+                    if (panel.mediaBrowser) panel.mediaBrowser.requestThumbnail(assetId)
+                } else if (panel.workspace.error !== "") {
+                    storyboardBoard.dropError = panel.workspace.error
+                }
+            }
+        }
         StoryboardBoard {
+            id: storyboardBoard
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: panel.showsBoard
@@ -409,6 +610,8 @@ Ui.Surface {
             renders: shotRenders
             mediaBrowser: panel.mediaBrowser
             clipPlayer: shotClipPlayer
+            resolvesDroppedFiles: !!panel.fileDrop
+            onDroppedFileResolveRequested: (shotId, kind, dragText, urls) => panel.fileDrop.resolveFile(shotId, dragText, urls, panel.controller.timeline ? panel.controller.timeline.projectId : "")
             onEditShotRequested: id => panel.selectedShotId = id
             onEntityRequested: id => { panel.returnId = panel.resource.id; panel.returnKind = panel.documentKind; panel.kind = "entities"; panel.controller.openEntity(id) }
             onScriptRequested: id => panel.openResource(id, "scripts")
@@ -530,7 +733,19 @@ Ui.Surface {
                     width: parent.width
                     spacing: Ui.Metrics.sm
                     visible: panel.hasDocument && document.cast !== undefined
-                    WorkspaceLabel { width: parent.width; text: "SPEAKERS"; role: Ui.Typography.SansCaption }
+                    RowLayout {
+                        width: parent.width
+                        spacing: Ui.Metrics.sm
+                        WorkspaceLabel { Layout.fillWidth: true; text: "SPEAKERS"; role: Ui.Typography.SansCaption }
+                        WorkspaceButton {
+                            objectName: "workspaceAddSpeaker"
+                            quiet: true
+                            iconName: "add"
+                            text: "Add speaker"
+                            enabled: panel.linesEditable
+                            onClicked: lineEdits.addSpeaker("")
+                        }
+                    }
                     WorkspaceLabel { width: parent.width; visible: (document.cast || []).length === 0; text: "Add a speaker to the script to give it a voice."; tone: Ui.Text.Secondary; wrapMode: Text.Wrap }
                     Repeater {
                         model: document.cast || []
@@ -546,7 +761,19 @@ Ui.Surface {
                                 y: Ui.Metrics.md
                                 width: parent.width - 2 * Ui.Metrics.md
                                 spacing: Ui.Metrics.sm
-                                WorkspaceField { width: parent.width; value: castMember.modelData.name || ""; placeholderText: "Speaker name"; Accessible.name: "Speaker name"; enabled: !controller.busy && !controller.scriptDirty; onTextEdited: workspace.patchSpeaker(castMember.modelData.id, "name", text) }
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: Ui.Metrics.sm
+                                    WorkspaceField { Layout.fillWidth: true; value: castMember.modelData.name || ""; placeholderText: "Speaker name"; Accessible.name: "Speaker name"; enabled: !controller.busy && !controller.scriptDirty; onTextEdited: workspace.patchSpeaker(castMember.modelData.id, "name", text) }
+                                    Ui.ToolbarIconButton {
+                                        objectName: "workspaceRemoveSpeaker_" + castMember.modelData.id
+                                        iconName: "deleteOutline"
+                                        text: "Remove speaker"
+                                        description: "Remove the speaker and unassign its lines"
+                                        enabled: panel.linesEditable
+                                        onClicked: lineEdits.removeSpeaker(castMember.modelData.id)
+                                    }
+                                }
                                 WorkspaceLabel { text: "Voice"; role: Ui.Typography.SansCaption; tone: Ui.Text.Secondary }
                                 Loader {
                                     width: parent.width
@@ -562,14 +789,23 @@ Ui.Surface {
                     }
                 }
                 Repeater {
+                    id: scriptLines
                     model: document.sections ? controller.scriptRows : []
                     delegate: Item {
                         id: line
                         required property var modelData
                         readonly property bool isSection: modelData.kind === "section"
+                        readonly property string lineId: modelData.id || ""
                         readonly property bool lineDirty: { controller.scriptDraftRevision; return controller.hasScriptLineDraft(modelData.scriptId || "", modelData.id || "") }
+                        // Row actions stay out of the reading flow until the row is hovered or holds focus.
+                        readonly property bool rowActive: lineHover.hovered || lineText.activeFocus || deleteLine.activeFocus || lineMenuButton.activeFocus
+                        function focusText(atEnd) {
+                            lineText.forceActiveFocus()
+                            lineText.cursorPosition = atEnd ? lineText.length : 0
+                        }
                         width: parent.width
                         height: lineContent.implicitHeight + (isSection ? Ui.Metrics.sm : 2 * Ui.Metrics.lg)
+                        HoverHandler { id: lineHover }
                         Ui.Surface { anchors.fill: parent; visible: !line.isSection }
                         Column {
                             id: lineContent
@@ -579,25 +815,81 @@ Ui.Surface {
                             spacing: Ui.Metrics.sm
                             WorkspaceLabel {
                                 width: parent.width
-                                visible: line.isSection
-                                text: (line.modelData.title || "Untitled section").toUpperCase()
+                                // Retained drafts are a local heading, not a section of the script.
+                                visible: line.isSection && line.lineId === "retainedDrafts"
+                                text: (line.modelData.title || "").toUpperCase()
                                 role: Ui.Typography.SansCaption
-
+                            }
+                            RowLayout {
+                                width: parent.width
+                                visible: line.isSection && line.lineId !== "retainedDrafts"
+                                spacing: Ui.Metrics.xs
+                                WorkspaceArea {
+                                    objectName: "workspaceSectionTitle_" + line.lineId
+                                    Layout.fillWidth: true
+                                    quiet: true
+                                    role: Ui.Typography.SansCaption
+                                    wrapMode: TextEdit.NoWrap
+                                    font.capitalization: Font.AllUppercase
+                                    color: Ui.Theme.textSecondary
+                                    value: line.modelData.title || ""
+                                    placeholderText: "Section title"
+                                    Accessible.name: "Section title"
+                                    enabled: panel.linesEditable
+                                    Keys.onReturnPressed: event => { event.accepted = true; finishEdit() }
+                                    Keys.onEnterPressed: event => { event.accepted = true; finishEdit() }
+                                    // An empty title would hide the section heading, so it restores the old title.
+                                    onValueCommitted: next => { if (next.trim() === "") text = value; else lineEdits.setSectionTitle(line.lineId, next.trim()) }
+                                }
+                                Ui.ToolbarIconButton {
+                                    id: sectionMenuButton
+                                    objectName: "workspaceSectionMenu_" + line.lineId
+                                    iconName: "moreVert"
+                                    text: "Section actions"
+                                    enabled: panel.linesEditable
+                                    onClicked: panel.openSectionMenu(line.lineId, sectionMenuButton)
+                                }
                             }
                             RowLayout {
                                 width: parent.width
                                 visible: !line.isSection
-                                spacing: Ui.Metrics.lg
+                                spacing: Ui.Metrics.sm
                                 WorkspaceArea {
+                                    id: lineText
                                     Layout.fillWidth: true
-                                    objectName: "workspaceScriptLine_" + line.modelData.id
+                                    Layout.alignment: Qt.AlignTop
+                                    objectName: "workspaceScriptLine_" + line.lineId
                                     quiet: true
                                     role: Ui.Typography.SansBody
                                     enabled: !controller.busy && !workspace.dirty
                                     value: line.modelData.text || ""
                                     placeholderText: "Write a line…"
                                     Accessible.name: "Script line"
-                                    onTextEdited: controller.setScriptLineDraft(line.modelData.scriptId, line.modelData.id, text)
+                                    Accessible.description: "Enter splits the line. Backspace on an empty line removes it."
+                                    onTextEdited: controller.setScriptLineDraft(line.modelData.scriptId, line.lineId, text)
+                                    Keys.onPressed: event => { if (!line.modelData.draftOrphan) panel.lineKey(event, line.modelData, lineText, line.lineDirty) }
+                                }
+                                Ui.ToolbarIconButton {
+                                    id: deleteLine
+                                    objectName: "workspaceDeleteLine_" + line.lineId
+                                    Layout.alignment: Qt.AlignTop
+                                    visible: !line.modelData.draftOrphan
+                                    opacity: line.rowActive ? 1 : 0
+                                    iconName: "deleteOutline"
+                                    text: "Delete line"
+                                    enabled: line.rowActive && panel.linesEditable
+                                    onClicked: panel.removeLine(line.lineId)
+                                }
+                                Ui.ToolbarIconButton {
+                                    id: lineMenuButton
+                                    objectName: "workspaceLineMenu_" + line.lineId
+                                    Layout.alignment: Qt.AlignTop
+                                    visible: !line.modelData.draftOrphan
+                                    opacity: line.rowActive ? 1 : 0
+                                    iconName: "moreVert"
+                                    text: "Line actions"
+                                    enabled: line.rowActive && panel.linesEditable
+                                    onClicked: panel.openLineMenu(line.modelData, lineMenuButton)
                                 }
                             }
                             RowLayout {
@@ -605,17 +897,20 @@ Ui.Surface {
                                 visible: !line.isSection && !line.modelData.draftOrphan
                                 spacing: Ui.Metrics.sm
                                 Ui.Select {
-                                    objectName: "workspaceLineSpeaker_" + line.modelData.id
+                                    objectName: "workspaceLineSpeaker_" + line.lineId
                                     Layout.alignment: Qt.AlignTop
                                     Layout.preferredWidth: Ui.Metrics.comfortable * 4
-                                    options: [{label: "No speaker", value: ""}].concat((document.cast || []).map(member => ({label: member.name || "Unnamed", value: member.id})))
+                                    options: [{label: "No speaker", value: ""}].concat((document.cast || []).map(member => ({label: member.name || "Unnamed", value: member.id})), [{label: "New speaker", value: "__new__"}])
                                     value: line.modelData.speakerId || ""
                                     accessibleName: "Speaker"
-                                    enabled: !controller.busy && !workspace.dirty
-                                    onValueCommitted: next => controller.updateScriptLine(line.modelData.id, {speakerId: next || null})
+                                    enabled: panel.linesEditable
+                                    onValueCommitted: next => {
+                                        if (next === "__new__") lineEdits.addSpeaker(line.lineId)
+                                        else lineEdits.updateLine(line.lineId, {speakerId: next || null})
+                                    }
                                 }
                                 WorkspaceArea {
-                                    objectName: "workspaceLineDirection_" + line.modelData.id
+                                    objectName: "workspaceLineDirection_" + line.lineId
                                     Layout.fillWidth: true
                                     Layout.alignment: Qt.AlignTop
                                     wrapMode: TextEdit.Wrap
@@ -623,35 +918,37 @@ Ui.Surface {
                                     placeholderText: "Direction, e.g. warm, slow"
                                     Accessible.name: "Delivery direction"
                                     enabled: !controller.busy && !workspace.dirty
-                                    onEditingFinished: if (text.trim() !== (line.modelData.direction || "")) controller.updateScriptLine(line.modelData.id, {direction: text.trim() || null})
+                                    onEditingFinished: if (text.trim() !== (line.modelData.direction || "")) lineEdits.updateLine(line.lineId, {direction: text.trim() || null})
                                 }
                             }
                             RowLayout {
                                 width: parent.width
                                 visible: !line.isSection && !line.modelData.draftOrphan
                                 spacing: Ui.Metrics.sm
-                                readonly property bool active: panel.voicingLineId === line.modelData.id && voicing.busy
+                                readonly property bool active: panel.voicingLineId === line.lineId && voicing.busy
                                 WorkspaceLabel {
                                     Layout.fillWidth: true
                                     role: Ui.Typography.SansCaption
-                                    text: parent.active ? "Voicing… " + voicing.state
+                                    text: (parent.active ? "Voicing… " + voicing.state
                                         : !line.modelData.hasVoice ? "Assign a speaker with a voice"
-                                        : line.modelData.status === "voiced" ? "Voiced" : line.modelData.status === "stale" ? "Voice outdated" : "Not voiced"
+                                        : line.modelData.status === "voiced" ? "Voiced" : line.modelData.status === "stale" ? "Voice outdated" : "Not voiced")
+                                        + (line.modelData.pauseAfterMs > 0 ? " · " + panel.seconds(line.modelData.pauseAfterMs) + " pause after" : "")
                                     tone: parent.active ? Ui.Text.Info : line.modelData.status === "voiced" ? Ui.Text.Success : Ui.Text.Warning
                                 }
                                 WorkspaceButton {
-                                    objectName: "workspaceVoiceLine_" + line.modelData.id
+                                    objectName: "workspaceVoiceLine_" + line.lineId
                                     quiet: true
                                     iconName: line.modelData.status === "draft" ? "" : "refresh"
                                     text: line.modelData.status === "draft" ? "Voice" : "Regenerate"
+                                    shortcutText: "Ctrl+Enter"
                                     enabled: !!line.modelData.hasVoice && (line.modelData.text || "").trim() !== "" && !line.lineDirty && !voicing.busy && !controller.busy && !workspace.dirty
-                                    onClicked: panel.voiceLine(line.modelData.id)
+                                    onClicked: panel.voiceLine(line.lineId)
                                 }
                                 WorkspaceButton {
                                     text: "Recover"
                                     quiet: true
-                                    visible: panel.voicingLineId === line.modelData.id && voicing.state === "failed" && voicing.error.indexOf("Recover") >= 0
-                                    onClicked: voicing.recover(controller.result, line.modelData.id)
+                                    visible: panel.voicingLineId === line.lineId && voicing.state === "failed" && voicing.error.indexOf("Recover") >= 0
+                                    onClicked: voicing.recover(controller.result, line.lineId)
                                 }
                             }
                             RowLayout {
@@ -662,7 +959,7 @@ Ui.Surface {
                                 readonly property var take: (line.modelData.takes || []).find(item => item.id === line.modelData.currentTakeId) || null
                                 readonly property bool playing: !!take && panel.playingTakeId === take.id && takePlayer.previewClock.playing
                                 Ui.ToolbarIconButton {
-                                    objectName: "workspacePlayCurrentTake_" + line.modelData.id
+                                    objectName: "workspacePlayCurrentTake_" + line.lineId
                                     variant: Ui.EditorButton.Flat
                                     iconName: currentTake.playing ? "pause" : "playArrow"
                                     text: currentTake.playing ? "Pause take" : "Play take"
@@ -680,18 +977,18 @@ Ui.Surface {
                                             + (currentTake.take.textSnapshot && currentTake.take.textSnapshot !== line.modelData.text ? " · older text" : "")
                                 }
                                 WorkspaceButton {
-                                    objectName: "workspaceOpenTakes_" + line.modelData.id
+                                    objectName: "workspaceOpenTakes_" + line.lineId
                                     quiet: true
                                     text: "Takes (" + (line.modelData.takes || []).length + ")"
-                                    onClicked: { takesDialog.lineId = line.modelData.id; takesDialog.open() }
+                                    onClicked: { takesDialog.lineId = line.lineId; takesDialog.open() }
                                 }
                             }
                             WorkspaceLabel { width: parent.width; visible: !!line.modelData.draftOrphan; text: "This line was removed remotely. Copy its text before discarding the draft."; tone: Ui.Text.Warning }
-                            WorkspaceButton { objectName: "workspaceSaveLine_" + line.modelData.id; visible: line.lineDirty; text: "Save line"; primary: true; enabled: !controller.busy && !workspace.dirty && !line.modelData.draftOrphan; onClicked: controller.saveScriptLineDraft(line.modelData.scriptId, line.modelData.id) }
+                            WorkspaceButton { objectName: "workspaceSaveLine_" + line.lineId; visible: line.lineDirty; text: "Save line"; primary: true; enabled: !controller.busy && !workspace.dirty && !line.modelData.draftOrphan && !lineEdits.saving; onClicked: lineEdits.saveLine(line.lineId) }
                         }
                     }
                 }
-                WorkspaceButton { text: "Add line"; visible: !!document.sections; enabled: !controller.busy && !controller.scriptDirty && !workspace.dirty; onClicked: controller.addScriptLine() }
+                WorkspaceButton { objectName: "workspaceAddLine"; text: "Add line"; iconName: "add"; quiet: true; visible: !!document.sections; enabled: panel.linesEditable; onClicked: panel.appendLine() }
                 Column {
                     width: parent.width
                     spacing: Ui.Metrics.sm
@@ -877,14 +1174,14 @@ Ui.Surface {
                                         visible: !take.current
                                         text: "Use"
                                         enabled: !controller.busy && !workspace.dirty
-                                        onClicked: controller.updateScriptLine(takesDialog.line.id, {currentTakeId: take.modelData.id})
+                                        onClicked: lineEdits.updateLine(takesDialog.line.id, {currentTakeId: take.modelData.id})
                                     }
                                     Ui.ToolbarIconButton {
                                         variant: Ui.EditorButton.Flat
                                         iconName: take.modelData.favorite ? "star" : "starBorder"
                                         text: take.modelData.favorite ? "Remove favorite" : "Favorite"
                                         enabled: !controller.busy && !workspace.dirty
-                                        onClicked: controller.updateScriptLine(takesDialog.line.id, {takes: takesDialog.line.takes.map(item => item.id === take.modelData.id ? Object.assign({}, item, {favorite: !item.favorite}) : item)})
+                                        onClicked: lineEdits.updateLine(takesDialog.line.id, {takes: takesDialog.line.takes.map(item => item.id === take.modelData.id ? Object.assign({}, item, {favorite: !item.favorite}) : item)})
                                     }
                                     Ui.ToolbarIconButton {
                                         objectName: "workspaceDeleteTake_" + take.modelData.id
@@ -896,7 +1193,7 @@ Ui.Surface {
                                             const rest = takesDialog.line.takes.filter(item => item.id !== take.modelData.id)
                                             const fields = {takes: rest}
                                             if (take.current) fields.currentTakeId = rest.length > 0 ? rest[rest.length - 1].id : null
-                                            controller.updateScriptLine(takesDialog.line.id, fields)
+                                            lineEdits.updateLine(takesDialog.line.id, fields)
                                         }
                                     }
                                 }

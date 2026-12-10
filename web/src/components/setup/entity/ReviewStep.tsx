@@ -36,7 +36,7 @@ export const ReviewStep = ({
   return (
     <FlexColumn gap={GAP.spacious} sx={{ maxWidth: SETUP_CONTENT_WIDTH }}>
       <FlexColumn gap={GAP.tight}>
-        <Text size="big" component="h1">
+        <Text size="big" component="h2">
           {t("pass3_5.entity.review.title")}
         </Text>
         <Text color="secondary">{t("pass3_5.entity.review.description")}</Text>

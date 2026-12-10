@@ -83,10 +83,15 @@ export function exampleWorkflow(model: string): unknown {
     }
   };
 }
-async function readStdin(): Promise<string> {
-  let value = "";
-  for await (const bytes of process.stdin) value += String(bytes);
-  return value;
+/** Read stdin to the end. Chunks are joined before decoding, so a UTF-8 character split across two chunks survives. */
+export async function readStream(stream: AsyncIterable<string | Uint8Array>): Promise<string> {
+  const chunks: Buffer[] = [];
+  // A stream with an encoding set yields strings, which Buffer.from encodes back to UTF-8.
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+function readStdin(): Promise<string> {
+  return readStream(process.stdin);
 }
 function isAuthoredSource(file: string): boolean {
   return [".ts", ".js", ".mts", ".mjs", ".cts", ".cjs"].includes(extname(file).toLowerCase());
@@ -118,6 +123,22 @@ export function parsePageSize(value: string): number {
     throw new InvalidArgumentError(`must be a whole number from 1 to ${MAX_WORKFLOW_PAGE_SIZE} (got "${value}")`);
   }
   return size;
+}
+/** Parse `--port` as a whole number from 0 (any free port) to 65535, so an empty or mistyped value fails instead of binding a random port. */
+export function parseListenPort(value: string): number {
+  const port = /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+  if (!Number.isInteger(port) || port > 65535) {
+    throw new Error(`--port (or PORT) must be a whole number from 0 to 65535 (got "${value}")`);
+  }
+  return port;
+}
+/**
+ * An API path resolved under the server URL. The path is joined to the URL's
+ * own path, so a server behind a reverse proxy at `https://host/nodetool`
+ * keeps its prefix: `new URL("/api/x", base)` would drop it.
+ */
+export function serverUrl(apiUrl: string, path: string): URL {
+  return new URL(path.replace(/^\/+/, ""), `${apiUrl.replace(/\/+$/, "")}/`);
 }
 /** A URL with its credentials, query and fragment removed, safe to print in a diagnostic. */
 export function displayEndpoint(url: URL): string {
@@ -192,7 +213,7 @@ export function createProgram(options: CliOptions = {}): Command {
   async function request(path: string, init: RequestInit = {}): Promise<Response> {
     const flags = program.opts<{ apiUrl: string; token?: string }>();
     if (!flags.token) throw new Error("Set NODETOOL_API_TOKEN or --token");
-    const url = new URL(path, `${flags.apiUrl.replace(/\/$/, "")}/`);
+    const url = serverUrl(flags.apiUrl, path);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("Server URL must use HTTP(S) without credentials");
     const method = (init.method ?? "GET").toUpperCase();
     let response: Response;
@@ -520,7 +541,8 @@ export function createProgram(options: CliOptions = {}): Command {
         if (flags.json) { print({ model: flags.model, text, usage }); } else { output("\n"); }
       } finally { process.removeListener("SIGINT", abort); }
     });
-  program.command("serve").description("Start the minimal execution server. Needs SECRETS_MASTER_KEY and NODETOOL_API_TOKEN (or NODETOOL_TOKENS). It runs core nodes only: add pack features with NODETOOL_FEATURES=feature-id=package,..., or serve every installed pack with `nodetool server serve` (nodetool packs add cli-server --yes).").option("--host <host>", "Listen address", env.HOST ?? "127.0.0.1").option("--port <port>", "Listen port", env.PORT ?? "7777").action(async (flags: { host: string; port: string }) => {
+  program.command("serve").description("Start the minimal execution server. Needs SECRETS_MASTER_KEY and NODETOOL_API_TOKEN (or NODETOOL_TOKENS). It runs core nodes only: add pack features with NODETOOL_FEATURES=feature-id=package,..., or serve every installed pack with `nodetool server serve` (nodetool packs add cli-server --yes).").option("--host <host>", "Listen address", env.HOST?.trim() || "127.0.0.1").option("--port <port>", "Listen port, or 0 for any free port", env.PORT?.trim() || "7777").action(async (flags: { host: string; port: string }) => {
+    const port = parseListenPort(flags.port);
     const missing: string[] = [];
     let masterKey = "";
     let tokens: Record<string, string> = {};
@@ -550,7 +572,7 @@ export function createProgram(options: CliOptions = {}): Command {
     const close = (): void => { void app.close().catch(() => { process.exitCode = 1; }); };
     process.once("SIGINT", close); process.once("SIGTERM", close);
     try {
-      const url = await app.listen({ host: flags.host, port: Number(flags.port) });
+      const url = await app.listen({ host: flags.host, port });
       process.stderr.write(`NodeTool server ready at ${url}. Point clients at it with NODETOOL_API_URL=${url}. Stop it with Ctrl+C.\n`);
       print({ url });
     }
@@ -624,15 +646,8 @@ export function hoistGlobalOptions(argv: readonly string[]): string[] {
   }
   return [...head, ...hoisted, ...rest];
 }
-/** Dispatch native commands or one explicitly installed command feature. */
-export async function runCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
-  const extracted = extractEnvFileFlag(input);
-  // Before any command, so installed command features read the same environment.
-  const envLoad = loadCliEnvironment(extracted.envFile === undefined ? { env, cwd } : { env, cwd, envFile: extracted.envFile });
-  const debug = [env.NODETOOL_LOG_LEVEL, env.LOG_LEVEL].some(level => level?.toLowerCase() === "debug");
-  if (debug) { for (const line of describeEnvLoad(envLoad)) { process.stderr.write(`${line}\n`); } }
-  for (const file of envLoad.files) { for (const warning of file.warnings) { process.stderr.write(`Warning: ${warning}\n`); } }
-  const argv = hoistGlobalOptions(extracted.argv);
+/** The index of the command name, after the global and tracing flags that may precede it. */
+function commandPosition(argv: readonly string[]): { commandIndex: number; workflowTrace: boolean } {
   let commandIndex = 2;
   let workflowTrace = false;
   while (commandIndex < argv.length) {
@@ -647,6 +662,47 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     }
     else { break; }
   }
+  return { commandIndex, workflowTrace };
+}
+/**
+ * True when `run`/`validate` names a JSON workflow made only of built-in core
+ * nodes and passes no flag the native command lacks. Such a file runs here
+ * even when cli-workflow is installed: its registry lacks core-only nodes such
+ * as openai.text.ChatComplete, so `nodetool nodes --example` failed there.
+ */
+export async function runsOnCoreHost(command: "run" | "validate", rest: readonly string[]): Promise<boolean> {
+  const positionals: string[] = [];
+  for (let index = 0; index < rest.length; index++) {
+    const argument = rest[index] ?? "";
+    if (command === "run" && argument === "--params") { index++; continue; }
+    if (command === "run" && argument.startsWith("--params=")) { continue; }
+    if (argument.startsWith("-")) { return false; }
+    positionals.push(argument);
+  }
+  const file = positionals[0];
+  if (positionals.length !== 1 || file === undefined) { return false; }
+  let document: unknown;
+  try { document = JSON.parse(await readFile(file, "utf8")); } catch { return false; }
+  const wrapper = z.object({ graph: z.unknown() }).passthrough().safeParse(document);
+  const graph = z.object({ nodes: z.array(z.object({ type: z.string() }).passthrough()).min(1) }).passthrough().safeParse(wrapper.success ? wrapper.data.graph : document);
+  if (!graph.success) { return false; }
+  const coreTypes = new Set(createCoreExecutionHost({}).nodeTypes());
+  return graph.data.nodes.every(node => coreTypes.has(node.type));
+}
+/** Dispatch native commands or one explicitly installed command feature. */
+export async function runCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
+  const extracted = extractEnvFileFlag(input);
+  // Before any command, so installed command features read the same environment.
+  const envLoad = loadCliEnvironment(extracted.envFile === undefined ? { env, cwd } : { env, cwd, envFile: extracted.envFile });
+  const debug = [env.NODETOOL_LOG_LEVEL, env.LOG_LEVEL].some(level => level?.toLowerCase() === "debug");
+  if (debug) { for (const line of describeEnvLoad(envLoad)) { process.stderr.write(`${line}\n`); } }
+  for (const file of envLoad.files) { for (const warning of file.warnings) { process.stderr.write(`Warning: ${warning}\n`); } }
+  // Command features get the arguments in the order they were typed: several
+  // define their own --token or --api-url on a subcommand (`deploy`, `game
+  // preview`, `runs`), which a hoisted copy would hand to their root instead.
+  const argv = extracted.argv;
+  const hoisted = hoistGlobalOptions(argv);
+  const { commandIndex, workflowTrace } = commandPosition(argv);
   const command = argv[commandIndex];
   const explicitlySelected = command === "feature" ? argv[commandIndex + 1] : undefined;
   if (explicitlySelected) {
@@ -656,14 +712,20 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     await feature.run(delegated.slice(2));
     return;
   }
-  if ((command === "run" || command === "validate" || command === "workflows" && argv[commandIndex + 1] === "run") && (workflowTrace || argv.slice(commandIndex + 1).some(argument => !argument.startsWith("-") && isAuthoredSource(argument)))) {
+  // Positional arguments after the command, without the values of --api-url and --token.
+  const positionals = hoisted.slice(commandPosition(hoisted).commandIndex + 1).filter(argument => !argument.startsWith("-"));
+  if ((command === "run" || command === "validate" || command === "workflows" && argv[commandIndex + 1] === "run") && (workflowTrace || positionals.some(isAuthoredSource))) {
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-workflow");
-    await feature.run(argv.slice(2));
+    // The feature's `run <file>` runs authored source only. A JSON workflow
+    // runs through its `workflows run`, which also takes --params.
+    const file = positionals[0];
+    const jsonRun = command === "run" && file !== undefined && !isAuthoredSource(file);
+    await feature.run(jsonRun ? [...argv.slice(2, commandIndex), "workflows", ...argv.slice(commandIndex)] : argv.slice(2));
     return;
   }
   // A JSON workflow may use nodes from installed packs, which only the
   // cli-workflow feature registers. Hand it the file when it is installed.
-  if ((command === "run" || command === "validate") && argv.slice(commandIndex + 1).some(argument => argument.endsWith(".json"))) {
+  if ((command === "run" || command === "validate") && argv.slice(commandIndex + 1).some(argument => argument.endsWith(".json")) && !(await runsOnCoreHost(command, argv.slice(commandIndex + 1)))) {
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-workflow").catch((error: Error) => {
       if (error instanceof CliFeatureNotInstalledError) { return null; }
       throw error;
@@ -698,5 +760,5 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     await feature.run(argv.slice(2));
     return;
   }
-  await program.parseAsync([...argv]);
+  await program.parseAsync(hoisted);
 }

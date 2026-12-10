@@ -9,6 +9,7 @@ DreadKeyboard::DreadKeyboard(const dreadx::DreadEngine& engineRef,
       noteOnCallback(std::move(onNoteOn)),
       noteOffCallback(std::move(onNoteOff)) {
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    setOpaque(true);
 }
 
 bool DreadKeyboard::isBlackKey(int midiNote) noexcept {
@@ -104,14 +105,10 @@ void DreadKeyboard::paint(juce::Graphics& g) {
         const auto r = k.rect.reduced(0.6f, 0.5f);
 
         if (active) {
-            juce::ColourGradient glowGrad(DreadPalette::bloodCrimson.brighter(0.15f), r.getX(), r.getY(),
-                                          DreadPalette::darkCrimsonBg, r.getX(), r.getBottom(), false);
-            g.setGradientFill(glowGrad);
+            g.setColour(juce::Colour(0xFFFF1A1A)); // solid vivid red
             g.fillRoundedRectangle(r, 2.5f);
-
-            // Vivid crimson edge bloom
-            g.setColour(DreadPalette::emberCrimson);
-            g.drawRoundedRectangle(r.reduced(0.5f), 2.5f, 1.5f);
+            g.setColour(juce::Colour(0xFFFFB0B0)); // bright inner outline
+            g.drawRoundedRectangle(r.reduced(1.0f), 2.5f, 2.0f);
         } else {
             juce::ColourGradient keyGrad(juce::Colour(0xFF232733), r.getX(), r.getY(),
                                          juce::Colour(0xFF171A22), r.getX(), r.getBottom(), false);
@@ -139,12 +136,10 @@ void DreadKeyboard::paint(juce::Graphics& g) {
         const auto r = k.rect.reduced(0.5f, 0.0f);
 
         if (active) {
-            juce::ColourGradient bGlow(DreadPalette::emberCrimson, r.getX(), r.getY(),
-                                       DreadPalette::bloodCrimson.darker(0.3f), r.getX(), r.getBottom(), false);
-            g.setGradientFill(bGlow);
+            g.setColour(juce::Colour(0xFFFF1A1A));
             g.fillRoundedRectangle(r, 2.0f);
-            g.setColour(DreadPalette::paleSilver.withAlpha(0.75f));
-            g.drawRoundedRectangle(r, 2.0f, 1.1f);
+            g.setColour(juce::Colour(0xFFFFB0B0));
+            g.drawRoundedRectangle(r.reduced(1.0f), 2.0f, 2.0f);
         } else {
             juce::ColourGradient bGrad(juce::Colour(0xFF101218), r.getX(), r.getY(),
                                        juce::Colour(0xFF07080B), r.getX(), r.getBottom(), false);

@@ -34,7 +34,7 @@ interface RouteOptions {
  * fetch at all — decode it here rather than teaching the shared resolver about
  * a form only this surface sees.
  */
-async function resolveShotMedia(
+export async function resolveShotMedia(
   ref: string,
   userId: string,
   packageAssetsRoots: readonly string[]

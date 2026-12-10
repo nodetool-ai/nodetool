@@ -338,6 +338,13 @@ public:
         }
         return false;
     }
+    bool setAutomatedParameter(std::string_view key, double value) noexcept override {
+        if (!setParameter(key, value)) { return false; }
+        // Automation already moves per sample (k-rate for the compressor), as
+        // AudioParam automation does in the web render. Ramping it again lags it.
+        if (prepared_) { snapAllSmoothers(); }
+        return true;
+    }
     void prepare(double rate) override {
         rate_ = rate;
         constexpr double kMs = ParameterSmoother::kDefaultTimeMs;

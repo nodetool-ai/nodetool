@@ -205,7 +205,8 @@ private slots:
             QCOMPARE(lastSnapRequest.fromMs, 370.0);
             QCOMPARE(lastSnapRequest.toMs, 370.0
                 + (state->viewportWidthPx() > 0 ? state->viewportWidthPx() : 1200.0) * 10.0);
-            QCOMPARE(lastSnapRequest.document.value("name").toString(), QString("Fixture"));
+            QVERIFY(lastSnapRequest.root);
+            QCOMPARE(lastSnapRequest.root->nameOr(), QString("Fixture"));
         }
         else { QCOMPARE(snapCalls, calls); }
         click(item("undoButton"));

@@ -1,9 +1,9 @@
-import type { Chunk, ProviderId, ProviderSession } from "@nodetool-ai/protocol";
+import type { Chunk, ProviderId, ProviderSession } from "@nodetool-ai/protocol/guest";
 
 // Provider identifiers are owned by @nodetool-ai/protocol (the base dependency
 // for the whole monorepo). Re-exported here so existing runtime importers keep
 // resolving `ProviderId`/`PROVIDER_IDS` from `./types.js`.
-export { PROVIDER_IDS } from "@nodetool-ai/protocol";
+export { PROVIDER_IDS } from "@nodetool-ai/protocol/guest";
 export type { ProviderId };
 // `ProviderSession` is the cross-provider continuation token. It lives in
 // @nodetool-ai/protocol so the persistence layer (@nodetool-ai/models) can
@@ -193,6 +193,8 @@ export interface ToolCall {
   thought_signature?: string;
   /** Raw Gemini parts to echo back (preserves thought content). */
   _rawGeminiParts?: unknown[];
+  /** Original Chat Completions reasoning, bound to the model that issued the call. */
+  _chatToolReasoning?: { provider: ProviderId; model: string; content: string };
   _anthropicThinkingBlocks?: AnthropicThinkingBlock[];
 }
 
@@ -462,6 +464,15 @@ export interface NamedReferenceImage {
   image: Uint8Array;
 }
 
+/**
+ * Output alpha: `transparent` asks for an RGBA PNG, `opaque` forbids alpha,
+ * `auto` lets the model decide.
+ */
+export type ImageBackground = "auto" | "transparent" | "opaque";
+
+/** How long a reasoning image model thinks before it draws. */
+export type ImageThinkingLevel = "minimal" | "medium" | "high";
+
 export interface TextToImageParams {
   model: ImageModel;
   prompt: string;
@@ -473,6 +484,10 @@ export interface TextToImageParams {
   aspectRatio?: string | null;
   resolution?: string | null;
   quality?: string | null;
+  /** Output alpha, for models that can return a transparent PNG. */
+  background?: ImageBackground | null;
+  /** Reasoning depth, for models that think before drawing. */
+  thinkingLevel?: ImageThinkingLevel | null;
   guidanceScale?: number | null;
   numInferenceSteps?: number | null;
   seed?: number | null;
@@ -500,6 +515,10 @@ export interface ImageToImageParams {
   aspectRatio?: string | null;
   resolution?: string | null;
   quality?: string | null;
+  /** Output alpha, for models that can return a transparent PNG. */
+  background?: ImageBackground | null;
+  /** Reasoning depth, for models that think before drawing. */
+  thinkingLevel?: ImageThinkingLevel | null;
   guidanceScale?: number | null;
   numInferenceSteps?: number | null;
   strength?: number | null;
@@ -537,6 +556,12 @@ export interface UpscaleImageParams {
   /** 0–1 hint for how much new detail the model may invent. */
   creativity?: number | null;
   seed?: number | null;
+  /**
+   * Target size tier, e.g. `2K`, `4K`, `8K`, for upscalers that take a tier
+   * instead of a factor.
+   */
+  resolution?: string | null;
+  signal?: AbortSignal;
 }
 
 /**
@@ -641,6 +666,23 @@ export interface SegmentImageParams {
   maxMasks?: number | null;
   /** Drop masks the model scores below this (0–1). */
   minConfidence?: number | null;
+  /**
+   * Objects to extract, one result each, in order. For generative
+   * segmenters that cut objects out by description.
+   */
+  objects?: string[] | null;
+  /**
+   * A copy of the image with a box, circle or arrow drawn on the target,
+   * for generative segmenters in crowded scenes.
+   */
+  markedImage?: Uint8Array | null;
+  /**
+   * Where a cutout sits: `original` keeps the source coordinates, `centered`
+   * centers it with even transparent margins.
+   */
+  placement?: "original" | "centered" | null;
+  resolution?: string | null;
+  thinkingLevel?: ImageThinkingLevel | null;
   signal?: AbortSignal;
 }
 
@@ -658,6 +700,11 @@ export interface ImageSegmentationMask {
   confidence?: number | null;
   /** Bounding box in source-image pixels, when the provider reports one. */
   box?: ImageBox | null;
+  /**
+   * The object itself on a transparent background (RGBA PNG), when the model
+   * cuts objects out. `mask` is then the cutout's alpha channel.
+   */
+  cutout?: Uint8Array | null;
 }
 
 /**
@@ -673,6 +720,90 @@ export interface RelightImageParams {
 /** Convert a raster image into a vector (SVG) representation. */
 export interface VectorizeImageParams {
   model: ImageModel;
+}
+
+/** Fields every Nano Banana 3 style image task shares. */
+interface ReasoningImageParams {
+  model: ImageModel;
+  aspectRatio?: string | null;
+  /** Size tier, e.g. `1K`, `2K`, `4K`, `8K`. */
+  resolution?: string | null;
+  thinkingLevel?: ImageThinkingLevel | null;
+  seed?: number | null;
+  signal?: AbortSignal;
+}
+
+/** Generate an editable layered SVG from a prompt. */
+export interface SvgLayeringParams extends ReasoningImageParams {
+  prompt: string;
+  /** Reference images the design should follow. */
+  images?: Uint8Array[] | null;
+}
+
+/**
+ * An SVG layering result. `data` and `mimeType` name the SVG, the shape the
+ * generation seam saves as the asset.
+ */
+export interface SvgLayeringResult {
+  /** The SVG document. */
+  data: Uint8Array;
+  mimeType: "image/svg+xml";
+  /** A flattened raster preview, when the provider returns one. */
+  preview?: Uint8Array | null;
+  previewMimeType?: string | null;
+  /** Text the model returned with the result. */
+  description?: string | null;
+}
+
+/** Generate an image from a video's content and a prompt. */
+export interface VideoToImageParams extends ReasoningImageParams {
+  prompt: string;
+  /** MIME type of the video, when the caller knows it. */
+  videoMimeType?: string | null;
+  /** Extra reference images. */
+  images?: Uint8Array[] | null;
+}
+
+/**
+ * Split an image into full-canvas registered layers. Layer 0 is the
+ * background with the foreground removed and inpainted, later layers hold
+ * the foreground elements on transparency at their original position.
+ */
+export interface LayerDecompositionParams extends ReasoningImageParams {
+  /** Ordered layer descriptions, background first. Overrides `numLayers`. */
+  layers?: string[] | null;
+  /** Layer count when `layers` is unset. */
+  numLayers?: number | null;
+  /** Extra instructions. */
+  prompt?: string | null;
+}
+
+/** The kinds of per-pixel map {@link BaseProvider.densePerception} returns. */
+export const DENSE_PERCEPTION_TASKS = [
+  "metric_depth",
+  "surface_normals",
+  "instance_segmentation"
+] as const;
+export type DensePerceptionTask = (typeof DENSE_PERCEPTION_TASKS)[number];
+
+/**
+ * Read a per-pixel map off an image: metric depth, camera-space surface
+ * normals (RGB = xyz), or instance segmentation (one flat color per object).
+ */
+export interface DensePerceptionParams extends ReasoningImageParams {
+  task: DensePerceptionTask;
+  /** Object category to segment, for `instance_segmentation`. */
+  target?: string | null;
+  /** Extra steering instructions. */
+  prompt?: string | null;
+}
+
+export interface DensePerceptionResult {
+  /** Lossless map at the input's size. */
+  data: Uint8Array;
+  mimeType: string;
+  task: DensePerceptionTask;
+  description?: string | null;
 }
 
 /**
@@ -1178,7 +1309,7 @@ export interface EncodedAudioResult {
 
 /**
  * Describes an AI **generation model** that produces 3D assets (e.g. Meshy's
- * `meshy-4`, Rodin's `rodin-regular`). This is the model **used to generate**
+ * `latest`, Rodin's `rodin-regular`). This is the model **used to generate**
  * a 3D asset, not the asset itself — the asset is represented by `Model3DRef`
  * elsewhere in the codebase.
  *

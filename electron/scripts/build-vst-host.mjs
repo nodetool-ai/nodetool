@@ -32,6 +32,19 @@ function run(command, args) {
 }
 
 const configure = ["-S", SOURCE_DIR, "-B", BUILD_DIR, "-DCMAKE_BUILD_TYPE=Release", `-DVSTHOST_BUILD_TESTS=${test ? "ON" : "OFF"}`];
+if (!fs.existsSync(path.join(BUILD_DIR, "CMakeCache.txt")) && (process.env.CMAKE_GENERATOR === "Ninja" || (process.platform !== "win32" && spawnSync("ninja", ["--version"], { stdio: "ignore" }).status === 0))) {
+  configure.push("-G", "Ninja");
+}
+if (process.env.NT_COMPILER_LAUNCHER) {
+  configure.push(
+    `-DCMAKE_C_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`,
+    `-DCMAKE_CXX_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`,
+    `-DCMAKE_OBJCXX_COMPILER_LAUNCHER=${process.env.NT_COMPILER_LAUNCHER}`,
+  );
+}
+if (process.platform === "linux" && spawnSync("ld.lld", ["--version"], { stdio: "ignore" }).status === 0) {
+  configure.push("-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld");
+}
 if (process.platform === "darwin") {
   configure.push("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0");
 }

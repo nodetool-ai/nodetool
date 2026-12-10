@@ -61,6 +61,29 @@ import {
   endFrameUnsupportedError
 } from "./manifest-models.js";
 import type { ReferenceToVideoInputs, ReferenceToVideoParams } from "./types.js";
+import { buildManifestSpeechInput, resellerVoiceList } from "./tts-voice.js";
+
+const REPLICATE_MANIFEST_PKG = "@nodetool-ai/replicate-nodes";
+const REPLICATE_MANIFEST_PATH = "replicate-manifest.json";
+
+/** Voice field names whose enumerated values are a Replicate model's presets. */
+const REPLICATE_VOICE_FIELDS = ["voice", "voice_id", "speaker"];
+
+/** Add each model's preset voices, read from the manifest's voice enum. */
+function withManifestVoices(models: TTSModel[]): TTSModel[] {
+  return models.map((model) => {
+    const fields = getModelInputFields(
+      REPLICATE_MANIFEST_PKG,
+      REPLICATE_MANIFEST_PATH,
+      model.id
+    );
+    const declared = REPLICATE_VOICE_FIELDS.map(
+      (name) => fields.find((f) => f.name === name)?.enumValues
+    ).find((values) => values && values.length > 0);
+    const voices = resellerVoiceList(model.id, declared);
+    return voices ? { ...model, voices } : model;
+  });
+}
 
 const log = createLogger("nodetool.runtime.providers.replicate");
 
@@ -711,7 +734,7 @@ export class ReplicateProvider extends BaseProvider {
   }
 
   async getAvailableTTSModels(): Promise<TTSModel[]> {
-    return [
+    return withManifestVoices([
       { id: "elevenlabs/v3", name: "ElevenLabs V3", provider: "replicate" },
       {
         id: "minimax/speech-2.8-hd",
@@ -806,7 +829,7 @@ export class ReplicateProvider extends BaseProvider {
         name: "Chatterbox",
         provider: "replicate"
       }
-    ];
+    ]);
   }
 
   async getAvailableMusicModels(): Promise<MusicModel[]> {
@@ -1166,6 +1189,11 @@ export class ReplicateProvider extends BaseProvider {
     params: ReferenceToVideoParams
   ): Promise<Uint8Array> {
     const modelId = params.model.id;
+    // Only images and videos are attached below. Refuse audio rather than
+    // bill a clip that ignores it.
+    if ((inputs.audios ?? []).some((bytes) => bytes.length > 0)) {
+      throw new Error(`Replicate model ${modelId} does not support reference audio`);
+    }
     const model = (await this.getAvailableVideoModels()).find((item) => item.id === modelId);
     if (!model?.supportedTasks?.includes("reference_to_video")) {
       throw new Error(`Replicate model ${modelId} does not support reference_to_video`);
@@ -1511,9 +1539,11 @@ export class ReplicateProvider extends BaseProvider {
     speed?: number;
     audioFormat?: string;
   }): Promise<EncodedAudioResult | null> {
-    const input: Record<string, unknown> = { text: args.text };
-    if (args.voice) input.voice = args.voice;
-    if (args.speed != null) input.speed = args.speed;
+    const input = buildManifestSpeechInput(
+      args.model,
+      getModelInputFields(REPLICATE_MANIFEST_PKG, REPLICATE_MANIFEST_PATH, args.model),
+      args
+    );
 
     log.debug("textToSpeechEncoded", { model: args.model });
     const output = await this.runModel(args.model, input);

@@ -8,7 +8,7 @@
  */
 import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { userAccounts } from "./schema/user-accounts.js";
 
 export const USER_ROLES = ["admin", "member"] as const;

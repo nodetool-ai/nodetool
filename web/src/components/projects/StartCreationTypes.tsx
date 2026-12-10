@@ -1,6 +1,7 @@
 /**
- * The start page's creation-type cards: the primary kinds in a row, and an
- * "Explore all creation types" bar that unfolds the rest below them. Every
+ * The start page's creation-type cards: the primary kinds in a row, and a
+ * "More ways to start" bar that unfolds the rest below them, then the host's
+ * other starts (skills and Studios). Every
  * card routes somewhere (a guided flow, or a blank 3D model), so each is its
  * own tab stop and carries no selection state.
  */
@@ -10,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
+import type { Theme } from "@mui/material/styles";
 
 import {
   AutoGrid,
@@ -59,8 +61,8 @@ interface StartCreationTypesProps {
   expanded: boolean;
   onToggleExpanded: () => void;
   onSelect: (id: string) => void;
-  /** Controls that only matter while the full list is open. */
-  moreControls?: ReactNode;
+  /** Other ways to start, shown under the unfolded cards. */
+  moreAfter?: ReactNode;
 }
 
 const IconTile = ({ icon, accent }: { icon: ReactNode; accent: string }) => (
@@ -82,64 +84,136 @@ const IconTile = ({ icon, accent }: { icon: ReactNode; accent: string }) => (
   </FlexRow>
 );
 
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/**
+ * Container-query styles that lay `count` cards out in rows of equal size.
+ * An auto-fit grid of five cards drops to four columns and leaves the fifth
+ * card alone on its row when the start page narrows (for example with the
+ * left panel open). This grid goes from one row to rows of three (the last
+ * row's cards widen to fill it), then two, then one, so no card sits alone
+ * beside an empty gap. Exported for tests.
+ */
+export const balancedCardRowSx = (
+  count: number,
+  minItemWidth: number,
+  gapPx: number
+): Record<string, unknown> => {
+  // Narrowest first: each container query overrides the one before it.
+  const tiers = [2, 3, count].filter(
+    (columns, index, all) =>
+      columns > 1 &&
+      columns <= count &&
+      all.indexOf(columns) === index &&
+      // Four cards go from one row straight to two rows of two.
+      !(count === 4 && columns === 3)
+  );
+  const sx: Record<string, unknown> = {
+    display: "grid",
+    gap: `${gapPx}px`,
+    gridTemplateColumns: "minmax(0, 1fr)"
+  };
+  for (const columns of tiers) {
+    const lastRow = count % columns || columns;
+    const tracks = (columns * lastRow) / gcd(columns, lastRow);
+    const minWidth = columns * minItemWidth + (columns - 1) * gapPx;
+    sx[`@container (min-width: ${minWidth}px)`] = {
+      gridTemplateColumns: `repeat(${tracks}, minmax(0, 1fr))`,
+      // Same specificity as the last-row rule, so each wider tier's rules
+      // replace every narrower tier's rules.
+      "& > :nth-child(n)": { gridColumn: `span ${tracks / columns}` },
+      [`& > :nth-last-child(-n + ${lastRow})`]: {
+        gridColumn: `span ${tracks / lastRow}`
+      }
+    };
+  }
+  return sx;
+};
+
+const cardRowShadowSx = {
+  [`& .${CREATION_CARD_CLASS}`]: {
+    borderRadius: BORDER_RADIUS.lg,
+    boxShadow: (theme: Theme) => SHADOW(theme).sm
+  }
+};
+
 /** A row of creation cards; the start page's studio tiles use it too. */
 export const CardRow = ({
   cards,
   onSelect,
-  minItemWidth = CARD_MIN_WIDTH
+  minItemWidth = CARD_MIN_WIDTH,
+  balanced = false
 }: {
   cards: readonly CreationTypeCard[];
   onSelect: (id: string) => void;
   minItemWidth?: number;
-}) => (
-  <AutoGrid
-    minItemWidth={minItemWidth}
-    fill="fit"
-    gap={GAP.comfortable}
-    sx={{
-      [`& .${CREATION_CARD_CLASS}`]: {
-        borderRadius: BORDER_RADIUS.lg,
-        boxShadow: (theme) => SHADOW(theme).sm
-      }
-    }}
-  >
-    {cards.map((card) => (
-      <SetupCardButton
-        key={card.id}
-        role="navigation"
-        className={CREATION_CARD_CLASS}
-        disabled={card.disabled}
-        disabledReason={card.disabledReason}
-        padding={PADDING.comfortable}
-        onSelect={() => onSelect(card.id)}
-      >
-        <FlexRow align="center" gap={GAP.comfortable}>
-          <IconTile icon={card.icon} accent={card.accent} />
-          <FlexColumn gap={GAP.micro} sx={{ flex: 1, minWidth: 0 }}>
-            <Text component="span" sx={TYPOGRAPHY.sans.label}>
-              {card.title}
-            </Text>
-            {card.description ? (
-              <Caption component="span" color="secondary">
-                {card.description}
-              </Caption>
-            ) : null}
-            {card.meta ? (
-              <Caption component="span" color="muted">
-                {card.meta}
-              </Caption>
-            ) : null}
-          </FlexColumn>
-          <ChevronRightIcon
-            aria-hidden
-            fontSize="small"
-            sx={{ color: "text.secondary", flexShrink: 0 }}
-          />
-        </FlexRow>
-      </SetupCardButton>
-    ))}
-  </AutoGrid>
-);
+  /** Keep rows the same size instead of leaving one card on the last row. */
+  balanced?: boolean;
+}) => {
+  const items = cards.map((card) => (
+    <SetupCardButton
+      key={card.id}
+      role="navigation"
+      className={CREATION_CARD_CLASS}
+      disabled={card.disabled}
+      disabledReason={card.disabledReason}
+      padding={PADDING.comfortable}
+      onSelect={() => onSelect(card.id)}
+    >
+      <FlexRow align="center" gap={GAP.comfortable}>
+        <IconTile icon={card.icon} accent={card.accent} />
+        <FlexColumn gap={GAP.micro} sx={{ flex: 1, minWidth: 0 }}>
+          <Text component="span" sx={TYPOGRAPHY.sans.label}>
+            {card.title}
+          </Text>
+          {card.description ? (
+            <Caption component="span" color="secondary">
+              {card.description}
+            </Caption>
+          ) : null}
+          {card.meta ? (
+            <Caption component="span" color="muted">
+              {card.meta}
+            </Caption>
+          ) : null}
+        </FlexColumn>
+        <ChevronRightIcon
+          aria-hidden
+          fontSize="small"
+          sx={{ color: "text.secondary", flexShrink: 0 }}
+        />
+      </FlexRow>
+    </SetupCardButton>
+  ));
+  if (balanced) {
+    return (
+      <Box sx={{ containerType: "inline-size" }}>
+        <Box
+          sx={{
+            ...balancedCardRowSx(
+              cards.length,
+              minItemWidth,
+              GAP.comfortable * 4
+            ),
+            ...cardRowShadowSx
+          }}
+        >
+          {items}
+        </Box>
+      </Box>
+    );
+  }
+  return (
+    <AutoGrid
+      minItemWidth={minItemWidth}
+      fill="fit"
+      gap={GAP.comfortable}
+      sx={cardRowShadowSx}
+    >
+      {items}
+    </AutoGrid>
+  );
+};
 
 const StartCreationTypes = ({
   primary,
@@ -147,12 +221,12 @@ const StartCreationTypes = ({
   expanded,
   onToggleExpanded,
   onSelect,
-  moreControls
+  moreAfter
 }: StartCreationTypesProps) => {
   const { t } = useTranslation();
   const moreRef = useRef<HTMLDivElement>(null);
-  // The unfolded cards start below the fold on a laptop screen, where the
-  // only new thing in view was the game type control (study-10-I3).
+  // The unfolded cards start below the fold on a laptop screen, so they are
+  // scrolled into view (study-10-I3).
   useEffect(() => {
     if (!expanded) {
       return;
@@ -169,7 +243,7 @@ const StartCreationTypes = ({
       aria-label={t("pass3_32.projects.home.guidedFlowsRegion")}
       gap={GAP.comfortable}
     >
-      <CardRow cards={primary} onSelect={onSelect} />
+      <CardRow cards={primary} onSelect={onSelect} balanced />
       <Box
         component="button"
         type="button"
@@ -225,12 +299,12 @@ const StartCreationTypes = ({
           id="start-more-creation-types"
           gap={GAP.comfortable}
         >
-          {moreControls}
           <CardRow
             cards={more}
             onSelect={onSelect}
             minItemWidth={MORE_CARD_MIN_WIDTH}
           />
+          {moreAfter}
         </FlexColumn>
       )}
     </FlexColumn>

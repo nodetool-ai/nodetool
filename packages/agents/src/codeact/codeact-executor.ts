@@ -57,7 +57,7 @@ import {
 import type { CapabilityRun } from "../capabilities/types.js";
 import { sandboxCapabilitySpecifier } from "@nodetool-ai/protocol";
 
-import { capabilityModuleOf } from "../capabilities/registry.js";
+import { capabilityModuleOf } from "../capabilities/metadata.js";
 import {
   graftedModuleFor,
   mountCapabilityModules,
@@ -97,6 +97,13 @@ import {
   executeCodeMessage
 } from "./execute-code-contract.js";
 import { searchTools } from "../tools/tool-search.js";
+import {
+  ContextEditor,
+  EDIT_CONTEXT_INPUT_SCHEMA,
+  EDIT_CONTEXT_TOOL_DESCRIPTION,
+  EDIT_CONTEXT_TOOL_NAME,
+  actionTimeoutMs
+} from "./context-control.js";
 import { buildCodeActSystemPrompt } from "./prompt.js";
 import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
 import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
@@ -176,7 +183,16 @@ export const DEFAULT_CODEACT_MAX_ITERATIONS = 20;
  * action is abortable via the run's signal, and tool-awaiting actions are the
  * codeact norm.
  */
-export const DEFAULT_CODEACT_ACTION_TIMEOUT_MS = 600_000;
+import {
+  CODEACT_DEFER_THRESHOLD,
+  CODEACT_RESIDENT_TOOL_NAMES,
+  DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+} from "./codeact-constants.js";
+export {
+  CODEACT_DEFER_THRESHOLD,
+  CODEACT_RESIDENT_TOOL_NAMES,
+  DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+};
 
 /**
  * The sandbox a step action runs in is closed: no bare `fetch` and no secret.
@@ -283,42 +299,7 @@ export function coercionArtifactPaths(
  * callable, but discovered through `searchTools()` first, so a 70-tool belt
  * does not cost 70 signatures of prompt.
  */
-export const CODEACT_RESIDENT_TOOL_NAMES: ReadonlySet<string> = new Set([
-  // Search family — every discovery entry point stays top level.
-  "web_search",
-  "image_search",
-  "run_search",
-  "search",
-  "asset_search",
-  "grep",
-  "glob",
-  // Workspace media editing and the one host media binary.
-  "media_edit",
-  "yt_dlp",
-  // Workspace files — the Claude-agent core set (read/write/edit/glob/grep
-  // above) stays top level in full.
-  "read_file",
-  "write_file",
-  "edit_file",
-  // Shared agent memory.
-  "list_shared",
-  "read_shared",
-  "share_result"
-]);
-// Not listed: `list_directory`, `browser`, `http_request`, `download_file`,
-// `run_subtask`, `search_nodes`. They are in `DIRECT_TOOL_NAMES` and no SDK
-// built-in replaces them, so every host documents them as direct tools and the
-// coverage pass below removed them from the catalog before the split — a
-// resident entry for them never rendered. The names that stay are covered
-// only conditionally: the file set and `web_search` are subtracted from the
-// direct offer on the MCP mount, and the rest depend on the object model
-// being loaded for the belt.
-
-/**
- * Toolbelts at or below this size skip the split entirely — deferring three
- * tools saves nothing and costs a discovery round.
- */
-export const CODEACT_DEFER_THRESHOLD = 16;
+// CODEACT_RESIDENT_TOOL_NAMES and CODEACT_DEFER_THRESHOLD live in ./codeact-constants.ts.
 
 export interface CodeActExecutorOptions {
   task: Task;
@@ -716,6 +697,7 @@ export class CodeActExecutor {
       graftedSpecifiers: this.graftedSpecifiers,
       resultSchema: this.resultSchema,
       preamble: opts.systemPrompt,
+      contextEditing: true,
       directToolNames: this.coreTools.map((t) => t.name),
       extraSections,
       packageLines: packagePromptLines(
@@ -1037,8 +1019,12 @@ export class CodeActExecutor {
           const outcome = await runInSandbox({
             code: `${effectivePrelude}\n${code}`,
             context: this.context,
-            timeoutMs:
-              this.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
+            // The model picks each action's limit (`timeout_seconds`); the
+            // host's limit is the fallback when it names none.
+            timeoutMs: actionTimeoutMs(
+              args,
+              this.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+            ),
             // The linked controller, not the caller's raw signal: it fires
             // for the caller's cancellation *and* for a deadline that expires
             // mid-action, which is the only way an in-flight program is
@@ -1189,7 +1175,17 @@ export class CodeActExecutor {
       );
     };
 
-    const providerTools = [
+    // The model's edits to its own context, applied before each request, and
+    // the meter line on every tool result (`context-control.ts`).
+    const contextEditor = new ContextEditor({ provider: this.provider });
+    const unmeteredTools = [
+      {
+        name: EDIT_CONTEXT_TOOL_NAME,
+        description: EDIT_CONTEXT_TOOL_DESCRIPTION,
+        inputSchema: EDIT_CONTEXT_INPUT_SCHEMA,
+        execute: async (args: Record<string, unknown>) =>
+          contextEditor.queue(args)
+      },
       {
         name: EXECUTE_CODE_TOOL_NAME,
         description:
@@ -1206,6 +1202,15 @@ export class CodeActExecutor {
         context: this.context
       })
     ];
+    const providerTools = unmeteredTools.map((tool) => {
+      const execute = tool.execute;
+      if (!execute) return tool;
+      return {
+        ...tool,
+        execute: async (args: Record<string, unknown>, toolCallId?: string) =>
+          contextEditor.stamp(await execute(args, toolCallId), toolCallId ?? "?")
+      };
+    });
 
     // Whether the last generation round used up its iteration budget, as
     // opposed to the model ending its turn on its own. Only the first case is
@@ -1239,6 +1244,7 @@ export class CodeActExecutor {
           sequentialTools: true,
           workspaceDir: this.context.workspaceDir ?? undefined,
           resolveMedia: mediaResolverFor(this.context),
+          rewriteMessages: (messages) => contextEditor.rewrite(messages),
           signal: abort.signal
         };
         if (this.turnBudget) loopArgs.turnBudget = this.turnBudget;

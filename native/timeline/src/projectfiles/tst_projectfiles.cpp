@@ -2,6 +2,10 @@
 // slot, shows the shared FilesPanel without its own close button, and follows
 // the editor's project folder.
 #include "projectfiles/TimelineProjectFiles.h"
+#include "assets/AssetBrowser.h"
+#include "assets/AssetClip.h"
+#include "assets/AssetDrop.h"
+#include "ProjectFiles.h"
 #include "server/ServerSource.h"
 #include "server/TimelineList/TimelineSession.h"
 #include "server/projectfolder/ProjectFolderState.h"
@@ -9,6 +13,8 @@
 #include "wiring/WiringFixture.h"
 #include "aiassist/CandidatePreview.h"
 #include "TestHttpServer.h"
+
+#include <nodetool/host_files/files_fake.h>
 
 #include <QDir>
 #include <QFile>
@@ -270,6 +276,48 @@ private slots:
         QTRY_VERIFY(!source->model().hasFolder());
         QCOMPARE(server.countRequests("GET", "/trpc/workspace.listFiles"), 0);
     }
+    // A Local host: the daemon's Personal folder and its files, with no server.
+    void aLocalHostListsThePersonalFolder() {
+        QTemporaryDir personal;
+        QVERIFY(personal.isValid());
+        auto group = std::make_shared<nodetool::files::FakeFiles>();
+        group->setUnsupported({"documentFile", "documentByFile", "relocate", "restoreDocumentFile", "move", "upload"});
+        group->setFolder("", {"personal:1", "Personal", "w1", personal.path().toStdString(), true});
+        group->setListing("w1", ".", {{"Timelines", "Timelines", 0, true, "1970-01-01T00:00:00.000Z"},
+                                      {"notes.md", "notes.md", 5, false, "2026-12-07T00:00:00.000Z"}});
+
+        auto* model = view->rootObject()->property("timeline").value<TimelineModel*>();
+        QVERIFY(model);
+        auto parsed = nt::parseTimeline(QJsonObject{{"id", "seq"}, {"name", "Cut"}, {"fps", 30}, {"width", 640},
+            {"height", 360}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}});
+        if (!parsed.timeline) { QFAIL("the timeline parses"); }
+        model->setTimeline(*parsed.timeline);
+
+        auto* dock = qobject_cast<DockLayoutStore*>(view->rootObject()->property("dockStore").value<QObject*>());
+        QVERIFY(dock);
+        reveal(dock);
+        QTRY_VERIFY(item("projectFilesDock"));
+        auto* filesDock = item("projectFilesDock");
+        auto* source = filesDock->findChild<TimelineProjectFiles*>();
+        QVERIFY(source);
+        auto* folder = view->rootObject()->property("projectFolder").value<ProjectFolderState*>();
+        QVERIFY(folder);
+        folder->setFiles(group);
+        folder->refresh();
+        QTRY_VERIFY(folder->loaded());
+        QCOMPARE(folder->projectId(), QString("personal:1"));
+        QCOMPARE(folder->folderPath(), personal.path());
+        QTRY_COMPARE(source->model().rowCount(), 2);
+        QCOMPARE(source->model().workspaceId(), QString("w1"));
+        QVERIFY(!named(filesDock, "files-no-folder")->isVisible());
+        QTRY_COMPARE(named(filesDock, "files-header")->property("text").toString(), QString("Files · Personal"));
+        // The Local group has no move or upload, so the tree offers neither.
+        QVERIFY(!source->model().moveEntry("notes.md", "Timelines"));
+        QCOMPARE(source->model().copyIn({QUrl::fromLocalFile(personal.filePath("x"))}, "."), 0);
+        const auto calls = group->calls();
+        QCOMPARE(QString::fromStdString(calls.front()), QString("folder"));
+        QVERIFY(std::find(calls.begin(), calls.end(), "list w1 .") != calls.end());
+    }
     void clickingServerTimelineFileOpensItInPlace() {
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -480,6 +528,343 @@ private slots:
         clickItem(rowFor("Timelines/broken.timeline.json"));
         QTRY_VERIFY(errorBanner->isVisible());
         QCOMPARE(model->timelineId(), QStringLiteral("t-second"));
+    }
+    // A Local host folder without a remote server opens clicked timeline files instead of
+    // rejecting them as requiring a NodeTool server.
+    void clickingLocalHostTimelineFileOpensItInPlace() {
+        QTemporaryDir personal;
+        QVERIFY(personal.isValid());
+        QDir root(personal.path());
+        QVERIFY(root.mkpath("Timelines"));
+        QFile file(root.filePath("Timelines/cut.timeline.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"format":"nodetool.timeline","version":1,"id":"t-local-host","name":"Daemon Cut","fps":25,"width":1280,"height":720,"document":{"tracks":[],"clips":[]}})");
+        file.close();
+
+        auto group = std::make_shared<nodetool::files::FakeFiles>();
+        group->setUnsupported({"documentFile", "documentByFile", "relocate", "restoreDocumentFile", "move", "upload"});
+        group->setFolder("", {"personal:1", "Personal", "w1", personal.path().toStdString(), true});
+        group->setListing("w1", ".", {{"Timelines", "Timelines", 0, true, "1970-01-01T00:00:00.000Z"}});
+        group->setListing("w1", "Timelines", {{"cut.timeline.json", "Timelines/cut.timeline.json", 120, false, "2026-12-08T00:00:00.000Z"}});
+
+        auto* model = view->rootObject()->property("timeline").value<TimelineModel*>();
+        auto* clock = view->rootObject()->property("clock").value<PlaybackClock*>();
+        QVERIFY(model && clock);
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"t-initial","name":"Initial","fps":30,"width":640,"height":360,"tracks":[],"clips":[],"markers":[]})");
+        if (!parsed.timeline) { QFAIL("the timeline parses"); }
+        model->setTimeline(std::move(*parsed.timeline));
+
+        nt::server::TimelineSession session(*model, *clock, m_testCache.root());
+
+        auto* dock = qobject_cast<DockLayoutStore*>(view->rootObject()->property("dockStore").value<QObject*>());
+        QVERIFY(dock);
+        reveal(dock);
+        QTRY_VERIFY(item("projectFilesDock"));
+        auto* filesDock = item("projectFilesDock");
+        auto* source = filesDock->findChild<TimelineProjectFiles*>();
+        QVERIFY(source);
+        source->setSession(&session);
+
+        auto* folder = view->rootObject()->property("projectFolder").value<ProjectFolderState*>();
+        QVERIFY(folder);
+        folder->setFiles(group);
+        folder->refresh();
+        QTRY_VERIFY(folder->loaded());
+        QVERIFY(!folder->isLocalFolder());
+
+        auto* list = named(filesDock, "files-list");
+        QVERIFY(list);
+        const auto rowFor = [&](const QString& path) -> QQuickItem* {
+            auto* content = qobject_cast<QQuickItem*>(list->property("contentItem").value<QObject*>());
+            if (!content) { return nullptr; }
+            for (auto* child : content->childItems()) {
+                if (child->objectName() == u"files-row" && child->property("path").toString() == path) { return child; }
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY(rowFor("Timelines"));
+        clickItem(rowFor("Timelines"));
+        QTRY_VERIFY(rowFor("Timelines/cut.timeline.json"));
+        clickItem(rowFor("Timelines/cut.timeline.json"));
+
+        QTRY_COMPARE(model->timelineId(), QStringLiteral("t-local-host"));
+        QCOMPARE(model->canvasWidth(), 1280);
+        QCOMPARE(model->fps(), 25.0);
+        auto* errorBanner = named(filesDock, "files-open-error");
+        QVERIFY(errorBanner);
+        QVERIFY(!errorBanner->isVisible());
+    }
+
+    void fileMediaKindClassifiesTrackMedia_data() {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<QString>("kind");
+        for (const auto* ext : {"mp4", "mov", "mkv", "webm", "m4v", "avi", "mts", "mxf"}) {
+            QTest::addRow("video %s", ext) << QStringLiteral("Footage/take.%1").arg(ext) << "video";
+        }
+        for (const auto* ext : {"png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "heic", "avif"}) {
+            QTest::addRow("image %s", ext) << QStringLiteral("still.%1").arg(ext) << "image";
+        }
+        for (const auto* ext : {"wav", "mp3", "aac", "m4a", "flac", "ogg", "opus", "aif", "aiff"}) {
+            QTest::addRow("audio %s", ext) << QStringLiteral("voice.%1").arg(ext) << "audio";
+        }
+        QTest::addRow("upper case") << "TAKE.MOV" << "video";
+        QTest::addRow("text") << "notes.txt" << "";
+        QTest::addRow("model") << "scene.glb" << "";
+        QTest::addRow("timeline") << "cut.timeline.json" << "";
+        QTest::addRow("no extension") << "README" << "";
+        QTest::addRow("dotfile") << ".mp4" << "";
+    }
+    void fileMediaKindClassifiesTrackMedia() {
+        QFETCH(QString, name);
+        QFETCH(QString, kind);
+        QCOMPARE(nt::assets::fileMediaKind(name), kind);
+        // The stand-in content type is one assetMediaType reads as the same kind.
+        QCOMPARE(nt::assets::assetMediaType({{"content_type", nt::assets::fileContentType(name)}}), kind);
+    }
+    void projectFileDragPayloadRoundTrips() {
+        // The drag a Files panel row starts (ProjectFiles::dragData) names the file for the drop.
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(QDir(root.path()).mkpath("Footage"));
+        QFile take(root.filePath("Footage/take.mp4"));
+        QVERIFY(take.open(QIODevice::WriteOnly));
+        take.close();
+        nodetool::files::ProjectFiles files;
+        files.setProject("p1");
+        files.setLocalFolder(root.path());
+        QTRY_VERIFY(!files.loading());
+        const auto rowOf = [&files](const QString& path) {
+            for (int i = 0; i < files.rowCount(); ++i) {
+                const auto index = files.index(i);
+                if (files.data(index, nodetool::files::ProjectFiles::PathRole).toString() == path &&
+                    !files.data(index, nodetool::files::ProjectFiles::PlaceholderRole).toBool()) {
+                    return i;
+                }
+            }
+            return -1;
+        };
+        QTRY_VERIFY(rowOf("Footage") >= 0);
+        files.toggle(rowOf("Footage"));
+        QTRY_VERIFY(rowOf("Footage/take.mp4") >= 0);
+        const auto text = files.dragData(rowOf("Footage/take.mp4"))
+                              .value(nodetool::files::ProjectFiles::DragMime).toString();
+        QCOMPARE(QString(TimelineFileDrop::DragMime), QString(nodetool::files::ProjectFiles::DragMime));
+        const auto file = nt::assets::parseProjectFileDrag(text);
+        QVERIFY(file);
+        QCOMPARE(file->projectId, QStringLiteral("p1"));
+        QCOMPARE(file->path, QStringLiteral("Footage/take.mp4"));
+        QCOMPARE(file->directoryId, nodetool::files::ProjectFiles::projectDirectoryId("p1", "Footage"));
+        QCOMPARE(file->name(), QStringLiteral("take.mp4"));
+        // A folder row carries no file drag.
+        QVERIFY(files.dragData(rowOf("Footage")).value(nodetool::files::ProjectFiles::DragMime).toString().isEmpty());
+
+        TimelineFileDrop drop;
+        const auto described = drop.describe(text, QList<QUrl>{});
+        QVERIFY(described.present);
+        QCOMPARE(described.name, QStringLiteral("take.mp4"));
+        QCOMPARE(described.kind, QStringLiteral("video"));
+        QCOMPARE(described.count, 1);
+        QCOMPARE(described.asset().value("content_type").toString(), QStringLiteral("video/mp4"));
+        // An OS drop of one local file describes it from its URL.
+        const auto os = drop.describe(QString(), {QUrl::fromLocalFile(root.filePath("Footage/voice.WAV"))});
+        QCOMPARE(os.kind, QStringLiteral("audio"));
+        QCOMPARE(drop.describe(QString(), {QUrl::fromLocalFile("/a.png"), QUrl::fromLocalFile("/b.png")}).count, 2);
+        // A Library asset drag is not a file drag.
+        QVERIFY(!drop.describe(QStringList{TimelineFileDrop::AssetMime}, text, {}).present);
+        QVERIFY(drop.describe(QStringList{TimelineFileDrop::DragMime}, text, {}).present);
+        QVERIFY(!drop.noFile().present);
+
+        QVERIFY(!nt::assets::parseProjectFileDrag(R"({"type":"asset","payload":{"id":"a"}})"));
+        QVERIFY(!nt::assets::parseProjectFileDrag(R"({"type":"project-file","payload":{"projectId":"p1","path":"a.png"}})"));
+        QVERIFY(!nt::assets::parseProjectFileDrag("not json"));
+    }
+    void projectFileAssetMatchesTheFilesRow() {
+        const nt::assets::ProjectFileRef file{"p1", "Footage/take.mp4", "dir:p1:Footage"};
+        const QJsonArray rows{
+            QJsonObject{{"id", "other"}, {"name", "take.mp4"}, {"workspace_path", "Other/take.mp4"}},
+            QJsonObject{{"id", "take"}, {"name", "take.mp4"}, {"workspace_path", "Footage/take.mp4"}}};
+        QCOMPARE(nt::assets::projectFileAsset(rows, file).value("id").toString(), QStringLiteral("take"));
+        // Leading slashes or "./" prefixes in workspace_path still match.
+        QCOMPARE(nt::assets::projectFileAsset(
+                     {QJsonObject{{"id", "slash"}, {"name", "other.mp4"}, {"workspace_path", "/Footage/take.mp4"}}},
+                     file)
+                     .value("id")
+                     .toString(),
+                 QStringLiteral("slash"));
+        QCOMPARE(nt::assets::projectFileAsset(
+                     {QJsonObject{{"id", "dot"}, {"name", "other.mp4"}, {"workspace_path", "./Footage/take.mp4"}}},
+                     file)
+                     .value("id")
+                     .toString(),
+                 QStringLiteral("dot"));
+        // A row without workspace_path (or with an empty one) matches by its name in the folder.
+        QCOMPARE(nt::assets::projectFileAsset({QJsonObject{{"id", "n"}, {"name", "take.mp4"}, {"workspace_path", ""}}}, file)
+                     .value("id").toString(), QStringLiteral("n"));
+        QVERIFY(nt::assets::projectFileAsset({QJsonObject{{"id", "x"}, {"name", "else.mp4"}}}, file).isEmpty());
+        QVERIFY(nt::assets::projectFileAsset({QJsonObject{{"name", "take.mp4"}}}, file).isEmpty());
+    }
+    void filesPanelMediaDropsOntoMatchingTracks() {
+        // The folder of the dragged files lists their assets, as the server's assets.list does.
+        QMutex mutex;
+        QStringList askedParents;
+        TestHttpServer http;
+        http.setJson([&](const QByteArray& path, const QUrl& url) -> QByteArray {
+            if (path != "/trpc/assets.list") { return {}; }
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+            {
+                QMutexLocker lock(&mutex);
+                askedParents.append(input.value("parent_id").toString());
+            }
+            const auto row = [](const QString& id, const QString& name, const QString& type, QJsonValue duration) {
+                QJsonObject asset{{"id", id}, {"name", name}, {"content_type", type}, {"parent_id", "dir:p1:Footage"},
+                                  {"user_id", "u"}, {"project_id", "p1"}, {"workspace_path", "Footage/" + name}};
+                if (!duration.isNull()) { asset.insert("duration", duration); }
+                return asset;
+            };
+            const QJsonArray assets{row("take", "take.mp4", "video/mp4", 2.5), row("still", "still.png", "image/png", {}),
+                                    row("voice", "voice.wav", "audio/wav", 1.25), row("notes", "notes.txt", "text/plain", {})};
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
+                {"assets", assets}, {"next", QJsonValue::Null}}}}}}).toJson(QJsonDocument::Compact);
+        });
+        const auto drag = [](const QString& name) {
+            return QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "project-file"}, {"payload", QJsonObject{
+                {"projectId", "p1"}, {"path", "Footage/" + name}, {"directoryId", "dir:p1:Footage"}}}})
+                .toJson(QJsonDocument::Compact));
+        };
+        auto parsed = nt::parseTimelineJson(R"({"projectId":"p1","fps":30,"width":640,"height":360,"tracks":[
+            {"id":"v","type":"video","index":0},{"id":"a","type":"audio","index":1},
+            {"id":"locked","type":"video","index":2,"locked":true}],"clips":[]})");
+        QVERIFY(parsed.timeline);
+        QTemporaryDir cacheDir;
+        QVERIFY(cacheDir.isValid());
+        TimelineModel timeline;
+        timeline.setTimeline(std::move(*parsed.timeline));
+        AssetBrowser browser{nt::server::AssetCacheRoot(cacheDir.path())};
+        browser.setTimeline(&timeline);
+        TimelineFileDrop drop;
+        drop.setServerForTest(http.base(), {});
+        const auto clipNamed = [&timeline](const QString& name) -> const nt::Clip* {
+            for (const auto& clip : timeline.timeline().clips) {
+                if (clip.node.get().nameOr() == name) { return &clip; }
+            }
+            return nullptr;
+        };
+
+        // An image lands at the drop time with the default image duration, as one undoable edit.
+        QVERIFY(drop.place(&browser, drag("still.png"), {}, "v", 1000, "overlap", 0));
+        QVERIFY(drop.busy());
+        QTRY_VERIFY(clipNamed("still.png"));
+        QTRY_VERIFY(!drop.busy());
+        QVERIFY(drop.error().isEmpty());
+        {
+            const auto& node = clipNamed("still.png")->node.get();
+            QCOMPARE(node.trackIdOr(), QStringLiteral("v"));
+            QCOMPARE(node.startMsOr(), 1000.0);
+            QCOMPARE(node.durationMsOr(), 4000.0);
+            QCOMPARE(node.mediaTypeOr(), QStringLiteral("image"));
+            QCOMPARE(node.currentAssetIdOr(), QStringLiteral("still"));
+        }
+        QCOMPARE(timeline.undoStack()->count(), 1);
+        timeline.undoStack()->undo();
+        QVERIFY(!clipNamed("still.png"));
+        timeline.undoStack()->redo();
+        QVERIFY(clipNamed("still.png"));
+        {
+            QMutexLocker lock(&mutex);
+            QCOMPARE(askedParents, QStringList{"dir:p1:Footage"});
+        }
+
+        // Audio lands on the audio track with the asset's duration.
+        QVERIFY(drop.place(&browser, drag("voice.wav"), {}, "a", 500, "overlap", 0));
+        QTRY_VERIFY(clipNamed("voice.wav"));
+        QTRY_VERIFY(!drop.busy());
+        QCOMPARE(clipNamed("voice.wav")->node.get().trackIdOr(), QStringLiteral("a"));
+        QCOMPARE(clipNamed("voice.wav")->node.get().startMsOr(), 500.0);
+        QCOMPARE(clipNamed("voice.wav")->node.get().durationMsOr(), 1250.0);
+
+        // A video lands on the video track with its duration.
+        QVERIFY(drop.place(&browser, drag("take.mp4"), {}, "v", 6000, "overlap", 0));
+        QTRY_VERIFY(clipNamed("take.mp4"));
+        QTRY_VERIFY(!drop.busy());
+        QCOMPARE(clipNamed("take.mp4")->node.get().mediaTypeOr(), QStringLiteral("video"));
+        QCOMPARE(clipNamed("take.mp4")->node.get().startMsOr(), 6000.0);
+        QCOMPARE(clipNamed("take.mp4")->node.get().durationMsOr(), 2500.0);
+
+        // Below the last track, an image gets a new video track.
+        const auto tracksBefore = timeline.timeline().document().tracks.size();
+        QVERIFY(drop.place(&browser, drag("still.png"), {}, "", 0, "overlap", 0));
+        QTRY_COMPARE(timeline.timeline().document().tracks.size(), tracksBefore + 1);
+        QTRY_VERIFY(!drop.busy());
+        QCOMPARE(timeline.timeline().document().tracks.back().get().typeOr(), QStringLiteral("video"));
+
+        // Mismatched tracks, a locked track and files a track cannot take are refused at once.
+        const auto clips = timeline.timeline().clips.size();
+        QVERIFY(!drop.place(&browser, drag("voice.wav"), {}, "v", 0, "overlap", 0));
+        QVERIFY(drop.error().contains("audio track"));
+        QVERIFY(!drop.place(&browser, drag("still.png"), {}, "a", 0, "overlap", 0));
+        QVERIFY(drop.error().contains("video or overlay track"));
+        QVERIFY(!drop.place(&browser, drag("take.mp4"), {}, "locked", 0, "overlap", 0));
+        QVERIFY(!drop.place(&browser, drag("notes.txt"), {}, "v", 0, "overlap", 0));
+        QVERIFY(drop.error().contains("video, image and audio"));
+        QVERIFY(!drop.place(&browser, {}, {QUrl::fromLocalFile("/tmp/a.png"), QUrl::fromLocalFile("/tmp/b.png")}, "v", 0, "overlap", 0));
+        QVERIFY(drop.error().contains("one file at a time"));
+        QVERIFY(!drop.busy());
+        QCOMPARE(timeline.timeline().clips.size(), clips);
+
+        // A remote-only file the folder listing does not name places nothing and says why.
+        QVERIFY(drop.place(&browser, drag("missing.mov"), {}, "v", 0, "overlap", 0));
+        QTRY_VERIFY(!drop.busy());
+        QVERIFY(drop.error().contains("no library asset"));
+        QCOMPARE(timeline.timeline().clips.size(), clips);
+
+        // An unindexed project file that exists on disk is imported automatically on drop.
+        int uploadCount = 0;
+        http.setPost([&](const QByteArray& path, const QByteArray&) -> QByteArray {
+            if (path == "/api/assets" || path.startsWith("/api/assets/")) {
+                ++uploadCount;
+                return R"({"id":"imported-local","name":"unindexed.png","content_type":"image/png","workspace_path":"Footage/unindexed.png"})";
+            }
+            return {};
+        });
+        const QString unindexedPath = cacheDir.filePath("unindexed.png");
+        {
+            QFile f(unindexedPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("\x89PNG\r\n\x1a\n", 8);
+        }
+        QVERIFY(drop.place(&browser, drag("unindexed.png"), {QUrl::fromLocalFile(unindexedPath)}, "v", 5000, "overlap", 0));
+        QTRY_VERIFY(clipNamed("unindexed.png"));
+        QTRY_VERIFY(!drop.busy());
+        QVERIFY2(drop.error().isEmpty(), qPrintable(drop.error()));
+        QCOMPARE(uploadCount, 1);
+        QCOMPARE(clipNamed("unindexed.png")->node.get().currentAssetIdOr(), QStringLiteral("imported-local"));
+
+        // resolveFile resolves indexed and local image/video drops for storyboard cards, and rejects audio.
+        QSignalSpy resolvedSpy(&drop, &TimelineFileDrop::resolved);
+        QVERIFY(drop.resolveFile("shot-1", drag("still.png"), {}));
+        QTRY_COMPARE(resolvedSpy.count(), 1);
+        QCOMPARE(resolvedSpy.at(0).at(0).toString(), QString("shot-1"));
+        QCOMPARE(resolvedSpy.at(0).at(1).toString(), QString("image"));
+        QCOMPARE(resolvedSpy.at(0).at(2).toString(), QString("still"));
+        QCOMPARE(resolvedSpy.at(0).at(3).toString(), QString("asset://still"));
+        QVERIFY(drop.resolveFile("shot-2", drag("take.mp4"), {}));
+        QTRY_COMPARE(resolvedSpy.count(), 2);
+        QCOMPARE(resolvedSpy.at(1).at(1).toString(), QString("video"));
+        QCOMPARE(resolvedSpy.at(1).at(2).toString(), QString("take"));
+        QVERIFY(drop.resolveFile("shot-3", drag("unindexed.png"), {QUrl::fromLocalFile(unindexedPath)}));
+        QTRY_COMPARE(resolvedSpy.count(), 3);
+        QCOMPARE(resolvedSpy.at(2).at(1).toString(), QString("image"));
+        QCOMPARE(resolvedSpy.at(2).at(2).toString(), QString("imported-local"));
+        QVERIFY(!drop.resolveFile("shot-4", drag("voice.wav"), {}));
+        QVERIFY(drop.error().contains("image or video"));
+
+        // Without a server the drop refuses before any lookup.
+        if (!nt::server::serverSaveTarget()) {
+            TimelineFileDrop offline;
+            QVERIFY(!offline.place(&browser, drag("still.png"), {}, "v", 0, "overlap", 0));
+            QVERIFY(offline.error().contains("server"));
+        }
     }
 };
 QTEST_MAIN(TestProjectFiles)

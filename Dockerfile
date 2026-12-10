@@ -23,9 +23,6 @@ COPY package.json package-lock.json .npmrc ./
 COPY --parents packages/*/package.json ./
 COPY --parents reliability/*/package.json ./
 COPY web/package.json web/
-# The root postinstall rebuilds better-sqlite3 via this script (see the root
-# package.json); it's re-included from the ignored electron/ tree in .dockerignore.
-COPY electron/scripts/rebuild-native.mjs electron/scripts/rebuild-native.mjs
 
 RUN npm ci
 
@@ -109,10 +106,11 @@ ENV NODE_ENV=production \
 # SECRETS_MASTER_KEY, not a system keychain inside the container.
 #
 # Beyond ca-certificates/curl (health check, downloads), this bakes in the
-# CLIs that agent skill nodes (execute_bash) shell out to at runtime, so
-# containers don't fail or install tools on every run. There is no ffmpeg:
-# media runs on libav in process, and yt-dlp downloads each format separately
-# for an in-process mux.
+# CLIs that media operations (@nodetool-ai/runtime/media) and agent skill nodes
+# (execute_bash) shell out to at runtime, so containers don't fail or install
+# tools on every run.
+#   ffmpeg            — audio/video decoding, encoding and filtering
+#                     (@nodetool-ai/runtime/media) and yt-dlp muxing
 #   git               — Git agent
 #   postgresql-client-17 — psql/pg_dump for DATABASE_URL deployments, from
 #                     PGDG: pg_dump refuses servers newer than itself, and
@@ -149,6 +147,7 @@ RUN echo 'deb http://deb.debian.org/debian bookworm-backports main' \
       > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update && apt-get install -y --no-install-recommends \
     wget \
+    ffmpeg \
     git jq zip unzip \
     postgresql-client-17 \
     python3 python3-venv \
@@ -193,9 +192,7 @@ WORKDIR /app
 # externals) + manifests/examples/assets + db-migrate.mjs. web/dist is served
 # by the server via STATIC_FOLDER (see ENV above) — no path assumptions.
 #
-# db-migrate.mjs stays inside backend/ because @nodetool-ai/models (inlined in
-# it) imports better-sqlite3 at module top level, which must resolve from the
-# adjacent backend/node_modules — even Postgres-only runs load it. Referenced
+# db-migrate.mjs stays inside backend/ alongside server.mjs. Referenced
 # by the entrypoint below and fly.toml's release_command.
 #
 # By default the entrypoint applies migrations on every boot (the migration

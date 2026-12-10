@@ -33,7 +33,7 @@ bool isSafePublicHttpsUrl(const std::string& url);
 bool isPublicSocketAddress(const sockaddr* address);
 
 // The most body bytes a fetch keeps. A larger response fails.
-constexpr uint64_t kMaxHttpBodyBytes = uint64_t(512) << 20;
+constexpr uint64_t kMaxHttpBodyBytes = uint64_t{512} << 20U;
 
 // Where a fetch may go. The host function always uses the default, the
 // policy above. Tests pass another to reach a loopback server inside their
@@ -41,12 +41,14 @@ constexpr uint64_t kMaxHttpBodyBytes = uint64_t(512) << 20;
 //
 // Thread affinity: none. Plain immutable data, copied into each job.
 struct HttpFetchPolicy {
-  // CURLOPT_PROTOCOLS_STR of every hop.
+  // Comma-separated allowed URL schemes for every hop (e.g. "https" or "http").
   const char* protocols = "https";
   // Checked for the first URL and every redirect target.
   bool (*urlAllowed)(const std::string& url) = isSafePublicHttpsUrl;
   // Checked for every address a connection is made to.
   bool (*addressAllowed)(const sockaddr* address) = isPublicSocketAddress;
+  // Maximum body bytes kept (and permitted on each HTTP hop, including redirects).
+  uint64_t maxBodyBytes = kMaxHttpBodyBytes;
 };
 
 // The Value of a fetch.
@@ -66,10 +68,7 @@ struct HttpResponse final : nodetool::jobs::JobPayload {
 // and the URL: more than half of the default 1 GiB run limit, so a run with
 // that limit runs one fetch at a time. It fails with "Refusing to fetch unsafe
 // URL ..." for a refused URL or address, and ends Stopped when its stop is
-// requested during the transfer: the progress callback sees the stop within
-// about a second while data flows. It cannot end name resolution or connect,
-// which libcurl does not report progress for: those end at the 15 s connect
-// timeout at the latest. Without libcurl, the job fails.
+// requested during the transfer via nodetool::net::Client cancellation.
 std::unique_ptr<nodetool::jobs::NativeJob> makeHttpGetJob(std::string url, HttpFetchPolicy policy = {});
 
 }  // namespace gr::host

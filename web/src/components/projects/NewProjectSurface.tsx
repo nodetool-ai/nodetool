@@ -19,8 +19,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
-  type ReactElement
+  useState
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -40,6 +39,7 @@ import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutl
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
+import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
@@ -63,20 +63,13 @@ import {
   CloseButton,
   Divider,
   EditorButton,
-  EYEBROW,
   FlexColumn,
   FlexRow,
-  GAP,
-  Label,
-  InspectorSelect,
-  MenuItemPrimitive,
-  ContextMenu,
   MOTION,
   reducedMotion,
   ResponsiveImage,
   ScrollArea,
   SHADOW,
-  CONTROL,
   SPACING,
   SPACING_PX,
   Text,
@@ -107,11 +100,8 @@ import { assetToUri } from "../node_types/editing/promptComposer/promptTokens";
 import { assetIdFromLocator } from "../../utils/mediaRef";
 import { useEntities } from "../../serverState/useEntities";
 import EntityPickerDialog from "../entities/EntityPickerDialog";
-import CommunityLinks from "../onboarding/CommunityLinks";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
-import { openSubscriptionOnboarding } from "../../stores/SubscriptionOnboardingStore";
-import { isElectron, isLocalhost } from "../../lib/env";
 import {
   PROJECT_NEW_REF,
   LOOSE_PROJECT_ID,
@@ -125,16 +115,8 @@ import {
   useOpenProject,
   useProjectSummaries
 } from "../../hooks/useProjects";
-import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";
-import {
-  TEXT_FILE_TEMPLATES,
-  useNewDocumentCatalog,
-  type NewDocumentSubmenu
-} from "../workspace/newDocumentCatalog";
-import {
-  useCreateStoryboard,
-  useExampleStoryboards
-} from "../../hooks/storyboard/useStoryboards";
+import { useNewDocumentCatalog } from "../workspace/newDocumentCatalog";
+import { useCreateStoryboard } from "../../hooks/storyboard/useStoryboards";
 import { useLanguageProviderReadiness } from "../../hooks/useHasConfiguredProvider";
 import {
   openProviderOnboarding,
@@ -146,10 +128,9 @@ import useOnboardingStore, {
 import GettingStartedChecklist from "../onboarding/GettingStartedChecklist";
 import FirstRunStarters from "../onboarding/FirstRunStarters";
 import LocalAgentsCard from "../onboarding/LocalAgentsCard";
+import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import CurrentProjectDocuments from "./CurrentProjectDocuments";
-import RecentChats from "./RecentChats";
 import RecentProjects from "./RecentProjects";
-import ExploreExamples from "./ExploreExamples";
 import StartCreationTypes, { type CreationTypeCard } from "./StartCreationTypes";
 import StartStudios from "./StartStudios";
 import LanguageModelMenuDialog from "../model_menu/LanguageModelMenuDialog";
@@ -177,6 +158,8 @@ import {
 import { newDocumentId } from "../../lib/newDocumentId";
 import { newStoryboardSetupDocument } from "../setup/storyboard/useStoryboardSetupFlow";
 import { stageChatTurn } from "../chat/pendingChatTurn";
+import { noteStarterSelected } from "../../lib/analytics";
+import { homeEntryForCard, noteHomeStartUsed } from "../../lib/funnelAnalytics";
 import {
   openCreateSession,
   referencesFromAttachments,
@@ -213,7 +196,7 @@ const PRIMARY_CREATION_IDS: readonly EntryFlowId[] = [
   "workflow"
 ];
 
-/** The rest, behind "Explore all creation types". */
+/** The rest, behind "More ways to start". */
 const MORE_CREATION_IDS: readonly EntryFlowId[] = [
   "script",
   "speech",
@@ -227,9 +210,17 @@ const MODEL_CARD_ID = "model3d";
 /**
  * The examples card's id; it opens the Examples page on its Workflows tab.
  * UX research study 13: people who wanted something ready-made opened
- * "Explore all creation types" first, and the examples were not there.
+ * "More ways to start" first, and the examples were not there.
  */
 const EXAMPLES_CARD_ID = "examples";
+
+/**
+ * The blank document card; it opens the tab bar's "+ New" menu, which lists
+ * every blank kind. Study 26 (I5, I11): people who wanted a blank document
+ * opened "More ways to start" first, so the bar carries one after
+ * Home's blank-document grid went (study 25, C1).
+ */
+const BLANK_DOC_CARD_ID = "blank-document";
 
 /**
  * The Comfy workflow card. It leads the row once the user has saved their own
@@ -275,9 +266,6 @@ const SEND_BUTTON_SIZE = 40;
 const INTRO_TEXT_WIDTH = 640;
 /** A dropped reference image's thumbnail, in px. */
 const REFERENCE_THUMB_SIZE = 48;
-/** The blank-document submenu's column, and the popover's room around it. */
-const SUBMENU_WIDTH = 320;
-const SUBMENU_MAX_WIDTH = 340;
 
 /** A starter pill at rest: outlined, quiet, the project's colour on hover. */
 /** A context control in the composer's toolbar: quiet until pointed at. */
@@ -286,11 +274,6 @@ const composerToolSx = {
   borderRadius: BORDER_RADIUS.pill,
   "&:hover": { color: "text.primary", bgcolor: "action.hover" }
 } as const;
-
-interface SubmenuAnchor {
-  kind: NewDocumentSubmenu;
-  element: HTMLElement;
-}
 
 /**
  * The document an entry card created, which this tab then hosts.
@@ -306,22 +289,6 @@ interface SubmenuAnchor {
  */
 type SetupTarget = GuidedFlowTarget;
 
-/** What the home prompt starts: a chat, or a Create tab of one kind. */
-type HomeGoal = "chat" | "image" | "video" | "audio";
-
-const HOME_GOALS: readonly { goal: HomeGoal; icon: ReactElement }[] = [
-  { goal: "chat", icon: <ChatBubbleOutlineIcon /> },
-  { goal: "image", icon: <ImageOutlinedIcon /> },
-  { goal: "video", icon: <VideocamOutlinedIcon /> },
-  { goal: "audio", icon: <RecordVoiceOverOutlinedIcon /> }
-];
-
-/** The card flow each Create goal runs. */
-const HOME_GOAL_FLOWS: Record<Exclude<HomeGoal, "chat">, EntryFlowId> = {
-  image: "image",
-  video: "video",
-  audio: "speech"
-};
 
 /** File kinds the Home composer offers a next step for. */
 const isImageFile = (file: Pick<DroppedFile, "type">): boolean =>
@@ -598,12 +565,10 @@ const NewProjectSurface = ({
   );
   const [prompt, setPrompt] = useState("");
   const [showMoreFlows, setShowMoreFlows] = useState(false);
-  const [gameDimension, setGameDimension] = useState<"2d" | "3d">("2d");
   // The starter row folds past `VISIBLE_STARTERS` until asked to show the rest.
   const [showAllStarters, setShowAllStarters] = useState(false);
   const [entityIds, setEntityIds] = useState<string[]>([]);
   const [entityPickerOpen, setEntityPickerOpen] = useState(false);
-  const [submenu, setSubmenu] = useState<SubmenuAnchor | null>(null);
   const [starting, setStarting] = useState(false);
   // Off by default: new work files into the open project. The composer's
   // "New project" pill turns it on for the next send or card.
@@ -702,9 +667,6 @@ const NewProjectSurface = ({
   const providerReadiness = useLanguageProviderReadiness();
   const hasConfiguredProvider = providerReadiness.ready;
   const selectedModel = useGlobalChatStore((state) => state.selectedModel);
-  // What the prompt starts: a chat, or a Create tab holding the prompt and the
-  // attached pictures.
-  const [goal, setGoal] = useState<HomeGoal>("chat");
   const createNewThread = useGlobalChatStore((state) => state.createNewThread);
   const setSelectedModel = useGlobalChatStore(
     (state) => state.setSelectedModel
@@ -724,32 +686,27 @@ const NewProjectSurface = ({
   const firstResult = useOnboardingStore((state) => state.firstResult);
   const showFirstRun = showOnboarding && !firstResult;
   // Until the first result, Home shows only the first-run starters, the
-  // prompt and the main creation cards. Skills, Studios, examples, recent
-  // work and blank documents wait behind one "Show all ways to start".
-  const [showAllWays, setShowAllWays] = useState(false);
-  const simpleHome = showFirstRun && !showAllWays;
-  // The first task fills the prompt, then starts it on the next render, once
-  // `handleStart` reads the new prompt.
-  const [pendingFirstTask, setPendingFirstTask] = useState<string | null>(null);
+  // prompt and the creation cards. Skills and Studios wait in the one
+  // "More ways to start" fold on every Home.
+  const simpleHome = showFirstRun;
+  const homeState = simpleHome ? "first_run" : "returning";
+  // A first run opens with the first task already in the one prompt box,
+  // selected, so Send asks it and typing replaces it (UX review, Home F3).
+  const firstTaskPrompt = t("firstRun.firstTask.prompt");
+  const firstTaskFilled = useRef(false);
+  useEffect(() => {
+    if (!showFirstRun || firstTaskFilled.current) {
+      return;
+    }
+    firstTaskFilled.current = true;
+    setPrompt((current) => (current.length === 0 ? firstTaskPrompt : current));
+    requestAnimationFrame(() => promptRef.current?.select());
+  }, [showFirstRun, firstTaskPrompt]);
 
-  // Blank documents opened from here are loose, as the strip promises — the
-  // project being described does not exist yet.
-  const {
-    entries,
-    createTextFile,
-    createBlankStoryboard,
-    installStoryboardExample,
-    creating
-  } = useNewDocumentCatalog({ projectId: LOOSE_PROJECT_ID }, () => {
-    setSubmenu(null);
-    useOnboardingStore.getState().markStep("keep-creating");
-  });
-  const { entries: projectEntries } = useNewDocumentCatalog({}, () => {
+  const { entries: projectEntries, creating } = useNewDocumentCatalog({}, () => {
     useOnboardingStore.getState().markStep("keep-creating");
   });
   const modelEntry = projectEntries.find((entry) => entry.key === "model3d");
-  const { data: exampleData, isLoading: examplesLoading } =
-    useExampleStoryboards(submenu?.kind === "storyboards");
 
   const selectedEntities = useMemo(
     () => (entities ?? []).filter((entity) => entityIds.includes(entity.id)),
@@ -833,6 +790,9 @@ const NewProjectSurface = ({
 
   const handleToggleStarter = useCallback(
     (name: string) => {
+      if (starter?.name !== name) {
+        noteHomeStartUsed("skill_chip", homeState);
+      }
       const next = toggleStarterInPrompt(
         prompt,
         starter?.name ?? null,
@@ -841,7 +801,7 @@ const NewProjectSurface = ({
       pendingCaretRef.current = next.length;
       setPrompt(next);
     },
-    [prompt, starter]
+    [homeState, prompt, starter]
   );
 
   useLayoutEffect(() => {
@@ -933,6 +893,7 @@ const NewProjectSurface = ({
     if (text.length === 0 || starting || isUploading) {
       return;
     }
+    noteHomeStartUsed("prompt", homeState);
     // The first chat turn needs a model; route key-less users
     // through provider onboarding first and resume the start once connected.
     if (providerReadiness.loading) {
@@ -981,6 +942,9 @@ const NewProjectSurface = ({
         dedupeKey: PICK_MODEL_NOTICE_KEY
       });
       return;
+    }
+    if (showFirstRun && text === firstTaskPrompt.trim()) {
+      noteStarterSelected("first_task");
     }
     setStarting(true);
     try {
@@ -1035,6 +999,7 @@ const NewProjectSurface = ({
     flowRef,
     getFileContents,
     hasConfiguredProvider,
+    homeState,
     isUploading,
     providerReadiness.loading,
     openTab,
@@ -1492,53 +1457,31 @@ const NewProjectSurface = ({
         text.length > 0 ? projectNameFromPrompt(text, null) : t("pass3_32.projects.home.documentNames.game");
       setStarting(true);
       try {
-        // A 2D game is designed first: the flow's document is a workflow row
+        // A game is designed first: the flow's document is a workflow row
         // carrying `settings.game`, the record the headless game tools share.
-        if (gameDimension === "2d") {
-          const setup = await createWorkflow({
-            name,
-            description: "",
-            tags: [],
-            access: "private",
-            project_id: projectId,
-            settings: writeGameSetup(
-              {},
-              { stage: "idea", brief: text, template: DEFAULT_NATIVE_GAME_TEMPLATE }
-            )
-          });
-          noteUncarriedContext("game", {
-            entities: false,
-            references: false
-          });
-          applySetupTarget({
-            kind: "game",
-            id: setup.id,
-            projectId,
-            name,
-            ownsProject: false
-          });
-          return;
-        }
-        const created = await trpcClient.games.create.mutate({
-          projectId,
+        // A blank 3D game is one of the flow's first-step alternatives.
+        const setup = await createWorkflow({
           name,
-          dimension: "3d",
-          document: createNative3DGame(newDocumentId())
+          description: "",
+          tags: [],
+          access: "private",
+          project_id: projectId,
+          settings: writeGameSetup(
+            {},
+            { stage: "idea", brief: text, template: DEFAULT_NATIVE_GAME_TEMPLATE }
+          )
         });
         noteUncarriedContext("game", {
           entities: false,
           references: false
         });
-        if (!(await showDocumentProject(projectId, name))) return;
-        openTab({
-          type: "game",
-          ref: created.game.id,
-          mode: "edit",
-          title: name,
-          projectId
+        applySetupTarget({
+          kind: "game",
+          id: setup.id,
+          projectId,
+          name,
+          ownsProject: false
         });
-        useOnboardingStore.getState().markStep("start-guided-flow");
-        if (flowRef) closeTab(tabId("guided-flow", flowRef));
       } catch (error) {
         reportEntryFailure("game", error);
       } finally {
@@ -1547,15 +1490,10 @@ const NewProjectSurface = ({
     },
     [
       applySetupTarget,
-      closeTab,
       createWorkflow,
-      flowRef,
-      gameDimension,
       noteUncarriedContext,
-      openTab,
       flowPrompt,
       reportEntryFailure,
-      showDocumentProject,
       starting,
       t
     ]
@@ -1693,22 +1631,16 @@ const NewProjectSurface = ({
     [isUploading, pendingFlow, runDestinationFlow, starting]
   );
 
-  // Send starts a chat, or opens a Create tab the way the Image, Video and
-  // Read aloud cards do.
+  // The box is the chat. Pictures, clips and read aloud start from their
+  // cards, which open the same Create tabs (UX review, Home F2). A key-less
+  // account learns at the button that sending connects a model first.
   const sendLabel =
-    goal === "chat"
-      ? t("pass3_32.projects.home.sendToChat")
-      : t("create_view.openInCreate");
+    !providerReadiness.loading && !hasConfiguredProvider
+      ? t("firstRun.firstTask.actionConnect")
+      : t("pass3_32.projects.home.sendToChat");
   const handleSend = useCallback(() => {
-    if (goal === "chat") {
-      void handleStart();
-      return;
-    }
-    if (pendingFlow !== null || starting || isUploading) {
-      return;
-    }
-    runDestinationFlow(HOME_GOAL_FLOWS[goal]);
-  }, [goal, handleStart, isUploading, pendingFlow, runDestinationFlow, starting]);
+    void handleStart();
+  }, [handleStart]);
 
   // Attached files with an empty prompt: the chat send stays off until there
   // are words, so the composer names the next step for what was attached.
@@ -1721,18 +1653,16 @@ const NewProjectSurface = ({
     [droppedFiles]
   );
   const showAttachedFileActions =
-    goal === "chat" && prompt.trim().length === 0 && droppedFiles.length > 0;
+    prompt.trim().length === 0 && droppedFiles.length > 0;
   const handleAttachedFileAction = useCallback(
     (flow: "image" | "video" | "script") => {
-      if (flow !== "script") {
-        setGoal(flow);
-      }
       if (pendingFlow !== null || starting || isUploading) {
         return;
       }
+      noteHomeStartUsed("file_action", homeState);
       runDestinationFlow(flow);
     },
-    [isUploading, pendingFlow, runDestinationFlow, starting]
+    [homeState, isUploading, pendingFlow, runDestinationFlow, starting]
   );
   // Asking about the files needs words to send; write them in the box and
   // leave the send to the person.
@@ -1780,9 +1710,7 @@ const NewProjectSurface = ({
           : t(`pass3_32.projects.home.entryCards.${id}.title`),
         description: primary
           ? t(`pass3_32.projects.home.createCards.${id}.description`)
-          : id === "game" && gameDimension === "3d"
-            ? t("pass3_32.projects.home.entryCards.game.description3d")
-            : t(`pass3_32.projects.home.entryCards.${id}.description`),
+          : t(`pass3_32.projects.home.entryCards.${id}.description`),
         icon: CREATION_ICONS[id],
         accent: CREATION_ACCENTS[id]
       };
@@ -1837,6 +1765,13 @@ const NewProjectSurface = ({
       icon: <ExploreOutlinedIcon />,
       accent: "var(--palette-primary-main)"
     };
+    const blankDocCard: CreationTypeCard = {
+      id: BLANK_DOC_CARD_ID,
+      title: t("pass3_32.projects.home.blankDocument"),
+      description: t("pass3_32.projects.home.blankDocumentHint"),
+      icon: <NoteAddOutlinedIcon />,
+      accent: "var(--palette-info-main)"
+    };
     const comfyBusy = modelBusy || comfyStarting;
     const comfyCard: CreationTypeCard = {
       id: COMFY_CARD_ID,
@@ -1856,6 +1791,7 @@ const NewProjectSurface = ({
       primary: comfyServerUrl ? [...primary, comfyCard] : primary,
       more: [
         examplesCard,
+        blankDocCard,
         ...MORE_CREATION_IDS.map((id) => flowCard(id, false)),
         modelCard,
         ...(comfyServerUrl ? [] : [comfyCard])
@@ -1865,14 +1801,14 @@ const NewProjectSurface = ({
     comfyServerUrl,
     comfyStarting,
     creating,
-    gameDimension,
     isUploading,
     pendingFlow,
     starting,
     t
   ]);
 
-  const handleCreationCard = (id: string): void => {
+  // A creation card or a Studio that leads to one. Studios report themselves.
+  const openCreationCard = (id: string): void => {
     if (id === COMFY_CARD_ID) {
       void startComfyWorkflow();
       return;
@@ -1885,7 +1821,26 @@ const NewProjectSurface = ({
       openExamplesTab("workflows");
       return;
     }
+    if (id === BLANK_DOC_CARD_ID) {
+      useNewTabMenuStore.getState().setOpen(true);
+      return;
+    }
     handleEntryCard(id);
+  };
+
+  const handleCreationCard = (id: string): void => {
+    const entry = homeEntryForCard(id);
+    if (entry) {
+      noteHomeStartUsed(entry, homeState);
+    }
+    openCreationCard(id);
+  };
+
+  const handleToggleMoreFlows = (): void => {
+    if (!showMoreFlows) {
+      noteHomeStartUsed("more_ways", homeState);
+    }
+    setShowMoreFlows((shown) => !shown);
   };
 
   // A skill studio picks its starter, as the starter pill does, but never
@@ -2177,14 +2132,15 @@ const NewProjectSurface = ({
         addNotification({
           type: "warning",
           alert: true,
-          content: `The example opened, but the empty workflow "${placeholder.name}" could not be removed: ${
-            error instanceof Error ? error.message : String(error)
-          }`
+          content: t("flowShell.notices.exampleCleanupFailed", {
+            name: placeholder.name,
+            detail: error instanceof Error ? error.message : String(error)
+          })
         });
       }
       return copy.id;
     },
-    [addNotification, applySetupTarget, createWorkflow]
+    [addNotification, applySetupTarget, createWorkflow, t]
   );
 
   /**
@@ -2255,18 +2211,6 @@ const NewProjectSurface = ({
     void resumeProject.current();
   }, [pendingStart, hasConfiguredProvider]);
 
-  const handleTryFirstTask = useCallback((text: string) => {
-    setGoal("chat");
-    setPrompt(text);
-    setPendingFirstTask(text);
-  }, []);
-  useEffect(() => {
-    if (pendingFirstTask === null || prompt !== pendingFirstTask) {
-      return;
-    }
-    setPendingFirstTask(null);
-    void resumeProject.current();
-  }, [pendingFirstTask, prompt]);
 
   useEffect(() => {
     if (!pendingModelStart || !isModelSelected(selectedModel)) {
@@ -2306,18 +2250,16 @@ const NewProjectSurface = ({
   );
 
   // The app no longer opens the plan sign-ins on launch (UX study 17: 9 of 9
-  // newcomers closed it unread). On a local install this pill is where they
-  // are offered, since their sign-ins finish on this machine's loopback.
+  // newcomers closed it unread). The connect dialog offers them on a local
+  // install, where their sign-ins finish on this machine's loopback.
   const handleConnectProvider = useCallback(() => {
-    if (isElectron || isLocalhost) {
-      openSubscriptionOnboarding();
-      return;
-    }
     openProviderOnboarding();
   }, []);
 
-  const handleOpenExamples = useCallback(() => {
-    openPageTab("examples");
+  // The checklist's "Open an example or a blank doc" pill opens the tab
+  // bar's "+ New" menu, which lists both.
+  const handleOpenNewMenu = useCallback(() => {
+    useNewTabMenuStore.getState().setOpen(true);
   }, []);
 
   // The checklist pill for guided flows: the cards live further down this
@@ -2334,10 +2276,6 @@ const NewProjectSurface = ({
     const element = promptRef.current;
     element?.scrollIntoView?.({ behavior: "smooth", block: "center" });
     element?.focus();
-  }, []);
-
-  const handleOpenTutorials = useCallback(() => {
-    openPageTab("tutorials");
   }, []);
 
   // The flow's last button unmounts with the flow, so focus would drop to the
@@ -2475,15 +2413,6 @@ const NewProjectSurface = ({
     );
   }
 
-  // One project's work: its documents, then its latest chats, both scoped by
-  // the project picker in the documents header.
-  const projectWork = (
-    <FlexColumn sx={{ gap: { xs: SPACING.xl, sm: SPACING.xxl } }}>
-      <CurrentProjectDocuments />
-      <RecentChats />
-    </FlexColumn>
-  );
-
   const composerPillSx = {
     ...composerToolSx,
     border: "1px solid",
@@ -2514,10 +2443,7 @@ const NewProjectSurface = ({
           {/* The getting-started steps read as a thin bar above the page rather
               than a block wedged between the composer and the footer. */}
           {showFirstRun && (
-            <FirstRunStarters
-              onTryFirstTask={handleTryFirstTask}
-              busy={starting || isUploading || pendingFlow !== null}
-            />
+            <FirstRunStarters />
           )}
           {showOnboarding && !showFirstRun && (
             <GettingStartedChecklist
@@ -2525,12 +2451,14 @@ const NewProjectSurface = ({
               onConnectProvider={handleConnectProvider}
               onStartGuidedFlow={handleStartGuidedFlow}
               onDescribeIdea={handleDescribeIdea}
-              onOpenExamples={handleOpenExamples}
+              onOpenNewMenu={handleOpenNewMenu}
             />
           )}
           {/* Offers to connect Claude Code, Codex or Antigravity when one is
-              installed on this machine. Renders nothing otherwise. */}
-          <LocalAgentsCard />
+              installed on this machine. Renders nothing otherwise. A first
+              run keeps the prompt above the fold, so the card waits for the
+              first result (UX study 25, C4). */}
+          {!showFirstRun && <LocalAgentsCard />}
 
           <FlexColumn gap={SPACING.xl}>
             {/* The prompt's `/` and `@` menus open downward when
@@ -2696,35 +2624,101 @@ const NewProjectSurface = ({
                 <FlexRow
                   align="center"
                   gap={SPACING.sm}
-                  wrap
                   sx={{ px: SPACING.lg, pt: SPACING.md, pb: SPACING.lg }}
                 >
-                  <EditorButton
-                    variant="text"
-                    color="inherit"
-                    density="normal"
-                    startIcon={<AttachFileOutlinedIcon />}
-                    onClick={() => refInputRef.current?.click()}
-                    sx={composerPillSx}
+                  {/* On a phone the pills wrapped to two rows and pushed the
+                      send onto a third row of its own. There they share one
+                      row that scrolls sideways, and the send stays beside
+                      them. */}
+                  <FlexRow
+                    align="center"
+                    gap={SPACING.sm}
+                    className="composer-pills"
+                    sx={(theme) => ({
+                      flex: 1,
+                      minWidth: 0,
+                      flexWrap: "wrap",
+                      [theme.breakpoints.down("sm")]: {
+                        flexWrap: "nowrap",
+                        overflowX: "auto",
+                        scrollbarWidth: "none",
+                        "&::-webkit-scrollbar": { display: "none" },
+                        "& > *": { flexShrink: 0 },
+                        // The right edge fades so the cut-off pill reads as
+                        // more to scroll to. The end padding lets the last
+                        // pill clear the fade.
+                        pr: SPACING.xl,
+                        maskImage: `linear-gradient(to right, ${theme.vars.palette.background.default} calc(100% - ${SPACING_PX.xl}px), transparent)`
+                      }
+                    })}
                   >
-                    {droppedFiles.length === 0
-                      ? t("pass3_32.projects.home.attachFiles")
-                      : t("pass3_32.projects.home.attachedFileCountShort", { count: droppedFiles.length })}
-                  </EditorButton>
-                  <input
-                    ref={refInputRef}
-                    type="file"
-                    multiple
-                    aria-label={t("pass3_32.projects.home.attachFiles")}
-                    onChange={handleAttachFiles}
-                    style={{ display: "none" }}
-                  />
-                  {/* Nobody could say what "Entities · none" was
-                      (study-17-I4), so a first run without an entity does
-                      not show it. The "@" menu still reaches entities. */}
-                  {!(simpleHome && (entities ?? []).length === 0) && (
+                    <EditorButton
+                      variant="text"
+                      color="inherit"
+                      density="normal"
+                      startIcon={<AttachFileOutlinedIcon />}
+                      onClick={() => refInputRef.current?.click()}
+                      sx={composerPillSx}
+                    >
+                      {droppedFiles.length === 0
+                        ? t("pass3_32.projects.home.attachFiles")
+                        : t("pass3_32.projects.home.attachedFileCountShort", { count: droppedFiles.length })}
+                    </EditorButton>
+                    <input
+                      ref={refInputRef}
+                      type="file"
+                      multiple
+                      aria-label={t("pass3_32.projects.home.attachFiles")}
+                      onChange={handleAttachFiles}
+                      style={{ display: "none" }}
+                    />
+                    {/* Nobody could say what "Entities · none" was
+                        (study-17-I4), so a first run without an entity does
+                        not show it. The "@" menu still reaches entities. */}
+                    {!(simpleHome && (entities ?? []).length === 0) && (
+                      <Tooltip
+                        title={t("pass3_32.projects.home.entitiesHint")}
+                        placement="bottom"
+                        describeChild
+                      >
+                        <EditorButton
+                          variant="text"
+                          color="inherit"
+                          density="normal"
+                          startIcon={<PeopleAltOutlinedIcon />}
+                          onClick={() => setEntityPickerOpen(true)}
+                          sx={composerPillSx}
+                        >
+                          {selectedEntities.length === 0
+                            ? t("pass3_32.projects.home.entitiesNone")
+                            : t("pass3_32.projects.home.entitiesSelected", {
+                                entities: selectedEntities.map((entity) => entity.name).join(", ")
+                              })}
+                        </EditorButton>
+                      </Tooltip>
+                    )}
+                    <EditorButton
+                      ref={modelButtonRef}
+                      variant="text"
+                      color="inherit"
+                      density="normal"
+                      startIcon={<AutoAwesomeOutlinedIcon />}
+                      endIcon={<ExpandMoreIcon />}
+                      onClick={(event) => setModelAnchor(event.currentTarget)}
+                      sx={composerPillSx}
+                    >
+                      {isModelSelected(selectedModel)
+                        ? t("pass3_32.projects.home.selectedModel", {
+                            name: selectedModel?.name || selectedModel?.id
+                          })
+                        : t("pass3_32.projects.home.selectModel")}
+                    </EditorButton>
+                    {/* Off: the work files into the open project. On: the next
+                        send or card makes a project named after the prompt.
+                        A first run has one project, so the toggle waits. */}
+                    {!simpleHome && (
                     <Tooltip
-                      title={t("pass3_32.projects.home.entitiesHint")}
+                      title={t("pass3_32.projects.home.newProjectHint")}
                       placement="bottom"
                       describeChild
                     >
@@ -2732,70 +2726,27 @@ const NewProjectSurface = ({
                         variant="text"
                         color="inherit"
                         density="normal"
-                        startIcon={<PeopleAltOutlinedIcon />}
-                        onClick={() => setEntityPickerOpen(true)}
-                        sx={composerPillSx}
+                        aria-pressed={startInNewProject}
+                        startIcon={<CreateNewFolderOutlinedIcon />}
+                        onClick={() => setStartInNewProject((on) => !on)}
+                        sx={{
+                          ...composerPillSx,
+                          ...(startInNewProject && {
+                            color: "primary.main",
+                            borderColor: "primary.main",
+                            bgcolor: "action.selected",
+                            "&:hover": {
+                              color: "primary.main",
+                              bgcolor: "action.selected"
+                            }
+                          })
+                        }}
                       >
-                        {selectedEntities.length === 0
-                          ? t("pass3_32.projects.home.entitiesNone")
-                          : t("pass3_32.projects.home.entitiesSelected", {
-                              entities: selectedEntities.map((entity) => entity.name).join(", ")
-                            })}
+                        {t("pass3_32.projects.home.newProject")}
                       </EditorButton>
                     </Tooltip>
-                  )}
-                  {goal === "chat" && (
-                  <EditorButton
-                    ref={modelButtonRef}
-                    variant="text"
-                    color="inherit"
-                    density="normal"
-                    startIcon={<AutoAwesomeOutlinedIcon />}
-                    endIcon={<ExpandMoreIcon />}
-                    onClick={(event) => setModelAnchor(event.currentTarget)}
-                    sx={composerPillSx}
-                  >
-                    {isModelSelected(selectedModel)
-                      ? t("pass3_32.projects.home.selectedModel", {
-                          name: selectedModel?.name || selectedModel?.id
-                        })
-                      : t("pass3_32.projects.home.selectModel")}
-                  </EditorButton>
-                  )}
-                  {/* Off: the work files into the open project. On: the next
-                      send or card makes a project named after the prompt.
-                      A first run has one project, so the toggle waits. */}
-                  {!simpleHome && (
-                  <Tooltip
-                    title={t("pass3_32.projects.home.newProjectHint")}
-                    placement="bottom"
-                    describeChild
-                  >
-                    <EditorButton
-                      variant="text"
-                      color="inherit"
-                      density="normal"
-                      aria-pressed={startInNewProject}
-                      startIcon={<CreateNewFolderOutlinedIcon />}
-                      onClick={() => setStartInNewProject((on) => !on)}
-                      sx={{
-                        ...composerPillSx,
-                        ...(startInNewProject && {
-                          color: "primary.main",
-                          borderColor: "primary.main",
-                          bgcolor: "action.selected",
-                          "&:hover": {
-                            color: "primary.main",
-                            bgcolor: "action.selected"
-                          }
-                        })
-                      }}
-                    >
-                      {t("pass3_32.projects.home.newProject")}
-                    </EditorButton>
-                  </Tooltip>
-                  )}
-                  <Box sx={{ flex: 1 }} />
+                    )}
+                  </FlexRow>
                   {estimate && (
                     <Box
                       component="span"
@@ -2819,8 +2770,7 @@ const NewProjectSurface = ({
                     size={SEND_BUTTON_SIZE}
                     color="primary.contrastText"
                     disabled={
-                      // A Create tab can open empty; a chat needs a first message.
-                      (goal === "chat" && prompt.trim().length === 0) ||
+                      prompt.trim().length === 0 ||
                       starting ||
                       isUploading ||
                       pendingFlow !== null
@@ -2839,41 +2789,20 @@ const NewProjectSurface = ({
                 </FlexRow>
               </FlexColumn>
 
-              <FlexRow
-                justify="center"
-                gap={SPACING.sm}
-                wrap
-                role="group"
-                aria-label={t("pass3_32.projects.home.goals.label")}
-              >
-                {HOME_GOALS.map((item) => (
-                  <Tooltip
-                    key={item.goal}
-                    title={t(`pass3_32.projects.home.goalHints.${item.goal}`)}
-                    placement="bottom"
-                    describeChild
-                  >
-                    <Chip
-                      icon={item.icon}
-                      label={t(`pass3_32.projects.home.goals.${item.goal}`)}
-                      active={goal === item.goal}
-                      onClick={() => setGoal(item.goal)}
-                    />
-                  </Tooltip>
-                ))}
-              </FlexRow>
-              {/* A first run says what the picked kind does, in place of the
-                  skill row, which waits behind "Show all ways to start". */}
-              {simpleHome && (
-                <Caption
-                  color="secondary"
-                  aria-live="polite"
-                  sx={{ maxWidth: INTRO_TEXT_WIDTH, alignSelf: "center", textAlign: "center" }}
-                >
-                  {t(`pass3_32.projects.home.goalHints.${goal}`)}
-                </Caption>
-              )}
-              {!simpleHome && starters.length > 0 && (
+            </FlexColumn>
+
+            <Box id="guided-flows">
+              <StartCreationTypes
+                primary={creationCards.primary}
+                more={creationCards.more}
+                expanded={showMoreFlows}
+                onToggleExpanded={handleToggleMoreFlows}
+                onSelect={handleCreationCard}
+                moreAfter={
+                  // One fold holds every other way to start: the creation
+                  // types above, then skills and Studios (UX review, Home F5).
+                  <>
+                    {starters.length > 0 && (
                 <FlexColumn gap={SPACING.md} align="center">
                   <FlexRow
                     justify="center"
@@ -2931,172 +2860,29 @@ const NewProjectSurface = ({
                     </Caption>
                   )}
                 </FlexColumn>
-              )}
-            </FlexColumn>
-
-            <Box id="guided-flows">
-              <StartCreationTypes
-                primary={creationCards.primary}
-                more={creationCards.more}
-                expanded={showMoreFlows}
-                onToggleExpanded={() => setShowMoreFlows((shown) => !shown)}
-                onSelect={handleCreationCard}
-                moreControls={
-                  <FlexRow justify="flex-end" align="center" gap={GAP.compact}>
-                    <Caption component="span" color="secondary">
-                      {t("pass3_32.projects.home.gameDimension")}
-                    </Caption>
-                    <InspectorSelect
-                      label={t("pass3_32.projects.home.gameDimension")}
-                      value={gameDimension}
-                      options={[
-                        { value: "2d", label: t("pass3_32.projects.home.game2d") },
-                        { value: "3d", label: t("pass3_32.projects.home.game3d") }
-                      ]}
-                      onChange={(value) => {
-                        if (value === "2d" || value === "3d") {
-                          setGameDimension(value);
-                        }
-                      }}
+                    )}
+                    <StartStudios
+                      onSkill={handleStudioSkill}
+                      onFlow={openCreationCard}
+                      onOpen={() => noteHomeStartUsed("studio", homeState)}
                     />
-                  </FlexRow>
+                  </>
                 }
               />
             </Box>
           </FlexColumn>
 
-          {simpleHome ? (
-            <FlexColumn align="center" gap={SPACING.sm}>
-              <EditorButton
-                variant="outlined"
-                density="normal"
-                aria-expanded={false}
-                startIcon={<ExpandMoreIcon />}
-                onClick={() => setShowAllWays(true)}
-              >
-                {t("pass3_32.projects.home.showAllWays")}
-              </EditorButton>
-              <Caption color="muted" sx={{ textAlign: "center" }}>
-                {t("pass3_32.projects.home.showAllWaysHint")}
-              </Caption>
-            </FlexColumn>
-          ) : (
+          {/* Returning Home keeps recent work in view. A first run has
+              nothing to go back to yet. */}
+          {!simpleHome && (
             <>
-              {/* Studios name an outcome and open an existing surface with
-                  presets chosen. */}
-              <StartStudios onSkill={handleStudioSkill} onFlow={handleCreationCard} />
               <RecentProjects />
-              {/* Examples are a place to browse, so they sit after the ways to
-                  make something and the way back into recent work. */}
-              <ExploreExamples />
-              {projectWork}
+              <CurrentProjectDocuments />
             </>
           )}
         </FlexColumn>
 
         <Box sx={{ flex: 1, minHeight: SPACING.xxxl }} />
-
-        {/* One quiet footer: the blank documents and the two places to go when
-            nothing above fits, rather than two rows competing for the same
-            "where else can I start" question. */}
-        <FlexColumn
-          gap={SPACING.md}
-          sx={{
-            width: "100%",
-            maxWidth: `${COLUMN_WIDTH}px`,
-            pt: SPACING.xxl,
-            pb: SPACING.xxl
-          }}
-        >
-          <Divider />
-          <FlexRow align="baseline" gap={SPACING.md} wrap>
-            {simpleHome ? (
-              <Caption color="secondary">
-                {t("pass3_32.projects.home.needHelp")}
-              </Caption>
-            ) : (
-              <>
-                <Caption sx={{ ...EYEBROW, color: "text.secondary" }}>
-                  {t("pass3_32.projects.home.blankDocument")}
-                </Caption>
-                <Caption color="muted">
-                  {t("pass3_32.projects.home.blankDocumentDescription")}
-                </Caption>
-              </>
-            )}
-            <Box sx={{ flex: 1 }} />
-            <EditorButton
-              variant="text"
-              density="compact"
-              onClick={handleOpenExamples}
-            >
-              {t("pass3_32.projects.home.browseExamples")}
-            </EditorButton>
-            <EditorButton
-              variant="text"
-              density="compact"
-              onClick={handleOpenTutorials}
-            >
-              {t("pass3_32.projects.home.tutorials")}
-            </EditorButton>
-          </FlexRow>
-          {!simpleHome && (
-          <Box
-            sx={{
-              display: "grid",
-              gap: SPACING.sm,
-              gridTemplateColumns: {
-                xs: "repeat(2, minmax(0, 1fr))",
-                sm: "repeat(3, minmax(0, 1fr))",
-                md: "repeat(6, minmax(0, 1fr))"
-              }
-            }}
-          >
-            {entries.map((entry) => (
-              <EditorButton
-                key={entry.key}
-                type="button"
-                variant="text"
-                disabled={creating !== null || starting || pendingFlow !== null}
-                onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
-                  if (entry.submenu) {
-                    setSubmenu({
-                      kind: entry.submenu,
-                      element: event.currentTarget
-                    });
-                    return;
-                  }
-                  void entry.create?.();
-                }}
-                sx={{
-                  justifyContent: "flex-start",
-                  width: "100%",
-                  gap: (theme) => theme.spacing(SPACING.md),
-                  height: CONTROL.height.md,
-                  px: SPACING.md,
-                  borderRadius: BORDER_RADIUS.md,
-                  color: "text.primary",
-                  "&:hover": { bgcolor: "action.hover" }
-                }}
-              >
-                <Box
-                  component="span"
-                  aria-hidden
-                  sx={{ color: TYPE_COLOR[entry.type] }}
-                >
-                  {TYPE_GLYPH[entry.type]}
-                </Box>
-                <Label>
-                {entry.submenu
-                  ? `${t(`pass3_32.projects.home.blankEntries.${entry.key}`, { defaultValue: entry.label })} ▸`
-                  : t(`pass3_32.projects.home.blankEntries.${entry.key}`, { defaultValue: entry.label })}
-                </Label>
-              </EditorButton>
-            ))}
-          </Box>
-          )}
-          <CommunityLinks />
-        </FlexColumn>
       </FlexColumn>
 
       <EntityPickerDialog
@@ -3126,50 +2912,6 @@ const NewProjectSurface = ({
         requireToolSupport
       />
 
-      <ContextMenu
-        open={submenu !== null}
-        anchorEl={submenu?.element ?? null}
-        onClose={() => setSubmenu(null)}
-        anchorOrigin={{ vertical: "top", horizontal: "left" }}
-        transformOrigin={{ vertical: "bottom", horizontal: "left" }}
-        maxHeight="50vh"
-        paperSx={{ width: SUBMENU_WIDTH, maxWidth: SUBMENU_MAX_WIDTH }}
-      >
-        {submenu?.kind === "texts" &&
-          TEXT_FILE_TEMPLATES.map((template) => (
-            <MenuItemPrimitive
-              key={template.filename}
-              label={t(`pass3_32.projects.home.textTemplates.${template.filename.slice(template.filename.lastIndexOf(".") + 1)}`)}
-              disabled={creating !== null}
-              onClick={() => {
-                void createTextFile(template);
-              }}
-            />
-          ))}
-        {submenu?.kind === "storyboards" && (
-          <MenuItemPrimitive
-            label={t("pass3_32.projects.home.blankStoryboard")}
-            dividerAfter
-            disabled={creating !== null}
-            onClick={() => {
-              void createBlankStoryboard();
-            }}
-          />
-        )}
-        {submenu?.kind === "storyboards" &&
-          !examplesLoading &&
-          (exampleData ?? []).map((example) => (
-            <MenuItemPrimitive
-              key={example.slug}
-              label={example.name}
-              secondary={t("pass3_32.projects.home.renderedExampleShots", { count: example.shotCount })}
-              disabled={creating !== null}
-              onClick={() => {
-                void installStoryboardExample(example.slug, example.name);
-              }}
-            />
-          ))}
-      </ContextMenu>
     </ScrollArea>
   );
 };

@@ -13,7 +13,7 @@
  */
 import { and, asc, eq, lt, sql } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase, getPortableDb, inTransaction } from "./db.js";
+import { getDatabase, getPortableDb, inTransaction } from "./db-runtime.js";
 import { withBlobLock } from "./project-blob.js";
 import { projectBlobs } from "./schema/project-blobs.js";
 import { recoveryCopies, transferPlacements, transferredConversations } from "./schema/transfer-files.js";

@@ -1,3 +1,4 @@
+import { hasFfmpeg, trimVideoWithFfmpeg } from "./ffmpeg-codecs.js";
 import { loadMediaModule } from "./media-loader.js";
 import { withTaskSpan } from "./tracing-helpers.js";
 
@@ -25,11 +26,14 @@ export async function trimVideoWindow(
     );
   }
   signal?.throwIfAborted();
-  const { trimVideo } = await loadMediaModule();
+  const media = await loadMediaModule();
   return withTaskSpan(
     "cpu",
     "media.trim_video_window",
     { "nodetool.video.input_bytes": input.length },
-    () => trimVideo(input, startMs / 1000, endMs / 1000, { signal })
+    () =>
+      !media.hasNativeMedia() && hasFfmpeg()
+        ? trimVideoWithFfmpeg(input, startMs, endMs, { signal })
+        : media.trimVideo(input, startMs / 1000, endMs / 1000, { signal })
   );
 }

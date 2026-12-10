@@ -17,7 +17,11 @@
  * shows its exposed sides.
  *
  * Slots are generated one at a time so a cancel stops spending at the next
- * slot. A slot that fails keeps the template's placeholder and is reported;
+ * slot. Each drawn slot records what it was drawn from on `drawn_slots`, so
+ * a rebuild of the same game skips a slot whose art is still bound and whose
+ * model and prompt are unchanged, and pays only for what changed. A rebuild
+ * also re-lays out the level from the current design, keeping the art, and
+ * renames the game when the creator changed the name. A slot that fails keeps the template's placeholder and is reported;
  * the build fails only when no image slot succeeded. The music slot is
  * generated after the art when a music model answers, and the level plays
  * silent otherwise. Sound effects keep the template's built-in sounds.
@@ -31,7 +35,8 @@
  * host swaps), and a second click from a remounted step must not pay twice.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { bindAdventureArt, createAdventureGame } from "@nodetool-ai/game-runtime";
 import {
   findNativeGameTemplate,
@@ -48,7 +53,7 @@ import type {
 import { useGameAssistantKickoffStore } from "../../stores/game/GameAssistantKickoffStore";
 import { gameFinishPrompt } from "../../components/game/gameAssistantPrompt";
 import { newDocumentId } from "../../lib/newDocumentId";
-import { trpcClient } from "../../trpc/client";
+import { trpc, trpcClient } from "../../trpc/client";
 
 /** The game document each native template starts from, built from the design. */
 const TEMPLATE_DOCUMENTS: Record<
@@ -90,8 +95,12 @@ export interface BuildGameInput {
   imageModel: { provider: string; id: string };
   /** A game an earlier build of this workflow already made. */
   gameId?: string;
+  /** What each slot of that game was drawn from, from `settings.game`. */
+  drawnSlots?: Record<string, string>;
   /** Writes onto `settings.game`; the build records the game id with it. */
   setGame: (patch: Partial<GameSetup>) => Promise<void>;
+  /** Words the build's refusals in the creator's language. */
+  t: TFunction;
 }
 
 export interface BuildGameSlotFailure {
@@ -112,6 +121,8 @@ export interface BuildGameResult {
 export interface BuildGameProgress {
   /** The slot being generated, as the creator reads it. */
   label: string;
+  /** What is being made: art is drawn, the music loop is composed. */
+  kind: "image" | "music";
   done: number;
   total: number;
 }
@@ -144,6 +155,115 @@ const slotLabel = (slot: GameSlotSpec, design: GameDesign): string => {
   return member?.name.trim() || slot.id;
 };
 
+/** What a slot is drawn from: the model, then the full prompt. */
+export const slotSource = (
+  model: { provider: string; id: string } | null,
+  prompt: string
+): string => `${model ? `${model.provider}:${model.id}` : "music"}\n${prompt}`;
+
+/** The prompt an image slot is drawn from, and what records it as drawn. */
+export const imageSlotSource = (
+  slot: GameSlotSpec,
+  design: GameDesign,
+  style: GameStyleChoice | null,
+  model: { provider: string; id: string }
+): { prompt: string; source: string } => {
+  const subject =
+    design.slot_prompts.find((entry) => entry.slot_id === slot.id)?.prompt ??
+    "";
+  const { prompt } = gameSlotPrompt(slot, subject, style, design.cast);
+  return { prompt, source: slotSource(model, prompt) };
+};
+
+/**
+ * The image slots a rebuild will draw: those whose model or prompt changed
+ * since they were drawn, and those whose art the game no longer holds. A
+ * first build draws them all. `heldSlots` is undefined until the game is
+ * read, and the record of what was drawn stands alone until then.
+ */
+export const gameSlotsToDraw = (
+  slots: readonly GameSlotSpec[],
+  design: GameDesign,
+  style: GameStyleChoice | null,
+  model: { provider: string; id: string },
+  drawnSlots: Record<string, string> | undefined,
+  heldSlots?: ReadonlySet<string>
+): GameSlotSpec[] =>
+  gameImageSlots(slots).filter(
+    (slot) =>
+      drawnSlots?.[slot.id] !==
+        imageSlotSource(slot, design, style, model).source ||
+      (heldSlots !== undefined && !heldSlots.has(slot.id))
+  );
+
+type AnyDocument = Awaited<
+  ReturnType<typeof trpcClient.games.getDraft.query>
+>["document"];
+
+/** True when the slot holds generated art, not the template's placeholder. */
+const isDrawn = (document: AnyDocument | null, slot: string): boolean => {
+  const binding = document?.assets[slot];
+  return binding !== undefined && !binding.assetId.startsWith("builtin:");
+};
+
+/**
+ * The slots of a built game that hold generated art. The creator can unbind
+ * art in the editor after a build, and a rebuild draws those slots again.
+ * Undefined until the game is read, and when there is no game yet.
+ */
+export const useGameHeldArt = (
+  gameId: string | undefined,
+  enabled: boolean
+): ReadonlySet<string> | undefined => {
+  const { data } = trpc.games.getDraft.useQuery(
+    { id: gameId ?? "" },
+    { enabled: enabled && gameId !== undefined, staleTime: 0 }
+  );
+  return useMemo(
+    () =>
+      data
+        ? new Set(
+            Object.keys(data.document.assets).filter((slot) =>
+              isDrawn(data.document, slot)
+            )
+          )
+        : undefined,
+    [data]
+  );
+};
+
+/**
+ * Lay a reused game out again from the current design and keep every piece
+ * of generated art it holds, so a changed layout or title reaches the level
+ * without paying for the art twice.
+ */
+const relayGame = async (
+  gameId: string,
+  input: BuildGameInput,
+  createDocument: (id: string, design: GameDesign) => ReturnType<typeof createAdventureGame>,
+  signal: AbortSignal
+): Promise<AnyDocument | null> => {
+  const draft = await trpcClient.games.getDraft.query({ id: gameId }, { signal });
+  if (draft.game.name !== input.name) {
+    await trpcClient.games.rename.mutate({ id: gameId, name: input.name }, { signal });
+  }
+  if (draft.document.schemaVersion === 3) {
+    return draft.document;
+  }
+  const kept = Object.fromEntries(
+    Object.entries(draft.document.assets).filter(
+      ([, binding]) => !binding.assetId.startsWith("builtin:")
+    )
+  );
+  const fresh = createDocument(draft.document.id, input.design);
+  const document = { ...fresh, assets: { ...fresh.assets, ...kept } };
+  await trpcClient.games.saveDraftDocument.mutate(
+    { id: gameId, baseUpdatedAt: draft.game.draftUpdatedAt, document },
+    { signal }
+  );
+  return document as AnyDocument;
+};
+
 const abortError = (): DOMException =>
   new DOMException("The build was canceled.", "AbortError");
 
@@ -156,12 +276,20 @@ const runBuild = async (
   const createDocument = template ? TEMPLATE_DOCUMENTS[template.id] : undefined;
   if (!template || !createDocument) {
     throw new Error(
-      `The built-in engine cannot build the ${input.template} template.`
+      input.t("flowShell.game.reasons.cannotBuild", {
+        template: input.template
+      })
     );
   }
 
   let gameId = input.gameId;
-  if (!gameId) {
+  // Art already drawn into a reused game, and what each piece was drawn from.
+  let existing: AnyDocument | null = null;
+  const drawn: Record<string, string> = {};
+  if (gameId) {
+    existing = await relayGame(gameId, input, createDocument, signal);
+    Object.assign(drawn, input.drawnSlots ?? {});
+  } else {
     const created = await trpcClient.games.create.mutate(
       {
         projectId: input.projectId,
@@ -174,7 +302,17 @@ const runBuild = async (
     gameId = created.game.id;
   }
   // Recorded before the first paid call, so a reload resumes on this game.
-  await input.setGame({ game_id: gameId, project_name: input.name });
+  await input.setGame({
+    game_id: gameId,
+    project_name: input.name,
+    drawn_slots: { ...drawn }
+  });
+  const reuse = (slot: string, source: string): boolean =>
+    drawn[slot] === source && isDrawn(existing, slot);
+  const recordDrawn = async (slot: string, source: string): Promise<void> => {
+    drawn[slot] = source;
+    await input.setGame({ drawn_slots: { ...drawn } });
+  };
 
   const slots = gameImageSlots(template.manifest.slots);
   const musicSlots = gameMusicSlots(template.manifest.slots);
@@ -185,21 +323,22 @@ const runBuild = async (
     }
     build.progress = {
       label: slotLabel(slot, input.design),
+      kind: "image",
       done: index,
       total: slots.length + musicSlots.length
     };
     notify(build);
-    const subject =
-      input.design.slot_prompts.find((entry) => entry.slot_id === slot.id)
-        ?.prompt ?? "";
-    const { prompt } = gameSlotPrompt(
+    const { prompt, source } = imageSlotSource(
       slot,
-      subject,
+      input.design,
       input.style,
-      input.design.cast
+      input.imageModel
     );
     const request = gameSlotGenerationRequest(slot);
     const preparation = SLOT_PREPARATION[slot.id] ?? request.preparation;
+    if (reuse(slot.id, source)) {
+      continue;
+    }
     try {
       await trpcClient.games.generateAsset.mutate(
         {
@@ -213,6 +352,7 @@ const runBuild = async (
         },
         { signal }
       );
+      await recordDrawn(slot.id, source);
     } catch (cause) {
       if (signal.aborted) {
         throw abortError();
@@ -225,7 +365,9 @@ const runBuild = async (
   }
   if (slots.length > 0 && failures.length === slots.length) {
     throw new Error(
-      `No art was generated: ${failures[0]?.reason ?? "every slot failed"}`
+      input.t("flowShell.game.reasons.noArt", {
+        reason: failures[0]?.reason ?? ""
+      })
     );
   }
   // Music is a bonus: without a music model the level plays silent, and the
@@ -237,23 +379,25 @@ const runBuild = async (
     }
     build.progress = {
       label: slot.id,
-      done: slots.length,
+      kind: "music",
+      done: slots.length + musicSlots.indexOf(slot),
       total: slots.length + musicSlots.length
     };
     notify(build);
     const subject =
       input.design.slot_prompts.find((entry) => entry.slot_id === slot.id)
         ?.prompt ?? "";
+    const prompt = gameSlotPrompt(slot, subject, null, []).prompt;
+    const source = slotSource(null, prompt);
+    if (reuse(slot.id, source)) {
+      continue;
+    }
     try {
       await trpcClient.games.generateAsset.mutate(
-        {
-          id: gameId,
-          slot: slot.id,
-          kind: "music",
-          prompt: gameSlotPrompt(slot, subject, null, []).prompt
-        },
+        { id: gameId, slot: slot.id, kind: "music", prompt },
         { signal }
       );
+      await recordDrawn(slot.id, source);
     } catch (cause) {
       if (signal.aborted) {
         throw abortError();
@@ -325,6 +469,12 @@ export interface UseBuildGameResult {
   cancelBuild: () => void;
   building: boolean;
   progress: BuildGameProgress | null;
+  /**
+   * Why a build this mount joined but did not start failed. The step that
+   * started it is gone, so nothing else would show the reason.
+   */
+  joinedError: string | null;
+  dismissJoinedError: () => void;
 }
 
 export const useBuildGame = (workflowId: string): UseBuildGameResult => {
@@ -332,6 +482,8 @@ export const useBuildGame = (workflowId: string): UseBuildGameResult => {
   const [subscribed, setSubscribed] = useState<ActiveBuild | null>(
     () => activeBuilds.get(workflowId) ?? null
   );
+  const [joinedError, setJoinedError] = useState<string | null>(null);
+  const startedHere = useRef<ActiveBuild | null>(null);
 
   // Follow the build that is running for this workflow, including one a
   // previous mount started.
@@ -342,10 +494,20 @@ export const useBuildGame = (workflowId: string): UseBuildGameResult => {
     }
     const listener = () => setVersion((value) => value + 1);
     build.listeners.add(listener);
+    let mounted = true;
+    // A build this mount joined reports its failure here; the step that
+    // started it already showed its own.
+    build.promise.catch((cause: unknown) => {
+      const aborted = cause instanceof DOMException && cause.name === "AbortError";
+      if (mounted && startedHere.current !== build && !aborted) {
+        setJoinedError(cause instanceof Error ? cause.message : String(cause));
+      }
+    });
     if (build !== subscribed) {
       setSubscribed(build);
     }
     return () => {
+      mounted = false;
       build.listeners.delete(listener);
     };
   }, [subscribed, workflowId]);
@@ -354,6 +516,8 @@ export const useBuildGame = (workflowId: string): UseBuildGameResult => {
     (input: BuildGameInput, signal?: AbortSignal) => {
       const promise = startGameBuild(workflowId, input);
       const build = activeBuilds.get(workflowId) ?? null;
+      startedHere.current = build;
+      setJoinedError(null);
       setSubscribed(build);
       // The shell's Cancel aborts its own signal; that stops this build.
       signal?.addEventListener("abort", () => cancelGameBuild(workflowId), {
@@ -368,12 +532,16 @@ export const useBuildGame = (workflowId: string): UseBuildGameResult => {
     cancelGameBuild(workflowId);
   }, [workflowId]);
 
+  const dismissJoinedError = useCallback(() => setJoinedError(null), []);
+
   const live = subscribed !== null && activeBuilds.get(workflowId) === subscribed;
   return {
     buildGame,
     cancelBuild,
     building: live,
-    progress: live ? subscribed.progress : null
+    progress: live ? subscribed.progress : null,
+    joinedError,
+    dismissJoinedError
   };
 };
 

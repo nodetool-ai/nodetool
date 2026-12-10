@@ -12,6 +12,7 @@ import type {
   InputMode,
   OutputCorrelation
 } from "./graph.js";
+import type { ReasoningEffort } from "./reasoning-effort.js";
 import type { NodeEffect } from "./platform.js";
 import type { GraphNodeUiProperties } from "./api-schemas/workflows.js";
 import type { ExampleNeeds } from "./example-needs.js";
@@ -770,7 +771,7 @@ export interface Message {
    * Reasoning level for the chat turn. The server forwards it only to models
    * whose `reasoningEffortLevels` include it. Omitted keeps the provider default.
    */
-  reasoning_effort?: "low" | "medium" | "high" | "xhigh" | null;
+  reasoning_effort?: ReasoningEffort | null;
   /**
    * The read-only `run_search` fan-out primitive — a `run_search` tool next to
    * `run_subtask` whose child loop is restricted to read-only tools and cannot
@@ -1300,6 +1301,8 @@ export const PROVIDER_IDS = {
   // card, and a provider id on cost records; the `lib.comfy` nodes call it.
   COMFY_CLOUD: "comfy_cloud",
   ELEVENLABS: "elevenlabs",
+  DEEPGRAM: "deepgram",
+  ASSEMBLYAI: "assemblyai",
   TOPAZ: "topaz",
   REVE: "reve",
   ATLASCLOUD: "atlascloud",
@@ -1308,6 +1311,8 @@ export const PROVIDER_IDS = {
   VGENV: "vgenv",
   TOAPIS: "toapis",
   KLING: "kling",
+  BFL: "bfl",
+  GIKY: "giky",
   AKI: "aki",
   MESHY: "meshy",
   RODIN: "rodin",

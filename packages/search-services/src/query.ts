@@ -9,6 +9,7 @@ import { and, count, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
   getDatabase,
   getPortableDb,
+  projectScopeCondition,
   searchChunks,
   searchItems
 } from "@nodetool-ai/models";
@@ -183,7 +184,9 @@ function itemConditions(request: LibrarySearchRequest): SQL {
     // Items of a deleted project stay until the purge removes the rows.
     sql`i.project_id NOT IN (SELECT p.id FROM projects p WHERE p.deleted_at IS NOT NULL)`
   ];
-  if (request.projectId) parts.push(sql`i.project_id = ${request.projectId}`);
+  if (request.projectId) {
+    parts.push(projectScopeCondition(sql.raw("i.project_id"), request.userId, request.projectId));
+  }
   if (request.resourceTypes && request.resourceTypes.length > 0) {
     parts.push(
       sql`i.resource_type IN (${sql.join(request.resourceTypes.map((type) => sql`${type}`), sql`, `)})`

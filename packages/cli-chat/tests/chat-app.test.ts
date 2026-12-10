@@ -20,6 +20,7 @@ const run = vi.hoisted(() => ({
   forward: undefined as ((message: ProcessingMessage) => void) | undefined
 }));
 vi.mock("@nodetool-ai/runtime", () => ({
+  ACESTEP_PROVIDER_ID: "acestep",
   PERMISSION_GATE_CONTEXT_KEY: "gate",
   RUN_BUDGET_CONTEXT_KEY: "budget",
   estimatePromptTokens: (messages: unknown[]) => messages.length * 10

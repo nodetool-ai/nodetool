@@ -33,14 +33,60 @@ def check_image(path, ffmpeg):
         raise ValueError(f"blank still: {path} ({len(colors)} colors)")
 
 
-def check_package(root):
+def package_paths(root, exe, platform=sys.platform):
+    exe_ext = '.exe' if platform == 'win32' else ''
+    if platform == 'darwin':
+        contents = exe.parent.parent
+        return {
+            'helpers': contents / 'Helpers',
+            'modules': contents / 'Resources' / 'modules',
+            'backend': contents / 'Resources' / 'backend',
+            'exe_ext': exe_ext,
+        }
+    if platform == 'win32':
+        app_dir = exe.parent
+        return {
+            'helpers': app_dir,
+            'modules': app_dir / 'modules',
+            'backend': app_dir / 'backend',
+            'exe_ext': exe_ext,
+        }
+    app_dir = (root / 'usr' / 'bin') if exe.name == 'AppRun' else exe.parent
+    return {
+        'helpers': app_dir,
+        'modules': app_dir / 'modules',
+        'backend': root / 'usr' / 'share' / 'nodetool-timeline' / 'backend',
+        'exe_ext': exe_ext,
+    }
+
+
+def check_runtime_files(root, exe, platform=sys.platform):
+    paths = package_paths(root, exe, platform)
+    ext = paths['exe_ext']
+    for helper in ('nodetool-daemon', 'nodetool-migrate', 'nodetool-mcp-relay', 'ffmpeg'):
+        path = paths['helpers'] / f'{helper}{ext}'
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f'missing packaged helper: {path}')
+    for module in ('documents.bin', 'documents.manifest.json', 'reads.bin', 'reads.manifest.json',
+                   'migrate.bin', 'provider-sidecar.mjs'):
+        path = paths['modules'] / module
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f'missing packaged module: {path}')
+    for rel in ('sidecar.mjs', f'runtime/node{ext}'):
+        path = paths['backend'] / rel
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f'missing packaged backend file: {path}')
+    return paths
+
+
+def check_package(root, exe=None, platform=sys.platform):
     files = [p for p in root.rglob('*') if p.is_file()]
     for version in ('2.1', '3'):
         texts = [p for p in files if 'LGPL' in p.name and version in p.name]
         if not any('GNU LESSER GENERAL PUBLIC LICENSE' in p.read_text(errors='replace')
                    and p.stat().st_size > 4000 for p in texts):
             raise ValueError(f"missing full LGPL {version} notice")
-    for library in ('avcodec', 'avformat', 'avutil', 'swscale', 'swresample'):
+    for library in ('avcodec', 'avformat', 'avutil', 'avfilter', 'swscale', 'swresample'):
         libs = [p for p in files if re.match(rf'(lib)?{library}[-.]', p.name)
                 and ('.so' in p.name or p.suffix in ('.dll', '.dylib'))]
         if not libs:
@@ -51,17 +97,65 @@ def check_package(root):
                 raise ValueError(f"GPL/nonfree FFmpeg in package: {lib}")
             if b'LGPL' not in data:
                 raise ValueError(f"no LGPL license in packaged library: {lib}")
-            if sys.platform == 'win32':
+            if platform == 'win32':
                 source = Path(os.environ['FFMPEG_LGPL_BIN']) / lib.name
                 if hashlib.sha256(data).digest() != hashlib.sha256(source.read_bytes()).digest():
                     raise ValueError(f"DLL differs from checksum-verified LGPL archive: {lib}")
+    wasmtime_found = any(
+        (platform == 'win32' and p.name.lower() == 'wasmtime.dll')
+        or (platform == 'darwin' and p.name == 'libwasmtime.dylib')
+        or (platform not in ('win32', 'darwin') and (p.name == 'libwasmtime.so' or p.name.startswith('libwasmtime.so.')))
+        for p in files
+    )
+    if not wasmtime_found:
+        raise ValueError('missing packaged Wasmtime shared library')
     for lib in files:
         if lib.suffix in ('.dll', '.dylib') or '.so' in lib.name:
             data = lib.read_bytes()
             if b'--enable-gpl' in data or b'--enable-nonfree' in data:
                 raise ValueError(f'GPL/nonfree library in package: {lib}')
-    if any(p.name.lower() in ('ffmpeg', 'ffmpeg.exe') for p in files):
-        raise ValueError('FFmpeg CLI must not ship in this package')
+    ffmpeg_name = 'ffmpeg.exe' if platform == 'win32' else 'ffmpeg'
+    ffmpeg_bins = [p for p in files if p.name.lower() in ('ffmpeg', 'ffmpeg.exe')]
+    if not any(p.name.lower() == ffmpeg_name for p in ffmpeg_bins):
+        raise ValueError(f'missing packaged LGPL FFmpeg CLI helper ({ffmpeg_name})')
+    for helper in ffmpeg_bins:
+        data = helper.read_bytes()
+        if b'--enable-gpl' in data or b'--enable-nonfree' in data:
+            raise ValueError(f'GPL/nonfree FFmpeg CLI in package: {helper}')
+        if platform == 'win32':
+            source = Path(os.environ['FFMPEG_LGPL_BIN']) / helper.name
+            if hashlib.sha256(data).digest() != hashlib.sha256(source.read_bytes()).digest():
+                raise ValueError(f'FFmpeg CLI differs from checksum-verified LGPL archive: {helper}')
+    if exe is not None:
+        return check_runtime_files(root, exe, platform)
+    return None
+
+
+def smoke_helpers(paths, env, work):
+    ext = paths['exe_ext']
+    for name in ('nodetool-daemon', 'nodetool-migrate'):
+        helper = paths['helpers'] / f'{name}{ext}'
+        result = subprocess.run([str(helper)], timeout=60, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, env=env, cwd=work)
+        if result.returncode != 2:
+            output = result.stdout.decode(errors='replace').strip()
+            raise ValueError(f'{name} exited with {result.returncode}, expected usage status 2: {output}')
+    relay = paths['helpers'] / f'nodetool-mcp-relay{ext}'
+    relay_res = subprocess.run([str(relay), '--help'], timeout=60, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, env=env, cwd=work)
+    if relay_res.returncode != 0:
+        output = relay_res.stdout.decode(errors='replace').strip()
+        raise ValueError(f'nodetool-mcp-relay --help exited with {relay_res.returncode}: {output}')
+    ffmpeg_helper = paths['helpers'] / f'ffmpeg{ext}'
+    ff_res = subprocess.run([str(ffmpeg_helper), '-L'], timeout=60, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, env=env, cwd=work)
+    ff_out = ff_res.stdout.decode(errors='replace')
+    if ff_res.returncode != 0:
+        raise ValueError(f'packaged ffmpeg -L exited with {ff_res.returncode}: {ff_out.strip()}')
+    if 'GNU Lesser General Public' not in ff_out:
+        raise ValueError(f'packaged ffmpeg does not report LGPL: {ff_out.strip()}')
+    if '--enable-gpl' in ff_out or '--enable-nonfree' in ff_out:
+        raise ValueError(f'packaged ffmpeg reports GPL/nonfree configuration: {ff_out.strip()}')
 
 
 def main():
@@ -81,8 +175,9 @@ def main():
     if not args.executable or not args.version or not (args.package or args.binary):
         parser.error('executable, --version and --package (or --binary) required')
     exe = args.executable.absolute()
+    package_layout = None
     if args.package:
-        check_package(args.package.resolve())
+        package_layout = check_package(args.package.resolve(), exe)
     env = dict(os.environ)
     for key in list(env):
         if key.startswith(('QT_', 'QML_', 'QML2_', 'DYLD_', 'LD_LIBRARY_PATH')):
@@ -96,6 +191,8 @@ def main():
             env.update(QT_QPA_PLATFORM='xcb', QSG_RHI_BACKEND='vulkan')
     with tempfile.TemporaryDirectory(prefix='timeline-smoke-') as directory:
         work = Path(directory)
+        if package_layout is not None:
+            smoke_helpers(package_layout, env, work)
         version = run([exe, '--version'], env=env, cwd=work).decode().strip()
         if version != f'nodetool-timeline {args.version}':
             raise ValueError(f'wrong version: {version!r}, expected {args.version}')

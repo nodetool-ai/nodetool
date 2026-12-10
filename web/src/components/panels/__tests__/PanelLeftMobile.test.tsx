@@ -102,11 +102,11 @@ jest.mock("../../node_menu/HistoryTilesPanel", () => () => (
 jest.mock("../../node_menu/FavoritesTiles", () => () => (
   <div data-testid="favorites-tiles" />
 ));
-jest.mock("../RailAppMenu", () => () => <div data-testid="rail-app-menu" />);
+const mockOpenPageTab = jest.fn();
+jest.mock("../../workspace/openPageTab", () => ({
+  openPageTab: (key: string) => mockOpenPageTab(key)
+}));
 jest.mock("../../content/Help/Help", () => () => null);
-jest.mock("../../ui/ThemeToggle", () => () => (
-  <div data-testid="theme-toggle" />
-));
 jest.mock("../../context_menus/ContextMenus", () => () => (
   <div data-testid="context-menus" />
 ));
@@ -241,12 +241,26 @@ it("keeps the consolidated document tree and utility views in the mobile tab row
     [
       "Projects",
       "Chats",
-      "Files",
+      "Project files",
       "Library",
       "References",
       "Examples",
       "More"
     ]
+  ]);
+  // Each destination shows its name under the icon, as on the desktop rail.
+  expect(
+    Array.from(groups[0].querySelectorAll("button")).map(
+      (button) => button.textContent
+    )
+  ).toEqual([
+    "Projects",
+    "Chats",
+    "Project files",
+    "Library",
+    "References",
+    "Examples",
+    "More"
   ]);
   expect(screen.queryByLabelText("Workflows")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Apps")).not.toBeInTheDocument();
@@ -268,37 +282,48 @@ it("reaches files directly and utility pages through More", async () => {
   const user = userEvent.setup();
   renderPanel();
 
-  expect(screen.getByLabelText("Files")).toHaveAttribute(
+  expect(screen.getByLabelText("Project files")).toHaveAttribute(
     "aria-pressed",
     "true"
   );
   await user.click(screen.getByLabelText("More"));
 
-  // The destinations the desktop logo menu carries.
-  expect(screen.getByText("Settings")).toBeInTheDocument();
+  // Downloads, Help and Tutorials live in More. Settings has the gear,
+  // Examples the rail icon, and the asset library the Library panel.
   expect(screen.getByText("Downloads")).toBeInTheDocument();
+  expect(screen.getByText("Help")).toBeInTheDocument();
+  expect(screen.getByText("Tutorials")).toBeInTheDocument();
+  expect(screen.queryByText("Settings")).not.toBeInTheDocument();
+  expect(screen.queryByText("Assets")).not.toBeInTheDocument();
+  // Only the tab row's Examples button carries that name: no More row does.
+  expect(screen.getAllByText("Examples")).toHaveLength(1);
   expect(screen.queryByText(/workspace/i)).not.toBeInTheDocument();
   expect(screen.queryByTestId("workflow-list")).not.toBeInTheDocument();
   expect(screen.queryByTestId("create-workflow")).not.toBeInTheDocument();
 
-  await user.click(screen.getByLabelText("Files"));
+  await user.click(screen.getByLabelText("Project files"));
   expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
   expect(screen.queryByText("Downloads")).not.toBeInTheDocument();
 });
 
-it("searches nested panels and application destinations together", async () => {
+it("opens the Examples tab from the Examples icon and closes the sheet", async () => {
   const user = userEvent.setup();
+  mockOpenPageTab.mockClear();
   renderPanel();
 
-  await user.click(screen.getByLabelText("More"));
-  await user.type(
-    screen.getByRole("textbox", { name: "Search all panels" }),
-    "downloads"
-  );
+  await user.click(screen.getByLabelText("Examples"));
 
-  expect(screen.getByText("Downloads")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Favorite nodes/ })).toBeNull();
-  expect(screen.queryByText("Workflow tools")).toBeNull();
+  expect(mockOpenPageTab).toHaveBeenCalledWith("examples");
+  expect(usePanelStore.getState().panel.activeView).not.toBe("examples");
+  expect(usePanelStore.getState().panel.isVisible).toBe(false);
+});
+
+it("shows Chats in place of a persisted Examples panel view", () => {
+  usePanelStore.getState().setActiveView("examples");
+  renderPanel();
+
+  expect(screen.getByTestId("chat-list")).toBeInTheDocument();
+  expect(usePanelStore.getState().panel.activeView).toBe("chats");
 });
 
 it("switches the sheet to the view whose tab was tapped", async () => {
@@ -313,7 +338,7 @@ it("switches the sheet to the view whose tab was tapped", async () => {
   );
   expect(screen.queryByTestId("create-chat")).not.toBeInTheDocument();
 
-  await user.click(screen.getByLabelText("Files"));
+  await user.click(screen.getByLabelText("Project files"));
   expect(usePanelStore.getState().panel.activeView).toBe("files");
   expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
 });
@@ -333,7 +358,7 @@ it("scopes the workspace tree to the active project", async () => {
   const user = userEvent.setup();
   renderPanel();
 
-  await user.click(screen.getByLabelText("Files"));
+  await user.click(screen.getByLabelText("Project files"));
   expect(screen.getByTestId("workspace-tree")).toHaveAttribute(
     "data-project-id",
     "project-a"
@@ -343,7 +368,7 @@ it("scopes the workspace tree to the active project", async () => {
 describe("project sections", () => {
   const sections = [
     { tab: "Chats", testId: "chat-list" },
-    { tab: "Files", testId: "workspace-tree" }
+    { tab: "Project files", testId: "workspace-tree" }
   ];
 
   it.each(sections)(

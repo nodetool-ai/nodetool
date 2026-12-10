@@ -3,10 +3,9 @@ import { APPROVAL_DECISIONS, getRunTraceScope, suppressRunTraceContent } from "@
 import {
   TRACE_RESTRICTED_CAPABILITY_MODULES,
   missingPackDetailsOf,
-  isFullResourceId
+  type RunTraceParent
 } from "@nodetool-ai/protocol";
 import { trace, SpanStatusCode } from "@opentelemetry/api";
-import { settleRunTrace, registerRunTraceParent, registerRunTraceParents, threadHasTraceContentTools } from "@nodetool-ai/models";
 import { capabilityModuleOf, listCapabilitySpecs } from "@nodetool-ai/agents";
 import { loadAlwaysAllowedTools, setToolRule } from "../tool-permission-rules.js";
 import { createLogger } from "@nodetool-ai/config";
@@ -17,8 +16,13 @@ import {
 } from "../chat-tool-call-repair.js";
 import { attachChatPredictionForwarder } from "../chat-prediction-forwarder.js";
 import { dispatchClientTool } from "./client-tool-gate.js";
-import { admitSpend } from "../credit-gate.js";
-import { admitQuota } from "../quota-gate.js";
+import { admitSpend, type CreditGateResult } from "../credit-gate.js";
+import {
+  admitQuota,
+  QUOTA_STORE_METHODS,
+  type QuotaDecision,
+  type QuotaNeed
+} from "../quota-gate.js";
 import { isGoogleWorkspaceEnabled } from "@nodetool-ai/config";
 import {
   isFunctionValue,
@@ -27,7 +31,6 @@ import {
   isRecord,
   isString
 } from "../lib/wire-values.js";
-import { saveProjectAsset } from "@nodetool-ai/asset-services/project-asset";
 import {
   compileMediaPresets,
   mediaPresetSettings,
@@ -36,25 +39,19 @@ import {
   generateMusicBytes
 } from "./media-generation.js";
 import {
-  attachRunCostLedger,
-  linkGenerationAssets,
   ExecutionSession,
   isExecutionPreflightError,
   toRawGraphInput
 } from "@nodetool-ai/execution";
 import {
-  Asset,
+  attachRunCostLedger,
+  generationStoreOf,
+  linkGenerationAssets
+} from "@nodetool-ai/generation-services";
+import {
   COMPACTION_EVENT_TYPE,
   compactionMessageContent,
   isCompactionMessage,
-  Job,
-  Message,
-  Prediction,
-  Project,
-  Skill,
-  Thread,
-  Memory,
-  Workflow,
   type MemoryResource,
   type TurnContextSection
 } from "@nodetool-ai/models";
@@ -72,6 +69,7 @@ import type {
   TextToImageParams,
   ImageToImageParams,
   ImageToVideoParams,
+  ProcessingContextModelInterfaces,
   PromptAssetRef,
   Workspace
 } from "@nodetool-ai/runtime";
@@ -125,6 +123,10 @@ import {
   sandboxPackagesForChat,
   surfaceServerTools,
   EXECUTE_CODE_TOOL_NAME,
+  ContextEditor,
+  EDIT_CONTEXT_INPUT_SCHEMA,
+  EDIT_CONTEXT_TOOL_DESCRIPTION,
+  EDIT_CONTEXT_TOOL_NAME,
   type ChatCodeActSession,
   type ChatCodeActToolCall
 } from "@nodetool-ai/agents";
@@ -183,10 +185,14 @@ import {
   RESIDENT_TOOL_NAMES,
   unroutableToolMessage
 } from "./chat-prompt.js";
-import { createRuntimeContext } from "./model-interfaces.js";
+import {
+  createRuntimeContext,
+  serverModelInterfaces
+} from "./model-interfaces.js";
 import { getSetting } from "../settings-registry.js";
 import {
   appendTurnContext,
+  chatMessageRecordOf,
   createWorkflowResponseContent,
   dbMessageToProviderMessage,
   extractTextContent,
@@ -198,11 +204,14 @@ import {
   viewedImageMessage,
   turnContextDelta,
   turnContextText,
+  type ChatMessageCreate,
+  type ChatMessageRecord,
   type SkillEntry,
   type TurnContextCandidate
 } from "./chat-history.js";
 import {
   chooseCompactionCut,
+  compactionPromptTokens,
   compactionThreshold,
   COMPACTION_SUMMARY_MAX_TOKENS,
   holdsTranscriptServerSide,
@@ -226,7 +235,9 @@ function restrictedTraceToolNames(): string[] {
   return listCapabilitySpecs().filter((spec) => modules.has(capabilityModuleOf(spec.name) ?? "")).map((spec) => spec.name);
 }
 
-function seedStoredToolProvenance(messages: readonly Message[]): void {
+function seedStoredToolProvenance(
+  messages: readonly ChatMessageRecord[]
+): void {
   for (const message of messages) {
     const names = message.name ? [message.name] : [];
     if (isCompactionMessage(message)) { names.push(...(message.tools ?? [])); }
@@ -581,17 +592,79 @@ const THREAD_HISTORY_LIMIT = 1000;
  * a tool result whose call fell outside it.
  */
 export async function loadRecentThreadRows(
+  store: ProcessingContextModelInterfaces,
+  userId: string,
   threadId: string,
   limit: number = THREAD_HISTORY_LIMIT
-): Promise<Message[]> {
-  const [newestFirst] = await Message.paginate(threadId, {
-    reverse: true,
-    limit
-  });
-  const rows = newestFirst.reverse();
+): Promise<ChatMessageRecord[]> {
+  const rows = (await newestThreadRows(store, userId, threadId, limit)).reverse();
   if (rows.length < limit) return rows;
   const firstUser = rows.findIndex((row) => row.role === "user");
   return firstUser > 0 ? rows.slice(firstUser) : rows;
+}
+
+type JobUpdate = NonNullable<
+  ProcessingContextModelInterfaces["updateJob"]
+> extends (args: infer A) => unknown
+  ? A extends { set: infer S }
+    ? S
+    : never
+  : never;
+
+/**
+ * The job columns of a run that ended with `status`, as `Job.markCompleted`,
+ * `markFailed` and `markCancelled` set them. A run still running sets none.
+ */
+function settledJobColumns(
+  status: ActiveJob["status"],
+  error: string | undefined
+): JobUpdate {
+  const now = new Date().toISOString();
+  if (status === "completed") {
+    return { status, completed_at: now, finished_at: now };
+  }
+  if (status === "failed") {
+    const message = error ?? "Unknown error";
+    return {
+      status,
+      error: message,
+      error_message: message,
+      failed_at: now,
+      finished_at: now
+    };
+  }
+  if (status === "cancelled") return { status, finished_at: now };
+  return {};
+}
+
+/** One buffer as the byte stream that a store's asset import reads. */
+async function* singleChunk(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
+  yield bytes;
+}
+
+/**
+ * The newest `limit` rows of a thread the user owns, newest first. A store
+ * that reads no messages answers none, and the turn runs without history.
+ */
+async function newestThreadRows(
+  store: ProcessingContextModelInterfaces,
+  userId: string,
+  threadId: string,
+  limit: number
+): Promise<ChatMessageRecord[]> {
+  if (!store.getMessages) {
+    log.warn("The store reads no messages, so the turn has no history", {
+      threadId
+    });
+    return [];
+  }
+  const { messages } = await store.getMessages({
+    userId,
+    threadId,
+    limit,
+    reverse: true
+  });
+  return messages.map(chatMessageRecordOf);
 }
 
 /**
@@ -612,14 +685,21 @@ const AGENT_BUDGET_DEFAULTS = {
   unpricedTokenCeiling: 400_000
 } as const;
 
+/** Where a turn reads its operator settings. */
+type SettingsStore = Pick<ProcessingContextModelInterfaces, "getSetting">;
+
 /**
- * Read one budget setting. The store is best-effort — the same rule the rest
- * of the runner follows for settings: an unreachable database falls back to
- * the documented default rather than failing the turn.
+ * Read one budget setting from the turn's store, then the environment. The
+ * store is best-effort — the same rule the rest of the runner follows for
+ * settings: an unreachable database falls back to the documented default
+ * rather than failing the turn.
  */
-async function readBudgetSetting(key: string): Promise<string | null> {
+async function readBudgetSetting(
+  store: SettingsStore,
+  key: string
+): Promise<string | null> {
   try {
-    return await getSetting(key);
+    return await getSetting(key, store);
   } catch {
     // Settings store unavailable — the caller's default stands.
     return null;
@@ -627,10 +707,11 @@ async function readBudgetSetting(key: string): Promise<string | null> {
 }
 
 async function budgetSettingNumber(
+  store: SettingsStore,
   key: string,
   fallback: number
 ): Promise<number> {
-  const raw = await readBudgetSetting(key);
+  const raw = await readBudgetSetting(store, key);
   if (raw === null) return fallback;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -645,8 +726,8 @@ async function budgetSettingNumber(
  * `getSetting` cannot tell an empty stored value from an unset one (it falls
  * through both), so "no cap" is expressed by storing a non-positive number.
  */
-async function budgetCostCapUsd(): Promise<number | null> {
-  const raw = await readBudgetSetting("NODETOOL_AGENT_TURN_COST_CAP_USD");
+async function budgetCostCapUsd(store: SettingsStore): Promise<number | null> {
+  const raw = await readBudgetSetting(store, "NODETOOL_AGENT_TURN_COST_CAP_USD");
   // `getSetting` answers null for both an unset and an empty stored value, so
   // clearing the field restores the default rather than removing the cap.
   // Removing it is `0`, which is why a non-positive number means "no cap"
@@ -663,23 +744,27 @@ async function budgetCostCapUsd(): Promise<number | null> {
  * key — an Agent node started by `run_node` and any JS script the turn runs.
  * Every one of them reserves against the same cap instead of opening its own.
  */
-async function createChatTurnBudget(): Promise<RunBudget> {
+async function createChatTurnBudget(store: SettingsStore): Promise<RunBudget> {
   const [capUsd, deadlineMs, maxConcurrency, maxTurns, unpricedTokenCeiling] =
     await Promise.all([
-      budgetCostCapUsd(),
+      budgetCostCapUsd(store),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_TURN_DEADLINE_MS",
         AGENT_BUDGET_DEFAULTS.deadlineMs
       ),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_MAX_CONCURRENCY",
         AGENT_BUDGET_DEFAULTS.maxConcurrency
       ),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_MAX_TURNS",
         AGENT_BUDGET_DEFAULTS.maxTurns
       ),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_UNPRICED_TOKEN_CEILING",
         AGENT_BUDGET_DEFAULTS.unpricedTokenCeiling
       )
@@ -701,7 +786,7 @@ async function createChatTurnBudget(): Promise<RunBudget> {
  * Returns null when there is nothing to resume, so the provider starts fresh.
  */
 function lastMatchingProviderSession(
-  dbMessages: Message[],
+  dbMessages: ChatMessageRecord[],
   providerId: string,
   model: string
 ): ProviderSession | null {
@@ -791,6 +876,12 @@ export interface ChatTurnDeps {
     mediaGeneration: Record<string, unknown>,
     userId: string
   ) => Promise<{ images: Uint8Array[]; videos: Uint8Array[] }>;
+  /**
+   * The storage the turns read and write. Unset, the full server's Drizzle
+   * store. A method that the store leaves unset costs only the feature that
+   * needs it (docs/plans/native-apps/sidecar.md, section 5).
+   */
+  store?: ProcessingContextModelInterfaces;
 }
 
 /**
@@ -844,10 +935,233 @@ export class ChatTurnHandler {
     { modelKey: string; tokens: number }
   >();
 
+  /** Where every turn of this connection reads and writes its rows. */
+  private readonly store: ProcessingContextModelInterfaces;
+  /** The store methods found unset, each logged once per connection. */
+  private readonly missingStoreMethods = new Set<string>();
+
   constructor(
     private readonly session: ClientSession,
     private readonly deps: ChatTurnDeps
-  ) {}
+  ) {
+    this.store = deps.store ?? serverModelInterfaces();
+  }
+
+  /** Log once per connection that the store lacks `method`, and what the turn loses. */
+  private noteMissingStoreMethod(method: string, loss: string): void {
+    if (this.missingStoreMethods.has(method)) return;
+    this.missingStoreMethods.add(method);
+    log.info(`The store has no ${method}: ${loss}`);
+  }
+
+  /** The store of the operator and user settings, noted once when it keeps none. */
+  private settingsStore(): ProcessingContextModelInterfaces {
+    if (!this.store.getSetting) {
+      this.noteMissingStoreMethod(
+        "getSetting",
+        "the turn's budget and compaction settings come from the environment, and a turn has no external MCP servers"
+      );
+    }
+    return this.store;
+  }
+
+  /**
+   * Admit spend through the managed provider. A store that is not local and
+   * keeps no credit balance refuses it.
+   */
+  private async admitManagedSpend(
+    userId: string,
+    model: string
+  ): Promise<CreditGateResult> {
+    if (!this.store.isLocal && !this.store.checkCredits) {
+      this.noteMissingStoreMethod(
+        "checkCredits",
+        "spend through the managed provider is refused"
+      );
+    }
+    return admitSpend(userId, 0, [model], this.store);
+  }
+
+  /**
+   * Admit spend under the user's limits. A store that is not local and
+   * cannot read the limits refuses it.
+   */
+  private async admitTurnQuota(
+    userId: string,
+    needs: QuotaNeed[]
+  ): Promise<QuotaDecision> {
+    if (!this.store.isLocal) {
+      for (const method of QUOTA_STORE_METHODS) {
+        if (!this.store[method]) {
+          this.noteMissingStoreMethod(
+            method,
+            "every turn is refused, since the spend limits cannot be checked"
+          );
+        }
+      }
+    }
+    return admitQuota(userId, needs, new Date(), this.store);
+  }
+
+  /** The external MCP tools of the user's servers, read through the store. */
+  private async externalMcpTools(userId: string): Promise<Tool[]> {
+    const store = this.settingsStore();
+    if (!store.getStoredSecret) {
+      this.noteMissingStoreMethod(
+        "getStoredSecret",
+        "external MCP servers get no stored credentials"
+      );
+    }
+    if (!store.isLocal && !store.isAdmin) {
+      this.noteMissingStoreMethod(
+        "isAdmin",
+        "external MCP servers run with no stdio server and no private host"
+      );
+    }
+    return externalMcpToolsFor(userId, store);
+  }
+
+  /**
+   * The id of the project whose agent thread this is. Undefined when there
+   * is none, or when the store cannot tell.
+   */
+  private async threadProject(
+    userId: string,
+    threadId: string
+  ): Promise<string | undefined> {
+    if (!this.store.getThreadProject) {
+      this.noteMissingStoreMethod(
+        "getThreadProject",
+        "a turn uses the project the thread row names"
+      );
+      return undefined;
+    }
+    return (await this.store.getThreadProject({ userId, threadId }))?.id;
+  }
+
+  /** Throw unless the user owns a live project with this id. */
+  private async requireOwnedProject(
+    userId: string,
+    projectId: string
+  ): Promise<void> {
+    if (!this.store.ownsProject) {
+      throw new Error("This store cannot check who owns a project");
+    }
+    if (!(await this.store.ownsProject({ userId, projectId }))) {
+      throw new Error(`Project not found: ${projectId}`);
+    }
+  }
+
+  /**
+   * Whether the thread used a tool whose content a trace must not keep. A
+   * store that cannot tell answers yes, so the trace keeps no content.
+   */
+  private async threadUsesRestrictedTools(
+    userId: string,
+    threadId: string,
+    toolNames: readonly string[]
+  ): Promise<boolean> {
+    if (!this.store.threadUsesTools) {
+      this.noteMissingStoreMethod(
+        "threadUsesTools",
+        "every chat trace keeps no content"
+      );
+      return true;
+    }
+    return this.store.threadUsesTools({ userId, threadId, toolNames });
+  }
+
+  /** Record the rows a run copied content from on the run's trace. */
+  private async registerTraceParents(
+    userId: string,
+    runId: string,
+    parents: readonly RunTraceParent[]
+  ): Promise<void> {
+    if (!this.store.registerRunTraceParents) {
+      this.noteMissingStoreMethod(
+        "registerRunTraceParents",
+        "a run trace records no source rows"
+      );
+      return;
+    }
+    await this.store.registerRunTraceParents({ userId, runId, parents });
+  }
+
+  /** Record a failed run on its trace. */
+  private async settleFailedTrace(
+    userId: string,
+    scope: NonNullable<ReturnType<typeof getRunTraceScope>>,
+    error: string
+  ): Promise<void> {
+    if (!this.store.settleRunTrace) {
+      this.noteMissingStoreMethod("settleRunTrace", "a run trace keeps no outcome");
+      return;
+    }
+    const contentSuppressed = scope.policy.contentSuppressed;
+    await this.store.settleRunTrace({
+      userId,
+      runId: scope.runId,
+      outcome: {
+        status: "failed",
+        error: contentSuppressed ? "Execution failed" : error,
+        secretValues: scope.secretValues,
+        contentSuppressed
+      }
+    });
+  }
+
+  /**
+   * Create the job row of a workflow run. False when the store keeps no
+   * jobs: the run then has no history row, and no later write names it.
+   */
+  private async createJobRow(
+    userId: string,
+    job: Parameters<NonNullable<ProcessingContextModelInterfaces["createJob"]>>[0]["job"]
+  ): Promise<boolean> {
+    if (!this.store.createJob || !this.store.updateJob) {
+      this.noteMissingStoreMethod(
+        "createJob",
+        "a workflow run from chat keeps no job row and no run trace"
+      );
+      return false;
+    }
+    await this.store.createJob({ userId, job });
+    return true;
+  }
+
+  /**
+   * Set columns on a workflow run's job row unless the row is cancelled. A
+   * cancellation from elsewhere stays authoritative.
+   */
+  private async updateJobRow(
+    userId: string,
+    id: string,
+    set: JobUpdate
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.store.updateJob) return { ok: false, error: "not_found" };
+    return this.store.updateJob({
+      userId,
+      id,
+      set,
+      unlessStatus: ["cancelled"]
+    });
+  }
+
+  /**
+   * The generation store of the turn's cost ledger, or null when the store
+   * keeps no generation records.
+   */
+  private ledgerStore(): ReturnType<typeof generationStoreOf> | null {
+    try {
+      return generationStoreOf(this.store);
+    } catch (error) {
+      this.noteMissingStoreMethod(
+        "generation support",
+        `a chat turn records no spend (${error instanceof Error ? error.message : String(error)})`
+      );
+      return null;
+    }
+  }
 
   /** The run built for the last chat turn — what PR 11 hands to the sandbox. */
   getCapabilityRun(): CapabilityRun | null {
@@ -932,8 +1246,10 @@ export class ChatTurnHandler {
     chatProjectId: string | undefined
   ): Promise<string | null> {
     if (chatProjectId) return chatProjectId;
-    if (!threadId) return null;
-    return (await Thread.find(userId, threadId))?.project_id ?? null;
+    if (!threadId || !this.store.getThread) return null;
+    return (
+      (await this.store.getThread({ userId, id: threadId }))?.project_id ?? null
+    );
   }
 
   /**
@@ -962,35 +1278,29 @@ export class ChatTurnHandler {
     projectId?: string
   ): Promise<string> {
     const userId = this.session.requireUserId();
-    if (!threadId) {
-      if (projectId && projectId !== "default") {
-        await Project.requireOwned(userId, projectId);
-      }
-      const thread = await Thread.create({
-        user_id: userId,
-        workflow_id: workflowId ?? null,
-        project_id: projectId ?? "default",
-        title: ""
-      });
-      return thread.id;
+    const { getThread, createThread } = this.store;
+    if (!getThread || !createThread) {
+      throw new Error("This store cannot read or create chat threads");
     }
-    const existing = await Thread.find(userId, threadId);
-    if (existing) return existing.id;
-    // `create` upserts on the primary key, so creating under an id another
-    // user's thread already holds would reassign that thread (and its
-    // history) to this caller.
-    if (await Thread.get(threadId)) {
-      throw new Error("Thread not found");
+    if (threadId) {
+      const existing = await getThread({ userId, id: threadId });
+      if (existing) return existing.id;
     }
     if (projectId && projectId !== "default") {
-      await Project.requireOwned(userId, projectId);
+      await this.requireOwnedProject(userId, projectId);
     }
-    const thread = await Thread.create({
-      id: threadId,
-      user_id: userId,
+    // The store refuses an id that another user's thread holds, so this
+    // caller never takes over that thread and its history. A store that
+    // picks its own ids answers a new one, and the turn continues under it.
+    const input: Parameters<typeof createThread>[0]["input"] = {
       workflow_id: workflowId ?? null,
-      project_id: projectId ?? "default",
       title: ""
+    };
+    if (threadId) input.id = threadId;
+    const thread = await createThread({
+      userId,
+      projectId: projectId ?? "default",
+      input
     });
     return thread.id;
   }
@@ -1002,7 +1312,7 @@ export class ChatTurnHandler {
   private async saveMessageToDb(
     messageData: Record<string, unknown>,
     options: { keepClientId?: boolean } = {}
-  ): Promise<Message> {
+  ): Promise<ChatMessageRecord> {
     const data = { ...messageData };
     const clientId = data.id;
     delete data.id;
@@ -1012,20 +1322,33 @@ export class ChatTurnHandler {
     const userId = this.session.requireUserId();
     delete data.user_id;
 
+    const createChatMessage = this.store.createChatMessage;
+    if (!createChatMessage) {
+      throw new Error("This store cannot save chat messages");
+    }
     // The user's own turn keeps the id the client minted for it, so the client
     // can name that turn later (Regenerate, edit a sent message) without a
-    // round-trip. Anything that is not a fresh 32-hex id is replaced.
-    if (
-      options.keepClientId &&
-      isString(clientId) &&
-      isFullResourceId(clientId) &&
-      !(await Message.find(clientId))
-    ) {
+    // round-trip. The store replaces anything that is not a fresh 32-hex id.
+    if (options.keepClientId && isString(clientId)) {
       data.id = clientId;
     }
-    const message = await Message.create<Message>({ thread_id: threadId, user_id: userId, ...data });
+    // The wire message names its columns as the store does. A column the
+    // store does not keep is dropped there, not here.
+    const columns = data as Omit<ChatMessageCreate, "thread_id" | "role">;
+    const message = await createChatMessage({
+      userId,
+      message: {
+        ...columns,
+        thread_id: threadId,
+        role: isString(data.role) ? data.role : "user"
+      }
+    });
     const scope = getRunTraceScope();
-    if (scope) { await registerRunTraceParent(userId, scope.runId, { kind: "message", id: message.id }); }
+    if (scope) {
+      await this.registerTraceParents(userId, scope.runId, [
+        { kind: "message", id: message.id }
+      ]);
+    }
     return message;
   }
 
@@ -1068,14 +1391,17 @@ export class ChatTurnHandler {
       // plus any sibling images should still reach the user. Degrade the
       // failed block to a text notice; never fall back to raw base64.
       try {
+        if (!this.store.createAssetFromStream) {
+          throw new Error("This store cannot save assets");
+        }
         // One file in `Generated/` of the chat's project, and its row.
-        const asset = await saveProjectAsset({
+        const asset = await this.store.createAssetFromStream({
           projectId,
           userId,
           name: `image_${Date.now()}`,
           contentType: mimeType,
-          bytes,
-          provenance: { workflow_id: workflowId ?? null },
+          stream: singleChunk(bytes),
+          workflowId: workflowId ?? null,
           // Home — see the chat media generation path.
           parentId: userId
         });
@@ -1274,16 +1600,21 @@ export class ChatTurnHandler {
    * Resource refs are used as stored (asset refs already carry the `asset://`
    * uri captured at save time) — one indexed query, no per-asset lookups on
    * the hot path. Best-effort: a DB hiccup returns an empty block rather than
-   * breaking the turn.
+   * breaking the turn, and a store that keeps no memories sends none.
    */
   private async buildMemoryBlock(
     userId: string,
     threadId: string
   ): Promise<string> {
+    const listMemories = this.store.listMemories;
+    if (!listMemories) {
+      this.noteMissingStoreMethod("listMemories", "the prompt has no memory block");
+      return "";
+    }
     try {
       // One read over the user's newest memories, split by thread here rather
       // than issuing a second count query.
-      const recent = await Memory.list(userId, { limit: MEMORY_SCAN_LIMIT });
+      const recent = await listMemories({ userId, limit: MEMORY_SCAN_LIMIT });
       const mine = recent.filter((memory) => memory.thread_id === threadId);
       const elsewhere = recent.length - mine.length;
       if (mine.length === 0 && elsewhere === 0) return "";
@@ -1312,8 +1643,17 @@ export class ChatTurnHandler {
     userId: string,
     threadId: string
   ): Promise<string> {
+    const listThreadGenerations = this.store.listThreadGenerations;
+    if (!listThreadGenerations) {
+      this.noteMissingStoreMethod(
+        "listThreadGenerations",
+        "the prompt lists no saved generations"
+      );
+      return "";
+    }
     try {
-      const [rows, next] = await Prediction.listGenerations(userId, {
+      const { generations: rows, hasMore } = await listThreadGenerations({
+        userId,
         threadId,
         limit: 50
       });
@@ -1332,7 +1672,7 @@ export class ChatTurnHandler {
         "Reuse completed assets. A missing tool response does not mean the generation failed. " +
           "Use get_generation or await_generation to check pending work before starting another paid render. " +
           "An interrupted record does not prove that the provider cancelled its request.",
-        next
+        hasMore
           ? "Older records are available through list_generations with this thread_id."
           : ""
       ]
@@ -1357,16 +1697,24 @@ export class ChatTurnHandler {
    * changes per turn, so it rides at the tail with the other volatile context.
    *
    * Best-effort like the memory block: a DB hiccup costs the skills, not the
-   * turn.
+   * turn, and a store that keeps no skills lists the shipped ones only.
    */
   private async loadUserSkills(userId: string): Promise<SkillEntry[]> {
-    let rows: Skill[] = [];
-    try {
-      rows = await Skill.listByUser(userId);
-    } catch (err) {
-      log.warn("Failed to load user skills", {
-        error: err instanceof Error ? err.message : String(err)
-      });
+    let rows: Array<{ name: string; description: string; content: string }> = [];
+    const listSkills = this.store.listSkills;
+    if (!listSkills) {
+      this.noteMissingStoreMethod(
+        "listSkills",
+        "the prompt lists the shipped skills only"
+      );
+    } else {
+      try {
+        rows = await listSkills({ userId });
+      } catch (err) {
+        log.warn("Failed to load user skills", {
+          error: err instanceof Error ? err.message : String(err)
+        });
+      }
     }
     // The shipped skills ride in the same catalog. They come off disk rather
     // than the table, so a DB hiccup costs the user's own rows and not these.
@@ -1384,8 +1732,15 @@ export class ChatTurnHandler {
    * answered with no rules, so every tool asks rather than the turn failing.
    */
   private async loadToolRules(userId: string): Promise<Set<string>> {
+    if (!this.store.listToolRules) {
+      this.noteMissingStoreMethod(
+        "listToolRules",
+        "every tool asks, since no saved rule is read"
+      );
+      return new Set<string>();
+    }
     try {
-      return await loadAlwaysAllowedTools(userId);
+      return await loadAlwaysAllowedTools(userId, this.store);
     } catch (err) {
       log.warn("Saved tool rules unavailable for this turn", {
         error: err instanceof Error ? err.message : String(err)
@@ -1399,8 +1754,15 @@ export class ChatTurnHandler {
    * failed write costs the user a prompt next chat, not this action.
    */
   private async saveAlwaysAllow(userId: string, ruleKey: string): Promise<void> {
+    if (!this.store.setToolRule) {
+      this.noteMissingStoreMethod(
+        "setToolRule",
+        "an Always allow answer lasts for its turn only"
+      );
+      return;
+    }
     try {
-      await setToolRule(userId, ruleKey, "always_allow");
+      await setToolRule(userId, ruleKey, "always_allow", this.store);
     } catch (err) {
       log.warn("Could not save an Always allow rule", {
         rule: ruleKey,
@@ -1417,7 +1779,8 @@ export class ChatTurnHandler {
    */
   private async requestToolApproval(
     threadId: string,
-    request: ApprovalRequest
+    request: ApprovalRequest,
+    alwaysAsk: boolean
   ): Promise<ApprovalDecision> {
     const approvalId = `appr_${randomUUID()}`;
     await this.session.send({
@@ -1428,7 +1791,12 @@ export class ChatTurnHandler {
       category: request.category,
       message: request.message,
       description: request.description ?? "",
-      args: request.args
+      args: request.args,
+      // A card Auto would still ask: switching to Auto must not answer it.
+      asks_in_auto: alwaysAsk || request.asksInAuto === true,
+      // An Always allow answer is not saved for this call, so the card
+      // should not offer it.
+      always_ask: alwaysAsk
     });
     try {
       // No timeout — the user may take a while; `stop` cancels this thread.
@@ -1547,7 +1915,8 @@ export class ChatTurnHandler {
       projectId,
       userId,
       workspace,
-      assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url"
+      assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url",
+      modelInterfaces: this.store
     });
     context.runTraceContext = getRunTraceScope() ?? null;
     // This context is built here rather than copied from the turn, so the
@@ -1711,11 +2080,17 @@ export class ChatTurnHandler {
     // Save user message to DB — matches Python's _save_message_to_db_async(data)
     const turnMessage = await this.saveMessageToDb(data, { keepClientId: true });
 
-    const rootContext = createRuntimeContext({ jobId: turnMessage.id, threadId, workflowId, userId, workspace: null });
-    await registerChatRunTrace(rootContext, { messageId: turnMessage.id, threadId });
+    if (!this.store.getSecret) {
+      this.noteMissingStoreMethod("getSecret", "a turn reads no stored provider key");
+    }
+    if (!this.store.registerRunTrace) {
+      this.noteMissingStoreMethod("registerRunTrace", "a chat turn keeps no run trace");
+    }
+    const rootContext = createRuntimeContext({ jobId: turnMessage.id, threadId, workflowId, userId, workspace: null, modelInterfaces: this.store });
+    await registerChatRunTrace(rootContext, { messageId: turnMessage.id, threadId, store: this.store });
     return withRegisteredRunTrace(rootContext, "chat.turn", async () => {
       try {
-        if (await threadHasTraceContentTools(userId, threadId, restrictedTraceToolNames())) { suppressRunTraceContent(); }
+        if (await this.threadUsesRestrictedTools(userId, threadId, restrictedTraceToolNames())) { suppressRunTraceContent(); }
         await this.handlePersistedChatTurn(data, turnMessage, rootContext, requestSeq, signal);
         await settleRegisteredRunTrace(rootContext, signal?.aborted ? "cancelled" : "completed");
       } catch (error) {
@@ -1766,7 +2141,14 @@ export class ChatTurnHandler {
     const userId = this.session.requireUserId();
     const fail = (message: string) =>
       this.session.send({ type: "error", message, thread_id: threadId });
-    const rows = historySinceCompaction(await loadRecentThreadRows(threadId));
+    const createCompactionRecord = this.store.createCompactionRecord;
+    if (!createCompactionRecord) {
+      await fail("This store cannot keep a summary, so the conversation cannot be compacted.");
+      return;
+    }
+    const rows = historySinceCompaction(
+      await loadRecentThreadRows(this.store, userId, threadId)
+    );
     if (rows.every(isCompactionMessage)) {
       await fail("There is nothing to compact yet.");
       return;
@@ -1775,7 +2157,7 @@ export class ChatTurnHandler {
       await fail("No provider resolver configured");
       return;
     }
-    const settings = await readCompactionSettings();
+    const settings = await readCompactionSettings(this.settingsStore());
     let summary: string | null;
     try {
       const provider = await this.session.resolveProvider(providerId, userId);
@@ -1787,7 +2169,7 @@ export class ChatTurnHandler {
       // The managed provider spends NodeTool's keys against the user's
       // credits, so the summary call is admitted like any other turn.
       if (summarizer.provider.provider === "nodetool") {
-        const decision = await admitSpend(userId, 0, [summarizer.model]);
+        const decision = await this.admitManagedSpend(userId, summarizer.model);
         if (!decision.allowed) {
           await fail(decision.reason);
           return;
@@ -1813,13 +2195,11 @@ export class ChatTurnHandler {
       return;
     }
     const restricted = restrictedTraceToolNames();
-    const record = await Message.create<Message>({
-      thread_id: threadId,
-      user_id: userId,
-      role: "user",
-      execution_event_type: COMPACTION_EVENT_TYPE,
+    const record = await createCompactionRecord({
+      userId,
+      threadId,
       content: compactionMessageContent(summary),
-      tools: (await threadHasTraceContentTools(userId, threadId, restricted))
+      tools: (await this.threadUsesRestrictedTools(userId, threadId, restricted))
         ? restricted
         : null
     });
@@ -1844,7 +2224,7 @@ export class ChatTurnHandler {
 
   private async handlePersistedChatTurn(
     data: Record<string, unknown>,
-    turnMessage: Message,
+    turnMessage: ChatMessageRecord,
     rootContext: ProcessingContext,
     requestSeq?: number,
     signal?: AbortSignal
@@ -1897,7 +2277,7 @@ export class ChatTurnHandler {
         ? mediaGeneration.model
         : model;
     if (effectiveProviderId === "nodetool") {
-      const decision = await admitSpend(userId, 0, [effectiveModel]);
+      const decision = await this.admitManagedSpend(userId, effectiveModel);
       if (!decision.allowed) {
         await settleRegisteredRunTrace(rootContext, "failed", decision.reason);
         await this.session.send({
@@ -1925,7 +2305,7 @@ export class ChatTurnHandler {
 
     // A self-hosted server's admin can cap each user's spend on the server's
     // keys. A turn on a provider key the user saved never counts.
-    const quota = await admitQuota(
+    const quota = await this.admitTurnQuota(
       userId,
       mediaTurn && mediaGeneration
         ? [
@@ -2037,7 +2417,7 @@ export class ChatTurnHandler {
     const turnContextOf = new WeakMap<ProviderMessage, string>();
     // The stored row each converted message came from.
     const rowIdOf = new WeakMap<ProviderMessage, string>();
-    const convertDbMessages = (rows: Message[]): ProviderMessage[] => {
+    const convertDbMessages = (rows: ChatMessageRecord[]): ProviderMessage[] => {
       const out: ProviderMessage[] = [];
       // The provider loop sends a round's `view_image` pixels in user
       // messages after all of that round's tool results, so a stored image
@@ -2078,7 +2458,7 @@ export class ChatTurnHandler {
     let chatHistory: ProviderMessage[];
     // The rows `chatHistory` replays, for deciding which turn-context blocks
     // the thread already sent. On the resume path it is the probe window.
-    let contextRows: Message[] = [];
+    let contextRows: ChatMessageRecord[] = [];
     // The text this turn appends to its own message; set once computed.
     let currentTurnContext = "";
     let priorSession: ProviderSession | null = null;
@@ -2089,10 +2469,12 @@ export class ChatTurnHandler {
     // when the provider's own checkpoint is already absolute.
     let sessionCheckpointOverride: number | null = null;
     {
-      const [recent] = await Message.paginate(threadId, {
-        reverse: true,
-        limit: SESSION_PROBE_WINDOW
-      });
+      const recent = await newestThreadRows(
+        this.store,
+        userId,
+        threadId,
+        SESSION_PROBE_WINDOW
+      );
       seedStoredToolProvenance(recent);
       const probeHasWholeThread = recent.length < SESSION_PROBE_WINDOW;
       // `recent` is newest-first. Walk to the first boundary marker: an
@@ -2105,8 +2487,8 @@ export class ChatTurnHandler {
       // so resuming it would send back everything the cut removed (and the cut
       // usually happened because that transcript no longer fits).
       let probeSession: ProviderSession | null = null;
-      let probeCompaction: Message | null = null;
-      const sinceMarkerNewestFirst: Message[] = [];
+      let probeCompaction: ChatMessageRecord | null = null;
+      const sinceMarkerNewestFirst: ChatMessageRecord[] = [];
       for (const m of recent) {
         if (isCompactionMessage(m)) {
           probeCompaction = m;
@@ -2148,13 +2530,13 @@ export class ChatTurnHandler {
         sessionCheckpointOverride =
           probeSession.checkpoint + 1 + newTurns.length;
         loadFullHistory = async () => {
-          const rows = await loadRecentThreadRows(threadId);
+          const rows = await loadRecentThreadRows(this.store, userId, threadId);
           const full = withStoredTurnContext(
             convertDbMessages(historySinceCompaction(rows))
           );
           full.unshift(systemChatMessage());
           const scope = getRunTraceScope();
-          if (scope) { await registerRunTraceParents(userId, scope.runId, [...copiedMessageIds].map((id) => ({ kind: "message" as const, id }))); }
+          if (scope) { await this.registerTraceParents(userId, scope.runId, [...copiedMessageIds].map((id) => ({ kind: "message" as const, id }))); }
           return full;
         };
       } else if (probeHasWholeThread) {
@@ -2168,7 +2550,7 @@ export class ChatTurnHandler {
         // all (a far-back session still resumes via the slice path). A session
         // older than the compaction cut is not one of them: searching only the
         // compacted slice is what keeps the newest marker winning here too.
-        const rows = await loadRecentThreadRows(threadId);
+        const rows = await loadRecentThreadRows(this.store, userId, threadId);
         const kept = historySinceCompaction(rows);
         contextRows = kept;
         chatHistory = convertDbMessages(kept);
@@ -2193,8 +2575,7 @@ export class ChatTurnHandler {
     // agent thread. Documents the turn creates land in it rather than in the
     // loose bucket, without the model having to pass `project_id` every time,
     // and everything the turn spends is billed to it.
-    const chatProjectId =
-      (await Project.findByThread(userId, threadId))?.id ?? undefined;
+    const chatProjectId = await this.threadProject(userId, threadId);
     // The thread's project folder, read once for the whole turn: a turn
     // started in one project keeps writing there even when the user switches
     // projects while it runs. An unreachable folder refuses the turn.
@@ -2241,12 +2622,10 @@ export class ChatTurnHandler {
       requestApproval: async (
         request: ApprovalRequest
       ): Promise<ApprovalDecision> => {
-        const decision = await this.requestToolApproval(threadId, request);
         const spec = capabilitySpec(request.toolName);
-        if (
-          decision === "allow_always" &&
-          !(spec && capabilityAlwaysAsks(spec, request.args))
-        ) {
+        const alwaysAsk = spec !== undefined && capabilityAlwaysAsks(spec, request.args);
+        const decision = await this.requestToolApproval(threadId, request, alwaysAsk);
+        if (decision === "allow_always" && !alwaysAsk) {
           const ruleKey = request.ruleKey ?? request.toolName;
           alwaysAllow.add(ruleKey);
           await this.saveAlwaysAllow(userId, ruleKey);
@@ -2274,13 +2653,13 @@ export class ChatTurnHandler {
     // The bounds this turn runs under, created once and shared by everything
     // it starts (invariant I-2). A loop that made its own would hand every
     // nested agent a fresh allowance, which is no ceiling at all.
-    const turnBudget = await createChatTurnBudget();
+    const turnBudget = await createChatTurnBudget(this.settingsStore());
     // The user's external MCP servers (Blender, Hugging Face, …). Their tools
     // are plain belt tools named `mcp_<server>_<tool>`, so every loop reaches
     // them the same way; a server that does not answer is skipped, not fatal.
     let externalMcpTools: Tool[] = [];
     try {
-      externalMcpTools = await externalMcpToolsFor(userId);
+      externalMcpTools = await this.externalMcpTools(userId);
     } catch (err) {
       log.warn("External MCP tools unavailable for this turn", {
         error: err instanceof Error ? err.message : String(err)
@@ -2483,11 +2862,16 @@ export class ChatTurnHandler {
       const focusedDocId = isString(uiContext.focused.id)
         ? uiContext.focused.id.trim()
         : "";
-      let focusedAsset: Asset | null = null;
+      let focusedAsset: Awaited<
+        ReturnType<NonNullable<ProcessingContextModelInterfaces["getAsset"]>>
+      > = null;
       let lookupFailed = false;
       if (focusedDocId.length > 0) {
         try {
-          focusedAsset = await Asset.find(userId, focusedDocId);
+          if (!this.store.getAsset) {
+            throw new Error("This store cannot read assets");
+          }
+          focusedAsset = await this.store.getAsset({ userId, id: focusedDocId });
         } catch (err) {
           lookupFailed = true;
           log.warn("Failed to resolve focused document for staged approval", {
@@ -2589,11 +2973,12 @@ export class ChatTurnHandler {
       projectId: chatProjectId,
       userId,
       workspace: effectiveWorkspace,
-      authToken: this.deps.authToken()
+      authToken: this.deps.authToken(),
+      modelInterfaces: this.store
     });
     ctx.runTraceContext = rootContext.runTraceContext;
     ctx.set("chat_message_id", turnMessage.id);
-    if (ctx.runTraceContext) { await registerRunTraceParents(userId, ctx.runTraceContext.runId, [...copiedMessageIds].map((id) => ({ kind: "message" as const, id }))); }
+    if (ctx.runTraceContext) { await this.registerTraceParents(userId, ctx.runTraceContext.runId, [...copiedMessageIds].map((id) => ({ kind: "message" as const, id }))); }
     const detachPredictions = attachChatPredictionForwarder(
       (listener) => ctx.addMessageListener(listener),
       (msg) => this.session.sendDetached(msg),
@@ -2602,14 +2987,18 @@ export class ChatTurnHandler {
     // A chat turn that generates an image or a video spends real money without
     // ever constructing an ExecutionSession, so the ledger is attached here
     // too — otherwise the turn is invisible to `nodetool costs`.
-    const detachCostLedger = attachRunCostLedger(ctx, {
-      userId,
-      workflowId: workflowId ?? null,
-      // A project's own thread attributes its spend to that project, so
-      // `nodetool costs` can answer what a project cost.
-      projectId: chatProjectId ?? null,
-      resolveSecret: (key) => ctx.getSecret(key)
-    });
+    const ledgerStore = this.ledgerStore();
+    const detachCostLedger = ledgerStore
+      ? attachRunCostLedger(ctx, {
+          store: ledgerStore,
+          userId,
+          workflowId: workflowId ?? null,
+          // A project's own thread attributes its spend to that project, so
+          // `nodetool costs` can answer what a project cost.
+          projectId: chatProjectId ?? null,
+          resolveSecret: (key) => ctx.getSecret(key)
+        })
+      : null;
     // Stamp the turn's own selection so a tool that launches another harness
     // inherits this chat's provider/model when the call doesn't name one.
     ctx.set(ACTIVE_MODEL_CONTEXT_KEY, {
@@ -2722,12 +3111,18 @@ export class ChatTurnHandler {
           allSchemas.map((schema) => schema.name)
         ),
         turnNamespace: focusNamespace(uiContext),
+        contextEditing: true,
         context: ctx,
         signal,
         clock: codeactClock,
         capabilityRun: this.chatCapabilityRun ?? undefined
       });
       providerToolSchemas.push(codeactSession.providerTool);
+      providerToolSchemas.push({
+        name: EDIT_CONTEXT_TOOL_NAME,
+        description: EDIT_CONTEXT_TOOL_DESCRIPTION,
+        inputSchema: EDIT_CONTEXT_INPUT_SCHEMA
+      });
       providerToolSchemas.push(...directSchemas);
       // `view_image` stays a direct provider tool: it is the one channel that
       // puts pixels into the model's context, and pixels cannot ride the
@@ -2862,7 +3257,9 @@ export class ChatTurnHandler {
      * Decide this turn's blocks against `rows`, the history the provider is
      * sent, and store them on this turn's message.
      */
-    const recordTurnContext = async (rows: readonly Message[]): Promise<void> => {
+    const recordTurnContext = async (
+      rows: readonly ChatMessageRecord[]
+    ): Promise<void> => {
       const sections: TurnContextSection[] = turnContextDelta(
         turnCandidates,
         lastSentTurnContext(rows.filter((row) => row.id !== turnMessage.id))
@@ -2877,7 +3274,18 @@ export class ChatTurnHandler {
         [...chatHistory].reverse().find((m) => m.role === "user");
       if (target) turnContextOf.set(target, currentTurnContext);
       turnMessage.turn_context = sections.length > 0 ? sections : null;
-      await turnMessage.save();
+      if (!this.store.setMessageTurnContext) {
+        this.noteMissingStoreMethod(
+          "setMessageTurnContext",
+          "every turn sends its context blocks again"
+        );
+        return;
+      }
+      await this.store.setMessageTurnContext({
+        userId,
+        id: turnMessage.id,
+        turnContext: turnMessage.turn_context
+      });
     };
     await recordTurnContext(contextRows);
 
@@ -3020,6 +3428,9 @@ export class ChatTurnHandler {
     // `view_image` is offered in codeact mode) keeps the normal path.
     codeactExecuteToolRef = executeTool;
     const session = codeactSession;
+    // The model's edits to its own context (`edit_context`), applied before
+    // each request, and the meter line on every tool result.
+    const contextEditor = session ? new ContextEditor({ provider }) : null;
     const beltToolNames = new Set(allSchemas.map((s) => s.name));
     const effectiveExecuteTool = async (
       rawCall: ProviderToolCall
@@ -3032,6 +3443,9 @@ export class ChatTurnHandler {
       if (!session) return executeTool(toolCall);
       if (name === EXECUTE_CODE_TOOL_NAME) {
         return session.executeAction(toolCall.args);
+      }
+      if (contextEditor && name === EDIT_CONTEXT_TOOL_NAME) {
+        return contextEditor.queue(toolCall.args);
       }
       // A belt tool named directly still runs: the router is the same gate the
       // sandbox bridge goes through, so answering the call is strictly better
@@ -3186,7 +3600,7 @@ export class ChatTurnHandler {
     // turns before the last few with one summary row and sends that instead.
     // The rows stay in the database for the UI and `nodetool.threads.*`; only
     // the provider's view is cut.
-    const compaction = await readCompactionSettings();
+    const compaction = await readCompactionSettings(this.settingsStore());
     const modelKey = `${providerId}/${model}`;
     let contextWindow = this.contextWindows.get(modelKey);
     if (!contextWindow && compaction.thresholdTokens === null) {
@@ -3227,7 +3641,19 @@ export class ChatTurnHandler {
      * turn that cannot run at all.
      */
     const compactThread = async (reason: string): Promise<boolean> => {
-      const rows = await loadRecentThreadRows(threadId);
+      const createCompactionRecord = this.store.createCompactionRecord;
+      if (!createCompactionRecord) {
+        this.noteMissingStoreMethod(
+          "createCompactionRecord",
+          "a long conversation is sent in full"
+        );
+        await compactionLog(
+          "This store cannot keep a summary of the conversation. Sending it in full.",
+          "warning"
+        );
+        return false;
+      }
+      const rows = await loadRecentThreadRows(this.store, userId, threadId);
       const cut = chooseCompactionCut(
         historySinceCompaction(rows),
         compaction.keepUserTurns,
@@ -3287,14 +3713,12 @@ export class ChatTurnHandler {
       // turns would drop them from the next turn's view. Rows are ordered by
       // `created_at`, so it takes the millisecond before the first survivor.
       const boundary = Date.parse(cut.keep[0].created_at);
-      const record = await Message.create<Message>({
-        thread_id: threadId,
-        user_id: userId,
-        role: "user",
-        execution_event_type: COMPACTION_EVENT_TYPE,
+      const record = await createCompactionRecord({
+        userId,
+        threadId,
         content: compactionMessageContent(summary),
         tools: getRunTraceScope()?.policy.contentSuppressed ? restrictedTraceToolNames() : null,
-        created_at: Number.isFinite(boundary)
+        createdAt: Number.isFinite(boundary)
           ? new Date(boundary - 1).toISOString()
           : cut.keep[0].created_at
       });
@@ -3333,11 +3757,9 @@ export class ChatTurnHandler {
 
     // Trigger 1, proactive: the prompt reached the threshold, 90% of the
     // model's input window unless `NODETOOL_CHAT_COMPACTION_TOKENS` sets it.
-    // The size is the larger of two numbers. The provider-reported size of
-    // this thread's last call counts the system prompt and tool definitions.
-    // `estimatePromptTokens` counts the messages added since, scoring each
-    // attached image, audio, video or document at a fixed per-modality figure
-    // so a resolved `data:` uri never reaches the tokenizer.
+    // The provider-reported size of this thread's last call counts the system
+    // prompt and tool definitions. The messages added since are estimated,
+    // with a safety margin (`compactionPromptTokens`).
     //
     // A provider holding the conversation upstream is sent only the turns since
     // its session token, so this number would describe a fraction of what it
@@ -3345,9 +3767,9 @@ export class ChatTurnHandler {
     // the transcript stopped fitting.
     if (!holdsTranscriptServerSide(providerId, capturedSession !== null)) {
       const measured = this.measuredThreadTokens.get(threadId);
-      const promptTokens = Math.max(
-        estimatePromptTokens(messagesToSend),
-        measured?.modelKey === modelKey ? measured.tokens : 0
+      const promptTokens = compactionPromptTokens(
+        messagesToSend,
+        measured?.modelKey === modelKey ? measured.tokens : null
       );
       if (promptTokens >= compactionThresholdTokens) {
         await compactThread(
@@ -3415,7 +3837,12 @@ export class ChatTurnHandler {
         threadId,
         providerSession: capturedSession,
         loadFullHistory: loadFullHistory ?? undefined,
-        executeTool: useTools ? watchedExecuteTool : undefined,
+        executeTool: useTools
+          ? contextEditor
+            ? async (call: ProviderToolCall) =>
+                contextEditor.stamp(await watchedExecuteTool(call), call.id)
+            : watchedExecuteTool
+          : undefined,
         maxIterations: MAX_TOOL_ROUNDS,
         turnBudget,
         effort: reasoningEffort,
@@ -3423,6 +3850,9 @@ export class ChatTurnHandler {
         workspaceDir: chatWorkspace?.localDir ?? undefined,
         skills: skillsForProvider,
         resolveMedia: mediaResolverFor(ctx),
+        rewriteMessages: contextEditor
+          ? (messages) => contextEditor.rewrite(messages)
+          : undefined,
         signal: turnSignal
       })) {
         // A newer turn has taken over. Stop driving the client, but do NOT
@@ -3698,7 +4128,7 @@ export class ChatTurnHandler {
       // terminal message closes its row, so keep listening until it settles.
       void whenBackgroundGenerationsSettle(ctx).finally(() => {
         detachPredictions();
-        detachCostLedger();
+        detachCostLedger?.();
       });
       try {
         await chatWorkspace?.cleanupScratch?.();
@@ -3750,6 +4180,14 @@ export class ChatTurnHandler {
       log.warn("Cannot log provider call: missing provider or model");
       return;
     }
+    const createGenerationRecord = this.store.createGenerationRecord;
+    if (!createGenerationRecord) {
+      this.noteMissingStoreMethod(
+        "createGenerationRecord",
+        "a chat turn's token spend is not recorded"
+      );
+      return;
+    }
     try {
       // A provider that could not price a call reports why. Its running total
       // is then missing that spend, so a zero is written as null — the row
@@ -3758,19 +4196,27 @@ export class ChatTurnHandler {
       const unpricedReason = provider.unpricedReason;
       const cost = provider.cost;
       const unpriced = cost === 0 && unpricedReason != null;
-      await Prediction.create({
-        user_id: userId,
-        provider: providerId,
-        model,
-        cost: unpriced ? null : cost,
-        metadata: unpricedReason ? { unpriced_reason: unpricedReason } : null,
-        workflow_id: workflowId,
-        // Token spend from a project's agent thread is the project's; a turn
-        // outside a project records a null rather than a bucket name.
-        project_id: projectId,
-        status: "completed",
-        node_id: ""
+      const written = await createGenerationRecord({
+        userId,
+        row: {
+          provider: providerId,
+          model,
+          cost: unpriced ? null : cost,
+          metadata: unpricedReason ? { unpriced_reason: unpricedReason } : null,
+          workflow_id: workflowId,
+          // Token spend from a project's agent thread is the project's; a turn
+          // outside a project records a null rather than a bucket name.
+          project_id: projectId,
+          status: "completed",
+          node_id: ""
+        }
       });
+      if (!written.ok) {
+        log.warn("The store refused the provider call record", {
+          error: written.error
+        });
+        return;
+      }
       log.debug("Logged provider call", { provider: providerId, model, cost });
     } catch (err) {
       if (err instanceof TypeError || err instanceof ReferenceError) {
@@ -3908,7 +4354,7 @@ export class ChatTurnHandler {
 
     let projectId: string | null = null;
     try {
-      projectId = (await Project.findByThread(userId, threadId))?.id ?? null;
+      projectId = (await this.threadProject(userId, threadId)) ?? null;
 
       if (!this.session.resolveProvider) {
         throw new Error("No provider resolver configured");
@@ -3962,7 +4408,8 @@ export class ChatTurnHandler {
         workflowId: workflowId ?? null,
         projectId,
         assetNamePrefix: mode,
-        signal
+        signal,
+        store: this.store
       });
 
       if (mode === "image") {
@@ -4390,7 +4837,12 @@ export class ChatTurnHandler {
         if (!assetId || !audioMimeType) {
           throw new Error("Provider returned no audio data");
         }
-        await linkGenerationAssets([audioGenerationId], [assetId]);
+        await linkGenerationAssets(
+          generationStoreOf(this.store),
+          userId,
+          [audioGenerationId],
+          [assetId]
+        );
 
         const assistantMsgData: Record<string, unknown> = {
           type: "message",
@@ -4746,7 +5198,7 @@ export class ChatTurnHandler {
       const scope = getRunTraceScope();
       if (scope) {
         trace.getActiveSpan()?.setStatus({ code: SpanStatusCode.ERROR });
-        await settleRunTrace(userId, scope.runId, { status: "failed", error: scope.policy.contentSuppressed ? "Execution failed" : errMsg, secretValues: scope.secretValues, contentSuppressed: scope.policy.contentSuppressed });
+        await this.settleFailedTrace(userId, scope, errMsg);
       }
       log.error("Media generation error", { threadId, mode, error: errMsg });
       const failure = providerFailureMessage(err, providerId, modelId);
@@ -4802,8 +5254,7 @@ export class ChatTurnHandler {
       : this.deps.defaults.provider;
     const model = isString(data.model) ? data.model : this.deps.defaults.model;
     const userId = this.session.requireUserId();
-    const chatProjectId =
-      (await Project.findByThread(userId, threadId))?.id ?? undefined;
+    const chatProjectId = await this.threadProject(userId, threadId);
     const jobId = randomUUID();
 
     log.info("Workflow message", { threadId, workflowId, jobId });
@@ -4819,7 +5270,13 @@ export class ChatTurnHandler {
       }
 
       // Load workflow from DB
-      const workflow = await Workflow.find(userId, workflowId);
+      if (!this.store.getRunnableWorkflow) {
+        throw new Error("This store cannot load workflows");
+      }
+      const workflow = await this.store.getRunnableWorkflow({
+        userId,
+        id: workflowId
+      });
       if (!workflow) {
         throw new Error(`Workflow ${workflowId} not found`);
       }
@@ -4832,10 +5289,7 @@ export class ChatTurnHandler {
         throw new Error(turnFolder.reason);
       }
 
-      const rawGraph = workflow.graph as {
-        nodes: Array<Record<string, unknown>>;
-        edges: Array<Record<string, unknown>>;
-      };
+      const rawGraph = workflow.graph;
 
       // Detect message input names from raw graph (reads node.data) — matches Python
       const { messageName, messagesName } =
@@ -4859,10 +5313,10 @@ export class ChatTurnHandler {
         "messages";
 
       // Build chat history for params — matches Python
-      const dbMessages = await loadRecentThreadRows(threadId);
+      const dbMessages = await loadRecentThreadRows(this.store, userId, threadId);
       const inheritedTrace = getRunTraceScope();
       seedStoredToolProvenance(dbMessages);
-      if (inheritedTrace) { await registerRunTraceParents(userId, inheritedTrace.runId, dbMessages.map((m) => ({ kind: "message" as const, id: m.id }))); }
+      if (inheritedTrace) { await this.registerTraceParents(userId, inheritedTrace.runId, dbMessages.map((m) => ({ kind: "message" as const, id: m.id }))); }
       const chatHistorySerialized = dbMessages.map((m) => ({
         role: m.role,
         content: m.content,
@@ -4916,7 +5370,8 @@ export class ChatTurnHandler {
         projectId: chatProjectId,
         userId,
         workspace: turnFolder.workspace,
-        assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url"
+        assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url",
+        modelInterfaces: this.store
       });
 
       context.runTraceContext = getRunTraceScope() ?? null;
@@ -4939,8 +5394,16 @@ export class ChatTurnHandler {
         );
       }
 
-      await Job.create({ id: jobId, workflow_id: workflowId, user_id: userId, status: "running", params, graph });
-      await registerWorkflowRunTrace(context, { jobId, workflowId });
+      // The run keeps no history row on a store without jobs.
+      const keepsJobs = await this.createJobRow(userId, {
+        id: jobId,
+        workflow_id: workflowId,
+        status: "running",
+        params,
+        graph
+      });
+      // A run trace names its job row, so a run without one keeps no trace.
+      if (keepsJobs) await registerWorkflowRunTrace(context, { jobId, workflowId, store: this.store });
 
       // Create and run workflow (A5: via the ExecutionSession facade — see
       // the identical note in `startJobInner`).
@@ -5054,10 +5517,11 @@ export class ChatTurnHandler {
           }
           active.status = "cancelled";
           try {
-            const job = await Job.get(jobId);
-            if (job && job.status !== "cancelled") {
-              job.markCancelled();
-              await job.save();
+            if (keepsJobs) {
+              await this.updateJobRow(userId, jobId, {
+                status: "cancelled",
+                finished_at: new Date().toISOString()
+              });
             }
           } catch (err) {
             this.session.logError(
@@ -5130,18 +5594,17 @@ export class ChatTurnHandler {
 
       // Persist final job status
       try {
-        const job = (await Job.get(jobId)) as Job | null;
-        // Don't overwrite a cancelled row (DB-only tRPC cancel) when the
-        // in-flight run finishes — keep the cancellation authoritative.
-        if (job) {
-          if (job.status !== "cancelled") {
-            if (active.status === "completed") job.markCompleted();
-            else if (active.status === "failed")
-              job.markFailed(active.error ?? "Unknown error");
-            else if (active.status === "cancelled") job.markCancelled();
+        if (keepsJobs) {
+          const cost = this.deps.jobs.runMeasuredCost(active);
+          // Don't overwrite a cancelled row (DB-only tRPC cancel) when the
+          // in-flight run finishes — keep the cancellation authoritative.
+          const settled = await this.updateJobRow(userId, jobId, {
+            ...settledJobColumns(active.status, active.error),
+            cost
+          });
+          if (!settled.ok && settled.error === "conflict") {
+            await this.store.updateJob?.({ userId, id: jobId, set: { cost } });
           }
-          job.cost = this.deps.jobs.runMeasuredCost(active);
-          await job.save();
         }
       } catch (error) {
         this.session.logError("workflow job persistence (final) failed", error);
@@ -5178,7 +5641,7 @@ export class ChatTurnHandler {
       const scope = getRunTraceScope();
       if (scope) {
         trace.getActiveSpan()?.setStatus({ code: SpanStatusCode.ERROR });
-        await settleRunTrace(userId, scope.runId, { status: "failed", error: scope.policy.contentSuppressed ? "Execution failed" : errMsg, secretValues: scope.secretValues, contentSuppressed: scope.policy.contentSuppressed });
+        await this.settleFailedTrace(userId, scope, errMsg);
       }
       log.error("Workflow message error", {
         threadId,

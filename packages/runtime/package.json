@@ -1,8 +1,16 @@
 {
   "name": "@nodetool-ai/runtime",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Processing context, message queue, and output normalization",
   "type": "module",
+  "sideEffects": [
+    "./src/index.ts",
+    "./dist/index.js",
+    "./src/storage-workspace.ts",
+    "./dist/storage-workspace.js",
+    "./src/providers/index.ts",
+    "./dist/providers/index.js"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },
@@ -33,7 +41,7 @@
     "openai": "^6.35.0",
     "replicate": "^1.4.0",
     "undici": "^7.30.1",
-    "ws": "^8.23.0",
+    "ws": "^8.23.1",
     "zod": "^4.4.3",
     "@nodetool-ai/antigravity-cli": "*",
     "mediabunny": "1.54.0",
@@ -41,7 +49,6 @@
     "@nodetool-ai/execution-core": "*"
   },
   "devDependencies": {
-    "js-tiktoken": "^1.0.21",
     "@types/node": "^22.0.0",
     "@types/ws": "^8.18.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",
@@ -50,25 +57,17 @@
     "@opentelemetry/core": "^2.10.0",
     "@opentelemetry/resources": "^2.10.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
-    "@napi-rs/canvas": "^0.1.65",
-    "node-av": "^6.1.1",
-    "@mediabunny/server": "1.54.0"
+    "@napi-rs/canvas": "^0.1.65"
   },
   "peerDependencies": {
-    "js-tiktoken": "^1.0.21",
     "node-llama-cpp": "^3.0.0",
     "sharp": "^0.35.3",
     "@opentelemetry/core": "^2.10.0",
     "@opentelemetry/resources": "^2.10.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
-    "@napi-rs/canvas": "^0.1.65",
-    "node-av": "^6.1.1",
-    "@mediabunny/server": "1.54.0"
+    "@napi-rs/canvas": "^0.1.65"
   },
   "peerDependenciesMeta": {
-    "js-tiktoken": {
-      "optional": true
-    },
     "node-llama-cpp": {
       "optional": true
     },
@@ -86,12 +85,28 @@
     },
     "@napi-rs/canvas": {
       "optional": true
+    }
+  },
+  "imports": {
+    "#cost-calculator": {
+      "nodetool-guest": {
+        "nodetool-dev": "./src/providers/cost-calculator-guest.ts",
+        "default": "./dist/providers/cost-calculator-guest.js"
+      },
+      "nodetool-dev": "./src/providers/cost-calculator.ts",
+      "types": "./dist/providers/cost-calculator.d.ts",
+      "import": "./dist/providers/cost-calculator.js",
+      "default": "./dist/providers/cost-calculator.js"
     },
-    "node-av": {
-      "optional": true
-    },
-    "@mediabunny/server": {
-      "optional": true
+    "#media-loader": {
+      "nodetool-guest": {
+        "nodetool-dev": "./src/media-loader-guest.ts",
+        "default": "./dist/media-loader-guest.js"
+      },
+      "nodetool-dev": "./src/media-loader.ts",
+      "types": "./dist/media-loader.d.ts",
+      "import": "./dist/media-loader.js",
+      "default": "./dist/media-loader.js"
     }
   },
   "exports": {
@@ -100,6 +115,30 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./providers": {
+      "nodetool-dev": "./src/providers.ts",
+      "types": "./dist/providers.d.ts",
+      "import": "./dist/providers.js",
+      "default": "./dist/providers.js"
+    },
+    "./chat": {
+      "nodetool-dev": "./src/chat.ts",
+      "types": "./dist/chat.d.ts",
+      "import": "./dist/chat.js",
+      "default": "./dist/chat.js"
+    },
+    "./workspace": {
+      "nodetool-dev": "./src/workspace.ts",
+      "types": "./dist/workspace.d.ts",
+      "import": "./dist/workspace.js",
+      "default": "./dist/workspace.js"
+    },
+    "./media-ref": {
+      "nodetool-dev": "./src/media-ref.ts",
+      "types": "./dist/media-ref.d.ts",
+      "import": "./dist/media-ref.js",
+      "default": "./dist/media-ref.js"
     },
     "./oauth": {
       "nodetool-dev": "./src/providers/oauth/index.ts",
@@ -112,6 +151,18 @@
       "types": "./dist/trim-video-window.d.ts",
       "import": "./dist/trim-video-window.js",
       "default": "./dist/trim-video-window.js"
+    },
+    "./speech-audio": {
+      "nodetool-dev": "./src/speech-audio.ts",
+      "types": "./dist/speech-audio.d.ts",
+      "import": "./dist/speech-audio.js",
+      "default": "./dist/speech-audio.js"
+    },
+    "./ffmpeg-codecs": {
+      "nodetool-dev": "./src/ffmpeg-codecs.ts",
+      "types": "./dist/ffmpeg-codecs.d.ts",
+      "import": "./dist/ffmpeg-codecs.js",
+      "default": "./dist/ffmpeg-codecs.js"
     },
     "./media": {
       "nodetool-dev": "./src/media/index.ts",

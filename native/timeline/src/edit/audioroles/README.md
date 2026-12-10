@@ -50,6 +50,20 @@ are unchanged (`analysisKey`: matching and normalizing ignore every volume, duck
 clips and the track faders). Cancel drops the result. Analysis plans attach no mixer meter taps
 (`automation::ScopedNoMeters`), so they never replace the live meters' readings.
 
+## Remove filler words
+
+Sequence > Remove Filler Words, its shortcut and the assistant's `assist.removeFillers` run as a job of this
+controller (issue #8145). Speech-to-text word times are often tens of milliseconds off the sound, and a cut on them
+clips the next word. `planFillerCuts` renders each run of filler words with the clips that carry its sound (the caption
+clip and its linked clips, with their own gain and fades) and reads a 5 ms RMS level strip around it.
+`transcript/SpeechEdges.h` moves each edge onto quiet: an edge whose word time already lies in quiet, at least 50 ms
+from the speech that stays, keeps its time, so pauses keep their length. Otherwise it moves up to 200 ms to the
+nearest quiet run of at least 20 ms. The quiet level follows the room, read from the strip. A run with no quiet on one
+side, or a cut that would take only silence, is held: left in place and named in the message with its time. A clip
+with no readable sound is cut at its word times, as before. The edit takes the measured `ranges`, so it stays one
+undo entry. The default `assist.removeFillers` payload, which the web conformance suite compares, still cuts at the
+word times.
+
 ## The live meter
 
 `LiveLoudness` (`audio/loudness/`) runs in the device callback after the mix, only while playing, not for scrub

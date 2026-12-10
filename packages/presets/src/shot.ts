@@ -4,6 +4,13 @@ import { compilePresetStack } from "./compile.js";
 import { MAX_PRESET_STACK } from "./stack.js";
 import type { PresetMode } from "./schema.js";
 
+export interface CompiledShotPresets {
+  context: ShotPromptContext;
+  params: Record<string, string | number | boolean>;
+  warnings: string[];
+  applied: string[];
+}
+
 /** Empty shot selections inherit the board look. Unsupported look modes are omitted. */
 export function compileShotPresets(
   shot: Shot,
@@ -13,12 +20,7 @@ export function compileShotPresets(
     modelId: string;
     mode: PresetMode;
   }
-): {
-  context: ShotPromptContext;
-  params: Record<string, string | number | boolean>;
-  warnings: string[];
-  applied: string[];
-} {
+): CompiledShotPresets {
   const cameraIds =
     options.mode === "image" ? [] : (shot.camera?.preset_ids ?? []);
   const lookIds = shot.look_preset_ids?.length

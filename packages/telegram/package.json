@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/telegram",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -19,7 +19,7 @@
   "dependencies": {
     "@nodetool-ai/protocol": "*",
     "@nodetool-ai/sdk": "*",
-    "ws": "^8.23.0",
+    "ws": "^8.23.1",
     "zod": "^4.0.0"
   },
   "devDependencies": {

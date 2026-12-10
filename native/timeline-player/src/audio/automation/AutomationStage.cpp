@@ -137,6 +137,7 @@ public:
         }
         return inner_->setParameter(name,value);
     }
+    bool setAutomatedParameter(std::string_view name,double value) noexcept override { return inner_->setAutomatedParameter(name,value); }
     int latencySamples() const noexcept override { return inner_->latencySamples(); }
     void setBypassed(bool b) noexcept override { inner_->setBypassed(b); }
     bool bypassed() const noexcept override { return inner_->bypassed(); }
@@ -193,10 +194,12 @@ public:
     AutomatedInsert(std::shared_ptr<audio::BlockProcessor> inner,std::vector<Parameter> parameters,bool quantum)
         : inner_(std::move(inner)),parameters_(std::move(parameters)),quantum_(quantum) { id=inner_->id; }
     void prepare(double rate) override { inner_->prepare(rate); }
+    void prepare(double rate, int deviceBlockFrames) override { inner_->prepare(rate, deviceBlockFrames); }
     void reset() noexcept override { audio::BlockProcessor::reset(); inner_->reset(); }
     bool hasPendingOutput(int n) const noexcept override { return inner_->hasPendingOutput(n); }
     bool keepsActiveInput() const noexcept override { return inner_->keepsActiveInput(); }
     bool setParameter(std::string_view name,double value) noexcept override { return inner_->setParameter(name,value); }
+    bool setAutomatedParameter(std::string_view name,double value) noexcept override { return inner_->setAutomatedParameter(name,value); }
     int latencySamples() const noexcept override { return inner_->latencySamples(); }
     void setBypassed(bool b) noexcept override { inner_->setBypassed(b); }
     bool bypassed() const noexcept override { return inner_->bypassed(); }
@@ -223,7 +226,7 @@ private:
         for (const auto& p : parameters_) {
             const double value=p.ramp.valueAt(time,0);
             // P1 accepts document units. Gain ramps are in AudioParam units.
-            inner_->setParameter(p.name,p.gain?20*std::log10(std::max(value,1e-300)):value);
+            inner_->setAutomatedParameter(p.name,p.gain?20*std::log10(std::max(value,1e-300)):value);
         }
     }
     // The original insert is shared during plan construction while its bus

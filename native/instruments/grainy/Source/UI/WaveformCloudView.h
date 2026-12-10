@@ -26,6 +26,7 @@ namespace strata::ui
         void filesDropped(const juce::StringArray& files, int x, int y) override;
 
         void setStatusMessage(const juce::String& msg);
+        void refreshIfNeeded();
 
     private:
         void updatePositionFromX(float x);
@@ -35,5 +36,11 @@ namespace strata::ui
         bool isDragHovering = false;
         juce::String statusBanner;
         int statusFramesLeft = 0;
+        const void* lastSamplePtr = nullptr;
+        float lastPos = -1.0f;
+        float lastSpray = -1.0f;
+        float lastLivePos = -1.0f;
+        int lastWinType = -1;
+        bool wasActive = true;
     };
 }

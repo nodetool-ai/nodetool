@@ -53,6 +53,7 @@ import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
 import { useCreateFeed } from "./useCreateFeed";
+import { noteFirstResult } from "../../lib/firstResult";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
 const AssetViewer = lazy(() => import("../assets/AssetViewer"));
@@ -90,9 +91,25 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
     store.markTitled(sessionId);
   }, [sessionId, mediaThreadKind]);
   const scope = useCreateViewStore((s) => createDraftOf(s, draftId).scope);
+  // A prompt carried in from Home or a starter is already written, so the
+  // empty grid points at Generate instead of asking for a prompt (UX review,
+  // Home F7).
+  const promptWritten = useCreateViewStore(
+    (s) => createDraftOf(s, draftId).prompt.trim().length > 0
+  );
   const setScope = useCreateViewStore((s) => s.setScope);
   const showsSession = sessionId !== null && scope === "session";
   const feed = useCreateFeed(showsSession ? sessionId : null);
+  // A finished take in this tab is a first result, as a chat reply is: it
+  // retires Home's first-run starters (UX review, Home F1). Only this tab's
+  // own takes count, never the older library assets the "All takes" view lists.
+  const hasFinishedTake =
+    showsSession && feed.items.some((item) => item.status === "generated");
+  useEffect(() => {
+    if (hasFinishedTake) {
+      noteFirstResult("create");
+    }
+  }, [hasFinishedTake]);
   const requestTags = useMemo(
     () =>
       sessionId
@@ -318,9 +335,13 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
             <EmptyState
               icon={<AutoAwesomeOutlinedIcon />}
               title={t(showsSession ? "create_view.empty.sessionTitle" : "create_view.empty.title")}
-              description={t("create_view.empty.description")}
-              actionText={t("create_view.empty.action")}
-              onAction={focusPrompt}
+              description={t(
+                promptWritten
+                  ? "create_view.empty.descriptionReady"
+                  : "create_view.empty.description"
+              )}
+              actionText={promptWritten ? undefined : t("create_view.empty.action")}
+              onAction={promptWritten ? undefined : focusPrompt}
             />
           )
         ) : (

@@ -19,10 +19,12 @@ import {
   Z_INDEX,
   getSpacingPx,
   InputAdornment,
-  ResizeHandle
+  ResizeHandle,
+  shadowColor
 } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
 import { removeDataframeColumn } from "../../utils/csvDataframe";
+import { TOOLBAR_WIDTH } from "../../config/constants";
 import Markdown from "react-markdown";
 
 import { useCombo } from "../../stores/KeyPressedStore";
@@ -49,8 +51,9 @@ const styles = (theme: Theme) =>
     ".modal-overlay": {
       position: "fixed",
       top: "72px",
-      left: "51px",
-      width: "calc(100vw - 51px)",
+      // Beside the left rail and its 1px border.
+      left: `${TOOLBAR_WIDTH + 1}px`,
+      width: `calc(100vw - ${TOOLBAR_WIDTH + 1}px)`,
       height: "fit-content",
       padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.md)} 0 ${getSpacingPx(SPACING.md)}`,
       backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.6)`,
@@ -86,7 +89,7 @@ const styles = (theme: Theme) =>
       position: "relative",
       border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.08)`,
       borderRadius: theme.vars.rounded.dialog,
-      boxShadow: `0 40px 80px -20px ${theme.vars.palette.c_scrim}, 0 0 0 1px ${theme.vars.palette.c_overlay} inset`,
+      boxShadow: `0 40px 80px -20px ${shadowColor(theme, 0.6)}, 0 0 0 1px ${theme.vars.palette.c_overlay} inset`,
       overflow: "hidden",
       transition: MOTION.all
     },
@@ -119,7 +122,7 @@ const styles = (theme: Theme) =>
         background: `linear-gradient(to right, ${theme.vars.palette.text.primary}, ${theme.vars.palette.grey[400]})`,
         WebkitBackgroundClip: "text",
         WebkitTextFillColor: "transparent",
-        filter: `drop-shadow(0 2px 4px ${theme.vars.palette.c_scrim_soft})`
+        filter: `drop-shadow(0 2px 4px ${shadowColor(theme, 0.3)})`
       }
     },
     ".title-and-description": {

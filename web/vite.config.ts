@@ -153,10 +153,11 @@ function stubServerTelemetryPlugin(): Plugin {
   };
 }
 
-// `@nodetool-ai/runtime/media` runs libav through node-av, a native addon no
-// browser bundle can carry. The browser runner's node packages reach it only
-// lazily, on server paths (audio-wav's libav fallback, a provider's frame
-// sampling, the runtime's media loader), so both bundles get an empty module.
+// `@nodetool-ai/runtime/media` shells out to the ffmpeg CLI via Node's
+// child_process, which no browser bundle can carry. The browser runner's node
+// packages reach it only lazily, on server paths (audio-wav's ffmpeg fallback,
+// a provider's frame sampling, the runtime's media loader), so both bundles
+// get an empty module.
 function stubRuntimeMediaPlugin(): Plugin {
   return {
     name: "stub-runtime-media",

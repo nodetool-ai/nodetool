@@ -22,6 +22,12 @@ export const PRODUCT_PRICE_DROP_MANIFEST = {
   outputs: [{id: "storyboardId", kind: "storyboard", label: "Storyboard"}, {id: "designPreview", kind: "timeline", label: "Composed design preview"}, {id: "timeline", kind: "timeline", label: "Editable result"}]
 };
 export { PLAN_CODE, FINISH_CODE };
-export const buildProductPriceDropBundle = () => buildRecipeAppBundle(PRODUCT_PRICE_DROP_MANIFEST, "Product Price Drop", "Build a layered six-second vertical ad using your exact product, logo, prices and copy. No generated video.");
+export const buildProductPriceDropBundle = () => {
+  const bundle = buildRecipeAppBundle(PRODUCT_PRICE_DROP_MANIFEST, "Product Price Drop", "Build a layered six-second vertical ad using your exact product, logo, prices and copy. No generated video.");
+  // It runs as a conversation with the app agent, one card per step. The
+  // finishing model follows the chat's model, so its picker leaves the cards.
+  bundle.app.presentation = "chat";
+  return bundle;
+};
 export const PRODUCT_PRICE_DROP_BUNDLE = buildProductPriceDropBundle();
 export const PRODUCT_PRICE_DROP_DEBUG_INTERACTIONS = RECIPE_APP_DEBUG_INTERACTIONS;

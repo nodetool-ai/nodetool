@@ -7,6 +7,9 @@
  *   • "viewer" — open the document
  *   • "editor" — additionally save changes to it
  *
+ * A link can also be "public": a review link. Anyone holding it plays the
+ * document read-only without an account, and it never becomes a grant.
+ *
  * The owner is never stored as a collaborator; ownership is the document
  * row's `user_id`. Only the owner mints links, so a link's `created_by` and a
  * grant's `invited_by` name the owner. Disabling a link stops new
@@ -26,12 +29,13 @@ import { randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { applyShareOptions, type ShareOptions } from "./workflow-share.js";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import {
   documentCollaborators,
   documentShares
 } from "./schema/document-sharing.js";
 import type { CollaboratorRole } from "./workflow-collaborator.js";
+import type { ShareRole } from "./workflow-share.js";
 import { changingAccess } from "./access-epoch.js";
 import { ShareRoleLimit, limitLinkRole } from "./share-role-limit.js";
 
@@ -257,6 +261,8 @@ export class DocumentCollaborator extends DBModel {
     );
     const existing = grants.find((g) => g.share_id === share.id);
     if (existing) return existing;
+    // A review link grants nothing, to anyone.
+    if (share.role === "public") return null;
     const role = limitLinkRole(
       share.role,
       await ShareRoleLimit.find(share.document_type, share.document_id, userId)
@@ -352,7 +358,7 @@ export class DocumentShare extends DBModel {
   declare document_type: SharedDocumentType;
   declare document_id: string;
   declare token: string;
-  declare role: CollaboratorRole;
+  declare role: ShareRole;
   declare created_by: string;
   declare created_at: string;
   declare revoked_at: string | null;
@@ -417,7 +423,7 @@ export class DocumentShare extends DBModel {
   static async ensure(opts: {
     documentType: SharedDocumentType;
     documentId: string;
-    role: CollaboratorRole;
+    role: ShareRole;
     createdBy: string;
   }): Promise<DocumentShare> {
     const db = getPortableDb();

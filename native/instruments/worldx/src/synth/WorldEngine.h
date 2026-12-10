@@ -59,6 +59,14 @@ public:
             specEnv[static_cast<size_t>(b)] = 0.0f;
         }
 
+        // Precompute SR-invariant meter / spectrum smoothing & master gain smoothing
+        specAtkCoeff = 1.0f - std::exp(-1.0f / (0.00014f * sampleRate));
+        specRelCoeff = std::exp(-1.0f / (0.0139f * sampleRate));
+        meterAtkCoeff = 1.0f - std::exp(-1.0f / (0.000105f * sampleRate));
+        meterRelCoeff = std::exp(-1.0f / (0.026f * sampleRate));
+        excMeterCoeff = 1.0f - std::exp(-1.0f / (0.0052f * sampleRate));
+        masterGainSmoothCoeff = 1.0f - std::exp(-1.0f / (0.010f * sampleRate));
+
         reset();
     }
 
@@ -76,11 +84,30 @@ public:
         heldNotes.fill(false);
         scopePos = 0;
         scopeBuf.fill(0.0f);
+        for (auto& f : specFilters)
+            f.reset();
         specEnv.fill(0.0f);
         envMeterL = envMeterR = 0.0f;
         excMeter = jawariMeter = 0.0f;
         lastNote = 62;
         lastFreqHz = 293.66f;
+        lastMasterGainDb = -999.0f;
+        targetMasterGain = 1.0f;
+        smoothedMasterGain = 1.0f;
+        masterGainSeeded = false;
+    }
+
+    // Smooth release of all sounding notes (used for MIDI CC120/CC123 AllNotesOff/AllSoundOff)
+    void allNotesOff() noexcept
+    {
+        sustainPedal = false;
+        activeNoteStackCount = 0;
+        heldNotes.fill(false);
+        for (auto& v : voices)
+        {
+            v.sustained = false;
+            v.release();
+        }
     }
 
     void setParams(const SynthParams& p) noexcept
@@ -115,7 +142,7 @@ public:
         {
             auto& v = voices[0];
             const bool isLegato = v.isActive() && activeNoteStackCount > 1;
-            v.trigger(params.instrument, midiNote, freq, vel, isLegato, effectiveParams());
+            v.trigger(params.instrument, 0, midiNote, freq, vel, isLegato, effectiveParams());
             return;
         }
 
@@ -154,9 +181,9 @@ public:
             }
         }
 
-        voices[chosen].order = ++noteOrderCounter;
-        voices[chosen].sustained = false;
-        voices[chosen].trigger(params.instrument, midiNote, freq, vel, false, effectiveParams());
+        voices[static_cast<size_t>(chosen)].order = ++noteOrderCounter;
+        voices[static_cast<size_t>(chosen)].sustained = false;
+        voices[static_cast<size_t>(chosen)].trigger(params.instrument, chosen, midiNote, freq, vel, false, effectiveParams());
     }
 
     void noteOff(int midiNote) noexcept
@@ -176,7 +203,7 @@ public:
                 const float freq = dsp::midiToWorldFreq(prevNote, params.scale, params.rootNote, pitchBendSemitones);
                 lastNote = prevNote;
                 lastFreqHz = freq;
-                voices[0].trigger(params.instrument, prevNote, freq, prevVel, true, effectiveParams());
+                voices[0].trigger(params.instrument, 0, prevNote, freq, prevVel, true, effectiveParams());
             }
             else if (!sustainPedal)
             {
@@ -247,21 +274,18 @@ public:
 
         for (int i = 0; i < kMaxVoices; ++i)
         {
-            if (!voices[i].isActive())
+            auto& v = voices[static_cast<size_t>(i)];
+            if (!v.isActive())
                 continue;
 
             ++activeCount;
             float mExc = 0.0f;
             float mJaw = 0.0f;
-            const float s = voices[i].process(eff, mExc, mJaw);
+            const float s = v.process(eff, mExc, mJaw);
 
-            // Subtle natural stereo acoustic placement by note register & voice index
-            const float notePan = dsp::clampf((static_cast<float>(voices[i].midiNote) - 60.0f) * 0.012f, -0.28f, 0.28f);
-            const float voicePan = ((i & 1) == 0 ? -0.08f : 0.08f);
-            const float pan = dsp::clampf(0.5f + notePan + voicePan, 0.18f, 0.82f);
-
-            sumL += s * std::cos(pan * dsp::kPi * 0.5f);
-            sumR += s * std::sin(pan * dsp::kPi * 0.5f);
+            // Hoisted static stereo pan gains (computed once in trigger() -> zero per-sample cos/sin!)
+            sumL += s * v.panGainL;
+            sumR += s * v.panGainR;
 
             voiceExc = std::max(voiceExc, mExc);
             voiceJawari = std::max(voiceJawari, mJaw);
@@ -284,30 +308,51 @@ public:
                       eff.reverbMix, eff.reverbDecay, eff.spaceType,
                       eff.echoMix, eff.echoTime, eff.echoFeedback);
 
-        // Master output gain + gentle analog-style soft limiter
-        const float gain = std::pow(10.0f, dsp::clampf(eff.masterGainDb, -24.0f, 12.0f) / 20.0f);
-        outL = dsp::flushDenormal(dsp::softClip(mixL * gain * 0.92f));
-        outR = dsp::flushDenormal(dsp::softClip(mixR * gain * 0.92f));
+        // Master output gain (hoisted pow(10, dB/20) + per-sample smoothing!) + gentle analog-style soft limiter
+        const float clampedGainDb = dsp::clampf(eff.masterGainDb, -24.0f, 12.0f);
+        if (std::abs(clampedGainDb - lastMasterGainDb) > 1.0e-4f || !masterGainSeeded)
+        {
+            lastMasterGainDb = clampedGainDb;
+            targetMasterGain = std::pow(10.0f, clampedGainDb * 0.05f);
+            if (!masterGainSeeded)
+            {
+                smoothedMasterGain = targetMasterGain;
+                masterGainSeeded = true;
+            }
+        }
+        smoothedMasterGain += (targetMasterGain - smoothedMasterGain) * masterGainSmoothCoeff;
+        outL = dsp::flushDenormal(dsp::softClip(mixL * smoothedMasterGain * 0.92f));
+        outR = dsp::flushDenormal(dsp::softClip(mixR * smoothedMasterGain * 0.92f));
 
         // Telemetry updates for centerpiece Acoustic Body & Excitation Visualizer
         const float mono = 0.5f * (outL + outR);
         scopeBuf[static_cast<size_t>(scopePos)] = mono;
         scopePos = (scopePos + 1) & (kScopeSize - 1);
 
-        // Update 24-band spectrum envelope (decimated per sample with fast IIR envelope)
-        for (int b = 0; b < kSpectrumBands; ++b)
-        {
-            const float v = std::abs(specFilters[static_cast<size_t>(b)].process(mono));
-            float& e = specEnv[static_cast<size_t>(b)];
-            e = (v > e) ? (e + 0.14f * (v - e)) : (e * 0.9985f);
-        }
-
         const float absL = std::abs(outL);
         const float absR = std::abs(outR);
-        envMeterL = (absL > envMeterL) ? (envMeterL + 0.18f * (absL - envMeterL)) : (envMeterL * 0.9992f);
-        envMeterR = (absR > envMeterR) ? (envMeterR + 0.18f * (absR - envMeterR)) : (envMeterR * 0.9992f);
-        excMeter = excMeter * 0.996f + voiceExc * 0.004f;
-        jawariMeter = jawariMeter * 0.996f + voiceJawari * 0.004f;
+        const bool audioIdle = (activeCount == 0 && absL < 1.0e-6f && absR < 1.0e-6f && eff.droneLevel < 0.001f);
+
+        // Gate 24-band UI spectrum analyzer when audio is idle (zero wasted biquad CPU on silence!)
+        if (!audioIdle)
+        {
+            for (int b = 0; b < kSpectrumBands; ++b)
+            {
+                const float v = std::abs(specFilters[static_cast<size_t>(b)].process(mono));
+                float& e = specEnv[static_cast<size_t>(b)];
+                e = (v > e) ? (e + specAtkCoeff * (v - e)) : dsp::flushDenormal(e * specRelCoeff);
+            }
+        }
+        else
+        {
+            for (int b = 0; b < kSpectrumBands; ++b)
+                specEnv[static_cast<size_t>(b)] = dsp::flushDenormal(specEnv[static_cast<size_t>(b)] * specRelCoeff);
+        }
+
+        envMeterL = (absL > envMeterL) ? (envMeterL + meterAtkCoeff * (absL - envMeterL)) : dsp::flushDenormal(envMeterL * meterRelCoeff);
+        envMeterR = (absR > envMeterR) ? (envMeterR + meterAtkCoeff * (absR - envMeterR)) : dsp::flushDenormal(envMeterR * meterRelCoeff);
+        excMeter = dsp::flushDenormal(excMeter + excMeterCoeff * (voiceExc - excMeter));
+        jawariMeter = dsp::flushDenormal(jawariMeter + excMeterCoeff * (voiceJawari - jawariMeter));
         lastActiveVoices = activeCount;
     }
 
@@ -336,6 +381,8 @@ private:
         int midiNote = 60;
         bool sustained = false;
         uint64_t order = 0;
+        float panGainL = 0.70710678f;
+        float panGainR = 0.70710678f;
 
         dsp::DudukVoice duduk;
         dsp::ShakuhachiVoice shakuhachi;
@@ -379,7 +426,7 @@ private:
             }
         }
 
-        void trigger(InstrumentType inst, int note, float freq, float vel, bool legato, const SynthParams& p) noexcept
+        void trigger(InstrumentType inst, int voiceIdx, int note, float freq, float vel, bool legato, const SynthParams& p) noexcept
         {
             if (currentInstrument != inst)
             {
@@ -387,6 +434,13 @@ private:
                 currentInstrument = inst;
             }
             midiNote = note;
+
+            // Precompute stereo pan gains once per note trigger (hoists cos/sin out of sample loop)
+            const float notePan = dsp::clampf((static_cast<float>(note) - 60.0f) * 0.012f, -0.28f, 0.28f);
+            const float voicePan = (voiceIdx % 2 == 0 ? -0.08f : 0.08f);
+            const float pan = dsp::clampf(0.5f + notePan + voicePan, 0.18f, 0.82f);
+            panGainL = std::cos(pan * dsp::kPi * 0.5f);
+            panGainR = std::sin(pan * dsp::kPi * 0.5f);
 
             switch (inst)
             {
@@ -583,6 +637,16 @@ private:
     int lastActiveVoices = 0;
     int lastNote = 62;
     float lastFreqHz = 293.66f;
+
+    // Precomputed SR-invariant telemetry & master gain smoothers
+    float specAtkCoeff = 0.14f, specRelCoeff = 0.9985f;
+    float meterAtkCoeff = 0.18f, meterRelCoeff = 0.9992f;
+    float excMeterCoeff = 0.004f;
+    float masterGainSmoothCoeff = 0.002f;
+    float lastMasterGainDb = -999.0f;
+    float targetMasterGain = 1.0f;
+    float smoothedMasterGain = 1.0f;
+    bool masterGainSeeded = false;
 };
 
 } // namespace worldx

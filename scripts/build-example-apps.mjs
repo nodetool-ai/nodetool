@@ -903,6 +903,38 @@ function buildApp(app, templates) {
   if (tabbed && app.sections.length > 3) {
     fail(`${app.name}: the Tabs widget holds at most three sections`);
   }
+  // Every example runs as a conversation with the app agent, which shows each
+  // step as a card (packages/app-runtime/src/chat-app.ts). The chat layout
+  // reads its steps from the Stepper, so a chat app must be stepped.
+  const presentation = app.presentation ?? "chat";
+  if (presentation !== "chat" && presentation !== "page") {
+    fail(`${app.name}: presentation is "chat" or "page"`);
+  }
+  // An app that authors its own content names its steps with a top-level
+  // Stepper bound to a variable.
+  const authoredSteps =
+    Boolean(app.content) &&
+    content.some(
+      (item) =>
+        item.type === "Stepper" &&
+        typeof item.props.binding === "string" &&
+        item.props.binding.startsWith("var:")
+    );
+  if (presentation === "chat" && !stepped && !authoredSteps) {
+    fail(`${app.name}: a chat app needs steps: true, a top-level Stepper, or presentation: "page"`);
+  }
+  // The agent writes an agent task's result into variables. A widget that
+  // shows the operation's own output would stay empty in chat.
+  const agentTasks = new Set(
+    (app.operations ?? []).filter((operation) => operation.agentTask).map((operation) => operation.id)
+  );
+  for (const section of app.content ? [] : app.sections) {
+    for (const result of section.results ?? []) {
+      if (result.show && agentTasks.has(result.op)) {
+        fail(`${app.name}: "${result.label}" shows an output of the agent task "${result.op}"; map it to a variable and use showVar`);
+      }
+    }
+  }
   const sectionKeys = stepped ? app.sections.map((section) => section.key) : [];
   if (stepped) {
     if (!declaredVariables.has("step")) {
@@ -1142,7 +1174,10 @@ function buildApp(app, templates) {
       inputs,
       outputs,
       policy: operation.policy ?? "replace",
-      ...(operation.timeoutMs ? { timeoutMs: operation.timeoutMs } : {})
+      ...(operation.timeoutMs ? { timeoutMs: operation.timeoutMs } : {}),
+      // In chat the app agent does this operation itself with its own tools.
+      // The page still runs the workflow or script.
+      ...(operation.agentTask ? { agentTask: operation.agentTask } : {})
     };
     if (entry.kind === "script") {
       result.target = {
@@ -1162,6 +1197,7 @@ function buildApp(app, templates) {
     // name, and the runtime renders a root title as a heading of its own — so
     // setting both printed the name twice on every example.
     ui: { root: { props: {} }, content, zones: {} },
+    ...(presentation === "chat" ? { presentation: "chat" } : {}),
     operations: documentOperations,
     resources: [],
     variables: (app.variables ?? []).map((variable) => ({

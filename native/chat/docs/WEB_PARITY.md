@@ -71,9 +71,9 @@ the shared `NodeTool.UiPrimitives` dark theme. It does not instantiate the
 timeline shell or its planning-review footer. The chat QuickTest target links
 the chat module rather than the timeline host.
 
-Widths come from [dock presets](../../timeline/qml/dock/DockLayout.js):
+Widths come from [dock presets](../../timeline/src/dock/TimelineDockPolicy.cpp):
 320 px for Script, 360 px for Editing and 520 px for Assistant.
-[DockLayoutStore](../../timeline/qml/dock/DockLayoutStore.cpp) permits a
+[DockLayoutStore](../../dock/src/DockLayoutStore.cpp) permits a
 100 px minimum. Tests render all four widths. This is fixture-based embedded
 geometry coverage, not a running-host acceptance claim.
 

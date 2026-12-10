@@ -431,15 +431,19 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
           </button>
         </Tooltip>
 
-        <ToolbarIconButton
-          icon={<MoreVertIcon />}
-          tooltip={t("i18n-cont-panels-12.toolbar.workflowActions")}
-          tooltipPlacement="top"
-          active={Boolean(actionsMenuAnchor)}
-          onClick={handleOpenActionsMenu}
-          aria-haspopup="menu"
-          aria-expanded={Boolean(actionsMenuAnchor)}
-        />
+        {/* On desktop Instant update lives in the document bar's ⋮ and Stop
+            is its own button, so the dock keeps a menu only on phones. */}
+        {isMobile && (
+          <ToolbarIconButton
+            icon={<MoreVertIcon />}
+            tooltip={t("i18n-cont-panels-12.toolbar.workflowActions")}
+            tooltipPlacement="top"
+            active={Boolean(actionsMenuAnchor)}
+            onClick={handleOpenActionsMenu}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(actionsMenuAnchor)}
+          />
+        )}
       </span>
     </div>
   );

@@ -242,6 +242,7 @@ export const competitors: Competitor[] = [
       { title: "Higgsfield subscription and credit terms", href: "https://higgsfield.ai/terms-of-use-agreement" },
     ],
     competitorTagline: "Hosted preset studio for AI video, characters, and ads",
+    listFacts: "Browser, hosted · Proprietary, credit plans",
     rows: [
       { label: "License & source", competitor: "Proprietary SaaS", nodetool: "AGPL-3.0 open source on GitHub" },
       { label: "Where it runs", competitor: "Browser only (Higgsfield cloud)", nodetool: "macOS, Windows, Linux desktop, Docker self-host, or Cloud alpha" },
@@ -345,6 +346,7 @@ export const competitors: Competitor[] = [
       { title: "OpenArt plans", href: "https://openart.ai/pricing" },
     ],
     competitorTagline: "Hosted image, video, and audio creation studio",
+    listFacts: "Hosted · Subscription allowances and credits",
     rows: [
       { label: "Video direction", competitor: "OpenArt Director", nodetool: "Agents and editable storyboards" },
       { label: "Media", competitor: "Image, video, voice, and audio tools", nodetool: "Image, video, audio, and text workflows" },
@@ -376,6 +378,7 @@ export const competitors: Competitor[] = [
       { title: "LTX Studio plans and Flows", href: "https://ltx.io/studio/pricing" },
     ],
     competitorTagline: "Hosted AI video production workspace",
+    listFacts: "Hosted · Generation credits",
     rows: [
       { label: "Production planning", competitor: "Dynamic Storyboard and Elements", nodetool: "Scripts, entities, and storyboards" },
       { label: "Editing", competitor: "Timeline Editor and Sound Design", nodetool: "Timeline, audio, and sketch editors" },
@@ -399,9 +402,41 @@ export const competitors: Competitor[] = [
     theme: "blue",
     category: "AI filmmaking",
     isNew: true,
+    related: ["higgsfield", "ltx-studio", "runway", "kling-ai"],
+    listAnswer:
+      "For open-source software that runs video models on your own computer, the closest Google Flow alternatives are NodeTool, LTX Desktop, and Wan 2.2. For a studio in the browser, they are Higgsfield, LTX Studio, Runway, Kling AI, Artlist Studio, and Hailuo AI. Each entry below says where the tool runs and how it is licensed or billed.",
+    otherTools: {
+      checked: "December 6, 2026",
+      tools: [
+        {
+          name: "LTX Desktop",
+          note: "Lightricks' desktop app that generates video with LTX models on your own GPU. It is in beta.",
+          facts: "Windows and Linux with a 24 GB NVIDIA GPU, Apple Silicon Mac · Open source (Apache-2.0)",
+          source: "https://github.com/Lightricks/LTX-Desktop",
+        },
+        {
+          name: "Wan 2.2",
+          note: "Open video models for text-to-video and image-to-video. The 5B model runs on a 24 GB consumer GPU, and ComfyUI and Diffusers can load it.",
+          facts: "Runs locally · Open weights (Apache-2.0)",
+          source: "https://github.com/Wan-Video/Wan2.2",
+        },
+        {
+          name: "Hailuo AI",
+          note: "MiniMax's web app that makes videos and images from text or photos.",
+          facts: "Browser, hosted · Monthly plans",
+          source: "https://hailuoai.video/",
+        },
+      ],
+    },
+    quickPicks: [
+      { need: "Open source, on your own computer", tools: "NodeTool, LTX Desktop, Wan 2.2" },
+      { need: "Veo on your own provider accounts", tools: "NodeTool, through Gemini or KIE" },
+      { need: "Storyboards and scene planning", tools: "NodeTool, LTX Studio, Artlist Studio" },
+      { need: "In the browser, nothing to install", tools: "Higgsfield, LTX Studio, Runway, Kling AI, Artlist Studio, Hailuo AI" },
+    ],
     seo: {
-      title: "Google Flow Alternative for AI Filmmaking Workflows | NodeTool",
-      description: "Compare Google Flow's scene tools and creative agent with NodeTool's scripts, storyboards, editable workflows, and your own provider accounts.",
+      title: "9 Google Flow Alternatives: Open Source, Local & Online",
+      description: "Google Flow alternatives by need. Open source: NodeTool, LTX Desktop, Wan 2.2. Online: Higgsfield, LTX Studio, Runway, Kling AI, Hailuo AI.",
     },
     og: { image: "screen_storyboard.png", accent: "blue", subtitle: "Plan the scenes and choose how the production runs." },
     starter: { id: "movie-trailer-generator", source: "google-flow", heading: "Plan a trailer with providers you choose" },
@@ -425,6 +460,7 @@ export const competitors: Competitor[] = [
       { question: "Is NodeTool a Google Flow alternative for filmmaking?", answer: "Yes, for planning and generating AI media in an editable project. Google Flow has its own scene tools. NodeTool adds an open-source workspace, a workflow canvas, and direct provider accounts." },
       { question: "Does Google Flow have an AI agent?", answer: "Yes. Google Flow includes an agent and tools for conversational creation and editing. NodeTool agents also work on editable project surfaces." },
       { question: "Can I use Google Flow credits in NodeTool?", answer: "No. The NodeTool trailer starter calls Gemini and KIE through your connected accounts. Google Flow credits belong to Google's service." },
+      { question: "What is the best free alternative to Google Flow?", answer: "NodeTool, LTX Desktop, and Wan 2.2 are free and open source. LTX Desktop and Wan 2.2 run video models on your own hardware. Wan 2.2's 5B model needs a 24 GB graphics card, and LTX Desktop needs a 24 GB NVIDIA card or an Apple Silicon Mac on macOS 26. NodeTool Studio is free and can also call hosted models such as Veo with your own provider accounts, billed by the provider at its list price." },
     ],
     limitation: "Google Flow packages its models and production tools in Google's hosted service. NodeTool is an alternative when you want to inspect the graph, mix providers, or run the workspace yourself.",
   },
@@ -445,6 +481,7 @@ export const competitors: Competitor[] = [
       { title: "Artlist AI Toolkit agent", href: "https://help.artlist.io/hc/en-us/articles/35805602922269-AI-Toolkit-AI-Agent" },
     ],
     competitorTagline: "Hosted production studio with casting and shot direction",
+    listFacts: "Hosted · Artlist AI plan credits",
     rows: [
       { label: "Cast and locations", competitor: "Capture elements and reuse prompt tags", nodetool: "Entity library and storyboard casting" },
       { label: "Shot direction", competitor: "Dedicated composition and cinematic controls", nodetool: "Storyboard direction and model-specific node inputs" },
@@ -696,6 +733,7 @@ export const competitors: Competitor[] = [
       }
     ],
     competitorTagline: "Creative video platform with motion and reference controls",
+    listFacts: "Kling's own creative platform",
     rows: [
       {
         label: "Motion direction",
@@ -768,6 +806,7 @@ export const competitors: Competitor[] = [
       }
     ],
     competitorTagline: "Hosted creative platform for video, images, and audio",
+    listFacts: "Hosted · App plans and credit packs",
     rows: [
       {
         label: "Creative interface",
@@ -840,6 +879,7 @@ export const competitors: Competitor[] = [
       }
     ],
     competitorTagline: "Creative workspace for image and video ideas",
+    listFacts: "Hosted · Subscription credits",
     rows: [
       {
         label: "Project organization",
@@ -912,6 +952,7 @@ export const competitors: Competitor[] = [
       }
     ],
     competitorTagline: "Generative media platform with production APIs",
+    listFacts: "Web and API · Separate memberships",
     rows: [
       {
         label: "Generation",
@@ -984,6 +1025,7 @@ export const competitors: Competitor[] = [
       }
     ],
     competitorTagline: "Hosted creation platform for images, video, and design",
+    listFacts: "Hosted · Plan allowances, separate API plans",
     rows: [
       {
         label: "Image iteration",
@@ -1056,6 +1098,7 @@ export const competitors: Competitor[] = [
       }
     ],
     competitorTagline: "Image and video creation service with a web editor",
+    listFacts: "Midjourney service with a web editor · Subscription",
     rows: [
       {
         label: "Image editing",
@@ -1124,6 +1167,7 @@ export const competitors: Competitor[] = [
       }
     ],
     competitorTagline: "Creative AI suite with Adobe and partner models",
+    listFacts: "Adobe service · Plans with generative allowances",
     rows: [
       {
         label: "Ideation",
@@ -1316,9 +1360,34 @@ export const competitors: Competitor[] = [
     category: "Video studio",
     isNew: true,
     seo: {
-      title: "Dreamina Alternative for Editable AI Media Projects | NodeTool",
-      description: "Compare Dreamina's image, video, avatar, and marketing tools with NodeTool's open-source production workspace and saved workflows."
+      title: "8 Dreamina Alternatives: Open Source, Local & Online",
+      description: "Dreamina alternatives by need. Online: Kling AI, Hailuo AI, Pika, Luma Dream Machine, PixVerse, OpenArt. Open source and local: NodeTool, LTX Desktop."
     },
+    listAnswer:
+      "For hosted video generation, the closest Dreamina alternatives are Kling AI, Hailuo AI, Pika, Luma Dream Machine, PixVerse, and OpenArt. For open-source software on your own computer, they are NodeTool and LTX Desktop. Each entry below says where the tool runs and how it is licensed or billed.",
+    otherTools: {
+      checked: "December 6, 2026",
+      tools: [
+        {
+          name: "Hailuo AI",
+          note: "MiniMax's web app that makes videos and images from text or photos.",
+          facts: "Browser, hosted · Monthly plans",
+          source: "https://hailuoai.video/"
+        },
+        {
+          name: "LTX Desktop",
+          note: "Lightricks' desktop app that generates video with LTX models on your own GPU. It is in beta.",
+          facts: "Windows and Linux with a 24 GB NVIDIA GPU, Apple Silicon Mac · Open source (Apache-2.0)",
+          source: "https://github.com/Lightricks/LTX-Desktop"
+        }
+      ]
+    },
+    quickPicks: [
+      { need: "Hosted video generation", tools: "Kling AI, Hailuo AI, Pika, Luma Dream Machine, PixVerse" },
+      { need: "Images, video, and audio in one hosted app", tools: "OpenArt, Pika" },
+      { need: "Generation through an API", tools: "PixVerse, Pika" },
+      { need: "Open source, on your own computer", tools: "NodeTool, LTX Desktop" }
+    ],
     og: {
       image: "screen_storyboard.png",
       accent: "emerald",
@@ -1373,6 +1442,10 @@ export const competitors: Competitor[] = [
       {
         question: "Can NodeTool run the workspace locally?",
         answer: "Yes. Studio runs on your desktop. Hosted model calls still run through their providers and incur their charges."
+      },
+      {
+        question: "What is a free alternative to Dreamina?",
+        answer: "NodeTool and LTX Desktop are free and open source. LTX Desktop generates video with LTX models on your own GPU and is in beta. NodeTool Studio is free and runs local models, or hosted models on your own provider accounts, which bill at their own rates."
       }
     ],
     limitation: "Dreamina combines hosted models, templates, and dedicated creative tools. NodeTool fits when you want to retain and run the production workflow with your own providers."
@@ -1519,7 +1592,7 @@ export const competitors: Competitor[] = [
       accent: "violet",
       subtitle: "Open source and your own keys — no credits, no hand-picked list of models, no lock-in.",
     },
-    competitorTagline: "Closed SaaS canvas, now Figma Weave",
+    competitorTagline: "Hosted AI canvas, now Figma Weave",
     rows: [
       { label: "Pricing model", competitor: "Credits", nodetool: "Your keys, provider prices" },
       { label: "Models", competitor: "Hand-picked list", nodetool: "Every provider" },
@@ -1568,14 +1641,39 @@ export const competitors: Competitor[] = [
     starter: { id: "write-the-prompt-then-make-the-image", source: "figma-weave", heading: "Try an editable image project on your own keys" },
     name: "Figma Weave",
     seo: {
-      title: "Figma Weave Alternative: Open-Source, Self-Hosted | NodeTool",
+      title: "8 Figma Weave Alternatives: Open Source & Online Canvases",
       description:
-        "Compare an open-source, self-hosted Figma Weave alternative. NodeTool gives you your own API keys, local models, and workflows you can run and own.",
+        "Figma Weave alternatives by need. Open source and self-hosted: NodeTool, ComfyUI, InvokeAI. Online: Flora, Krea, Magnific Spaces. Licenses checked.",
     },
     theme: "violet",
     category: "Creative canvas",
     related: ["flora", "krea", "comfyui"],
     listFacts: "Browser, hosted · Closed source",
+    listAnswer:
+      "For open-source software you run yourself, the closest Figma Weave alternatives are NodeTool, ComfyUI, and InvokeAI, each with a node editor. For a hosted canvas in the browser, they are Flora, Krea, and Magnific Spaces (formerly Freepik Spaces). Leonardo AI and Midjourney are hosted image and video services. Each entry below says where the tool runs and under which license.",
+    otherTools: {
+      checked: "December 6, 2026",
+      tools: [
+        {
+          name: "Magnific Spaces (formerly Freepik Spaces)",
+          note: "A node-based canvas that connects image and video models in workflows, with real-time collaboration.",
+          facts: "Web app · Free plan with up to 3 Spaces, generation billed in credits",
+          source: "https://www.magnific.com/ai/spaces",
+        },
+        {
+          name: "InvokeAI",
+          note: "Image generation app with a unified canvas and a node-based workflow editor.",
+          facts: "Windows, macOS, Linux · Open source (Apache-2.0)",
+          source: "https://github.com/invoke-ai/InvokeAI",
+        },
+      ],
+    },
+    quickPicks: [
+      { need: "Open source and self-hosted", tools: "NodeTool, ComfyUI, InvokeAI" },
+      { need: "Your own API keys instead of credits", tools: "NodeTool, at each provider's list price" },
+      { need: "Local models on your own computer", tools: "NodeTool, ComfyUI, InvokeAI" },
+      { need: "Hosted canvas in the browser", tools: "Flora, Krea, Magnific Spaces" },
+    ],
     og: {
       image: "screen_canvas.png",
       accent: "violet",
@@ -1661,6 +1759,11 @@ export const competitors: Competitor[] = [
         answer:
           "Yes. NodeTool is AGPL-3.0 open source and runs on your own server with Docker or as a desktop app on macOS, Windows, and Linux. Workflows and projects are stored as files you can version, share, and rerun across machines.",
       },
+      {
+        question: "What is the best free alternative to Figma Weave?",
+        answer:
+          "NodeTool, ComfyUI, and InvokeAI are free and open source, and each has a node editor for image workflows that runs on your own computer. NodeTool also calls hosted models with your own provider keys at list price and sells no credits. Magnific Spaces has a free plan with up to 3 Spaces, and its generators use credits.",
+      },
     ],
     limitation:
       "Figma Weave is a closed, hosted canvas billed in its own AI credits. You cannot self-host it, and its roadmap follows Figma's platform plans.",
@@ -1679,6 +1782,7 @@ export const competitors: Competitor[] = [
         "An open workspace for the whole edit — every video model on your own keys, on a timeline you own.",
     },
     competitorTagline: "Hosted video studio",
+    listFacts: "Hosted · Closed source, subscription and credits",
     rows: [
       { label: "Video models", competitor: "First-party", nodetool: "Every major provider" },
       { label: "Swap models mid-project", competitor: "Within the list", nodetool: "One node change" },
@@ -2007,9 +2111,34 @@ export const competitors: Competitor[] = [
     related: ["leonardo-ai", "flora", "figma-weave"],
     listFacts: "Browser, hosted · Closed source",
     isNew: true,
+    listAnswer:
+      "For real-time generation on your own computer, the closest open-source Krea alternative is Krita AI Diffusion. NodeTool, also open source, runs multi-step image and video workflows with local or hosted models. Leonardo AI, Midjourney, Adobe Firefly, Flora, Figma Weave, and Magnific Spaces are hosted services sold on plans or credits.",
+    otherTools: {
+      checked: "December 6, 2026",
+      tools: [
+        {
+          name: "Krita AI Diffusion",
+          note: "A plugin for the Krita painting app. Live Painting interprets the canvas in real time, and it inpaints and outpaints with an optional text prompt.",
+          facts: "Windows, macOS, Linux, on a local ComfyUI or in the cloud · Open source (GPL-3.0)",
+          source: "https://github.com/Acly/krita-ai-diffusion",
+        },
+        {
+          name: "Magnific Spaces (formerly Freepik Spaces)",
+          note: "A node-based canvas that connects image and video models in workflows, with real-time collaboration.",
+          facts: "Web app · Free plan with up to 3 Spaces, generation billed in credits",
+          source: "https://www.magnific.com/ai/spaces",
+        },
+      ],
+    },
+    quickPicks: [
+      { need: "Real-time drawing to image", tools: "Krita AI Diffusion (Live Painting), Leonardo AI (Realtime Canvas)" },
+      { need: "Open source, on your own computer", tools: "NodeTool, Krita AI Diffusion" },
+      { need: "Multi-step workflows on a canvas", tools: "NodeTool, Flora, Figma Weave, Magnific Spaces" },
+      { need: "Hosted image and video generation", tools: "Leonardo AI, Midjourney, Adobe Firefly" },
+    ],
     seo: {
-      title: "Krea Alternative: Open-Source AI Image and Video Canvas | NodeTool",
-      description: "Krea is a hosted real-time studio billed in credits. NodeTool is an open-source canvas for image, video, audio, and text workflows on your own provider keys.",
+      title: "8 Krea Alternatives: Open Source, Real-Time & Online",
+      description: "Krea alternatives by need. Real-time and open source: Krita AI Diffusion. Workflows: NodeTool, Flora, Figma Weave. Hosted: Leonardo AI, Midjourney.",
     },
     og: {
       image: "screen_canvas.png",
@@ -2047,6 +2176,11 @@ export const competitors: Competitor[] = [
         answer:
           "NodeTool runs on your own keys — you pay each provider their list price with your own keys, with no subscription or credit markup, and Studio itself is free and open source. Whether that's cheaper depends on your usage, but there's no platform margin on top of the model cost.",
       },
+      {
+        question: "What is a free alternative to Krea?",
+        answer:
+          "Krita AI Diffusion is a free, open-source plugin for Krita. Its Live Painting mode interprets the canvas in real time, running on a local ComfyUI or in the cloud. NodeTool is free and open source too, and runs image and video workflows with local models or with hosted models on your own provider keys.",
+      },
     ],
     limitation: "Krea is a closed, credit-based hosted studio built for real-time renders. It has no self-hosting, no option to bring your own keys, and covers image and video only.",
   },
@@ -2054,13 +2188,50 @@ export const competitors: Competitor[] = [
     slug: "lm-studio",
     name: "LM Studio",
     seo: {
-      title: "LM Studio Alternatives for Local AI Workflows | NodeTool",
+      title: "6 LM Studio Alternatives: Open Source Local LLM Apps",
       description:
-        "Compare local and open-source LM Studio alternatives for Windows and other platforms. See how NodeTool connects local models to agents, documents, and media workflows.",
+        "LM Studio alternatives, all open source: Ollama and llama.cpp to run models, Jan, GPT4All, and AnythingLLM for chat, NodeTool for media workflows.",
     },
     theme: "emerald",
     category: "Local language model runtime",
     isNew: true,
+    listAnswer:
+      "For running local language models, the closest LM Studio alternatives are Ollama and llama.cpp, and for chat in a desktop app they are Jan, GPT4All, and AnythingLLM. NodeTool runs local models through Ollama, MLX, and llama.cpp and builds media generation and agent workflows around them. All six are open source. LM Studio is free but proprietary.",
+    otherTools: {
+      checked: "December 6, 2026",
+      tools: [
+        {
+          name: "Ollama",
+          note: "A model runner for open models such as gpt-oss, Qwen, Gemma, and DeepSeek, with a local REST API.",
+          facts: "macOS, Windows, Linux, Docker · Open source (MIT)",
+          source: "https://github.com/ollama/ollama",
+        },
+        {
+          name: "llama.cpp",
+          note: "Language model inference in C/C++. Its server offers an OpenAI-compatible API and a built-in web UI.",
+          facts: "Runs locally on CPU or GPU (CUDA, Metal, Vulkan, and others) · Open source (MIT)",
+          source: "https://github.com/ggml-org/llama.cpp",
+        },
+        {
+          name: "AnythingLLM",
+          note: "An app for chatting with your documents and running agents. It has a built-in local model engine and also connects to Ollama or LM Studio.",
+          facts: "macOS, Windows, Linux, Docker · Open source (MIT)",
+          source: "https://github.com/Mintplex-Labs/anything-llm",
+        },
+        {
+          name: "GPT4All",
+          note: "Nomic's desktop app for running language models privately on laptops and desktops.",
+          facts: "Windows, macOS, Linux (x86-64) · Open source (MIT)",
+          source: "https://github.com/nomic-ai/gpt4all",
+        },
+      ],
+    },
+    quickPicks: [
+      { need: "Run and serve models for other apps", tools: "Ollama, llama.cpp" },
+      { need: "Chat with local models in a desktop app", tools: "Jan, GPT4All, AnythingLLM" },
+      { need: "Chat with your documents", tools: "AnythingLLM, NodeTool" },
+      { need: "Local models plus image, video, and music generation", tools: "NodeTool" },
+    ],
     og: {
       image: "screen_llms.png",
       accent: "emerald",
@@ -2097,6 +2268,11 @@ export const competitors: Competitor[] = [
         answer:
           "Yes. NodeTool is open source under AGPL-3.0 and runs as a desktop app on macOS, Windows, and Linux. LM Studio is free but proprietary.",
       },
+      {
+        question: "What is the best open-source alternative to LM Studio?",
+        answer:
+          "For downloading and running models, Ollama has apps for macOS, Windows, and Linux and a local REST API, under the MIT license. llama.cpp, also MIT, has a server with an OpenAI-compatible API and a web UI. For a chat window, Jan, GPT4All, and AnythingLLM are open-source desktop apps. NodeTool, under AGPL-3.0, runs local models through Ollama, MLX, and llama.cpp inside agent, document search, and media workflows.",
+      },
     ],
     limitation:
       "LM Studio supports document retrieval and MCP tools, but its desktop interface centers on local-model chat and serving. NodeTool centers on editable creative workflows and media production.",
@@ -2117,6 +2293,7 @@ export const competitors: Competitor[] = [
       subtitle: "Open and local-first — plus generation, agents, and document search on one canvas.",
     },
     competitorTagline: "Open source local chat app",
+    listFacts: "Local, offline-first · Open source",
     rows: [
       { label: "Local language model chat", competitor: "Purpose-built, offline-first", nodetool: "Supported, plus workflows" },
       { label: "Offline / privacy focus", competitor: "Offline-first by design", nodetool: "Local models supported" },

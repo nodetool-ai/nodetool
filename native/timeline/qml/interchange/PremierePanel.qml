@@ -3,6 +3,7 @@
 // does the work on a thread, so the editor stays live while a progress row and
 // a Cancel button show at the top. src/interchange/PremierePanel.cpp registers
 // this file in the overlay slot.
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -87,10 +88,7 @@ Item {
             wrapMode: Text.Wrap
             role: Ui.Typography.SansBody
         }
-        footer: Row {
-            spacing: Ui.Metrics.md
-            padding: Ui.Metrics.lg
-            layoutDirection: Qt.RightToLeft
+        footer: ExportVideoDialog.FormFooter {
             Ui.EditorButton {
                 objectName: "premiereReasonClose"
                 text: "Close"
@@ -120,10 +118,9 @@ Item {
                 id: resultColumn
                 width: resultScroll.availableWidth
                 spacing: Ui.Metrics.md
-                Ui.Status {
+                Ui.Banner {
                     objectName: "premiereResultStatus"
                     width: parent.width
-                    wrap: true
                     status: transferController.error.length > 0 ? Ui.Status.Error : transferController.notes.length > 0 || transferController.missingClips > 0 ? Ui.Status.Warning : Ui.Status.Success
                     message: {
                         if (transferController.error.length > 0)
@@ -139,7 +136,7 @@ Item {
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: "Saved to " + transferController.outputPath
-                    role: Ui.Typography.SansCaption
+                    role: Ui.Typography.MonoCaption
                     tone: Ui.Text.Secondary
                 }
                 Ui.Text {
@@ -149,6 +146,10 @@ Item {
                     wrapMode: Text.Wrap
                     text: "Unzip it, keep the media folder next to the XML, then choose File > Import in Premiere Pro and pick the XML. If Premiere asks to link media, locate one file in the media folder and it links the rest."
                     role: Ui.Typography.SansBody
+                }
+                Ui.Separator {
+                    width: parent.width
+                    visible: transferController.notes.length > 0
                 }
                 Ui.Text {
                     objectName: "premiereNotesTitle"
@@ -166,15 +167,27 @@ Item {
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                 }
+                // The report caps the notes it lists, so a repeater stays small.
                 Repeater {
                     model: transferController.notes
-                    delegate: Ui.Text {
+                    delegate: Row {
+                        id: note
                         required property string modelData
                         objectName: "premiereNote"
                         width: resultColumn.width
-                        wrapMode: Text.Wrap
-                        text: modelData
-                        role: Ui.Typography.SansBody
+                        spacing: Ui.Metrics.sm
+                        Ui.Icon {
+                            name: "warning"
+                            size: Ui.Metrics.iconXs
+                            tone: Ui.Text.Warning
+                            y: Ui.Metrics.micro
+                        }
+                        Ui.Text {
+                            width: parent.width - Ui.Metrics.iconXs - parent.spacing
+                            wrapMode: Text.Wrap
+                            text: note.modelData
+                            role: Ui.Typography.SansLabel
+                        }
                     }
                 }
                 Ui.Text {
@@ -197,10 +210,7 @@ Item {
                 }
             }
         }
-        footer: Row {
-            spacing: Ui.Metrics.md
-            padding: Ui.Metrics.lg
-            layoutDirection: Qt.RightToLeft
+        footer: ExportVideoDialog.FormFooter {
             Ui.EditorButton {
                 objectName: "premiereResultClose"
                 text: "Close"
@@ -234,7 +244,8 @@ Item {
         visible: transferController.running
         implicitHeight: progressColumn.implicitHeight + Ui.Metrics.lg * 2
         height: implicitHeight
-        color: Ui.Theme.surfacePanel
+        color: Ui.Theme.surfaceOverlay
+        Ui.Separator { anchors.bottom: parent.bottom; width: parent.width }
         ColumnLayout {
             id: progressColumn
             anchors.fill: parent
@@ -242,6 +253,7 @@ Item {
             spacing: Ui.Metrics.sm
             RowLayout {
                 Layout.fillWidth: true
+                spacing: Ui.Metrics.md
                 Ui.Text {
                     objectName: "premiereProgressText"
                     Layout.fillWidth: true
@@ -262,6 +274,7 @@ Item {
                 Ui.EditorButton {
                     objectName: "premiereCancel"
                     text: "Cancel"
+                    density: Ui.EditorButton.Compact
                     onClicked: transferController.cancel()
                 }
             }

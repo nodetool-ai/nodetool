@@ -1,6 +1,5 @@
 import { activeLoopMs } from "./clipLoop.js";
 import { fadeShapeGain, resolveClipFades } from "./audioFade.js";
-import { extractedAudioLinkIds } from "./clipAudio.js";
 import {
   clipCurves,
   curveAt,
@@ -226,43 +225,92 @@ export function interchangeAssetIds(
   return [...ids];
 }
 
-function renderFcpXml(sequence: InterchangeSequence, items: readonly {
-  track: TimelineTrack;
-  clip: TimelineClip;
-  asset: InterchangeAsset;
-  ref: string;
-}[]): string {
+/**
+ * FCPXML 1.10 for Final Cut Pro and DaVinci Resolve.
+ *
+ * A spine plays its children one after another and ignores their offsets, so
+ * free placement on several tracks cannot be written as spine children. The
+ * primary storyline is therefore one gap as long as the sequence, and every
+ * clip is anchored to it on a lane: video tracks count up from the bottom
+ * track, audio tracks count down from the top one. The gap starts at 0s, which
+ * makes an anchored clip's offset its timeline position.
+ */
+function renderFcpXml(sequence: InterchangeSequence, items: readonly ExportItem[]): string {
   const rate = frameRate(sequence.fps);
-  const assetLines = items
-    .map(({ clip, asset, ref }) =>
-      `      <asset id="${ref}" name="${escapeXml(asset.id)}" duration="${time(asset.durationMs ?? (clip.inPointMs ?? 0) + clip.durationMs, rate)}" hasVideo="${clip.mediaType === "video" ? "1" : "0"}" hasAudio="${clip.mediaType === "audio" || asset.hasAudio ? "1" : "0"}"><media-rep kind="original-media" src="${escapeXml(asset.uri)}"/></asset>`
-    )
+  const lanes = new Map<string, number>();
+  const pictureTracks = sequence.tracks
+    .filter((track) => track.type !== "audio")
+    .sort((left, right) => right.index - left.index);
+  pictureTracks.forEach((track, position) => lanes.set(track.id, position + 1));
+  const soundTracks = sequence.tracks
+    .filter((track) => track.type === "audio")
+    .sort((left, right) => left.index - right.index);
+  soundTracks.forEach((track, position) => lanes.set(track.id, -(position + 1)));
+
+  // One resource per media file, however many clips cut from it.
+  const resources = new Map<string, { ref: string; asset: InterchangeAsset; video: boolean; audio: boolean; minDurationMs: number }>();
+  for (const { clip, asset } of items) {
+    const entry = resources.get(asset.id) ?? { ref: `r${resources.size + 2}`, asset, video: false, audio: false, minDurationMs: 0 };
+    if (clip.mediaType === "video") entry.video = true;
+    if (clip.mediaType === "audio" || asset.hasAudio === true) entry.audio = true;
+    entry.minDurationMs = Math.max(entry.minDurationMs, (clip.inPointMs ?? 0) + clip.durationMs);
+    resources.set(asset.id, entry);
+  }
+  const assetLines = [...resources.values()]
+    .map(({ ref, asset, video, audio, minDurationMs }) => {
+      const picture = video ? ' format="r1" videoSources="1"' : "";
+      const sound = audio ? ' audioSources="1" audioChannels="2" audioRate="48000"' : "";
+      return `    <asset id="${ref}" name="${escapeXml(asset.id)}" start="0s" duration="${time(asset.durationMs ?? minDurationMs, rate)}" hasVideo="${video ? "1" : "0"}"${picture} hasAudio="${audio ? "1" : "0"}"${sound}><media-rep kind="original-media" src="${escapeXml(asset.uri)}"/></asset>`;
+    })
     .join("\n");
-  const spine = items
-    .filter(({ clip }) => clip.mediaType === "video")
-    .map(({ track, clip, ref }) =>
-      `        <asset-clip ref="${ref}" name="${escapeXml(clip.name)}" offset="${time(clip.startMs, rate)}" duration="${time(clip.durationMs, rate)}" start="${time(clip.inPointMs ?? 0, rate)}" lane="${track.index + 1}"/>`
-    )
-    .join("\n");
-  const audio = items
-    .filter(({ clip }) => clip.mediaType === "audio")
-    .map(({ track, clip, ref }) =>
-      `        <asset-clip ref="${ref}" name="${escapeXml(clip.name)}" offset="${time(clip.startMs, rate)}" duration="${time(clip.durationMs, rate)}" start="${time(clip.inPointMs ?? 0, rate)}" lane="-${track.index + 1}"/>`
-    )
+
+  const endMs = Math.max(
+    0,
+    ...items.map(({ clip }) => clip.startMs + clip.durationMs),
+    ...(sequence.markers ?? []).map((marker) => marker.timeMs)
+  );
+  // A gap needs a length, so an empty sequence still gets one frame.
+  const total = `${Math.max(1, frames(endMs, rate)) * rate.denominator}/${rate.numerator}s`;
+  const anchored = items
+    .map(({ track, clip, asset, silent }) => {
+      const source = silent ? ' srcEnable="video"' : "";
+      return `          <asset-clip ref="${resources.get(asset.id)!.ref}" name="${escapeXml(clip.name)}" offset="${time(clip.startMs, rate)}" duration="${time(clip.durationMs, rate)}" start="${time(clip.inPointMs ?? 0, rate)}" lane="${lanes.get(track.id) ?? 1}"${source}/>`;
+    })
     .join("\n");
   const markers = (sequence.markers ?? [])
-    .map((marker) => `        <gap name="Marker" offset="${time(marker.timeMs, rate)}" duration="0s"><marker start="0s" duration="0s" value="${escapeXml(marker.label)}"/></gap>`)
+    .map((marker) => `          <marker start="${time(marker.timeMs, rate)}" duration="${frameDuration(rate)}" value="${escapeXml(marker.label)}"/>`)
     .join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<fcpxml version="1.10">\n  <resources>\n    <format id="r1" name="FFVideoFormat" frameDuration="${frameDuration(rate)}" width="${sequence.width}" height="${sequence.height}"/>\n${assetLines}\n  </resources>\n  <library><event name="NodeTool"><project name="${escapeXml(sequence.name)}"><sequence format="r1"><spine>\n${spine}\n${audio}\n${markers}\n      </spine></sequence></project></event></library>\n</fcpxml>\n`;
+  const children = [anchored, markers].filter((block) => block.length > 0).join("\n");
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    "<!DOCTYPE fcpxml>",
+    '<fcpxml version="1.10">',
+    "  <resources>",
+    `    <format id="r1" frameDuration="${frameDuration(rate)}" width="${sequence.width}" height="${sequence.height}"/>`,
+    ...(assetLines ? [assetLines] : []),
+    "  </resources>",
+    `  <library><event name="NodeTool"><project name="${escapeXml(sequence.name)}">`,
+    `    <sequence format="r1" duration="${total}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">`,
+    "      <spine>",
+    `        <gap name="Gap" offset="0s" start="0s" duration="${total}">`,
+    ...(children ? [children] : []),
+    "        </gap>",
+    "      </spine>",
+    "    </sequence>",
+    "  </project></event></library>",
+    "</fcpxml>",
+    ""
+  ].join("\n");
 }
 
 interface ExportItem {
   track: TimelineTrack;
   clip: TimelineClip;
   asset: InterchangeAsset;
-  ref: string;
   /** Premiere only: also place the video file's own sound on an audio track. */
   embeddedAudio?: boolean;
+  /** FCPXML only: the video's own sound plays from another clip, so it is switched off here. */
+  silent?: boolean;
 }
 
 /** One clipitem in a Premiere XML sequence. */
@@ -687,8 +735,6 @@ export function exportInterchange(
 ): InterchangeExport {
   const warnings: InterchangeWarning[] = [];
   const items: ExportItem[] = [];
-  // A video whose sound was detached onto an audio clip plays only that clip.
-  const extractedAudio = extractedAudioLinkIds(sequence.clips, sequence.tracks);
   for (const { track, clip } of sequencedClips(sequence)) {
     if (!track) {
       warnings.push({ clipId: clip.id, message: `${clip.name}: timeline track is missing.` });
@@ -707,16 +753,9 @@ export function exportInterchange(
       warnings.push({ clipId: clip.id, message: `${clip.name}: active media is missing.` });
       continue;
     }
-    const item: ExportItem = { track, clip, asset, ref: `r${items.length + 2}` };
-    const soundsHere =
-      clip.mediaType === "video" && (track.type === "video" || track.type === "overlay") &&
-      !(clip.linkId && extractedAudio.has(clip.linkId));
-    if (options.target === "premiere_xml" && soundsHere) {
-      if (asset.hasAudio === true) item.embeddedAudio = true;
-      else if (asset.hasAudio === undefined) {
-        warnings.push({ clipId: clip.id, message: `${clip.name}: embedded audio could not be checked and was left out.` });
-      }
-    }
+    const item: ExportItem = { track, clip, asset };
+    // Picture tracks never play embedded audio; sound comes exclusively from audio-track clips.
+    if (options.target === "fcpxml" && clip.mediaType === "video") item.silent = true;
     items.push(item);
   }
   const rounded = options.target === "premiere_xml" ? roundedRate(sequence.fps) : undefined;

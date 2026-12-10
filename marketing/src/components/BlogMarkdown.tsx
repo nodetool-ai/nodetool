@@ -1,6 +1,9 @@
 import React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { resolveLink } from "@/components/localized/LocalizedPage";
+import { localeChrome } from "@/i18n/pages";
+import type { Locale } from "@/i18n/routes";
 
 /**
  * Renders a blog post body from GitHub-flavored Markdown.
@@ -10,21 +13,32 @@ import remarkGfm from "remark-gfm";
  * than a typography plugin, so the body matches the dark surfaces the rest of
  * the site paints.
  *
- * Headings get slug ids so the in-page contents list can link to them.
+ * Headings get slug ids so the in-page contents list can link to them. In a
+ * translated post (locale set), ids keep CJK letters, and internal links go to
+ * the translated page when there is one, else to the English page marked
+ * hrefLang="en" with the locale's suffix.
  */
 
-function slugify(children: React.ReactNode): string {
+/** The id of a heading with this text. English ids keep a-z and 0-9 only. */
+export function headingId(text: string, locale: Locale | null = null): string {
+  const lower = text.toLowerCase();
+  return (locale ? lower.replace(/[^\p{L}\p{N}]+/gu, "-") : lower.replace(/[^a-z0-9]+/g, "-")).replace(
+    /^-|-$/g,
+    ""
+  );
+}
+
+function textOf(children: React.ReactNode): string {
   return React.Children.toArray(children)
     .map((child) => (typeof child === "string" ? child : ""))
-    .join("")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+    .join("");
 }
 
 type NodeProps = { children?: React.ReactNode };
 
-const components = {
+function componentsFor(locale: Locale | null) {
+  const slugify = (children: React.ReactNode) => headingId(textOf(children), locale);
+  return {
   h2: ({ children }: NodeProps) => (
     <h2
       id={slugify(children)}
@@ -69,13 +83,16 @@ const components = {
   hr: () => <hr className="mt-12 border-slate-800/70" />,
   a: ({ href, children }: NodeProps & { href?: string }) => {
     const external = !!href && /^https?:\/\//.test(href);
+    const target = locale && href && !external ? resolveLink(locale, { href, label: "" }) : null;
     return (
       <a
-        href={href}
+        href={target?.href ?? href}
         className="text-blue-300 underline decoration-blue-300/40 underline-offset-2 transition-colors hover:text-blue-200 focus-ring rounded"
         {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+        {...(target?.english ? { hrefLang: "en" } : {})}
       >
         {children}
+        {target?.english && localeChrome(locale!).englishSuffix}
       </a>
     );
   },
@@ -115,12 +132,13 @@ const components = {
       {children}
     </td>
   ),
-};
+  };
+}
 
-export default function BlogMarkdown({ body }: { body: string }) {
+export default function BlogMarkdown({ body, locale = null }: { body: string; locale?: Locale | null }) {
   return (
     <div className="max-w-none">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={componentsFor(locale)}>
         {body}
       </ReactMarkdown>
     </div>

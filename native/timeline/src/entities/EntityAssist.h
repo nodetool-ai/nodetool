@@ -49,6 +49,8 @@ private:
     nt::ai::GenerationTransport m_transport;
     QTimer m_referenceTimeout, m_recoveryPoll;
     QUrl m_server;
+    // The data folder of the local project whose sidecar the transport uses, or empty.
+    QString m_localDataDir;
     QString m_token, m_referenceId, m_lookupId, m_assistId, m_generateError, m_assistError, m_proposal;
     QJsonObject m_referenceRequest, m_assistRequest;
     QStringList m_takes;

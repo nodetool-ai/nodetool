@@ -10,6 +10,7 @@ import {
   isPublicMcpOauthAsRequest,
   isPublicOAuthRequest,
   isPublicOidcAuthRequest,
+  isPublicSharedStoryboardRequest,
   isPublicSharedWorkflowRequest,
   isPublicWorkflowMetadataRequest,
   isPublicAuthExemptRoute,
@@ -222,6 +223,39 @@ describe("isPublicSharedWorkflowRequest", () => {
       ["/api/shared-workflows/tok3n", "DELETE"]
     ] as const) {
       expect(isPublicSharedWorkflowRequest(path, method)).toBe(false);
+      expect(isPublicAuthExemptRoute(path, method)).toBe(false);
+    }
+  });
+});
+
+describe("isPublicSharedStoryboardRequest", () => {
+  it("exempts the board and a shot's still or clip behind a review token", () => {
+    for (const path of [
+      "/api/shared-storyboards/tok3n",
+      "/api/shared-storyboards/tok3n/shots/s1/still",
+      "/api/shared-storyboards/tok3n/shots/s1/clip"
+    ]) {
+      expect(isPublicSharedStoryboardRequest(path, "GET")).toBe(true);
+      expect(isPublicAuthExemptRoute(path, "GET")).toBe(true);
+    }
+  });
+
+  it("exempts nothing else under the prefix, and nothing mutating", () => {
+    for (const [path, method] of [
+      ["/api/shared-storyboards/", "GET"],
+      ["/api/shared-storyboards", "GET"],
+      ["/api/shared-storyboards/tok3n/", "GET"],
+      ["/api/shared-storyboards/tok3n/shots", "GET"],
+      ["/api/shared-storyboards/tok3n/shots/s1", "GET"],
+      ["/api/shared-storyboards/tok3n/shots/s1/takes", "GET"],
+      ["/api/shared-storyboards/tok3n/shots//still", "GET"],
+      ["/api/shared-storyboards/tok3n/assets/s1/still", "GET"],
+      ["/api/shared-storyboards/tok3n/shots/s1/still/x", "GET"],
+      ["/api/shared-storyboards/tok3n", "POST"],
+      ["/api/shared-storyboards/tok3n/shots/s1/still", "DELETE"],
+      ["/api/storyboards/tok3n", "GET"]
+    ] as const) {
+      expect(isPublicSharedStoryboardRequest(path, method)).toBe(false);
       expect(isPublicAuthExemptRoute(path, method)).toBe(false);
     }
   });

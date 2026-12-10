@@ -12,21 +12,31 @@ bool sounding(const QString& type) {
     return type == "audio" || type == "video" || type == "midi";
 }
 }
+ClipAudio::~ClipAudio() {
+    cancelFade();
+}
 void ClipAudio::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) {
         return;
     }
+    cancelFade();
     if (m_timeline) {
         disconnect(m_timeline, nullptr, this, nullptr);
     }
     m_timeline = timeline;
     m_beforeClip = {};
+    m_previewed = false;
     if (timeline) {
+        connect(timeline, &TimelineModel::beforeCommand, this, &ClipAudio::cancelFade);
         connect(timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
             if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty()) { emit changed(); }
         });
         connect(timeline, &QObject::destroyed, this, &ClipAudio::changed);
-        connect(timeline, &TimelineModel::documentReplaced, this, [this] { m_beforeClip = {}; emit changed(); });
+        connect(timeline, &TimelineModel::documentReplaced, this, [this] {
+            m_beforeClip = {};
+            m_previewed = false;
+            emit changed();
+        });
     }
     emit changed();
 }
@@ -58,9 +68,7 @@ void ClipAudio::previewFade(double value) {
     }
     m_timeline->patchClips(changed);
 }
-void ClipAudio::finishFade() {
-    const auto before = std::exchange(m_beforeClip, {});
-    if (!m_timeline || before.isEmpty() || !m_previewed || m_generation != generation()) { return; }
+bool ClipAudio::restoreFade(const QJsonObject& before) {
     auto clips = m_timeline->clipsJson();
     for (qsizetype index = 0; index < clips.size(); ++index) {
         auto clip = clips[index].toObject();
@@ -69,10 +77,24 @@ void ClipAudio::finishFade() {
         else { clip.remove(m_fadeField); }
         clips[index] = clip;
         m_timeline->replaceClips(clips);
+        return true;
+    }
+    return false;
+}
+void ClipAudio::finishFade() {
+    const auto before = std::exchange(m_beforeClip, {});
+    const bool previewed = std::exchange(m_previewed, false);
+    if (!m_timeline || before.isEmpty() || !previewed || m_generation != generation()) { return; }
+    if (restoreFade(before)) {
         m_timeline->applyEdit("setClipFadeGrip", {{"clipId", before.value("id")},
             {"field", m_fadeField}, {"value", m_fadeValue}});
-        return;
     }
+}
+void ClipAudio::cancelFade() {
+    const auto before = std::exchange(m_beforeClip, {});
+    const bool previewed = std::exchange(m_previewed, false);
+    if (!m_timeline || before.isEmpty() || !previewed || m_generation != generation()) { return; }
+    restoreFade(before);
 }
 void ClipAudio::setSelection(const QStringList& selection) {
     if (selection != m_selection) {

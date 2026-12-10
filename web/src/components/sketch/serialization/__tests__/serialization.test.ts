@@ -1,7 +1,10 @@
 import {
-  serializeLayerData,
-  deserializeLayerData,
+  decodeSketchLayerData,
+  encodeSketchLayerData
+} from "@nodetool-ai/protocol/api-schemas/sketch.js";
+import {
   getLayerDataImageUrl,
+  getLayerThumbnailLocator,
   serializeDocument,
   deserializeDocument
 } from "../index";
@@ -10,46 +13,46 @@ import {
   SKETCH_FORMAT_VERSION
 } from "../../types/document";
 
-describe("serializeLayerData / deserializeLayerData (serialization module)", () => {
+describe("encodeSketchLayerData / decodeSketchLayerData (serialization module)", () => {
   const bounds = { x: 10, y: 20, width: 100, height: 200 };
 
   it("round-trips image data and bounds", () => {
     const imageData = "data:image/png;base64,abc123";
-    const serialized = serializeLayerData(imageData, bounds);
-    const deserialized = deserializeLayerData(serialized, 512, 512);
+    const serialized = encodeSketchLayerData(imageData, bounds);
+    const deserialized = decodeSketchLayerData(serialized, 512, 512);
     expect(deserialized.image).toBe(imageData);
     expect(deserialized.bounds).toEqual(bounds);
   });
 
   it("round-trips null image", () => {
-    const serialized = serializeLayerData(null, bounds);
-    const deserialized = deserializeLayerData(serialized, 512, 512);
+    const serialized = encodeSketchLayerData(null, bounds);
+    const deserialized = decodeSketchLayerData(serialized, 512, 512);
     expect(deserialized.image).toBeNull();
     expect(deserialized.bounds).toEqual(bounds);
   });
 
   it("returns null image and fallback bounds for null data", () => {
-    const result = deserializeLayerData(null, 800, 600);
+    const result = decodeSketchLayerData(null, 800, 600);
     expect(result.image).toBeNull();
     expect(result.bounds).toEqual({ x: 0, y: 0, width: 800, height: 600 });
   });
 
   it("returns null image and fallback bounds for empty string", () => {
-    const result = deserializeLayerData("", 800, 600);
+    const result = decodeSketchLayerData("", 800, 600);
     expect(result.image).toBeNull();
     expect(result.bounds).toEqual({ x: 0, y: 0, width: 800, height: 600 });
   });
 
   it("treats legacy data (no prefix) as raw image with fallback bounds", () => {
     const legacy = "data:image/png;base64,legacyContent";
-    const result = deserializeLayerData(legacy, 512, 512);
+    const result = decodeSketchLayerData(legacy, 512, 512);
     expect(result.image).toBe(legacy);
     expect(result.bounds).toEqual({ x: 0, y: 0, width: 512, height: 512 });
   });
 
   it("returns raw data for malformed base64 payload", () => {
     const malformed = "ntlayer:notvalidbase64!!!";
-    const result = deserializeLayerData(malformed, 512, 512);
+    const result = decodeSketchLayerData(malformed, 512, 512);
     expect(result.image).toBe(malformed);
     expect(result.bounds).toEqual({ x: 0, y: 0, width: 512, height: 512 });
   });
@@ -59,7 +62,7 @@ describe("getLayerDataImageUrl", () => {
   it("extracts the image URL from serialized data", () => {
     const imageUrl = "data:image/png;base64,test123";
     const bounds = { x: 0, y: 0, width: 100, height: 100 };
-    const serialized = serializeLayerData(imageUrl, bounds);
+    const serialized = encodeSketchLayerData(imageUrl, bounds);
     expect(getLayerDataImageUrl(serialized)).toBe(imageUrl);
   });
 
@@ -74,6 +77,31 @@ describe("getLayerDataImageUrl", () => {
   it("returns legacy data URL directly", () => {
     const legacyUrl = "data:image/png;base64,legacy";
     expect(getLayerDataImageUrl(legacyUrl)).toBe(legacyUrl);
+  });
+});
+
+describe("getLayerThumbnailLocator", () => {
+  const reference = {
+    uri: "asset://0123456789abcdef0123456789abcdef.png",
+    naturalWidth: 64,
+    naturalHeight: 64,
+    objectFit: "contain" as const
+  };
+
+  it("shows the image a generated layer references when it has no pixels", () => {
+    expect(getLayerThumbnailLocator({ data: null, imageReference: reference })).toBe(
+      reference.uri
+    );
+  });
+
+  it("prefers the layer's own pixels", () => {
+    const own = "data:image/png;base64,own";
+    const data = encodeSketchLayerData(own, { x: 0, y: 0, width: 8, height: 8 });
+    expect(getLayerThumbnailLocator({ data, imageReference: reference })).toBe(own);
+  });
+
+  it("returns null for an empty layer", () => {
+    expect(getLayerThumbnailLocator({ data: null })).toBeNull();
   });
 });
 

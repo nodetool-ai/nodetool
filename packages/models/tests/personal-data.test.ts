@@ -572,6 +572,7 @@ describe("exportPersonalData", () => {
       "cloud_transfer_attempts",
       "cloud_transfers",
       "document_activity",
+      "document_mutations",
       "mcp_oauth_clients",
       "mcp_oauth_tokens",
       "nodetool_analytics_daily",

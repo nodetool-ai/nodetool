@@ -53,11 +53,11 @@ import {
   findDocumentByFile,
   hasProjectDocumentDependents,
   listProjectDocuments,
-  moveDocumentToProject,
   DocumentFileMoveError,
   summarizeProject,
   summarizeProjectDocumentPage
 } from "@nodetool-ai/models";
+import { getProject, listProjects } from "@nodetool-ai/document-services/reads/projects";
 import {
   assignDocumentInput,
   copyProjectDocumentInput,
@@ -89,6 +89,7 @@ import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { moveDocumentWithAssets } from "@nodetool-ai/asset-services/move-document-with-assets";
 import {
   ProjectFolderUnavailableError,
   requireProjectFolder
@@ -295,7 +296,7 @@ async function withFolderErrors(
 }
 
 async function loadOwned(userId: string, id: string): Promise<Project> {
-  const project = await Project.findOwned(userId, id);
+  const project = await getProject(userId, id);
   if (!project) throwApiError(ApiErrorCode.NOT_FOUND, "Project not found");
   return project;
 }
@@ -367,7 +368,7 @@ export const projectsRouter = router({
     .output(projectListOutput)
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
-      const items = await Project.listByUser(ctx.userId);
+      const items = await listProjects(ctx.userId);
       return Promise.all(items.map(toResponse));
     }),
 
@@ -377,7 +378,7 @@ export const projectsRouter = router({
     .output(projectListOutput)
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
-      const items = await Project.listByUser(ctx.userId, 100, true);
+      const items = await listProjects(ctx.userId, { archived: true });
       return Promise.all(items.map(toResponse));
     }),
 
@@ -391,7 +392,7 @@ export const projectsRouter = router({
     .output(z.array(projectDetail))
     .query(async ({ ctx }) => {
       await prepareUser(ctx.userId);
-      const projects = await Project.listByUser(ctx.userId);
+      const projects = await listProjects(ctx.userId);
       return Promise.all(
         projects.map(async (project) => {
           const summary = await summarizeProject(ctx.userId, project.id);
@@ -769,12 +770,13 @@ export const projectsRouter = router({
       }
       let moved: boolean;
       try {
-        moved = await moveDocumentToProject(
+        // The assets only this document uses move with it.
+        ({ moved } = await moveDocumentWithAssets(
           ctx.userId,
           input.type,
           input.ref,
           input.projectId
-        );
+        ));
       } catch (error) {
         // An entity that is a file in its project folder takes the file
         // along. With a folder unreachable nothing moves, and the caller is

@@ -555,7 +555,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
         auto *root = qobject_cast<QQuickItem *>(surface.createWithInitialProperties(
             {{"controller", QVariant::fromValue(&dynamicPorts_)}, {"outputsOnly", true}}, engine_->rootContext()));
         if (!root) { qWarning() << surface.errorString(); dialog->deleteLater(); return; }
-        quick->setContent(surfaceUrl, &surface, root);
+        root->setParent(quick);
+        quick->setContent(surfaceUrl, nullptr, root);
         auto *layout = new QVBoxLayout(dialog);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->addWidget(quick);
@@ -2624,19 +2625,11 @@ bool EditorWindow::apply(const QJsonObject &c) { // json-boundary: document comm
   }
   const auto op = c.value("op").toString();
   if (r) {
-    if (op == QLatin1String("setProperty") || op == QLatin1String("removeProperty")) {
-      model_.clearNodeValidationIssue(c.value("id").toString(), c.value("name").toString());
-    } else if (op == QLatin1String("addEdge")) {
-      const auto edge = c.value("edge").toObject();
-      model_.clearNodeValidationIssue(edge.value("target").toString(), edge.value("targetHandle").toString());
-    } else if (op == QLatin1String("removeNode")) {
-      model_.clearNodeValidationIssue(c.value("id").toString());
-    } else if (op == QLatin1String("removeNodes")) {
-      for (const auto &removed : c.value("ids").toArray()) {
-        model_.clearNodeValidationIssue(removed.toString());
-      }
-    } else if (op == QLatin1String("replaceGraph")) {
+    const auto resolved = node_editor::validationResolution(c);
+    if (resolved.all) {
       model_.clearValidationIssues();
+    } else {
+      for (const auto &[nodeId, property] : resolved.fields) { model_.clearNodeValidationIssue(nodeId, property); }
     }
     if (op != "addNode" && op != "addEdge" && op != "moveNodes") {
       ensureProjected();
@@ -4538,11 +4531,12 @@ void EditorWindow::resizeEvent(QResizeEvent *event) {
 }
 void EditorWindow::closeEvent(QCloseEvent *event) {
   auto owner = tabOwner_ ? tabOwner_ : this;
-    if (owner->activeEditor_) {
-        owner->activeEditor_->flushChild();
-    }
-  for (auto tab : owner->tabs_) {
-    if (tab->inlineChild_) { continue; }
+  if (owner->activeEditor_) {
+      owner->activeEditor_->flushChild();
+  }
+  const QList<QPointer<EditorWindow>> pending(owner->tabs_.cbegin(), owner->tabs_.cend());
+  for (const auto &tab : pending) {
+    if (!tab || tab->inlineChild_) { continue; }
     if (!tab->confirmTabClose()) { event->ignore(); return; }
   }
   owner->persistTabs();

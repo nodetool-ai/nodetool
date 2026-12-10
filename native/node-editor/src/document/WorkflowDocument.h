@@ -98,7 +98,7 @@ private:
     std::vector<schema::Box<schema::GraphNode>> nodeValues_;
     std::vector<schema::Box<schema::GraphEdge>> edgeValues_;
     QHash<QString, qsizetype> edgeIndices_;
-    QHash<QString, QStringList> outgoing_;
+    QHash<QString, QList<qsizetype>> outgoing_;
     QHash<QString, qsizetype> nodeIndices_;
     qsizetype legacyNodeCount_ = 0;
     // Graph projection into workflow_.graph is materialized lazily on snapshot reads.

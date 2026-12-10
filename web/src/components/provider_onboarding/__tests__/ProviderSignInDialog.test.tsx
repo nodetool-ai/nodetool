@@ -32,6 +32,7 @@ const connection = (overrides: Partial<OAuthConnection> = {}): OAuthConnection =
   isSubmittingManual: false,
   submitManualCode: jest.fn(async () => undefined),
   cancelManual: jest.fn(),
+  error: null,
   ...overrides
 });
 
@@ -61,7 +62,7 @@ describe("ProviderSignInDialog", () => {
     useProviderSignInStore.getState().show(SIGN_IN_PROVIDERS.codex);
     renderDialog();
 
-    expect(screen.getByText("Sign in to Codex again")).toBeInTheDocument();
+    expect(screen.getByText("Sign in to ChatGPT again")).toBeInTheDocument();
     expect(mockUseOAuthConnection).toHaveBeenCalledWith(
       "openai",
       expect.anything()

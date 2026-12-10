@@ -3,6 +3,7 @@ import { trpc } from "../lib/trpc";
 import type { RerankModel } from "../stores/ApiTypes";
 import { useRerankProviders } from "./useProviders";
 import {
+  providerModels,
   useAggregatedProviderModels,
   type ModelsByProviderResult
 } from "./useModelsByProvider";
@@ -14,8 +15,7 @@ export const useRerankModelsByProvider =
 
     const fetchModels = useCallback(
       async (provider: string) =>
-        ((await trpc.models.rerankByProvider.query({ provider })) ||
-          []) as RerankModel[],
+        providerModels<RerankModel>(await trpc.models.rerankByProvider.query({ provider })),
       []
     );
 

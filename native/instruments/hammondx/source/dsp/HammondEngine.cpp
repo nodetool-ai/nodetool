@@ -4,19 +4,46 @@
 
 namespace hammondx {
 
+namespace {
+constexpr double kLn2 = 0.69314718055994530942;
+
+inline double tanhF1(double x) noexcept {
+    const double ax = std::abs(x);
+    return ax + std::log1p(std::exp(-2.0 * ax)) - kLn2;
+}
+
+inline double adaa1Tanh(double x, double& prevX, double& prevF1) noexcept {
+    const double f1 = tanhF1(x);
+    const double dx = x - prevX;
+    double y;
+    if (std::abs(dx) < 1.0e-5) {
+        y = std::tanh(0.5 * (x + prevX));
+    } else {
+        y = (f1 - prevF1) / dx;
+    }
+    prevX = x;
+    prevF1 = f1;
+    return y;
+}
+} // namespace
+
 HammondEngine::HammondEngine() {
     prepare(44100.0);
 }
 
 void HammondEngine::prepare(double sampleRate) {
     const double sr = std::max(8000.0, sampleRate);
-    smoothCoeff_ = 1.0f - std::exp(-1.0f / static_cast<float>(sr * 0.015));
+    smoothCoeff_ = static_cast<float>(1.0 - std::exp(-1.0 / (sr * 0.015)));
 
     generator_.prepare(sr);
     vibrato_.prepare(sr);
     preamp_.prepare(sr);
     leslie_.prepare(sr);
     reverb_.prepare(sr);
+
+    masterGainSmoothed_ = params_.masterGain;
+    limPrevExcess_ = 0.0;
+    limPrevF1_ = 0.0;
 }
 
 void HammondEngine::reset() {
@@ -25,6 +52,9 @@ void HammondEngine::reset() {
     preamp_.reset();
     leslie_.reset();
     reverb_.reset();
+    masterGainSmoothed_ = params_.masterGain;
+    limPrevExcess_ = 0.0;
+    limPrevF1_ = 0.0;
 }
 
 void HammondEngine::setParams(const HammondEngineParams& params) {
@@ -40,13 +70,15 @@ void HammondEngine::setParams(const HammondEngineParams& params) {
 }
 
 void HammondEngine::handleMidiNoteOn(int midiChannel, int midiNote, float velocity) {
+    if (velocity <= 0.0f) {
+        handleMidiNoteOff(midiChannel, midiNote);
+        return;
+    }
     if (midiChannel == 2) {
         generator_.noteOn(1, midiNote, velocity);
     } else if (midiChannel == 3) {
         generator_.noteOn(2, midiNote, velocity);
     } else {
-        // Channel 1 (or omni): support full 61-key Upper + automatic bass pedal extension below C2,
-        // or configurable Upper/Lower split!
         if (params_.splitEnabled && midiNote <= params_.splitNote) {
             if (midiNote < kManualMinNote) {
                 generator_.noteOn(2, midiNote, velocity);
@@ -55,10 +87,8 @@ void HammondEngine::handleMidiNoteOn(int midiChannel, int midiNote, float veloci
             }
         } else {
             if (midiNote < kManualMinNote && midiNote >= kPedalMinNote) {
-                // Playing below C2 on an 88-key controller naturally plays the 25-note Pedalboard!
                 generator_.noteOn(2, midiNote, velocity);
             } else {
-                // Clamp/wrap notes above C7 (96) into top octave if played on an 88-key controller
                 int note = midiNote;
                 while (note > kManualMaxNote) note -= 12;
                 generator_.noteOn(0, note, velocity);
@@ -73,7 +103,6 @@ void HammondEngine::handleMidiNoteOff(int midiChannel, int midiNote) {
     } else if (midiChannel == 3) {
         generator_.noteOff(2, midiNote);
     } else {
-        // Release across all possible routed targets cleanly so toggling split never causes stuck notes!
         if (midiNote >= kPedalMinNote && midiNote <= kPedalMaxNote) {
             generator_.noteOff(2, midiNote);
         }
@@ -96,9 +125,7 @@ StereoFrame HammondEngine::processSample() noexcept {
     // 1. 91-Tonewheel Electro-Mechanical Generator + 9-Contact Keybed + Percussion
     const TonewheelOutput tw = generator_.processSample();
 
-    // 2. Authentic B-3 Vibrato / Chorus Busbar Routing:
-    // Upper and Lower manuals independently switch into the Scanner Vibrato/Chorus line;
-    // Percussion and Pedalboard bypass the vibrato scanner just like a real Hammond B-3!
+    // 2. Authentic B-3 Vibrato / Chorus Busbar Routing
     float toVibrato = 0.0f;
     float bypassVibrato = tw.pedalSignal + tw.percussionSignal;
 
@@ -126,18 +153,34 @@ StereoFrame HammondEngine::processSample() noexcept {
     // 5. Vintage 3-Spring Reverb Tank
     stereo = reverb_.processSample(stereo);
 
-    // 6. Master Gain + Transparent Analog Soft-Ceiling Limiter (prevents hard digital overs)
+    // 6. Master Gain + Stereo-Linked C1-Continuous ADAA1 Soft-Ceiling Limiter (0.92 + 0.08*tanh((x-0.92)/0.08))
     const float g = masterGainSmoothed_ * 0.96f;
-    auto softCeiling = [](float x) noexcept {
-        if (x > 0.92f)  return 0.92f + 0.08f * std::tanh((x - 0.92f) * 8.0f);
-        if (x < -0.92f) return -0.92f + 0.08f * std::tanh((x + 0.92f) * 8.0f);
-        return x;
-    };
+    float outL = stereo.left * g;
+    float outR = stereo.right * g;
 
-    return {
-        softCeiling(stereo.left * g),
-        softCeiling(stereo.right * g)
-    };
+    constexpr double kThresh = 0.92;
+    constexpr double kKnee   = 0.08;
+    const double peak = static_cast<double>(std::max(std::abs(outL), std::abs(outR)));
+    const double excess = (peak > kThresh) ? ((peak - kThresh) / kKnee) : 0.0;
+    const double shaped = adaa1Tanh(excess, limPrevExcess_, limPrevF1_);
+
+    if (peak > kThresh) {
+        const double limitedPeak = kThresh + kKnee * std::clamp(shaped, 0.0, 1.0);
+        const float limGain = static_cast<float>(std::min(1.0, limitedPeak / peak));
+        outL *= limGain;
+        outR *= limGain;
+    }
+
+    return { outL, outR };
+}
+
+void HammondEngine::processBlock(float* outL, float* outR, int numSamples) noexcept {
+    if (numSamples <= 0 || outL == nullptr || outR == nullptr) return;
+    for (int i = 0; i < numSamples; ++i) {
+        const StereoFrame f = processSample();
+        outL[i] = f.left;
+        outR[i] = f.right;
+    }
 }
 
 } // namespace hammondx

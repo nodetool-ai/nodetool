@@ -8,10 +8,27 @@ Grid {
     id: grid
     property var shown: []
     required property var controller
-    spacing: Ui.Metrics.xs
+    spacing: Ui.Metrics.sm
     readonly property int count: shown.length
-    // Two rows only once a row of four would make each scope narrow.
-    columns: count === 4 && width < height * 2.4 ? 2 : Math.max(1, count)
+    // The column count that gives each tile the most room. A scope reads best a little wider than
+    // tall, so a tile counts its width and 1.6 times its height, whichever is less. A wide dock puts
+    // the scopes in one row, a square one in two, and a tall narrow one in a column.
+    function bestColumns(tiles, areaWidth, areaHeight) {
+        let best = 1;
+        let bestSize = -1;
+        for (let candidate = 1; candidate <= tiles; ++candidate) {
+            const rows = Math.ceil(tiles / candidate);
+            const tileWidth = (areaWidth - (candidate - 1) * grid.spacing) / candidate;
+            const tileHeight = (areaHeight - (rows - 1) * grid.spacing) / rows;
+            const size = Math.min(tileWidth, tileHeight * 1.6);
+            if (size > bestSize) {
+                best = candidate;
+                bestSize = size;
+            }
+        }
+        return best;
+    }
+    columns: bestColumns(Math.max(1, count), width, height)
     readonly property int rowCount: Math.ceil(count / columns)
     readonly property real tileWidth: Math.max(0, (width - (columns - 1) * spacing) / columns)
     readonly property real tileHeight: Math.max(0, (height - (rowCount - 1) * spacing) / rowCount)

@@ -74,6 +74,7 @@ struct ResolvedMediaPaths {
     std::string picture;
     std::string originalPicture;
     std::string audio;
+    nt::ClipMedia leases;
 };
 
 // Projects `nextRoot` into an immutable `nt::Timeline` for the player and legacy readers,

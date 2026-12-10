@@ -679,7 +679,9 @@ for line in sys.stdin:
     void pluginAssistantEffectLimit() {
         const QString host = findTestArtifact(QStringLiteral("tst_vsthostprotocol_artefacts/Release/tst_vsthostprotocol"));
         const QString gain = findTestArtifact(QStringLiteral("GainEffect_artefacts/Release/VST3/NodeTool Test Gain.vst3"));
-        QVERIFY(!host.isEmpty());
+        if (host.isEmpty() || gain.isEmpty()) {
+            QSKIP("NodeToolVstHost or GainEffect.vst3 not built in native/vst-host/build");
+        }
         VstHostClient client;
         client.setOverrideExecutable(host);
         client.setExtraScanDirs({QFileInfo(gain).absolutePath()});
@@ -714,9 +716,9 @@ for line in sys.stdin:
         const QString host = findTestArtifact(QStringLiteral("tst_vsthostprotocol_artefacts/Release/tst_vsthostprotocol"));
         const QString tone = findTestArtifact(QStringLiteral("ToneInstrument_artefacts/Release/VST3/NodeTool Test Tone.vst3"));
         const QString gain = findTestArtifact(QStringLiteral("GainEffect_artefacts/Release/VST3/NodeTool Test Gain.vst3"));
-        QVERIFY(!host.isEmpty());
-        QVERIFY(!tone.isEmpty());
-        QVERIFY(!gain.isEmpty());
+        if (host.isEmpty() || tone.isEmpty() || gain.isEmpty()) {
+            QSKIP("NodeToolVstHost or test VST3 plugins not built in native/vst-host/build");
+        }
         VstHostClient client;
         client.setOverrideExecutable(host);
         client.setExtraScanDirs({QFileInfo(tone).absolutePath(), QFileInfo(gain).absolutePath()});
@@ -2370,7 +2372,8 @@ for line in sys.stdin:
 
             constexpr int kJumpAt = 2048;
             constexpr int kServiceAt = 2560;  // 4 blocks in overflow before control thread grows ring
-            constexpr int kTotal = kServiceAt + kOverflowDelay + 2048;
+            // Whole 128-frame blocks, so the last block stays inside the buffers.
+            constexpr int kTotal = (kServiceAt + kOverflowDelay + 2048 + 127) / 128 * 128;
             std::vector<float> sine(std::size_t{kTotal} * 2, 0.0f);
             for (int i = 0; i < kTotal; ++i) {
                 const float s = static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * 440.0 * i / 48000.0));

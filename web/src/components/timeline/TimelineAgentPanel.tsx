@@ -24,8 +24,6 @@ const TimelineAgentPanel = () => {
       focused={focused}
       getSelection={getSelection}
       workflowId={sequenceId}
-      docsTopic="timelines"
-      docsLabel="Video editor"
       welcomeTitle="Editor assistant"
       welcomeBody='Ask me to edit the timeline — e.g. "generate a 5-second clip of a city at night", "split the selected clip at the playhead", or "fade out the last clip".'
     />

@@ -3,17 +3,18 @@
 #include "DspUtils.h"
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <vector>
 
 namespace prophetx::dsp
 {
 
 // Companion Vintage Studio Effects Strip for PROPHET-X 5:
-//   1. Stereo BBD Ensemble / Chorus (warm bucket-brigade modulation)
-//   2. Analog Tape Delay (stereo ping-pong with tape low-pass & subtle flutter)
-//   3. Vintage Plate Reverb (4-channel Hadamard FDN with warm HF damping)
+//   1. Stereo BBD Ensemble / Chorus (power-of-two bitmask + Cubic Hermite + SR-invariant LP)
+//   2. Analog Tape Delay (power-of-two bitmask + Cubic Hermite + SR-invariant tape LP + flutter)
+//   3. Vintage Plate Reverb (4-channel Hadamard FDN with SR-invariant HF damping)
 //
-// Each stage is cleanly bypassable so the raw dry Prophet-5 signal remains 100% pure.
+// Each stage uses smoothed mix/bypass crossfading so enabling/disabling is click-free.
 class ProphetFx
 {
 public:
@@ -37,26 +38,33 @@ public:
         sr = std::max(8000.0, sampleRate);
         invSr = 1.0 / sr;
 
-        // Chorus buffer (~40 ms max)
-        chorusLen = static_cast<int>(sr * 0.045) + 16;
-        chorusBufL.assign(static_cast<size_t>(chorusLen), 0.0f);
-        chorusBufR.assign(static_cast<size_t>(chorusLen), 0.0f);
-        chorusWrite = 0;
-        chorusPhase = 0.0;
-        chorusLpL = chorusLpR = 0.0f;
+        // SR-invariant 1-pole lowpass filter coefficients (1 - exp(-2*pi*fc/sr))
+        chorusLpCoeff = static_cast<float>(1.0 - std::exp(-kTwoPi * std::min(10000.0, 0.42 * sr) * invSr));
+        delayLpCoeff  = static_cast<float>(1.0 - std::exp(-kTwoPi * std::min(3800.0,  0.40 * sr) * invSr));
+        fdnDampCoeff  = static_cast<float>(1.0 - std::exp(-kTwoPi * std::min(3600.0,  0.40 * sr) * invSr));
 
-        // Tape Delay buffer (~1.25 s max)
-        delayLen = static_cast<int>(sr * 1.25) + 16;
-        delayBufL.assign(static_cast<size_t>(delayLen), 0.0f);
-        delayBufR.assign(static_cast<size_t>(delayLen), 0.0f);
-        delayWrite = 0;
-        delayLpL = delayLpR = 0.0f;
+        // Power-of-two Chorus buffer (~45 ms max)
+        const size_t minChorus = static_cast<size_t>(std::ceil(sr * 0.045)) + 16;
+        size_t chorusPow2 = 64;
+        while (chorusPow2 < minChorus) chorusPow2 <<= 1;
+        chorusMask = chorusPow2 - 1;
+        chorusBufL.assign(chorusPow2, 0.0f);
+        chorusBufR.assign(chorusPow2, 0.0f);
+
+        // Power-of-two Tape Delay buffer (~1.25 s max)
+        const size_t minDelay = static_cast<size_t>(std::ceil(sr * 1.25)) + 16;
+        size_t delayPow2 = 256;
+        while (delayPow2 < minDelay) delayPow2 <<= 1;
+        delayMask = delayPow2 - 1;
+        delayBufL.assign(delayPow2, 0.0f);
+        delayBufR.assign(delayPow2, 0.0f);
+
         delayTimeSmoothed.prepare(sr, 40.0);
-        delayTimeSmoothed.reset(0.35f);
-        tapeFlutterPhase = 0.0;
+        chorusMixSmooth.prepare(sr, 15.0);
+        delayMixSmooth.prepare(sr, 15.0);
+        reverbMixSmooth.prepare(sr, 15.0);
 
         // Vintage Plate Reverb (4-line Hadamard FDN + input diffusion allpasses)
-        // Prime-ish delay lengths scaled from 48 kHz
         constexpr std::array<int, 4> kBaseFdn = { 1429, 1789, 2111, 2539 };
         constexpr std::array<int, 2> kBaseAp  = { 241, 389 };
         const double scale = sr / 48000.0;
@@ -64,92 +72,134 @@ public:
         {
             const int len = std::max(32, static_cast<int>(std::round(kBaseFdn[i] * scale)));
             fdnBuf[i].assign(static_cast<size_t>(len), 0.0f);
-            fdnIdx[i] = 0;
-            fdnLp[i] = 0.0f;
         }
         for (size_t i = 0; i < 2; ++i)
         {
             const int len = std::max(16, static_cast<int>(std::round(kBaseAp[i] * scale)));
             apBufL[i].assign(static_cast<size_t>(len), 0.0f);
             apBufR[i].assign(static_cast<size_t>(len), 0.0f);
-            apIdxL[i] = apIdxR[i] = 0;
         }
+
+        reset();
     }
 
-    void reset() noexcept
+    void reset(const Settings* initialSettings = nullptr) noexcept
     {
         std::fill(chorusBufL.begin(), chorusBufL.end(), 0.0f);
         std::fill(chorusBufR.begin(), chorusBufR.end(), 0.0f);
+        chorusWrite = 0;
+        chorusPhase = 0.0;
         chorusLpL = chorusLpR = 0.0f;
 
         std::fill(delayBufL.begin(), delayBufL.end(), 0.0f);
         std::fill(delayBufR.begin(), delayBufR.end(), 0.0f);
+        delayWrite = 0;
         delayLpL = delayLpR = 0.0f;
+        tapeFlutterPhase = 0.0;
 
         for (size_t i = 0; i < 4; ++i)
         {
             std::fill(fdnBuf[i].begin(), fdnBuf[i].end(), 0.0f);
+            fdnIdx[i] = 0;
             fdnLp[i] = 0.0f;
         }
         for (size_t i = 0; i < 2; ++i)
         {
             std::fill(apBufL[i].begin(), apBufL[i].end(), 0.0f);
             std::fill(apBufR[i].begin(), apBufR[i].end(), 0.0f);
+            apIdxL[i] = apIdxR[i] = 0;
+        }
+
+        if (initialSettings != nullptr)
+        {
+            const float targetSec = 0.07f + clampf(initialSettings->delayTime, 0.0f, 1.0f) * 0.83f;
+            delayTimeSmoothed.reset(targetSec);
+            chorusMixSmooth.reset(initialSettings->chorusOn ? clampf(initialSettings->chorusMix, 0.0f, 1.0f) : 0.0f);
+            delayMixSmooth.reset(initialSettings->delayOn ? clampf(initialSettings->delayMix, 0.0f, 1.0f) : 0.0f);
+            reverbMixSmooth.reset(initialSettings->reverbOn ? clampf(initialSettings->reverbMix, 0.0f, 1.0f) : 0.0f);
+        }
+        else
+        {
+            delayTimeSmoothed.reset(0.35f);
+            chorusMixSmooth.reset(0.0f);
+            delayMixSmooth.reset(0.0f);
+            reverbMixSmooth.reset(0.0f);
         }
     }
 
     void processStereo(float& left, float& right, const Settings& s) noexcept
     {
-        if (s.chorusOn && s.chorusMix > 0.001f)
-            processChorus(left, right, clampf(s.chorusMix, 0.0f, 1.0f));
+        const float targetChorus = s.chorusOn ? clampf(s.chorusMix, 0.0f, 1.0f) : 0.0f;
+        const float targetDelay  = s.delayOn  ? clampf(s.delayMix,  0.0f, 1.0f) : 0.0f;
+        const float targetReverb = s.reverbOn ? clampf(s.reverbMix, 0.0f, 1.0f) : 0.0f;
 
-        if (s.delayOn && s.delayMix > 0.001f)
-            processDelay(left, right, s.delayTime, s.delayFeedback, clampf(s.delayMix, 0.0f, 1.0f));
+        const float smoothChorus = chorusMixSmooth.process(targetChorus);
+        const float smoothDelay  = delayMixSmooth.process(targetDelay);
+        const float smoothReverb = reverbMixSmooth.process(targetReverb);
 
-        if (s.reverbOn && s.reverbMix > 0.001f)
-            processReverb(left, right, s.reverbSize, clampf(s.reverbMix, 0.0f, 1.0f));
+        if (smoothChorus > 1.0e-5f)
+            processChorus(left, right, smoothChorus);
+
+        if (smoothDelay > 1.0e-5f)
+            processDelay(left, right, s.delayTime, s.delayFeedback, smoothDelay);
+
+        if (smoothReverb > 1.0e-5f)
+            processReverb(left, right, s.reverbSize, smoothReverb);
     }
 
 private:
-    static float readFrac(const std::vector<float>& buf, int writePos, float delaySamples) noexcept
+    static inline float readHermite(const std::vector<float>& buf,
+                                    size_t writePos,
+                                    size_t mask,
+                                    double delaySamples) noexcept
     {
-        const int len = static_cast<int>(buf.size());
-        float rPos = static_cast<float>(writePos) - delaySamples;
-        while (rPos < 0.0f) rPos += static_cast<float>(len);
-        while (rPos >= static_cast<float>(len)) rPos -= static_cast<float>(len);
+        const double readPos = static_cast<double>(writePos) - delaySamples;
+        const auto idxInt = static_cast<int64_t>(std::floor(readPos));
+        const double frac = readPos - static_cast<double>(idxInt);
 
-        const int i0 = static_cast<int>(rPos);
-        const int i1 = (i0 + 1 < len) ? (i0 + 1) : 0;
-        const float frac = rPos - static_cast<float>(i0);
-        return buf[static_cast<size_t>(i0)] + frac * (buf[static_cast<size_t>(i1)] - buf[static_cast<size_t>(i0)]);
+        const size_t i0 = static_cast<size_t>(idxInt - 1) & mask;
+        const size_t i1 = static_cast<size_t>(idxInt) & mask;
+        const size_t i2 = static_cast<size_t>(idxInt + 1) & mask;
+        const size_t i3 = static_cast<size_t>(idxInt + 2) & mask;
+
+        const double y0 = static_cast<double>(buf[i0]);
+        const double y1 = static_cast<double>(buf[i1]);
+        const double y2 = static_cast<double>(buf[i2]);
+        const double y3 = static_cast<double>(buf[i3]);
+
+        const double c0 = y1;
+        const double c1 = 0.5 * (y2 - y0);
+        const double c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+        const double c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+
+        return static_cast<float>(((c3 * frac + c2) * frac + c1) * frac + c0);
     }
 
     void processChorus(float& left, float& right, float mix) noexcept
     {
-        if (chorusLen <= 0) return;
+        if (chorusBufL.empty()) return;
 
-        // Warm BBD input rolloff (~10 kHz)
-        chorusLpL += 0.55f * (left - chorusLpL);
-        chorusLpR += 0.55f * (right - chorusLpR);
-        chorusBufL[static_cast<size_t>(chorusWrite)] = flushDenormal(chorusLpL);
-        chorusBufR[static_cast<size_t>(chorusWrite)] = flushDenormal(chorusLpR);
+        // Warm SR-invariant BBD input rolloff (~10 kHz)
+        chorusLpL = flushDenormal(chorusLpL + chorusLpCoeff * (left - chorusLpL));
+        chorusLpR = flushDenormal(chorusLpR + chorusLpCoeff * (right - chorusLpR));
+        chorusBufL[chorusWrite] = chorusLpL;
+        chorusBufR[chorusWrite] = chorusLpR;
 
-        // Dual quadrature LFO (~0.48 Hz + subtle secondary 0.77 Hz shimmer)
+        // Dual quadrature LFO (~0.48 Hz)
         chorusPhase += 0.48 * invSr;
         if (chorusPhase >= 1.0) chorusPhase -= 1.0;
 
-        const float lfoL = static_cast<float>(std::sin(kTwoPi * chorusPhase));
-        const float lfoR = static_cast<float>(std::cos(kTwoPi * chorusPhase));
+        const double lfoL = std::sin(kTwoPi * chorusPhase);
+        const double lfoR = std::cos(kTwoPi * chorusPhase);
 
-        const float centerMs = 7.2f;
-        const float depthMs  = 3.4f;
-        const float dL = (centerMs + depthMs * lfoL) * 0.001f * static_cast<float>(sr);
-        const float dR = (centerMs + depthMs * lfoR) * 0.001f * static_cast<float>(sr);
+        const double maxDelay = static_cast<double>(chorusMask - 4);
+        const double dL = clampd((7.2 + 3.4 * lfoL) * 0.001 * sr, 2.0, maxDelay);
+        const double dR = clampd((7.2 + 3.4 * lfoR) * 0.001 * sr, 2.0, maxDelay);
 
-        const float wetL = readFrac(chorusBufL, chorusWrite, dL);
-        const float wetR = readFrac(chorusBufR, chorusWrite, dR);
+        const float wetL = readHermite(chorusBufL, chorusWrite, chorusMask, dL);
+        const float wetR = readHermite(chorusBufR, chorusWrite, chorusMask, dR);
 
-        chorusWrite = (chorusWrite + 1) % chorusLen;
+        chorusWrite = (chorusWrite + 1) & chorusMask;
 
         // Classic stereo cross-blended ensemble spread
         const float outL = left  * (1.0f - 0.35f * mix) + (wetL * 0.78f + wetR * 0.22f) * mix;
@@ -160,35 +210,35 @@ private:
 
     void processDelay(float& left, float& right, float timeNorm, float fbNorm, float mix) noexcept
     {
-        if (delayLen <= 0) return;
+        if (delayBufL.empty()) return;
 
         // 70 ms .. 900 ms
         const float targetSec = 0.07f + clampf(timeNorm, 0.0f, 1.0f) * 0.83f;
-        const float sec = delayTimeSmoothed.process(targetSec);
+        const double sec = static_cast<double>(delayTimeSmoothed.process(targetSec));
 
         // Subtle analog tape flutter
         tapeFlutterPhase += 1.35 * invSr;
         if (tapeFlutterPhase >= 1.0) tapeFlutterPhase -= 1.0;
-        const float flutter = static_cast<float>(std::sin(kTwoPi * tapeFlutterPhase)) * 0.00045f;
+        const double flutter = std::sin(kTwoPi * tapeFlutterPhase) * 0.00045;
 
-        const float dSamplesL = clampf((sec + flutter) * static_cast<float>(sr), 32.0f, static_cast<float>(delayLen - 4));
-        // Slight stereo ping-pong offset (0.75x right tap creates rich vintage stereo echo)
-        const float dSamplesR = clampf((sec * 0.75f - flutter) * static_cast<float>(sr), 32.0f, static_cast<float>(delayLen - 4));
+        const double maxDelay = static_cast<double>(delayMask - 4);
+        const double dSamplesL = clampd((sec + flutter) * sr, 4.0, maxDelay);
+        const double dSamplesR = clampd((sec * 0.75 - flutter) * sr, 4.0, maxDelay);
 
-        const float tapL = readFrac(delayBufL, delayWrite, dSamplesL);
-        const float tapR = readFrac(delayBufR, delayWrite, dSamplesR);
+        const float tapL = readHermite(delayBufL, delayWrite, delayMask, dSamplesL);
+        const float tapR = readHermite(delayBufR, delayWrite, delayMask, dSamplesR);
 
-        // Tape head damping (~3.8 kHz lowpass) + soft magnetic saturation
-        delayLpL += 0.32f * (tapL - delayLpL);
-        delayLpR += 0.32f * (tapR - delayLpR);
+        // SR-invariant tape head damping (~3.8 kHz lowpass) + soft magnetic saturation
+        delayLpL = flushDenormal(delayLpL + delayLpCoeff * (tapL - delayLpL));
+        delayLpR = flushDenormal(delayLpR + delayLpCoeff * (tapR - delayLpR));
 
         const float fb = clampf(fbNorm, 0.0f, 0.88f) * 0.86f;
         const float writeL = fastTanh(left  + delayLpR * fb);
         const float writeR = fastTanh(right + delayLpL * fb);
 
-        delayBufL[static_cast<size_t>(delayWrite)] = flushDenormal(writeL);
-        delayBufR[static_cast<size_t>(delayWrite)] = flushDenormal(writeR);
-        delayWrite = (delayWrite + 1) % delayLen;
+        delayBufL[delayWrite] = flushDenormal(writeL);
+        delayBufR[delayWrite] = flushDenormal(writeR);
+        delayWrite = (delayWrite + 1) & delayMask;
 
         left  = left  + tapL * mix;
         right = right + tapR * mix;
@@ -205,6 +255,8 @@ private:
 
     void processReverb(float& left, float& right, float sizeNorm, float mix) noexcept
     {
+        if (fdnBuf[0].empty()) return;
+
         // Input diffusion
         float diffL = processAllpass(apBufL[0], apIdxL[0], left * 0.55f, 0.52f);
         diffL = processAllpass(apBufL[1], apIdxL[1], diffL, 0.48f);
@@ -224,14 +276,13 @@ private:
         const float m3 = 0.5f * ( d[0] - d[1] - d[2] + d[3]);
 
         const float decay = 0.45f + clampf(sizeNorm, 0.0f, 1.0f) * 0.47f; // 0.45 .. 0.92
-        const float damp  = 0.36f; // warm vintage plate rolloff
 
         const std::array<float, 4> mixed = { m0, m1, m2, m3 };
         const std::array<float, 4> inTap = { diffL, diffR, diffL * 0.7f - diffR * 0.3f, diffR * 0.7f - diffL * 0.3f };
 
         for (size_t i = 0; i < 4; ++i)
         {
-            fdnLp[i] += damp * (mixed[i] - fdnLp[i]);
+            fdnLp[i] = flushDenormal(fdnLp[i] + fdnDampCoeff * (mixed[i] - fdnLp[i]));
             fdnBuf[i][static_cast<size_t>(fdnIdx[i])] = flushDenormal(inTap[i] + fdnLp[i] * decay);
             fdnIdx[i] = (fdnIdx[i] + 1) % static_cast<int>(fdnBuf[i].size());
         }
@@ -246,20 +297,29 @@ private:
     double sr = 48000.0;
     double invSr = 1.0 / 48000.0;
 
+    float chorusLpCoeff = 0.55f;
+    float delayLpCoeff = 0.32f;
+    float fdnDampCoeff = 0.36f;
+
     // Chorus state
-    int chorusLen = 0;
     std::vector<float> chorusBufL, chorusBufR;
-    int chorusWrite = 0;
+    size_t chorusMask = 0;
+    size_t chorusWrite = 0;
     double chorusPhase = 0.0;
     float chorusLpL = 0.0f, chorusLpR = 0.0f;
 
     // Delay state
-    int delayLen = 0;
     std::vector<float> delayBufL, delayBufR;
-    int delayWrite = 0;
+    size_t delayMask = 0;
+    size_t delayWrite = 0;
     float delayLpL = 0.0f, delayLpR = 0.0f;
     OnePoleSmoother delayTimeSmoothed;
     double tapeFlutterPhase = 0.0;
+
+    // Smoothed FX mix/bypass crossfades
+    OnePoleSmoother chorusMixSmooth;
+    OnePoleSmoother delayMixSmooth;
+    OnePoleSmoother reverbMixSmooth;
 
     // Plate Reverb state
     std::array<std::vector<float>, 4> fdnBuf;

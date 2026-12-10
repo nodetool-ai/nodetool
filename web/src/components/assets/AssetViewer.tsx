@@ -58,6 +58,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { useAssetDownload } from "../../hooks/assets/useAssetDownload";
 import { useAssetNavigation } from "../../hooks/assets/useAssetNavigation";
+import { useSwipePager } from "../../hooks/assets/useSwipePager";
 import { useAssetDisplay } from "../../hooks/assets/useAssetDisplay";
 import { useEditVideoAsset } from "../../hooks/useEditVideoAsset";
 import { useOpenAssetWorkflow } from "../../hooks/useOpenAssetWorkflow";
@@ -84,6 +85,10 @@ import {
   ToolbarDivider
 } from "../ui_primitives";
 
+// A drag that starts on these belongs to them: player controls, sliders,
+// the 3D view's orbit, and a zoomed image's pan.
+const SWIPE_EXCLUDED = "input, textarea, [role=slider], .controls, canvas, [data-zoomed=true]";
+
 const containerStyles = css({
   width: "100%",
   height: "100%",
@@ -107,8 +112,10 @@ const styles = (theme: Theme) =>
     },
     ".MuiPaper-root": {
       overflow: "hidden",
-      height: "100vh",
-      maxHeight: "100vh",
+      // dvh: a phone browser's 100vh reaches under its toolbar, which hid
+      // the filmstrip.
+      height: "100dvh",
+      maxHeight: "100dvh",
       width: "100vw",
       maxWidth: "100vw",
       zIndex: theme.zIndex.floating,
@@ -642,6 +649,18 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
     handleChangeAsset(Math.min(assetsToUse.length - 1, currentIndex + 1));
   }, [currentIndex, assetsToUse.length, handleChangeAsset]);
 
+  // On a touch screen the asset follows a sideways drag and turns to the
+  // neighbour on release, with the physics of an iOS gallery.
+  const swipe = useSwipePager({
+    pageKey: currentAsset?.id,
+    hasPrev: currentIndex !== null && currentIndex > 0,
+    hasNext: currentIndex !== null && currentIndex < assetsToUse.length - 1,
+    onPrev: handlePrevAsset,
+    onNext: handleNextAsset,
+    excluded: SWIPE_EXCLUDED,
+    enabled: !compareMode
+  });
+
   const strip = useMemo(
     () =>
       currentIndex === null || compareAssetB
@@ -777,7 +796,18 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
             />
           </div>
         ) : (
-          assetViewer
+          // display: contents keeps the viewer's own sizing; touch events
+          // still bubble through this wrapper.
+          <div
+            ref={swipe.wrapperRef}
+            className="asset-swipe-area"
+            style={{ display: "contents" }}
+            onTouchStart={swipe.onTouchStart}
+            onTouchMove={swipe.onTouchMove}
+            onTouchEnd={swipe.onTouchEnd}
+          >
+            {assetViewer}
+          </div>
         )}
         {navigation}
 

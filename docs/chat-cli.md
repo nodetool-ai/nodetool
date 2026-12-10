@@ -65,12 +65,11 @@ Enter sends. Alt+Enter, Shift+Enter in supported terminals, or Ctrl+J inserts a 
 
 ### Piped input
 
-When stdin is not a terminal, chat reads one message per line and writes the answer to stdout, with tool names and status on stderr. The fullscreen commands do not apply. `/new` starts a fresh conversation. The commands below need `--url`, and without it chat prints `Slash commands require --url (WebSocket mode).`
+When stdin is not a terminal, chat reads one message per line and writes the answer to stdout, with tool names and status on stderr. The fullscreen commands do not apply. `/new` starts a fresh conversation and `/help` lists the commands the current mode accepts. Without `--url`, `/compact [instructions]` summarizes the conversation as it does in the fullscreen chat. These commands need `--url`:
 
-- **/run `<workflow_id> [json_params]`** — run a workflow.
+- **/run `<workflow_id> [json_params]`** — run a workflow. The params are a JSON object.
 - **/stop** — stop the generation in progress.
 - **/reconnect `<job_id>`**, **/cancel `<job_id>`**, **/status `[job_id]`** — reconnect to, cancel, or query a job.
-- **/help** — list these commands.
 
 ## Sessions
 

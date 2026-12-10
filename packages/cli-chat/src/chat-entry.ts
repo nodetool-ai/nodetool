@@ -32,9 +32,9 @@ import {
   resolveDefaultModel,
   sessionDefaultProvider
 } from "@nodetool-ai/cli-providers";
-import { initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
-import { getDefaultDbPath, configureLogging } from "@nodetool-ai/config";
+import { configureLogging } from "@nodetool-ai/config";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { buildFullRegistry } from "@nodetool-ai/cli-execution/node-registry";
 import { initializeCliRuntime } from "@nodetool-ai/cli-common/runtime-env";
@@ -181,9 +181,7 @@ function parseTraceStdout(v: string | boolean): "pretty" | "json" | false {
 }
 
 try {
-  const dbPath = getDefaultDbPath();
-  await migrateSqliteDb(dbPath);
-  initDb(dbPath);
+  await setupLocalDb({ unlockSecrets: false });
 } catch {
   // DB unavailable — secret lookups will fall back to env vars
 }

@@ -180,8 +180,11 @@ namespace {
 Task<Json> outputValue(Guest* guest, std::string nodeId, Json value) {
   js::Engine& e = guest->engine();
   Guest::Passed in = Guest::pass(e, value);
-  co_return co_await guest->callSettled(
-      e.call(guest->api("outputValue"), e.undefined(), {e.string(nodeId), in.text, in.blobs}));
+  // GCC 13 crashes on a braced argument list in a statement that awaits
+  // (GCC PR 109227), so the call is a statement of its own.
+  js::Value promise =
+      e.call(guest->api("outputValue"), e.undefined(), {e.string(nodeId), in.text, in.blobs});
+  co_return co_await guest->callSettled(std::move(promise));
 }
 
 }  // namespace
@@ -593,7 +596,9 @@ Task<void> Runner::dispatchInputs(Json params) {
     Json outputs;
     std::optional<std::string> error;
     try {
-      outputs = co_await executor.process(Json{{"value", value}});
+      // A braced list in the awaiting statement crashes GCC 13 (PR 109227).
+      Json inputs{{"value", value}};
+      outputs = co_await executor.process(std::move(inputs));
     } catch (const std::exception& e) {
       error = e.what();
     }

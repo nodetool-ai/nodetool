@@ -14,6 +14,7 @@ const updateAsset = jest.fn();
 const assignDocument = jest.fn();
 const rpcRequest = jest.fn();
 const mockCreateAsset = jest.fn();
+const mockDeleteAsset = jest.fn(async (id: string) => [id]);
 const mockAddNotification = jest.fn();
 
 jest.mock("../../../../trpc/client", () => ({
@@ -71,7 +72,7 @@ jest.mock("../../../../lib/websocket/rpcRequest", () => ({
 }));
 jest.mock("../../../../stores/AssetStore", () => ({
   useAssetStore: (selector: (state: unknown) => unknown) =>
-    selector({ createAsset: mockCreateAsset })
+    selector({ createAsset: mockCreateAsset, delete: mockDeleteAsset })
 }));
 jest.mock("../../../../stores/NotificationStore", () => ({
   useNotificationStore: (selector: (state: unknown) => unknown) =>
@@ -80,7 +81,8 @@ jest.mock("../../../../stores/NotificationStore", () => ({
 
 const renderHost = (
   onFinish = jest.fn(),
-  initialAssetId?: string
+  initialAssetId?: string,
+  onChangeFlow?: (brief: string) => void | Promise<void>
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } }
@@ -93,6 +95,7 @@ const renderHost = (
           initialDescriptor="A space explorer"
           initialAssetId={initialAssetId}
           onFinish={onFinish}
+          onChangeFlow={onChangeFlow}
         />
       </ThemeProvider>
     </QueryClientProvider>
@@ -447,6 +450,24 @@ describe("EntitySetupHost", () => {
     });
   };
 
+  it("shows a failed blank start in the step, with a way to report it", async () => {
+    stubBlankCanvas();
+    mockCreateAsset.mockRejectedValue(new Error("Storage is full"));
+    const user = userEvent.setup();
+    renderHost();
+
+    await user.click(screen.getByText("Start with a blank reference"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not start a blank reference: Storage is full"
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Review your reference" })
+    ).toBeNull();
+    expect(mockAddNotification).not.toHaveBeenCalled();
+  });
+
   // F17: the blank canvas fills no descriptor, because that sentence would
   // season every prompt the entity appears in. The review waits for one.
   it("leaves the blank entity's descriptor empty and blocks the review", async () => {
@@ -466,6 +487,56 @@ describe("EntitySetupHost", () => {
     expect(
       screen.getByText("Go back and describe the traits to preserve")
     ).toBeInTheDocument();
+  });
+
+  // The flow picked next never reads the canvas, so it would stay in the
+  // library as a stray white image.
+  it("deletes the blank canvas when the creator changes flow", async () => {
+    stubBlankCanvas();
+    mockCreateAsset.mockResolvedValue({ id: "asset-blank" });
+    const onChangeFlow = jest.fn();
+    const user = userEvent.setup();
+    renderHost(jest.fn(), undefined, onChangeFlow);
+
+    await user.click(screen.getByText("Start with a blank reference"));
+    expect(
+      await screen.findByRole("heading", { name: "Review your reference" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Change flow" }));
+    await user.click(
+      screen.getByRole("button", { name: "Discard and choose" })
+    );
+
+    await waitFor(() => expect(onChangeFlow).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(mockDeleteAsset).toHaveBeenCalledWith("asset-blank")
+    );
+  });
+
+  // A replaced canvas is a blank picture nobody will use.
+  it("deletes the blank canvas once another reference replaces it", async () => {
+    stubBlankCanvas();
+    mockCreateAsset.mockResolvedValue({ id: "asset-blank" });
+    const user = userEvent.setup();
+    renderHost();
+
+    await user.click(screen.getByText("Start with a blank reference"));
+    expect(
+      await screen.findByRole("heading", { name: "Review your reference" })
+    ).toBeInTheDocument();
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Change reference" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Choose image nova.png" })
+    );
+
+    await waitFor(() =>
+      expect(mockDeleteAsset).toHaveBeenCalledWith("asset-blank")
+    );
   });
 
   // F17: the canvas upload must not pull the creator to the review after

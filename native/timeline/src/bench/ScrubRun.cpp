@@ -82,7 +82,9 @@ private:
 QJsonObject runScrubScript(const ScrubContext& ctx, const QJsonObject& script) {
     Runner run(ctx);
     size_t peakPinned = 0;
-    const auto samplePinned = [&] { peakPinned = std::max(peakPinned, FrameCache::shared().pinnedElsewhereBytes()); };
+    auto* cache = ctx.compositor->frameCache();
+    if (!cache) return {{"error", "scrub monitor has no window cache"}};
+    const auto samplePinned = [&] { peakPinned = std::max(peakPinned, cache->pinnedElsewhereBytes()); };
     QJsonObject report{{QStringLiteral("fixture"), ctx.fixture}, {QStringLiteral("decode"), ctx.decode}};
     // Frames (D35 checks): seek to each listed frame and wait until it is
     // exact or a GPU resource failed, then record the frame's surfaces.
@@ -131,7 +133,7 @@ QJsonObject runScrubScript(const ScrubContext& ctx, const QJsonObject& script) {
         std::vector<double> renders;
         int timeouts = 0;
         for (int i = 0; i < spec.value(u"count").toInt(30); ++i) {
-            if (cold) FrameCache::shared().clear();
+            if (cold) cache->clear();
             const auto [ms, rendered] = run.seekAndWait(run.frameMs(pick(rng)));
             if (ms < 0) {
                 ++timeouts;
@@ -168,10 +170,10 @@ QJsonObject runScrubScript(const ScrubContext& ctx, const QJsonObject& script) {
                 continue;
             }
             ++count;
-            const long long hitsBefore = FrameCache::shared().hits();
+            const long long hitsBefore = cache->hits();
             ctx.clock->seek(run.frameMs(frame));
             run.render();  // the first frame after the seek back
-            if (FrameCache::shared().hits() > hitsBefore) ++returnHits;
+            if (cache->hits() > hitsBefore) ++returnHits;
             const FrameStat* first = run.render();  // its stats arrive with the next frame
             if (Runner::exactAt(first, run.frameMs(frame))) ++sameFrame;
         }
@@ -279,20 +281,19 @@ QJsonObject runScrubScript(const ScrubContext& ctx, const QJsonObject& script) {
     }
 
     samplePinned();
-    const FrameCache& cache = FrameCache::shared();
     // Review F3: real allocation sizes. Resident is what the cache holds
     // (after eviction, and at its worst moment before eviction); pinned is
     // what it evicted while another owner still held it.
     report[QStringLiteral("cache")] = QJsonObject{
-        {QStringLiteral("residentBytes"), static_cast<double>(cache.bytes())},
-        {QStringLiteral("peakBytes"), static_cast<double>(cache.peakBytes())},
-        {QStringLiteral("peakBeforeEvictionBytes"), static_cast<double>(cache.peakBeforeEvictionBytes())},
-        {QStringLiteral("pinnedElsewhereBytes"), static_cast<double>(cache.pinnedElsewhereBytes())},
+        {QStringLiteral("residentBytes"), static_cast<double>(cache->bytes())},
+        {QStringLiteral("peakBytes"), static_cast<double>(cache->peakBytes())},
+        {QStringLiteral("peakBeforeEvictionBytes"), static_cast<double>(cache->peakBeforeEvictionBytes())},
+        {QStringLiteral("pinnedElsewhereBytes"), static_cast<double>(cache->pinnedElsewhereBytes())},
         {QStringLiteral("peakPinnedElsewhereBytes"), static_cast<double>(peakPinned)},
-        {QStringLiteral("budgetBytes"), static_cast<double>(cache.budgetBytes())},
-        {QStringLiteral("underBudget"), cache.peakBytes() <= cache.budgetBytes()},
-        {QStringLiteral("hits"), static_cast<double>(cache.hits())},
-        {QStringLiteral("misses"), static_cast<double>(cache.misses())},
+        {QStringLiteral("budgetBytes"), static_cast<double>(cache->budgetBytes())},
+        {QStringLiteral("underBudget"), cache->peakBytes() <= cache->budgetBytes()},
+        {QStringLiteral("hits"), static_cast<double>(cache->hits())},
+        {QStringLiteral("misses"), static_cast<double>(cache->misses())},
     };
     // The loader report: which decoder drew each clip, and any fallback
     // (the watchdog's "hw decoder stalled, fell back to sw").

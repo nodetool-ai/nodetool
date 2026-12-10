@@ -7,7 +7,8 @@ using namespace hammondx;
 HammondXEditor::HammondXEditor(HammondXProcessor& p)
     : AudioProcessorEditor(&p),
       processor_(p),
-      keyboard_(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
+      keyboard_(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard,
+                p.getHostHeldNotes(), Palette::amberGlow, juce::Colour(0xFFFFF4D6))
 {
     setLookAndFeel(&lookAndFeel_);
 
@@ -109,8 +110,9 @@ HammondXEditor::HammondXEditor(HammondXProcessor& p)
     keyboard_.setColour(juce::MidiKeyboardComponent::keyDownOverlayColourId, Palette::amberGlow.withAlpha(0.75f));
     addAndMakeVisible(keyboard_);
 
+    setOpaque(true);
     setSize(1160, 690);
-    startTimerHz(45);
+    startTimerHz(30);
 }
 
 HammondXEditor::~HammondXEditor() {
@@ -152,75 +154,66 @@ void HammondXEditor::syncFromProcessor() {
 }
 
 void HammondXEditor::timerCallback() {
+    processor_.flushPendingMidiCcToHost();
+    if (!isShowing())
+        return;
+    const float prevL = uiMeterL_;
+    const float prevR = uiMeterR_;
     syncFromProcessor();
-    repaint(getWidth() - 180, 14, 155, 32);
+    keyboard_.pollHostNotes();
+    const float curL = uiMeterL_ < 1.0e-4f ? 0.0f : uiMeterL_;
+    const float curR = uiMeterR_ < 1.0e-4f ? 0.0f : uiMeterR_;
+    uiMeterL_ = curL;
+    uiMeterR_ = curR;
+    if (nt::levelChanged(prevL, curL) || nt::levelChanged(prevR, curR)) {
+        repaint(getWidth() - 180, 14, 155, 32);
+    }
 }
 
 void HammondXEditor::paint(juce::Graphics& g) {
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg) {
     auto full = getLocalBounds().toFloat();
 
     // 1. Mahogany Walnut Cabinet Frame
     juce::ColourGradient woodGrad(
         Palette::mahoganyMid, 0.0f, 0.0f,
         Palette::mahoganyDark, 0.0f, full.getHeight(), false);
-    g.setGradientFill(woodGrad);
-    g.fillRect(full);
+    bg.setGradientFill(woodGrad);
+    bg.fillRect(full);
 
     // Subtle wood grain horizontal streaks along top & side cheeks
-    g.setColour(Palette::mahoganyLight.withAlpha(0.18f));
+    bg.setColour(Palette::mahoganyLight.withAlpha(0.18f));
     for (int y = 4; y < getHeight(); y += 9) {
-        g.drawHorizontalLine(y, 0.0f, full.getWidth());
+        bg.drawHorizontalLine(y, 0.0f, full.getWidth());
     }
 
     // Main brushed dark-bronze console faceplate inset inside mahogany cheek blocks
     auto faceplate = full.reduced(16.0f, 10.0f);
-    g.setColour(Palette::panelBg);
-    g.fillRoundedRectangle(faceplate, 10.0f);
-    g.setColour(Palette::brassGold.withAlpha(0.55f));
-    g.drawRoundedRectangle(faceplate, 10.0f, 1.5f);
+    bg.setColour(Palette::panelBg);
+    bg.fillRoundedRectangle(faceplate, 10.0f);
+    bg.setColour(Palette::brassGold.withAlpha(0.55f));
+    bg.drawRoundedRectangle(faceplate, 10.0f, 1.5f);
 
     // Header bar emblem & title
-    g.setColour(Palette::brassGold);
-    g.setFont(juce::Font(juce::FontOptions(24.0f, juce::Font::bold)));
-    g.drawText("HAMMONDX", 32, 16, 175, 28, juce::Justification::centredLeft);
+    bg.setColour(Palette::brassGold);
+    bg.setFont(juce::Font(juce::FontOptions(24.0f, juce::Font::bold)));
+    bg.drawText("HAMMONDX", 32, 16, 175, 28, juce::Justification::centredLeft);
 
-    g.setColour(Palette::ivoryText.withAlpha(0.75f));
-    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::plain)));
-    g.drawText("91-TONEWHEEL B-3  |  AO-28 TUBE  |  LESLIE 122", 205, 22, 340, 18, juce::Justification::centredLeft);
-
-    // Warm Vintage Stereo Output VU Bars in top-right header
-    auto drawVu = [&](float x, float y, float w, float h, float level, const char* ch) {
-        g.setColour(Palette::mutedText);
-        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
-        g.drawText(ch, static_cast<int>(x - 12), static_cast<int>(y - 1), 10, static_cast<int>(h + 2), juce::Justification::centred);
-
-        g.setColour(juce::Colour(0xFF0D0A08));
-        g.fillRoundedRectangle(x, y, w, h, 2.5f);
-
-        const float clamped = std::clamp(level, 0.0f, 1.0f);
-        const float fillW = w * clamped;
-        if (fillW > 1.0f) {
-            juce::ColourGradient vuGrad(Palette::jewelGreen, x, y, Palette::jewelRed, x + w, y, false);
-            vuGrad.addColour(0.65, Palette::amberGlow);
-            g.setGradientFill(vuGrad);
-            g.fillRoundedRectangle(x, y, fillW, h, 2.5f);
-        }
-    };
-    const float vuX = static_cast<float>(getWidth()) - 154.0f;
-    drawVu(vuX, 18.0f, 122.0f, 8.0f, uiMeterL_, "L");
-    drawVu(vuX, 30.0f, 122.0f, 8.0f, uiMeterR_, "R");
+    bg.setColour(Palette::ivoryText.withAlpha(0.75f));
+    bg.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::plain)));
+    bg.drawText("91-TONEWHEEL B-3  |  AO-28 TUBE  |  LESLIE 122", 205, 22, 340, 18, juce::Justification::centredLeft);
 
     // Section cards: Drawbar Deck & Lower Control Console
     auto drawSectionCard = [&](juce::Rectangle<int> area, const juce::String& title) {
         auto rf = area.toFloat();
-        g.setColour(Palette::panelCard);
-        g.fillRoundedRectangle(rf, 7.0f);
-        g.setColour(Palette::panelBorder);
-        g.drawRoundedRectangle(rf, 7.0f, 1.0f);
+        bg.setColour(Palette::panelCard);
+        bg.fillRoundedRectangle(rf, 7.0f);
+        bg.setColour(Palette::panelBorder);
+        bg.drawRoundedRectangle(rf, 7.0f, 1.0f);
 
-        g.setColour(Palette::brassGold.withAlpha(0.88f));
-        g.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
-        g.drawText(title, area.getX() + 8, area.getY() + 4, area.getWidth() - 16, 15, juce::Justification::centred);
+        bg.setColour(Palette::brassGold.withAlpha(0.88f));
+        bg.setFont(juce::Font(juce::FontOptions(10.5f, juce::Font::bold)));
+        bg.drawText(title, area.getX() + 8, area.getY() + 4, area.getWidth() - 16, 15, juce::Justification::centred);
     };
 
     // Drawbar deck frames (matching resized() layout)
@@ -233,6 +226,32 @@ void HammondXEditor::paint(juce::Graphics& g) {
     drawSectionCard({ 298, 290, 250, 268 }, "TONEWHEEL GENERATOR");
     drawSectionCard({ 558, 290, 250, 268 }, "AO-28 TUBE PREAMP & SWELL");
     drawSectionCard({ 818, 290, 314, 268 }, "LESLIE 122 CABINET & SPRING REVERB");
+    });
+
+    // Warm Vintage Stereo Output VU Bars in top-right header (dynamic overlay)
+    const juce::Rectangle<int> vuRect(getWidth() - 180, 14, 155, 32);
+    if (g.getClipBounds().intersects(vuRect)) {
+        auto drawVu = [&](float x, float y, float w, float h, float level, const char* ch) {
+            g.setColour(Palette::mutedText);
+            g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+            g.drawText(ch, static_cast<int>(x - 12), static_cast<int>(y - 1), 10, static_cast<int>(h + 2), juce::Justification::centred);
+
+            g.setColour(juce::Colour(0xFF0D0A08));
+            g.fillRoundedRectangle(x, y, w, h, 2.5f);
+
+            const float clamped = std::clamp(level, 0.0f, 1.0f);
+            const float fillW = w * clamped;
+            if (fillW > 1.0f) {
+                juce::ColourGradient vuGrad(Palette::jewelGreen, x, y, Palette::jewelRed, x + w, y, false);
+                vuGrad.addColour(0.65, Palette::amberGlow);
+                g.setGradientFill(vuGrad);
+                g.fillRoundedRectangle(x, y, fillW, h, 2.5f);
+            }
+        };
+        const float vuX = static_cast<float>(getWidth()) - 154.0f;
+        drawVu(vuX, 18.0f, 122.0f, 8.0f, uiMeterL_, "L");
+        drawVu(vuX, 30.0f, 122.0f, 8.0f, uiMeterR_, "R");
+    }
 }
 
 void HammondXEditor::resized() {

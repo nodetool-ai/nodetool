@@ -9,6 +9,8 @@ import type { DownloadPanelCopy } from "@/components/DownloadPanel";
 export const ZH_CHROME: LocaleChrome = {
   download: "免费下载 Studio",
   tryBrowser: "在浏览器中试用（alpha）",
+  discordLead: "有问题？",
+  discordLink: "到 NodeTool 的 Discord 提问",
   englishVersion: "阅读英文版",
   englishSuffix: "（英文）",
   updated: "更新于",
@@ -86,6 +88,8 @@ export const ZH_HEADER = {
   skip: "跳到正文",
   star: "在 GitHub 上加星",
   starLabel: "在 GitHub 上为 NodeTool 加星",
+  discord: "加入 Discord",
+  discordLabel: "加入 NodeTool 的 Discord",
   openMenu: "打开菜单",
   closeMenu: "关闭菜单",
   menu: "网站菜单",

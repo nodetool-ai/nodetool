@@ -22,6 +22,7 @@ import { importNodeBuiltin, safeProcessEnv } from "./node-import.js";
 import { readZipEntries } from "./sd-cpp-runtime.js";
 import { writeWan2GPCatalogUnlocked } from "./wan2gp-helper.js";
 import { withWan2GPLock } from "./wan2gp-lock.js";
+import { WAN2GP_SERVER_RECORD, stopRecordedWan2GPServer } from "./wan2gp-server-record.js";
 
 /** Wan2GP v19.02, MCP API v2.1. */
 export const WAN2GP_COMMIT = "616e60506aff10086bbbde02a3bf4554c572adde";
@@ -30,7 +31,7 @@ export const WAN2GP_VERSION = "v19.02";
 const ARCHIVE_URL = `https://codeload.github.com/deepbeepmeep/Wan2GP/zip/${WAN2GP_COMMIT}`;
 const MARKER_FILE = "current.json";
 /** Entries of the install directory that outlive a release. */
-const SHARED_ENTRIES = new Set([MARKER_FILE, "python", "ckpts"]);
+const SHARED_ENTRIES = new Set([MARKER_FILE, WAN2GP_SERVER_RECORD, "python", "ckpts"]);
 const markerSchema = z.object({
   commit: z.string(),
   version: z.string(),
@@ -187,6 +188,11 @@ export async function installWan2GP(options: Wan2GPInstallOptions): Promise<Wan2
   const releaseDir = path.join(installDir, release);
   const sourceDir = path.join(releaseDir, "Wan2GP");
   return withWan2GPLock(installDir, async () => {
+    // A running server holds the release open: Windows refuses to delete it,
+    // and elsewhere the server would go on running from deleted files.
+    if (await stopRecordedWan2GPServer(installDir)) {
+      onEvent?.({ type: "log", line: "Stopped the running Wan2GP server" });
+    }
     onEvent?.({ type: "stage", label: "Unpacking Wan2GP" });
     await fs.rm(releaseDir, { recursive: true, force: true });
     await fs.mkdir(sourceDir, { recursive: true });
@@ -295,5 +301,8 @@ export async function installWan2GP(options: Wan2GPInstallOptions): Promise<Wan2
 
 export async function uninstallWan2GP(installDir: string): Promise<void> {
   const fs = await importNodeBuiltin<typeof import("node:fs/promises")>("node:fs/promises");
-  await withWan2GPLock(installDir, () => fs?.rm(installDir, { recursive: true, force: true }) ?? Promise.resolve());
+  await withWan2GPLock(installDir, async () => {
+    await stopRecordedWan2GPServer(installDir);
+    await fs?.rm(installDir, { recursive: true, force: true });
+  });
 }

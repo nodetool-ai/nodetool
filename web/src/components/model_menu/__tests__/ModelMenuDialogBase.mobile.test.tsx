@@ -1,4 +1,4 @@
-import { stub } from "../../../test-utils/doubles";
+import { mockMatchMedia } from "../../../test-utils/matchMedia";
 import userEvent from "@testing-library/user-event";
 import { useProviders } from "../../../hooks/useProviders";
 import { useProviderOnboardingStore } from "../../../stores/ProviderOnboardingStore";
@@ -21,16 +21,7 @@ const MOBILE_WIDTH_QUERY = /max-width/;
 
 /** Drive MUI's useMediaQuery: only max-width queries match on "mobile". */
 const setViewport = (mobile: boolean) => {
-  window.matchMedia = jest.fn((query: string) => stub<MediaQueryList>({
-    matches: mobile && MOBILE_WIDTH_QUERY.test(query),
-    media: query,
-    onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn()
-  }));
+  mockMatchMedia((query) => mobile && MOBILE_WIDTH_QUERY.test(query));
 };
 
 const models: LanguageModel[] = [

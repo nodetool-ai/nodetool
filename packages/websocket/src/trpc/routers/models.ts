@@ -3,11 +3,7 @@ import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { TRPCError } from "@trpc/server";
 import type { Context } from "../context.js";
-import type {
-  ModelAdapterInfo,
-  ModelArtifactRef,
-  PythonBridge
-} from "@nodetool-ai/runtime";
+import type { PythonBridge } from "@nodetool-ai/runtime";
 import { createLogger, getHfHubCacheDir } from "@nodetool-ai/config";
 import { importPack, MissingPackError } from "@nodetool-ai/node-catalog";
 type WhisperModule = typeof import("@nodetool-ai/whisper-cpp");
@@ -15,7 +11,6 @@ type TransformersModelsModule = typeof import("@nodetool-ai/transformers-js-node
 import {
   getProvider,
   getRegisteredProvider,
-  imageModelTasks,
   isProviderConfigured,
   listRegisteredProviderIds,
   RECOMMENDED_MODELS,
@@ -49,17 +44,18 @@ import {
 import type { TjsModelRef } from "@nodetool-ai/transformers-js-nodes";
 import type { UnifiedModel } from "@nodetool-ai/protocol";
 import { MODEL_SEARCH_KINDS } from "@nodetool-ai/protocol";
-import { rankedModelKeys } from "../../models-api.js";
+import { rankedModelKeys } from "@nodetool-ai/model-pricing";
 import { access, readdir } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { z } from "zod";
 import { isString } from "../../lib/wire-values.js";
 import {
-  readyProviderExecution,
+  providerExecutionMap,
   resolveModelExecutionAvailability,
-  type ProviderExecutionInfo
-} from "../../model-execution-availability.js";
+  toUnifiedLanguageModel,
+  toUnifiedModel
+} from "@nodetool-ai/generation-services";
 
 async function loadModelPack<T extends object>(pack: string): Promise<T | undefined> {
   try {
@@ -805,115 +801,6 @@ function tjsCachedAsRecommended(repoId: string, models: TransformersModelsModule
   return out;
 }
 
-function toUnifiedLanguageModel(
-  model: {
-    id: string;
-    name: string;
-    provider: string;
-    adapter?: Parameters<typeof toUnifiedModel>[0]["adapter"];
-  },
-  supportsTools?: boolean | null
-): UnifiedModel {
-  const registration = getRegisteredProvider(model.provider);
-  // A local model with files to download carries its adapter. The image
-  // conversion already maps it, so reuse that mapping.
-  if (model.adapter) {
-    return {
-      ...toUnifiedModel(model, "language_model"),
-      supports_tools: supportsTools ?? null
-    };
-  }
-  return {
-    id: model.id,
-    type: "language_model",
-    name: model.name,
-    provider: model.provider,
-    repo_id: null,
-    path: null,
-    downloaded: model.provider === "ollama" || model.provider === "llama_cpp",
-    tags: [model.provider],
-    supports_tools: supportsTools ?? null,
-    execution: registration
-      ? readyProviderExecution(registration.metadata)
-      : null
-  };
-}
-
-function toUnifiedArtifactRef(ref: ModelArtifactRef) {
-  return {
-    source: ref.source,
-    repo_id: ref.repoId,
-    revision: ref.revision ?? null,
-    path: ref.path ?? null,
-    allow_patterns: ref.allowPatterns ?? null,
-    model_type: ref.modelType ?? null
-  };
-}
-
-function toUnifiedAdapter(adapter: ModelAdapterInfo): NonNullable<UnifiedModel["adapter"]> {
-  return {
-    state: adapter.state,
-    reason_code: adapter.reasonCode ?? null,
-    reason: adapter.reason ?? null,
-    artifact_ref: adapter.artifactRef ? toUnifiedArtifactRef(adapter.artifactRef) : null,
-    extra_artifact_refs: adapter.extraArtifactRefs?.map(toUnifiedArtifactRef) ?? null,
-    files_present: adapter.filesPresent ?? null
-  };
-}
-
-function toUnifiedModel(
-  model: {
-    id: string;
-    name: string;
-    provider: string;
-    voices?: string[];
-    capabilities?: string[];
-    languages?: string[];
-    sampleRate?: number;
-    requiresReferenceText?: boolean;
-    adapter?: ModelAdapterInfo;
-    inpaintModes?: NonNullable<UnifiedModel["inpaint_modes"]>;
-    supportedTasks?: string[];
-    durations?: number[];
-    resolutions?: string[];
-    aspectRatios?: string[];
-  },
-  type: string
-): UnifiedModel {
-  const registration = getRegisteredProvider(model.provider);
-  return {
-    id: model.id,
-    type,
-    name: model.name,
-    provider: model.provider,
-    repo_id: null,
-    path: null,
-    downloaded:
-      model.provider === "ollama" ||
-      model.provider === "llama_cpp" ||
-      model.provider === "whisper_cpp" ||
-      model.provider === "whisper_cpp_server",
-    tags: [model.provider],
-    voices: model.voices ?? null,
-    capabilities: model.capabilities ?? null,
-    languages: model.languages ?? null,
-    sample_rate: model.sampleRate ?? null,
-    requires_reference_text: model.requiresReferenceText ?? null,
-    adapter: model.adapter ? toUnifiedAdapter(model.adapter) : null,
-    inpaint_modes: model.inpaintModes,
-    supported_tasks:
-      (type === "image_model"
-        ? imageModelTasks(model)
-        : model.supportedTasks) ?? null,
-    durations: model.durations ?? null,
-    resolutions: model.resolutions ?? null,
-    aspect_ratios: model.aspectRatios ?? null,
-    execution: registration
-      ? readyProviderExecution(registration.metadata)
-      : null
-  };
-}
-
 function toOllamaModel(model: { id: string; name: string }) {
   return {
     type: "llama_model",
@@ -924,22 +811,6 @@ function toOllamaModel(model: { id: string; name: string }) {
     digest: "",
     details: {} as Record<string, unknown>
   };
-}
-
-function providerExecutionMap(
-  configuredProviderIds: readonly string[]
-): Map<string, ProviderExecutionInfo> {
-  const configured = new Set(configuredProviderIds);
-  const providers = new Map<string, ProviderExecutionInfo>();
-  for (const providerId of listRegisteredProviderIds()) {
-    const metadata = getRegisteredProvider(providerId)?.metadata;
-    if (!metadata) continue;
-    providers.set(providerId, {
-      ...metadata,
-      configured: configured.has(providerId)
-    });
-  }
-  return providers;
 }
 
 async function resolveProviderModelExecution(

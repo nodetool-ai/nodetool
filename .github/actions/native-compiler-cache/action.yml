@@ -12,6 +12,14 @@ inputs:
   key-prefix:
     description: Object key prefix inside the bucket, one per platform and build flavour
     required: true
+  aws-access-key-id:
+    description: Optional R2 access key ID used to pre-start the sccache server daemon
+    required: false
+    default: ""
+  aws-secret-access-key:
+    description: Optional R2 secret access key used to pre-start the sccache server daemon
+    required: false
+    default: ""
 outputs:
   preprocessor-key:
     description: >-
@@ -21,12 +29,12 @@ outputs:
     value: ${{ steps.preprocessor.outputs.cache-hit != 'true' && steps.select.outputs.preprocessor-key || '' }}
 runs:
   using: composite
-  # The github-env ignore below: native-timeline.yml calls this action on
-  # pull_request, push and schedule only, never on an untrusted trigger such
-  # as pull_request_target, and the values written are a tool path, the
-  # bucket settings and the key prefix, not input from a pull request. The
-  # credentials stay in the environment of the caller's compile steps
-  # (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY), where sccache reads them.
+  # The github-env ignore below: native workflows call this action on
+  # pull_request, push, schedule and workflow_dispatch only, never on an
+  # untrusted trigger such as pull_request_target, and the values written are
+  # a tool path, the bucket settings and the key prefix, not input from a pull
+  # request. The R2 credentials stay scoped to the `Start sccache server` step
+  # (or the caller's compile steps), never exported to GITHUB_ENV.
   steps:
     - name: Select compiler cache
       id: select
@@ -98,3 +106,19 @@ runs:
         path: ${{ runner.temp }}/sccache/preprocessor
         key: ${{ steps.select.outputs.preprocessor-key }}
         restore-keys: ${{ steps.select.outputs.preprocessor-restore-key }}
+
+    # Start the background sccache server once with R2 credentials scoped only
+    # to this step. SCCACHE_IDLE_TIMEOUT=0 keeps it running for every compile
+    # step in the job without exposing the keys to build or test scripts.
+    - name: Start sccache server
+      if: inputs.r2 == 'true' && inputs.aws-access-key-id != '' && inputs.aws-secret-access-key != ''
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.aws-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.aws-secret-access-key }}
+      run: |
+        set -euo pipefail
+        sccache --stop-server </dev/null >/dev/null 2>&1 || true
+        sccache --start-server </dev/null >/dev/null 2>&1
+        sccache --zero-stats
+        sccache --show-stats

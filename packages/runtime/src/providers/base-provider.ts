@@ -56,6 +56,12 @@ import type {
   UpscaleVideoParams,
   MatteVideoParams,
   VectorizeImageParams,
+  SvgLayeringParams,
+  SvgLayeringResult,
+  VideoToImageParams,
+  LayerDecompositionParams,
+  DensePerceptionParams,
+  DensePerceptionResult,
   VideoModel,
   VideoToVideoParams,
   ExtendVideoParams
@@ -76,7 +82,7 @@ import type {
 import { ProviderGenerationsUnsupportedError } from "./provider-generations.js";
 import type { VideoToAudioParams } from "./video-to-audio.js";
 import type { ObjectTrackingParams, ObjectTrackingResult } from "./object-tracking.js";
-import { CostCalculator } from "./cost-calculator.js";
+import { CostCalculator } from "#cost-calculator";
 import type { UsageInfo } from "./cost-calculator.js";
 import { getTracer } from "../telemetry.js";
 import {
@@ -98,14 +104,14 @@ import type {
   TurnReservationHandle
 } from "../turn-budget.js";
 import { isRunBudget } from "../turn-budget.js";
-import { countTokens } from "../token-counter.js";
+import { estimatePromptTokens, withEstimateMargin } from "../token-counter.js";
 import { fetchExternalMedia } from "../external-media-fetch.js";
 import {
   isCallable,
   isObjectLike,
   isRecord,
   isString
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import { logProviderRequestFailure } from "./provider-request-log.js";
 import {
   annotateProviderError,
@@ -246,6 +252,10 @@ export type ProviderCapability =
   | "segment_image"
   | "vectorize_image"
   | "estimate_depth"
+  | "svg_layering"
+  | "video_to_image"
+  | "layer_decomposition"
+  | "dense_perception"
   | "text_to_video"
   | "image_to_video"
   | "reference_to_video"
@@ -273,83 +283,7 @@ export type ProviderCapability =
   | "get_generation"
   | "track_object";
 
-/**
- * What one attached medium costs a vision/audio model, per block. These are
- * modality constants, not measurements of the bytes: by the time a turn is
- * estimated, `resolveMessageMediaUris` has inlined every `asset://` as a
- * `data:` uri, and BPE-tokenizing that base64 scores a 50 KB image at ~49,000
- * tokens against a real bill of ~1,600. A fixed figure per block is the right
- * order of magnitude; the base64 length is off by two of them.
- *
- * - Image: 1,600 — the common vision-model charge for a full-size image
- *   (Gemini bills a large image in the 1,000-1,600 band, GPT-4o high-detail
- *   lands near 1,100). Take the top of the band, since a reservation is a
- *   worst case.
- * - Audio: 2,000 — roughly a minute at the ~32 tokens/second Gemini charges
- *   for audio. Longer clips under-count, but audio in a chat turn is short.
- * - Video: 4,000 — video is billed per sampled frame (~250-300 tokens/second
- *   at 1 fps), so this covers a short clip of ~15 seconds.
- * - Document: 3,000 — a few pages of extracted PDF text.
- */
-const IMAGE_CONTENT_TOKENS = 1_600;
-const AUDIO_CONTENT_TOKENS = 2_000;
-const VIDEO_CONTENT_TOKENS = 4_000;
-const DOCUMENT_CONTENT_TOKENS = 3_000;
-
-/** Any content block that is neither text nor a modality named above. */
-const UNKNOWN_CONTENT_TOKENS = 1_600;
-
-function estimateContentPartTokens(part: MessageContent): number {
-  switch (part.type) {
-    case "text":
-      return countTokens(part.text);
-    case "image_url":
-      return IMAGE_CONTENT_TOKENS;
-    case "audio":
-      return AUDIO_CONTENT_TOKENS;
-    case "video":
-      return VIDEO_CONTENT_TOKENS;
-    case "document":
-      return DOCUMENT_CONTENT_TOKENS;
-    default: {
-      // A block of some shape this build does not narrow — a `thought` block
-      // from the protocol union, or a newer type. Count it when it carries
-      // text; otherwise charge the unknown-block figure rather than tokenize
-      // it, since it may hold a `data:` uri.
-      const text = (part as { text?: unknown }).text;
-      return isString(text) ? countTokens(text) : UNKNOWN_CONTENT_TOKENS;
-    }
-  }
-}
-
-/**
- * Prompt tokens a turn will send, for reservation purposes. Deliberately a
- * rough count: a reservation is a worst case, and a per-provider exact count
- * would cost a tokenizer round-trip per turn to refine a number that only has
- * to be an upper-ish bound.
- *
- * Text is tokenized. Media blocks get a fixed per-modality figure, so an
- * inlined `data:` uri is never fed to the tokenizer.
- */
-export function estimatePromptTokens(messages: readonly Message[]): number {
-  let total = 0;
-  for (const message of messages) {
-    const content = message.content;
-    if (isString(content)) {
-      total += countTokens(content);
-    } else if (Array.isArray(content)) {
-      for (const part of content) {
-        total += estimateContentPartTokens(part);
-      }
-    } else if (content != null) {
-      total += countTokens(JSON.stringify(content));
-    }
-    if (message.toolCalls?.length) {
-      total += countTokens(JSON.stringify(message.toolCalls));
-    }
-  }
-  return total;
-}
+export { estimatePromptTokens } from "../token-counter.js";
 
 /**
  * Running token counts for one provider instance, alongside its running
@@ -449,6 +383,10 @@ export abstract class BaseProvider {
    */
   get supportsVideoInput(): boolean {
     return false;
+  }
+
+  supportsVideoInputForModel(_model: string): boolean {
+    return this.supportsVideoInput;
   }
 
   setMessageEmitter(fn: (msg: unknown) => void): void {
@@ -697,7 +635,7 @@ export abstract class BaseProvider {
     model: string;
     signal?: AbortSignal;
   }): Promise<Message[]> {
-    if (this.supportsVideoInput || !videoFrameFallbackEnabled()) {
+    if (this.supportsVideoInputForModel(args.model) || !videoFrameFallbackEnabled()) {
       return args.messages;
     }
     // Returns the same array when nothing carries video, which is every call
@@ -981,7 +919,7 @@ export abstract class BaseProvider {
   }
 
   /**
-   * 3D **generation** models exposed by this provider (e.g. Meshy's `meshy-4`,
+   * 3D **generation** models exposed by this provider (e.g. Meshy's `latest`,
    * Rodin's `rodin-regular`). Override on providers that can synthesize 3D
    * assets from text and/or images.
    */
@@ -1359,7 +1297,7 @@ export abstract class BaseProvider {
     return budget.reserve({
       model,
       provider: this.provider,
-      inputTokens: estimatePromptTokens(messages)
+      inputTokens: withEstimateMargin(estimatePromptTokens(messages))
     });
   }
 
@@ -1460,6 +1398,18 @@ export abstract class BaseProvider {
        * looks at three images reads three assets, not three per round.
        */
       resolveMedia?: (messages: Message[]) => Promise<Message[]>;
+      /**
+       * Rewrite the transcript before each model turn. Handed the messages the
+       * loop is about to send; a returned list replaces them for this turn and
+       * every later one, `undefined` keeps them. CodeAct hosts use it for the
+       * model's `edit_context` edits and the meter line: the edit changes what
+       * is sent, never what the host stored from the yielded message events.
+       *
+       * Only this base loop honors it. An override that keeps the
+       * conversation on the backend (the Claude Agent SDK, OpenAI's Responses
+       * loop) has no transcript to rewrite and ignores it.
+       */
+      rewriteMessages?: (messages: readonly Message[]) => Message[] | undefined;
     }
   ): AsyncGenerator<ProviderStreamItem> {
     return yield* tracedProviderLoop(this.provider, args.model, () => BaseProvider.prototype.generateBaseLoop.call(this, args));
@@ -1477,6 +1427,7 @@ export abstract class BaseProvider {
       webSearchOnly: _omitWebSearchOnly,
       skills: _omitSkills,
       resolveMedia,
+      rewriteMessages,
       ...turnArgs
     } = args;
     const { runBudget, turnBudget } = resolveTurnBudget(budgetArg);
@@ -1486,7 +1437,7 @@ export abstract class BaseProvider {
     // reference dereferenced. Kept beside `messages` rather than replacing it,
     // so the budget still reserves against the references (what the loop
     // carries) and the tail is resolved once instead of once per round.
-    const sent: Message[] = [];
+    let sent: Message[] = [];
     let resolvedUpTo = 0;
     const resolvedMessages = async (): Promise<Message[]> => {
       if (!resolveMedia) return messages;
@@ -1528,6 +1479,26 @@ export abstract class BaseProvider {
       if (runBudget?.deadline.expired()) {
         yield budgetStopItem(runBudget);
         return;
+      }
+      if (rewriteMessages) {
+        const rewritten = rewriteMessages(messages);
+        if (rewritten !== undefined) {
+          // The resolved copy mirrors `messages` index for index, so it stays
+          // good up to the first message the rewrite replaced. A meter stamp
+          // on the newest result re-resolves that one message, not the
+          // transcript.
+          let same = 0;
+          const bound = Math.min(rewritten.length, messages.length);
+          while (same < bound && rewritten[same] === messages[same]) same++;
+          messages.splice(0, messages.length, ...rewritten);
+          if (sent.length === resolvedUpTo) {
+            resolvedUpTo = Math.min(resolvedUpTo, same);
+            sent.length = resolvedUpTo;
+          } else {
+            sent = [];
+            resolvedUpTo = 0;
+          }
+        }
       }
       let reservation: TurnReservationHandle | null = null;
       if (turnBudget) {
@@ -1946,6 +1917,45 @@ export abstract class BaseProvider {
     _params: VectorizeImageParams
   ): Promise<Uint8Array> {
     throw new Error(`${this.provider} does not support vectorizeImage`);
+  }
+
+  /**
+   * Generate an editable layered SVG from a prompt: named groups, live text
+   * and embedded raster layers, plus a raster preview where the provider
+   * returns one.
+   */
+  async svgLayering(_params: SvgLayeringParams): Promise<SvgLayeringResult> {
+    throw new Error(`${this.provider} does not support svgLayering`);
+  }
+
+  /** Generate an image from a video's content, guided by a prompt. */
+  async videoToImage(
+    _video: Uint8Array,
+    _params: VideoToImageParams
+  ): Promise<Uint8Array> {
+    throw new Error(`${this.provider} does not support videoToImage`);
+  }
+
+  /**
+   * Split an image into full-canvas layers in z-order: index 0 is the
+   * inpainted background, later layers are transparent foreground elements.
+   */
+  async decomposeLayers(
+    _image: Uint8Array,
+    _params: LayerDecompositionParams
+  ): Promise<Uint8Array[]> {
+    throw new Error(`${this.provider} does not support decomposeLayers`);
+  }
+
+  /**
+   * Read a per-pixel map off an image: metric depth, surface normals or
+   * instance segmentation, as a lossless image at the input's size.
+   */
+  async densePerception(
+    _image: Uint8Array,
+    _params: DensePerceptionParams
+  ): Promise<DensePerceptionResult> {
+    throw new Error(`${this.provider} does not support densePerception`);
   }
 
   async *textToSpeech(

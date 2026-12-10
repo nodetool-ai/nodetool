@@ -133,6 +133,7 @@ ProphetXAudioProcessorEditor::ProphetXAudioProcessorEditor(ProphetXAudioProcesso
     addAndMakeVisible(modWheel);
     addAndMakeVisible(keyboard);
 
+    setOpaque(true);
     setSize(1280, 720);
     refreshVisualState();
     startTimerHz(30);
@@ -171,6 +172,9 @@ void ProphetXAudioProcessorEditor::updatePresetDisplay()
 {
     const auto& presets = proc.getFactoryPresets();
     const int idx = std::clamp(proc.getCurrentPresetIndex(), 0, static_cast<int>(presets.size()) - 1);
+    if (idx == lastPresetIdx_)
+        return;
+    lastPresetIdx_ = idx;
     const auto& pr = presets[static_cast<size_t>(idx)];
     patchDisplay.setText(pr.bankPatch);
     presetNameBtn.setButtonText(juce::String(pr.name) + juce::String::fromUTF8("  \xE2\x96\xBE"));
@@ -188,7 +192,11 @@ void ProphetXAudioProcessorEditor::refreshVisualState()
     for (auto& [btn, id] : allToggles)
     {
         if (auto* raw = proc.apvts.getRawParameterValue(id))
-            btn->setToggleState(raw->load(std::memory_order_relaxed) >= 0.5f, juce::dontSendNotification);
+        {
+            const bool want = raw->load(std::memory_order_relaxed) >= 0.5f;
+            if (btn->getToggleState() != want)
+                btn->setToggleState(want, juce::dontSendNotification);
+        }
     }
 
     std::array<float, ProphetXAudioProcessor::kScopeSize> l{}, r{};
@@ -198,107 +206,120 @@ void ProphetXAudioProcessorEditor::refreshVisualState()
     voiceLeds.updateState(proc.getActiveVoiceMask(), proc.getActiveVoiceLimit());
     pitchWheel.setValue(proc.getPitchBend());
     modWheel.setValue(proc.getModWheel());
-    keyboard.repaint();
+
+    auto& kbState = proc.keyboardState;
+    const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+        return kbState.isNoteOnForChannels(0xffff, n);
+    });
+    if (!(keyMask == lastKeyMask_))
+    {
+        lastKeyMask_ = keyMask;
+        keyboard.repaint();
+    }
 }
 
 void ProphetXAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
     refreshVisualState();
 }
 
 void ProphetXAudioProcessorEditor::paint(juce::Graphics& g)
 {
+    bgCache_.paint(g, getLocalBounds(), [&](juce::Graphics& bg)
+    {
     const auto full = getLocalBounds().toFloat();
 
     // 1. Matte black anodized aluminum main chassis
     juce::ColourGradient chassisGrad(juce::Colour(0xff191b20), 0.0f, 0.0f,
                                      juce::Colour(0xff101114), 0.0f, full.getHeight(), false);
-    g.setGradientFill(chassisGrad);
-    g.fillRect(full);
+    bg.setGradientFill(chassisGrad);
+    bg.fillRect(full);
 
     // Subtle anodized brushed horizontal micro-texture
-    g.setColour(juce::Colours::white.withAlpha(0.018f));
+    bg.setColour(juce::Colours::white.withAlpha(0.018f));
     for (int y = 10; y < getHeight() - 10; y += 3)
-        g.drawHorizontalLine(y, 24.0f, static_cast<float>(getWidth() - 24));
+        bg.drawHorizontalLine(y, 24.0f, static_cast<float>(getWidth() - 24));
 
     // 2. American Black Walnut Side Cheeks & Top/Bottom Trim Rails
-    ui::ProphetLookAndFeel::drawWalnutSideCheek(g, { 0.0f, 0.0f, 24.0f, full.getHeight() }, true);
-    ui::ProphetLookAndFeel::drawWalnutSideCheek(g, { full.getRight() - 24.0f, 0.0f, 24.0f, full.getHeight() }, false);
+    ui::ProphetLookAndFeel::drawWalnutSideCheek(bg, { 0.0f, 0.0f, 24.0f, full.getHeight() }, true);
+    ui::ProphetLookAndFeel::drawWalnutSideCheek(bg, { full.getRight() - 24.0f, 0.0f, 24.0f, full.getHeight() }, false);
 
     // Walnut top & bottom rails
     juce::ColourGradient railGrad(ui::Colors::walnutLight, 0.0f, 0.0f,
                                   ui::Colors::walnutDark, 0.0f, 8.0f, false);
-    g.setGradientFill(railGrad);
-    g.fillRect(24.0f, 0.0f, full.getWidth() - 48.0f, 8.0f);
-    g.fillRect(24.0f, full.getBottom() - 8.0f, full.getWidth() - 48.0f, 8.0f);
+    bg.setGradientFill(railGrad);
+    bg.fillRect(24.0f, 0.0f, full.getWidth() - 48.0f, 8.0f);
+    bg.fillRect(24.0f, full.getBottom() - 8.0f, full.getWidth() - 48.0f, 8.0f);
 
     // 3. Top Utility / Programmer Header Strip
     {
         const juce::Rectangle<float> topBar(32.0f, 12.0f, 1216.0f, 88.0f);
         juce::ColourGradient hdrGrad(juce::Colour(0xff1f2228), topBar.getTopLeft(),
                                      juce::Colour(0xff131519), topBar.getBottomLeft(), false);
-        g.setGradientFill(hdrGrad);
-        g.fillRoundedRectangle(topBar, 4.0f);
-        g.setColour(juce::Colour(0xff3c404a));
-        g.drawRoundedRectangle(topBar, 4.0f, 1.0f);
+        bg.setGradientFill(hdrGrad);
+        bg.fillRoundedRectangle(topBar, 4.0f);
+        bg.setColour(juce::Colour(0xff3c404a));
+        bg.drawRoundedRectangle(topBar, 4.0f, 1.0f);
 
         // Iconic PROPHET-X 5 Badge (Sequential gold/cream serif-inspired styling)
-        g.setColour(ui::Colors::sequentialGold);
-        g.setFont(juce::FontOptions(22.0f, juce::Font::bold));
-        g.drawText("PROPHET-X", 40, 17, 134, 26, juce::Justification::centredLeft, false);
+        bg.setColour(ui::Colors::sequentialGold);
+        bg.setFont(juce::FontOptions(22.0f, juce::Font::bold));
+        bg.drawText("PROPHET-X", 40, 17, 134, 26, juce::Justification::centredLeft, false);
 
         // Classic bright crimson "5" accent
-        g.setColour(ui::Colors::ledRedOn);
-        g.setFont(juce::FontOptions(24.0f, juce::Font::bold));
-        g.drawText("5", 165, 16, 26, 28, juce::Justification::centredLeft, false);
+        bg.setColour(ui::Colors::ledRedOn);
+        bg.setFont(juce::FontOptions(24.0f, juce::Font::bold));
+        bg.drawText("5", 165, 16, 26, 28, juce::Justification::centredLeft, false);
 
-        g.setColour(ui::Colors::silkscreenDim);
-        g.setFont(juce::FontOptions(8.4f, juce::Font::bold));
-        g.drawText("ANALOG POLYPHONIC SYNTHESIZER", 41, 44, 176, 13, juce::Justification::centredLeft, false);
+        bg.setColour(ui::Colors::silkscreenDim);
+        bg.setFont(juce::FontOptions(8.4f, juce::Font::bold));
+        bg.drawText("ANALOG POLYPHONIC SYNTHESIZER", 41, 44, 176, 13, juce::Justification::centredLeft, false);
 
         // Subtle vertical dividers in top utility bar
-        g.setColour(juce::Colour(0xff353842));
+        bg.setColour(juce::Colour(0xff353842));
         for (float xDiv : { 222.0f, 466.0f, 756.0f, 1058.0f })
-            g.drawVerticalLine(static_cast<int>(xDiv), 18.0f, 94.0f);
+            bg.drawVerticalLine(static_cast<int>(xDiv), 18.0f, 94.0f);
 
         // Header micro-labels
-        g.setColour(ui::Colors::silkscreenDim);
-        g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
-        g.drawText("BANK / PATCH",       230, 14, 228, 12, juce::Justification::centredLeft, false);
-        g.drawText("FILTER REV / VOICES",476, 14, 140, 12, juce::Justification::centredLeft, false);
-        g.drawText("STUDIO FX",          764, 14, 200, 12, juce::Justification::centredLeft, false);
-        g.drawText("OSCILLOSCOPE",      1066, 14, 174, 12, juce::Justification::centredLeft, false);
+        bg.setColour(ui::Colors::silkscreenDim);
+        bg.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+        bg.drawText("BANK / PATCH",       230, 14, 228, 12, juce::Justification::centredLeft, false);
+        bg.drawText("FILTER REV / VOICES",476, 14, 140, 12, juce::Justification::centredLeft, false);
+        bg.drawText("STUDIO FX",          764, 14, 200, 12, juce::Justification::centredLeft, false);
+        bg.drawText("OSCILLOSCOPE",      1066, 14, 174, 12, juce::Justification::centredLeft, false);
     }
 
     // 4. Main Prophet-5 Panel Section Boxes (classic crisp white silk-screened frames!)
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secPolyMod,     "POLY-MOD");
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secWheelMod,    "LFO / WHEEL-MOD");
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secOscA,        "OSCILLATOR A");
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secOscB,        "OSCILLATOR B");
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secMixer,       "MIXER");
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secFilter,      "FILTER");
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secAmp,         "AMPLIFIER");
-    ui::ProphetLookAndFeel::drawPanelSectionBox(g, secControllers, "CONTROLLERS");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secPolyMod,     "POLY-MOD");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secWheelMod,    "LFO / WHEEL-MOD");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secOscA,        "OSCILLATOR A");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secOscB,        "OSCILLATOR B");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secMixer,       "MIXER");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secFilter,      "FILTER");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secAmp,         "AMPLIFIER");
+    ui::ProphetLookAndFeel::drawPanelSectionBox(bg, secControllers, "CONTROLLERS");
 
     // 5. Internal Silk-Screened Sub-Labels & Divider Lines (authentic Prophet-5 panel graphics)
     auto drawSubHeader = [&](float x, float y, float w, const juce::String& text) {
-        g.setColour(ui::Colors::silkscreenDim);
-        g.setFont(juce::FontOptions(8.6f, juce::Font::bold));
-        g.drawText(text, juce::Rectangle<float>(x, y, w, 13.0f).toNearestInt(),
+        bg.setColour(ui::Colors::silkscreenDim);
+        bg.setFont(juce::FontOptions(8.6f, juce::Font::bold));
+        bg.drawText(text, juce::Rectangle<float>(x, y, w, 13.0f).toNearestInt(),
                    juce::Justification::centred, false);
     };
 
     // POLY-MOD subheaders
     drawSubHeader(secPolyMod.getX() + 6, 128, secPolyMod.getWidth() - 12, "SOURCE AMOUNT");
-    g.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
-    g.drawHorizontalLine(238, secPolyMod.getX() + 10, secPolyMod.getRight() - 10);
+    bg.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
+    bg.drawHorizontalLine(238, secPolyMod.getX() + 10, secPolyMod.getRight() - 10);
     drawSubHeader(secPolyMod.getX() + 6, 246, secPolyMod.getWidth() - 12, "DESTINATION");
     drawSubHeader(secPolyMod.getX() + 6, 456, secPolyMod.getWidth() - 12, "PER-VOICE AUDIO-RATE");
 
     // LFO / WHEEL-MOD subheaders
-    g.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
-    g.drawHorizontalLine(224, secWheelMod.getX() + 10, secWheelMod.getRight() - 10);
-    g.drawHorizontalLine(318, secWheelMod.getX() + 10, secWheelMod.getRight() - 10);
+    bg.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
+    bg.drawHorizontalLine(224, secWheelMod.getX() + 10, secWheelMod.getRight() - 10);
+    bg.drawHorizontalLine(318, secWheelMod.getX() + 10, secWheelMod.getRight() - 10);
     drawSubHeader(secWheelMod.getX() + 6, 324, secWheelMod.getWidth() - 12, "WHEEL DESTINATION");
     drawSubHeader(secWheelMod.getX() + 6, 456, secWheelMod.getWidth() - 12, "LFO <-> NOISE MIX");
 
@@ -309,11 +330,11 @@ void ProphetXAudioProcessorEditor::paint(juce::Graphics& g)
     drawSubHeader(secOscB.getX() + 6, 456, secOscB.getWidth() - 12, "SYNC MASTER / MOD");
 
     // FILTER subheaders
-    g.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
-    g.drawHorizontalLine(234, secFilter.getX() + 10, secFilter.getRight() - 10);
+    bg.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
+    bg.drawHorizontalLine(234, secFilter.getX() + 10, secFilter.getRight() - 10);
     drawSubHeader(secFilter.getX() + 6, 240, secFilter.getWidth() - 12, "KEYBOARD TRACKING");
-    g.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
-    g.drawHorizontalLine(308, secFilter.getX() + 10, secFilter.getRight() - 10);
+    bg.setColour(ui::Colors::silkscreenWhite.withAlpha(0.22f));
+    bg.drawHorizontalLine(308, secFilter.getX() + 10, secFilter.getRight() - 10);
     drawSubHeader(secFilter.getX() + 6, 316, secFilter.getWidth() - 12, "FILTER ENVELOPE (ADSR)");
 
     // AMPLIFIER subheader
@@ -321,10 +342,11 @@ void ProphetXAudioProcessorEditor::paint(juce::Graphics& g)
 
     // Keybed shadow bezel
     const juce::Rectangle<float> kbBezel(254.0f, 504.0f, 996.0f, 204.0f);
-    g.setColour(juce::Colour(0xff060709));
-    g.fillRoundedRectangle(kbBezel, 3.0f);
-    g.setColour(juce::Colour(0xff383b44));
-    g.drawRoundedRectangle(kbBezel, 3.0f, 1.0f);
+    bg.setColour(juce::Colour(0xff060709));
+    bg.fillRoundedRectangle(kbBezel, 3.0f);
+    bg.setColour(juce::Colour(0xff383b44));
+    bg.drawRoundedRectangle(kbBezel, 3.0f, 1.0f);
+    });
 }
 
 void ProphetXAudioProcessorEditor::resized()

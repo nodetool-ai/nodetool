@@ -13,7 +13,6 @@
  */
 
 import { z } from "zod";
-import { Storyboard, emptyStoryboardDocument } from "@nodetool-ai/models";
 import {
   createStoryboardInput,
   exampleStoryboardSummary,
@@ -22,7 +21,8 @@ import {
 import {
   storyboardResponse,
   storyboardListOutput,
-  storyboardUpdateInput
+  storyboardUpdateInput,
+  storyboardUpdateOutput
 } from "@nodetool-ai/protocol/schema-checks/storyboards.js";
 import { storyboardRecastFilter } from "@nodetool-ai/protocol/api-schemas/host.js";
 import { GAME_STYLE_PRESETS, STYLE_PRESETS } from "@nodetool-ai/protocol";
@@ -31,15 +31,16 @@ import {
   listExampleStoryboards
 } from "../../lib/example-storyboards.js";
 import { seedStylePresets } from "../../lib/style-presets.js";
-import { saveUnderAttachRule } from "../../lib/document-refs.js";
+import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
+import {
+  getStoryboard,
+  listStoryboards
+} from "@nodetool-ai/document-services/reads/storyboards";
+import { saveDocumentOf } from "../../lib/document-save-host.js";
 import { ApiErrorCode } from "../../error-codes.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
-import { throwApiError } from "../error-formatter.js";
-import {
-  hasDocumentRole,
-  type DocumentRole
-} from "../../lib/document-access.js";
+import { throwApiError, withDocumentRefusal } from "../error-formatter.js";
 
 const listInput = z.object({
   projectId: z.string().optional(),
@@ -61,138 +62,49 @@ const stylePresetEntity = z.object({
   thumbnail: z.string()
 });
 
-/**
- * Load a storyboard the caller holds at least `minimum` on: reads take "viewer",
- * saves "editor", and delete stays with the owner. See lib/document-access.ts.
- */
-async function loadOwned(
-  ctxUserId: string | null,
-  id: string,
-  minimum: DocumentRole = "owner"
-): Promise<Storyboard> {
-  if (!ctxUserId) throwApiError(ApiErrorCode.UNAUTHORIZED, "Unauthorized");
-  const board = await Storyboard.findById(id);
-  if (
-    !board ||
-    !(await hasDocumentRole("storyboard", board, ctxUserId, minimum))
-  ) {
-    throwApiError(ApiErrorCode.NOT_FOUND, "Storyboard not found");
-  }
-  return board;
-}
-
 export const storyboardsRouter = router({
   list: protectedProcedure
     .input(listInput)
     .output(storyboardListOutput)
     .query(async ({ ctx, input }) => {
-      if (input.recastOf) {
-        const found = await Storyboard.findRecast({
-          userId: ctx.userId,
-          projectId: input.projectId,
-          templateId: input.recastOf.templateId,
-          recastKey: input.recastOf.recastKey
-        });
-        if (!found) return [];
-        return [
-          {
-            id: found.id,
-            projectId: found.project_id,
-            name: found.name,
-            shotCount: found.toDocument().shots.length,
-            updatedAt: found.updated_at
-          }
-        ];
-      }
-      // Summaries, not rows: the shot count comes from the database, so a
-      // listing never reads a board's whole document to print one number.
-      return input.projectId
-        ? Storyboard.listSummaries({
-            userId: ctx.userId,
-            projectId: input.projectId
-          })
-        : Storyboard.listSummaries({ userId: ctx.userId });
+      return listStoryboards(ctx.userId, input);
     }),
 
   get: protectedProcedure
     .input(idInput)
     .output(storyboardResponse)
     .query(async ({ ctx, input }) => {
-      const board = await loadOwned(ctx.userId, input.id, "viewer");
-      return storyboardResponse.parse(board.toResponse());
+      const board = await getStoryboard(ctx.userId, input.id);
+      if (!board) throwApiError(ApiErrorCode.NOT_FOUND, "Storyboard not found");
+      return board;
     }),
 
   create: protectedProcedure
     .input(createStoryboardInput)
     .output(storyboardResponse)
     .mutation(async ({ ctx, input }) => {
-      if (input.id) {
-        const existing = await Storyboard.findById(input.id);
-        if (existing) {
-          if (existing.user_id !== ctx.userId) {
-            throwApiError(ApiErrorCode.NOT_FOUND, "Storyboard not found");
-          }
-          return storyboardResponse.parse(existing.toResponse());
-        }
-      }
-      const board = new Storyboard({
-        id: input.id,
-        user_id: ctx.userId,
-        project_id: input.projectId,
-        name: input.name,
-        document: JSON.stringify(input.document ?? emptyStoryboardDocument())
-      });
-      await board.save();
+      const board = await withDocumentRefusal(() =>
+        createDocument({ kind: "storyboard", userId: ctx.userId, body: input })
+      );
       return storyboardResponse.parse(board.toResponse());
     }),
 
   update: protectedProcedure
     .input(storyboardUpdateInput)
-    .output(storyboardResponse)
-    .mutation(async ({ ctx, input }) => {
-      const board = await loadOwned(ctx.userId, input.id, "editor");
-
-      // CAS on updated_at so the conflict check and the write are atomic.
-      const expectedUpdatedAt = input.baseUpdatedAt ?? board.updated_at;
-      if (input.baseUpdatedAt && board.updated_at !== input.baseUpdatedAt) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Storyboard was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-
-      const fields: Parameters<
-        typeof Storyboard.updateFieldsIfUnchanged
-      >[2] = {};
-      if (input.name !== undefined) fields.name = input.name;
-      if (input.document !== undefined)
-        fields.document = JSON.stringify(input.document);
-      if (input.timelineId !== undefined)
-        fields.timeline_id = input.timelineId;
-
-      const updated = await saveUnderAttachRule(
-        "storyboard",
-        board,
-        ctx.userId,
-        fields.document,
-        () =>
-          Storyboard.updateFieldsIfUnchanged(board.id, expectedUpdatedAt, fields)
-      );
-      if (!updated) {
-        throwApiError(
-          ApiErrorCode.ALREADY_EXISTS,
-          "Storyboard was modified since last read (optimistic concurrency conflict)"
-        );
-      }
-      return storyboardResponse.parse(updated.toResponse());
-    }),
+    .output(storyboardUpdateOutput)
+    .mutation(({ ctx, input }) =>
+      withDocumentRefusal(() =>
+        saveDocumentOf({ kind: "storyboard", ...input }, { userId: ctx.userId })
+      )
+    ),
 
   delete: protectedProcedure
     .input(idInput)
     .output(okOutput)
     .mutation(async ({ ctx, input }) => {
-      await loadOwned(ctx.userId, input.id);
-      await Storyboard.deleteOwned(ctx.userId, input.id);
+      await withDocumentRefusal(() =>
+        removeDocument({ kind: "storyboard", id: input.id, userId: ctx.userId })
+      );
       return { ok: true as const };
     }),
 

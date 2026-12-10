@@ -10,10 +10,11 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
 import {
   PROJECT_LIST_REF,
+  LOOSE_PROJECT_ID,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useProjectSummaries } from "../../hooks/useProjects";
-import { useResumeProject } from "../../hooks/useResumeProject";
+import { latestProjectDocument, useResumeProject } from "../../hooks/useResumeProject";
 import ProjectLifecycleActions from "./ProjectLifecycleActions";
 import {
   Box,
@@ -29,6 +30,7 @@ import {
   TYPOGRAPHY
 } from "../ui_primitives";
 import { relativeTime } from "../../utils/formatDateAndTime";
+import { noteHomeStartUsed } from "../../lib/funnelAnalytics";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
 import type { ProjectDetail } from "./projectStatus";
 import StartSection, {
@@ -56,6 +58,8 @@ const RecentProjectCard = memo(
     const { project, documents } = detail;
     const still = documents.find((doc) => doc.thumbnails.length > 0)
       ?.thumbnails[0];
+    // The card opens the latest document, so it names it (study 26, I2).
+    const latest = latestProjectDocument(documents);
     return (
       <Card
         component={FlexColumn}
@@ -108,6 +112,13 @@ const RecentProjectCard = memo(
             <TruncatedText sx={TYPOGRAPHY.sans.label}>
               {project.name}
             </TruncatedText>
+            {latest ? (
+              <TruncatedText variant="caption" color="text.secondary">
+                {t("pass3_32.projects.home.recentProjects.continue", {
+                  name: latest.name
+                })}
+              </TruncatedText>
+            ) : null}
             <Caption color="secondary">
               {t("pass3_32.projects.home.recentProjects.edited", {
                 time: relativeTime(project.updatedAt)
@@ -126,20 +137,37 @@ const RecentProjects = () => {
   const { t } = useTranslation();
   const summaries = useProjectSummaries();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
+  const activeProjectId = useWorkspaceTabsStore((state) => state.activeProjectId);
+  const personalProjectId = useWorkspaceTabsStore((state) => state.personalProjectId);
+  // The open project's work is the recent list below, so its card here would
+  // repeat that list's newest document (UX review, Home F4).
+  const openProjectId =
+    activeProjectId && activeProjectId !== LOOSE_PROJECT_ID
+      ? activeProjectId
+      : personalProjectId;
 
   const recent = useMemo(
     () =>
       [...(summaries.data ?? [])]
+        .filter((detail) => detail.project.id !== openProjectId)
         .sort((a, b) =>
           b.project.updatedAt.localeCompare(a.project.updatedAt)
         )
         .slice(0, RECENT_LIMIT),
-    [summaries.data]
+    [summaries.data, openProjectId]
   );
 
-  const handleOpen = useResumeProject();
+  const resumeProject = useResumeProject();
+  const handleOpen = useCallback(
+    (detail: ProjectDetail) => {
+      noteHomeStartUsed("recent_project", "returning");
+      resumeProject(detail);
+    },
+    [resumeProject]
+  );
 
   const handleViewAll = useCallback(() => {
+    noteHomeStartUsed("all_projects", "returning");
     openTab({
       type: "project-list",
       ref: PROJECT_LIST_REF,

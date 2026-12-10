@@ -56,8 +56,6 @@ export interface OnboardingProvider {
   stepCapabilities?: readonly string[];
   /** Page where the user creates an API key. */
   keyUrl: string;
-  /** Provider pricing / docs page. */
-  pricingUrl: string;
   /** One-line, beginner-friendly cost summary. */
   costHint?: string;
   /**
@@ -65,10 +63,29 @@ export interface OnboardingProvider {
    * sign-in), so the card sends the user to Settings instead of a key field.
    */
   setupInSettings?: boolean;
-  /** Whether a free tier or free credits are available to start. */
-  freeTier?: string;
   /** Highlighted as an easy first choice. */
   recommended?: boolean;
+  /**
+   * A subscription sign-in offered on this provider's row, next to its API
+   * key, such as ChatGPT on the OpenAI row. One row per provider kept the key
+   * rows above the fold at 1280 × 720 (review F4, study-15-R2).
+   */
+  signIn?: OnboardingSignIn;
+  /**
+   * The provider whose row offers this sign-in. The connect dialog leaves
+   * the entry out and shows the sign-in on that row instead.
+   */
+  mergedInto?: string;
+}
+
+export interface OnboardingSignIn {
+  oauth: "openai" | "claude";
+  /** The plan people sign in with, as the button names it. */
+  account: string;
+  /** What the sign-in serves. A step outside these offers the key only. */
+  capabilities: readonly OnboardingCapability[];
+  /** The sign-in finishes on the server's loopback listener. */
+  localOnly?: boolean;
 }
 
 /**
@@ -82,7 +99,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     id: "meshy", name: "Meshy", secretKey: "MESHY_API_KEY", icon: meshyIcon,
     tagline: "Generate 3D models from text or images.",
     capabilities: ["text_to_3d", "image_to_3d"],
-    keyUrl: "https://docs.meshy.ai/", pricingUrl: "https://www.meshy.ai/pricing",
+    keyUrl: "https://docs.meshy.ai/",
     costHint: "Usage is billed to your Meshy account."
   },
   {
@@ -92,6 +109,11 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     icon: openaiIcon,
     mono: true,
     tagline: "GPT for chat, plus image, speech, and embeddings.",
+    signIn: {
+      oauth: "openai",
+      account: "ChatGPT",
+      capabilities: ["generate_message", "text_to_image"]
+    },
     capabilities: [
       "generate_message",
       "text_to_image",
@@ -101,13 +123,12 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     ],
     stepCapabilities: ["image_to_image", "inpainting"],
     keyUrl: "https://platform.openai.com/api-keys",
-    pricingUrl: "https://openai.com/api/pricing/",
-    costHint: "Pay per token, ~$0.15–$5 per 1M tokens depending on the model.",
+    costHint: "Pay per token. The price depends on the model.",
     recommended: true
   },
   {
     id: "codex",
-    name: "ChatGPT (Codex)",
+    name: "ChatGPT",
     // Display id, not a stored secret: the sign-in stores a ChatGPT token
     // that the `codex` provider reads. The OpenAI card holds the API key.
     secretKey: "CODEX_SUBSCRIPTION",
@@ -115,13 +136,12 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     mono: true,
     oauth: "openai",
     oauthOnly: true,
+    mergedInto: "openai",
     tagline: "Use your ChatGPT Plus or Pro plan for chat and images. No API key.",
     // The `codex` provider also generates images (GPT Image) on the plan.
     capabilities: ["generate_message", "text_to_image"],
     keyUrl: "https://chatgpt.com/pricing",
-    pricingUrl: "https://chatgpt.com/pricing",
     costHint: "Included in your ChatGPT subscription — no per-token API bill.",
-    freeTier: "No API key",
     recommended: true
   },
   {
@@ -135,12 +155,11 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     oauth: "claude",
     oauthOnly: true,
     localOnly: true,
+    mergedInto: "anthropic",
     tagline: "Use a Claude Pro or Max subscription — no API key.",
     capabilities: ["generate_message"],
     keyUrl: "https://claude.com/pricing",
-    pricingUrl: "https://claude.com/pricing",
     costHint: "Included in your Claude subscription — no per-token API bill.",
-    freeTier: "No API key",
     recommended: true
   },
   {
@@ -157,9 +176,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
       "automatic_speech_recognition"
     ],
     keyUrl: "https://huggingface.co/settings/tokens",
-    pricingUrl: "https://huggingface.co/docs/inference-providers/pricing",
     costHint: "Pay for compute time on serverless inference providers.",
-    freeTier: "Free monthly credits",
     recommended: true
   },
   {
@@ -170,9 +187,14 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     mono: true,
     tagline: "Claude models for reasoning, writing, and agents.",
     capabilities: ["generate_message"],
+    signIn: {
+      oauth: "claude",
+      account: "Claude",
+      capabilities: ["generate_message"],
+      localOnly: true
+    },
     keyUrl: "https://console.anthropic.com/settings/keys",
-    pricingUrl: "https://www.anthropic.com/pricing#api",
-    costHint: "Pay per token, ~$0.25–$15 per 1M tokens depending on the model.",
+    costHint: "Pay per token. The price depends on the model.",
     recommended: true
   },
   {
@@ -189,9 +211,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     ],
     stepCapabilities: ["image_to_image"],
     keyUrl: "https://aistudio.google.com/apikey",
-    pricingUrl: "https://ai.google.dev/pricing",
-    costHint: "Pay per token, with a generous free tier to experiment.",
-    freeTier: "Free tier available",
+    costHint: "Pay per token, with a free tier to experiment.",
     recommended: true
   },
   {
@@ -203,9 +223,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     tagline: "Very fast open-model chat on custom hardware.",
     capabilities: ["generate_message", "automatic_speech_recognition"],
     keyUrl: "https://console.groq.com/keys",
-    pricingUrl: "https://groq.com/pricing/",
-    costHint: "Low per-token pricing, among the cheapest for open models.",
-    freeTier: "Free tier available"
+    costHint: "Low per-token pricing for open models.",
   },
   {
     id: "mistral",
@@ -215,9 +233,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     tagline: "European open models for chat and embeddings.",
     capabilities: ["generate_message", "generate_embedding"],
     keyUrl: "https://console.mistral.ai/api-keys/",
-    pricingUrl: "https://mistral.ai/pricing",
-    costHint: "Pay per token, competitive pricing for open models.",
-    freeTier: "Free tier available"
+    costHint: "Pay per token. The price depends on the model.",
   },
   {
     id: "fal",
@@ -237,7 +253,6 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
       "vectorize_image"
     ],
     keyUrl: "https://fal.ai/dashboard/keys",
-    pricingUrl: "https://fal.ai/pricing",
     costHint: "Pay per generation, priced per image or per second of video."
   },
   {
@@ -264,7 +279,6 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
       "vectorize_image"
     ],
     keyUrl: "https://replicate.com/account/api-tokens",
-    pricingUrl: "https://replicate.com/pricing",
     costHint: "Pay for compute by the second while a model runs."
   },
   {
@@ -276,26 +290,34 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     tagline: "High-quality, natural text-to-speech voices.",
     capabilities: ["text_to_speech"],
     keyUrl: "https://elevenlabs.io/app/settings/api-keys",
-    pricingUrl: "https://elevenlabs.io/pricing",
     costHint: "Pay per character of speech generated.",
-    freeTier: "Free tier available"
   }
 ];
 
-/** Human-readable label for a required capability, for the dialog subtitle. */
-export const CAPABILITY_LABELS = {
-  generate_message: "chat and language models",
-  text_to_image: "image generation",
-  text_to_speech: "text-to-speech",
-  automatic_speech_recognition: "speech-to-text",
-  text_to_music: "music generation",
-  audio_to_audio: "audio transforms (voice change, isolation, separation)",
-  text_to_video: "video generation",
-  lip_sync: "lipsync video",
-  generate_embedding: "embeddings",
-  text_to_3d: "3D generation",
-  image_to_3d: "3D generation from images"
-} satisfies Record<OnboardingCapability, string>;
+/**
+ * The sign-in a provider row offers for this capability and step, if any.
+ * Signing in to ChatGPT cannot make speech, so a speech step offers the
+ * OpenAI key only.
+ */
+export const signInForCapability = (
+  provider: OnboardingProvider,
+  capability?: OnboardingCapability,
+  stepCapabilities?: readonly string[]
+): OnboardingSignIn | undefined => {
+  const signIn = provider.signIn;
+  if (!signIn || (signIn.localOnly && !isLocalhost && !isElectron)) {
+    return undefined;
+  }
+  const serves = (need: string) =>
+    (signIn.capabilities as readonly string[]).includes(need);
+  if (capability && !serves(capability)) {
+    return undefined;
+  }
+  if (stepCapabilities?.length && !stepCapabilities.some(serves)) {
+    return undefined;
+  }
+  return signIn;
+};
 
 /**
  * Hosted deployments can't finish a same-machine sign-in — hide those entries
@@ -313,7 +335,9 @@ export const providersForCapability = (
   capability?: OnboardingCapability,
   stepCapabilities?: readonly string[]
 ): OnboardingProvider[] => {
-  const available = ONBOARDING_PROVIDERS.filter(isOnboardingProviderAvailable);
+  const available = ONBOARDING_PROVIDERS.filter(
+    (provider) => isOnboardingProviderAvailable(provider) && !provider.mergedInto
+  );
   const forCapability = capability
     ? available.filter((p) => p.capabilities.includes(capability))
     : available;
@@ -363,7 +387,6 @@ const toOnboardingProvider = (meta: ProviderMeta): OnboardingProvider => ({
   mainlandChina: meta.mainlandChina,
   capabilities: [],
   keyUrl: meta.docsUrl,
-  pricingUrl: meta.docsUrl,
   setupInSettings: Boolean(meta.fields) || (!meta.oauth && Boolean(meta.localOnly))
 });
 

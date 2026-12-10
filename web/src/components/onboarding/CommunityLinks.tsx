@@ -1,5 +1,5 @@
 /**
- * A quiet line at the foot of the start page: NodeTool is open source, with
+ * A quiet line in the Help dialog's header: NodeTool is open source, with
  * a link to star the repository and one to join the Discord. It is always
  * there and asks for nothing, unlike the one-time star toast
  * (useGitHubStarPrompt), so a person who wants to follow the project finds

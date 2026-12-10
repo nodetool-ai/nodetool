@@ -4,14 +4,30 @@ import {
   type AnalyticsClientType
 } from "./clients.js";
 import {
+  APP_PAGES,
   COMMAND_CATEGORIES,
+  CONSENT_SURFACES,
+  DOCUMENT_KINDS,
   COUNT_BUCKETS,
   DURATION_BUCKETS,
+  EDITOR_MODES,
   ERROR_CATEGORIES,
   EXECUTION_MODES,
+  EXPORT_FORMATS,
+  EXPORT_DOCUMENT_KINDS,
   FEATURES,
   FIRST_RUN_STARTERS,
+  HOME_ENTRIES,
+  HOME_STATES,
+  KEY_PROVIDERS,
+  KEY_SURFACES,
+  MODE_DOCUMENT_KINDS,
   NODE_COUNT_BUCKETS,
+  PANELS,
+  PROVIDER_CAPABILITIES,
+  PROVIDER_SETUP_TRIGGERS,
+  SHARED_DOCUMENT_KINDS,
+  SHARE_LINK_ROLES,
   VIEWPORT_CLASSES
 } from "./properties.js";
 
@@ -40,6 +56,15 @@ export const ANALYTICS_EVENTS = {
     clients: ["npm_cli"],
     properties: { commandCategory: COMMAND_CATEGORIES }
   },
+  /**
+   * Product analytics was just turned on, from the one-time prompt or from
+   * Settings. Sent after consent, like every other event. Its `prompt` count
+   * divided by the prompt count gives the share of people who said yes.
+   */
+  consent_granted: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { surface: CONSENT_SURFACES }
+  },
   workflow_created: { clients: GUI_CLIENT_TYPES, properties: {} },
   /** Home showed the first-run starters to someone who has not finished them. */
   first_run_viewed: {
@@ -52,8 +77,47 @@ export const ANALYTICS_EVENTS = {
     properties: { starter: FIRST_RUN_STARTERS, viewport: VIEWPORT_CLASSES }
   },
   /**
+   * A way to start on Home was used. Sent at most once per entry and Home
+   * state per session, like the `*_opened` events, so its count is a count of
+   * sessions that used the entry. Pressing send counts as `prompt` even when
+   * the start then waits for a provider or a model.
+   */
+  home_start_used: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      entry: HOME_ENTRIES,
+      homeState: HOME_STATES,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * The provider setup dialog opened. Every open is sent. Against
+   * `provider_key_saved` with surface `provider_setup` it gives how often
+   * the dialog ends without a connected provider.
+   */
+  provider_setup_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      trigger: PROVIDER_SETUP_TRIGGERS,
+      capability: PROVIDER_CAPABILITIES,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * A provider key was saved and the server accepted it. Never the key, its
+   * name when it is not a well-known provider, or whether it was valid.
+   */
+  provider_key_saved: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      provider: KEY_PROVIDERS,
+      surface: KEY_SURFACES,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
    * The first output this browser saw: a chat reply, a finished workflow run,
-   * a screenplay or a game design. Sent once per browser. The duration is
+   * a screenplay, a game design or a Create tab take. Sent once per browser. The duration is
    * measured from the page load that produced it.
    */
   first_result: {
@@ -61,6 +125,60 @@ export const ANALYTICS_EVENTS = {
     properties: {
       feature: FEATURES,
       durationBucket: DURATION_BUCKETS,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * A workspace tab of this kind became the active tab. This and the next two
+   * events are sent at most once per surface per session, so their count is a
+   * count of sessions that opened the surface, not of clicks. A tab or panel
+   * restored at launch is not reported until it is opened again.
+   */
+  document_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { documentKind: DOCUMENT_KINDS, viewport: VIEWPORT_CLASSES }
+  },
+  /** An app page tab (Settings, Costs, Model manager, ...) became active. */
+  page_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { page: APP_PAGES, viewport: VIEWPORT_CLASSES }
+  },
+  /** A left panel view, a bottom panel view or the inspector was shown. */
+  panel_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { panel: PANELS, viewport: VIEWPORT_CLASSES }
+  },
+  /**
+   * An export finished and the file reached the person: a download started or
+   * the asset was saved. A cancelled or failed export sends nothing.
+   */
+  cut_exported: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: EXPORT_DOCUMENT_KINDS,
+      format: EXPORT_FORMATS,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /** The owner made a share link. Invitations by name are not counted. */
+  share_link_created: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: SHARED_DOCUMENT_KINDS,
+      role: SHARE_LINK_ROLES,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * The person switched a document between its Simple and Expert editor,
+   * from the bar or the ⋮ menu. The stored choice applied when a tab opens
+   * is not reported.
+   */
+  editor_mode_set: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: MODE_DOCUMENT_KINDS,
+      mode: EDITOR_MODES,
       viewport: VIEWPORT_CLASSES
     }
   },

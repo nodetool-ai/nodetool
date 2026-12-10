@@ -10,10 +10,12 @@
  */
 
 import { useCallback, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { useSketchInstance } from "../../stores/sketch/SketchInstance";
 import { useAssetStore } from "../../stores/AssetStore";
 import { getAssetUrl } from "../../utils/assetHelpers";
+import { refusalText } from "../../components/setup/refusalText";
 
 /** Natural size of a picked file, measured before it is placed. */
 const measure = (file: File): Promise<{ width: number; height: number }> =>
@@ -51,6 +53,7 @@ export interface UploadFirstLayerResult {
 export function useUploadFirstLayer(
   onFinish?: () => void
 ): UploadFirstLayerResult {
+  const { t } = useTranslation();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const clearError = useCallback(() => setError(null), []);
@@ -131,7 +134,13 @@ export function useUploadFirstLayer(
     [editor, onFinish]
   );
 
-  return { uploadFirstLayer, cancel, uploading, error, clearError };
+  return {
+    uploadFirstLayer,
+    cancel,
+    uploading,
+    error: refusalText(error, t),
+    clearError
+  };
 }
 
 export default useUploadFirstLayer;

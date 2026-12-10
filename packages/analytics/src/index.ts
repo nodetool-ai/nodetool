@@ -10,6 +10,7 @@ export * from "./schema/clients.js";
 export * from "./schema/properties.js";
 export * from "./schema/events.js";
 export * from "./schema/envelope.js";
+export * from "./schema/consent-prompt.js";
 export * from "./privacy/forbidden-fields.js";
 export * from "./privacy/bucketing.js";
 export * from "./privacy/validation.js";

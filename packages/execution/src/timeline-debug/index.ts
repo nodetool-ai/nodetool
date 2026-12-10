@@ -14,10 +14,8 @@ export type {
   TimelineDebugReport
 } from "./types.js";
 
-export {
-  validateTimelineSequence,
-  collectStrippedPaths
-} from "./validate.js";
+export { validateTimelineSequence } from "./validate.js";
+export { collectStrippedPaths } from "@nodetool-ai/protocol";
 export { buildTimelineDebugReport } from "./report.js";
 export { renderTimelineReportMarkdown } from "./markdown.js";
 export {

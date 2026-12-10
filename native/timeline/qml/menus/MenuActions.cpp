@@ -1,4 +1,6 @@
 #include "app/EditRegistry.h"
+#include "app/MenuRegistry.h"
+#include "assets/AssetDrop.h"
 #include "edit/ClipGestureController.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/targeting/TargetingEdits.h"
@@ -132,10 +134,64 @@ const bool registered = [] {
         nt::wiring::registerKeyAction({action.name, action.label, action.key.isEmpty() ? QList<QKeySequence>{} : QList<QKeySequence>{QKeySequence(action.key)},
             [action](ClipGestureController& gestures, const QVariantMap& context) { return editClips(gestures, context, action.name, action.label); }});
     }
+    nt::wiring::registerKeyAction({"extractClipAudio", "Extract audio", {}, [](ClipGestureController& gestures, const QVariantMap& context) {
+        if (!gestures.timeline()) { return false; }
+        const auto ids = targets(gestures, context);
+        if (ids.isEmpty()) { return false; }
+        const IdSet requested(ids.begin(), ids.end());
+        const auto raw = gestures.timeline()->documentObject();  // json-boundary: extractClipAudioEdit takes and returns a JSON document
+        const auto doc = structure::editDocument(raw);
+        const auto editable = editableUserTargets(doc, requested, false, false);
+        QStringList editableIds;
+        for (const auto& id : ids) {
+            if (editable.contains(id)) { editableIds.append(id); }
+        }
+        if (editableIds.isEmpty()) { return false; }
+        return gestures.timeline()->applyEdit("Extract audio", {}, nt::app::Edit(
+            [editableIds](const nt::schema::Root& root, const QJsonObject&) -> nt::app::EditResult {
+                return nt::assets::extractLinkedAudioEdit(root, editableIds, false);
+            })) != 0;
+    }});
+    nt::app::registerMenuItem({
+        .kind = QStringLiteral("clip"),
+        .action = QStringLiteral("extractClipAudio"),
+        .label = QStringLiteral("Extract audio"),
+        .shortcut = {},
+        .enabled = [](const QVariantMap& context) { return context.value("editable", true).toBool(); },
+        .group = QStringLiteral("audio"),
+        .order = 25,
+        .disabledReason = QStringLiteral("Unlock the clip first."),
+        .applies = [](const QVariantMap& context) {
+            const auto clip = context.value("clip").toMap();
+            if (clip.value("mediaType").toString() != u"video") { return false; }
+            auto* gestures = qobject_cast<ClipGestureController*>(context.value("gestures").value<QObject*>());
+            if (!gestures || !gestures->timeline()) { return false; }
+            const auto clipId = clip.value("id").toString();
+            const auto& timeline = gestures->timeline()->timeline();
+            QString assetId;
+            QString linkId;
+            for (const auto& c : timeline.clips) {
+                if (c.node.get().idOr() == clipId) {
+                    assetId = c.node.get().currentAssetIdOr();
+                    linkId = c.node.get().linkIdOr();
+                    break;
+                }
+            }
+            if (assetId.isEmpty()) { return false; }
+            if (linkId.isEmpty()) { return true; }
+            for (const auto& c : timeline.clips) {
+                if (c.node.get().linkIdOr() == linkId && c.node.get().mediaTypeOr() == u"audio") {
+                    const auto* t = timeline.findTrack(c.trackId);
+                    if (t && t->type == nt::TrackType::Audio) { return false; }
+                }
+            }
+            return true;
+        },
+    });
     nt::wiring::registerKeyAction({"closeGapAt", "Close gap", {}, [](ClipGestureController& gestures, const QVariantMap& context) {
         const auto trackId = context.value("trackId").toString();
         if (trackId.isEmpty()) { return false; }
-        const auto before = gestures.timeline()->clipsJson();
+        const auto before = gestures.timeline()->clipsJson();  // json-boundary: commitEdit takes JSON clip arrays
         const auto next = nt::targeting::closeGapAt(gestures.editDoc(), nt::targeting::TrackTargeting::current().state(),
                                                    trackId, context.value("timeMs").toDouble());
         gestures.timeline()->commitEdit("Close gap", before, structure::clipsToJson(next));
@@ -150,7 +206,7 @@ const bool registered = [] {
         const double at = context.value("timeMs").toDouble();
         if (!allowed || !std::isfinite(at) || at < 0) { return false; }
         const auto id = newId();
-        const auto before = gestures.timeline()->clipsJson();
+        const auto before = gestures.timeline()->clipsJson();  // json-boundary: commitEdit takes JSON clip arrays
         auto clips = before;
         clips.append(QJsonObject{{"id", id}, {"trackId", trackId}, {"name", "Text"}, {"startMs", at}, {"durationMs", 3000},
             {"mediaType", "text"}, {"sourceType", "imported"}, {"status", "generated"}, {"locked", false}, {"versions", QJsonArray{}},

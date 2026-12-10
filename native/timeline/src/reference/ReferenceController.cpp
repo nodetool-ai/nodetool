@@ -4,7 +4,7 @@
 #include "assets/AssetMedia.h"
 #include "export/ExportController.h"
 #include "model/TimelineModel.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QDir>
 #include <QJsonArray>
@@ -33,7 +33,8 @@ ReferenceController::TakeMediaResolver serverResolver(const std::shared_ptr<nt::
     const auto target = nt::server::serverSaveTarget();
     if (!target) return {};
     return [target = *target, protection](const QString& assetId, const QJsonObject& clip) {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
+        client.setExpectedInstance(target.expectedInstance);
         const auto asset = client.getAsset(assetId);
         if (!asset.ok()) return nt::Clip{};
 

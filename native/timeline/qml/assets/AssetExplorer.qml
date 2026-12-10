@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -166,6 +167,12 @@ Ui.Surface {
         preview.openAsset(row)
     }
     property bool filtersExpanded: false
+    readonly property bool filtersActive: browserModel.favoritesOnly || browserModel.tagFilter !== ""
+    // The open folder is the last breadcrumb. The first breadcrumb is the Library root.
+    readonly property string folderName: {
+        const trail = browserModel.breadcrumbs
+        return trail.length > 1 ? String(trail[trail.length - 1].name || "Folder") : "Library"
+    }
 
     ScrollView {
         id: libraryScroll
@@ -173,7 +180,8 @@ Ui.Surface {
         anchors.margins: Ui.Metrics.md
         contentWidth: width
         contentHeight: libraryColumn.height
-        // The panel sets the size. An implicit size from the content makes a height binding loop.
+        // The panel sets the size. An implicit size from the content makes a binding loop.
+        implicitWidth: 0
         implicitHeight: 0
         ScrollBar.vertical: Ui.ScrollBar {}
         clip: true
@@ -183,14 +191,26 @@ Ui.Surface {
             // The grid fills the panel and scrolls itself. The page scrolls only when the panel is too short.
             height: Math.max(implicitHeight, libraryScroll.height)
             spacing: Ui.Metrics.sm
+            // Header: the panel name and the actions that add to the Library.
             RowLayout {
+                objectName: "libraryHeader"
                 Layout.fillWidth: true
-                LibraryLabel { Layout.fillWidth: true; text: "Library"; tone: Ui.Text.Primary }
+                spacing: Ui.Metrics.xs
+                LibraryLabel {
+                    Layout.fillWidth: true
+                    text: "Library"
+                    tone: Ui.Text.Primary
+                    weight: Font.DemiBold
+                    wrapMode: Text.NoWrap
+                    elide: Text.ElideRight
+                    Accessible.role: Accessible.Heading
+                }
                 LibraryButton {
                     iconName: "refresh"
                     accessibleName: "Refresh"
-                    enabled: browserModel.configured && !browserModel.busy
-                    onClicked: { browserModel.refresh(); if (explorer.projectFolder) explorer.projectFolder.refresh() }
+                    enabled: browserModel.configured
+                    loading: browserModel.busy
+                    onClicked: { if (browserModel.busy) return; browserModel.refresh(); if (explorer.projectFolder) explorer.projectFolder.refresh() }
                 }
                 LibraryButton {
                     objectName: "libraryCreateFolder"
@@ -199,25 +219,41 @@ Ui.Surface {
                     enabled: browserModel.configured && !browserModel.busy
                     onClicked: explorer.ask("Create folder", "Create a folder in the current Library folder.", "", value => browserModel.createFolder(value))
                 }
-                LibraryButton { objectName: "assetImportButton"; iconName: "fileUpload"; accessibleName: "Import"; enabled: browserModel.configured; onClicked: files.open() }
+                LibraryButton {
+                    objectName: "assetImportButton"
+                    iconName: "fileUpload"
+                    text: "Import"
+                    description: "Add files from this computer to the current folder"
+                    enabled: browserModel.configured
+                    onClicked: files.open()
+                }
             }
+            // Search, the type filter, and the toggle for the other filters.
             RowLayout {
                 Layout.fillWidth: true
-            LibraryField {
-                id: search
-                objectName: "librarySearch"
-                Layout.fillWidth: true
-                placeholderText: "Search Library"
-                onTextEdited: searchDelay.restart()
-                onAccepted: { searchDelay.stop(); browserModel.searchText = text }
-                Timer { id: searchDelay; interval: 250; onTriggered: browserModel.searchText = search.text }
-            }
+                spacing: Ui.Metrics.xs
+                LibraryField {
+                    id: search
+                    objectName: "librarySearch"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Ui.Metrics.comfortable * 2
+                    placeholderText: "Search Library"
+                    leadingIcon: "search"
+                    clearable: true
+                    onTextEdited: searchDelay.restart()
+                    onAccepted: { searchDelay.stop(); browserModel.searchText = text }
+                    // Clear, Escape, and focus loss end the edit. The filter follows the text at once.
+                    onValueCommitted: next => { searchDelay.stop(); browserModel.searchText = next }
+                    onEditCanceled: { searchDelay.stop(); browserModel.searchText = text }
+                    Timer { id: searchDelay; interval: 250; onTriggered: browserModel.searchText = search.text }
+                }
                 Ui.MenuButton {
                     id: types
                     objectName: "libraryTypeFilter"
                     readonly property var options: [{label:"All types",value:""},{label:"Images",value:"image"},{label:"Video",value:"video"},{label:"Audio",value:"audio"},{label:"Folders",value:"folder"},{label:"Other",value:"other"}]
                     readonly property var current: options.find(option => option.value === browserModel.typeFilter) || options[0]
                     density: Ui.EditorButton.Compact
+                    variant: Ui.EditorButton.Flat
                     iconName: "categoryOutlined"
                     active: browserModel.typeFilter !== ""
                     accessibleName: "Asset type: " + current.label
@@ -239,68 +275,137 @@ Ui.Surface {
                         }
                     }
                 }
-                LibraryButton { objectName: "libraryFiltersButton"; iconName: "tune"; accessibleName: "Filters"; checkable: true; checked: explorer.filtersExpanded; onClicked: explorer.filtersExpanded = checked }
+                LibraryButton {
+                    objectName: "libraryFiltersButton"
+                    iconName: "tune"
+                    accessibleName: "Filters"
+                    description: explorer.filtersActive && !explorer.filtersExpanded ? "Tag or Favorites filters are on" : ""
+                    checkable: true
+                    checked: explorer.filtersExpanded
+                    active: explorer.filtersActive
+                    onClicked: explorer.filtersExpanded = checked
+                }
             }
             RowLayout {
+                objectName: "libraryFilterRow"
                 visible: explorer.filtersExpanded
                 Layout.fillWidth: true
-
+                spacing: Ui.Metrics.xs
+                LibraryField {
+                    id: tagSearch
+                    objectName: "libraryTagFilter"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Ui.Metrics.comfortable * 2
+                    placeholderText: "Filter by tag"
+                    leadingIcon: "filterList"
+                    clearable: true
+                    onTextEdited: tagDelay.restart()
+                    onAccepted: { tagDelay.stop(); browserModel.tagFilter = text.trim() }
+                    onValueCommitted: next => { tagDelay.stop(); browserModel.tagFilter = next.trim() }
+                    onEditCanceled: { tagDelay.stop(); browserModel.tagFilter = text.trim() }
+                    Timer { id: tagDelay; interval: 250; onTriggered: browserModel.tagFilter = tagSearch.text.trim() }
+                }
                 LibraryButton {
                     objectName: "libraryFavoritesButton"
                     text: "Favorites"
+                    iconName: checked ? "star" : "starBorder"
                     checkable: true
                     checked: browserModel.favoritesOnly
                     onClicked: browserModel.favoritesOnly = checked
                 }
             }
-            LibraryField {
-                id: tagSearch
-                objectName: "libraryTagFilter"
-                visible: explorer.filtersExpanded
-                Layout.fillWidth: true
-                placeholderText: "Filter by tag"
-                onTextEdited: tagDelay.restart()
-                onAccepted: { tagDelay.stop(); browserModel.tagFilter = text.trim() }
-                Timer { id: tagDelay; interval: 250; onTriggered: browserModel.tagFilter = tagSearch.text.trim() }
-            }
+            // Breadcrumbs: Up, the Library root, then each folder. A narrow dock scrolls them to the open folder.
             RowLayout {
+                objectName: "libraryBreadcrumbs"
                 Layout.fillWidth: true
                 visible: browserModel.folderId !== ""
+                spacing: Ui.Metrics.xs
                 LibraryButton { objectName: "assetFolderUp"; iconName: "arrowUpward"; accessibleName: "Up"; enabled: browserModel.folderId !== ""; onClicked: { explorer.clearFilters(); browserModel.goUp() } }
                 Flickable {
+                    id: crumbView
                     Layout.fillWidth: true
                     Layout.preferredHeight: Ui.Metrics.compact
                     contentWidth: crumbs.implicitWidth
                     contentHeight: height
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
                     clip: true
+                    function showOpenFolder() { contentX = Math.max(0, contentWidth - width) }
+                    onContentWidthChanged: showOpenFolder()
+                    onWidthChanged: showOpenFolder()
                     Row {
                         id: crumbs
-                        spacing: Ui.Metrics.xs
-                        LibraryButton { objectName: "libraryRootBreadcrumb"; iconName: "home"; accessibleName: "Library root"; onClicked: explorer.navigateFolder("") }
+                        height: parent.height
+                        spacing: Ui.Metrics.micro
+                        LibraryButton { objectName: "libraryRootBreadcrumb"; anchors.verticalCenter: parent.verticalCenter; iconName: "home"; accessibleName: "Library root"; onClicked: explorer.navigateFolder("") }
                         Repeater {
+                            id: folderTrail
+                            // The folders from the Library root to the open folder. The root row has an empty id.
                             model: browserModel.breadcrumbs.filter(row => row.id !== "")
-                            LibraryButton {
+                            Row {
+                                id: crumb
                                 required property var modelData
-                                text: modelData.name || "Folder"
-                                onClicked: explorer.navigateFolder(modelData.id)
+                                required property int index
+                                readonly property bool current: index === folderTrail.count - 1
+                                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                                spacing: Ui.Metrics.micro
+                                Ui.Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevronRight"; size: Ui.Metrics.iconXs; tone: Ui.Text.Secondary }
+                                LibraryButton {
+                                    id: crumbButton
+                                    readonly property bool truncated: implicitWidth > width
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.min(implicitWidth, Ui.Metrics.panelWidth / 3)
+                                    variant: Ui.EditorButton.Flat
+                                    text: crumb.modelData.name || "Folder"
+                                    textTone: crumb.current ? Ui.Text.Primary : Ui.Text.Secondary
+                                    description: truncated ? text : ""
+                                    onClicked: explorer.navigateFolder(crumb.modelData.id)
+                                }
                             }
                         }
                     }
                 }
-
             }
             ProjectFolderNotice { Layout.fillWidth: true; folder: explorer.projectFolder }
-            LibraryLabel { Layout.fillWidth: true; visible: !browserModel.configured; text: "Open a server timeline to browse and import assets." }
-            LibraryLabel { Layout.fillWidth: true; visible: browserModel.error !== ""; text: browserModel.error; tone: Ui.Text.Error }
-            LibraryButton { visible: browserModel.error !== ""; text: "Retry loading"; enabled: !browserModel.busy; onClicked: browserModel.refresh() }
-            LibraryLabel { visible: browserModel.busy; text: "Loading Library…" }
-            LibraryLabel { Layout.fillWidth: true; visible: grid.filtered; text: "Filters search across all folders." }
+            Ui.Banner {
+                objectName: "libraryLoadError"
+                Layout.fillWidth: true
+                visible: browserModel.error !== ""
+                status: Ui.Status.Error
+                message: browserModel.error
+                retryable: true
+                onRetryRequested: if (!browserModel.busy) browserModel.refresh()
+            }
+            RowLayout {
+                objectName: "libraryFilterNotice"
+                Layout.fillWidth: true
+                visible: grid.filtered
+                spacing: Ui.Metrics.sm
+                Ui.Icon { name: "filterList"; size: Ui.Metrics.iconXs; tone: Ui.Text.Secondary }
+                LibraryLabel {
+                    Layout.fillWidth: true
+                    text: "Filters search across all folders."
+                    role: Ui.Typography.SansCaption
+                    wrapMode: Text.NoWrap
+                    elide: Text.ElideRight
+                }
+                LibraryButton { text: "Clear filters"; variant: Ui.EditorButton.Flat; onClicked: explorer.clearFilters() }
+            }
             RowLayout {
                 Layout.fillWidth: true
-                LibraryLabel { Layout.fillWidth: true; text: browserModel.assetModel.count + " assets" }
+                spacing: Ui.Metrics.sm
+                LibraryLabel {
+                    objectName: "libraryAssetCount"
+                    Layout.fillWidth: true
+                    text: browserModel.assetModel.count === 1 ? "1 asset" : browserModel.assetModel.count + " assets"
+                    role: Ui.Typography.SansCaption
+                    wrapMode: Text.NoWrap
+                    elide: Text.ElideRight
+                }
+                Ui.Icon { name: "zoomOut"; size: Ui.Metrics.iconXs; tone: Ui.Text.Secondary }
                 Ui.Slider {
                     objectName: "libraryTileSize"
-                    Layout.preferredWidth: Ui.Metrics.comfortable * 4
+                    Layout.preferredWidth: Ui.Metrics.comfortable * 3
                     from: 56
                     to: 200
                     stepSize: 4
@@ -310,7 +415,7 @@ Ui.Surface {
                     accessibleName: "Tile size"
                     density: Ui.EditorButton.Compact
                 }
-                LibraryButton { visible: grid.filtered; text: "Clear filters"; onClicked: explorer.clearFilters() }
+                Ui.Icon { name: "zoomIn"; size: Ui.Metrics.iconXs; tone: Ui.Text.Secondary }
             }
             AssetGrid {
                 id: grid
@@ -347,6 +452,23 @@ Ui.Surface {
                 onActionsRequested: row => { selectedId = row.id; assetMenu.returnFocusTo = explorer.Window.window ? explorer.Window.window.activeFocusItem : null; assetMenu.popup() }
                 onImportRequested: files.open()
                 onClearFiltersRequested: explorer.clearFilters()
+                // The grid draws its own empty folder state. These cover the states before it has rows.
+                Ui.EmptyState {
+                    objectName: "libraryNotConfigured"
+                    anchors.centerIn: parent
+                    visible: !browserModel.configured
+                    maxTextWidth: Math.max(0, grid.width - 2 * Ui.Metrics.lg)
+                    title: "No Library"
+                    message: "Open a server timeline to browse and import assets."
+                }
+                Column {
+                    objectName: "libraryLoading"
+                    anchors.centerIn: parent
+                    visible: browserModel.configured && browserModel.busy && browserModel.assetModel.count === 0
+                    spacing: Ui.Metrics.sm
+                    Ui.BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: parent.visible; accessibleName: "Loading Library" }
+                    LibraryLabel { anchors.horizontalCenter: parent.horizontalCenter; text: "Loading Library…"; role: Ui.Typography.SansCaption; wrapMode: Text.NoWrap }
+                }
             }
             // The selected asset's file: missing from where the asset expects it, or used in place.
             RowLayout {
@@ -374,6 +496,7 @@ Ui.Surface {
                 LibraryLabel {
                     Layout.fillWidth: true
                     text: explorer.selectedAsset ? String(explorer.selectedAsset.name || "") : ""
+                    role: Ui.Typography.SansCaption
                     elide: Text.ElideRight
                     wrapMode: Text.NoWrap
                 }
@@ -381,6 +504,7 @@ Ui.Surface {
                     objectName: "libraryRelink"
                     visible: parent.offline
                     text: "Relink"
+                    iconName: "link"
                     description: "Pick the file's new location"
                     enabled: !browserModel.busy
                     onClicked: explorer.relinkSelected()
@@ -400,32 +524,54 @@ Ui.Surface {
             }
             LibraryButton {
                 id: transfersToggle
+                objectName: "libraryTransfersToggle"
                 visible: browserModel.transfers.length > 0
                 Layout.fillWidth: true
+                variant: Ui.EditorButton.Flat
+                contentAlignment: Qt.AlignLeft
+                iconName: checked ? "expandMore" : "chevronRight"
                 text: "Transfers (" + browserModel.transfers.length + ")"
                 checkable: true
             }
-            ScrollView {
+            ListView {
+                id: transferRows
+                objectName: "libraryTransfers"
                 visible: transfersToggle.visible && transfersToggle.checked
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(transferRows.implicitHeight, explorer.height / 4)
-                contentWidth: availableWidth
+                Layout.preferredHeight: Math.min(contentHeight, explorer.height / 4)
                 clip: true
-                ColumnLayout {
-                    id: transferRows
-                    width: parent.width
-                    Repeater {
-                        model: browserModel.transfers
-                        ColumnLayout {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            LibraryLabel { Layout.fillWidth: true; text: modelData.name + " · " + modelData.status; tone: modelData.status === "failed" ? Ui.Text.Error : Ui.Text.Primary }
-                            LibraryLabel { Layout.fillWidth: true; visible: modelData.error !== ""; text: modelData.error || ""; tone: Ui.Text.Error }
-                            LibraryButton { visible: modelData.status === "failed"; text: "Retry import"; onClicked: browserModel.retryImport(modelData.id) }
-                        }
+                spacing: Ui.Metrics.sm
+                boundsBehavior: Flickable.StopAtBounds
+                model: browserModel.transfers
+                ScrollBar.vertical: Ui.ScrollBar {}
+                delegate: Column {
+                    id: transfer
+                    required property var modelData
+                    readonly property bool failed: modelData.status === "failed"
+                    width: ListView.view.width
+                    spacing: Ui.Metrics.xs
+                    LibraryLabel {
+                        width: parent.width
+                        text: transfer.modelData.name + " · " + transfer.modelData.status
+                        tone: transfer.failed ? Ui.Text.Error : Ui.Text.Primary
+                        wrapMode: Text.NoWrap
+                        elide: Text.ElideMiddle
                     }
-                    LibraryButton { text: "Clear finished transfers"; onClicked: browserModel.clearFinishedTransfers() }
+                    LibraryLabel {
+                        width: parent.width
+                        visible: text !== ""
+                        text: transfer.modelData.error || ""
+                        role: Ui.Typography.SansCaption
+                        tone: Ui.Text.Error
+                    }
+                    LibraryButton { visible: transfer.failed; text: "Retry import"; onClicked: browserModel.retryImport(transfer.modelData.id) }
                 }
+            }
+            LibraryButton {
+                visible: transferRows.visible
+                text: "Clear finished transfers"
+                variant: Ui.EditorButton.Flat
+                onClicked: browserModel.clearFinishedTransfers()
             }
         }
     }
@@ -508,12 +654,24 @@ Ui.Surface {
         enabled: browserModel.configured
         onEntered: drag => { drag.accepted = drag.hasUrls }
         onDropped: drop => { if (drop.hasUrls) { browserModel.importFiles(drop.urls); drop.acceptProposedAction() } }
+        // The drop frame sits inside the panel margin, so the panel edge stays visible around it.
         Rectangle {
+            objectName: "libraryDropFrame"
             anchors.fill: parent
+            anchors.margins: Ui.Metrics.md
             visible: fileDrop.containsDrag
+            radius: Ui.Metrics.radiusCard
             color: Ui.Theme.actionSelected
-            border.color: Ui.Theme.accentPrimary
-            LibraryLabel { anchors.centerIn: parent; text: "Drop files here"; tone: Ui.Text.Primary }
+            border.width: Ui.Metrics.focus
+            border.color: Ui.Theme.borderFocus
+            Column {
+                anchors.centerIn: parent
+                width: parent.width - 2 * Ui.Metrics.xl
+                spacing: Ui.Metrics.sm
+                Ui.Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "fileUpload"; size: Ui.Metrics.iconLg; tone: Ui.Text.Primary }
+                LibraryLabel { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "Drop files to import"; tone: Ui.Text.Primary }
+                LibraryLabel { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "Into " + explorer.folderName; role: Ui.Typography.SansCaption; wrapMode: Text.NoWrap; elide: Text.ElideMiddle }
+            }
         }
     }
 }

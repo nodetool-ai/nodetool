@@ -159,14 +159,16 @@ const JsScriptRunConsole = ({
       {t("actions.run")}
     </EditorButton>
   );
-  const testButton = (
+  // A script with no tests shows no test button: a disabled "No tests" is a
+  // control nobody can use.
+  const testButton = tests.length > 0 && (
     <EditorButton
       density={documentBar ? "normal" : "compact"}
       startIcon={<ScienceOutlinedIcon />}
-      disabled={running || readOnly || tests.length === 0}
+      disabled={running || readOnly}
       onClick={onTest}
     >
-      {tests.length === 0 ? t("tests.none") : t("tests.count", { count: tests.length })}
+      {t("tests.count", { count: tests.length })}
     </EditorButton>
   );
   const runningLabel = running && (

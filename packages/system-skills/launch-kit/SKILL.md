@@ -35,8 +35,8 @@ with the user before the first clip pass.
    outfits across the kit.
 3. Optionally a style entity: `create_entity {kind: "style", palette}`. A style entity
    applies to every shot on every board, which is exactly what a kit wants.
-4. `find_model` once each for `text_to_image` and `image_to_video`. Write them and the
-   entities onto the board with `set_board`.
+4. `find_model` once each for `text_to_image` and `reference_to_video`. Write them and
+   the entities onto the board with `set_board`.
 5. `memory_save` the grade, the model ids, the board id and the entity ids, with the
    ids in `resources`. This is what makes the kit resumable next week — `share_result`
    would be discarded with the run.
@@ -57,15 +57,14 @@ Report the selected asset ids and continue within the requested scope.
 
 ### C — Social cuts
 
-Use the brief's clip count, durations, and ratios, animated from the selected
-phase-B stills. Honor any requested approval of those stills. Reuse them to keep
-the look consistent.
+Use the brief's clip count, durations, and ratios. The clips render from the
+phase-A entity references (`render_mode: "reference"`, the default), which keeps
+the look consistent with the phase-B frames. Never animate a phase-B still: a
+still sent to the video model as a start frame or reference comes back
+near-static. The stills are deliverables and review frames, not video inputs.
 
 A separate board per aspect ratio — `aspect_ratio` is a board field, not a shot field,
 so one board cannot serve 9:16 and 16:9. Same entities, same style, same models on each.
-To animate an approved phase-B still on the new board without re-rendering it,
-`edit_storyboard` → `{op: "add_keyframe_version", target, asset_id}` attaches it as the
-shot's selected still. It only fits when that still was framed for the new ratio.
 
 Report clip asset ids. Continue if the requested kit includes a longer film.
 
@@ -110,8 +109,8 @@ A. Cast and lock. Product entity from the flat (descriptor = geometry and
 B. Twelve still campaign frames, mixed crops, on-figure and product-only. Stills
    only — stop before clips. Product-only frames get entity_ids naming the
    product alone.
-C. Three 9:16 clips, 6-8s, animated from stills I approved in B. Do not
-   re-render those stills. A separate board for the vertical ratio.
+C. Three 9:16 clips, 6-8s, rendered from the A entities, in the look of the
+   stills I approved in B. A separate board for the vertical ratio.
 D. One 30s 16:9 film, slugged and timed. Assemble, mute the Shot Audio clips
    under the voiceover, add a music bed low, then validate_timeline.
 

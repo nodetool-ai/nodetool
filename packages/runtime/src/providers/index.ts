@@ -90,6 +90,8 @@ import { NodetoolProvider } from "./nodetool-provider.js";
 import { KieProvider } from "./kie-provider.js";
 import { ComfyCloudProvider } from "./comfy-cloud-provider.js";
 import { ElevenLabsProvider } from "./elevenlabs-provider.js";
+import { DeepgramProvider } from "./deepgram-provider.js";
+import { AssemblyAIProvider } from "./assemblyai-provider.js";
 import { TopazProvider } from "./topaz-provider.js";
 import { ReveProvider } from "./reve-provider.js";
 import { AtlasCloudProvider } from "./atlascloud-provider.js";
@@ -106,6 +108,8 @@ import { UseapiProvider } from "./useapi-provider.js";
 import { VgenvProvider } from "./vgenv-provider.js";
 import { ToapisProvider } from "./toapis-provider.js";
 import { KlingProvider } from "./kling-provider.js";
+import { BflProvider } from "./bfl-provider.js";
+import { GikyProvider } from "./giky-provider.js";
 export {
   BaseProvider,
   estimatePromptTokens,
@@ -412,6 +416,8 @@ export {
   atlasWebhookPendingCount
 } from "./atlascloud-webhook-registry.js";
 export { ElevenLabsProvider };
+export { DeepgramProvider };
+export { AssemblyAIProvider };
 export { TopazProvider };
 export { ReveProvider };
 export { AtlasCloudProvider };
@@ -767,6 +773,12 @@ registerBuiltinProvider(PROVIDER_IDS.COMFY_CLOUD, ComfyCloudProvider, {
 registerBuiltinProvider(PROVIDER_IDS.ELEVENLABS, ElevenLabsProvider, {
   ELEVENLABS_API_KEY: ""
 });
+registerBuiltinProvider(PROVIDER_IDS.DEEPGRAM, DeepgramProvider, {
+  DEEPGRAM_API_KEY: ""
+});
+registerBuiltinProvider(PROVIDER_IDS.ASSEMBLYAI, AssemblyAIProvider, {
+  ASSEMBLYAI_API_KEY: ""
+});
 registerBuiltinProvider(PROVIDER_IDS.TOPAZ, TopazProvider, {
   TOPAZ_API_KEY: ""
 });
@@ -797,6 +809,8 @@ registerBuiltinProvider(
   { KLING_API_KEY: "" },
   { KLING_REGION: "" }
 );
+registerBuiltinProvider(PROVIDER_IDS.BFL, BflProvider, { BFL_API_KEY: "" });
+registerBuiltinProvider(PROVIDER_IDS.GIKY, GikyProvider, { GIKY_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.AKI, AkiProvider, { AKI_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.MESHY, MeshyProvider, {
   MESHY_API_KEY: ""
@@ -872,12 +886,13 @@ registerBuiltinProvider(PROVIDER_IDS.DEEPSEEK, DeepSeekProvider, {
 });
 registerBuiltinProvider(PROVIDER_IDS.XAI, XAIProvider, { XAI_API_KEY: "" });
 // Azure OpenAI / Microsoft Foundry: models are the user's deployment names.
-// The API version is optional; without it requests use the v1 API.
+// The API version is optional; without it requests use the v1 API. The
+// speech region is needed only for MAI-Voice deployments.
 registerBuiltinProvider(
   PROVIDER_IDS.AZURE_OPENAI,
   AzureOpenAIProvider,
   { AZURE_OPENAI_API_KEY: "", AZURE_OPENAI_ENDPOINT: "" },
-  { AZURE_OPENAI_DEPLOYMENTS: "", AZURE_OPENAI_API_VERSION: "" }
+  { AZURE_OPENAI_DEPLOYMENTS: "", AZURE_OPENAI_API_VERSION: "", AZURE_SPEECH_REGION: "" }
 );
 // Amazon Bedrock: SigV4-signed with an IAM access key. Models are listed from
 // the region unless BEDROCK_MODEL_IDS pins them.

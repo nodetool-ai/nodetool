@@ -1,6 +1,6 @@
 #include "ai/catalog/EntityReferenceController.h"
 #include "ai/catalog/ModelCatalog.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QHash>
 #include <QPointer>
@@ -8,8 +8,12 @@
 #include <QThread>
 #include <QTimer>
 
-EntityReferenceController::EntityReferenceController(QObject* parent) : QObject(parent) {
+EntityReferenceController::EntityReferenceController(QObject* parent)
+    : QObject(parent), m_receiver(nodetool::qt::Receiver::create(this)) {
     QTimer::singleShot(0, this, &EntityReferenceController::reload);
+}
+EntityReferenceController::~EntityReferenceController() {
+    m_receiver.reset();
 }
 void EntityReferenceController::configure(const QUrl& server, const QString& token) {
     m_server = server;
@@ -75,8 +79,9 @@ void EntityReferenceController::reload() {
     emit changed();
     const auto project = m_projectId;
     const QPointer<EntityReferenceController> guard(this);
-    auto* worker = QThread::create([guard, server, token, timelineId, project, revision] {
-        nt::server::ServerClient client(server, token);
+    const std::weak_ptr<nodetool::qt::Receiver> weakReceiver = m_receiver;
+    auto* worker = QThread::create([guard, weakReceiver, server, token, timelineId, project, revision] {
+        nt::server::SessionRpcClient client(server, token);
         QString scopedProject = project;
         QString error;
         if (scopedProject.isEmpty() && !timelineId.isEmpty()) {
@@ -92,20 +97,21 @@ void EntityReferenceController::reload() {
             if (!result.ok()) error = result.describe();
             else entities = nt::ai::catalogEntities(result.data.toObject().value("assets").toArray());
         }
-        if (!guard) return;
-        QMetaObject::invokeMethod(guard, [guard, revision, entities, error] {
-            if (!guard || guard->m_revision != revision) return;
-            guard->m_entities = entities;
-            QSet<QString> available;
-            for (const auto& entity : entities) available.insert(entity.toMap().value("id").toString());
-            for (auto it = guard->m_selectedIds.begin(); it != guard->m_selectedIds.end();) {
-                if (!available.contains(it->toString())) it = guard->m_selectedIds.erase(it);
-                else ++it;
-            }
-            guard->m_error = error;
-            guard->m_loading = false;
-            emit guard->changed();
-        }, Qt::QueuedConnection);
+        if (auto rx = weakReceiver.lock()) {
+            rx->post([guard, revision, entities, error] {
+                if (!guard || guard->m_revision != revision) return;
+                guard->m_entities = entities;
+                QSet<QString> available;
+                for (const auto& entity : entities) available.insert(entity.toMap().value("id").toString());
+                for (auto it = guard->m_selectedIds.begin(); it != guard->m_selectedIds.end();) {
+                    if (!available.contains(it->toString())) it = guard->m_selectedIds.erase(it);
+                    else ++it;
+                }
+                guard->m_error = error;
+                guard->m_loading = false;
+                emit guard->changed();
+            });
+        }
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start();

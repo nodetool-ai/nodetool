@@ -9,7 +9,7 @@ Column {
     property bool disabled: false
     required property var controller
     signal change(var easing)
-    spacing: Ui.Metrics.micro
+    spacing: InspectorTokens.rowSpacing
     InspectorRow {
         width: parent.width
         label: "Easing"

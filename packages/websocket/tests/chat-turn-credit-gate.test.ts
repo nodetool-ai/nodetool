@@ -51,7 +51,7 @@ describe("chat turn credit gate", () => {
 
     expect(admitSpend).toHaveBeenCalledWith(expect.any(String), 0, [
       "claude-sonnet"
-    ]);
+    ], expect.anything());
     const errors = h.session.messagesOfType("error");
     expect(errors).toHaveLength(1);
     expect(String(errors[0].message)).toMatch(/Out of credits/);

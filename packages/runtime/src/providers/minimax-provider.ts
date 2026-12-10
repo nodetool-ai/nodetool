@@ -14,6 +14,7 @@ import {
   OpenAICompatProvider,
   type OpenAICompatProviderOptions
 } from "./openai-compat-provider.js";
+import type { ChatCompletionsRequest } from "./openai-compat/index.js";
 import type { OpenAIProvider } from "./openai-provider.js";
 import type { Dispatcher } from "undici";
 import { MINIMAX_H3_IMAGE_MODELS, minimaxImageData } from "./minimax-image.js";
@@ -27,6 +28,7 @@ import type {
   ImageToImageParams,
   ImageToVideoParams,
   LanguageModel,
+  ProviderEffort,
   MusicCoverParams,
   MusicModel,
   StreamingAudioChunk,
@@ -427,6 +429,31 @@ export class MinimaxProvider extends OpenAICompatProvider {
   // Model catalogues
   // ---------------------------------------------------------------------------
 
+  override supportsVideoInputForModel(model: string): boolean {
+    return model === "MiniMax-M4";
+  }
+
+  override async getContextWindow(model: string): Promise<number | null> {
+    return model === "MiniMax-M4" ? 1_000_000 : super.getContextWindow(model);
+  }
+
+  protected override replaysChatToolReasoning(model: string): boolean {
+    return model === "MiniMax-M4";
+  }
+
+  protected override transformChatRequest(
+    request: ChatCompletionsRequest, effort?: ProviderEffort
+  ): ChatCompletionsRequest {
+    if (request.model !== "MiniMax-M4") return request;
+    const { max_completion_tokens: maxTokens, ...body } = request;
+    if (typeof maxTokens === "number" && maxTokens > 262_144) {
+      throw new RangeError("MiniMax-M4 accepts up to 262144 output tokens");
+    }
+    if (maxTokens !== undefined) body.max_tokens = maxTokens;
+    if (effort) body.reasoning_effort = effort;
+    return body;
+  }
+
   override async getAvailableLanguageModels(): Promise<LanguageModel[]> {
     return [
       {
@@ -434,6 +461,7 @@ export class MinimaxProvider extends OpenAICompatProvider {
         name: "MiniMax M3.1 Flash",
         provider: "minimax"
       },
+      { id: "MiniMax-M4", name: "MiniMax M4", provider: "minimax" },
       { id: "MiniMax-M3", name: "MiniMax M3", provider: "minimax" },
       { id: "MiniMax-M2.7", name: "MiniMax M2.7", provider: "minimax" },
       {
@@ -860,6 +888,7 @@ export class MinimaxProvider extends OpenAICompatProvider {
     if (images.length === 0 && videos.length === 0) throw new Error("reference_to_video requires at least one reference image or video");
     if (params.model.id !== "S2V-01") throw new Error(`MiniMax model ${params.model.id} does not support reference_to_video`);
     if (videos.length > 0) throw new Error(`MiniMax model ${params.model.id} does not support reference videos`);
+    if ((inputs.audios ?? []).some((b) => b.length > 0)) throw new Error(`MiniMax model ${params.model.id} does not support reference audio`);
     if (params.useReferenceVideoAudio === true) throw new Error(`MiniMax model ${params.model.id} does not support reference video audio`);
     if (images.length !== 1) throw new Error(`MiniMax model ${params.model.id} accepts exactly one reference image`);
     return this._generateVideo(params.model.id, {

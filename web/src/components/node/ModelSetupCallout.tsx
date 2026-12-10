@@ -9,7 +9,15 @@ import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
 import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import { useProviders } from "../../hooks/useProviders";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
-import { Text, EditorButton, ToolbarIconButton, MOTION, ICON_SIZE } from "../ui_primitives";
+import {
+  Text,
+  EditorButton,
+  ToolbarIconButton,
+  MOTION,
+  ICON_SIZE,
+  SPACING,
+  getSpacingPx
+} from "../ui_primitives";
 
 const enter = keyframes({
   from: { opacity: 0, transform: "translateY(-4px)" },
@@ -19,7 +27,7 @@ const enter = keyframes({
 const styles = (theme: Theme) =>
   css({
     position: "relative",
-    marginTop: 6,
+    marginTop: getSpacingPx(SPACING.sm),
     padding: `${theme.spacing(2)} ${theme.spacing(3)}`,
     borderRadius: theme.rounded.buttonSmall,
     border: `1px solid ${theme.vars.palette.primary.main}`,
@@ -27,7 +35,7 @@ const styles = (theme: Theme) =>
     boxShadow: `0 0 12px 2px rgba(var(--palette-primary-mainChannel) / 0.35)`,
     display: "flex",
     flexDirection: "column",
-    gap: 6,
+    gap: getSpacingPx(SPACING.sm),
     animation: `${enter} ${MOTION.normal}`,
     // Arrow pointing up at the model selector above.
     "&::before": {
@@ -45,18 +53,18 @@ const styles = (theme: Theme) =>
     ".callout-row": {
       display: "flex",
       alignItems: "flex-start",
-      gap: 6
+      gap: getSpacingPx(SPACING.sm)
     },
     ".callout-icon": {
-      fontSize: 16,
+      fontSize: ICON_SIZE.sm,
       color: theme.vars.palette.primary.main,
       marginTop: theme.spacing(0.5),
       flexShrink: 0
     },
     ".callout-close": {
       position: "absolute",
-      top: 2,
-      right: 2
+      top: getSpacingPx(SPACING.micro),
+      right: getSpacingPx(SPACING.micro)
     }
   });
 
@@ -67,7 +75,7 @@ interface ModelSetupCalloutProps {
 /**
  * Inline call-out shown beneath a model selector in the inspector when a run
  * was blocked because the model is unset. Two messages:
- * - No provider configured → guide to add an API key in Settings.
+ * - No provider configured → open the connect dialog.
  * - A provider exists → tell the user to pick a model in the selector above.
  */
 const ModelSetupCallout: React.FC<ModelSetupCalloutProps> = ({ onDismiss }) => {
@@ -78,7 +86,7 @@ const ModelSetupCallout: React.FC<ModelSetupCalloutProps> = ({ onDismiss }) => {
 
   const noProvider = !isLoading && !error && providers.length === 0;
 
-  const handleAddKeys = useCallback(() => {
+  const handleConnect = useCallback(() => {
     onDismiss();
     openProviderOnboarding({
       reason: t("i18n-next36.nodeEditor.modelSetupCallout.onboardingReason")
@@ -101,7 +109,7 @@ const ModelSetupCallout: React.FC<ModelSetupCalloutProps> = ({ onDismiss }) => {
         ) : (
           <TuneRoundedIcon className="callout-icon" />
         )}
-        <Text size="small" sx={{ pr: 2 }}>
+        <Text size="small" sx={{ pr: SPACING.md }}>
           {noProvider
             ? t("i18n-next36.nodeEditor.modelSetupCallout.connectProvider")
             : t("i18n-next36.nodeEditor.modelSetupCallout.pickModel")}
@@ -113,10 +121,10 @@ const ModelSetupCallout: React.FC<ModelSetupCalloutProps> = ({ onDismiss }) => {
           color="primary"
           size="small"
           startIcon={<KeyRoundedIcon />}
-          onClick={handleAddKeys}
+          onClick={handleConnect}
           sx={{ alignSelf: "flex-start" }}
         >
-          {t("i18n-next36.nodeEditor.modelSetupCallout.addApiKeys")}
+          {t("batch2_7.providerOnboarding.title")}
         </EditorButton>
       )}
     </div>

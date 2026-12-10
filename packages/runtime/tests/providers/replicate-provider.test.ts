@@ -733,3 +733,17 @@ describe("ReplicateProvider endpoint calls", () => {
     ).rejects.toThrow("No URL in upload response");
   });
 });
+
+describe("ReplicateProvider reference-to-video", () => {
+  it("refuses reference audio instead of dropping it", async () => {
+    const run = vi.fn();
+    const provider = createProvider({ run });
+    await expect(
+      provider.referenceToVideo(
+        { images: [new Uint8Array([0x89, 0x50, 0x4e, 0x47])], videos: [], audios: [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])] },
+        { model: { id: "bytedance/seedance-2.0", name: "seedance", provider: "replicate" }, prompt: "x" }
+      )
+    ).rejects.toThrow("Replicate model bytedance/seedance-2.0 does not support reference audio");
+    expect(run).not.toHaveBeenCalled();
+  });
+});

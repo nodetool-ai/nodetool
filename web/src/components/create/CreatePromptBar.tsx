@@ -45,6 +45,7 @@ import type { MediaOption } from "../chat/composer/MediaOptionMenu";
 import type { DroppedFile } from "../chat/types/chat.types";
 import ErrorBanner from "../support/ErrorBanner";
 import {
+  BORDER_RADIUS,
   Caption,
   EditorButton,
   FlexColumn,
@@ -381,6 +382,13 @@ const CreatePromptBar = ({ promptRef, sessionId, requestTags, onSent }: CreatePr
             value={mode}
             onChange={handleMode}
             aria-label={t("create_view.modeLabel")}
+            // Five video modes are wider than a phone. Labels stay on one
+            // line and the group scrolls instead of breaking "From text".
+            sx={{
+              maxWidth: "100%",
+              overflowX: "auto",
+              "& > *": { flexShrink: 0, whiteSpace: "nowrap" }
+            }}
           >
             {subModes.map((item) => (
               <ToggleOption key={item} value={item}>
@@ -436,8 +444,34 @@ const CreatePromptBar = ({ promptRef, sessionId, requestTags, onSent }: CreatePr
       {/* A reference carried from Home sits in the stored prompt as its
           `entity://` token. The chips name it and remove it. */}
       <MentionedEntities value={prompt} setValue={setPromptEntities} />
-      <FlexRow gap={SPACING.xs} align="center" wrap sx={{ rowGap: SPACING.xs }}>
-        <ModeChips mode={mode} openModelPickerRef={modelPickerRef} hideVariations />
+      <FlexRow
+        gap={SPACING.xs}
+        align="center"
+        wrap
+        className="create-settings-row"
+        sx={(theme) => ({
+          rowGap: SPACING.sm,
+          // The bar sits on the page, not inside a composer card, so the
+          // setting chips draw an outline to read as buttons.
+          "& .media-control-chip": { borderColor: "divider" },
+          // On a phone the settings are one strip that scrolls sideways, as
+          // in the chat composer, and Takes, price and Generate get their own
+          // line instead of wrapping wherever the chips end.
+          [theme.breakpoints.down("sm")]: {
+            "& .create-mode-chips": {
+              flexBasis: "100%",
+              flexWrap: "nowrap",
+              overflowX: "auto",
+              scrollbarWidth: "none",
+              "&::-webkit-scrollbar": { display: "none" },
+              "& > *": { flexShrink: 0 }
+            }
+          }
+        })}
+      >
+        <FlexRow gap={SPACING.xs} align="center" wrap className="create-mode-chips">
+          <ModeChips mode={mode} openModelPickerRef={modelPickerRef} hideVariations />
+        </FlexRow>
         <OptionChip
           menu="option"
           icon={<AppsIcon fontSize="small" />}
@@ -453,10 +487,13 @@ const CreatePromptBar = ({ promptRef, sessionId, requestTags, onSent }: CreatePr
           <EditorButton
             variant="contained"
             color="primary"
+            size="medium"
             startIcon={<AutoAwesomeIcon fontSize="small" />}
-            disabled={submitting}
+            loading={submitting}
             shortcut={["Ctrl", "Enter"]}
             onClick={() => void handleGenerate()}
+            // A pill like the setting chips beside it.
+            sx={{ borderRadius: BORDER_RADIUS.pill, px: SPACING.md }}
           >
             {t("create_view.generate")}
           </EditorButton>

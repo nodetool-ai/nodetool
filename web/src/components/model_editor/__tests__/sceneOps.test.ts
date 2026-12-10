@@ -14,8 +14,28 @@ import {
 } from "../sceneOps";
 import { findSceneObject } from "../useModel3DAgentTools";
 import { createPrimitive } from "../objectFactory";
+import { createFigure, figureMaterials } from "../figure";
 
 describe("cloneObjectDeep", () => {
+  it("keeps a material shared inside the copy, so a duplicated figure has one color", () => {
+    const figure = createFigure();
+    expect(figureMaterials(figure)).toHaveLength(1);
+
+    const copy = cloneObjectDeep(figure);
+    const [material] = figureMaterials(copy);
+    expect(figureMaterials(copy)).toHaveLength(1);
+    expect(material).not.toBe(figureMaterials(figure)[0]);
+
+    const multi = new THREE.Mesh(new THREE.BoxGeometry(), [
+      figureMaterials(figure)[0],
+      figureMaterials(figure)[0]
+    ]);
+    const multiCopy = cloneObjectDeep(multi) as THREE.Mesh;
+    const slots = multiCopy.material as THREE.Material[];
+    expect(slots[0]).toBe(slots[1]);
+    expect(slots[0]).not.toBe(figureMaterials(figure)[0]);
+  });
+
   it("binds a copied skinned mesh to the copied bones", () => {
     const rig = new THREE.Group();
     const bone = new THREE.Bone();

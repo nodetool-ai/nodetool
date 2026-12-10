@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 
 /** Thread relationships always store canonical IDs, even when callers use prefixes. */
 export async function threadRegressions(models, foreignModels, databasePath) {
@@ -55,7 +55,7 @@ export async function threadRegressions(models, foreignModels, databasePath) {
   // Seed a historical exact 12-hex ID through SQLite: new resource writes must
   // not mint prefixes, but preexisting legacy IDs must continue to work verbatim.
   const legacyHex = 'facefeedcafe';
-  const legacyDb = new Database(databasePath);
+  const legacyDb = new DatabaseSync(databasePath);
   try {
     const now = new Date().toISOString();
     legacyDb.prepare('INSERT INTO nodetool_threads (id,user_id,title,created_at,updated_at) VALUES (?,?,?,?,?)')

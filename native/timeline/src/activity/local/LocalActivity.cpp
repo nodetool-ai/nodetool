@@ -8,7 +8,7 @@ QJsonObject scopeHeader(const TimelineModel& model) {
     return {{QStringLiteral("projectId"), project}, {QStringLiteral("id"), doc.idOr()}};
 }
 }  // namespace
-LocalActivity::LocalActivity(QObject* parent) : QObject(parent) {
+LocalActivity::LocalActivity(QObject* parent) : ActivitySource(parent) {
     connect(&nt::activity::LocalActivityStore::instance(), &nt::activity::LocalActivityStore::changed, this, &LocalActivity::changed);
 }
 void LocalActivity::setTimeline(TimelineModel* timeline) {
@@ -71,4 +71,8 @@ bool LocalActivity::cancel(const QString& id) {
         }
     }
     return false;
+}
+void LocalActivity::cancel(const QString& id, const QString& source) {
+    Q_UNUSED(source)
+    cancel(id);
 }

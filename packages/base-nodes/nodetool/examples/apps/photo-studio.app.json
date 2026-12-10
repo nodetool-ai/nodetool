@@ -27,11 +27,42 @@
           }
         },
         {
-          "type": "Tabs",
+          "type": "Stepper",
           "props": {
-            "id": "tabs",
-            "tab1Label": "One photo",
-            "tab1": [
+            "id": "steps",
+            "binding": "var:step",
+            "steps": [
+              {
+                "value": "one-photo",
+                "title": "One photo"
+              },
+              {
+                "value": "a-whole-set",
+                "title": "A whole set"
+              }
+            ],
+            "allowBack": true
+          }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "step-one-photo",
+            "variant": "plain",
+            "visibleWhen": {
+              "binding": "var:step",
+              "op": "eq",
+              "value": "one-photo"
+            },
+            "content": [
+              {
+                "type": "Heading",
+                "props": {
+                  "id": "heading-one-photo",
+                  "text": "One photo",
+                  "level": "2"
+                }
+              },
               {
                 "type": "Columns",
                 "props": {
@@ -39,142 +70,133 @@
                   "gap": 24,
                   "left": [
                     {
-                      "type": "Container",
+                      "type": "ImageInput",
                       "props": {
-                        "id": "panel-one-photo",
-                        "title": "One photo",
-                        "content": [
+                        "id": "in-sourceimage",
+                        "binding": "var:sourceImage",
+                        "label": "Your photo",
+                        "events": []
+                      }
+                    },
+                    {
+                      "type": "Slider",
+                      "props": {
+                        "id": "slider-enhance-denoise-node-radius",
+                        "binding": "op:enhance/prop:denoise-node#radius",
+                        "label": "Denoise",
+                        "min": 0,
+                        "max": 16,
+                        "step": 0.5,
+                        "events": [
                           {
-                            "type": "ImageInput",
-                            "props": {
-                              "id": "in-sourceimage",
-                              "binding": "var:sourceImage",
-                              "label": "Your photo",
-                              "events": []
-                            }
-                          },
+                            "trigger": "change",
+                            "kind": "run",
+                            "operationId": "enhance",
+                            "pace": "release",
+                            "key": "",
+                            "value": ""
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "Slider",
+                      "props": {
+                        "id": "slider-enhance-tone-node-brightness",
+                        "binding": "op:enhance/prop:tone-node#brightness",
+                        "label": "Brightness",
+                        "min": -1,
+                        "max": 1,
+                        "step": 0.05,
+                        "events": [
                           {
-                            "type": "Slider",
-                            "props": {
-                              "id": "slider-enhance-denoise-node-radius",
-                              "binding": "op:enhance/prop:denoise-node#radius",
-                              "label": "Denoise",
-                              "min": 0,
-                              "max": 16,
-                              "step": 0.5,
-                              "events": [
-                                {
-                                  "trigger": "change",
-                                  "kind": "run",
-                                  "operationId": "enhance",
-                                  "pace": "release",
-                                  "key": "",
-                                  "value": ""
-                                }
-                              ]
-                            }
-                          },
+                            "trigger": "change",
+                            "kind": "run",
+                            "operationId": "enhance",
+                            "pace": "release",
+                            "key": "",
+                            "value": ""
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "Slider",
+                      "props": {
+                        "id": "slider-enhance-tone-node-contrast",
+                        "binding": "op:enhance/prop:tone-node#contrast",
+                        "label": "Contrast",
+                        "min": 0,
+                        "max": 4,
+                        "step": 0.05,
+                        "events": [
                           {
-                            "type": "Slider",
-                            "props": {
-                              "id": "slider-enhance-tone-node-brightness",
-                              "binding": "op:enhance/prop:tone-node#brightness",
-                              "label": "Brightness",
-                              "min": -1,
-                              "max": 1,
-                              "step": 0.05,
-                              "events": [
-                                {
-                                  "trigger": "change",
-                                  "kind": "run",
-                                  "operationId": "enhance",
-                                  "pace": "release",
-                                  "key": "",
-                                  "value": ""
-                                }
-                              ]
-                            }
-                          },
+                            "trigger": "change",
+                            "kind": "run",
+                            "operationId": "enhance",
+                            "pace": "release",
+                            "key": "",
+                            "value": ""
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "Slider",
+                      "props": {
+                        "id": "slider-enhance-color-node-saturation",
+                        "binding": "op:enhance/prop:color-node#saturation",
+                        "label": "Saturation",
+                        "min": 0,
+                        "max": 4,
+                        "step": 0.05,
+                        "events": [
                           {
-                            "type": "Slider",
-                            "props": {
-                              "id": "slider-enhance-tone-node-contrast",
-                              "binding": "op:enhance/prop:tone-node#contrast",
-                              "label": "Contrast",
-                              "min": 0,
-                              "max": 4,
-                              "step": 0.05,
-                              "events": [
-                                {
-                                  "trigger": "change",
-                                  "kind": "run",
-                                  "operationId": "enhance",
-                                  "pace": "release",
-                                  "key": "",
-                                  "value": ""
-                                }
-                              ]
-                            }
-                          },
+                            "trigger": "change",
+                            "kind": "run",
+                            "operationId": "enhance",
+                            "pace": "release",
+                            "key": "",
+                            "value": ""
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "Slider",
+                      "props": {
+                        "id": "slider-enhance-sharpen-node-amount",
+                        "binding": "op:enhance/prop:sharpen-node#amount",
+                        "label": "Sharpen",
+                        "min": 0,
+                        "max": 4,
+                        "step": 0.05,
+                        "events": [
                           {
-                            "type": "Slider",
-                            "props": {
-                              "id": "slider-enhance-color-node-saturation",
-                              "binding": "op:enhance/prop:color-node#saturation",
-                              "label": "Saturation",
-                              "min": 0,
-                              "max": 4,
-                              "step": 0.05,
-                              "events": [
-                                {
-                                  "trigger": "change",
-                                  "kind": "run",
-                                  "operationId": "enhance",
-                                  "pace": "release",
-                                  "key": "",
-                                  "value": ""
-                                }
-                              ]
-                            }
-                          },
+                            "trigger": "change",
+                            "kind": "run",
+                            "operationId": "enhance",
+                            "pace": "release",
+                            "key": "",
+                            "value": ""
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "Button",
+                      "props": {
+                        "id": "btn-enhance",
+                        "label": "Enhance my photo",
+                        "variant": "contained",
+                        "color": "primary",
+                        "events": [
                           {
-                            "type": "Slider",
-                            "props": {
-                              "id": "slider-enhance-sharpen-node-amount",
-                              "binding": "op:enhance/prop:sharpen-node#amount",
-                              "label": "Sharpen",
-                              "min": 0,
-                              "max": 4,
-                              "step": 0.05,
-                              "events": [
-                                {
-                                  "trigger": "change",
-                                  "kind": "run",
-                                  "operationId": "enhance",
-                                  "pace": "release",
-                                  "key": "",
-                                  "value": ""
-                                }
-                              ]
-                            }
-                          },
-                          {
-                            "type": "Button",
-                            "props": {
-                              "id": "btn-enhance",
-                              "label": "Enhance my photo",
-                              "variant": "contained",
-                              "color": "primary",
-                              "events": [
-                                {
-                                  "trigger": "click",
-                                  "kind": "run",
-                                  "operationId": "enhance",
-                                  "key": "",
-                                  "value": ""
-                                }
-                              ]
-                            }
+                            "trigger": "click",
+                            "kind": "run",
+                            "operationId": "enhance",
+                            "key": "",
+                            "value": ""
                           }
                         ]
                       }
@@ -182,157 +204,63 @@
                   ],
                   "right": [
                     {
-                      "type": "Container",
+                      "type": "WorkflowSteps",
                       "props": {
-                        "id": "panel-one-photo-results",
-                        "title": "Results",
-                        "content": [
-                          {
-                            "type": "WorkflowSteps",
-                            "props": {
-                              "id": "progress-enhance",
-                              "operationId": "enhance",
-                              "label": "Running the filter chain…",
-                              "steps": []
-                            }
-                          },
-                          {
-                            "type": "Heading",
-                            "props": {
-                              "id": "lbl-enhance-enhanced-image",
-                              "text": "Enhanced photo",
-                              "level": "3"
-                            }
-                          },
-                          {
-                            "type": "Image",
-                            "props": {
-                              "id": "out-enhance-enhanced-image",
-                              "binding": "op:enhance/out:output-enhanced-image",
-                              "fit": "contain",
-                              "height": 280,
-                              "placeholder": "Your result appears here"
-                            }
-                          }
-                        ]
+                        "id": "progress-enhance",
+                        "operationId": "enhance",
+                        "label": "Running the filter chain…",
+                        "steps": []
+                      }
+                    },
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "lbl-enhance-enhanced-image",
+                        "text": "Enhanced photo",
+                        "level": "3"
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "out-enhance-enhanced-image",
+                        "binding": "op:enhance/out:output-enhanced-image",
+                        "fit": "contain",
+                        "height": 280,
+                        "placeholder": "Your result appears here"
                       }
                     }
                   ]
                 }
-              }
-            ],
-            "tab2Label": "A whole set",
-            "tab2": [
+              },
+              {
+                "type": "Divider",
+                "props": {
+                  "id": "divider-one-photo"
+                }
+              },
               {
                 "type": "Columns",
                 "props": {
-                  "id": "cols-a-whole-set",
-                  "gap": 24,
-                  "left": [
-                    {
-                      "type": "Container",
-                      "props": {
-                        "id": "panel-a-whole-set",
-                        "title": "A whole set",
-                        "content": [
-                          {
-                            "type": "WorkflowInput",
-                            "props": {
-                              "id": "in-batch-photos",
-                              "binding": "op:batch/in:10",
-                              "label": "Your photos",
-                              "events": []
-                            }
-                          },
-                          {
-                            "type": "Slider",
-                            "props": {
-                              "id": "slider-batch-brightness-adjust",
-                              "binding": "op:batch/in:11",
-                              "label": "Brightness",
-                              "min": 0.5,
-                              "max": 1.5,
-                              "step": 0.05,
-                              "events": []
-                            }
-                          },
-                          {
-                            "type": "Slider",
-                            "props": {
-                              "id": "slider-batch-color-boost",
-                              "binding": "op:batch/in:12",
-                              "label": "Color boost",
-                              "min": 0.5,
-                              "max": 2,
-                              "step": 0.05,
-                              "events": []
-                            }
-                          },
-                          {
-                            "type": "ModelSelect",
-                            "props": {
-                              "id": "model-batch-3-model",
-                              "binding": "op:batch/prop:3#model",
-                              "label": "AI enhance model",
-                              "modelKind": "image_model",
-                              "events": []
-                            }
-                          },
-                          {
-                            "type": "Button",
-                            "props": {
-                              "id": "btn-batch",
-                              "label": "Enhance my photos",
-                              "variant": "contained",
-                              "color": "primary",
-                              "events": [
-                                {
-                                  "trigger": "click",
-                                  "kind": "run",
-                                  "operationId": "batch",
-                                  "key": "",
-                                  "value": ""
-                                }
-                              ]
-                            }
-                          }
-                        ]
-                      }
-                    }
-                  ],
+                  "id": "nav-one-photo",
+                  "gap": 16,
+                  "left": [],
                   "right": [
                     {
-                      "type": "Container",
+                      "type": "Button",
                       "props": {
-                        "id": "panel-a-whole-set-results",
-                        "title": "Results",
-                        "content": [
+                        "id": "next-one-photo",
+                        "label": "Next: A whole set",
+                        "variant": "contained",
+                        "color": "primary",
+                        "fullWidth": false,
+                        "align": "end",
+                        "events": [
                           {
-                            "type": "WorkflowSteps",
-                            "props": {
-                              "id": "progress-batch",
-                              "operationId": "batch",
-                              "label": "Retouching each photo…",
-                              "steps": []
-                            }
-                          },
-                          {
-                            "type": "Heading",
-                            "props": {
-                              "id": "lbl-batch-enhanced-photos",
-                              "text": "Enhanced photos",
-                              "level": "3"
-                            }
-                          },
-                          {
-                            "type": "Image",
-                            "props": {
-                              "id": "out-batch-enhanced-photos",
-                              "binding": "op:batch/out:output-enhanced-photos",
-                              "fit": "contain",
-                              "height": 280,
-                              "placeholder": "Your result appears here"
-                            }
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:step",
+                            "value": "a-whole-set"
                           }
                         ]
                       }
@@ -342,10 +270,165 @@
               }
             ]
           }
+        },
+        {
+          "type": "Container",
+          "props": {
+            "id": "step-a-whole-set",
+            "variant": "plain",
+            "visibleWhen": {
+              "binding": "var:step",
+              "op": "eq",
+              "value": "a-whole-set"
+            },
+            "content": [
+              {
+                "type": "Heading",
+                "props": {
+                  "id": "heading-a-whole-set",
+                  "text": "A whole set",
+                  "level": "2"
+                }
+              },
+              {
+                "type": "Columns",
+                "props": {
+                  "id": "cols-a-whole-set",
+                  "gap": 24,
+                  "left": [
+                    {
+                      "type": "WorkflowInput",
+                      "props": {
+                        "id": "in-batch-photos",
+                        "binding": "op:batch/in:10",
+                        "label": "Your photos",
+                        "events": []
+                      }
+                    },
+                    {
+                      "type": "Slider",
+                      "props": {
+                        "id": "slider-batch-brightness-adjust",
+                        "binding": "op:batch/in:11",
+                        "label": "Brightness",
+                        "min": 0.5,
+                        "max": 1.5,
+                        "step": 0.05,
+                        "events": []
+                      }
+                    },
+                    {
+                      "type": "Slider",
+                      "props": {
+                        "id": "slider-batch-color-boost",
+                        "binding": "op:batch/in:12",
+                        "label": "Color boost",
+                        "min": 0.5,
+                        "max": 2,
+                        "step": 0.05,
+                        "events": []
+                      }
+                    },
+                    {
+                      "type": "ModelSelect",
+                      "props": {
+                        "id": "model-batch-3-model",
+                        "binding": "op:batch/prop:3#model",
+                        "label": "AI enhance model",
+                        "modelKind": "image_model",
+                        "events": []
+                      }
+                    },
+                    {
+                      "type": "Button",
+                      "props": {
+                        "id": "btn-batch",
+                        "label": "Enhance my photos",
+                        "variant": "contained",
+                        "color": "primary",
+                        "events": [
+                          {
+                            "trigger": "click",
+                            "kind": "run",
+                            "operationId": "batch",
+                            "key": "",
+                            "value": ""
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "right": [
+                    {
+                      "type": "WorkflowSteps",
+                      "props": {
+                        "id": "progress-batch",
+                        "operationId": "batch",
+                        "label": "Retouching each photo…",
+                        "steps": []
+                      }
+                    },
+                    {
+                      "type": "Heading",
+                      "props": {
+                        "id": "lbl-batch-enhanced-photos",
+                        "text": "Enhanced photos",
+                        "level": "3"
+                      }
+                    },
+                    {
+                      "type": "Image",
+                      "props": {
+                        "id": "out-batch-enhanced-photos",
+                        "binding": "op:batch/out:output-enhanced-photos",
+                        "fit": "contain",
+                        "height": 280,
+                        "placeholder": "Your result appears here"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "Divider",
+                "props": {
+                  "id": "divider-a-whole-set"
+                }
+              },
+              {
+                "type": "Columns",
+                "props": {
+                  "id": "nav-a-whole-set",
+                  "gap": 16,
+                  "left": [
+                    {
+                      "type": "Button",
+                      "props": {
+                        "id": "back-a-whole-set",
+                        "label": "Back: One photo",
+                        "variant": "outlined",
+                        "fullWidth": false,
+                        "events": [
+                          {
+                            "trigger": "click",
+                            "kind": "setVariable",
+                            "key": "var:step",
+                            "value": "one-photo"
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "right": []
+                }
+              }
+            ]
+          }
         }
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "enhance",
@@ -371,6 +454,17 @@
     ],
     "resources": [],
     "variables": [
+      {
+        "id": "step",
+        "name": "Step",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "default": "one-photo",
+        "scope": "instance",
+        "persist": false
+      },
       {
         "id": "sourceImage",
         "name": "Source photo",

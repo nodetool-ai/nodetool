@@ -2,15 +2,14 @@
  * The user's saved tool rules: which tools run without asking.
  *
  * A rule is either "always allow" or "ask". Ask is the default, so only the
- * always-allow keys are stored, as one JSON array in the user's settings row
- * {@link TOOL_RULES_SETTING_KEY}. A chat turn loads them into the gate's
- * `alwaysAllow` set, the approval card's "Always allow" adds one, and the
- * Settings page lists and edits them.
+ * always-allow keys are stored, through the store port: on the server by the
+ * `settings` module of `@nodetool-ai/document-services` (service-modules.md
+ * S7). A chat turn loads them into the gate's `alwaysAllow` set, the approval
+ * card's "Always allow" adds one, and the Settings page lists and edits them.
  *
  * Design: packages/agents/docs/permission-gate.md § "Saved tool rules".
  */
 
-import { Setting } from "@nodetool-ai/models";
 import {
   EXECUTE_CODE_TOOL_NAME,
   capabilityModuleOf,
@@ -20,67 +19,66 @@ import type {
   ToolPermissionGroup,
   ToolPermissionRule
 } from "@nodetool-ai/protocol/api-schemas/settings.js";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
+import { serverModelInterfaces } from "./session/model-interfaces.js";
 
-export const TOOL_RULES_SETTING_KEY = "tool_permissions.always_allow";
+export { TOOL_RULES_SETTING_KEY } from "@nodetool-ai/document-services/settings-module";
 
-/** Rule keys are tool names, or `tool:target` for a narrowed approval. */
-const MAX_RULE_KEY_LENGTH = 256;
+/** The store methods of the saved tool rules. */
+export type ToolRuleStore = Pick<
+  ProcessingContextModelInterfaces,
+  "listToolRules" | "setToolRule"
+>;
 
-function parseRuleKeys(value: string | undefined | null): string[] {
-  if (!value) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-    return parsed.filter(
-      (key): key is string =>
-        typeof key === "string" &&
-        key.length > 0 &&
-        key.length <= MAX_RULE_KEY_LENGTH
-    );
-  } catch {
-    // A hand-edited or truncated row reads as "no saved rules", which is the
-    // safe reading: every tool asks again.
-    return [];
-  }
-}
-
-/** The rule keys the user set to "Always allow". */
-export async function loadAlwaysAllowedTools(
-  userId: string
-): Promise<Set<string>> {
-  const row = await Setting.find(userId, TOOL_RULES_SETTING_KEY);
-  return new Set(parseRuleKeys(row?.value));
+function missingToolRules(): Error {
+  return new Error("This store keeps no tool rules");
 }
 
 /**
+ * The rule keys the user set to "Always allow". `store` is where they are
+ * read, by default the server's tables.
+ */
+export async function loadAlwaysAllowedTools(
+  userId: string,
+  store: ToolRuleStore = serverModelInterfaces()
+): Promise<Set<string>> {
+  if (!store.listToolRules) throw missingToolRules();
+  return new Set(await store.listToolRules({ userId }));
+}
+
+/**
+ * The rule write running for each user. The rules are one JSON array, so
+ * two writes that overlap (an Always allow in two chats at once) would each
+ * read the old array and the second would drop the first one's key. Writes
+ * for a user run one after another; this covers one server process.
+ */
+const pendingRuleWrites = new Map<string, Promise<unknown>>();
+
+/**
  * Set one tool's rule and return the full always-allow set after the write.
- * Writing "ask" for a key that has no rule is a no-op.
+ * Writing "ask" for a key that has no rule is a no-op. `store` is where the
+ * rule is written, by default the server's tables.
  */
 export async function setToolRule(
   userId: string,
   ruleKey: string,
-  rule: ToolPermissionRule
+  rule: ToolPermissionRule,
+  store: ToolRuleStore = serverModelInterfaces()
 ): Promise<Set<string>> {
-  const keys = await loadAlwaysAllowedTools(userId);
-  const had = keys.has(ruleKey);
-  if (rule === "always_allow") {
-    keys.add(ruleKey);
-  } else {
-    keys.delete(ruleKey);
+  const write = store.setToolRule;
+  if (!write) throw missingToolRules();
+  const previous = pendingRuleWrites.get(userId) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => new Set(await write({ userId, name: ruleKey, rule })));
+  pendingRuleWrites.set(userId, next);
+  try {
+    return await next;
+  } finally {
+    if (pendingRuleWrites.get(userId) === next) {
+      pendingRuleWrites.delete(userId);
+    }
   }
-  if (had !== keys.has(ruleKey)) {
-    await Setting.upsert({
-      userId,
-      key: TOOL_RULES_SETTING_KEY,
-      value: JSON.stringify([...keys].sort()),
-      description: "Tools that run in chat without asking"
-    });
-  }
-  return keys;
 }
 
 /** Group titles for the capability modules a user is likely to scan for. */
@@ -167,7 +165,10 @@ interface CatalogTool {
 
 /**
  * Every tool that can ask, grouped for the Settings page. Read-class tools
- * never ask, so a rule for one would change nothing and they are left out.
+ * never ask and tools that always ask ignore rules, so a rule for either
+ * would change nothing and they are left out. A rule for a tool whose
+ * prompts name a target (`invoke_node:<type>`) covers every target; see
+ * `isPreapproved`.
  * Saved keys no catalog entry owns (an Apify actor, an external MCP tool)
  * are listed under "Other" so the user can still take them back.
  */
@@ -191,7 +192,10 @@ export function toolPermissionCatalog(
   ];
   const seen = new Set(tools.map((tool) => tool.name));
   for (const spec of listCapabilitySpecs()) {
-    if (spec.category === "read" || seen.has(spec.name)) {
+    // A tool that always asks ignores a saved rule, so a switch for it would
+    // do nothing. One that asks only for some targets (`set_setting` on a
+    // host path) stays: the rule covers its other calls.
+    if (spec.category === "read" || spec.alwaysAsk === true || seen.has(spec.name)) {
       continue;
     }
     seen.add(spec.name);

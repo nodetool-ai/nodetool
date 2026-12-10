@@ -7,7 +7,10 @@ for consent, and how events travel and are stored. The code lives in
 
 ## Rules
 
-1. Nothing is sent until the person grants consent on that client.
+1. Nothing is sent until the person grants consent on that client. The one
+   exception is the [consent prompt count](#consent-prompt-count) in the web
+   clients: a record that the prompt was shown, with no ID, time or answer.
+   The desktop app sends nothing before consent.
 2. Events carry no account, organization, project, workflow, job or asset ID,
    and no IP address, hostname, port, path, URL or user agent.
 3. Every event name and property is declared in
@@ -49,9 +52,11 @@ implementation and stay off.
 
 - Web and desktop: Settings → Privacy has the switch, the list of what is and
   is not collected, and the recent events exactly as serialized. A small
-  non-modal card asks once: after the first successful workflow run, or in the
-  Cloud web app when Home first shows the first-run starters. Answering or
-  ignoring it records that it was asked.
+  non-modal card asks once: after the first successful workflow run, in the
+  Cloud web app when Home first shows the first-run starters, or after two
+  minutes of use in a session (time counts only while the window is visible
+  and focused). Answering or ignoring it records that it was asked, and the
+  timer never starts for someone already asked.
 - Cloud web app only: while the answer is pending, that session's events stay
   in memory. They are queued if the answer is yes and discarded if it is no,
   on reload, or when the page closes. They are never stored or sent before a
@@ -65,6 +70,33 @@ implementation and stay off.
 
 Revoking consent deletes the anonymous ID, the unsent queue and the session
 counters right away.
+
+### Consent prompt count
+
+A person who says no or ignores the card sends nothing, so consented events
+alone cannot give an opt-in rate. When the card appears in `cloud_web` or
+`local_web`, the client posts one record to
+`POST /api/analytics/v1/consent-prompt`, once per page load. The desktop app
+(`local_desktop`) sends nothing before consent, and the server rejects a
+record from it, so the opt-in rate covers the web clients only.
+
+```json
+{
+  "schemaVersion": 1,
+  "clientType": "cloud_web",
+  "appVersion": "0.8.4",
+  "platform": "web",
+  "viewport": "phone"
+}
+```
+
+It has no anonymous ID, session ID, time or answer, and the server rejects any
+other field. The server keeps only a daily count of these records, under the
+event name `consent_prompt_shown`. The opt-in rate is the sum of
+`consent_granted` events with `surface` `prompt` divided by the sum of
+`consent_prompt_shown` counts over the same days. The shape and its validator
+are in `packages/analytics/src/schema/consent-prompt.ts` and
+`validateConsentPromptShown`.
 
 ## Identity
 
@@ -101,11 +133,21 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | Event | Clients | Properties |
 |---|---|---|
 | `app_started` | web, desktop | none |
+| `consent_granted` | web, desktop | `surface` (`prompt`, `settings`) |
 | `cli_started` | CLI | `commandCategory` |
 | `workflow_created` | web, desktop | none |
 | `first_run_viewed` | web, desktop | `viewport` (`phone`, `tablet`, `desktop`) |
 | `starter_selected` | web, desktop | `starter` (`first_task`, `game`, `storyboard`, `template`), `viewport` |
-| `first_result` | web, desktop | `feature`, `durationBucket` since page load, `viewport`. Once per browser |
+| `first_result` | web, desktop | `feature` (`workflow`, `agent`, `chat`, `storyboard`, `timeline`, `game`, `app`, `create` for a Create tab take), `durationBucket` since page load, `viewport`. Once per browser |
+| `document_opened` | web, desktop | `documentKind` (tab kind such as `workflow`, `timeline`, `chat`, `project_list`), `viewport` |
+| `page_opened` | web, desktop | `page` (`settings`, `costs`, `models`, ... or `other`), `viewport` |
+| `panel_opened` | web, desktop | `panel` (a left panel view, a bottom panel view or `inspector`), `viewport` |
+| `cut_exported` | web, desktop | `documentKind` (`timeline`, `storyboard`), `format` (`video`, `asset`, `project_zip`, `premiere_xml`, `fcpxml`, `media_zip`), `viewport`. Sent when the file reaches the person, not when the export starts |
+| `share_link_created` | web, desktop | `documentKind` (`workflow`, `storyboard`, `script`, `timeline`, `sketch`, `application`, `jsscript`), `role` (`viewer`, `editor`, `public`), `viewport` |
+| `editor_mode_set` | web, desktop | `documentKind` (`sketch`, `image`, `timeline`), `mode` (`simple`, `expert`), `viewport`. Sent when the person switches editors, not for the stored choice a tab opens with |
+| `home_start_used` | web, desktop | `entry` (`prompt` when send is pressed, `skill_chip`, a creation card such as `card_image` or `card_blank_document`, `studio`, `more_ways`, `file_action`, `recent_project`, `all_projects`, `recent_document`, `recent_chat`, `project_files`), `homeState` (`first_run`, `returning`), `viewport`. Once per entry and Home state per session |
+| `provider_setup_opened` | web, desktop | `trigger` (`blocked`, `auth_failure`, `browse`), `capability` (the model capability the dialog was filtered to, or `any`), `viewport`. Every open |
+| `provider_key_saved` | web, desktop | `provider` (one of about 25 well-known providers, any other key is `other`), `surface` (`provider_setup`, `settings`, `chat_request`, `worker_setup`), `viewport`. Sent after the server stored the key |
 | `workflow_run` | web, desktop, CLI | `executionMode`, `nodeCountBucket` |
 | `workflow_run_succeeded` | web, desktop, CLI | adds `durationBucket` |
 | `workflow_run_failed` | web, desktop, CLI | adds `durationBucket`, `errorCategory` |
@@ -113,6 +155,15 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | `execution_started` | backend | `executionMode`, `feature` |
 | `execution_completed` | backend | adds `durationBucket` |
 | `execution_failed` | backend | adds `durationBucket`, `errorCategory` |
+
+The three `*_opened` events are sent at most once per surface per session, so
+a count of them is a count of sessions that opened the surface, not of clicks.
+Only opens the person makes count: the tab and panels restored from storage at
+launch are the baseline and are reported only when opened again. They carry
+the kind of surface, never which document, project or page content.
+`web/src/lib/surfaceAnalytics.ts` maps tab types and panel views to these
+values with exhaustive tables, so a new tab type or panel view fails the type
+check until it is mapped. See [Reading surface usage](#reading-surface-usage).
 
 `errorCategory` is computed on the client from the error message, which never
 leaves the process. The forbidden-field list in
@@ -128,6 +179,7 @@ envelope requires a new `ANALYTICS_SCHEMA_VERSION`.
 
 ```
 web / desktop  ──POST same origin──▶  /api/analytics/v1/events  ──relay──▶  analytics endpoint
+web / desktop  ──POST same origin──▶  /api/analytics/v1/consent-prompt  ──relay──▶  analytics host
 CLI  ───────────────────POST───────────────────────────────────────────────▶  analytics endpoint
 backend ── in process ──▶ relay or store
 ```
@@ -143,6 +195,12 @@ backend ── in process ──▶ relay or store
     travels on.
   - ingest (`NODETOOL_ANALYTICS_INGEST=1`): stores the batch.
   - off (`NODETOOL_ANALYTICS_RELAY=0`): accepts and discards.
+- `POST /api/analytics/v1/consent-prompt` works the same way. In relay mode
+  it forwards the record to the same path on the host of
+  `NODETOOL_ANALYTICS_ENDPOINT`. A self-hosted or local web UI in the default
+  relay mode therefore contacts `api.nodetool.ai` once when the card appears,
+  before any answer. `NODETOOL_ANALYTICS_RELAY=0` stops it. The desktop app
+  never sends the record.
 - Clients batch up to 50 events, retry with backoff from 1 minute to 1 hour,
   and cap the offline queue at 500 events. The server refuses events older
   than 7 days.
@@ -154,11 +212,103 @@ Ingest writes two tables in `@nodetool-ai/models`:
 - `nodetool_analytics_events`: the raw envelope plus the day it was received.
   Rows are deleted after 30 days by a daily sweep.
 - `nodetool_analytics_daily`: counts per day, event, client type, platform,
-  app version and property set, with no IDs. These are kept.
+  app version and property set, with no IDs. These are kept. Consent prompt
+  records land only here, as `consent_prompt_shown` counted on the day they
+  were received.
 
 Neither table has a column for an IP address, header, user agent or account.
 Both have row-level security with no policy on PostgreSQL, so only the server
 role can read them.
+
+## Reading surface usage
+
+Usage share per surface comes from `nodetool_analytics_daily`, whose rows
+count events per day, event, client type, platform, app version and property
+set. The denominator is sessions that sent `app_started`, which every GUI
+session sends once.
+
+```sql
+-- PostgreSQL. Share of GUI sessions that opened each surface, last 28 days.
+-- `day` is an ISO date string and `properties` is JSON text.
+WITH window_rows AS (
+  SELECT * FROM nodetool_analytics_daily
+  WHERE day >= to_char(CURRENT_DATE - 28, 'YYYY-MM-DD')
+),
+sessions AS (
+  SELECT client_type, SUM(count) AS n
+  FROM window_rows WHERE event = 'app_started'
+  GROUP BY client_type
+)
+SELECT w.client_type,
+       w.event,
+       COALESCE(p ->> 'documentKind', p ->> 'page', p ->> 'panel') AS surface,
+       SUM(w.count) AS opened,
+       ROUND(SUM(w.count)::numeric / s.n, 3) AS share
+FROM window_rows w
+CROSS JOIN LATERAL (SELECT w.properties::jsonb AS p) props
+JOIN sessions s USING (client_type)
+WHERE w.event IN ('document_opened', 'page_opened', 'panel_opened')
+GROUP BY w.client_type, w.event, surface, s.n
+HAVING SUM(w.count) >= 20
+ORDER BY w.client_type, share DESC;
+```
+
+Read the result with these limits:
+
+- It covers only people who opted in, so it is biased toward engaged users.
+  Compare surfaces with each other, not with an absolute target.
+- A surface that is never opened appears as no row. Compare against the full
+  value lists in `packages/analytics/src/schema/properties.ts` to list them.
+- Report by `client_type`. Cloud, desktop and local web have different
+  surfaces and audiences.
+- Apply the minimum count (20 above) before publishing any figure, so a rare
+  combination of version, platform and viewport cannot single out a person.
+- The query groups `viewport` out. Add `p ->> 'viewport'` to the select and
+  group to see what phones and tablets use.
+
+## Reading the Home and provider funnels
+
+`home_start_used` is sent once per entry and Home state per session, so its
+count over `app_started` is the share of sessions that used that way to start.
+Entries that stay near zero on `returning` Home are the removal candidates for
+the subtraction studies. `homeState` separates the first-run Home (before the
+first result) from the returning one, which show different controls.
+
+```sql
+-- PostgreSQL. Share of GUI sessions that used each way to start on Home.
+WITH window_rows AS (
+  SELECT * FROM nodetool_analytics_daily
+  WHERE day >= to_char(CURRENT_DATE - 28, 'YYYY-MM-DD')
+),
+sessions AS (
+  SELECT client_type, SUM(count) AS n
+  FROM window_rows WHERE event = 'app_started'
+  GROUP BY client_type
+)
+SELECT w.client_type,
+       p ->> 'homeState' AS home_state,
+       p ->> 'entry' AS entry,
+       SUM(w.count) AS used,
+       ROUND(SUM(w.count)::numeric / s.n, 3) AS share
+FROM window_rows w
+CROSS JOIN LATERAL (SELECT w.properties::jsonb AS p) props
+JOIN sessions s USING (client_type)
+WHERE w.event = 'home_start_used'
+GROUP BY w.client_type, home_state, entry, s.n
+HAVING SUM(w.count) >= 20
+ORDER BY w.client_type, home_state, share DESC;
+```
+
+The provider funnel compares `provider_setup_opened` with
+`provider_key_saved` whose `surface` is `provider_setup`, per day and client
+type. The difference approximates dialogs closed without a saved key. It is
+an approximation: one open can save two keys, and a sign-in with a ChatGPT or
+Claude subscription saves no key and is not counted. Group the opens by
+`trigger` and `capability` to see which blocked feature sends people there
+most, and which of them end without a key.
+
+The same limits as surface usage apply: opted-in users only, report per
+`client_type`, and a minimum count before publishing a figure.
 
 ## Configuration
 
@@ -168,7 +318,7 @@ role can read them.
 | `DO_NOT_TRACK=1` | CLI, backend | Off, whatever consent says |
 | `NODETOOL_ANALYTICS_ENDPOINT` | CLI, server relay | Destination. Must be https (the CLI also accepts localhost http) |
 | `NODETOOL_ANALYTICS_INGEST=1` | server | Store batches instead of relaying |
-| `NODETOOL_ANALYTICS_RELAY=0` | server | Discard browser batches |
+| `NODETOOL_ANALYTICS_RELAY=0` | server | Discard browser batches and consent prompt records |
 | `NODETOOL_ANALYTICS_BACKEND=1` | cloud server | Emit `cloud_backend` execution events |
 
 Backend events are product analytics only. Latency, queue depth, worker health

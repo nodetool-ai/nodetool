@@ -23,6 +23,7 @@ import {
 import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import { openPageTab } from "./openPageTab";
 import { useEffectsGalleryStore } from "../../stores/EffectsGalleryStore";
+import useOnboardingStore from "../../stores/OnboardingStore";
 
 interface OpenMenuProps {
   anchorEl: HTMLElement | null;
@@ -41,8 +42,16 @@ const MENU_MAX_WIDTH = 340;
  * taller than a 1280×800 window and cut "New 3D model" off with no cue that
  * it scrolled (UX study 7). Side by side, every row fits at 1280×720.
  */
-const ROOT_WIDTH = { xs: MENU_WIDTH, md: MENU_WIDTH * 2 };
-const ROOT_MAX_WIDTH = { xs: MENU_MAX_WIDTH, md: MENU_MAX_WIDTH * 2 };
+/**
+ * A phone gets the full screen width less the popover's 16px edge margin
+ * (MUI's `marginThreshold`). At 320px the menu hung off the + New button and
+ * left a strip of page showing on the left.
+ */
+const PHONE_WIDTH = "calc(100vw - 32px)";
+const SUBMENU_WIDTH = { xs: PHONE_WIDTH, sm: MENU_WIDTH };
+const SUBMENU_MAX_WIDTH = { xs: PHONE_WIDTH, sm: MENU_MAX_WIDTH };
+const ROOT_WIDTH = { xs: PHONE_WIDTH, sm: MENU_WIDTH, md: MENU_WIDTH * 2 };
+const ROOT_MAX_WIDTH = { xs: PHONE_WIDTH, sm: MENU_MAX_WIDTH, md: MENU_MAX_WIDTH * 2 };
 const ROOT_LIST_SX = {
   columnCount: { xs: 1, md: 2 },
   columnGap: 0,
@@ -94,13 +103,20 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
     onClose();
   }, [onClose]);
 
+  // A blank document made here finishes the getting-started step whose pill
+  // opens this menu.
+  const closeAfterCreate = useCallback(() => {
+    useOnboardingStore.getState().markStep("keep-creating");
+    close();
+  }, [close]);
+
   const {
     entries,
     createTextFile,
     createBlankStoryboard,
     installStoryboardExample,
     creating
-  } = useNewDocumentCatalog({}, close);
+  } = useNewDocumentCatalog({}, closeAfterCreate);
   const { starters, starting } = useGuidedFlowStarters(close);
 
   const busy = creating !== null || starting !== null;
@@ -141,7 +157,7 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
       paperSx={
         view === "root"
           ? { width: ROOT_WIDTH, maxWidth: ROOT_MAX_WIDTH }
-          : { width: MENU_WIDTH, maxWidth: MENU_MAX_WIDTH }
+          : { width: SUBMENU_WIDTH, maxWidth: SUBMENU_MAX_WIDTH }
       }
       slotProps={{
         list: {

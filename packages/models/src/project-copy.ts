@@ -1,5 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { forUpdate, getPortableDb, getDbType, type DbTransaction } from "./db.js";
+import { forUpdate, getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
 import { applications } from "./schema/applications.js";
 import { assets } from "./schema/assets.js";
 import { imageDocuments } from "./schema/image-documents.js";

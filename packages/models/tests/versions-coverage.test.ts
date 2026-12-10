@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
 import {
   SQLiteMigrationAdapter,
   MigrationRunner,
@@ -7,8 +7,8 @@ import {
 } from "../src/migrations/index.js";
 
 function createAdapter(): SQLiteMigrationAdapter {
-  const db = new Database(":memory:");
-  db.pragma("journal_mode = WAL");
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA journal_mode = WAL");
   return new SQLiteMigrationAdapter(db);
 }
 

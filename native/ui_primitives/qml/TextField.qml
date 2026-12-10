@@ -11,6 +11,9 @@ Basic.TextField {
     property string accessibleName: ""
     property string suffix: ""
     property string leadingIcon: ""
+    // A color swatch at the leading edge, as in a hex color field. It takes the place of a leading icon.
+    property bool swatch: false
+    property color swatchColor: "transparent"
     property bool clearable: false
     property bool handleEscape: true
     property bool handleReturn: true
@@ -20,7 +23,7 @@ Basic.TextField {
     property int density: Ui.EditorButton.Standard
     property bool editing: false
     property string editBaseline: ""
-    readonly property bool hasLeadingIcon: leadingIcon !== ""
+    readonly property bool hasLeadingIcon: leadingIcon !== "" || swatch
     readonly property bool hasClearButton: clearable && enabled && !readOnly && text.length > 0
     readonly property real leadingInset: hasLeadingIcon ? Metrics.md + Metrics.iconSm + Metrics.sm : Metrics.md
     readonly property real trailingInset: suffixLabel.visible && hasClearButton
@@ -56,11 +59,27 @@ Basic.TextField {
         anchors.leftMargin: Metrics.md
         anchors.rightMargin: Metrics.md
         anchors.verticalCenter: parent.verticalCenter
-        sourceComponent: Ui.Icon {
-            LayoutMirroring.enabled: false
-            name: root.leadingIcon
-            size: Metrics.iconSm
-            tone: !root.enabled ? Ui.Text.Disabled : root.activeFocus ? Ui.Text.Primary : Ui.Text.Secondary
+        sourceComponent: root.swatch ? swatchPart : iconPart
+        Component {
+            id: iconPart
+            Ui.Icon {
+                LayoutMirroring.enabled: false
+                name: root.leadingIcon
+                size: Metrics.iconSm
+                tone: !root.enabled ? Ui.Text.Disabled : root.activeFocus ? Ui.Text.Primary : Ui.Text.Secondary
+            }
+        }
+        Component {
+            id: swatchPart
+            Rectangle {
+                objectName: "textFieldSwatch"
+                implicitWidth: Metrics.iconSm
+                implicitHeight: Metrics.iconSm
+                radius: Metrics.xs
+                color: root.swatchColor
+                border.width: Metrics.border
+                border.color: root.enabled ? Theme.borderStrong : Theme.borderControl
+            }
         }
     }
     Ui.Text { id: suffixLabel; LayoutMirroring.enabled: false; anchors.left: root.LayoutMirroring.enabled ? parent.left : undefined; anchors.right: root.LayoutMirroring.enabled ? undefined : parent.right; anchors.leftMargin: root.hasClearButton ? Metrics.small + Metrics.md : Metrics.md; anchors.rightMargin: root.hasClearButton ? Metrics.small + Metrics.md : Metrics.md; anchors.verticalCenter: parent.verticalCenter; text: root.suffix; visible: text !== ""; role: Typography.SansCaption; tone: Ui.Text.Secondary }
@@ -85,12 +104,14 @@ Basic.TextField {
         }
     }
     background: Rectangle {
+        readonly property color hoverBorder: Qt.tint(Theme.borderControl, Theme.actionPressed)
         color: root.variant === Ui.TextField.Node ? (!root.enabled ? Theme.fieldSurfaceDisabled : root.activeFocus ? Theme.fieldSurfaceFocus : Theme.fieldSurface)
             : root.variant === Ui.TextField.NodeEditing ? Theme.surfaceInput
             : root.enabled ? Theme.surfaceInput : Theme.actionDisabled
         radius: Metrics.radiusControl
         border.width: root.variant === Ui.TextField.NodeEditing || root.activeFocus ? Metrics.focus : Metrics.border
-        border.color: !root.valid ? Theme.borderError : root.variant === Ui.TextField.NodeEditing || root.activeFocus ? Theme.borderFocus : root.nodeFrame ? "transparent" : Theme.borderControl
+        // Hover lifts the quiet control border, so a field reads as editable before it takes focus.
+        border.color: !root.valid ? Theme.borderError : root.variant === Ui.TextField.NodeEditing || root.activeFocus ? Theme.borderFocus : root.nodeFrame ? "transparent" : root.hovered && root.enabled && !root.readOnly ? hoverBorder : Theme.borderControl
     }
     function clearField() {
         editing = false

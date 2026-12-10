@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/cli-sketch",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "Independent sketch command feature for NodeTool",
   "type": "module",
   "engines": {
@@ -33,6 +33,7 @@
   "dependencies": {
     "@nodetool-ai/agents": "*",
     "@nodetool-ai/cli-common": "*",
+    "@nodetool-ai/cli-local": "*",
     "@nodetool-ai/config": "*",
     "@nodetool-ai/execution": "*",
     "@nodetool-ai/models": "*",

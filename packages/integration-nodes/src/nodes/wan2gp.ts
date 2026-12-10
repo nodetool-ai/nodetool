@@ -12,6 +12,7 @@ import {
   WAN2GP_DEFAULT_MAX_MEDIA_BYTES,
   WAN2GP_MAX_MEDIA_BYTES,
   Wan2GPClient,
+  findInstalledWan2GP,
   loadMediaRefBytes,
   markWan2GPModelAvailable,
   readCredentialEnv,
@@ -253,6 +254,8 @@ abstract class Wan2GPNodeBase extends BaseNode {
       signal,
       token: await resolveWan2GPToken(context)
     };
+    // The install that runs the generation, read before it starts, records the download.
+    const install = connection.serverUrl ? null : await findInstalledWan2GP();
     return withWan2GPClient(connection, async (client) => {
       const settings = await buildSettings(client);
       signal?.throwIfAborted();
@@ -268,7 +271,7 @@ abstract class Wan2GPNodeBase extends BaseNode {
       );
       const kind = item.media_type as OutputKind;
       // A finished run downloaded whatever the model lacked.
-      if (!connection.serverUrl) void markWan2GPModelAvailable(String(settings.model_type));
+      if (install) void markWan2GPModelAvailable(String(settings.model_type), install);
       return { kind, ref: outputRef(kind, data, item.filename) };
     });
   }

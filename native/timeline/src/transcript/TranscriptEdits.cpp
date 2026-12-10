@@ -1,4 +1,4 @@
-// The caption edits. The action that reaches the panel is in qml/dock/DockKeyActions.cpp.
+// The caption edits. The action that reaches the panel is in src/dock/DockKeyActions.cpp.
 #include "app/EditRegistry.h"
 #include "transcript/TranscriptDocument.h"
 

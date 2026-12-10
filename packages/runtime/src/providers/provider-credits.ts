@@ -329,6 +329,24 @@ const CREDIT_ENDPOINTS: Record<string, CreditFetcher> = {
     return creditFromAmount({ label: "Evolink", remaining, unit: "credits" });
   },
 
+  // GET /v1/balance answers `usd` (null for an unlimited key)
+  // (https://gikyapi.com/openapi.json).
+  giky: async (value, fetchImpl, signal) => {
+    const body = await getJson(fetchImpl, "https://gikyapi.com/v1/balance", { Authorization: `Bearer ${value}` }, signal);
+    if (body?.unlimited_key === true) return null;
+    const remaining = num(body?.usd);
+    if (remaining === undefined) return null;
+    return creditFromAmount({ label: "Giky", remaining, unit: "currency", currency: "USD" });
+  },
+
+  // One credit is $0.01 (https://docs.bfl.ai/quick_start/pricing.md).
+  bfl: async (value, fetchImpl, signal) => {
+    const body = await getJson(fetchImpl, "https://api.bfl.ai/v1/credits", { "x-key": value }, signal);
+    const remaining = num(body?.credits);
+    if (remaining === undefined) return null;
+    return creditFromAmount({ label: "Black Forest Labs", remaining, unit: "credits" });
+  },
+
   // Comfy reports the balance only inside its usage time series. Amounts are
   // cents despite the `_micros` suffix.
   comfy_cloud: async (value, fetchImpl, signal) => {

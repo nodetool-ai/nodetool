@@ -20,7 +20,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { ClipEffect, ClipModel3DCamera, TimelineClip } from "@nodetool-ai/timeline";
 import {
   clipSourceMsAt,
-  computeModel3DBakeHash,
+  model3dBakeLiveHash,
   hasTimeRemap,
   previewTake,
   renderableReframe,
@@ -135,6 +135,7 @@ import {
 import { shouldCompositeScene } from "./gpu/source";
 import { type PreviewFailureHandler } from "./previewFailure";
 import { packageClipMediaUrl } from "../packageClipMedia";
+import { useModel3DBakeAssetRevisions } from "../../../hooks/timeline/useModel3DAssetRevision";
 import { hasTemporalDenoise, denoiseSourceTimes } from "@nodetool-ai/timeline/scene";
 import { denoiseSourceClip, denoiseSlotId, isDenoiseSourceClip, previewClipSourceTimeSec } from "./denoiseSources";
 
@@ -1036,14 +1037,17 @@ const PreviewSurface = memo((props: PreviewSurfaceProps) => {
    * Without this resolver the scene model has nothing to compare against and
    * every 3D clip stays live.
    */
+  const bakeAssetRevisions = useModel3DBakeAssetRevisions(previewClips);
   const liveBakeHash = useCallback(
     (clip: TimelineClip): string =>
-      computeModel3DBakeHash(clip, {
-        fps: sequenceFps,
-        width: sequenceWidth,
-        height: sequenceHeight
-      }),
-    [sequenceFps, sequenceWidth, sequenceHeight]
+      model3dBakeLiveHash(
+        clip,
+        { fps: sequenceFps, width: sequenceWidth, height: sequenceHeight },
+        clip.currentAssetId
+          ? bakeAssetRevisions.get(clip.currentAssetId)
+          : undefined
+      ),
+    [sequenceFps, sequenceWidth, sequenceHeight, bakeAssetRevisions]
   );
 
   /**
@@ -2801,10 +2805,12 @@ const PreviewSurface = memo((props: PreviewSurfaceProps) => {
             css={placeholderLayerStyles(theme)}
             style={{ zIndex: Z_INDEX.raised }}
           >
-            <span style={{ fontSize: FONT_SIZE_SANS.title, opacity: 0.15 }}>
+            {/* text.disabled is already the quiet tone. Fading it further
+                left the caption unreadable on the stage. */}
+            <span style={{ fontSize: FONT_SIZE_SANS.title, opacity: 0.6 }}>
               ▶
             </span>
-            <span style={{ fontSize: theme.fontSizeSmall, opacity: 0.25 }}>
+            <span style={{ fontSize: theme.fontSizeSmall }}>
               {t("i18n-next112-timeline.preview.noMediaAt", {
                 seconds: new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language).format(
                   Math.round(currentTimeMs / 1000)

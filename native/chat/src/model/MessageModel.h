@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPointer>
 #include <QTimer>
 #include <QSet>
 namespace nt::chat {
@@ -17,6 +18,7 @@ public:
   QHash<int, QByteArray> roleNames() const override;
   void setParts(const QJsonArray &);
   void setChild(const QString &, QAbstractItemModel *, int count);
+  void clearChildren();
   Q_INVOKABLE void toggleExpanded(int row);
   Q_INVOKABLE void setFeedback(int row, const QString &text);
   Q_INVOKABLE void toggleCall(int row, const QString &id);
@@ -25,7 +27,7 @@ public:
   Q_INVOKABLE void toggleFold(int row, const QString &fold);
 
 private:
-  QHash<QString, QAbstractItemModel *> m_children;
+  QHash<QString, QPointer<QAbstractItemModel>> m_children;
   QHash<QString, int> m_counts;
   QHash<QString, bool> m_treeExpanded;
   QJsonArray m_parts;

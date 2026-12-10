@@ -45,6 +45,9 @@
       "path": "../execution"
     },
     {
+      "path": "../generation-services"
+    },
+    {
       "path": "../minimax-nodes"
     },
     {
@@ -157,6 +160,9 @@
     },
     {
       "path": "../document-services"
+    },
+    {
+      "path": "../service-module"
     },
     {
       "path": "../search-services"

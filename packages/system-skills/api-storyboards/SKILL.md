@@ -61,12 +61,15 @@ contract is `storyboard-core`. The brief shapes are the board skills
 A shot renders the way its `render_mode` says, or the way `mode` says for one
 call:
 
-- `keyframe` (default) animates the selected still with `image_to_video`. A
-  shot with no still is reported, not rendered. Render its still first.
-- `direct` makes the clip from the prompt with `text_to_video`. No still is
-  needed.
-- `reference` uses the reference images of the cast entities with
-  `reference_to_video`.
+- `reference` (default) uses the reference images of the cast entities with
+  `reference_to_video`. A shot whose entities have no reference image renders
+  with `text_to_video`.
+- `direct` makes the clip from the prompt with `text_to_video`.
+- `keyframe` animates the selected still with `image_to_video`. Do not use it:
+  a still as the start frame yields a near-static clip.
+
+Stills are the board's picture of each shot, for review. They are never a
+video input. Give the cast entities reference images before rendering clips.
 
 Earlier stills and clips are kept as versions. `stale_only: true` renders
 only shots whose current version was made against a style, model, aspect
@@ -78,11 +81,11 @@ ratio or prompt they no longer have.
 const { id } = await nodetool.storyboards.create("Lamp launch", { brief, style });
 await nodetool.storyboards.edit(id, [
   { op: "set_board", image_model: await nodetool.models.pick("text_to_image"),
-    video_model: await nodetool.models.pick("image_to_video") },
+    video_model: await nodetool.models.pick("reference_to_video") },
   { op: "add_shot", action: "Wide of the lamp on a desk at dusk", duration_seconds: 4 },
   { op: "add_shot", action: "Close on the switch as a hand reaches in", duration_seconds: 3 }
 ]);
-await nodetool.storyboards.renderStills(id);   // cheap: look at them first
+await nodetool.storyboards.renderStills(id);   // cheap: review only, never a video input
 // … view the stills, fix shots with update_shot, render again with stale_only …
 // Confirm the shot count and the clip cost with the user before this call.
 await nodetool.storyboards.renderClips(id);    // expensive: every shot that needs a clip

@@ -1,4 +1,4 @@
-import { isRecord, isString } from "@nodetool-ai/protocol";
+import { isRecord, isString } from "@nodetool-ai/protocol/guest";
 import { countTokens } from "../token-counter.js";
 import type { ChatCompletionsRequest } from "./openai-compat/index.js";
 
@@ -43,7 +43,7 @@ function serializedTokenCount(value: unknown): number {
 
 /**
  * Estimate the final converted request, after message and tool serialization.
- * This is a cl100k proxy, not a Groq billing or model tokenizer count.
+ * This is a byte-based estimate, not a Groq billing or model tokenizer count.
  */
 export function estimateGroqRequestTokens(
   request: ChatCompletionsRequest

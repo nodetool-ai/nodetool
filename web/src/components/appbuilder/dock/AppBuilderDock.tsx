@@ -15,6 +15,7 @@ import { useDockPresentation, type DockPanelView } from "../../dock/useDockPrese
 import {
   EditorButton,
   FlexColumn,
+  FlexRow,
   ScrollArea,
   SPACING,
   Toolbar,
@@ -30,8 +31,11 @@ const usePuck = createUsePuck();
 const EAGER_PANELS = ["canvas"] as const;
 
 interface AppBuilderDockProps {
-  /** Toolbar controls placed before the App Data toggle. */
-  actions?: ReactNode;
+  /**
+   * Controls that act on the canvas only, such as the preview width. They
+   * sit in a row over the canvas, not in the document bar.
+   */
+  canvasActions?: ReactNode;
   /** Toolbar controls placed after the App Data toggle, such as Back and Save. */
   trailingActions?: ReactNode;
   /** The App Data panel body. Without it the panel and its toggle are left out. */
@@ -40,8 +44,8 @@ interface AppBuilderDockProps {
   assistantPanel?: ReactNode;
   /**
    * Places in the host's document bar. Given, the dock draws no toolbar of its
-   * own and portals Undo/Redo, the view controls (`actions`, the Layout menu,
-   * the App Data toggle) and `trailingActions` into them. An element that is
+   * own and portals Undo/Redo, the view controls (the Layout menu and the App
+   * Data toggle) and `trailingActions` into them. An element that is
    * null leaves that part out.
    */
   barSlots?: AppBuilderBarSlots;
@@ -126,7 +130,7 @@ const PropertiesPanel: React.FC = () => {
  * Puck draws none of its own chrome and every panel reads Puck's store.
  */
 const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
-  actions,
+  canvasActions,
   trailingActions,
   dataPanel,
   assistantPanel,
@@ -147,9 +151,20 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
     {
       id: "canvas",
       node: (
-        <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0, bgcolor: "background.default" }}>
-          <Puck.Preview />
-        </ScrollArea>
+        <FlexColumn gap={0} sx={{ flex: 1, minHeight: 0 }}>
+          {canvasActions && (
+            <FlexRow
+              justify="flex-end"
+              align="center"
+              sx={{ px: SPACING.sm, py: SPACING.xs, flexShrink: 0 }}
+            >
+              {canvasActions}
+            </FlexRow>
+          )}
+          <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0, bgcolor: "background.default" }}>
+            <Puck.Preview />
+          </ScrollArea>
+        </FlexColumn>
       )
     },
     {
@@ -195,7 +210,6 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
         {barSlots.view &&
           createPortal(
             <>
-              {actions}
               {layoutMenu}
               {hasData && (
                 <ToolbarIconButton
@@ -210,7 +224,7 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
             barSlots.view
           )}
         {barSlots.actions && createPortal(trailingActions, barSlots.actions)}
-        <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} />
+        <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} compactSwitcher />
       </FlexColumn>
     );
   }
@@ -220,7 +234,6 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
       <Toolbar>
         <HistoryControls />
         <ToolbarGroup sx={{ marginLeft: "auto", gap: SPACING.sm }}>
-          {actions}
           {layoutMenu}
           {hasData && (
             <EditorButton
@@ -236,7 +249,7 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
           {trailingActions}
         </ToolbarGroup>
       </Toolbar>
-      <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} />
+      <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} compactSwitcher />
     </FlexColumn>
   );
 };

@@ -27,6 +27,16 @@ inline schema::PropertyTypeMetadata normalizedDynamicPortTypeFromJson(QJsonValue
     return {};
 }
 
+// An Agent control wire. edge_type is a typed field, so it never appears in
+// extras once decoded. Legacy shapes keep `type` or `data.edge_type`.
+inline bool isControlWireEdge(const schema::GraphEdge &edge) {
+    return edge.edge_typeOr() == QLatin1String("control")
+        || edge.sourceHandle == QLatin1String("__control__")
+        || edge.targetHandle == QLatin1String("__control__")
+        || edge.extras.value(QLatin1String("type")).toString() == QLatin1String("control")
+        || edge.extras.value(QLatin1String("data")).toObject().value(QLatin1String("edge_type")).toString() == QLatin1String("control");
+}
+
 inline schema::PropertyTypeMetadata normalizedDynamicPortTypeTyped(const schema::GraphNodeDynamicInputsValue &slot) {
     if (const auto *name = std::get_if<QString>(&slot)) {
         return name->isEmpty() ? schema::PropertyTypeMetadata{} : schema::PropertyTypeMetadata{}.withType(*name);

@@ -37,7 +37,7 @@ The user gets back: a **storyboard** (still + clip on every shot), a **script** 
 
 ## Tool contract — read this before writing any code
 
-The storyboard, entity and render call shapes live in `storyboard-core` § Tool contract: return fields, all fifteen `edit_storyboard` ops, every key `set_board` accepts, and what text each generator reads. `load_skill` it before phase 3. What this skill adds:
+The storyboard, entity and render call shapes live in `storyboard-core` § Tool contract: return fields, every `edit_storyboard` op, every key `set_board` accepts, and what text each generator reads. `load_skill` it before phase 3. What this skill adds:
 
 **Headless only.** `ui_*` tools need a browser with that document open. From this skill you are headless: use `list_entities` / `apply_entities`, never `ui_entity_list` / `ui_entity_apply`.
 
@@ -135,9 +135,9 @@ for (const shot of shots) {
 }
 ```
 
-Set `render_mode` per shot: `"keyframe"` where the product or a face must hold steady, `"direct"` for the one or two heavy-motion shots. A launch spot usually has exactly one direct shot.
+Leave `render_mode` unset: clips render from the product and cast entity references (`"reference"`, the default), which is what holds the product and a face steady. The stills are for the G2 grade only. Never send a still to the video model: a still as the start frame comes back near-static.
 
-Resolve the model slate **before the shots are written**, with `find_model` for `text_to_image` and `image_to_video`. Name what you picked, put each result's `.ref` on the board with `set_board {image_model, video_model}`, and `load_skill` the `prompting_skill` each result names: the shot `action` and `motion` you are about to write are the prompt, and each model line wants them shaped differently. On-screen copy stays out of the prompt and goes on as a text layer in phase 7.
+Resolve the model slate **before the shots are written**, with `find_model` for `text_to_image` and `reference_to_video`. Name what you picked, put each result's `.ref` on the board with `set_board {image_model, video_model}`, and `load_skill` the `prompting_skill` each result names: the shot `action` and `motion` you are about to write are the prompt, and each model line wants them shaped differently. On-screen copy stays out of the prompt and goes on as a text layer in phase 7.
 
 ---
 
@@ -161,7 +161,7 @@ The discipline:
 
 Two failure classes, two different fixes — never confuse them:
 
-- **Entity drift** (wrong product, wrong face, off-palette) → fix the *entity*: sharpen its descriptor or replace its reference, then re-render every shot using it.
+- **Entity drift** (wrong product, wrong face, off-palette) → fix the *entity*: sharpen its descriptor or replace its reference, then re-render every shot using it. The entity reference is also what the clips render from, so a fix here carries into the video.
 - **Shot failure** (composition, unreadable action, baked marketing copy) → fix the *shot*: rewrite its action line, re-render that shot.
 
 Present all keyframes at G2 with the clip count and video model of phase 5. No tool prices the clips in advance; do not quote a number.
@@ -174,7 +174,7 @@ Present all keyframes at G2 with the clip count and video model of phase 5. No t
 await render_storyboard_clips({ storyboard_id: boardId });   // uses the board's video_model
 ```
 
-A clip wrong where its keyframe was right is a **motion** problem: one `revise_storyboard_clip`, never a board-wide re-render. Cap at one revision per shot before flagging. Video models overshoot the requested length and can ignore a 9:16 source: `analyze_video` on each clip reports duration and frame before you assemble (`video-audio-continuity` § Check what came back).
+A clip wrong where its still was right is a **motion** problem: one `revise_storyboard_clip`, never a board-wide re-render. Cap at one revision per shot before flagging. Video models overshoot the requested length and can ignore a 9:16 source: `analyze_video` on each clip reports duration and frame before you assemble (`video-audio-continuity` § Check what came back).
 
 ---
 

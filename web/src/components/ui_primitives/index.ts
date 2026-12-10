@@ -26,6 +26,7 @@ export { DialogActionButtons } from "./DialogActionButtons";
 export type { DialogActionButtonsProps } from "./DialogActionButtons";
 
 export { ToolbarIconButton } from "./ToolbarIconButton";
+export { AssistantToggle } from "./AssistantToggle";
 export { Toolbar, ToolbarGroup, ToolbarDivider, TOOLBAR_HEIGHT } from "./Toolbar";
 export type {
   ToolbarProps,
@@ -63,6 +64,8 @@ export type { ShortcutHintProps } from "./ShortcutHint";
 
 export { NavButton } from "./NavButton";
 export type { NavButtonProps } from "./NavButton";
+export { RailButton } from "./RailButton";
+export type { RailButtonProps } from "./RailButton";
 
 export { CreateFab } from "./CreateFab";
 export type { CreateFabProps } from "./CreateFab";
@@ -643,7 +646,7 @@ export { AutoGrid } from "./AutoGrid";
 export type { AutoGridProps } from "./AutoGrid";
 
 // Elevation token
-export { SHADOW } from "./tokens";
+export { SHADOW, shadowColor } from "./tokens";
 
 // InlineEditableText
 export { InlineEditableText } from "./InlineEditableText";

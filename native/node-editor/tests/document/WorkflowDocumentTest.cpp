@@ -1,3 +1,4 @@
+#include "document/ConnectionTypes.h"
 #include "document/WorkflowDocument.h"
 #include <QJsonDocument>
 #include <QElapsedTimer>
@@ -21,6 +22,19 @@ static QStringList edgesInto(const WorkflowDocument &document, const QString &ha
 class WorkflowDocumentTest final : public QObject {
     Q_OBJECT
 private slots:
+    void controlWireEdgeReadsTypedEdgeType() {
+        // edge_type decodes into its typed field, so a check of extras alone never sees it.
+        const auto typed = schema::GraphEdge::fromJson(QJsonDocument::fromJson(
+            R"({"id":"e","source":"agent","sourceHandle":"out","target":"t","targetHandle":"in","edge_type":"control"})").object());
+        QVERIFY(!typed.extras.contains(QStringLiteral("edge_type")));
+        QVERIFY(isControlWireEdge(typed));
+        const auto legacy = schema::GraphEdge::fromJson(QJsonDocument::fromJson(
+            R"({"source":"a","sourceHandle":"o","target":"t","targetHandle":"i","data":{"edge_type":"control"}})").object());
+        QVERIFY(isControlWireEdge(legacy));
+        const auto data = schema::GraphEdge::fromJson(QJsonDocument::fromJson(
+            R"({"source":"a","sourceHandle":"o","target":"t","targetHandle":"i","edge_type":"data"})").object());
+        QVERIFY(!isControlWireEdge(data));
+    }
     void connectingHiddenInputExposesItAsOneUndoStep() {
         WorkflowDocument document;
         const QJsonObject type{{"type","str"}};
@@ -821,6 +835,26 @@ private slots:
         QCOMPARE(d.node(result.idMap["a"].toString())["parent_id"], result.idMap["group"]);
         d.undo(); QCOMPARE(d.snapshot(), grouped);
         QVERIFY(d.applyCommand({{"op", "removeNodes"}, {"ids", QJsonArray{"group"}}})); QCOMPARE(d.nodes().size(), 1); QCOMPARE(d.edges().size(), 0); d.undo(); QCOMPARE(d.snapshot(), grouped);
+    }
+    void legacyEmptyIdEdgesPreserveDuplicateAndCycleChecks() {
+        WorkflowDocument d;
+        QVERIFY(d.loadJson(R"({"graph":{"nodes":[
+            {"id":"a","type":"Node"},
+            {"id":"b","type":"Node"},
+            {"id":"c","type":"Node"}
+        ],"edges":[
+            {"id":"","source":"a","sourceHandle":"out","target":"b","targetHandle":"in"},
+            {"id":"","source":"b","sourceHandle":"out","target":"c","targetHandle":"in"}
+        ]}})"));
+        QVERIFY(!d.isReadOnly());
+        // Duplicate of the first empty-ID edge must be rejected even though the second empty-ID edge exists.
+        const auto dup = d.addEdgeTyped(schema::GraphEdge::fromJson(QJsonObject{
+            {"id", "dup"}, {"source", "a"}, {"sourceHandle", "out"}, {"target", "b"}, {"targetHandle", "in"}}));
+        QVERIFY(!dup);
+        // Closing a cycle c -> a through empty-ID edges a -> b -> c must be rejected.
+        const auto cycle = d.addEdgeTyped(schema::GraphEdge::fromJson(QJsonObject{
+            {"id", "cyc"}, {"source", "c"}, {"sourceHandle", "out"}, {"target", "a"}, {"targetHandle", "in"}}));
+        QVERIFY(!cycle);
     }
 };
 QTEST_GUILESS_MAIN(WorkflowDocumentTest)

@@ -102,8 +102,8 @@
                     {
                       "type": "NumberInput",
                       "props": {
-                        "id": "in-produce-shots",
-                        "binding": "op:produce/in:shots",
+                        "id": "in-shots",
+                        "binding": "var:shots",
                         "label": "Number of shots",
                         "min": 3,
                         "max": 8,
@@ -138,7 +138,7 @@
                         "binding": "var:videoModel",
                         "label": "Video model",
                         "modelKind": "video_model",
-                        "task": "image_to_video",
+                        "task": "reference_to_video",
                         "events": []
                       }
                     },
@@ -172,7 +172,7 @@
                         "id": "transcript-produce",
                         "binding": "op:produce/exec#transcript",
                         "label": "What the director is doing",
-                        "placeholder": "Direction, keyframes, clips, narration and the cut appear here."
+                        "placeholder": "Direction, references, clips, narration and the cut appear here."
                       }
                     },
                     {
@@ -192,7 +192,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-produce-direction",
+                        "id": "lbl-direction",
                         "text": "Direction document",
                         "level": "3"
                       }
@@ -200,8 +200,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-produce-direction",
-                        "binding": "op:produce/out:direction",
+                        "id": "out-direction",
+                        "binding": "var:direction",
                         "text": ""
                       }
                     },
@@ -225,7 +225,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-produce-notes",
+                        "id": "lbl-notes",
                         "text": "The director's notes",
                         "level": "3"
                       }
@@ -233,8 +233,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-produce-notes",
-                        "binding": "op:produce/out:notes",
+                        "id": "out-notes",
+                        "binding": "var:notes",
                         "text": ""
                       }
                     }
@@ -309,7 +309,7 @@
                       "type": "Accordion",
                       "props": {
                         "id": "models-rough-cut",
-                        "title": "Models (3)",
+                        "title": "Models (2)",
                         "defaultOpen": false,
                         "content": [
                           {
@@ -325,19 +325,9 @@
                           {
                             "type": "ModelSelect",
                             "props": {
-                              "id": "model-cut-keyframe-model",
-                              "binding": "op:cut/prop:keyframe#model",
-                              "label": "Storyboard keyframes model",
-                              "modelKind": "image_model",
-                              "events": []
-                            }
-                          },
-                          {
-                            "type": "ModelSelect",
-                            "props": {
                               "id": "model-cut-animate-model",
                               "binding": "op:cut/prop:animate#model",
-                              "label": "Animate each shot model",
+                              "label": "Shoot each shot model",
                               "modelKind": "video_model",
                               "events": []
                             }
@@ -688,6 +678,7 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "produce",
@@ -701,6 +692,10 @@
           "style": {
             "from": "variable",
             "variableId": "style"
+          },
+          "shots": {
+            "from": "variable",
+            "variableId": "shots"
           },
           "model": {
             "from": "variable",
@@ -719,10 +714,19 @@
           "film": {
             "to": "variable",
             "variableId": "film"
+          },
+          "direction": {
+            "to": "variable",
+            "variableId": "direction"
+          },
+          "notes": {
+            "to": "variable",
+            "variableId": "notes"
           }
         },
         "policy": "replace",
         "timeoutMs": 1800000,
+        "agentTask": "Make the narrated, scored short film yourself with your media tools (generate_batch, generate_music, generate_speech, media_edit, media_probe). Read the values first with ui_app_run_get_state: brief, style, shots (3 to 8), imageModel and videoModel. An empty model value means pick a suitable model with find_model.\nBefore you spend anything, post the beat sheet and shot list in one short message. Then make the media without asking again: the press that started the task is the user's go-ahead.\n1. Write the direction document in Markdown: title, logline, characters, style bible, numbered shot list (subject, framing, motion, 4 s each), narration script and music cue.\n2. Make the reference images in one generate_batch call with imageModel: one style frame at 16:9 and one character sheet per character, in that style. These are references, not shots.\n3. Make every clip in one more generate_batch call: one generate_video_from_references request per shot with videoModel, at 16:9, 4 s each. reference_files holds the style frame and the sheets of the characters in the shot. The prompt describes the action and the camera move. Never pass a shot still as a start frame or reference: it comes back near-static.\n4. Concatenate the clips in shot order with media_edit (output_file cut.mp4) and check the length with media_probe.\n5. Voice the narration with generate_speech, shorter than the cut, and make a music bed as long as the cut with generate_music.\n6. Mix the narration, then the music, onto the cut with media_edit add_audio. Name the final file film.mp4.\nWhen the file is done, write `film` (the finished film), `direction` (the direction document) and `notes` (what you decided and anything you cut) with ui_app_run_set_inputs, a video as {\"type\": \"video\", \"uri\": \"asset://<id>\"}, then show the step so the result appears in the chat.\nUse only asset URIs your tools return. Retry a failed call once, and fix its arguments first if the error names one. If a shot fails again, cut without it and say so. If you cannot finish, say which step failed and why, and offer a retry or another model.",
         "target": {
           "kind": "script",
           "scriptId": "produce",
@@ -793,10 +797,41 @@
         "persist": false
       },
       {
+        "id": "shots",
+        "name": "Number of shots",
+        "type": {
+          "type": "int",
+          "optional": true
+        },
+        "default": 5,
+        "scope": "instance",
+        "persist": false
+      },
+      {
         "id": "film",
         "name": "Film",
         "type": {
           "type": "video",
+          "optional": true
+        },
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "direction",
+        "name": "Direction document",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "notes",
+        "name": "The director's notes",
+        "type": {
+          "type": "str",
           "optional": true
         },
         "scope": "instance",
@@ -986,7 +1021,7 @@
       "document": {
         "schemaVersion": 1,
         "description": "Runs one agent that directs, storyboards, shoots, narrates, scores and cuts a short film from a brief.",
-        "code": "\nimport { run_agent } from \"@nodetool-ai/sandbox-nodetool/agents\";\n\nconst brief = String(inputs.brief ?? \"\").trim();\nif (!brief) throw new Error(\"Write the film in one line before you shoot it.\");\nconst style = String(inputs.style ?? \"\").trim();\nconst shots = Math.max(3, Math.min(8, Number(inputs.shots) || 5));\nconst picked = inputs.model?.id ? inputs.model : await nodetool.models.pick(\"generate_message\");\nconst ref = async ([chosen, capability]) => {\n  const hit = chosen?.id ? chosen : await nodetool.models.pick(capability);\n  const { provider, id } = hit.ref || hit;\n  return \"provider \" + provider + \", model \" + id;\n};\nconst [imageModel, editModel, videoModel, voiceModel, musicModel] = await Promise.all(\n  [\n    [inputs.image_model, \"text_to_image\"],\n    [null, \"image_to_image\"],\n    [inputs.video_model, \"image_to_video\"],\n    [null, \"text_to_speech\"],\n    [null, \"text_to_music\"]\n  ].map(ref)\n);\n\nconst answer = await run_agent({\n  label: \"director\",\n  model: picked.ref || picked,\n  max_turns: 50,\n  tools: [\"generate_image\", \"generate_batch\", \"generate_speech\", \"generate_music\", \"media_probe\", \"media_edit\"],\n  system: \"You are a film director. Decide, say what you decided in one or two sentences, then act with your tools. Use only the asset URIs your tools return.\",\n  prompt: [\n    \"Direct a narrated, scored short film from start to finish.\",\n    \"Brief: \" + brief,\n    \"Visual style: \" + (style || \"choose one that fits the brief\"),\n    \"Number of shots: \" + shots,\n    \"\",\n    \"1. Write the direction document in Markdown: title, logline, characters, style bible, numbered shot list (subject, framing, motion, 4s each), narration script and music cue.\",\n    \"2. Make one style frame with generate_image at 16:9, with \" + imageModel + \". Every keyframe must match it.\",\n    \"3. Make every keyframe in one generate_batch call: one edit_image request per shot, with the style frame as input_file, at 16:9, with \" + editModel + \". Label each request with its shot.\",\n    \"4. Animate every keyframe in one more generate_batch call: one animate_image request per keyframe, with input_file set to the keyframe and \" + videoModel + \".\",\n    \"5. Call media_edit with operation concat, the clip asset URIs in shot order, and output_file cut.mp4. Check its length with media_probe.\",\n    \"6. Voice the narration with generate_speech, with \" + voiceModel + \". Keep it shorter than the cut.\",\n    \"7. Call generate_music for a bed as long as the cut, with \" + musicModel + \".\",\n    \"8. Mix the narration, then the music, onto the cut with media_edit operation add_audio. Name the final file film.mp4.\",\n    \"9. Submit the direction document, the asset URI of the final file, and your notes.\",\n    \"\",\n    \"Retry a failed call once, and fix its arguments first if the error names one. If a shot fails again, cut without it and say so. Do not regenerate a shot only to improve it.\",\n    \"If you cannot finish, still submit: leave film_uri empty and say in the notes which step failed and why.\"\n  ].join(\"\\n\"),\n  output_schema: {\n    type: \"object\",\n    properties: {\n      direction: { type: \"string\" },\n      film_uri: { type: \"string\" },\n      notes: { type: \"string\" }\n    },\n    required: [\"direction\", \"notes\"]\n  }\n});\nif (answer.error) throw new Error(answer.error);\nawait output(\"direction\", answer.result.direction);\nawait output(\"notes\", answer.result.notes);\nif (!answer.result.film_uri) throw new Error(\"The agent made no film. Its notes say why.\");\nawait output(\"film\", { type: \"video\", uri: answer.result.film_uri });\n",
+        "code": "\nimport { run_agent } from \"@nodetool-ai/sandbox-nodetool/agents\";\n\nconst brief = String(inputs.brief ?? \"\").trim();\nif (!brief) throw new Error(\"Write the film in one line before you shoot it.\");\nconst style = String(inputs.style ?? \"\").trim();\nconst shots = Math.max(3, Math.min(8, Number(inputs.shots) || 5));\nconst picked = inputs.model?.id ? inputs.model : await nodetool.models.pick(\"generate_message\");\nconst ref = async ([chosen, capability]) => {\n  const hit = chosen?.id ? chosen : await nodetool.models.pick(capability);\n  const { provider, id } = hit.ref || hit;\n  return \"provider \" + provider + \", model \" + id;\n};\nconst [imageModel, videoModel, voiceModel, musicModel] = await Promise.all(\n  [\n    [inputs.image_model, \"text_to_image\"],\n    [inputs.video_model, \"reference_to_video\"],\n    [null, \"text_to_speech\"],\n    [null, \"text_to_music\"]\n  ].map(ref)\n);\n\nconst answer = await run_agent({\n  label: \"director\",\n  model: picked.ref || picked,\n  max_turns: 50,\n  tools: [\"generate_image\", \"generate_batch\", \"generate_speech\", \"generate_music\", \"media_probe\", \"media_edit\"],\n  system: \"You are a film director. Decide, say what you decided in one or two sentences, then act with your tools. Use only the asset URIs your tools return. Never send a shot still to a video model: clips are generated from reference images.\",\n  prompt: [\n    \"Direct a narrated, scored short film from start to finish.\",\n    \"Brief: \" + brief,\n    \"Visual style: \" + (style || \"choose one that fits the brief\"),\n    \"Number of shots: \" + shots,\n    \"\",\n    \"1. Write the direction document in Markdown: title, logline, characters, style bible, numbered shot list (subject, framing, motion, 4s each), narration script and music cue.\",\n    \"2. Make the reference images in one generate_batch call, with \" + imageModel + \": one style frame at 16:9 and one character sheet per character, in that style. These are references, not shots.\",\n    \"3. Make every clip in one more generate_batch call: one generate_video_from_references request per shot, with \" + videoModel + \", aspect_ratio 16:9 and duration_seconds 4. reference_files holds the style frame and the sheets of the characters in that shot. The prompt describes the action and the camera move, not the subjects. Label each request with its shot.\",\n    \"4. Never pass a shot still to a video request, as a start frame or as a reference: a still pins the clip to one composition and comes back near-static.\",\n    \"5. Call media_edit with operation concat, the clip asset URIs in shot order, and output_file cut.mp4. Check its length with media_probe.\",\n    \"6. Voice the narration with generate_speech, with \" + voiceModel + \". Keep it shorter than the cut.\",\n    \"7. Call generate_music for a bed as long as the cut, with \" + musicModel + \".\",\n    \"8. Mix the narration, then the music, onto the cut with media_edit operation add_audio. Name the final file film.mp4.\",\n    \"9. Submit the direction document, the asset URI of the final file, and your notes.\",\n    \"\",\n    \"Retry a failed call once, and fix its arguments first if the error names one. If a shot fails again, cut without it and say so. Do not regenerate a shot only to improve it.\",\n    \"If you cannot finish, still submit: leave film_uri empty and say in the notes which step failed and why.\"\n  ].join(\"\\n\"),\n  output_schema: {\n    type: \"object\",\n    properties: {\n      direction: { type: \"string\" },\n      film_uri: { type: \"string\" },\n      notes: { type: \"string\" }\n    },\n    required: [\"direction\", \"notes\"]\n  }\n});\nif (answer.error) throw new Error(answer.error);\nawait output(\"direction\", answer.result.direction);\nawait output(\"notes\", answer.result.notes);\nif (!answer.result.film_uri) throw new Error(\"The agent made no film. Its notes say why.\");\nawait output(\"film\", { type: \"video\", uri: answer.result.film_uri });\n",
         "inputs": [
           {
             "name": "brief",
@@ -1035,11 +1070,11 @@
     }
   ],
   "values": {
-    "op:produce/out:direction": "## THE BENDING LIGHT\n\n**Logline** — A keeper follows her own beam to the thing it will no longer stop pointing at.",
+    "var:direction": "## THE BENDING LIGHT\n\n**Logline** — A keeper follows her own beam to the thing it will no longer stop pointing at.",
     "var:film": {
       "$demo": "video"
     },
-    "op:produce/out:notes": "Five shots, 20 seconds. Shot 4 failed twice and was cut.",
+    "var:notes": "Five shots, 20 seconds. Shot 4 failed twice and was cut.",
     "op:poster/in:movie_title_input": "Singularity",
     "op:poster/in:genre_input": "Sci-Fi Thriller",
     "op:poster/out:poster_output": {
@@ -1047,6 +1082,7 @@
     },
     "var:step": "shoot",
     "var:brief": "A lighthouse keeper follows her own beam to the thing it will no longer stop pointing at.",
-    "var:style": "Anamorphic, sodium amber against blue-black sea, fine grain"
+    "var:style": "Anamorphic, sodium amber against blue-black sea, fine grain",
+    "var:shots": 5
   }
 }

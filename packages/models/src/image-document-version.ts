@@ -9,7 +9,8 @@
 
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
+import { isSqliteUniqueError } from "@nodetool-ai/models-core/node-sqlite";
 import { imageDocumentVersions } from "./schema/image-document-versions.js";
 import type { ImageDocument } from "./image-document.js";
 
@@ -30,9 +31,10 @@ export type ImageDocumentSnapshotSource = Pick<
  * (image_document_id, version) rejected the row.
  */
 function isUniqueViolation(error: unknown): boolean {
+  if (isSqliteUniqueError(error)) return true;
   const err = error as { code?: string; message?: string } | null;
   if (!err) return false;
-  if (err.code === "23505" || err.code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (err.code === "23505") {
     return true;
   }
   const message = String(err.message ?? "");
@@ -123,6 +125,22 @@ export class ImageDocumentVersion extends DBModel {
       .from(imageDocumentVersions)
       .where(eq(imageDocumentVersions.image_document_id, imageDocumentId));
     return Number(rows[0]?.value ?? 0) + 1;
+  }
+
+  /** When the newest autosave was made, or null when there is none. */
+  static async newestAutosaveAt(imageDocumentId: string): Promise<string | null> {
+    const [row] = await getPortableDb()
+      .select({ created_at: imageDocumentVersions.created_at })
+      .from(imageDocumentVersions)
+      .where(
+        and(
+          eq(imageDocumentVersions.image_document_id, imageDocumentId),
+          eq(imageDocumentVersions.save_type, "autosave")
+        )
+      )
+      .orderBy(desc(imageDocumentVersions.version))
+      .limit(1);
+    return row?.created_at ?? null;
   }
 
   /**

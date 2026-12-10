@@ -543,10 +543,12 @@ export const useGenerateShot = (): UseGenerateShotResult => {
           audioDrivenPerformance: false
         }
       });
-      if (
+      // A shot with no mode set renders from its entities' reference images.
+      // With none to send it renders from the prompt, never from the still.
+      const nothingToReference =
         renderMode === "reference" &&
-        productionCandidates[0]?.referenceAssetIds.length === 0
-      ) {
+        productionCandidates[0]?.referenceAssetIds.length === 0;
+      if (nothingToReference && shot.render_mode !== undefined) {
         throw new Error(
           "Reference mode requires at least one resolved reference image."
         );
@@ -563,7 +565,7 @@ export const useGenerateShot = (): UseGenerateShotResult => {
       const requiredTask =
         productionRoute === "reference_to_video"
           ? "reference_to_video"
-          : renderMode === "direct"
+          : renderMode === "direct" || nothingToReference
             ? "text_to_video"
             : "image_to_video";
       if (

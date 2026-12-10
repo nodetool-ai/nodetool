@@ -1051,6 +1051,20 @@ describe("OpenAIProvider – automaticSpeechRecognition", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  it("names an MP4 audio upload audio.m4a", async () => {
+    const create = vi.fn().mockResolvedValue({ text: "Hello world" });
+    const provider = new OpenAIProvider(
+      { OPENAI_API_KEY: "k" },
+      { client: { audio: { transcriptions: { create } } } as any }
+    );
+    // An ISO BMFF file: a box size, then `ftyp` and the M4A brand.
+    const m4a = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+    await provider.automaticSpeechRecognition({ audio: m4a, model: "whisper-1" });
+    const file = create.mock.calls[0][0].file as File;
+    expect(file.name).toBe("audio.m4a");
+    expect(file.type).toBe("audio/mp4");
+  });
+
   it("configures diarized transcription without an unsupported prompt", async () => {
     const create = vi.fn().mockResolvedValue({
       text: "Hello world",

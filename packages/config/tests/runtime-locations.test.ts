@@ -69,6 +69,15 @@ describe("runtime locations", () => {
       .toBe("/opt/nodetool/conda_env");
   });
 
+  it("treats a blank APPDATA or a blank or relative XDG_DATA_HOME as unset", () => {
+    for (const XDG_DATA_HOME of ["", "relative"]) {
+      expect(runtimeLocations({ HOME: "/home/test", NODETOOL_HOST: "cli", XDG_DATA_HOME }, { platform: "linux", settings: {} }).optionalNodeRoot)
+        .toBe("/home/test/.local/share/nodetool/optional-node");
+    }
+    expect(runtimeLocations({ HOME: "C:\\Users\\test", NODETOOL_HOST: "cli", APPDATA: " " }, { platform: "win32", settings: {} }).optionalNodeRoot)
+      .toBe("C:\\Users\\test\\AppData\\Roaming\\nodetool\\optional-node");
+  });
+
   it("requires Electron to supply its userData directory", () => {
     expect(() => runtimeLocations({ NODETOOL_HOST: "desktop" })).toThrow("must supply its userData");
     expect(() => runtimeLocations({ NODETOOL_HOST: "unknown" })).toThrow("Unknown NODETOOL_HOST");

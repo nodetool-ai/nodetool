@@ -1,6 +1,7 @@
 #include "../../tests/TestAssetCacheRoot.h"
 #include "assets/AssetBrowser.h"
 #include "assets/AssetClip.h"
+#include "assets/librarypreview/LocalAssetPreviews.h"
 #include "aiassist/CandidatePreview.h"
 #include <QBuffer>
 #include <QProcess>
@@ -15,9 +16,18 @@
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 #include "server/projectfolder/ProjectFolderState.h"
+#include "takes/TakeSwitcher.h"
 #include "../../tests/TestHttpServer.h"
 #include "../../tests/TrickleHttpServer.h"
+#include <sqlite3.h>
+#include <cmath>
+#include <filesystem>
+#include <QDataStream>
+#include <QFile>
+#include <QImage>
 #include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
@@ -146,7 +156,7 @@ private slots:
                                                                     : QJsonValue(QJsonObject{});
             return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", result}}}}).toJson();
         });
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
         QSignalSpy changed(&browser, &AssetBrowser::assetsChanged);
         browser.refresh();
@@ -268,6 +278,15 @@ private slots:
         QTemporaryDir cache;
         TestHttpServer http;
         http.setFile("/fresh.bin", ServedFile{QByteArray("source-media")});
+        const QJsonObject freshAsset{{"id", "0123456789abcdef0123456789abcdef"}, {"name", "Fresh"},
+            {"content_type", media + (media == "image" ? "/png" : media == "audio" ? "/wav" : "/mp4")},
+            {"get_url", "/fresh.bin"}, {"size", 12}, {"duration", 2}};
+        http.setJson([freshAsset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", freshAsset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
             "tracks":[{"id":"v","type":"video","index":0},
                       {"id":"a","type":"audio","index":1}],"clips":[]})");
@@ -284,6 +303,8 @@ private slots:
         browser.setTimeline(&model);
         browser.m_target = nt::server::SaveTarget{http.base(), {}, "seq",
             cache.filePath("server/user/timelines"), {}};
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
+        clipMedia.m_target = browser.m_target;
         SourceViewerState source(m_testCache.root());
         source.setMediaBrowser(&browser);
         source.setAsset({{"id", "0123456789abcdef0123456789abcdef"}, {"name", "Fresh"},
@@ -291,7 +312,9 @@ private slots:
             {"get_url", "/fresh.bin"}, {"size", 12}, {"duration", 2}});
         QVERIFY(source.perform(kind, &gestures));
         QCOMPARE(model.clipCount(), 1);
-        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().mediaPath.empty() ||
+                                 !model.timeline().clips.front().audioPath.empty(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!clipMedia.busy() && clipMedia.m_requests.empty(), 2000);
         const auto clip = model.timeline().clips.front();
         if (media != "audio") {
             QVERIFY2(!clip.mediaPath.empty(), "source edits must resolve uncached picture media");
@@ -307,6 +330,102 @@ private slots:
         model.undoStack()->redo();
         QCOMPARE(model.timeline().clips.front().mediaPath, clip.mediaPath);
         QCOMPARE(model.timeline().clips.front().audioPath, clip.audioPath);
+    }
+
+    // A clip gets its media however it arrived. No AssetBrowser and no drop take part here: the
+    // clip comes from a plain edit, or from a document that replaces the open one.
+    void documentChangeResolvesClipMedia_data() {
+        QTest::addColumn<QString>("arrival");
+        QTest::newRow("edit") << QString("edit");
+        QTest::newRow("replaced-document") << QString("replaced-document");
+    }
+    void documentChangeResolvesClipMedia() {
+        QFETCH(QString, arrival);
+        QTemporaryDir cache;
+        TestHttpServer http;
+        http.setFile("/tone.bin", ServedFile{QByteArray("tone-media")});
+        const QJsonObject asset{{"id", "0123456789abcdef0123456789abcd01"}, {"name", "Tone"},
+            {"content_type", "audio/wav"}, {"get_url", "/tone.bin"}, {"size", 10}, {"duration", 2}};
+        http.setJson([asset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
+        auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
+            "tracks":[{"id":"a","type":"audio","index":0}],"clips":[]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        auto& clipMedia = *ClipMediaResolver::attach(model, nt::server::AssetCacheRoot(cache.path()));
+        clipMedia.m_target = nt::server::SaveTarget{http.base(), {}, "seq", cache.filePath("server/user/timelines"), {}};
+        const auto clip = nt::assets::assetToClip(asset, "a", 0);
+        QVERIFY(clip);
+        if (arrival == "edit") {
+            QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{*clip}));  // json-boundary: commitEdit takes JSON clip arrays
+        } else {
+            auto document = QJsonDocument::fromJson(model.documentJson()).object();
+            document.insert("clips", QJsonArray{*clip});
+            auto next = nt::parseTimelineJson(QJsonDocument(document).toJson());
+            QVERIFY(next.timeline);
+            model.setTimeline(std::move(*next.timeline));
+        }
+        QCOMPARE(model.clipCount(), 1);
+        QVERIFY(model.timeline().clips.front().audioPath.empty());
+        QTRY_VERIFY2_WITH_TIMEOUT(!model.timeline().clips.front().audioPath.empty(),
+                                  "a clip that did not come from a drop has no media", 5000);
+        QVERIFY(QFileInfo::exists(QString::fromStdString(model.timeline().clips.front().audioPath)));
+    }
+    // One request for each (clip, asset) pair, not one for each model change.
+    void clipMediaResolvesOnce() {
+        QTemporaryDir cache;
+        auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
+            "tracks":[{"id":"a","type":"audio","index":0}],"clips":[]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        auto& clipMedia = *ClipMediaResolver::attach(model, nt::server::AssetCacheRoot(cache.path()));
+        clipMedia.m_target = nt::server::SaveTarget{};
+        // The worker is busy, so each request stays in the queue, where the test counts it.
+        QThread occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
+        const auto clipOf = [](const QString& assetId) {
+            return *nt::assets::assetToClip({{"id", assetId}, {"name", assetId}, {"content_type", "audio/wav"}, {"duration", 2}}, "a", 0);
+        };
+        auto first = clipOf("first");
+        QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{first}));  // json-boundary: commitEdit takes JSON clip arrays
+        QTRY_COMPARE(clipMedia.m_requests.size(), size_t(1));
+        // Changes that keep the pair: a move, a marker, an undo and a redo, a second look.
+        first.insert("startMs", 500);
+        QVERIFY(model.commitEdit("Move clip", model.clipsJson(), QJsonArray{first}));  // json-boundary: commitEdit takes JSON clip arrays
+        QVERIFY(!model.addMarker(100, "m").isEmpty());
+        model.undoStack()->undo();
+        model.undoStack()->undo();
+        model.undoStack()->undo();
+        QCOMPARE(model.clipCount(), 0);
+        model.undoStack()->redo();
+        model.undoStack()->redo();
+        clipMedia.resolvePending();
+        QCoreApplication::processEvents();
+        QCoreApplication::processEvents();
+        QCOMPARE(clipMedia.m_requests.size(), size_t(1));
+        // A new pair resolves: another clip, and another asset on the first clip.
+        auto second = clipOf("second");
+        second.insert("startMs", 4000);
+        QVERIFY(model.commitEdit("Add clip", model.clipsJson(), QJsonArray{first, second}));  // json-boundary: commitEdit takes JSON clip arrays
+        QTRY_COMPARE(clipMedia.m_requests.size(), size_t(2));
+        first.insert("currentAssetId", "third");
+        QVERIFY(model.commitEdit("Swap asset", model.clipsJson(), QJsonArray{first, second}));  // json-boundary: commitEdit takes JSON clip arrays
+        QTRY_COMPARE(clipMedia.m_requests.size(), size_t(3));
+        QCoreApplication::processEvents();
+        QCOMPARE(clipMedia.m_requests.size(), size_t(3));
+        // A document that replaces the old one starts over.
+        auto replacement = nt::parseTimelineJson(model.documentJson());
+        QVERIFY(replacement.timeline);
+        clipMedia.m_requests.clear();
+        model.setTimeline(std::move(*replacement.timeline));
+        QTRY_COMPARE(clipMedia.m_requests.size(), size_t(2));
     }
 
     void documentSwitchDuringEviction() {
@@ -380,9 +499,10 @@ private slots:
         QLockFile held(dir.filePath("locked/.lock"));
         held.setStaleLockTime(0);
         QVERIFY(held.tryLock(0));
-        nt::assets::MediaProtection protection{nt::server::AssetCacheRoot(dir.path())};
+        const nt::server::AssetCacheRoot cache(dir.path());
+        nt::assets::MediaProtection protection{cache};
         protection.protect(QDir::current().relativeFilePath(paths[0]));
-        protection.cache().evict(budget, paths[4]);
+        cache.evict(budget, paths[4]);
         QCOMPARE(QFileInfo::exists(paths[2]), !evicted);
         for (const auto& path : paths) {
             if (path != paths[2]) { QVERIFY2(QFileInfo::exists(path), qPrintable(path)); }
@@ -420,13 +540,21 @@ private slots:
         http.setFile("/original.mp4", ServedFile{QByteArray(700000, 'o')});
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        nt::server::ServerClient client(http.base());
         nt::assets::MediaProtection protection{nt::server::AssetCacheRoot(dir.path())};
         const QJsonObject asset{{"id", "video"}, {"get_url", "/original.mp4"},
             {"size", 700000}, {"content_type", "video/mp4"},
             {"proxy_status", "ready"}, {"proxy_url", "/proxy.mp4?v=proxy1"}};
-        const auto media = nt::assets::resolveDroppedMedia(client, asset,
-            {{"id", "clip"}, {"mediaType", "video"}}, protection, protection.generation());
+        http.setJson([asset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
+        const auto media = runOnTestWorker([&] {
+            nt::server::SessionRpcClient client(http.base());
+            return nt::assets::resolveDroppedMedia(client, asset,
+                {{"id", "clip"}, {"mediaType", "video"}}, protection, protection.generation());
+        });
         const QString preview = QString::fromStdString(media.mediaPath);
         const QString original = QString::fromStdString(media.originalMediaPath);
         QVERIFY(QFileInfo::exists(preview));
@@ -439,17 +567,18 @@ private slots:
             "tracks":[{"id":"v","type":"video","index":0},{"id":"a","type":"audio","index":1}],"clips":[]})");
         QVERIFY(parsed.timeline);
         TimelineModel model; model.setTimeline(std::move(*parsed.timeline));
-        AssetBrowser browser(m_testCache.root()); browser.setTimeline(&model); browser.m_target = nt::server::SaveTarget{};
-        QThread occupiedWorker; browser.m_thread = &occupiedWorker;
-        const auto clearWorker = qScopeGuard([&browser] { browser.m_thread.clear(); });
+        AssetBrowser browser(m_testCache.root()); browser.setTimeline(&model);
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model); browser.m_target = clipMedia.m_target = nt::server::SaveTarget{};
+        QThread occupiedWorker; clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
         nt::sourceedit::Placement p;
         p.asset = {{"id", "video"}, {"name", "Take"}, {"content_type", "video/mp4"}, {"duration", 20}};
         p.videoTrackId = "v"; p.audioTrackId = "a"; p.inMs = 1000; p.outMs = 3000; p.mode = "overlap";
         QVERIFY(browser.placeSource(nt::sourceedit::placementToJson(p)));
         QCOMPARE(model.undoStack()->count(), 1); QCOMPARE(model.clipCount(), 2);
-        QCOMPARE(browser.m_requests.size(), size_t(2));
-        auto completion = std::move(browser.m_requests.back().done); browser.m_requests.clear(); QVERIFY(completion);
-        AssetBrowser::Result result;
+        QCOMPARE(clipMedia.m_requests.size(), size_t(2));
+        auto completion = std::move(clipMedia.m_requests.back().done); clipMedia.m_requests.clear(); QVERIFY(completion);
+        ClipMediaResolver::Result result;
         result.settlement = {{"outcome", "audio"}, {"asset", QJsonObject{{"id", "extracted"}, {"duration", 20}}}};
         completion(result);
         const auto audio = model.clipsJson().last().toObject();
@@ -457,7 +586,7 @@ private slots:
         QCOMPARE(audio.value("durationMs").toDouble(), 2000.0);
         QCOMPARE(audio.value("inPointMs").toDouble(), 1000.0);
         QCOMPARE(audio.value("outPointMs").toDouble(), 3000.0);
-        QCOMPARE(browser.m_requests.size(), size_t(1)); QCOMPARE(model.undoStack()->count(), 1);
+        QCOMPARE(clipMedia.m_requests.size(), size_t(1)); QCOMPARE(model.undoStack()->count(), 1);
         model.undoStack()->undo(); QCOMPARE(model.clipCount(), 0);
         model.undoStack()->redo(); QCOMPARE(model.clipsJson().last().toObject(), audio);
     }
@@ -475,23 +604,24 @@ private slots:
         model.setTimeline(std::move(*parsed.timeline));
         AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
-        browser.m_target = nt::server::SaveTarget{};
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
+        browser.m_target = clipMedia.m_target = nt::server::SaveTarget{};
         QThread occupiedWorker;
-        browser.m_thread = &occupiedWorker;
-        const auto clearWorker = qScopeGuard([&browser] { browser.m_thread.clear(); });
+        clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
         QVERIFY(browser.drop({{"id", "video"}, {"name", "take.mp4"},
             {"content_type", "video/mp4"}, {"duration", 2}}, "v", 0, "overlap", 0));
-        auto completion = std::move(browser.m_requests.back().done);
-        browser.m_requests.clear();
-        browser.m_target.reset();
+        auto completion = std::move(clipMedia.m_requests.back().done);
+        clipMedia.m_requests.clear();
+        browser.m_target.reset(); clipMedia.m_target.reset();
         QVERIFY(completion);
         QVERIFY(model.commitEdit("Delete clips", model.clipsJson(), {}));
         QCOMPARE(model.clipCount(), 0);
-        AssetBrowser::Result result;
+        ClipMediaResolver::Result result;
         result.settlement = {{"outcome", outcome},
             {"asset", QJsonObject{{"id", "extracted-wav"}, {"duration", 1.5}}}};
         // Retain a target only to observe queued media, without starting network work.
-        browser.m_target = nt::server::SaveTarget{};
+        browser.m_target = clipMedia.m_target = nt::server::SaveTarget{};
         completion(result);
         QCOMPARE(model.clipCount(), 0);
         model.undoStack()->undo();
@@ -500,7 +630,8 @@ private slots:
         QCOMPARE(audio.value("status").toString(), outcome == "audio" ? QString("generated") : QString("failed"));
         if (outcome == "audio") {
             QCOMPARE(audio.value("currentAssetId").toString(), QString("extracted-wav"));
-            QCOMPARE(browser.m_requests.size(), size_t(1));
+            // The resolver's queued look finds the restored clip and its extracted asset.
+            QTRY_COMPARE(clipMedia.m_requests.size(), size_t(1));
         }
         model.undoStack()->redo();
         QCOMPARE(model.clipCount(), 0);
@@ -531,21 +662,22 @@ private slots:
         model.setTimeline(std::move(*parsed.timeline));
         AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
-        browser.m_target = nt::server::SaveTarget{};
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
+        browser.m_target = clipMedia.m_target = nt::server::SaveTarget{};
         QThread occupiedWorker;
-        browser.m_thread = &occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
         QVERIFY(browser.drop({{"id", "video"}, {"name", "take.mp4"},
             {"content_type", "video/mp4"}, {"duration", 2}}, "v", 0, "overlap", 0));
-        auto completion = std::move(browser.m_requests.back().done);
-        browser.m_requests.clear();
-        browser.m_thread.clear();
-        browser.m_target.reset();
+        auto completion = std::move(clipMedia.m_requests.back().done);
+        clipMedia.m_requests.clear();
+        clipMedia.m_thread.clear();
+        browser.m_target.reset(); clipMedia.m_target.reset();
         QVERIFY(completion);
         if (documentMarker) {
             QVERIFY(model.applyEdit("addMarker", {{"timeMs", 500}, {"label", "Later edit"}}));
         } else { model.addMarker(500, "Later edit"); }
         const auto markers = model.markersJson();
-        AssetBrowser::Result result;
+        ClipMediaResolver::Result result;
         result.settlement = {{"outcome", outcome},
             {"asset", QJsonObject{{"id", "extracted-wav"}, {"duration", 1.5}}}};
         completion(result);
@@ -567,20 +699,20 @@ private slots:
             if (outcome == "audio") { QCOMPARE(audio.value("currentAssetId").toString(), QString("extracted-wav")); }
         }
         QCOMPARE(model.undoStack()->count(), 2);
-        QVERIFY(!browser.m_settlements.isEmpty());
+        QVERIFY(!clipMedia.m_settlements.isEmpty());
         model.undoStack()->redo();
         QCOMPARE(model.markersJson(), markers);
         if (outcome != "silent") {
             const auto audio = model.clipsJson().last().toObject();
             QCOMPARE(audio.value("status").toString(), outcome == "failed" ? QString("failed") : QString("generated"));
         }
-        const auto protection = browser.mediaProtection();
+        const auto protection = clipMedia.mediaProtection();
         const auto protectionGeneration = protection->generation();
         auto replacement = nt::parseTimelineJson(model.documentJson());
         QVERIFY(replacement.timeline);
         model.setTimeline(std::move(*replacement.timeline));
-        QVERIFY(browser.m_settlements.isEmpty());
-        QCOMPARE(browser.mediaProtection(), protection);
+        QVERIFY(clipMedia.m_settlements.isEmpty());
+        QCOMPARE(clipMedia.mediaProtection(), protection);
         QVERIFY(protection->generation() != protectionGeneration);
     }
     void linkedSilentSettlementPreservesLaterTrack() {
@@ -591,19 +723,20 @@ private slots:
         model.setTimeline(std::move(*parsed.timeline));
         AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
-        browser.m_target = nt::server::SaveTarget{};
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
+        browser.m_target = clipMedia.m_target = nt::server::SaveTarget{};
         QThread occupied;
-        browser.m_thread = &occupied;
+        clipMedia.m_thread = &occupied;
         QVERIFY(browser.drop({{"id", "video"}, {"name", "Silent"}, {"content_type", "video/mp4"},
             {"duration", 2}}, "v", 0, "overlap", 0));
-        auto complete = std::move(browser.m_requests.back().done);
-        browser.m_requests.clear();
-        browser.m_thread.clear();
-        browser.m_target.reset();
+        auto complete = std::move(clipMedia.m_requests.back().done);
+        clipMedia.m_requests.clear();
+        clipMedia.m_thread.clear();
+        browser.m_target.reset(); clipMedia.m_target.reset();
         nt::app::registerEdit("testAddTrack", nt::tracks::addTrackEdit);
         QVERIFY(model.applyEdit("testAddTrack", {{"type", "audio"}}));
         const auto added = model.root()->tracks.back().get().idOr();
-        AssetBrowser::Result result;
+        ClipMediaResolver::Result result;
         result.settlement = {{"outcome", "silent"}};
         complete(result);
         QCOMPARE(static_cast<int>(model.root()->tracks.size()), 2);
@@ -635,6 +768,14 @@ private slots:
         ServedFile download{QByteArray(700000, 'a')};
         download.chunkDelayMs = 10;
         http.setFile("/download.png", download);
+        http.setJson([](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                const QJsonObject asset{{"id", "download"}, {"get_url", "/download.png"},
+                    {"size", 700000}, {"content_type", "image/png"}};
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QStringList paths;
@@ -662,28 +803,39 @@ private slots:
         model.setTimeline(std::move(*first.timeline));
         AssetBrowser browser{nt::server::AssetCacheRoot(dir.path())};
         browser.setTimeline(&model);
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
         nt::server::SaveTarget target;
         target.server = http.base();
         target.backupDir = dir.filePath("server/user/timelines");
-        browser.m_target = target;
+        browser.m_target = clipMedia.m_target = target;
         QThread occupiedWorker;
-        browser.m_thread = &occupiedWorker;
-        const auto clearWorker = qScopeGuard([&browser] { browser.m_thread.clear(); });
+        clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
         const auto queue = [&] {
-            browser.queueMedia({{"id", "download"}, {"get_url", "/download.png"},
+            clipMedia.queueMedia({{"id", "download"}, {"get_url", "/download.png"},
                 {"size", 700000}, {"content_type", "image/png"}},
                 {{"id", "download"}, {"mediaType", "image"}, {"currentAssetId", "download"}},
-                &model, model.documentGeneration());
+                model.documentGeneration());
         };
         queue();
-        QCOMPARE(browser.m_requests.size(), size_t(1));
-        auto request = std::move(browser.m_requests.front());
-        browser.m_requests.clear();
-        AssetBrowser::Result result;
+        QCOMPARE(clipMedia.m_requests.size(), size_t(1));
+        auto request = std::move(clipMedia.m_requests.front());
+        clipMedia.m_requests.clear();
+        const auto runOnWorker = [&clipMedia](ClipMediaResolver::Request& req) {
+            auto host = clipMedia.resolveHost();
+            const auto targetSnapshot = clipMedia.m_target;
+            return runOnTestWorker([&req, host = std::move(host), targetSnapshot] {
+                ClipMediaResolver::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+                return req.work(ctx);
+            });
+        };
+        ClipMediaResolver::Result result;
         if (scenario == "running") {
-            auto worker = std::unique_ptr<QThread>(QThread::create([&request, &result, server = http.base()] {
-                nt::server::ServerClient client(server);
-                result = request.work(client);
+            auto host = clipMedia.resolveHost();
+            const auto targetSnapshot = clipMedia.m_target;
+            auto worker = std::unique_ptr<QThread>(QThread::create([&request, &result, host = std::move(host), targetSnapshot] {
+                ClipMediaResolver::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+                result = request.work(ctx);
             }));
             const auto finishWorker = qScopeGuard([&worker] { worker->requestInterruption(); worker->wait(); });
             worker->start();
@@ -697,8 +849,7 @@ private slots:
             QVERIFY2(!QFileInfo::exists(paths[0]), "running fetch did not evict unprotected old media");
         } else {
             model.setTimeline(std::move(*second.timeline));
-            nt::server::ServerClient client(http.base());
-            result = request.work(client);
+            result = runOnWorker(request);
         }
         if (request.done) { request.done(result); }
         for (const auto& path : {paths[1], paths[2]}) {
@@ -712,10 +863,9 @@ private slots:
         }
         if (scenario == "new-document") {
             queue();
-            auto current = std::move(browser.m_requests.front());
-            browser.m_requests.clear();
-            nt::server::ServerClient client(http.base());
-            const auto media = current.work(client);
+            auto current = std::move(clipMedia.m_requests.front());
+            clipMedia.m_requests.clear();
+            const auto media = runOnWorker(current);
             QVERIFY(media.media);
             QVERIFY(QFileInfo::exists(QString::fromStdString(media.media->mediaPath)));
             QVERIFY(!QFileInfo::exists(paths[0]));
@@ -741,6 +891,19 @@ private slots:
         QVERIFY(http.base().port() > 0 && http.base().port() != 7777);
         http.setFile("/first.mp4", ServedFile{QByteArray(700000, 'a')});
         http.setFile("/second.wav", ServedFile{QByteArray(700000, 'b')});
+        http.setJson([scenario](const QByteArray& path, const QUrl& url) {
+            if (path == "/trpc/assets.get") {
+                const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+                const auto id = input.value("id").toString();
+                const QJsonObject asset = id == "first"
+                    ? QJsonObject{{"id", "first"}, {"get_url", "/first.mp4"}, {"size", 700000},
+                        {"content_type", scenario == "extracted-audio" ? "video/mp4" : "image/png"}}
+                    : QJsonObject{{"id", "second"}, {"get_url", "/second.wav"}, {"size", 700000},
+                        {"content_type", scenario == "extracted-audio" ? "audio/wav" : "image/png"}};
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
@@ -763,25 +926,30 @@ private slots:
         model.setTimeline(std::move(*parsed.timeline));
         AssetBrowser browser{nt::server::AssetCacheRoot(dir.path())};
         browser.setTimeline(&model);
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
         nt::server::SaveTarget target;
         target.server = http.base();
         target.backupDir = dir.filePath("server/user/timelines");
-        browser.m_target = target;
+        browser.m_target = clipMedia.m_target = target;
         QThread occupiedWorker;
-        browser.m_thread = &occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
         const auto queue = [&](const QString& id, const QString& type, const QString& url) {
             const QJsonObject asset{{"id", id}, {"get_url", url}, {"size", 700000},
                 {"content_type", type == "audio" ? "audio/wav" : "video/mp4"}};
-            browser.queueMedia(asset, {{"id", id}, {"mediaType", type}, {"currentAssetId", id}},
-                &model, model.documentGeneration());
+            clipMedia.queueMedia(asset, {{"id", id}, {"mediaType", type}, {"currentAssetId", id}},
+                model.documentGeneration());
         };
         if (scenario != "open-document") { queue("first", scenario == "extracted-audio" ? "video" : "image", "/first.mp4"); }
         queue("second", scenario == "extracted-audio" ? "audio" : "image", "/second.wav");
-        auto requests = std::move(browser.m_requests);
-        browser.m_thread.clear();
-        nt::server::ServerClient client(http.base());
+        auto requests = std::move(clipMedia.m_requests);
+        clipMedia.m_thread.clear();
+        auto host = clipMedia.resolveHost();
+        const auto targetSnapshot = clipMedia.m_target;
         for (auto& request : requests) {
-            const auto result = request.work(client);
+            const auto result = runOnTestWorker([&request, host, targetSnapshot] {
+                ClipMediaResolver::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+                return request.work(ctx);
+            });
             QVERIFY(result.media);
             const auto path = QString::fromStdString(result.media->mediaType == nt::MediaType::Audio
                 ? result.media->audioPath : result.media->mediaPath);
@@ -804,26 +972,37 @@ private slots:
         TestHttpServer http;
         const QByteArray glb("glTF\x02\x00\x00\x00\x0c\x00\x00\x00", 12);
         http.setFile("/scene.glb", ServedFile(glb));
+        const QJsonObject asset{{"id", "m3d-asset"}, {"name", "scene.glb"}, {"get_url", "/scene.glb"},
+            {"size", glb.size()}, {"content_type", "model/gltf-binary"}};
+        http.setJson([asset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,"tracks":[{"id":"v","type":"video","index":0}],"clips":[]})");
         QVERIFY(parsed.timeline);
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
         AssetBrowser browser{nt::server::AssetCacheRoot(dir.path())};
         browser.setTimeline(&model);
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
         nt::server::SaveTarget target;
         target.server = http.base();
         target.backupDir = dir.filePath("server/user/timelines");
-        browser.m_target = target;
+        browser.m_target = clipMedia.m_target = target;
         QThread occupiedWorker;
-        browser.m_thread = &occupiedWorker;
-        const QJsonObject asset{{"id", "m3d-asset"}, {"name", "scene.glb"}, {"get_url", "/scene.glb"},
-            {"size", glb.size()}, {"content_type", "model/gltf-binary"}};
+        clipMedia.m_thread = &occupiedWorker;
         QVERIFY(browser.drop(asset.toVariantMap(), "v", 0, "overlap", 0));
-        QCOMPARE(browser.m_requests.size(), std::size_t{1});
-        auto requests = std::move(browser.m_requests);
-        browser.m_thread.clear();
-        nt::server::ServerClient client(http.base());
-        const auto result = requests.front().work(client);
+        QCOMPARE(clipMedia.m_requests.size(), std::size_t{1});
+        auto requests = std::move(clipMedia.m_requests);
+        clipMedia.m_thread.clear();
+        auto host = clipMedia.resolveHost();
+        const auto targetSnapshot = clipMedia.m_target;
+        const auto result = runOnTestWorker([&requests, host, targetSnapshot] {
+            ClipMediaResolver::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+            return requests.front().work(ctx);
+        });
         QVERIFY(result.media);
         QCOMPARE(result.media->mediaType, nt::MediaType::Model3d);
         QVERIFY(!result.media->mediaPath.empty());
@@ -847,27 +1026,28 @@ private slots:
         QVERIFY(parsed.timeline);
         TimelineModel model;
         model.setTimeline(*parsed.timeline);
-        const auto before = model.documentObject();  // json-boundary: whole-document comparison
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison  // json-boundary: whole-document comparison
         AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
-        browser.m_target = nt::server::SaveTarget{};
+        auto& clipMedia = *ClipMediaResolver::forTimeline(&model);
+        browser.m_target = clipMedia.m_target = nt::server::SaveTarget{};
         QThread occupiedWorker;
-        browser.m_thread = &occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
         QVERIFY(browser.drop({{"id", "video"}, {"name", "take.mp4"},
             {"content_type", "video/mp4"}, {"duration", 2}}, "v", 0, "overlap", 0));
         // Run the queued completion deterministically without a server or decoder.
-        QVERIFY(!browser.m_requests.empty());
-        auto completion = std::move(browser.m_requests.back().done);
-        browser.m_requests.clear();
-        browser.m_thread.clear();
-        browser.m_target.reset();
+        QVERIFY(!clipMedia.m_requests.empty());
+        auto completion = std::move(clipMedia.m_requests.back().done);
+        clipMedia.m_requests.clear();
+        clipMedia.m_thread.clear();
+        browser.m_target.reset(); clipMedia.m_target.reset();
         QVERIFY(completion);
         const bool later = scenario.startsWith("later");
         if (later) { model.addMarker(500, "Later edit"); }
         if (scenario == "undone" || scenario == "later-undone") { model.undoStack()->undo(); }
         if (scenario == "deleted") { model.replaceClips({}); }
         const auto atSettlement = model.documentObject();  // json-boundary: whole-document comparison
-        AssetBrowser::Result result;
+        ClipMediaResolver::Result result;
         result.settlement = {{"outcome", scenario == "silent" ? "silent" : "audio"},
             {"asset", QJsonObject{{"id", "extracted-wav"}, {"duration", 1.5}}}};
         completion(result);
@@ -878,7 +1058,7 @@ private slots:
         if (scenario == "undone") { QCOMPARE(model.documentObject(), atSettlement); }  // json-boundary: whole-document comparison
         if (!later) {
             if (scenario != "undone") { model.undoStack()->undo(); }
-            QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison
+            QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison  // json-boundary: whole-document comparison
             model.undoStack()->redo();
         } else {
             QCOMPARE(model.documentObject().value("markers"), atSettlement.value("markers"));  // json-boundary: whole-document comparison
@@ -894,6 +1074,97 @@ private slots:
             QCOMPARE(audio.value("currentAssetId").toString(), QString("extracted-wav"));
         }
         QCOMPARE(model.undoStack()->count(), later ? 2 : 1);
+    }
+    void batchedLinkedAudioSettlesAllClips() {
+        const auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
+            "tracks":[{"id":"v","type":"video","index":0},{"id":"a","type":"audio","index":1}],"clips":[]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) { return; }
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison
+        auto& clipMedia = *ClipMediaResolver::attach(model, m_testCache.root());
+        clipMedia.m_target = nt::server::SaveTarget{};
+        QThread occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
+
+        // Fold 3 video + linked audio pairs into one undo entry (as TimelineMcpHost::closeMacro does).
+        QJsonArray clips;
+        for (int i = 0; i < 3; ++i) {
+            const QString n = QString::number(i + 1);
+            clips.append(QJsonObject{{"id", "vid-" + n}, {"trackId", "v"}, {"name", "v" + n},
+                {"startMs", i * 2000}, {"durationMs", 2000}, {"mediaType", "video"},
+                {"currentAssetId", "asset-v" + n}, {"linkId", "link-" + n}, {"status", "generated"}});
+            clips.append(QJsonObject{{"id", "aud-" + n}, {"trackId", "a"}, {"name", "a" + n},
+                {"startMs", i * 2000}, {"durationMs", 2000}, {"mediaType", "audio"},
+                {"sourceType", "imported"}, {"linkId", "link-" + n}, {"status", "generating"}});
+        }
+        auto after = before;
+        after.insert("clips", clips);
+        QVERIFY(model.applyEdit(QStringLiteral("assistant.foldedCommand"), {{QStringLiteral("document"), after}}) != 0);
+
+        // Expect 3 video media requests followed by 3 linked audio extraction requests; settle the 3 audio ones.
+        QCOMPARE(clipMedia.m_requests.size(), std::size_t{6});
+        auto requests = std::move(clipMedia.m_requests);
+        clipMedia.m_requests.clear();
+        clipMedia.m_thread.clear();
+        clipMedia.m_target.reset();
+        for (std::size_t i = 0; i < 3; ++i) {
+            ClipMediaResolver::Result result;
+            result.settlement = {{"outcome", "audio"},
+                {"asset", QJsonObject{{"id", QStringLiteral("wav-%1").arg(static_cast<int>(i + 1))}, {"duration", 2.0}}}};
+            requests[3 + i].done(result);
+        }
+
+        // Every single audio clip in the batch must be settled (not only the last one).
+        for (int i = 0; i < 3; ++i) {
+            const auto* clip = model.findClip(QStringLiteral("aud-%1").arg(i + 1));
+            QVERIFY(clip != nullptr);
+            QCOMPARE(clip->node.get().statusOr(), QStringLiteral("generated"));
+            QCOMPARE(clip->node.get().currentAssetIdOr(), QStringLiteral("wav-%1").arg(i + 1));
+        }
+        model.undoStack()->undo();
+        QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison
+        model.undoStack()->redo();
+        for (int i = 0; i < 3; ++i) {
+            const auto* clip = model.findClip(QStringLiteral("aud-%1").arg(i + 1));
+            QVERIFY(clip != nullptr);
+            QCOMPARE(clip->node.get().statusOr(), QStringLiteral("generated"));
+            QCOMPARE(clip->node.get().currentAssetIdOr(), QStringLiteral("wav-%1").arg(i + 1));
+        }
+    }
+    void reopenedGeneratingAudioRecovers() {
+        const auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
+            "tracks":[{"id":"v","type":"video","index":0},{"id":"a","type":"audio","index":1}],
+            "clips":[
+                {"id":"vid-1","trackId":"v","name":"v1","startMs":0,"durationMs":2000,"mediaType":"video","currentAssetId":"asset-v1","linkId":"link-1","status":"generated"},
+                {"id":"aud-1","trackId":"a","name":"a1","startMs":0,"durationMs":2000,"mediaType":"audio","sourceType":"imported","linkId":"link-1","status":"generating"}
+            ]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) { return; }
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+        auto& clipMedia = *ClipMediaResolver::attach(model, m_testCache.root());
+        clipMedia.m_target = nt::server::SaveTarget{};
+        QThread occupiedWorker;
+        clipMedia.m_thread = &occupiedWorker;
+        const auto clearWorker = qScopeGuard([&clipMedia] { clipMedia.m_thread.clear(); });
+
+        clipMedia.resolvePending();
+        QVERIFY(!clipMedia.m_requests.empty());
+        auto completion = std::move(clipMedia.m_requests.back().done);
+        clipMedia.m_requests.clear();
+        clipMedia.m_thread.clear();
+        clipMedia.m_target.reset();
+
+        ClipMediaResolver::Result result;
+        result.settlement = {{"outcome", "audio"}, {"asset", QJsonObject{{"id", "recovered-wav"}, {"duration", 2.0}}}};
+        completion(result);
+        const auto* clip = model.findClip(QStringLiteral("aud-1"));
+        QVERIFY(clip != nullptr);
+        QCOMPARE(clip->node.get().statusOr(), QStringLiteral("generated"));
+        QCOMPARE(clip->node.get().currentAssetIdOr(), QStringLiteral("recovered-wav"));
     }
     void queuedImportsKeepDestination_data() {
         QTest::addColumn<QString>("folder");
@@ -1951,6 +2222,518 @@ Item {
         }
         theme->setProperty("preference", 2);
     }
+
+    void localPaginationTraversesCursorsAndFiltersParentId() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto toFs = [](const QString& p) {
+            const QByteArray u8 = p.toUtf8();
+            return std::filesystem::path(
+                std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+        };
+
+        nodetool::datastore::DatastoreOptions dsOpts;
+        dsOpts.dataDir = toFs(dir.path());
+#ifdef NODETOOL_DATASTORE_MODULE_DIR
+        {
+            const std::filesystem::path builtDir(NODETOOL_DATASTORE_MODULE_DIR);
+            if (std::filesystem::is_regular_file(builtDir / "documents.bin")) { dsOpts.writeModuleDir = builtDir; }
+        }
+#endif
+        std::filesystem::path probe = toFs(QCoreApplication::applicationDirPath());
+        for (int depth = 0; depth < 6 && dsOpts.writeModuleDir.empty() && !probe.empty(); ++depth) {
+            for (const auto& candidate : {
+                     probe / "documents" / "datastore" / "modules",
+                     probe / "modules",
+                     probe / "native" / "datastore" / "build" / "modules",
+                     probe / "datastore" / "build" / "modules",
+                 }) {
+                if (std::filesystem::is_regular_file(candidate / "documents.bin")) { dsOpts.writeModuleDir = candidate; break; }
+            }
+            probe = probe.parent_path();
+        }
+        QVERIFY2(!dsOpts.writeModuleDir.empty(), "Could not locate datastore modules (documents.bin)");
+        dsOpts.projectFolders = {dsOpts.dataDir};
+        const auto migrated = nodetool::datastore::Datastore::migrateDatabase(dsOpts);
+        QVERIFY2(migrated.has_value(), migrated ? "" : migrated.error().message.c_str());
+
+        sqlite3* db = nullptr;
+        const QString dbPath = QDir(dir.path()).filePath(QStringLiteral("nodetool.sqlite3"));
+        QCOMPARE(sqlite3_open(dbPath.toUtf8().constData(), &db), SQLITE_OK);
+        const auto closeDb = qScopeGuard([db] { sqlite3_close(db); });
+
+        const QString folderId = QStringLiteral("ffffffffffffffffffffffffffffffff");
+        sqlite3_exec(db, "BEGIN;", nullptr, nullptr, nullptr);
+        {
+            const char* sql =
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, project_id, name, content_type, metadata, created_at) "
+                "VALUES (?1, 'local-u', ?2, 'proj-1', ?3, ?4, '{}', ?5)";
+            sqlite3_stmt* stmt = nullptr;
+            QCOMPARE(sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr), SQLITE_OK);
+            const auto insertRow = [&](const QString& id, const QString& parentId, const QString& name,
+                                       const QString& contentType, int sec) {
+                sqlite3_reset(stmt);
+                const QString ts = QStringLiteral("2026-10-01T00:%1:%2.000Z")
+                                       .arg(sec / 60, 2, 10, QLatin1Char('0'))
+                                       .arg(sec % 60, 2, 10, QLatin1Char('0'));
+                sqlite3_bind_text(stmt, 1, id.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 2, parentId.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 3, name.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 4, contentType.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 5, ts.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                QCOMPARE(sqlite3_step(stmt), SQLITE_DONE);
+            };
+            insertRow(folderId, QStringLiteral("local-u"), QStringLiteral("Subfolder"), QStringLiteral("folder"), 1);
+            for (int i = 0; i < 65; ++i) {
+                insertRow(QStringLiteral("%1").arg(i + 1, 32, 16, QLatin1Char('0')), QStringLiteral("local-u"),
+                          QStringLiteral("root-%1.png").arg(i), QStringLiteral("image/png"), i + 2);
+            }
+            for (int i = 0; i < 5; ++i) {
+                insertRow(QStringLiteral("e%1").arg(i + 1, 31, 16, QLatin1Char('0')), folderId,
+                          QStringLiteral("nested-%1.png").arg(i), QStringLiteral("image/png"), 100 + i);
+            }
+            sqlite3_finalize(stmt);
+        }
+        sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr);
+
+        nt::server::LocalHostOptions hostOpts;
+        hostOpts.dataDir = toFs(dir.path());
+        hostOpts.userId = "local-u";
+        auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto hostCleanup = qScopeGuard([&] { (void)host->shutdown(); });
+
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"tl1","projectId":"proj-1","fps":30,"width":320,"height":180,"durationMs":1000,"tracks":[],"clips":[]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) {
+            return;
+        }
+        model.setTimeline(std::move(*parsed.timeline));
+
+        AssetBrowser browser(m_testCache.root());
+        browser.setHostForTest(host);
+        browser.setTimeline(&model);
+        browser.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && !browser.assets().isEmpty(), 10000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+
+        // AT-16: Must traverse past 50-item page 1 (65 files + 1 folder = 66) AND exclude all 5 nested assets.
+        QCOMPARE(browser.assets().size(), 66);
+        for (const auto& entry : browser.assets()) {
+            QVERIFY(!entry.toMap().value("name").toString().startsWith(QStringLiteral("nested-")));
+        }
+
+        // Opening the subfolder lists ONLY the 5 nested assets.
+        browser.openFolder(folderId);
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 5, 10000);
+        for (const auto& entry : browser.assets()) {
+            QVERIFY(entry.toMap().value("name").toString().startsWith(QStringLiteral("nested-")));
+        }
+    }
+
+    // Local mode with the daemon: the Library shows a picture for a project
+    // file and for an old server asset under <data folder>/assets. The daemon
+    // gives the file (assets.localPath). Runs when NODETOOL_DAEMON_PATH names a
+    // built daemon.
+    void localDaemonLibraryShowsPreviews() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) {
+            QSKIP("NODETOOL_DAEMON_PATH is not set");
+        }
+        QTemporaryDir data;
+        QTemporaryDir folder;
+        QTemporaryDir cache;
+        QVERIFY(data.isValid() && folder.isValid() && cache.isValid());
+        const QString dataPath = QFileInfo(data.path()).canonicalFilePath();
+        const QString folderPath = QFileInfo(folder.path()).canonicalFilePath();
+        const auto toFs = [](const QString& p) {
+            const QByteArray u8 = p.toUtf8();
+            return std::filesystem::path(
+                std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+        };
+        qputenv("NODETOOL_DAEMON", "1");
+        // No case asks for a secret. A daemon without test hooks still takes this test key before the keychain.
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        qputenv("SECRETS_MASTER_KEY", QByteArray(32, '\x07').toBase64());
+        const auto envGuard = qScopeGuard([] {
+            qunsetenv("NODETOOL_DAEMON");
+            qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE");
+            qunsetenv("SECRETS_MASTER_KEY");
+        });
+
+        nt::server::LocalHostOptions hostOpts;
+        hostOpts.dataDir = toFs(dataPath);
+        hostOpts.userId = "local-u";
+        auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto hostCleanup = qScopeGuard([&] { (void)host->shutdown(); });
+        QVERIFY(host->appHost()->usesDaemon());
+
+        // The files: a picture, a video and a tone in the project folder, and
+        // an old server asset stored by id in the data folder.
+        const auto solid = [](int w, int h, QColor color) { QImage image(w, h, QImage::Format_RGB32); image.fill(color); return image; };
+        QVERIFY(solid(640, 360, Qt::red).save(QDir(folderPath).filePath("still.png")));
+        QVERIFY(QDir(dataPath).mkpath("assets"));
+        const QString oldId = QStringLiteral("0000000000000000000000000000b0b0");
+        QVERIFY(solid(300, 200, Qt::blue).save(QDir(dataPath).filePath("assets/" + oldId + ".png")));
+        QProcess ffmpeg;
+        ffmpeg.start("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=8", "-t", "2",
+                                "-pix_fmt", "yuv420p", "-y", QDir(folderPath).filePath("clip.mp4")});
+        QVERIFY(ffmpeg.waitForFinished(20000));
+        QCOMPARE(ffmpeg.exitCode(), 0);
+        {
+            QFile wav(QDir(folderPath).filePath("tone.wav"));
+            QVERIFY(wav.open(QIODevice::WriteOnly));
+            QDataStream stream(&wav);
+            stream.setByteOrder(QDataStream::LittleEndian);
+            constexpr quint32 rate = 8000;
+            constexpr quint32 samples = rate;
+            stream.writeRawData("RIFF", 4); stream << quint32(36 + samples * 2);
+            stream.writeRawData("WAVEfmt ", 8); stream << quint32(16) << quint16(1) << quint16(1)
+                << rate << quint32(rate * 2) << quint16(2) << quint16(16);
+            stream.writeRawData("data", 4); stream << quint32(samples * 2);
+            for (quint32 i = 0; i < samples; ++i) {
+                stream << qint16(std::lround(16000.0 * std::sin(2.0 * M_PI * 440.0 * double(i) / double(rate))));
+            }
+        }
+
+        const QString stillId = QStringLiteral("0000000000000000000000000000a001");
+        const QString clipId = QStringLiteral("0000000000000000000000000000a002");
+        const QString toneId = QStringLiteral("0000000000000000000000000000a003");
+        const QString dbPath = QDir(dataPath).filePath(QStringLiteral("nodetool.sqlite3"));
+        const auto exec = [&dbPath](const QString& statement) {
+            sqlite3* db = nullptr;
+            bool ok = sqlite3_open(dbPath.toUtf8().constData(), &db) == SQLITE_OK;
+            if (ok) {
+                sqlite3_busy_timeout(db, 5000);
+                ok = sqlite3_exec(db, statement.toUtf8().constData(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            }
+            sqlite3_close(db);
+            return ok;
+        };
+        const QString now = QStringLiteral("2026-12-01T00:00:00.000Z");
+        QVERIFY(exec(QStringLiteral("INSERT INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at, project_id) "
+                                    "VALUES ('w1', 'local-u', 'Shoot', '%1', '%2', '%2', 'p1')").arg(folderPath, now)));
+        QVERIFY(exec(QStringLiteral("INSERT INTO projects (id, user_id, name, created_at, updated_at, workspace_id) "
+                                    "VALUES ('p1', 'local-u', 'Shoot', '%1', '%1', 'w1')").arg(now)));
+        const auto asset = [&](const QString& id, const QString& name, const QString& type, const QString& path) {
+            return exec(QStringLiteral("INSERT INTO nodetool_assets (id, user_id, parent_id, project_id, name, content_type, metadata, "
+                                       "created_at, updated_at, workspace_path) VALUES ('%1', 'local-u', 'local-u', 'p1', '%2', '%3', "
+                                       "'{}', '%4', '%4', %5)").arg(id, name, type, now, path.isEmpty() ? "NULL" : "'" + path + "'"));
+        };
+        QVERIFY(asset(stillId, "still.png", "image/png", "still.png"));
+        QVERIFY(asset(clipId, "clip.mp4", "video/mp4", "clip.mp4"));
+        QVERIFY(asset(toneId, "tone.wav", "audio/wav", "tone.wav"));
+        QVERIFY(asset(oldId, "old.png", "image/png", {}));
+
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"tl1","projectId":"p1","fps":30,"width":320,"height":180,"durationMs":1000,"tracks":[],"clips":[]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) { return; }
+        model.setTimeline(std::move(*parsed.timeline));
+        AssetBrowser browser(m_testCache.root());
+        browser.setHostForTest(host);
+        browser.setTimeline(&model);
+        browser.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 4, 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        QHash<QString, QVariantMap> rows;
+        for (const auto& entry : browser.assets()) { rows.insert(entry.toMap().value("id").toString(), entry.toMap()); }
+        for (const auto& id : {stillId, clipId, toneId, oldId}) {
+            const QUrl poster = browser.mediaUrl(rows.value(id).value("thumb_url").toString());
+            QVERIFY2(poster.scheme() == u"image" && poster.host() == u"localasset", qPrintable(id + ": " + poster.toString()));
+        }
+
+        // The provider makes each picture off the GUI thread, from the file.
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        nt::assets::installLocalAssetPreviews(engine, host, cache.path());
+        auto* previews = nt::assets::localAssetPreviews(engine);
+        QVERIFY(previews);
+        const auto fetch = [&](const QString& id, QSize size) -> QImage {
+            const QUrl url(rows.value(id).value("thumb_url").toString());
+            // The id that the QML image reader passes: the URL without scheme and provider.
+            const QString providerId = url.toString(QUrl::RemoveScheme | QUrl::RemoveAuthority).mid(1);
+            std::unique_ptr<QQuickImageResponse> response(previews->requestImageResponse(providerId, size));
+            QSignalSpy finished(response.get(), &QQuickImageResponse::finished);
+            if (!finished.wait(20000)) { return {}; }
+            if (!response->errorString().isEmpty()) {
+                qWarning() << id << response->errorString();
+                return {};
+            }
+            std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
+            return factory ? factory->image() : QImage{};
+        };
+        const auto isColor = [](QRgb pixel, int r, int g, int b) {
+            return std::abs(qRed(pixel) - r) < 40 && std::abs(qGreen(pixel) - g) < 40 && std::abs(qBlue(pixel) - b) < 40;
+        };
+        // A 640x360 picture fits 512 px, then the copy covers the 256 px tile.
+        const QImage still = fetch(stillId, QSize(256, 256));
+        QCOMPARE(still.size(), QSize(455, 256));
+        QVERIFY(isColor(still.pixel(227, 128), 255, 0, 0));
+        // The old server asset: 300x200 already covers the tile.
+        const QImage old = fetch(oldId, QSize(256, 256));
+        QCOMPARE(old.size(), QSize(300, 200));
+        QVERIFY(isColor(old.pixel(150, 100), 0, 0, 255));
+        const QImage clip = fetch(clipId, QSize(256, 256));
+        QCOMPARE(clip.size(), QSize(455, 256));
+        // Audio: the blue waveform on black of thumbnail.ts, 512x256.
+        const QImage tone = fetch(toneId, QSize(256, 256));
+        QCOMPARE(tone.size(), QSize(512, 256));
+        QVERIFY(isColor(tone.pixel(256, 128), 0x4a, 0x90, 0xe2));
+        QVERIFY(isColor(tone.pixel(256, 2), 0, 0, 0));
+        auto stats = previews->stats();
+        QCOMPARE(stats.decodes, 4);
+        QCOMPARE(stats.diskHits, 0);
+        QCOMPARE(stats.guiThreadDecodes, 0);
+        // A second request reads the disk cache.
+        QCOMPARE(fetch(stillId, QSize(128, 128)).size(), QSize(228, 128));
+        stats = previews->stats();
+        QCOMPARE(stats.decodes, 4);
+        QCOMPARE(stats.diskHits, 1);
+        // The lightbox size decodes the original, never larger than it is.
+        QCOMPARE(fetch(stillId, QSize(1024, 1024)).size(), QSize(640, 360));
+
+        // The Library tile shows the video's poster through the QML image reader.
+        QQmlEngine::setObjectOwnership(&browser, QQmlEngine::CppOwnership);
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport NodeTool.Media\nAssetItem { width: 84; height: 84 }\n", QUrl());
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> tile(component.createWithInitialProperties(
+            {{"browser", QVariant::fromValue<QObject*>(&browser)}, {"asset", rows.value(clipId)}}));
+        QVERIFY2(tile, qPrintable(component.errorString()));
+        auto* posterImage = itemNamed(qobject_cast<QQuickItem*>(tile.get()), "assetPosterImage");
+        QVERIFY(posterImage);
+        QTRY_COMPARE_WITH_TIMEOUT(posterImage->property("status").toInt(), 1, 20000);  // Image.Ready
+    }
+
+    // Local mode with the daemon: Import copies a file into the project
+    // folder and lists it with a picture, tags save, and a rename and a delete
+    // write the file of the project folder with the row. Runs when
+    // NODETOOL_DAEMON_PATH names a built daemon.
+    void localDaemonLibraryWrites() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) {
+            QSKIP("NODETOOL_DAEMON_PATH is not set");
+        }
+        QTemporaryDir data;
+        QTemporaryDir folder;
+        QTemporaryDir source;
+        QTemporaryDir cache;
+        QVERIFY(data.isValid() && folder.isValid() && source.isValid() && cache.isValid());
+        const QString dataPath = QFileInfo(data.path()).canonicalFilePath();
+        const QString folderPath = QFileInfo(folder.path()).canonicalFilePath();
+        const auto toFs = [](const QString& p) {
+            const QByteArray u8 = p.toUtf8();
+            return std::filesystem::path(
+                std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+        };
+        qputenv("NODETOOL_DAEMON", "1");
+        // No case asks for a secret. A daemon without test hooks still takes this test key before the keychain.
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        qputenv("SECRETS_MASTER_KEY", QByteArray(32, '\x07').toBase64());
+        const auto envGuard = qScopeGuard([] {
+            qunsetenv("NODETOOL_DAEMON");
+            qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE");
+            qunsetenv("SECRETS_MASTER_KEY");
+        });
+
+        nt::server::LocalHostOptions hostOpts;
+        hostOpts.dataDir = toFs(dataPath);
+        hostOpts.userId = "local-u";
+        auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto hostCleanup = qScopeGuard([&] { (void)host->shutdown(); });
+        QVERIFY(host->appHost()->usesDaemon());
+
+        const QString dbPath = QDir(dataPath).filePath(QStringLiteral("nodetool.sqlite3"));
+        const auto exec = [&dbPath](const QString& statement) {
+            sqlite3* db = nullptr;
+            bool ok = sqlite3_open(dbPath.toUtf8().constData(), &db) == SQLITE_OK;
+            if (ok) {
+                sqlite3_busy_timeout(db, 5000);
+                ok = sqlite3_exec(db, statement.toUtf8().constData(), nullptr, nullptr, nullptr) == SQLITE_OK;
+            }
+            sqlite3_close(db);
+            return ok;
+        };
+        const QString now = QStringLiteral("2026-12-01T00:00:00.000Z");
+        QVERIFY(exec(QStringLiteral("INSERT INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at, project_id) "
+                                    "VALUES ('w1', 'local-u', 'Shoot', '%1', '%2', '%2', 'p1')").arg(folderPath, now)));
+        QVERIFY(exec(QStringLiteral("INSERT INTO projects (id, user_id, name, created_at, updated_at, workspace_id) "
+                                    "VALUES ('p1', 'local-u', 'Shoot', '%1', '%1', 'w1')").arg(now)));
+        QImage picture(640, 360, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        const QString still = QDir(source.path()).filePath("still.png");
+        QVERIFY(picture.save(still));
+
+        TimelineModel model;
+        auto parsed = nt::parseTimelineJson(
+            R"({"id":"tl1","projectId":"p1","fps":30,"width":320,"height":180,"durationMs":1000,"tracks":[],"clips":[]})");
+        QVERIFY(parsed.timeline.has_value());
+        if (!parsed.timeline) { return; }
+        model.setTimeline(std::move(*parsed.timeline));
+        AssetBrowser browser(m_testCache.root());
+        browser.setHostForTest(host);
+        browser.setTimeline(&model);
+        browser.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy(), 20000);
+        QCOMPARE(browser.assets().size(), 0);
+
+        // Import: the transfer completes and the root listing shows the Imported folder (F35).
+        browser.importFiles({QUrl::fromLocalFile(still)});
+        QTRY_VERIFY_WITH_TIMEOUT(browser.transfers().size() == 1 &&
+                                     browser.transfers().first().toMap().value("status").toString() != u"running" &&
+                                     browser.transfers().first().toMap().value("status").toString() != u"queued",
+                                 20000);
+        const auto transfer = browser.transfers().first().toMap();
+        QVERIFY2(transfer.value("status").toString() == u"complete", qPrintable(transfer.value("error").toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        const auto importedFolder = browser.assets().first().toMap();
+        QCOMPARE(importedFolder.value("name").toString(), QStringLiteral("Imported"));
+        QCOMPARE(importedFolder.value("content_type").toString(), QStringLiteral("folder"));
+        browser.openFolder(importedFolder.value("id").toString());
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        const auto row = browser.assets().first().toMap();
+        const QString id = row.value("id").toString();
+        QCOMPARE(row.value("name").toString(), QStringLiteral("still.png"));
+        QCOMPARE(row.value("content_type").toString(), QStringLiteral("image/png"));
+        QVERIFY(QFileInfo::exists(QDir(folderPath).filePath("Imported/still.png")));
+        QVERIFY(QFileInfo::exists(still));
+        const QUrl thumb(row.value("thumb_url").toString());
+        QVERIFY2(browser.mediaUrl(thumb.toString()).host() == u"localasset", qPrintable(thumb.toString()));
+
+        // The picture comes from the imported file.
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        nt::assets::installLocalAssetPreviews(engine, host, cache.path());
+        auto* previews = nt::assets::localAssetPreviews(engine);
+        QVERIFY(previews);
+        const QString providerId = thumb.toString(QUrl::RemoveScheme | QUrl::RemoveAuthority).mid(1);
+        std::unique_ptr<QQuickImageResponse> response(previews->requestImageResponse(providerId, QSize(256, 256)));
+        QSignalSpy finished(response.get(), &QQuickImageResponse::finished);
+        QVERIFY(finished.wait(20000));
+        QVERIFY2(response->errorString().isEmpty(), qPrintable(response->errorString()));
+        std::unique_ptr<QQuickTextureFactory> factory(response->textureFactory());
+        QVERIFY(factory);
+        QCOMPARE(factory->image().size(), QSize(455, 256));
+
+        // Tags save through assets.updateMetadata.
+        browser.setAssetTags(id, {QStringLiteral("hero")});
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy(), 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        browser.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1, 20000);
+        const auto tags = browser.assets().first().toMap().value("metadata").toMap().value("tags").toStringList();
+        QCOMPARE(tags, QStringList{QStringLiteral("hero")});
+
+        // A rename renames the file in its directory, with its extension.
+        browser.renameAsset(id, QStringLiteral("other"));
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().size() == 1 &&
+                                     browser.assets().first().toMap().value("name").toString() == u"other",
+                                 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        QVERIFY(QFileInfo::exists(QDir(folderPath).filePath("Imported/other.png")));
+        QVERIFY(!QFileInfo::exists(QDir(folderPath).filePath("Imported/still.png")));
+        // A delete takes the row and the file.
+        browser.deleteAsset(id);
+        QTRY_VERIFY_WITH_TIMEOUT(!browser.busy() && browser.assets().isEmpty(), 20000);
+        QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
+        QVERIFY(!QFileInfo::exists(QDir(folderPath).filePath("Imported/other.png")));
+    }
+
+    void cloudAuthorizerPropagatesAccountKeyAndKeepsLeasesAlive() {
+        TestHttpServer http;
+        QImage img(16, 16, QImage::Format_RGB32);
+        img.fill(Qt::green);
+        QByteArray png;
+        {
+            QBuffer buf(&png);
+            QVERIFY(buf.open(QIODevice::WriteOnly));
+            QVERIFY(img.save(&buf, "PNG"));
+        }
+        http.setFile("/cloud/matte.png", ServedFile(png));
+        http.setFile("/cloud/take.png", ServedFile(png));
+        const QString matteId = QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        http.setJson([&](const QByteArray& path, const QUrl& url) {
+            if (path == "/trpc/assets.get") {
+                const auto input =
+                    QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+                const QString id = input.value("id").toString();
+                const QString getUrl = (id == matteId) ? QStringLiteral("/cloud/matte.png")
+                                                       : QStringLiteral("/cloud/take.png");
+                return QJsonDocument(
+                           QJsonObject{{"result",
+                                        QJsonObject{{"data",
+                                                     QJsonObject{{"id", id},
+                                                                 {"user_id", "cloud-acct-42"},
+                                                                 {"content_type", "image/png"},
+                                                                 {"size", png.size()},
+                                                                 {"updated_at", "2026-10-01T00:00:00.000Z"},
+                                                                 {"get_url", getUrl}}}}}})
+                    .toJson(QJsonDocument::Compact);
+            }
+            return QByteArray("{}");
+        });
+
+        nt::server::RpcAuthorizer authorizer = [](std::stop_token) {
+            nt::server::RpcAuthorization out;
+            out.token = QStringLiteral("cloud-bearer-token");
+            out.accountKey = QStringLiteral("cloud-acct-42");
+            out.signedOut = [] { return false; };
+            return out;
+        };
+
+        // 1. MatteResolver with cloud authorizer (no activeTimelineHost).
+        nt::server::clearActiveTimelineHost();
+        TimelineModel matteModel;
+        auto parsedMatte = nt::parseTimelineJson(
+            R"({"id":"tl-m","fps":30,"width":320,"height":180,"durationMs":1000,"tracks":[{"id":"v1","type":"video","index":0}],"clips":[{"id":"c1","trackId":"v1","mediaType":"image","status":"generated","startMs":0,"durationMs":1000,"currentAssetId":"other","generatedMatte":{"assetId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","status":"ready"}}]})");
+        QVERIFY(parsedMatte.timeline.has_value());
+        if (!parsedMatte.timeline) {
+            return;
+        }
+        matteModel.setTimeline(std::move(*parsedMatte.timeline));
+
+        nt::server::MediaSource cloudSource{http.base(), QStringLiteral("cloud-bearer-token"), authorizer, {}};
+        nt::motion::MatteResolver resolver(matteModel, cloudSource, m_testCache.root());
+        QTRY_VERIFY_WITH_TIMEOUT(!matteModel.timeline().clips.front().generatedMattePath.empty(), 10000);
+        QVERIFY(QFileInfo::exists(QString::fromStdString(matteModel.timeline().clips.front().generatedMattePath)));
+
+        // 2. TakeSwitcher with cloud MediaSource authorizer (via active cloud source) keeps lease alive.
+        TimelineModel takeModel;
+        auto parsedTake = nt::parseTimelineJson(
+            R"({"id":"tl-t","fps":30,"width":320,"height":180,"durationMs":1000,"tracks":[{"id":"v1","type":"video","index":0}],"clips":[{"id":"c1","trackId":"v1","mediaType":"image","status":"generated","startMs":0,"durationMs":1000,"currentAssetId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","versions":[{"id":"v1","status":"success","assetId":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},{"id":"v2","status":"success","assetId":"cccccccccccccccccccccccccccccccc"}]}]})");
+        QVERIFY(parsedTake.timeline.has_value());
+        if (!parsedTake.timeline) {
+            return;
+        }
+        takeModel.setTimeline(std::move(*parsedTake.timeline));
+
+        // Reuse remote host without matching server to force TakeSwitcher's fallback MediaStore path.
+        nt::server::setActiveServerTarget(http.base(), QStringLiteral("tl-t"), QStringLiteral("cloud-bearer-token"),
+                                          m_testCache.root().path());
+        const auto clearTarget = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        auto* switcher = TakeSwitcher::attach(takeModel, m_testCache.root());
+        QSignalSpy resolvedSpy(switcher, &TakeSwitcher::mediaResolved);
+        switcher->ensureMedia(takeModel.clipObject(takeModel.timeline().clips.front())); // json-boundary: TakeSwitcher::ensureMedia takes raw clip JSON
+        QTRY_VERIFY_WITH_TIMEOUT(resolvedSpy.size() >= 1, 10000);
+        const auto* clip = takeModel.findClip(QStringLiteral("c1"));
+        QVERIFY(clip != nullptr);
+        QVERIFY(clip->media.picture != nullptr);
+        auto reader = clip->media.picture->openReader();
+        QVERIFY(reader != nullptr);
+        std::vector<std::byte> readBuf(static_cast<std::size_t>(png.size()));
+        const auto n = reader->read(0, readBuf);
+        QVERIFY2(n.has_value(), n ? "" : n.error().message.c_str());
+        QCOMPARE(n.value(), static_cast<std::size_t>(png.size()));
+    }
 };
 int main(int argc, char** argv) {
     const bool probeLibrary = argc > 1 && QByteArray(argv[1]) == "--probe-library";
@@ -2016,18 +2799,27 @@ int main(int argc, char** argv) {
         TimelineModel replacement;
         if (scenario == "undo") { model.undoStack()->undo(); }
         if (scenario == "replace") {
-            auto fresh = nt::parseTimelineJson(model.documentJson());
+            auto fresh = nt::parseTimelineJson(before);
             model.setTimeline(std::move(*fresh.timeline));
         }
         if (scenario == "switch") { browser.setTimeline(&replacement); }
         if (scenario == "delete") { model.replaceClips({}); }
         const auto afterAction = model.documentJson();
+        auto* resolver = ClipMediaResolver::forTimeline(&model);
+        const auto isBusy = [&] {
+            return browser.busy() || (resolver && (resolver->busy() || resolver->hasPendingMedia()));
+        };
         QEventLoop loop;
-        QObject::connect(&browser, &AssetBrowser::stateChanged, &loop, [&] {
-            if (!browser.busy()) { loop.quit(); }
-        });
+        const auto maybeQuit = [&] {
+            if (!isBusy()) { loop.quit(); }
+        };
+        QObject::connect(&browser, &AssetBrowser::stateChanged, &loop, maybeQuit);
+        if (resolver) {
+            QObject::connect(resolver, &ClipMediaResolver::mediaIdle, &loop, maybeQuit);
+        }
         QTimer::singleShot(60000, &loop, &QEventLoop::quit);
-        if (browser.busy()) { loop.exec(); }
+        if (isBusy()) { loop.exec(); }
+        const bool finished = !isBusy();
         const auto after = model.documentJson();
         const auto runtimePaths = [&model] {
             QJsonArray runtime;
@@ -2047,7 +2839,7 @@ int main(int argc, char** argv) {
         model.undoStack()->redo();
         const QJsonObject report{{"runtime", runtime}, {"runtimeRedone", runtimePaths()},
             {"redoneDocument", model.documentObject()}, {"accepted", accepted}, {"deferred", deferred},  // json-boundary: whole-document comparison
-            {"finished", !browser.busy()}, {"undoCount", undoCount}, {"undone", undone},
+            {"finished", finished}, {"undoCount", undoCount}, {"undone", undone}, {"replacementClips", replacement.clipCount()},
             {"redone", model.documentJson() == after}, {"unchangedAfterAction", afterAction == after}, {"document", QJsonDocument::fromJson(after).object()}};
         std::printf("%s\n", QJsonDocument(report).toJson(QJsonDocument::Compact).constData());
         return 0;

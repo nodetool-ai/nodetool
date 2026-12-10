@@ -75,17 +75,85 @@ export function registerDebugCommands(program: Command): void {
         "Re-run on file change and print a diff of the verdict (file targets only)"
       )
   ).action(async (ref: string, opts: DebugCliOptions) => {
+    const { setupLocalDb, closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+    let localDbAttempted = false;
+    let localDbReleased = false;
+    let localDbReleasePromise: Promise<void> | null = null;
+    const releaseLocalDb = async (): Promise<void> => {
+      if (!localDbAttempted || localDbReleased) return;
+      if (!localDbReleasePromise) {
+        const attempt = closeLocalDb().then(
+          () => {
+            localDbReleased = true;
+            if (localDbReleasePromise === attempt) {
+              localDbReleasePromise = null;
+            }
+          },
+          (err) => {
+            if (localDbReleasePromise === attempt) {
+              localDbReleasePromise = null;
+            }
+            throw err;
+          }
+        );
+        localDbReleasePromise = attempt;
+      }
+      await localDbReleasePromise;
+    };
+    let watchSigintHandler: (() => void) | null = null;
+    let stopWatchRequested = false;
+    let resolveStopWatch: (() => void) | null = null;
+    const stopWatch = new Promise<void>((res) => {
+      resolveStopWatch = res;
+    });
+    let inFinalTeardown = false;
+    const removeWatchSigintHandler = (): void => {
+      if (watchSigintHandler) {
+        process.off("SIGINT", watchSigintHandler);
+        watchSigintHandler = null;
+      }
+    };
+    const installWatchSigintHandler = (): void => {
+      if (watchSigintHandler) return;
+      watchSigintHandler = () => {
+        if (!stopWatchRequested) {
+          stopWatchRequested = true;
+          console.error("\nStopped watching.");
+          resolveStopWatch?.();
+        }
+        // A1R8-11: If teardown already ran and `closeLocalDb()` previously
+        // failed (e.g. `EPERM`), retry release on subsequent SIGINT and remove
+        // this listener ONLY once release succeeds.
+        if (inFinalTeardown && localDbAttempted && !localDbReleased) {
+          void releaseLocalDb()
+            .then(() => {
+              if (localDbReleased) {
+                removeWatchSigintHandler();
+              }
+            })
+            .catch(() => undefined);
+        }
+      };
+      process.on("SIGINT", watchSigintHandler);
+    };
+    let exitCode: number | null = null;
     try {
-      const { initDb, migrateSqliteDb, Workflow } = await import("@nodetool-ai/models");
+      const { Workflow } = await import("@nodetool-ai/models");
       const { initMasterKey } = await import("@nodetool-ai/security");
-      const { getDefaultDbPath } = await import("@nodetool-ai/config");
       const { runDebug, runWatchLoop, snapshotDebugReport } =
         await import("@nodetool-ai/cli-execution/debug/index");
 
-      // initDb applies only the baseline schema. Migrate first, or a run
-      // that saves an asset fails on a column added later.
-      await migrateSqliteDb(getDefaultDbPath());
-      initDb(getDefaultDbPath());
+      // A1R8-11: Install the idempotent SIGINT handler BEFORE DB setup and the
+      // initial watch run so Ctrl-C is guarded across setup, initial run, watch
+      // drain, and `closeLocalDb()` retries.
+      if (opts.watch) {
+        installWatchSigintHandler();
+      }
+
+      // Mark DB setup attempted BEFORE awaiting so failed setup cleanup
+      // still runs through `closeLocalDb()` before exiting (`A1R5-2`, `A1R7-6`).
+      localDbAttempted = true;
+      await setupLocalDb({ unlockSecrets: false });
       try {
         await initMasterKey();
       } catch {
@@ -133,44 +201,63 @@ export function registerDebugCommands(program: Command): void {
 
       const report = await runOnce();
       if (!report.verdict.ok && (commandMissingRuntime(report) || commandMissingPack(report))) {
+        await releaseLocalDb();
         const exit = await installMissingPacksAndReexec(report, { command: "debug", installMissing: opts.installMissing });
-        if (exit !== null) { process.exit(exit); }
-        process.exit(printCommandError(report, opts.json));
-      }
-      if (opts.json) {
-        console.log(JSON.stringify(report, null, 2));
+        exitCode = exit !== null ? exit : printCommandError(report, opts.json);
       } else {
-        printSummary(report);
-      }
+        if (opts.json) {
+          console.log(JSON.stringify(report, null, 2));
+        } else {
+          printSummary(report);
+        }
 
-      if (!opts.watch) {
-        process.exit(report.verdict.ok ? 0 : 1);
+        if (!opts.watch) {
+          exitCode = report.verdict.ok ? 0 : 1;
+        } else {
+          // ── Watch mode ────────────────────────────────────────────────
+          const { existsSync } = await import("node:fs");
+          const { resolve } = await import("node:path");
+          const watchPath = resolve(ref);
+          if (!existsSync(watchPath)) {
+            console.error(
+              `\n--watch needs a file target to watch; "${ref}" is not a file on disk.`
+            );
+            exitCode = 1;
+          } else {
+            // Keep the already-installed idempotent SIGINT listener active
+            // through watch-run draining AND `closeLocalDb()` retries (`A1R7-16`, `A1R8-11`).
+            if (!stopWatchRequested) {
+              await runWatchLoop({
+                file: watchPath,
+                first: report,
+                run: runOnce,
+                snapshot: snapshotDebugReport,
+                log: (line) => console.error(line),
+                stop: stopWatch
+              });
+            }
+            exitCode = 0;
+          }
+        }
       }
-
-      // ── Watch mode ────────────────────────────────────────────────────
-      const { existsSync } = await import("node:fs");
-      const { resolve } = await import("node:path");
-      const watchPath = resolve(ref);
-      if (!existsSync(watchPath)) {
-        console.error(
-          `\n--watch needs a file target to watch; "${ref}" is not a file on disk.`
-        );
-        process.exit(1);
-      }
-
-      await runWatchLoop({
-        file: watchPath,
-        first: report,
-        run: runOnce,
-        snapshot: snapshotDebugReport,
-        log: (line) => console.error(line)
-      });
-      process.exit(0);
     } catch (e) {
-      const exit = await installMissingPacksAndReexec(e, { command: "debug", installMissing: opts.installMissing });
-      if (exit !== null) { process.exit(exit); }
-      process.exit(printCommandError(e, opts.json));
+      if (commandMissingRuntime(e) || commandMissingPack(e)) {
+        await releaseLocalDb();
+        const exit = await installMissingPacksAndReexec(e, { command: "debug", installMissing: opts.installMissing });
+        exitCode = exit !== null ? exit : printCommandError(e, opts.json);
+      } else {
+        exitCode = printCommandError(e, opts.json);
+      }
+    } finally {
+      inFinalTeardown = true;
+      await releaseLocalDb();
+      // A1R8-11: Remove SIGINT protection ONLY after `releaseLocalDb()` has
+      // confirmed termination/release; if `closeLocalDb()` threw (e.g. EPERM),
+      // keep the listener installed so a second Ctrl-C cannot kill the CLI
+      // while the helper still holds `writer.lock`.
+      removeWatchSigintHandler();
     }
+    process.exit(exitCode ?? 1);
   });
 }
 

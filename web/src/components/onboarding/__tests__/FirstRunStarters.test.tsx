@@ -11,6 +11,7 @@ const mockCreateWorkflow = jest.fn();
 const mockOpenTab = jest.fn();
 const mockNoteStarter = jest.fn();
 const mockNoteViewed = jest.fn();
+const mockReadiness = jest.fn();
 
 jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
   useCreateStoryboard: () => ({ mutateAsync: mockCreateStoryboard })
@@ -29,6 +30,10 @@ jest.mock("../../../lib/analytics", () => ({
   noteFirstRunViewed: () => mockNoteViewed()
 }));
 
+jest.mock("../../../hooks/useHasConfiguredProvider", () => ({
+  useLanguageProviderReadiness: () => mockReadiness()
+}));
+
 import FirstRunStarters from "../FirstRunStarters";
 import {
   FIRST_RUN_GAME_CHIP,
@@ -36,14 +41,12 @@ import {
   FIRST_RUN_TEMPLATE
 } from "../useFirstRunStarters";
 
-const renderStarters = (onTryFirstTask = jest.fn()) => {
+const renderStarters = () =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <FirstRunStarters onTryFirstTask={onTryFirstTask} />
+      <FirstRunStarters />
     </ThemeProvider>
   );
-  return onTryFirstTask;
-};
 
 describe("FirstRunStarters", () => {
   beforeEach(() => {
@@ -54,15 +57,27 @@ describe("FirstRunStarters", () => {
       projectId: "personal-project"
     });
     mockCreateWorkflow.mockResolvedValue({ id: "wf-1", name: "Copy" });
+    mockReadiness.mockReturnValue({ ready: true, loading: false });
   });
 
-  it("records the view once and sends the filled-in first task", async () => {
-    const onTry = renderStarters();
+  it("promises no one-press run when no model is connected", () => {
+    mockReadiness.mockReturnValue({ ready: false, loading: false });
+    renderStarters();
+    expect(screen.queryByText(/Press Run/)).toBeNull();
+    expect(screen.getByText(/Runs once a model is connected/)).toBeInTheDocument();
+  });
+
+  it("keeps the ready wording while the model catalog loads", () => {
+    mockReadiness.mockReturnValue({ ready: false, loading: true });
+    renderStarters();
+    expect(screen.getByText(/Press Run/)).toBeInTheDocument();
+  });
+
+  it("records the view once and holds no prompt box of its own (Home F3)", () => {
+    renderStarters();
     expect(mockNoteViewed).toHaveBeenCalledTimes(1);
-    const prompt = screen.getByText(/three ideas for a 30-second video/);
-    await userEvent.click(screen.getByRole("button", { name: "Send it" }));
-    expect(onTry).toHaveBeenCalledWith(prompt.textContent);
-    expect(mockNoteStarter).toHaveBeenCalledWith("first_task");
+    expect(screen.queryByText(/three ideas for a 30-second video/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send it" })).toBeNull();
   });
 
   it("opens the storyboard on the screenplay step with a brief and a genre", async () => {

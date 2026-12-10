@@ -1,16 +1,9 @@
 /**
- * In-process media: probes, decode, filter graphs and encode without the
- * `ffmpeg` and `ffprobe` binaries.
- *
- * Mediabunny handles probes, timestamp decode, trims and whole-file
- * conversions. node-av, the same libav Mediabunny's server adapter runs on,
- * handles filter graphs, the audio mix, and raw RGBA decode and encode, so the
- * CLI's filter strings and swscale flags carry over unchanged.
- *
- * Node only: every function here loads a native addon.
+ * Media processing: pure-JS container probes on Mediabunny, plus decode,
+ * filter graphs, stream copy, and encode via the `ffmpeg` CLI.
  */
 
-export { hasEncoder, hasFilter } from "./codecs.js";
+export { hasEncoder, hasFilter, hasNativeMedia } from "./codecs.js";
 export {
   packetTimes,
   probeDurationSec,
@@ -33,9 +26,11 @@ export {
   openFilterComplex,
   openFilterGraph,
   type FilterComplexInput,
-  type FilterRun
+  type FilterRun,
+  type MediaFrame,
+  type MediaKind,
+  type Rational
 } from "./filter-graph.js";
-export { openDecodedStream, type DecodedStream, type MediaKind } from "./decode.js";
 export {
   openRgbaFrameReader,
   openVideoFrameEncoder,
@@ -52,9 +47,8 @@ export {
   streamCodecs,
   type CopyContainer
 } from "./mux.js";
-export { convertAudioToWav, ensureMediabunnyServer, trimVideo } from "./convert.js";
+export { convertAudioToWav, trimVideo } from "./convert.js";
 export { transcodeVideo } from "./transcode.js";
-export { AudioEncoder } from "./audio-encoder.js";
 export { concatCopy, concatSegments, type ConcatSegment } from "./concat.js";
 export { lastFramePng, pngFrames } from "./frames.js";
 export { verifyDecodes } from "./verify.js";

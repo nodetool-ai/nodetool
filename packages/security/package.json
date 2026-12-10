@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/security",
-  "version": "0.8.20",
+  "version": "0.8.21",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -16,8 +16,10 @@
   },
   "dependencies": {
     "@nodetool-ai/config": "*",
-    "keytar": "^7.9.0",
     "@nodetool-ai/security-core": "*"
+  },
+  "optionalDependencies": {
+    "keytar": "^7.9.0"
   },
   "devDependencies": {
     "@stryker-mutator/core": "^9.6.1",

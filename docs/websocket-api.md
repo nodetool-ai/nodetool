@@ -989,13 +989,13 @@ user does not own. Clients must render the readout only once a frame arrives.
 | `supervisor_decision` | The supervisor answered an escalation | `node_id`, `escalation`, `verdict`, `decided_by`, `cost` |
 | `message` | A chat turn persisted a message (assistant or tool) | `role`, `content`, `thread_id`, `tool_calls`, `tool_call_id`, `provider`, `model` |
 | `tool_call` | A tool the client owns must run | `thread_id`, `tool_call_id`, `name`, `args`. Answer with a `tool_result` frame. Waits 300 s |
-| `tool_approval_request` | A gated tool call needs approval | `thread_id`, `approval_id`, `tool_name`, `category`, `message`, `description`, `args`. Answer with `tool_approval_response` |
+| `tool_approval_request` | A gated tool call needs approval | `thread_id`, `approval_id`, `tool_name`, `category`, `message`, `description`, `args`, `asks_in_auto` (the call asks even in auto mode, so a client must not answer it when the user switches to auto), `always_ask` (an `allow_always` answer is not saved for this call). Answer with `tool_approval_response` |
 | `secret_request` | Sandboxed code needs a credential the install lacks | `thread_id`, `approval_id`, `key`, `description`, `reason`, `help_url`. Answer with `secret_request_response` |
 | `generation_stopped` | A `stop` command was processed | `job_id`, `thread_id` |
 | `inference_done` | An `inference` call finished | `seq` |
 | `job_resumed`, `chat_resumed`, `chat_turn_active` | Replies to `reconnect_job`, `resume_chat`, `list_chat_turns` | See those commands |
 | `rpc_response` | Reply to an RPC command | `request_id`, `command`, `result` or `error` |
-| `resource_change` | A stored resource changed, from any tab, agent, or CLI call | `event` (`created`, `updated`, or `deleted`), `resource_type`, `resource`, and optional `ops` |
+| `resource_change` | A stored resource changed, from any tab, agent, or CLI call. A finished preview proxy reports its asset as `updated` with the same `updated_at` | `event` (`created`, `updated`, or `deleted`), `resource_type`, `resource`, and optional `ops`, `writer_instance` (the editing instance of a document save) and `schema_version` (of the stored document) |
 | `model_load_progress` | A local model loads inside a run, such as a Transformers.js model on its first use. A connecting client first gets the loads already in progress. Gated like `system_stats` | `repo_id`, `runtime`, `phase` (`downloading`, `loading`, `ready`, or `error`), `loaded_bytes`, `total_bytes`, optional `error` |
 | `ping`, `pong` | Heartbeat | `ts` |
 | `sdk_execution_target` | Connection open, when the server runs the SDK execution registry | `runner_id` |

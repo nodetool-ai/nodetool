@@ -1,16 +1,34 @@
 ---
 layout: page
-title: "NodeTool CLI"
-description: "The `nodetool` command-line interface — manage servers, workflows, jobs, assets, and secrets from your terminal."
+title: "NodeTool CLI: Run AI Workflows and Agents from the Terminal"
+description: "Install the nodetool CLI from npm to run AI workflows, call LLMs, start a server and manage jobs, assets and secrets from a terminal or CI job."
 ---
 
-
+The `nodetool` CLI is an npm package that runs NodeTool workflows, LLM calls, agents and servers from a terminal or a CI job, with no editor open. It needs Node.js 22 or later and only the API key of the provider you use:
 
 ```bash
-npx --package=@nodetool-ai/cli nodetool --help
+npm install -g @nodetool-ai/cli
+export OPENAI_API_KEY=...
+nodetool text "Write a haiku about rivers"   # one LLM call
+nodetool nodes --example > flow.json         # input -> template -> LLM -> output
+nodetool run flow.json --params '{"topic":"rivers"}'
 ```
 
-The `nodetool` CLI runs servers, workflows, jobs, assets, and secrets from a terminal. Every sub-command has its own `--help`.
+## Common tasks
+
+| Task | Command | Feature |
+|---|---|---|
+| Call an LLM once | [`nodetool text`](#nodetool-text-prompt) | built in |
+| Run a JSON workflow | [`nodetool run`](#nodetool-run-dsl-file) | built in |
+| Start an authenticated server | [`nodetool serve`](#nodetool-serve) | built in |
+| Write a workflow in TypeScript | [`nodetool workflows init`](#nodetool-workflows-init-name), then [`nodetool run file.ts`](#nodetool-run-dsl-file) | `cli-workflow` |
+| Check a workflow before running it | [`nodetool validate`](#nodetool-validate-workflow_id_or_file) | built in |
+| Chat in the terminal | [`nodetool chat`](#nodetool-chat) | `cli-chat` |
+| Run an agent on a task | [`nodetool agent`](#nodetool-agent) | `cli-chat` |
+| Serve NodeTool tools to Claude Code or Codex | [`nodetool mcp`](#nodetool-mcp) | `cli-mcp` |
+| Generate an image or video | [`nodetool generate`](#nodetool-generate-provider-model-prompt) | `cli-workflow` |
+
+Install a feature with `nodetool packs add <feature> --yes`. Every command has its own `--help`.
 
 ## Installation
 
@@ -234,6 +252,10 @@ nodetool run flow.json --params '{"topic":"rivers"}'
 ignored, and `nodetool run` prints a warning on stderr that names it and lists
 the declared inputs. Stdout stays the run's JSON result.
 
+A JSON workflow made only of these nodes runs on the built-in host even when the
+`cli-workflow` feature is installed, unless you pass a flag only `workflows run`
+has, such as `--json`. A workflow with any pack node goes to `cli-workflow`.
+
 ### `nodetool serve`
 
 Starts the authenticated lean execution server. It persists workflows, jobs,
@@ -409,7 +431,7 @@ cd caption-images
 npm install
 npx tsc --noEmit                 # type-check the graph
 npx nodetool run caption-images.ts
-npm run push                     # nodetool dsl push caption-images.ts --name "Caption images"
+npm run push                     # nodetool dsl push caption-images.ts
 ```
 
 The tested recipes for streaming, map, choose, Code and Template dynamic
@@ -426,7 +448,9 @@ same project updates that workflow and keeps the replaced graph as the version
 
 **Options:**
 
-- `--name <name>` — workflow name. Default: the file name without its extension.
+- `--name <name>` — workflow name. Default: the name the nearest `package.json`
+  gives the file under `nodetool.workflows` (`workflows init` writes it), else
+  the `--id` workflow's own name, else the file name without its extension.
 - `--id <workflow_id>` — update this workflow instead of matching by name.
 - `--project <project_id>` — project to save into. Default: Personal.
 - `--description <text>`, `--tag <tag...>` — workflow description and tags.
@@ -1471,7 +1495,7 @@ when a layer's image could not be read.
 **Options:**
 
 - `-o, --out <file>` — output file (default: the sketch's name, slugged, with `.png` or `.psd`).
-- `--format <png|psd>` — `png` (default) or a layered `psd` at the canvas size.
+- `--format <png|psd>` — `png` or a layered `psd` at the canvas size. Without it, a `.psd` or `.png` `--out` name picks the format, and anything else renders PNG. A `--format` that disagrees with that extension is an error.
 - `--width <px>`, `--height <px>` — output size. One alone keeps the aspect ratio. PNG only.
 - `--background <color>` — CSS color under the image. Default transparent. PNG only.
 - `--layer <layer_id>` — one layer alone, without its opacity or blend mode. PNG only.
@@ -1655,6 +1679,18 @@ nodetool game native editor edit-request.json --socket /path/to/editor.sock --js
 | `export <file>` | Required `--out`. `--target desktop` is the default and uses the installed runtime or `--build-dir`. `--target web` uses the installed browser runtime profile. Both verify prepared manifests before atomic publication. |
 | `editor <request>` | Sends a validated operation to a user-local live editor socket. The editor's shared revision and transaction rules apply. |
 
+Two more variables apply to the native engine:
+
+| Variable | Effect |
+| --- | --- |
+| `NODETOOL_NATIVE_GAME_EXPORTER` | Path to a Node script that replaces the bundled `native-game-export.mjs` for desktop exports. NodeTool runs it with `node` and passes `--document`, `--output`, and, when set, `--assets-root` and `--build-dir` or `--runtime-dir`. The script prints one JSON report on stdout. The `--target web` export ignores it. |
+| `NODETOOL_NATIVE_GAME_EDITOR_SOCKET` | Socket of a running native editor. The agent's native-game editor tool connects to it and fails with `A live native editor is not configured` when it is unset. `nodetool game native editor` takes the socket from `--socket` instead. |
+
+```bash
+NODETOOL_NATIVE_GAME_EXPORTER=./my-exporter.mjs \
+  nodetool game native export ./course/edited.json --assets-dir ./course --out ./standalone --json
+```
+
 All data commands accept `--json`. Simulation and benchmarks have an aggregate
 120-second deadline. Native child processes have bounded output and receive only
 runtime and graphics environment variables. Gameplay reports include document,
@@ -1796,8 +1832,9 @@ server serves the same format at `GET /api/projects/:id/export` and
 **Subcommands:**
 
 - `list [--archived] [--json]` — projects, newest first.
-- `export <project_id> [-o <file>] [--collect] [--json]` — write the project
-  to a file. The default name is `<project name>.nodetool-project`. A project
+- `export <project_id> [-o <file>] [--collect] [--force] [--json]` — write
+  the project to a file. The default name is `<project name>.nodetool-project`.
+  An existing file is kept unless `--force` is given. A project
   that links files from outside its folder is refused with their names.
   `--collect` copies them into the folder's `Imported/` directory first.
 - `import <file> [--name <name>] [--json]` — create a new project from a file
@@ -2708,6 +2745,12 @@ nodetool-mcp config
 
 # Remove from all clients
 nodetool-mcp uninstall
+
+# Register the timeline app's relay (entry nodetool-timeline) instead of the server
+nodetool-mcp install --timeline --claude
+nodetool-mcp install --timeline --relay /path/to/nodetool-mcp-relay
+nodetool-mcp status --timeline --check
+nodetool-mcp uninstall --timeline
 ```
 
 | Option | Applies to | Effect |
@@ -2717,6 +2760,22 @@ nodetool-mcp uninstall
 | `--http`, `--url <url>` | `install`, `config` | Write an HTTP entry. The default URL is `http://127.0.0.1:7777/mcp`. |
 | `--no-verify` | `install` | Write the config without a test start of the server. |
 | `--check` | `status` | Start each registered server and list its tools. |
+| `--timeline` | `install`, `uninstall`, `status` | Act on the `nodetool-timeline` entry instead of the `nodetool` entry. The entry runs `nodetool-mcp-relay --app timeline`. |
+| `--relay <path>` | `install --timeline` | Use this relay program. |
+
+`install --timeline` registers the relay of the native timeline app in place of
+the server. The two entries are separate, so run both commands to have both.
+The relay answers `tools/list` on its own and forwards tool calls to a running
+timeline app. The command looks for the relay in this order and stops at the
+first file it finds:
+
+1. The `--relay` path.
+2. `NodeTool Timeline.app/Contents/Helpers/nodetool-mcp-relay` in `/Applications`, then `~/Applications`.
+3. On Windows, `nodetool-mcp-relay.exe` in the `NodeTool Timeline` folder under `%LOCALAPPDATA%\Programs`, `%ProgramFiles%` or `%ProgramFiles(x86)%`.
+4. `native/timeline/build/nodetool-mcp-relay` in a checkout, found from the working directory or from this package.
+
+When none exists, the command exits 1 and names `--relay`. `uninstall` and
+`status` without `--timeline` leave the relay entry alone.
 
 `mcp status --check` exits 1 when a registered server fails to start, and
 `mcp uninstall` exits 1 when a client config cannot be written.
@@ -3633,7 +3692,7 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
 `text-document-tools`, `creative-pipeline`, `game-tools`.
 
-**Options** (the same on every suite):
+**Options** (every suite takes the same flag set. A flag that names suites is meant for those suites):
 
 - `-p, --provider <id>` — provider id (`anthropic`, `openai`, `claude_agent_sdk`, `ollama`, …).
 - `-m, --model <id>` — model id for that provider.
@@ -3648,6 +3707,9 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 - `--judge-model <provider/model>` — the model that judges outputs in the self-judging suites (`graph-e2e`, `app-build`). Defaults to the run's own provider and model, which grades its own work.
 - `--examples` — give the graph author `search_examples` over the shipped examples (`graph-planner`, `graph-e2e`, `graph-examples`). Held-out examples and each case's own reference example stay out of the index.
 - `--split <name>` — which `graph-examples` cases to run: `dev` (default), `held-out` or `all`.
+- `--fake-media` — serve image, video, speech and music from a no-cost fake provider so media cases run end to end (`graph-e2e`, `graph-examples`). The goal is judged on the graph, not the fake outputs.
+- `--allow-unset-models` — an unselected model does not fail the authoring verdict, for machines with no provider of that kind (`graph-e2e`, `graph-examples`). It still fails validation and success.
+- `--model-providers <ids>` — comma-separated provider ids that `find_model` may pick from. Defaults to every configured provider. Use it to keep a run off local models that are configured but not downloaded.
 - `--min-success <rate>` — exit non-zero when the success rate falls below this threshold (0..1).
 - `--min-score <rate>` — exit non-zero when the mean expectation score falls below this threshold (0..1).
 - `--min-cases <n>` — exit non-zero when fewer than `n` cases ran. Skipped cases do not count.

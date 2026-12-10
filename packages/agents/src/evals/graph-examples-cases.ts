@@ -1411,14 +1411,13 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "description": "Directed Film to Timeline",
     "split": "dev",
     "referenceExample": "nodetool-base/Directed Film to Timeline",
-    "objective": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- Brief (string)\n\nIt ends in output nodes named exactly: film.",
-    "goal": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a keyframe prompt, rendered as a still, animated into a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing. Every named output (film) holds the result the description promises for the given inputs.",
+    "objective": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- Brief (string)\n\nIt ends in output nodes named exactly: film.",
+    "goal": "Turn a one-line brief into an editable rough cut. A Director agent writes a screenplay of shots, each shot is fanned out into a prompt and generated as a clip, then all clips are collected, appended to a timeline sequence, and rendered to a single video you can keep editing. Every named output (film) holds the result the description promises for the given inputs.",
     "inputs": {
       "Brief": "A lighthouse keeper discovers the beam of her lamp has started bending toward something beneath the waves — and tonight it refuses to point anywhere else."
     },
     "needsModelProviders": true,
     "modelKinds": [
-      "image_model",
       "language_model",
       "video_model"
     ],
@@ -1426,12 +1425,11 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
       "nodetool.control.Collect",
       "nodetool.creative.Director",
       "nodetool.creative.ScreenplayShots",
-      "nodetool.image.TextToImage",
       "nodetool.input.StringInput",
       "nodetool.output.Output",
       "nodetool.timeline.AddClips",
       "nodetool.timeline.RenderTimeline",
-      "nodetool.video.ImageToVideo"
+      "nodetool.video.TextToVideo"
     ],
     "expectGraph": {
       "requiredInputNames": [
@@ -2051,50 +2049,6 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     }
   },
   {
-    "id": "ex-localized-explainer",
-    "description": "Localized Explainer",
-    "split": "dev",
-    "referenceExample": "nodetool-base/Localized Explainer",
-    "objective": "One brief, one narrator and one approved b-roll board become an explainer in every language you list. WriteScript writes the words with the narrator as its cast, VoiceScript pays only for the lines whose text moved, and the board is read and never written — its stills become the picture under the voiceover.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- brief (string) — What this week's explainer is about.\n\nIt ends in output nodes named exactly: videos, subtitles.",
-    "goal": "One brief, one narrator and one approved b-roll board become an explainer in every language you list. WriteScript writes the words with the narrator as its cast, VoiceScript pays only for the lines whose text moved, and the board is read and never written — its stills become the picture under the voiceover. Every named output (videos, subtitles) holds the result the description promises for the given inputs.",
-    "inputs": {
-      "brief": "How to keep houseplants alive while you are away for two weeks: group them together out of direct sun, water them deeply the day you leave, and run a cotton wick from a jar of water into the thirstiest pots."
-    },
-    "needsModelProviders": true,
-    "modelKinds": [
-      "language_model"
-    ],
-    "referenceNodeTypes": [
-      "nodetool.constant.Entity",
-      "nodetool.constant.Storyboard",
-      "nodetool.control.Collect",
-      "nodetool.control.Collection",
-      "nodetool.input.StringInput",
-      "nodetool.output.Output",
-      "nodetool.script.ScriptToSubtitles",
-      "nodetool.script.ScriptToTimeline",
-      "nodetool.script.VoiceScript",
-      "nodetool.script.WriteScript",
-      "nodetool.storyboard.StoryboardShots",
-      "nodetool.timeline.AddClips",
-      "nodetool.timeline.RenderTimeline"
-    ],
-    "expectGraph": {
-      "requiredInputNames": [
-        "brief"
-      ],
-      "minOutputNodes": 2,
-      "requireWired": true
-    },
-    "expect": {
-      "requiredOutputNames": [
-        "videos",
-        "subtitles"
-      ],
-      "requireNonEmptyOutputs": true
-    }
-  },
-  {
     "id": "ex-master-a-voice-track",
     "description": "Master a Voice Track",
     "split": "dev",
@@ -2216,6 +2170,34 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
         "anthropic",
         "gemini",
         "verdict"
+      ],
+      "requireNonEmptyOutputs": true
+    }
+  },
+  {
+    "id": "ex-moodboard-frame-from-a-theme",
+    "description": "Moodboard Frame from a Theme",
+    "split": "dev",
+    "referenceExample": "nodetool-base/Moodboard Frame from a Theme",
+    "objective": "One frame of a moodboard, generated from a described direction. Cheap enough to run a dozen times and pick, which is how moodboards actually get made.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: image.",
+    "goal": "One frame of a moodboard, generated from a described direction. Cheap enough to run a dozen times and pick, which is how moodboards actually get made. Every named output (image) holds the result the description promises for the given inputs.",
+    "inputs": {},
+    "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.constant.String",
+      "nodetool.image.TextToImage",
+      "nodetool.output.Output"
+    ],
+    "expectGraph": {
+      "minOutputNodes": 1,
+      "requireWired": true
+    },
+    "expect": {
+      "requiredOutputNames": [
+        "image"
       ],
       "requireNonEmptyOutputs": true
     }
@@ -2386,64 +2368,6 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "expect": {
       "requiredOutputNames": [
         "narration"
-      ],
-      "requireNonEmptyOutputs": true
-    }
-  },
-  {
-    "id": "ex-per-sku-ad-factory",
-    "description": "Per-SKU Ad Factory",
-    "split": "held-out",
-    "referenceExample": "nodetool-base/Per-SKU Ad Factory",
-    "objective": "One approved board becomes one ad per product. CreateEntity upserts the SKU's entity on its stock code, RecastStoryboard copies the board onto it and keeps every frame whose prompt did not change, the render nodes pay only for the stale ones, and the assembled cut inherits the template's titles and music before the overlay is filled with this product's name and price. Run it once per SKU — from a CSV loop, a webhook, or by hand.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- sku (string) — Stock code. It is the entity's upsert identity, so a re-run reuses the same entity instead of growing the library.\n- name (string) — Product name. Goes into the entity and into the overlay.\n- price (string) — Price as it should read on screen.\n- descriptor (string) — How the product should be described in every shot prompt.\n- photo (image) — The product photo the entity is built from.\n\nIt ends in output nodes named exactly: ad, invalidated.",
-    "goal": "One approved board becomes one ad per product. CreateEntity upserts the SKU's entity on its stock code, RecastStoryboard copies the board onto it and keeps every frame whose prompt did not change, the render nodes pay only for the stale ones, and the assembled cut inherits the template's titles and music before the overlay is filled with this product's name and price. Run it once per SKU — from a CSV loop, a webhook, or by hand. Every named output (ad, invalidated) holds the result the description promises for the given inputs.",
-    "inputs": {
-      "sku": "",
-      "name": "",
-      "price": "",
-      "descriptor": "",
-      "photo": {
-        "type": "image",
-        "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
-      }
-    },
-    "needsModelProviders": true,
-    "modelKinds": [
-      "image_model",
-      "video_model"
-    ],
-    "mediaInputs": [
-      "photo"
-    ],
-    "referenceNodeTypes": [
-      "nodetool.code.Code",
-      "nodetool.constant.Storyboard",
-      "nodetool.entity.CreateEntity",
-      "nodetool.input.ImageInput",
-      "nodetool.input.StringInput",
-      "nodetool.output.Output",
-      "nodetool.storyboard.AssembleTimeline",
-      "nodetool.storyboard.RecastStoryboard",
-      "nodetool.storyboard.RenderClips",
-      "nodetool.storyboard.RenderStills",
-      "nodetool.timeline.FillTimelineText",
-      "nodetool.timeline.RenderTimeline"
-    ],
-    "expectGraph": {
-      "requiredInputNames": [
-        "sku",
-        "name",
-        "price",
-        "descriptor",
-        "photo"
-      ],
-      "minOutputNodes": 2,
-      "requireWired": true
-    },
-    "expect": {
-      "requiredOutputNames": [
-        "ad",
-        "invalidated"
       ],
       "requireNonEmptyOutputs": true
     }
@@ -3026,6 +2950,48 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "expect": {
       "requiredOutputNames": [
         "still"
+      ],
+      "requireNonEmptyOutputs": true
+    }
+  },
+  {
+    "id": "ex-pull-the-quotable-lines-out-of-an-interview",
+    "description": "Pull the Quotable Lines Out of an Interview",
+    "split": "dev",
+    "referenceExample": "nodetool-base/Pull the Quotable Lines Out of an Interview",
+    "objective": "Five verbatim quotes, chosen for standing alone. Insisting on verbatim is what makes the output usable — a paraphrased quote is worse than none.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- recording (video) — The recording to work from\n\nIt ends in output nodes named exactly: pull_quotes.",
+    "goal": "Five verbatim quotes, chosen for standing alone. Insisting on verbatim is what makes the output usable — a paraphrased quote is worse than none. Every named output (pull_quotes) holds the result the description promises for the given inputs.",
+    "inputs": {
+      "recording": {
+        "type": "video",
+        "uri": "package://nodetool-base/recipe-inputs/meeting.mp4"
+      }
+    },
+    "needsModelProviders": true,
+    "modelKinds": [
+      "asr_model",
+      "language_model"
+    ],
+    "mediaInputs": [
+      "recording"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.VideoInput",
+      "nodetool.output.Output",
+      "nodetool.text.AutomaticSpeechRecognition",
+      "nodetool.video.ExtractAudio"
+    ],
+    "expectGraph": {
+      "requiredInputNames": [
+        "recording"
+      ],
+      "minOutputNodes": 1,
+      "requireWired": true
+    },
+    "expect": {
+      "requiredOutputNames": [
+        "pull_quotes"
       ],
       "requireNonEmptyOutputs": true
     }

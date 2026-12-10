@@ -7,7 +7,8 @@
 
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
+import { isSqliteUniqueError } from "@nodetool-ai/models-core/node-sqlite";
 import { jsScriptVersions } from "./schema/js-script-versions.js";
 import type { JsScript } from "./js-script.js";
 
@@ -28,9 +29,10 @@ export type JsScriptSnapshotSource = Pick<
  * (js_script_id, version) rejected the row.
  */
 function isUniqueViolation(error: unknown): boolean {
+  if (isSqliteUniqueError(error)) return true;
   const err = error as { code?: string; message?: string } | null;
   if (!err) return false;
-  if (err.code === "23505" || err.code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (err.code === "23505") {
     return true;
   }
   const message = String(err.message ?? "");

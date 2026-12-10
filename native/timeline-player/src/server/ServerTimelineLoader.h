@@ -1,13 +1,19 @@
 #pragma once
 
 #include "model/TimelineDocumentLoader.h"
-#include "server/AssetCache.h"
+
+#include <nodetool/documents/documents.h>
+#include <nodetool/media/media.h>
 
 #include <QPointer>
+#include <QString>
 #include <QUrl>
 
+#include <concepts>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <stop_token>
 
 class QThread;
 
@@ -40,8 +46,17 @@ class ServerTimelineLoader final : public TimelineDocumentLoader {
     Q_OBJECT
 
 public:
-    ServerTimelineLoader(ServerLoaderWorkers& workers, QUrl origin, QString token, AssetCacheRoot cache,
+    ServerTimelineLoader(ServerLoaderWorkers& workers, QUrl origin, QString token, QString cacheDir,
                          QObject* parent = nullptr);
+    template <typename CacheLike>
+        requires requires(const CacheLike& cache) {
+            { cache.path() } -> std::convertible_to<QString>;
+        }
+    ServerTimelineLoader(ServerLoaderWorkers& workers, QUrl origin, QString token, const CacheLike& cache,
+                         QObject* parent = nullptr)
+        : ServerTimelineLoader(workers, std::move(origin), std::move(token), QString(cache.path()), parent) {}
+    ServerTimelineLoader(ServerLoaderWorkers& workers, std::shared_ptr<nodetool::documents::Documents> documents,
+                         std::shared_ptr<nodetool::MediaStore> media, QString cacheDir = {}, QObject* parent = nullptr);
     ~ServerTimelineLoader() override;
 
     void load(const QString& timelineId, const QUuid& request) override;
@@ -59,10 +74,14 @@ private:
     QPointer<ServerLoaderWorkers> m_workers;
     QUrl m_origin;
     QString m_token;
-    AssetCacheRoot m_cache;
+    QString m_cacheDir;
+    // Shared with worker loads when driven by a TimelineHost (Local or Remote).
+    std::shared_ptr<nodetool::documents::Documents> m_documents;
+    std::shared_ptr<nodetool::MediaStore> m_media;
     QPointer<QThread> m_worker;
     std::optional<Request> m_pending;
     bool m_discard = false;
+    std::stop_source m_stop;
 };
 
 }  // namespace nt::server

@@ -119,6 +119,7 @@ import {
 import { useTimelineUIStoreApi } from "../../stores/timeline/TimelineUIStore";
 import { trpcClient } from "../../trpc/client";
 import { getAssetUrl } from "../../utils/assetHelpers";
+import { isObjectLike } from "../../utils/typePredicates";
 import { persistAdaptedTimeline } from "./useCreateFormatAdaptation";
 import { decodeAssetAudio } from "./useDetectClipBeats";
 import { useModel3DBake } from "./useModel3DBake";
@@ -135,6 +136,15 @@ const DEFAULT_FRAME_COUNT = 3;
 const MAX_FRAME_COUNT = 8;
 const DEFAULT_FRAME_WIDTH = 512;
 const MAX_FRAME_WIDTH = 1024;
+
+/** A metadata value that is an object, or null when it is absent or not one. */
+const metadataEntry = (
+  metadata: Record<string, unknown> | null | undefined,
+  key: string
+): Record<string, unknown> | null => {
+  const entry: unknown = metadata?.[key];
+  return isObjectLike(entry) ? entry : null;
+};
 
 function clampNumber(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -238,16 +248,10 @@ export function createBrowserStepPatternLibrary(): FullStepPatternLibrary {
     const read = async (
       asset: (typeof assets)[number]
     ): Promise<BrowserFolderAsset | BrowserPatternAsset | null> => {
-      const folderMeta =
-        asset.metadata &&
-        typeof asset.metadata === "object" &&
-        typeof asset.metadata[STEP_PATTERN_FOLDER_METADATA_KEY] === "object" &&
-        asset.metadata[STEP_PATTERN_FOLDER_METADATA_KEY] !== null
-          ? (asset.metadata[STEP_PATTERN_FOLDER_METADATA_KEY] as Record<
-              string,
-              unknown
-            >)
-          : null;
+      const folderMeta = metadataEntry(
+        asset.metadata,
+        STEP_PATTERN_FOLDER_METADATA_KEY
+      );
       if (folderMeta && typeof folderMeta.folder === "string") {
         const kind: StepPatternLibraryKind =
           folderMeta.kind === "template" ? "template" : "pattern";
@@ -264,11 +268,10 @@ export function createBrowserStepPatternLibrary(): FullStepPatternLibrary {
       try {
         const response = await fetch(url);
         if (!response.ok) return null;
-        const parsed = (await response.json()) as unknown;
-        if (!parsed || typeof parsed !== "object") {
+        const rec: unknown = await response.json();
+        if (!isObjectLike(rec)) {
           return null;
         }
-        const rec = parsed as Record<string, unknown>;
         if (rec.entryType === "folder" && typeof rec.folder === "string") {
           const kind: StepPatternLibraryKind =
             rec.kind === "template" ? "template" : "pattern";
@@ -283,15 +286,7 @@ export function createBrowserStepPatternLibrary(): FullStepPatternLibrary {
           return null;
         }
         const meta =
-          asset.metadata &&
-          typeof asset.metadata === "object" &&
-          typeof asset.metadata[STEP_PATTERN_METADATA_KEY] === "object" &&
-          asset.metadata[STEP_PATTERN_METADATA_KEY] !== null
-            ? (asset.metadata[STEP_PATTERN_METADATA_KEY] as Record<
-                string,
-                unknown
-              >)
-            : {};
+          metadataEntry(asset.metadata, STEP_PATTERN_METADATA_KEY) ?? {};
         const name =
           typeof meta.name === "string"
             ? meta.name
@@ -339,10 +334,12 @@ export function createBrowserStepPatternLibrary(): FullStepPatternLibrary {
           kind,
           category,
           tags,
+          // SAFETY: the file is user-stored JSON, and `normalizePattern` fills
+          // every field a partial pattern leaves out.
           pattern: normalizePattern(rec.pattern as Partial<StepPattern>)
         };
         if (folder !== undefined) entry.folder = folder;
-        if (parsedInstrument?.success) entry.instrument = parsedInstrument.data as MidiInstrument;
+        if (parsedInstrument?.success) entry.instrument = parsedInstrument.data;
         if (instrumentPreset !== undefined) entry.instrumentPreset = instrumentPreset;
         return { type: "pattern", asset, entry };
       } catch {
@@ -394,15 +391,7 @@ export function createBrowserStepPatternLibrary(): FullStepPatternLibrary {
       ...instrumentFields
     };
     const prevMeta =
-      item.asset.metadata &&
-      typeof item.asset.metadata === "object" &&
-      typeof item.asset.metadata[STEP_PATTERN_METADATA_KEY] === "object" &&
-      item.asset.metadata[STEP_PATTERN_METADATA_KEY] !== null
-        ? (item.asset.metadata[STEP_PATTERN_METADATA_KEY] as Record<
-            string,
-            unknown
-          >)
-        : {};
+      metadataEntry(item.asset.metadata, STEP_PATTERN_METADATA_KEY) ?? {};
     const parentField: { parent_id?: string } = {};
     if (listsByDirectory(item.asset.project_id)) {
       parentField.parent_id = projectDirectoryId(item.asset.project_id, nextFolder);
@@ -775,7 +764,7 @@ function toTrackNode(
   };
   if (track.type !== "chord" || !tempoDoc) return node;
   // The chart that headless `get_state` returns, so a section edit can be read back.
-  return { ...node, ...chordTrackFields(tempoDoc as never, track) };
+  return { ...node, ...chordTrackFields(tempoDoc, track) };
 }
 
 export const useTimelineAgentBridge = (
@@ -1068,7 +1057,7 @@ export const useTimelineAgentBridge = (
           !skipsDocumentWrite &&
           !(
             op.op === "detect_chords" &&
-            (outcome.result as { written?: unknown }).written === false
+            outcome.result.written === false
           )
         ) {
           doc.getState().applyAgentEdit(
@@ -1653,12 +1642,14 @@ export const useTimelineAgentBridge = (
         });
         const node = clipNode(reReadClip(resultClipId(result)));
         const copies = Array.isArray(result.clips)
-          ? (result.clips as { id?: unknown }[]).flatMap((c) =>
-              typeof c.id === "string" ? [clipNode(reReadClip(c.id))] : []
+          ? result.clips.flatMap((c) =>
+              isObjectLike(c) && typeof c.id === "string"
+                ? [clipNode(reReadClip(c.id))]
+                : []
             )
           : undefined;
         const children = Array.isArray(result.children)
-          ? (result.children as string[])
+          ? result.children
           : undefined;
         const duplicated: typeof node & {
           clips?: typeof copies;
@@ -1809,6 +1800,8 @@ export const useTimelineAgentBridge = (
         });
         return {
           clip: clipNode(reReadClip(resultClipId(result))),
+          // SAFETY: the op echoes the `children` id list it was given back in
+          // `result.children`. `TimelineOpResult` is a plain record.
           children: result.children as string[]
         };
       },

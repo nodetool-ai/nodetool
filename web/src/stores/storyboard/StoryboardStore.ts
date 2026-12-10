@@ -433,14 +433,16 @@ interface StoryboardStoreState {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const emptyBoard = (id: string): StoryboardBoard => ({
-  id,
+/** A board with nothing on it: the defaults every way of making a board starts from. */
+export const blankStoryboardFields = (): Omit<
+  StoryboardBoard,
+  "id" | "updatedAt" | "look_preset_ids"
+> => ({
   screenplay: null,
   shots: [],
   title: "",
   brief: "",
   style: "",
-  look_preset_ids: [],
   entityIds: [],
   aspectRatio: "16:9",
   setupStage: "done",
@@ -449,7 +451,13 @@ const emptyBoard = (id: string): StoryboardBoard => ({
   imageModel: null,
   videoModel: null,
   activeShotId: null,
-  timelineId: null,
+  timelineId: null
+});
+
+const emptyBoard = (id: string): StoryboardBoard => ({
+  ...blankStoryboardFields(),
+  id,
+  look_preset_ids: [],
   updatedAt: Date.now()
 });
 

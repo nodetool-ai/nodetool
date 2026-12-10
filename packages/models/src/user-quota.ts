@@ -10,7 +10,7 @@
 import { and, eq, gte, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 
 import { periodStart } from "./application-budget.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { credentialSource, type CredentialSource } from "./secret-helper.js";
 import { predictions } from "./schema/predictions.js";
 import { userQuotas } from "./schema/user-quotas.js";

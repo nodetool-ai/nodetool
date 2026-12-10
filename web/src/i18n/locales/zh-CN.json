@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "使用你的账户登录",
-      "apiKeyGroup": "使用 API 密钥",
       "title": "连接 AI 服务商",
       "allProviders": "在设置中查看所有服务商",
       "done": "完成",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "连接可用于{{capability}}的服务商以继续。",
       "billing": "API 用量费用由你的服务商账户直接收取。",
       "localTitle": "更喜欢本地模型？",
-      "localDescription": "安装 Ollama 并下载模型，即可在你的设备上运行。",
       "getOllama": "获取 Ollama",
       "ollamaChecking": "正在检查 Ollama 连接…",
       "ollamaCheckFailed": "无法检查 Ollama。请重试。",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "登录页面会在新窗口中打开。完成后此对话框会关闭。",
       "gemini": "Gemini",
       "extensionConnected": "扩展程序已连接",
-      "subscriptionsTitle": "连接你已在使用的 AI",
       "addExtensionTitle": "添加 Chrome 扩展程序",
-      "nextExtension": "下一步：Chrome 扩展程序",
-      "back": "返回",
-      "stepCount": "第 {{current}} 步，共 {{total}} 步",
       "capabilities": {
         "generate_message": "聊天和语言模型",
         "text_to_image": "图像生成",
@@ -1792,21 +1785,19 @@
         "text_to_video": "视频生成",
         "generate_embedding": "嵌入向量",
         "text_to_3d": "3D 生成",
-        "image_to_3d": "从图像生成 3D 模型"
+        "image_to_3d": "从图像生成 3D 模型",
+        "lip_sync": "口型同步视频"
       },
       "stepPrompt": "你已连接的服务商都无法执行此步骤。请连接以下任一服务商来使用它。",
-      "welcomeIntro": "选择最方便的方式即可。连接一个就能开始，之后随时可以在设置中添加更多。",
-      "planGroup": "使用你已付费的订阅",
-      "planHint": "无需 API 密钥，也不按 token 计费。ChatGPT 图像以及 Gemini 的所有功能都通过 Chrome 扩展程序运行，下一步会设置它。",
-      "keyGroup": "或粘贴 API 密钥",
       "geminiTagline": "使用你 Google 账户的 Gemini 订阅进行聊天、生成图像和 Veo 视频。通过 Chrome 扩展程序运行。",
-      "connectedSummary": "已连接 {{providers}}。你可以继续，或再添加一个。",
-      "setUpLater": "稍后设置",
       "moreProviders": "更多服务商（{{count}}）",
       "searchProviders": "搜索服务商",
       "noProviderMatch": "这 {{count}} 个服务商中没有与“{{query}}”匹配的。设置中还列出了本地服务器和自定义服务商。",
       "directoryCapabilityNote": "并非这里的每个服务商都支持{{capability}}。添加密钥前请查看其文档。",
-      "setUpInSettings": "在设置中配置"
+      "setUpInSettings": "在设置中配置",
+      "credentialsRejected": "{{provider}} 拒绝了凭据，运行已停止。请重新连接后继续。",
+      "credentialsRejectedUnknown": "服务商拒绝了凭据，运行已停止。请重新连接后继续。",
+      "stepPromptNone": "连接以下任一服务商即可运行此步骤。"
     }
   },
   "batch2_8": {},
@@ -2580,7 +2571,8 @@
         "gatewaysAndHubs": "网关和聚合平台",
         "webSearch": "网页搜索",
         "computeAndLocal": "计算和本地服务",
-        "servicesAndAdvanced": "服务和高级选项"
+        "servicesAndAdvanced": "服务和高级选项",
+        "onThisComputer": "本机"
       },
       "seeModelsByProvider": "按服务商浏览可用模型",
       "signInWith": "使用 {{provider}} 登录",
@@ -2593,7 +2585,22 @@
       "update": "更新",
       "updateSecretError": "无法更新 API 密钥：{{error}}",
       "updated": "更新于 {{date}}",
-      "viewOffers": "查看优惠"
+      "viewOffers": "查看优惠",
+      "makes": "可生成{{list}}",
+      "makesKinds": {
+        "chat": "聊天",
+        "pictures": "图片",
+        "video": "视频",
+        "voice": "语音",
+        "music": "音乐",
+        "3d": "3D",
+        "embeddings": "嵌入"
+      },
+      "localModels": {
+        "title": "本地模型",
+        "description": "下载并管理在本机运行的模型。",
+        "open": "打开本地模型"
+      }
     },
     "customProviders": {
       "addEndpoint": "添加端点",
@@ -3029,7 +3036,8 @@
         "blankImageFailed": "无法生成空白图像",
         "blankStart": "无法新建空白参考：{{detail}}",
         "referenceRequired": "创建参考前请先选择一张图片。",
-        "createdEntityUnreadable": "参考创建后无法读取。"
+        "createdEntityUnreadable": "参考创建后无法读取。",
+        "blankStartSummary": "创建空白参考失败"
       },
       "steps": {
         "details": {
@@ -3133,7 +3141,8 @@
           "takesLabel": "版本数",
           "takeLabel": "版本 {{number}}",
           "keepLook": "保留当前外观",
-          "keepLookDescription": "在当前图片基础上编辑，而不是仅根据提示词绘制，使同一人物或地点保持可辨认。"
+          "keepLookDescription": "在当前图片基础上编辑，而不是仅根据提示词绘制，使同一人物或地点保持可辨认。",
+          "closeStillBills": "关闭只会停止等待。提供商仍可能完成此次生成并收费。"
         },
         "modelHelper": {
           "choose": "选择图像模型以生成参考图像。",
@@ -3641,7 +3650,9 @@
           "prop": "道具",
           "style": "风格"
         },
-        "retakeImage": "{{name}} 的新图片"
+        "retakeImage": "{{name}} 的新图片",
+        "newPicture": "新图片",
+        "findStale": "查找期间剧本已更改。请为新版本重新查找。"
       },
       "genre": {
         "shotCount_one": "{{count}} 个镜头",
@@ -3929,7 +3940,8 @@
         "noProvider": "没有可用的语言模型服务商。请在设置中添加密钥。",
         "modelLabel": "模型",
         "loadingProviders": "正在读取服务商…",
-        "modelPlaceholder": "节拍规划模型"
+        "modelPlaceholder": "节拍规划模型",
+        "planUsesStored": "规划仍使用之前选择的模型 {{model}}。"
       },
       "format": {
         "title": "选择视频模板",
@@ -4090,8 +4102,7 @@
           "voiceUnavailable": "你的服务商不支持所选语音。请选择其他语音，或关闭旁白。"
         },
         "errors": {
-          "clipsDidNotStart": "片段未能开始生成",
-          "noPresetVoices": "此模型没有预设语音。请选择其他模型。"
+          "clipsDidNotStart": "片段未能开始生成"
         },
         "fields": {
           "aspectRatio": "画幅比例",
@@ -4675,7 +4686,9 @@
           "transcription": "语音识别",
           "music": "音乐",
           "embedding": "嵌入"
-        }
+        },
+        "runsWith": "可使用你的 {{provider}} 账户运行",
+        "oneModelFrom": "需要来自 {{providers}} 的{{article}}{{kind}}模型"
       },
       "tabs": {
         "apps": "应用",
@@ -6393,13 +6406,11 @@
       "documents": {
         "title": "文档",
         "regionLabel": "当前项目文档",
-        "countSubtitle_one": "1 个文档 · 按最近更新排序",
-        "countSubtitle_other": "{{count}} 个文档 · 按最近更新排序",
         "loadFailureSummary": "无法加载项目文档",
         "emptyTitle": "此项目中还没有文档",
-        "previousPage": "上一页",
-        "nextPage": "下一页",
-        "pagination": "第 {{start}}–{{end}} 项，共 {{total}} 项"
+        "recentTitle": "{{project}} 中的最近内容",
+        "recentSubtitle": "文档和聊天，最新的在前",
+        "allInFiles": "在项目文件中查看全部"
       },
       "newProject": {
         "title": "新建项目",
@@ -6488,8 +6499,7 @@
           },
           "game": {
             "title": "游戏",
-            "description": "从创意生成可玩的游戏，并先审核设计。",
-            "description3d": "从内置引擎中的可玩 3D 探索场景开始。"
+            "description": "从创意生成可玩的游戏，并先审核设计。"
           },
           "app": {
             "title": "应用",
@@ -6538,16 +6548,13 @@
         "moreStarters_other": "更多 {{count}} 项",
         "pickSkillOrDescribe": "选择一个技能开始，或直接描述你想要的内容。",
         "guidedFlowsRegion": "从引导式流程开始",
-        "gameDimension": "游戏类型",
-        "game2d": "2D 游戏",
-        "game3d": "3D 探索",
         "newProject": "新建项目",
         "newProjectHint": "在以提示命名的新项目中开始",
         "newProjectError": "无法创建项目：{{error}}",
         "blankDocument": "空白文档",
+        "blankDocumentHint": "从空白页开始创建文档、草图、时间线或工作流",
         "blankDocumentDescription": "— 将作为独立标签页打开，不属于任何项目",
         "browseExamples": "浏览示例",
-        "tutorials": "教程",
         "entitiesDialogTitle": "此项目的参考",
         "blankStoryboard": "空白故事板",
         "renderedExampleShots_one": "已渲染 {{count}} 个镜头",
@@ -6610,41 +6617,14 @@
           }
         },
         "allTypes": {
-          "title": "浏览所有创建类型",
-          "description": "现成示例、3D、游戏、脚本、朗读等"
+          "title": "更多开始方式",
+          "description": "现成示例、空白文档、3D、游戏、脚本、朗读、技能和工作室"
         },
         "recentProjects": {
           "heading": "最近的项目",
           "viewAll": "查看所有项目",
-          "edited": "编辑于{{time}}"
-        },
-        "exploreExamples": {
-          "heading": "浏览示例",
-          "intro": "获取灵感，从现成的示例开始。",
-          "viewAll": "查看所有示例",
-          "images": {
-            "title": "图像库",
-            "description": "草图、艺术和插画"
-          },
-          "videos": {
-            "title": "视频示例",
-            "description": "预告片、广告和剪辑"
-          },
-          "apps": {
-            "title": "应用示例",
-            "description": "Web 应用和工具"
-          },
-          "workflows": {
-            "title": "工作流示例",
-            "description": "自动化、多步骤"
-          }
-        },
-        "goals": {
-          "label": "要开始什么",
-          "chat": "聊天",
-          "image": "图像",
-          "video": "视频",
-          "audio": "音频"
+          "edited": "编辑于{{time}}",
+          "continue": "继续 {{name}}"
         },
         "attachedFileActions": {
           "label": "从你的文件开始",
@@ -6657,15 +6637,7 @@
           "askPrompt": "查看附加的文件，并建议我可以用它们做什么。"
         },
         "entitiesHint": "你会反复使用的角色、地点、风格和道具，让它们在每张图片和每段视频中保持一致。",
-        "goalHints": {
-          "chat": "提出问题或讨论一个想法。回答会以聊天形式显示。",
-          "image": "描述一张图片。发送后会打开图片生成，并填入你的文字。",
-          "video": "描述一段短视频。发送后会打开视频生成，并填入你的文字。",
-          "audio": "输入想听的文字。发送后会打开语音生成，把它朗读出来。"
-        },
-        "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
-        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
         "community": {
           "label": "社区",
           "lead": "NodeTool 是开源软件。",
@@ -6768,8 +6740,6 @@
         "loadFailed": "无法加载项目",
         "noMatchingProjects": "没有匹配的项目",
         "tryDifferentSearch": "请尝试其他搜索词。",
-        "startProject": "开始一个项目",
-        "startProjectDescription": "描述你想创建的内容，智能体会为你构建相关文档",
         "imported": "已导入 {{name}}",
         "importedWithProblems": "已导入 {{name}}，但有 {{count}} 个文件缺失或已损坏。",
         "importedWithProblems_other": "已导入 {{name}}，但有 {{count}} 个文件缺失或已损坏。",
@@ -6819,6 +6789,7 @@
         "noChats": "暂无聊天",
         "noMatchingChats": "没有匹配的聊天",
         "allChats": "所有聊天",
+        "allProjects": "所有项目",
         "untitledChat": "未命名聊天",
         "searchShort": "搜索"
       },
@@ -6831,9 +6802,6 @@
     "recentChats": {
       "newChat": "新聊天",
       "active": "活跃于 {{time}}",
-      "sectionLabel": "最近的聊天",
-      "heading": "最近的聊天",
-      "allChats": "所有聊天",
       "justNow": "刚刚"
     },
     "startExamples": {
@@ -7344,7 +7312,9 @@
       "legacy": {
         "title": "旧版游戏设置",
         "description": "此设置使用了已移除的 Godot 工作流。源文件和生成的素材仍然可用。创建原生游戏以重新构建玩法。",
-        "createNative": "创建原生游戏"
+        "createNative": "创建原生游戏",
+        "createFailed": "创建原生游戏失败",
+        "creating": "正在创建游戏"
       }
     }
   },
@@ -7437,7 +7407,11 @@
           "normal": "普通（4 点生命）",
           "hard": "困难（3 点生命，敌人更快，陷阱更多）"
         },
-        "musicHint": "有可用的音乐模型时会生成循环音轨，否则关卡没有音乐。"
+        "musicHint": "有可用的音乐模型时会生成循环音轨，否则关卡没有音乐。",
+        "missing": {
+          "title": "还没有设计",
+          "description": "返回模板步骤并生成设计。"
+        }
       },
       "look": {
         "title": "选择画风",
@@ -7474,7 +7448,13 @@
           "pixelModern": "高饱和现代像素美术，搭配彩色描边和轮廓光。",
           "painted2d": "手绘水粉画风，可见笔触纹理且没有描边。"
         },
-        "animationFrames": "{{name}}（{{count}} 帧）"
+        "animationFrames": "{{name}}（{{count}} 帧）",
+        "stylesFailed": "无法加载美术风格。可以重试，或不使用风格直接构建。",
+        "stylesFailedSummary": "加载游戏美术风格失败",
+        "buildFailed": "构建已停止：{{detail}}",
+        "buildFailedSummary": "构建游戏失败",
+        "noImageProvider": "尚未连接图像提供方。连接一个即可绘制美术。你的设计已保存在工作流中。",
+        "connectReason": "连接一个能生成图像的提供方来绘制你的游戏美术。"
       }
     }
   },
@@ -7815,7 +7795,6 @@
       "languageDescription": "脚本所用的语言。更改后请在“格式”步骤重新改写以应用。",
       "loadError": "无法加载声音列表。{{error}}",
       "noLinesToSample": "此说话人还没有台词，无法试听。",
-      "noPresetVoices": "此模型没有预设声音，请选择其他模型。",
       "noVoiceChosen": "尚未选择声音",
       "normal": "正常",
       "pace": "语速",
@@ -7876,7 +7855,8 @@
       "website": "网站",
       "privacyPolicy": "隐私政策",
       "termsOfUse": "使用条款",
-      "copyValue": "复制{{label}}"
+      "copyValue": "复制{{label}}",
+      "discord": "Discord 社区"
     },
     "agentAccess": {
       "noExpiry": "永不过期",
@@ -8645,9 +8625,7 @@
         "zoomToPercent": "缩放至 {{percent}}",
         "toggleInspector": "切换检查器",
         "toggleWorkflowSettings": "切换工作流设置",
-        "toggleConversation": "切换对话面板",
-        "toggleAssets": "切换素材面板",
-        "toggleWorkflowsPanel": "切换工作流面板"
+        "toggleConversation": "切换对话面板"
       },
       "accessibility": {
         "importWorkflowFile": "导入工作流文件",
@@ -9177,7 +9155,8 @@
         "video": "新建视频",
         "audio": "朗读",
         "music": "生成音乐"
-      }
+      },
+      "joinDiscord": "加入 Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "获取 Google 连接状态失败",
@@ -9272,6 +9251,8 @@
         "应用启动、工作流创建或工作流运行等事件。",
         "运行相关信息：本地或云端、节点数量范围（例如 6–20）、运行时长范围；运行失败时还会记录提供方或超时等类别。",
         "对于首次会话：是否显示了入门选项、选择了哪一个、第一个结果的类型（如聊天或故事板）及到达它所用时间的区间，以及屏幕类别（手机、平板或桌面）。",
+        "一次会话中打开了哪些类型的标签页、页面和面板（例如时间线、设置或检查器），每种每次会话只计一次。绝不包含具体是哪个文档或项目。",
+        "已导出剪辑或已创建分享链接，仅包含文档类型和文件格式，绝不包含名称或内容。",
         "保存在此浏览器中的随机 ID（每 30 天更换一次），以及本次会话的随机 ID。"
       ],
       "never": "不会收集",
@@ -9551,7 +9532,9 @@
         "appearance": "外观",
         "execution": "执行",
         "canvasNavigation": "画布和导航",
-        "autosave": "自动保存和版本历史"
+        "autosave": "自动保存和版本历史",
+        "notifications": "通知",
+        "advanced": "高级"
       },
       "options": {
         "stable": "稳定版",
@@ -9604,7 +9587,8 @@
           "productAnalytics": "产品分析",
           "whatIsCollected": "收集的数据",
           "diagnostics": "诊断",
-          "recentEvents": "最近事件"
+          "recentEvents": "最近事件",
+          "rentedGpus": "租用的 GPU"
         }
       },
       "editor": {
@@ -10029,7 +10013,8 @@
         "sendAction": "发送",
         "saveAction": "保存",
         "saveFailed": "无法{{action}}报告：{{error}}",
-        "skippedAttachments_one": "已跳过 {{count}} 个超过 {{size}} 的文件"
+        "skippedAttachments_one": "已跳过 {{count}} 个超过 {{size}} 的文件",
+        "discordHelp": "想直接交流？到 NodeTool 的 Discord 提问。"
       }
     }
   },
@@ -11002,7 +10987,8 @@
         "assets": "素材",
         "library": "素材库",
         "more": "更多",
-        "files": "文件"
+        "files": "文件",
+        "projectFiles": "项目文件"
       },
       "categoryDescriptions": {
         "documents": "浏览当前项目中的所有文档。",
@@ -11694,7 +11680,8 @@
         "redo": "重做",
         "redoNamed": "重做：{{label}}",
         "renderBlender": "用 Blender 渲染",
-        "hideBlenderRender": "隐藏 Blender 渲染"
+        "hideBlenderRender": "隐藏 Blender 渲染",
+        "render": "渲染"
       },
       "tools": {
         "move": "移动",
@@ -11768,7 +11755,15 @@
         "transform": "{{verb}}{{name}}"
       },
       "resizeBlenderPanel": "调整 Blender 渲染面板大小",
-      "blenderDescription": "用 Blender 以完整质量渲染场景"
+      "blenderDescription": "用 Blender 以完整质量渲染场景",
+      "exportDialog": {
+        "title": "导出 3D 模型",
+        "what": "导出内容",
+        "scene": "整个场景",
+        "selection": "仅所选内容",
+        "format": "格式",
+        "open": "导出…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}}（{{type}}）",
@@ -12132,7 +12127,11 @@
         "revert": "还原",
         "applySvg": "应用 SVG",
         "rasterizeLayer": "栅格化图层",
-        "downloadSvg": "下载 SVG"
+        "downloadSvg": "下载 SVG",
+        "methodChat": "聊天模型",
+        "methodLayered": "分层 SVG",
+        "generationMethod": "生成方式",
+        "layeredDescription": "生成由独立部分组成的 SVG，并将每个部分添加为单独的图层。"
       },
       "imageEditor": "图像编辑器",
       "tool": {
@@ -13060,11 +13059,13 @@
       "dawMode": "DAW 模式",
       "editorLayout": "编辑器布局",
       "exportForPremiere": "导出到 Premiere Pro",
+      "exportForFinalCut": "导出到 Final Cut Pro / Resolve",
       "exportMediaZip": "导出媒体（.zip）",
       "exportProjectZip": "导出项目（.zip）",
       "exportVideo": "导出视频",
       "exporting": "正在导出…",
       "exportingForPremiere": "正在导出到 Premiere…",
+      "exportingForFinalCut": "正在导出到 Final Cut…",
       "exportingMedia": "正在导出媒体…",
       "hideSidePanel": "隐藏侧边栏",
       "hideTranscript": "隐藏转录文本",
@@ -13258,7 +13259,7 @@
     "noModelsYetDescription": "下载本地模型，或添加云端服务商的 API 密钥。",
     "openSettings": "打开设置",
     "noModelsAvailable": "没有可用模型",
-    "noModelsAvailableDescription": "请在侧边栏启用服务商，或在设置中添加 API 密钥。",
+    "noModelsAvailableDescription": "连接服务商后即可在此查看其模型。",
     "models": "模型",
     "disabledRightClickToEnable": "已禁用。右键单击以启用",
     "addApiKeyRightClickForOptions": "添加 API 密钥以使用这些模型。右键单击可查看选项",
@@ -13801,11 +13802,11 @@
           "permissionMode": "权限模式",
           "activeModeTitle": "权限：{{mode}} — {{description}}",
           "modes": {
-            "plan": "计划",
+            "plan": "仅计划",
             "planDescription": "调查并提出计划，不会执行任何操作。",
-            "default": "默认",
+            "default": "先询问",
             "defaultDescription": "读取操作会执行，其他操作会先询问。",
-            "auto": "自动",
+            "auto": "自动运行",
             "autoDescription": "常规工作会自动执行。删除、发布或产生费用的步骤会询问一次。"
           }
         }
@@ -14125,11 +14126,14 @@
         "label": {
           "bundle": "项目下载",
           "premiere": "Premiere 导出",
+          "fcpxml": "Final Cut 导出",
           "media": "媒体导出"
         },
         "failed": "导出失败",
         "exportingVideo": "正在导出视频",
-        "timelineFailed": "时间线导出失败"
+        "timelineFailed": "时间线导出失败",
+        "fcpxmlWarnings_one": "Final Cut 导出已下载。{{count}} 个片段需要处理，请查看压缩包中的 export-report.txt。",
+        "fcpxmlWarnings_other": "Final Cut 导出已下载。{{count}} 个片段需要处理，请查看压缩包中的 export-report.txt。"
       }
     },
     "jobs": {
@@ -14273,7 +14277,11 @@
       "clickForZoomPresets": "点击选择缩放预设",
       "fitSelection": "适应所选内容",
       "hidePortLabels": "隐藏端口标签",
-      "showPortLabels": "显示端口标签"
+      "showPortLabels": "显示端口标签",
+      "zoomIn": "放大",
+      "zoomOut": "缩小",
+      "fitView": "适应屏幕",
+      "zoomPresets": "缩放预设"
     },
     "customEdge": {
       "items": "项",
@@ -14370,7 +14378,6 @@
     "more": {
       "title": "更多",
       "description": "搜索并打开其他面板。",
-      "search": "搜索所有面板",
       "group": {
         "workflow-tools": "工作流工具",
         "agent-tools": "智能体工具"
@@ -14484,7 +14491,8 @@
         "connected": "已连接",
         "connecting": "连接中",
         "offline": "离线",
-        "idle": "空闲"
+        "idle": "空闲",
+        "reconnecting": "正在重新连接…"
       },
       "views": "底部面板视图",
       "workflowStats": "工作流统计",
@@ -14493,7 +14501,26 @@
       "edges_one": "边",
       "edges_other": "边",
       "cpu": "CPU",
-      "memory": "内存"
+      "memory": "内存",
+      "activity": {
+        "title": "活动",
+        "tooltip": "本次会话的运行和生成",
+        "running": "运行中 · {{count}}",
+        "failed": "失败 · {{count}}",
+        "done": "完成",
+        "listLabel": "运行和生成",
+        "filterLabel": "筛选活动",
+        "filter": {
+          "all": "全部",
+          "running": "运行中",
+          "failed": "失败"
+        },
+        "runs": "工作流运行",
+        "media": "图片、视频和音频",
+        "emptyTitle": "还没有运行任何内容",
+        "emptyDescription": "你启动的运行和生成会显示在这里。",
+        "details": "详情"
+      }
     }
   },
   "i18n-next34": {
@@ -14622,9 +14649,9 @@
     },
     "provider": {
       "status": {
-        "configured": "已配置",
+        "configured": "已保存",
         "verified": "已验证",
-        "unavailable": "无法验证",
+        "unavailable": "未验证",
         "rejected": "已拒绝"
       },
       "connected": "已连接 {{provider}}",
@@ -14635,7 +14662,6 @@
       "storedKeyRejected": "服务商拒绝了已保存的密钥。",
       "storedKeyUnverified": "无法验证已保存的密钥。",
       "saveError": "无法保存密钥。请检查网络连接后重试。",
-      "recheckError": "无法重新检查密钥。请检查网络连接后重试。",
       "checking": "正在检查…",
       "recheck": "重新检查",
       "replaceKey": "替换密钥",
@@ -14722,7 +14748,8 @@
   "i18n-next29": {
     "page": {
       "title": "模型管理器",
-      "subtitle": "浏览、下载和管理模型"
+      "subtitle": "浏览、下载和管理模型",
+      "systemLoad": "本机：CPU {{cpu}}% · 内存 {{memory}}"
     },
     "search": {
       "placeholder": "搜索模型"
@@ -14986,7 +15013,7 @@
       "left": "左",
       "top": "上",
       "bottom": "下",
-      "view": "视图",
+      "view": "相机",
       "cameraViews": "相机视图",
       "frameAll": "框选全部",
       "frameAllObjects": "框选所有对象",
@@ -15040,8 +15067,7 @@
         "onboardingReason": "此节点需要 AI 模型。连接服务商后才能运行。",
         "dismiss": "关闭",
         "connectProvider": "连接 AI 服务商以使用模型 — 添加 API 密钥即可开始。",
-        "pickModel": "运行此工作流前，请先在此选择模型。",
-        "addApiKeys": "添加 API 密钥"
+        "pickModel": "运行此工作流前，请先在此选择模型。"
       },
       "nodeErrors": {
         "viewLogsTooltip": "显示此节点和运行的日志",
@@ -15260,7 +15286,8 @@
       "voice": "声音",
       "selectModel": "选择 TTS 模型",
       "selectModelDescription": "选择文字转语音模型",
-      "selectVoice": "选择声音"
+      "selectVoice": "选择声音",
+      "voiceIdHint": "选择音色，或输入任意音色 ID"
     },
     "llama": {
       "loadErrorTitle": "无法加载 Ollama 模型",
@@ -16295,7 +16322,8 @@
       "assets": "素材",
       "library": "库",
       "more": "更多",
-      "files": "文件"
+      "files": "文件",
+      "projectFiles": "项目文件"
     }
   },
   "i18n-next55": {
@@ -16907,8 +16935,6 @@
   "i18n-next58": {
     "panels": {
       "application": "应用",
-      "noPanelsFound": "未找到面板",
-      "noPanelsMatchSearch": "没有面板匹配你的搜索。",
       "closePanel": "关闭面板",
       "openLeftPanel": "打开左侧面板",
       "inspector": "检查器",
@@ -18711,7 +18737,9 @@
         "high": "高",
         "highDescription": "推理时间最长，速度较慢且成本更高。",
         "xhigh": "超高",
-        "xhighDescription": "推理时间最长，速度最慢、成本最高。",
+        "xhighDescription": "比高档投入更多推理。",
+        "max": "最高",
+        "maxDescription": "使用此模型提供的最高推理档位。",
         "level": "推理级别",
         "title": "推理",
         "titleWithLevel": "推理：{{level}}"
@@ -19062,7 +19090,10 @@
       "rename": "文档名称",
       "renameHint": "双击重命名",
       "moreActions": "更多操作",
-      "copyContents": "复制内容"
+      "copyContents": "复制内容",
+      "assistant": "助手",
+      "showAssistant": "显示助手",
+      "hideAssistant": "隐藏助手"
     }
   },
   "i18n-next105": {
@@ -19283,7 +19314,12 @@
       "loading": "正在查找你的服务商提供的声音…"
     },
     "appBuilder": {
-      "appData": "应用数据"
+      "appData": "应用数据",
+      "previewWidth": {
+        "phone": "手机宽度",
+        "tablet": "平板宽度",
+        "fit": "适应窗口"
+      }
     }
   },
   "i18n-next116": {
@@ -19330,8 +19366,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "下一步：Chrome 扩展",
-      "back": "返回",
-      "done": "完成"
+      "back": "返回"
     },
     "scriptVoices": {
       "sampleCostSingle": " · 每次约 {{cost}}",
@@ -19555,6 +19590,14 @@
     "description": "登录此服务器的任何人打开查看或编辑链接后，都会获得该链接对应的角色。查看者可以打开文档，编辑者还可以保存更改。只有你可以删除文档或更改访问权限。撤销链接后，新用户将无法加入。已加入的用户仍会列在下方。",
     "shareAction": "共享…",
     "shareNamed": "共享 {{name}}",
+    "review": {
+      "role": "审阅链接",
+      "copyLink": "复制审阅链接",
+      "description": "拥有审阅链接的任何人无需账户即可播放此故事板。他们可以看到镜头及其描述，但无法进行任何更改。",
+      "loading": "正在加载故事板",
+      "unavailableTitle": "此故事板不可用",
+      "unavailableDescription": "审阅链接无效或已被撤销。请向发送者索取新的链接。"
+    },
     "accept": {
       "invalidLink": "此共享链接无效或已被撤销。请向文档所有者索取新链接。",
       "goToWorkspace": "前往工作区",
@@ -20132,7 +20175,8 @@
       "title": "还没有创作内容",
       "description": "在上方输入提示词并点击生成。你的图片、视频和音频会显示在这里，最新的在前。",
       "action": "写提示词",
-      "sessionTitle": "此标签页中还没有内容"
+      "sessionTitle": "此标签页中还没有内容",
+      "descriptionReady": "按“生成”制作第一个镜头。你的图片、视频和音频会显示在这里，最新的在前。"
     },
     "item": {
       "open": "打开 {{title}}",
@@ -20576,10 +20620,8 @@
     "heading": "一分钟内做出点东西",
     "subline": "每一项都已填好。先试一个，再改成你自己的想法。",
     "firstTask": {
-      "label": "你的第一个提示",
       "prompt": "给我三个关于初雪中的狐狸的 30 秒视频创意，每个一行。",
-      "hint": "使用免费的默认模型，几秒内回复。",
-      "action": "发送"
+      "actionConnect": "连接模型并发送"
     },
     "game": {
       "title": "做一个小游戏",
@@ -20592,7 +20634,8 @@
     },
     "template": {
       "title": "运行一个模板",
-      "description": "三种语气的广告文案，产品已经填好。点击运行。"
+      "description": "三种语气的广告文案，产品已经填好。点击运行。",
+      "descriptionConnect": "三种语气的广告文案，产品已经填好。连接模型后即可运行。"
     },
     "opening": "正在打开…",
     "startFailed": "无法打开该入门项：{{error}}"
@@ -20680,7 +20723,8 @@
       "pasteIntoItself": "无法将文件夹粘贴到其自身或其子文件夹中。",
       "moveIntoItself": "文件夹不能移动到自身或其子文件夹中。",
       "notAnAsset": "此文件不在项目素材中，因此无法在此处更改。",
-      "actionFailed": "更改未保存：{{error}}"
+      "actionFailed": "更改未保存：{{error}}",
+      "projectFiles": "项目文件"
     },
     "documentFile": {
       "invalidTitle": "此文件有错误",
@@ -21387,10 +21431,11 @@
     "bar": {
       "snapshot": "快照",
       "snapshotTooltip": "保存当前文档的快照",
-      "snapshotSaved": "快照已保存",
+      "snapshotSaved": "版本已保存",
       "openSnapshots": "打开快照",
-      "closeSnapshots": "关闭快照",
-      "saveAs": "另存为"
+      "closeSnapshots": "关闭版本历史",
+      "saveAs": "另存为",
+      "export": "导出…"
     },
     "proposal": {
       "title": "助手建议的修改",
@@ -21707,6 +21752,488 @@
       "withReference": "Blockout 的参考视频会随提示词一起发送给此模型。如果参考缺失或已过期，会先进行渲染。",
       "promptOnly": "此模型不接受参考视频。灰色渲染不会发送，镜头运动会以文字形式添加到提示词中：{{move}}",
       "tooLong": "白模时长 {{blockout}} 秒，而此模型生成的镜头最长 {{max}} 秒。镜头只会跟随运镜的开头。请缩短 3D 片段。"
+    }
+  },
+  "oauth": {
+    "connecting": "正在连接 {{provider}}…",
+    "connected": "已连接 {{provider}}",
+    "checkFailed": "无法检查 {{provider}} 的连接",
+    "listenerStillOpen": "登录已停止。本地回调监听将在过期后关闭。",
+    "startFailed": "无法开始登录 {{provider}}",
+    "completeFailed": "无法完成 {{provider}} 登录",
+    "timedOut": "登录超时，请重试。",
+    "failed": "登录失败，请重试。",
+    "cancelled": "此次登录已取消，请重新开始。",
+    "expired": "登录已过期，请重新开始。",
+    "disconnected": "已断开 {{provider}}",
+    "disconnectFailed": "无法断开 {{provider}}"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "未命名应用"
+    },
+    "idea": {
+      "title": "这个应用要做什么？",
+      "description": "说明用户输入或选择什么、按钮做什么、以及会得到什么。我们会写出一份可编辑的设计，然后构建并测试。",
+      "briefLabel": "应用",
+      "briefPlaceholder": "一个页面：我粘贴客户邮件，按下按钮，就得到一封可发送的礼貌回复",
+      "blank": {
+        "title": "从空白应用开始",
+        "description": "跳过设计，自己放置组件"
+      },
+      "creating": "正在创建你的应用",
+      "blankFailed": "创建空白应用失败",
+      "examples": {
+        "triage": "一个页面：我粘贴客户消息，按下“分类”，就能看到它是缺陷、账单问题还是功能请求，并附一行理由",
+        "recipe": "我粘贴一份食谱并选择用餐人数，应用按这个人数重新计算食材用量",
+        "flashcards": "我粘贴课堂笔记，得到一张包含十张记忆卡片的表格，一边是问题，一边是答案"
+      },
+      "notEditable": "不可编辑",
+      "alternativesLabel": "其他开始方式"
+    },
+    "review": {
+      "description": "构建前可以修改任何内容。目前还没有构建任何东西。",
+      "designFailed": "设计应用失败",
+      "streams": "流式输出结果",
+      "whatItDoes": "它做什么",
+      "takes": "接收：{{fields}}。",
+      "gives": "返回：{{fields}}。",
+      "bound": "运行你已有的工作流。",
+      "appSection": "应用",
+      "operationsSection": "它运行什么",
+      "operationsDescription": "每一项都会成为界面背后的一个工作流。用平实的话说明它该做什么。",
+      "screenSection": "界面上",
+      "screenDescription": "每个部分显示的标签，按放置顺序排列。",
+      "testsHeading": "如何测试",
+      "testsDescription": "构建会在安装任何内容之前运行这些测试。有一项未通过的应用不会被安装。",
+      "interaction": {
+        "press": "按下“{{name}}”",
+        "change": "更改“{{name}}”",
+        "fill": "填写“{{name}}”",
+        "run": "运行“{{name}}”",
+        "then": "，然后",
+        "open": "打开应用",
+        "withChecks": "{{actions}}；“{{checks}}”必须显示结果。",
+        "withoutChecks": "{{actions}}。"
+      },
+      "heading": "审核设计",
+      "redesign": "重新设计",
+      "redesigning": "正在重新设计",
+      "cancelRedesign": "取消",
+      "titleField": "标题"
+    },
+    "build": {
+      "heading": "构建应用",
+      "description": "构建会按照你审阅过的设计进行。所有测试通过之前，不会向你的项目添加任何内容。",
+      "nameLabel": "应用名称",
+      "stepsHeading": "构建会做什么",
+      "namePlaceholder": "未命名应用",
+      "plan_one": "根据描述规划 {{count}} 个工作流",
+      "plan_other": "根据描述规划 {{count}} 个工作流",
+      "connect_one": "连接 {{count}} 个已有的工作流",
+      "connect_other": "连接 {{count}} 个已有的工作流",
+      "place_one": "在界面上放置 {{count}} 个部分并连接",
+      "place_other": "在界面上放置 {{count}} 个部分并连接",
+      "test_one": "运行 {{count}} 项测试，并修复未通过的部分",
+      "test_other": "运行 {{count}} 项测试，并修复未通过的部分"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "图像",
+      "storyboard": "故事板",
+      "video": "视频",
+      "script": "脚本",
+      "workflow": "工作流",
+      "game": "游戏",
+      "app": "应用"
+    },
+    "common": {
+      "idea": "创意",
+      "design": "设计",
+      "build": "构建",
+      "look": "风格",
+      "brief": "简报",
+      "continue": "继续",
+      "continueToDesign": "继续查看你的设计",
+      "writeDesign": "编写设计",
+      "writingDesign": "正在编写设计",
+      "designUnchanged": "你的设计没有变化，因此会保留。",
+      "finishDesignFirst": "请先完成设计",
+      "writeGaps": "请填写：{{gaps}}",
+      "gapTitle": "标题",
+      "gapDesign": "设计",
+      "connectProviderModel": "连接提供方以选择模型"
+    },
+    "game": {
+      "redesignResult": "重新设计会根据你的创意写出新设计",
+      "redesignNext": "它会替换上方所有字段，包括你的修改。",
+      "creatingGame": "正在创建你的游戏",
+      "describeGame": "描述你的游戏",
+      "redesign": "重新设计游戏",
+      "pickTemplate": "选择模板",
+      "pickDesigner": "选择设计模型，或使用一个示例创意",
+      "designResult": "编写设计：前提、玩法、角色以及每张美术图展示的内容",
+      "designNext": "接下来可以查看和编辑。最后一步之前不会绘制任何内容。",
+      "continueToLook": "继续选择风格",
+      "redesigning": "正在重新设计游戏",
+      "buildGame": "构建你的游戏",
+      "draws": "绘制 {{images}}，并构建一个可玩关卡。之后由助手在编辑器中调整。",
+      "drawsPriced": "绘制 {{images}}，约 {{cost}}，并构建一个可玩关卡。之后由助手在编辑器中调整。",
+      "pickImageModel": "选择图像模型",
+      "nameGame": "为你的游戏命名",
+      "composing": "正在作曲（{{done}}/{{total}}）",
+      "drawing": "正在绘制 {{label}}（{{done}}/{{total}}）",
+      "canceled": "构建已停止。已开始的游戏会保留在项目中，包含目前已绘制的美术；再次构建只会绘制缺失或已更改的部分。",
+      "gapLooks": "{{name}} 的外观",
+      "gapArt": "美术 {{slot}} 展示的内容",
+      "imageCount_one": "{{count}} 张图像",
+      "imageCount_other": "{{count}} 张图像",
+      "reasons": {
+        "describeFirst": "请先描述游戏，再进行设计。",
+        "noTemplate": "内置引擎没有 {{template}} 模板。请在上方选择一个。",
+        "canceled": "设计已取消。",
+        "setAside": "编写设计期间简介或模板发生了变化。请重新编写设计。",
+        "noDesign": "设计模型没有返回设计。请重试，或选择其他模型。",
+        "pickModel": "请选择用于设计的模型，或从示例开始。",
+        "cannotBuild": "内置引擎无法构建 {{template}} 模板。",
+        "noArt": "未生成任何美术素材：{{reason}}"
+      },
+      "keepsArt": "保留已绘制的美术素材并重新构建关卡。之后由助手在编辑器中调整。",
+      "redraws": "为有变化的部分绘制 {{images}}，保留其余素材，并重新构建关卡。之后由助手在编辑器中调整。",
+      "redrawsPriced": "为有变化的部分绘制 {{images}}，约 {{cost}}，保留其余素材，并重新构建关卡。之后由助手在编辑器中调整。"
+    },
+    "app": {
+      "subline": "描述页面，查看设计，然后构建并试运行。",
+      "redesign": "重新设计应用",
+      "creatingApp": "正在创建你的应用",
+      "describeFirst": "请先描述应用",
+      "designResult": "编写设计：应用运行的工作流、屏幕上的内容以及必须通过的测试",
+      "designNext": "接下来可以查看和编辑。最后一步之前不会构建任何内容。",
+      "continueToBuild": "继续构建",
+      "redesigning": "正在重新设计应用",
+      "redesignResult": "重新设计会根据你的描述写出新设计",
+      "redesignNext": "它会替换下方所有内容，包括你的修改。",
+      "buildApp": "构建你的应用",
+      "buildDetail": "规划工作流、布置屏幕并试运行，最多 {{cap}}",
+      "nameApp": "为你的应用命名",
+      "installFailed": "应用已通过测试，但添加到项目时失败：{{detail}}",
+      "gapOperation": "{{name}} 的作用",
+      "gapLabel": "{{widget}} 的标签",
+      "gapDuplicate": "第二个“{{label}}”的不同标签",
+      "pending": {
+        "starting": "正在开始构建",
+        "fixing": "正在修复试运行发现的问题",
+        "planning": "正在规划工作流",
+        "connecting": "正在连接你的工作流",
+        "placing": "正在布置并连接屏幕",
+        "testing": "正在运行测试",
+        "testingAgain": "正在再次运行测试",
+        "installing": "正在安装应用"
+      }
+    },
+    "image": {
+      "noBrief": "模型没有返回简报。",
+      "refineResult": "将你的句子扩展为可编辑的五字段简报",
+      "refineNext": "接下来你会阅读并修改简报。这里不会添加图层，也不会渲染图像。",
+      "reRefineResult": "重新细化会根据你的修改写出新简报",
+      "reRefineNext": "它会替换上方的五个字段。在你生成之前不会渲染图像。",
+      "generate": "生成你的图像",
+      "describeOrUpload": "描述图像，或上传一张进行编辑",
+      "readingFile": "正在读取你的文件",
+      "stepByStep": "逐步细化",
+      "continueToBrief": "继续查看简报",
+      "refineBrief": "细化简报",
+      "pickUseCase": "选择图像用途",
+      "refining": "正在细化简报",
+      "continueToLook": "继续选择风格",
+      "writeBeforeLook": "选择风格前，先写出图像展示的内容"
+    },
+    "script": {
+      "voicingLive": "此脚本正在配音",
+      "cost": {
+        "unpriced": "{{lines}}待配音",
+        "partial": "{{lines}}中的 {{priced}} 行约 {{cost}}，其余未定价。逐字计时转写另计。",
+        "full": "为 {{lines}}配音约 {{cost}}。逐字计时转写另计。"
+      },
+      "writerNoScript": "编写模型没有返回脚本。",
+      "unassigned": "请为 {{lines}}选择说话人。没有说话人的行不会配音。",
+      "est": {
+        "reimport": "根据导入内容重新准备 {{lines}}，替换审阅中的修改",
+        "import": "准备 {{lines}}，保留你的文字",
+        "rewrite": "将你的 {{lines}}改写为约 {{seconds}} 秒的语音，并以你的修改为参考",
+        "write": "编写约 {{seconds}} 秒语音的文本脚本",
+        "next": "接下来查看并编辑各行。在“声音”中单独选择声音并生成音频。"
+      },
+      "format": "格式",
+      "voices": "声音",
+      "readingFile": "正在读取你的文件",
+      "describeOrImport": "描述要写什么，或导入你的脚本",
+      "rewrite": "重写",
+      "writeScript": "编写脚本",
+      "continueToReview": "继续审阅",
+      "pickFormat": "选择脚本格式",
+      "pickWriter": "选择编写模型",
+      "writing": "正在编写你的脚本",
+      "rewriting": "正在重写你的脚本",
+      "continueToVoices": "继续选择声音",
+      "addLine": "请至少添加一行脚本",
+      "emptyLine": "每行都需要文字，否则请删除",
+      "voiceScript": "为脚本配音",
+      "chooseVoice": "为每位说话人选择声音",
+      "lineCount_one": "{{count}} 行",
+      "lineCount_other": "{{count}} 行",
+      "existingLines_one": "{{count}} 行已有内容",
+      "existingLines_other": "{{count}} 行已有内容",
+      "voiceListFailed": "无法加载语音列表。"
+    },
+    "storyboard": {
+      "pickDirector": "选择编写剧本的模型",
+      "writeOneShot": "请至少写一个镜头",
+      "writeShots": "编写镜头",
+      "readingFile": "正在读取你的文件",
+      "sentenceOrScript": "写一句话，或带上你自己的剧本",
+      "directing": "正在导演 {{shots}}",
+      "writingShots": "正在编写 {{shots}}",
+      "rewritingShots": "正在重写 {{shots}}",
+      "next": "接下来查看并编辑场景和镜头。在“风格”步骤之前不会渲染静帧。",
+      "chooseGenre": "先选择类型",
+      "directorNoScreenplay": "导演没有返回剧本。",
+      "story": "故事",
+      "continueToScreenplay": "继续查看你的剧本",
+      "redirect": "重新导演你的剧本",
+      "generateScreenplay": "生成剧本",
+      "setUpReferences": "设置参考",
+      "saving": "正在保存你的剧本",
+      "references": "参考",
+      "chooseLook": "选择风格",
+      "selectReference": "选择一个参考以继续",
+      "skipReferences": "跳过参考",
+      "generateStoryboard": "生成你的故事板",
+      "shotCount_one": "{{count}} 个镜头",
+      "shotCount_other": "{{count}} 个镜头",
+      "emptyShots_one": "请描述动作行为空的镜头",
+      "emptyShots_other": "请描述动作行为空的 {{count}} 个镜头",
+      "screenplayResult_one": "编写一个可作为文本编辑的 {{count}} 镜头剧本",
+      "screenplayResult_other": "编写一个可作为文本编辑的 {{count}} 镜头剧本",
+      "cameraResult_one": "为你的 {{count}} 镜头剧本添加镜头调度",
+      "cameraResult_other": "为你的 {{count}} 镜头剧本添加镜头调度",
+      "creatingReferences_one": "正在创建参考",
+      "creatingReferences_other": "正在创建 {{count}} 个参考"
+    },
+    "video": {
+      "draft": "起草节拍",
+      "replanNext": "你编辑过的计划会指导新节拍，新节拍将替换这些。",
+      "uploading": "正在上传你的媒体",
+      "sayWhat": "说说要用你的媒体做什么",
+      "describeOrMedia": "描述视频，或带上你自己的媒体",
+      "beats": "节拍",
+      "continueToBeats": "继续查看节拍",
+      "replan": "重新规划节拍",
+      "plan": "规划节拍",
+      "pickTemplate": "选择视频模板",
+      "loadingModels": "正在加载可以起草节拍的模型",
+      "modelListFailed": "无法读取模型列表",
+      "noLanguageProvider": "没有提供方提供语言模型",
+      "pickModel": "选择起草节拍的模型",
+      "inputsChanged": "自起草此计划以来你的输入已更改。你编辑过的计划会指导新节拍。",
+      "reviewNext": "查看节拍和时间。媒体稍后在“风格”中处理。",
+      "planning": "正在规划节拍",
+      "continueToLook": "继续选择风格",
+      "planFirst": "请先规划节拍，目前还没有可审阅的内容",
+      "replanning": "正在重新规划节拍",
+      "generateVideo": "生成你的视频",
+      "beingPlanned": "节拍正在规划中",
+      "draftCount_one": "起草 {{count}} 个节拍",
+      "draftCount_other": "起草 {{count}} 个节拍",
+      "draftPerClip_one": "起草 {{count}} 个节拍，每个片段一个",
+      "draftPerClip_other": "起草 {{count}} 个节拍，每个片段一个",
+      "fillBeats_one": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长",
+      "fillBeats_other": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长"
+    },
+    "workflow": {
+      "readingFile": "正在读取你的文件",
+      "copyingExample": "正在复制示例",
+      "pickExample": "选择一个示例，或回到你的创意",
+      "describeTask": "描述任务",
+      "plan": "计划",
+      "continueToPlan": "继续查看你的计划",
+      "replan": "重新规划步骤",
+      "planSteps": "规划步骤",
+      "pickCategory": "选择工作流类别",
+      "pickPlanner": "选择规划模型，或使用内置示例",
+      "planResult": "起草包含输入、处理步骤和输出的计划，然后检查（最多 {{rounds}} 次规划调用）",
+      "planNext": "接下来查看建议的节点和所需模型。构建会在之后放置节点。这次点击不会运行工作流。",
+      "planUnchanged": "你的计划没有变化，因此会保留。",
+      "checking": "正在检查计划",
+      "planning": "正在规划步骤",
+      "continueToSetup": "继续设置",
+      "replanning": "正在重新规划步骤",
+      "addStep": "添加一个计划步骤",
+      "nameSteps": "为每个步骤和输出命名",
+      "readingModels": "正在读取你的提供方提供的模型",
+      "resolveMissing": "解决上方缺失的节点或模型提供方",
+      "buildWorkflow": "构建你的工作流",
+      "buildDetail": "构建、检查，然后运行一次",
+      "retryModels": "请在上方重新读取模型",
+      "connectEvery": "为上方每个模型连接提供方",
+      "building": "正在构建图，然后运行一次",
+      "categories": {
+        "contentPipeline": {
+          "title": "内容流水线",
+          "description": "输入文本，输出撰写并排版好的文本。"
+        },
+        "mediaBatch": {
+          "title": "媒体批处理",
+          "description": "对一组输入执行相同的渲染。"
+        },
+        "dataExtraction": {
+          "title": "数据提取",
+          "description": "从文档或网页中提取结构化字段。"
+        },
+        "researchAgent": {
+          "title": "研究智能体",
+          "description": "一个会搜索、阅读并汇报结果的智能体。"
+        },
+        "triggerAutomation": {
+          "title": "触发式自动化",
+          "description": "按计划或通过 webhook 运行，无需有人值守。"
+        },
+        "chatApp": {
+          "title": "聊天应用",
+          "description": "以你的数据为基础的对话。"
+        }
+      }
+    },
+    "notices": {
+      "repairChatFailed": "无法打开修复聊天：{{detail}}",
+      "repairChatTitle": "工作流修复",
+      "createAppFailed": "无法创建迷你应用：{{detail}}",
+      "gameCleanupFailed": "已打开你的游戏，但无法删除其设置工作流：{{detail}}",
+      "exampleCleanupFailed": "示例已打开，但无法删除空工作流“{{name}}”：{{detail}}",
+      "canvasReady": "画布已就绪。准备好后修改输入并再次运行。",
+      "setupSaveFailed": "无法保存你的设置：{{detail}}"
+    },
+    "production": {
+      "reviewRequired": "制作上下文已更改。请返回计划，检查后再继续到风格。"
+    },
+    "host": {
+      "loadFailed": "无法加载此设置。请检查网络连接后重试。",
+      "loadFailedSummary": "设置加载失败"
+    },
+    "imports": {
+      "unsupportedScript": "不支持的文件类型。请上传 TXT、PDF、DOCX 或 FDX 文件。",
+      "unsupportedScreenplay": "不支持的文件类型。请上传 PDF、DOCX 或 FDX 文件。",
+      "unreadable": "无法读取此文件。",
+      "tooLarge": "文件过大。上限为 {{limit}} MB。",
+      "noLines": "此文件中未找到任何台词。",
+      "subtitleUnreadable": "无法读取此字幕文件。",
+      "csvEmpty": "此 CSV 中没有可导入的镜头。",
+      "csvUnreadable": "无法读取此 CSV。"
+    },
+    "style": {
+      "pickReference": "请至少选择一张参考图。",
+      "pickModel": "请先选择模型，再添加风格。",
+      "notDescribed": "模型没有描述这些参考图。",
+      "notSaved": "无法保存该风格。",
+      "notMade": "无法创建该风格。",
+      "fileUnreadable": "无法读取 {{name}}。"
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "请先撰写简介，再进行导演。",
+        "pickModel": "请先选择模型，再进行导演。",
+        "inProgress": "导演正在编写此故事板。请等待完成，或取消。"
+      },
+      "script": {
+        "writeCanceled": "写作已取消。",
+        "notOpen": "此脚本未打开。",
+        "briefFirst": "请先撰写简介，再编写脚本。",
+        "pickModel": "请先选择模型，再编写脚本。",
+        "alreadyWriting": "此脚本正在编写中。",
+        "beingVoiced": "此脚本正在配音。请在配音完成后再重新编写。"
+      },
+      "plan": {
+        "setAside": "编写计划期间简介、类别或步骤发生了变化。请重新规划步骤。",
+        "describeFirst": "请先描述任务，再进行规划。",
+        "canceled": "规划已取消。",
+        "noPlan": "规划模型没有返回计划。请重试，或手动编辑步骤。",
+        "connectProvider": "请连接提供商以进行规划，或从示例开始。"
+      },
+      "beats": {
+        "describeFirst": "请先写明视频内容，再规划节拍。",
+        "inputsChanged": "规划节拍期间视频设置发生了变化。请重新规划节拍。",
+        "inProgress": "节拍正在规划中。请等待该计划，或取消。",
+        "canceled": "计划在写出之前已被取消。",
+        "chooseFormat": "请先选择格式，再规划节拍。"
+      },
+      "refine": {
+        "describeFirst": "请先描述图像，再优化简介。",
+        "noBrief": "模型没有返回简介。请重试。"
+      },
+      "build": {
+        "noOutput": "测试运行已完成，但没有产生输出。",
+        "runFailed": "测试运行失败。",
+        "canceled": "构建已取消。",
+        "noNodeError": "没有节点报告错误。",
+        "noJobId": "测试运行没有返回作业 ID。"
+      },
+      "upload": {
+        "notImage": "无法将该文件读取为图像。",
+        "noLayer": "此文档没有可放置图像的图层。"
+      },
+      "generate": {
+        "planFirst": "请先规划节拍，再生成视频。",
+        "mismatch": "已准备的视频与已审核的计划不再一致。请在提交前重新准备。",
+        "notSaved": "无法保存已准备的视频。未提交任何生成请求。",
+        "sourceMissing": "节拍 {{beat}} 的导入素材已不在时间线上。"
+      },
+      "imports": {
+        "noCues": "此字幕文件中没有任何字幕条目。",
+        "csvMissingColumns": "此 CSV 缺少以下列：{{columns}}。请添加后重新导入。"
+      }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "根据文字或图片生成 3D 模型。",
+      "costHint": "用量计入你的 Meshy 账户。"
+    },
+    "openai": {
+      "tagline": "用于聊天的 GPT，还支持图像、语音和嵌入。",
+      "costHint": "按 token 计费，价格因模型而异。"
+    },
+    "huggingface": {
+      "tagline": "数千个开放模型，覆盖图像、聊天和音频。",
+      "costHint": "按无服务器推理服务的计算时间计费。"
+    },
+    "anthropic": {
+      "tagline": "Claude 模型，擅长推理、写作和智能体。",
+      "costHint": "按 token 计费，价格因模型而异。"
+    },
+    "gemini": {
+      "tagline": "Gemini 用于聊天和图像，Veo 用于视频。",
+      "costHint": "按 token 计费，并提供免费额度供试用。"
+    },
+    "groq": {
+      "tagline": "在定制硬件上运行开放模型，聊天速度极快。",
+      "costHint": "开放模型的 token 单价较低。"
+    },
+    "mistral": {
+      "tagline": "来自欧洲的开放模型，用于聊天和嵌入。",
+      "costHint": "按 token 计费，价格因模型而异。"
+    },
+    "fal": {
+      "tagline": "快速生成图像和视频（FLUX 等）。",
+      "costHint": "按生成次数计费，以每张图片或每秒视频计价。"
+    },
+    "replicate": {
+      "tagline": "在云端运行开放的图像、视频和音频模型。",
+      "costHint": "模型运行期间按秒计算算力费用。"
+    },
+    "elevenlabs": {
+      "tagline": "高质量、自然的文字转语音声音。",
+      "costHint": "按生成语音的字符数计费。"
     }
   }
 }

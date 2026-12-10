@@ -4,7 +4,7 @@
   "engines": {
     "node": ">=22.0.0"
   },
-  "version": "0.8.20",
+  "version": "0.8.21",
   "description": "ElevenLabs AI nodes for nodetool",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -17,7 +17,7 @@
   "dependencies": {
     "@nodetool-ai/node-sdk": "*",
     "@nodetool-ai/runtime": "*",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -5,8 +5,12 @@
  * above the source clip with a clip that follows the new shot.
  */
 
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { writeRgbaVideo } from "@nodetool-ai/runtime/media/testing";
 import {
   Asset,
   ModelObserver,
@@ -15,19 +19,8 @@ import {
   initTestDb
 } from "@nodetool-ai/models";
 import type { Shot } from "@nodetool-ai/protocol";
-import {
-  BufferTarget,
-  Mp4OutputFormat,
-  Output,
-  VideoSample,
-  VideoSampleSource,
-  getFirstEncodableVideoCodec
-} from "mediabunny";
-import { registerMediabunnyServer } from "@mediabunny/server";
 import { UNGATED, createCapabilityRun } from "../src/capabilities/index.js";
 import { capabilityCategoryFor } from "../src/capabilities/registry.js";
-
-registerMediabunnyServer();
 
 const WIDTH = 64;
 const HEIGHT = 48;
@@ -37,40 +30,31 @@ const SOURCE_ASSET = "a".repeat(32);
 
 /** Four seconds: black for the first two, white for the last two. */
 async function blackThenWhite(): Promise<Uint8Array> {
-  const codec = await getFirstEncodableVideoCodec(
-    ["avc", "vp9", "vp8", "av1"],
-    { width: WIDTH, height: HEIGHT }
-  );
-  if (!codec) throw new Error("no encodable video codec on this host");
-  const output = new Output({
-    format: new Mp4OutputFormat(),
-    target: new BufferTarget()
-  });
-  const source = new VideoSampleSource({
-    codec,
-    bitrate: 1_000_000,
-    hardwareAcceleration: "prefer-software"
-  });
-  output.addVideoTrack(source, { frameRate: FPS });
-  await output.start();
-  for (let index = 0; index < FRAMES; index += 1) {
-    const value = index < FRAMES / 2 ? 0 : 255;
-    const rgba = new Uint8Array(WIDTH * HEIGHT * 4).fill(value);
-    for (let pixel = 3; pixel < rgba.length; pixel += 4) rgba[pixel] = 255;
-    const sample = new VideoSample(rgba, {
-      format: "RGBA",
-      codedWidth: WIDTH,
-      codedHeight: HEIGHT,
-      timestamp: index / FPS,
-      duration: 1 / FPS
+  const dir = await mkdtemp(path.join(tmpdir(), "derive-shot-"));
+  const outPath = path.join(dir, "clip.mp4");
+  try {
+    await writeRgbaVideo({
+      outPath,
+      width: WIDTH,
+      height: HEIGHT,
+      fps: FPS,
+      frames: FRAMES,
+      spec: {
+        codec: "libx264",
+        pixelFormat: "yuv420p",
+        options: { preset: "ultrafast", crf: "18" }
+      },
+      frameAt: (index) => {
+        const value = index < FRAMES / 2 ? 0 : 255;
+        const rgba = new Uint8Array(WIDTH * HEIGHT * 4).fill(value);
+        for (let pixel = 3; pixel < rgba.length; pixel += 4) rgba[pixel] = 255;
+        return rgba;
+      }
     });
-    await source.add(sample);
-    sample.close();
+    return new Uint8Array(await readFile(outPath));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
-  await output.finalize();
-  const buffer = output.target.buffer;
-  if (!buffer) throw new Error("encoding produced no bytes");
-  return new Uint8Array(buffer);
 }
 
 function context(video: Uint8Array) {

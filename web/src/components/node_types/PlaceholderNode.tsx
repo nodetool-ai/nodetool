@@ -31,7 +31,8 @@ import {
   BORDER_RADIUS,
   FONT_WEIGHT,
   SPACING,
-  getSpacingPx
+  getSpacingPx,
+  shadowColor
 } from "../ui_primitives";
 import {
   isBoolean,
@@ -100,7 +101,7 @@ const styles = (theme: Theme) =>
       backgroundImage: `linear-gradient(135deg, ${theme.vars.palette.primary.main}, ${theme.vars.palette.secondary.main})`,
       backgroundSize: "200% 200%",
       border: `1px solid ${theme.vars.palette.action.selected}`,
-      boxShadow: `0 6px 18px ${theme.vars.palette.c_scrim_soft}`,
+      boxShadow: `0 6px 18px ${shadowColor(theme, 0.3)}`,
       transition: `${MOTION.transform}, ${MOTION.shadow}, background-position ${MOTION.slow}`,
       ...reducedMotion({ transition: MOTION.none }),
       overflow: "hidden",
@@ -118,7 +119,7 @@ const styles = (theme: Theme) =>
       },
       "&:hover": {
         transform: "translateY(-1px)",
-        boxShadow: `0 10px 24px ${theme.vars.palette.c_scrim_soft}`,
+        boxShadow: `0 10px 24px ${shadowColor(theme, 0.3)}`,
         backgroundPosition: "100% 0"
       },
       "&:hover::before": {

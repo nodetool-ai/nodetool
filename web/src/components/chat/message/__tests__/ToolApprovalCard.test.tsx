@@ -15,6 +15,7 @@ interface CardProps {
   message?: string;
   description?: string;
   args?: Record<string, unknown>;
+  alwaysAsk?: boolean;
 }
 
 const renderCard = (overrides: CardProps = {}) =>
@@ -33,6 +34,7 @@ const renderCard = (overrides: CardProps = {}) =>
         args={
           overrides.args ?? { title: "Deleting the old workflows", risk: "high", code: CODE }
         }
+        alwaysAsk={overrides.alwaysAsk}
         onResolve={onResolve}
       />
     </ThemeProvider>
@@ -106,5 +108,42 @@ describe("ToolApprovalCard", () => {
     expect(onResolve).toHaveBeenCalledWith("appr_1", "allow_always");
     await user.click(screen.getByRole("button", { name: "Deny" }));
     expect(onResolve).toHaveBeenCalledWith("appr_1", "deny");
+  });
+
+  it("offers no Always allow for a tool that asks every time", () => {
+    renderCard({ alwaysAsk: true });
+    expect(screen.getByRole("button", { name: "Allow once" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+  });
+
+  it("states the price and shows the whole prompt for a media generation", () => {
+    renderCard({
+      toolName: "animate_image",
+      category: "write",
+      message: "Animating image with fal_ai:wan/v2.6/image-to-video",
+      description: undefined,
+      args: {
+        provider: "fal_ai",
+        model: "wan/v2.6/image-to-video",
+        prompt: "The fox turns and runs into the fog.",
+        duration_seconds: 5,
+        resolution: "720p"
+      }
+    });
+    expect(screen.getByText("Estimated cost $0.5")).toBeInTheDocument();
+    expect(
+      screen.getByText("The fox turns and runs into the fog.")
+    ).toBeInTheDocument();
+  });
+
+  it("states no price when the catalog has none", () => {
+    renderCard({
+      toolName: "animate_image",
+      category: "write",
+      description: undefined,
+      args: { provider: "fal_ai", model: "nobody/ships-this", prompt: "A fox." }
+    });
+    expect(screen.queryByText(/Estimated cost/)).not.toBeInTheDocument();
+    expect(screen.getByText("A fox.")).toBeInTheDocument();
   });
 });

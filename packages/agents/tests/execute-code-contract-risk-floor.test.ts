@@ -102,6 +102,20 @@ describe("importedActionRisk", () => {
     ).toBe("low");
   });
 
+  it("is high for a flow pack import, which runs nodes through invoke_node", async () => {
+    expect(
+      await importedActionRisk(
+        `import { code } from "@nodetool-ai/sandbox-flow/nodetool.code";\n` +
+          `return await code({ code: "return 1;" });`
+      )
+    ).toBe("high");
+    expect(
+      await importedActionRisk(
+        `import * as text from "@nodetool-ai/sandbox-flow/nodetool.text";`
+      )
+    ).toBe("high");
+  });
+
   it("ignores a pack import outside the capability namespace", async () => {
     expect(
       await importedActionRisk(`import { parse } from "@nodetool-ai/sandbox-yaml";`)

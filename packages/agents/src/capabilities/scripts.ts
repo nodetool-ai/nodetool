@@ -1022,12 +1022,19 @@ const OP_KEYS: Record<ScriptOpName, readonly string[]> = {
  */
 const OP_ALIASES: Record<ScriptOpName, Readonly<Record<string, string>>> = {
   set_setup: { seconds: "length_seconds", length: "length_seconds" },
-  add_speaker: { speaker: "name", speaker_name: "name" },
+  add_speaker: {
+    speaker: "name",
+    speaker_name: "name",
+    voice_id: "voice",
+    voiceId: "voice"
+  },
   set_speaker: { id: "target", speaker: "target", speaker_id: "target" },
   set_speaker_voice: {
     id: "target",
     speaker: "target",
-    speaker_id: "target"
+    speaker_id: "target",
+    voice_id: "voice",
+    voiceId: "voice"
   },
   remove_speaker: { id: "target", speaker: "target", speaker_id: "target" },
   add_section: { name: "title" },
@@ -1183,7 +1190,12 @@ function flattenVoiceArg(
   args: Record<string, unknown>
 ): Record<string, unknown> {
   const nested = args["voice"];
-  if (!isRecord(nested)) return args;
+  if (!isRecord(nested)) {
+    // `voice_id` beside provider and model names the same voice as `voice`.
+    if (isString(nested)) return args;
+    const alias = [args["voice_id"], args["voiceId"]].find((v) => isString(v));
+    return alias === undefined ? args : { ...args, voice: alias };
+  }
   const { voice: _nested, ...rest } = args;
   const flat: Record<string, unknown> = { ...rest };
   for (const key of ["provider", "model", "settings"]) {
@@ -1221,8 +1233,8 @@ function parseVoiceBinding(
     throw new Error(
       `A voice needs provider, model and voice together; this one has no ${missing.join(" and no ")}. ` +
         "`voice` is the voice's own name (e.g. \"Aoede\"), not a second model " +
-        "id. No tool lists a model's voices: reuse one get_script reports on " +
-        "this script's cast, or take the name from the provider's documentation."
+        "id. find_model({capability: \"text_to_speech\"}) lists each model's voices, " +
+        "and get_script reports the ones this script's cast uses."
     );
   }
   const binding: ScriptVoiceBinding = {

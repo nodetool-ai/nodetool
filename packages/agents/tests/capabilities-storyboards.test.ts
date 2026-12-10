@@ -923,6 +923,40 @@ describe("storyboards capability behaviour", () => {
     );
   });
 
+  it("moves the assembled cut onto a re-rendered clip", async () => {
+    const board = await makeBoard([shot({ id: "s1", index: 0 })]);
+    const context = ctx();
+    await run(context).invoke("render_storyboard_stills", {
+      storyboard_id: board.id
+    });
+    await run(context).invoke("render_storyboard_clips", {
+      storyboard_id: board.id
+    });
+    const assembled = (await run(context).invoke(
+      "assemble_storyboard_timeline",
+      { storyboard_id: board.id }
+    )) as { timeline_id: string };
+
+    const rerendered = (await run(context).invoke("render_storyboard_clips", {
+      storyboard_id: board.id,
+      targets: ["s1"]
+    })) as { timeline_synced_shot_ids?: string[] };
+
+    const clip = (await Storyboard.findById(board.id))?.toDocument().shots[0]
+      .clip;
+    expect(clip?.asset_id).toBeTruthy();
+    expect(rerendered.timeline_synced_shot_ids).toEqual(["s1"]);
+    const sourceClips = (await sequenceOf(assembled.timeline_id))
+      .toDocument()
+      .clips.filter(
+        (item) => item.storyboardShotId === "s1" && !item.prompt
+      );
+    expect(sourceClips.length).toBeGreaterThan(0);
+    expect(sourceClips.every((item) => item.currentAssetId === clip?.asset_id)).toBe(
+      true
+    );
+  });
+
   it("names find_model when the board has no model and none is passed", async () => {
     const board = await makeBoard([shot({ id: "s1", index: 0 })], {
       imageModel: null
@@ -1074,7 +1108,7 @@ describe("storyboards capability behaviour", () => {
         { screenplay: { type: "screenplay", id: "sp", script_id: scriptId } }
       );
 
-    /** The `duration_seconds` the image_to_video prediction asked for. */
+    /** The `duration_seconds` the clip prediction asked for. */
     const renderedDuration = async (
       board: Storyboard,
       context: ReturnType<typeof ctx>
@@ -1087,7 +1121,7 @@ describe("storyboards capability behaviour", () => {
       });
       const call = context.runProviderPrediction.mock.calls
         .map((c) => c[0] as { capability: string; params: Record<string, unknown> })
-        .find((c) => c.capability === "image_to_video");
+        .find((c) => c.capability.endsWith("_to_video"));
       return call?.params["duration_seconds"];
     };
 
@@ -1611,7 +1645,7 @@ describe("storyboards capability behaviour", () => {
     });
 
     it("sends the module's keyframe-mode clip prompt", async () => {
-      const target = directed("s1");
+      const target: Shot = { ...directed("s1"), render_mode: "keyframe" };
       const board = await boardWith([target]);
       const context = ctx();
       await run(context).invoke("render_storyboard_stills", {

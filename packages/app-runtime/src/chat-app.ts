@@ -193,6 +193,37 @@ export const pickStepItems = (items: unknown[], ids: string[]): unknown[] => {
   return picked.length ? picked : items;
 };
 
+/**
+ * Drop the widgets that watch an operation the agent does itself: its
+ * transcript, its activity line and its language-model pickers. In chat the
+ * conversation shows that work, and the agent's own model does it.
+ */
+const withoutAgentTaskWidgets = (items: unknown[], operationIds: string[]): unknown[] => {
+  if (operationIds.length === 0) return items;
+  const watches = (item: PuckItem): boolean => {
+    const { binding, modelKind } = item.props;
+    if (!isString(binding)) return false;
+    const match = /^op:([^/]+)\/(exec#(transcript|activity)|prop:.+)$/.exec(binding);
+    if (!match || !operationIds.includes(match[1])) return false;
+    if (match[2].startsWith("prop:")) {
+      return item.type === "ModelSelect" && modelKind === "language_model";
+    }
+    return true;
+  };
+  const strip = (list: unknown[]): unknown[] =>
+    list
+      .filter((item) => !isPuckItem(item) || !watches(item))
+      .map((item) => {
+        if (!isPuckItem(item)) return item;
+        const props: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(item.props)) {
+          props[key] = Array.isArray(value) ? strip(value) : value;
+        }
+        return { ...item, props };
+      });
+  return strip(items);
+};
+
 const withoutGate = (item: PuckItem): PuckItem => {
   const props = { ...item.props };
   delete props.visibleWhen;
@@ -205,7 +236,7 @@ const withoutGate = (item: PuckItem): PuckItem => {
  * dropped: they could never show on the page either.
  */
 export const chatAppLayout = (
-  document: Pick<ApplicationDocument, "ui">
+  document: Pick<ApplicationDocument, "ui"> & Partial<Pick<ApplicationDocument, "operations">>
 ): ChatAppLayout | null => {
   const content = document.ui.content.filter(isPuckItem);
   const stepper = content.find((item) => item.type === "Stepper");
@@ -227,6 +258,9 @@ export const chatAppLayout = (
   if (steps.length === 0) return null;
   const header: unknown[] = [];
   const modelIds = chatModelVariableIds(document);
+  const agentTaskIds = (document.operations ?? [])
+    .filter((operation) => operation.agentTask)
+    .map((operation) => operation.id);
   for (const item of content) {
     if (item === stepper) continue;
     const gate = stepGate(item, stepBinding);
@@ -237,7 +271,7 @@ export const chatAppLayout = (
     steps.find((step) => step.value === gate)?.items.push(withoutGate(item));
   }
   for (const step of steps) {
-    step.items = withoutModelPickers(step.items, modelIds);
+    step.items = withoutAgentTaskWidgets(withoutModelPickers(step.items, modelIds), agentTaskIds);
     step.fields = fieldsOf(step.items, stepBinding);
   }
   return {
@@ -250,7 +284,10 @@ export const chatAppLayout = (
 };
 
 export const isChatApp = (
-  document: Pick<ApplicationDocument, "presentation" | "ui"> | null | undefined
+  document:
+    | (Pick<ApplicationDocument, "presentation" | "ui"> & Partial<Pick<ApplicationDocument, "operations">>)
+    | null
+    | undefined
 ): boolean =>
   document?.presentation === "chat" && chatAppLayout(document) !== null;
 

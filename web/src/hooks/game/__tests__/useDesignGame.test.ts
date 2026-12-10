@@ -34,7 +34,10 @@ import {
   writeGameSetup
 } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import { NATIVE_GAME_INSPIRATION_CHIPS } from "@nodetool-ai/protocol";
-import { DESIGN_SET_ASIDE_REASON, useDesignGame } from "../useDesignGame";
+import { useDesignGame } from "../useDesignGame";
+
+const DESIGN_SET_ASIDE_REASON =
+  "The brief or template changed while the design was being written. Write the design again.";
 
 const chip = NATIVE_GAME_INSPIRATION_CHIPS[1]!;
 
@@ -91,6 +94,9 @@ describe("useDesignGame", () => {
     expect(game?.design?.title).toBe("Deep Pearl");
     // The slots the model skipped are filled from the template and reported.
     expect(result.current.filled).toEqual(
+      expect.arrayContaining(["slot_prompts.player", "slot_prompts.wall"])
+    );    // ...and kept on the workflow, so the review still points them out after a reload.
+    expect(game?.design_filled).toEqual(
       expect.arrayContaining(["slot_prompts.player", "slot_prompts.wall"])
     );
   });

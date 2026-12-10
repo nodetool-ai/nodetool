@@ -28,10 +28,11 @@ export interface AppMenuAction {
   icon: React.ReactNode;
   onClick: () => void;
   /**
-   * Where the entry shows on desktop: the logo menu, the rail's More panel,
-   * or both. Mobile and the command palette show every entry once.
+   * Where the entry shows: the rail's More panel and the command palette, or
+   * the palette only. Palette-only entries have another door on every screen
+   * (the gear, the rail Examples icon, the Library panel).
    */
-  placement: "logo" | "sidebar" | "both";
+  placement: "more" | "palette";
   /** Trailing text, e.g. live download progress. */
   secondary?: string;
   /** Group separator after this entry. */
@@ -39,9 +40,9 @@ export interface AppMenuAction {
 }
 
 /**
- * The app-level destinations behind the logo: page tabs, Help, and Downloads.
- * Shared by the desktop rail's popover (RailAppMenu) and the mobile browse
- * sheet's More section (AppPagesList) so the two cannot drift.
+ * The app-level destinations: page tabs, Help, and Downloads. Shared by the
+ * rail's More panel (AppPagesList) and the command palette
+ * (GlobalCommandGroups) so the two cannot drift.
  *
  * App-level dialog hosts own Help and Downloads independently of menu lifetime.
  */
@@ -83,21 +84,21 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
         key: "tutorials",
         label: t("batch2_3.navigation.tutorials"),
         icon: <SchoolOutlinedIcon />,
-        placement: "sidebar",
+        placement: "more",
         onClick: () => openPage("tutorials")
       },
       {
         key: "examples",
         label: t("batch2_3.navigation.examples"),
         icon: <AutoAwesomeOutlinedIcon />,
-        placement: "sidebar",
+        placement: "palette",
         onClick: () => openPage("examples")
       },
       {
         key: "costs",
         label: t("batch2_3.navigation.costs"),
         icon: <PaidOutlinedIcon />,
-        placement: "sidebar",
+        placement: "more",
         onClick: () => openPage("costs"),
         dividerAfter: true
       }
@@ -112,7 +113,7 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
         key: "models",
         label: t("batch2_3.navigation.modelManager"),
         icon: <ViewInArOutlinedIcon />,
-        placement: "sidebar",
+        placement: "more",
         onClick: () => openPage("models")
       });
     }
@@ -122,7 +123,7 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
         key: "packages",
         label: t("batch2_3.navigation.packageManager"),
         icon: <Inventory2OutlinedIcon />,
-        placement: "sidebar",
+        placement: "more",
         onClick: () => openPage("packages")
       });
     }
@@ -132,21 +133,21 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
         key: "assets",
         label: t("batch2_3.navigation.assets"),
         icon: <PermMediaOutlinedIcon />,
-        placement: "sidebar",
+        placement: "palette",
         onClick: () => openPage("assets")
       },
       {
         key: "collections",
         label: t("batch2_3.navigation.collections"),
         icon: <LibraryBooksOutlinedIcon />,
-        placement: "sidebar",
+        placement: "more",
         onClick: () => openPage("collections")
       },
       {
         key: "memory",
         label: t("batch2_3.navigation.memory"),
         icon: <PsychologyOutlinedIcon />,
-        placement: "sidebar",
+        placement: "more",
         onClick: () => openPage("memory"),
         dividerAfter: true
       },
@@ -156,7 +157,7 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
               key: "admin",
               label: t("admin.page.title"),
               icon: <AdminPanelSettingsOutlinedIcon />,
-              placement: "both" as const,
+              placement: "more" as const,
               onClick: () => openPage("admin")
             }
           ]
@@ -165,14 +166,14 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
         key: "settings",
         label: t("batch2_3.navigation.settings"),
         icon: <SettingsIcon />,
-        placement: "both",
+        placement: "palette",
         onClick: () => openPage("settings")
       },
       {
         key: "help",
         label: t("batch2_3.navigation.help"),
         icon: <HelpOutlineIcon />,
-        placement: "both",
+        placement: "more",
         onClick: () => {
           handleOpenHelp();
           finish();
@@ -185,7 +186,7 @@ export const useAppMenuActions = (onFinish?: () => void): AppMenuAction[] => {
         key: "downloads",
         label: t("batch2_3.navigation.downloads"),
         icon: <DownloadIcon />,
-        placement: "logo",
+        placement: "more",
         onClick: () => {
           openDownloadsDialog();
           finish();

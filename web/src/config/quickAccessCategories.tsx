@@ -186,8 +186,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   examples: {
     id: "examples",
     label: "Examples",
-    description:
-      "Open shipped examples, or drag 3D models, sketches and timelines into your work.",
+    description: "Open the Examples tab to start from a shipped example.",
     docsTopic: "templates",
     icon: <ExploreOutlinedIcon />
   },
@@ -222,7 +221,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   },
   files: {
     id: "files",
-    label: "Files",
+    label: "Project files",
     description: "Browse the files in the project folder.",
     docsTopic: "workspaces",
     icon: <FolderOutlinedIcon />
@@ -249,8 +248,7 @@ export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
   LEFT_PANEL_CATEGORY_BY_ID.files,
   LEFT_PANEL_CATEGORY_BY_ID.library,
   LEFT_PANEL_CATEGORY_BY_ID.entities,
-  LEFT_PANEL_CATEGORY_BY_ID.examples,
-  LEFT_PANEL_CATEGORY_BY_ID.nodes
+  LEFT_PANEL_CATEGORY_BY_ID.examples
 ];
 
 export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
@@ -270,9 +268,14 @@ export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
   }
 ];
 
+/**
+ * Nodes shows only in the workflow and game editors, so it comes last: the
+ * icons above it keep their place when it appears and disappears.
+ */
 export const LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
   ...LEFT_PANEL_DIRECT,
-  LEFT_PANEL_CATEGORY_BY_ID.more
+  LEFT_PANEL_CATEGORY_BY_ID.more,
+  LEFT_PANEL_CATEGORY_BY_ID.nodes
 ];
 
 export const isMorePanelView = (view: LeftPanelView | ""): boolean =>

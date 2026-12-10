@@ -71,15 +71,18 @@ PhysixPianoAudioProcessorEditor::PhysixPianoAudioProcessorEditor(PhysixPianoAudi
     {
         irFileChooser_ = std::make_unique<juce::FileChooser>(
             "Load Soundboard / Room Impulse Response (.wav, .aif)",
-            juce::File("/Users/mg/dev/physix/ir"),
+            juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),
             "*.wav;*.aif;*.aiff;*.flac");
 
         auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        irFileChooser_->launchAsync(flags, [this](const juce::FileChooser& fc)
+        juce::Component::SafePointer<PhysixPianoAudioProcessorEditor> safeThis(this);
+        irFileChooser_->launchAsync(flags, [safeThis](const juce::FileChooser& fc)
         {
+            if (safeThis == nullptr)
+                return;
             const auto file = fc.getResult();
             if (file.existsAsFile())
-                processor_.loadCustomIR(file);
+                safeThis->processor_.loadCustomIR(file);
         });
     };
     addAndMakeVisible(loadIrBtn_);
@@ -126,19 +129,22 @@ PhysixPianoAudioProcessorEditor::PhysixPianoAudioProcessorEditor(PhysixPianoAudi
             "*.mid;*.midi");
 
         auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        fileChooser_->launchAsync(flags, [this](const juce::FileChooser& fc)
+        juce::Component::SafePointer<PhysixPianoAudioProcessorEditor> safeThis(this);
+        fileChooser_->launchAsync(flags, [safeThis](const juce::FileChooser& fc)
         {
+            if (safeThis == nullptr)
+                return;
             const auto file = fc.getResult();
             if (file.existsAsFile())
             {
-                if (processor_.getMidiPlayer().loadFile(file))
+                if (safeThis->processor_.getMidiPlayer().loadFile(file))
                 {
-                    if (demoBox_.getNumItems() < 4)
-                        demoBox_.addItem(file.getFileNameWithoutExtension(), 4);
+                    if (safeThis->demoBox_.getNumItems() < 4)
+                        safeThis->demoBox_.addItem(file.getFileNameWithoutExtension(), 4);
                     else
-                        demoBox_.changeItemText(4, file.getFileNameWithoutExtension());
-                    demoBox_.setSelectedId(4, juce::dontSendNotification);
-                    processor_.getMidiPlayer().play();
+                        safeThis->demoBox_.changeItemText(4, file.getFileNameWithoutExtension());
+                    safeThis->demoBox_.setSelectedId(4, juce::dontSendNotification);
+                    safeThis->processor_.getMidiPlayer().play();
                 }
             }
         });
@@ -246,6 +252,7 @@ PhysixPianoAudioProcessorEditor::PhysixPianoAudioProcessorEditor(PhysixPianoAudi
 
     setResizable(true, true);
     setResizeLimits(940, 660, 1500, 980);
+    setOpaque(true);
     setSize(1080, 748);
 
     startTimerHz(30);
@@ -453,8 +460,21 @@ void PhysixPianoAudioProcessorEditor::resized()
 
 void PhysixPianoAudioProcessorEditor::timerCallback()
 {
+    if (!isShowing())
+        return;
+
     const auto t      = processor_.getTelemetrySnapshot();
     const auto params = processor_.readCurrentParams();
+
+    auto& kbState = processor_.getKeyboardState();
+    const auto keyMask = nt::NoteMask::fromPredicate([&](int n) {
+        return kbState.isNoteOnForChannels(0xFFFF, n);
+    });
+    if (!(keyMask == lastKeyMask_))
+    {
+        lastKeyMask_ = keyMask;
+        keyboard_.repaint();
+    }
 
     dispersionVis_.setState(t.lastF0, t.lastB, t.lastCourant, t.lastFdtdGridN, params.paradigm);
     stringVis_.setTelemetry(t, params.strikePosition, params.paradigm);
@@ -475,29 +495,50 @@ void PhysixPianoAudioProcessorEditor::timerCallback()
         info << " | Modes=" << t.lastModalCount;
     }
 
-    telemetryLabel_.setText(info, juce::dontSendNotification);
+    if (telemetryLabel_.getText() != info)
+        telemetryLabel_.setText(info, juce::dontSendNotification);
 
     // Update MIDI Player transport readout
     auto& mp = processor_.getMidiPlayer();
     const bool playing = mp.isPlaying();
-    playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
-    playPauseBtn_.setColour(juce::TextButton::buttonColourId,
-                            playing ? juce::Colour(0xffd97706) : juce::Colour(0xff059669));
+    if (!stateInit_ || playing != lastPlaying_)
+    {
+        lastPlaying_ = playing;
+        playPauseBtn_.setButtonText(playing ? "Pause" : "Play");
+        playPauseBtn_.setColour(juce::TextButton::buttonColourId,
+                                playing ? juce::Colour(0xffd97706) : juce::Colour(0xff059669));
+    }
 
-    sustainBtn_.setButtonText(processor_.isMidiSustainActive()
-                                  ? "Sustain [MIDI]"
-                                  : "Sustain (CC64)");
-    loadIrBtn_.setTooltip("Active IR: " + processor_.getLoadedIRName());
+    const bool midiSustain = processor_.isMidiSustainActive();
+    if (!stateInit_ || midiSustain != lastMidiSustain_)
+    {
+        lastMidiSustain_ = midiSustain;
+        sustainBtn_.setButtonText(midiSustain ? "Sustain [MIDI]" : "Sustain (CC64)");
+    }
+
+    const juce::String irName = processor_.getLoadedIRName();
+    if (!stateInit_ || irName != lastIrName_)
+    {
+        lastIrName_ = irName;
+        loadIrBtn_.setTooltip("Active IR: " + irName);
+    }
+    stateInit_ = true;
 
     const double pos   = mp.getPlayheadSec();
     const double total = mp.getTotalLengthSec();
     if (!isSeeking_ && total > 0.001)
-        seekSlider_.setValue(std::clamp(pos / total, 0.0, 1.0), juce::dontSendNotification);
+    {
+        const double norm = std::clamp(pos / total, 0.0, 1.0);
+        if (std::abs(seekSlider_.getValue() - norm) > 1.0e-4)
+            seekSlider_.setValue(norm, juce::dontSendNotification);
+    }
 
     auto fmtTime = [](double sec) -> juce::String
     {
         const int s = std::max(0, static_cast<int>(std::floor(sec)));
         return juce::String(s / 60) + ":" + juce::String(s % 60).paddedLeft('0', 2);
     };
-    timeLabel_.setText(fmtTime(pos) + " / " + fmtTime(total), juce::dontSendNotification);
+    const juce::String timeStr = fmtTime(pos) + " / " + fmtTime(total);
+    if (timeLabel_.getText() != timeStr)
+        timeLabel_.setText(timeStr, juce::dontSendNotification);
 }

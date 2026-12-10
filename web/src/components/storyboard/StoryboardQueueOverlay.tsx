@@ -32,7 +32,8 @@ import {
   getSpacingPx,
   reducedMotion,
   StatusDot,
-  EYEBROW
+  EYEBROW,
+  shadowColor
 } from "../ui_primitives";
 import type { SxProps } from "@mui/material/styles";
 import TheatersIcon from "@mui/icons-material/Theaters";
@@ -212,7 +213,7 @@ const overlayStyles = (theme: Theme) =>
     backgroundColor: theme.vars.palette.background.default,
     border: `1px solid ${theme.vars.palette.divider}`,
     borderRadius: BORDER_RADIUS.xl,
-    boxShadow: `0 8px 24px ${theme.vars.palette.c_scrim}, 0 0 0 1px ${theme.vars.palette.c_overlay_subtle}`,
+    boxShadow: `0 8px 24px ${shadowColor(theme, 0.6)}, 0 0 0 1px ${theme.vars.palette.c_overlay_subtle}`,
     overflow: "hidden",
     transformOrigin: "bottom right",
     animation: `${panelEnter} ${MOTION.normal} both`,

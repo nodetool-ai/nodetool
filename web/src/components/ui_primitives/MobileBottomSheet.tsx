@@ -15,8 +15,13 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import { CloseButton } from "./CloseButton";
 import { Text } from "./Text";
 import { FlexRow } from "./FlexRow";
-import { BORDER_RADIUS } from "./tokens";
+import { BORDER_RADIUS, shadowColor } from "./tokens";
 import { SPACING, getSpacingPx } from "./spacing";
+import {
+  popSheetEntry,
+  pushSheetEntry,
+  sheetOfEntry
+} from "../../utils/historyEntries";
 
 export interface MobileBottomSheetProps {
   /** Whether the sheet is open */
@@ -29,6 +34,8 @@ export interface MobileBottomSheetProps {
   title?: React.ReactNode;
   /** Optional secondary row under the title (e.g. a tab rail) */
   headerExtras?: React.ReactNode;
+  /** Optional actions in the title row, before the close button (e.g. a create button) */
+  headerActions?: React.ReactNode;
   /** Max height of the sheet. Accepts any CSS size value. */
   maxHeight?: string;
   /** Content rendered in the scrollable body area. */
@@ -52,7 +59,7 @@ const getSx = (theme: Theme, maxHeight: string): SxProps<Theme> => ({
     overflow: "hidden",
     display: "flex",
     flexDirection: "column",
-    boxShadow: `0 -8px 32px rgba(${theme.vars.palette.common.blackChannel ?? '0 0 0'} / 0.25)`
+    boxShadow: `0 -8px 32px ${shadowColor(theme, 0.25)}`
   },
   "& .sheet-drag-handle": {
     display: "flex",
@@ -72,6 +79,7 @@ const getSx = (theme: Theme, maxHeight: string): SxProps<Theme> => ({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: getSpacingPx(SPACING.md),
     padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
     borderBottom: `1px solid ${theme.vars.palette.divider}`,
     flexShrink: 0
@@ -80,8 +88,13 @@ const getSx = (theme: Theme, maxHeight: string): SxProps<Theme> => ({
     flexShrink: 0,
     borderBottom: `1px solid ${theme.vars.palette.divider}`
   },
+  // A column, so content that sets a height and minHeight: 0 shrinks to the
+  // space the header leaves instead of running past the sheet's bottom edge.
   "& .sheet-body": {
     flex: 1,
+    minHeight: 0,
+    display: "flex",
+    flexDirection: "column",
     overflow: "auto",
     WebkitOverflowScrolling: "touch"
   }
@@ -122,6 +135,7 @@ const MobileBottomSheetInternal: React.FC<MobileBottomSheetProps> = ({
   onOpen,
   title,
   headerExtras,
+  headerActions,
   maxHeight = "80vh",
   children,
   showDragHandle = true,
@@ -134,6 +148,36 @@ const MobileBottomSheetInternal: React.FC<MobileBottomSheetProps> = ({
   const handleOpen = React.useCallback(() => {
     onOpen?.();
   }, [onOpen]);
+
+  // An open sheet owns a history entry, so the phone's back gesture closes
+  // the sheet instead of leaving the page underneath it.
+  const sheetId = React.useId();
+  const onCloseRef = React.useRef(onClose);
+  React.useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    pushSheetEntry(sheetId);
+    let closedByBack = false;
+    const onPop = (event: PopStateEvent) => {
+      if (sheetOfEntry(event.state) !== sheetId) {
+        closedByBack = true;
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (!closedByBack) {
+        // After this render's effects, so a tab picked in the sheet can
+        // take over the entry first.
+        window.setTimeout(() => popSheetEntry(sheetId), 0);
+      }
+    };
+  }, [open, sheetId]);
 
   return (
     <SwipeableDrawer
@@ -157,9 +201,10 @@ const MobileBottomSheetInternal: React.FC<MobileBottomSheetProps> = ({
       )}
       {title && (
         <FlexRow className="sheet-header" align="center">
-          <Text size="big" weight={600} sx={{ lineHeight: 1.2 }}>
+          <Text size="big" weight={600} sx={{ lineHeight: 1.2, flex: 1, minWidth: 0 }}>
             {title}
           </Text>
+          {headerActions}
           {showClose && (
             <CloseButton
               onClick={onClose}

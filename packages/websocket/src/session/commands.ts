@@ -1,16 +1,18 @@
 import { context, ROOT_CONTEXT } from "@opentelemetry/api";
 import { createLogger } from "@nodetool-ai/config";
 import {
-  invocationBelongsToApplication,
-  deriveGenerationStatus,
-  Prediction
-} from "@nodetool-ai/models";
+  attachGeneration,
+  cancelGenerationsByRequestIds,
+  lookupGenerations,
+  parseAttachGenerationData,
+  parseGenerateMediaData,
+  parseGenerateTextData,
+  parseTranscribeAudioData,
+  requestIdsOf
+} from "@nodetool-ai/generation-services";
+import { invocationBelongsToApplication } from "@nodetool-ai/models";
 import type { AceStepSetupResult, RpcErrorPayload, WebSocketMode } from "@nodetool-ai/protocol";
-import {
-  aceStepDownloadModelsDataSchema,
-  generateMediaDataSchema,
-  musicGenerationRequestSchema
-} from "@nodetool-ai/protocol";
+import { aceStepDownloadModelsDataSchema } from "@nodetool-ai/protocol";
 import { isSdkV1RetryableError } from "@nodetool-ai/protocol/api-schemas/sdk-v1.js";
 
 import {
@@ -18,7 +20,6 @@ import {
   type ChatTurnExecutionHooks,
   type ChatTurnSession
 } from "../chat-turn-registry.js";
-import { cancelGenerationForUser } from "@nodetool-ai/agents";
 import { isDraining } from "../drain.js";
 import { isAppSessionCommandAllowed } from "../lib/app-session-scope.js";
 import { isAdmin } from "../lib/admin.js";
@@ -26,9 +27,7 @@ import { aceStepSetupService } from "../acestep-setup.js";
 import {
   isFiniteNumber,
   isNonEmptyString,
-  isNumber,
   isObjectLike,
-  isRecord,
   isString
 } from "../lib/wire-values.js";
 import { createCallerFactory } from "../trpc/index.js";
@@ -41,68 +40,13 @@ import type { ClientSession } from "./client-session.js";
 import {
   AceStepProvider,
   withSpan,
-  type AceStepResolution,
-  type MessageContent
+  type AceStepResolution
 } from "@nodetool-ai/runtime";
-import type {
-  DirectInferenceHandler,
-  DirectMediaSourceContext,
-  DirectTextContent
-} from "./inference.js";
+import type { DirectInferenceHandler } from "./inference.js";
+import { serverModelInterfaces } from "./model-interfaces.js";
 import type { RunJobRequest } from "./job-execution.js";
 
 const log = createLogger("nodetool.websocket.runner");
-const referenceMediaDataSchema = generateMediaDataSchema.pick({
-  audio_asset_id: true,
-  person_consent: true,
-  preset_ids: true,
-  timeline_context: true,
-  capability: true,
-  reference_asset_ids: true,
-  entity_ids: true,
-  reference_images: true,
-  reference_videos: true,
-  use_reference_video_audio: true
-});
-
-const PUBLIC_GENERATION_STATUSES = new Set([
-  "pending",
-  "running",
-  "recovering",
-  "completed",
-  "failed",
-  "cancelled",
-  "needs_attention",
-  "interrupted"
-]);
-
-function publicGenerationStatus(row: Prediction): string {
-  if (row.status === "interrupted") return "interrupted";
-  if (row.lifecycle_owner !== "durable") {
-    return PUBLIC_GENERATION_STATUSES.has(row.status) ? row.status : "pending";
-  }
-  return deriveGenerationStatus(row);
-}
-
-function lifecycleError(row: Prediction, key: string): string | null {
-  const value = row.metadata?.[key];
-  return isString(value) ? value : null;
-}
-
-function durableLifecycleFields(row: Prediction): Record<string, unknown> {
-  if (row.lifecycle_owner !== "durable") return {};
-  return {
-    submission_status: row.submission_status,
-    provider_status: row.provider_status,
-    output_status: row.output_status,
-    attachment_status: row.attachment_status,
-    submission_error: lifecycleError(row, "submission_error"),
-    provider_error: lifecycleError(row, "provider_error"),
-    output_error: lifecycleError(row, "output_error"),
-    attachment_error: lifecycleError(row, "attachment_error")
-  };
-}
-
 /** Highest `job_seq` a resubscribing client claims to already hold. */
 function resumeLastSeq(data: Record<string, unknown>): number {
   const raw = data["last_seq"];
@@ -866,231 +810,34 @@ export class CommandRouter {
      */
     lookup_generations: async ({ command, data, requestId }) => {
       const userId = this.deps.session.requireUserId();
-      const ids = Array.isArray(data.request_ids)
-        ? data.request_ids.filter(isString)
-        : [];
-      return this.runRpc(command, requestId, async () => {
-        const rows = await Prediction.byRequestIds(userId, ids);
-        // Newest first out of the query, so the first row for an id wins and
-        // a retry's later row does not lose to the attempt it replaced.
-        const seen = new Set<string>();
-        const generations = [];
-        for (const row of rows) {
-          const id = row.request_id;
-          if (!id || seen.has(id)) {
-            continue;
-          }
-          seen.add(id);
-          const referenceFields: {
-            media_edit_references?: unknown;
-            music_takes?: unknown;
-            timing?: unknown;
-            music_status?: unknown;
-          } = {};
-          if (row.parameters?.media_edit_references) {
-            referenceFields.media_edit_references = row.parameters.media_edit_references;
-          }
-          // Music mode takes and timing (MUSIC-MODE.md section 10), and while
-          // the row runs, whether the backend has started the job.
-          if (row.parameters?.music_takes) {
-            referenceFields.music_takes = row.parameters.music_takes;
-            referenceFields.timing = row.parameters.timing;
-          }
-          if (row.status === "running" && row.parameters?.music_status) {
-            referenceFields.music_status = row.parameters.music_status;
-          }
-          generations.push({
-            request_id: id,
-            generation_id: row.id,
-            status: publicGenerationStatus(row),
-            asset_ids: row.asset_ids ?? [],
-            error: row.error ?? null,
-            ...referenceFields,
-            ...durableLifecycleFields(row)
-          });
-        }
-        return { generations };
-      });
+      const ids = requestIdsOf(data);
+      return this.runRpc(command, requestId, () =>
+        lookupGenerations(serverModelInterfaces(), userId, ids)
+      );
+    },
+
+    /**
+     * The timeline records what became of a take of a clip: attached when it
+     * added the take, selected when the clip plays it. The rows outlive the
+     * socket, so `generations.list({clip_id})` and `attached_to` find the take.
+     */
+    attach_generation: async ({ command, data, requestId }) => {
+      const userId = this.deps.session.requireUserId();
+      return this.runRpc(command, requestId, () =>
+        attachGeneration(serverModelInterfaces(), userId, parseAttachGenerationData(data))
+      );
     },
 
     generate_text: async ({ command, data, requestId }) => {
       const { defaults, inference } = this.deps;
-      const provider = String(data.provider ?? defaults.provider);
-      const model = String(data.model ?? defaults.model);
-      const rawMessages = Array.isArray(data.messages) ? data.messages : [];
-      // Content travels as a string or as content blocks. The blocks are how a
-      // caller sends a picture to look at — the storyboard's "Add your own
-      // style" reads reference images this way — and the providers take the
-      // same shape here as they do from a chat turn.
-      const messages: Array<{ role: string; content: DirectTextContent }> =
-        rawMessages.length > 0
-          ? rawMessages.map((m) => {
-              const msg = m as Record<string, unknown>;
-              return {
-                role: isString(msg.role) ? msg.role : "user",
-                content: isString(msg.content)
-                  ? msg.content
-                  : Array.isArray(msg.content)
-                    ? (msg.content as MessageContent[])
-                    : ""
-              };
-            })
-          : [];
-      const system = isString(data.system) ? data.system.trim() : "";
-      if (messages.length === 0) {
-        const prompt = isString(data.prompt) ? data.prompt : "";
-        if (system) messages.push({ role: "system", content: system });
-        if (prompt.trim()) messages.push({ role: "user", content: prompt });
-      } else if (system && messages[0]?.role !== "system") {
-        messages.unshift({ role: "system", content: system });
-      }
-      const schema = isRecord(data.schema)
-        ? (data.schema as Record<string, unknown>)
-        : undefined;
+      const request = parseGenerateTextData(data, defaults);
       return this.runRpc(command, requestId, () =>
-        inference.runDirectTextGeneration({
-          provider,
-          model,
-          messages,
-          // The command schema admits only a positive integer. The spend
-          // estimate multiplies by this value, so it is narrowed here too.
-          maxTokens:
-            Number.isSafeInteger(data.max_tokens) &&
-            (data.max_tokens as number) > 0
-              ? (data.max_tokens as number)
-              : undefined,
-          schema,
-          schemaName: isString(data.schema_name)
-            ? (data.schema_name as string)
-            : "result",
-          schemaDescription: isString(data.schema_description)
-            ? (data.schema_description as string)
-            : "Answer with the requested structure."
-        })
+        inference.runDirectTextGeneration(request)
       );
     },
 
     generate_media: async ({ command, data, requestId }) => {
       const { defaults, inference } = this.deps;
-      const rawMode = data.mode;
-      const mode:
-        | "image"
-        | "image_edit"
-        | "inpaint"
-        | "upscale"
-        | "outpaint"
-        | "video"
-        | "audio_to_video"
-        | "video_edit"
-        | "video_extend"
-        | "audio"
-        | "music" =
-        rawMode === "image_edit"
-          ? "image_edit"
-          : rawMode === "inpaint"
-            ? "inpaint"
-            : rawMode === "upscale"
-              ? "upscale"
-              : rawMode === "outpaint"
-                ? "outpaint"
-                : rawMode === "video"
-              ? "video"
-              : rawMode === "audio_to_video"
-                ? "audio_to_video"
-                : rawMode === "video_edit"
-                ? "video_edit"
-                : rawMode === "video_extend"
-                  ? "video_extend"
-                  : rawMode === "audio"
-                    ? "audio"
-                    : rawMode === "music"
-                      ? "music"
-                      : "image";
-      const provider = String(data.provider ?? defaults.provider);
-      const model = String(data.model ?? defaults.model);
-      const prompt = String(data.prompt ?? "");
-      const sourceAssetId = isString(data.source_asset_id)
-        ? (data.source_asset_id as string)
-        : undefined;
-      const maskAssetId = isString(data.mask_asset_id)
-        ? (data.mask_asset_id as string)
-        : undefined;
-      const width = isNumber(data.width) ? (data.width as number) : undefined;
-      const height = isNumber(data.height)
-        ? (data.height as number)
-        : undefined;
-      const aspectRatio = isString(data.aspect_ratio)
-        ? (data.aspect_ratio as string)
-        : undefined;
-      const resolution = isString(data.resolution)
-        ? (data.resolution as string)
-        : undefined;
-      const strength = isNumber(data.strength)
-        ? (data.strength as number)
-        : undefined;
-      const numInferenceSteps = isNumber(data.num_inference_steps)
-        ? (data.num_inference_steps as number)
-        : undefined;
-      const seed = isNumber(data.seed) ? (data.seed as number) : undefined;
-      const scale = isNumber(data.scale) ? (data.scale as number) : undefined;
-      const rawPadding = isRecord(data.padding) ? data.padding : undefined;
-      const padding = rawPadding
-        ? {
-            left: isNumber(rawPadding.left) ? rawPadding.left : undefined,
-            right: isNumber(rawPadding.right) ? rawPadding.right : undefined,
-            top: isNumber(rawPadding.top) ? rawPadding.top : undefined,
-            bottom: isNumber(rawPadding.bottom) ? rawPadding.bottom : undefined
-          }
-        : undefined;
-      const durationSeconds = isNumber(data.duration)
-        ? (data.duration as number)
-        : undefined;
-      const variations = isNumber(data.variations)
-        ? (data.variations as number)
-        : undefined;
-      const voice = isString(data.voice) ? (data.voice as string) : undefined;
-      const speed = isNumber(data.speed) ? (data.speed as number) : undefined;
-      const language = isString(data.language)
-        ? (data.language as string)
-        : undefined;
-      const instructions = isString(data.instructions)
-        ? (data.instructions as string)
-        : undefined;
-      const audioFormat = isString(data.audio_format)
-        ? (data.audio_format as string)
-        : undefined;
-      const projectId = isString(data.project_id) ? data.project_id : undefined;
-      const threadId = isNonEmptyString(data.thread_id) ? data.thread_id : undefined;
-      const rawSourceContext = isRecord(data.source_context)
-        ? data.source_context
-        : undefined;
-      let sourceContext: DirectMediaSourceContext | undefined =
-        rawSourceContext &&
-        isString(rawSourceContext.sequence_id) &&
-        isString(rawSourceContext.clip_id) &&
-        isString(rawSourceContext.source_asset_id) &&
-        isNumber(rawSourceContext.source_start_ms) &&
-        isNumber(rawSourceContext.source_end_ms) &&
-        isNumber(rawSourceContext.timeline_start_ms) &&
-        isNumber(rawSourceContext.timeline_duration_ms) &&
-        isNumber(rawSourceContext.speed_multiplier)
-          ? {
-              sequenceId: rawSourceContext.sequence_id,
-              clipId: rawSourceContext.clip_id,
-              sourceAssetId: rawSourceContext.source_asset_id,
-              sourceStartMs: rawSourceContext.source_start_ms,
-              sourceEndMs: rawSourceContext.source_end_ms,
-              timelineStartMs: rawSourceContext.timeline_start_ms,
-              timelineDurationMs: rawSourceContext.timeline_duration_ms,
-              speedMultiplier: rawSourceContext.speed_multiplier
-            }
-          : undefined;
-      if (sourceContext && isString(rawSourceContext?.source_take_id)) {
-        sourceContext = {
-          ...sourceContext,
-          sourceTakeId: rawSourceContext.source_take_id
-        };
-      }
       if (!isNonEmptyString(requestId)) {
         return { error: "request_id is required for RPC commands" };
       }
@@ -1098,61 +845,13 @@ export class CommandRouter {
       // so a `cancel_generation` for it would only be read after it finished.
       const controller = new AbortController();
       this.mediaGenerations.set(requestId, controller);
-      const task: Promise<void> = this.runRpc(command, requestId, () => {
-        const references = referenceMediaDataSchema.parse(data);
-        const music =
-          data.music === undefined
-            ? undefined
-            : musicGenerationRequestSchema.parse(data.music);
-        return inference.runDirectMediaGeneration({
-          mode,
-          provider,
-          model,
-          prompt,
-          sourceAssetId,
-          audioAssetId: references.audio_asset_id,
-          personConsent: references.person_consent,
-          maskAssetId,
-          width,
-          height,
-          aspectRatio,
-          resolution,
-          strength,
-          numInferenceSteps,
-          seed,
-          scale,
-          padding,
-          durationSeconds,
-          extensionMode:
-            data.extension_mode === "start" || data.extension_mode === "end"
-              ? data.extension_mode
-              : undefined,
-          variations,
-          voice,
-          speed,
-          language,
-          instructions,
-          audioFormat,
-          music,
-          presetIds: references.preset_ids,
-          capability: references.capability,
-          referenceAssetIds: references.reference_asset_ids,
-          entityIds: references.entity_ids,
-          referenceImages: references.reference_images,
-          referenceVideos: references.reference_videos,
-          useReferenceVideoAudio: references.use_reference_video_audio,
-          projectId,
-          threadId,
-          sourceContext,
-          timelineContext: references.timeline_context ? {
-            sequenceId: references.timeline_context.sequence_id,
-            sourceClipId: references.timeline_context.source_clip_id,
-            targetClipId: references.timeline_context.target_clip_id
-          } : undefined,
+      const task: Promise<void> = this.runRpc(command, requestId, () =>
+        inference.runDirectMediaGeneration({
+          ...parseGenerateMediaData(data, defaults),
           requestId,
           signal: controller.signal
-        });
-      })
+        })
+      )
         .then(() => undefined)
         .catch((err: unknown) => {
           this.deps.session.logError("generate_media reply failed", err);
@@ -1177,9 +876,7 @@ export class CommandRouter {
      */
     cancel_generation: async ({ command, data, requestId }) => {
       const userId = this.deps.session.requireUserId();
-      const ids = Array.isArray(data.request_ids)
-        ? [...new Set(data.request_ids.filter(isNonEmptyString))]
-        : [];
+      const ids = requestIdsOf(data, { distinct: true });
       return this.runRpc(command, requestId, async () => {
         const aborted: string[] = [];
         for (const id of ids) {
@@ -1190,16 +887,11 @@ export class CommandRouter {
             aborted.push(id);
           }
         }
-        const rows = await Prediction.byRequestIds(userId, ids);
-        const generations = [];
-        for (const row of rows) {
-          const outcome = await cancelGenerationForUser(row.id, userId);
-          generations.push({
-            request_id: row.request_id,
-            generation_id: row.id,
-            status: outcome.status
-          });
-        }
+        const generations = await cancelGenerationsByRequestIds(
+          serverModelInterfaces(),
+          userId,
+          ids
+        );
         return { aborted, generations };
       });
     },
@@ -1230,14 +922,9 @@ export class CommandRouter {
 
     transcribe_audio: async ({ command, data, requestId }) => {
       const { defaults, inference } = this.deps;
-      const provider = String(data.provider ?? defaults.provider);
-      const model = String(data.model ?? defaults.model);
-      const assetId = isString(data.asset_id) ? (data.asset_id as string) : "";
-      const language = isString(data.language)
-        ? (data.language as string)
-        : undefined;
+      const request = parseTranscribeAudioData(data, defaults);
       return this.runRpc(command, requestId, () =>
-        inference.runDirectTranscription({ provider, model, assetId, language })
+        inference.runDirectTranscription(request)
       );
     }
   };

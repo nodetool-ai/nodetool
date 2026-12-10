@@ -232,13 +232,21 @@ describe("RenderTimeline — composited path", () => {
     expect(renderComposited).toHaveBeenCalledTimes(1);
   });
 
-  it("mixes a video clip's own audio in, since a composite carries none", async () => {
-    await render(sequence({ clips: [videoClip(), audioClip()] }));
+  it("mixes audio-track clips only and leaves embedded video audio out", async () => {
+    await render(
+      sequence({
+        clips: [
+          videoClip(),
+          audioClip({ id: "clip-a1" }),
+          audioClip({ id: "clip-a2", startMs: 500 })
+        ]
+      })
+    );
 
     const mix = mixGraphs().find((a) => a.includes("amix"));
     expect(mix).toBeDefined();
-    // Both the audio-track clip and the video clip's embedded audio, and no
-    // `[0:a]` — the composited base video is silent.
+    // Only the two audio-track clips are mixed, not the video clip's embedded
+    // audio and no `[0:a]` — the composited base video is silent.
     expect(mix).toContain("amix=inputs=2");
     expect(mix).not.toContain("[0:a]");
     // The mix is muxed beside the composited picture, which bounds its length.

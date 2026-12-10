@@ -9,7 +9,8 @@
  * download and duplicate options on or off for a view link or an
  * invitation. Workflows also offer a public link,
  * which shows the workflow to anyone, without an account, and lets them copy
- * it into their own workflows.
+ * it into their own workflows. Storyboards offer a review link, which plays
+ * the board to anyone, without an account, read-only.
  */
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
@@ -39,6 +40,7 @@ import {
 } from "../../serverState/useWorkflowSharing";
 import {
   documentShareUrlForToken,
+  hasReviewLink,
   useDocumentSharing,
   type SharedDocumentType
 } from "../../serverState/useDocumentSharing";
@@ -74,10 +76,13 @@ const ShareDocumentDialog = ({
 }: ShareDocumentDialogProps) => {
   const { t } = useTranslation();
   const isWorkflow = target.type === "workflow";
+  const canReviewLink = hasReviewLink(target.type);
   const roleLabels: Record<ShareRole, string> = {
     viewer: t("pass3_37.shareWorkflow.roleViewer"),
     editor: t("pass3_37.shareWorkflow.roleEditor"),
-    public: t("pass3_37.shareWorkflow.rolePublic")
+    public: isWorkflow
+      ? t("pass3_37.shareWorkflow.rolePublic")
+      : t("shareDocument.review.role")
   };
   const roleOptions = [
     { value: "viewer", label: roleLabels.viewer },
@@ -184,14 +189,16 @@ const ShareDocumentDialog = ({
     );
 
   const urlFor = (token: string, role: ShareRole): string =>
-    isWorkflow ? shareUrlForToken(token, role) : documentShareUrlForToken(token);
+    isWorkflow
+      ? shareUrlForToken(token, role)
+      : documentShareUrlForToken(token, role);
 
   const mintLink = (role: ShareRole) => {
     if (isWorkflow) {
       return workflowSharing.createLink.mutateAsync(role);
     }
-    if (role === "public") {
-      throw new Error("Only workflows have public links");
+    if (role === "public" && !canReviewLink) {
+      throw new Error("This kind of document has no review link");
     }
     return documentSharing.createLink.mutateAsync(role);
   };
@@ -260,7 +267,7 @@ const ShareDocumentDialog = ({
             : t("shareDocument.description")}
         </Caption>
 
-        <FlexRow gap={SPACING.sm}>
+        <FlexRow gap={SPACING.sm} wrap>
           <EditorButton
             variant="outlined"
             disabled={createLinkPending}
@@ -284,7 +291,19 @@ const ShareDocumentDialog = ({
               {t("pass3_37.shareWorkflow.copyPublicLink")}
             </EditorButton>
           )}
+          {canReviewLink && (
+            <EditorButton
+              variant="outlined"
+              disabled={createLinkPending}
+              onClick={() => void handleCreateLink("public")}
+            >
+              {t("shareDocument.review.copyLink")}
+            </EditorButton>
+          )}
         </FlexRow>
+        {canReviewLink && (
+          <Caption>{t("shareDocument.review.description")}</Caption>
+        )}
 
         {query.isLoading && (
           <LoadingSpinner text={t("pass3_37.shareWorkflow.loading")} />

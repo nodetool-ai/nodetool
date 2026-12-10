@@ -59,6 +59,59 @@ const renderSheet = (content: React.ReactNode) =>
   );
 
 describe("MobileBottomSheet", () => {
+  it("closes on the browser's back and drops its entry when closed in place", () => {
+    jest.useFakeTimers();
+    const onClose = jest.fn();
+    const startLength = window.history.length;
+    const back = jest.spyOn(window.history, "back").mockImplementation(() => {});
+    const { rerender } = render(
+      <ThemeProvider theme={mockTheme}>
+        <MobileBottomSheet open onClose={onClose} title="Documents">
+          <div />
+        </MobileBottomSheet>
+      </ThemeProvider>
+    );
+    expect(window.history.length).toBe(startLength + 1);
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ThemeProvider theme={mockTheme}>
+        <MobileBottomSheet open={false} onClose={onClose} title="Documents">
+          <div />
+        </MobileBottomSheet>
+      </ThemeProvider>
+    );
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    // Closed by back: the entry is already gone, so nothing goes back again.
+    expect(back).not.toHaveBeenCalled();
+
+    rerender(
+      <ThemeProvider theme={mockTheme}>
+        <MobileBottomSheet open onClose={onClose} title="Documents">
+          <div />
+        </MobileBottomSheet>
+      </ThemeProvider>
+    );
+    rerender(
+      <ThemeProvider theme={mockTheme}>
+        <MobileBottomSheet open={false} onClose={onClose} title="Documents">
+          <div />
+        </MobileBottomSheet>
+      </ThemeProvider>
+    );
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
+    jest.useRealTimers();
+  });
+
   it("lets a ScrollArea inside the sheet scroll natively on touch", () => {
     renderSheet(
       <ScrollArea data-testid="list" thin>
@@ -74,5 +127,30 @@ describe("MobileBottomSheet", () => {
     renderSheet(<div data-testid="static">Static</div>);
 
     expect(swipeUp(screen.getByTestId("static"))).toBe(true);
+  });
+
+  it("puts header actions in the title row, ahead of the close button", () => {
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <MobileBottomSheet
+          open
+          onClose={jest.fn()}
+          title="References"
+          headerActions={<button type="button">New reference</button>}
+          headerExtras={<div data-testid="rail" />}
+        >
+          body
+        </MobileBottomSheet>
+      </ThemeProvider>
+    );
+
+    const header = screen.getByText("References").closest(".sheet-header");
+    expect(header).not.toBeNull();
+    const buttons = Array.from(header!.querySelectorAll("button"));
+    expect(buttons.map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual([
+      "New reference",
+      "Close"
+    ]);
+    expect(screen.getByTestId("rail").closest(".sheet-header")).toBeNull();
   });
 });

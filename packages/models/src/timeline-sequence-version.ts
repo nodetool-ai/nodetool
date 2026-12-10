@@ -9,7 +9,8 @@
 
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
+import { isSqliteUniqueError } from "@nodetool-ai/models-core/node-sqlite";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import type { TimelineSequence } from "./timeline-sequence.js";
 
@@ -31,9 +32,10 @@ export type TimelineSequenceSnapshotSource = Pick<
  * (timeline_id, version) rejected the row.
  */
 function isUniqueViolation(error: unknown): boolean {
+  if (isSqliteUniqueError(error)) return true;
   const err = error as { code?: string; message?: string } | null;
   if (!err) return false;
-  if (err.code === "23505" || err.code === "SQLITE_CONSTRAINT_UNIQUE") {
+  if (err.code === "23505") {
     return true;
   }
   const message = String(err.message ?? "");
@@ -126,6 +128,22 @@ export class TimelineSequenceVersion extends DBModel {
       .from(timelineSequenceVersions)
       .where(eq(timelineSequenceVersions.timeline_id, timelineId));
     return Number(rows[0]?.value ?? 0) + 1;
+  }
+
+  /** When the newest autosave was made, or null when there is none. */
+  static async newestAutosaveAt(timelineId: string): Promise<string | null> {
+    const [row] = await getPortableDb()
+      .select({ created_at: timelineSequenceVersions.created_at })
+      .from(timelineSequenceVersions)
+      .where(
+        and(
+          eq(timelineSequenceVersions.timeline_id, timelineId),
+          eq(timelineSequenceVersions.save_type, "autosave")
+        )
+      )
+      .orderBy(desc(timelineSequenceVersions.version))
+      .limit(1);
+    return row?.created_at ?? null;
   }
 
   /**

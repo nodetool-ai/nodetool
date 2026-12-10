@@ -6,7 +6,7 @@ description: "Ask the agent to build workflows and edit your open documents, gen
 
 The agent builds and edits the document you have open and runs saved workflows. Type a request and send it.
 
-> **Runs:** locally or cloud, depending on the model you pick. **Needs:** at least one configured provider (see [Providers](providers.md)). Permission modes (Plan, Default, Auto) set what the agent may do without asking.
+> **Runs:** locally or cloud, depending on the model you pick. **Needs:** at least one configured provider (see [Providers](providers.md)). Permission modes (Plan only, Asks first, Runs on its own) set what the agent may do without asking.
 {: .callout-note}
 
 ![Chat Interface](assets/screenshots/global-chat-interface.png)
@@ -106,22 +106,22 @@ The permission chip sets how far the agent may act on its own, per thread:
 
 | Mode | Behavior |
 |------|----------|
-| **Plan** | Read and propose only. No actions taken. |
-| **Default** | Reads run automatically; actions ask first. |
-| **Auto** | Routine work runs unattended; the agent asks once before an action it declares risky. |
+| **Plan only** | Read and propose only. No actions taken. |
+| **Asks first** | Reads run automatically; actions ask first. |
+| **Runs on its own** | Routine work runs unattended; the agent asks once before an action it declares risky. |
 
-In Plan mode a request that needs several steps comes back as a visual plan of
+In Plan only a request that needs several steps comes back as a visual plan of
 steps, with the steps that can run in parallel marked. Nothing in it runs. A
 question that needs no plan still gets a plain answer.
 
-Switch to Default or Auto and say to run it, and the agent runs that same plan,
+Switch to Asks first or Runs on its own and say to run it, and the agent runs that same plan,
 not a new one. You are asked once, for the plan as a whole. Steps then appear
 as they finish, the parallel ones together. Ask for a change first ("run it
 without the last step") and the changed plan is what runs.
 
-In Auto the agent labels every code action it writes `low` or `high` risk. A `low` action — reading, computing, work you asked for and can undo — runs with no prompt. A `high` one — deleting or overwriting something, publishing or sending anything outside the account, spending real money — asks you first, once, showing the program it wants to run. Unlabeled counts as high. "Always allow" stops the asking in every chat.
+In Runs on its own the agent labels every code action it writes `low` or `high` risk. A `low` action — reading, computing, work you asked for and can undo — runs with no prompt. A `high` one — deleting or overwriting something, publishing or sending anything outside the account, spending real money — asks you first, once, showing the program it wants to run. Unlabeled counts as high. "Always allow" stops the asking in every chat.
 
-Every approval card offers **Allow once**, **Always allow** and **Deny**. Always allow saves a rule for that tool, and no chat asks about it again. **Settings › Permissions** lists every tool that can ask, grouped by what it works on, with Always allow or Ask each, so you can take a rule back. Plan mode still blocks every change, whatever the rule.
+Every approval card offers **Allow once**, **Always allow** and **Deny**. Always allow saves a rule for that tool, and no chat asks about it again. **Settings › Permissions** lists every tool that can ask, grouped by what it works on, with Always allow or Ask each, so you can take a rule back. Plan only still blocks every change, whatever the rule.
 
 ### Watching an Agent Work
 

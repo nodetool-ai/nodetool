@@ -3,6 +3,7 @@
 #include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QWebSocket>
 #include <QWebSocketServer>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -10,6 +11,7 @@
 #include <QtTest>
 #include <QTimer>
 #include <algorithm>
+#include <utility>
 using namespace nt::chat;
 namespace {
 constexpr auto ThreadId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -345,7 +347,12 @@ private slots:
                           {"tool_name", "write"}, {"message", "Change document?"}});
         server.emitEvent({{"type", "plan_approval_request"}, {"thread_id", ThreadId}, {"approval_id", "plan-kept"},
                           {"plan", QJsonObject{}}}, 20);
+        // A prompt that asks even in Auto stays for the user.
+        server.emitEvent({{"type", "tool_approval_request"}, {"thread_id", ThreadId}, {"approval_id", "approval-escalation"},
+                          {"tool_name", "set_setting"}, {"message", "Changing setting FFMPEG_PATH"},
+                          {"asks_in_auto", true}, {"always_ask", true}}, 40);
         QTRY_VERIFY(hasAction(session, "approval-auto"));
+        QTRY_VERIFY(hasAction(session, "approval-escalation"));
         QTRY_VERIFY(hasAction(session, "plan-kept"));
         session.setPermissionMode("auto");
         QTRY_COMPARE(server.count("command", "set_permission_mode"), 1);
@@ -357,6 +364,10 @@ private slots:
         QCOMPARE(allowed["decision"].toString(), QStringLiteral("allow"));
         // Only tool approvals are allowed. A plan still waits for its review.
         QCOMPARE(server.count("type", "plan_approval_response"), 0);
+        QCOMPARE(server.count("approval_id", "approval-escalation"), 0);
+        // always_ask: Always allow is not offered, so the session refuses it.
+        session.allowActionAlways("approval-escalation");
+        QCOMPARE(server.count("approval_id", "approval-escalation"), 0);
         session.setPermissionMode("everything");
         QCOMPARE(session.permissionMode(), QStringLiteral("auto"));
         session.setProvider("test-provider");
@@ -606,6 +617,30 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(server.count("command", "chat_message"), 1);
     }
+    // useThreadVersions isPending: a second click on a version arrow before
+    // the switch answers sends nothing, so it cannot fail as "not found".
+    void versionSwitchIgnoresASecondClickInFlight() {
+        ChatServer server;
+        server.history = QJsonArray{
+            QJsonObject{{"id", "reply"}, {"role", "assistant"}, {"content", "A Quiet Harbour"}},
+            QJsonObject{{"id", "prompt"}, {"role", "user"}, {"content", "Draft a title"}}};
+        server.forks = QJsonArray{QJsonObject{{"after", ""}, {"first_message_id", "prompt"},
+            {"versions", QJsonArray{"older", QJsonValue::Null}}, {"active", 1}}};
+        QVERIFY(server.listen());
+        ChatSession session;
+        session.connectToServer(server.url(), {});
+        QTRY_COMPARE(session.selectedThreadId(), QString::fromLatin1(ThreadId));
+        QTRY_VERIFY(session.versions().contains("prompt"));
+        session.selectVersion("prompt", 1);
+        session.selectVersion("prompt", 1);
+        const auto switches = [&] {
+            return std::count_if(server.requests.cbegin(), server.requests.cend(),
+                                 [](const auto& request) { return request.contains("/trpc/messages.switchVersion"); });
+        };
+        QTRY_COMPARE(switches(), 1);
+        QTest::qWait(100);
+        QCOMPARE(switches(), 1);
+    }
     void retryLatestSendsTheLastPromptAgain() {
         ChatServer server;
         // messages.list is asked for newest first and the client flips it.
@@ -691,6 +726,252 @@ private slots:
                                          [](const auto& request) { return request.contains("/trpc/threads.update"); });
         QVERIFY(update != server.requests.cend());
         QVERIFY(update->contains("Sister's visit"));
+    }
+    void documentProposalAndContextForwardingOverWebSocket() {
+        ChatServer server;
+        QVERIFY(server.listen());
+        ChatSession session;
+        session.connectToServer(server.url(), {});
+        QTRY_COMPARE(session.connectionStatus(), QStringLiteral("connected"));
+        QTRY_COMPARE(session.selectedThreadId(), QString::fromLatin1(ThreadId));
+        QTRY_VERIFY(!session.historyLoading());
+        session.setProvider("test-provider");
+        session.setModel("test-model");
+
+        // Staged mode with top-level chat_source and nested ui_context document fields.
+        session.setProperty("hostContext", QVariantMap{
+            {"chat_source", "document_assistant"},
+            {"ui_context", QVariantMap{
+                {"focused", QVariantMap{{"type", "document"}, {"id", "doc-asset-1"}, {"title", "Spec.md"}}},
+                {"selection", QVariantMap{{"text", "selected paragraph"}}},
+                {"document_edit_mode", "staged"},
+            }}});
+        session.setDraft("Tighten the intro");
+        session.send();
+        QTRY_COMPARE(server.count("command", "chat_message"), 1);
+
+        const auto stagedFrame = *std::find_if(server.frames.cbegin(), server.frames.cend(),
+                                               [](const auto& frame) { return frame["command"] == "chat_message"; });
+        const auto stagedUi = stagedFrame["data"].toObject()["ui_context"].toObject();
+        QCOMPARE(stagedUi["source"].toString(), QStringLiteral("document_assistant"));
+        QCOMPARE(stagedUi["document_edit_mode"].toString(), QStringLiteral("staged"));
+        QCOMPARE(stagedUi["focused"].toObject()["type"].toString(), QStringLiteral("document"));
+        QCOMPARE(stagedUi["focused"].toObject()["id"].toString(), QStringLiteral("doc-asset-1"));
+        QCOMPARE(stagedUi["focused"].toObject()["title"].toString(), QStringLiteral("Spec.md"));
+        QCOMPARE(stagedUi["selection"].toObject()["text"].toString(), QStringLiteral("selected paragraph"));
+        QCOMPARE(stagedUi["open"].toArray().size(), 1);
+        QCOMPARE(stagedUi["open"].toArray().at(0).toObject()["id"].toString(), QStringLiteral("doc-asset-1"));
+
+        // Receive document_proposal frame over WebSocket.
+        QSignalSpy proposals(&session, &ChatSession::documentProposalReceived);
+        server.emitEvent({{"type", "document_proposal"},
+                          {"proposal_id", "proposal-42"},
+                          {"asset_id", "doc-asset-1"},
+                          {"thread_id", ThreadId},
+                          {"turn_id", "turn-99"},
+                          {"base_content", "Old intro"},
+                          {"proposed_content", "Tighter intro"},
+                          {"chat_seq", 1}});
+        QTRY_COMPARE(proposals.size(), 1);
+        const auto received = proposals.at(0).at(0).toMap();
+        QCOMPARE(received["proposal_id"].toString(), QStringLiteral("proposal-42"));
+        QCOMPARE(received["asset_id"].toString(), QStringLiteral("doc-asset-1"));
+        QCOMPARE(received["thread_id"].toString(), QString::fromLatin1(ThreadId));
+        QCOMPARE(received["turn_id"].toString(), QStringLiteral("turn-99"));
+        QCOMPARE(received["base_content"].toString(), QStringLiteral("Old intro"));
+        QCOMPARE(received["proposed_content"].toString(), QStringLiteral("Tighter intro"));
+
+        // Finish turn and switch to direct mode.
+        server.emitEvent({{"type", "chunk"}, {"thread_id", ThreadId}, {"content", "Done"}, {"done", true}, {"chat_seq", 2}});
+        QTRY_COMPARE(session.turnStatus(), QStringLiteral("idle"));
+        QVERIFY(session.error().isEmpty());
+
+        session.setProperty("hostContext", QVariantMap{
+            {"ui_context", QVariantMap{
+                {"source", "document_assistant"},
+                {"focused", QVariantMap{{"type", "document"}, {"id", "doc-asset-1"}, {"title", "Spec.md"}}},
+                {"document_edit_mode", "direct"},
+            }}});
+        session.setDraft("Apply directly");
+        session.send();
+        QTRY_COMPARE(server.count("command", "chat_message"), 2);
+        const auto directFrame = server.frames.last();
+        const auto directUi = directFrame["data"].toObject()["ui_context"].toObject();
+        QCOMPARE(directUi["source"].toString(), QStringLiteral("document_assistant"));
+        QCOMPARE(directUi["document_edit_mode"].toString(), QStringLiteral("direct"));
+    }
+    void beforeSendHookFlushesAbortsPreventsDoubleDispatchAndCancelsCleanly() {
+        ChatServer server;
+        QVERIFY(server.listen());
+        auto session = std::make_unique<ChatSession>();
+        session->connectToServer(server.url(), {});
+        QTRY_COMPARE(session->connectionStatus(), QStringLiteral("connected"));
+        QTRY_COMPARE(session->selectedThreadId(), QString::fromLatin1(ThreadId));
+        QTRY_VERIFY(!session->historyLoading());
+        session->setProvider("test-provider");
+        session->setModel("test-model");
+
+        int hookCalls = 0;
+        std::function<void(bool)> pendingDone;
+        session->setBeforeSendHook([&](std::function<void(bool)> done) {
+            ++hookCalls;
+            pendingDone = std::move(done);
+        });
+
+        // First send triggers hook; a second send while pending does not double-invoke or dispatch.
+        session->setDraft("First draft");
+        session->send();
+        session->send();
+        QCOMPARE(hookCalls, 1);
+        QVERIFY(pendingDone);
+        QTest::qWait(30);
+        QCOMPARE(server.count("command", "chat_message"), 0);
+        QCOMPARE(session->draft(), QStringLiteral("First draft"));
+
+        // Aborting with ok=false keeps the draft and allows a retry.
+        auto firstDone = std::exchange(pendingDone, nullptr);
+        firstDone(false);
+        QTest::qWait(30);
+        QCOMPARE(server.count("command", "chat_message"), 0);
+        QCOMPARE(session->draft(), QStringLiteral("First draft"));
+
+        // Retrying invokes the hook again; completing with ok=true dispatches once (duplicate ok ignored).
+        session->send();
+        QCOMPARE(hookCalls, 2);
+        QVERIFY(pendingDone);
+        auto secondDone = std::exchange(pendingDone, nullptr);
+        secondDone(true);
+        secondDone(true);
+        QTRY_COMPARE(server.count("command", "chat_message"), 1);
+        QCOMPARE(session->draft(), QString());
+
+        server.emitEvent({{"type", "generation_stopped"}, {"thread_id", ThreadId}});
+        QTRY_COMPARE(session->turnStatus(), QStringLiteral("idle"));
+
+        // Disconnect cancels an in-flight beforeSend callback so a late ok=true does not dispatch.
+        session->setDraft("Drop on disconnect");
+        session->send();
+        QCOMPARE(hookCalls, 3);
+        auto disconnectedDone = std::exchange(pendingDone, nullptr);
+        session->disconnectFromServer();
+        disconnectedDone(true);
+        QTest::qWait(30);
+        QCOMPARE(server.count("command", "chat_message"), 1);
+
+        // Reconnect, clear hook with nullptr, and verify immediate synchronous send.
+        session->connectToServer(server.url(), {});
+        QTRY_COMPARE(session->connectionStatus(), QStringLiteral("connected"));
+        QTRY_COMPARE(session->selectedThreadId(), QString::fromLatin1(ThreadId));
+        QTRY_VERIFY(!session->historyLoading());
+        session->setProvider("test-provider");
+        session->setModel("test-model");
+        session->setBeforeSendHook(nullptr);
+        session->setDraft("No hook");
+        session->send();
+        QTRY_COMPARE(server.count("command", "chat_message"), 2);
+        QCOMPARE(hookCalls, 3);
+
+        server.emitEvent({{"type", "generation_stopped"}, {"thread_id", ThreadId}});
+        QTRY_COMPARE(session->turnStatus(), QStringLiteral("idle"));
+
+        // Destroying ChatSession while beforeSend is pending makes late callback a safe no-op.
+        session->setBeforeSendHook([&](std::function<void(bool)> done) {
+            ++hookCalls;
+            pendingDone = std::move(done);
+        });
+        session->setDraft("Destroy mid-flush");
+        session->send();
+        QCOMPARE(hookCalls, 4);
+        auto destroyedDone = std::exchange(pendingDone, nullptr);
+        session.reset();
+        destroyedDone(true);
+        QTest::qWait(30);
+        QCOMPARE(server.count("command", "chat_message"), 2);
+    }
+    void generateTextRpcSuccessErrorCancelAndDisconnectCleanup() {
+        ChatServer server;
+        QVERIFY(server.listen());
+        ChatSession session;
+        QSignalSpy generated(&session, &ChatSession::textGenerated);
+
+        // Disconnected call returns empty id and emits nothing.
+        QCOMPARE(session.generateText("openai", "gpt-4o", "sys", {}), QString());
+        QCOMPARE(generated.size(), 0);
+
+        session.connectToServer(server.url(), {});
+        QTRY_COMPARE(session.connectionStatus(), QStringLiteral("connected"));
+
+        const QVariantList messages{
+            QVariantMap{{"role", "user"}, {"content", "Rewrite this sentence."}}};
+        const QString reqOk = session.generateText("openai", "gpt-4o", "Be concise.", messages, 1500);
+        QVERIFY(!reqOk.isEmpty());
+        QTRY_COMPARE(server.count("command", "generate_text"), 1);
+
+        const auto sent = *std::find_if(server.frames.cbegin(), server.frames.cend(),
+                                        [](const auto& frame) { return frame["command"] == "generate_text"; });
+        QCOMPARE(sent["request_id"].toString(), reqOk);
+        const auto data = sent["data"].toObject();
+        QCOMPARE(data["provider"].toString(), QStringLiteral("openai"));
+        QCOMPARE(data["model"].toString(), QStringLiteral("gpt-4o"));
+        QCOMPARE(data["system"].toString(), QStringLiteral("Be concise."));
+        QCOMPARE(data["max_tokens"].toInt(), 1500);
+        QCOMPARE(data["messages"].toArray().size(), 1);
+        QCOMPARE(data["messages"].toArray().at(0).toObject()["role"].toString(), QStringLiteral("user"));
+        QCOMPARE(data["messages"].toArray().at(0).toObject()["content"].toString(), QStringLiteral("Rewrite this sentence."));
+
+        // Matching rpc_response emits textGenerated and cleans up request id.
+        server.emitEvent({{"type", "rpc_response"}, {"request_id", reqOk}, {"command", "generate_text"},
+                          {"result", QJsonObject{{"text", "Concise rewrite."}, {"data", QJsonValue::Null}}}});
+        QTRY_COMPARE(generated.size(), 1);
+        QCOMPARE(generated.at(0).at(0).toString(), reqOk);
+        QCOMPARE(generated.at(0).at(1).toString(), QStringLiteral("Concise rewrite."));
+        QCOMPARE(generated.at(0).at(2).toString(), QString());
+
+        // Duplicate response for completed request is ignored.
+        server.emitEvent({{"type", "rpc_response"}, {"request_id", reqOk},
+                          {"result", QJsonObject{{"text", "Duplicate"}}}});
+        QTest::qWait(30);
+        QCOMPARE(generated.size(), 1);
+
+        // Error rpc_response surfaces error text.
+        const QString reqErr = session.generateText("openai", "gpt-4o", "", messages);
+        QVERIFY(!reqErr.isEmpty());
+        QTRY_COMPARE(server.count("command", "generate_text"), 2);
+        const auto errFrame = server.frames.last();
+        QCOMPARE(errFrame["data"].toObject()["max_tokens"].toInt(), 2000);
+        server.emitEvent({{"type", "rpc_response"}, {"request_id", reqErr}, {"command", "generate_text"},
+                          {"error", QJsonObject{{"code", "PROVIDER_ERROR"}, {"message", "Rate limit exceeded"}}}});
+        QTRY_COMPARE(generated.size(), 2);
+        QCOMPARE(generated.at(1).at(0).toString(), reqErr);
+        QCOMPARE(generated.at(1).at(1).toString(), QString());
+        QCOMPARE(generated.at(1).at(2).toString(), QStringLiteral("Rate limit exceeded"));
+
+        // Cancelled request ignores subsequent response.
+        const QString reqCancel = session.generateText("openai", "gpt-4o", "", messages);
+        QVERIFY(!reqCancel.isEmpty());
+        QTRY_COMPARE(server.count("command", "generate_text"), 3);
+        session.cancelGenerateText(reqCancel);
+        server.emitEvent({{"type", "rpc_response"}, {"request_id", reqCancel},
+                          {"result", QJsonObject{{"text", "Late reply"}}}});
+        QTest::qWait(30);
+        QCOMPARE(generated.size(), 2);
+
+        // Abrupt disconnect fails pending requests and clears them.
+        const QString reqDrop = session.generateText("openai", "gpt-4o", "", messages);
+        QVERIFY(!reqDrop.isEmpty());
+        QTRY_COMPARE(server.count("command", "generate_text"), 4);
+        QVERIFY(server.peer);
+        server.peer->close();
+        QTRY_COMPARE(session.connectionStatus(), QStringLiteral("disconnected"));
+        QTRY_COMPARE(generated.size(), 3);
+        QCOMPARE(generated.at(2).at(0).toString(), reqDrop);
+        QCOMPARE(generated.at(2).at(1).toString(), QString());
+        QVERIFY(!generated.at(2).at(2).toString().isEmpty());
+
+        // Late response after disconnect is ignored.
+        session.applyEvent({{"type", "rpc_response"}, {"request_id", reqDrop},
+                            {"result", QJsonObject{{"text", "stale"}}}});
+        QCOMPARE(generated.size(), 3);
     }
 };
 QTEST_MAIN(TransportTests)

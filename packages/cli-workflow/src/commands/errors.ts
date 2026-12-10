@@ -8,7 +8,7 @@
  */
 
 import { writeFile } from "node:fs/promises";
-import type { Command } from "commander";
+import { InvalidArgumentError, type Command } from "commander";
 import {
   formatErrorReport,
   getErrorTrace,
@@ -20,6 +20,7 @@ import {
 } from "@nodetool-ai/models";
 
 import { asJson, printKv, printTable } from "@nodetool-ai/cli-common/commands/output";
+import { numericOptionParser } from "@nodetool-ai/cli-common/numeric-options";
 import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
 
 function fail(e: unknown): never {
@@ -27,9 +28,22 @@ function fail(e: unknown): never {
   process.exit(1);
 }
 
-function parseLimit(raw: string | undefined, fallback: number): number {
-  const n = Number(raw ?? fallback);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+const parseLimit = numericOptionParser("--limit", { integer: true, min: 1 });
+
+/**
+ * `--since` as the UTC ISO string `created_at` is stored in. Traces are
+ * filtered by string comparison, so text that is not a date would match
+ * nothing, and an offset such as `+02:00` would compare at the wrong instant.
+ */
+export function parseSince(value: string): string {
+  const trimmed = value.trim();
+  const time = /^\d{4}-\d{2}-\d{2}/.test(trimmed) ? Date.parse(trimmed) : Number.NaN;
+  if (Number.isNaN(time)) {
+    throw new InvalidArgumentError(
+      `--since must be an ISO date or time, e.g. 2026-12-05 or 2026-12-05T18:00:00Z (got "${value}")`
+    );
+  }
+  return new Date(time).toISOString();
 }
 
 function firstLine(text: string, max = 80): string {
@@ -56,21 +70,21 @@ export function registerErrorsCommands(program: Command): void {
     .command("list")
     .description("Recent errors, grouped by fingerprint unless --all")
     .option("--all", "List individual traces instead of groups")
-    .option("--since <iso>", "Only traces at or after this time")
+    .option("--since <iso>", "Only traces at or after this time", parseSince)
     .option("--fingerprint <fp>", "Only occurrences of one error group")
-    .option("--limit <n>", "Maximum rows", "20")
+    .option("--limit <n>", "Maximum rows", parseLimit, 20)
     .option("--json", "Output as JSON")
     .action(
       async (opts: {
         all?: boolean;
         since?: string;
         fingerprint?: string;
-        limit?: string;
+        limit: number;
         json?: boolean;
       }) => {
         try {
           await setupLocalDb();
-          const limit = parseLimit(opts.limit, 20);
+          const limit = opts.limit;
           if (!opts.all && !opts.fingerprint) {
             const groups = await summarizeErrorTraces(LOCAL_USER_ID, {
               since: opts.since,
@@ -138,13 +152,13 @@ export function registerErrorsCommands(program: Command): void {
     .command("export [ids...]")
     .description("Markdown bug-report section for traces, a group, or recent errors")
     .option("--fingerprint <fp>", "Every recent occurrence of one error group")
-    .option("--since <iso>", "Only traces at or after this time")
-    .option("--limit <n>", "Maximum traces", "10")
+    .option("--since <iso>", "Only traces at or after this time", parseSince)
+    .option("--limit <n>", "Maximum traces", parseLimit, 10)
     .option("-o, --out <file>", "Write the report to a file")
     .action(
       async (
         ids: string[],
-        opts: { fingerprint?: string; since?: string; limit?: string; out?: string }
+        opts: { fingerprint?: string; since?: string; limit: number; out?: string }
       ) => {
         try {
           await setupLocalDb();
@@ -154,7 +168,7 @@ export function registerErrorsCommands(program: Command): void {
               : await listErrorTraces(LOCAL_USER_ID, {
                   fingerprint: opts.fingerprint,
                   since: opts.since,
-                  limit: parseLimit(opts.limit, 10)
+                  limit: opts.limit
                 });
           const markdown = formatErrorReport(traces);
           if (opts.out) {
@@ -201,14 +215,13 @@ export function registerErrorsCommands(program: Command): void {
     .option(
       "--days <n>",
       "Retention in days",
-      String(DEFAULT_ERROR_TRACE_RETENTION_DAYS)
+      numericOptionParser("--days", { integer: true, min: 1 }),
+      DEFAULT_ERROR_TRACE_RETENTION_DAYS
     )
-    .action(async (opts: { days?: string }) => {
+    .action(async (opts: { days: number }) => {
       try {
         await setupLocalDb();
-        const removed = await pruneErrorTraces(
-          parseLimit(opts.days, DEFAULT_ERROR_TRACE_RETENTION_DAYS)
-        );
+        const removed = await pruneErrorTraces(opts.days);
         console.log(`Removed ${removed} trace(s)`);
       } catch (e) {
         fail(e);

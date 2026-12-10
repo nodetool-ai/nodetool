@@ -17,14 +17,7 @@ Studio keeps the project on your computer. It only goes online when you use an o
 - **Supported local models**: Use supported language and image models through Ollama, MLX, llama.cpp, vLLM, or LM Studio. Which models you can run locally depends on your computer’s hardware.
 - **Online AI providers**: Connect your own provider accounts when a hosted model fits the job. Those requests need a network connection and are handled under the provider's terms.
 - **Offline work**: Studio can work without a network when the project uses local files and supported local models. Remote providers, downloads, and online services still need a connection.
-
-## Start with the setup you have
-
-You do not need a powerful computer. Running AI models on your own machine is optional.
-
-- **Desktop platforms**: Studio is available for macOS, Windows, and Linux.
-- **Graphics hardware**: A dedicated GPU is optional when you use hosted providers. It matters when you choose to run larger models locally.
-- **Model downloads**: Use Studio with your provider accounts, or download supported models to run locally.
+- **What it does not do yet**: Open-weight video models need more GPU memory than most laptops have, so video usually runs at an online provider.
 
 ## Questions
 

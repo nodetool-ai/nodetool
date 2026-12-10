@@ -24,6 +24,7 @@ import KeyboardShortcutsView from "./KeyboardShortcutsView";
 import { NODE_EDITOR_SHORTCUTS } from "../../../config/shortcuts";
 import ControlsShortcutsTab from "./ControlsShortcutsTab";
 import { Dialog } from "../../ui_primitives";
+import CommunityLinks from "../../onboarding/CommunityLinks";
 
 const helpStyles = (theme: Theme) =>
   css({
@@ -174,6 +175,10 @@ const Help = ({
       maxWidth="lg"
       title={t("i18n-next35.help.title")}
       titleActions={
+        <>
+        {/* The open-source line moved here from Home's footer (UX review,
+            Home F8): Help is where people look for the project's people. */}
+        <CommunityLinks />
         <Tooltip title={t("i18n-next35.help.openDocs")} placement="bottom">
           <a
             href="https://docs.nodetool.ai"
@@ -189,6 +194,7 @@ const Help = ({
             <OpenInNewIcon />
           </a>
         </Tooltip>
+        </>
       }
     >
       <div css={helpStyles(theme)}>

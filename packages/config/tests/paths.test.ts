@@ -5,6 +5,7 @@ import {
   getNodetoolDataDir,
   getNodetoolCacheDir,
   getDefaultDbPath,
+  hasValidSqliteFilename,
   getPostgresDatabaseUrl,
   getDefaultVectorstoreDbPath,
   getDefaultAssetsPath,
@@ -39,6 +40,19 @@ describe("getNodetoolDataDir", () => {
     );
   });
 
+  it.each(["", "   ", "relative/data"])(
+    "ignores a blank or relative XDG_DATA_HOME (%j) instead of resolving against the working directory",
+    (value) => {
+      if (process.platform === "win32") return;
+      saved.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
+      process.env.XDG_DATA_HOME = value;
+      expect(getNodetoolDataDir()).toBe(join(homedir(), ".local", "share", "nodetool"));
+      expect(getNodetoolDataDir({ XDG_DATA_HOME: value })).toBe(
+        join(homedir(), ".local", "share", "nodetool")
+      );
+    }
+  );
+
   it("does NOT use ~/Library/Application Support on macOS (matches Python side)", () => {
     if (process.platform !== "darwin") return;
     saved.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
@@ -72,6 +86,15 @@ describe("getNodetoolCacheDir", () => {
     delete process.env.NODETOOL_CACHE_DIR;
     process.env.XDG_CACHE_HOME = "/custom/cache-home";
     expect(getNodetoolCacheDir()).toBe("/custom/cache-home/nodetool");
+  });
+
+  it("ignores a blank XDG_CACHE_HOME", () => {
+    if (process.platform === "win32") return;
+    saved.NODETOOL_CACHE_DIR = process.env.NODETOOL_CACHE_DIR;
+    saved.XDG_CACHE_HOME = process.env.XDG_CACHE_HOME;
+    delete process.env.NODETOOL_CACHE_DIR;
+    process.env.XDG_CACHE_HOME = "";
+    expect(getNodetoolCacheDir()).toBe(join(homedir(), ".cache", "nodetool"));
   });
 
   it("stays out of the data directory, which is not disposable", () => {
@@ -136,6 +159,172 @@ describe("getDefaultDbPath", () => {
     delete process.env.DB_PATH;
     process.env.DATABASE_URL = "file:./dev.db";
     expect(getDefaultDbPath()).toBe("./dev.db");
+  });
+
+  it("preserves leading slash on POSIX for file:///C:/... DATABASE_URL (A1R2-13)", () => {
+    if (process.platform === "win32") return;
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+    process.env.DATABASE_URL = "file:///C:/data/x.db";
+    expect(getDefaultDbPath()).toBe("/C:/data/x.db");
+  });
+
+  it("rejects SQLite URI query params, memory URIs, authorities, and outer whitespace in DATABASE_URL (A1R2-3, A1R2-12)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    for (const badUrl of [
+      "file:session?mode=memory",
+      "file:memdb?mode=memory&cache=shared",
+      "file::memory:",
+      "file:",
+      "file:missing.db?mode=rw",
+      "file:shared.db?cache=shared",
+      "file://remotehost/shared.db",
+      "file://localhost/shared.db",
+      "file:./dev.db ",
+      " file:./dev.db",
+      "sqlite:session?mode=memory",
+      "sqlite::memory:",
+      "sqlite://",
+      "sqlite:///",
+      "sqlite://:memory:",
+      "sqlite://remote/shared.db",
+      "sqlite://localhost/shared.db",
+      "sqlite://shared.db",
+      "sqlite:./dev.db ",
+      "sqlite: ./dev.db"
+    ]) {
+      process.env.DATABASE_URL = badUrl;
+      expect(() => getDefaultDbPath(), badUrl).toThrow();
+    }
+    // Pass embedded NUL via overrides because OS process.env strips/truncates C NUL bytes.
+    expect(() => getDefaultDbPath({ DATABASE_URL: "sqlite:///abs/path\0.db" })).toThrow(/NUL/i);
+  });
+
+  it("preserves documented relative and absolute sqlite: DATABASE_URL forms (A1R3-11, A1R4-13)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    process.env.DATABASE_URL = "sqlite:./dev.db";
+    expect(getDefaultDbPath()).toBe("./dev.db");
+
+    process.env.DATABASE_URL = "sqlite:dev.db";
+    expect(getDefaultDbPath()).toBe("dev.db");
+
+    process.env.DATABASE_URL = "sqlite:///abs/path.db";
+    expect(getDefaultDbPath()).toBe("/abs/path.db");
+
+    process.env.DATABASE_URL = "sqlite:///C:/data/app.db";
+    expect(getDefaultDbPath()).toBe(
+      process.platform === "win32" ? "C:/data/app.db" : "/C:/data/app.db"
+    );
+  });
+
+  it("rejects extra leading slashes and empty filenames in sqlite:/// DATABASE_URL (A1R4-13)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    for (const badUrl of [
+      "sqlite:////",
+      "sqlite:////server/share/data.db",
+      "sqlite://///abs/path.db",
+      "sqlite:///dir/",
+      "sqlite:///tmp/new-dir/.",
+      "sqlite:///tmp/new-dir/..",
+      "sqlite:///.",
+      "sqlite:///..",
+      "sqlite:///C:/",
+      "sqlite:///C:",
+      "sqlite:///C:/.",
+      "sqlite:.",
+      "sqlite:..",
+      "sqlite:./",
+      "sqlite:../",
+      "sqlite:./new-dir/",
+      "sqlite:./new-dir/.",
+      "sqlite:./new-dir/..",
+      "sqlite:C:.",
+      "sqlite:C:..",
+      "sqlite:///C:.",
+      "sqlite:///C:.."
+    ]) {
+      process.env.DATABASE_URL = badUrl;
+      expect(() => getDefaultDbPath(), badUrl).toThrow();
+    }
+  });
+
+  it("uses platform-specific separator rules for sqlite: filenames (A1R6-16)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    // Platform helper: POSIX allows backslash in filenames (e.g. `ledger\.`),
+    // while Windows treats backslash as a separator and rejects drive-relative `.` / `..`.
+    expect(hasValidSqliteFilename("ledger\\.", "linux")).toBe(true);
+    expect(hasValidSqliteFilename("ledger\\.", "darwin")).toBe(true);
+    expect(hasValidSqliteFilename("ledger\\.", "win32")).toBe(false);
+
+    expect(hasValidSqliteFilename("C:.", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("C:..", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("/C:.", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("/C:..", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("C:app.db", "win32")).toBe(true);
+
+    if (process.platform !== "win32") {
+      process.env.DATABASE_URL = "sqlite:ledger\\.";
+      expect(getDefaultDbPath()).toBe("ledger\\.");
+    } else {
+      process.env.DATABASE_URL = "sqlite:ledger\\.";
+      expect(() => getDefaultDbPath()).toThrow();
+    }
+  });
+
+  it("enforces classifySqliteTarget validation inside getDefaultDbPath for DB_PATH, DATABASE_URL, and computed defaults (A1R3-19, A1R4-14)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+
+    for (const badDbPath of [
+      "file:shared.db",
+      "file::memory:",
+      "file:mem?mode=memory",
+      " /override/my.db",
+      "/override/my.db ",
+      "writer.lock ",
+      "writer.lock",
+      "/override/writer.lock",
+      "/override/server.instance.json",
+      "/override/server.instance.lock",
+      "/override/SERVER.INSTANCE.JSON"
+    ]) {
+      process.env.DB_PATH = badDbPath;
+      expect(() => getDefaultDbPath(), badDbPath).toThrow();
+    }
+    expect(() => getDefaultDbPath({ DB_PATH: "/override/my\0.db" })).toThrow(/NUL/i);
+    expect(() =>
+      getDefaultDbPath({ DATABASE_URL: "sqlite:///override/writer.lock" })
+    ).toThrow(/reserved control file/i);
+    expect(() =>
+      getDefaultDbPath({ DATABASE_URL: "file:./server.instance.json" })
+    ).toThrow(/reserved control file/i);
+    expect(() =>
+      getDefaultDbPath(
+        process.platform === "win32"
+          ? { APPDATA: "C:\\tmp\\bad\0dir" }
+          : { XDG_DATA_HOME: "/tmp/bad\0dir" }
+      )
+    ).toThrow(/NUL/i);
+
+    process.env.DB_PATH = ":memory:";
+    expect(getDefaultDbPath()).toBe(":memory:");
+
+    process.env.DB_PATH = "";
+    expect(getDefaultDbPath()).toBe("");
   });
 
   it("ignores non-SQLite DATABASE_URL values", () => {

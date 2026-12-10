@@ -1,0 +1,163 @@
+{
+  "about": "Frames of the TypeScript codec (packages/daemon-client), decoded by tst_daemon_wire. Regenerate with: NODETOOL_WRITE_WIRE_FIXTURES=1 npm run test --workspace=packages/daemon-client",
+  "frames": [
+    {
+      "name": "hello",
+      "bounds": "before_welcome",
+      "message": "hello",
+      "type": 1,
+      "header": {
+        "protocol": {
+          "min": 1,
+          "max": 1
+        },
+        "client": {
+          "name": "sidecar",
+          "version": "",
+          "pid": 4211,
+          "daemonVersion": ""
+        },
+        "database": "/Users/me/.local/share/nodetool/nodetool.sqlite3",
+        "instance": "5b1e0c9a7d2f4e6a8c3b1d0f9e8a7b6c",
+        "userId": "1",
+        "app": {
+          "kind": "trusted",
+          "name": "sidecar"
+        },
+        "want": [
+          "rows.read.v1",
+          "rows.generic.v1"
+        ]
+      },
+      "payload": "",
+      "bytes": "3a01000001000000320100007b2270726f746f636f6c223a7b226d696e223a312c226d6178223a317d2c22636c69656e74223a7b226e616d65223a2273696465636172222c2276657273696f6e223a22222c22706964223a343231312c226461656d6f6e56657273696f6e223a22227d2c226461746162617365223a222f55736572732f6d652f2e6c6f63616c2f73686172652f6e6f6465746f6f6c2f6e6f6465746f6f6c2e73716c69746533222c22696e7374616e6365223a223562316530633961376432663465366138633362316430663965386137623663222c22757365724964223a2231222c22617070223a7b226b696e64223a2274727573746564222c226e616d65223a2273696465636172227d2c2277616e74223a5b22726f77732e726561642e7631222c22726f77732e67656e657269632e7631225d7d"
+    },
+    {
+      "name": "hello-project",
+      "bounds": "before_welcome",
+      "message": "hello",
+      "type": 1,
+      "header": {
+        "protocol": {
+          "min": 1,
+          "max": 1
+        },
+        "client": {
+          "name": "sidecar",
+          "version": "",
+          "pid": 4211,
+          "daemonVersion": ""
+        },
+        "database": "/Users/me/.local/share/nodetool/nodetool.sqlite3",
+        "instance": "5b1e0c9a7d2f4e6a8c3b1d0f9e8a7b6c",
+        "userId": "1",
+        "app": {
+          "kind": "trusted",
+          "name": "sidecar"
+        },
+        "want": [],
+        "projectId": "personal:1"
+      },
+      "payload": "",
+      "bytes": "33010000010000002b0100007b2270726f746f636f6c223a7b226d696e223a312c226d6178223a317d2c22636c69656e74223a7b226e616d65223a2273696465636172222c2276657273696f6e223a22222c22706964223a343231312c226461656d6f6e56657273696f6e223a22227d2c226461746162617365223a222f55736572732f6d652f2e6c6f63616c2f73686172652f6e6f6465746f6f6c2f6e6f6465746f6f6c2e73716c69746533222c22696e7374616e6365223a223562316530633961376432663465366138633362316430663965386137623663222c22757365724964223a2231222c22617070223a7b226b696e64223a2274727573746564222c226e616d65223a2273696465636172227d2c2277616e74223a5b5d2c2270726f6a6563744964223a22706572736f6e616c3a31227d"
+    },
+    {
+      "name": "request-rows-list",
+      "bounds": "after_welcome",
+      "message": "request",
+      "type": 3,
+      "header": {
+        "id": 1,
+        "method": "rows.list",
+        "priority": 1,
+        "params": {
+          "kind": "timeline",
+          "projectId": "p1",
+          "query": {
+            "projectId": "p1"
+          }
+        }
+      },
+      "payload": "",
+      "bytes": "7b00000003000000730000007b226964223a312c226d6574686f64223a22726f77732e6c697374222c227072696f72697479223a312c22706172616d73223a7b226b696e64223a2274696d656c696e65222c2270726f6a6563744964223a227031222c227175657279223a7b2270726f6a6563744964223a227031227d7d7d"
+    },
+    {
+      "name": "request-binary-payload",
+      "bounds": "after_welcome",
+      "message": "request",
+      "type": 3,
+      "header": {
+        "id": 2,
+        "method": "documents.save",
+        "priority": 0,
+        "params": {
+          "kind": "timeline",
+          "id": "9f3c2a1b4d5e6f708192a3b4c5d6e7f8",
+          "base": {
+            "updatedAt": "2026-12-05T10:00:00.000Z",
+            "schemaVersion": 7
+          }
+        }
+      },
+      "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "bytes": "be01000003000000b60000007b226964223a322c226d6574686f64223a22646f63756d656e74732e73617665222c227072696f72697479223a302c22706172616d73223a7b226b696e64223a2274696d656c696e65222c226964223a223966336332613162346435653666373038313932613362346335643665376638222c2262617365223a7b22757064617465644174223a22323032362d31322d30355431303a30303a30302e3030305a222c22736368656d6156657273696f6e223a377d7d7d000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+    },
+    {
+      "name": "request-unicode",
+      "bounds": "after_welcome",
+      "message": "request",
+      "type": 3,
+      "header": {
+        "id": 3,
+        "method": "rows.put",
+        "priority": 2,
+        "params": {
+          "kind": "prediction",
+          "row": {
+            "name": "Ärger 日本 \"q\" \\ \n\t\u0001 😀",
+            "ok": true,
+            "n": null
+          }
+        }
+      },
+      "payload": "",
+      "bytes": "9b00000003000000930000007b226964223a332c226d6574686f64223a22726f77732e707574222c227072696f72697479223a322c22706172616d73223a7b226b696e64223a2270726564696374696f6e222c22726f77223a7b226e616d65223a22c3847267657220e697a5e69cac205c22715c22205c5c205c6e5c745c753030303120f09f9880222c226f6b223a747275652c226e223a6e756c6c7d7d7d"
+    },
+    {
+      "name": "request-large-id",
+      "bounds": "after_welcome",
+      "message": "request",
+      "type": 3,
+      "header": {
+        "id": 9007199254740991,
+        "method": "daemon.status",
+        "priority": 1,
+        "params": {}
+      },
+      "payload": "",
+      "bytes": "5100000003000000490000007b226964223a393030373139393235343734303939312c226d6574686f64223a226461656d6f6e2e737461747573222c227072696f72697479223a312c22706172616d73223a7b7d7d"
+    },
+    {
+      "name": "cancel",
+      "bounds": "before_welcome",
+      "message": "cancel",
+      "type": 6,
+      "header": {
+        "id": 7
+      },
+      "payload": "",
+      "bytes": "1000000006000000080000007b226964223a377d"
+    },
+    {
+      "name": "goodbye",
+      "bounds": "after_welcome",
+      "message": "goodbye",
+      "type": 7,
+      "header": {
+        "reason": "client_exit"
+      },
+      "payload": "",
+      "bytes": "2000000007000000180000007b22726561736f6e223a22636c69656e745f65786974227d"
+    }
+  ]
+}

@@ -116,10 +116,10 @@ export function documentCounts(document: JsonValue | undefined) {
 }
 
 async function defaultStore(): Promise<TimelineVersionStore> {
-  const { initDb, TimelineSequence, TimelineSequenceVersion } =
+  const { TimelineSequence, TimelineSequenceVersion } =
     await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
-  initDb(getDefaultDbPath());
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+  await setupLocalDb({ unlockSecrets: false });
 
   return {
     load: async (id) => await TimelineSequence.findById(id),

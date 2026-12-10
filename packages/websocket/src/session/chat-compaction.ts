@@ -17,9 +17,12 @@
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { isCompactionMessage } from "@nodetool-ai/models";
 import {
+  estimatePromptTokens,
   sanitizeForLog,
+  withEstimateMargin,
   type BaseProvider,
-  type Message as ProviderMessage
+  type Message as ProviderMessage,
+  type ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime";
 import { getSetting } from "../settings-registry.js";
 import { extractTextContent } from "./chat-history.js";
@@ -64,6 +67,39 @@ export function compactionThreshold(
 }
 
 /**
+ * The prompt size a compaction trigger compares with its threshold.
+ *
+ * `measuredTokens` is the vendor-reported size of the thread's last call,
+ * input and reply included, or null when none is recorded for this model.
+ * With a measurement, only the messages after the last assistant reply are
+ * estimated, since the measurement already counts everything up to it. The
+ * estimated part carries the estimate safety margin. The result is never
+ * below the estimate of the whole prompt.
+ */
+export function compactionPromptTokens(
+  messages: readonly ProviderMessage[],
+  measuredTokens: number | null
+): number {
+  let lastReply = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "assistant") {
+      lastReply = i;
+      break;
+    }
+  }
+  // A measurement belongs to no message, so a thread rewound before its
+  // first reply, or a reply that was never measured, could make it stale.
+  if (measuredTokens === null || lastReply < 0) {
+    return withEstimateMargin(estimatePromptTokens(messages));
+  }
+  return Math.max(
+    estimatePromptTokens(messages),
+    measuredTokens +
+      withEstimateMargin(estimatePromptTokens(messages.slice(lastReply + 1)))
+  );
+}
+
+/**
  * Per-field cut in the transcript the summarizer reads. The same bound the
  * chat turn's own observations are cut at (`MAX_TOOL_RESULT_CHARS`), so a
  * message the model saw in full is summarized in full.
@@ -83,14 +119,17 @@ export interface CompactionSettings {
 }
 
 /**
- * Read the three settings. The store is best-effort, the same rule the rest of
- * the runner follows: an unreachable database falls back to the documented
- * default rather than failing the turn.
+ * Read the three settings from the turn's store, then the environment. The
+ * store is best-effort, the same rule the rest of the runner follows: an
+ * unreachable database falls back to the documented default rather than
+ * failing the turn.
  */
-export async function readCompactionSettings(): Promise<CompactionSettings> {
+export async function readCompactionSettings(
+  store: Pick<ProcessingContextModelInterfaces, "getSetting">
+): Promise<CompactionSettings> {
   const read = async (key: string): Promise<string | null> => {
     try {
-      return await getSetting(key);
+      return await getSetting(key, store);
     } catch {
       // Settings store unavailable — the documented default stands.
       return null;

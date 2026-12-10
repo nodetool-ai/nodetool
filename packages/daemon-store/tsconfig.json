@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "dist"
+  ],
+  "references": [
+    { "path": "../daemon-client" },
+    { "path": "../generation-services" },
+    { "path": "../protocol" },
+    { "path": "../runtime-core" }
+  ]
+}

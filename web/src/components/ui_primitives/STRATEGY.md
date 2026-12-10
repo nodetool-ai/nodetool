@@ -65,7 +65,7 @@ These primitives exist but are barely adopted:
 `NodeTextField` | `TextInput` | `TextArea` | `TemplateTextArea` (editable text with highlighted `{{placeholders}}`) | `NumericField` | `InspectorValueInput` | `NodeSelect` | `SelectField` | `InspectorSelect` | `NodeSwitch` | `LabeledSwitch` | `NodeSlider` | `Checkbox` | `Autocomplete` | `AutocompleteTagInput` | `TagInput` | `SearchInput`
 
 ### Buttons (replace raw Button/IconButton)
-`EditorButton` | `ToolbarIconButton` | `StateIconButton` | `CircularActionButton` | `NavButton` | `CreateFab` | `PlaybackButton` | `RunWorkflowButton` | `ExpandCollapseButton` | `RefreshButton` | `LabeledToggle`
+`EditorButton` | `ToolbarIconButton` | `StateIconButton` | `CircularActionButton` | `NavButton` | `RailButton` | `CreateFab` | `PlaybackButton` | `RunWorkflowButton` | `ExpandCollapseButton` | `RefreshButton` | `LabeledToggle`
 
 ### Semantic Action Buttons (replace custom icon+tooltip combos)
 `CopyButton` | `CloseButton` | `DeleteButton` | `DownloadButton` | `UploadButton` | `EditButton` | `SettingsButton` | `FavoriteButton` | `HelpButton` | `DocsHelpLink` | `UndoRedoButtons`
@@ -162,6 +162,7 @@ Need to show text?
 Need a button?
 ├── Standard button → EditorButton
 ├── Icon-only in toolbar → ToolbarIconButton
+├── Destination in a vertical navigation rail (icon over a visible label) → RailButton
 ├── Specific action (copy/delete/close/etc.) → Semantic action button
 ├── Toggle on/off → LabeledToggle
 ├── Pick one mode of several (grid/list, scope) → ToggleGroup `segmented exclusive`
@@ -515,6 +516,9 @@ boxShadow: SHADOW(theme).panelRight // right panel's left edge
 ```
 
 Use `SHADOW` instead of a literal such as `boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)"`.
+For a geometry no tier fits, take the color from `shadowColor(theme, alpha)`,
+which scales with the light scheme like the tiers. Never use a `c_scrim*` color
+as a shadow.
 Focus and selection rings and `inset` shadows are borders, not elevation, and stay
 outside this scale.
 

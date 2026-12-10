@@ -11,7 +11,8 @@ import {
   MenuItemPrimitive,
   SaveStatus,
   ToolbarIconButton,
-  UndoRedoButtons
+  UndoRedoButtons,
+  AssistantToggle
 } from "../ui_primitives";
 import type { SaveStatusValue } from "../ui_primitives";
 import CodeIcon from "@mui/icons-material/Code";
@@ -25,7 +26,6 @@ import AspectRatioOutlinedIcon from "@mui/icons-material/AspectRatioOutlined";
 import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
 import SubjectIcon from "@mui/icons-material/Subject";
 import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import { useDocumentDraftStore } from "../../stores/DocumentDraftStore";
 import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
@@ -79,6 +79,9 @@ export interface TimelineDocumentBarProps {
   /** Downloads a Premiere Pro XML with its media. */
   onExportPremiere?: () => void;
   isExportingPremiere?: boolean;
+  /** Downloads an FCPXML for Final Cut Pro and DaVinci Resolve with its media. */
+  onExportFinalCut?: () => void;
+  isExportingFinalCut?: boolean;
   /** Downloads every media file the clips use. */
   onExportMedia?: () => void;
   isExportingMedia?: boolean;
@@ -149,6 +152,8 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
     isExportingBundle = false,
     onExportPremiere,
     isExportingPremiere = false,
+    onExportFinalCut,
+    isExportingFinalCut = false,
     onExportMedia,
     isExportingMedia = false,
     onOpenCode,
@@ -178,6 +183,7 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
       !!onSaveToAssets ||
       !!onExportBundle ||
       !!onExportPremiere ||
+      !!onExportFinalCut ||
       !!onExportMedia ||
       showCode;
     const hasOverflowActions = modeInMenu || hasOtherOverflowActions;
@@ -210,19 +216,11 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
             </ToolbarIconButton>
           )}
           {onToggleAssistant && (
-            <ToolbarIconButton
-              onClick={onToggleAssistant}
-              tooltip={
-                assistantVisible
-                  ? t("timelineSimpleMode.hideAssistant")
-                  : t("timelineSimpleMode.showAssistant")
-              }
-              active={assistantVisible}
-              aria-pressed={assistantVisible}
+            <AssistantToggle
+              open={assistantVisible}
+              onToggle={onToggleAssistant}
               data-testid="timeline-assistant-toggle"
-            >
-              <AutoAwesomeIcon />
-            </ToolbarIconButton>
+            />
           )}
         </>
       ) : undefined;
@@ -337,6 +335,18 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
                     }
                     disabled={isExportingPremiere}
                     onClick={runFromMenu(onExportPremiere)}
+                  />
+                )}
+                {onExportFinalCut && (
+                  <MenuItemPrimitive
+                    icon={<MovieCreationOutlinedIcon fontSize="small" />}
+                    label={
+                      isExportingFinalCut
+                        ? t("i18n-next6.topBar.exportingForFinalCut")
+                        : t("i18n-next6.topBar.exportForFinalCut")
+                    }
+                    disabled={isExportingFinalCut}
+                    onClick={runFromMenu(onExportFinalCut)}
                   />
                 )}
                 {onExportMedia && (

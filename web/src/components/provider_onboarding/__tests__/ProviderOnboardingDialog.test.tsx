@@ -2,7 +2,7 @@ jest.mock("../../../serverState/useOllamaStatus", () => ({
   useOllamaStatus: () => ({ data: "unreachable", isPending: false, isError: false, isFetching: false, refetch: jest.fn() })
 }));
 import { asMock, stub } from "../../../test-utils/doubles";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { ThemeProvider } from "@mui/material/styles";
@@ -21,6 +21,16 @@ import useSecretsStore from "../../../stores/SecretsStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 
 jest.mock("../../../stores/ProviderOnboardingStore");
+jest.mock("../../../serverState/useExtensionStatus", () => ({
+  useExtensionStatus: () => ({ status: undefined, isLoading: false })
+}));
+jest.mock("../../../hooks/useProviders", () => ({
+  useProviders: () => ({ providers: [], isLoading: false, isFetching: false, error: null })
+}));
+jest.mock("../../comfy/LocalComfyConnect", () => ({
+  __esModule: true,
+  default: () => null
+}));
 jest.mock("../../../hooks/useSecrets");
 jest.mock("../../../lib/appNavigation");
 jest.mock("../../../hooks/useOAuthConnection");
@@ -44,6 +54,8 @@ const storeState = {
   capability: null,
   reason: null,
   highlightSecretKey: null,
+  step: "providers",
+  setStep: jest.fn(),
   dismiss
 };
 
@@ -69,7 +81,8 @@ beforeEach(() => {
     callbackUrl: null,
     isSubmittingManual: false,
     submitManualCode: jest.fn(),
-    cancelManual: jest.fn()
+    cancelManual: jest.fn(),
+    error: null
   });
   mockUseSecretsStore.mockImplementation(
     <T,>(selector: (s: { updateSecret: jest.Mock }) => T) =>
@@ -105,8 +118,8 @@ describe("ProviderOnboardingDialog in Chinese", () => {
     const deepseek = cards.indexOf("DeepSeek");
     expect(deepseek).toBeGreaterThanOrEqual(0);
     expect(cards.indexOf("Alibaba Cloud")).toBeGreaterThanOrEqual(0);
-    expect(deepseek).toBeLessThan(cards.indexOf("ChatGPT (Codex)"));
     expect(deepseek).toBeLessThan(cards.indexOf("OpenAI"));
+    expect(deepseek).toBeLessThan(cards.indexOf("Anthropic"));
   });
 });
 
@@ -116,25 +129,39 @@ describe("ProviderOnboardingDialog", () => {
     expect(screen.getByText("Connect an AI provider")).toBeInTheDocument();
   });
 
-  it("leads with a Codex and Claude sign-in", () => {
+  // Review F4: a separate sign-in group pushed the key rows below the fold.
+  it("offers the ChatGPT and Claude sign-ins on the OpenAI and Anthropic rows", () => {
     renderDialog();
-    const heading = screen.getByText(/sign in with your account/i);
-    expect(heading).toBeInTheDocument();
-    expect(screen.getByRole("article", { name: "ChatGPT (Codex)" })).toBeInTheDocument();
-    expect(screen.getByText("Claude")).toBeInTheDocument();
-    expect(
-      screen.getAllByRole("button", { name: /^sign in$/i }).length
-    ).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/sign in with your account/i)).toBeNull();
+    expect(screen.queryByRole("article", { name: "ChatGPT (Codex)" })).toBeNull();
+    const openai = screen.getByRole("article", { name: "OpenAI" });
+    expect(within(openai).getByRole("button", { name: "Sign in with ChatGPT" })).toBeInTheDocument();
+    expect(within(openai).getByRole("button", { name: /use api key/i })).toBeInTheDocument();
+    const anthropic = screen.getByRole("article", { name: "Anthropic" });
+    expect(within(anthropic).getByRole("button", { name: "Sign in with Claude" })).toBeInTheDocument();
   });
 
-  it("offers the ChatGPT sign-in first when the blocked step makes images", () => {
+  it("offers the OpenAI key only when the blocked step makes speech", () => {
     mockUseProviderOnboardingStore.mockImplementation(
       <T,>(selector: (s: typeof storeState) => T) =>
-        selector({ ...storeState, capability: "text_to_image" as never })
+        selector({ ...storeState, capability: "text_to_speech" as never })
     );
     renderDialog();
-    const cards = screen.getAllByRole("article");
-    expect(cards[0]).toHaveAccessibleName("ChatGPT (Codex)");
+    const openai = screen.getByRole("article", { name: "OpenAI" });
+    expect(within(openai).queryByRole("button", { name: /sign in/i })).toBeNull();
+    expect(within(openai).getByRole("button", { name: /add api key/i })).toBeInTheDocument();
+  });
+
+  // Review F5: with nothing connected the prompt said "None of your connected
+  // providers can do this step".
+  it("does not mention connected providers when none are connected", () => {
+    const stepState = { ...storeState, capability: "text_to_image", stepCapabilities: ["remove_background"] };
+    mockUseProviderOnboardingStore.mockImplementation(
+      <T,>(selector: (s: typeof stepState) => T) => selector(stepState)
+    );
+    renderDialog();
+    expect(screen.queryByText(/none of your connected providers/i)).toBeNull();
+    expect(screen.getByText("Connect one of these providers to run this step.")).toBeInTheDocument();
   });
 
   it("connects any provider from More providers, not only the curated list", async () => {
@@ -156,6 +183,32 @@ describe("ProviderOnboardingDialog", () => {
     );
     renderDialog();
     expect(screen.queryByRole("button", { name: /^More providers/ })).toBeNull();
+  });
+
+  it("names the provider that refused the credentials by its display name", () => {
+    mockUseProviderOnboardingStore.mockImplementation(
+      <T,>(selector: (s: typeof storeState) => T) =>
+        selector({ ...storeState, authFailure: { provider: "openai" } } as never)
+    );
+    renderDialog();
+    expect(
+      screen.getByText(
+        "The run stopped because OpenAI rejected the credentials. Reconnect it to continue."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("explains a refused credential when the error names no provider", () => {
+    mockUseProviderOnboardingStore.mockImplementation(
+      <T,>(selector: (s: typeof storeState) => T) =>
+        selector({ ...storeState, authFailure: {} } as never)
+    );
+    renderDialog();
+    expect(
+      screen.getByText(
+        "The run stopped because the provider rejected the credentials. Reconnect it to continue."
+      )
+    ).toBeInTheDocument();
   });
 
   it("opens the settings tab via the router singleton, not useNavigate", async () => {

@@ -8,15 +8,16 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 
-#include <QFileInfo>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <string_view>
 
 namespace nt::audio {
 
 struct AudioSource::Impl {
+    std::unique_ptr<LeaseIo> io;
     AVFormatContext* fmt = nullptr;
     AVCodecContext* dec = nullptr;
     SwrContext* swr = nullptr;
@@ -27,10 +28,12 @@ struct AudioSource::Impl {
     std::int64_t startPts = 0;
     std::int64_t streamStartPts = 0;
     std::function<bool()> cancelled;
-    bool interrupted() const { return cancelled && cancelled(); }
+    std::stop_token stop;
+    bool interrupted() const { return stop.stop_requested() || (cancelled && cancelled()); }
     int outChannels = 2;
     bool draining = false;     // the demuxer is at its end, the decoder drains
     bool swrFlushed = false;
+    bool hasPendingPacket = false;  // d.packet was rejected with EAGAIN and must be retried
     bool needPosition = true;  // the next decoded frame sets the position
     std::int64_t seekTarget = 0;
     std::vector<float> scratch;
@@ -79,31 +82,38 @@ struct AudioSource::Impl {
             }
         }
         av_channel_layout_uninit(&outLayout);
-        return rc >= 0 && swr_init(swr) >= 0;
+        if (rc < 0 || swr_init(swr) < 0) {
+            swr_free(&swr);
+            return false;
+        }
+        return true;
     }
 };
 
+AudioSource::AudioSource(ConstructionKey) {}
 AudioSource::~AudioSource() = default;
 
-std::unique_ptr<AudioSource> AudioSource::open(const std::string& path, int sampleRate, std::string* error, std::function<bool()> cancelled) {
+std::unique_ptr<AudioSource> AudioSource::open(MediaInput input, int sampleRate, std::string* error, std::function<bool()> cancelled, std::stop_token stop) {
     const auto fail = [&](const char* why) -> std::unique_ptr<AudioSource> {
         if (error) *error = why;
         return nullptr;
     };
-    // native-rules #2: naked new AudioSource handed to unique_ptr, use make_unique with a factory ctor
-    std::unique_ptr<AudioSource> src(new AudioSource());
+    auto src = std::make_unique<AudioSource>(ConstructionKey{});
     src->m_impl = std::make_unique<Impl>();
     Impl& d = *src->m_impl;
     src->m_sampleRate = sampleRate;
+    d.stop = stop;
     d.cancelled = std::move(cancelled);
     if (d.interrupted()) return fail("cancelled");
-    const QFileInfo file(QString::fromStdString(path));
-    if (file.exists() && !file.isFile()) return fail("audio source must be a regular file");
+    if (auto issue = acquireLocalInput(input, stop)) {
+        return fail(issue->code == nodetool::Errc::Invalid ? "audio source must be a regular file" : "cannot open the file");
+    }
     d.fmt = avformat_alloc_context();
     if (!d.fmt) return fail("cannot allocate the audio demuxer");
     d.fmt->interrupt_callback.callback = [](void* opaque) { return static_cast<Impl*>(opaque)->interrupted() ? 1 : 0; };
     d.fmt->interrupt_callback.opaque = &d;
-    if (avformat_open_input(&d.fmt, path.c_str(), nullptr, nullptr) < 0) return fail("cannot open the file");
+    const int opened = LeaseIo::openInput(&d.fmt, input, stop, d.io);
+    if (opened < 0) return fail("cannot open the file");
     if (avformat_find_stream_info(d.fmt, nullptr) < 0) return fail("cannot read the stream info");
     const AVCodec* codec = nullptr;
     d.stream = av_find_best_stream(d.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
@@ -128,6 +138,7 @@ std::unique_ptr<AudioSource> AudioSource::open(const std::string& path, int samp
     if (!d.initSwr(sampleRate)) return fail("cannot set up the resampler");
     d.packet = av_packet_alloc();
     d.frame = av_frame_alloc();
+    if (!d.packet || !d.frame) return fail("cannot allocate decode buffers");
     if (st->duration != AV_NOPTS_VALUE) {
         src->m_durationFrames = std::max<std::int64_t>(0, std::llround(
             static_cast<double>(st->duration + d.streamStartPts - d.startPts) * av_q2d(d.timeBase) * sampleRate));
@@ -140,9 +151,11 @@ std::unique_ptr<AudioSource> AudioSource::open(const std::string& path, int samp
 
 bool AudioSource::decodeMore() {
     Impl& d = *m_impl;
+    if (!d.swr || !d.dec || !d.fmt || !d.packet || !d.frame) return false;
     // Converts one decoded frame (or the resampler tail, for null) and
     // appends it to m_pending.
     const auto convert = [&](const AVFrame* in) {
+        if (!d.swr) return 0;
         const int inSamples = in ? in->nb_samples : 0;
         const int cap = swr_get_out_samples(d.swr, inSamples);
         if (cap <= 0) return 0;
@@ -173,11 +186,21 @@ bool AudioSource::decodeMore() {
                 const std::int64_t pts = d.frame->best_effort_timestamp;
                 if (pts != AV_NOPTS_VALUE) {
                     const double sec = static_cast<double>(pts - d.startPts) * av_q2d(d.timeBase);
-                    const auto at = static_cast<std::int64_t>(std::llround(sec * m_sampleRate));
-                    m_skip = d.seekTarget - at;
-                    if (m_skip < 0) {
-                        m_pending.insert(m_pending.end(), static_cast<std::size_t>(-m_skip) * 2, 0.0f);
-                        m_skip = 0;
+                    const double scaled = sec * static_cast<double>(m_sampleRate);
+                    if (std::isfinite(scaled)) {
+                        constexpr double kLimit = static_cast<double>(std::numeric_limits<std::int64_t>::max() / 4);
+                        const auto at = static_cast<std::int64_t>(std::llround(std::clamp(scaled, -kLimit, kLimit)));
+                        const auto target = std::min(d.seekTarget, std::numeric_limits<std::int64_t>::max() / 4);
+                        m_skip = target - at;
+                        if (m_skip < 0) {
+                            // Cap leading zero padding so malformed PTS offsets cannot trigger OOM.
+                            constexpr std::int64_t kMaxLeadPadSeconds = 60;
+                            const std::int64_t maxPadFrames =
+                                static_cast<std::int64_t>(std::max(1, m_sampleRate)) * kMaxLeadPadSeconds;
+                            const std::int64_t padFrames = std::min(at - target, maxPadFrames);
+                            m_pending.insert(m_pending.end(), static_cast<std::size_t>(padFrames) * 2, 0.0f);
+                            m_skip = 0;
+                        }
                     }
                 }
             }
@@ -197,8 +220,25 @@ bool AudioSource::decodeMore() {
             ++m_decodeErrors;
             if (d.draining) return false;
         }
-        // EAGAIN: feed the next packet.
+        // EAGAIN: feed the next packet (or retry a previously retained EAGAIN packet).
         if (d.draining) return false;
+        if (d.hasPendingPacket) {
+            const int sent = avcodec_send_packet(d.dec, d.packet);
+            if (sent == AVERROR(EAGAIN)) {
+                if (rc == AVERROR(EAGAIN)) {
+                    // Both receive and send returned EAGAIN simultaneously; drop the packet to avoid spinning.
+                    ++m_decodeErrors;
+                    av_packet_unref(d.packet);
+                    d.hasPendingPacket = false;
+                    return false;
+                }
+                continue;
+            }
+            if (sent < 0) ++m_decodeErrors;
+            av_packet_unref(d.packet);
+            d.hasPendingPacket = false;
+            continue;
+        }
         for (;;) {
             const int r = av_read_frame(d.fmt, d.packet);
             if (r < 0) {
@@ -209,7 +249,11 @@ bool AudioSource::decodeMore() {
             }
             if (d.packet->stream_index == d.stream) {
                 const int sent = avcodec_send_packet(d.dec, d.packet);
-                if (sent < 0 && sent != AVERROR(EAGAIN)) ++m_decodeErrors;
+                if (sent == AVERROR(EAGAIN)) {
+                    d.hasPendingPacket = true;
+                    break;
+                }
+                if (sent < 0) ++m_decodeErrors;
                 av_packet_unref(d.packet);
                 break;
             }
@@ -229,10 +273,15 @@ bool AudioSource::seek(std::int64_t frame) {
         return false;
     }
     avcodec_flush_buffers(d.dec);
-    if (!d.initSwr(m_sampleRate)) return false;
+    av_packet_unref(d.packet);
+    d.hasPendingPacket = false;
     m_pending.clear();
     m_pendingRead = 0;
     m_skip = 0;
+    if (!d.initSwr(m_sampleRate)) {
+        m_eof = true;
+        return false;
+    }
     m_eof = false;
     d.draining = false;
     d.swrFlushed = false;
@@ -272,7 +321,7 @@ std::int64_t AudioSource::read(float* stereo, std::int64_t frames) {
 }
 
 std::vector<float> AudioSource::readAll() {
-    seek(0);
+    if (!seek(0)) return {};
     std::vector<float> all;
     std::vector<float> chunk(8192 * 2);
     for (;;) {

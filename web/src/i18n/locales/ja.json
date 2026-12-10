@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "アカウントでサインインする",
-      "apiKeyGroup": "APIキーを使用する",
       "title": "AI プロバイダーに接続する",
       "allProviders": "設定ですべてのプロバイダーを表示する",
       "done": "完了",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "続行するには、{{capability}} のプロバイダーに接続してください。",
       "billing": "API の使用量はプロバイダー アカウントに直接請求されます。",
       "localTitle": "ローカルモデルがお好みですか？",
-      "localDescription": "Ollama をインストールし、マシン上で実行するモデルをダウンロードします。",
       "getOllama": "オラマを入手",
       "ollamaChecking": "Ollamaへの接続を確認中…",
       "ollamaCheckFailed": "Ollamaを確認できませんでした。もう一度お試しください。",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "サインインは新しいウィンドウで開きます。終了すると、このダイアログは閉じます。",
       "gemini": "ジェミニ",
       "extensionConnected": "内線接続中",
-      "subscriptionsTitle": "すでに使用している AI を接続する",
       "addExtensionTitle": "Chrome拡張機能を追加する",
-      "nextExtension": "次へ: Chrome 拡張機能",
-      "back": "戻る",
-      "stepCount": "ステップ {{current}}/{{total}}",
       "capabilities": {
         "generate_message": "チャットと言語モデル",
         "text_to_image": "画像生成",
@@ -1792,21 +1785,19 @@
         "text_to_video": "ビデオ生成",
         "generate_embedding": "埋め込み",
         "text_to_3d": "3D生成",
-        "image_to_3d": "画像からの3D生成"
+        "image_to_3d": "画像からの3D生成",
+        "lip_sync": "リップシンク動画"
       },
       "stepPrompt": "接続されているプロバイダーはこの手順を実行できません。いずれかを接続して使用します。",
-      "welcomeIntro": "最も簡単なものを選択してください。開始するには 1 つだけで十分で、[設定] でいつでも追加できます。",
-      "planGroup": "すでに支払ったプランを使用する",
-      "planHint": "API キーやトークンごとの請求はありません。 ChatGPT イメージと Gemini 内のすべてのものは、次のステップで設定する Chrome 拡張機能を通じて実行されます。",
-      "keyGroup": "または API キーを貼り付けます",
       "geminiTagline": "Google アカウントの Gemini プランでチャット、画像、Veo ビデオを利用できます。 Chrome 拡張機能を介して実行されます。",
-      "connectedSummary": "{{providers}} に接続しています。続行するか、別の項目を追加します。",
-      "setUpLater": "後で設定する",
       "moreProviders": "その他のプロバイダー ({{count}})",
       "searchProviders": "検索プロバイダー",
       "noProviderMatch": "これらの {{count}} プロバイダーはどれも「{{query}}」に一致しません。設定には、ローカル サーバーとカスタム プロバイダーもリストされます。",
       "directoryCapabilityNote": "ここのすべてのプロバイダーが {{capability}} を提供しているわけではありません。キーを追加する前にドキュメントを確認してください。",
-      "setUpInSettings": "設定で設定する"
+      "setUpInSettings": "設定で設定する",
+      "credentialsRejected": "{{provider}} が認証情報を拒否したため、実行が停止しました。続けるには再接続してください。",
+      "credentialsRejectedUnknown": "プロバイダーが認証情報を拒否したため、実行が停止しました。続けるには再接続してください。",
+      "stepPromptNone": "この手順を実行するには、次のいずれかのプロバイダーを接続してください。"
     }
   },
   "batch2_8": {},
@@ -2580,7 +2571,8 @@
         "gatewaysAndHubs": "ゲートウェイとハブ",
         "webSearch": "ウェブ検索",
         "computeAndLocal": "コンピューティングとローカル",
-        "servicesAndAdvanced": "サービスと高度な"
+        "servicesAndAdvanced": "サービスと高度な",
+        "onThisComputer": "このコンピューター"
       },
       "seeModelsByProvider": "プロバイダーごとに利用可能なモデルを参照する",
       "signInWith": "{{provider}} でサインインします",
@@ -2593,7 +2585,22 @@
       "update": "アップデート",
       "updateSecretError": "API キーを更新できませんでした: {{error}}",
       "updated": "{{date}} を更新しました",
-      "viewOffers": "オファーを見る"
+      "viewOffers": "オファーを見る",
+      "makes": "作成: {{list}}",
+      "makesKinds": {
+        "chat": "チャット",
+        "pictures": "画像",
+        "video": "動画",
+        "voice": "音声",
+        "music": "音楽",
+        "3d": "3D",
+        "embeddings": "埋め込み"
+      },
+      "localModels": {
+        "title": "ローカルモデル",
+        "description": "このコンピューターで動くモデルをダウンロードして管理します。",
+        "open": "ローカルモデルを開く"
+      }
     },
     "customProviders": {
       "addEndpoint": "エンドポイントの追加",
@@ -3029,7 +3036,8 @@
         "blankImageFailed": "空白の画像のレンダリングに失敗しました",
         "blankStart": "空のリファレンスを開始できませんでした: {{detail}}",
         "referenceRequired": "リファレンスを作成する前に画像を選んでください。",
-        "createdEntityUnreadable": "作成後にリファレンスを読み込めませんでした。"
+        "createdEntityUnreadable": "作成後にリファレンスを読み込めませんでした。",
+        "blankStartSummary": "空のリファレンスを開始できませんでした"
       },
       "steps": {
         "details": {
@@ -3133,7 +3141,8 @@
           "takesLabel": "かかる",
           "takeLabel": "{{number}} を選択してください",
           "keepLook": "現在の外観を維持する",
-          "keepLookDescription": "プロンプトだけから描画するのではなく、現在の画像を編集して、同じ人物や場所が認識できるようにします。"
+          "keepLookDescription": "プロンプトだけから描画するのではなく、現在の画像を編集して、同じ人物や場所が認識できるようにします。",
+          "closeStillBills": "閉じても待機をやめるだけです。プロバイダーが生成を完了し、料金が発生する場合があります。"
         },
         "modelHelper": {
           "choose": "参照を生成する画像モデルを選択します。",
@@ -3641,7 +3650,9 @@
           "prop": "プロップ",
           "style": "スタイル"
         },
-        "retakeImage": "{{name}} の新しい写真"
+        "retakeImage": "{{name}} の新しい写真",
+        "newPicture": "新しい写真",
+        "findStale": "検索中に脚本が変わりました。新しい版でもう一度探してください。"
       },
       "genre": {
         "shotCount_one": "{{count}} ショット",
@@ -3929,7 +3940,8 @@
         "noProvider": "言語モデルを提供するプロバイダーはありません。設定でキーを追加します。",
         "modelLabel": "モデル",
         "loadingProviders": "読み取りプロバイダー…",
-        "modelPlaceholder": "ビートのモデル"
+        "modelPlaceholder": "ビートのモデル",
+        "planUsesStored": "プランは以前に選んだモデル {{model}} を引き続き使います。"
       },
       "format": {
         "title": "ビデオテンプレートを選択してください",
@@ -4090,8 +4102,7 @@
           "voiceUnavailable": "プロバイダーは、あなたが選択した音声を提供していません。別のものを選択するか、Voiceover をオフにします。"
         },
         "errors": {
-          "clipsDidNotStart": "クリップが開始されませんでした",
-          "noPresetVoices": "このモデルにはプリセットボイスはありません。別のモデルを選択してください。"
+          "clipsDidNotStart": "クリップが開始されませんでした"
         },
         "fields": {
           "aspectRatio": "アスペクト比",
@@ -4675,7 +4686,9 @@
           "transcription": "転写",
           "music": "音楽",
           "embedding": "埋め込み"
-        }
+        },
+        "runsWith": "{{provider}} アカウントで実行できます",
+        "oneModelFrom": "{{providers}} の{{article}}{{kind}}モデルが必要です"
       },
       "tabs": {
         "apps": "アプリ",
@@ -6393,13 +6406,11 @@
       "documents": {
         "title": "ドキュメント",
         "regionLabel": "現在のプロジェクトのドキュメント",
-        "countSubtitle_one": "1 つのドキュメント · 最新のものから順",
-        "countSubtitle_other": "{{count}} ドキュメント · 最新のものから順",
         "loadFailureSummary": "プロジェクトドキュメントのロードに失敗しました",
         "emptyTitle": "このプロジェクトにはまだドキュメントがありません",
-        "previousPage": "前へ",
-        "nextPage": "次へ",
-        "pagination": "{{start}}–{{end}}/{{total}}"
+        "recentTitle": "{{project}} の最近の項目",
+        "recentSubtitle": "ドキュメントとチャット、新しい順",
+        "allInFiles": "すべてプロジェクトファイルで表示"
       },
       "newProject": {
         "title": "新しいプロジェクト",
@@ -6488,8 +6499,7 @@
           },
           "game": {
             "title": "ゲーム",
-            "description": "アイデアから実際にプレイできるゲームに至るまで、最初にデザインを見直します。",
-            "description3d": "内蔵エンジンで再生可能な 3D 探索シーンから始めます。"
+            "description": "アイデアから実際にプレイできるゲームに至るまで、最初にデザインを見直します。"
           },
           "app": {
             "title": "アプリ",
@@ -6538,16 +6548,13 @@
         "moreStarters_other": "{{count}} 詳細",
         "pickSkillOrDescribe": "開始するスキルを選択するか、必要なスキルを単に説明してください。",
         "guidedFlowsRegion": "ガイド付きフローから始める",
-        "gameDimension": "ゲームの種類",
-        "game2d": "2Dゲーム",
-        "game3d": "3D探索",
         "newProject": "新しいプロジェクト",
         "newProjectHint": "プロンプトにちなんで名前を付けた新しいプロジェクトでこれを開始します",
         "newProjectError": "プロジェクトを作成できませんでした: {{error}}",
         "blankDocument": "空白の文書",
+        "blankDocumentHint": "空のページから文書、スケッチ、タイムライン、ワークフローを作成",
         "blankDocumentDescription": "— プロジェクトの外部で、緩いタブとして開きます",
         "browseExamples": "例を参照する",
-        "tutorials": "チュートリアル",
         "entitiesDialogTitle": "このプロジェクトのリファレンス",
         "blankStoryboard": "空の絵コンテ",
         "renderedExampleShots_one": "{{count}} ショット、すでにレンダリング済み",
@@ -6610,41 +6617,14 @@
           }
         },
         "allTypes": {
-          "title": "すべての作成タイプを調べる",
-          "description": "既成のサンプル、3D、ゲーム、スクリプト、読み上げなど"
+          "title": "ほかの始め方",
+          "description": "すぐ使えるサンプル、空のドキュメント、3D、ゲーム、スクリプト、読み上げ、スキル、スタジオ"
         },
         "recentProjects": {
           "heading": "最近のプロジェクト",
           "viewAll": "すべてのプロジェクトを見る",
-          "edited": "{{time}} を編集しました"
-        },
-        "exploreExamples": {
-          "heading": "例を調べる",
-          "intro": "インスピレーションを得て、既製の例から始めてください。",
-          "viewAll": "すべての例を表示",
-          "images": {
-            "title": "画像ギャラリー",
-            "description": "スケッチ、アート、イラスト"
-          },
-          "videos": {
-            "title": "ビデオの例",
-            "description": "予告編、広告、編集"
-          },
-          "apps": {
-            "title": "アプリの例",
-            "description": "Web アプリとツール"
-          },
-          "workflows": {
-            "title": "ワークフローの例",
-            "description": "自動化、マルチステップ"
-          }
-        },
-        "goals": {
-          "label": "始めるもの",
-          "chat": "チャット",
-          "image": "画像",
-          "video": "動画",
-          "audio": "音声"
+          "edited": "{{time}} を編集しました",
+          "continue": "{{name}} を続ける"
         },
         "attachedFileActions": {
           "label": "ファイルから始める",
@@ -6657,15 +6637,7 @@
           "askPrompt": "添付したファイルを見て、何が作れるか提案して。"
         },
         "entitiesHint": "繰り返し使うキャラクター、場所、スタイル、小道具。どの画像や動画でも同じ見た目に保てます。",
-        "goalHints": {
-          "chat": "質問したり、アイデアを相談したりできます。回答はチャットに表示されます。",
-          "image": "画像を説明してください。送信すると、入力した文で画像作成が開きます。",
-          "video": "短いクリップを説明してください。送信すると、入力した文で動画作成が開きます。",
-          "audio": "読み上げたい文を入力してください。送信すると音声作成が開き、読み上げます。"
-        },
-        "showAllWays": "すべての始め方を表示",
         "showAllWaysHint": "スタジオ、スキル、すぐ使える例、プロジェクト、空のドキュメント",
-        "needHelp": "NodeTool は初めてですか？チュートリアルを見るか、そのまま動く例を開いてください。",
         "community": {
           "label": "コミュニティ",
           "lead": "NodeTool はオープンソースです。",
@@ -6768,8 +6740,6 @@
         "loadFailed": "プロジェクトをロードできませんでした",
         "noMatchingProjects": "一致するプロジェクトはありません",
         "tryDifferentSearch": "別の検索語を試してください。",
-        "startProject": "プロジェクトを開始する",
-        "startProjectDescription": "作成してほしい内容を伝えると、エージェントが文書を作成します",
         "imported": "{{name}} をインポートしました",
         "importedWithProblems": "{{count}} ファイルが欠落または破損している状態で {{name}} をインポートしました。",
         "importedWithProblems_one": "{{count}} ファイルが見つからないか破損している状態で {{name}} をインポートしました。",
@@ -6819,6 +6789,7 @@
         "noChats": "チャットはまだありません",
         "noMatchingChats": "一致するチャットはありません",
         "allChats": "すべてのチャット",
+        "allProjects": "すべてのプロジェクト",
         "untitledChat": "無題のチャット",
         "searchShort": "検索"
       },
@@ -6831,9 +6802,6 @@
     "recentChats": {
       "newChat": "新しいチャット",
       "active": "アクティブ {{time}}",
-      "sectionLabel": "最近のチャット",
-      "heading": "最近のチャット",
-      "allChats": "すべてのチャット",
       "justNow": "たった今"
     },
     "startExamples": {
@@ -7344,7 +7312,9 @@
       "legacy": {
         "title": "従来のゲームのセットアップ",
         "description": "このセットアップでは、削除された Godot ワークフローを使用しました。そのソース ファイルと生成されたアセットは引き続き利用できます。ネイティブ ゲームを作成してゲームプレイを再構築します。",
-        "createNative": "ネイティブゲームを作成する"
+        "createNative": "ネイティブゲームを作成する",
+        "createFailed": "ネイティブゲームの作成に失敗しました",
+        "creating": "ゲームの作成"
       }
     }
   },
@@ -7437,7 +7407,11 @@
           "normal": "ふつう（体力4）",
           "hard": "むずかしい（体力3、敵は速い、トラップ多め）"
         },
-        "musicHint": "音楽モデルが使える場合はループ曲として生成されます。使えない場合は音楽なしで進みます。"
+        "musicHint": "音楽モデルが使える場合はループ曲として生成されます。使えない場合は音楽なしで進みます。",
+        "missing": {
+          "title": "デザインはまだありません",
+          "description": "テンプレートのステップに戻ってデザインを作成してください。"
+        }
       },
       "look": {
         "title": "見た目を選ぶ",
@@ -7474,7 +7448,13 @@
           "pixelModern": "色付きの輪郭とリム ライトを備えた飽和したモダンなピクセル アート。",
           "painted2d": "目に見えるブラシの質感と輪郭のない手描きのガッシュ。"
         },
-        "animationFrames": "{{name}} ({{count}} フレーム)"
+        "animationFrames": "{{name}} ({{count}} フレーム)",
+        "stylesFailed": "アートスタイルを読み込めませんでした。もう一度試すか、スタイルなしでビルドできます。",
+        "stylesFailedSummary": "ゲームのアートスタイルの読み込みに失敗しました",
+        "buildFailed": "ビルドが停止しました: {{detail}}",
+        "buildFailedSummary": "ゲームのビルドに失敗しました",
+        "noImageProvider": "画像プロバイダーが接続されていません。アートを描くには接続してください。デザインはワークフローに保存されています。",
+        "connectReason": "ゲームのアートを描くには、画像を生成するプロバイダーを接続してください。"
       }
     }
   },
@@ -7815,7 +7795,6 @@
       "languageDescription": "スクリプトの記述内容。変更してから、Format ステップで書き直して適用します。",
       "loadError": "ボイスリストを読み込めませんでした。 {{error}}",
       "noLinesToSample": "このスピーカーにはまだラインがないため、サンプリングするものはありません。",
-      "noPresetVoices": "このモデルにはプリセットボイスはありません。別のモデルを選択してください。",
       "noVoiceChosen": "声が選択されていません",
       "normal": "ノーマル",
       "pace": "ペース",
@@ -7876,7 +7855,8 @@
       "website": "ウェブサイト",
       "privacyPolicy": "プライバシーポリシー",
       "termsOfUse": "利用規約",
-      "copyValue": "{{label}} をコピー"
+      "copyValue": "{{label}} をコピー",
+      "discord": "Discord コミュニティ"
     },
     "agentAccess": {
       "noExpiry": "有効期限なし",
@@ -8645,9 +8625,7 @@
         "zoomToPercent": "{{percent}} にズーム",
         "toggleInspector": "インスペクタの切り替え",
         "toggleWorkflowSettings": "ワークフロー設定を切り替える",
-        "toggleConversation": "会話を切り替えます",
-        "toggleAssets": "アセットの切り替え",
-        "toggleWorkflowsPanel": "ワークフローパネルの切り替え"
+        "toggleConversation": "会話を切り替えます"
       },
       "accessibility": {
         "importWorkflowFile": "ワークフローファイルをインポートする",
@@ -9177,7 +9155,8 @@
         "video": "新しい動画",
         "audio": "読み上げ",
         "music": "音楽を生成"
-      }
+      },
+      "joinDiscord": "Discord に参加"
     },
     "googleWorkspace": {
       "fetchFailed": "Google接続の取得に失敗しました",
@@ -9272,6 +9251,8 @@
         "アプリが開始されたこと、ワークフローが作成されたこと、またはワークフローが実行されたこと。",
         "実行の場合: ローカルまたはクラウド、範囲としてのノード数 (6 ～ 20 など)、範囲としての期間、および失敗の場合はプロバイダーやタイムアウトなどのカテゴリ。",
         "最初のセッションについて：スターターが表示されたこと、どれが選ばれたか、最初の結果の種類（チャットや絵コンテなど）とそこまでの時間の範囲、画面の区分（スマートフォン、タブレット、デスクトップ）。",
+        "セッション中に開かれたタブ、ページ、パネルの種類（タイムライン、設定、インスペクターなど）。それぞれセッションごとに1回だけ数えます。どのドキュメントやプロジェクトかは含みません。",
+        "カットが書き出されたこと、または共有リンクが作成されたこと。ドキュメントの種類とファイル形式のみで、名前や内容は含みません。",
         "このブラウザに保持されるランダム ID (30 日ごとに変更)、およびこのセッションのランダム ID。"
       ],
       "never": "決してしない",
@@ -9551,7 +9532,9 @@
         "appearance": "外観",
         "execution": "実行",
         "canvasNavigation": "キャンバスとナビゲーション",
-        "autosave": "自動保存とバージョン履歴"
+        "autosave": "自動保存とバージョン履歴",
+        "notifications": "通知",
+        "advanced": "詳細設定"
       },
       "options": {
         "stable": "安定した",
@@ -9604,7 +9587,8 @@
           "productAnalytics": "製品分析",
           "whatIsCollected": "収集されるもの",
           "diagnostics": "診断",
-          "recentEvents": "最近の出来事"
+          "recentEvents": "最近の出来事",
+          "rentedGpus": "レンタル GPU"
         }
       },
       "editor": {
@@ -10029,7 +10013,8 @@
         "bundleTooLarge": "添付データは{{size}}以上です。ファイルを削除して、再試行してください。",
         "sendAction": "送信する",
         "saveAction": "保存する",
-        "saveFailed": "レポートを {{action}} できませんでした: {{error}}"
+        "saveFailed": "レポートを {{action}} できませんでした: {{error}}",
+        "discordHelp": "相談したいときは NodeTool の Discord で質問してください。"
       }
     }
   },
@@ -11002,7 +10987,8 @@
         "assets": "アセット",
         "library": "図書館",
         "more": "もっと見る",
-        "files": "ファイル"
+        "files": "ファイル",
+        "projectFiles": "プロジェクトファイル"
       },
       "categoryDescriptions": {
         "documents": "現在のプロジェクト内のすべてのドキュメントを参照します。",
@@ -11694,7 +11680,8 @@
         "redo": "やり直し",
         "redoNamed": "やり直し {{label}}",
         "renderBlender": "Blenderでレンダリングする",
-        "hideBlenderRender": "Blender レンダリングを非表示にする"
+        "hideBlenderRender": "Blender レンダリングを非表示にする",
+        "render": "レンダリング"
       },
       "tools": {
         "move": "移動",
@@ -11768,7 +11755,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Blender レンダーパネルのサイズ変更",
-      "blenderDescription": "Blender を使用してシーンをフル品質でレンダリングする"
+      "blenderDescription": "Blender を使用してシーンをフル品質でレンダリングする",
+      "exportDialog": {
+        "title": "3D モデルを書き出し",
+        "what": "書き出す対象",
+        "scene": "シーン全体",
+        "selection": "選択範囲のみ",
+        "format": "形式",
+        "open": "書き出し…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -12132,7 +12127,11 @@
         "revert": "元に戻す",
         "applySvg": "SVGを適用する",
         "rasterizeLayer": "ラスタライズレイヤー",
-        "downloadSvg": "SVGをダウンロード"
+        "downloadSvg": "SVGをダウンロード",
+        "methodChat": "チャットモデル",
+        "methodLayered": "レイヤー SVG",
+        "generationMethod": "生成方法",
+        "layeredDescription": "パーツごとに分かれた SVG を生成し、各パーツを個別のレイヤーとして追加します。"
       },
       "imageEditor": "画像エディタ",
       "tool": {
@@ -13060,11 +13059,13 @@
       "dawMode": "DAWモード",
       "editorLayout": "エディタのレイアウト",
       "exportForPremiere": "Premiere Pro 用にエクスポート",
+      "exportForFinalCut": "Final Cut Pro / Resolve 用にエクスポート",
       "exportMediaZip": "メディアのエクスポート (.zip)",
       "exportProjectZip": "プロジェクトをエクスポート (.zip)",
       "exportVideo": "ビデオのエクスポート",
       "exporting": "エクスポート中…",
       "exportingForPremiere": "プレミア用にエクスポート中…",
+      "exportingForFinalCut": "Final Cut 用にエクスポート中…",
       "exportingMedia": "メディアをエクスポート中…",
       "hideSidePanel": "サイドパネルを隠す",
       "hideTranscript": "トランスクリプトを非表示にする",
@@ -13258,7 +13259,7 @@
     "noModelsYetDescription": "ローカル モデルをダウンロードするか、クラウド プロバイダーの API キーを追加します。",
     "openSettings": "設定を開く",
     "noModelsAvailable": "利用可能なモデルはありません",
-    "noModelsAvailableDescription": "サイドバーでプロバイダーを有効にするか、設定で API キーを追加します。",
+    "noModelsAvailableDescription": "プロバイダーを接続すると、ここにモデルが表示されます。",
     "models": "モデル",
     "disabledRightClickToEnable": "無効。右クリックで有効にします",
     "addApiKeyRightClickForOptions": "これらのモデルを使用するには、API キーを追加します。右クリックしてオプションを表示します",
@@ -13801,11 +13802,11 @@
           "permissionMode": "許可モード",
           "activeModeTitle": "権限: {{mode}} — {{description}}",
           "modes": {
-            "plan": "計画",
+            "plan": "計画のみ",
             "planDescription": "調査してプランを提案します。何も実行されません。",
-            "default": "デフォルト",
+            "default": "先に確認",
             "defaultDescription": "読み取りが実行されます。まず行動が問われます。",
-            "auto": "自動",
+            "auto": "自動で実行",
             "autoDescription": "日常業務は無人で行われます。削除、公開、または消費を行うステップは 1 回だけ要求します。"
           }
         }
@@ -14125,11 +14126,14 @@
         "label": {
           "bundle": "プロジェクトのダウンロード",
           "premiere": "プレミアエクスポート",
+          "fcpxml": "Final Cut エクスポート",
           "media": "メディアのエクスポート"
         },
         "failed": "エクスポートに失敗しました",
         "exportingVideo": "ビデオのエクスポート",
-        "timelineFailed": "タイムラインのエクスポートに失敗しました"
+        "timelineFailed": "タイムラインのエクスポートに失敗しました",
+        "fcpxmlWarnings_one": "Final Cut エクスポートをダウンロードしました。 {{count}} クリップには注意が必要です。zip 内のexport-report.txtを参照してください。",
+        "fcpxmlWarnings_other": "Final Cut エクスポートをダウンロードしました。 {{count}} クリップには注意が必要です。zip 内のexport-report.txtを参照してください。"
       }
     },
     "jobs": {
@@ -14273,7 +14277,11 @@
       "clickForZoomPresets": "クリックしてズームのプリセットを表示",
       "fitSelection": "フィットの選択",
       "hidePortLabels": "ポートラベルを非表示にする",
-      "showPortLabels": "ポートラベルを表示する"
+      "showPortLabels": "ポートラベルを表示する",
+      "zoomIn": "拡大",
+      "zoomOut": "縮小",
+      "fitView": "画面に合わせる",
+      "zoomPresets": "ズームプリセット"
     },
     "customEdge": {
       "items": "アイテム",
@@ -14370,7 +14378,6 @@
     "more": {
       "title": "もっと見る",
       "description": "追加のパネルを検索して開きます。",
-      "search": "すべてのパネルを検索",
       "group": {
         "workflow-tools": "ワークフローツール",
         "agent-tools": "エージェントツール"
@@ -14484,7 +14491,8 @@
         "connected": "接続済み",
         "connecting": "接続中",
         "offline": "オフライン",
-        "idle": "アイドル状態"
+        "idle": "アイドル状態",
+        "reconnecting": "再接続中…"
       },
       "views": "底面パネルの図",
       "workflowStats": "ワークフロー統計",
@@ -14493,7 +14501,26 @@
       "edges_one": "エッジ",
       "edges_other": "エッジ",
       "cpu": "CPU",
-      "memory": "私"
+      "memory": "私",
+      "activity": {
+        "title": "アクティビティ",
+        "tooltip": "このセッションの実行と生成",
+        "running": "実行中 · {{count}}",
+        "failed": "失敗 · {{count}}",
+        "done": "完了",
+        "listLabel": "実行と生成",
+        "filterLabel": "アクティビティを絞り込む",
+        "filter": {
+          "all": "すべて",
+          "running": "実行中",
+          "failed": "失敗"
+        },
+        "runs": "ワークフローの実行",
+        "media": "画像・動画・音声",
+        "emptyTitle": "まだ何も実行していません",
+        "emptyDescription": "開始した実行と生成がここに表示されます。",
+        "details": "詳細"
+      }
     }
   },
   "i18n-next34": {
@@ -14622,9 +14649,9 @@
     },
     "provider": {
       "status": {
-        "configured": "設定済み",
+        "configured": "保存済み",
         "verified": "確認済み",
-        "unavailable": "利用不可",
+        "unavailable": "未確認",
         "rejected": "拒否されました"
       },
       "connected": "{{provider}} が接続されました",
@@ -14635,7 +14662,6 @@
       "storedKeyRejected": "プロバイダーは保存されたキーを拒否しました。",
       "storedKeyUnverified": "保存されたキーを検証できませんでした。",
       "saveError": "キーを保存できませんでした。接続を確認して、もう一度試してください。",
-      "recheckError": "キーを再確認できませんでした。接続を確認して、もう一度試してください。",
       "checking": "確認中…",
       "recheck": "再確認",
       "replaceKey": "キーを交換する",
@@ -14722,7 +14748,8 @@
   "i18n-next29": {
     "page": {
       "title": "モデルマネージャー",
-      "subtitle": "モデルの参照、ダウンロード、管理"
+      "subtitle": "モデルの参照、ダウンロード、管理",
+      "systemLoad": "このコンピューター: CPU {{cpu}}% · メモリ {{memory}}"
     },
     "search": {
       "placeholder": "モデルを検索する"
@@ -14986,7 +15013,7 @@
       "left": "左",
       "top": "上",
       "bottom": "下",
-      "view": "表示",
+      "view": "カメラ",
       "cameraViews": "カメラビュー",
       "frameAll": "すべてをフレーム化する",
       "frameAllObjects": "すべてのオブジェクトをフレームに収める",
@@ -15040,8 +15067,7 @@
         "onboardingReason": "このノードには AI モデルが必要です。プロバイダーに接続して実行します。",
         "dismiss": "閉じる",
         "connectProvider": "AI プロバイダーに接続してモデルを使用します。開始するには API キーを追加します。",
-        "pickModel": "このワークフローを実行する前に、ここでモデルを選択してください。",
-        "addApiKeys": "APIキーを追加する"
+        "pickModel": "このワークフローを実行する前に、ここでモデルを選択してください。"
       },
       "nodeErrors": {
         "viewLogsTooltip": "このノードのログを表示して実行します",
@@ -15260,7 +15286,8 @@
       "voice": "声",
       "selectModel": "TTSモデルを選択してください",
       "selectModelDescription": "音声合成モデルの選択",
-      "selectVoice": "音声を選択"
+      "selectVoice": "音声を選択",
+      "voiceIdHint": "音声を選ぶか、任意の音声 ID を入力"
     },
     "llama": {
       "loadErrorTitle": "Ollama モデルをロードできませんでした",
@@ -16295,7 +16322,8 @@
       "assets": "アセット",
       "library": "図書館",
       "more": "もっと見る",
-      "files": "ファイル"
+      "files": "ファイル",
+      "projectFiles": "プロジェクトファイル"
     }
   },
   "i18n-next55": {
@@ -16907,8 +16935,6 @@
   "i18n-next58": {
     "panels": {
       "application": "アプリケーション",
-      "noPanelsFound": "パネルが見つかりませんでした",
-      "noPanelsMatchSearch": "検索に一致するパネルはありません。",
       "closePanel": "パネルを閉じる",
       "openLeftPanel": "左パネルを開く",
       "inspector": "インスペクター",
@@ -18711,7 +18737,9 @@
         "high": "高",
         "highDescription": "理由が最長。遅くなり、コストも高くなります。",
         "xhigh": "最高",
-        "xhighDescription": "最も長く推論します。最も遅く、コストも最も高くなります。",
+        "xhighDescription": "「高」よりも多くの推論を行います。",
+        "max": "最大",
+        "maxDescription": "このモデルで選べる最も高い推論レベルです。",
         "level": "推理レベル",
         "title": "推論",
         "titleWithLevel": "推論: {{level}}"
@@ -19062,7 +19090,10 @@
       "rename": "文書名",
       "renameHint": "ダブルクリックして名前を変更します",
       "moreActions": "さらなるアクション",
-      "copyContents": "コンテンツをコピーする"
+      "copyContents": "コンテンツをコピーする",
+      "assistant": "アシスタント",
+      "showAssistant": "アシスタントを表示",
+      "hideAssistant": "アシスタントを隠す"
     }
   },
   "i18n-next105": {
@@ -19283,7 +19314,12 @@
       "loading": "プロバイダーが提供する声を調べてみると…"
     },
     "appBuilder": {
-      "appData": "アプリデータ"
+      "appData": "アプリデータ",
+      "previewWidth": {
+        "phone": "スマートフォン幅",
+        "tablet": "タブレット幅",
+        "fit": "ウィンドウに合わせる"
+      }
     }
   },
   "i18n-next116": {
@@ -19330,8 +19366,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "次へ: Chrome 拡張機能",
-      "back": "戻る",
-      "done": "完了"
+      "back": "戻る"
     },
     "scriptVoices": {
       "sampleCostSingle": " · 各 {{cost}} 程度",
@@ -19555,6 +19590,14 @@
     "description": "このサーバーにサインインし、リンクの表示または編集を開いた人は、そのリンクにロールが割り当てられます。閲覧者はドキュメントを開くことができます。編集者は変更を保存することもできます。削除したり、アクセス権を持つユーザーを変更したりできるのはあなただけです。リンクを取り消すと、新しいユーザーが参加できなくなります。すでに参加している人は引き続き以下にリストされます。",
     "shareAction": "シェア…",
     "shareNamed": "{{name}}をシェアする",
+    "review": {
+      "role": "レビューリンク",
+      "copyLink": "レビューリンクをコピー",
+      "description": "レビューリンクを持っている人は、アカウントなしでストーリーボードを再生できます。ショットとその説明が表示され、変更はできません。",
+      "loading": "ストーリーボードを読み込み中",
+      "unavailableTitle": "このストーリーボードは利用できません",
+      "unavailableDescription": "レビューリンクが無効か、取り消されています。送信者に新しいリンクを依頼してください。"
+    },
     "accept": {
       "invalidLink": "この共有リンクは無効であるか、取り消されています。ドキュメントの所有者に新しいドキュメントを要求してください。",
       "goToWorkspace": "ワークスペースに移動",
@@ -20132,7 +20175,8 @@
       "title": "まだ何も作成されていません",
       "description": "上にプロンプトを書いて「生成」を押してください。画像、動画、音声が新しい順にここに表示されます。",
       "action": "プロンプトを書く",
-      "sessionTitle": "このタブにはまだ何もありません"
+      "sessionTitle": "このタブにはまだ何もありません",
+      "descriptionReady": "「生成」を押して最初のテイクを作成します。画像、動画、音声は新しい順にここに表示されます。"
     },
     "item": {
       "open": "{{title}} を開く",
@@ -20576,10 +20620,8 @@
     "heading": "1分以内に何かを作る",
     "subline": "どれも入力済みです。試してから、自分のアイデアに変えてください。",
     "firstTask": {
-      "label": "最初のプロンプト",
       "prompt": "初雪の中のキツネを題材にした30秒動画のアイデアを3つ、それぞれ1行で教えて。",
-      "hint": "無料のデフォルトモデルで数秒で返答します。",
-      "action": "送信"
+      "actionConnect": "モデルを接続して送信"
     },
     "game": {
       "title": "小さなゲームを作る",
@@ -20592,7 +20634,8 @@
     },
     "template": {
       "title": "テンプレートを実行する",
-      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。"
+      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。",
+      "descriptionConnect": "3つのトーンの広告コピー。商品はすでに入力済みです。モデルを接続すると実行できます。"
     },
     "opening": "開いています…",
     "startFailed": "スターターを開けませんでした: {{error}}"
@@ -20680,7 +20723,8 @@
       "pasteIntoItself": "フォルダーをそれ自身やそのサブフォルダーに貼り付けることはできません。",
       "moveIntoItself": "フォルダーをそれ自身やそのサブフォルダーに移動することはできません。",
       "notAnAsset": "このファイルはプロジェクトのアセットに含まれていないため、ここでは変更できません。",
-      "actionFailed": "変更は保存されませんでした: {{error}}"
+      "actionFailed": "変更は保存されませんでした: {{error}}",
+      "projectFiles": "プロジェクトファイル"
     },
     "documentFile": {
       "invalidTitle": "このファイルにはエラーがあります",
@@ -21387,10 +21431,11 @@
     "bar": {
       "snapshot": "スナップショット",
       "snapshotTooltip": "現在のドキュメントのスナップショットを保存",
-      "snapshotSaved": "スナップショットを保存しました",
+      "snapshotSaved": "バージョンを保存しました",
       "openSnapshots": "スナップショットを開く",
-      "closeSnapshots": "スナップショットを閉じる",
-      "saveAs": "名前を付けて保存"
+      "closeSnapshots": "バージョン履歴を閉じる",
+      "saveAs": "名前を付けて保存",
+      "export": "書き出し…"
     },
     "proposal": {
       "title": "アシスタントが提案した変更",
@@ -21707,6 +21752,488 @@
       "withReference": "ブロックアウトのリファレンス動画は、プロンプトと一緒にこのモデルへ送信されます。存在しないか古い場合は、先にレンダリングされます。",
       "promptOnly": "このモデルはリファレンス動画を受け取りません。グレーのレンダリングは送信されず、カメラの動きはテキストとしてプロンプトに追加されます: {{move}}",
       "tooLong": "ブロックアウトは {{blockout}} 秒ですが、このモデルが作るテイクは最長 {{max}} 秒です。テイクはカメラの動きの冒頭だけをなぞります。3D クリップを短くしてください。"
+    }
+  },
+  "oauth": {
+    "connecting": "{{provider}} に接続しています…",
+    "connected": "{{provider}} に接続しました",
+    "checkFailed": "{{provider}} の接続を確認できませんでした",
+    "listenerStillOpen": "サインインを停止しました。ローカルのコールバックリスナーは期限切れで閉じます。",
+    "startFailed": "{{provider}} のサインインを開始できませんでした",
+    "completeFailed": "{{provider}} のサインインを完了できませんでした",
+    "timedOut": "サインインがタイムアウトしました。もう一度お試しください。",
+    "failed": "サインインに失敗しました。もう一度お試しください。",
+    "cancelled": "このサインインはキャンセルされました。もう一度開始してください。",
+    "expired": "サインインの有効期限が切れました。もう一度開始してください。",
+    "disconnected": "{{provider}} から切断しました",
+    "disconnectFailed": "{{provider}} から切断できませんでした"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "無題のアプリ"
+    },
+    "idea": {
+      "title": "アプリで何をしますか？",
+      "description": "ユーザーが何を入力または選択し、ボタンが何をして、何が返ってくるかを書いてください。編集できるデザインを作成し、その後ビルドしてテストします。",
+      "briefLabel": "アプリ",
+      "briefPlaceholder": "顧客のメールを貼り付けてボタンを押すと、送信できる丁寧な返信が得られるページ",
+      "blank": {
+        "title": "空のアプリから始める",
+        "description": "デザインを省略して、ウィジェットを自分で配置します"
+      },
+      "creating": "アプリを作成しています",
+      "blankFailed": "空のアプリの作成に失敗しました",
+      "examples": {
+        "triage": "顧客のメッセージを貼り付けて「分類」を押すと、バグ・請求・機能要望のどれかを1行の理由付きで表示するページ",
+        "recipe": "レシピを貼り付けて人数を選ぶと、アプリが材料の分量をその人数分に書き換えます",
+        "flashcards": "講義ノートを貼り付けると、片側に質問、もう片側に答えがある暗記カード10枚が表で返ってきます"
+      },
+      "notEditable": "編集できません",
+      "alternativesLabel": "その他の開始方法"
+    },
+    "review": {
+      "description": "ビルドの前に自由に編集できます。まだ何もビルドされていません。",
+      "designFailed": "アプリのデザインに失敗しました",
+      "streams": "結果をストリーミングします",
+      "whatItDoes": "何をするか",
+      "takes": "入力: {{fields}}。",
+      "gives": "出力: {{fields}}。",
+      "bound": "既存のワークフローを実行します。",
+      "appSection": "アプリ",
+      "operationsSection": "実行する内容",
+      "operationsDescription": "それぞれが画面の裏側のワークフローになります。何をするかを平易な言葉で書いてください。",
+      "screenSection": "画面に表示されるもの",
+      "screenDescription": "各パーツに表示されるラベルです。配置される順に並びます。",
+      "testsHeading": "テスト方法",
+      "testsDescription": "ビルドは何かをインストールする前にこれらを実行します。1つでも失敗したアプリはインストールされません。",
+      "interaction": {
+        "press": "「{{name}}」を押す",
+        "change": "「{{name}}」を変更",
+        "fill": "「{{name}}」を入力",
+        "run": "「{{name}}」を実行",
+        "then": "、次に",
+        "open": "アプリを開く",
+        "withChecks": "{{actions}}。「{{checks}}」に結果が表示される必要があります。",
+        "withoutChecks": "{{actions}}。"
+      },
+      "heading": "設計を検討する",
+      "redesign": "再設計",
+      "redesigning": "再設計",
+      "cancelRedesign": "キャンセル",
+      "titleField": "タイトル"
+    },
+    "build": {
+      "heading": "アプリをビルド",
+      "description": "ビルドは確認したデザインに従います。すべてのテストに合格するまで、プロジェクトには何も追加されません。",
+      "nameLabel": "アプリ名",
+      "stepsHeading": "ビルドの内容",
+      "namePlaceholder": "無題のアプリ",
+      "plan_one": "説明をもとにワークフローを{{count}}個計画",
+      "plan_other": "説明をもとにワークフローを{{count}}個計画",
+      "connect_one": "既存のワークフローを{{count}}個接続",
+      "connect_other": "既存のワークフローを{{count}}個接続",
+      "place_one": "画面に{{count}}個のパーツを配置して接続",
+      "place_other": "画面に{{count}}個のパーツを配置して接続",
+      "test_one": "テストを{{count}}件実行し、失敗した箇所を修正",
+      "test_other": "テストを{{count}}件実行し、失敗した箇所を修正"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "画像",
+      "storyboard": "絵コンテ",
+      "video": "動画",
+      "script": "台本",
+      "workflow": "ワークフロー",
+      "game": "ゲーム",
+      "app": "アプリ"
+    },
+    "common": {
+      "idea": "アイデア",
+      "design": "デザイン",
+      "build": "ビルド",
+      "look": "ルック",
+      "brief": "ブリーフ",
+      "continue": "続ける",
+      "continueToDesign": "デザインへ進む",
+      "writeDesign": "デザインを書く",
+      "writingDesign": "デザインを作成中",
+      "designUnchanged": "デザインは変わっていないので、そのまま使います。",
+      "finishDesignFirst": "先にデザインを仕上げてください",
+      "writeGaps": "次を入力してください: {{gaps}}",
+      "gapTitle": "タイトル",
+      "gapDesign": "デザイン",
+      "connectProviderModel": "モデルを選ぶにはプロバイダーを接続してください"
+    },
+    "game": {
+      "redesignResult": "デザインし直すと、アイデアから新しいデザインを書きます",
+      "redesignNext": "上のすべての項目を、編集した内容も含めて置き換えます。",
+      "creatingGame": "ゲームを作成中",
+      "describeGame": "ゲームを説明してください",
+      "redesign": "ゲームをデザインし直す",
+      "pickTemplate": "テンプレートを選んでください",
+      "pickDesigner": "デザインモデルを選ぶか、例のアイデアを使ってください",
+      "designResult": "デザインを書く：前提、遊び方、キャラクター、各アートが描くもの",
+      "designNext": "次に確認して編集します。最後のステップまで何も描きません。",
+      "continueToLook": "ルックへ進む",
+      "redesigning": "ゲームをデザインし直しています",
+      "buildGame": "ゲームをビルド",
+      "draws": "{{images}}を描き、遊べるレベルを作ります。その後アシスタントがエディターで調整します。",
+      "drawsPriced": "約 {{cost}} で{{images}}を描き、遊べるレベルを作ります。その後アシスタントがエディターで調整します。",
+      "pickImageModel": "画像モデルを選んでください",
+      "nameGame": "ゲームに名前を付けてください",
+      "composing": "音楽を作曲中（{{done}}/{{total}}）",
+      "drawing": "{{label}}を描画中（{{done}}/{{total}}）",
+      "canceled": "ビルドを停止しました。開始したゲームはここまで描いたアートとともにプロジェクトに残り、再ビルドでは足りない部分と変更した部分だけを描きます。",
+      "gapLooks": "{{name}}の見た目",
+      "gapArt": "{{slot}} のアートが描くもの",
+      "imageCount_one": "画像 {{count}} 枚",
+      "imageCount_other": "画像 {{count}} 枚",
+      "reasons": {
+        "describeFirst": "デザインする前にゲームを説明してください。",
+        "noTemplate": "内蔵エンジンに {{template}} テンプレートはありません。上から選んでください。",
+        "canceled": "デザインはキャンセルされました。",
+        "setAside": "デザインの作成中にブリーフまたはテンプレートが変更されました。デザインをもう一度書いてください。",
+        "noDesign": "デザイナーがデザインを返しませんでした。もう一度試すか、別のモデルを選んでください。",
+        "pickModel": "デザインに使うモデルを選ぶか、サンプルのいずれかから始めてください。",
+        "cannotBuild": "内蔵エンジンは {{template}} テンプレートをビルドできません。",
+        "noArt": "アートは生成されませんでした: {{reason}}"
+      },
+      "keepsArt": "描画済みのアートを保持し、レベルを作り直します。その後アシスタントがエディターで調整します。",
+      "redraws": "変更された部分について{{images}}を描き、残りは保持してレベルを作り直します。その後アシスタントがエディターで調整します。",
+      "redrawsPriced": "変更された部分について{{images}}を描き(約 {{cost}})、残りは保持してレベルを作り直します。その後アシスタントがエディターで調整します。"
+    },
+    "app": {
+      "subline": "ページを説明し、デザインを確認してから、ビルドしてテスト実行します。",
+      "redesign": "アプリをデザインし直す",
+      "creatingApp": "アプリを作成中",
+      "describeFirst": "先にアプリを説明してください",
+      "designResult": "デザインを書く：アプリが実行するワークフロー、画面の内容、合格すべきテスト",
+      "designNext": "次に確認して編集します。最後のステップまで何もビルドしません。",
+      "continueToBuild": "ビルドへ進む",
+      "redesigning": "アプリをデザインし直しています",
+      "redesignResult": "デザインし直すと、説明から新しいデザインを書きます",
+      "redesignNext": "下のすべてを、編集した内容も含めて置き換えます。",
+      "buildApp": "アプリをビルド",
+      "buildDetail": "ワークフローを計画し、画面を配置してテスト実行します。上限 {{cap}}",
+      "nameApp": "アプリに名前を付けてください",
+      "installFailed": "アプリはテストに合格しましたが、プロジェクトへの追加に失敗しました: {{detail}}",
+      "gapOperation": "{{name}}が何をするか",
+      "gapLabel": "{{widget}}のラベル",
+      "gapDuplicate": "2つ目の「{{label}}」の別のラベル",
+      "pending": {
+        "starting": "ビルドを開始中",
+        "fixing": "テストで見つかった問題を修正中",
+        "planning": "ワークフローを計画中",
+        "connecting": "ワークフローを接続中",
+        "placing": "画面を配置して接続中",
+        "testing": "テストを実行中",
+        "testingAgain": "テストを再実行中",
+        "installing": "アプリをインストール中"
+      }
+    },
+    "image": {
+      "noBrief": "モデルがブリーフを返しませんでした。",
+      "refineResult": "文を編集できる5項目のブリーフに広げます",
+      "refineNext": "次にブリーフを読んで直します。ここではレイヤーを追加せず、画像も生成しません。",
+      "reRefineResult": "再調整すると、編集内容から新しいブリーフを書きます",
+      "reRefineNext": "上の5項目を置き換えます。生成するまで画像は作りません。",
+      "generate": "画像を生成",
+      "describeOrUpload": "画像を説明するか、編集する画像をアップロードしてください",
+      "readingFile": "ファイルを読み込み中",
+      "stepByStep": "段階的に調整",
+      "continueToBrief": "ブリーフへ進む",
+      "refineBrief": "ブリーフを調整",
+      "pickUseCase": "画像の用途を選んでください",
+      "refining": "ブリーフを調整中",
+      "continueToLook": "ルックへ進む",
+      "writeBeforeLook": "ルックを選ぶ前に、画像に描くものを書いてください"
+    },
+    "script": {
+      "voicingLive": "この台本はすでに音声化中です",
+      "cost": {
+        "unpriced": "音声化する {{lines}}",
+        "partial": "{{lines}}のうち {{priced}} 行で約 {{cost}}、残りは価格未設定です。単語タイミングの文字起こしは別料金です。",
+        "full": "{{lines}}の音声化で約 {{cost}}。単語タイミングの文字起こしは別料金です。"
+      },
+      "writerNoScript": "執筆モデルが台本を返しませんでした。",
+      "unassigned": "{{lines}}の話者を選んでください。話者のない行は音声化しません。",
+      "est": {
+        "reimport": "インポートから {{lines}}を準備し直し、確認での編集を置き換えます",
+        "import": "言葉はそのままで {{lines}}を準備します",
+        "rewrite": "編集内容を参考に、{{lines}}を約 {{seconds}} 秒の音声分に書き直します",
+        "write": "約 {{seconds}} 秒分の台本を書きます",
+        "next": "次に各行を確認して編集します。声の選択と音声の生成は「声」で別に行います。"
+      },
+      "format": "形式",
+      "voices": "声",
+      "readingFile": "ファイルを読み込み中",
+      "describeOrImport": "書く内容を説明するか、台本をインポートしてください",
+      "rewrite": "書き直す",
+      "writeScript": "台本を書く",
+      "continueToReview": "確認へ進む",
+      "pickFormat": "台本の形式を選んでください",
+      "pickWriter": "執筆モデルを選んでください",
+      "writing": "台本を作成中",
+      "rewriting": "台本を書き直し中",
+      "continueToVoices": "声へ進む",
+      "addLine": "台本の行を1つ以上追加してください",
+      "emptyLine": "各行に言葉を入れるか、その行を削除してください",
+      "voiceScript": "台本を音声化",
+      "chooseVoice": "話者ごとに声を選んでください",
+      "lineCount_one": "{{count}} 行",
+      "lineCount_other": "{{count}} 行",
+      "existingLines_one": "既存の {{count}} 行",
+      "existingLines_other": "既存の {{count}} 行",
+      "voiceListFailed": "ボイス一覧を読み込めませんでした。"
+    },
+    "storyboard": {
+      "pickDirector": "脚本を書くモデルを選んでください",
+      "writeOneShot": "ショットを1つ以上書いてください",
+      "writeShots": "ショットを書く",
+      "readingFile": "ファイルを読み込み中",
+      "sentenceOrScript": "一文を書くか、自分の台本を持ち込んでください",
+      "directing": "{{shots}}を演出中",
+      "writingShots": "{{shots}}を執筆中",
+      "rewritingShots": "{{shots}}を書き直し中",
+      "next": "次にシーンとショットを確認して編集します。ルックのステップまで静止画は作りません。",
+      "chooseGenre": "先にジャンルを選ぶ",
+      "directorNoScreenplay": "ディレクターが脚本を返しませんでした。",
+      "story": "ストーリー",
+      "continueToScreenplay": "脚本へ進む",
+      "redirect": "脚本を演出し直す",
+      "generateScreenplay": "脚本を生成",
+      "setUpReferences": "参照を設定",
+      "saving": "脚本を保存中",
+      "references": "参照",
+      "chooseLook": "ルックを選ぶ",
+      "selectReference": "続けるには参照を選んでください",
+      "skipReferences": "参照をスキップ",
+      "generateStoryboard": "絵コンテを生成",
+      "shotCount_one": "{{count}} ショット",
+      "shotCount_other": "{{count}} ショット",
+      "emptyShots_one": "アクション行が空のショットを書いてください",
+      "emptyShots_other": "アクション行が空の {{count}} ショットを書いてください",
+      "screenplayResult_one": "テキストとして編集できる {{count}} ショットの脚本を書きます",
+      "screenplayResult_other": "テキストとして編集できる {{count}} ショットの脚本を書きます",
+      "cameraResult_one": "{{count}} ショットの台本にカメラ指示を加えます",
+      "cameraResult_other": "{{count}} ショットの台本にカメラ指示を加えます",
+      "creatingReferences_one": "参照を作成中",
+      "creatingReferences_other": "{{count}} 件の参照を作成中"
+    },
+    "video": {
+      "draft": "ビートを下書き",
+      "replanNext": "編集した計画が新しいビートの指針になり、今のビートと置き換わります。",
+      "uploading": "メディアをアップロード中",
+      "sayWhat": "メディアで何を作るか書いてください",
+      "describeOrMedia": "動画を説明するか、自分のメディアを持ち込んでください",
+      "beats": "ビート",
+      "continueToBeats": "ビートへ進む",
+      "replan": "ビートを計画し直す",
+      "plan": "ビートを計画",
+      "pickTemplate": "動画テンプレートを選んでください",
+      "loadingModels": "ビートを下書きできるモデルを読み込み中",
+      "modelListFailed": "モデル一覧を読み込めませんでした",
+      "noLanguageProvider": "言語モデルを提供するプロバイダーがありません",
+      "pickModel": "ビートを下書きするモデルを選んでください",
+      "inputsChanged": "計画を下書きした後で入力が変わりました。編集した計画が新しいビートの指針になります。",
+      "reviewNext": "ビートとタイミングを確認してください。メディアは後でルックで扱います。",
+      "planning": "ビートを計画中",
+      "continueToLook": "ルックへ進む",
+      "planFirst": "先にビートを計画してください。まだ確認するものがありません",
+      "replanning": "ビートを計画し直し中",
+      "generateVideo": "動画を生成",
+      "beingPlanned": "ビートを計画しています",
+      "draftCount_one": "{{count}} ビートを下書き",
+      "draftCount_other": "{{count}} ビートを下書き",
+      "draftPerClip_one": "クリップごとに1つ、{{count}} ビートを下書き",
+      "draftPerClip_other": "クリップごとに1つ、{{count}} ビートを下書き",
+      "fillBeats_one": "{{count}} ビートを埋めてください。各ビートに説明と長さが必要です",
+      "fillBeats_other": "{{count}} ビートを埋めてください。各ビートに説明と長さが必要です"
+    },
+    "workflow": {
+      "readingFile": "ファイルを読み込み中",
+      "copyingExample": "例をコピー中",
+      "pickExample": "例を選ぶか、アイデアに戻ってください",
+      "describeTask": "タスクを説明してください",
+      "plan": "計画",
+      "continueToPlan": "計画へ進む",
+      "replan": "ステップを計画し直す",
+      "planSteps": "ステップを計画",
+      "pickCategory": "ワークフローのカテゴリを選んでください",
+      "pickPlanner": "計画モデルを選ぶか、付属の例を使ってください",
+      "planResult": "入力、処理ステップ、出力の計画を下書きして確認します（計画呼び出しは最大 {{rounds}} 回）",
+      "planNext": "次に提案されたノードと必要なモデルを確認します。ノードはビルドで配置されます。このクリックではワークフローは実行されません。",
+      "planUnchanged": "計画は変わっていないので、そのまま使います。",
+      "checking": "計画を確認中",
+      "planning": "ステップを計画中",
+      "continueToSetup": "設定へ進む",
+      "replanning": "ステップを計画し直し中",
+      "addStep": "計画のステップを追加してください",
+      "nameSteps": "各ステップと出力に名前を付けてください",
+      "readingModels": "プロバイダーのモデルを読み込み中",
+      "resolveMissing": "上で不足しているノードやモデルのプロバイダーを解決してください",
+      "buildWorkflow": "ワークフローをビルド",
+      "buildDetail": "ビルドして確認し、1回実行します",
+      "retryModels": "上でモデルをもう一度読み込んでください",
+      "connectEvery": "上のすべてのモデルにプロバイダーを接続してください",
+      "building": "グラフをビルドして1回実行中",
+      "categories": {
+        "contentPipeline": {
+          "title": "コンテンツパイプライン",
+          "description": "テキストを入力すると、下書きして整形したテキストを出力します。"
+        },
+        "mediaBatch": {
+          "title": "メディアのバッチ処理",
+          "description": "入力のリストに同じレンダーを実行します。"
+        },
+        "dataExtraction": {
+          "title": "データ抽出",
+          "description": "ドキュメントやページから構造化されたフィールドを取り出します。"
+        },
+        "researchAgent": {
+          "title": "リサーチエージェント",
+          "description": "検索して読み、結果を報告するエージェントです。"
+        },
+        "triggerAutomation": {
+          "title": "トリガーによる自動化",
+          "description": "スケジュールまたは Webhook で、誰も見ていなくても実行されます。"
+        },
+        "chatApp": {
+          "title": "チャットアプリ",
+          "description": "あなたのデータに基づく会話です。"
+        }
+      }
+    },
+    "notices": {
+      "repairChatFailed": "修正用チャットを開けませんでした: {{detail}}",
+      "repairChatTitle": "ワークフローの修正",
+      "createAppFailed": "ミニアプリを作成できませんでした: {{detail}}",
+      "gameCleanupFailed": "ゲームを開きましたが、セットアップ用ワークフローを削除できませんでした: {{detail}}",
+      "exampleCleanupFailed": "例を開きましたが、空のワークフロー「{{name}}」を削除できませんでした: {{detail}}",
+      "canvasReady": "キャンバスの準備ができました。入力を変えて、準備ができたらもう一度実行してください。",
+      "setupSaveFailed": "セットアップを保存できませんでした: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "制作コンテキストが変更されました。計画に戻って確認し、ルックに進んでください。"
+    },
+    "host": {
+      "loadFailed": "このセットアップを読み込めませんでした。接続を確認して、もう一度お試しください。",
+      "loadFailedSummary": "セットアップの読み込みに失敗"
+    },
+    "imports": {
+      "unsupportedScript": "対応していないファイル形式です。TXT、PDF、DOCX、FDX のいずれかをアップロードしてください。",
+      "unsupportedScreenplay": "対応していないファイル形式です。PDF、DOCX、FDX のいずれかをアップロードしてください。",
+      "unreadable": "このファイルを読み取れませんでした。",
+      "tooLarge": "ファイルが大きすぎます。上限は {{limit}} MB です。",
+      "noLines": "このファイルにセリフが見つかりませんでした。",
+      "subtitleUnreadable": "この字幕ファイルを読み取れませんでした。",
+      "csvEmpty": "この CSV にはインポートできるショットがありません。",
+      "csvUnreadable": "この CSV を読み取れませんでした。"
+    },
+    "style": {
+      "pickReference": "参照画像を 1 枚以上選んでください。",
+      "pickModel": "スタイルを追加する前にモデルを選んでください。",
+      "notDescribed": "モデルがこれらの参照を説明しませんでした。",
+      "notSaved": "スタイルを保存できませんでした。",
+      "notMade": "スタイルを作成できませんでした。",
+      "fileUnreadable": "{{name}} を読み取れませんでした。"
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "ディレクションの前にブリーフを書いてください。",
+        "pickModel": "ディレクションの前にモデルを選んでください。",
+        "inProgress": "ディレクターがこのストーリーボードをすでに作成中です。完了を待つか、キャンセルしてください。"
+      },
+      "script": {
+        "writeCanceled": "作成はキャンセルされました。",
+        "notOpen": "このスクリプトは開かれていません。",
+        "briefFirst": "スクリプトを書く前にブリーフを書いてください。",
+        "pickModel": "スクリプトを書く前にモデルを選んでください。",
+        "alreadyWriting": "このスクリプトはすでに作成中です。",
+        "beingVoiced": "このスクリプトは音声化中です。音声化が終わってから書き直してください。"
+      },
+      "plan": {
+        "setAside": "計画の作成中にブリーフ、カテゴリ、またはステップが変更されました。ステップをもう一度計画してください。",
+        "describeFirst": "計画する前にタスクを説明してください。",
+        "canceled": "計画はキャンセルされました。",
+        "noPlan": "プランナーが計画を返しませんでした。もう一度試すか、ステップを手動で編集してください。",
+        "connectProvider": "計画するにはプロバイダーを接続するか、サンプルのいずれかから始めてください。"
+      },
+      "beats": {
+        "describeFirst": "ビートを計画する前に動画の内容を書いてください。",
+        "inputsChanged": "ビートの計画中に動画のセットアップが変更されました。ビートをもう一度計画してください。",
+        "inProgress": "ビートはすでに計画中です。その計画を待つか、キャンセルしてください。",
+        "canceled": "計画は書き上がる前にキャンセルされました。",
+        "chooseFormat": "ビートを計画する前にフォーマットを選んでください。"
+      },
+      "refine": {
+        "describeFirst": "ブリーフを調整する前に画像を説明してください。",
+        "noBrief": "モデルがブリーフを返しませんでした。もう一度お試しください。"
+      },
+      "build": {
+        "noOutput": "テスト実行は出力を生成せずに完了しました。",
+        "runFailed": "テスト実行に失敗しました。",
+        "canceled": "ビルドはキャンセルされました。",
+        "noNodeError": "エラーを報告したノードはありません。",
+        "noJobId": "テスト実行がジョブ ID を返しませんでした。"
+      },
+      "upload": {
+        "notImage": "そのファイルを画像として読み取れませんでした。",
+        "noLayer": "このドキュメントには画像を配置できるレイヤーがありません。"
+      },
+      "generate": {
+        "planFirst": "動画を生成する前にビートを計画してください。",
+        "mismatch": "準備済みの動画が確認済みの計画と一致しなくなりました。送信前にもう一度準備してください。",
+        "notSaved": "準備済みの動画を保存できませんでした。生成リクエストは送信されていません。",
+        "sourceMissing": "ビート {{beat}} のインポート元はタイムライン上にもうありません。"
+      },
+      "imports": {
+        "noCues": "この字幕ファイルにはキューがありません。",
+        "csvMissingColumns": "この CSV には次の列がありません: {{columns}}。追加してからもう一度インポートしてください。"
+      }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "テキストや画像から3Dモデルを生成します。",
+      "costHint": "利用料金はMeshyアカウントに請求されます。"
+    },
+    "openai": {
+      "tagline": "チャット用のGPTに加え、画像、音声、埋め込みに対応します。",
+      "costHint": "トークン単位の従量課金です。価格はモデルによって異なります。"
+    },
+    "huggingface": {
+      "tagline": "画像、チャット、音声向けの数千のオープンモデル。",
+      "costHint": "サーバーレス推論プロバイダーでの計算時間に対して課金されます。"
+    },
+    "anthropic": {
+      "tagline": "推論、文章作成、エージェント向けのClaudeモデル。",
+      "costHint": "トークン単位の従量課金です。価格はモデルによって異なります。"
+    },
+    "gemini": {
+      "tagline": "チャットと画像にはGemini、動画にはVeo。",
+      "costHint": "トークン単位の従量課金です。試用できる無料枠があります。"
+    },
+    "groq": {
+      "tagline": "専用ハードウェアによる、オープンモデルの非常に高速なチャット。",
+      "costHint": "オープンモデルを低いトークン単価で利用できます。"
+    },
+    "mistral": {
+      "tagline": "チャットと埋め込み向けの欧州発オープンモデル。",
+      "costHint": "トークン単位の従量課金です。価格はモデルによって異なります。"
+    },
+    "fal": {
+      "tagline": "高速な画像・動画生成（FLUXなど）。",
+      "costHint": "生成ごとの課金です。画像1枚または動画1秒単位で計算されます。"
+    },
+    "replicate": {
+      "tagline": "オープンな画像・動画・音声モデルをクラウドで実行します。",
+      "costHint": "モデルの実行中、計算時間に対して秒単位で課金されます。"
+    },
+    "elevenlabs": {
+      "tagline": "高品質で自然なテキスト読み上げ音声。",
+      "costHint": "生成した音声の文字数に応じて課金されます。"
     }
   }
 }

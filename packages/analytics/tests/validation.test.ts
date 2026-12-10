@@ -12,6 +12,7 @@ import {
   isForbiddenFieldName,
   normalizeAppVersion,
   validateBatch,
+  validateConsentPromptShown,
   validateEnvelope,
   type AnalyticsEnvelope
 } from "../src/index.js";
@@ -60,6 +61,38 @@ describe("validateEnvelope", () => {
     ).toBe("properties_keys_mismatch");
     expect(reason(envelope({ properties: { executionMode: "local" } }))).toBe(
       "properties_keys_mismatch"
+    );
+  });
+
+  it("accepts an export and a share link, and only with values from their enums", () => {
+    const exported = (properties: Record<string, unknown>) =>
+      reason(envelope({ event: "cut_exported", properties }));
+    expect(exported({ documentKind: "timeline", format: "fcpxml", viewport: "desktop" })).toBe("ok");
+    expect(exported({ documentKind: "storyboard", format: "media_zip", viewport: "phone" })).toBe("ok");
+    expect(exported({ documentKind: "timeline", format: "My Cut.mp4", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:format"
+    );
+    expect(exported({ documentKind: "timeline", format: "video" })).toBe("properties_keys_mismatch");
+
+    const shared = (properties: Record<string, unknown>) =>
+      reason(envelope({ event: "share_link_created", properties }));
+    expect(shared({ documentKind: "storyboard", role: "viewer", viewport: "desktop" })).toBe("ok");
+    expect(shared({ documentKind: "workflow", role: "public", viewport: "tablet" })).toBe("ok");
+    expect(shared({ documentKind: "storyboard", role: "owner", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:role"
+    );
+  });
+
+  it("accepts editor_mode_set only for documents with two editors", () => {
+    const modeSet = (properties: Record<string, unknown>) =>
+      reason(envelope({ event: "editor_mode_set", properties }));
+    expect(modeSet({ documentKind: "timeline", mode: "expert", viewport: "desktop" })).toBe("ok");
+    expect(modeSet({ documentKind: "image", mode: "simple", viewport: "phone" })).toBe("ok");
+    expect(modeSet({ documentKind: "workflow", mode: "simple", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:documentKind"
+    );
+    expect(modeSet({ documentKind: "sketch", mode: "advanced", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:mode"
     );
   });
 
@@ -138,6 +171,33 @@ describe("validateEnvelope", () => {
           clientType: "cloud_backend",
           anonymousId: null,
           sessionId: null
+        })
+      )
+    ).toBe("event_not_allowed_for_client");
+  });
+
+  it("accepts surface opens by kind and rejects anything else in them", () => {
+    const opened = (event: string, properties: Record<string, unknown>) =>
+      reason(envelope({ event, properties }));
+    expect(opened("document_opened", { documentKind: "timeline", viewport: "desktop" })).toBe("ok");
+    expect(opened("page_opened", { page: "settings", viewport: "phone" })).toBe("ok");
+    expect(opened("panel_opened", { panel: "inspector", viewport: "tablet" })).toBe("ok");
+    expect(opened("page_opened", { page: "/settings/secrets", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:page"
+    );
+    expect(
+      opened("document_opened", {
+        documentKind: "workflow",
+        viewport: "desktop",
+        documentId: "0123456789abcdef0123456789abcdef"
+      })
+    ).toBe("properties_keys_mismatch");
+    expect(
+      reason(
+        envelope({
+          event: "panel_opened",
+          clientType: "npm_cli",
+          properties: { panel: "logs", viewport: "desktop" }
         })
       )
     ).toBe("event_not_allowed_for_client");
@@ -261,5 +321,98 @@ describe("normalizeAppVersion", () => {
     [undefined, "0.0.0"]
   ])("normalizes %j to %j", (input, expected) => {
     expect(normalizeAppVersion(input)).toBe(expected);
+  });
+});
+
+describe("validateConsentPromptShown", () => {
+  const prompt = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    schemaVersion: ANALYTICS_SCHEMA_VERSION,
+    clientType: "cloud_web",
+    appVersion: "0.8.4",
+    platform: "web",
+    viewport: "phone",
+    ...overrides
+  });
+  const promptReason = (value: unknown): string => {
+    const result = validateConsentPromptShown(value);
+    return result.ok ? "ok" : result.reason;
+  };
+
+  it("accepts the exact record", () => {
+    expect(validateConsentPromptShown(prompt())).toEqual({ ok: true, value: prompt() });
+  });
+
+  it("rejects any ID, answer or extra field", () => {
+    expect(promptReason(prompt({ anonymousId: ANON }))).toBe("prompt_keys_mismatch");
+    expect(promptReason(prompt({ sessionId: SESSION }))).toBe("prompt_keys_mismatch");
+    expect(promptReason(prompt({ answer: "denied" }))).toBe("prompt_keys_mismatch");
+    const { viewport: _viewport, ...missing } = prompt();
+    expect(promptReason(missing)).toBe("prompt_keys_mismatch");
+  });
+
+  it("rejects bad values", () => {
+    expect(promptReason(null)).toBe("prompt_not_object");
+    expect(promptReason([])).toBe("prompt_not_object");
+    expect(promptReason(prompt({ schemaVersion: 2 }))).toBe("schema_version_unsupported");
+    expect(promptReason(prompt({ clientType: "npm_cli" }))).toBe("client_type_not_allowed");
+    // The desktop app sends nothing before consent.
+    expect(promptReason(prompt({ clientType: "local_desktop", platform: "macos" }))).toBe(
+      "client_type_not_allowed"
+    );
+    expect(promptReason(prompt({ appVersion: "latest" }))).toBe("app_version_invalid");
+    expect(promptReason(prompt({ platform: "amiga" }))).toBe("platform_unknown");
+    expect(promptReason(prompt({ viewport: "1440x900" }))).toBe("viewport_unknown");
+  });
+});
+
+describe("consent_granted", () => {
+  it("accepts a known surface and nothing else", () => {
+    expect(reason(envelope({ event: "consent_granted", properties: { surface: "prompt" } }))).toBe("ok");
+    expect(reason(envelope({ event: "consent_granted", properties: { surface: "settings" } }))).toBe("ok");
+    expect(reason(envelope({ event: "consent_granted", properties: { surface: "email" } }))).not.toBe("ok");
+    expect(reason(envelope({ event: "consent_granted", clientType: "npm_cli", platform: "linux", properties: { surface: "prompt" } }))).not.toBe("ok");
+  });
+});
+
+describe("funnel events", () => {
+  const event = (name: string, properties: Record<string, unknown>) =>
+    reason(envelope({ event: name, properties }));
+
+  it("accepts a Home entry by kind and nothing that names the work", () => {
+    expect(event("home_start_used", { entry: "card_image", homeState: "returning", viewport: "desktop" })).toBe("ok");
+    expect(event("home_start_used", { entry: "prompt", homeState: "first_run", viewport: "phone" })).toBe("ok");
+    expect(event("home_start_used", { entry: "/storyboard", homeState: "returning", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:entry"
+    );
+    expect(
+      event("home_start_used", {
+        entry: "recent_project",
+        homeState: "returning",
+        viewport: "desktop",
+        projectId: "0123456789abcdef0123456789abcdef"
+      })
+    ).toBe("forbidden_field:projectId");
+  });
+
+  it("accepts provider setup opens and key saves by provider kind only", () => {
+    expect(event("provider_setup_opened", { trigger: "blocked", capability: "text_to_image", viewport: "desktop" })).toBe("ok");
+    expect(event("provider_setup_opened", { trigger: "browse", capability: "any", viewport: "tablet" })).toBe("ok");
+    expect(event("provider_setup_opened", { trigger: "blocked", capability: "remove_background", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:capability"
+    );
+    expect(event("provider_key_saved", { provider: "openai", surface: "settings", viewport: "desktop" })).toBe("ok");
+    expect(event("provider_key_saved", { provider: "MY_CUSTOM_KEY", surface: "settings", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:provider"
+    );
+    expect(
+      reason(
+        envelope({
+          event: "provider_key_saved",
+          clientType: "npm_cli",
+          platform: "linux",
+          properties: { provider: "openai", surface: "settings", viewport: "desktop" }
+        })
+      )
+    ).not.toBe("ok");
   });
 });

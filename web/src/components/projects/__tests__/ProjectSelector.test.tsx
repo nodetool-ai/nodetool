@@ -206,6 +206,21 @@ describe("ProjectSelector", () => {
     );
   });
 
+  it("lists projects only on a phone, where the document sheet lists documents", async () => {
+    const user = userEvent.setup();
+    useWorkspaceTabsStore.getState().setActiveProjectId("b");
+    renderSelector(false, true);
+
+    await user.click(
+      screen.getByRole("button", { name: "Selected project: Beacon" })
+    );
+
+    expect(screen.getByRole("menu", { name: "Projects" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menu", { name: "Documents and chats" })
+    ).not.toBeInTheDocument();
+  });
+
   it("names the project in the app bar and opens its home on click", async () => {
     const user = userEvent.setup();
     useWorkspaceTabsStore.getState().setActiveProjectId("b");
@@ -307,6 +322,24 @@ describe("ProjectSelector", () => {
     expect(screen.queryByText("Manage projects")).toBeNull();
   });
 
+  it("ends the project list with All projects, which opens the projects page", async () => {
+    const user = userEvent.setup();
+    renderSelector();
+    await user.click(screen.getByRole("button", { name: "Select project" }));
+
+    const projectList = screen.getByRole("menu", { name: "Projects" });
+    const rows = Array.from(projectList.querySelectorAll("[role=menuitem]")).map(
+      (item) => item.textContent ?? ""
+    );
+    expect(rows[rows.length - 1]).toContain("All projects");
+
+    await user.click(screen.getByRole("menuitem", { name: /All projects/ }));
+
+    const state = useWorkspaceTabsStore.getState();
+    const active = state.tabs.find((tab) => tab.id === state.activeTabId);
+    expect(active).toMatchObject({ type: "project-list" });
+  });
+
   it("lists the active project's documents in the menu and opens one", async () => {
     const user = userEvent.setup();
     useWorkspaceTabsStore.getState().setActiveProjectId("b");
@@ -376,7 +409,7 @@ describe("ProjectSelector", () => {
     expect(active).toMatchObject({ type: "chat", ref: "c1", projectId: "b" });
   });
 
-  it("leads the phone menu with the open project's work, then the projects", async () => {
+  it("leads the phone menu with the project home, then the projects", async () => {
     const user = userEvent.setup();
     useWorkspaceTabsStore.getState().setActiveProjectId("b");
     renderSelector(false, true);
@@ -388,13 +421,12 @@ describe("ProjectSelector", () => {
       .getAllByRole("menuitem")
       .map((item) => item.textContent ?? "");
     const home = items.findIndex((text) => text.includes("Project home"));
-    const tagline = items.findIndex((text) =>
-      text.includes("Beacon tagline ideas")
-    );
     const newProject = items.findIndex((text) => text.includes("New project"));
     expect(home).toBe(0);
-    expect(tagline).toBeGreaterThan(home);
-    expect(newProject).toBeGreaterThan(tagline);
+    expect(newProject).toBeGreaterThan(home);
+    expect(items.some((text) => text.includes("Beacon tagline ideas"))).toBe(
+      false
+    );
   });
 
   it("closes a stale persisted activeProjectId and falls back to Personal when the server reports NOT_FOUND", async () => {

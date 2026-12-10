@@ -90,6 +90,7 @@ private:
     int voicesActive = 0;
     float meterL = 0.0f;
     float meterR = 0.0f;
+    bool wasSilent = false;
 };
 
 // Authentic Spring-Loaded Roland Juno-60 Pitch/Mod Bender Lever
