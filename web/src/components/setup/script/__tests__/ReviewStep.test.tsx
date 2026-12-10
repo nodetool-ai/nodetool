@@ -54,7 +54,8 @@ jest.mock("../../generationEstimate", () => {
 
 jest.mock("../../../../hooks/useModelsByProvider", () => ({
   __esModule: true,
-  useLanguageModelsByProvider: () => ({ models: [], isLoading: false })
+  useLanguageModelsByProvider: () => ({ models: [], isLoading: false }),
+  useProviderModelLookup: () => undefined
 }));
 
 const SCRIPT_ID = "s-review";

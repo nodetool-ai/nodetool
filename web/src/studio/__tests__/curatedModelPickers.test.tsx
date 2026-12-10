@@ -28,7 +28,8 @@ jest.mock("../../components/model_menu/VideoModelMenuDialog", () => ({
 
 jest.mock("../../hooks/useModelsByProvider", () => ({
   __esModule: true,
-  useImageModelsByProvider: () => ({ models: [], isLoading: false })
+  useImageModelsByProvider: () => ({ models: [], isLoading: false }),
+  useProviderModelLookup: () => undefined
 }));
 
 jest.mock("@tanstack/react-query", () => ({
