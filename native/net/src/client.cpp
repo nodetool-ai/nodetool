@@ -1,6 +1,7 @@
 #include "nodetool/net/client.h"
 #include "nodetool/net/websocket.h"
 
+#include "nodetool/core/deadline_mutex.h"
 #include "nodetool/core/detail/thread_role.h"
 
 #include <curl/curl.h>
@@ -284,7 +285,7 @@ struct ClientState {
     std::mutex mutex;
     std::condition_variable queueCv;
     std::condition_variable ended;
-    std::timed_mutex shutdownMutex;
+    DeadlineMutex shutdownMutex;
     std::array<std::deque<std::unique_ptr<Transfer>>, 3> pending;  // guarded by mutex
     std::size_t pendingCount = 0;                                  // guarded by mutex
     std::deque<std::uint64_t> cancels;                             // guarded by mutex

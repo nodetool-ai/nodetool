@@ -463,13 +463,16 @@ jobs:
       matrix:
         include:
           - sanitizer: asan-ubsan
-            cmake_flags: -DGAME_SANITIZERS=ON
+            cmake_flags: >-
+              -DGAME_SANITIZERS=ON
+              -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+              -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
             env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/game/tools/lsan.supp
           - sanitizer: tsan
             cmake_flags: >-
               "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
-              -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
-              -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
+              "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -fuse-ld=lld"
+              "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread -fuse-ld=lld"
             env_options: TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/game/tools/tsan.supp
     steps:
       - name: Checkout
@@ -497,14 +500,30 @@ jobs:
             pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
             echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
           fi
+      - name: Select compiler cache
+        id: sccache
+        uses: ./.github/actions/native-compiler-cache
+        with:
+          r2: ${{ secrets.NATIVE_CACHE_R2_READ_KEY_ID != '' && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID != '' }}
+          key-prefix: native-game/Linux/${{ matrix.sanitizer }}
+          aws-access-key-id: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_KEY_ID || secrets.NATIVE_CACHE_R2_READ_KEY_ID }}
+          aws-secret-access-key: ${{ (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && secrets.NATIVE_CACHE_R2_WRITE_SECRET || secrets.NATIVE_CACHE_R2_READ_SECRET }}
       - name: Build editor test targets
         run: |
           cmake -S native/game -B native/game/build-san -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DGAME_BUILD_EDITOR=ON \
             -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_C_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
+            -DCMAKE_CXX_COMPILER_LAUNCHER="$NT_COMPILER_LAUNCHER" \
             ${{ matrix.cmake_flags }}
-          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests game-store-tests game-asset-stage-tests game-player
+          cmake --build native/game/build-san --parallel "$(nproc)" --target game-editor-tests game-chat-host-tests game-store-tests game-asset-stage-tests game-player
+      - name: Show compiler cache statistics
+        if: success() || failure()
+        continue-on-error: true
+        run: '"$NT_COMPILER_LAUNCHER" --show-stats'
       - name: Run editor tests under the sanitizer
         env:
           QT_QPA_PLATFORM: offscreen

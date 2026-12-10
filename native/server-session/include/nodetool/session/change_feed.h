@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nodetool/core/deadline_mutex.h>
 #include <nodetool/core/lane.h>
 #include <nodetool/core/result.h>
 #include <nodetool/net/client.h>
@@ -113,7 +114,7 @@ private:
     struct State;
     // Shared with the lazy supervisor thread and Subscription guards so drop/shutdown unwind cleanly.
     std::shared_ptr<State> m_state;
-    std::timed_mutex m_shutdownMutex;
+    DeadlineMutex m_shutdownMutex;
 };
 
 } // namespace nodetool::session

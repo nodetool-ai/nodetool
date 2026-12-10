@@ -93,7 +93,8 @@ private slots:
     auto linked = placeFile(from, dir.filePath("out/link.bin").toStdString(), {.allowClone = false});
     QVERIFY(linked.has_value());
     QCOMPARE(linked.value(), PlaceMethod::HardLink);
-    QCOMPARE(fs::hard_link_count(from), std::uintmax_t(2));
+    const std::uintmax_t expectedLinks = placed.value() == PlaceMethod::HardLink ? 3 : 2;
+    QCOMPARE(fs::hard_link_count(from), expectedLinks);
   }
 
   void placeFileFallsBackToACopy() {

@@ -987,6 +987,10 @@ public:
 };
 
 int main(int argc, char **argv) {
+  if (qgetenv("QT_QPA_PLATFORM") == "offscreen") {
+    // The Qt offscreen QPA plugin cannot create a platform Vulkan surface.
+    qunsetenv("QSG_RHI_BACKEND");
+  }
   QGuiApplication app(argc, argv);
   const bool useVulkan = qgetenv("QSG_RHI_BACKEND") == "vulkan";
 #if QT_CONFIG(vulkan)

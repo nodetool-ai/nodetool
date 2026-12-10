@@ -301,6 +301,8 @@ if(BUILD_TESTING)
   nodetool_use_code_editor(game-chat-host-tests)
   add_test(NAME native-game-chat-host COMMAND game-chat-host-tests)
   # Offscreen on every platform, so the sanitizer jobs start it without a display.
-  set_tests_properties(native-game-chat-host PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  # Clear QSG_RHI_BACKEND because the Qt offscreen QPA plugin cannot create a Vulkan surface.
+  set_tests_properties(native-game-chat-host PROPERTIES LABELS "player;editor"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RHI_BACKEND=;LIBGL_ALWAYS_SOFTWARE=1")
 endif()
 qt_finalize_target(game-editor)
