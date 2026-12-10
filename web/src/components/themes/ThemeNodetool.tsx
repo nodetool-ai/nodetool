@@ -567,11 +567,18 @@ const nodetoolThemeOptions: ThemeOptions = {
  */
 export const createNodetoolTheme = (
   textSize: TextSize = DEFAULT_TEXT_SIZE,
-  contrast: ThemeContrast = DEFAULT_THEME_CONTRAST
+  contrast: ThemeContrast = DEFAULT_THEME_CONTRAST,
+  direction: "ltr" | "rtl" = "ltr"
 ) => {
   const sizes = TEXT_SIZE_SCALES[textSize];
   const theme = createTheme({
     ...nodetoolThemeOptions,
+    direction,
+    ...(direction === "rtl" && {
+      // Inter has no Arabic glyph coverage; use native Arabic-capable Windows
+      // UI fonts first while leaving the existing Latin type scale unchanged.
+      fontFamily1: "'Segoe UI', Tahoma, Arial, sans-serif"
+    }),
     ...(contrast === "soft" && {
       colorSchemes: {
         light: { palette: paletteLightSoft },

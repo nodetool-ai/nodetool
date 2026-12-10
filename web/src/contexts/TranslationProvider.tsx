@@ -14,9 +14,12 @@ export default function TranslationProvider({ children }: TranslationProviderPro
 
   useEffect(() => {
     const previousLanguage = document.documentElement.lang;
+    const previousDirection = document.documentElement.dir;
     document.documentElement.lang = locale;
+    document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
     return () => {
       document.documentElement.lang = previousLanguage;
+      document.documentElement.dir = previousDirection;
     };
   }, [locale]);
 

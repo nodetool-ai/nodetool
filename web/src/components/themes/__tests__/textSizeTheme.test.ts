@@ -21,3 +21,12 @@ describe("text size themes", () => {
     expect(larger.spacing(1)).toBe(ThemeNodetool.spacing(1));
   });
 });
+
+describe("right-to-left theme", () => {
+  it("creates and caches a separate RTL theme", () => {
+    const rtl = nodetoolThemeFor("default", "standard", "rtl");
+    expect(rtl.direction).toBe("rtl");
+    expect(rtl).toBe(nodetoolThemeFor("default", "standard", "rtl"));
+    expect(nodetoolThemeFor("default", "standard").direction).toBe("ltr");
+  });
+});
