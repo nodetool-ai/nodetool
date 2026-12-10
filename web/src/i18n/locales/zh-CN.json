@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "正在加载素材",
+      "loadingMore": "正在加载更多素材",
       "loadError": {
         "title": "无法加载素材",
         "description": "发生错误，请重试。"

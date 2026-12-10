@@ -15755,6 +15755,7 @@
     },
     "states": {
       "loading": "Cargando activos",
+      "loadingMore": "Cargando más activos",
       "loadError": {
         "title": "No se pudieron cargar los recursos",
         "description": "Se produjo un error. Por favor inténtalo de nuevo."

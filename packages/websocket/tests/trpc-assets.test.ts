@@ -488,6 +488,67 @@ describe("assets router", () => {
     });
   });
 
+  describe("recursive pages", () => {
+    const tree = () => {
+      const folder = makeAsset({
+        id: "f1",
+        content_type: "folder",
+        created_at: "2026-01-01T00:00:00Z"
+      });
+      const files = [1, 2, 3, 4, 5].map((n) =>
+        makeAsset({ id: `a${n}`, created_at: `2026-01-0${n}T00:00:00Z` })
+      );
+      (Asset.getChildren as ReturnType<typeof vi.fn>).mockImplementation(
+        (_userId: string, parentId: string) => {
+          if (parentId === "root") {
+            return Promise.resolve([files[0], folder, files[1], files[2]]);
+          }
+          if (parentId === "f1") return Promise.resolve([files[3], files[4]]);
+          return Promise.resolve([]);
+        }
+      );
+    };
+
+    it("walks the tree in pages, newest files first, folders on page one", async () => {
+      tree();
+      const caller = createCaller(makeCtx());
+      const first = await caller.assets.recursive({ id: "root", page_size: 2 });
+      expect(first.assets.map((a) => a.id)).toEqual(["f1", "a5", "a4"]);
+      expect(first.next).toEqual(expect.any(String));
+
+      const second = await caller.assets.recursive({
+        id: "root",
+        page_size: 2,
+        cursor: first.next!
+      });
+      expect(second.assets.map((a) => a.id)).toEqual(["a3", "a2"]);
+
+      const last = await caller.assets.recursive({
+        id: "root",
+        page_size: 2,
+        cursor: second.next!
+      });
+      expect(last.assets.map((a) => a.id)).toEqual(["a1"]);
+      expect(last.next).toBeNull();
+    });
+
+    it("returns the whole tree with no next when page_size is omitted", async () => {
+      tree();
+      const caller = createCaller(makeCtx());
+      const result = await caller.assets.recursive({ id: "root" });
+      expect(result.assets).toHaveLength(6);
+      expect(result.next).toBeUndefined();
+    });
+
+    it("refuses a cursor it did not issue", async () => {
+      tree();
+      const caller = createCaller(makeCtx());
+      await expect(
+        caller.assets.recursive({ id: "root", page_size: 2, cursor: "nope" })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+  });
+
   // ── search ──────────────────────────────────────────────────────
   describe("search", () => {
     const searchMock = () => searchAssets as ReturnType<typeof vi.fn>;

@@ -15755,6 +15755,7 @@
     },
     "states": {
       "loading": "Carregando recursos",
+      "loadingMore": "Carregando mais recursos",
       "loadError": {
         "title": "Não foi possível carregar os recursos",
         "description": "Ocorreu um erro. Por favor, tente novamente."

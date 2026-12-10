@@ -74,6 +74,10 @@ const styles = (theme: Theme) =>
       },
       "&:focus-visible": focusRing(theme)
     },
+    ".loading-more": {
+      flexShrink: 0,
+      paddingTop: getSpacingPx(SPACING.sm)
+    }
   });
 
 // Constant, so `memo(AssetGridRow)` actually hits — a literal at the call site
@@ -96,7 +100,13 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
-  const { folderFilesFiltered, isLoading, error, refetchAssets } = useAssets();
+  const {
+    folderFilesFiltered,
+    isLoading,
+    isLoadingMore,
+    error,
+    refetchAssets
+  } = useAssets();
   const assetItemSize = useSettingsStore(
     (state) => state.settings.assetItemSize
   );
@@ -302,6 +312,15 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     virtualizerRef.current.measure();
   }, [gridDimensions, assetItemSize, preparedItems]);
 
+  // Later pages of a large library arrive behind the first one. Only the
+  // panel's own listing pages; a caller's `assets` prop is complete.
+  const loadingMoreFooter =
+    isLoadingMore && !propAssets ? (
+      <div className="loading-more">
+        <LoadingSpinner size="small" text={t("states.loadingMore")} />
+      </div>
+    ) : null;
+
   // If list view is selected, render AssetListView instead
   if (viewMode === "list") {
     return (
@@ -322,12 +341,14 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
           containerWidth={containerSize.width}
           isHorizontal={isHorizontal}
         />
+        {loadingMoreFooter}
       </div>
     );
   }
 
   // Default grid view. While the folder is loading (or failed to load), show
-  // that instead of a misleading "empty folder" message.
+  // that instead of a misleading "empty folder" message. A filter that
+  // matches nothing on the pages so far may still match on a later page.
   if (assets.length === 0) {
     return (
       <div
@@ -343,7 +364,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
           justifyContent: "center"
         }}
       >
-        {isLoading ? (
+        {isLoading || (isLoadingMore && !propAssets) ? (
           <LoadingSpinner size="small" text={t("states.loading")} />
         ) : error ? (
           <EmptyState
@@ -436,6 +457,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
           ))}
         </div>
       </div>
+      {loadingMoreFooter}
     </div>
   );
 });

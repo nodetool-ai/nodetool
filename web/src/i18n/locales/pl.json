@@ -16025,6 +16025,7 @@
     },
     "states": {
       "loading": "Ładowanie zasobów",
+      "loadingMore": "Ładowanie kolejnych zasobów",
       "loadError": {
         "title": "Nie udało się wczytać zasobów",
         "description": "Wystąpił błąd. Spróbuj ponownie."

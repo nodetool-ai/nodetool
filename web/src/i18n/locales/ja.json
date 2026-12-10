@@ -15485,6 +15485,7 @@
     },
     "states": {
       "loading": "アセットのロード",
+      "loadingMore": "さらにアセットをロード中",
       "loadError": {
         "title": "アセットをロードできませんでした",
         "description": "エラーが発生しました。もう一度試してください。"
