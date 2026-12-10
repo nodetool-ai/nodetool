@@ -21,7 +21,7 @@ namespace nodetool::node_editor {
 namespace {
 
 // The snapshot file is a few megabytes. A larger one is not a snapshot.
-constexpr qint64 kMaxSnapshotBytes = static_cast<qint64>(std::uint64_t{64} << 20U);
+constexpr qint64 kMaxSnapshotBytes = qint64{64} * 1024 * 1024;
 
 // Parses a type string of the guest's resolver ("list[image]",
 // "union[int, float]") into {type, type_args, optional}.

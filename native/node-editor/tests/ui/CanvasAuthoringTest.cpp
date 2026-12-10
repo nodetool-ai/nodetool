@@ -374,15 +374,14 @@ private slots:
  void triggerTestDialogHandlesWebhookEmailAndFileWatch() {
   QWebSocketServer server("runs", QWebSocketServer::NonSecureMode);
   QVERIFY(server.listen(QHostAddress::LocalHost, 0));
-  QList<QJsonObject> commands;
-  QObject::connect(&server, &QWebSocketServer::newConnection, &server, [&] {
-    auto *peer = server.nextPendingConnection();
-    QObject::connect(peer, &QWebSocket::binaryMessageReceived, peer, [&, peer](const QByteArray &bytes) {
-      Q_UNUSED(peer);
+  auto commands = std::make_shared<QList<QJsonObject>>();
+  QObject::connect(&server, &QWebSocketServer::newConnection, &server, [serverPtr = &server, commands] {
+    auto *peer = serverPtr->nextPendingConnection();
+    QObject::connect(peer, &QWebSocket::binaryMessageReceived, peer, [commands](const QByteArray &bytes) {
       const auto decoded = node_editor::decodeMsgPack(bytes);
       if (!decoded) { return; }
       const auto frame = decoded->toObject();
-      if (frame["command"].toString() == "run_job") { commands.append(frame); }
+      if (frame["command"].toString() == "run_job") { commands->append(frame); }
     });
   });
   QJsonObject hookMeta{
@@ -434,15 +433,15 @@ private slots:
   body->setProperty("text", QStringLiteral("{broken"));
   QVERIFY(QMetaObject::invokeMethod(root, "submit"));
   QVERIFY(!root->property("validationError").toString().isEmpty());
-  QCOMPARE(commands.size(), 0);
+  QCOMPARE(commands->size(), 0);
   path->setProperty("text", QStringLiteral("/orders"));
   body->setProperty("text", QStringLiteral("{\"order\":7}"));
   headers->setProperty("text", QStringLiteral("{\"x-sig\":\"ok\"}"));
   query->setProperty("text", QStringLiteral("{\"dry\":\"1\"}"));
   QVERIFY(QMetaObject::invokeMethod(root, "submit"));
-  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 1, 2000);
+  QTRY_COMPARE_WITH_TIMEOUT(commands->size(), 1, 2000);
   {
-    const auto trigger = commands[0]["data"].toObject()["trigger_event"].toObject();
+    const auto trigger = commands->at(0)["data"].toObject()["trigger_event"].toObject();
     QCOMPARE(trigger["node_id"].toString(), QStringLiteral("hook"));
     const auto payload = trigger["payload"].toObject();
     QCOMPARE(payload["method"].toString(), QStringLiteral("POST"));
@@ -470,9 +469,9 @@ private slots:
   emailBody->setProperty("text", QStringLiteral("Attached."));
   msgId->setProperty("text", QStringLiteral("msg-9"));
   QVERIFY(QMetaObject::invokeMethod(root, "submit"));
-  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 2, 2000);
+  QTRY_COMPARE_WITH_TIMEOUT(commands->size(), 2, 2000);
   {
-    const auto trigger = commands[1]["data"].toObject()["trigger_event"].toObject();
+    const auto trigger = commands->at(1)["data"].toObject()["trigger_event"].toObject();
     QCOMPARE(trigger["node_id"].toString(), QStringLiteral("mail"));
     const auto payload = trigger["payload"].toObject();
     QCOMPARE(payload["source"].toString(), QStringLiteral("email"));
@@ -497,9 +496,9 @@ private slots:
   QCOMPARE(filePath->property("text").toString(), QStringLiteral("/data/inbox/sample.txt"));
   filePath->setProperty("text", QStringLiteral("/data/inbox/report.pdf"));
   QVERIFY(QMetaObject::invokeMethod(root, "submit"));
-  QTRY_COMPARE_WITH_TIMEOUT(commands.size(), 3, 2000);
+  QTRY_COMPARE_WITH_TIMEOUT(commands->size(), 3, 2000);
   {
-    const auto trigger = commands[2]["data"].toObject()["trigger_event"].toObject();
+    const auto trigger = commands->at(2)["data"].toObject()["trigger_event"].toObject();
     QCOMPARE(trigger["node_id"].toString(), QStringLiteral("watch"));
     const auto payload = trigger["payload"].toObject();
     QCOMPARE(payload["event"].toString(), QStringLiteral("created"));

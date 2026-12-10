@@ -3156,7 +3156,8 @@ QDockWidget *EditorWindow::ensureBrowserDock() {
                                         {"cloudBrowser", QVariant::fromValue(tabOwner_->cloudBrowser_.get())}};
     auto *widget = new QDockWidget(tr("Workflows"), dockHost_);
     widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
     widget->setWidget(panel("WorkflowBrowser", browserProperties));
     widget->setObjectName("workflow-browser-dock");
     dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
@@ -3170,7 +3171,8 @@ QDockWidget *EditorWindow::ensureFilesDock() {
     if (!dockHost_) { return nullptr; }
     auto *widget = new QDockWidget(tr("Files"), dockHost_);
     widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
     widget->setWidget(panel(QStringLiteral("ProjectFilesDock"),
                             {{"files", QVariant::fromValue(&projectFiles_)},
                              {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
@@ -3194,7 +3196,8 @@ QDockWidget *EditorWindow::ensureLibraryDock() {
                                         {"folder", QVariant::fromValue(&projectFolder_)}};
     auto *widget = new QDockWidget(tr("Library"), dockHost_);
     widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
     widget->setWidget(panel("LibraryDock", libraryProperties));
     widget->setObjectName("library-dock");
     dockHost_->addDockWidget(Qt::LeftDockWidgetArea, widget);
@@ -3209,7 +3212,8 @@ QDockWidget *EditorWindow::ensureExamplesDock() {
     exampleGallery_.setBundled(bundledExamples());
     auto *widget = new QDockWidget(tr("Examples"), dockHost_);
     widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
     widget->setWidget(panel("ExamplesPanel",
                             {{"gallery", QVariant::fromValue(&exampleGallery_)},
                              {"resolver", QVariant::fromValue<QObject *>(&mediaResolver_)}}));
@@ -3226,7 +3230,8 @@ QDockWidget *EditorWindow::ensureInspectorDock() {
     syncNodeInspector();
     auto *widget = new QDockWidget(tr("Inspector"), dockHost_);
     widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
     widget->setWidget(panel("Inspector", {{"inspector", QVariant::fromValue(&nodeInspector_)}}));
     dockHost_->addDockWidget(Qt::RightDockWidgetArea, widget);
     widget->hide();
@@ -3240,7 +3245,8 @@ QDockWidget *EditorWindow::ensureOutputDock() {
     if (!dockHost_) { return nullptr; }
     auto *widget = new QDockWidget(tr("Output"), dockHost_);
     widget->setFeatures(QDockWidget::NoDockWidgetFeatures);
-    widget->setTitleBarWidget(new QWidget(widget));
+    auto *titleBar = new QWidget(widget); // NOLINT(cppcoreguidelines-owning-memory): parented to dock
+    widget->setTitleBarWidget(titleBar);
     widget->setWidget(panel("RunOutput",
                             {{"panels", QVariant::fromValue(&panelLayout_)},
                              {"status", QVariant::fromValue(&statusModel_)},

@@ -159,9 +159,11 @@ void ModelPickerController::fillWorkflowDefaultsTyped(WorkflowDocument* document
     for (const auto& box : document->typedNodes()) {
         const auto& node = box.get();
         const auto metaIt = m_metadata.constFind(node.type);
-        if (metaIt == m_metadata.cend() || !metaIt->properties.has_value()) { continue; }
+        if (metaIt == m_metadata.cend()) { continue; }
+        const auto& properties = metaIt->properties;
+        if (!properties.has_value()) { continue; }
         bool hasModelProp = false;
-        for (const auto& property : *metaIt->properties) {
+        for (const auto& property : *properties) {
             const auto propType = scalarPropertyType(property);
             if (types.contains(propType)) {
                 hasModelProp = true;

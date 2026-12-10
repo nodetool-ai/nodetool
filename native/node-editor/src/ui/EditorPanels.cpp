@@ -384,16 +384,16 @@ void EditorWindow::openSettings() {
     schedulePanelChanged();
     return;
   }
+  EditorProviderSettingsSource source(host_);
   QDialog dialog(this);
   dialog.setWindowTitle(tr("Provider Settings"));
   dialog.setModal(true);
   dialog.resize(680, 620);
   auto *layout = new QVBoxLayout(&dialog); // NOLINT(cppcoreguidelines-owning-memory): parented to dialog
   layout->setContentsMargins(0, 0, 0, 0);
-  auto *source = new EditorProviderSettingsSource(host_, &dialog);
   auto *view = new QQuickWidget(engine_, &dialog); // NOLINT(cppcoreguidelines-owning-memory): parented to dialog
   view->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  view->setInitialProperties({{"source", QVariant::fromValue<ProviderSettingsSource *>(source)}});
+  view->setInitialProperties({{"source", QVariant::fromValue<ProviderSettingsSource *>(&source)}});
   view->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/ProviderSettingsHost.qml")));
   layout->addWidget(view);
   if (auto *root = view->rootObject()) {
