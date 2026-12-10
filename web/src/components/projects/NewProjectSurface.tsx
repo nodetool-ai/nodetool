@@ -75,7 +75,8 @@ import {
   Text,
   TextInput,
   Tooltip,
-  TYPOGRAPHY
+  TYPOGRAPHY,
+  Z_INDEX
 } from "../ui_primitives";
 import type {
   Asset,
@@ -2481,7 +2482,7 @@ const NewProjectSurface = ({
               component="section"
               aria-label={t("pass3_32.projects.home.describeRegion")}
               gap={SPACING.xl}
-              sx={PROTO ? { position: "fixed", bottom: 44, left: "calc(50% + 44px)", transform: "translateX(-50%)", width: "min(760px, calc(100vw - 140px))", zIndex: 20 } : {
+              sx={PROTO ? { position: "fixed", bottom: 44, left: "calc(50% + 44px)", transform: "translateX(-50%)", width: "min(760px, calc(100vw - 140px))", zIndex: Z_INDEX.sticky } : {
                 width: "100%",
                 maxWidth: `${COMPOSER_WIDTH}px`,
                 alignSelf: "center",
