@@ -105,12 +105,26 @@ it.each([
 
 it("keeps Arabic partial catalog keys valid and interpolation names in sync", () => {
   const english = getLeaves(en);
+  const expected = getExpectedMessages(english, "ar");
   const translated = getLeaves(ar);
   expect(translated.size).toBeGreaterThan(200);
   for (const [key, value] of translated) {
-    expect(english.has(key)).toBe(true);
+    expect(expected.has(key)).toBe(true);
     expect(getInterpolationNames(value)).toEqual(
-      getInterpolationNames(english.get(key) ?? "")
+      getInterpolationNames(expected.get(key) ?? "")
     );
+  }
+});
+
+it("provides all Arabic plural categories for every translated plural family", () => {
+  const translated = getLeaves(ar);
+  const categories = new Intl.PluralRules("ar").resolvedOptions().pluralCategories;
+  const bases = [...translated.keys()]
+    .filter((key) => key.endsWith("_other"))
+    .map((key) => key.replace(PLURAL_SUFFIX, ""));
+  for (const base of bases) {
+    for (const category of categories) {
+      expect(translated.has(base + "_" + category)).toBe(true);
+    }
   }
 });

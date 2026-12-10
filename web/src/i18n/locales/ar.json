@@ -493,7 +493,23 @@
       "cameraResult_one": "أضف توجيهات الكاميرا إلى النص المكوّن من {{count}} لقطة",
       "cameraResult_other": "أضف توجيهات الكاميرا إلى النص المكوّن من {{count}} لقطة",
       "creatingReferences_one": "جارٍ إنشاء مرجع",
-      "creatingReferences_other": "جارٍ إنشاء {{count}} مراجع"
+      "creatingReferences_other": "جارٍ إنشاء {{count}} مراجع",
+      "emptyShots_zero": "صف {{count}} لقطة لا تحتوي على فعل",
+      "emptyShots_two": "صف {{count}} لقطتين لا تحتويان على فعل",
+      "emptyShots_few": "صف {{count}} لقطات لا تحتوي على فعل",
+      "emptyShots_many": "صف {{count}} لقطة لا تحتوي على فعل",
+      "screenplayResult_zero": "اكتب سيناريو من {{count}} لقطة يمكن تحريره كنص",
+      "screenplayResult_two": "اكتب سيناريو من {{count}} لقطتين يمكن تحريره كنص",
+      "screenplayResult_few": "اكتب سيناريو من {{count}} لقطات يمكن تحريره كنص",
+      "screenplayResult_many": "اكتب سيناريو من {{count}} لقطة يمكن تحريره كنص",
+      "cameraResult_zero": "أضف توجيهات الكاميرا إلى {{count}} لقطة",
+      "cameraResult_two": "أضف توجيهات الكاميرا إلى {{count}} لقطتين",
+      "cameraResult_few": "أضف توجيهات الكاميرا إلى {{count}} لقطات",
+      "cameraResult_many": "أضف توجيهات الكاميرا إلى {{count}} لقطة",
+      "creatingReferences_zero": "جارٍ إنشاء {{count}} مرجع",
+      "creatingReferences_two": "جارٍ إنشاء {{count}} مرجعين",
+      "creatingReferences_few": "جارٍ إنشاء {{count}} مراجع",
+      "creatingReferences_many": "جارٍ إنشاء {{count}} مرجعاً"
     },
     "script": {
       "voicingLive": "يجري حالياً تسجيل أصوات هذا النص",
@@ -552,8 +568,12 @@
       "replanning": "جارٍ إعادة تخطيط المقاطع",
       "generateVideo": "توليد الفيديو",
       "beingPlanned": "يجري تخطيط المقاطع",
-      "fillBeats_one": "أكمل المقطع: يحتاج كل مقطع إلى وصف ومدة",
-      "fillBeats_other": "أكمل المقاطع وعددها {{count}}: يحتاج كل مقطع إلى وصف ومدة"
+      "fillBeats_one": "أكمل {{count}} مقطع: يحتاج كل مقطع إلى وصف ومدة",
+      "fillBeats_other": "أكمل المقاطع وعددها {{count}}: يحتاج كل مقطع إلى وصف ومدة",
+      "fillBeats_zero": "أكمل {{count}} مقطع: يحتاج كل مقطع إلى وصف ومدة",
+      "fillBeats_two": "أكمل {{count}} مقطعين: يحتاج كل مقطع إلى وصف ومدة",
+      "fillBeats_few": "أكمل {{count}} مقاطع: يحتاج كل مقطع إلى وصف ومدة",
+      "fillBeats_many": "أكمل {{count}} مقطعاً: يحتاج كل مقطع إلى وصف ومدة"
     },
     "workflow": {
       "readingFile": "جارٍ قراءة الملف",
