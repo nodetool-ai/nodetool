@@ -2,6 +2,34 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "bytedance/seed-audio-1.5/video-dubbing": {
+      className: "SeedAudio15VideoDubbing",
+      docstring:
+        "Seed Audio 1.5 generates a replacement audio performance aligned to a reference video from its complete spoken text.",
+      tags: [
+        "video-to-audio",
+        "bytedance",
+        "audio",
+        "dubbing",
+        "voice-over",
+        "speech"
+      ]
+    },
+
+    "mureka/v9.5/generate/soundtrack": {
+      className: "MurekaV95GenerateSoundtrack",
+      docstring:
+        "Generates soundtracks from an uploaded image or video, with optional style and mood guidance, audio-range selection, and multiple variations.",
+      tags: [
+        "video-to-audio",
+        "mureka",
+        "music",
+        "soundtrack",
+        "imagetoaudio",
+        "videotoaudio"
+      ]
+    },
+
     "fal-ai/mmaudio-v2": {
       className: "MmaudioV2",
       docstring:

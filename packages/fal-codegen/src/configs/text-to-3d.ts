@@ -2,6 +2,66 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "hunyuan-3d/v3.6/text-to-3d": {
+      className: "Hunyuan3dV36TextTo3d",
+      docstring:
+        "Hunyuan 3D v3.6 generates 3D models from text descriptions, supporting geometry-only output or textured meshes with optional PBR materials.",
+      tags: [
+        "text-to-3d",
+        "hunyuan-3d",
+        "3d-generation",
+        "geometry",
+        "textures"
+      ]
+    },
+
+    "hyper3d/lowpoly/text-to-3d": {
+      className: "Hyper3dLowpolyTextTo3d",
+      docstring:
+        "Hyper3D Low Poly generates low-poly 3D models from text prompts, with optional texture generation and support for triangle or quad topology.",
+      tags: ["text-to-3d", "hyper3d", "3d", "low-poly", "topology", "textures"]
+    },
+
+    "meshy/t2.5/text-to-3d": {
+      className: "MeshyT25TextTo3d",
+      docstring: "Meshy T2.5 is Meshy's latest Smart Topology model.",
+      tags: [
+        "text-to-3d",
+        "meshy",
+        "3d",
+        "smart-topology",
+        "low-poly",
+        "textures"
+      ]
+    },
+
+    "meshy/t2/text-to-3d": {
+      className: "MeshyT2TextTo3d",
+      docstring: "Meshy T2 is Meshy's faster Smart Topology model.",
+      tags: [
+        "text-to-3d",
+        "meshy",
+        "3d",
+        "smart-topology",
+        "low-poly",
+        "textures"
+      ]
+    },
+
+    "meshy/v7.5/text-to-3d": {
+      className: "MeshyV75TextTo3d",
+      docstring:
+        "Meshy 7.5 generates detailed 3D models from text descriptions, translating object shapes, structural details, and surface ornamentation into geometry.",
+      tags: ["text-to-3d", "meshy", "3d", "textures", "pbr"]
+    },
+
+    "tripo3d/h3.5/text-to-3d": {
+      className: "Tripo3dH35TextTo3d",
+      docstring:
+        "Tripo H3.5 generates detailed 3D models from text descriptions, with geometric surface detail, crisp edges, clean surfaces, and distinct structural features.",
+      tags: ["text-to-3d", "tripo3d", "3d", "geometry", "high-fidelity"]
+    },
+
     "fal-ai/hunyuan-motion/fast": {
       className: "HunyuanMotionFast",
       docstring:

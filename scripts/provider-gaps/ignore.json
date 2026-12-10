@@ -13,6 +13,12 @@
       "kotoba-technologies/kotoba-streaming-stt/v1/realtime",
       "kotoba-technologies/kotoba-sts/v1/realtime_voice",
       "xai/grok-voice/realtime"
+    ],
+    "realtime video sessions stream frames over a live connection; FalNode submits one queued request": [
+      "decart/lucy-2-6/realtime"
+    ],
+    "file upload helpers return an id for other endpoints of the same vendor, not media": [
+      "mureka/api/files/upload"
     ]
   },
   "replicate": {

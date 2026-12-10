@@ -2,6 +2,288 @@ import type { ModuleConfig } from "../types.js";
 
 export const config: ModuleConfig = {
   configs: {
+    "alibaba/happy-wan/edit-video": {
+      className: "HappyWanEditVideo",
+      docstring:
+        "Happy Wan edits an existing video using text instructions and optional image, video, and audio references, producing an edited clip that follows the source length.",
+      tags: ["video-to-video", "alibaba", "video", "edit-video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/extend-video": {
+      className: "HappyWanExtendVideo",
+      docstring:
+        "Happy Wan continues an existing video from a text prompt and optional image, video, and audio references, returning only the newly generated segment.",
+      tags: ["video-to-video", "alibaba", "video", "extend-video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/prime/edit-video": {
+      className: "HappyWanPrimeEditVideo",
+      docstring:
+        "HappyWan Prime edits an existing video using text instructions and optional image, video, and audio references.",
+      tags: ["video-to-video", "alibaba", "video", "edit-video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/prime/extend-video": {
+      className: "HappyWanPrimeExtendVideo",
+      docstring:
+        "HappyWan Prime continues an existing video from a text prompt and optional image, video, and audio references.",
+      tags: ["video-to-video", "alibaba", "video", "extend-video", "happy-wan"]
+    },
+
+    "alibaba/happy-wan/us/prime/extend-video": {
+      className: "HappyWanUsPrimeExtendVideo",
+      docstring:
+        "HappyWan Prime US continues an existing video from a text prompt and optional image, video, and audio references.",
+      tags: ["video-to-video", "alibaba", "video", "extend-video", "happy-wan"]
+    },
+
+    "bytedance/seed-audio-1.5/video-translation": {
+      className: "SeedAudio15VideoTranslation",
+      docstring:
+        "Seed Audio 1.5 translates Chinese or English speech into 30 target languages and returns a dubbed video and audio track, with subtitle outputs.",
+      tags: [
+        "video-to-video",
+        "bytedance",
+        "video",
+        "translation",
+        "dubbing",
+        "multilingual"
+      ]
+    },
+
+    "bytedance/seedance-2.5/us/draft/complete": {
+      className: "Seedance25UsDraftComplete",
+      docstring:
+        "Draft completion endpoint for Seedance 2.5 US - submit a draft id to regenerate the task at 1080p or 4K.",
+      tags: ["video-to-video", "bytedance"]
+    },
+
+    "fal-ai/motion-to-code/glsl": {
+      className: "MotionToCodeGlsl",
+      docstring:
+        "Turn a prompt, an image or a reference video into a seamlessly looping GLSL shader, with a page that plays it live.",
+      tags: ["video-to-video", "code", "glsl"]
+    },
+
+    "fal-ai/motion-to-code/gsap": {
+      className: "MotionToCodeGsap",
+      docstring:
+        "Turn a prompt, an image or a reference video into an editable GSAP animation: one self-contained HTML page you can play, tweak and ship.",
+      tags: ["video-to-video"]
+    },
+
+    "fal-ai/recast-pro": {
+      className: "RecastPro",
+      docstring:
+        "Replace one or two people in a video with the people in your reference photos.",
+      tags: ["video-to-video", "recast", "motiontransfer"]
+    },
+
+    "fal-ai/rife/exr": {
+      className: "RifeExr",
+      docstring:
+        "Interpolate videos with RIFE - Real-Time Intermediate Flow Estimation.",
+      tags: ["video-to-video"]
+    },
+
+    "google/gemini-omni-flash/v1.2/edit": {
+      className: "GeminiOmniFlashV12Edit",
+      docstring: "Gemini Omni Flash 1.2 is Google's multimodal video model.",
+      tags: ["video-to-video", "google", "utility", "editing", "transform"]
+    },
+
+    "google/gemini-omni-flash/v1.2/extend": {
+      className: "GeminiOmniFlashV12Extend",
+      docstring: "Gemini Omni Flash 1.2 is Google's multimodal video model.",
+      tags: ["video-to-video", "google", "extend", "transform"]
+    },
+
+    "google/gemini-omni-flash/v1.2/upscale": {
+      className: "GeminiOmniFlashV12Upscale",
+      docstring: "Gemini Omni Flash 1.2 is Google's multimodal video model.",
+      tags: ["video-to-video", "google", "upscale", "utility"]
+    },
+
+    "heygen/avatar-6/ref-video-to-video": {
+      className: "HeygenAvatar6RefVideoToVideo",
+      docstring:
+        "HeyGen Avatar 6 animates an animated or illustrated character from a reference video into a talking video lip-synced to a supplied speech track, with an optional reference photo of the same character.",
+      tags: ["video-to-video", "heygen", "avatar", "talking-avatar", "lip-sync"]
+    },
+
+    "heygen/avatar-6/turbo/ref-video-to-video": {
+      className: "HeygenAvatar6TurboRefVideoToVideo",
+      docstring:
+        "HeyGen Avatar 6 Turbo, the lower-cost tier, animates an animated or illustrated character from a reference video into a talking video lip-synced to a supplied speech track, with an optional reference photo of the same character.",
+      tags: [
+        "video-to-video",
+        "heygen",
+        "avatar",
+        "talking-avatar",
+        "lip-sync",
+        "turbo"
+      ]
+    },
+
+    "kandinsky/video-sr/v2": {
+      className: "KandinskyVideoSrV2",
+      docstring:
+        "Kandinsky Video SR 2.0 upscales existing videos, reconstructing spatial detail through a video super-resolution pipeline based on Kandinsky 6.0.",
+      tags: [
+        "video-to-video",
+        "kandinsky",
+        "upscale",
+        "super-resolution",
+        "videoenhancement",
+        "restoration"
+      ]
+    },
+
+    "kling/v4/flash/reference-to-video": {
+      className: "KlingV4FlashReferenceToVideo",
+      docstring:
+        "Kling 4.0 Flash generates 720p videos from text prompts and image or video references, with durations from 3 to 20 seconds.",
+      tags: [
+        "video-to-video",
+        "kling",
+        "v4",
+        "flash",
+        "reference-to-video",
+        "audio"
+      ]
+    },
+
+    "kling/v4/flash/video-to-video": {
+      className: "KlingV4FlashVideoToVideo",
+      docstring:
+        "Kling 4.0 Flash edits an input video using text instructions and optional image, video or element references, producing 3 to 20-second videos at 720p.",
+      tags: ["video-to-video", "kling", "v4", "flash", "video-editing"]
+    },
+
+    "lightricks/ltx-2.5/alpha-gen": {
+      className: "LightricksLtx25AlphaGen",
+      docstring:
+        "LTX 2.5 Alpha Gen extracts frame-matched foreground mattes from existing video, preserving partial transparency in hair and soft edges.",
+      tags: [
+        "video-to-video",
+        "lightricks",
+        "alpha-matte",
+        "background-removal",
+        "compositing",
+        "vfx"
+      ]
+    },
+
+    "lightricks/ltx-2.5/compositing": {
+      className: "LightricksLtx25Compositing",
+      docstring:
+        "LTX 2.5 Compositing refines a rough composite video into a seamless shot while preserving its timing and audio.",
+      tags: [
+        "video-to-video",
+        "lightricks",
+        "compositing",
+        "video-editing",
+        "vfx"
+      ]
+    },
+
+    "lightricks/ltx-2.5/hdr": {
+      className: "LightricksLtx25Hdr",
+      docstring:
+        "LTX 2.5 SDR to HDR converts existing SDR video for HDR finishing workflows.",
+      tags: [
+        "video-to-video",
+        "lightricks",
+        "hdr",
+        "color-grading",
+        "openexr",
+        "acescg"
+      ]
+    },
+
+    "lightricks/ltx-2.5/reframe": {
+      className: "LightricksLtx25Reframe",
+      docstring:
+        "LTX 2.5 Reframe adapts existing video to a new aspect ratio by generating missing frame content.",
+      tags: [
+        "video-to-video",
+        "lightricks",
+        "reframe",
+        "outpainting",
+        "aspect-ratio",
+        "vfx"
+      ]
+    },
+
+    "lightricks/ltx-2.5/shot-edit": {
+      className: "LightricksLtx25ShotEdit",
+      docstring:
+        "LTX 2.5 Shot Edit propagates changes from edited keyframes across a source video, guided by a text prompt and adjustable effect strength.",
+      tags: [
+        "video-to-video",
+        "lightricks",
+        "video-editing",
+        "keyframes",
+        "vfx"
+      ]
+    },
+
+    "lightricks/ltx-2.5/upscale": {
+      className: "LightricksLtx25Upscale",
+      docstring:
+        "LTX 2.5 Upscale increases the resolution of existing H.264 or HEVC video to 1080p, 4K, or 8K.",
+      tags: [
+        "video-to-video",
+        "lightricks",
+        "upscale",
+        "restoration",
+        "4k",
+        "8k"
+      ]
+    },
+
+    "openimaginglab/flashvsr-plus": {
+      className: "FlashvsrPlus",
+      docstring:
+        "FlashVSR+ upscales video by up to 4x with a one-step diffusion model, offering a fast Turbo mode and a higher-quality Base mode.",
+      tags: ["video-to-video", "openimaginglab", "upscale", "super-resolution"]
+    },
+
+    "veed/dubbing": {
+      className: "VeedDubbing",
+      docstring:
+        "Dubs videos up to 10 minutes into 86 languages with cloned voices and lip-sync, preserving each speaker’s tone and emotion.",
+      tags: [
+        "video-to-video",
+        "veed",
+        "dubbing",
+        "videotranslation",
+        "lipsync",
+        "voicecloning"
+      ]
+    },
+
+    "veed/dubbing/pro": {
+      className: "VeedDubbingPro",
+      docstring:
+        "Dubs videos up to 10 minutes into 94 languages and 14 regional accents with cloned voices and lip-sync.",
+      tags: [
+        "video-to-video",
+        "veed",
+        "dubbing",
+        "videotranslation",
+        "lipsync",
+        "voicecloning"
+      ]
+    },
+
+    "veed/reframe": {
+      className: "VeedReframe",
+      docstring:
+        "Turn a landscape video into a vertical 9:16 video that follows the action shot by shot, with optional captions.",
+      tags: ["video-to-video", "veed", "reframe", "transform"]
+    },
+
     "bria/video/background-removal": {
       className: "BriaVideoBackgroundRemoval",
       docstring:
@@ -109,7 +391,15 @@ export const config: ModuleConfig = {
       className: "MinimaxH3MaxInsertVideo",
       docstring:
         "H3 Max inserts a new scene into an existing video, guided by a prompt, reference images, or reference videos, then returns to the original footage.",
-      tags: ["video", "editing", "video-to-video", "vid2vid", "minimax", "h3", "insert"],
+      tags: [
+        "video",
+        "editing",
+        "video-to-video",
+        "vid2vid",
+        "minimax",
+        "h3",
+        "insert"
+      ],
       useCases: [
         "Insert a generated scene mid-clip",
         "Add a cutaway guided by reference images",
