@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum73{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum74{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 168> kCatalog{{
+inline constexpr std::array<Definition, 169> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -117,6 +117,7 @@ inline constexpr std::array<Definition, 168> kCatalog{{
     {"nodetool", "ZAI_USE_CODING_PLAN", "ZAI", "Use Z.AI coding plan endpoint instead of normal endpoint", kEnum74, true, false},
     {"nodetool", "OPENAI_API_KEY", "OpenAI", "OpenAI API key for accessing GPT models, GPT-Image, and other OpenAI services. Get yours at https://platform.openai.com/api-keys", {}, false, true},
     {"nodetool", "OPENROUTER_API_KEY", "OpenRouter", "OpenRouter API key for accessing multiple AI models through a unified API. Get yours at https://openrouter.ai/settings/keys", {}, false, true},
+    {"nodetool", "OPENROUTER_VIDEO_MAX_RESOLUTION", "OpenRouter", "Highest resolution the OpenRouter provider requests for a video clip: 360p, 480p, 540p, 720p, 768p, 1080p, 2K or 4K (1440p and 2160p are read as 2K and 4K). Leave empty to send the requested resolution unchanged", {}, false, false},
     {"nodetool", "REQUESTY_API_KEY", "Requesty", "Requesty API key for accessing multiple AI models through one OpenAI-compatible router. Get yours at https://app.requesty.ai/api-keys", {}, false, true},
     {"nodetool", "OPPER_API_KEY", "Opper", "Opper API key for accessing multiple AI models through one EU-hosted OpenAI-compatible gateway. Get yours at https://platform.opper.ai", {}, false, true},
     {"nodetool", "CHEAPER_INFERENCE_API_KEY", "Cheaper Inference", "Cheaper Inference API key for accessing multiple AI models through one OpenAI-compatible gateway. Get yours at https://cheaperinference.com/signup", {}, false, true},

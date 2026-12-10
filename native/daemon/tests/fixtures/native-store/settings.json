@@ -728,6 +728,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "OPENROUTER_VIDEO_MAX_RESOLUTION",
+                  "group": "OpenRouter",
+                  "description": "Highest resolution the OpenRouter provider requests for a video clip: 360p, 480p, 540p, 720p, 768p, 1080p, 2K or 4K (1440p and 2160p are read as 2K and 4K). Leave empty to send the requested resolution unchanged",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "DASHSCOPE_BASE_URL",
                   "group": "Alibaba Cloud",
                   "description": "Base URL for Alibaba Cloud Model Studio's OpenAI-compatible endpoint. Overrides DASHSCOPE_REGION. Model Studio keys are region-scoped; set DASHSCOPE_REGION for the Singapore or Beijing endpoint, or this for any other (default: https://dashscope-intl.aliyuncs.com/compatible-mode/v1, the international/Singapore region). Media generation uses the same host's native /api/v1 endpoint",
@@ -2382,6 +2391,15 @@
                     "true",
                     "false"
                   ],
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "OPENROUTER_VIDEO_MAX_RESOLUTION",
+                  "group": "OpenRouter",
+                  "description": "Highest resolution the OpenRouter provider requests for a video clip: 360p, 480p, 540p, 720p, 768p, 1080p, 2K or 4K (1440p and 2160p are read as 2K and 4K). Leave empty to send the requested resolution unchanged",
+                  "enum": null,
                   "value": null,
                   "is_secret": false
                 },
@@ -4123,6 +4141,15 @@
                     "true",
                     "false"
                   ],
+                  "value": null,
+                  "is_secret": false
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "OPENROUTER_VIDEO_MAX_RESOLUTION",
+                  "group": "OpenRouter",
+                  "description": "Highest resolution the OpenRouter provider requests for a video clip: 360p, 480p, 540p, 720p, 768p, 1080p, 2K or 4K (1440p and 2160p are read as 2K and 4K). Leave empty to send the requested resolution unchanged",
+                  "enum": null,
                   "value": null,
                   "is_secret": false
                 },
