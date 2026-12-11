@@ -22271,6 +22271,24 @@
       "new": "Ny scene",
       "emptyTitle": "Ingen scener ennå",
       "emptyDescription": "En scene samler bildene dine. Planlegg dem på en tavle, og klipp dem på en tidslinje."
+    },
+    "filter": {
+      "label": "Vis",
+      "all": "Alle",
+      "image": "Bilder",
+      "video": "Videoer",
+      "audio": "Lyd"
+    },
+    "starters": {
+      "title": "Hva vil du lage?",
+      "subtitle": "Velg et startpunkt eller skriv ditt eget nedenfor.",
+      "label": "Startpunkter",
+      "lighthouse": "Et fyrtårn på en klippe i skumringen, bølger under, filmstill",
+      "portrait": "Nærbilde av en gammel fisker, mykt vinduslys",
+      "product": "En parfymeflaske i glass på våt svart stein, produktbilde i studio",
+      "drone": "Dronebilde som stiger over en tåkete furuskog ved soloppgang",
+      "rain": "Regn i en neongate om natten, langsom kamerakjøring",
+      "theme": "Et rolig pianotema med myke strykere, 30 sekunder"
     }
   }
 }

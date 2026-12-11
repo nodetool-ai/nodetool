@@ -22271,6 +22271,24 @@
       "new": "Neue Szene",
       "emptyTitle": "Noch keine Szenen",
       "emptyDescription": "Eine Szene enthält deine Shots. Plane sie auf einem Board und schneide sie auf einer Timeline."
+    },
+    "filter": {
+      "label": "Zeigen",
+      "all": "Alle",
+      "image": "Bilder",
+      "video": "Videos",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Was möchtest du machen?",
+      "subtitle": "Wähle einen Startpunkt oder schreib unten deinen eigenen.",
+      "label": "Startpunkte",
+      "lighthouse": "Ein Leuchtturm auf einer Klippe in der Dämmerung, Wellen darunter, Filmstill",
+      "portrait": "Nahaufnahme eines alten Fischers, weiches Fensterlicht",
+      "product": "Ein gläserner Parfümflakon auf nassem schwarzem Stein, Studio-Produktfoto",
+      "drone": "Drohnenflug aufwärts über einem nebligen Kiefernwald bei Sonnenaufgang",
+      "rain": "Regen auf einer Neonstraße bei Nacht, langsame Kamerafahrt",
+      "theme": "Ein ruhiges Klavierthema mit sanften Streichern, 30 Sekunden"
     }
   }
 }

@@ -22271,6 +22271,24 @@
       "new": "Nieuwe scène",
       "emptyTitle": "Nog geen scènes",
       "emptyDescription": "Een scène bevat je shots. Plan ze op een bord en monteer ze op een tijdlijn."
+    },
+    "filter": {
+      "label": "Tonen",
+      "all": "Alles",
+      "image": "Afbeeldingen",
+      "video": "Video's",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Wat wil je maken?",
+      "subtitle": "Kies een beginpunt of schrijf hieronder je eigen.",
+      "label": "Beginpunten",
+      "lighthouse": "Een vuurtoren op een klif bij schemering, golven eronder, filmstill",
+      "portrait": "Close-up portret van een oude visser, zacht raamlicht",
+      "product": "Een glazen parfumfles op natte zwarte steen, studio-productfoto",
+      "drone": "Drone stijgt op boven een mistig dennenbos bij zonsopgang",
+      "rain": "Regen op een neonstraat 's nachts, langzame camerabeweging",
+      "theme": "Een rustig pianothema met zachte strijkers, 30 seconden"
     }
   }
 }

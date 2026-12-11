@@ -22604,6 +22604,24 @@
       "new": "Nueva escena",
       "emptyTitle": "Aún no hay escenas",
       "emptyDescription": "Una escena reúne tus planos. Planifícalos en un tablero y móntalos en una línea de tiempo."
+    },
+    "filter": {
+      "label": "Mostrar",
+      "all": "Todo",
+      "image": "Imágenes",
+      "video": "Vídeos",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "¿Qué quieres crear?",
+      "subtitle": "Elige un punto de partida o escribe el tuyo abajo.",
+      "label": "Puntos de partida",
+      "lighthouse": "Un faro en un acantilado al atardecer, olas abajo, fotograma de película",
+      "portrait": "Retrato de cerca de un viejo pescador, luz suave de ventana",
+      "product": "Un frasco de perfume de cristal sobre piedra negra mojada, foto de producto en estudio",
+      "drone": "Plano de dron que asciende sobre un bosque de pinos con niebla al amanecer",
+      "rain": "Lluvia en una calle de neón de noche, avance lento de cámara",
+      "theme": "Un tema de piano tranquilo con cuerdas suaves, 30 segundos"
     }
   }
 }
