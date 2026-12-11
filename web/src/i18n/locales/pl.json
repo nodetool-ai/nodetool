@@ -22937,6 +22937,24 @@
       "new": "Nowa scena",
       "emptyTitle": "Brak scen",
       "emptyDescription": "Scena zbiera twoje ujęcia. Zaplanuj je na tablicy, a potem zmontuj na osi czasu."
+    },
+    "filter": {
+      "label": "Pokaż",
+      "all": "Wszystko",
+      "image": "Obrazy",
+      "video": "Filmy",
+      "audio": "Dźwięk"
+    },
+    "starters": {
+      "title": "Co chcesz stworzyć?",
+      "subtitle": "Wybierz punkt wyjścia lub napisz własny poniżej.",
+      "label": "Punkty wyjścia",
+      "lighthouse": "Latarnia morska na klifie o zmierzchu, fale w dole, kadr filmowy",
+      "portrait": "Portret starego rybaka z bliska, miękkie światło z okna",
+      "product": "Szklany flakon perfum na mokrym czarnym kamieniu, zdjęcie produktowe w studiu",
+      "drone": "Dron wznoszący się nad zamglonym lasem sosnowym o wschodzie słońca",
+      "rain": "Deszcz na neonowej ulicy nocą, powolny najazd kamery",
+      "theme": "Spokojny motyw fortepianowy z delikatnymi smyczkami, 30 sekund"
     }
   }
 }

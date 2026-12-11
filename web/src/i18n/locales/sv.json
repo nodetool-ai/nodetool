@@ -22271,6 +22271,24 @@
       "new": "Ny scen",
       "emptyTitle": "Inga scener än",
       "emptyDescription": "En scen samlar dina bildrutor. Planera dem på en tavla och klipp dem på en tidslinje."
+    },
+    "filter": {
+      "label": "Visa",
+      "all": "Alla",
+      "image": "Bilder",
+      "video": "Videor",
+      "audio": "Ljud"
+    },
+    "starters": {
+      "title": "Vad vill du göra?",
+      "subtitle": "Välj en startpunkt eller skriv din egen nedan.",
+      "label": "Startpunkter",
+      "lighthouse": "En fyr på en klippa i skymningen, vågor nedanför, filmstill",
+      "portrait": "Närbildsporträtt av en gammal fiskare, mjukt fönsterljus",
+      "product": "En parfymflaska i glas på våt svart sten, produktbild i studio",
+      "drone": "Drönarbild som stiger över en dimmig tallskog i soluppgången",
+      "rain": "Regn på en neongata på natten, långsam kameraåkning",
+      "theme": "Ett lugnt pianotema med mjuka stråkar, 30 sekunder"
     }
   }
 }

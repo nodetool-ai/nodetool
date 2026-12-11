@@ -133,7 +133,6 @@ import LocalAgentsCard from "../onboarding/LocalAgentsCard";
 import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import CurrentProjectDocuments from "./CurrentProjectDocuments";
 import RecentProjects from "./RecentProjects";
-import { PROTO } from "../../proto/simpleEntry";
 import StartCreationTypes, { type CreationTypeCard } from "./StartCreationTypes";
 import StartStudios from "./StartStudios";
 import LanguageModelMenuDialog from "../model_menu/LanguageModelMenuDialog";
@@ -191,6 +190,7 @@ import { useComfyServerUrl } from "../../serverState/useComfyServerStatus";
  * of them because people who want a picture per scene took "Create video"
  * while it sat behind the fold (study-10-I1).
  */
+import { PROTO } from "../../proto/simpleEntry";
 const PRIMARY_CREATION_IDS: readonly EntryFlowId[] = [
   "image",
   "video",
@@ -263,8 +263,6 @@ const CREATION_ACCENTS: Record<EntryFlowId | typeof MODEL_CARD_ID, string> = {
 const COLUMN_WIDTH = 1200;
 // Prototype Home only: the Create feed loads when the flag is on.
 const CreateSurface = lazy(() => import("../create/CreateSurface"));
-/** Prototype Home fills the window below the app bar and tab strip. */
-const PROTO_HOME_HEIGHT = "calc(100vh - 68px)";
 /** Width of the heading and the prompt box inside that column. */
 const COMPOSER_WIDTH = 960;
 /** Side of the round send button, in px. */
@@ -2428,6 +2426,19 @@ const NewProjectSurface = ({
     px: SPACING.lg
   };
 
+
+  // Prototype (`proto-simple`): Home is the Create feed, all media in one
+  // grid with its prompt bar floating at the foot. A take lands in the grid
+  // instead of opening a Create tab.
+  if (PROTO) {
+    return (
+      <Box className="proto-home" sx={{ height: "100%" }}>
+        <Suspense fallback={null}>
+          <CreateSurface home />
+        </Suspense>
+      </Box>
+    );
+  }
   return (
     <ScrollArea fullHeight>
       <FlexColumn
@@ -2442,9 +2453,9 @@ const NewProjectSurface = ({
         <FlexColumn
           sx={{
             width: "100%",
-            maxWidth: PROTO ? "none" : `${COLUMN_WIDTH}px`,
-            gap: PROTO ? 0 : { xs: SPACING.xxl, sm: SPACING.xxxl },
-            pt: PROTO ? 0 : SPACING.xl
+            maxWidth: `${COLUMN_WIDTH}px`,
+            gap: { xs: SPACING.xxl, sm: SPACING.xxxl },
+            pt: SPACING.xl
           }}
         >
           {/* The getting-started steps read as a thin bar above the page rather
@@ -2465,34 +2476,24 @@ const NewProjectSurface = ({
               installed on this machine. Renders nothing otherwise. A first
               run keeps the prompt above the fold, so the card waits for the
               first result (UX study 25, C4). */}
-          {!PROTO && !showFirstRun && <LocalAgentsCard />}
+          {!showFirstRun && <LocalAgentsCard />}
 
           <FlexColumn gap={SPACING.xl}>
             {/* The prompt's `/` and `@` menus open downward when
                 the field is too near the top of the viewport for them to fit
                 above it (`mentionMenuPosition`). */}
-            {PROTO && (
-              // Prototype (`proto-simple`): Home is the Create feed, every
-              // take in one grid, with its prompt bar floating at the bottom.
-              // A take lands here instead of opening a Create tab.
-              <Box className="proto-home" sx={{ height: PROTO_HOME_HEIGHT }}>
-                <Suspense fallback={null}>
-                  <CreateSurface home />
-                </Suspense>
-              </Box>
-            )}
             <FlexColumn
               component="section"
               aria-label={t("pass3_32.projects.home.describeRegion")}
               gap={SPACING.xl}
-              sx={PROTO ? { display: "none" } : {
+              sx={{
                 width: "100%",
                 maxWidth: `${COMPOSER_WIDTH}px`,
                 alignSelf: "center",
                 pt: showOnboarding ? 0 : { xs: SPACING.xl, sm: SPACING.xxxl }
               }}
             >
-              <FlexColumn gap={SPACING.sm} align="center" sx={PROTO ? { display: "none" } : undefined}>
+              <FlexColumn gap={SPACING.sm} align="center">
                 <Text size="giant" component="h1" sx={{ textAlign: "center" }}>
                   {t("pass3_32.projects.home.heading")}
                 </Text>
@@ -2524,7 +2525,7 @@ const NewProjectSurface = ({
               >
                 <TextInput
                   value={prompt}
-                  autoFocus={!PROTO}
+                  autoFocus
                   multiline
                   minRows={2}
                   maxRows={12}
@@ -2733,7 +2734,7 @@ const NewProjectSurface = ({
                     {/* Off: the work files into the open project. On: the next
                         send or card makes a project named after the prompt.
                         A first run has one project, so the toggle waits. */}
-                    {!simpleHome && !PROTO && (
+                    {!simpleHome && (
                     <Tooltip
                       title={t("pass3_32.projects.home.newProjectHint")}
                       placement="bottom"
@@ -2808,7 +2809,7 @@ const NewProjectSurface = ({
 
             </FlexColumn>
 
-            <Box id="guided-flows" sx={PROTO ? { display: "none" } : undefined}>
+            <Box id="guided-flows">
               <StartCreationTypes
                 primary={creationCards.primary}
                 more={creationCards.more}
@@ -2891,7 +2892,7 @@ const NewProjectSurface = ({
 
           {/* Returning Home keeps recent work in view. A first run has
               nothing to go back to yet. */}
-          {!simpleHome && !PROTO && (
+          {!simpleHome && (
             <>
               <RecentProjects />
               <CurrentProjectDocuments />

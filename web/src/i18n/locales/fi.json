@@ -22271,6 +22271,24 @@
       "new": "Uusi kohtaus",
       "emptyTitle": "Ei vielä kohtauksia",
       "emptyDescription": "Kohtaus kokoaa otoksesi. Suunnittele ne taululla ja leikkaa aikajanalle."
+    },
+    "filter": {
+      "label": "Näytä",
+      "all": "Kaikki",
+      "image": "Kuvat",
+      "video": "Videot",
+      "audio": "Ääni"
+    },
+    "starters": {
+      "title": "Mitä haluat tehdä?",
+      "subtitle": "Valitse lähtökohta tai kirjoita oma alle.",
+      "label": "Lähtökohdat",
+      "lighthouse": "Majakka kalliolla hämärässä, aallot alla, elokuvan still-kuva",
+      "portrait": "Lähikuva vanhasta kalastajasta, pehmeä ikkunavalo",
+      "product": "Lasinen hajuvesipullo märällä mustalla kivellä, studion tuotekuva",
+      "drone": "Drooni nousee sumuisen mäntymetsän yllä auringonnousussa",
+      "rain": "Sadetta neonvalaistulla kadulla yöllä, hidas kameran ajo",
+      "theme": "Rauhallinen pianoteema pehmein jousin, 30 sekuntia"
     }
   }
 }

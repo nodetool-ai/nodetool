@@ -22604,6 +22604,24 @@
       "new": "Nouvelle scène",
       "emptyTitle": "Aucune scène pour l'instant",
       "emptyDescription": "Une scène regroupe vos plans. Planifiez-les sur un tableau, puis montez-les sur une timeline."
+    },
+    "filter": {
+      "label": "Afficher",
+      "all": "Tout",
+      "image": "Images",
+      "video": "Vidéos",
+      "audio": "Audio"
+    },
+    "starters": {
+      "title": "Que voulez-vous créer ?",
+      "subtitle": "Choisissez un point de départ ou écrivez le vôtre ci-dessous.",
+      "label": "Points de départ",
+      "lighthouse": "Un phare sur une falaise au crépuscule, vagues en contrebas, photogramme",
+      "portrait": "Portrait en gros plan d'un vieux pêcheur, lumière douce de fenêtre",
+      "product": "Un flacon de parfum en verre sur une pierre noire mouillée, photo produit en studio",
+      "drone": "Plan de drone s'élevant au-dessus d'une forêt de pins brumeuse au lever du soleil",
+      "rain": "Pluie sur une rue néon la nuit, lent travelling avant",
+      "theme": "Un thème de piano calme avec des cordes douces, 30 secondes"
     }
   }
 }
