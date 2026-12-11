@@ -105,7 +105,7 @@ describe("models feature provider filter", () => {
             decoder.setBounds(boundsAfterWelcome(limits.maxPayloadBytes));
             socket.write(
               encode(FrameType.welcome, {
-                protocol: 1,
+                protocol: 2,
                 daemon: { version: "0.9.0", pid: process.pid, instanceId: "b2c3d4e5b2c3d4e5b2c3d4e5b2c3d4e5" },
                 database: endpoint.database,
                 dataDir: endpoint.dbDir,

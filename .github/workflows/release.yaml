@@ -511,26 +511,6 @@ jobs:
           brew install ninja pkgconf vips webp
           echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
 
-      - name: Cache key for nodetool-daemon vcpkg packages (Windows)
-        id: daemon-vcpkg-key
-        if: matrix.os == 'windows-2022'
-        shell: bash
-        run: |
-          echo "key=native-vcpkg-vips-webp-curl-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
-          echo "fallback-key=native-vcpkg-harfbuzz-freetype-vips-webp-tesseract-icu-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
-          echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-binary"),readwrite" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/vcpkg-binary"
-
-      - name: Restore nodetool-daemon vcpkg packages (Windows)
-        id: daemon-vcpkg-cache
-        if: matrix.os == 'windows-2022'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vcpkg-binary
-          key: ${{ steps.daemon-vcpkg-key.outputs.key }}
-          restore-keys: |
-            ${{ steps.daemon-vcpkg-key.outputs.fallback-key }}
-
       - name: Install nodetool-daemon dependencies (Windows)
         if: matrix.os == 'windows-2022'
         shell: bash
