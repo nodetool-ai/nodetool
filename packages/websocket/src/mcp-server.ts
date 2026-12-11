@@ -646,6 +646,18 @@ function scopeRefusal(challenge?: string): Response {
 /** Session ids this mount accepts: the spec's visible-ASCII range, bounded. */
 const SESSION_ID_PATTERN = /^[\x21-\x7E]{1,128}$/;
 
+/** Whether a POST body is, or contains, an `initialize` request. */
+async function carriesInitialize(request: Request): Promise<boolean> {
+  let body: unknown;
+  try {
+    body = await request.clone().json();
+  } catch {
+    return false;
+  }
+  const messages = Array.isArray(body) ? body : [body];
+  return messages.some((message) => isInitializeRequest(message));
+}
+
 /** JSON-RPC error body, the shape the SDK transport uses for its own refusals. */
 function jsonRpcError(status: number, code: number, message: string): Response {
   return new Response(
@@ -822,6 +834,16 @@ async function routeMcpHttpRequest(
     const scoped = { ...options, agentToolsScope: options.agentToolsScope };
     if (sessionId && !SESSION_ID_PATTERN.test(sessionId)) {
       return sessionNotFound();
+    }
+    // Only an initialize opens a session. Anything else without a session id
+    // is refused here, before a server is built for it (about 5 ms and a
+    // session's memory) and before it can evict one of the user's sessions.
+    if (!sessionId && !(await carriesInitialize(request))) {
+      return jsonRpcError(
+        400,
+        ErrorCode.ConnectionClosed,
+        "Bad Request: Server not initialized"
+      );
     }
 
     // One user's clients cannot crowd out everyone else's: their oldest

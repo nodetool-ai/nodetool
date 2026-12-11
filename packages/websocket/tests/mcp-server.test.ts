@@ -1196,6 +1196,32 @@ describe("session scope", () => {
     });
   }
 
+  it("refuses a request without a session id unless it is an initialize", async () => {
+    const alice = {
+      agentToolsScope: { userId: "alice", source: "http-session" as const }
+    };
+    for (let i = 0; i < MCP_MAX_SESSIONS_PER_USER; i++) {
+      await openHttpSession("alice");
+    }
+    const before = mcpHttpSessionCount();
+    const response = await handleMcpHttpRequest(
+      new Request("http://localhost/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream"
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+      }),
+      alice
+    );
+    expect(response!.status).toBe(400);
+    const body = (await response!.json()) as { error: { message: string } };
+    expect(body.error.message).toBe("Bad Request: Server not initialized");
+    // The refusal evicted none of alice's sessions to make room.
+    expect(mcpHttpSessionCount()).toBe(before);
+  });
+
   it("lets the owning user resume an HTTP session", async () => {
     const sessionId = await openHttpSession("alice");
     const response = await handleMcpHttpRequest(
