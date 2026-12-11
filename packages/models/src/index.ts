@@ -8,20 +8,31 @@
 // ── Database Connection ─────────────────────────────────────────────
 export {
   initDb,
+  initDaemonDb,
+  callDaemon,
+  consumeCommittedDaemonTxEvent,
+  enqueueDaemonTxEvent,
   initReadOnlyDb,
   initWritableDb,
+  isDaemonDb,
+  isHeldNotificationCommittedOnDaemon,
   isSqliteBusyError,
   isSqliteUniqueError,
+  modelChangeToDaemonWriteEvent,
   initPostgresDb,
   initTestDb,
   migrateSqliteDb,
   initMigratedDb,
+  executeRaw,
+  executeRawQuery,
+  executeRawWrite,
   getPortableDb,
   inTransaction,
   withHeldEffects,
   withSavepoint,
   withTransaction,
   type HeldNotification,
+  type TransactionOptions,
   getDb,
   getDatabase,
   getDbType,
@@ -32,7 +43,20 @@ export {
   closeDb,
   setTestDatabaseConnection
 } from "./db.js";
-export type { DbDialect, DatabaseConnection } from "./db.js";
+export type {
+  DbDialect,
+  DatabaseConnection,
+  DaemonCloseableSqlClient,
+  DaemonSqlClient,
+  DaemonSqlDatabase,
+  DaemonSqlSavepointAction,
+  DaemonSqlValue,
+  DaemonSqliteDatabase,
+  DaemonWriteEvent,
+  DaemonWriteEventRevision,
+  InitDaemonDbOptions,
+  RawWriteResult
+} from "./db.js";
 
 // ── Drizzle Schema (SQLite — default) ──────────────────────────────
 export {

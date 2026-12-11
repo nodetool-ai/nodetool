@@ -9,7 +9,7 @@ import {
   type StoredRunTraceUpdate, type TraceRecord
 } from "@nodetool-ai/protocol";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase } from "./db-runtime.js";
+import { getDatabase, getPortableDb, withTransaction } from "./db-runtime.js";
 import { collectSecretValues, redactErrorText, redactErrorTrace } from "./error-trace-redaction.js";
 import type { runSpans, runTraces } from "./schema/run-traces.js";
 
@@ -209,22 +209,23 @@ export async function registerRunTrace(userId: string, input: RegisterRunTraceIn
     content_expired: root?.content_expired ?? (source.expired ? 1 : 0), truncated: root?.truncated ?? 0, incomplete: root?.incomplete ?? 0,
     parents, next_cursor: 0, span_count: 0, event_count: 0 };
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
-      if (input.kind === "workflow") { tx.update(c.schema.jobs).set({ has_run_trace: 1 }).where(and(eq(c.schema.jobs.id, input.sourceId), eq(c.schema.jobs.user_id, userId))).run(); }
-      const live = tx.select().from(c.schema.runTraces).where(eq(c.schema.runTraces.trace_id, traceId)).all();
+    await withTransaction(async () => {
+      const tx = getPortableDb();
+      if (input.kind === "workflow") { await tx.update(c.schema.jobs).set({ has_run_trace: 1 }).where(and(eq(c.schema.jobs.id, input.sourceId), eq(c.schema.jobs.user_id, userId))); }
+      const live = await tx.select().from(c.schema.runTraces).where(eq(c.schema.runTraces.trace_id, traceId));
       if (parent) {
         const liveRoot = live.find((entry) => entry.id === entry.canonical_root_id);
         if (!liveRoot || !live.some((entry) => entry.id === parent.id)) { throw new RunTraceError("not_found", "Parent trace deleted"); }
         row.content_expired = liveRoot.content_expired; row.incomplete = liveRoot.incomplete; row.truncated = liveRoot.truncated;
       }
       row.parents = unionParents(...live.map((entry) => entry.parents), parents);
-      const inserted = tx.insert(c.schema.runTraces).values(row).onConflictDoNothing().returning().get();
+      const [inserted] = await tx.insert(c.schema.runTraces).values(row).onConflictDoNothing().returning();
       if (!inserted) {
-        const winner = tx.select().from(c.schema.runTraces).where(existingWhere).get();
+        const [winner] = await tx.select().from(c.schema.runTraces).where(existingWhere);
         if (!winner || input.id && winner.id !== input.id || input.traceId && winner.trace_id !== input.traceId) { throw new RunTraceError("conflict", "Run registration identity conflicts"); }
         Object.assign(row, winner); return;
       }
-      tx.update(c.schema.runTraces).set({ parents: row.parents }).where(and(eq(c.schema.runTraces.trace_id, traceId), eq(c.schema.runTraces.user_id, userId))).run();
+      await tx.update(c.schema.runTraces).set({ parents: row.parents }).where(and(eq(c.schema.runTraces.trace_id, traceId), eq(c.schema.runTraces.user_id, userId)));
     });
   } else {
     await c.db.transaction(async (tx) => {
@@ -254,12 +255,13 @@ export async function setRunTraceRoot(userId: string, id: string, spanId: string
   if (run.root_span_id && run.root_span_id !== spanId) { throw new RunTraceError("conflict", "Execution root already assigned"); }
   const c = getDatabase(); const where = and(eq(c.schema.runTraces.id, run.id), eq(c.schema.runTraces.user_id, userId), isNull(c.schema.runTraces.root_span_id));
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
-      const current = tx.select().from(c.schema.runTraces).where(and(eq(c.schema.runTraces.id, run.id), eq(c.schema.runTraces.user_id, userId))).get();
+    await withTransaction(async () => {
+      const tx = getPortableDb();
+      const [current] = await tx.select().from(c.schema.runTraces).where(and(eq(c.schema.runTraces.id, run.id), eq(c.schema.runTraces.user_id, userId)));
       if (!current) { throw new RunTraceError("not_found", "Run deleted"); }
       if (current.root_span_id && current.root_span_id !== spanId) { throw new RunTraceError("conflict", "Execution root already assigned"); }
-      tx.update(c.schema.runTraces).set({ root_span_id: spanId }).where(where).run();
-      if (run.kind === "app") { tx.update(c.schema.applicationInvocations).set({ root_span_id: spanId }).where(and(eq(c.schema.applicationInvocations.id, run.source_id), eq(c.schema.applicationInvocations.user_id, userId), isNotNull(c.schema.applicationInvocations.instance_id))).run(); }
+      await tx.update(c.schema.runTraces).set({ root_span_id: spanId }).where(where);
+      if (run.kind === "app") { await tx.update(c.schema.applicationInvocations).set({ root_span_id: spanId }).where(and(eq(c.schema.applicationInvocations.id, run.source_id), eq(c.schema.applicationInvocations.user_id, userId), isNotNull(c.schema.applicationInvocations.instance_id))); }
     });
   } else {
     await c.db.transaction(async (tx) => {
@@ -293,11 +295,12 @@ export async function registerRunTraceParents(userId: string, id: string, parent
   const run = await getRunTrace(userId, id); if (!run) { throw new RunTraceError("not_found", "Run not found"); }
   const c = getDatabase();
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
+    await withTransaction(async () => {
+      const tx = getPortableDb();
       const t = c.schema.runTraces;
-      const rows = tx.select().from(t).where(and(eq(t.trace_id, run.trace_id), eq(t.user_id, userId))).all();
+      const rows = await tx.select().from(t).where(and(eq(t.trace_id, run.trace_id), eq(t.user_id, userId)));
       if (!rows.some((row) => row.parent_run_id === null)) { throw new RunTraceError("not_found", "Trace deleted"); }
-      tx.update(t).set({ parents: unionParents(...rows.map((row) => row.parents), parents) }).where(and(eq(t.trace_id, run.trace_id), eq(t.user_id, userId))).run();
+      await tx.update(t).set({ parents: unionParents(...rows.map((row) => row.parents), parents) }).where(and(eq(t.trace_id, run.trace_id), eq(t.user_id, userId)));
     });
   } else {
     await c.db.transaction(async (tx) => {
@@ -395,10 +398,11 @@ export async function writeRunTraceUpdate(userId: string, runId: string, update:
   const run = await getRunTrace(userId, runId); if (!run) { return null; }
   const c = getDatabase();
   if (c.dialect === "sqlite") {
-    return c.db.transaction((tx) => {
+    return withTransaction(async () => {
+      const tx = getPortableDb();
       const t = c.schema.runTraces; const s = c.schema.runSpans;
-      const current = tx.select().from(t).where(and(eq(t.id, run.id), eq(t.user_id, userId))).get(); if (!current) { return null; }
-      const root = tx.select().from(t).where(and(eq(t.id, current.canonical_root_id), eq(t.user_id, userId))).get(); if (!root) { return null; }
+      const [current] = await tx.select().from(t).where(and(eq(t.id, run.id), eq(t.user_id, userId))); if (!current) { return null; }
+      const [root] = await tx.select().from(t).where(and(eq(t.id, current.canonical_root_id), eq(t.user_id, userId))); if (!root) { return null; }
       if (!root.content_expired) {
         const tables = { app: c.schema.applications, instance: c.schema.appInstances, app_run: c.schema.applicationInvocations,
           workflow: c.schema.workflows, job: c.schema.jobs, thread: c.schema.threads, message: c.schema.messages };
@@ -407,39 +411,39 @@ export async function writeRunTraceUpdate(userId: string, runId: string, update:
           const table = tables[kind];
           for (let offset = 0; offset < ids.length; offset += 500) {
             const batch = ids.slice(offset, offset + 500);
-            const rows = tx.select({ id: table.id }).from(table).where(and(inArray(table.id, batch), kind === "workflow" ? undefined : eq(table.user_id, userId), kind === "app_run" ? isNotNull(c.schema.applicationInvocations.instance_id) : undefined)).all();
+            const rows = await tx.select({ id: table.id }).from(table).where(and(inArray(table.id, batch), kind === "workflow" ? undefined : eq(table.user_id, userId), kind === "app_run" ? isNotNull(c.schema.applicationInvocations.instance_id) : undefined));
             if (rows.length !== batch.length) { missing = true; break; }
           }
           if (missing) { break; }
         }
         if (missing) {
           root.content_expired = 1; current.content_expired = 1;
-          tx.update(t).set({ content_expired: 1 }).where(and(eq(t.trace_id, run.trace_id), eq(t.user_id, userId))).run();
-          const expiredSpans = tx.select({ id: s.id }).from(s).where(and(eq(s.trace_id, run.trace_id), eq(s.user_id, userId))).orderBy(asc(s.cursor)).all();
+          await tx.update(t).set({ content_expired: 1 }).where(and(eq(t.trace_id, run.trace_id), eq(t.user_id, userId)));
+          const expiredSpans = await tx.select({ id: s.id }).from(s).where(and(eq(s.trace_id, run.trace_id), eq(s.user_id, userId))).orderBy(asc(s.cursor));
           for (let offset = 0; offset < expiredSpans.length; offset += 200) {
             const batch = expiredSpans.slice(offset, offset + 200);
             const cases = batch.map((row, index) => sql`when ${row.id} then CAST(${root.next_cursor + offset + index + 1} AS integer)`);
-            tx.update(s).set({ content: null, content_expired: 1, cursor: sql`case ${s.id} ${sql.join(cases, sql` `)} end` }).where(inArray(s.id, batch.map((row) => row.id))).run();
+            await tx.update(s).set({ content: null, content_expired: 1, cursor: sql`case ${s.id} ${sql.join(cases, sql` `)} end` }).where(inArray(s.id, batch.map((row) => row.id)));
           }
           root.next_cursor += expiredSpans.length;
-          tx.update(t).set({ next_cursor: root.next_cursor }).where(eq(t.id, root.id)).run();
+          await tx.update(t).set({ next_cursor: root.next_cursor }).where(eq(t.id, root.id));
           const apps = root.parents.filter((parent) => parent.kind === "app_run").map((parent) => parent.id);
-          if (apps.length > 0) { tx.update(c.schema.applicationInvocations).set({ snapshot: null, inputs: null, outputs: null, documents: null, content_expired: 1 }).where(and(eq(c.schema.applicationInvocations.user_id, userId), inArray(c.schema.applicationInvocations.id, apps))).run(); }
+          if (apps.length > 0) { await tx.update(c.schema.applicationInvocations).set({ snapshot: null, inputs: null, outputs: null, documents: null, content_expired: 1 }).where(and(eq(c.schema.applicationInvocations.user_id, userId), inArray(c.schema.applicationInvocations.id, apps))); }
         }
       }
-      const existing = tx.select().from(s).where(and(eq(s.trace_id, run.trace_id), eq(s.span_id, update.record.span_id))).get();
+      const [existing] = await tx.select().from(s).where(and(eq(s.trace_id, run.trace_id), eq(s.span_id, update.record.span_id)));
       if (options.browserOnly) {
-        const ancestry = tx.select({ span_id: s.span_id, metadata: s.metadata }).from(s).where(and(eq(s.trace_id, run.trace_id), eq(s.user_id, userId))).all();
+        const ancestry = await tx.select({ span_id: s.span_id, metadata: s.metadata }).from(s).where(and(eq(s.trace_id, run.trace_id), eq(s.user_id, userId)));
         if (!validateBrowserInsert(current, update.record, ancestry)) { return null; }
       }
       const planned = planWrite(root, existing, current, update, options);
-      if (!planned) { tx.update(t).set({ truncated: 1 }).where(eq(t.trace_id, run.trace_id)).run(); return null; }
+      if (!planned) { await tx.update(t).set({ truncated: 1 }).where(eq(t.trace_id, run.trace_id)); return null; }
       if (options.isRoot && !current.root_span_id) {
-        tx.update(t).set({ root_span_id: update.record.span_id }).where(eq(t.id, current.id)).run();
-        if (current.kind === "app") { tx.update(c.schema.applicationInvocations).set({ root_span_id: update.record.span_id }).where(and(eq(c.schema.applicationInvocations.id, current.source_id), eq(c.schema.applicationInvocations.user_id, userId), isNotNull(c.schema.applicationInvocations.instance_id))).run(); }
+        await tx.update(t).set({ root_span_id: update.record.span_id }).where(eq(t.id, current.id));
+        if (current.kind === "app") { await tx.update(c.schema.applicationInvocations).set({ root_span_id: update.record.span_id }).where(and(eq(c.schema.applicationInvocations.id, current.source_id), eq(c.schema.applicationInvocations.user_id, userId), isNotNull(c.schema.applicationInvocations.instance_id))); }
       }
-      tx.insert(s).values(planned.row).onConflictDoUpdate({ target: [s.trace_id, s.span_id], set: planned.row }).run();
-      tx.update(t).set({ next_cursor: planned.nextCursor, span_count: planned.spanCount, event_count: planned.eventCount, truncated: planned.truncated ? 1 : 0 }).where(eq(t.id, root.id)).run();
+      await tx.insert(s).values(planned.row).onConflictDoUpdate({ target: [s.trace_id, s.span_id], set: planned.row });
+      await tx.update(t).set({ next_cursor: planned.nextCursor, span_count: planned.spanCount, event_count: planned.eventCount, truncated: planned.truncated ? 1 : 0 }).where(eq(t.id, root.id));
       return stored(planned.row, { ...root, truncated: planned.truncated ? 1 : 0 });
     });
   }
@@ -515,20 +519,21 @@ async function expireTrace(traceId: string, userId: string): Promise<void> {
   const patch = { content_expired: 1 };
   const appPatch = { snapshot: null, inputs: null, outputs: null, documents: null, content_expired: 1 };
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
+    await withTransaction(async () => {
+      const tx = getPortableDb();
       const t = c.schema.runTraces; const s = c.schema.runSpans;
-      const root = tx.select().from(t).where(and(eq(t.trace_id, traceId), eq(t.user_id, userId), isNull(t.parent_run_id))).get();
+      const [root] = await tx.select().from(t).where(and(eq(t.trace_id, traceId), eq(t.user_id, userId), isNull(t.parent_run_id)));
       if (!root) { return; }
-      tx.update(t).set(patch).where(and(eq(t.trace_id, traceId), eq(t.user_id, userId))).run();
-      const spans = tx.select({ id: s.id }).from(s).where(and(eq(s.trace_id, traceId), eq(s.user_id, userId))).orderBy(asc(s.cursor)).all();
+      await tx.update(t).set(patch).where(and(eq(t.trace_id, traceId), eq(t.user_id, userId)));
+      const spans = await tx.select({ id: s.id }).from(s).where(and(eq(s.trace_id, traceId), eq(s.user_id, userId))).orderBy(asc(s.cursor));
       for (let offset = 0; offset < spans.length; offset += 200) {
         const batch = spans.slice(offset, offset + 200);
         const cases = batch.map((row, index) => sql`when ${row.id} then CAST(${root.next_cursor + offset + index + 1} AS integer)`);
-        tx.update(s).set({ content: null, content_expired: 1, cursor: sql`case ${s.id} ${sql.join(cases, sql` `)} end` }).where(inArray(s.id, batch.map((row) => row.id))).run();
+        await tx.update(s).set({ content: null, content_expired: 1, cursor: sql`case ${s.id} ${sql.join(cases, sql` `)} end` }).where(inArray(s.id, batch.map((row) => row.id)));
       }
-      tx.update(t).set({ next_cursor: root.next_cursor + spans.length }).where(eq(t.id, root.id)).run();
-      const runIds = tx.select({ source: t.source_id }).from(t).where(and(eq(t.trace_id, traceId), eq(t.kind, "app"), eq(t.user_id, userId))).all().map((row) => row.source);
-      if (runIds.length > 0) { tx.update(c.schema.applicationInvocations).set(appPatch).where(and(eq(c.schema.applicationInvocations.user_id, userId), inArray(c.schema.applicationInvocations.id, runIds))).run(); }
+      await tx.update(t).set({ next_cursor: root.next_cursor + spans.length }).where(eq(t.id, root.id));
+      const runIds = (await tx.select({ source: t.source_id }).from(t).where(and(eq(t.trace_id, traceId), eq(t.kind, "app"), eq(t.user_id, userId)))).map((row) => row.source);
+      if (runIds.length > 0) { await tx.update(c.schema.applicationInvocations).set(appPatch).where(and(eq(c.schema.applicationInvocations.user_id, userId), inArray(c.schema.applicationInvocations.id, runIds))); }
     });
   } else {
     await c.db.transaction(async (tx) => {
@@ -575,14 +580,15 @@ export async function deleteRunTrace(userId: string, id: string): Promise<boolea
   await expireTrace(run.trace_id, userId);
   const c = getDatabase();
   if (c.dialect === "sqlite") {
-    c.db.transaction((tx) => {
+    await withTransaction(async () => {
+      const tx = getPortableDb();
       const t = c.schema.runTraces; const s = c.schema.runSpans;
-      const row = tx.select().from(t).where(and(eq(t.id, run.id), eq(t.user_id, userId))).get(); if (!row) { return; }
+      const [row] = await tx.select().from(t).where(and(eq(t.id, run.id), eq(t.user_id, userId))); if (!row) { return; }
       const root = row.canonical_root_id === row.id;
       const scope = and(eq(t.user_id, userId), eq(t.kind, "workflow"), root ? eq(t.trace_id, run.trace_id) : eq(t.id, run.id));
-      tx.update(c.schema.jobs).set({ has_run_trace: 1 }).where(and(eq(c.schema.jobs.user_id, userId), inArray(c.schema.jobs.id, tx.select({ id: t.source_id }).from(t).where(scope)))).run();
-      tx.delete(s).where(and(eq(s.user_id, userId), root ? eq(s.trace_id, run.trace_id) : eq(s.run_id, run.id))).run();
-      tx.delete(t).where(and(eq(t.user_id, userId), root ? eq(t.trace_id, run.trace_id) : eq(t.id, run.id))).run();
+      await tx.update(c.schema.jobs).set({ has_run_trace: 1 }).where(and(eq(c.schema.jobs.user_id, userId), inArray(c.schema.jobs.id, tx.select({ id: t.source_id }).from(t).where(scope))));
+      await tx.delete(s).where(and(eq(s.user_id, userId), root ? eq(s.trace_id, run.trace_id) : eq(s.run_id, run.id)));
+      await tx.delete(t).where(and(eq(t.user_id, userId), root ? eq(t.trace_id, run.trace_id) : eq(t.id, run.id)));
     });
   } else {
     await c.db.transaction(async (tx) => {
@@ -630,13 +636,14 @@ export async function exportRunTraceTable(userId: string, kind: "spans" | "trace
 export async function eraseRunTraceTable(userId: string, kind: "spans" | "traces"): Promise<number> {
   const c = getDatabase();
   if (c.dialect === "sqlite") {
-    return c.db.transaction((tx) => {
+    return withTransaction(async () => {
+      const tx = getPortableDb();
       const t = c.schema.runTraces; const s = c.schema.runSpans;
-      tx.update(t).set({ content_expired: 1 }).where(eq(t.user_id, userId)).run();
-      const counted = kind === "spans" ? tx.select({ id: s.id }).from(s).where(eq(s.user_id, userId)).all()
-        : tx.select({ id: t.id }).from(t).where(eq(t.user_id, userId)).all();
-      tx.delete(s).where(eq(s.user_id, userId)).run();
-      if (kind === "traces") { tx.delete(t).where(eq(t.user_id, userId)).run(); }
+      await tx.update(t).set({ content_expired: 1 }).where(eq(t.user_id, userId));
+      const counted = kind === "spans" ? await tx.select({ id: s.id }).from(s).where(eq(s.user_id, userId))
+        : await tx.select({ id: t.id }).from(t).where(eq(t.user_id, userId));
+      await tx.delete(s).where(eq(s.user_id, userId));
+      if (kind === "traces") { await tx.delete(t).where(eq(t.user_id, userId)); }
       return counted.length;
     });
   }

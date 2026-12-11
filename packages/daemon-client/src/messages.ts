@@ -4,7 +4,41 @@
 
 import { MAX_PAYLOAD_BYTES_LIMIT } from "./frame.js";
 
-export const WIRE_VERSION = 1;
+export const WIRE_VERSION = 2;
+/** Shipped daemon version for section 6.5 upgrade handoff (`retire` frame). */
+export const SHIPPED_DAEMON_VERSION = "0.2.0";
+
+export const DaemonCapability = {
+  documentsCore: "documents.core.v1",
+  documentsVersions: "documents.versions.v1",
+  documentsVersionsWrite: "documents.versions.v2",
+  rowsRead: "rows.read.v1",
+  settings: "settings.v1",
+  changes: "changes.v1",
+  secrets: "secrets.v1",
+  secretsIfAbsent: "secrets.if_absent.v1",
+  mutations: "mutations.v1",
+  documentsLifecycle: "documents.lifecycle.v1",
+  documentsOps: "documents.ops.v1",
+  projectsCreate: "projects.create.v1",
+  projectsWrite: "projects.write.v1",
+  assetsWrite: "assets.write.v1",
+  assetsText: "assets.text.v1",
+  assetsDiscard: "assets.discard.v1",
+  assetsLocalPath: "assets.localPath.v1",
+  assetsManage: "assets.manage.v1",
+  rowsWrite: "rows.write.v1",
+  rowsGeneric: "rows.generic.v1",
+  storeGeneric: "store.generic.v1",
+  rowsReplaceRefs: "rows.replace_refs.v1",
+  sql: "sql.v1",
+  sqlVectors: "sql.vectors.v1",
+  workflowExamples: "workflows.examples.v1",
+  runTraces: "runs.traces.v1",
+  triggers: "triggers.v1"
+} as const;
+
+export type DaemonCapability = (typeof DaemonCapability)[keyof typeof DaemonCapability];
 
 export interface ProtocolRange {
   min: number;
@@ -41,6 +75,8 @@ export interface Welcome {
   protocol: number;
   daemon: { version: string; pid: number; instanceId: string };
   database: string;
+  /** Canonical path to the opened vectorstore database, present when `sql.vectors.v1` is advertised. */
+  vectorDatabase?: string;
   dataDir: string;
   session: number;
   schemaVersion: string | null;
@@ -64,7 +100,69 @@ export type Response = { id: number; ok: true; result: unknown } | { id: number;
 
 export interface Goodbye {
   reason?: string;
+  successorVersion?: string;
   error?: WireError;
+}
+
+export interface Retire {
+  reason: string;
+  successorVersion: string;
+}
+
+export type ChangeKind = "created" | "updated" | "deleted" | "resync" | "revoked";
+
+export interface ChangeRevision {
+  updatedAt: string;
+  schemaVersion?: number | null;
+}
+
+/** Shared write-event envelope sent on `rows.write`, `sql.exec`, `sql.batch` and `sql.tx.commit`. */
+export interface WriteEvent {
+  kind: string;
+  id: string;
+  projectId?: string | null;
+  change: ChangeKind;
+  revision?: ChangeRevision | null;
+  ops?: unknown[];
+}
+
+/** Event delivered by the daemon over `FrameType.event` (wire ChangeEvent). */
+export interface ChangeEvent {
+  kind: string;
+  id: string;
+  projectId: string | null;
+  change: ChangeKind;
+  revision: ChangeRevision | null;
+  writerInstance: string;
+  ownerId: string;
+  ops?: unknown[];
+}
+
+export interface FeedCursor {
+  epoch: string;
+  seq: number;
+}
+
+export interface SubscribeParams {
+  kinds: string[];
+  projectId?: string;
+  id?: string;
+  since?: FeedCursor;
+}
+
+export interface SubscribeResult {
+  sub: number;
+  epoch: string;
+  head: number;
+  resync: boolean;
+}
+
+/** FrameType.event header. `event === null` is a mark moving the applied cursor to `seq`. */
+export interface EventFrame {
+  sub: number;
+  seq: number;
+  prev: number;
+  event: ChangeEvent | null;
 }
 
 /** A header that does not have the shape of its message. */
@@ -104,8 +202,12 @@ const KNOWN_CODES = new Set([
   "protocol",
   "corrupt",
   "unavailable",
+  "file_changed",
+  "sql_error",
   "internal"
 ]);
+
+const CHANGE_KINDS = new Set<ChangeKind>(["created", "updated", "deleted", "resync", "revoked"]);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -215,6 +317,50 @@ export function goodbyeHeader(reason: string): Record<string, unknown> {
   return { reason };
 }
 
+export function retireHeader(successorVersion: string, reason = "upgrade"): Record<string, unknown> {
+  return { reason, successorVersion };
+}
+
+interface ParsedSemver {
+  core: number[];
+  prerelease: string;
+}
+
+function parseSemver(raw: string): ParsedSemver | null {
+  if (!raw) return null;
+  const withoutBuild = raw.includes("+") ? raw.slice(0, raw.indexOf("+")) : raw;
+  const dash = withoutBuild.indexOf("-");
+  const corePart = dash === -1 ? withoutBuild : withoutBuild.slice(0, dash);
+  const prerelease = dash === -1 ? "" : withoutBuild.slice(dash + 1);
+  if (!corePart) return null;
+  const parts = corePart.split(".");
+  const core: number[] = [];
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) return null;
+    const n = Number(part);
+    if (!Number.isSafeInteger(n)) return null;
+    core.push(n);
+  }
+  return { core, prerelease };
+}
+
+/** Semver comparison matching `daemon.cpp` `isVersionNewer`: true iff `candidate` > `current`. */
+export function isVersionNewer(candidate: string, current: string): boolean {
+  const a = parseSemver(candidate);
+  const b = parseSemver(current);
+  if (!a || !b) return false;
+  const len = Math.max(a.core.length, b.core.length);
+  for (let i = 0; i < len; i += 1) {
+    const av = a.core[i] ?? 0;
+    const bv = b.core[i] ?? 0;
+    if (av !== bv) return av > bv;
+  }
+  if (a.prerelease === b.prerelease) return false;
+  if (a.prerelease === "") return true;
+  if (b.prerelease === "") return false;
+  return a.prerelease > b.prerelease;
+}
+
 function readLimits(value: unknown): Limits {
   const limits = object(value, "limits");
   return {
@@ -230,7 +376,7 @@ export function parseWelcome(value: unknown): Welcome {
   const header = object(value, "welcome");
   const daemon = object(need(header, "daemon"), "daemon");
   const schemaVersion = need(header, "schemaVersion");
-  return {
+  const out: Welcome = {
     protocol: uint(need(header, "protocol"), "protocol"),
     daemon: {
       version: str(need(daemon, "version"), "daemon.version"),
@@ -247,6 +393,10 @@ export function parseWelcome(value: unknown): Welcome {
     limits: readLimits(need(header, "limits")),
     idleTimeoutMs: "idleTimeoutMs" in header ? uint(header.idleTimeoutMs, "idleTimeoutMs") : 0
   };
+  if ("vectorDatabase" in header && header.vectorDatabase !== null && header.vectorDatabase !== undefined) {
+    out.vectorDatabase = str(header.vectorDatabase, "vectorDatabase");
+  }
+  return out;
 }
 
 export function parseWireError(value: unknown): WireError {
@@ -290,8 +440,101 @@ export function parseGoodbye(value: unknown): Goodbye {
   if ("reason" in header && header.reason !== null) {
     out.reason = str(header.reason, "reason");
   }
+  if ("successorVersion" in header && header.successorVersion !== null) {
+    out.successorVersion = str(header.successorVersion, "successorVersion");
+  }
   if ("code" in header) {
     out.error = parseWireError(header);
   }
   return out;
+}
+
+export function subscribeParamsHeader(params: SubscribeParams): Record<string, unknown> {
+  const out: Record<string, unknown> = { kinds: [...params.kinds] };
+  if (params.projectId !== undefined) {
+    out.projectId = params.projectId;
+  }
+  if (params.id !== undefined) {
+    out.id = params.id;
+  }
+  if (params.since !== undefined) {
+    out.since = { epoch: params.since.epoch, seq: params.since.seq };
+  }
+  return out;
+}
+
+export function parseSubscribeResult(value: unknown): SubscribeResult {
+  const result = object(value, "result");
+  const resync = need(result, "resync");
+  if (typeof resync !== "boolean") {
+    throw new WireShapeError("resync", "expected a boolean");
+  }
+  return {
+    sub: uint(need(result, "sub"), "sub"),
+    epoch: str(need(result, "epoch"), "epoch"),
+    head: uint(need(result, "head"), "head"),
+    resync
+  };
+}
+
+export function parseChangeEvent(value: unknown): ChangeEvent {
+  const event = object(value, "event");
+  const kind = str(need(event, "kind"), "event.kind");
+  const id = str(need(event, "id"), "event.id");
+  const changeText = str(need(event, "change"), "event.change");
+  if (!CHANGE_KINDS.has(changeText as ChangeKind)) {
+    throw new WireShapeError("event.change", "unknown change");
+  }
+  let projectId: string | null = null;
+  if ("projectId" in event && event.projectId !== null && event.projectId !== undefined) {
+    projectId = str(event.projectId, "event.projectId");
+  }
+  let revision: ChangeRevision | null = null;
+  if ("revision" in event && event.revision !== null && event.revision !== undefined) {
+    const rev = object(event.revision, "event.revision");
+    const updatedAt = str(need(rev, "updatedAt"), "revision.updatedAt");
+    const parsedRev: ChangeRevision = { updatedAt };
+    if ("schemaVersion" in rev) {
+      parsedRev.schemaVersion =
+        rev.schemaVersion === null || rev.schemaVersion === undefined
+          ? null
+          : int(rev.schemaVersion, "revision.schemaVersion");
+    }
+    revision = parsedRev;
+  }
+  const writerInstance =
+    "writerInstance" in event && event.writerInstance !== null && event.writerInstance !== undefined
+      ? str(event.writerInstance, "event.writerInstance")
+      : "";
+  const ownerId =
+    "ownerId" in event && event.ownerId !== null && event.ownerId !== undefined
+      ? str(event.ownerId, "event.ownerId")
+      : "";
+  const out: ChangeEvent = {
+    kind,
+    id,
+    projectId,
+    change: changeText as ChangeKind,
+    revision,
+    writerInstance,
+    ownerId
+  };
+  if ("ops" in event && event.ops !== null && event.ops !== undefined) {
+    if (!Array.isArray(event.ops)) {
+      throw new WireShapeError("event.ops", "must be a list");
+    }
+    out.ops = event.ops;
+  }
+  return out;
+}
+
+export function parseEventFrame(value: unknown): EventFrame {
+  const header = object(value, "event frame");
+  const rawEvent = need(header, "event");
+  return {
+    sub: uint(need(header, "sub"), "sub"),
+    seq: uint(need(header, "seq"), "seq"),
+    prev: uint(need(header, "prev"), "prev"),
+    event: rawEvent === null ? null : parseChangeEvent(rawEvent)
+  };
 }

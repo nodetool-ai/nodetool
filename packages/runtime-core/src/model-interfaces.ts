@@ -569,6 +569,48 @@ export interface AssetBytesEntry {
   bytes: Uint8Array;
 }
 
+/** One persisted snapshot of a timeline sequence. */
+export interface TimelineVersionRow {
+  id: string;
+  version: number;
+  name: string | null;
+  saveType: string;
+  createdAt: string;
+  fps: number;
+  width: number;
+  height: number;
+  durationMs: number;
+  document?: unknown;
+}
+
+/** Result of searching owned assets in a project. */
+export interface AssetSearchResult {
+  assets: AssetRow[];
+  total: number;
+  matchedFields?: Record<string, string>;
+}
+
+/** A soft-deleted document or project still inside its restore window. */
+export interface DeletedDocumentSummary {
+  kind: string;
+  documentId: string;
+  projectId: string | null;
+  name: string;
+  deletedAt: string;
+  purgeAt: string;
+}
+
+/** Outcome of restoring a soft-deleted document or project. */
+export type RestoreDeletedDocumentResult =
+  | { outcome: "restored" }
+  | { outcome: "not_found" }
+  | { outcome: "failed"; reason: string };
+
+/** Outcome of looking up one redacted error trace by full or 12-char short id. */
+export type ErrorTraceLookupResult =
+  | { ok: true; trace: Record<string, unknown> }
+  | { ok: false; reason: "not_found" | "ambiguous" };
+
 // ── Chat turns (sidecar.md section 5, step T8) ──────────────────────────────
 //
 // The records the chat turn of `packages/websocket` reads and writes through
@@ -779,6 +821,22 @@ export interface ProcessingContextModelInterfaces {
     userId: string;
     keys?: string[];
   }) => Promise<SettingRow[]>;
+  /**
+   * Store a non-secret setting for the current user.
+   *
+   * Daemon: `settings.update` with the payload `{settings: {[key]: value}}`.
+   */
+  setSetting?: (args: {
+    userId: string;
+    key: string;
+    value: string;
+  }) => Promise<void>;
+  /**
+   * List the names of secrets stored by the current user (keys only, never values).
+   *
+   * Daemon: `secrets.list`, returning configured secret names.
+   */
+  listSecretKeys?: (args: { userId: string }) => Promise<string[]>;
   /** Load one owned asset row (no bytes, no signed URLs). */
   getAsset?: (args: {
     userId: string;
@@ -791,6 +849,23 @@ export interface ProcessingContextModelInterfaces {
     query?: AssetQuery;
     cursor?: string | null;
   }) => Promise<{ rows: AssetRow[]; next: string | null }>;
+  /** Update an owned asset's name, metadata, folder parent, or project. Returns null when missing or foreign. */
+  updateAsset?: (args: {
+    userId: string;
+    id: string;
+    name?: string;
+    metadata?: Record<string, unknown> | null;
+    parentId?: string | null;
+    projectId?: string | null;
+  }) => Promise<AssetRow | null>;
+  /** Search owned assets by query and optional content-type prefix / project filter. */
+  searchAssets?: (args: {
+    userId: string;
+    query: string;
+    projectId?: string;
+    contentType?: string;
+    limit?: number;
+  }) => Promise<AssetSearchResult>;
   getJob?: (args: {
     userId: string;
     jobId: string;
@@ -953,6 +1028,41 @@ export interface ProcessingContextModelInterfaces {
     userId: string;
     id: string;
   }) => Promise<boolean>;
+  /** List saved snapshots of an owned timeline sequence, newest first. */
+  listTimelineVersions?: (args: {
+    userId: string;
+    timelineId: string;
+    limit?: number;
+    saveType?: string;
+  }) => Promise<TimelineVersionRow[]>;
+  /** Load one saved snapshot of an owned timeline sequence by version number. */
+  getTimelineVersion?: (args: {
+    userId: string;
+    timelineId: string;
+    version: number;
+  }) => Promise<TimelineVersionRow | null>;
+  /** Snapshot an owned timeline sequence into a new version row; null when missing or foreign. */
+  createTimelineVersion?: (args: {
+    userId: string;
+    timelineId: string;
+    name?: string | null;
+    saveType?: string;
+  }) => Promise<TimelineVersionRow | null>;
+  /** Restore an owned timeline sequence to a saved snapshot version. */
+  restoreTimelineVersion?: (args: {
+    userId: string;
+    timelineId: string;
+    version: number;
+  }) => Promise<
+    | { ok: true; undoVersion: number; updatedAt: string; revision: number }
+    | { ok: false; error: string }
+  >;
+  /** Delete a saved snapshot of an owned timeline sequence. Returns false when missing or foreign. */
+  deleteTimelineVersion?: (args: {
+    userId: string;
+    timelineId: string;
+    version: number;
+  }) => Promise<boolean>;
   /** Load a persisted script by id; null when missing or not owned. */
   getScript?: (args: {
     userId: string;
@@ -1068,6 +1178,8 @@ export interface ProcessingContextModelInterfaces {
     description?: string;
     tags?: string[];
     voiceId?: string | null;
+    lora?: Entity["lora"] | null;
+    palette?: Entity["palette"] | null;
     source?: EntitySource;
   }) => Promise<Entity | null>;
   /** Untag an owned entity asset by id. Returns false when missing, foreign, or untagged. */
@@ -1173,8 +1285,120 @@ export interface ProcessingContextModelInterfaces {
     id: string;
     patch: ProjectPatch;
   }) => Promise<ProjectRow | null>;
+  /** Archive an owned non-personal project. Returns null when missing, foreign, or Personal. */
+  archiveProject?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<ProjectRow | null>;
+  /** Restore an archived owned project. Returns null when missing or foreign. */
+  restoreProject?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<ProjectRow | null>;
   /** Delete an owned project. Returns false when missing, foreign, or Personal. */
   deleteProject?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load a persisted JS script document by id; null when missing or not owned. */
+  getJsScript?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<PersistedRecordLike | null>;
+  /** List persisted JS script documents owned by the caller, optionally narrowed by project. */
+  listJsScripts?: (args: {
+    userId: string;
+    projectId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
+  /** Create a persisted JS script document; returns the created record. */
+  createJsScript?: (args: {
+    userId: string;
+    id?: string;
+    projectId?: string;
+    name: string;
+    description?: string;
+    code?: string;
+    document: Record<string, unknown>;
+  }) => Promise<PersistedRecordLike>;
+  /** Update an owned JS script document with optional CAS check. */
+  updateJsScript?: (args: {
+    userId: string;
+    id: string;
+    name?: string;
+    description?: string;
+    code?: string;
+    document?: Record<string, unknown>;
+    baseUpdatedAt?: string;
+    mutationId?: string;
+  }) => Promise<PersistedRecordLike | null>;
+  /** Delete an owned JS script document. Returns false when missing or foreign. */
+  deleteJsScript?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Load a persisted mini application document by id; null when missing or not owned. */
+  getApplication?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<PersistedRecordLike | null>;
+  /** List persisted mini application documents owned by the caller, optionally narrowed by project. */
+  listApplications?: (args: {
+    userId: string;
+    projectId?: string;
+    limit?: number;
+  }) => Promise<PersistedRecordLike[]>;
+  /** Create a persisted mini application document; returns the created record. */
+  createApplication?: (args: {
+    userId: string;
+    id?: string;
+    projectId?: string;
+    name: string;
+    description?: string;
+    document: Record<string, unknown>;
+  }) => Promise<PersistedRecordLike>;
+  /** Update an owned mini application document with optional CAS check. */
+  updateApplication?: (args: {
+    userId: string;
+    id: string;
+    name?: string;
+    description?: string;
+    document?: Record<string, unknown>;
+    baseUpdatedAt?: string;
+    mutationId?: string;
+  }) => Promise<PersistedRecordLike | null>;
+  /** Delete an owned mini application document. Returns false when missing or foreign. */
+  deleteApplication?: (args: { userId: string; id: string }) => Promise<boolean>;
+  /** Aggregate generation cost dashboard for the caller over the requested window. */
+  getCostSummary?: (args: {
+    userId: string;
+    days: number;
+    executionsLimit: number;
+  }) => Promise<Record<string, unknown>>;
+  /** List soft-deleted documents and projects still inside their restore window. */
+  listDeletedDocuments?: (args: {
+    userId: string;
+    projectId?: string;
+  }) => Promise<DeletedDocumentSummary[]>;
+  /** Restore a soft-deleted document or project owned by the caller. */
+  restoreDeletedDocument?: (args: {
+    userId: string;
+    kind: string;
+    documentId: string;
+  }) => Promise<RestoreDeletedDocumentResult>;
+  /** List redacted error traces owned by the caller. */
+  listErrorTraces?: (args: {
+    userId: string;
+    since?: string;
+    limit?: number;
+    fingerprint?: string;
+    source?: string;
+  }) => Promise<Array<Record<string, unknown>>>;
+  /** Group and summarize redacted error traces owned by the caller by fingerprint. */
+  summarizeErrorTraces?: (args: {
+    userId: string;
+    since?: string;
+    limit?: number;
+  }) => Promise<Array<Record<string, unknown>>>;
+  /** Look up one redacted error trace owned by the caller by full or 12-char short id. */
+  getErrorTrace?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<ErrorTraceLookupResult>;
 
   // ── Durable generation records (sidecar.md 3.4, 4.4) ──────────────────────
   //
@@ -1218,6 +1442,18 @@ export interface ProcessingContextModelInterfaces {
     id: string;
     includeParameters?: boolean;
   }) => Promise<GenerationRecord | null>;
+  /** List owned generation rows newest-first with optional filters and cursor paging. */
+  listGenerations?: (args: {
+    userId: string;
+    status?: string;
+    provider?: string;
+    capability?: string;
+    threadId?: string;
+    jobId?: string;
+    since?: string;
+    limit?: number;
+    cursor?: string;
+  }) => Promise<{ generations: GenerationRecord[]; next: string | null }>;
   /**
    * Claim a generation's lease for `workerId` until `expiresAt`, and raise
    * its `lease_version`. The claim applies when the lifecycle owner is
@@ -1850,23 +2086,85 @@ export interface ProcessingContextModelInterfaces {
     toolNames: readonly string[];
   }) => Promise<boolean>;
   /**
-   * The user's memories, newest first, at most `limit`, over every thread.
+   * The user's memories, newest first, at most `limit`, optionally narrowed
+   * by `threadId` or `kind`.
    *
-   * Daemon: no rows yet (gap C8). A daemon store leaves it unset, and the
-   * prompt has no memory block.
+   * Daemon: `sql.query` on `nodetool_memories` when `sql.v1` is advertised.
    */
   listMemories?: (args: {
     userId: string;
     limit: number;
+    threadId?: string;
+    kind?: string;
+  }) => Promise<MemoryRecord[]>;
+  /** Read one memory owned by the user, or null when missing. */
+  getMemory?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<MemoryRecord | null>;
+  /** Record a durable memory owned by the user. */
+  createMemory?: (args: {
+    userId: string;
+    threadId?: string;
+    kind: string;
+    title: string;
+    content: string;
+    resources?: MemoryResourceRecord[] | null;
+  }) => Promise<MemoryRecord>;
+  /** Update an owned memory; null when missing or not owned. */
+  updateMemory?: (args: {
+    userId: string;
+    id: string;
+    kind?: string;
+    title?: string;
+    content?: string;
+    resources?: MemoryResourceRecord[] | null;
+  }) => Promise<MemoryRecord | null>;
+  /** Delete an owned memory. Returns false when missing or not owned. */
+  deleteMemory?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
+  /** Search the user's memories by text query, optionally filtered by `threadId` or `kind`. */
+  searchMemories?: (args: {
+    userId: string;
+    query: string;
+    threadId?: string;
+    kind?: string;
+    limit?: number;
   }) => Promise<MemoryRecord[]>;
   /**
    * The skills the user saved, the most recently changed first, at most
    * `limit` (100 when unset).
    *
-   * Daemon: no rows yet (gap C8). A daemon store leaves it unset, and the
-   * prompt lists the system skills only.
+   * Daemon: `sql.query` on `skills` when `sql.v1` is advertised.
    */
   listSkills?: (args: { userId: string; limit?: number }) => Promise<SkillRecord[]>;
+  /** Load one owned skill by name, or null when missing. */
+  getSkillByName?: (args: {
+    userId: string;
+    name: string;
+  }) => Promise<SkillRecord | null>;
+  /** Save a new skill owned by the user. */
+  createSkill?: (args: {
+    userId: string;
+    name: string;
+    description: string;
+    content: string;
+  }) => Promise<SkillRecord>;
+  /** Update an owned skill; null when missing or not owned. */
+  updateSkill?: (args: {
+    userId: string;
+    id: string;
+    name?: string;
+    description?: string;
+    content?: string;
+  }) => Promise<SkillRecord | null>;
+  /** Delete an owned skill. Returns false when missing or not owned. */
+  deleteSkill?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<boolean>;
   /**
    * The newest generations of a thread the user owns, at most `limit`, with
    * whether older ones exist.
@@ -2079,6 +2377,8 @@ export interface EntityUpsertArgs {
   description?: string;
   tags?: string[];
   voiceId?: string | null;
+  lora?: Entity["lora"] | null;
+  palette?: Entity["palette"] | null;
   /** Stored verbatim on the marker, so a re-run finds its own row. */
   source?: EntitySource;
 }

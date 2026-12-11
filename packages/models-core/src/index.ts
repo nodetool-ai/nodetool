@@ -38,3 +38,11 @@ export { workflows as postgresWorkflows } from "./schema-pg/workflows.js";
 export { assets as postgresAssets } from "./schema-pg/assets.js";
 export { jobs as postgresJobs } from "./schema-pg/jobs.js";
 export { secrets as postgresSecrets } from "./schema-pg/secrets.js";
+export {
+  createDaemonRepository,
+  RepositoryConflictError,
+  RepositoryNotFoundError,
+  RepositoryValidationError,
+  type DaemonRepositoryClient,
+  type DaemonRepositoryOptions
+} from "./daemon-repository.js";

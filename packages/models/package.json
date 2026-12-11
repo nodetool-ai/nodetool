@@ -22,6 +22,12 @@
       "import": "./dist/db-sqlite.js",
       "default": "./dist/db-sqlite.js"
     },
+    "./db-daemon": {
+      "nodetool-dev": "./src/db-daemon.ts",
+      "types": "./dist/db-daemon.d.ts",
+      "import": "./dist/db-daemon.js",
+      "default": "./dist/db-daemon.js"
+    },
     "./db-postgres": {
       "nodetool-dev": "./src/db-postgres.ts",
       "types": "./dist/db-postgres.d.ts",

@@ -1,17 +1,29 @@
 import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { chmod, mkdir, mkdtemp, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DaemonError } from "../src/errors.js";
+import { DaemonError, NOT_LISTENING, BACKLOG_FULL } from "../src/errors.js";
+import {
+  connectVerifiedWindowsPipe,
+  WINDOWS_VERIFIED_PIPE_BRIDGE_PS,
+  type WindowsPipeBridgeProcess
+} from "../src/windows-pipe.js";
 import {
   caseRuleFor,
   checkEndpointDir,
+  checkSocketOwner,
+  DATABASE_FILE_NAME,
   endpointFor,
   endpointKey,
+  isNamedPipePath,
   namesDatabase,
+  parseWindowsUserSid,
+  pipeName,
   runtimeDir,
   sameFileName,
   socketPath,
@@ -130,5 +142,146 @@ describe("endpoint", () => {
       "/Users/ME": { volume: 1n, file: 5n }
     };
     expect(await caseRuleFor("/Users/me", { volume: 1n, file: 5n }, "darwin", async (path) => flat[path] ?? null)).toBe("fold");
+  });
+
+  it("computes Windows named pipe endpoints and validates pipe ownership via platform deps", async () => {
+    const sid = "S-1-5-21-3623811015-3361044348-30300820-1013";
+    expect(parseWindowsUserSid(`"DESKTOP\\alice","${sid}"\r\n`)).toBe(sid);
+    expect(parseWindowsUserSid("no sid here")).toBeNull();
+    expect(pipeName("a46c8e2bf8ad1727")).toBe("\\\\.\\pipe\\nodetool-daemon-a46c8e2bf8ad1727");
+    expect(isNamedPipePath("\\\\.\\pipe\\nodetool-daemon-a46c8e2bf8ad1727")).toBe(true);
+    expect(isNamedPipePath("/tmp/nodetool/a.sock")).toBe(false);
+
+    const endpoint = await endpointFor("C:\\Users\\alice\\AppData\\Local\\NodeTool", DATABASE_FILE_NAME, {
+      platform: "win32",
+      currentUserSid: () => sid,
+      mkdir: async () => undefined,
+      folderIdentity: async () => ({ volume: 18446744073709551615n, file: 42n }),
+      realpath: async (dir) => dir
+    });
+    expect(endpoint.socketDir).toBe("");
+    expect(endpoint.socket).toBe("\\\\.\\pipe\\nodetool-daemon-a46c8e2bf8ad1727");
+    expect(endpoint.database).toBe("C:\\Users\\alice\\AppData\\Local\\NodeTool\\nodetool.sqlite3");
+    expect(endpoint.caseRule).toBe("fold");
+
+    await expect(checkEndpointDir("", "win32")).resolves.toBeUndefined();
+    // TSA1: pathname-based checkSocketOwner always fails closed on Windows / named pipes
+    // (ownership must be verified on the single connected handle via connectVerifiedWindowsPipe).
+    await expect(checkSocketOwner(endpoint.socket, "win32")).rejects.toMatchObject({
+      code: "endpoint_dir",
+      details: { subject: "pipe_owner" }
+    });
+    await expect(checkSocketOwner("C:\\not-a-pipe", "win32")).rejects.toMatchObject({
+      code: "endpoint_dir",
+      details: { subject: "pipe_owner" }
+    });
+  });
+
+  it("TSA1 & P2-NEW1: checkSocketOwner always fails closed on named pipes and Windows pipe helper uses .NET Framework 4.x compatible Stopwatch", async () => {
+    const pipe = "\\\\.\\pipe\\nodetool-daemon-a46c8e2bf8ad1727";
+    await expect(checkSocketOwner(pipe, "win32")).rejects.toMatchObject({
+      code: "endpoint_dir",
+      details: { subject: "pipe_owner" }
+    });
+    // Also fails closed on non-win32 if a named pipe path is passed
+    await expect(checkSocketOwner(pipe, "darwin")).rejects.toMatchObject({
+      code: "endpoint_dir",
+      details: { subject: "pipe_owner" }
+    });
+
+    // P2-NEW1: Stock Windows powershell.exe runs .NET Framework 4.x where
+    // Environment.TickCount64 does not exist. Verify the bridge source uses
+    // System.Diagnostics.Stopwatch instead.
+    expect(WINDOWS_VERIFIED_PIPE_BRIDGE_PS).not.toContain("TickCount64");
+    expect(WINDOWS_VERIFIED_PIPE_BRIDGE_PS).toContain("using System.Diagnostics;");
+    expect(WINDOWS_VERIFIED_PIPE_BRIDGE_PS).toContain("Stopwatch.StartNew()");
+    expect(WINDOWS_VERIFIED_PIPE_BRIDGE_PS).toContain("ElapsedMilliseconds");
+  });
+
+  it("TSA1: connectVerifiedWindowsPipe verifies ownership on the single connected handle before allowing I/O", async () => {
+    const pipe = "\\\\.\\pipe\\nodetool-daemon-a46c8e2bf8ad1727";
+
+    // Fail closed on non-win32 when no bridge spawner is injected
+    await expect(connectVerifiedWindowsPipe(pipe, { platform: "darwin" })).rejects.toMatchObject({
+      code: "endpoint_dir",
+      details: { subject: "pipe_owner" }
+    });
+
+    function makeFakeBridge(statusLine: string): {
+      bridge: WindowsPipeBridgeProcess;
+      stdin: PassThrough;
+      stdout: PassThrough;
+      stderr: PassThrough;
+      kill: ReturnType<typeof vi.fn>;
+      ref: ReturnType<typeof vi.fn>;
+      unref: ReturnType<typeof vi.fn>;
+    } {
+      const emitter = new EventEmitter();
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      const kill = vi.fn(() => {
+        emitter.emit("exit", 0);
+        return true;
+      });
+      const ref = vi.fn();
+      const unref = vi.fn();
+      const bridge: WindowsPipeBridgeProcess = {
+        stdin,
+        stdout,
+        stderr,
+        kill,
+        ref,
+        unref,
+        once: emitter.once.bind(emitter),
+        removeListener: emitter.removeListener.bind(emitter)
+      };
+      process.nextTick(() => {
+        stderr.write(`${statusLine}\n`);
+        if (statusLine !== "VERIFIED") {
+          emitter.emit("exit", 1);
+        }
+      });
+      return { bridge, stdin, stdout, stderr, kill, ref, unref };
+    }
+
+    // Wrong owner SID fails closed and kills bridge before returning any socket
+    const wrongOwner = makeFakeBridge("PIPE_OWNER_MISMATCH");
+    await expect(
+      connectVerifiedWindowsPipe(pipe, { platform: "win32", spawnBridge: () => wrongOwner.bridge })
+    ).rejects.toMatchObject({ code: "endpoint_dir", details: { subject: "pipe_owner" } });
+    expect(wrongOwner.kill).toHaveBeenCalled();
+
+    // Missing pipe maps to NOT_LISTENING, busy maps to BACKLOG_FULL
+    const notFound = makeFakeBridge("NOT_FOUND");
+    await expect(
+      connectVerifiedWindowsPipe(pipe, { platform: "win32", spawnBridge: () => notFound.bridge })
+    ).rejects.toMatchObject({ code: NOT_LISTENING });
+
+    const busy = makeFakeBridge("PIPE_BUSY");
+    await expect(
+      connectVerifiedWindowsPipe(pipe, { platform: "win32", spawnBridge: () => busy.bridge })
+    ).rejects.toMatchObject({ code: BACKLOG_FULL, retryable: true });
+
+    // Verified single handle relays bytes bidirectionally and forwards ref/unref/destroy
+    const ok = makeFakeBridge("VERIFIED");
+    const sock = await connectVerifiedWindowsPipe(pipe, {
+      platform: "win32",
+      spawnBridge: () => ok.bridge
+    });
+    const received: Buffer[] = [];
+    sock.on("data", (chunk: Buffer) => received.push(chunk));
+    sock.write(Buffer.from("hello-frame"));
+    ok.stdout.write(Buffer.from("welcome-frame"));
+    await new Promise((r) => setImmediate(r));
+    expect(ok.stdin.read()?.toString("utf8")).toBe("hello-frame");
+    expect(Buffer.concat(received).toString("utf8")).toBe("welcome-frame");
+    sock.unref();
+    sock.ref();
+    expect(ok.unref).toHaveBeenCalled();
+    expect(ok.ref).toHaveBeenCalled();
+    sock.destroy();
+    expect(sock.destroyed).toBe(true);
+    expect(ok.kill).toHaveBeenCalled();
   });
 });

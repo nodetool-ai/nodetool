@@ -12,40 +12,95 @@
 // daemon. The host that starts a sidecar must not pass it such a descriptor.
 
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
+import { createServer, type Server, type Socket } from "node:net";
+import { dirname, join, posix as posixPath, win32 as win32Path } from "node:path";
 import type { Readable } from "node:stream";
 
 import { ClientErrorCode, DaemonError } from "./errors.js";
 
 export const DAEMON_EXECUTABLE_NAME = process.platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+export const STATUS_PIPE_PREFIX = "\\\\.\\pipe\\nodetool-daemon-status-";
 
 /** One launch result: `{result: "serving" | "lost_race" | ..., ...}`. */
 export type LaunchResult = Record<string, unknown>;
 
+export interface DaemonBinaryOptions {
+  platform?: NodeJS.Platform;
+  arch?: string;
+  execPath?: string;
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+  resolvePackageDir?: (packageName: string) => string | null;
+}
+
+/** Optional npm package name holding the prebuilt daemon for one platform/arch pair. */
+export function daemonPlatformPackageName(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {
+  return `@nodetool-ai/daemon-${platform}-${arch}`;
+}
+
+function executableNameFor(platform: NodeJS.Platform): string {
+  return platform === "win32" ? "nodetool-daemon.exe" : "nodetool-daemon";
+}
+
+function defaultResolvePackageDir(packageName: string): string | null {
+  try {
+    const req = createRequire(import.meta.url);
+    return dirname(req.resolve(`${packageName}/package.json`));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The binary to start: the given path, then NODETOOL_DAEMON_PATH, then
  * `nodetool-daemon` beside this process's executable, then
- * ../Helpers/nodetool-daemon of a macOS bundle. Null: none exists. In a
+ * `../Helpers/nodetool-daemon` of a macOS bundle, then the optional platform
+ * package `@nodetool-ai/daemon-<platform>-<arch>`. Null: none exists. In a
  * sidecar the executable is the Node runtime, not the app, so the sidecar
  * must pass `daemonPath` or set NODETOOL_DAEMON_PATH.
  */
-export function daemonBinary(daemonPath?: string): string | null {
+export function daemonBinary(daemonPath?: string, options?: DaemonBinaryOptions): string | null {
   if (daemonPath) {
     return daemonPath;
   }
-  const env = process.env.NODETOOL_DAEMON_PATH;
-  if (env) {
-    return env;
+  const env = options?.env ?? process.env;
+  const fromEnv = env.NODETOOL_DAEMON_PATH;
+  if (fromEnv) {
+    return fromEnv;
   }
-  const self = dirname(process.execPath);
-  const beside = join(self, DAEMON_EXECUTABLE_NAME);
-  if (existsSync(beside)) {
+  const platform = options?.platform ?? process.platform;
+  const arch = options?.arch ?? process.arch;
+  const exe = executableNameFor(platform);
+  const pathOps = platform === "win32" ? win32Path : platform === process.platform ? { dirname, join } : posixPath;
+  const exists = options?.exists ?? existsSync;
+  const self = pathOps.dirname(options?.execPath ?? process.execPath);
+  const beside = pathOps.join(self, exe);
+  if (exists(beside)) {
     return beside;
   }
-  // <App>.app/Contents/MacOS/<exe> -> <App>.app/Contents/Helpers/nodetool-daemon
-  const helper = join(dirname(self), "Helpers", DAEMON_EXECUTABLE_NAME);
-  return existsSync(helper) ? helper : null;
+  if (platform === "darwin") {
+    // <App>.app/Contents/MacOS/<exe> -> <App>.app/Contents/Helpers/nodetool-daemon
+    const helper = pathOps.join(pathOps.dirname(self), "Helpers", exe);
+    if (exists(helper)) {
+      return helper;
+    }
+  }
+  const pkgName = daemonPlatformPackageName(platform, arch);
+  const pkgDir = (options?.resolvePackageDir ?? defaultResolvePackageDir)(pkgName);
+  if (pkgDir !== null) {
+    const inBin = pathOps.join(pkgDir, "bin", exe);
+    if (exists(inBin)) {
+      return inBin;
+    }
+    const atRoot = pathOps.join(pkgDir, exe);
+    if (exists(atRoot)) {
+      return atRoot;
+    }
+  }
+  return null;
 }
 
 /** The text a status channel carried, as a launch result. Null: no line. */
@@ -63,8 +118,110 @@ export function parseLaunchLine(text: string): LaunchResult | null {
   }
 }
 
+function launchDaemonWindows(
+  binary: string,
+  database: string,
+  extra: readonly string[],
+  deadline: number,
+  signal?: AbortSignal
+): Promise<LaunchResult | null> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    if (signal?.aborted) {
+      rejectPromise(stopped());
+      return;
+    }
+    if (!existsSync(binary)) {
+      rejectPromise(new DaemonError(ClientErrorCode.daemonNotFound, `the nodetool-daemon executable ${binary} does not exist`));
+      return;
+    }
+    const token = randomBytes(16).toString("hex");
+    const pipePath = `${STATUS_PIPE_PREFIX}${token}`;
+    let text = "";
+    let settled = false;
+    let connected = false;
+    let statusSocket: Socket | null = null;
+    let childProcess: ReturnType<typeof spawn> | null = null;
+    let server: Server | null = null;
+
+    const timer = setTimeout(
+      () => finish(new DaemonError(ClientErrorCode.startFailed, "the daemon did not report its start in time", { subject: "start_timeout" }, true)),
+      Math.max(0, deadline - performance.now())
+    );
+    const onAbort = (): void => finish(stopped());
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    function finish(outcome: LaunchResult | null | DaemonError): void {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      statusSocket?.destroy();
+      server?.close();
+      childProcess?.unref();
+      if (outcome instanceof DaemonError) {
+        rejectPromise(outcome);
+      } else {
+        resolvePromise(outcome);
+      }
+    }
+
+    server = createServer((socket) => {
+      if (connected || settled) {
+        socket.destroy();
+        return;
+      }
+      connected = true;
+      statusSocket = socket;
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk: string) => {
+        text += chunk;
+        if (text.includes("\n")) {
+          finish(parseLaunchLine(text));
+        }
+      });
+      const closed = (): void => {
+        setImmediate(() => finish(parseLaunchLine(text)));
+      };
+      socket.once("end", closed);
+      socket.once("close", closed);
+      socket.once("error", closed);
+    });
+
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      finish(new DaemonError(ClientErrorCode.startFailed, `cannot create status pipe ${pipePath}: ${error.message}`));
+    });
+
+    server.listen(pipePath, () => {
+      if (settled) {
+        return;
+      }
+      childProcess = spawn(binary, ["serve", "--database", database, "--status", token, ...extra], {
+        detached: true,
+        windowsHide: true,
+        stdio: "ignore"
+      });
+      childProcess.once("error", (error: NodeJS.ErrnoException) => {
+        const missing = error.code === "ENOENT" || error.code === "EACCES";
+        finish(
+          new DaemonError(
+            missing ? ClientErrorCode.daemonNotFound : ClientErrorCode.startFailed,
+            `cannot start ${binary}: ${error.message}`
+          )
+        );
+      });
+      childProcess.once("exit", () => {
+        if (!connected) {
+          setImmediate(() => finish(parseLaunchLine(text)));
+        }
+      });
+    });
+  });
+}
+
 /**
- * Starts `binary serve --database <database> --status 3 <extra>` detached and
+ * Starts `binary serve --database <database> --status <fd|token> <extra>` detached and
  * reads one launch result. Null: the channel closed with no line, so the
  * daemon died. Rejects with `start_failed` at `deadline` (a performance.now()
  * value), with `daemon_not_found` when the binary cannot be started, and with
@@ -77,6 +234,9 @@ export function launchDaemon(
   deadline: number,
   signal?: AbortSignal
 ): Promise<LaunchResult | null> {
+  if (process.platform === "win32") {
+    return launchDaemonWindows(binary, database, extra, deadline, signal);
+  }
   return new Promise((resolvePromise, rejectPromise) => {
     if (signal?.aborted) {
       rejectPromise(stopped());

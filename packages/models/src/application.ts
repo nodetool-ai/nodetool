@@ -29,7 +29,15 @@ import {
   createTimeOrderedUuid,
   nextUpdatedAtAfter
 } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction, forUpdate } from "./db-runtime.js";
+import {
+  getPortableDb,
+  getDbType,
+  isDaemonDb,
+  withTransaction,
+  type DbTransaction,
+  forUpdate
+} from "./db-runtime.js";
+import { DocumentMutations } from "./document-mutations.js";
 import {
   applications,
   applicationVersions
@@ -389,7 +397,6 @@ export class Application extends DBModel {
    */
   override async delete(): Promise<void> {
     await eraseRunTraceParentForModelDeletion({ kind: "app", id: this.id });
-    const db = getPortableDb();
     const id = this.id;
 
     const statements = (tx: DbTransaction): unknown[] => [
@@ -429,34 +436,29 @@ export class Application extends DBModel {
             eq(shareRoleLimits.document_type, "application"),
             eq(shareRoleLimits.document_id, id)
           )
-        ),
-      tx
-        .delete(documentMutations)
-        .where(
-          and(
-            eq(documentMutations.kind, "application"),
-            eq(documentMutations.document_id, id)
-          )
-        ),
-      tx.delete(applications).where(eq(applications.id, id))
+        )
     ];
 
     // The file goes under the same folder lock as the rows, so a reconcile
     // cannot find the file without its row and import it again.
     await applicationFiles.deleting(this, async () => {
-      if (getDbType() === "sqlite") {
-        // better-sqlite3 transactions must be fully synchronous; an async
-        // callback returns a Promise the driver rejects.
-        db.transaction((tx: DbTransaction): void => {
-          for (const statement of statements(tx)) {
-            (statement as { run: () => void }).run();
-          }
-        });
-      } else {
-        await db.transaction(async (tx: DbTransaction): Promise<void> => {
-          for (const statement of statements(tx)) await statement;
-        });
-      }
+      await withTransaction(async (): Promise<void> => {
+        const tx = getPortableDb();
+        for (const statement of statements(tx)) await statement;
+        if (isDaemonDb()) {
+          await DocumentMutations.removeDocument("application", id);
+        } else {
+          await tx
+            .delete(documentMutations)
+            .where(
+              and(
+                eq(documentMutations.kind, "application"),
+                eq(documentMutations.document_id, id)
+              )
+            );
+        }
+        await tx.delete(applications).where(eq(applications.id, id));
+      });
       return this;
     });
 
@@ -764,39 +766,20 @@ export async function publishApplication(
   // made "the released version" whichever row the engine happened to return
   // first. The unique index on (application_id, version) is the backstop: a
   // publisher that still races through fails instead of duplicating.
-  if (getDbType() === "sqlite") {
-    // better-sqlite3 transactions must be fully synchronous; an async callback
-    // returns a Promise the driver rejects.
-    const row = db.transaction((tx: DbTransaction): Record<string, unknown> => {
-      const highestInTx = tx
-        .select({ value: max(applicationVersions.version) })
-        .from(applicationVersions)
-        .where(eq(applicationVersions.application_id, application.id))
-        .get();
-      tx.update(applicationVersions)
-        .set({ released: 0 })
-        .where(eq(applicationVersions.application_id, application.id))
-        .run();
-      return tx
-        .insert(applicationVersions)
-        .values({ ...snapshot, version: Number(highestInTx?.value ?? 0) + 1 })
-        .returning()
-        .get() as Record<string, unknown>;
-    });
-    return toReleaseResponse(row);
-  }
-
-  const row = await db.transaction(async (tx: DbTransaction) => {
-    // Locking the app row serializes publishes of the same app: a second
-    // publisher waits here instead of reading a version number this one is
-    // about to take.
-    await forUpdate(
-      tx
-        .select()
-        .from(applications)
-        .where(eq(applications.id, application.id))
-        .limit(1)
-    );
+  const row = await withTransaction(async (): Promise<Record<string, unknown>> => {
+    const tx = getPortableDb();
+    if (getDbType() === "postgres") {
+      // Locking the app row serializes publishes of the same app: a second
+      // publisher waits here instead of reading a version number this one is
+      // about to take.
+      await forUpdate(
+        tx
+          .select()
+          .from(applications)
+          .where(eq(applications.id, application.id))
+          .limit(1)
+      );
+    }
     const [highestInTx] = await tx
       .select({ value: max(applicationVersions.version) })
       .from(applicationVersions)
@@ -925,42 +908,20 @@ export async function releaseApplicationVersion(
   version: number,
   userId?: string
 ): Promise<ApplicationVersionResponse | null> {
-  const db = getPortableDb();
   const target = and(
     ownedBy(applicationId, userId),
     eq(applicationVersions.version, version)
   );
 
-  if (getDbType() === "sqlite") {
-    const row = db.transaction((tx: DbTransaction): Record<string, unknown> | null => {
-      const existing = tx
-        .select()
-        .from(applicationVersions)
-        .where(target)
-        .limit(1)
-        .get();
-      if (!existing) return null;
-      tx.update(applicationVersions)
-        .set({ released: 0 })
-        .where(eq(applicationVersions.application_id, applicationId))
-        .run();
-      return tx
-        .update(applicationVersions)
-        .set({ released: 1 })
-        .where(target)
-        .returning()
-        .get() as Record<string, unknown>;
-    });
-    return row ? toVersionResponse(row) : null;
-  }
-
-  const row = await db.transaction(async (tx: DbTransaction) => {
-    const [existing] = await forUpdate(
-      tx
-        .select()
-        .from(applicationVersions)
-        .where(target)
-        .limit(1)
+  const row = await withTransaction(async (): Promise<Record<string, unknown> | null> => {
+    const tx = getPortableDb();
+    const existingQuery = tx
+      .select()
+      .from(applicationVersions)
+      .where(target)
+      .limit(1);
+    const [existing] = await (
+      getDbType() === "postgres" ? forUpdate(existingQuery) : existingQuery
     );
     if (!existing) return null;
     await tx

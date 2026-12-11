@@ -780,18 +780,21 @@ describe("durable app instances and operation runs", () => {
     await Application.create<Application>({ id: "saved", user_id: "u1" });
     const i = await create("saved");
     const { run } = await reserve(i.id);
-    const database = getDb();
-    const transaction = database.transaction.bind(database);
+    const rawDb = getRawDb();
+    const exec = rawDb.exec.bind(rawDb);
     const interception = vi
-      .spyOn(database, "transaction")
-      .mockImplementationOnce((body, config) => {
-        // The caller already read the run; deletion now wins before the attachment lock.
-        getRawDb()
-          .prepare(
-            "UPDATE application_invocations SET instance_id=NULL,inputs=NULL,outputs=NULL,snapshot=NULL,content_expired=1 WHERE id=?"
-          )
-          .run(run.id);
-        return transaction(body, config);
+      .spyOn(rawDb, "exec")
+      .mockImplementation((statement) => {
+        if (statement === "BEGIN IMMEDIATE") {
+          interception.mockRestore();
+          // The caller already read the run; deletion now wins before the attachment lock.
+          rawDb
+            .prepare(
+              "UPDATE application_invocations SET instance_id=NULL,inputs=NULL,outputs=NULL,snapshot=NULL,content_expired=1 WHERE id=?"
+            )
+            .run(run.id);
+        }
+        return exec(statement);
       });
     try {
       await expect(

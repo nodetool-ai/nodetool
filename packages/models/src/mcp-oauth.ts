@@ -28,7 +28,7 @@ import { digestsMatch, hashSecret } from "./access-token.js";
 import { and, eq, isNull, lt, notInArray, or } from "drizzle-orm";
 import { isSqliteUniqueError } from "@nodetool-ai/models-core/node-sqlite";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
+import { getPortableDb, withTransaction, type DbTransaction } from "./db-runtime.js";
 import {
   mcpOauthClients,
   mcpOauthGrants,
@@ -583,12 +583,11 @@ function isRotatedFromConflict(err: unknown): boolean {
  */
 async function withLockedGrant<T>(
   grantId: string,
-  sqliteBody: (tx: DbTransaction, grant: LockedGrant | undefined) => T,
-  postgresBody: (tx: DbTransaction, grant: LockedGrant | undefined) => Promise<T>
+  body: (tx: DbTransaction, grant: LockedGrant | undefined) => Promise<T>
 ): Promise<T> {
-  const db = getPortableDb();
-  const lock = (tx: DbTransaction) =>
-    tx
+  return withTransaction(async (): Promise<T> => {
+    const tx = getPortableDb();
+    const [grant] = await tx
       .update(mcpOauthGrants)
       .set({ id: grantId })
       .where(eq(mcpOauthGrants.id, grantId))
@@ -598,13 +597,7 @@ async function withLockedGrant<T>(
         revoked_at: mcpOauthGrants.revoked_at,
         created_at: mcpOauthGrants.created_at
       });
-  if (getDbType() === "sqlite") {
-    // better-sqlite3 transactions must be fully synchronous.
-    return db.transaction((tx: DbTransaction): T => sqliteBody(tx, lock(tx).all()[0]));
-  }
-  return await db.transaction(async (tx: DbTransaction): Promise<T> => {
-    const [grant] = await lock(tx);
-    return postgresBody(tx, grant);
+    return body(tx, grant);
   });
 }
 
@@ -616,17 +609,6 @@ interface LockedGrant {
 }
 
 /** Mark a grant revoked and delete every token minted for it. */
-function revokeGrantSync(tx: DbTransaction, grant_id: string): void {
-  if (getDbType() !== "sqlite") {
-    throw new Error("Synchronous OAuth revocation requires SQLite");
-  }
-  tx.delete(mcpOauthTokens).where(eq(mcpOauthTokens.grant_id, grant_id)).run();
-  tx.update(mcpOauthGrants)
-    .set({ revoked_at: isoNow() })
-    .where(eq(mcpOauthGrants.id, grant_id))
-    .run();
-}
-
 async function revokeGrantAsync(
   tx: DbTransaction,
   grant_id: string
@@ -640,11 +622,7 @@ async function revokeGrantAsync(
 
 /** Revoke a grant in its own transaction — the two writes never land apart. */
 async function revokeGrantCompletely(grant_id: string): Promise<void> {
-  await withLockedGrant(
-    grant_id,
-    (tx) => revokeGrantSync(tx, grant_id),
-    (tx) => revokeGrantAsync(tx, grant_id)
-  );
+  await withLockedGrant(grant_id, (tx) => revokeGrantAsync(tx, grant_id));
 }
 
 /** The grant a refresh-token row belongs to, read outside any transaction. */
@@ -666,13 +644,9 @@ async function rotateOnce(parsed: ParsedToken): Promise<RefreshRotation> {
   if (!grantId) return null;
   return withLockedGrant(
     grantId,
-    (tx, grant): RefreshRotation =>
-      grant && !grant.revoked_at
-        ? rotateSqlite(tx, parsed, now, grantEndsAt(grant.created_at))
-        : null,
     async (tx, grant): Promise<RefreshRotation> =>
       grant && !grant.revoked_at
-        ? rotatePostgres(tx, parsed, now, grantEndsAt(grant.created_at))
+        ? rotateInTransaction(tx, parsed, now, grantEndsAt(grant.created_at))
         : null
   );
 }
@@ -816,89 +790,7 @@ function rotated(
   };
 }
 
-function rotateSqlite(
-  tx: DbTransaction,
-  parsed: ParsedToken,
-  now: number,
-  grantEnd: Date | null
-): RefreshRotation {
-  if (getDbType() !== "sqlite") {
-    throw new Error("Synchronous OAuth rotation requires SQLite");
-  }
-  const row = tx
-    .select()
-    .from(mcpOauthTokens)
-    .where(
-      and(eq(mcpOauthTokens.id, parsed.id), eq(mcpOauthTokens.kind, "refresh"))
-    )
-    .limit(1)
-    .get();
-  const successor: SuccessorRow | undefined = row
-    ? tx
-        .select({
-          id: mcpOauthTokens.id,
-          last_used_at: mcpOauthTokens.last_used_at
-        })
-        .from(mcpOauthTokens)
-        .where(eq(mcpOauthTokens.rotated_from, parsed.id))
-        .limit(1)
-        .get()
-    : undefined;
-  const grantKind: OauthGrantKind = row
-    ? (tx
-        .select({ kind: mcpOauthGrants.kind })
-        .from(mcpOauthGrants)
-        .where(eq(mcpOauthGrants.id, row.grant_id))
-        .limit(1)
-        .get()?.kind ?? "mcp")
-    : "mcp";
-  const step = rotationStep(
-    row as Record<string, unknown> | undefined,
-    parsed,
-    successor,
-    grantKind,
-    now,
-    grantEnd
-  );
-  if (step.verdict === "unknown") return null;
-  if (step.verdict === "reuse") {
-    revokeGrantSync(tx, step.grantId);
-    return { reuseDetected: true };
-  }
-  if (step.verdict === "grant_ended") {
-    revokeGrantSync(tx, step.grantId);
-    return null;
-  }
-  if (step.verdict === "expired") {
-    tx.delete(mcpOauthTokens).where(eq(mcpOauthTokens.id, parsed.id)).run();
-    return null;
-  }
-  if (step.verdict === "replace_lost") {
-    tx.delete(mcpOauthTokens).where(eq(mcpOauthTokens.id, step.successorId)).run();
-  }
-  const { access, refresh } = rotationPair(
-    step.record,
-    linksAncestor(step.verdict),
-    grantKind,
-    grantEnd
-  );
-  // The refresh row goes first: the unique index on `rotated_from` makes it
-  // the atomic claim on this rotation. Two concurrent presentations of the
-  // same token both pass the successor check above, but only one insert
-  // survives the constraint — the loser is a reuse presentation, classified
-  // by `isRotatedFromConflict` and handled by the caller.
-  tx.insert(mcpOauthTokens).values(tokenValues(refresh)).run();
-  tx.insert(mcpOauthTokens).values(tokenValues(access)).run();
-  if (step.verdict === "rotate") {
-    tx.update(mcpOauthTokens)
-      .set({ last_used_at: new Date(now).toISOString() })
-      .where(eq(mcpOauthTokens.id, parsed.id))
-      .run();
-  }
-  return rotated(access, refresh, step.record.grant_id, grantKind);
-}
-
-async function rotatePostgres(
+async function rotateInTransaction(
   tx: DbTransaction,
   parsed: ParsedToken,
   now: number,
@@ -1010,24 +902,13 @@ export class McpOauthToken extends DBModel {
         refresh: mintTokenRow(grant_id, "refresh", refreshTtl(grantKind), null, grantEnd, grantKind)
       };
     };
-    const minted = await withLockedGrant(
-      grant_id,
-      (tx, grant) => {
-        if (getDbType() !== "sqlite") throw new Error("Synchronous token minting requires SQLite");
-        const pair = pairFor(grant);
-        if (!pair) return null;
-        tx.insert(mcpOauthTokens).values(tokenValues(pair.access)).run();
-        tx.insert(mcpOauthTokens).values(tokenValues(pair.refresh)).run();
-        return pair;
-      },
-      async (tx, grant) => {
-        const pair = pairFor(grant);
-        if (!pair) return null;
-        await tx.insert(mcpOauthTokens).values(tokenValues(pair.access));
-        await tx.insert(mcpOauthTokens).values(tokenValues(pair.refresh));
-        return pair;
-      }
-    );
+    const minted = await withLockedGrant(grant_id, async (tx, grant) => {
+      const pair = pairFor(grant);
+      if (!pair) return null;
+      await tx.insert(mcpOauthTokens).values(tokenValues(pair.access));
+      await tx.insert(mcpOauthTokens).values(tokenValues(pair.refresh));
+      return pair;
+    });
     if (!minted) {
       throw new Error(`OAuth grant ${grant_id} is revoked, ended or missing`);
     }
@@ -1114,16 +995,9 @@ export class McpOauthToken extends DBModel {
 
   /** Delete every token row for a grant, under the grant's lock. */
   static async revokeGrantTokens(grant_id: string): Promise<void> {
-    await withLockedGrant(
-      grant_id,
-      (tx) => {
-        if (getDbType() !== "sqlite") throw new Error("Synchronous token deletion requires SQLite");
-        tx.delete(mcpOauthTokens).where(eq(mcpOauthTokens.grant_id, grant_id)).run();
-      },
-      async (tx) => {
-        await tx.delete(mcpOauthTokens).where(eq(mcpOauthTokens.grant_id, grant_id));
-      }
-    );
+    await withLockedGrant(grant_id, async (tx) => {
+      await tx.delete(mcpOauthTokens).where(eq(mcpOauthTokens.grant_id, grant_id));
+    });
   }
 
   /**

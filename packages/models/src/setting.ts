@@ -7,7 +7,7 @@
 
 import { eq, and } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getDatabase, getPortableDb } from "./db-runtime.js";
+import { getDatabase, getPortableDb, withTransaction } from "./db-runtime.js";
 import { appSettings } from "./schema/settings.js";
 
 export class Setting extends DBModel {
@@ -100,21 +100,19 @@ export class Setting extends DBModel {
     if (connection.dialect === "sqlite") {
       const table = connection.schema.appSettings;
       const owner = and(eq(table.user_id, userId), eq(table.key, guard.key));
-      return connection.db.transaction(
-        (tx): boolean => {
-          const [current] = tx.select({ value: table.value }).from(table)
-            .where(owner).limit(1).all();
-          if ((current?.value ?? null) !== guard.expected) return false;
-          for (const row of rows) {
-            tx.insert(table).values(row).onConflictDoUpdate({
-              target: [table.user_id, table.key],
-              set: { value: row.value, updated_at: now }
-            }).run();
-          }
-          return true;
-        },
-        { behavior: "immediate" }
-      );
+      return withTransaction(async (): Promise<boolean> => {
+        const tx = getPortableDb();
+        const [current] = await tx.select({ value: table.value }).from(table)
+          .where(owner).limit(1);
+        if ((current?.value ?? null) !== guard.expected) return false;
+        for (const row of rows) {
+          await tx.insert(table).values(row).onConflictDoUpdate({
+            target: [table.user_id, table.key],
+            set: { value: row.value, updated_at: now }
+          });
+        }
+        return true;
+      });
     }
     const table = connection.schema.appSettings;
     const owner = and(eq(table.user_id, userId), eq(table.key, guard.key));

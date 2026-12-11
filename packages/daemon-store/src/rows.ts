@@ -54,6 +54,15 @@ export interface GenericRows {
    * holds its id and those columns only.
    */
   first(kind: RowKind, where: Filter[], columns?: readonly string[]): Promise<Row | null>;
+  /** One cursor-paged list of rows matching `where`, ordered by `order`. */
+  page(
+    kind: RowKind,
+    where: Filter[],
+    order: OrderKey[],
+    limit: number,
+    cursor?: string | null,
+    columns?: readonly string[]
+  ): Promise<{ rows: Row[]; next: string | null }>;
   /**
    * Pages through the rows in `order` and keeps the ones `visit` takes, until
    * `limit` rows are kept, `visit` stops or the rows end.
@@ -90,6 +99,9 @@ export function genericRows(call: DaemonCall): GenericRows {
   return {
     async first(kind, where, columns) {
       return (await page(kind, where, [], 1, null, columns)).rows[0] ?? null;
+    },
+    async page(kind, where, order, limit, cursor = null, columns) {
+      return page(kind, where, order, limit, cursor, columns);
     },
     async collect(kind, where, order, visit, limit = Number.POSITIVE_INFINITY) {
       const kept: Row[] = [];

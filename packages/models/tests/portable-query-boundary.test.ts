@@ -355,9 +355,10 @@ function auditProgram(files: string[]): {
 describe("portable query boundary", () => {
   const files = sourceFiles();
   const result = auditProgram(files);
-  it("inspects real files and Drizzle synchronous calls", () => {
+  it("inspects real files and forbids synchronous Drizzle calls in production sources", () => {
     expect(files.length).toBeGreaterThan(0);
-    expect(result.calls.length).toBeGreaterThan(0);
+    expect(result.fixtures.length).toBeGreaterThan(0);
+    expect(result.calls).toEqual([]);
   });
   it("requires SQLite narrowing for each synchronous Drizzle call", () => {
     expect(result.calls.filter((call) => !call.sqlite)).toEqual([]);

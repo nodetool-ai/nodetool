@@ -27,9 +27,15 @@ function documentOf(sequence: Record<string, unknown>): TimelineDocument {
   return trusted<TimelineDocument>(document);
 }
 
+import type { GenericDocumentWriters } from "./document-writer.js";
+
 type TimelineMethods = Pick<ProcessingContextModelInterfaces, "loadTimelineDocument" | "saveTimelineDocument">;
 
-export function timelineMethods(call: DaemonCall, newId: () => string): TimelineMethods {
+export function timelineMethods(
+  call: DaemonCall,
+  newId: () => string,
+  writers?: Pick<GenericDocumentWriters, "saveTimelineDocument">
+): TimelineMethods {
   return {
     async loadTimelineDocument({ id }) {
       const reply = await orNull(call("documents.load", { kind: "timeline", id }));
@@ -45,6 +51,14 @@ export function timelineMethods(call: DaemonCall, newId: () => string): Timeline
       };
     },
     async saveTimelineDocument({ id, baseUpdatedAt, document, ops }) {
+      if (writers) {
+        return writers.saveTimelineDocument({
+          id,
+          baseUpdatedAt,
+          document: document as unknown as Record<string, unknown>,
+          ops
+        });
+      }
       // The one `updated` event of documents.save carries the ops, so an open
       // editor merges the take into its draft (documents.ops.v1, G2).
       const body = ops && ops.length > 0 ? { document, ops: [...ops] } : { document };

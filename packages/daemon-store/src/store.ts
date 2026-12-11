@@ -4,15 +4,18 @@
  * daemon serves one user, its owner, so every method refuses a call for
  * another user before it sends a request.
  */
+import { isRecord } from "@nodetool-ai/protocol";
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core";
 
 import { assetMethods, daemonLocalPath, type DaemonStoreFiles } from "./assets.js";
 import { chatMethods } from "./chat.js";
+import type { SketchFileCodec } from "./document-writer.js";
 import { generationMethods } from "./generations.js";
-import { rowMethods } from "./models.js";
+import { rowMethodsWithWriters } from "./models.js";
 import { genericRows } from "./rows.js";
+import { messageGenericMethods, sqlBackedMethods } from "./sql-methods.js";
 import { timelineMethods } from "./timeline.js";
-import type { DaemonCall } from "./wire.js";
+import { codeOf, type DaemonCall } from "./wire.js";
 
 /** The message of the error a call for a user who is not the owner throws. */
 export const NOT_OWNER_MESSAGE = "Model operation is not authorized for this user";
@@ -33,6 +36,26 @@ export interface DaemonStoreOptions {
   newId?: () => string;
   /** The clock of the timestamps the store writes. */
   now?: () => Date;
+  /**
+   * Optional OpenRaster `.sketch.ora` codec for folder-backed sketch saves over
+   * `rows.write`. Without it, folder-backed sketches fall back to `documents.save`.
+   */
+  sketchFile?: SketchFileCodec;
+  /** Default 32-hex writer instance id used when a document save omits `editingInstance`. */
+  writerInstance?: string;
+  /**
+   * Capabilities advertised by the connected daemon (e.g. `client.capabilities`).
+   * Used to opt into newer wire paths such as `store.generic.v1`, `rows.replace_refs.v1`,
+   * and `sql.v1` while keeping legacy fallbacks on older daemons.
+   */
+  capabilities?: ReadonlySet<string>;
+  /**
+   * Capability predicate for hosts that query daemon features dynamically.
+   * Takes precedence over {@link capabilities} when supplied.
+   */
+  supports?: (capability: string) => boolean;
+  /** Additional setting keys to mask as secrets on generic `nodetool_settings` reads. */
+  secretSettingKeys?: ReadonlySet<string>;
 }
 
 /**
@@ -47,12 +70,17 @@ export interface DaemonStoreOptions {
 export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freeze({
   getSetting: "settings.get",
   listSettings: "settings.list",
+  setSetting: "settings.update",
+  listToolRules: "settings.toolRules",
+  setToolRule: "settings.setToolRule",
   getJob: "rows.get",
   getHostJob: "rows.get",
   listJobs: "rows.list",
   getAssetInfo: "rows.get",
   getAsset: "rows.get",
   listAssets: "rows.list",
+  updateAsset: "assets.updateMetadata",
+  searchAssets: "rows.list",
   listFolderAssets: "rows.list",
   getMessages: "rows.list",
   getMessage: "rows.get",
@@ -101,6 +129,16 @@ export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freez
   createStoryboard: "documents.create",
   updateStoryboard: "documents.save",
   deleteStoryboard: "documents.remove",
+  getJsScript: "documents.load",
+  listJsScripts: "rows.list",
+  createJsScript: "documents.create",
+  updateJsScript: "documents.save",
+  deleteJsScript: "documents.remove",
+  getApplication: "documents.load",
+  listApplications: "rows.list",
+  createApplication: "documents.create",
+  updateApplication: "documents.save",
+  deleteApplication: "documents.remove",
   listEntities: "rows.list",
   getEntity: "rows.get",
   upsertEntity: "entities.upsert",
@@ -108,6 +146,7 @@ export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freez
   deleteEntity: "entities.remove",
   acceptGeneration: "rows.batch",
   getGeneration: "rows.list",
+  listGenerations: "rows.list",
   claimGenerationLease: "rows.patch",
   renewGenerationLease: "rows.patch",
   bindGenerationRequest: "rows.patch",
@@ -139,7 +178,39 @@ export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freez
   readAssetBytes: "rows.get",
   loadTimelineDocument: "documents.load",
   saveTimelineDocument: "documents.save",
-  getSecret: "secrets.get"
+  getSecret: "secrets.get",
+  getStoredSecret: "secrets.get",
+  listSecretKeys: "secrets.list"
+});
+
+/** Methods additionally exposed when the daemon advertises `store.generic.v1`. */
+export const DAEMON_STORE_GENERIC_CALLS: Readonly<Record<string, string>> = Object.freeze({
+  createCompactionRecord: "rows.write",
+  setMessageTurnContext: "rows.write",
+  archiveProject: "rows.write",
+  restoreProject: "rows.write"
+});
+
+/** Methods additionally exposed when the daemon advertises `sql.v1`. */
+export const DAEMON_STORE_SQL_CALLS: Readonly<Record<string, string>> = Object.freeze({
+  listMemories: "sql.query",
+  getMemory: "sql.query",
+  createMemory: "sql.exec",
+  updateMemory: "sql.exec",
+  deleteMemory: "sql.exec",
+  searchMemories: "sql.query",
+  listSkills: "sql.query",
+  getSkillByName: "sql.query",
+  createSkill: "sql.exec",
+  updateSkill: "sql.exec",
+  deleteSkill: "sql.exec",
+  createJob: "sql.exec",
+  updateJob: "sql.exec",
+  registerRunTrace: "sql.exec",
+  getRunTrace: "sql.query",
+  setRunTraceRoot: "sql.exec",
+  registerRunTraceParents: "sql.exec",
+  settleRunTrace: "sql.exec"
 });
 
 /** The methods that list rows of every user the store serves when `userId` is null. */
@@ -171,6 +242,10 @@ function ownerOnly(
 ): ProcessingContextModelInterfaces {
   const guarded: Record<string, unknown> = {};
   for (const [name, method] of Object.entries(methods)) {
+    if (name === "isLocal" && typeof method === "boolean") {
+      guarded[name] = method;
+      continue;
+    }
     if (typeof method !== "function") continue;
     const hostWide = HOST_WIDE_METHODS.has(name);
     guarded[name] = (args: unknown) => {
@@ -194,24 +269,54 @@ export function createDaemonStore(
 ): ProcessingContextModelInterfaces {
   const newId = options.newId ?? hexId;
   const now = options.now ?? (() => new Date());
+  const supports = (capability: string): boolean =>
+    options.supports ? options.supports(capability) : (options.capabilities?.has(capability) ?? false);
+  const { methods: rows, writers } = rowMethodsWithWriters(call, newId, {
+    ownerId,
+    now,
+    files: options.files,
+    sketchFile: options.sketchFile,
+    writerInstance: options.writerInstance,
+    supports,
+    secretSettingKeys: options.secretSettingKeys
+  });
+  const readSecret = async (key: string, ignoreCorrupt: boolean): Promise<string | null> => {
+    try {
+      const reply = await call("secrets.get", { name: key });
+      const result = reply.result;
+      const value = isRecord(result) && "value" in result ? result.value : null;
+      return typeof value === "string" ? value : null;
+    } catch (error) {
+      const code = codeOf(error);
+      if (code === "not_found" || (ignoreCorrupt && code === "corrupt")) return null;
+      throw error;
+    }
+  };
   const methods: ProcessingContextModelInterfaces = {
-    ...rowMethods(call, newId),
+    isLocal: true,
+    ...rows,
     ...generationMethods(genericRows(call), ownerId, newId, now),
     ...assetMethods(call, options.files, options.localPath ?? daemonLocalPath(call)),
-    ...timelineMethods(call, newId),
-    ...chatMethods(call, ownerId),
+    ...timelineMethods(call, newId, writers),
+    ...chatMethods(call, ownerId, { supports, newId, now }),
+    ...(supports("store.generic.v1") ? messageGenericMethods(call, ownerId, newId, now) : {}),
+    ...(supports("sql.v1") ? sqlBackedMethods(call, ownerId, newId, now) : {}),
     async getSecret({ key }) {
       // secrets.get reads the stored row only. The environment of the
       // caller is the caller's own fallback.
-      try {
-        const reply = await call("secrets.get", { name: key });
-        const result = reply.result;
-        const value = typeof result === "object" && result !== null && "value" in result ? result.value : null;
-        return typeof value === "string" ? value : null;
-      } catch (error) {
-        if (typeof error === "object" && error !== null && "code" in error && error.code === "not_found") return null;
-        throw error;
-      }
+      return readSecret(key, false);
+    },
+    async getStoredSecret({ key }) {
+      return readSecret(key, true);
+    },
+    async listSecretKeys() {
+      const reply = await call("secrets.list", {});
+      const body = isRecord(reply.result) ? reply.result : isRecord(reply.payload) ? reply.payload : {};
+      const entries = Array.isArray(body.secrets) ? body.secrets : [];
+      return entries
+        .filter((entry): entry is Record<string, unknown> => isRecord(entry) && typeof entry.name === "string" && entry.configured === true)
+        .map((entry) => String(entry.name))
+        .sort();
     }
   };
   return ownerOnly(methods, ownerId);
