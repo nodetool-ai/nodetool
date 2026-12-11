@@ -43,44 +43,51 @@ describe("quality check matrix exit status", () => {
     expect(builtJob).toContain("NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents') && '1' || '' }}");
   });
 
-  it("bounds harness concurrency in both diff and full-run paths", () => {
+  it("bounds harness concurrency in both diff and full-run paths across all shards", () => {
     const source = readFileSync(WORKFLOW, "utf8");
-    const entry = source.match(/"check": "harness-gate",\s*"command": ("(?:\\.|[^"\\])*")/);
-    expect(entry).not.toBeNull();
-    const command = JSON.parse(entry[1]);
-    const paths = command.match(/npm run dev:nodetool -- harness gate [^;]+/g);
-    expect(paths).toHaveLength(2);
-    expect(paths[0]).toContain('--base "$CI_BASE_SHA"');
-    expect(paths[1]).toContain("--all");
-    for (const path of paths) {
-      expect(path).toMatch(/--jobs 1(?: |$)/);
-      expect(path).toMatch(/--timeout 1500(?: |$)/);
-    }
+    const entries = [...source.matchAll(/"check": "harness-gate",\s*"command": ("(?:\\.|[^"\\])*"),\s*"shard": "(\d+)",\s*"shards": "(\d+)"/g)];
+    expect(entries).toHaveLength(3);
     const builtJob = source.slice(source.indexOf("\n  built:"));
-    // The leg's own limit covers the two 1500 s selfcheck budgets it may run.
     expect(builtJob).toContain("timeout-minutes: ${{ matrix.timeout }}");
-    expect(source).toMatch(/"check": "harness-gate",\n(?:\s+"[\w-]+": .+,\n)*?\s+"timeout": 75,/);
+    expect(source.match(/"check": "harness-gate",\n(?:\s+"[\w-]+": .+,\n)*?\s+"timeout": 50,/g)).toHaveLength(3);
     expect(builtJob).toContain("NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents') && '1' || '' }}");
     expect(builtJob).toContain("NODETOOL_HARNESS_INCLUDE_SUITES: ${{ inputs.skip-tests && '--include-suites' || '' }}");
-    for (const base of ["", "fixture-base"]) {
-      for (const skipTests of [false, true]) {
-        const result = spawnSync("bash", ["-e", "-c", `npm() { printf '%s\\n' "$@"; }\n${command}`], {
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            CI_BASE_SHA: base,
-            NODETOOL_HARNESS_INCLUDE_SUITES: skipTests ? "--include-suites" : ""
-          },
-          timeout: 5000
-        });
-        expect(result.error).toBeUndefined();
-        expect(result.status).toBe(0);
-        const args = result.stdout.trim().split("\n");
-        expect(args.filter((arg) => arg === "--include-suites")).toHaveLength(skipTests ? 1 : 0);
-        expect(args).toContain(base ? "--base" : "--all");
-        expect(args.slice(args.indexOf("--jobs"), args.indexOf("--jobs") + 2)).toEqual(["--jobs", "1"]);
+    entries.forEach((entry, idx) => {
+      const command = JSON.parse(entry[1]);
+      const shard = entry[2];
+      const shards = entry[3];
+      expect(shard).toBe(String(idx + 1));
+      expect(shards).toBe("3");
+      const paths = command.match(/npm run dev:nodetool -- harness gate [^;]+/g);
+      expect(paths).toHaveLength(2);
+      expect(paths[0]).toContain('--base "$CI_BASE_SHA"');
+      expect(paths[1]).toContain("--all");
+      for (const path of paths) {
+        expect(path).toMatch(/--jobs 1(?: |$)/);
+        expect(path).toMatch(/--timeout 1500(?: |$)/);
+        expect(path).toContain(`--shard ${shard}/${shards}`);
       }
-    }
+      for (const base of ["", "fixture-base"]) {
+        for (const skipTests of [false, true]) {
+          const result = spawnSync("bash", ["-e", "-c", `npm() { printf '%s\\n' "$@"; }\n${command}`], {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              CI_BASE_SHA: base,
+              NODETOOL_HARNESS_INCLUDE_SUITES: skipTests ? "--include-suites" : ""
+            },
+            timeout: 5000
+          });
+          expect(result.error).toBeUndefined();
+          expect(result.status).toBe(0);
+          const args = result.stdout.trim().split("\n");
+          expect(args.filter((arg) => arg === "--include-suites")).toHaveLength(skipTests ? 1 : 0);
+          expect(args).toContain(base ? "--base" : "--all");
+          expect(args.slice(args.indexOf("--jobs"), args.indexOf("--jobs") + 2)).toEqual(["--jobs", "1"]);
+          expect(args.slice(args.indexOf("--shard"), args.indexOf("--shard") + 2)).toEqual(["--shard", `${shard}/${shards}`]);
+        }
+      }
+    });
   });
 
   it("runs the offline agentic QA origin checks in the always-selected lint job", () => {
