@@ -1,3 +1,4 @@
+import { drainMergedStreamFrames } from "../lib/stream-frame-coalesce.js";
 import { registerChatRunTrace, registerWorkflowRunTrace, withRegisteredRunTrace, settleRegisteredRunTrace } from "@nodetool-ai/execution";
 import { APPROVAL_DECISIONS, getRunTraceScope, suppressRunTraceContent } from "@nodetool-ai/runtime";
 import {
@@ -5535,7 +5536,10 @@ export class ChatTurnHandler {
         while (active.context.hasMessages()) {
           const msg = active.context.popMessage();
           if (!msg) break;
-          const outbound: Record<string, unknown> = { ...msg };
+          const outbound: Record<string, unknown> = drainMergedStreamFrames(
+            { ...msg },
+            active.context
+          );
           outbound.job_id ??= jobId;
           outbound.workflow_id ??= workflowId;
 

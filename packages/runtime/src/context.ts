@@ -853,6 +853,8 @@ export class ProcessingContext implements RuntimeNodeContext {
 
   /** Message queue: all emitted processing messages. */
   private _messages: ProcessingMessage[] = [];
+  /** Index of the next unread entry; `shift()` copies large arrays. */
+  private _messageHead = 0;
   /** Whether emit() feeds the pull queue (see constructor option). */
   private _retainMessageQueue = true;
   /** Latest node status by node id. */
@@ -2586,15 +2588,41 @@ export class ProcessingContext implements RuntimeNodeContext {
   }
 
   getMessages(): ReadonlyArray<ProcessingMessage> {
+    this._compactMessages();
     return this._messages;
   }
 
   hasMessages(): boolean {
-    return this._messages.length > 0;
+    return this._messages.length > this._messageHead;
+  }
+
+  /** The next unread message, left in the queue. */
+  peekMessage(): ProcessingMessage | undefined {
+    return this._messages[this._messageHead];
   }
 
   popMessage(): ProcessingMessage | undefined {
-    return this._messages.shift();
+    if (this._messages.length <= this._messageHead) return undefined;
+    const msg = this._messages[this._messageHead];
+    // Release the slot so a consumed message can be collected.
+    this._messages[this._messageHead] = undefined as never;
+    this._messageHead += 1;
+    if (this._messageHead === this._messages.length) {
+      this._messages = [];
+      this._messageHead = 0;
+    } else if (
+      this._messageHead >= 1024 &&
+      this._messageHead * 2 >= this._messages.length
+    ) {
+      this._compactMessages();
+    }
+    return msg;
+  }
+
+  private _compactMessages(): void {
+    if (this._messageHead === 0) return;
+    this._messages.splice(0, this._messageHead);
+    this._messageHead = 0;
   }
 
   private _messageWaiters: Array<() => void> = [];
@@ -2607,12 +2635,12 @@ export class ProcessingContext implements RuntimeNodeContext {
   }
 
   async popMessageAsync(): Promise<ProcessingMessage> {
-    while (this._messages.length === 0) {
+    while (!this.hasMessages()) {
       await new Promise<void>((r) => {
         this._messageWaiters.push(r);
       });
     }
-    return this._messages.shift() as ProcessingMessage;
+    return this.popMessage() as ProcessingMessage;
   }
 
   getNodeStatuses(): Readonly<Record<string, ProcessingMessage>> {
@@ -2625,6 +2653,7 @@ export class ProcessingContext implements RuntimeNodeContext {
 
   clearMessages(): void {
     this._messages = [];
+    this._messageHead = 0;
   }
 
   trackOperationCost(

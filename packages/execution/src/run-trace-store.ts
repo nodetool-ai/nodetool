@@ -39,10 +39,17 @@ const adapter: RunTraceStore = {
   lookup: getRegisteredTrace,
   sanitize: sanitizeRunTraceRecord,
   async write(updates) {
+    // One lookup per run in the batch, not one per span update.
+    const registrations = new Map<string, Awaited<ReturnType<typeof getRunTrace>>>();
     for (const write of updates) {
-      const registration = write.userId && write.runId
-        ? await getRunTrace(write.userId, write.runId)
-        : await getRegisteredTrace(write.update.record.trace_id);
+      const key = write.userId && write.runId ? `${write.userId}:${write.runId}` : `trace:${write.update.record.trace_id}`;
+      let registration = registrations.get(key);
+      if (registration === undefined) {
+        registration = write.userId && write.runId
+          ? await getRunTrace(write.userId, write.runId)
+          : await getRegisteredTrace(write.update.record.trace_id);
+        registrations.set(key, registration);
+      }
       if (!registration || registration.trace_id !== write.update.record.trace_id) {
         continue;
       }
@@ -53,7 +60,8 @@ const adapter: RunTraceStore = {
         {
           secretValues: write.secretValues,
           contentSuppressed: write.contentSuppressed,
-          isRoot: write.isRoot
+          isRoot: write.isRoot,
+          registration
         }
       );
       if (!committed) { continue; }

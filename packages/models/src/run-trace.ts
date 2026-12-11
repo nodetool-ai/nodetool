@@ -391,8 +391,9 @@ function validateBrowserInsert(run: TraceRow, record: TraceRecord, rows: Readonl
   return true;
 }
 /** Atomically merge and sanitize the latest complete span under its canonical trace lock. */
-export async function writeRunTraceUpdate(userId: string, runId: string, update: RunTraceUpdate, options: RunTraceSanitizationOptions & { isRoot?: boolean } = {}): Promise<StoredRunTraceUpdate | null> {
-  const run = await getRunTrace(userId, runId); if (!run) { return null; }
+export async function writeRunTraceUpdate(userId: string, runId: string, update: RunTraceUpdate, options: RunTraceSanitizationOptions & { isRoot?: boolean; registration?: RunTraceRegistration } = {}): Promise<StoredRunTraceUpdate | null> {
+  // A caller that already resolved this run passes it, which saves a query per span update.
+  const run = options.registration ?? await getRunTrace(userId, runId); if (!run) { return null; }
   const c = getDatabase();
   if (c.dialect === "sqlite") {
     return c.db.transaction((tx) => {

@@ -76,6 +76,8 @@ export interface CommandRouterHost {
   setMode(mode: WebSocketMode): void;
   /** `set_local_paths` — the host owns whether frames carry local paths. */
   setLocalPaths(enabled: boolean): void;
+  /** `watch_run_trace` — start or stop `run_trace` frames for one run. */
+  watchRunTrace(runId: string, enabled: boolean): void;
   /** `clear_models` — the host's answer, unchanged by the move. */
   clearModels(): Promise<Record<string, unknown>>;
   /**
@@ -544,6 +546,15 @@ export class CommandRouter {
         message: enabled ? "Local paths on" : "Local paths off",
         local_paths: enabled
       };
+    },
+
+    watch_run_trace: async ({ data }) => {
+      if (typeof data.run_id !== "string" || data.run_id.length === 0) {
+        return { error: "run_id must be a non-empty string" };
+      }
+      const enabled = data.enabled !== false;
+      this.deps.host.watchRunTrace(data.run_id, enabled);
+      return { message: enabled ? "Watching run trace" : "Run trace unwatched" };
     },
 
     set_open_project: async ({ data }) => {

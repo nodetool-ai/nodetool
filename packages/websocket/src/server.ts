@@ -2803,7 +2803,27 @@ app.addHook("onRequest", async (req, reply) => {
 });
 
 // WebSocket support
-await app.register(fastifyWebSocket);
+// permessage-deflate is opt-in: it shrinks run frames (repeated keys and ids)
+// at the cost of CPU and per-connection zlib memory. Frames under 1 KiB stay
+// uncompressed. Measure on the target host before enabling it.
+const wsCompression = ["1", "true"].includes(
+  process.env["NODETOOL_WS_COMPRESSION"]?.trim() ?? ""
+);
+await app.register(
+  fastifyWebSocket,
+  wsCompression
+    ? {
+        options: {
+          perMessageDeflate: {
+            threshold: 1024,
+            serverNoContextTakeover: true,
+            clientNoContextTakeover: true,
+            concurrencyLimit: 4
+          }
+        }
+      }
+    : {}
+);
 
 // Parse all request bodies as raw Buffer — the Web API handlers do their own parsing
 app.removeAllContentTypeParsers();
