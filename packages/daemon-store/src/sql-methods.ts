@@ -17,9 +17,11 @@ import type {
 } from "@nodetool-ai/runtime-core";
 
 import { chatMessageOf } from "./chat.js";
-import { refused } from "./rows.js";
+import { pageOf } from "./models.js";
+import { eq, refused } from "./rows.js";
 import {
   integer,
+  nextIsoAfter,
   numberOrNull,
   payloadRow,
   resultOf,
@@ -249,7 +251,27 @@ export function messageGenericMethods(
       }
       const id = newId();
       const mutationId = newId();
-      const created = createdAt ?? now().toISOString();
+      let created = createdAt ?? now().toISOString();
+      if (!createdAt) {
+        const latestPage = pageOf(
+          await call(
+            "rows.list",
+            {
+              kind: "message",
+              where: [eq("thread_id", threadId)],
+              order: [{ column: "created_at", direction: "desc" }],
+              columns: ["created_at"],
+              limit: 1
+            },
+            undefined,
+            { requireCapabilities: [STORE_GENERIC_CAPABILITY] }
+          )
+        );
+        const lastCreatedAt = latestPage.rows[0] ? text(latestPage.rows[0], "created_at") : "";
+        if (lastCreatedAt) {
+          created = nextIsoAfter(lastCreatedAt, now);
+        }
+      }
       const values: Row = {
         id,
         user_id: ownerId,

@@ -132,3 +132,16 @@ export function defined(value: Record<string, unknown>): Row {
   }
   return out;
 }
+
+/** Return an ISO timestamp strictly greater than `previous` (for monotonic thread ordering). */
+export function nextIsoAfter(previous: string, now: () => Date): string {
+  const nowMs = now().getTime();
+  const prevMs = Date.parse(previous);
+  let nextMs = Number.isFinite(prevMs) && prevMs >= nowMs ? prevMs + 1 : nowMs;
+  let iso = new Date(nextMs).toISOString();
+  if (previous && iso <= previous) {
+    nextMs = Math.floor(prevMs / 1000) * 1000 + 1000;
+    iso = new Date(nextMs).toISOString();
+  }
+  return iso;
+}

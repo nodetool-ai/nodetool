@@ -21,6 +21,7 @@ import { eq } from "./rows.js";
 import {
   codeOf,
   defined,
+  nextIsoAfter,
   numberOrNull,
   payloadRow,
   recordOrNull,
@@ -201,6 +202,34 @@ export function chatMethods(call: DaemonCall, ownerId: string, options: ChatMeth
       if (!thread) {
         throw new Error(`Thread not found: ${message.thread_id}`);
       }
+      let createdAt = message.created_at ?? now().toISOString();
+      if (!message.created_at) {
+        try {
+          const latestPage = pageOf(
+            await call(
+              "rows.list",
+              {
+                kind: "message",
+                where: [eq("thread_id", message.thread_id)],
+                order: [{ column: "created_at", direction: "desc" }],
+                columns: ["created_at"],
+                limit: 1
+              },
+              undefined,
+              { requireCapabilities: [STORE_GENERIC_CAPABILITY] }
+            )
+          );
+          const lastCreatedAt = latestPage.rows[0] ? text(latestPage.rows[0], "created_at") : "";
+          if (lastCreatedAt) {
+            createdAt = nextIsoAfter(lastCreatedAt, now);
+          }
+        } catch (listError) {
+          if (codeOf(listError) === "missing_capability") {
+            return createChatMessageLegacy(message);
+          }
+          throw listError;
+        }
+      }
       // W2P2-NEW2: Honor caller-supplied `id` only when it is a valid 32-hex resource id
       // and does not collide with an existing message; otherwise mint a fresh id.
       const requestedId = validMessageId(message.id);
@@ -231,7 +260,7 @@ export function chatMethods(call: DaemonCall, ownerId: string, options: ChatMeth
           media_generation: message.media_generation,
           provider_session: message.provider_session,
           turn_context: message.turn_context,
-          created_at: message.created_at ?? now().toISOString()
+          created_at: createdAt
         });
       const attemptPut = async (id: string): Promise<ChatMessageRecord> => {
         const mutationId = newId();

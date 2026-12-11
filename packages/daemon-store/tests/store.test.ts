@@ -3067,6 +3067,27 @@ describe("Wave-2 Pass-2 T5 regressions (W2-8, W2-9, W2-10)", () => {
     expect(daemon.objects.get(`message:${fromConflict.id}`)?.content).toBe("retried");
   });
 
+  it("createChatMessage advances created_at monotonically within a thread when called in the same millisecond", async () => {
+    const daemon = new FakeDaemon();
+    daemon.objects.set("thread:t1", { id: "t1", title: "Chat" });
+    const store = createDaemonStore(daemon.call, OWNER, {
+      capabilities: new Set(["store.generic.v1"]),
+      newId: makeIds(),
+      now: () => NOW
+    });
+    const createChatMessage = required(store.createChatMessage, "createChatMessage");
+
+    const assistantCall = await createChatMessage({
+      userId: OWNER,
+      message: { thread_id: "t1", role: "assistant", content: null }
+    });
+    const toolResult = await createChatMessage({
+      userId: OWNER,
+      message: { thread_id: "t1", role: "tool", content: "ok" }
+    });
+    expect(toolResult.created_at > assistantCall.created_at).toBe(true);
+  });
+
   it("W2P2-NEW4: updateWorkflow normalizes SQL settings = null to {} before 3-way merge so disk-only graph edits do not conflict with incoming settings", async () => {
     const daemon = new FakeDaemon();
     const baseGraph = {
