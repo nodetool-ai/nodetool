@@ -10,6 +10,16 @@ export const TRENDING_CHAT_GGUFS: readonly RecommendedGguf[] = [
     name: "Inkling 2 Mini (16.6 GB)"
   },
   {
+    repoId: "openbmb/MiniCPM5-15B-A2.5B-GGUF",
+    file: "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+    name: "MiniCPM5 15B A2.5B (9.1 GB)"
+  },
+  {
+    repoId: "nvidia/NVIDIA-Nemotron-3.5-Bolt-E2B-2GB",
+    file: "Nemotron-3.5-Bolt-E2B-Q4_K_M.gguf",
+    name: "NVIDIA Nemotron 3.5 Bolt E2B 2GB (4.1 GB)"
+  },
+  {
     repoId: "unsloth/Qwen3.8-27B-GGUF",
     file: "Qwen3.8-27B-UD-Q4_K_M.gguf",
     name: "Qwen3.8 27B (16.6 GB)"
@@ -18,16 +28,6 @@ export const TRENDING_CHAT_GGUFS: readonly RecommendedGguf[] = [
     repoId: "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB",
     file: "Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
     name: "NVIDIA Nemotron 3.5 Bolt E4B 4GB (6.2 GB)"
-  },
-  {
-    repoId: "LiquidAI/LFM3-1.7B-GGUF",
-    file: "LFM3-1.7B-Q4_K_M.gguf",
-    name: "LFM3 1.7B (1.1 GB)"
-  },
-  {
-    repoId: "unsloth/Qwen3.5-4B-GGUF",
-    file: "Qwen3.5-4B-Q4_K_M.gguf",
-    name: "Qwen3.5 4B (2.7 GB)"
   },
   {
     repoId: "unsloth/Qwen3.5-9B-GGUF",
@@ -40,14 +40,9 @@ export const TRENDING_CHAT_GGUFS: readonly RecommendedGguf[] = [
     name: "gemma 4 26B A4B it (16.9 GB)"
   },
   {
-    repoId: "unsloth/Qwen3.6-35B-A3B-GGUF",
-    file: "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf",
-    name: "Qwen3.6 35B A3B (17.7 GB)"
-  },
-  {
-    repoId: "LiquidAI/LFM2.5-24B-A2B-GGUF",
-    file: "LFM2.5-24B-A2B-Q4_K_M.gguf",
-    name: "LFM2.5 24B A2B (14.5 GB)"
+    repoId: "LiquidAI/LFM3-1.7B-GGUF",
+    file: "LFM3-1.7B-Q4_K_M.gguf",
+    name: "LFM3 1.7B (1.1 GB)"
   },
   {
     repoId: "openbmb/MiniCPM5-2B-GGUF",
@@ -55,14 +50,19 @@ export const TRENDING_CHAT_GGUFS: readonly RecommendedGguf[] = [
     name: "MiniCPM5 2B (1.6 GB)"
   },
   {
-    repoId: "JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF",
-    file: "Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf",
-    name: "Mellum2.1 12B A2.5B Thinking (8.1 GB)"
+    repoId: "unsloth/Qwen3.5-4B-GGUF",
+    file: "Qwen3.5-4B-Q4_K_M.gguf",
+    name: "Qwen3.5 4B (2.7 GB)"
   },
   {
-    repoId: "unsloth/gpt-oss-20b-GGUF",
-    file: "gpt-oss-20b-Q4_K_M.gguf",
-    name: "gpt oss 20b (11.6 GB)"
+    repoId: "unsloth/gemma-4-12b-it-GGUF",
+    file: "gemma-4-12b-it-Q4_K_M.gguf",
+    name: "gemma 4 12b it (7.1 GB)"
+  },
+  {
+    repoId: "unsloth/Qwen3.6-35B-A3B-GGUF",
+    file: "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf",
+    name: "Qwen3.6 35B A3B (17.7 GB)"
   },
   {
     repoId: "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
@@ -70,9 +70,19 @@ export const TRENDING_CHAT_GGUFS: readonly RecommendedGguf[] = [
     name: "Qwen2.5 1.5B Instruct (1.1 GB)"
   },
   {
-    repoId: "LiquidAI/LFM2.5-8B-A1B-GGUF",
-    file: "LFM2.5-8B-A1B-Q4_K_M.gguf",
-    name: "LFM2.5 8B A1B (5.2 GB)"
+    repoId: "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+    file: "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+    name: "Qwen2.5 Coder 1.5B Instruct (1.1 GB)"
+  },
+  {
+    repoId: "unsloth/gpt-oss-20b-GGUF",
+    file: "gpt-oss-20b-Q4_K_M.gguf",
+    name: "gpt oss 20b (11.6 GB)"
+  },
+  {
+    repoId: "bartowski/j4n4_Vex-35B-A3B-CyberAgent-GGUF",
+    file: "j4n4_Vex-35B-A3B-CyberAgent-IQ4_XS.gguf",
+    name: "j4n4 Vex 35B A3B CyberAgent (19.9 GB)"
   },
   {
     repoId: "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
@@ -85,139 +95,34 @@ export const TRENDING_CHAT_GGUFS: readonly RecommendedGguf[] = [
     name: "gemma 4 E2B it (3.1 GB)"
   },
   {
-    repoId: "JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF",
-    file: "Mellum2.1-12B-A2.5B-Instruct-Q4_K_M.gguf",
-    name: "Mellum2.1 12B A2.5B Instruct (8.1 GB)"
-  },
-  {
-    repoId: "unsloth/gemma-4-12b-it-GGUF",
-    file: "gemma-4-12b-it-Q4_K_M.gguf",
-    name: "gemma 4 12b it (7.1 GB)"
-  },
-  {
     repoId: "unsloth/gemma-4-E4B-it-GGUF",
     file: "gemma-4-E4B-it-Q4_K_M.gguf",
     name: "gemma 4 E4B it (5.0 GB)"
   },
   {
-    repoId: "Qwen/Qwen2.5-Coder-7B-Instruct-GGUF",
-    file: "qwen2.5-coder-7b-instruct-q4_k_m.gguf",
-    name: "Qwen2.5 Coder 7B Instruct (4.7 GB)"
+    repoId: "JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF",
+    file: "Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf",
+    name: "Mellum2.1 12B A2.5B Thinking (8.1 GB)"
   },
   {
-    repoId: "Qwen/Qwen3-VL-4B-Instruct-GGUF",
-    file: "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
-    name: "Qwen3 VL 4B Instruct (2.5 GB)"
+    repoId: "ggml-org/medgemma-2-26B-A4B-it-GGUF",
+    file: "medgemma-2-26B-A4B-it-Q4_K_M.gguf",
+    name: "medgemma 2 26B A4B it (16.4 GB)"
   },
   {
-    repoId: "Qwen/Qwen3-VL-8B-Instruct-GGUF",
-    file: "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
-    name: "Qwen3 VL 8B Instruct (5.0 GB)"
+    repoId: "unsloth/Qwen3.5-2B-GGUF",
+    file: "Qwen3.5-2B-Q4_K_M.gguf",
+    name: "Qwen3.5 2B (1.3 GB)"
   },
   {
-    repoId: "bartowski/THUSI-Lab_GameDojo-4B-GGUF",
-    file: "THUSI-Lab_GameDojo-4B-Q4_K_M.gguf",
-    name: "THUSI Lab GameDojo 4B (2.7 GB)"
+    repoId: "LiquidAI/d1-2B-GGUF",
+    file: "d1-2B-Q4_K_M.gguf",
+    name: "d1 2B (1.1 GB)"
   },
   {
-    repoId: "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
-    file: "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
-    name: "Meta Llama 3.1 8B Instruct (4.9 GB)"
-  },
-  {
-    repoId: "Qwen/Qwen2.5-Coder-32B-Instruct-GGUF",
-    file: "qwen2.5-coder-32b-instruct-q4_k_m.gguf",
-    name: "Qwen2.5 Coder 32B Instruct (19.9 GB)"
-  },
-  {
-    repoId: "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF",
-    file: "qwen2.5-coder-14b-instruct-q4_k_m.gguf",
-    name: "Qwen2.5 Coder 14B Instruct (9.0 GB)"
-  },
-  {
-    repoId: "Qwen/Qwen3-8B-GGUF",
-    file: "Qwen3-8B-Q4_K_M.gguf",
-    name: "Qwen3 8B (5.0 GB)"
-  },
-  {
-    repoId: "unsloth/LFM2-700M-GGUF",
-    file: "LFM2-700M-Q4_K_M.gguf",
-    name: "LFM2 700M (469 MB)"
-  },
-  {
-    repoId: "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
-    file: "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
-    name: "Ministral 3 8B Instruct 2512 (5.2 GB)"
-  },
-  {
-    repoId: "bartowski/TheDrummer_Magidonia-24B-v4.3-GGUF",
-    file: "TheDrummer_Magidonia-24B-v4.3-Q4_K_M.gguf",
-    name: "TheDrummer Magidonia 24B v4.3 (14.3 GB)"
-  },
-  {
-    repoId: "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF",
-    file: "Devstral-Small-2-24B-Instruct-2512-Q4_K_M.gguf",
-    name: "Devstral Small 2 24B Instruct 2512 (14.3 GB)"
-  },
-  {
-    repoId: "bartowski/Qwen_Qwen3.5-9B-GGUF",
-    file: "Qwen_Qwen3.5-9B-Q4_K_M.gguf",
-    name: "Qwen Qwen3.5 9B (6.2 GB)"
-  },
-  {
-    repoId: "openbmb/MiniCPM-V-4.7-35B-A3B-gguf",
-    file: "MiniCPM-V-4_7-35B-A3B-Q4_K_S.gguf",
-    name: "MiniCPM V 4.7 35B A3B (19.9 GB)"
-  },
-  {
-    repoId: "LiquidAI/LFM3-VL-2B-GGUF",
-    file: "LFM3-VL-2B-Q4_K_M.gguf",
-    name: "LFM3 VL 2B (1.1 GB)"
-  },
-  {
-    repoId: "bartowski/NousResearch_Arete-27B-GGUF",
-    file: "NousResearch_Arete-27B-Q4_K_M.gguf",
-    name: "NousResearch Arete 27B (17.2 GB)"
-  },
-  {
-    repoId: "bartowski/RadixArk_DaisyRose-27B-GGUF",
-    file: "RadixArk_DaisyRose-27B-Q4_K_M.gguf",
-    name: "RadixArk DaisyRose 27B (17.3 GB)"
-  },
-  {
-    repoId: "bartowski/L3-8B-Stheno-v3.2-GGUF",
-    file: "L3-8B-Stheno-v3.2-Q4_K_M.gguf",
-    name: "L3 8B Stheno v3.2 (4.9 GB)"
-  },
-  {
-    repoId: "bartowski/magnum-v4-9b-GGUF",
-    file: "magnum-v4-9b-Q4_K_M.gguf",
-    name: "magnum v4 9b (5.8 GB)"
-  },
-  {
-    repoId: "unsloth/Qwen2.5-Coder-3B-Instruct-GGUF",
-    file: "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-    name: "Qwen2.5 Coder 3B Instruct (1.9 GB)"
-  },
-  {
-    repoId: "zai-org/glm-edge-v-2b-gguf",
-    file: "ggml-model-Q4_K_M.gguf",
-    name: "glm edge v 2b (980 MB)"
-  },
-  {
-    repoId: "unsloth/Phi-4-mini-instruct-GGUF",
-    file: "Phi-4-mini-instruct-Q4_K_M.gguf",
-    name: "Phi 4 mini instruct (2.5 GB)"
-  },
-  {
-    repoId: "google/gemma-3-12b-it-qat-q4_0-gguf",
-    file: "gemma-3-12b-it-q4_0.gguf",
-    name: "gemma 3 12b it qat q4 0 (8.1 GB)"
-  },
-  {
-    repoId: "lmstudio-community/gemma-3-4b-it-GGUF",
-    file: "gemma-3-4b-it-Q4_K_M.gguf",
-    name: "gemma 3 4b it (2.5 GB)"
+    repoId: "bartowski/Dolphin3.0-Llama3.2-3B-GGUF",
+    file: "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf",
+    name: "Dolphin3.0 Llama3.2 3B (2.0 GB)"
   },
   {
     repoId: "unsloth/Qwen3-1.7B-GGUF",
@@ -225,33 +130,128 @@ export const TRENDING_CHAT_GGUFS: readonly RecommendedGguf[] = [
     name: "Qwen3 1.7B (1.1 GB)"
   },
   {
+    repoId: "Qwen/Qwen3-8B-GGUF",
+    file: "Qwen3-8B-Q4_K_M.gguf",
+    name: "Qwen3 8B (5.0 GB)"
+  },
+  {
     repoId: "bartowski/WhiteRabbitNeo_WhiteRabbitNeo-V3-7B-GGUF",
     file: "WhiteRabbitNeo_WhiteRabbitNeo-V3-7B-Q4_K_M.gguf",
     name: "WhiteRabbitNeo WhiteRabbitNeo V3 7B (4.7 GB)"
   },
   {
-    repoId: "unsloth/medgemma-27b-it-GGUF",
-    file: "medgemma-27b-it-Q4_K_M.gguf",
-    name: "medgemma 27b it (16.5 GB)"
+    repoId: "unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF",
+    file: "DeepSeek-R1-0528-Qwen3-8B-Q4_K_M.gguf",
+    name: "DeepSeek R1 0528 Qwen3 8B (5.0 GB)"
   },
   {
-    repoId: "lmstudio-community/Qwen3-4B-Instruct-2507-GGUF",
-    file: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-    name: "Qwen3 4B Instruct 2507 (2.5 GB)"
+    repoId: "mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+    file: "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf",
+    name: "Ministral 3 14B Instruct 2512 (8.2 GB)"
   },
   {
-    repoId: "lmstudio-community/Qwen3-4B-Thinking-2507-GGUF",
-    file: "Qwen3-4B-Thinking-2507-Q4_K_M.gguf",
-    name: "Qwen3 4B Thinking 2507 (2.5 GB)"
+    repoId: "LiquidAI/LFM2.5-230M-GGUF",
+    file: "LFM2.5-230M-Q4_K_M.gguf",
+    name: "LFM2.5 230M (153 MB)"
   },
   {
-    repoId: "bartowski/Qwen_Qwen3-VL-8B-Instruct-GGUF",
-    file: "Qwen_Qwen3-VL-8B-Instruct-Q4_K_M.gguf",
-    name: "Qwen Qwen3 VL 8B Instruct (5.0 GB)"
+    repoId: "ibm-granite/granite-4.2-8b-GGUF",
+    file: "granite-4.2-8b-Q4_K_M.gguf",
+    name: "granite 4.2 8b (5.3 GB)"
   },
   {
-    repoId: "unsloth/medgemma-1.5-4b-it-GGUF",
-    file: "medgemma-1.5-4b-it-Q4_K_M.gguf",
-    name: "medgemma 1.5 4b it (2.5 GB)"
+    repoId: "ibm-granite/granite-vision-5.0-4b-GGUF",
+    file: "granite-vision-5.0-4b-Q4_K_M.gguf",
+    name: "granite vision 5.0 4b (2.1 GB)"
+  },
+  {
+    repoId: "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+    file: "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    name: "Qwen2.5 0.5B Instruct (491 MB)"
+  },
+  {
+    repoId: "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF",
+    file: "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+    name: "Qwen2.5 Coder 0.5B Instruct (491 MB)"
+  },
+  {
+    repoId: "unsloth/Phi-4-mini-instruct-GGUF",
+    file: "Phi-4-mini-instruct-Q4_K_M.gguf",
+    name: "Phi 4 mini instruct (2.5 GB)"
+  },
+  {
+    repoId: "Qwen/Qwen3-4B-GGUF",
+    file: "Qwen3-4B-Q4_K_M.gguf",
+    name: "Qwen3 4B (2.5 GB)"
+  },
+  {
+    repoId: "unsloth/Qwen3-VL-8B-Instruct-GGUF",
+    file: "Qwen3-VL-8B-Instruct-Q4_K_M.gguf",
+    name: "Qwen3 VL 8B Instruct (5.0 GB)"
+  },
+  {
+    repoId: "ggml-org/Qwen3.5-0.8B-GGUF",
+    file: "Qwen3.5-0.8B-Q4_0.gguf",
+    name: "Qwen3.5 0.8B (563 MB)"
+  },
+  {
+    repoId: "bartowski/Ornith-1.5-9B-GGUF",
+    file: "Ornith-1.5-9B-Q4_K_M.gguf",
+    name: "Ornith 1.5 9B (5.9 GB)"
+  },
+  {
+    repoId: "bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF",
+    file: "MiMo-V2.6-Distill-Qwen-9B-Q4_K_M.gguf",
+    name: "MiMo V2.6 Distill Qwen 9B (5.8 GB)"
+  },
+  {
+    repoId: "LiquidAI/LFM3-VL-2B-GGUF",
+    file: "LFM3-VL-2B-Q4_K_M.gguf",
+    name: "LFM3 VL 2B (1.1 GB)"
+  },
+  {
+    repoId: "bartowski/HemmingwayAI_Hemmingway-1.5-GGUF",
+    file: "HemmingwayAI_Hemmingway-1.5-Q4_K_M.gguf",
+    name: "HemmingwayAI Hemmingway 1.5 (17.4 GB)"
+  },
+  {
+    repoId: "bartowski/xtools-at_Qwensploit-V2-27B-CyberSecurity-Qwen3.8-GGUF",
+    file: "xtools-at_Qwensploit-V2-27B-CyberSecurity-Qwen3.8-Q4_K_M.gguf",
+    name: "xtools at Qwensploit V2 27B CyberSecurity Qwen3.8 (17.4 GB)"
+  },
+  {
+    repoId: "lmstudio-community/DeepSeek-Coder-V2-Lite-Instruct-GGUF",
+    file: "DeepSeek-Coder-V2-Lite-Instruct-Q4_K_M.gguf",
+    name: "DeepSeek Coder V2 Lite Instruct (10.4 GB)"
+  },
+  {
+    repoId: "bartowski/Dolphin3.0-Llama3.1-8B-GGUF",
+    file: "Dolphin3.0-Llama3.1-8B-Q4_K_M.gguf",
+    name: "Dolphin3.0 Llama3.1 8B (4.9 GB)"
+  },
+  {
+    repoId: "unsloth/Qwen3-14B-GGUF",
+    file: "Qwen3-14B-Q4_K_M.gguf",
+    name: "Qwen3 14B (9.0 GB)"
+  },
+  {
+    repoId: "unsloth/Qwen3-0.6B-GGUF",
+    file: "Qwen3-0.6B-Q4_K_M.gguf",
+    name: "Qwen3 0.6B (397 MB)"
+  },
+  {
+    repoId: "bartowski/PocketDoc_Dans-PersonalityEngine-V1.3.0-24b-GGUF",
+    file: "PocketDoc_Dans-PersonalityEngine-V1.3.0-24b-Q4_K_M.gguf",
+    name: "PocketDoc Dans PersonalityEngine V1.3.0 24b (14.3 GB)"
+  },
+  {
+    repoId: "unsloth/SmolLM3-3B-128K-GGUF",
+    file: "SmolLM3-3B-128K-Q4_K_M.gguf",
+    name: "SmolLM3 3B 128K (1.9 GB)"
+  },
+  {
+    repoId: "unsloth/Qwen3-30B-A3B-Thinking-2507-GGUF",
+    file: "Qwen3-30B-A3B-Thinking-2507-Q4_K_M.gguf",
+    name: "Qwen3 30B A3B Thinking 2507 (18.6 GB)"
   }
 ];
