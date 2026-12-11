@@ -22622,6 +22622,15 @@
       "drone": "Plano de dron que asciende sobre un bosque de pinos con niebla al amanecer",
       "rain": "Lluvia en una calle de neón de noche, avance lento de cámara",
       "theme": "Un tema de piano tranquilo con cuerdas suaves, 30 segundos"
+    },
+    "take": {
+      "edit": "Editar"
+    },
+    "referenceKinds": {
+      "character": "Personajes",
+      "location": "Lugares",
+      "style": "Estilos",
+      "prop": "Objetos"
     }
   }
 }

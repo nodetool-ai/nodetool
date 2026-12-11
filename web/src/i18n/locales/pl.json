@@ -22955,6 +22955,15 @@
       "drone": "Dron wznoszący się nad zamglonym lasem sosnowym o wschodzie słońca",
       "rain": "Deszcz na neonowej ulicy nocą, powolny najazd kamery",
       "theme": "Spokojny motyw fortepianowy z delikatnymi smyczkami, 30 sekund"
+    },
+    "take": {
+      "edit": "Edytuj"
+    },
+    "referenceKinds": {
+      "character": "Postacie",
+      "location": "Miejsca",
+      "style": "Style",
+      "prop": "Rekwizyty"
     }
   }
 }

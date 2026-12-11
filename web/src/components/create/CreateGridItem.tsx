@@ -9,6 +9,7 @@
  */
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { Theme } from "@mui/material/styles";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
@@ -30,6 +31,7 @@ import {
   MagicGenerationFill,
   MediaThumbnail,
   MenuItemPrimitive,
+  MOTION,
   SPACING,
   StatusPill,
   Text,
@@ -41,6 +43,18 @@ import {
 import type { GenerationActivityStatus } from "../../stores/GenerationActivityStore";
 import { canOpenAsWorkflow } from "./createActions";
 import { canRetake, isRejectedKeyError, type CreateFeedItem } from "./createFeed";
+
+/**
+ * The pill behind a compact tile's prompt and buttons, so they read on a
+ * white picture as on a dark one.
+ */
+const overlayPillSx = (theme: Theme) => ({
+  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
+  color: theme.vars.palette.text.primary,
+  borderRadius: BORDER_RADIUS.pill,
+  px: SPACING.xs,
+  "& .MuiIconButton-root, & .MuiTypography-root": { color: theme.vars.palette.text.primary }
+});
 
 const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
   generating: "rendering",
@@ -76,11 +90,18 @@ const FOLLOW_UPS: Record<"image" | "video", readonly CreateFollowUpMode[]> = {
 interface CreateGridItemProps {
   item: CreateFeedItem;
   actions: CreateGridItemActions;
+  /**
+   * Prototype (`proto-simple`) Home: the picture is the tile. No caption or
+   * button row; Edit and More sit on the picture, revealed on hover or focus
+   * (always shown on touch screens), and More carries every other action.
+   */
+  compact?: boolean;
 }
 
 const CreateGridItem = memo(function CreateGridItem({
   item,
-  actions
+  actions,
+  compact = false
 }: CreateGridItemProps) {
   const { t } = useTranslation();
   const [stopping, setStopping] = useState(false);
@@ -144,7 +165,21 @@ const CreateGridItem = memo(function CreateGridItem({
     <FlexColumn
       gap={SPACING.xs}
       data-testid="create-grid-item"
-      sx={(theme) => ({ ...selectableTileStyles(theme), p: SPACING.xs, minWidth: 0 })}
+      sx={(theme) =>
+        compact
+          ? {
+              minWidth: 0,
+              // A finished take shows its prompt on hover or focus, as its
+              // actions do.
+              "& .media-thumbnail-label": { opacity: item.status === "generated" ? 0 : 1, transition: MOTION.opacity },
+              "&:hover .media-thumbnail-label, &:focus-within .media-thumbnail-label": { opacity: 1 },
+              // Touch screens have no hover: keep Edit and More in view.
+              "@media (hover: none)": {
+                "& .media-thumbnail-actions": { opacity: 1 }
+              }
+            }
+          : { ...selectableTileStyles(theme), p: SPACING.xs, minWidth: 0 }
+      }
     >
       <Box
         role={opens ? "button" : undefined}
@@ -167,7 +202,13 @@ const CreateGridItem = memo(function CreateGridItem({
           interactive={audio && done}
           icon={fallbackIcon}
           label={
-            item.status === "generated" ? undefined : (
+            item.status === "generated" ? (
+              compact ? (
+                <Box sx={[overlayPillSx, { display: "inline-flex", maxWidth: "100%" }]}>
+                  <Caption noWrap>{title}</Caption>
+                </Box>
+              ) : undefined
+            ) : (
               <StatusPill tone={PILL_TONE[item.status]}>
                 {t(`generations.status.${item.status}`)}
               </StatusPill>
@@ -182,11 +223,35 @@ const CreateGridItem = memo(function CreateGridItem({
                 loading={stopping}
                 onClick={handleStop}
               />
+            ) : compact && done ? (
+              <FlexRow gap={SPACING.micro} sx={overlayPillSx}>
+                {canOpenAsWorkflow(item) && (
+                  <ToolbarIconButton
+                    icon={<AccountTreeOutlinedIcon fontSize="inherit" />}
+                    tooltip={t("simple_entry.take.edit")}
+                    ariaLabel={t("create_view.item.openAsWorkflowLabel", { title })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      actions.onOpenAsWorkflow(item);
+                    }}
+                  />
+                )}
+                <ToolbarIconButton
+                  icon={<MoreHorizIcon fontSize="inherit" />}
+                  tooltip={t("create_view.item.more")}
+                  ariaLabel={t("create_view.item.moreLabel", { title })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setMoreAnchor(event.currentTarget);
+                  }}
+                />
+              </FlexRow>
             ) : undefined
           }
         />
         {running && <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />}
       </Box>
+      {!compact && (
       <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
         <Text size="small" weight={500} truncate>
           {title}
@@ -207,7 +272,8 @@ const CreateGridItem = memo(function CreateGridItem({
           </Caption>
         )}
       </FlexColumn>
-      {(done || canRetake(item)) && (
+      )}
+      {!compact && (done || canRetake(item)) && (
         <FlexRow gap={SPACING.xs} sx={{ px: SPACING.micro }}>
           {done && (
             <ToolbarIconButton
@@ -253,6 +319,27 @@ const CreateGridItem = memo(function CreateGridItem({
       )}
       {done && (
         <ContextMenu open={moreAnchor !== null} anchorEl={moreAnchor} onClose={closeMore}>
+          {compact && [
+            <MenuItemPrimitive
+              key="download"
+              label={t("create_view.item.download")}
+              onClick={runMore(() => actions.onDownload(item))}
+            />,
+            canRetake(item) && (
+              <MenuItemPrimitive
+                key="retake"
+                label={t("create_view.item.retake")}
+                onClick={runMore(() => actions.onRetake(item))}
+              />
+            ),
+            item.kind === "video" && (
+              <MenuItemPrimitive
+                key="timeline"
+                label={t("create_view.item.sendToTimeline")}
+                onClick={runMore(() => actions.onSendToTimeline(item))}
+              />
+            )
+          ]}
           {!audio && (
             <MenuItemPrimitive
               label={t("create_view.item.useAsReference")}

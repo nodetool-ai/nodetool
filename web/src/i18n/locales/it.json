@@ -22622,6 +22622,15 @@
       "drone": "Ripresa con drone che sale su una pineta nebbiosa all'alba",
       "rain": "Pioggia su una strada al neon di notte, lento avanzamento della camera",
       "theme": "Un tema di pianoforte calmo con archi morbidi, 30 secondi"
+    },
+    "take": {
+      "edit": "Modifica"
+    },
+    "referenceKinds": {
+      "character": "Personaggi",
+      "location": "Luoghi",
+      "style": "Stili",
+      "prop": "Oggetti"
     }
   }
 }

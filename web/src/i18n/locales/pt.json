@@ -22622,6 +22622,15 @@
       "drone": "Drone subindo sobre uma floresta de pinheiros com névoa ao nascer do sol",
       "rain": "Chuva numa rua de neon à noite, avanço lento da câmera",
       "theme": "Um tema de piano calmo com cordas suaves, 30 segundos"
+    },
+    "take": {
+      "edit": "Editar"
+    },
+    "referenceKinds": {
+      "character": "Personagens",
+      "location": "Lugares",
+      "style": "Estilos",
+      "prop": "Objetos"
     }
   }
 }

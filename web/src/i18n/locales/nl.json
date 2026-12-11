@@ -22289,6 +22289,15 @@
       "drone": "Drone stijgt op boven een mistig dennenbos bij zonsopgang",
       "rain": "Regen op een neonstraat 's nachts, langzame camerabeweging",
       "theme": "Een rustig pianothema met zachte strijkers, 30 seconden"
+    },
+    "take": {
+      "edit": "Bewerken"
+    },
+    "referenceKinds": {
+      "character": "Personages",
+      "location": "Locaties",
+      "style": "Stijlen",
+      "prop": "Rekwisieten"
     }
   }
 }

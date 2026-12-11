@@ -22289,6 +22289,15 @@
       "drone": "Dronebilde som stiger over en tåkete furuskog ved soloppgang",
       "rain": "Regn i en neongate om natten, langsom kamerakjøring",
       "theme": "Et rolig pianotema med myke strykere, 30 sekunder"
+    },
+    "take": {
+      "edit": "Rediger"
+    },
+    "referenceKinds": {
+      "character": "Karakterer",
+      "location": "Steder",
+      "style": "Stiler",
+      "prop": "Rekvisitter"
     }
   }
 }
