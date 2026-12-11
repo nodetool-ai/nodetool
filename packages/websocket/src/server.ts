@@ -180,6 +180,7 @@ const UNUSED_OAUTH_CLIENT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 import type { SdkV1RouteApiOptions } from "./routes/sdk-v1.js";
 import { TRPC_MAX_BATCH_SIZE } from "@nodetool-ai/protocol";
 import { handleMcpHttpRequest } from "./mcp-server.js";
+import { reportElectronMainProcessType } from "./lib/electron-process-type.js";
 
 import Fastify, { type FastifyInstance } from "fastify";
 import fastifyWebSocket from "@fastify/websocket";
@@ -736,34 +737,7 @@ export interface StartServerOptions {
 /** Start the HTTP/WebSocket host with the caller's node-pack source. */
 export async function startServer(options: StartServerOptions = {}): Promise<FastifyInstance> {
 /** The Node `process` as Electron extends it. `type` is absent elsewhere. */
-type ElectronProcess = typeof process & { readonly type?: string };
-
-// @llamaindex/liteparse bundles a webpack pdf.js whose `isNodeJS` heuristic
-// resolves to false inside Electron utilityProcess (process.type === "utility"),
-// causing it to take browser-only code paths that reference the global `document`
-// and throw `ReferenceError: document is not defined` on parse(). Reporting
-// process.type as "browser" — the value Electron's main process uses — flips
-// the heuristic back to Node mode so NodeBinaryDataFactory / fs-based asset
-// loading is selected. No-op outside Electron.
-{
-  // Electron adds these two to the Node `process`; on plain Node both reads
-  // come back undefined and the check below fails, as it should.
-  const electronVersion = process.versions["electron"];
-  // SAFETY: `type` is Electron's addition to the Node `process`, so it is
-  // declared optional here and reads undefined everywhere else.
-  const processType = (process as ElectronProcess).type;
-  if (electronVersion && processType && processType !== "browser") {
-    try {
-      Object.defineProperty(process, "type", {
-        value: "browser",
-        writable: true,
-        configurable: true
-      });
-    } catch {
-      // Property is non-configurable in some Electron builds; ignore.
-    }
-  }
-}
+reportElectronMainProcessType();
 
 loadEnvironment(resolve(dirname(fileURLToPath(import.meta.url)), "../../.."));
 process.env["NODETOOL_HOST"] ??= "source";
