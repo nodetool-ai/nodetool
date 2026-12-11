@@ -22289,6 +22289,15 @@
       "drone": "Drönarbild som stiger över en dimmig tallskog i soluppgången",
       "rain": "Regn på en neongata på natten, långsam kameraåkning",
       "theme": "Ett lugnt pianotema med mjuka stråkar, 30 sekunder"
+    },
+    "take": {
+      "edit": "Redigera"
+    },
+    "referenceKinds": {
+      "character": "Karaktärer",
+      "location": "Platser",
+      "style": "Stilar",
+      "prop": "Rekvisita"
     }
   }
 }

@@ -22289,6 +22289,15 @@
       "drone": "Drohnenflug aufwärts über einem nebligen Kiefernwald bei Sonnenaufgang",
       "rain": "Regen auf einer Neonstraße bei Nacht, langsame Kamerafahrt",
       "theme": "Ein ruhiges Klavierthema mit sanften Streichern, 30 Sekunden"
+    },
+    "take": {
+      "edit": "Bearbeiten"
+    },
+    "referenceKinds": {
+      "character": "Figuren",
+      "location": "Orte",
+      "style": "Stile",
+      "prop": "Requisiten"
     }
   }
 }

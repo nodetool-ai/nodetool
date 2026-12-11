@@ -22622,6 +22622,15 @@
       "drone": "Plan de drone s'élevant au-dessus d'une forêt de pins brumeuse au lever du soleil",
       "rain": "Pluie sur une rue néon la nuit, lent travelling avant",
       "theme": "Un thème de piano calme avec des cordes douces, 30 secondes"
+    },
+    "take": {
+      "edit": "Modifier"
+    },
+    "referenceKinds": {
+      "character": "Personnages",
+      "location": "Lieux",
+      "style": "Styles",
+      "prop": "Accessoires"
     }
   }
 }

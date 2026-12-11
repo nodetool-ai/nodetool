@@ -442,7 +442,7 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind, home = fa
           >
             {items.map((item) => (
               <Box key={item.key} role="listitem" sx={{ minWidth: 0 }}>
-                <CreateGridItem item={item} actions={actions} />
+                <CreateGridItem item={item} actions={actions} compact={home} />
               </Box>
             ))}
           </AutoGrid>

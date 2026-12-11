@@ -8,7 +8,7 @@ import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import type { Entity } from "@nodetool-ai/protocol";
+import type { Entity, EntityKind } from "@nodetool-ai/protocol";
 import {
   Text,
   Caption,
@@ -18,7 +18,9 @@ import {
   FlexColumn,
   EditorButton,
   AutoGrid,
-  SPACING
+  SPACING,
+  ToggleGroup,
+  ToggleOption
 } from "../ui_primitives";
 import {
   useEntities,
@@ -33,6 +35,16 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useEntityLibraryStore } from "../../stores/EntityLibraryStore";
+import { PROTO } from "../../proto/simpleEntry";
+import ReferenceTile from "../../proto/ReferenceTile";
+import { ENTITY_KIND_COLOR } from "./entityKind";
+
+/** The kinds, in the order the prototype's filter lists them. */
+const ENTITY_KINDS = Object.keys(ENTITY_KIND_COLOR) as EntityKind[];
+/** Prototype page: widest the column grows, in px, as on Home and Scenes. */
+const PROTO_PAGE_WIDTH = 1200;
+/** Prototype page: narrowest portrait before the grid drops a column, in px. */
+const PROTO_TILE_MIN_WIDTH = 180;
 
 const EntityLibraryInternal: React.FC = () => {
   const { t } = useTranslation();
@@ -77,6 +89,23 @@ const EntityLibraryInternal: React.FC = () => {
   );
 
   const handleAdd = useCallback(() => setCreating(true), []);
+  // Prototype only: show one kind of reference, or all of them.
+  const [kindFilter, setKindFilter] = useState<EntityKind | "all">("all");
+  const handleKindFilter = useCallback(
+    (_event: React.MouseEvent<HTMLElement>, next: EntityKind | "all" | null) => {
+      if (next) {
+        setKindFilter(next);
+      }
+    },
+    []
+  );
+  const shown = useMemo(
+    () =>
+      kindFilter === "all"
+        ? entities
+        : entities?.filter((entity) => entity.kind === kindFilter),
+    [entities, kindFilter]
+  );
 
   // Leaving without creating discards the draft.
   const handleBack = useCallback(() => {
@@ -117,6 +146,20 @@ const EntityLibraryInternal: React.FC = () => {
         />
       );
     }
+    if (PROTO) {
+      return (
+        <AutoGrid minItemWidth={PROTO_TILE_MIN_WIDTH} gap={SPACING.lg} sx={{ width: "100%" }}>
+          {(shown ?? []).map((entity) => (
+            <ReferenceTile
+              key={entity.id}
+              entity={entity}
+              onEdit={handleEdit}
+              onRemove={handleRemove}
+            />
+          ))}
+        </AutoGrid>
+      );
+    }
     return (
       <AutoGrid minItemWidth={180} gap={SPACING.md} sx={{ width: "100%" }}>
         {entities.map((entity) => (
@@ -129,7 +172,7 @@ const EntityLibraryInternal: React.FC = () => {
         ))}
       </AutoGrid>
     );
-  }, [isLoading, entities, handleAdd, handleEdit, handleRemove, t]);
+  }, [isLoading, entities, shown, handleAdd, handleEdit, handleRemove, t]);
 
   if (creating) {
     return (
@@ -158,7 +201,14 @@ const EntityLibraryInternal: React.FC = () => {
   }
 
   return (
-    <FlexColumn gap={SPACING.md} sx={{ p: SPACING.md, width: "100%" }}>
+    <FlexColumn
+      gap={SPACING.md}
+      sx={
+        PROTO
+          ? { px: SPACING.xl, py: SPACING.xl, width: "100%", maxWidth: PROTO_PAGE_WIDTH, mx: "auto" }
+          : { p: SPACING.md, width: "100%" }
+      }
+    >
       <FlexRow align="center" justify="space-between">
         <FlexColumn gap={0}>
           <Text size="big">{t("screens4_22.entities.entitiesLabel")}</Text>
@@ -172,6 +222,26 @@ const EntityLibraryInternal: React.FC = () => {
           {t("screens4_22.entities.addEntity")}
         </EditorButton>
       </FlexRow>
+
+      {PROTO && entities && entities.length > 0 && (
+        <FlexRow>
+          <ToggleGroup
+            segmented
+            exclusive
+            size="small"
+            value={kindFilter}
+            onChange={handleKindFilter}
+            aria-label={t("simple_entry.filter.label")}
+          >
+            <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
+            {ENTITY_KINDS.map((kind) => (
+              <ToggleOption key={kind} value={kind}>
+                {t(`simple_entry.referenceKinds.${kind}`)}
+              </ToggleOption>
+            ))}
+          </ToggleGroup>
+        </FlexRow>
+      )}
 
       {content}
 
