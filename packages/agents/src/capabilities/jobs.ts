@@ -29,13 +29,15 @@ function jobRowSummary(job: JobRow): Record<string, unknown> {
     job.outputs && typeof job.outputs === "object" ? job.outputs : null;
   return {
     id: job.id,
+    user_id: job.user_id,
+    job_type: "workflow",
     workflow_id: job.workflow_id,
     status: job.status,
     started_at: job.started_at,
     finished_at: job.finished_at,
     error: job.error,
     cost: job.cost,
-    output_names: outputs ? Object.keys(outputs) : []
+    output_names: outputs === null ? null : Object.keys(outputs)
   };
 }
 

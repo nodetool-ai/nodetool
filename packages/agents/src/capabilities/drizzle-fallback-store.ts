@@ -792,8 +792,10 @@ export function drizzleFallbackStore(): ProcessingContextModelInterfaces {
       return toggled ? toggled.toResponse() : null;
     },
     deleteProject: async ({ userId, id }) => Project.deleteOwned(userId, id),
-    getWorkflow: async ({ userId, id }) => {
-      const wf = await Workflow.find(userId, id);
+    getWorkflow: async ({ userId, id, forEdit }) => {
+      const wf = forEdit
+        ? await Workflow.findForEdit(userId, id)
+        : await Workflow.find(userId, id);
       return wf ? toWorkflowRow(wf) : null;
     },
     updateWorkflow: async ({ userId, id, patch }) => {

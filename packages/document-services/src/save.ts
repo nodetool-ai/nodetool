@@ -24,6 +24,7 @@ import {
   ModelChangeEvent,
   ModelObserver,
   heldNotifications,
+  isDaemonDb,
   lockAccessEpochs,
   lockDocumentRow,
   projectAccessKey,
@@ -378,9 +379,11 @@ async function afterCommit<K extends RefDocumentKind>(
       await attempt("reference set", () => publishSave(request.kind, row, [], refs));
     }
     // A save that a later one has passed is silent. The later one announces
-    // its own revision. A replay of an already-committed mutation writes
-    // nothing and must not emit a duplicate change-feed event.
-    if (current && save.written !== null) {
+    // its own revision. In local daemon mode, a replay of an already-committed
+    // mutation writes nothing and must not emit a duplicate change-feed event;
+    // on direct SQLite/Postgres, a replay after a post-commit crash still
+    // announces the committed revision.
+    if (current && (!isDaemonDb() || save.written !== null)) {
       ModelObserver.notify(row, ModelChangeEvent.UPDATED, changeMeta(kind, request, row));
     }
     if (request.kind === "workflow") {

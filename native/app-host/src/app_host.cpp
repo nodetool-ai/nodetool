@@ -1099,7 +1099,10 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         !options.database.empty() ? options.database.parent_path() : options.dataDir;
 
     std::shared_ptr<AppHost> host;
-    if (resolveLocalOwner(options.owner) == LocalOwner::Daemon) {
+    const bool useDaemon = options.owner == LocalOwner::Daemon ||
+                           (options.owner == LocalOwner::Auto && !options.readOnly &&
+                            resolveLocalOwner(options.owner) == LocalOwner::Daemon);
+    if (useDaemon) {
 #if defined(NODETOOL_APP_HOST_DAEMON)
         if (options.database.empty() && options.dataDir.empty()) {
             return nodetool::Error{nodetool::Errc::Invalid, "A local host needs a data folder or a database", "dataDir"};

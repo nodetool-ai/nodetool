@@ -37,18 +37,15 @@ import {
   type WorkflowDocumentToolName
 } from "@nodetool-ai/node-sdk";
 import { graph as workflowGraphSchema } from "@nodetool-ai/protocol/api-schemas/workflows.js";
-import { userIdOf, workflowRecord } from "../tools/mcp-tool-support.js";
-import {
-  workflowDocumentSchema,
-  workflowDocumentSpec
-} from "./ui.specs.js";
+import { userIdOf } from "../tools/mcp-tool-support.js";
+import { workflowDocumentSpec } from "./ui.specs.js";
 import type {
   CapabilityExport,
   CapabilityImpl,
   CapabilityModule
 } from "./types.js";
 import { requireCapabilityMethod } from "./store-port.js";
-import { isRecord, isString } from "../utils/type-guards.js";
+import { isString } from "../utils/type-guards.js";
 
 /** Apply one document op to the stored workflow. */
 function documentCore(name: WorkflowDocumentToolName): CapabilityImpl {
@@ -72,7 +69,11 @@ function documentCore(name: WorkflowDocumentToolName): CapabilityImpl {
 
     const userId = userIdOf(run.context);
     const getWorkflowFn = await requireCapabilityMethod(run, "getWorkflow");
-    const stored = await getWorkflowFn({ userId, id: workflowId });
+    const stored = await getWorkflowFn(
+      name === "ui_get_graph"
+        ? { userId, id: workflowId }
+        : { userId, id: workflowId, forEdit: true }
+    );
     if (!stored) return { error: `Workflow ${workflowId} was not found.` };
     const parsedGraph = workflowGraphSchema.safeParse(stored.graph);
     if (!parsedGraph.success) {

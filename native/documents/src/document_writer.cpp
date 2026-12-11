@@ -300,9 +300,7 @@ Ordered mergeObjects(DocumentKind kind, const Ordered& base, const Ordered& disk
         const Ordered* b = findKey(base, k);
         const Ordered* d = findKey(disk, k);
         const Ordered* i = findKey(incoming, k);
-        if (sameJson(d, i)) {
-            if (i != nullptr) out[k] = *i;
-        } else if (sameJson(d, b)) {
+        if (sameJson(d, i) || sameJson(d, b)) {
             if (i != nullptr) out[k] = *i;
         } else if (sameJson(i, b)) {
             if (d != nullptr) out[k] = *d;

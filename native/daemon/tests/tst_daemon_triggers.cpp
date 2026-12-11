@@ -158,7 +158,20 @@ std::string saveWorkflow(const std::shared_ptr<Client>& client, const std::strin
 
 void testRegistrationSync() {
     const Fixture f = makeFixture("triggers-sync", 0);
-    auto client = connect(f.database, "1", {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "200"});
+#if !defined(_WIN32)
+    const fs::path fakeRunner = writeExecutableScript(f.work / "fake-runner-sync.sh", "#!/bin/sh\nexit 0\n");
+#else
+    const fs::path fakeRunner = f.work / "fake-runner-sync.cmd";
+    {
+        std::ofstream out(fakeRunner, std::ios::binary | std::ios::trunc);
+        out << "@exit /b 0\r\n";
+    }
+#endif
+    {
+        std::ofstream out(f.work / "guest.js", std::ios::binary | std::ios::trunc);
+        out << "// dummy guest bundle for registration sync test\n";
+    }
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "5000", "--trigger-sweep-ms", "200", "--graph-runner", fakeRunner.string()});
 
     const Json graph{
         {"nodes",

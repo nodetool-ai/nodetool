@@ -1795,7 +1795,18 @@ GapOutcome GapStore::Shared::disposeProjectFolder(const GapRequest& request) {
     const fs::path aside = projectsDirForUser(db.get(), request.userId) / ".trash";
     fs::create_directories(aside, ec);
     const std::string name = wire::pathUtf8(folder.filename()) + "-" + formatStamp("%Y%m%d-%H%M%S");
-    const auto moved = renameInto(folder, aside, [&](int attempt) { return attempt == 1 ? name : name + "-" + std::to_string(attempt); });
+    auto moved = renameInto(folder, aside, [&](int attempt) { return attempt == 1 ? name : name + "-" + std::to_string(attempt); });
+    if (!moved && folder.has_parent_path()) {
+        // Cross-mount folders (for example temporary work directories on Linux containers)
+        // cannot rename(2) into projectsDirForUser/.trash (EXDEV); fall back to a same-mount
+        // .trash sibling beside the created folder.
+        const fs::path siblingAside = folder.parent_path() / ".trash";
+        ec.clear();
+        fs::create_directories(siblingAside, ec);
+        if (!ec) {
+            moved = renameInto(folder, siblingAside, [&](int attempt) { return attempt == 1 ? name : name + "-" + std::to_string(attempt); });
+        }
+    }
     return moved ? replyWith("moved_aside", *moved) : replyWith("trash_failed", folder, false);
 }
 

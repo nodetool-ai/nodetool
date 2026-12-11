@@ -148,10 +148,23 @@ async function findRunAsset(
   assetId: string
 ): Promise<AssetRow | null> {
   // Resolve first: it may move the row into Personal before it is read.
+  const userId = userIdOf(run.context);
   const projectId = await resolveReadProjectId(run, {});
   const getAssetFn = await requireCapabilityMethod(run, "getAsset");
-  const asset = await getAssetFn({ userId: userIdOf(run.context), id: assetId });
-  return asset?.project_id === projectId ? asset : null;
+  const asset = await getAssetFn({ userId, id: assetId });
+  if (!asset) {
+    return null;
+  }
+  if (asset.project_id === projectId) {
+    return asset;
+  }
+  if (
+    projectId === `personal:${userId}` &&
+    (!asset.project_id || asset.project_id === "default")
+  ) {
+    return asset;
+  }
+  return null;
 }
 
 function assetIdFromReference(value: string): string | null {

@@ -1184,10 +1184,11 @@ export interface ProcessingContextModelInterfaces {
   }) => Promise<Entity | null>;
   /** Untag an owned entity asset by id. Returns false when missing, foreign, or untagged. */
   deleteEntity?: (args: { userId: string; id: string }) => Promise<boolean>;
-  /** Load one owned workflow row. */
+  /** Load one workflow row visible to the caller (or editable when `forEdit` is set). */
   getWorkflow?: (args: {
     userId: string;
     id: string;
+    forEdit?: boolean;
   }) => Promise<WorkflowRow | null>;
   /** List owned workflow rows with optional filters and cursor paging. */
   listWorkflows?: (args: {
