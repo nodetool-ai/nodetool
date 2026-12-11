@@ -28,7 +28,8 @@
  */
 
 import { noRegistryError, userIdOf } from "../tools/mcp-tool-support.js";
-import type { CapabilityExport, CapabilityModule } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
+import type { CapabilityExport, CapabilityModule, CapabilityRun } from "./types.js";
 import {
   debugAppSpec,
   listAppsSpec,
@@ -75,37 +76,71 @@ const debugApp: CapabilityExport = {
   }
 };
 
-/**
- * An app the caller owns, or null.
- *
- * `Application.findById` is not user-scoped — it resolves any id — so the
- * ownership test belongs at every call site that acts on the answer. Missing
- * and not-yours are the same answer, matching what the tRPC route returns.
- */
-async function findOwnedApp(userId: string, id: string) {
-  const { Application } = await import("@nodetool-ai/models");
-  const app = await Application.findById(id);
-  if (!app || app.user_id !== userId) return null;
-  return app;
+interface StoredAppRecord {
+  id: string;
+  name: string;
+  description: string;
+  updated_at: string;
+  document: unknown;
+}
+
+function asStoredApp(raw: object): StoredAppRecord {
+  const row = raw as Record<string, unknown>;
+  return {
+    id: String(row["id"] ?? ""),
+    name: String(row["name"] ?? ""),
+    description: typeof row["description"] === "string" ? row["description"] : "",
+    updated_at: typeof row["updated_at"] === "string" ? row["updated_at"] : "",
+    document: row["document"]
+  };
+}
+
+async function decodeAppDocument(raw: unknown): Promise<ApplicationDocument> {
+  const { createEmptyDocument, parseApplicationDocument } = await import(
+    "@nodetool-ai/app-runtime"
+  );
+  if (typeof raw === "string") {
+    try {
+      const parsed = parseApplicationDocument(JSON.parse(raw));
+      if (parsed) return parsed;
+    } catch {
+      return createEmptyDocument();
+    }
+    return createEmptyDocument();
+  }
+  return parseApplicationDocument(raw) ?? createEmptyDocument();
+}
+
+async function findOwnedApp(
+  run: CapabilityRun,
+  userId: string,
+  id: string
+): Promise<StoredAppRecord | null> {
+  const getAppFn = await requireCapabilityMethod(run, "getApplication");
+  const row = await getAppFn({ userId, id });
+  return row ? asStoredApp(row) : null;
 }
 
 const listApps: CapabilityExport = {
   spec: listAppsSpec,
   impl: async (run, params) => {
-    const { Application } = await import("@nodetool-ai/models");
+    const listAppsFn = await requireCapabilityMethod(run, "listApplications");
     const limit = Math.max(1, Math.min(Number(params["limit"]) || 50, 100));
-    const apps = await Application.listByUser(userIdOf(run.context), limit);
+    const rows = await listAppsFn({ userId: userIdOf(run.context), limit });
     return {
-      apps: apps.map((app) => {
-        const document = app.toDocument();
-        return {
-          id: app.id,
-          name: app.name,
-          description: app.description ?? "",
-          operations: document.operations.map((operation) => operation.id),
-          updated_at: app.updated_at
-        };
-      })
+      apps: await Promise.all(
+        rows.map(async (raw) => {
+          const app = asStoredApp(raw);
+          const document = await decodeAppDocument(app.document);
+          return {
+            id: app.id,
+            name: app.name,
+            description: app.description,
+            operations: document.operations.map((operation) => operation.id),
+            updated_at: app.updated_at
+          };
+        })
+      )
     };
   }
 };
@@ -114,14 +149,14 @@ const getApp: CapabilityExport = {
   spec: getAppSpec,
   impl: async (run, params) => {
     const id = String(params["application_id"]);
-    const app = await findOwnedApp(userIdOf(run.context), id);
+    const app = await findOwnedApp(run, userIdOf(run.context), id);
     if (!app) return { error: `App ${id} was not found, or it is not yours.` };
     return {
       id: app.id,
       name: app.name,
-      description: app.description ?? "",
+      description: app.description,
       updated_at: app.updated_at,
-      document: app.toDocument()
+      document: await decodeAppDocument(app.document)
     };
   }
 };
@@ -130,9 +165,9 @@ const deleteApp: CapabilityExport = {
   spec: deleteAppSpec,
   impl: async (run, params) => {
     const id = String(params["application_id"]);
-    const app = await findOwnedApp(userIdOf(run.context), id);
-    if (!app) return { error: `App ${id} was not found, or it is not yours.` };
-    await app.delete();
+    const deleteAppFn = await requireCapabilityMethod(run, "deleteApplication");
+    const deleted = await deleteAppFn({ userId: userIdOf(run.context), id });
+    if (!deleted) return { error: `App ${id} was not found, or it is not yours.` };
     return { application_id: id, deleted: true };
   }
 };
@@ -146,7 +181,6 @@ const createApp: CapabilityExport = {
       return { error: "name is required and must be a non-empty string." };
     }
 
-    const { Application, Workflow } = await import("@nodetool-ai/models");
     const { createEmptyDocument, parseApplicationDocument } = await import(
       "@nodetool-ai/app-runtime"
     );
@@ -167,7 +201,8 @@ const createApp: CapabilityExport = {
       document = createEmptyDocument();
       const fromWorkflowId = params["from_workflow_id"];
       if (isString(fromWorkflowId) && fromWorkflowId) {
-        const workflow = await Workflow.find(userId, fromWorkflowId);
+        const getWorkflowFn = await requireCapabilityMethod(run, "getWorkflow");
+        const workflow = await getWorkflowFn({ userId, id: fromWorkflowId });
         if (!workflow) {
           return { error: `Workflow ${fromWorkflowId} was not found.` };
         }
@@ -188,13 +223,15 @@ const createApp: CapabilityExport = {
 
     const description = params["description"];
     const projectId = resolveProjectId(run, params);
-    const app = await Application.createUnique({
-      user_id: userId,
-      project_id: projectId,
+    const createAppFn = await requireCapabilityMethod(run, "createApplication");
+    const createdRaw = await createAppFn({
+      userId,
+      projectId,
       name: name.trim(),
       description: isString(description) ? description : "",
-      document: JSON.stringify(document)
+      document: document as unknown as Record<string, unknown>
     });
+    const app = asStoredApp(createdRaw);
 
     return {
       ok: true,
@@ -246,7 +283,7 @@ const editApp: CapabilityExport = {
   impl: async (run, params) => {
     const userId = userIdOf(run.context);
     const id = String(params["application_id"]);
-    const app = await findOwnedApp(userId, id);
+    const app = await findOwnedApp(run, userId, id);
     if (!app) return { error: `App ${id} was not found, or it is not yours.` };
 
     const steps = parseSteps(params["steps"]);
@@ -264,12 +301,12 @@ const editApp: CapabilityExport = {
       };
     }
 
-    const document = app.toDocument();
+    const document = await decodeAppDocument(app.document);
     const { createAppToolBridge } = await import("../app-build/bridge.js");
     const { zodToJsonSchema, parseWithTypeCoercion } =
       await import("@nodetool-ai/runtime");
 
-    const workflows = await bindableWorkflows(userId, document, params);
+    const workflows = await bindableWorkflows(run, userId, document, params);
     // The bridge needs one workflow to answer binding targets against; the
     // rest are reachable through `workflows`. The first operation's is the
     // one an app with a single operation binds everything to.
@@ -366,28 +403,20 @@ const editApp: CapabilityExport = {
       variables: edited.meta.variables
     };
 
-    const changes: {
-      document: string;
-      name?: string;
-      description?: string;
-    } = { document: JSON.stringify(next) };
-    const name = params["name"];
-    if (isString(name) && name.trim()) changes.name = name.trim();
-    const description = params["description"];
-    if (isString(description)) changes.description = description;
-
-    const { Application } = await import("@nodetool-ai/models");
-    const updated = await Application.updateFieldsIfUnchanged(
-      app.id,
-      app.updated_at,
-      changes,
-      // The steps ride on the write so an open editor merges this change per
-      // component/operation instead of treating the app as replaced.
-      {
-        ops: steps.map((step) => ({ tool: step.tool, input: step.input }))
-      }
-    );
-    if (!updated) {
+    const updateAppFn = await requireCapabilityMethod(run, "updateApplication");
+    const updatedRaw = await updateAppFn({
+      userId,
+      id: app.id,
+      document: next as unknown as Record<string, unknown>,
+      ...(isString(params["name"]) && params["name"].trim()
+        ? { name: params["name"].trim() }
+        : {}),
+      ...(isString(params["description"])
+        ? { description: params["description"] }
+        : {}),
+      ...(app.updated_at ? { baseUpdatedAt: app.updated_at } : {})
+    });
+    if (!updatedRaw) {
       return {
         error:
           `App ${app.id} was modified while this edit ran (optimistic ` +
@@ -396,6 +425,7 @@ const editApp: CapabilityExport = {
         steps: results
       };
     }
+    const updated = asStoredApp(updatedRaw);
 
     const state = bridge.finalState();
     return {
@@ -445,11 +475,11 @@ function bridgeDocumentOf(document: ApplicationDocument): AppBridgeDocument {
  * for a workflow it could not load.
  */
 async function bindableWorkflows(
+  run: CapabilityRun,
   userId: string,
   document: ApplicationDocument,
   params: Record<string, unknown>
 ): Promise<Record<string, BindableWorkflow>> {
-  const { Workflow } = await import("@nodetool-ai/models");
   const { extractAppIO, debugGraphOf } = await import(
     "@nodetool-ai/execution/app-debug"
   );
@@ -469,10 +499,11 @@ async function bindableWorkflows(
   const idArray = Array.from(ids);
   if (idArray.length === 0) return bindable;
 
+  const getWorkflowFn = await requireCapabilityMethod(run, "getWorkflow");
   const workflows = await Promise.all(
     idArray.map(async (id) => ({
       id,
-      workflow: await Workflow.find(userId, id)
+      workflow: await getWorkflowFn({ userId, id })
     }))
   );
 

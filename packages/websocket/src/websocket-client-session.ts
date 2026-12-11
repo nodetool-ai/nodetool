@@ -26,7 +26,10 @@ import type {
   ChatTurnSession
 } from "./chat-turn-registry.js";
 import { Asset } from "@nodetool-ai/models";
-import type { BaseProvider } from "@nodetool-ai/runtime";
+import type {
+  BaseProvider,
+  ProcessingContextModelInterfaces
+} from "@nodetool-ai/runtime";
 import {
   activeModelLoads,
   fetchExternalMedia,
@@ -72,7 +75,10 @@ import {
   RESIDENT_TOOL_NAMES,
   unroutableToolMessage
 } from "./session/chat-prompt.js";
-import { serverModelInterfaces } from "./session/model-interfaces.js";
+import {
+  resolveSessionModelInterfaces,
+  serverModelInterfaces
+} from "./session/model-interfaces.js";
 import {
   formatSanitizedError,
   type JsonSafeValue
@@ -384,6 +390,8 @@ export interface WebSocketClientSessionOptions {
   apiOptions?: HttpApiOptions;
   /** Registry used to expose this /ws connection as a live browser renderer. */
   frontendRendererRegistry?: FrontendRendererRegistry;
+  /** Optional explicit store port for chat turns (defaults to daemon store in local daemon mode). */
+  store?: ProcessingContextModelInterfaces;
 }
 
 
@@ -609,7 +617,8 @@ export class WebSocketClientSession implements ClientSession {
       resolveSourceImageBytes: (data, mediaGeneration, userId) =>
         this.resolveSourceImageBytes(data, mediaGeneration, userId),
       resolveReferenceMediaBytes: (data, mediaGeneration, userId) =>
-        this.resolveReferenceMediaBytes(data, mediaGeneration, userId)
+        this.resolveReferenceMediaBytes(data, mediaGeneration, userId),
+      store: options.store ?? resolveSessionModelInterfaces(this.userId)
     });
     this.commands = new CommandRouter({
       session: this,

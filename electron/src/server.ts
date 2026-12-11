@@ -50,6 +50,7 @@ import { Watchdog } from "./watchdog";
 import { runExclusive } from "./exclusive";
 import { probeHttpOk, waitForHttpOk } from "./httpProbe";
 import { describeWriterLockBusy, showWriterLockBusyDialog } from "./writerLockBusy";
+import { applyElectronDaemonEnv } from "./daemon";
 import {
   ensureActiveVaultDirs,
   getActiveVault,
@@ -487,6 +488,22 @@ async function startServer(): Promise<void> {
     logMessage(`Database configuration detected: ${dbConfig}`);
   } else {
     logMessage(`No database override set, using default path`);
+  }
+
+  const daemonResult = applyElectronDaemonEnv(backendEnv, {
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    electronDir: path.join(__dirname, ".."),
+    repoRoot: rootDir,
+  });
+  if (daemonResult.mode === "daemon" && daemonResult.daemonPath) {
+    logMessage(`Local daemon binary configured: ${daemonResult.daemonPath}`);
+  } else if (daemonResult.mode === "disabled") {
+    logMessage(
+      backendEnv.DATABASE_URL
+        ? "External DATABASE_URL configured; disabled local daemon mode"
+        : "Local daemon mode disabled by NODETOOL_DAEMON=0; using direct SQLite"
+    );
   }
 
   // Dev mode: spawn the backend as a SEPARATE Node process (child_process),

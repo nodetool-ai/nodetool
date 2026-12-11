@@ -29,18 +29,21 @@
 
 import {
   isCloudProfileEnv,
+  isServerEnvOnlySetting,
   mayUseServerCredential,
   settingCatalog,
   settingDefinition,
   type SettingCatalogEntry
 } from "@nodetool-ai/config";
-import type { ProcessingContext } from "@nodetool-ai/runtime";
+import { isCloudSettingGroup } from "@nodetool-ai/protocol";
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import type {
   CapabilityExport,
   CapabilityModule,
+  CapabilityRun,
   SecretPromptRequest
 } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import {
   getSettingSpec,
   listSecretsSpec,
@@ -115,26 +118,42 @@ function hostSetting(key: string): Record<string, unknown> {
   );
 }
 
+function userSettingCatalog(
+  env: Record<string, string | undefined> = process.env
+): SettingCatalogEntry[] {
+  const cloud = isCloudProfileEnv(env);
+  return settingCatalog().filter(
+    (def) =>
+      !isServerEnvOnlySetting(def.envVar, env) &&
+      (!cloud || isCloudSettingGroup(def.group))
+  );
+}
+
 /** Whether `def` is a host setting the cloud profile keeps for the operator. */
-async function isRefusedHostSetting(def: SettingCatalogEntry): Promise<boolean> {
-  const { refusedHostSettingKeys } = await import("@nodetool-ai/models");
-  return refusedHostSettingKeys([def.envVar]).length > 0;
+function isRefusedHostSetting(def: SettingCatalogEntry): boolean {
+  const cloud = isCloudProfileEnv();
+  return (
+    isServerEnvOnlySetting(def.envVar) ||
+    (cloud && !isCloudSettingGroup(def.group))
+  );
 }
 
 /**
- * Resolve one setting the way the server does: this user's saved value, then
- * the process environment (never on the cloud profile, where those values are
- * the operator's), then unset. The `Setting` model is imported lazily so the
- * eager spec table never pulls the database in.
+ * Resolve one setting the way the server does: this user's saved value through
+ * the store port, then the process environment (never on the cloud profile,
+ * where those values are the operator's), then unset.
  */
 async function resolveValue(
-  context: ProcessingContext,
+  run: CapabilityRun,
   envVar: string
 ): Promise<{ value: string | null; source: SettingView["source"] }> {
-  const { Setting } = await import("@nodetool-ai/models");
-  const saved = await Setting.find(userIdOf(context), envVar);
-  if (saved && saved.value.length > 0) {
-    return { value: saved.value, source: "user" };
+  const getSettingFn = await requireCapabilityMethod(run, "getSetting");
+  const saved = await getSettingFn({
+    userId: userIdOf(run.context),
+    key: envVar
+  });
+  if (saved !== null && saved.length > 0) {
+    return { value: saved, source: "user" };
   }
   const fromEnv = isCloudProfileEnv() ? undefined : process.env[envVar];
   if (fromEnv !== undefined && fromEnv.length > 0) {
@@ -144,10 +163,10 @@ async function resolveValue(
 }
 
 async function viewOf(
-  context: ProcessingContext,
+  run: CapabilityRun,
   def: SettingCatalogEntry
 ): Promise<SettingView> {
-  const { value, source } = await resolveValue(context, def.envVar);
+  const { value, source } = await resolveValue(run, def.envVar);
   return {
     key: def.envVar,
     group: def.group,
@@ -162,16 +181,13 @@ const listSettings: CapabilityExport = {
   spec: listSettingsSpec,
   impl: async (run, params) => {
     const group = params["group"];
-    const { userSettingCatalog } = await import("@nodetool-ai/models");
     const wanted = userSettingCatalog().filter(
       (def) =>
         def.isSecret !== true &&
         (!isNonEmptyString(group) ||
           def.group.toLowerCase() === group.toLowerCase())
     );
-    const settings = await Promise.all(
-      wanted.map((def) => viewOf(run.context, def))
-    );
+    const settings = await Promise.all(wanted.map((def) => viewOf(run, def)));
     return { settings, groups: [...new Set(settings.map((s) => s.group))] };
   }
 };
@@ -192,8 +208,8 @@ const getSetting: CapabilityExport = {
           "nodetool.secrets.get, which works only if this run declares the name in its secret scope."
       );
     }
-    if (await isRefusedHostSetting(def)) return hostSetting(key);
-    return viewOf(run.context, def);
+    if (isRefusedHostSetting(def)) return hostSetting(key);
+    return viewOf(run, def);
   }
 };
 
@@ -217,17 +233,16 @@ const setSetting: CapabilityExport = {
           "the user to enter it themselves."
       );
     }
-    if (await isRefusedHostSetting(def)) return hostSetting(key);
+    if (isRefusedHostSetting(def)) return hostSetting(key);
     if (def.enum !== undefined && !def.enum.includes(value)) {
       return refuse(
         "invalid_value",
         `${key} accepts only: ${def.enum.join(", ")}.`
       );
     }
-    const { Setting, clearSecretCache } = await import("@nodetool-ai/models");
+    const setSettingFn = await requireCapabilityMethod(run, "setSetting");
     const userId = userIdOf(run.context);
-    await Setting.upsert({ userId, key, value });
-    clearSecretCache(userId, key);
+    await setSettingFn({ userId, key, value });
     return { ok: true, key, value };
   }
 };
@@ -235,10 +250,14 @@ const setSetting: CapabilityExport = {
 const listSecrets: CapabilityExport = {
   spec: listSecretsSpec,
   impl: async (run) => {
-    const { Secret, userSettingCatalog } = await import("@nodetool-ai/models");
+    const listSecretKeysFn = await requireCapabilityMethod(
+      run,
+      "listSecretKeys"
+    );
     const declared = userSettingCatalog().filter((def) => def.isSecret === true);
-    const [stored] = await Secret.listForUser(userIdOf(run.context), 1000);
-    const storedKeys = new Set(stored.map((row) => row.key));
+    const storedKeys = new Set(
+      await listSecretKeysFn({ userId: userIdOf(run.context) })
+    );
     const secrets: SecretView[] = declared.map((def) => ({
       key: def.envVar,
       group: def.group,

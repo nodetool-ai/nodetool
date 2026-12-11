@@ -10,6 +10,7 @@
 import { SEARCH_KINDS, type SearchKind } from "@nodetool-ai/protocol";
 import type { CapabilityExport, CapabilityModule, CapabilityRun } from "./types.js";
 import { resolveReadProjectId } from "./project-scope.js";
+import { resolveCapabilityMethod } from "./store-port.js";
 import { isBoolean, isNonBlankString, isObjectLike, isString } from "../utils/type-guards.js";
 import {
   SEARCH_DEFAULT_LIMIT,
@@ -92,11 +93,16 @@ function filterOf(value: unknown): SearchFilterInput {
   return filter;
 }
 
-async function projectNames(userId: string, ids: readonly string[]): Promise<Map<string, string | null>> {
-  const { Project } = await import("@nodetool-ai/models");
+async function projectNames(
+  run: CapabilityRun,
+  userId: string,
+  ids: readonly string[]
+): Promise<Map<string, string | null>> {
+  const getProjectFn = await resolveCapabilityMethod(run, "getProject");
   const names = new Map<string, string | null>();
+  if (!getProjectFn) return names;
   for (const id of new Set(ids)) {
-    const project = await Project.findOwned(userId, id);
+    const project = await getProjectFn({ userId, id });
     names.set(id, project?.name ?? null);
   }
   return names;
@@ -136,7 +142,7 @@ const search: CapabilityExport = {
       if (request.similarTo) return { error: error instanceof Error ? error.message : String(error) };
       throw error;
     }
-    const names = await projectNames(userId, result.hits.map((hit) => hit.projectId));
+    const names = await projectNames(run, userId, result.hits.map((hit) => hit.projectId));
     const hits = result.hits.map((hit) => {
       const metadata = hit.metadata;
       const meta: Record<string, unknown> = {};

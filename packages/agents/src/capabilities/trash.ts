@@ -10,7 +10,8 @@
  */
 
 import { isFullResourceId, isShortResourceId } from "@nodetool-ai/protocol";
-import type { CapabilityExport, CapabilityModule } from "./types.js";
+import type { CapabilityExport, CapabilityModule, CapabilityRun } from "./types.js";
+import { resolveCapabilityMethod } from "./store-port.js";
 import { userIdOf } from "../tools/mcp-tool-support.js";
 import { isNonBlankString } from "../utils/type-guards.js";
 import {
@@ -28,12 +29,20 @@ const isDeletedKind = (value: unknown): value is DeletedKind =>
 const listDeletedDocuments: CapabilityExport = {
   spec: listDeletedDocumentsSpec,
   impl: async (run, params) => {
-    const models = await import("@nodetool-ai/models");
-    const projectId = params["project_id"];
-    const rows = await models.listDeletedDocuments(
-      userIdOf(run.context),
-      isNonBlankString(projectId) ? { projectId: projectId.trim() } : {}
+    const listDeletedFn = await resolveCapabilityMethod(
+      run,
+      "listDeletedDocuments"
     );
+    if (!listDeletedFn) {
+      return {
+        error: "list_deleted_documents is not available on this store."
+      };
+    }
+    const projectId = params["project_id"];
+    const rows = await listDeletedFn({
+      userId: userIdOf(run.context),
+      ...(isNonBlankString(projectId) ? { projectId: projectId.trim() } : {})
+    });
     return {
       documents: rows.map((row) => ({
         kind: row.kind,
@@ -54,6 +63,7 @@ const listDeletedDocuments: CapabilityExport = {
  * matches.
  */
 async function resolveDocumentId(
+  run: CapabilityRun,
   userId: string,
   kind: DeletedKind,
   documentId: string
@@ -61,8 +71,12 @@ async function resolveDocumentId(
   if (isFullResourceId(documentId) || !isShortResourceId(documentId)) {
     return documentId;
   }
-  const { listDeletedDocuments: list } = await import("@nodetool-ai/models");
-  const matches = (await list(userId)).filter(
+  const listDeletedFn = await resolveCapabilityMethod(
+    run,
+    "listDeletedDocuments"
+  );
+  if (!listDeletedFn) return documentId;
+  const matches = (await listDeletedFn({ userId })).filter(
     (row) => row.kind === kind && row.documentId.startsWith(documentId) // key-boundary-ok: documentId is an exact 12-char short id and more than one match is refused below.
   );
   if (matches.length > 1) {
@@ -76,6 +90,15 @@ async function resolveDocumentId(
 const restoreDeletedDocument: CapabilityExport = {
   spec: restoreDeletedDocumentSpec,
   impl: async (run, params) => {
+    const restoreDeletedFn = await resolveCapabilityMethod(
+      run,
+      "restoreDeletedDocument"
+    );
+    if (!restoreDeletedFn) {
+      return {
+        error: "restore_deleted_document is not available on this store."
+      };
+    }
     const kind = params["kind"];
     const rawId = params["document_id"];
     if (!isDeletedKind(kind)) {
@@ -85,10 +108,9 @@ const restoreDeletedDocument: CapabilityExport = {
       return { error: "document_id is required (use list_deleted_documents to find one)." };
     }
     const userId = userIdOf(run.context);
-    const documentId = await resolveDocumentId(userId, kind, rawId.trim());
+    const documentId = await resolveDocumentId(run, userId, kind, rawId.trim());
     if (typeof documentId !== "string") return documentId;
-    const models = await import("@nodetool-ai/models");
-    const result = await models.restoreDeletedDocument(userId, kind, documentId);
+    const result = await restoreDeletedFn({ userId, kind, documentId });
     if (result.outcome === "not_found") {
       return { error: `No restorable deleted ${kind} ${rawId.trim()} was found.` };
     }

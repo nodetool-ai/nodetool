@@ -1,0 +1,1022 @@
+#!/usr/bin/env node
+/**
+ * Stage the built `nodetool-daemon` bundle into `electron/daemon/` so
+ * `electron-builder` packs it into `resources/daemon/` (T12 / W2-4 / W3-4).
+ *
+ * Copies:
+ *   - `nodetool-daemon(.exe)` (required)
+ *   - `nodetool-scheduler(.exe)` (when present)
+ *   - `nodetool-migrate(.exe)` (when present)
+ *   - `modules/descriptors.json` (required)
+ *   - `modules/migrate.bin` (required)
+ *   - All transitive non-system dynamic libraries:
+ *       - macOS: copied into `lib/`, install names rewritten to `@loader_path`,
+ *         ad-hoc re-signed via `codesign --force --sign -`.
+ *       - Linux: copied into `lib/`, `RUNPATH` set via `patchelf` (`$ORIGIN/lib`
+ *         on executables, `$ORIGIN` on bundled `.so*` files).
+ *       - Windows: non-system DLLs copied alongside the executables in `stageDir`.
+ *
+ * Usage:
+ *   node scripts/stage-daemon.mjs [--source <dir>] [--out <dir>] [--optional]
+ *                                 [--verify] [--skip-smoke] [--arch <arm64|x86_64|x64>]
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ELECTRON_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const REPO_ROOT = path.dirname(ELECTRON_DIR);
+const DEFAULT_STAGE_DIR = path.join(ELECTRON_DIR, "daemon");
+
+function exeName(base, platform) {
+  return platform === "win32" ? `${base}.exe` : base;
+}
+
+function normalizeExpectedArch(arch) {
+  if (!arch) return null;
+  if (arch === "x64" || arch === "x86_64") return "x86_64";
+  if (arch === "arm64" || arch === "aarch64") return "arm64";
+  return arch;
+}
+
+function runTool(command, args, { env = process.env, allowFailure = false } = {}) {
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    env,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error) {
+    if (allowFailure) return result;
+    throw result.error;
+  }
+  if (!allowFailure && result.status !== 0) {
+    throw new Error(
+      `${command} ${args.join(" ")} exited with ${result.status}:\n${(result.stderr || result.stdout || "").trim()}`
+    );
+  }
+  return result;
+}
+
+/** Detect binary container format from magic bytes. */
+export function detectBinaryFormat(filePath) {
+  const fd = fs.openSync(filePath, "r");
+  try {
+    const header = Buffer.alloc(4);
+    const bytesRead = fs.readSync(fd, header, 0, 4, 0);
+    if (bytesRead < 2) return "unknown";
+    if (header[0] === 0x4d && header[1] === 0x5a) return "pe";
+    if (bytesRead < 4) return "unknown";
+    if (
+      header[0] === 0x7f &&
+      header[1] === 0x45 &&
+      header[2] === 0x4c &&
+      header[3] === 0x46
+    ) {
+      return "elf";
+    }
+    const magicBE = header.readUInt32BE(0);
+    if (
+      magicBE === 0xfeedface ||
+      magicBE === 0xcefaedfe ||
+      magicBE === 0xfeedfacf ||
+      magicBE === 0xcffaedfe ||
+      magicBE === 0xcafebabe ||
+      magicBE === 0xbebafeca
+    ) {
+      return "macho";
+    }
+    return "unknown";
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// OS allowlists and dependency parsers (exported for unit tests)
+// ---------------------------------------------------------------------------
+
+/** True when a macOS dylib/framework reference is part of the host OS. */
+export function isMacSystemLib(depPath) {
+  return (
+    depPath.startsWith("/System/Library/") ||
+    depPath.startsWith("/usr/lib/") ||
+    depPath.startsWith("/Library/Apple/")
+  );
+}
+
+/** True when a Linux shared object is part of the core glibc/C++ ABI. */
+export function isLinuxSystemLib(soname) {
+  const base = path.basename(soname);
+  return (
+    base.startsWith("linux-vdso.so") ||
+    base.startsWith("ld-linux") ||
+    /^libc\.so(\.|$)/.test(base) ||
+    /^libm\.so(\.|$)/.test(base) ||
+    /^libdl\.so(\.|$)/.test(base) ||
+    /^librt\.so(\.|$)/.test(base) ||
+    /^libpthread\.so(\.|$)/.test(base) ||
+    /^libresolv\.so(\.|$)/.test(base) ||
+    /^libutil\.so(\.|$)/.test(base) ||
+    /^libgcc_s\.so(\.|$)/.test(base) ||
+    /^libstdc\+\+\.so(\.|$)/.test(base) ||
+    /^libnss_/.test(base)
+  );
+}
+
+const WINDOWS_SYSTEM_DLLS = new Set([
+  "advapi32.dll",
+  "bcrypt.dll",
+  "bcryptprimitives.dll",
+  "cfgmgr32.dll",
+  "comctl32.dll",
+  "comdlg32.dll",
+  "crypt32.dll",
+  "dbghelp.dll",
+  "dnsapi.dll",
+  "dwmapi.dll",
+  "gdi32.dll",
+  "imm32.dll",
+  "iphlpapi.dll",
+  "kernel32.dll",
+  "kernelbase.dll",
+  "mpr.dll",
+  "msvcrt.dll",
+  "ncrypt.dll",
+  "netapi32.dll",
+  "normaliz.dll",
+  "ntdll.dll",
+  "ole32.dll",
+  "oleaut32.dll",
+  "powrprof.dll",
+  "psapi.dll",
+  "rpcrt4.dll",
+  "sechost.dll",
+  "secur32.dll",
+  "setupapi.dll",
+  "shell32.dll",
+  "shlwapi.dll",
+  "ucrtbase.dll",
+  "user32.dll",
+  "userenv.dll",
+  "uxtheme.dll",
+  "version.dll",
+  "winhttp.dll",
+  "wininet.dll",
+  "winmm.dll",
+  "wldap32.dll",
+  "ws2_32.dll",
+]);
+
+/** True when a Windows DLL is provided by the OS itself. */
+export function isWindowsSystemDll(dllName) {
+  const lower = path.basename(dllName).toLowerCase();
+  if (WINDOWS_SYSTEM_DLLS.has(lower)) return true;
+  if (lower.startsWith("api-ms-win-") || lower.startsWith("ext-ms-win-")) {
+    return true;
+  }
+  return false;
+}
+
+/** Parse `otool -L` output into dependency paths, excluding the binary's own header/ID. */
+export function parseOtoolDependencies(output, selfId = null) {
+  const lines = output.split(/\r?\n/);
+  const deps = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const match = /^\s+(.+?)\s+\(compatibility version /.exec(lines[i]);
+    if (!match) continue;
+    const dep = match[1].trim();
+    if (selfId && dep === selfId) continue;
+    deps.push(dep);
+  }
+  return deps;
+}
+
+/** Parse `LC_RPATH` entries from `otool -l` output. */
+export function parseOtoolRpaths(output) {
+  const rpaths = [];
+  const lines = output.split(/\r?\n/);
+  let inRpath = false;
+  for (const line of lines) {
+    if (line.includes("cmd LC_RPATH")) {
+      inRpath = true;
+      continue;
+    }
+    if (inRpath && line.includes("cmd ")) {
+      inRpath = false;
+    }
+    if (inRpath) {
+      const match = /^\s+path\s+(.+?)\s+\(offset /.exec(line);
+      if (match) {
+        rpaths.push(match[1].trim());
+        inRpath = false;
+      }
+    }
+  }
+  return rpaths;
+}
+
+/** Parse `ldd` output into `{ soname, resolvedPath, notFound }` entries. */
+export function parseLddOutput(output) {
+  const entries = [];
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const arrowMatch = /^(\S+)\s+=>\s+(.+?)(?:\s+\(0x[0-9a-fA-F]+\))?$/.exec(line);
+    if (arrowMatch) {
+      const soname = arrowMatch[1];
+      const target = arrowMatch[2].trim();
+      if (target === "not found") {
+        entries.push({ soname, resolvedPath: null, notFound: true });
+      } else {
+        entries.push({ soname, resolvedPath: target, notFound: false });
+      }
+      continue;
+    }
+    const directMatch = /^(\/\S+)\s+\(0x[0-9a-fA-F]+\)$/.exec(line);
+    if (directMatch) {
+      entries.push({
+        soname: path.basename(directMatch[1]),
+        resolvedPath: directMatch[1],
+        notFound: false,
+      });
+    }
+  }
+  return entries;
+}
+
+/**
+ * Pure-JS PE32/PE32+ import-table parser returning imported DLL names.
+ * Avoids requiring `dumpbin` on PATH and lets unit tests run on any OS.
+ */
+export function parsePeImports(buffer) {
+  if (buffer.length < 0x40 || buffer[0] !== 0x4d || buffer[1] !== 0x5a) {
+    return [];
+  }
+  const peOffset = buffer.readUInt32LE(0x3c);
+  if (
+    peOffset + 24 > buffer.length ||
+    buffer.toString("ascii", peOffset, peOffset + 4) !== "PE\0\0"
+  ) {
+    return [];
+  }
+  const numSections = buffer.readUInt16LE(peOffset + 6);
+  const optHeaderSize = buffer.readUInt16LE(peOffset + 20);
+  const optOffset = peOffset + 24;
+  if (optOffset + optHeaderSize > buffer.length) return [];
+  const magic = buffer.readUInt16LE(optOffset);
+  let dataDirOffset;
+  if (magic === 0x10b) {
+    dataDirOffset = optOffset + 96; // PE32
+  } else if (magic === 0x20b) {
+    dataDirOffset = optOffset + 112; // PE32+
+  } else {
+    return [];
+  }
+  // Import directory is data directory index 1 (offset +8 from dataDirOffset)
+  if (dataDirOffset + 16 > buffer.length) return [];
+  const importRva = buffer.readUInt32LE(dataDirOffset + 8);
+  const importSize = buffer.readUInt32LE(dataDirOffset + 12);
+  if (importRva === 0 || importSize === 0) return [];
+
+  const sectionTableOffset = optOffset + optHeaderSize;
+  const sections = [];
+  for (let i = 0; i < numSections; i += 1) {
+    const off = sectionTableOffset + i * 40;
+    if (off + 40 > buffer.length) break;
+    sections.push({
+      virtualSize: buffer.readUInt32LE(off + 8),
+      virtualAddress: buffer.readUInt32LE(off + 12),
+      rawSize: buffer.readUInt32LE(off + 16),
+      rawPointer: buffer.readUInt32LE(off + 20),
+    });
+  }
+
+  const rvaToOffset = (rva) => {
+    for (const sec of sections) {
+      const span = Math.max(sec.virtualSize, sec.rawSize);
+      if (rva >= sec.virtualAddress && rva < sec.virtualAddress + span) {
+        const offset = sec.rawPointer + (rva - sec.virtualAddress);
+        return offset < buffer.length ? offset : -1;
+      }
+    }
+    return -1;
+  };
+
+  const readCString = (offset) => {
+    if (offset < 0 || offset >= buffer.length) return "";
+    let end = offset;
+    while (end < buffer.length && buffer[end] !== 0) end += 1;
+    return buffer.toString("ascii", offset, end);
+  };
+
+  const imports = [];
+  let descOffset = rvaToOffset(importRva);
+  while (descOffset >= 0 && descOffset + 20 <= buffer.length) {
+    const origFirstThunk = buffer.readUInt32LE(descOffset);
+    const timeDateStamp = buffer.readUInt32LE(descOffset + 4);
+    const forwarderChain = buffer.readUInt32LE(descOffset + 8);
+    const nameRva = buffer.readUInt32LE(descOffset + 12);
+    const firstThunk = buffer.readUInt32LE(descOffset + 16);
+    if (
+      origFirstThunk === 0 &&
+      timeDateStamp === 0 &&
+      forwarderChain === 0 &&
+      nameRva === 0 &&
+      firstThunk === 0
+    ) {
+      break;
+    }
+    const name = readCString(rvaToOffset(nameRva));
+    if (name) imports.push(name);
+    descOffset += 20;
+  }
+  return imports;
+}
+
+// ---------------------------------------------------------------------------
+// Per-OS runtime library bundling and relocation
+// ---------------------------------------------------------------------------
+
+function resolveMacDylibPath(dep, originFile, rpaths, searchDirs) {
+  if (dep.startsWith("/")) {
+    return fs.existsSync(dep) ? fs.realpathSync(dep) : null;
+  }
+  if (dep.startsWith("@loader_path/")) {
+    const rel = dep.slice("@loader_path/".length);
+    const candidate = path.resolve(path.dirname(originFile), rel);
+    if (fs.existsSync(candidate)) return fs.realpathSync(candidate);
+  }
+  if (dep.startsWith("@executable_path/")) {
+    const rel = dep.slice("@executable_path/".length);
+    for (const dir of searchDirs) {
+      const candidate = path.resolve(dir, rel);
+      if (fs.existsSync(candidate)) return fs.realpathSync(candidate);
+    }
+  }
+  if (dep.startsWith("@rpath/")) {
+    const rel = dep.slice("@rpath/".length);
+    for (const rp of rpaths) {
+      let base = rp;
+      if (rp === "@loader_path") {
+        base = path.dirname(originFile);
+      } else if (rp.startsWith("@loader_path/")) {
+        base = path.resolve(path.dirname(originFile), rp.slice("@loader_path/".length));
+      } else if (rp === "@executable_path") {
+        base = searchDirs[0] ?? path.dirname(originFile);
+      } else if (rp.startsWith("@executable_path/")) {
+        base = path.resolve(
+          searchDirs[0] ?? path.dirname(originFile),
+          rp.slice("@executable_path/".length)
+        );
+      }
+      const candidate = path.resolve(base, rel);
+      if (fs.existsSync(candidate)) return fs.realpathSync(candidate);
+    }
+  }
+  const baseName = path.basename(dep);
+  for (const dir of searchDirs) {
+    const candidate = path.join(dir, baseName);
+    if (fs.existsSync(candidate)) return fs.realpathSync(candidate);
+  }
+  return null;
+}
+
+function bundleMacRuntimeLibs({
+  stageDir,
+  sourceDir,
+  stagedBinaries,
+  env,
+  libSearchDirs = [],
+}) {
+  const libDir = path.join(stageDir, "lib");
+  const searchDirs = [
+    sourceDir,
+    path.join(sourceDir, "lib"),
+    ...libSearchDirs,
+    ...(env.DYLD_LIBRARY_PATH ? env.DYLD_LIBRARY_PATH.split(":").filter(Boolean) : []),
+    "/opt/homebrew/lib",
+    "/usr/local/lib",
+  ].filter((d) => fs.existsSync(d));
+
+  // Map from staged lib basename -> original real path on disk.
+  const copiedLibs = new Map();
+  // Queue of `{ stagedPath, originPath, isExe }` to inspect and rewrite.
+  const queue = stagedBinaries.map((relPath) => ({
+    stagedPath: path.join(stageDir, relPath),
+    originPath: path.join(sourceDir, relPath),
+    isExe: true,
+  }));
+  const rewritten = [];
+
+  while (queue.length > 0) {
+    const item = queue.shift();
+    if (detectBinaryFormat(item.stagedPath) !== "macho") continue;
+
+    const idOut = !item.isExe
+      ? runTool("otool", ["-D", item.stagedPath], { env }).stdout.split(/\r?\n/)[1]?.trim() ?? null
+      : null;
+    const otoolOut = runTool("otool", ["-L", item.stagedPath], { env }).stdout;
+    const rpaths = parseOtoolRpaths(
+      runTool("otool", ["-l", item.stagedPath], { env }).stdout
+    );
+    const deps = parseOtoolDependencies(otoolOut, idOut);
+    const changes = [];
+
+    for (const dep of deps) {
+      if (isMacSystemLib(dep)) continue;
+      const baseName = path.basename(dep);
+      const targetRef = item.isExe ? `@loader_path/lib/${baseName}` : `@loader_path/${baseName}`;
+
+      if (!copiedLibs.has(baseName)) {
+        const resolved = resolveMacDylibPath(dep, item.originPath, rpaths, searchDirs);
+        if (!resolved) {
+          throw new Error(
+            `Could not resolve non-system macOS dylib "${dep}" required by ${item.stagedPath}`
+          );
+        }
+        fs.mkdirSync(libDir, { recursive: true });
+        const dstLib = path.join(libDir, baseName);
+        fs.copyFileSync(resolved, dstLib);
+        fs.chmodSync(dstLib, 0o755);
+        copiedLibs.set(baseName, resolved);
+        queue.push({ stagedPath: dstLib, originPath: resolved, isExe: false });
+      }
+      if (dep !== targetRef) {
+        changes.push([dep, targetRef]);
+      }
+    }
+
+    if (!item.isExe) {
+      const desiredId = `@loader_path/${path.basename(item.stagedPath)}`;
+      if (idOut !== desiredId) {
+        fs.chmodSync(item.stagedPath, 0o755);
+        runTool("install_name_tool", ["-id", desiredId, item.stagedPath], { env });
+      }
+    }
+    if (changes.length > 0) {
+      fs.chmodSync(item.stagedPath, 0o755);
+      const args = [];
+      for (const [oldRef, newRef] of changes) {
+        args.push("-change", oldRef, newRef);
+      }
+      args.push(item.stagedPath);
+      runTool("install_name_tool", args, { env });
+    }
+    rewritten.push(item.stagedPath);
+  }
+
+  // Ad-hoc re-sign every modified Mach-O binary so Apple Silicon dyld accepts it.
+  if (copiedLibs.size > 0) {
+    for (const target of rewritten) {
+      runTool("codesign", ["--force", "--sign", "-", target], { env });
+    }
+  }
+
+  return [...copiedLibs.keys()].sort().map((name) => path.join("lib", name));
+}
+
+function bundleLinuxRuntimeLibs({
+  stageDir,
+  sourceDir,
+  stagedBinaries,
+  env,
+  libSearchDirs = [],
+}) {
+  const libDir = path.join(stageDir, "lib");
+  const extraLibPaths = [
+    path.join(sourceDir, "lib"),
+    ...libSearchDirs,
+    ...(env.LD_LIBRARY_PATH ? env.LD_LIBRARY_PATH.split(":").filter(Boolean) : []),
+  ].filter((d) => fs.existsSync(d));
+  const lddEnv =
+    extraLibPaths.length > 0
+      ? { ...env, LD_LIBRARY_PATH: extraLibPaths.join(":") }
+      : env;
+
+  const copiedLibs = new Map();
+  const queue = stagedBinaries.map((relPath) => ({
+    stagedPath: path.join(stageDir, relPath),
+    isExe: true,
+  }));
+  const targetsToPatch = [];
+
+  while (queue.length > 0) {
+    const item = queue.shift();
+    if (detectBinaryFormat(item.stagedPath) !== "elf") continue;
+
+    const lddOut = runTool("ldd", [item.stagedPath], { env: lddEnv }).stdout;
+    const deps = parseLddOutput(lddOut);
+    for (const dep of deps) {
+      if (isLinuxSystemLib(dep.soname)) continue;
+      if (dep.notFound || !dep.resolvedPath) {
+        throw new Error(
+          `Unresolved Linux shared library "${dep.soname}" required by ${item.stagedPath}`
+        );
+      }
+      if (!copiedLibs.has(dep.soname)) {
+        fs.mkdirSync(libDir, { recursive: true });
+        const realSrc = fs.realpathSync(dep.resolvedPath);
+        const dstLib = path.join(libDir, dep.soname);
+        fs.copyFileSync(realSrc, dstLib);
+        fs.chmodSync(dstLib, 0o755);
+        copiedLibs.set(dep.soname, realSrc);
+        queue.push({ stagedPath: dstLib, isExe: false });
+      }
+    }
+    targetsToPatch.push(item);
+  }
+
+  if (copiedLibs.size > 0) {
+    for (const item of targetsToPatch) {
+      const rpath = item.isExe ? "$ORIGIN/lib" : "$ORIGIN";
+      runTool("patchelf", ["--set-rpath", rpath, item.stagedPath], { env });
+    }
+  }
+
+  return [...copiedLibs.keys()].sort().map((name) => path.join("lib", name));
+}
+
+function findWindowsDll(dllName, searchDirs) {
+  const lower = dllName.toLowerCase();
+  for (const dir of searchDirs) {
+    if (!fs.existsSync(dir)) continue;
+    const direct = path.join(dir, dllName);
+    if (fs.existsSync(direct)) return direct;
+    // Case-insensitive match when cross-testing on case-sensitive filesystems.
+    for (const entry of fs.readdirSync(dir)) {
+      if (entry.toLowerCase() === lower) {
+        return path.join(dir, entry);
+      }
+    }
+  }
+  return null;
+}
+
+function bundleWindowsRuntimeLibs({
+  stageDir,
+  sourceDir,
+  stagedBinaries,
+  env,
+  libSearchDirs = [],
+}) {
+  const pathDirs = (env.PATH || env.Path || "")
+    .split(path.delimiter)
+    .filter(Boolean)
+    .filter((d) => !/^[a-zA-Z]:[\\/]windows([\\/]|$)/i.test(d));
+  const vcpkgDirs = [];
+  if (env.VCPKG_INSTALLATION_ROOT) {
+    const triplet = env.VCPKG_DEFAULT_TRIPLET || "x64-windows";
+    vcpkgDirs.push(path.join(env.VCPKG_INSTALLATION_ROOT, "installed", triplet, "bin"));
+  }
+  if (env.CMAKE_PREFIX_PATH) {
+    for (const prefix of env.CMAKE_PREFIX_PATH.split(/[;:]/).filter(Boolean)) {
+      vcpkgDirs.push(path.join(prefix, "bin"));
+    }
+  }
+  const searchDirs = [sourceDir, ...libSearchDirs, ...vcpkgDirs, ...pathDirs].filter(
+    (d, i, arr) => arr.indexOf(d) === i && fs.existsSync(d)
+  );
+
+  const copiedDlls = new Map();
+  const queue = stagedBinaries.map((relPath) => path.join(stageDir, relPath));
+
+  // Also seed any DLLs already co-located in sourceDir (e.g. from vcpkg applocal or prebuilt artifact).
+  for (const entry of fs.readdirSync(sourceDir)) {
+    if (!entry.toLowerCase().endsWith(".dll")) continue;
+    if (isWindowsSystemDll(entry)) continue;
+    const key = entry.toLowerCase();
+    if (!copiedDlls.has(key)) {
+      const dst = path.join(stageDir, entry);
+      fs.copyFileSync(path.join(sourceDir, entry), dst);
+      copiedDlls.set(key, entry);
+      queue.push(dst);
+    }
+  }
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (detectBinaryFormat(current) !== "pe") continue;
+    const imports = parsePeImports(fs.readFileSync(current));
+    for (const dll of imports) {
+      if (isWindowsSystemDll(dll)) continue;
+      const key = dll.toLowerCase();
+      if (copiedDlls.has(key)) continue;
+      const resolved = findWindowsDll(dll, searchDirs);
+      if (!resolved) {
+        throw new Error(
+          `Could not locate non-system Windows DLL "${dll}" required by ${current} (searched: ${searchDirs.join(", ")})`
+        );
+      }
+      const dst = path.join(stageDir, path.basename(resolved));
+      fs.copyFileSync(resolved, dst);
+      copiedDlls.set(key, path.basename(resolved));
+      queue.push(dst);
+    }
+  }
+
+  return [...copiedDlls.values()].sort();
+}
+
+// ---------------------------------------------------------------------------
+// Clean-env dynamic-dependency + smoke-boot verification
+// ---------------------------------------------------------------------------
+
+function cleanSmokeEnv(platform, env = process.env) {
+  if (platform === "win32") {
+    const systemRoot = env.SystemRoot || "C:\\Windows";
+    return {
+      SystemRoot: systemRoot,
+      WINDIR: systemRoot,
+      PATH: `${systemRoot}\\System32;${systemRoot}`,
+      TEMP: env.TEMP || env.TMP || `${systemRoot}\\Temp`,
+      TMP: env.TMP || env.TEMP || `${systemRoot}\\Temp`,
+    };
+  }
+  return {
+    PATH: "/usr/bin:/bin",
+    HOME: env.HOME || "/tmp",
+    TMPDIR: env.TMPDIR || "/tmp",
+  };
+}
+
+/**
+ * Verify that every staged executable and bundled library in `stageDir` is
+ * self-contained (zero external non-system runtime library references), matches
+ * `expectedArch` when provided, and executes `main()` under a clean environment.
+ */
+export function verifyStagedDaemon({
+  stageDir = DEFAULT_STAGE_DIR,
+  platform = process.platform,
+  env = process.env,
+  skipSmoke = false,
+  expectedArch = null,
+} = {}) {
+  const normArch = normalizeExpectedArch(expectedArch);
+  const daemonExe = exeName("nodetool-daemon", platform);
+  const candidateExes = [
+    daemonExe,
+    exeName("nodetool-scheduler", platform),
+    exeName("nodetool-migrate", platform),
+  ].filter((name) => fs.existsSync(path.join(stageDir, name)));
+
+  if (!candidateExes.includes(daemonExe)) {
+    throw new Error(`Staged daemon binary missing: ${path.join(stageDir, daemonExe)}`);
+  }
+
+  const libDir = path.join(stageDir, "lib");
+  const bundledLibs = fs.existsSync(libDir)
+    ? fs
+        .readdirSync(libDir)
+        .filter((f) => fs.statSync(path.join(libDir, f)).isFile())
+        .map((f) => path.join(libDir, f))
+    : [];
+
+  if (platform === "darwin") {
+    const allMacho = [
+      ...candidateExes.map((e) => ({ file: path.join(stageDir, e), isExe: true })),
+      ...bundledLibs.map((f) => ({ file: f, isExe: false })),
+    ];
+    for (const { file, isExe } of allMacho) {
+      if (detectBinaryFormat(file) !== "macho") {
+        throw new Error(`Expected Mach-O binary at ${file}`);
+      }
+      if (normArch) {
+        const archs = runTool("lipo", ["-archs", file], { env }).stdout.trim().split(/\s+/);
+        if (!archs.includes(normArch)) {
+          throw new Error(
+            `Expected ${normArch} architecture in ${file}, found: ${archs.join(", ")}`
+          );
+        }
+      }
+      const idOut = !isExe
+        ? runTool("otool", ["-D", file], { env }).stdout.split(/\r?\n/)[1]?.trim() ?? null
+        : null;
+      const deps = parseOtoolDependencies(
+        runTool("otool", ["-L", file], { env }).stdout,
+        idOut
+      );
+      for (const dep of deps) {
+        if (isMacSystemLib(dep)) continue;
+        const expectedPrefix = isExe ? "@loader_path/lib/" : "@loader_path/";
+        if (!dep.startsWith(expectedPrefix)) {
+          throw new Error(
+            `Non-relocated macOS dylib dependency "${dep}" in ${file} (expected ${expectedPrefix}...)`
+          );
+        }
+        const resolved = path.join(libDir, dep.slice(expectedPrefix.length));
+        if (!fs.existsSync(resolved)) {
+          throw new Error(`Missing bundled macOS dylib ${resolved} referenced by ${file}`);
+        }
+      }
+    }
+  } else if (platform === "linux") {
+    const cleanEnv = cleanSmokeEnv("linux", env);
+    const allElf = [
+      ...candidateExes.map((e) => path.join(stageDir, e)),
+      ...bundledLibs,
+    ];
+    const realLibDir = fs.existsSync(libDir) ? fs.realpathSync(libDir) : null;
+    for (const file of allElf) {
+      if (detectBinaryFormat(file) !== "elf") {
+        throw new Error(`Expected ELF binary at ${file}`);
+      }
+      const deps = parseLddOutput(runTool("ldd", [file], { env: cleanEnv }).stdout);
+      for (const dep of deps) {
+        if (isLinuxSystemLib(dep.soname)) continue;
+        if (dep.notFound || !dep.resolvedPath) {
+          throw new Error(`Unresolved Linux dependency "${dep.soname}" in ${file} under clean env`);
+        }
+        const realResolved = fs.realpathSync(dep.resolvedPath);
+        if (!realLibDir || !realResolved.startsWith(`${realLibDir}${path.sep}`)) {
+          throw new Error(
+            `Non-bundled Linux dependency "${dep.soname}" -> ${realResolved} in ${file}`
+          );
+        }
+      }
+    }
+  } else if (platform === "win32") {
+    const stagedDlls = new Set(
+      fs
+        .readdirSync(stageDir)
+        .filter((f) => f.toLowerCase().endsWith(".dll"))
+        .map((f) => f.toLowerCase())
+    );
+    const allPe = [
+      ...candidateExes.map((e) => path.join(stageDir, e)),
+      ...fs
+        .readdirSync(stageDir)
+        .filter((f) => f.toLowerCase().endsWith(".dll"))
+        .map((f) => path.join(stageDir, f)),
+    ];
+    for (const file of allPe) {
+      if (detectBinaryFormat(file) !== "pe") {
+        throw new Error(`Expected PE binary at ${file}`);
+      }
+      for (const dll of parsePeImports(fs.readFileSync(file))) {
+        if (isWindowsSystemDll(dll)) continue;
+        if (!stagedDlls.has(dll.toLowerCase())) {
+          throw new Error(`Missing bundled Windows DLL "${dll}" required by ${file}`);
+        }
+      }
+    }
+  }
+
+  if (!skipSmoke) {
+    const smokeEnv = cleanSmokeEnv(platform, env);
+    for (const exe of candidateExes) {
+      const exePath = path.join(stageDir, exe);
+      const res = runTool(exePath, [], { env: smokeEnv, allowFailure: true });
+      const combined = `${res.stdout || ""}\n${res.stderr || ""}`;
+      if (res.error) {
+        throw new Error(`Clean-env smoke boot failed for ${exePath}: ${res.error.message}`);
+      }
+      if (res.signal) {
+        throw new Error(
+          `Clean-env smoke boot killed by signal ${res.signal} for ${exePath}:\n${combined.trim()}`
+        );
+      }
+      if (!combined.includes("usage: nodetool-")) {
+        throw new Error(
+          `Clean-env smoke boot for ${exePath} exited ${res.status} without expected usage banner:\n${combined.trim()}`
+        );
+      }
+    }
+  }
+
+  return {
+    verified: true,
+    executables: candidateExes,
+    bundledLibs: bundledLibs.map((f) => path.relative(stageDir, f)),
+    smoked: !skipSmoke,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Source discovery and staging
+// ---------------------------------------------------------------------------
+
+/**
+ * Find the directory containing a built `nodetool-daemon` executable and its
+ * `modules/{descriptors.json,migrate.bin}` assets.
+ */
+export function resolveDaemonSourceDir({
+  sourceDir,
+  repoRoot = REPO_ROOT,
+  env = process.env,
+  platform = process.platform,
+} = {}) {
+  const daemonExe = exeName("nodetool-daemon", platform);
+  const explicit = sourceDir || env.NODETOOL_DAEMON_BUILD_DIR?.trim();
+  const candidates = [];
+  if (explicit) {
+    candidates.push(explicit);
+    if (platform === "win32") {
+      candidates.push(path.join(explicit, "Release"), path.join(explicit, "Debug"));
+    }
+  } else {
+    const releaseServer = path.join(repoRoot, "native", "daemon", "build-release", "server");
+    const debugServer = path.join(repoRoot, "native", "daemon", "build", "server");
+    candidates.push(releaseServer);
+    if (platform === "win32") {
+      candidates.push(path.join(releaseServer, "Release"));
+    }
+    candidates.push(debugServer);
+    if (platform === "win32") {
+      candidates.push(path.join(debugServer, "Release"), path.join(debugServer, "Debug"));
+    }
+  }
+
+  for (const dir of candidates) {
+    if (
+      fs.existsSync(path.join(dir, daemonExe)) &&
+      fs.existsSync(path.join(dir, "modules", "descriptors.json")) &&
+      fs.existsSync(path.join(dir, "modules", "migrate.bin"))
+    ) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+/**
+ * Stage `nodetool-daemon`, companion binaries (`nodetool-scheduler`,
+ * `nodetool-migrate`), `modules/{descriptors.json,migrate.bin}`, and all
+ * transitive non-system dynamic libraries into `stageDir`.
+ */
+export function stageDaemon({
+  sourceDir,
+  stageDir = DEFAULT_STAGE_DIR,
+  repoRoot = REPO_ROOT,
+  env = process.env,
+  platform = process.platform,
+  bundleLibs = true,
+  verify = false,
+  skipSmoke = false,
+  expectedArch = null,
+  libSearchDirs = [],
+} = {}) {
+  const resolvedSource = resolveDaemonSourceDir({
+    sourceDir,
+    repoRoot,
+    env,
+    platform,
+  });
+  if (!resolvedSource) {
+    throw new Error(
+      "Built nodetool-daemon (with modules/descriptors.json and modules/migrate.bin) was not found. " +
+        "Build native/daemon/build first or pass --source <dir> / NODETOOL_DAEMON_BUILD_DIR."
+    );
+  }
+
+  if (path.resolve(resolvedSource) === path.resolve(stageDir)) {
+    throw new Error(`stageDir cannot equal sourceDir (${stageDir})`);
+  }
+
+  const daemonExe = exeName("nodetool-daemon", platform);
+  const requiredFiles = [
+    [daemonExe, true],
+    [path.join("modules", "descriptors.json"), false],
+    [path.join("modules", "migrate.bin"), false],
+  ];
+  const optionalExecutables = [
+    exeName("nodetool-scheduler", platform),
+    exeName("nodetool-migrate", platform),
+  ];
+
+  fs.rmSync(stageDir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(stageDir, "modules"), { recursive: true });
+
+  const staged = [];
+  const stagedBinaries = [];
+  for (const [relPath, executable] of requiredFiles) {
+    const src = path.join(resolvedSource, relPath);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Required daemon asset missing: ${src}`);
+    }
+    const dst = path.join(stageDir, relPath);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    if (executable && platform !== "win32") {
+      fs.chmodSync(dst, 0o755);
+    }
+    staged.push(relPath);
+    if (executable) stagedBinaries.push(relPath);
+  }
+
+  for (const bin of optionalExecutables) {
+    const src = path.join(resolvedSource, bin);
+    if (!fs.existsSync(src)) continue;
+    const dst = path.join(stageDir, bin);
+    fs.copyFileSync(src, dst);
+    if (platform !== "win32") {
+      fs.chmodSync(dst, 0o755);
+    }
+    staged.push(bin);
+    stagedBinaries.push(bin);
+  }
+
+  let bundledLibs = [];
+  if (bundleLibs) {
+    if (platform === "darwin") {
+      bundledLibs = bundleMacRuntimeLibs({
+        stageDir,
+        sourceDir: resolvedSource,
+        stagedBinaries,
+        env,
+        libSearchDirs,
+      });
+    } else if (platform === "linux") {
+      bundledLibs = bundleLinuxRuntimeLibs({
+        stageDir,
+        sourceDir: resolvedSource,
+        stagedBinaries,
+        env,
+        libSearchDirs,
+      });
+    } else if (platform === "win32") {
+      bundledLibs = bundleWindowsRuntimeLibs({
+        stageDir,
+        sourceDir: resolvedSource,
+        stagedBinaries,
+        env,
+        libSearchDirs,
+      });
+    }
+  }
+  staged.push(...bundledLibs);
+
+  if (verify) {
+    verifyStagedDaemon({
+      stageDir,
+      platform,
+      env,
+      skipSmoke,
+      expectedArch,
+    });
+  }
+
+  return {
+    sourceDir: resolvedSource,
+    stageDir,
+    daemonPath: path.join(stageDir, daemonExe),
+    staged,
+    bundledLibs,
+  };
+}
+
+function isExecutedDirectly() {
+  if (!process.argv[1]) return false;
+  return path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+}
+
+if (isExecutedDirectly()) {
+  const args = process.argv.slice(2);
+  let sourceDir;
+  let stageDir = DEFAULT_STAGE_DIR;
+  let optional = false;
+  let verify = false;
+  let skipSmoke = false;
+  let bundleLibs = true;
+  let expectedArch = null;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--source" && args[i + 1]) {
+      sourceDir = path.resolve(args[++i]);
+    } else if (args[i] === "--out" && args[i + 1]) {
+      stageDir = path.resolve(args[++i]);
+    } else if (args[i] === "--arch" && args[i + 1]) {
+      expectedArch = args[++i];
+    } else if (args[i] === "--optional") {
+      optional = true;
+    } else if (args[i] === "--verify") {
+      verify = true;
+    } else if (args[i] === "--skip-smoke") {
+      skipSmoke = true;
+    } else if (args[i] === "--no-bundle-libs") {
+      bundleLibs = false;
+    }
+  }
+  try {
+    const result = stageDaemon({
+      sourceDir,
+      stageDir,
+      bundleLibs,
+      verify,
+      skipSmoke,
+      expectedArch,
+    });
+    console.log(
+      `Staged nodetool-daemon from ${result.sourceDir} into ${result.stageDir} ` +
+        `(${result.staged.length} files, ${result.bundledLibs.length} bundled runtime libs)`
+    );
+  } catch (error) {
+    if (optional) {
+      console.warn(
+        `stage-daemon (--optional): ${error instanceof Error ? error.message : String(error)}`
+      );
+      process.exit(0);
+    }
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+}

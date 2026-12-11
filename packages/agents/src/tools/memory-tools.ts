@@ -16,7 +16,13 @@
  * this module keeps the prompt renderer, which is not a tool.
  */
 
-import type { MemoryResource } from "@nodetool-ai/models";
+import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
+
+type MemoryResource = NonNullable<
+  Awaited<
+    ReturnType<NonNullable<ProcessingContextModelInterfaces["listMemories"]>>
+  >[number]["resources"]
+>[number];
 
 /**
  * Render memories as a block for injection at the start of a chat turn.

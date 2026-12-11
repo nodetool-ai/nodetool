@@ -30,7 +30,6 @@
  */
 
 import { workflowDocumentRevision } from "@nodetool-ai/protocol";
-import type { Workflow as WorkflowRow } from "@nodetool-ai/models";
 import type { NodeMetadata } from "@nodetool-ai/node-sdk";
 import {
   applyWorkflowDocumentTool,
@@ -48,6 +47,7 @@ import type {
   CapabilityImpl,
   CapabilityModule
 } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import { isRecord, isString } from "../utils/type-guards.js";
 
 /** Apply one document op to the stored workflow. */
@@ -56,7 +56,6 @@ function documentCore(name: WorkflowDocumentToolName): CapabilityImpl {
     const client = run.client;
     if (client) return client.execute(name, params);
 
-    const { Workflow } = await import("@nodetool-ai/models");
     const workflowId =
       isString(params["workflow_id"])
         ? params["workflow_id"]
@@ -72,13 +71,10 @@ function documentCore(name: WorkflowDocumentToolName): CapabilityImpl {
     }
 
     const userId = userIdOf(run.context);
-    const stored =
-      name === "ui_get_graph"
-        ? await Workflow.find(userId, workflowId)
-        : await Workflow.findForEdit(userId, workflowId);
+    const getWorkflowFn = await requireCapabilityMethod(run, "getWorkflow");
+    const stored = await getWorkflowFn({ userId, id: workflowId });
     if (!stored) return { error: `Workflow ${workflowId} was not found.` };
-    const workflow = workflowRecord(stored);
-    const parsedGraph = workflowGraphSchema.safeParse(workflow["graph"]);
+    const parsedGraph = workflowGraphSchema.safeParse(stored.graph);
     if (!parsedGraph.success) {
       return { error: "Workflow has an invalid graph" };
     }
@@ -133,14 +129,18 @@ function documentCore(name: WorkflowDocumentToolName): CapabilityImpl {
     // The same optimistic-concurrency write the PUT route performs: the read
     // above pinned `updated_at`, so a concurrent editor's save is a conflict
     // rather than a silent clobber.
-    const persisted = await Workflow.updateFieldsIfUnchanged(
-      stored.id,
-      stored.updated_at,
-      { graph: applied.graph },
-      // The tool name rides on the write so an open editor can attribute the
-      // external change to the nodes it touched (per merge unit).
-      { ops: [{ tool: name, input: params }] }
+    const updateWorkflowFn = await requireCapabilityMethod(
+      run,
+      "updateWorkflow"
     );
+    const persisted = await updateWorkflowFn({
+      userId,
+      id: stored.id,
+      patch: {
+        graph: applied.graph,
+        baseUpdatedAt: stored.updated_at ?? undefined
+      }
+    });
     if (!persisted) {
       return {
         error:
@@ -158,7 +158,7 @@ function documentCore(name: WorkflowDocumentToolName): CapabilityImpl {
         stored.id, Array.isArray(after.nodes) ? after.nodes : [], Array.isArray(after.edges) ? after.edges : []
       ),
       updated_at: persisted.updated_at,
-      etag: persisted.getEtag()
+      etag: persisted.etag ?? ""
     };
   };
 }

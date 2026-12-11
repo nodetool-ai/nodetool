@@ -3,6 +3,7 @@
 import type {
   BaseProvider,
   ProcessingContext,
+  ProcessingContextModelInterfaces,
   RunBudget,
   ProviderTool
 } from "@nodetool-ai/runtime";
@@ -116,6 +117,8 @@ export interface CreateCapabilityRunOptions {
   vectorCollection?: VectorCollection;
   workflowEnvironment?: WorkflowEnvironmentProvider;
   loaders?: CapabilityLoaders;
+  /** See {@link CapabilityRun.store}. */
+  store?: ProcessingContextModelInterfaces;
   /**
    * Capabilities this run serves beyond the registry — the subsystem-dependent
    * ones a host constructs itself today (`run_node`, `run_subtask`, the vector
@@ -160,6 +163,7 @@ export function createCapabilityRun(
     vectorCollection: options.vectorCollection,
     workflowEnvironment: options.workflowEnvironment,
     loaders: options.loaders,
+    store: options.store,
     invoke: async (name, args) => {
       if (options.allowedNames && !options.allowedNames.has(name)) {
         throw new Error(`"${name}" is not available in this assistant`);

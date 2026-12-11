@@ -115,6 +115,10 @@ import {
 
 import { resolveProjectId } from "./project-scope.js";
 import {
+  requireCapabilityMethod,
+  resolveCapabilityMethod
+} from "./store-port.js";
+import {
   localizeProjectAssets,
   withCopiedAssets,
   type AssetReferenceCopy
@@ -192,12 +196,34 @@ const listTimelines: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { TimelineSequence } = await import("@nodetool-ai/models");
     const limit = Math.max(1, Math.min(Number(params["limit"]) || 20, 100));
-    const query =
-      isString(params["query"])
-        ? params["query"].trim()
-        : "";
+    const query = isString(params["query"]) ? params["query"].trim() : "";
+    if (run.store !== undefined) {
+      const listTimelinesFn = await requireCapabilityMethod(
+        run,
+        "listTimelineSequences"
+      );
+      const rawRows = await listTimelinesFn({ userId, limit: 100 });
+      let rows = rawRows.map((row) => {
+        const rec = row as unknown as Record<string, unknown>;
+        return {
+          id: String(rec["id"] ?? ""),
+          name: String(rec["name"] ?? ""),
+          project_id: String(rec["project_id"] ?? rec["projectId"] ?? "default"),
+          fps: Number(rec["fps"] ?? 30),
+          width: Number(rec["width"] ?? 1920),
+          height: Number(rec["height"] ?? 1080),
+          duration_ms: Number(rec["duration_ms"] ?? rec["durationMs"] ?? 0),
+          updated_at: String(rec["updated_at"] ?? rec["updatedAt"] ?? "")
+        };
+      });
+      if (query) {
+        const needle = query.toLowerCase();
+        rows = rows.filter((row) => row.name.toLowerCase().includes(needle));
+      }
+      return { timelines: rows.slice(0, limit) };
+    }
+    const { TimelineSequence } = await import("@nodetool-ai/models");
     // A query goes to the library index, which matches names, descriptions,
     // tags and the text of clips.
     const matching = query
@@ -249,6 +275,38 @@ const createTimeline: CapabilityExport = {
     if (isError(height)) return height;
     const projectId = resolveProjectId(run, params);
 
+    if (run.store !== undefined) {
+      const createTimelineFn = await requireCapabilityMethod(
+        run,
+        "createTimelineSequence"
+      );
+      const createdRaw = await createTimelineFn({
+        userId,
+        sequence: {
+          projectId,
+          name: name.trim(),
+          fps,
+          width,
+          height,
+          durationMs: 0,
+          tracks: [],
+          clips: [],
+          markers: []
+        }
+      });
+      const rec = createdRaw as unknown as Record<string, unknown>;
+      return {
+        ok: true,
+        timeline_id: String(rec["id"] ?? ""),
+        name: String(rec["name"] ?? name.trim()),
+        fps: Number(rec["fps"] ?? fps),
+        width: Number(rec["width"] ?? width),
+        height: Number(rec["height"] ?? height),
+        project_id: String(rec["project_id"] ?? rec["projectId"] ?? projectId),
+        updated_at: String(rec["updated_at"] ?? rec["updatedAt"] ?? "")
+      };
+    }
+
     const { TimelineSequence } = await import("@nodetool-ai/models");
     const sequence = new TimelineSequence({
       user_id: userId,
@@ -277,19 +335,97 @@ const createTimeline: CapabilityExport = {
 const getTimeline: CapabilityExport = {
   spec: getTimelineSpec,
   impl: async (run, params) => {
+    if (run.store !== undefined) {
+      const userId = run.context.userId;
+      if (!userId) return { error: "No user is bound to this session." };
+      const id = params["timeline_id"];
+      if (!isString(id) || id.trim() === "") {
+        return { error: "timeline_id is required (use list_timelines to find one)." };
+      }
+      const getTimelineFn = await requireCapabilityMethod(
+        run,
+        "getTimelineSequence"
+      );
+      const timeline = await getTimelineFn({ userId, id: id.trim() });
+      if (!timeline) return { error: `Timeline ${id} was not found.` };
+      const rec = timeline as unknown as Record<string, unknown>;
+      return {
+        timeline,
+        revision: typeof rec["revision"] === "number" ? rec["revision"] : 0
+      };
+    }
     const seq = await loadTimeline(run, params["timeline_id"]);
     if (isError(seq)) return seq;
     return { timeline: seq.toTimelineSequence(), revision: seq.revision };
   }
 };
 
+async function loadOwnedTimelineHeader(
+  run: CapabilityRun,
+  rawId: unknown
+): Promise<{ userId: string; id: string; name: string } | ToolError> {
+  const userId = run.context.userId;
+  if (!userId) return { error: "No user is bound to this session." };
+  if (!isString(rawId) || rawId.trim() === "") {
+    return {
+      error: "timeline_id is required (use list_timelines to find one)."
+    };
+  }
+  const timelineId = rawId.trim();
+  const getTimelineFn = await resolveCapabilityMethod(
+    run,
+    "getTimelineSequence"
+  );
+  if (!getTimelineFn) {
+    return { error: "Timeline reads are not available on this store." };
+  }
+  const found = await getTimelineFn({ userId, id: timelineId });
+  if (!found) return { error: `Timeline ${timelineId} was not found.` };
+  const rec = found as unknown as Record<string, unknown>;
+  return {
+    userId,
+    id: String(rec["id"] ?? timelineId),
+    name: String(rec["name"] ?? "")
+  };
+}
+
+function toPortVersionListItem(version: {
+  id: string;
+  version: number;
+  name: string | null;
+  saveType: string;
+  createdAt: string;
+  fps: number;
+  width: number;
+  height: number;
+  durationMs: number;
+}) {
+  return {
+    id: version.id,
+    version: version.version,
+    name: version.name,
+    saveType: version.saveType,
+    createdAt: version.createdAt,
+    fps: version.fps,
+    width: version.width,
+    height: version.height,
+    durationMs: version.durationMs
+  };
+}
+
 const listTimelineVersions: CapabilityExport = {
   spec: listTimelineVersionsSpec,
   impl: async (run, params) => {
-    const seq = await loadTimeline(run, params["timeline_id"]);
+    const listVersionsFn = await resolveCapabilityMethod(
+      run,
+      "listTimelineVersions"
+    );
+    if (!listVersionsFn) {
+      return { error: "list_timeline_versions is not available on this store." };
+    }
+    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
     if (isError(seq)) return seq;
 
-    const { TimelineSequenceVersion } = await import("@nodetool-ai/models");
     const limit = Math.max(
       1,
       Math.min(
@@ -297,18 +433,19 @@ const listTimelineVersions: CapabilityExport = {
         MAX_VERSION_LIMIT
       )
     );
-    const saveType =
-      isString(params["save_type"])
-        ? params["save_type"]
-        : undefined;
-    const versions = await TimelineSequenceVersion.listForTimeline(seq.id, {
+    const saveType = isString(params["save_type"])
+      ? params["save_type"]
+      : undefined;
+    const versions = await listVersionsFn({
+      userId: seq.userId,
+      timelineId: seq.id,
       limit,
-      saveType
+      ...(saveType !== undefined && { saveType })
     });
     return {
       timeline_id: seq.id,
       name: seq.name,
-      versions: versions.map(toVersionListItem)
+      versions: versions.map(toPortVersionListItem)
     };
   }
 };
@@ -316,14 +453,24 @@ const listTimelineVersions: CapabilityExport = {
 const getTimelineVersion: CapabilityExport = {
   spec: getTimelineVersionSpec,
   impl: async (run, params) => {
-    const seq = await loadTimeline(run, params["timeline_id"]);
+    const getVersionFn = await resolveCapabilityMethod(
+      run,
+      "getTimelineVersion"
+    );
+    if (!getVersionFn) {
+      return { error: "get_timeline_version is not available on this store." };
+    }
+    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
     if (isError(seq)) return seq;
 
     const number = versionNumber(params["version"]);
     if (isError(number)) return number;
 
-    const { TimelineSequenceVersion } = await import("@nodetool-ai/models");
-    const version = await TimelineSequenceVersion.findByVersion(seq.id, number);
+    const version = await getVersionFn({
+      userId: seq.userId,
+      timelineId: seq.id,
+      version: number
+    });
     if (!version) {
       return {
         error: `Timeline ${seq.id} has no version ${number}. Call list_timeline_versions to see the available ones.`
@@ -335,7 +482,7 @@ const getTimelineVersion: CapabilityExport = {
 
     return {
       timeline_id: seq.id,
-      ...toVersionListItem(version),
+      ...toPortVersionListItem(version),
       document
     };
   }
@@ -344,22 +491,31 @@ const getTimelineVersion: CapabilityExport = {
 const createTimelineVersion: CapabilityExport = {
   spec: createTimelineVersionSpec,
   impl: async (run, params) => {
-    const seq = await loadTimeline(run, params["timeline_id"]);
+    const createVersionFn = await resolveCapabilityMethod(
+      run,
+      "createTimelineVersion"
+    );
+    if (!createVersionFn) {
+      return {
+        error: "create_timeline_version is not available on this store."
+      };
+    }
+    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
     if (isError(seq)) return seq;
 
-    const { TimelineSequenceVersion } = await import("@nodetool-ai/models");
     const name =
-      isString(params["name"]) && params["name"]
-        ? params["name"]
-        : null;
-    const version = await TimelineSequenceVersion.snapshot(seq, {
+      isString(params["name"]) && params["name"] ? params["name"] : null;
+    const version = await createVersionFn({
+      userId: seq.userId,
+      timelineId: seq.id,
       saveType: "manual",
       name
     });
+    if (!version) return { error: `Timeline ${seq.id} was not found.` };
     return {
       ok: true,
       timeline_id: seq.id,
-      ...toVersionListItem(version)
+      ...toPortVersionListItem(version)
     };
   }
 };
@@ -367,58 +523,48 @@ const createTimelineVersion: CapabilityExport = {
 const restoreTimelineVersion: CapabilityExport = {
   spec: restoreTimelineVersionSpec,
   impl: async (run, params) => {
-    const seq = await loadTimeline(run, params["timeline_id"]);
+    const getVersionFn = await resolveCapabilityMethod(
+      run,
+      "getTimelineVersion"
+    );
+    const restoreVersionFn = await resolveCapabilityMethod(
+      run,
+      "restoreTimelineVersion"
+    );
+    if (!getVersionFn || !restoreVersionFn) {
+      return {
+        error: "restore_timeline_version is not available on this store."
+      };
+    }
+    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
     if (isError(seq)) return seq;
 
     const number = versionNumber(params["version"]);
     if (isError(number)) return number;
 
-    const { TimelineSequence, TimelineSequenceVersion } =
-      await import("@nodetool-ai/models");
-    const version = await TimelineSequenceVersion.findByVersion(seq.id, number);
+    const version = await getVersionFn({
+      userId: seq.userId,
+      timelineId: seq.id,
+      version: number
+    });
     if (!version) {
       return {
         error: `Timeline ${seq.id} has no version ${number}. Call list_timeline_versions to see the available ones.`
       };
     }
-
     const document = parseVersionDocument(version.document);
     if (isError(document)) return document;
 
-    // Snapshot what is about to be overwritten first, so a restore is itself
-    // undoable.
-    const undo = await TimelineSequenceVersion.snapshot(seq, {
-      saveType: "restore",
-      name: `Before restore to v${number}`
+    const restored = await restoreVersionFn({
+      userId: seq.userId,
+      timelineId: seq.id,
+      version: number
     });
-
-    let updated: TimelineSequence | null;
-    try {
-      updated = await TimelineSequence.updateFieldsIfUnchanged(
-        seq.id,
-        seq.updated_at,
-        {
-          document: JSON.stringify(document),
-          fps: version.fps,
-          width: version.width,
-          height: version.height,
-          duration_ms: version.duration_ms
-        }
-      );
-    } catch (error) {
-      // The write rejects a document without tracks/clips/markers arrays. That
-      // is a snapshot too old or too broken to restore, not a failed call.
+    if (!restored.ok) {
+      const undoVersion = (restored as { undoVersion?: number }).undoVersion;
       return {
-        error: `Version ${number} of timeline ${seq.id} cannot be restored: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        undo_version: undo.version
-      };
-    }
-    if (!updated) {
-      return {
-        error: `Timeline ${seq.id} was modified since it was read (optimistic concurrency conflict); nothing was restored. Retry the call.`,
-        undo_version: undo.version
+        error: restored.error,
+        ...(undoVersion !== undefined ? { undo_version: undoVersion } : {})
       };
     }
 
@@ -434,12 +580,12 @@ const restoreTimelineVersion: CapabilityExport = {
       ok: true,
       timeline_id: seq.id,
       restored_version: number,
-      undo_version: undo.version,
-      fps: updated.fps,
-      width: updated.width,
-      height: updated.height,
-      duration_ms: updated.duration_ms,
-      updated_at: updated.updated_at,
+      undo_version: restored.undoVersion,
+      fps: version.fps,
+      width: version.width,
+      height: version.height,
+      duration_ms: version.durationMs,
+      updated_at: restored.updatedAt,
       validation,
       summary: validationSummary(validation)
     };
@@ -449,20 +595,31 @@ const restoreTimelineVersion: CapabilityExport = {
 const deleteTimelineVersion: CapabilityExport = {
   spec: deleteTimelineVersionSpec,
   impl: async (run, params) => {
-    const seq = await loadTimeline(run, params["timeline_id"]);
+    const deleteVersionFn = await resolveCapabilityMethod(
+      run,
+      "deleteTimelineVersion"
+    );
+    if (!deleteVersionFn) {
+      return {
+        error: "delete_timeline_version is not available on this store."
+      };
+    }
+    const seq = await loadOwnedTimelineHeader(run, params["timeline_id"]);
     if (isError(seq)) return seq;
 
     const number = versionNumber(params["version"]);
     if (isError(number)) return number;
 
-    const { TimelineSequenceVersion } = await import("@nodetool-ai/models");
-    const version = await TimelineSequenceVersion.findByVersion(seq.id, number);
-    if (!version) {
+    const deleted = await deleteVersionFn({
+      userId: seq.userId,
+      timelineId: seq.id,
+      version: number
+    });
+    if (!deleted) {
       return {
         error: `Timeline ${seq.id} has no version ${number}. Call list_timeline_versions to see the available ones.`
       };
     }
-    await version.delete();
     return {
       ok: true,
       timeline_id: seq.id,
@@ -3077,8 +3234,18 @@ const deleteTimeline: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { TimelineSequence } = await import("@nodetool-ai/models");
     const id = String(params["timeline_id"]);
+    if (run.store !== undefined) {
+      const deleteTimelineFn = await requireCapabilityMethod(
+        run,
+        "deleteTimelineSequence"
+      );
+      const deleted = await deleteTimelineFn({ userId, id });
+      return deleted
+        ? { timeline_id: id, deleted: true }
+        : { error: `Timeline sequence ${id} was not found, or it is not yours.` };
+    }
+    const { TimelineSequence } = await import("@nodetool-ai/models");
     const deleted = await TimelineSequence.deleteOwned(userId, id);
     return deleted
       ? { timeline_id: id, deleted: true }

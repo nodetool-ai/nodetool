@@ -144,6 +144,7 @@ import {
 } from "../utils/type-guards.js";
 import { resolveProjectId } from "./project-scope.js";
 import { parseRename } from "./rename.js";
+import { requireCapabilityMethod } from "./store-port.js";
 
 /** The run environment this run can execute a workflow in, or null. */
 function runEnvironmentOf(run: CapabilityRun) {
@@ -155,6 +156,29 @@ async function listUserWorkflows(
   limit: number,
   query?: string
 ): Promise<unknown> {
+  if (run.store !== undefined) {
+    const userId = userIdOf(run.context);
+    const listWorkflowsFn = await requireCapabilityMethod(run, "listWorkflows");
+    const page = await listWorkflowsFn({
+      userId,
+      projectId: run.projectId ?? null,
+      query: { limit }
+    });
+    let rows = page.rows;
+    if (query) {
+      const needle = query.toLowerCase();
+      rows = rows.filter(
+        (row) =>
+          row.name.toLowerCase().includes(needle) ||
+          (row.description ?? "").toLowerCase().includes(needle) ||
+          (row.tags ?? []).some((tag) => tag.toLowerCase().includes(needle))
+      );
+    }
+    return lightWorkflowList({
+      workflows: rows.map((w) => workflowRecord(w)),
+      next: query ? null : page.next
+    });
+  }
   const { Workflow } = await import("@nodetool-ai/models");
   if (query) {
     // The library index matches the name, description, tags and the text in
@@ -242,8 +266,20 @@ const listWorkflows: CapabilityExport = {
 const getWorkflow: CapabilityExport = {
   spec: getWorkflowSpec,
   impl: async (run, params) => {
-    const { Workflow } = await import("@nodetool-ai/models");
     const workflowId = String(params["workflow_id"]);
+    if (run.store !== undefined) {
+      const getWorkflowFn = await requireCapabilityMethod(run, "getWorkflow");
+      const workflow = await getWorkflowFn({
+        userId: userIdOf(run.context),
+        id: workflowId
+      });
+      if (!workflow) return { error: `Workflow ${workflowId} was not found.` };
+      if (run.projectId !== undefined && workflow.project_id !== run.projectId) {
+        return { error: `Workflow ${workflowId} was not found.` };
+      }
+      return workflowRecord(workflow);
+    }
+    const { Workflow } = await import("@nodetool-ai/models");
     const workflow = await Workflow.find(userIdOf(run.context), workflowId);
     if (!workflow) return { error: `Workflow ${workflowId} was not found.` };
     if (run.projectId !== undefined && workflow.project_id !== run.projectId) {
@@ -256,8 +292,49 @@ const getWorkflow: CapabilityExport = {
 const createWorkflow: CapabilityExport = {
   spec: createWorkflowSpec,
   impl: async (run, params) => {
-    const { Project, Workflow } = await import("@nodetool-ai/models");
     const projectId = resolveProjectId(run, params);
+    if (run.store !== undefined) {
+      const userId = userIdOf(run.context);
+      if (projectId !== "default") {
+        const getProjectFn = await requireCapabilityMethod(run, "getProject");
+        if (!(await getProjectFn({ userId, id: projectId }))) {
+          return { error: "Project not found." };
+        }
+      }
+      const prepared = await prepareWorkflowGraphForSave(params["graph"], {
+        nodeRegistry: run.nodeRegistry,
+        modelCatalogs: run.modelCatalogs
+      });
+      if (!prepared.ok) return prepared.error;
+      const graph = prepared.graph;
+      const unselected = run.nodeRegistry
+        ? unsetModelSelectionWarning(graph, run.nodeRegistry)
+        : null;
+      const createWorkflowFn = await requireCapabilityMethod(
+        run,
+        "createWorkflow"
+      );
+      const created = await createWorkflowFn({
+        userId,
+        projectId,
+        input: {
+          name: String(params["name"]),
+          description: isString(params["description"])
+            ? params["description"]
+            : "",
+          tags: Array.isArray(params["tags"])
+            ? (params["tags"] as string[])
+            : [],
+          access: params["access"] === "public" ? "public" : "private",
+          graph: graph as unknown as Parameters<
+            typeof createWorkflowFn
+          >[0]["input"]["graph"],
+          run_mode: "workflow"
+        }
+      });
+      return { ...workflowRecord(created), ...unselected };
+    }
+    const { Project, Workflow } = await import("@nodetool-ai/models");
     if (
       projectId !== "default" &&
       !(await Project.findOwned(userIdOf(run.context), projectId))
@@ -459,8 +536,19 @@ const removeWorkflowLink: CapabilityExport = {
 const deleteWorkflow: CapabilityExport = {
   spec: deleteWorkflowSpec,
   impl: async (run, params) => {
-    const { Workflow } = await import("@nodetool-ai/models");
     const id = String(params["workflow_id"]);
+    if (run.store !== undefined) {
+      const deleteWorkflowFn = await requireCapabilityMethod(
+        run,
+        "deleteWorkflow"
+      );
+      const deleted = await deleteWorkflowFn({
+        userId: userIdOf(run.context),
+        id
+      });
+      return deleted ? { workflow_id: id, deleted: true } : notYours(id);
+    }
+    const { Workflow } = await import("@nodetool-ai/models");
     const deleted = await Workflow.deleteOwned(userIdOf(run.context), id);
     return deleted ? { workflow_id: id, deleted: true } : notYours(id);
   }

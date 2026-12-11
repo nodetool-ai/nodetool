@@ -9,6 +9,7 @@
 
 import { isNonBlankString } from "../utils/type-guards.js";
 import type { CapabilityRun } from "./types.js";
+import { resolveCapabilityMethod } from "./store-port.js";
 
 export const DEFAULT_PROJECT_ID = "default";
 
@@ -38,6 +39,10 @@ export async function resolveReadProjectId(
   if (projectId !== DEFAULT_PROJECT_ID || !isNonBlankString(userId)) {
     return projectId;
   }
-  const { Project } = await import("@nodetool-ai/models");
-  return (await Project.migrateToPersonal(userId)).project.id;
+  const personalId = `personal:${userId}`;
+  const ownsProject = await resolveCapabilityMethod(run, "ownsProject");
+  if (ownsProject) {
+    await ownsProject({ userId, projectId: personalId });
+  }
+  return personalId;
 }

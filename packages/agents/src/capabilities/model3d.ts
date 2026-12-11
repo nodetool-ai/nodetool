@@ -38,6 +38,7 @@ import type {
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import { BLENDER_DISABLED_ERROR, isBlenderEnabled } from "../blender-gate.js";
 import {
   createModel3dSpec,
@@ -113,8 +114,8 @@ async function loadModelBytes(
   const userId = userIdOf(run.context);
   if (!userId) return { error: "No user is bound to this session." };
 
-  const { Asset } = await import("@nodetool-ai/models");
-  const asset = await Asset.find(userId, assetId);
+  const getAssetFn = await requireCapabilityMethod(run, "getAsset");
+  const asset = await getAssetFn({ userId, id: assetId });
   // A model owned by someone else reads as missing — the rule every other
   // capability's ownership check applies.
   if (!asset) return { error: `3D model ${assetId} was not found.` };
@@ -214,8 +215,7 @@ const listModel3ds: CapabilityExport = {
       : DEFAULT_LIMIT;
     const query = isString(params["query"]) ? params["query"].trim() : "";
 
-    const { Asset } = await import("@nodetool-ai/models");
-    const { searchAssets } = await import("@nodetool-ai/search-services");
+    const listAssetsFn = await requireCapabilityMethod(run, "listAssets");
     // Two passes, because an uploaded `.glb` often arrives typed
     // `application/octet-stream` — the reason `normalizeAssetContentType`
     // exists. Filtering on `model/` alone would hide exactly those, and the
@@ -224,10 +224,19 @@ const listModel3ds: CapabilityExport = {
     const page = limit * 4;
     const fetched = await Promise.all(
       ["model", "application/octet-stream"].map(async (contentType) => {
-        const assets = query
-          ? (await searchAssets(userId, query, { contentType, limit: page })).assets
-          : (await Asset.paginate(userId, { contentType, limit: page }))[0];
-        return assets;
+        if (query && run.store === undefined) {
+          const { searchAssets } = await import("@nodetool-ai/search-services");
+          return (await searchAssets(userId, query, { contentType, limit: page })).assets;
+        }
+        const listed = await listAssetsFn({
+          userId,
+          query: { content_type: contentType, page_size: page }
+        });
+        if (!query) return listed.rows;
+        const lower = query.toLowerCase();
+        return listed.rows.filter((asset) =>
+          asset.name.toLowerCase().includes(lower)
+        );
       })
     );
 

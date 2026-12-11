@@ -19,15 +19,19 @@
  * namespaces".
  */
 
-import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { isShortResourceId } from "@nodetool-ai/protocol";
 import type {
-  Asset,
-  Memory as MemoryRow,
-  MemoryKind,
-  MemoryResource
-} from "@nodetool-ai/models";
-import type { CapabilityExport, CapabilityModule } from "./types.js";
+  ProcessingContext,
+  ProcessingContextModelInterfaces
+} from "@nodetool-ai/runtime";
+import type { AssetRow } from "@nodetool-ai/protocol/api-schemas/host.js";
+import type { CapabilityExport, CapabilityModule, CapabilityRun } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
+
+type MemoryRow = Awaited<
+  ReturnType<NonNullable<ProcessingContextModelInterfaces["listMemories"]>>
+>[number] & { updated_at?: string };
+type MemoryResource = NonNullable<MemoryRow["resources"]>[number];
+type MemoryKind = "note" | "fact" | "preference" | "decision" | "resource";
 import {
   memorySaveSpec,
   memoryGetSpec,
@@ -53,8 +57,9 @@ function coerceKind(value: unknown): MemoryKind {
 }
 
 /** Build the canonical `asset://<id>.<ext>` uri for an asset. */
-function assetUri(asset: Asset): string {
-  const ext = asset.fileExtension;
+function assetUri(asset: Pick<AssetRow, "id" | "name">): string {
+  const dot = asset.name.lastIndexOf(".");
+  const ext = dot >= 0 ? asset.name.slice(dot + 1).toLowerCase() : "";
   return ext ? `asset://${asset.id}.${ext}` : `asset://${asset.id}`;
 }
 
@@ -65,6 +70,7 @@ function assetUri(asset: Asset): string {
  * layer can't cheaply verify). `uri`/`label` for assets are backfilled.
  */
 async function normalizeResources(
+  run: CapabilityRun,
   userId: string,
   raw: unknown
 ): Promise<{
@@ -72,11 +78,10 @@ async function normalizeResources(
   dropped: MemoryResource[];
 }> {
   if (!Array.isArray(raw)) return { resources: [], dropped: [] };
-  const { Asset } = await import("@nodetool-ai/models");
+  const getAssetFn = await requireCapabilityMethod(run, "getAsset");
   const resources: MemoryResource[] = [];
   const dropped: MemoryResource[] = [];
 
-  // Pre-fetch all assets to avoid N+1 queries
   const assetIds = new Set<string>();
   const rawObjects: Array<{
     obj: Record<string, unknown>;
@@ -99,23 +104,20 @@ async function normalizeResources(
     }
   }
 
-  const assetMap = new Map<string, Asset>();
+  const assetMap = new Map<string, AssetRow>();
   if (assetIds.size > 0) {
-    const assets = await Asset.findMany(
-      userId,
-      [...assetIds].filter((id) => !isShortResourceId(id))
+    const entries = await Promise.all(
+      [...assetIds].map(async (id) => [id, await getAssetFn({ userId, id })] as const)
     );
-    for (const asset of assets) {
-      assetMap.set(asset.id, asset);
-    }
-    for (const id of assetIds) {
-      if (!isShortResourceId(id)) continue;
-      const asset = await Asset.find(userId, id);
-      if (asset) assetMap.set(id, asset);
+    for (const [id, asset] of entries) {
+      if (asset) {
+        assetMap.set(id, asset);
+        assetMap.set(asset.id, asset);
+      }
     }
   }
 
-  for (const { obj, ref } of rawObjects) {
+  for (const { ref } of rawObjects) {
     if (ref.type === "asset") {
       const asset = assetMap.get(ref.id);
       if (!asset) {
@@ -138,11 +140,12 @@ async function normalizeResources(
  * kind through unchanged.
  */
 async function resolveResources(
+  run: CapabilityRun,
   userId: string,
   resources: MemoryResource[] | null | undefined
 ): Promise<MemoryResource[]> {
   if (!Array.isArray(resources) || resources.length === 0) return [];
-  const { Asset } = await import("@nodetool-ai/models");
+  const getAssetFn = await requireCapabilityMethod(run, "getAsset");
 
   const assetIds = new Set<string>();
   for (const ref of resources) {
@@ -151,11 +154,16 @@ async function resolveResources(
     }
   }
 
-  const assetMap = new Map();
+  const assetMap = new Map<string, AssetRow>();
   if (assetIds.size > 0) {
-    const assets = await Asset.findMany(userId, Array.from(assetIds));
-    for (const asset of assets) {
-      assetMap.set(asset.id, asset);
+    const entries = await Promise.all(
+      [...assetIds].map(async (id) => [id, await getAssetFn({ userId, id })] as const)
+    );
+    for (const [id, asset] of entries) {
+      if (asset) {
+        assetMap.set(id, asset);
+        assetMap.set(asset.id, asset);
+      }
     }
   }
 
@@ -245,13 +253,14 @@ const memorySave: CapabilityExport = {
     }
     try {
       const { resources, dropped } = await normalizeResources(
+        run,
         scope.userId,
         params.resources
       );
-      const { Memory } = await import("@nodetool-ai/models");
-      const memory = await Memory.create<MemoryRow>({
-        user_id: scope.userId,
-        thread_id: scope.threadId,
+      const createMemoryFn = await requireCapabilityMethod(run, "createMemory");
+      const memory = await createMemoryFn({
+        userId: scope.userId,
+        threadId: scope.threadId,
         kind: coerceKind(params.kind),
         title: isString(params.title) ? params.title.trim() : "",
         content,
@@ -279,6 +288,7 @@ const memorySave: CapabilityExport = {
 
 /** Shape one row for a tool result, resolving its resource refs. */
 async function toItem(
+  run: CapabilityRun,
   userId: string,
   currentThreadId: string,
   memory: MemoryRow
@@ -294,8 +304,8 @@ async function toItem(
       currentThreadId && memory.thread_id === currentThreadId
     ),
     created_at: memory.created_at,
-    updated_at: memory.updated_at,
-    resources: await resolveResources(userId, memory.resources)
+    updated_at: memory.updated_at ?? memory.created_at,
+    resources: await resolveResources(run, userId, memory.resources)
   };
 }
 
@@ -306,15 +316,23 @@ const memoryList: CapabilityExport = {
     if ("error" in scope) return { success: false, error: scope.error };
 
     try {
-      const { Memory } = await import("@nodetool-ai/models");
-      const rows = await Memory.list(scope.userId, {
-        limit: boundedLimit(params.limit, 100, 200),
-        ...threadFilter(params.thread, scope.threadId),
-        ...kindsFilter(params.kinds)
+      const listMemoriesFn = await requireCapabilityMethod(run, "listMemories");
+      const limit = boundedLimit(params.limit, 100, 200);
+      const { threadId } = threadFilter(params.thread, scope.threadId);
+      const { kinds } = kindsFilter(params.kinds);
+      const rawRows = await listMemoriesFn({
+        userId: scope.userId,
+        limit: kinds && kinds.length > 1 ? Math.max(limit, 200) : limit,
+        ...(threadId !== undefined && { threadId }),
+        ...(kinds && kinds.length === 1 ? { kind: kinds[0] } : {})
       });
+      const rows =
+        kinds && kinds.length > 1
+          ? rawRows.filter((row) => kinds.includes(row.kind)).slice(0, limit)
+          : rawRows;
       const items = [];
       for (const memory of rows) {
-        items.push(await toItem(scope.userId, scope.threadId, memory));
+        items.push(await toItem(run, scope.userId, scope.threadId, memory));
       }
       return { success: true, count: items.length, memories: items };
     } catch (e) {
@@ -343,10 +361,10 @@ const memoryGet: CapabilityExport = {
     }
 
     try {
-      const { Memory } = await import("@nodetool-ai/models");
       let memory: MemoryRow | null = null;
       if (memoryId) {
-        memory = await Memory.find(scope.userId, memoryId);
+        const getMemoryFn = await requireCapabilityMethod(run, "getMemory");
+        memory = await getMemoryFn({ userId: scope.userId, id: memoryId });
         if (!memory) {
           return { success: false, error: `Memory not found: ${memoryId}` };
         }
@@ -354,7 +372,15 @@ const memoryGet: CapabilityExport = {
         // The search narrows to rows containing every word of the title, newest
         // first; the exact title match among them is the one asked for.
         const wanted = title.toLowerCase();
-        const rows = await Memory.search(scope.userId, title, { limit: 200 });
+        const searchMemoriesFn = await requireCapabilityMethod(
+          run,
+          "searchMemories"
+        );
+        const rows = await searchMemoriesFn({
+          userId: scope.userId,
+          query: title,
+          limit: 200
+        });
         memory =
           rows.find((row) => (row.title ?? "").trim().toLowerCase() === wanted) ??
           null;
@@ -367,7 +393,7 @@ const memoryGet: CapabilityExport = {
       }
       return {
         success: true,
-        memory: await toItem(scope.userId, scope.threadId, memory)
+        memory: await toItem(run, scope.userId, scope.threadId, memory)
       };
     } catch (e) {
       return {
@@ -394,15 +420,27 @@ const memorySearch: CapabilityExport = {
     }
 
     try {
-      const { Memory } = await import("@nodetool-ai/models");
-      const rows = await Memory.search(scope.userId, query, {
-        limit: boundedLimit(params.limit, 25, 200),
-        ...threadFilter(params.thread, scope.threadId),
-        ...kindsFilter(params.kinds)
+      const searchMemoriesFn = await requireCapabilityMethod(
+        run,
+        "searchMemories"
+      );
+      const limit = boundedLimit(params.limit, 25, 200);
+      const { threadId } = threadFilter(params.thread, scope.threadId);
+      const { kinds } = kindsFilter(params.kinds);
+      const rawRows = await searchMemoriesFn({
+        userId: scope.userId,
+        query,
+        limit: kinds && kinds.length > 1 ? Math.max(limit, 200) : limit,
+        ...(threadId !== undefined && { threadId }),
+        ...(kinds && kinds.length === 1 ? { kind: kinds[0] } : {})
       });
+      const rows =
+        kinds && kinds.length > 1
+          ? rawRows.filter((row) => kinds.includes(row.kind)).slice(0, limit)
+          : rawRows;
       const items = [];
       for (const memory of rows) {
-        items.push(await toItem(scope.userId, scope.threadId, memory));
+        items.push(await toItem(run, scope.userId, scope.threadId, memory));
       }
       return { success: true, count: items.length, memories: items };
     } catch (e) {
@@ -430,9 +468,9 @@ const memoryUpdate: CapabilityExport = {
     }
 
     try {
-      const { Memory } = await import("@nodetool-ai/models");
-      const memory = await Memory.find(scope.userId, memoryId);
-      if (!memory) {
+      const getMemoryFn = await requireCapabilityMethod(run, "getMemory");
+      const existing = await getMemoryFn({ userId: scope.userId, id: memoryId });
+      if (!existing) {
         return { success: false, error: `Memory not found: ${memoryId}` };
       }
 
@@ -467,24 +505,34 @@ const memoryUpdate: CapabilityExport = {
       }
 
       let dropped: MemoryResource[] = [];
-      if (content !== undefined) memory.content = content;
-      if (isString(params.title)) memory.title = params.title.trim();
-      if (params.kind !== undefined) memory.kind = coerceKind(params.kind);
+      let nextResources: MemoryResource[] | null | undefined;
       if (params.resources !== undefined) {
         const normalized = await normalizeResources(
+          run,
           scope.userId,
           params.resources
         );
-        memory.resources =
+        nextResources =
           normalized.resources.length > 0 ? normalized.resources : null;
         dropped = normalized.dropped;
       }
-      await memory.save();
+      const updateMemoryFn = await requireCapabilityMethod(run, "updateMemory");
+      const updated = await updateMemoryFn({
+        userId: scope.userId,
+        id: existing.id,
+        ...(content !== undefined && { content }),
+        ...(isString(params.title) && { title: params.title.trim() }),
+        ...(params.kind !== undefined && { kind: coerceKind(params.kind) }),
+        ...(nextResources !== undefined && { resources: nextResources })
+      });
+      if (!updated) {
+        return { success: false, error: `Memory not found: ${memoryId}` };
+      }
 
       return {
         success: true,
-        memory_id: memory.id,
-        resources: await resolveResources(scope.userId, memory.resources),
+        memory_id: updated.id,
+        resources: await resolveResources(run, scope.userId, updated.resources),
         ...droppedNote(dropped)
       };
     } catch (e) {
@@ -512,12 +560,14 @@ const memoryDelete: CapabilityExport = {
     }
 
     try {
-      const { Memory } = await import("@nodetool-ai/models");
-      const memory = await Memory.find(scope.userId, memoryId);
-      if (!memory) {
+      const deleteMemoryFn = await requireCapabilityMethod(run, "deleteMemory");
+      const deleted = await deleteMemoryFn({
+        userId: scope.userId,
+        id: memoryId
+      });
+      if (!deleted) {
         return { success: false, error: `Memory not found: ${memoryId}` };
       }
-      await memory.delete();
       return { success: true, memory_id: memoryId };
     } catch (e) {
       return {

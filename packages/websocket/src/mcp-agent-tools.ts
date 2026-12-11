@@ -103,15 +103,11 @@ import { fileURLToPath } from "node:url";
 import { loadSharpOrThrow } from "@nodetool-ai/runtime";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "./lib/temp-url-resolver.js";
+import { resolveSessionModelInterfaces } from "./session/model-interfaces.js";
 import { generationAdmissionFor } from "./lib/generation-admission.js";
 import { registerDslFlowBackend } from "./flow-backend.js";
 import { normalizeAssetContentType } from "@nodetool-ai/asset-services/asset-paths";
 import { toAssetResponse } from "./lib/asset-response.js";
-import {
-  createAssetModelInterface,
-  updateAssetBytesModelInterface
-} from "./lib/asset-model-interface.js";
-import { getAssetInfoModelInterface } from "@nodetool-ai/asset-services/text-documents";
 import {
   IMPORTED_DIRECTORY,
   saveProjectAsset
@@ -232,11 +228,7 @@ function buildAgentToolContext(userId: string): ProcessingContext {
     workflowId: null,
     resolveSecret: (key) => context.getSecret(key)
   });
-  context.setModelInterfaces({
-    createAsset: createAssetModelInterface,
-    updateAssetBytes: updateAssetBytesModelInterface,
-    getAssetInfo: getAssetInfoModelInterface
-  });
+  context.setModelInterfaces(resolveSessionModelInterfaces(userId));
   return context;
 }
 
@@ -1236,6 +1228,7 @@ export function registerAgentMcpTools(
     capabilities: hostCapabilities,
     context,
     gate,
+    store: resolveSessionModelInterfaces(scope.userId),
     availableSecrets: contextSecretAvailability(context),
     nodeRegistry: options.registry,
     ...hostDeps,

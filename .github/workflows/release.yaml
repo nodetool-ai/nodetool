@@ -173,9 +173,84 @@ jobs:
           git show "$SOURCE_REF:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
           node scripts/release-notes.mjs "$VERSION" "$RUNNER_TEMP/CHANGELOG.md" --require > /dev/null
 
-  release-build:
+  # Native x86_64 nodetool-daemon bundle for the macOS Intel (x64) Electron app.
+  # Built on macos-15-intel so Homebrew installs native x86_64 libvips/webp
+  # bottles, every non-system dylib is relocated into electron/daemon/lib/ via
+  # @loader_path, and clean-env smoke boot runs natively on x86_64 before
+  # release-build packages the x64 macOS app.
+  build-daemon-macos-x64:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          package-manager-cache: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Configure node-gyp Python path
+        shell: bash
+        run: |
+          echo "npm_config_python=$(which python)" >> "$GITHUB_ENV"
+          echo "NODE_GYP_FORCE_PYTHON=$(which python)" >> "$GITHUB_ENV"
+
+      # native/datastore/migrate/build.mjs imports esbuild and resolves
+      # @nodetool-ai/models/dist/migrations/{runner,db-adapter,state}.js during
+      # CMake's migrate.bin target, so install deps and build @nodetool-ai/models
+      # before running build-daemon.mjs.
+      - name: Install dependencies (macOS x64)
+        shell: bash
+        run: npm ci
+
+      - name: Build @nodetool-ai/models migration inputs (macOS x64)
+        shell: bash
+        env:
+          NODE_OPTIONS: "--max_old_space_size=4096"
+        run: |
+          set -euo pipefail
+          npx turbo run build --filter=@nodetool-ai/models...
+          test -f packages/models/dist/migrations/runner.js
+          test -f packages/models/dist/migrations/db-adapter.js
+          test -f packages/models/dist/migrations/state.js
+
+      - name: Select newest Xcode for nodetool-daemon (macOS x64)
+        shell: bash
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+
+      - name: Install nodetool-daemon dependencies (macOS x64)
+        shell: bash
+        run: |
+          brew install ninja pkgconf vips webp
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+
+      - name: Build, bundle, and verify nodetool-daemon (macOS x64)
+        shell: bash
+        run: node electron/scripts/build-daemon.mjs --arch x86_64 --verify
+
+      - name: Upload staged nodetool-daemon bundle (macOS x64)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nodetool-daemon-macos-x64
+          path: electron/daemon
+          if-no-files-found: error
+          retention-days: 1
+
+  release-build:
+    needs: [preflight, build-daemon-macos-x64]
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.build-daemon-macos-x64.result == 'success' }}
     strategy:
       fail-fast: false
       # macOS builds one architecture per job. Each app waits several minutes
@@ -397,6 +472,112 @@ jobs:
         shell: bash
         run: node electron/scripts/build-account-helper.mjs --test
 
+      # The local database daemon (native/daemon). electron-builder packs
+      # electron/daemon/ as resources/daemon/ (nodetool-daemon, nodetool-scheduler,
+      # nodetool-migrate, modules/descriptors.json, modules/migrate.bin, plus
+      # relocated non-system runtime libs). macOS x64 downloads the verified
+      # x86_64 bundle built in `build-daemon-macos-x64`.
+      - name: Install nodetool-daemon build tools (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config patchelf meson libglib2.0-dev libexpat1-dev libjpeg-turbo8-dev libpng-dev
+
+      - name: Pinned nodetool-daemon dependencies (Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        uses: ./.github/actions/graph-runner-deps
+        env:
+          VIPS_VERSION: "8.18.7"
+          VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
+          WEBP_VERSION: "1.6.0"
+          WEBP_SHA256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+          TESSERACT_VERSION: "5.5.3"
+          TESSERACT_SHA256: 9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884
+          DEPS_PREFIX: /opt/nt-graph-runner-deps
+
+      - name: Select newest Xcode for nodetool-daemon (macOS arm64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+
+      - name: Install nodetool-daemon dependencies (macOS arm64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          brew install ninja pkgconf vips webp
+          echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+
+      - name: Cache key for nodetool-daemon vcpkg packages (Windows)
+        id: daemon-vcpkg-key
+        if: matrix.os == 'windows-2022'
+        shell: bash
+        run: |
+          echo "key=native-vcpkg-vips-webp-curl-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "fallback-key=native-vcpkg-harfbuzz-freetype-vips-webp-tesseract-icu-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-binary"),readwrite" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/vcpkg-binary"
+
+      - name: Restore nodetool-daemon vcpkg packages (Windows)
+        id: daemon-vcpkg-cache
+        if: matrix.os == 'windows-2022'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-binary
+          key: ${{ steps.daemon-vcpkg-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.daemon-vcpkg-key.outputs.fallback-key }}
+
+      - name: Install nodetool-daemon dependencies (Windows)
+        if: matrix.os == 'windows-2022'
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            choco install -y ninja pkgconfiglite || true
+            if command -v pkg-config.exe >/dev/null; then break; fi
+            sleep 60
+          done
+          if ! command -v pkg-config.exe >/dev/null; then
+            echo "::error::Chocolatey could not install pkg-config"
+            exit 1
+          fi
+          vcpkg install "libvips[cplusplus,jpeg,png,webp]" libwebp curl --triplet x64-windows
+          vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
+          echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
+          echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
+
+      - name: Set up MSVC for nodetool-daemon (Windows)
+        if: matrix.os == 'windows-2022'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Download prebuilt nodetool-daemon bundle (macOS x64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'x64'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nodetool-daemon-macos-x64
+          path: electron/daemon-prebuilt-x64
+
+      - name: Stage and verify prebuilt nodetool-daemon (macOS x64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'x64'
+        shell: bash
+        run: |
+          echo "NODETOOL_DAEMON_BUILD_DIR=$PWD/electron/daemon-prebuilt-x64" >> "$GITHUB_ENV"
+          node electron/scripts/stage-daemon.mjs --source "$PWD/electron/daemon-prebuilt-x64" --arch x86_64 --verify --skip-smoke
+
+      - name: Build, bundle, and verify nodetool-daemon (macOS arm64)
+        if: matrix.os == 'macos-latest' && matrix.arch == 'arm64'
+        shell: bash
+        run: node electron/scripts/build-daemon.mjs --arch arm64 --verify
+
+      - name: Build, bundle, and verify nodetool-daemon (Linux/Windows)
+        if: matrix.os != 'macos-latest'
+        shell: bash
+        run: node electron/scripts/build-daemon.mjs --verify
+
       - name: Create Web Build Archive
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
@@ -449,6 +630,7 @@ jobs:
           npm run prepare-backend
           npm run prepare-mcpb
           npm run prepare-chrome-extension
+          npm run stage-daemon -- --verify
           npx electron-builder --config electron-builder.json --win --x64 --dir --publish never
 
       # Boot the backend out of the packed app before anything is signed or
@@ -749,6 +931,13 @@ jobs:
           npm run prepare-backend
           npm run prepare-mcpb
           npm run prepare-chrome-extension
+          if [ "${{ matrix.os }}" = "macos-latest" ] && [ "${{ matrix.arch }}" = "x64" ]; then
+            npm run stage-daemon -- --arch x86_64 --verify --skip-smoke
+          elif [ "${{ matrix.os }}" = "macos-latest" ] && [ "${{ matrix.arch }}" = "arm64" ]; then
+            npm run stage-daemon -- --arch arm64 --verify
+          else
+            npm run stage-daemon -- --verify
+          fi
           # Explicit CLI targets replace the config's two-arch mac targets.
           npx electron-builder --config electron-builder.json ${{ matrix.arch && format('--mac zip dmg --{0}', matrix.arch) || '' }} --publish never
 

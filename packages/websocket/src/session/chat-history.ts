@@ -1,8 +1,3 @@
-import {
-  isCompactionMessage,
-  turnContextText,
-  type TurnContextSection
-} from "@nodetool-ai/models";
 import { providerSessionSchema } from "@nodetool-ai/protocol";
 import type {
   MessageContent,
@@ -28,6 +23,34 @@ import { resolveContentForProvider } from "../resolve-media-urls.js";
 type ChatMessageWrite = NonNullable<
   ProcessingContextModelInterfaces["createChatMessage"]
 >;
+
+export type TurnContextSection = NonNullable<
+  Parameters<
+    NonNullable<ProcessingContextModelInterfaces["setMessageTurnContext"]>
+  >[0]["turnContext"]
+>[number];
+
+/** `execution_event_type` of a compaction record stored in `nodetool_messages`. */
+export const COMPACTION_EVENT_TYPE = "compaction";
+
+/** Whether a stored message is a compaction record. */
+export function isCompactionMessage(message: {
+  execution_event_type?: string | null;
+}): boolean {
+  return message.execution_event_type === COMPACTION_EVENT_TYPE;
+}
+
+/** The content a compaction record carries for the provider. */
+export function compactionMessageContent(summary: string): string {
+  return `[Conversation so far]\n${summary}`;
+}
+
+/** The text a user message's turn context adds for the model. */
+export function turnContextText(
+  sections: readonly TurnContextSection[] | null | undefined
+): string {
+  return (sections ?? []).map((section) => section.text).join("\n\n");
+}
 
 /** A stored chat message, as the store port answers it. */
 export type ChatMessageRecord = Awaited<ReturnType<ChatMessageWrite>>;
@@ -319,8 +342,6 @@ export function turnContextDelta(
   }
   return out;
 }
-
-export { turnContextText };
 
 /** The bodies of the skills this turn's message named with `/<name>`. */
 export function invokedSkillsSection(
