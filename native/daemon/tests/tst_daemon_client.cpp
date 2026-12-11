@@ -2,8 +2,16 @@
 // client library. Run under ASan+UBSan and under TSan.
 #include "daemon_test.h"
 
+#include "nodetool/daemon/document_versions.h"
+#include "nodetool/daemon/generic_ops.h"
+#include "nodetool/daemon/text_documents.h"
+
+#include <nodetool/documents/document_writer.h>
+#include <nodetool/documents/sketch_file.h>
+
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <deque>
 #include <functional>
 #include <future>
@@ -46,10 +54,16 @@ public:
 
     void sendBytes(std::span<const std::byte> bytes) { require(transport::writeAll(m_fd.get(), bytes).has_value(), "the fake daemon cannot send"); }
 
-    static std::vector<std::byte> encode(wire::FrameType type, const Json& header) {
-        auto encoded = wire::encodeFrame({type, header, {}}, wire::FrameBounds::afterWelcome());
+    static std::vector<std::byte> encode(wire::FrameType type, const Json& header, std::vector<std::byte> payload = {}) {
+        auto encoded = wire::encodeFrame({type, header, std::move(payload)}, wire::FrameBounds::afterWelcome());
         require(encoded.has_value(), "the fake daemon cannot encode a frame");
         return std::move(encoded).value();
+    }
+
+    static std::vector<std::byte> payloadOf(std::string_view text) {
+        std::vector<std::byte> out(text.size());
+        if (!text.empty()) std::memcpy(out.data(), text.data(), text.size());
+        return out;
     }
 
     // Reads hello and answers a welcome for its database. `edit` changes the welcome first.
@@ -68,11 +82,14 @@ public:
     }
 
     // The next request. Its method joins `seen`.
-    wire::Request request() {
+    wire::Request request(std::string* payloadOut = nullptr) {
         const wire::Frame frame = need(read(), "no request");
         require(frame.type == wire::FrameType::Request, "the frame is a request");
         wire::Request parsed = okValue(wire::parseRequest(frame.header), "request");
         seen.push_back(parsed.method);
+        if (payloadOut != nullptr) {
+            payloadOut->assign(reinterpret_cast<const char*>(frame.payload.data()), frame.payload.size());
+        }
         return parsed;
     }
 
@@ -125,12 +142,13 @@ class FakeDaemon {
 public:
     using Script = std::function<void(FakeSession&)>;
 
-    FakeDaemon(const fs::path& database, std::vector<Script> scripts) {
+    FakeDaemon(const fs::path& database, std::vector<Script> scripts, bool releaseListenerOnLastAccept = false) {
         const transport::Endpoint endpoint = okValue(transport::endpointFor(database), "endpoint");
         transport::Fd listener = okValue(transport::listenEndpoint(endpoint), "listen");
         std::packaged_task<Serve> task(&FakeDaemon::serve);
         m_outcome = task.get_future();
-        m_thread = std::thread(std::move(task), endpoint, std::move(listener), std::move(scripts), m_stop);
+        m_thread = std::thread(std::move(task), endpoint, std::move(listener), std::move(scripts), m_stop,
+                               releaseListenerOnLastAccept);
     }
     FakeDaemon(const FakeDaemon&) = delete;
     FakeDaemon& operator=(const FakeDaemon&) = delete;
@@ -146,10 +164,12 @@ public:
     }
 
 private:
-    using Serve = FakeOutcome(const transport::Endpoint&, transport::Fd, std::vector<Script>, const std::shared_ptr<std::atomic<bool>>&);
+    using Serve = FakeOutcome(const transport::Endpoint&, transport::Fd, std::vector<Script>,
+                              const std::shared_ptr<std::atomic<bool>>&, bool);
     static FakeOutcome serve(const transport::Endpoint& endpoint, transport::Fd listener, std::vector<Script> scripts,
-                             const std::shared_ptr<std::atomic<bool>>& stop) {
+                             const std::shared_ptr<std::atomic<bool>>& stop, bool releaseListenerOnLastAccept) {
         FakeOutcome outcome;
+        bool endpointRemoved = false;
         for (std::size_t i = 0; i < scripts.size() && outcome.failure.empty(); ++i) {
             transport::Fd stream;
             const auto until = Clock::now() + std::chrono::seconds(30);
@@ -161,6 +181,11 @@ private:
                 outcome.failure = "connection " + std::to_string(i + 1) + " did not arrive";
                 break;
             }
+            if (releaseListenerOnLastAccept && i + 1 == scripts.size()) {
+                listener.reset();
+                transport::removeEndpoint(endpoint);
+                endpointRemoved = true;
+            }
             FakeSession session(std::move(stream), stop);
             try {
                 scripts[i](session);
@@ -169,7 +194,7 @@ private:
             }
             outcome.seen.push_back(session.seen);
         }
-        transport::removeEndpoint(endpoint);
+        if (!endpointRemoved) transport::removeEndpoint(endpoint);
         return outcome;
     }
 
@@ -230,7 +255,7 @@ void protocolViolation() {
         o.requestTimeout = milliseconds(8000);
         auto client = okValue(Client::connect(o), "connect");
         // Both are reads, which a lost connection would send again.
-        auto first = client->call("settings.list");
+        auto first = client->call("rows.list", {{"kind", "setting"}});
         auto second = client->call("daemon.status");
         require(waitFor([&] { const auto stats = client->stats(); return stats.openIds == 1 && stats.waiting == 1; }),
                 "one request is sent and one waits for credit");
@@ -244,7 +269,7 @@ void protocolViolation() {
         close(client);
         const FakeOutcome outcome = fake.finish();
         require(outcome.failure.empty(), outcome.failure);
-        const std::vector<std::vector<std::string>> expected{{"settings.list"}, {"daemon.status"}};
+        const std::vector<std::vector<std::string>> expected{{"rows.list"}, {"daemon.status"}};
         require(outcome.seen == expected, std::string("after ") + name + " the failed request is not sent again");
         fs::remove_all(dir);
     }
@@ -280,10 +305,12 @@ void lastCreditForInteractive() {
     fs::remove_all(dir);
 }
 
-// 4.3: the welcome's protocol is the highest version in both ranges. A
-// version that hello did not offer refuses the connection.
+// 4.3 & T13 (v2): the welcome's protocol is the highest version in both ranges.
+// A version that hello did not offer (including v1 = 1) refuses the connection,
+// and an incompatible v1 handshake returns `Errc::Unsupported` before any request/write.
 void welcomeProtocolRange() {
-    for (const std::uint32_t version : {0U, wire::kWireVersion + 1}) {
+    require(wire::kWireVersion == 2, "T13 wire protocol version is 2");
+    for (const std::uint32_t version : {0U, 1U, wire::kWireVersion + 1}) {
         const fs::path dir = freshDir("client-welcome-protocol");
         const fs::path database = dir / "nodetool.sqlite3";
         FakeDaemon fake(database, {[version](FakeSession& session) {
@@ -296,6 +323,56 @@ void welcomeProtocolRange() {
         const FakeOutcome outcome = fake.finish();
         require(outcome.failure.empty(), outcome.failure);
         fs::remove_all(dir);
+    }
+
+    // T13: v2 client connecting to a v1 daemon receiving `goodbye { code: "incompatible" }` fails
+    // with `Errc::Unsupported` before any request/write is ever sent.
+    {
+        const fs::path dir = freshDir("client-incompatible-v1-daemon");
+        const fs::path database = dir / "nodetool.sqlite3";
+        FakeDaemon fake(database, {[](FakeSession& session) {
+            const wire::Frame first = need(session.read(), "no hello");
+            require(first.type == wire::FrameType::Hello, "first frame is hello");
+            const wire::Hello hello = okValue(wire::parseHello(first.header), "hello");
+            require(hello.protocol.min == 2 && hello.protocol.max == 2, "v2 client offers protocol {2, 2}");
+            wire::Goodbye gb;
+            gb.reason = "incompatible";
+            gb.error = wire::WireError::make(wire::ErrorCode::Incompatible,
+                                             "protocol 2 is incompatible with v1 daemon");
+            session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(gb)));
+            session.waitClosed();
+        }});
+        auto refused = Client::connect(fakeOptions(database));
+        require(!refused && refused.error().code == Errc::Unsupported,
+                "v1 daemon goodbye incompatible maps to Errc::Unsupported: " +
+                    (refused ? std::string("connected") : describe(refused.error())));
+        const FakeOutcome outcome = fake.finish();
+        require(outcome.failure.empty(), outcome.failure);
+        require(outcome.seen.size() == 1 && outcome.seen[0].empty(), "no request/write sent on incompatible handshake");
+        fs::remove_all(dir);
+    }
+
+    // T13: v1 client `{ min: 1, max: 1 }` connecting to the real v2 `nodetool-daemon` receives
+    // `goodbye { error: { code: "incompatible" } }` -> `Errc::Unsupported` before any request.
+    {
+        const Fixture f = makeFixture("client-v1-rejected-by-v2", 0);
+        auto keeper = connect(f.database);
+        require(keeper->welcome().protocol == 2, "real daemon welcomes on protocol v2");
+        wire::Hello v1Hello;
+        v1Hello.protocol = {1, 1};
+        v1Hello.client = {"tst-v1-client", "0", static_cast<std::int64_t>(transport::selfPid()), ""};
+        v1Hello.database = f.database.string();
+        v1Hello.instance = hex32();
+        v1Hello.userId = "1";
+        v1Hello.app.name = "tst-v1-client";
+        auto [raw, first] = Raw::openWith(f.database, std::move(v1Hello));
+        require(first.type == wire::FrameType::Goodbye, "v2 daemon answers v1 hello with goodbye");
+        const wire::Goodbye gb = okValue(wire::parseGoodbye(first.header), "parse v2 goodbye");
+        require(gb.error.has_value() && gb.error->code == wire::ErrorCode::Incompatible,
+                "v2 daemon goodbye error code is incompatible");
+        require(wire::toCoreError(*gb.error).code == Errc::Unsupported, "incompatible maps to Errc::Unsupported");
+        close(keeper);
+        finish(f);
     }
 }
 
@@ -310,7 +387,21 @@ void drainExtendsStartDeadline() {
     Raw stopper = Raw::open(f.database);
     close(keeper);
     (void)holder.call("test.holdAfterCommit", {{"ms", 6000}});
-    const auto held = holder.request("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), timelineBody("drained"));
+    const std::string mutId = hex32();
+    const std::string now = "2026-12-10T10:00:00.000Z";
+    const Json writeBody = {
+        {"mutationId", mutId},
+        {"ops", Json::array({{{"put", "setting"},
+                              {"values",
+                               {{"id", hex32()},
+                                {"user_id", "1"},
+                                {"key", "DRAIN_TEST"},
+                                {"value", "ok"},
+                                {"description", ""},
+                                {"created_at", now},
+                                {"updated_at", now}}}}})},
+    };
+    const auto held = holder.request("rows.write", {{"mutationId", mutId}}, writeBody.dump());
     std::this_thread::sleep_for(milliseconds(300));
     (void)stopper.call("daemon.stop");
     require(waitFor([&] {
@@ -407,19 +498,62 @@ void deadlines() {
     const Fixture f = makeFixture("client-deadlines");
     auto o = options(f.database);
     o.requestTimeout = milliseconds(300);
+    o.saveTimeout = milliseconds(300);
     auto client = okValue(Client::connect(o), "connect");
     Raw holder = Raw::open(f.database);
     (void)holder.call("test.holdAfterCommit", {{"ms", 1200}});
-    const auto held = holder.request("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), timelineBody("held"));
+    const std::string mutHold = hex32();
+    const std::string now = "2026-12-10T10:00:00.000Z";
+    const Json holdBody = {
+        {"mutationId", mutHold},
+        {"ops", Json::array({{{"put", "setting"},
+                              {"values",
+                               {{"id", hex32()},
+                                {"user_id", "1"},
+                                {"key", "HOLD_DEADLINE"},
+                                {"value", "1"},
+                                {"description", ""},
+                                {"created_at", now},
+                                {"updated_at", now}}}}})},
+    };
+    const auto held = holder.request("rows.write", {{"mutationId", mutHold}}, holdBody.dump());
     std::this_thread::sleep_for(milliseconds(150));
     const auto started = Clock::now();
-    // settings.list waits for the token, so it meets the default deadline of the client.
-    auto late = client->call("settings.list", Json::object(), bytes("{}")).wait();
+    // Another write waits for the write token, so it meets the default deadline of the client.
+    const std::string mutLate = hex32();
+    const Json lateBody = {
+        {"mutationId", mutLate},
+        {"ops", Json::array({{{"put", "setting"},
+                              {"values",
+                               {{"id", hex32()},
+                                {"user_id", "1"},
+                                {"key", "LATE_DEADLINE"},
+                                {"value", "1"},
+                                {"description", ""},
+                                {"created_at", now},
+                                {"updated_at", now}}}}})},
+    };
+    auto late = client->call("rows.write", {{"mutationId", mutLate}}, bytes(lateBody.dump())).wait();
     const auto took = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
     require(!late && late.error().code == Errc::Timeout, "the default deadline ends the call");
     require(took >= 250 && took < 1100, "the deadline is the configured one, took " + std::to_string(took) + " ms");
     // A longer deadline for one call passes.
-    auto patient = client->call("settings.list", Json::object(), bytes("{}"), {Priority::Default, milliseconds(20000)}).wait();
+    const std::string mutPatient = hex32();
+    const Json patientBody = {
+        {"mutationId", mutPatient},
+        {"ops", Json::array({{{"put", "setting"},
+                              {"values",
+                               {{"id", hex32()},
+                                {"user_id", "1"},
+                                {"key", "PATIENT_DEADLINE"},
+                                {"value", "1"},
+                                {"description", ""},
+                                {"created_at", now},
+                                {"updated_at", now}}}}})},
+    };
+    auto patient = client->call("rows.write", {{"mutationId", mutPatient}}, bytes(patientBody.dump()),
+                                {Priority::Default, milliseconds(20000)})
+                       .wait();
     require(patient.has_value(), "a call with its own deadline succeeds");
     require(holder.response(held).ok(), "the held write settled");
     // No daemon and no start on demand: connect ends at once.
@@ -439,17 +573,64 @@ void deadlines() {
 void lastClientLeavesDuringWrite() {
     const Fixture f = makeFixture("client-leaves");
     auto client = connect(f.database, "1", {"--idle-timeout-ms", "300"});
+    const fs::path tlFile = timelineFile(f);
+    const bool hadFile = fs::exists(tlFile);
+    const std::string origBytes = hadFile ? readFile(tlFile) : std::string();
+    const Json expectHash = hadFile ? Json(wire::sha256Hex(origBytes)) : Json(nullptr);
+    const Json doc = Json::parse(timelineBody("left-behind")).at("document");
+    Json diskJson = hadFile ? Json::parse(origBytes)
+                            : Json{{"format", "nodetool.timeline"}, {"version", 1}, {"id", f.timeline()}};
+    diskJson["document"] = doc;
+    const std::string stagedBytes = diskJson.dump(2) + "\n";
+    const Reply staged = okValue(
+        client->call("assets.stage",
+                     {{"projectId", f.users.at("1").at("projectId")},
+                      {"name", wire::pathUtf8(tlFile.filename())},
+                      {"contentType", "application/json"}})
+            .wait(),
+        "stage timeline for lastClientLeavesDuringWrite");
+    const std::string handle = staged.result.at("handle").get<std::string>();
+    {
+        std::ofstream out(wire::pathFromUtf8(staged.result.at("path").get<std::string>()),
+                          std::ios::binary | std::ios::trunc);
+        out << stagedBytes;
+    }
     (void)okValue(client->call("test.holdAfterCommit", {{"ms", 900}}).wait(), "hook");
-    auto pending = client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(timelineBody("left-behind")));
+    const std::string nextAt = [&] {
+        using namespace std::chrono;
+        const auto tp = system_clock::now() + seconds(2);
+        const auto day = floor<days>(tp);
+        const year_month_day ymd{day};
+        const hh_mm_ss<milliseconds> hms{duration_cast<milliseconds>(tp - day)};
+        std::array<char, 40> buf{};
+        (void)std::snprintf(buf.data(), buf.size(), "%04d-%02u-%02uT%02d:%02d:%02d.%03dZ",
+                            static_cast<int>(ymd.year()), static_cast<unsigned>(ymd.month()),
+                            static_cast<unsigned>(ymd.day()), static_cast<int>(hms.hours().count()),
+                            static_cast<int>(hms.minutes().count()), static_cast<int>(hms.seconds().count()),
+                            static_cast<int>(hms.subseconds().count()));
+        return std::string(buf.data());
+    }();
+    RowsWriteRequest req;
+    req.mutationId = hex32();
+    req.ops = Json::array({{{"patch", "timeline"},
+                            {"id", f.timeline()},
+                            {"expect", {{"updated_at", f.updatedAt()}}},
+                            {"set",
+                             {{"document", doc.dump()},
+                              {"file_hash", wire::sha256Hex(stagedBytes)},
+                              {"updated_at", nextAt}}}}});
+    req.files = Json::array({{{"publish", wire::pathUtf8(tlFile)}, {"staged", handle}, {"expectHash", expectHash}}});
+    auto pending = rowsWrite(*client, std::move(req));
     std::this_thread::sleep_for(milliseconds(200));
     require(client->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "shutdown with a write in flight completes");
     auto ended = std::move(pending).wait();
-    require(!ended && ended.error().code == Errc::Cancelled, "the pending save ends with Cancelled");
+    require(!ended && ended.error().code == Errc::Cancelled,
+            "the pending save ends with Cancelled, got: " + (ended ? std::string("ok") : describe(ended.error())));
     client.reset();
     require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(30000)), "the daemon settled the write and left when idle");
     require(sqlText(f.database, "SELECT document FROM timeline_sequences WHERE id = '" + f.timeline() + "'").find("left-behind") != std::string::npos,
             "the write committed");
-    require(readFile(timelineFile(f)).find("left-behind") != std::string::npos, "the work after the commit ran");
+    require(readFile(tlFile).find("left-behind") != std::string::npos, "the work after the commit ran");
     finish(f);
 }
 
@@ -457,6 +638,12 @@ void lastClientLeavesDuringWrite() {
 void manyThreads() {
     const Fixture f = makeFixture("client-threads");
     auto client = connect(f.database);
+    documents::DocumentGrants grants;
+    grants.ownerId = "1";
+    grants.projectId = f.users.at("1").at("projectId").get<std::string>();
+    grants.readDocuments = {documents::DocumentKind::Timeline};
+    grants.writeDocuments = {documents::DocumentKind::Timeline};
+    auto docs = openDocuments(client, grants, client->workLane());
     std::atomic<int> failures{0};
     std::vector<std::thread> threads;
     for (int t = 0; t < 4; ++t) {
@@ -471,9 +658,17 @@ void manyThreads() {
             }
         });
     }
-    std::string base = f.updatedAt();
-    for (int i = 0; i < 5; ++i) base = updatedAtOf(okValue(save(*client, f.timeline(), base, "t" + std::to_string(i)), "save"));
+    documents::Revision base{f.updatedAt(), 1};
+    for (int i = 0; i < 5; ++i) {
+        const documents::SaveResult saved = okValue(
+            docs->save(documents::SaveRequest{documents::DocumentKind::Timeline, f.timeline(), hex32(), base,
+                                              bytes(timelineBody("t" + std::to_string(i))), {}, {}})
+                .wait(),
+            "save");
+        base = saved.revision;
+    }
     for (auto& thread : threads) thread.join();
+    (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
     require(failures.load() == 0, "every concurrent call succeeded");
     require(client->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete, "shutdown joins the IO thread");
     finish(f);
@@ -500,6 +695,3625 @@ void rowWriteNotRepeated() {
     require(client->stats().connects == 3, "the client connected again after each lost reply");
     close(client);
     finish(f);
+}
+
+// T4 (daemon-generic-store.md): `openDocuments(...)` saves `script` documents over
+// `rows.write` when the daemon advertises `store.generic.v1` (client-side validation,
+// optimistic concurrency conflict, mutationId replay, atomic `.script.json` publish +
+// `file_changed` protection, and live watcher delivery), and falls back to legacy
+// `documents.save` when connected to a daemon without `store.generic.v1`.
+void scriptSaveViaRowsWriteAndFallback() {
+    using namespace documents;
+
+    // Part A: Real daemon advertising `store.generic.v1`.
+    {
+        const Fixture f = makeFixture("client-script-t4", 1);
+        const std::string projectId = f.users.at("1").at("projectId");
+        const fs::path folder = f.folder("1");
+        const std::string scriptId = hex32();
+        const std::string relPath = "Scripts/Pilot.script.json";
+        const fs::path absPath = folder / "Scripts" / "Pilot.script.json";
+        const std::string initDoc = R"({"cast":[],"sections":[]})";
+        const std::string initFileText =
+            "{\n  \"format\": \"nodetool.script\",\n  \"version\": 1,\n  \"id\": \"" + scriptId +
+            "\",\n  \"document\": {\n    \"cast\": [],\n    \"sections\": []\n  }\n}\n";
+        fs::create_directories(absPath.parent_path());
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << initFileText;
+            require(out.good(), "write initial script file");
+        }
+        const std::string initHash = wire::sha256Hex(initFileText);
+        const std::string initUpdated = "2026-12-10T10:00:00.000Z";
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, file_path, file_hash, created_at, updated_at) "
+                        "VALUES ('" + scriptId + "', '1', '" + projectId + "', 'Pilot', '" + initDoc + "', '" + relPath + "', '" +
+                            initHash + "', '" + initUpdated + "', '" + initUpdated + "')");
+
+        auto writerClient = connect(f.database);
+        auto watcherClient = connect(f.database);
+        require(writerClient->supports(wire::capability::kStoreGeneric), "daemon advertises store.generic.v1");
+
+        DocumentGrants grants;
+        grants.ownerId = "1";
+        grants.readDocuments = {DocumentKind::Script};
+        grants.writeDocuments = {DocumentKind::Script};
+        auto writerDocs = openDocuments(writerClient, grants);
+        auto watcherDocs = openDocuments(watcherClient, grants);
+
+        auto receiver = std::make_shared<QueueReceiver>();
+        auto events = std::make_shared<std::vector<DocumentEvent>>();
+        Subscription sub = watcherDocs->watch(DocumentKind::Script, scriptId, receiver, [events](const DocumentEvent& ev) {
+            events->push_back(ev);
+        });
+        require(waitFor([&] {
+            receiver->drain();
+            return !events->empty();
+        }), "script watcher received initial Resync");
+        const std::size_t before = events->size();
+
+        // 1. Client-side protocol validation rejects undeclared document fields BEFORE hitting the daemon.
+        {
+            SaveRequest bad;
+            bad.kind = DocumentKind::Script;
+            bad.id = scriptId;
+            bad.mutationId = hex32();
+            bad.base = Revision{initUpdated, 0};
+            bad.body = bytes(R"({"name":"Bad","document":{"cast":[],"sections":[],"undeclaredExtra":123}})");
+            const auto res = writerDocs->save(std::move(bad)).wait();
+            require(!res && res.error().code == Errc::Invalid, "undeclared document field rejected client-side");
+            require(!res.error().unknownFields.empty(), "unknownFields populated");
+            require(sqlText(f.database, "SELECT name FROM scripts WHERE id = '" + scriptId + "'") == "Pilot",
+                    "rejected save did not modify DB");
+        }
+
+        // 2. Valid script save over rows.write: updates SQLite, publishes `.script.json` atomically, delivers live event.
+        const std::string mutId = hex32();
+        const std::string updatedBody =
+            R"({"name":"Pilot v2","document":{"cast":[{"id":"c1","name":"Narrator"}],"sections":[]}})";
+        auto makeSaveReq = [&](const std::string& mut, const std::string& baseAt, const std::string& body) {
+            SaveRequest req;
+            req.kind = DocumentKind::Script;
+            req.id = scriptId;
+            req.mutationId = mut;
+            req.base = Revision{baseAt, 0};
+            req.body = bytes(body);
+            return req;
+        };
+        const SaveResult saved = okValue(writerDocs->save(makeSaveReq(mutId, initUpdated, updatedBody)).wait(), "script save via rows.write");
+        require(!saved.replayed, "first script save is not a replay");
+        require(!saved.revision.updatedAt.empty() && saved.revision.updatedAt > initUpdated, "updatedAt advanced");
+        require(saved.projectId == projectId, "projectId returned");
+        require(sqlText(f.database, "SELECT name FROM scripts WHERE id = '" + scriptId + "'") == "Pilot v2", "DB name updated");
+        const std::string diskAfter = readFile(absPath);
+        require(diskAfter.find("\"Narrator\"") != std::string::npos, "project .script.json published: " + diskAfter);
+        require(sqlText(f.database, "SELECT file_hash FROM scripts WHERE id = '" + scriptId + "'") == wire::sha256Hex(diskAfter),
+                "DB file_hash matches published file bytes");
+
+        require(waitFor([&] {
+            receiver->drain();
+            return events->size() >= before + 1;
+        }), "watcher received script Updated event");
+        require(events->at(before).event == documents::ChangeEvent::Updated && events->at(before).id == scriptId &&
+                    events->at(before).revision.updatedAt == saved.revision.updatedAt &&
+                    events->at(before).writerInstance == writerClient->instanceId(),
+                "script watcher event matches saved revision & writerInstance");
+
+        // 3. Replay with the same mutationId: returns replayed=true + identical updatedAt and emits NO new event.
+        const SaveResult replayed =
+            okValue(writerDocs->save(makeSaveReq(mutId, initUpdated, updatedBody)).wait(), "replayed script save");
+        require(replayed.replayed, "replayed flag set");
+        require(replayed.revision.updatedAt == saved.revision.updatedAt && replayed.projectId == saved.projectId,
+                "replay returned original revision and projectId");
+        std::this_thread::sleep_for(milliseconds(200));
+        receiver->drain();
+        require(events->size() == before + 1, "replay emitted no duplicate event");
+
+        // 4. Optimistic concurrency conflict returns Errc::Conflict with current updatedAt in Error.subject.
+        const auto conflict =
+            writerDocs->save(makeSaveReq(hex32(), initUpdated, R"({"name":"Stale"})")).wait();
+        require(!conflict && conflict.error().code == Errc::Conflict && conflict.error().subject == saved.revision.updatedAt,
+                "stale base returns Conflict with currentUpdatedAt: " + (conflict ? std::string("ok") : describe(conflict.error())));
+
+        // 5. External edit on disk triggers `file_changed` (Errc::Conflict) without overwriting the file or DB.
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << "external-edit-on-disk";
+            require(out.good(), "write external edit");
+        }
+        const auto fileChanged =
+            writerDocs->save(makeSaveReq(hex32(), saved.revision.updatedAt, R"({"name":"Overwrite Attempt"})")).wait();
+        require(!fileChanged && fileChanged.error().code == Errc::Conflict, "external file edit refused with Conflict");
+        require(readFile(absPath) == "external-edit-on-disk", "external file edit preserved");
+        require(sqlText(f.database, "SELECT name FROM scripts WHERE id = '" + scriptId + "'") == "Pilot v2",
+                "DB row untouched after file_changed");
+
+        sub = {};
+        (void)writerDocs->shutdown(Clock::now() + std::chrono::seconds(2));
+        (void)watcherDocs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(writerClient);
+        close(watcherClient);
+        finish(f);
+    }
+
+    // Part B (T13 v2): Without `store.generic.v1` or `rows.replace_refs.v1`, `Documents::save`
+    // refuses cleanly with `Errc::Unsupported` and never calls removed legacy `documents.save`.
+    for (const bool withGenericOnly : {false, true}) {
+        const fs::path dir = freshDir(withGenericOnly ? "client-script-no-replace-refs" : "client-script-no-generic");
+        const fs::path db = dir / "nodetool.sqlite3";
+        FakeDaemon daemon(db, {[withGenericOnly](FakeSession& session) {
+            session.welcome([withGenericOnly](wire::Welcome& w) {
+                w.capabilities = withGenericOnly ? std::vector<std::string>{"store.generic.v1"}
+                                                 : std::vector<std::string>{"rows.read.v1"};
+            });
+            session.waitClosed();
+        }});
+        ConnectOptions o = options(db);
+        o.startOnDemand = false;
+        auto client = okValue(Client::connect(o), "connect to limited fake daemon");
+        DocumentGrants grants;
+        grants.ownerId = "1";
+        grants.readDocuments = {DocumentKind::Script};
+        grants.writeDocuments = {DocumentKind::Script};
+        auto docs = openDocuments(client, grants);
+        SaveRequest req;
+        req.kind = DocumentKind::Script;
+        req.id = hex32();
+        req.mutationId = hex32();
+        req.base = Revision{"2026-12-10T10:00:00.000Z", 0};
+        req.body = bytes(R"({"name":"V2 Refused"})");
+        const auto saved = docs->save(std::move(req)).wait();
+        require(!saved && saved.error().code == Errc::Unsupported,
+                "T13 save without generic capabilities returns Unsupported");
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        const FakeOutcome outcome = daemon.finish();
+        require(outcome.failure.empty(), "limited fake daemon failed: " + outcome.failure);
+        require(outcome.seen.size() == 1 && outcome.seen[0].empty(), "T13 never sent deleted documents.save or rows.write");
+        fs::remove_all(dir);
+    }
+
+    // Part C (T13 reconnect downgrade):
+    // 1. If the daemon drops during staging and reconnects WITHOUT `rows.replace_refs.v1`,
+    //    `rows.write` is NEVER sent on the wire and `Documents::save` fails cleanly with `Errc::Unsupported`.
+    // 2. If `rows.write` WAS already transmitted on connection 1 before the drop and connection 2
+    //    lacks `rows.replace_refs.v1`, it is NOT retried; it fails with `Offline ("outcome_unknown")`.
+    {
+        const fs::path dir = freshDir("client-script-reconnect-downgrade");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const fs::path folder = dir / "project";
+        const fs::path stageFile = dir / "staged.tmp";
+        fs::create_directories(folder);
+        const std::string sid = hex32();
+        const std::string pid = hex32();
+        const std::string baseAt = "2026-12-10T10:00:00.000Z";
+        const Json scriptRow = {{"id", sid}, {"project_id", pid}, {"name", "S"}, {"document", R"({"cast":[],"sections":[]})"},
+                                {"file_path", "Scripts/S.script.json"}, {"file_hash", nullptr}, {"updated_at", baseAt}};
+        const Json projRow = {{"id", pid},
+                              {"workspace_id", "ws1"},
+                              {"folder", {{"workspace_id", "ws1"}, {"path", wire::pathUtf8(folder)}, {"is_accessible", true}}}};
+
+        // Subcase 1: Drop right after `assets.stage` while workLane is staging, before `rows.write` is transmitted.
+        {
+            auto conn1Closed = std::make_shared<std::promise<void>>();
+            FakeDaemon daemon(db, {
+                [scriptRow, projRow, stageFile, conn1Closed](FakeSession& session) {
+                    session.welcome([](wire::Welcome& w) {
+                        w.capabilities = {"store.generic.v1", "rows.replace_refs.v1"};
+                    });
+                    const wire::Request r1 = session.request();
+                    require(r1.method == "rows.get" && r1.params.at("kind") == "script", "conn1 script get");
+                    session.sendBytes(FakeSession::encode(
+                        wire::FrameType::Response,
+                        wire::toJson(wire::Response{r1.id, Json::object(), std::nullopt}),
+                        FakeSession::payloadOf(scriptRow.dump())));
+
+                    const wire::Request r2 = session.request();
+                    require(r2.method == "rows.get" && r2.params.at("kind") == "project", "conn1 project get");
+                    session.sendBytes(FakeSession::encode(
+                        wire::FrameType::Response,
+                        wire::toJson(wire::Response{r2.id, Json::object(), std::nullopt}),
+                        FakeSession::payloadOf(projRow.dump())));
+
+                    const wire::Request r3 = session.request();
+                    require(r3.method == "assets.stage", "conn1 assets.stage");
+                    session.sendBytes(FakeSession::encode(
+                        wire::FrameType::Response,
+                        wire::toJson(wire::Response{r3.id, {{"handle", "h1"}, {"path", wire::pathUtf8(stageFile)}}, std::nullopt})));
+                    session.close();
+                    conn1Closed->set_value();
+                },
+                [](FakeSession& session) {
+                    session.welcome([](wire::Welcome& w) {
+                        w.capabilities = {"store.generic.v1"};
+                    });
+                    const auto until = Clock::now() + milliseconds(15000);
+                    while (Clock::now() < until) {
+                        auto frame = session.read(milliseconds(1000));
+                        if (!frame) break;
+                        if (frame->type != wire::FrameType::Request) continue;
+                        const wire::Request parsed = okValue(wire::parseRequest(frame->header), "sub1 conn2 request");
+                        session.seen.push_back(parsed.method);
+                    }
+                },
+            });
+
+            auto client = okValue(Client::connect(fakeOptions(db)), "connect T13 downgrade-during-staging");
+            auto workLane = std::make_shared<Lane>(1);
+            auto entered = std::make_shared<std::promise<void>>();
+            auto release = std::make_shared<std::promise<void>>();
+            std::shared_future<void> releaseFut = release->get_future().share();
+            require(workLane->post(Priority::Interactive, [entered, releaseFut](std::stop_token) {
+                        entered->set_value();
+                        (void)releaseFut.wait_for(std::chrono::seconds(10));
+                    }).has_value(),
+                    "post workLane gate");
+            require(entered->get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready,
+                    "workLane entered gate");
+
+            DocumentGrants grants{"1", "", {DocumentKind::Script}, {DocumentKind::Script}};
+            auto docs = openDocuments(client, grants, workLane);
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{baseAt, 0}, bytes(R"({"name":"Downgraded"})"), {}, {}};
+            auto saveOp = docs->save(std::move(req));
+            require(conn1Closed->get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready,
+                    "conn1 closed after assets.stage");
+            std::this_thread::sleep_for(milliseconds(100));
+            release->set_value();
+            const auto saved = std::move(saveOp).wait();
+            require(!saved && saved.error().code == Errc::Unsupported &&
+                        saved.error().subject == wire::capability::kRowsReplaceRefs,
+                    "T13 staging downgrade fails cleanly with Unsupported/rows.replace_refs.v1");
+            (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+            (void)workLane->shutdown(Clock::now() + std::chrono::seconds(2));
+            close(client);
+            const FakeOutcome outcome = daemon.finish();
+            require(outcome.failure.empty(), "T13 subcase 1 fake daemon failed: " + outcome.failure);
+            require(outcome.seen.size() == 2, "T13 subcase 1 used 2 connections");
+            for (const auto& method : outcome.seen[1]) {
+                require(method != "rows.write" && method != "documents.save",
+                        "T13 conn2 never sent rows.write or deleted documents.save");
+            }
+        }
+
+        // Subcase 2: `rows.write` IS transmitted on connection 1, connection drops, connection 2 lacks `rows.replace_refs.v1`.
+        {
+            const fs::path db2 = dir / "nodetool2.sqlite3";
+            FakeDaemon daemon(db2, {
+                [scriptRow, projRow, stageFile](FakeSession& session) {
+                    session.welcome([](wire::Welcome& w) {
+                        w.capabilities = {"store.generic.v1", "rows.replace_refs.v1"};
+                    });
+                    const wire::Request r1 = session.request();
+                    require(r1.method == "rows.get", "sub2 conn1 script get");
+                    session.sendBytes(FakeSession::encode(
+                        wire::FrameType::Response,
+                        wire::toJson(wire::Response{r1.id, Json::object(), std::nullopt}),
+                        FakeSession::payloadOf(scriptRow.dump())));
+                    const wire::Request r2 = session.request();
+                    require(r2.method == "rows.get", "sub2 conn1 project get");
+                    session.sendBytes(FakeSession::encode(
+                        wire::FrameType::Response,
+                        wire::toJson(wire::Response{r2.id, Json::object(), std::nullopt}),
+                        FakeSession::payloadOf(projRow.dump())));
+                    const wire::Request r3 = session.request();
+                    require(r3.method == "assets.stage", "sub2 conn1 assets.stage");
+                    session.sendBytes(FakeSession::encode(
+                        wire::FrameType::Response,
+                        wire::toJson(wire::Response{r3.id, {{"handle", "h2"}, {"path", wire::pathUtf8(stageFile)}}, std::nullopt})));
+                    const wire::Request r4 = session.request();
+                    require(r4.method == "rows.write", "sub2 conn1 received rows.write");
+                    session.close();
+                },
+                [](FakeSession& session) {
+                    session.welcome([](wire::Welcome& w) {
+                        w.capabilities = {"store.generic.v1"};
+                    });
+                    const auto until = Clock::now() + milliseconds(15000);
+                    while (Clock::now() < until) {
+                        auto frame = session.read(milliseconds(1000));
+                        if (!frame) break;
+                        if (frame->type != wire::FrameType::Request) continue;
+                        const wire::Request parsed = okValue(wire::parseRequest(frame->header), "sub2 conn2 request");
+                        session.seen.push_back(parsed.method);
+                    }
+                },
+            });
+
+            auto client = okValue(Client::connect(fakeOptions(db2)), "connect T13 downgrade-after-send");
+            DocumentGrants grants{"1", "", {DocumentKind::Script}, {DocumentKind::Script}};
+            auto docs = openDocuments(client, grants);
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{baseAt, 0}, bytes(R"({"name":"Sent Before Drop"})"), {}, {}};
+            const auto res = docs->save(std::move(req)).wait();
+            require(!res && res.error().code == Errc::Offline && res.error().subject == "outcome_unknown",
+                    "T13 already-sent rows.write reports outcome_unknown on downgraded reconnect: " +
+                        (res ? std::string("ok") : describe(res.error())));
+            (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+            close(client);
+            const FakeOutcome outcome = daemon.finish();
+            require(outcome.failure.empty(), "T13 subcase 2 fake daemon failed: " + outcome.failure);
+            require(outcome.seen.size() == 2, "T13 subcase 2 used 2 connections");
+            for (const auto& method : outcome.seen[1]) {
+                require(method != "rows.write" && method != "documents.save",
+                        "T13 conn2 neither retried rows.write nor called deleted documents.save, saw: " + method);
+            }
+        }
+        fs::remove_all(dir);
+    }
+}
+
+// N24: `rows.write` retryability follows daemon.cpp payload precedence (non-empty
+// payload is the entire write body), and inconsistent header vs payload mutationId
+// is rejected locally before hitting the wire.
+void rowsWriteRetryability() {
+    const fs::path dir = freshDir("client-rows-write-retry");
+    const fs::path db = dir / "nodetool.sqlite3";
+    const std::string mut1 = hex32();
+    const std::string mut2 = hex32();
+    const std::string mut3 = hex32();
+    const std::string mut4 = hex32();
+
+    FakeDaemon daemon(db, {
+        // Connection 1: receives a non-idempotent rows.write (payload omits mutationId) and drops.
+        [](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) { w.capabilities = {"store.generic.v1"}; });
+            std::string body;
+            const wire::Request req = session.request(&body);
+            require(req.method == "rows.write", "conn1 expected rows.write");
+            require(body.find("mutationId") == std::string::npos, "conn1 payload has no mutationId");
+            session.close();
+        },
+        // Connection 2: receives a payload-only mutationId rows.write and drops (client must retry!).
+        [mut1](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) { w.capabilities = {"store.generic.v1"}; });
+            std::string body;
+            const wire::Request req = session.request(&body);
+            require(req.method == "rows.write", "conn2 expected rows.write");
+            require(body.find(mut1) != std::string::npos, "conn2 payload carries mut1");
+            session.close();
+        },
+        // Connection 3: answers retried mut1, then receives empty-payload header-only mut2 and drops.
+        [mut1, mut2](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) { w.capabilities = {"store.generic.v1"}; });
+            std::string body1;
+            const wire::Request r1 = session.request(&body1);
+            require(r1.method == "rows.write" && body1.find(mut1) != std::string::npos, "conn3 got retried mut1");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r1.id, {{"replayed", true}}, std::nullopt}),
+                FakeSession::payloadOf(R"({"results":[]})")));
+
+            std::string body2;
+            const wire::Request r2 = session.request(&body2);
+            require(r2.method == "rows.write" && body2.empty() && r2.params.value("mutationId", "") == mut2,
+                    "conn3 got header-only mut2");
+            session.close();
+        },
+        // Connection 4: answers retried mut2, then receives typed rowsWrite(mut3) and drops.
+        [mut2, mut3](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) { w.capabilities = {"store.generic.v1"}; });
+            const wire::Request r2 = session.request();
+            require(r2.method == "rows.write" && r2.params.value("mutationId", "") == mut2, "conn4 got retried mut2");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r2.id, {{"replayed", false}}, std::nullopt}),
+                FakeSession::payloadOf(R"({"results":[]})")));
+
+            std::string body3;
+            const wire::Request r3 = session.request(&body3);
+            require(r3.method == "rows.write" && r3.params.value("mutationId", "") == mut3 &&
+                        body3.find(mut3) != std::string::npos,
+                    "conn4 got rowsWrite mut3");
+            session.close();
+        },
+        // Connection 5: answers retried mut3, then waits for close.
+        [mut3](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) { w.capabilities = {"store.generic.v1"}; });
+            std::string body3;
+            const wire::Request r3 = session.request(&body3);
+            require(r3.method == "rows.write" && body3.find(mut3) != std::string::npos, "conn5 got retried mut3");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r3.id, {{"replayed", true}}, std::nullopt}),
+                FakeSession::payloadOf(R"({"results":[]})")));
+            session.waitClosed();
+        },
+    });
+
+    auto client = okValue(Client::connect(fakeOptions(db)), "connect fake daemon for N24");
+
+    // 1. Inconsistent header vs payload mutationId is rejected locally without touching the wire.
+    {
+        const auto missingInPayload =
+            client->call("rows.write", {{"mutationId", mut4}}, bytes(R"({"ops":[]})")).wait();
+        require(!missingInPayload && missingInPayload.error().code == Errc::Invalid &&
+                    missingInPayload.error().subject == "mutationId",
+                "header mutationId without payload mutationId rejected locally");
+
+        const auto mismatched =
+            client->call("rows.write", {{"mutationId", mut1}}, bytes(Json{{"mutationId", mut2}, {"ops", Json::array()}}.dump())).wait();
+        require(!mismatched && mismatched.error().code == Errc::Invalid &&
+                    mismatched.error().subject == "mutationId",
+                "mismatched header vs payload mutationId rejected locally");
+
+        const auto nullHeader =
+            client->call("rows.write", {{"mutationId", nullptr}}, bytes(Json{{"mutationId", mut1}, {"ops", Json::array()}}.dump())).wait();
+        require(!nullHeader && nullHeader.error().code == Errc::Invalid &&
+                    nullHeader.error().subject == "mutationId",
+                "null header mutationId with non-null payload mutationId rejected locally");
+
+        const auto badPayload =
+            client->call("rows.write", {{"mutationId", mut1}}, bytes("not-json")).wait();
+        require(!badPayload && badPayload.error().code == Errc::Invalid &&
+                    badPayload.error().subject == "mutationId",
+                "header mutationId with non-object payload rejected locally");
+    }
+
+    // 2. Non-idempotent payload (no mutationId) is NOT retried after connection loss.
+    {
+        const auto lost = client->call("rows.write", Json::object(), bytes(R"({"ops":[]})")).wait();
+        require(!lost && lost.error().code == Errc::Offline && lost.error().subject == "outcome_unknown",
+                "rows.write without mutationId ends with outcome_unknown");
+    }
+
+    // 3. Payload-only mutationId (header omits it) IS retried on reconnect.
+    {
+        const Reply ok = okValue(
+            client->call("rows.write", Json::object(), bytes(Json{{"mutationId", mut1}, {"ops", Json::array()}}.dump())).wait(),
+            "payload-only mutationId retried on reconnect");
+        require(ok.result.value("replayed", false), "retried mut1 answered replayed=true");
+    }
+
+    // 4. Empty payload with header mutationId IS retried on reconnect.
+    {
+        const Reply ok = okValue(
+            client->call("rows.write", {{"mutationId", mut2}, {"ops", Json::array()}}, {}).wait(),
+            "empty-payload header mutationId retried on reconnect");
+        require(ok.result.is_object(), "retried mut2 succeeded");
+    }
+
+    // 5. Typed rowsWrite helper with mutationId IS retried on reconnect.
+    {
+        RowsWriteRequest req;
+        req.mutationId = mut3;
+        const RowsWriteReply ok = okValue(rowsWrite(*client, std::move(req)).wait(), "typed rowsWrite retried");
+        require(ok.replayed, "typed rowsWrite replay flag preserved");
+    }
+
+    close(client);
+    const FakeOutcome outcome = daemon.finish();
+    require(outcome.failure.empty(), "N24 fake daemon failed: " + outcome.failure);
+    fs::remove_all(dir);
+}
+
+// N31: Typed C++ `Client::sqlQuery` / `sqlQuery(...)` helper covering column
+// metadata, typed row decoding (int, text, real, null, blob), wire errors,
+// corrupt payload detection, and reconnect retryability.
+void typedSqlQuery() {
+    // Part A: Real daemon integration (columns, types, empty set, wire errors).
+    {
+        const Fixture f = makeFixture("client-sql-query", 0);
+        sql(f.database, "CREATE TABLE client_sql_items (id INTEGER PRIMARY KEY, label TEXT, score REAL, note TEXT, raw BLOB)");
+        sql(f.database, "INSERT INTO client_sql_items (id, label, score, note, raw) VALUES (1, 'alpha', 2.5, NULL, X'0102FF')");
+        sql(f.database, "INSERT INTO client_sql_items (id, label, score, note, raw) VALUES (2, 'beta', -0.25, 'ok', X'')");
+
+        auto client = connect(f.database);
+        require(client->supports(wire::capability::kSql), "daemon advertises sql.v1");
+
+        // 1. Parameterized query: verifies columns + all SQLite value types.
+        SqlQueryRequest q1;
+        q1.sql = "SELECT id, label, score, note, raw FROM client_sql_items WHERE id >= ? ORDER BY id";
+        q1.params = Json::array({1});
+        const SqlQueryResult r1 = okValue(client->sqlQuery(std::move(q1)).wait(), "typed sqlQuery");
+        const std::vector<std::string> expectedCols{"id", "label", "score", "note", "raw"};
+        require(r1.columns == expectedCols, "sqlQuery columns match");
+        require(r1.rows.size() == 2, "sqlQuery returned 2 rows");
+        require(r1.rows[0].size() == 5 && r1.rows[0][0] == 1 && r1.rows[0][1] == "alpha" &&
+                    r1.rows[0][2] == 2.5 && r1.rows[0][3].is_null() &&
+                    r1.rows[0][4].is_object() && r1.rows[0][4].at("$blob") == "AQL/",
+                "row 0 decoded accurately: " + Json(r1.rows[0]).dump());
+        require(r1.rows[1].size() == 5 && r1.rows[1][0] == 2 && r1.rows[1][1] == "beta" &&
+                    r1.rows[1][2] == -0.25 && r1.rows[1][3] == "ok" &&
+                    r1.rows[1][4].is_object() && r1.rows[1][4].at("$blob") == "",
+                "row 1 decoded accurately");
+
+        // 2. Empty result still carries column metadata (using free-function wrapper).
+        SqlQueryRequest qEmpty;
+        qEmpty.sql = "SELECT id, label FROM client_sql_items WHERE id = ?";
+        qEmpty.params = Json::array({999});
+        const SqlQueryResult rEmpty = okValue(sqlQuery(*client, std::move(qEmpty)).wait(), "empty sqlQuery");
+        require(rEmpty.columns == std::vector<std::string>({"id", "label"}) && rEmpty.rows.empty(),
+                "empty result preserves columns");
+
+        // 3. Wire SQL errors: read-only write refusal, syntax/missing table, authorizer refusal.
+        {
+            const auto ro = client->sqlQuery({.sql = "INSERT INTO client_sql_items (id, label) VALUES (3, 'x')"}).wait();
+            require(!ro && ro.error().code == Errc::Invalid, "write via sqlQuery refused");
+            const Json data = Json::parse(ro.error().subject, nullptr, false);
+            require(data.is_object() && data.value("errcode", 0) == 8, "SQLITE_READONLY propagated: " + ro.error().subject);
+        }
+        {
+            const auto badSql = client->sqlQuery({.sql = "SELECT * FROM nonexistent_table_xyz"}).wait();
+            require(!badSql && badSql.error().code == Errc::Invalid, "missing table refused");
+            const Json data = Json::parse(badSql.error().subject, nullptr, false);
+            require(data.is_object() && data.value("errcode", 0) == 1, "SQLITE_ERROR propagated: " + badSql.error().subject);
+        }
+        {
+            const auto auth = client->sqlQuery({.sql = "SELECT * FROM nodetool_secrets"}).wait();
+            require(!auth && auth.error().code == Errc::Invalid, "nodetool_secrets refused by authorizer");
+            const Json data = Json::parse(auth.error().subject, nullptr, false);
+            require(data.is_object() && data.value("errcode", 0) == 23, "SQLITE_AUTH propagated: " + auth.error().subject);
+        }
+
+        close(client);
+        finish(f);
+    }
+
+    // Part B: Reconnect retryability (read-lane retries; txId does not) & corrupt reply detection.
+    {
+        const fs::path dir = freshDir("client-sql-query-fake");
+        const fs::path db = dir / "nodetool.sqlite3";
+        FakeDaemon daemon(db, {
+            [](FakeSession& session) {
+                session.welcome([](wire::Welcome& w) { w.capabilities = {"sql.v1"}; });
+                const wire::Request r = session.request();
+                require(r.method == "sql.query" && !r.params.contains("txId"), "conn1 read-lane sql.query");
+                session.close();
+            },
+            [](FakeSession& session) {
+                session.welcome([](wire::Welcome& w) { w.capabilities = {"sql.v1"}; });
+                const wire::Request r1 = session.request();
+                require(r1.method == "sql.query" && !r1.params.contains("txId"), "conn2 retried read-lane sql.query");
+                session.sendBytes(FakeSession::encode(
+                    wire::FrameType::Response,
+                    wire::toJson(wire::Response{r1.id, {{"columns", Json::array({"n"})}}, std::nullopt}),
+                    FakeSession::payloadOf("[[42]]")));
+
+                const wire::Request r2 = session.request();
+                require(r2.method == "sql.query" && r2.params.value("txId", "") == "tx-1", "conn2 tx sql.query");
+                session.close();
+            },
+            [](FakeSession& session) {
+                session.welcome([](wire::Welcome& w) { w.capabilities = {"sql.v1"}; });
+                const wire::Request r3 = session.request();
+                require(r3.method == "sql.query" && r3.params.value("sql", "") == "SELECT bad", "conn3 corrupt test");
+                session.sendBytes(FakeSession::encode(
+                    wire::FrameType::Response,
+                    wire::toJson(wire::Response{r3.id, {{"columns", Json::array({"x"})}}, std::nullopt}),
+                    FakeSession::payloadOf(R"({"not":"an-array"})")));
+                session.waitClosed();
+            },
+        });
+
+        auto client = okValue(Client::connect(fakeOptions(db)), "connect fake daemon for N31");
+        const SqlQueryResult retried = okValue(client->sqlQuery({.sql = "SELECT 42 AS n"}).wait(), "read-lane sqlQuery retried");
+        require(retried.columns == std::vector<std::string>({"n"}) && retried.rows.size() == 1 && retried.rows[0][0] == 42,
+                "retried sqlQuery decoded");
+
+        SqlQueryRequest txReq;
+        txReq.sql = "SELECT 1";
+        txReq.txId = "tx-1";
+        const auto txLost = client->sqlQuery(std::move(txReq)).wait();
+        require(!txLost && txLost.error().code == Errc::Offline && txLost.error().subject == "outcome_unknown",
+                "tx sqlQuery is not retried on reconnect");
+
+        const auto corrupt = client->sqlQuery({.sql = "SELECT bad"}).wait();
+        require(!corrupt && corrupt.error().code == Errc::Corrupt, "non-array sql.query payload returns Corrupt");
+
+        close(client);
+        const FakeOutcome outcome = daemon.finish();
+        require(outcome.failure.empty(), "N31 fake daemon failed: " + outcome.failure);
+        fs::remove_all(dir);
+    }
+}
+
+// N21, N22, N23, N27: First publication path allocation & project lookup error
+// propagation, `file_changed` reload/validate/3-way merge/retry, atomic asset
+// reference updates in `rows.write`, and off-IO-thread staging with cancellation.
+void scriptGenericWriterDefects() {
+    using namespace documents;
+
+    // Part A: N21 first publication (safe stem, collision suffix, Windows reserved, row-only project)
+    //       + N23 asset-reference extraction & atomic replacement in `rows.write`.
+    {
+        const Fixture f = makeFixture("client-script-n21-n23", 1);
+        const std::string projectId = f.users.at("1").at("projectId");
+        const fs::path folder = f.folder("1");
+        auto client = connect(f.database);
+        DocumentGrants grants{"1", "", {DocumentKind::Script}, {DocumentKind::Script}};
+        auto docs = openDocuments(client, grants);
+
+        const std::string initUpdated = "2026-12-10T10:00:00.000Z";
+        const std::string assetA = hex32();
+        const std::string assetB = hex32();
+        const std::string assetC = hex32();
+        const std::string staleAsset = hex32();
+
+        // 1. Script with file_path = NULL in folder-backed project + unsafe characters in name.
+        const std::string s1 = hex32();
+        const std::string doc1 = R"({"cast":[],"sections":[{"id":"sec1","lines":[{"id":"l1","text":"hi","takes":[{"id":"t1","assetId":")" +
+                                 assetA + R"(","durationMs":1000,"words":[],"textSnapshot":"hi","voiceSnapshot":null,"createdAt":"2026-12-10T10:00:00.000Z"}]}]}]})";
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, file_path, file_hash, created_at, updated_at) "
+                        "VALUES ('" + s1 + "', '1', '" + projectId + "', 'My: Script / 1?', '" + doc1 + "', NULL, NULL, '" +
+                            initUpdated + "', '" + initUpdated + "')");
+        // Seed stale legacy ref rows (version_id = '') that N23 must clear atomically.
+        sql(f.database, "INSERT INTO nodetool_document_ref_sets (id, document_type, document_id, version_id, content_hash, written_at) "
+                        "VALUES ('" + hex32() + "', 'script', '" + s1 + "', '', 'stalehash', '" + initUpdated + "')");
+        sql(f.database, "INSERT INTO nodetool_document_refs (id, document_type, document_id, scope, version_id, file) "
+                        "VALUES ('" + hex32() + "', 'script', '" + s1 + "', 'viewer', '', '" + staleAsset + "')");
+
+        const std::string updatedDoc1 =
+            R"({"cast":[{"id":"c1","name":"Hero","entityId":")" + assetC +
+            R"("}],"sections":[{"id":"sec1","lines":[{"id":"l1","speakerId":"c1","text":"hi v2","takes":[{"id":"t2","assetId":")" +
+            assetB + R"(","durationMs":1200,"words":[],"textSnapshot":"hi v2","voiceSnapshot":null,"createdAt":"2026-12-10T10:01:00.000Z"}]}]}]})";
+        SaveRequest r1{DocumentKind::Script, s1, hex32(), Revision{initUpdated, 0},
+                       bytes(R"({"document":)" + updatedDoc1 + "}"), {}, {}};
+        const SaveResult saved1 = okValue(docs->save(std::move(r1)).wait(), "N21 first publish save");
+        const std::string expectedRel1 = "Scripts/My Script 1.script.json";
+        require(sqlText(f.database, "SELECT file_path FROM scripts WHERE id = '" + s1 + "'") == expectedRel1,
+                "N21 allocated safe relative path");
+        const fs::path abs1 = folder / "Scripts" / "My Script 1.script.json";
+        require(fs::exists(abs1), "N21 published project file on disk");
+        const std::string disk1 = readFile(abs1);
+        require(disk1.find(assetB) != std::string::npos, "N21 published updated script body");
+        require(sqlText(f.database, "SELECT file_hash FROM scripts WHERE id = '" + s1 + "'") == wire::sha256Hex(disk1),
+                "N21 recorded matching file_hash");
+
+        // Verify N23 asset refs updated atomically and stale legacy set removed.
+        const std::string storedDoc1 = sqlText(f.database, "SELECT document FROM scripts WHERE id = '" + s1 + "'");
+        const std::string expectedHash1 = wire::sha256Hex(storedDoc1);
+        const std::string expectedVer1 = "current:" + expectedHash1;
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_ref_sets WHERE document_type='script' AND document_id='" + s1 + "'") == "1",
+                "N23 exactly one ref set row");
+        require(sqlText(f.database, "SELECT version_id || '|' || content_hash FROM nodetool_document_ref_sets WHERE document_type='script' AND document_id='" + s1 + "'") ==
+                    expectedVer1 + "|" + expectedHash1,
+                "N23 ref set keyed by content hash");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 + "' AND file='" + staleAsset + "'") == "0",
+                "N23 stale ref removed");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 + "' AND file='" + assetA + "'") == "0",
+                "N23 replaced take ref absent");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                        "' AND version_id='" + expectedVer1 + "' AND file='" + assetB + "'") == "2",
+                "N23 new take asset has viewer+editor refs");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                        "' AND version_id='" + expectedVer1 + "' AND file='" + assetC + "'") == "2",
+                "N23 speaker entityId has viewer+editor refs");
+
+        // Stale-base conflict must NOT alter existing ref rows.
+        SaveRequest staleReq{DocumentKind::Script, s1, hex32(), Revision{initUpdated, 0},
+                             bytes(R"({"document":{"cast":[],"sections":[]}})"), {}, {}};
+        const auto staleRes = docs->save(std::move(staleReq)).wait();
+        require(!staleRes && staleRes.error().code == Errc::Conflict, "stale save refused");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 + "'") == "4",
+                "N23 refs untouched on failed save");
+
+        // Clearing refs removes all nodetool_document_refs rows for the script.
+        SaveRequest clearReq{DocumentKind::Script, s1, hex32(), Revision{saved1.revision.updatedAt, 0},
+                             bytes(R"({"document":{"cast":[],"sections":[]}})"), {}, {}};
+        const SaveResult cleared1 = okValue(docs->save(std::move(clearReq)).wait(), "clear script refs");
+        require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 + "'") == "0",
+                "N23 clearing document clears ref rows");
+
+        // N23 (>126 refs): 150 distinct asset refs materialize completely in one atomic `rows.write` (`replaceRefs`).
+        {
+            Json takes = Json::array();
+            std::vector<std::string> manyAssets;
+            manyAssets.reserve(150);
+            for (int i = 0; i < 150; ++i) {
+                std::string aid = hex32();
+                manyAssets.push_back(aid);
+                takes.push_back({{"id", "t" + std::to_string(i)},
+                                 {"assetId", std::move(aid)},
+                                 {"durationMs", 500},
+                                 {"words", Json::array()},
+                                 {"textSnapshot", "line"},
+                                 {"voiceSnapshot", nullptr},
+                                 {"createdAt", "2026-12-10T10:02:00.000Z"}});
+            }
+            const Json bigDoc = {
+                {"cast", Json::array()},
+                {"sections", Json::array({{{"id", "sec1"},
+                                           {"lines", Json::array({{{"id", "l1"}, {"text", "line"}, {"takes", std::move(takes)}}})}}})},
+            };
+            SaveRequest bigReq{DocumentKind::Script, s1, hex32(), Revision{cleared1.revision.updatedAt, 0},
+                               bytes(Json{{"document", bigDoc}}.dump()), {}, {}};
+            const SaveResult bigSaved = okValue(docs->save(std::move(bigReq)).wait(), "N23 save script with 150 distinct asset refs");
+            const std::string storedBigDoc = sqlText(f.database, "SELECT document FROM scripts WHERE id = '" + s1 + "'");
+            const std::string bigHash = wire::sha256Hex(storedBigDoc);
+            const std::string bigVer = "current:" + bigHash;
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_ref_sets WHERE document_type='script' AND document_id='" + s1 + "'") == "1",
+                    "N23 150-ref save writes exactly one ref set");
+            require(sqlText(f.database, "SELECT version_id || '|' || content_hash FROM nodetool_document_ref_sets WHERE document_type='script' AND document_id='" + s1 + "'") ==
+                        bigVer + "|" + bigHash,
+                    "N23 150-ref set keyed by content hash");
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                            "' AND version_id='" + bigVer + "'") == "300",
+                    "N23 150 distinct asset refs x 2 scopes (viewer+editor) = 300 rows materialized");
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                            "' AND version_id='" + bigVer + "' AND file='" + manyAssets.front() + "'") == "2" &&
+                        sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                                "' AND version_id='" + bigVer + "' AND file='" + manyAssets.back() + "'") == "2",
+                    "N23 first and last of 150 refs both present in viewer+editor scopes");
+
+            // N23 (>10,000 refs): 10,050 distinct asset refs commit atomically in one `rows.write` (`replaceRefs`).
+            constexpr int kHugeRefCount = 10050;
+            Json hugeCast = Json::array();
+            std::string firstHugeAsset;
+            std::string lastHugeAsset;
+            for (int i = 0; i < kHugeRefCount; ++i) {
+                std::array<char, 33> buf{};
+                (void)std::snprintf(buf.data(), buf.size(), "a00000000000000000000000%08x", static_cast<unsigned>(i));
+                std::string aid(buf.data(), 32);
+                if (i == 0) firstHugeAsset = aid;
+                if (i == kHugeRefCount - 1) lastHugeAsset = aid;
+                hugeCast.push_back({{"id", "c" + std::to_string(i)}, {"name", "S"}, {"entityId", std::move(aid)}});
+            }
+            const Json hugeDoc = {{"cast", std::move(hugeCast)}, {"sections", Json::array()}};
+            SaveRequest hugeReq{DocumentKind::Script, s1, hex32(), Revision{bigSaved.revision.updatedAt, 0},
+                                bytes(Json{{"document", hugeDoc}}.dump()), {}, {}};
+            (void)okValue(docs->save(std::move(hugeReq)).wait(), "N23 save script with 10,050 distinct asset refs");
+            const std::string storedHugeDoc = sqlText(f.database, "SELECT document FROM scripts WHERE id = '" + s1 + "'");
+            const std::string hugeHash = wire::sha256Hex(storedHugeDoc);
+            const std::string hugeVer = "current:" + hugeHash;
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_ref_sets WHERE document_type='script' AND document_id='" + s1 + "'") == "1",
+                    "N23 10,050-ref save writes exactly one ref set");
+            require(sqlText(f.database, "SELECT version_id || '|' || content_hash FROM nodetool_document_ref_sets WHERE document_type='script' AND document_id='" + s1 + "'") ==
+                        hugeVer + "|" + hugeHash,
+                    "N23 10,050-ref set keyed by content hash");
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                            "' AND version_id='" + hugeVer + "'") == std::to_string(kHugeRefCount * 2),
+                    "N23 all 10,050 distinct refs x 2 scopes = 20,100 rows materialized");
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                            "' AND version_id='" + hugeVer + "' AND file='" + firstHugeAsset + "'") == "2" &&
+                        sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + s1 +
+                                                "' AND version_id='" + hugeVer + "' AND file='" + lastHugeAsset + "'") == "2",
+                    "N23 first and last of 10,050 refs present in viewer+editor scopes");
+        }
+
+        // 2. Collision suffix: second script with same name & file_path = NULL gets `-2`.
+        const std::string s2 = hex32();
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, file_path, file_hash, created_at, updated_at) "
+                        "VALUES ('" + s2 + "', '1', '" + projectId + "', 'My: Script / 1?', '{\"cast\":[],\"sections\":[]}', NULL, NULL, '" +
+                            initUpdated + "', '" + initUpdated + "')");
+        SaveRequest r2{DocumentKind::Script, s2, hex32(), Revision{initUpdated, 0}, bytes(R"({"name":"My: Script / 1?"})"), {}, {}};
+        (void)okValue(docs->save(std::move(r2)).wait(), "N21 collision suffix save");
+        require(sqlText(f.database, "SELECT file_path FROM scripts WHERE id = '" + s2 + "'") == "Scripts/My Script 1-2.script.json",
+                "N21 allocated non-colliding -2 suffix");
+        require(fs::exists(folder / "Scripts" / "My Script 1-2.script.json"), "N21 published -2 file");
+
+        // 3. Windows reserved stem (`CON`) becomes `CON-file.script.json`.
+        const std::string s3 = hex32();
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, file_path, file_hash, created_at, updated_at) "
+                        "VALUES ('" + s3 + "', '1', '" + projectId + "', 'CON', '{\"cast\":[],\"sections\":[]}', NULL, NULL, '" +
+                            initUpdated + "', '" + initUpdated + "')");
+        SaveRequest r3{DocumentKind::Script, s3, hex32(), Revision{initUpdated, 0}, bytes(R"({"name":"CON"})"), {}, {}};
+        (void)okValue(docs->save(std::move(r3)).wait(), "N21 windows reserved save");
+        require(sqlText(f.database, "SELECT file_path FROM scripts WHERE id = '" + s3 + "'") == "Scripts/CON-file.script.json",
+                "N21 avoided Windows reserved filename");
+
+        // 4. Confirmed row-only project (workspace_id = NULL) succeeds without writing a file.
+        const std::string rowOnlyProj = hex32();
+        sql(f.database, "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) "
+                        "VALUES ('" + rowOnlyProj + "', '1', 'No Folder', 'standard', NULL, '" + initUpdated + "', '" + initUpdated + "')");
+        const std::string s4 = hex32();
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, file_path, file_hash, created_at, updated_at) "
+                        "VALUES ('" + s4 + "', '1', '" + rowOnlyProj + "', 'Cloud Script', '{\"cast\":[],\"sections\":[]}', NULL, NULL, '" +
+                            initUpdated + "', '" + initUpdated + "')");
+        SaveRequest r4{DocumentKind::Script, s4, hex32(), Revision{initUpdated, 0}, bytes(R"({"name":"Cloud Script v2"})"), {}, {}};
+        (void)okValue(docs->save(std::move(r4)).wait(), "N21 confirmed row-only project save");
+        require(sqlText(f.database, "SELECT name FROM scripts WHERE id = '" + s4 + "'") == "Cloud Script v2", "row-only script updated");
+        require(sqlText(f.database, "SELECT COALESCE(file_path, '') FROM scripts WHERE id = '" + s4 + "'").empty(), "row-only script has no file_path");
+
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        finish(f);
+    }
+
+    // Part B: N21 project lookup failure & inaccessible folder MUST propagate (never fall through to row-only save).
+    {
+        const fs::path dir = freshDir("client-script-n21-errors");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const std::string sid = hex32();
+        const std::string pid = hex32();
+        const std::string baseAt = "2026-12-10T10:00:00.000Z";
+        const Json scriptRow = {{"id", sid}, {"project_id", pid}, {"name", "S"}, {"document", R"({"cast":[],"sections":[]})"},
+                                {"file_path", nullptr}, {"file_hash", nullptr}, {"updated_at", baseAt}};
+
+        FakeDaemon daemon(db, {[sid, pid, scriptRow](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) { w.capabilities = {"store.generic.v1", "rows.replace_refs.v1"}; });
+            // Attempt 1: project rows.get fails with Internal -> must propagate without calling rows.write.
+            const wire::Request g1 = session.request();
+            require(g1.method == "rows.get" && g1.params.at("kind") == "script", "attempt1 script get");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{g1.id, Json::object(), std::nullopt}),
+                FakeSession::payloadOf(scriptRow.dump())));
+            const wire::Request p1 = session.request();
+            require(p1.method == "rows.get" && p1.params.at("kind") == "project", "attempt1 project get");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{p1.id, Json(), wire::WireError::make(wire::ErrorCode::Internal, "project db error")})));
+
+            // Attempt 2: project folder exists in metadata but is_accessible == false -> must fail without rows.write.
+            const wire::Request g2 = session.request();
+            require(g2.method == "rows.get" && g2.params.at("kind") == "script", "attempt2 script get");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{g2.id, Json::object(), std::nullopt}),
+                FakeSession::payloadOf(scriptRow.dump())));
+            const wire::Request p2 = session.request();
+            require(p2.method == "rows.get" && p2.params.at("kind") == "project", "attempt2 project get");
+            const Json unavailProj = {{"id", pid},
+                                      {"workspace_id", "ws1"},
+                                      {"folder", {{"workspace_id", "ws1"}, {"path", "/nonexistent/offline/folder"}, {"is_accessible", false}}}};
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{p2.id, Json::object(), std::nullopt}),
+                FakeSession::payloadOf(unavailProj.dump())));
+            session.waitClosed();
+        }});
+
+        auto client = okValue(Client::connect(fakeOptions(db)), "connect fake daemon for N21 errors");
+        DocumentGrants grants{"1", "", {DocumentKind::Script}, {DocumentKind::Script}};
+        auto docs = openDocuments(client, grants);
+
+        SaveRequest req1{DocumentKind::Script, sid, hex32(), Revision{baseAt, 0}, bytes(R"({"name":"Should Fail"})"), {}, {}};
+        const auto res1 = docs->save(std::move(req1)).wait();
+        require(!res1 && res1.error().code == Errc::Internal, "N21 project lookup error propagated");
+
+        SaveRequest req2{DocumentKind::Script, sid, hex32(), Revision{baseAt, 0}, bytes(R"({"name":"Should Fail 2"})"), {}, {}};
+        const auto res2 = docs->save(std::move(req2)).wait();
+        require(!res2 && res2.error().code == Errc::NotFound && res2.error().subject == "folder",
+                "N21 inaccessible project folder refused");
+
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        const FakeOutcome outcome = daemon.finish();
+        require(outcome.failure.empty(), "N21 error fake daemon failed: " + outcome.failure);
+        const std::vector<std::string> expected{"rows.get", "rows.get", "rows.get", "rows.get"};
+        require(outcome.seen.size() == 1 && outcome.seen[0] == expected,
+                "N21 never fell through to rows.write on lookup/folder failure");
+        fs::remove_all(dir);
+    }
+
+    // Part C: N22 `file_changed` reload, validate, 3-way merge, retry against observed hash,
+    //       and actionable conflict on unmergeable or invalid external edits.
+    {
+        const Fixture f = makeFixture("client-script-n22", 1);
+        const std::string projectId = f.users.at("1").at("projectId");
+        const fs::path folder = f.folder("1");
+        const std::string sid = hex32();
+        const std::string relPath = "Scripts/Merge.script.json";
+        const fs::path absPath = folder / "Scripts" / "Merge.script.json";
+        const std::string assetDisk = hex32();
+        const std::string initDoc =
+            R"({"cast":[{"id":"c1","name":"Alice"}],"sections":[{"id":"s1","title":"Intro","lines":[{"id":"l1","speakerId":"c1","text":"Hello","takes":[]}]}]})";
+        const std::string initFile =
+            "{\n  \"format\": \"nodetool.script\",\n  \"version\": 1,\n  \"id\": \"" + sid + "\",\n  \"document\": " + initDoc + "\n}\n";
+        fs::create_directories(absPath.parent_path());
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << initFile;
+            require(out.good(), "write initial merge file");
+        }
+        std::string curUpdated = "2026-12-10T10:00:00.000Z";
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, file_path, file_hash, created_at, updated_at) "
+                        "VALUES ('" + sid + "', '1', '" + projectId + "', 'Merge', '" + initDoc + "', '" + relPath + "', '" +
+                            wire::sha256Hex(initFile) + "', '" + curUpdated + "', '" + curUpdated + "')");
+
+        auto client = connect(f.database);
+        DocumentGrants grants{"1", "", {DocumentKind::Script}, {DocumentKind::Script}};
+        auto docs = openDocuments(client, grants);
+
+        // 1. Formatting-only external edit (different whitespace, identical JSON document) merges cleanly.
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << R"({"format":"nodetool.script","version":1,"id":")" << sid << R"(","document":)" << initDoc << "}";
+            require(out.good(), "write reformatted script file");
+        }
+        {
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{curUpdated, 0}, bytes(R"({"name":"Merge Formatted"})"), {}, {}};
+            const SaveResult res = okValue(docs->save(std::move(req)).wait(), "N22 formatting-only edit merged");
+            curUpdated = res.revision.updatedAt;
+            require(sqlText(f.database, "SELECT name FROM scripts WHERE id = '" + sid + "'") == "Merge Formatted", "name updated");
+            require(sqlText(f.database, "SELECT file_hash FROM scripts WHERE id = '" + sid + "'") == wire::sha256Hex(readFile(absPath)),
+                    "file_hash updated after formatting merge");
+        }
+
+        // 2. Valid external edit on disk + rename-only save adopts external document + updates asset refs.
+        const std::string extDoc1 =
+            R"({"cast":[{"id":"c1","name":"Alice","entityId":")" + assetDisk +
+            R"("}],"sections":[{"id":"s1","title":"Intro","lines":[{"id":"l1","speakerId":"c1","text":"Edited on disk","takes":[]}]}]})";
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << R"({"format":"nodetool.script","version":1,"id":")" << sid << R"(","document":)" << extDoc1 << "}\n";
+            require(out.good(), "write valid external edit 1");
+        }
+        {
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{curUpdated, 0}, bytes(R"({"name":"Merge Adopted"})"), {}, {}};
+            const SaveResult res = okValue(docs->save(std::move(req)).wait(), "N22 metadata save adopted valid external edit");
+            curUpdated = res.revision.updatedAt;
+            const std::string dbDoc = sqlText(f.database, "SELECT document FROM scripts WHERE id = '" + sid + "'");
+            require(dbDoc.find("Edited on disk") != std::string::npos, "N22 adopted disk text into DB: " + dbDoc);
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type='script' AND document_id='" + sid +
+                                            "' AND file='" + assetDisk + "'") == "2",
+                    "N22+N23 adopted disk asset ref materialized");
+        }
+
+        // 3. Valid external edit + compatible concurrent document edit -> 3-way merge!
+        // Disk adds speaker c2 and edits l1.direction; app adds line l2 in section s1.
+        const std::string extDoc2 =
+            R"({"cast":[{"id":"c1","name":"Alice","entityId":")" + assetDisk +
+            R"("},{"id":"c2","name":"Bob"}],"sections":[{"id":"s1","title":"Intro","lines":[{"id":"l1","speakerId":"c1","text":"Edited on disk","direction":"whisper","takes":[]}]}]})";
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << R"({"format":"nodetool.script","version":1,"id":")" << sid << R"(","document":)" << extDoc2 << "}\n";
+            require(out.good(), "write valid external edit 2");
+        }
+        const std::string appDoc2 =
+            R"({"cast":[{"id":"c1","name":"Alice","entityId":")" + assetDisk +
+            R"("}],"sections":[{"id":"s1","title":"Intro","lines":[{"id":"l1","speakerId":"c1","text":"Edited on disk","takes":[]},{"id":"l2","speakerId":"c1","text":"App line 2","takes":[]}]}]})";
+        {
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{curUpdated, 0},
+                            bytes(R"({"document":)" + appDoc2 + "}"), {}, {}};
+            const SaveResult res = okValue(docs->save(std::move(req)).wait(), "N22 3-way compatible merge succeeded");
+            curUpdated = res.revision.updatedAt;
+            const std::string mergedDb = sqlText(f.database, "SELECT document FROM scripts WHERE id = '" + sid + "'");
+            require(mergedDb.find("\"Bob\"") != std::string::npos &&
+                        mergedDb.find("\"whisper\"") != std::string::npos &&
+                        mergedDb.find("\"App line 2\"") != std::string::npos,
+                    "N22 3-way merge kept both disk and app edits: " + mergedDb);
+            const std::string mergedDisk = readFile(absPath);
+            require(mergedDisk.find("\"Bob\"") != std::string::npos &&
+                        mergedDisk.find("\"App line 2\"") != std::string::npos,
+                    "N22 merged document published to disk");
+            require(sqlText(f.database, "SELECT file_hash FROM scripts WHERE id = '" + sid + "'") == wire::sha256Hex(mergedDisk),
+                    "N22 file_hash matches merged disk file");
+        }
+
+        // 4. Conflicting external edit on same field (`l1.text`) -> actionable Conflict, disk & DB preserved.
+        const std::string conflictDiskDoc =
+            R"({"cast":[{"id":"c1","name":"Alice","entityId":")" + assetDisk +
+            R"("},{"id":"c2","name":"Bob"}],"sections":[{"id":"s1","title":"Intro","lines":[{"id":"l1","speakerId":"c1","text":"Disk conflict text","direction":"whisper","takes":[]},{"id":"l2","speakerId":"c1","text":"App line 2","takes":[]}]}]})";
+        const std::string conflictDiskFile =
+            R"({"format":"nodetool.script","version":1,"id":")" + sid + R"(","document":)" + conflictDiskDoc + "}\n";
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << conflictDiskFile;
+            require(out.good(), "write conflicting external edit");
+        }
+        const std::string conflictAppDoc =
+            R"({"cast":[{"id":"c1","name":"Alice","entityId":")" + assetDisk +
+            R"("},{"id":"c2","name":"Bob"}],"sections":[{"id":"s1","title":"Intro","lines":[{"id":"l1","speakerId":"c1","text":"App conflict text","direction":"whisper","takes":[]},{"id":"l2","speakerId":"c1","text":"App line 2","takes":[]}]}]})";
+        {
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{curUpdated, 0},
+                            bytes(R"({"document":)" + conflictAppDoc + "}"), {}, {}};
+            const auto res = docs->save(std::move(req)).wait();
+            require(!res && res.error().code == Errc::Conflict, "N22 overlapping edit refused with Conflict");
+            require(res.error().message.find("document.sections[s1].lines[l1].text") != std::string::npos,
+                    "N22 conflict message names conflicting field: " + res.error().message);
+            require(readFile(absPath) == conflictDiskFile, "N22 conflicting disk file preserved");
+            require(sqlText(f.database, "SELECT updated_at FROM scripts WHERE id = '" + sid + "'") == curUpdated,
+                    "N22 DB untouched on merge conflict");
+        }
+
+        // 5. Valid JSON on disk that violates script schema -> refused with Conflict, file preserved.
+        const std::string invalidSchemaFile =
+            R"({"format":"nodetool.script","version":1,"id":")" + sid + R"(","document":{"cast":"not-an-array","sections":[]}})";
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << invalidSchemaFile;
+            require(out.good(), "write schema-invalid script file");
+        }
+        {
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{curUpdated, 0}, bytes(R"({"name":"Should Refuse"})"), {}, {}};
+            const auto res = docs->save(std::move(req)).wait();
+            require(!res && res.error().code == Errc::Conflict, "N22 schema-invalid disk file refused");
+            require(readFile(absPath) == invalidSchemaFile, "N22 schema-invalid disk file preserved");
+        }
+
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        finish(f);
+    }
+
+    // Part D: N27 staging I/O runs on the document work lane (never blocking the IO thread)
+    //       and cancellation before `rows.write` aborts without committing.
+    {
+        const Fixture f = makeFixture("client-script-n27", 1);
+        const std::string projectId = f.users.at("1").at("projectId");
+        const fs::path folder = f.folder("1");
+        const std::string sid = hex32();
+        const std::string relPath = "Scripts/WorkLane.script.json";
+        const fs::path absPath = folder / "Scripts" / "WorkLane.script.json";
+        const std::string initDoc = R"({"cast":[],"sections":[]})";
+        const std::string initFile =
+            "{\n  \"format\": \"nodetool.script\",\n  \"version\": 1,\n  \"id\": \"" + sid +
+            "\",\n  \"document\": {\n    \"cast\": [],\n    \"sections\": []\n  }\n}\n";
+        fs::create_directories(absPath.parent_path());
+        {
+            std::ofstream out(absPath, std::ios::binary | std::ios::trunc);
+            out << initFile;
+            require(out.good(), "write initial work-lane script file");
+        }
+        const std::string initUpdated = "2026-12-10T10:00:00.000Z";
+        sql(f.database, "INSERT INTO scripts (id, user_id, project_id, name, document, file_path, file_hash, created_at, updated_at) "
+                        "VALUES ('" + sid + "', '1', '" + projectId + "', 'Original', '" + initDoc + "', '" + relPath + "', '" +
+                            wire::sha256Hex(initFile) + "', '" + initUpdated + "', '" + initUpdated + "')");
+
+        auto client = connect(f.database);
+        auto workLane = std::make_shared<Lane>(1);
+        DocumentGrants grants{"1", "", {DocumentKind::Script}, {DocumentKind::Script}};
+        auto docs = openDocuments(client, grants, workLane);
+
+        // Hold the single-threaded document work lane open with a gate.
+        auto entered = std::make_shared<std::promise<void>>();
+        auto release = std::make_shared<std::promise<void>>();
+        std::shared_future<void> releaseFut = release->get_future().share();
+        require(workLane->post(Priority::Interactive, [entered, releaseFut](std::stop_token) {
+                    entered->set_value();
+                    (void)releaseFut.wait_for(std::chrono::seconds(10));
+                }).has_value(),
+                "post gate job to work lane");
+        require(entered->get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready,
+                "work lane entered gate");
+
+        // Start a script save; rows.get + rows.get(project) + assets.stage finish on the IO thread,
+        // then staging file write queues onto the blocked workLane.
+        {
+            SaveRequest req{DocumentKind::Script, sid, hex32(), Revision{initUpdated, 0},
+                            bytes(R"({"name":"Cancelled Before Write"})"), {}, {}};
+            auto pendingSave = docs->save(std::move(req));
+            // Give the IO thread a moment to reach assets.stage and queue staging onto workLane.
+            std::this_thread::sleep_for(milliseconds(150));
+            // Prove the client transport/IO thread is completely responsive while workLane is blocked!
+            const auto ping = client->call("daemon.status", Json::object(), {}, {Priority::Interactive, milliseconds(2000)}).wait();
+            require(ping.has_value(), "N27 client IO thread remains responsive while staging lane is blocked");
+            // Cancel by dropping pendingSave BEFORE releasing the work lane.
+        }
+        release->set_value();
+        // Wait for the cancelled staging job to drain on the work lane.
+        auto drained = std::make_shared<std::promise<void>>();
+        require(workLane->post(Priority::Background, [drained](std::stop_token) { drained->set_value(); }).has_value(),
+                "post drain marker");
+        require(drained->get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready,
+                "work lane drained");
+        std::this_thread::sleep_for(milliseconds(100));
+
+        require(sqlText(f.database, "SELECT name FROM scripts WHERE id = '" + sid + "'") == "Original",
+                "N27 cancelled staging did not submit rows.write");
+        require(readFile(absPath) == initFile, "N27 cancelled staging left project file untouched");
+
+        // NEW3: Shutting down and destroying Documents must NOT shut down a caller-injected Lane.
+        require(docs->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete,
+                "NEW3 Documents::shutdown returns Complete for injected Lane");
+        docs.reset();
+        auto stillAlive = std::make_shared<std::promise<int>>();
+        require(workLane->post(Priority::Interactive, [stillAlive](std::stop_token) {
+                    stillAlive->set_value(42);
+                }).has_value(),
+                "NEW3 injected Lane still accepts work after Documents destruction");
+        auto stillAliveFut = stillAlive->get_future();
+        require(stillAliveFut.wait_for(std::chrono::seconds(5)) == std::future_status::ready && stillAliveFut.get() == 42,
+                "NEW3 injected Lane executes work after Documents destruction");
+
+        (void)workLane->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        finish(f);
+    }
+}
+
+void t5RemainingKindsRowsWrite() {
+    using namespace documents;
+
+    // Part A: Real daemon advertising `store.generic.v1` + `rows.replace_refs.v1`.
+    // Exercises Storyboard, JsScript, Application, Timeline, and Workflow end-to-end:
+    // client-side validation, first-publish project files, replaceRefs, domain rules
+    // (revision increment, application recipe guard, timeline merge/duration/ops/keepPrevious/schemaVersion,
+    // workflow JsonText columns/checkpoint version/project move with atomic old-file removal),
+    // file_changed 3-way merge & conflict refusal, mutationId replay, and optimistic conflict.
+    {
+        const Fixture f = makeFixture("client-t5-kinds", 1);
+        const std::string projA = f.users.at("1").at("projectId");
+        const fs::path folderA = f.folder("1");
+        const std::string now = "2026-12-10T10:00:00.000Z";
+
+        // Create a second folder-backed project B for testing Workflow project moves.
+        const std::string wsB = hex32();
+        const std::string projB = hex32();
+        const fs::path folderB = f.work / "project-b";
+        fs::create_directories(folderB);
+        sql(f.database,
+            "INSERT INTO nodetool_workspaces (id, user_id, name, path, created_at, updated_at) "
+            "VALUES ('" + wsB + "', '1', 'Project B', '" + wire::pathUtf8(folderB) + "', '" + now + "', '" + now + "')");
+        sql(f.database,
+            "INSERT INTO projects (id, user_id, name, kind, workspace_id, created_at, updated_at) "
+            "VALUES ('" + projB + "', '1', 'Project B', 'project', '" + wsB + "', '" + now + "', '" + now + "')");
+
+        auto writerClient = connect(f.database);
+        auto watcherClient = connect(f.database);
+        require(writerClient->supports(wire::capability::kStoreGeneric) &&
+                    writerClient->supports(wire::capability::kRowsReplaceRefs),
+                "T5 daemon advertises store.generic.v1 and rows.replace_refs.v1");
+
+        DocumentGrants grants;
+        grants.ownerId = "1";
+        grants.readDocuments = {DocumentKind::Storyboard, DocumentKind::JsScript, DocumentKind::Application,
+                                DocumentKind::Timeline, DocumentKind::Workflow, DocumentKind::ImageDocument};
+        grants.writeDocuments = grants.readDocuments;
+        auto docs = openDocuments(writerClient, grants);
+        auto watcherDocs = openDocuments(watcherClient, grants);
+
+        const auto countRefs = [&](const std::string& docType, const std::string& docId, const std::string& assetId) {
+            return sqlText(f.database,
+                           "SELECT COUNT(*) FROM nodetool_document_refs WHERE document_type = '" + docType +
+                               "' AND document_id = '" + docId + "' AND file = '" + assetId +
+                               "' AND version_id LIKE 'current:%'");
+        };
+        const auto countRefSets = [&](const std::string& docType, const std::string& docId) {
+            return sqlText(f.database,
+                           "SELECT COUNT(*) FROM nodetool_document_ref_sets WHERE document_type = '" + docType +
+                               "' AND document_id = '" + docId + "' AND version_id LIKE 'current:%'");
+        };
+
+        // ---- 1. Storyboard ----
+        {
+            const std::string sbId = hex32();
+            const std::string asset1 = "11111111111111111111111111111111";
+            const std::string asset2 = "22222222222222222222222222222222";
+            const std::string initDoc =
+                R"({"screenplay":null,"shots":[],"brief":"initial","style":"noir","entityIds":[],"aspectRatio":"16:9","setupStage":"done","genre":"","directorModel":null,"imageModel":null,"videoModel":null})";
+            sql(f.database,
+                "INSERT INTO storyboards (id, user_id, project_id, name, document, revision, created_at, updated_at) "
+                "VALUES ('" + sbId + "', '1', '" + projA + "', 'Board One', '" + initDoc + "', 1, '" + now + "', '" +
+                    now + "')");
+
+            // Client-side validation rejects undeclared field before hitting daemon.
+            {
+                SaveRequest bad{DocumentKind::Storyboard, sbId, hex32(), Revision{now, 0},
+                                bytes(R"({"document":{"screenplay":null,"shots":[],"brief":"x","style":"","entityIds":[],"aspectRatio":"16:9","setupStage":"done","genre":"","directorModel":null,"imageModel":null,"videoModel":null,"bogusField":1}})"),
+                                {}, {}};
+                const auto res = docs->save(std::move(bad)).wait();
+                require(!res && res.error().code == Errc::Invalid && !res.error().unknownFields.empty(),
+                        "T5 storyboard unknown field rejected client-side");
+            }
+
+            // First-publish + revision increment + replaceRefs.
+            const std::string sbMut = hex32();
+            const std::string sbBody =
+                R"({"name":"Board One","document":{"screenplay":null,"shots":[],"brief":"initial","style":"noir","entityIds":[")" +
+                asset1 +
+                R"("],"aspectRatio":"16:9","setupStage":"done","genre":"","directorModel":null,"imageModel":null,"videoModel":null}})";
+            const SaveResult saved =
+                okValue(docs->save(SaveRequest{DocumentKind::Storyboard, sbId, sbMut, Revision{now, 0}, bytes(sbBody), {}, {}})
+                            .wait(),
+                        "T5 storyboard first publish");
+            require(!saved.replayed && saved.projectId == projA, "T5 storyboard saved");
+            require(sqlText(f.database, "SELECT revision FROM storyboards WHERE id = '" + sbId + "'") == "2",
+                    "T5 storyboard revision incremented 1 -> 2");
+            const std::string sbPath = sqlText(f.database, "SELECT file_path FROM storyboards WHERE id = '" + sbId + "'");
+            require(sbPath == "Storyboards/Board One.storyboard.json", "T5 storyboard allocated path: " + sbPath);
+            const fs::path absSb = folderA / wire::pathFromUtf8(sbPath);
+            require(fs::exists(absSb) && readFile(absSb).find("\"nodetool.storyboard\"") != std::string::npos,
+                    "T5 storyboard project file published");
+            require(countRefs("storyboard", sbId, asset1) == "2" && countRefSets("storyboard", sbId) == "1",
+                    "T5 storyboard replaceRefs materialized viewer+editor refs");
+
+            // Replay returns replayed=true with identical updatedAt.
+            const SaveResult replay =
+                okValue(docs->save(SaveRequest{DocumentKind::Storyboard, sbId, sbMut, Revision{now, 0}, bytes(sbBody), {}, {}})
+                            .wait(),
+                        "T5 storyboard replay");
+            require(replay.replayed && replay.revision.updatedAt == saved.revision.updatedAt, "T5 storyboard replayed");
+
+            // External disjoint edit on disk (`style` changed on disk, `genre` changed by client) -> merges cleanly!
+            {
+                Json diskJson = Json::parse(readFile(absSb));
+                diskJson["document"]["style"] = "watercolor";
+                std::ofstream out(absSb, std::ios::binary | std::ios::trunc);
+                out << diskJson.dump(2) << "\n";
+                require(out.good(), "write external storyboard edit");
+            }
+            const std::string sbMergeBody =
+                R"({"document":{"screenplay":null,"shots":[],"brief":"initial","style":"noir","entityIds":[")" + asset2 +
+                R"("],"aspectRatio":"16:9","setupStage":"done","genre":"sci-fi","directorModel":null,"imageModel":null,"videoModel":null}})";
+            const SaveResult merged =
+                okValue(docs->save(SaveRequest{DocumentKind::Storyboard, sbId, hex32(), saved.revision, bytes(sbMergeBody), {}, {}})
+                            .wait(),
+                        "T5 storyboard file_changed disjoint merge");
+            const Json mergedDoc = Json::parse(sqlText(f.database, "SELECT document FROM storyboards WHERE id = '" + sbId + "'"));
+            require(mergedDoc.at("style") == "watercolor" && mergedDoc.at("genre") == "sci-fi",
+                    "T5 storyboard merged disk style + client genre: " + mergedDoc.dump());
+            require(countRefs("storyboard", sbId, asset1) == "0" && countRefs("storyboard", sbId, asset2) == "2",
+                    "T5 storyboard replaceRefs swapped asset1 -> asset2");
+
+            // Conflicting external edit on same field (`style`) -> refused with Errc::Conflict.
+            {
+                Json diskJson = Json::parse(readFile(absSb));
+                diskJson["document"]["style"] = "disk-conflict";
+                std::ofstream out(absSb, std::ios::binary | std::ios::trunc);
+                out << diskJson.dump(2) << "\n";
+                require(out.good(), "write conflicting storyboard edit");
+            }
+            const std::string sbConflictBody =
+                R"({"document":{"screenplay":null,"shots":[],"brief":"initial","style":"client-conflict","entityIds":[")" +
+                asset2 +
+                R"("],"aspectRatio":"16:9","setupStage":"done","genre":"sci-fi","directorModel":null,"imageModel":null,"videoModel":null}})";
+            const auto sbConflict =
+                docs->save(SaveRequest{DocumentKind::Storyboard, sbId, hex32(), merged.revision, bytes(sbConflictBody), {}, {}})
+                    .wait();
+            require(!sbConflict && sbConflict.error().code == Errc::Conflict &&
+                        sbConflict.error().message.find("document.style") != std::string::npos,
+                    "T5 storyboard conflicting edit refused with field path");
+        }
+
+        // ---- 2. JsScript ----
+        {
+            const std::string jsId = hex32();
+            const std::string assetJs = "33333333333333333333333333333333";
+            const std::string initJs =
+                R"({"schemaVersion":1,"description":"v1","code":"return 1;","inputs":[],"outputs":[],"secrets":[],"timeoutSeconds":30,"tests":[]})";
+            sql(f.database,
+                "INSERT INTO js_scripts (id, user_id, project_id, name, document, created_at, updated_at) "
+                "VALUES ('" + jsId + "', '1', '" + projA + "', 'Helper', '" + initJs + "', '" + now + "', '" + now + "')");
+
+            // Client-side validation rejects unknown field.
+            {
+                SaveRequest bad{DocumentKind::JsScript, jsId, hex32(), Revision{now, 0},
+                                bytes(R"({"document":{"schemaVersion":1,"description":"","code":"","inputs":[],"outputs":[],"secrets":[],"timeoutSeconds":30,"tests":[],"extraKey":true}})"),
+                                {}, {}};
+                const auto res = docs->save(std::move(bad)).wait();
+                require(!res && res.error().code == Errc::Invalid && !res.error().unknownFields.empty(),
+                        "T5 jsscript unknown field rejected client-side");
+            }
+
+            const std::string jsBody =
+                R"({"name":"Helper","document":{"schemaVersion":1,"description":"asset://)" + assetJs +
+                R"(","code":"emit('a', 1);","inputs":[],"outputs":[],"secrets":[],"timeoutSeconds":30,"tests":[]}})";
+            const SaveResult saved =
+                okValue(docs->save(SaveRequest{DocumentKind::JsScript, jsId, hex32(), Revision{now, 0}, bytes(jsBody), {}, {}})
+                            .wait(),
+                        "T5 jsscript first publish");
+            const std::string jsPath = sqlText(f.database, "SELECT file_path FROM js_scripts WHERE id = '" + jsId + "'");
+            require(jsPath == "JsScripts/Helper.jsscript.json", "T5 jsscript allocated path: " + jsPath);
+            require(fs::exists(folderA / wire::pathFromUtf8(jsPath)), "T5 jsscript file exists");
+            require(countRefs("jsscript", jsId, assetJs) == "2" && countRefSets("jsscript", jsId) == "1",
+                    "T5 jsscript replaceRefs materialized");
+
+            // External edit on disk (`timeoutSeconds`) + client edit (`description`) -> merges cleanly!
+            const fs::path absJs = folderA / wire::pathFromUtf8(jsPath);
+            {
+                Json diskJson = Json::parse(readFile(absJs));
+                diskJson["document"]["timeoutSeconds"] = 60;
+                std::ofstream out(absJs, std::ios::binary | std::ios::trunc);
+                out << diskJson.dump(2) << "\n";
+                require(out.good(), "write external jsscript edit");
+            }
+            const std::string jsMergeBody =
+                R"({"document":{"schemaVersion":1,"description":"asset://)" + assetJs +
+                R"(","code":"emit('a', 2);","inputs":[],"outputs":[],"secrets":[],"timeoutSeconds":30,"tests":[]}})";
+            const SaveResult merged =
+                okValue(docs->save(SaveRequest{DocumentKind::JsScript, jsId, hex32(), saved.revision, bytes(jsMergeBody), {}, {}})
+                            .wait(),
+                        "T5 jsscript file_changed merge");
+            (void)merged;
+            const Json jsDoc = Json::parse(sqlText(f.database, "SELECT document FROM js_scripts WHERE id = '" + jsId + "'"));
+            require(jsDoc.at("timeoutSeconds") == 60 && jsDoc.at("code") == "emit('a', 2);",
+                    "T5 jsscript merged disk timeoutSeconds + client code");
+        }
+
+        // ---- 3. Application ----
+        {
+            const std::string appId = hex32();
+            const std::string assetApp = "44444444444444444444444444444444";
+            const std::string initApp =
+                R"({"schemaVersion":5,"ui":{"root":{"props":{}},"content":[]},"operations":[],"resources":[],"variables":[]})";
+            sql(f.database,
+                "INSERT INTO applications (id, user_id, project_id, name, description, document, created_at, updated_at) "
+                "VALUES ('" + appId + "', '1', '" + projA + "', 'Mini App', 'initial desc', '" + initApp + "', '" +
+                    now + "', '" + now + "')");
+
+            // First-publish includes description + document, plus replaceRefs.
+            const std::string appBody =
+                R"({"name":"Mini App","description":"v2 desc","document":{"schemaVersion":5,"ui":{"root":{"props":{"bg":"asset://)" +
+                assetApp + R"("}},"content":[]},"operations":[],"resources":[],"variables":[]}})";
+            const SaveResult saved =
+                okValue(docs->save(SaveRequest{DocumentKind::Application, appId, hex32(), Revision{now, 0}, bytes(appBody), {}, {}})
+                            .wait(),
+                        "T5 application first publish");
+            const std::string appPath = sqlText(f.database, "SELECT file_path FROM applications WHERE id = '" + appId + "'");
+            require(appPath == "Apps/Mini App.app.json", "T5 application allocated path: " + appPath);
+            const fs::path absApp = folderA / wire::pathFromUtf8(appPath);
+            const Json appFile = Json::parse(readFile(absApp));
+            require(appFile.at("format") == "nodetool.app" && appFile.at("description") == "v2 desc",
+                    "T5 application file format and description");
+            require(countRefs("application", appId, assetApp) == "2" && countRefSets("application", appId) == "1",
+                    "T5 application replaceRefs materialized");
+
+            // External disk edit to `description` merges with client rename/document edit.
+            {
+                Json diskJson = appFile;
+                diskJson["description"] = "disk desc";
+                std::ofstream out(absApp, std::ios::binary | std::ios::trunc);
+                out << diskJson.dump(2) << "\n";
+                require(out.good(), "write external app edit");
+            }
+            const SaveResult merged =
+                okValue(docs->save(SaveRequest{DocumentKind::Application, appId, hex32(), saved.revision,
+                                               bytes(R"({"name":"Mini App Renamed"})"), {}, {}})
+                            .wait(),
+                        "T5 application file_changed merge");
+            require(sqlText(f.database, "SELECT description FROM applications WHERE id = '" + appId + "'") == "disk desc",
+                    "T5 application adopted external disk description");
+
+            // Recipe metadata preservation guard: ordinary update cannot drop `"recipe"`.
+            const std::string recipeDoc =
+                R"({"schemaVersion":5,"recipe":{"id":"rec-1"},"ui":{"root":{"props":{}},"content":[]},"operations":[],"resources":[],"variables":[]})";
+            sql(f.database, "UPDATE applications SET document = '" + recipeDoc + "' WHERE id = '" + appId + "'");
+            const auto droppedRecipe =
+                docs->save(SaveRequest{DocumentKind::Application, appId, hex32(), merged.revision,
+                                       bytes(R"({"document":{"schemaVersion":5,"ui":{"root":{"props":{}},"content":[]},"operations":[],"resources":[],"variables":[]}})"),
+                                       {}, {}})
+                    .wait();
+            require(!droppedRecipe && droppedRecipe.error().code == Errc::Invalid &&
+                        droppedRecipe.error().message.find("Recipe metadata") != std::string::npos,
+                    "T5 application refuses dropping recipe metadata");
+        }
+
+        // ---- 4. Timeline ----
+        {
+            const std::string tlId = hex32();
+            const std::string assetTl = "55555555555555555555555555555555";
+            const std::string initTlDoc =
+                R"({"tracks":[{"id":"t1","name":"V1","type":"video","index":0,"visible":true,"locked":false}],"clips":[],"markers":[],"camera2d":{"zoom":2},"templateId":"tpl-keep","source":{"lang":"js","code":"// src","bakedAt":"2026-12-10T10:00:00.000Z","scenes":{}}})";
+            sql(f.database,
+                "INSERT INTO timeline_sequences (id, user_id, project_id, name, fps, width, height, duration_ms, document, revision, last_writer_instance, schema_version, created_at, updated_at) "
+                "VALUES ('" + tlId + "', '1', '" + projA + "', 'Cut One', 24, 1920, 1080, 0, '" + initTlDoc +
+                    "', 1, '1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1, '" + now + "', '" + now + "')");
+
+            // Watch timeline events to verify `ops` passthrough and revision.schemaVersion.
+            auto tlReceiver = std::make_shared<QueueReceiver>();
+            auto tlEvents = std::make_shared<std::vector<DocumentEvent>>();
+            Subscription tlSub =
+                watcherDocs->watch(DocumentKind::Timeline, tlId, tlReceiver, [tlEvents](const DocumentEvent& ev) {
+                    tlEvents->push_back(ev);
+                });
+            require(waitFor([&] {
+                tlReceiver->drain();
+                return !tlEvents->empty();
+            }),
+                    "T5 timeline watcher received initial Resync");
+            const std::size_t beforeTl = tlEvents->size();
+
+            // Client-side validation rejects malformed `ops` and schemaVersion > 1.
+            {
+                const auto badOps =
+                    docs->save(SaveRequest{DocumentKind::Timeline, tlId, hex32(), Revision{now, 1},
+                                           bytes(R"({"name":"Cut","ops":[{"tool":"","input":{}}]})"), {}, {}})
+                        .wait();
+                require(!badOps && badOps.error().code == Errc::Invalid, "T5 timeline malformed ops rejected");
+
+                const auto futureSchema =
+                    docs->save(SaveRequest{DocumentKind::Timeline, tlId, hex32(), Revision{now, 1},
+                                           bytes(R"({"name":"Cut","schemaVersion":99})"), {}, {}})
+                        .wait();
+                require(!futureSchema && futureSchema.error().code == Errc::Invalid,
+                        "T5 timeline schemaVersion > 1 rejected");
+            }
+
+            // Save with document patch (camera2d: null clears camera2d, preserves templateId & source,
+            // computes duration_ms = 1000 + 2500 = 3500, increments revision 1 -> 2, snapshots previous
+            // writer's revision via keepPrevious: "other_writer", passes ops on ChangeEvent, runs replaceRefs).
+            const std::string tlBody =
+                R"({"name":"Cut One","document":{"tracks":[{"id":"t1","name":"V1","type":"video","index":0,"visible":true,"locked":false}],"clips":[{"id":"c1","trackId":"t1","name":"Clip 1","startMs":1000,"durationMs":2500,"mediaType":"video","sourceType":"imported","status":"generated","locked":false,"versions":[],"currentAssetId":")" +
+                assetTl + R"("}],"markers":[],"camera2d":null},"ops":[{"tool":"clip.add","input":{"id":"c1"}}]})";
+            const SaveResult saved =
+                okValue(docs->save(SaveRequest{DocumentKind::Timeline, tlId, hex32(), Revision{now, 1}, bytes(tlBody),
+                                               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", {}})
+                            .wait(),
+                        "T5 timeline first publish");
+            require(saved.revision.schemaVersion == 1, "T5 timeline returned schemaVersion 1");
+            require(sqlText(f.database, "SELECT duration_ms FROM timeline_sequences WHERE id = '" + tlId + "'") == "3500",
+                    "T5 timeline derived duration_ms = 3500");
+            require(sqlText(f.database, "SELECT revision FROM timeline_sequences WHERE id = '" + tlId + "'") == "2",
+                    "T5 timeline incremented revision 1 -> 2");
+            require(sqlText(f.database, "SELECT COUNT(*) FROM timeline_sequence_versions WHERE timeline_id = '" + tlId + "'") ==
+                        "1",
+                    "T5 timeline keepPrevious snapshotted other writer revision");
+            const Json storedTlDoc =
+                Json::parse(sqlText(f.database, "SELECT document FROM timeline_sequences WHERE id = '" + tlId + "'"));
+            require(storedTlDoc.value("templateId", std::string()) == "tpl-keep" && storedTlDoc.contains("source") &&
+                        storedTlDoc.at("camera2d").is_null(),
+                    "T5 timeline mergedTimelineDocument preserved templateId/source and cleared camera2d");
+            const std::string tlPath = sqlText(f.database, "SELECT file_path FROM timeline_sequences WHERE id = '" + tlId + "'");
+            require(tlPath == "Timelines/Cut One.timeline.json", "T5 timeline allocated path: " + tlPath);
+            require(countRefs("timeline", tlId, assetTl) == "2" && countRefSets("timeline", tlId) == "1",
+                    "T5 timeline replaceRefs materialized");
+
+            require(waitFor([&] {
+                tlReceiver->drain();
+                return tlEvents->size() >= beforeTl + 1;
+            }),
+                    "T5 timeline watcher received Updated event");
+            const DocumentEvent& tlEv = tlEvents->at(beforeTl);
+            require(tlEv.event == documents::ChangeEvent::Updated && tlEv.revision.schemaVersion == 1 && !tlEv.ops.empty(),
+                    "T5 timeline ChangeEvent carried schemaVersion and ops");
+            const Json receivedOps = Json::parse(text(tlEv.ops.view()));
+            require(receivedOps.is_array() && receivedOps.size() == 1 && receivedOps[0].at("tool") == "clip.add",
+                    "T5 timeline event ops matched");
+
+            // External edit on disk adds a marker while client adds a second clip -> 3-way merge & recomputed duration_ms!
+            const fs::path absTl = folderA / wire::pathFromUtf8(tlPath);
+            {
+                Json diskJson = Json::parse(readFile(absTl));
+                diskJson["document"]["markers"].push_back({{"id", "m1"}, {"timeMs", 500}, {"label", "Disk Marker"}});
+                std::ofstream out(absTl, std::ios::binary | std::ios::trunc);
+                out << diskJson.dump(2) << "\n";
+                require(out.good(), "write external timeline edit");
+            }
+            const std::string tlMergeBody =
+                R"({"document":{"tracks":[{"id":"t1","name":"V1","type":"video","index":0,"visible":true,"locked":false}],"clips":[{"id":"c1","trackId":"t1","name":"Clip 1","startMs":1000,"durationMs":2500,"mediaType":"video","sourceType":"imported","status":"generated","locked":false,"versions":[],"currentAssetId":")" +
+                assetTl +
+                R"("},{"id":"c2","trackId":"t1","name":"Clip 2","startMs":4000,"durationMs":1000,"mediaType":"video","sourceType":"imported","status":"generated","locked":false,"versions":[]}],"markers":[],"camera2d":null}})";
+            const SaveResult tlMerged =
+                okValue(docs->save(SaveRequest{DocumentKind::Timeline, tlId, hex32(), saved.revision, bytes(tlMergeBody),
+                                               "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", {}})
+                            .wait(),
+                        "T5 timeline file_changed disjoint merge");
+            const Json mergedTlDoc =
+                Json::parse(sqlText(f.database, "SELECT document FROM timeline_sequences WHERE id = '" + tlId + "'"));
+            require(mergedTlDoc.at("markers").size() == 1 && mergedTlDoc.at("clips").size() == 2,
+                    "T5 timeline merged disk marker + client clip");
+            require(sqlText(f.database, "SELECT duration_ms FROM timeline_sequences WHERE id = '" + tlId + "'") == "5000",
+                    "T5 timeline recomputed duration_ms = 5000 after merge");
+
+            // Schema downgrade guard (stored schema_version bumped to 2 -> client version 1 refused with SchemaMismatch).
+            sql(f.database, "UPDATE timeline_sequences SET schema_version = 2 WHERE id = '" + tlId + "'");
+            const auto downgraded =
+                docs->save(SaveRequest{DocumentKind::Timeline, tlId, hex32(), tlMerged.revision, bytes(tlMergeBody),
+                                       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", {}})
+                    .wait();
+            require(!downgraded && downgraded.error().code == Errc::SchemaMismatch,
+                    "T5 timeline schema downgrade refused with SchemaMismatch");
+            tlSub = {};
+        }
+
+        // ---- 5. Workflow ----
+        {
+            const std::string wfId = hex32();
+            const std::string assetWf = "66666666666666666666666666666666";
+            const std::string initGraph =
+                R"({"nodes":[{"id":"n1","type":"nodetool.constant.String","data":{"value":"hello"}}],"edges":[]})";
+            sql(f.database,
+                "INSERT INTO nodetool_workflows (id, user_id, project_id, name, description, tags, graph, access, schema_version, created_at, updated_at) "
+                "VALUES ('" + wfId + "', '1', '" + projA + "', 'Flow One', 'desc1', '[\"a\"]', '" + initGraph +
+                    "', 'private', 1, '" + now + "', '" + now + "')");
+
+            // Client-side validation rejects malformed graph and bad saveType.
+            {
+                const auto badGraph =
+                    docs->save(SaveRequest{DocumentKind::Workflow, wfId, hex32(), Revision{now, 1},
+                                           bytes(R"({"graph":{"nodes":"nope","edges":[]}})"), {}, {}})
+                        .wait();
+                require(!badGraph && badGraph.error().code == Errc::Invalid, "T5 workflow invalid graph rejected");
+
+                SaveOptions badOpt;
+                badOpt.saveType = "bogus";
+                const auto badSaveType =
+                    docs->save(SaveRequest{DocumentKind::Workflow, wfId, hex32(), Revision{now, 1},
+                                           bytes(R"({"name":"Flow"})"), {}, badOpt})
+                        .wait();
+                require(!badSaveType && badSaveType.error().code == Errc::Invalid, "T5 workflow bad saveType rejected");
+            }
+
+            // First-publish + JsonText columns (NOT double-encoded!) + replaceRefs + checkpoint version snapshot!
+            SaveOptions cpOpt;
+            cpOpt.saveType = "checkpoint";
+            cpOpt.description = "Initial checkpoint";
+            const std::string wfMut = hex32();
+            const std::string wfBody =
+                R"({"name":"Flow One","description":"desc2","tags":["a","b"],"settings":{"mode":"fast"},"receive_clipboard":true,"graph":{"nodes":[{"id":"n1","type":"nodetool.constant.String","data":{"value":"asset://)" +
+                assetWf + R"("}}],"edges":[]}})";
+            const SaveResult saved =
+                okValue(docs->save(SaveRequest{DocumentKind::Workflow, wfId, wfMut, Revision{now, 1}, bytes(wfBody), {}, cpOpt})
+                            .wait(),
+                        "T5 workflow first publish");
+            require(!saved.replayed && saved.projectId == projA && saved.revision.schemaVersion == 1, "T5 workflow saved");
+            // Verify JsonText columns stored as proper JSON (not double-quoted strings).
+            const Json storedGraph = Json::parse(sqlText(f.database, "SELECT graph FROM nodetool_workflows WHERE id = '" + wfId + "'"));
+            require(storedGraph.is_object() && storedGraph.at("nodes").size() == 1, "T5 workflow graph stored as JSON object");
+            const Json storedTags = Json::parse(sqlText(f.database, "SELECT tags FROM nodetool_workflows WHERE id = '" + wfId + "'"));
+            require(storedTags.is_array() && storedTags.size() == 2, "T5 workflow tags stored as JSON array");
+            require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_workflow_versions WHERE workflow_id = '" + wfId + "'") ==
+                        "1",
+                    "T5 workflow checkpoint created version snapshot");
+            // W2-7: Checkpoint must snapshot the NEWLY WRITTEN graph (not the previous stored graph).
+            const Json cpGraph = Json::parse(sqlText(
+                f.database,
+                "SELECT graph FROM nodetool_workflow_versions WHERE workflow_id = '" + wfId + "' ORDER BY version DESC LIMIT 1"));
+            require(cpGraph.is_object() && cpGraph.at("nodes").size() == 1 &&
+                        cpGraph.at("nodes")[0].at("data").at("value") == "asset://" + assetWf,
+                    "W2-7 workflow checkpoint snapshotted the written graph, got: " + cpGraph.dump());
+            require(sqlText(f.database,
+                            "SELECT name FROM nodetool_workflow_versions WHERE workflow_id = '" + wfId +
+                                "' ORDER BY version DESC LIMIT 1") == "Initial checkpoint",
+                    "W2-7 workflow checkpoint stored label");
+            const std::string wfPathA = sqlText(f.database, "SELECT file_path FROM nodetool_workflows WHERE id = '" + wfId + "'");
+            require(wfPathA == "Workflows/Flow One.workflow.json", "T5 workflow allocated path: " + wfPathA);
+            const fs::path absWfA = folderA / wire::pathFromUtf8(wfPathA);
+            require(fs::exists(absWfA), "T5 workflow project file published in project A");
+            require(countRefs("workflow", wfId, assetWf) == "2" && countRefSets("workflow", wfId) == "1",
+                    "T5 workflow replaceRefs materialized from graph");
+
+            // Replay returns replayed=true.
+            const SaveResult wfReplay =
+                okValue(docs->save(SaveRequest{DocumentKind::Workflow, wfId, wfMut, Revision{now, 1}, bytes(wfBody), {}, cpOpt})
+                            .wait(),
+                        "T5 workflow replay");
+            require(wfReplay.replayed && wfReplay.revision.updatedAt == saved.revision.updatedAt, "T5 workflow replayed");
+
+            // External disk edit adds node n2 while client adds node n3 -> 3-way merge on graph.nodes!
+            {
+                Json diskJson = Json::parse(readFile(absWfA));
+                diskJson["graph"]["nodes"].push_back(
+                    {{"id", "n2"}, {"type", "nodetool.constant.String"}, {"data", {{"value", "from-disk"}}}});
+                std::ofstream out(absWfA, std::ios::binary | std::ios::trunc);
+                out << diskJson.dump(2) << "\n";
+                require(out.good(), "write external workflow edit");
+            }
+            const std::string wfMergeBody =
+                R"({"graph":{"nodes":[{"id":"n1","type":"nodetool.constant.String","data":{"value":"asset://)" +
+                assetWf + R"("}},{"id":"n3","type":"nodetool.constant.String","data":{"value":"from-client"}}],"edges":[]}})";
+            const SaveResult wfMerged =
+                okValue(docs->save(SaveRequest{DocumentKind::Workflow, wfId, hex32(), saved.revision, bytes(wfMergeBody), {}, {}})
+                            .wait(),
+                        "T5 workflow file_changed merge");
+            const Json mergedGraph =
+                Json::parse(sqlText(f.database, "SELECT graph FROM nodetool_workflows WHERE id = '" + wfId + "'"));
+            require(mergedGraph.at("nodes").size() == 3, "T5 workflow merged n1 + disk n2 + client n3");
+
+            // Moving workflow to nonexistent project fails with NotFound.
+            const auto badMove =
+                docs->save(SaveRequest{DocumentKind::Workflow, wfId, hex32(), wfMerged.revision,
+                                       bytes(R"({"project_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})"), {}, {}})
+                    .wait();
+            require(!badMove && badMove.error().code == Errc::NotFound, "T5 workflow move to missing project fails NotFound");
+
+            // Moving workflow from Project A -> Project B atomically removes Project A file and publishes in Project B!
+            const SaveResult wfMoved =
+                okValue(docs->save(SaveRequest{DocumentKind::Workflow, wfId, hex32(), wfMerged.revision,
+                                               bytes(R"({"name":"Flow Moved","project_id":")" + projB + R"("})"), {}, {}})
+                            .wait(),
+                        "T5 workflow project move A -> B");
+            require(wfMoved.projectId == projB, "T5 workflow moved projectId to B");
+            require(!fs::exists(absWfA), "T5 workflow old file in project A removed atomically");
+            const std::string wfPathB = sqlText(f.database, "SELECT file_path FROM nodetool_workflows WHERE id = '" + wfId + "'");
+            require(wfPathB == "Workflows/Flow Moved.workflow.json", "T5 workflow new path in project B: " + wfPathB);
+            require(fs::exists(folderB / wire::pathFromUtf8(wfPathB)), "T5 workflow published in project B");
+
+            // W2-7: Verify keepPrevious (other_writer) + keepWritten (checkpoint) coexist on a cross-writer checkpoint save.
+            {
+                SaveOptions cp2Opt;
+                cp2Opt.saveType = "checkpoint";
+                cp2Opt.description = "Cross-writer checkpoint";
+                const std::string wfCrossBody =
+                    R"({"name":"Flow Moved","graph":{"nodes":[{"id":"n1","type":"nodetool.constant.String","data":{"value":"after-cross-writer"}}],"edges":[]}})";
+                sql(f.database,
+                    "UPDATE nodetool_workflows SET last_writer_instance = '1:cccccccccccccccccccccccccccccccc' WHERE id = '" +
+                        wfId + "'");
+                const SaveResult crossSaved =
+                    okValue(docs->save(SaveRequest{DocumentKind::Workflow, wfId, hex32(), wfMoved.revision,
+                                                   bytes(wfCrossBody), "dddddddddddddddddddddddddddddddd", cp2Opt})
+                                .wait(),
+                            "W2-7 cross-writer workflow checkpoint save");
+                (void)crossSaved;
+                require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_workflow_versions WHERE workflow_id = '" + wfId + "'") ==
+                            "3",
+                        "W2-7 cross-writer checkpoint preserved previous writer (v2) and snapshotted written row (v3)");
+                const Json prevSnap = Json::parse(sqlText(
+                    f.database, "SELECT graph FROM nodetool_workflow_versions WHERE workflow_id = '" + wfId + "' AND version = 2"));
+                const Json writtenSnap = Json::parse(sqlText(
+                    f.database, "SELECT graph FROM nodetool_workflow_versions WHERE workflow_id = '" + wfId + "' AND version = 3"));
+                require(prevSnap.at("nodes").size() == 3,
+                        "W2-7 keepPrevious stored prior writer's 3-node graph in v2");
+                require(writtenSnap.at("nodes").size() == 1 &&
+                            writtenSnap.at("nodes")[0].at("data").at("value") == "after-cross-writer",
+                        "W2-7 keepWritten stored newly written graph in v3");
+                require(sqlText(f.database,
+                                "SELECT name FROM nodetool_workflow_versions WHERE workflow_id = '" + wfId + "' AND version = 3") ==
+                            "Cross-writer checkpoint",
+                        "W2-7 keepWritten stored checkpoint label on v3");
+            }
+        }
+
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        (void)watcherDocs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(writerClient);
+        close(watcherClient);
+        finish(f);
+    }
+
+    // Part B (T13 v2): Without `rows.replace_refs.v1`, all 5 T5 kinds and `ImageDocument` (`sketch`)
+    // fail cleanly with `Errc::Unsupported` instead of calling removed legacy `documents.save`.
+    {
+        require(documents::hasNativeSketchCodec(), "native sketch OpenRaster codec enabled in build");
+        const fs::path dir = freshDir("client-t5-unsupported-no-refs");
+        const fs::path db = dir / "nodetool.sqlite3";
+        FakeDaemon daemon(db, {[](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) {
+                w.capabilities = {"store.generic.v1"};
+            });
+            session.waitClosed();
+        }});
+        ConnectOptions o = options(db);
+        o.startOnDemand = false;
+        auto client = okValue(Client::connect(o), "connect T13 no-replace-refs fake daemon");
+        DocumentGrants grants;
+        grants.ownerId = "1";
+        grants.readDocuments = {DocumentKind::Storyboard, DocumentKind::JsScript, DocumentKind::Application,
+                                DocumentKind::Timeline, DocumentKind::Workflow, DocumentKind::ImageDocument};
+        grants.writeDocuments = grants.readDocuments;
+        auto docs = openDocuments(client, grants);
+        for (const DocumentKind k : grants.writeDocuments) {
+            SaveRequest req{k, hex32(), hex32(), Revision{"2026-12-10T10:00:00.000Z", 0},
+                            bytes(R"({"name":"V2Unsupported"})"), {}, {}};
+            const auto saved = docs->save(std::move(req)).wait();
+            require(!saved && saved.error().code == Errc::Unsupported &&
+                        saved.error().subject == wire::capability::kRowsReplaceRefs,
+                    "T13 kind refused cleanly without rows.replace_refs.v1");
+        }
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        const FakeOutcome outcome = daemon.finish();
+        require(outcome.failure.empty(), "T13 T5 fake daemon failed: " + outcome.failure);
+        require(outcome.seen.size() == 1 && outcome.seen[0].empty(), "T13 never sent deleted documents.save");
+        fs::remove_all(dir);
+    }
+}
+
+void sketchRowsWriteAndOraRecovery() {
+    using namespace nodetool::documents;
+    require(documents::hasNativeSketchCodec(), "native sketch codec must be enabled");
+    const Fixture f = makeFixture("client-sketch-ora-rows-write");
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const fs::path projFolder = wire::pathFromUtf8(f.users.at("1").at("folder").get<std::string>());
+    auto client = connect(f.database);
+    require(client->supports(wire::capability::kStoreGeneric) && client->supports(wire::capability::kRowsReplaceRefs),
+            "daemon advertises store.generic.v1 and rows.replace_refs.v1");
+
+    DocumentGrants grants;
+    grants.ownerId = "1";
+    grants.projectId = projId;
+    grants.readDocuments = {DocumentKind::ImageDocument};
+    grants.writeDocuments = {DocumentKind::ImageDocument};
+    auto docs = openDocuments(client, grants);
+
+    const std::string now = "2026-12-10T10:00:00.000Z";
+    const std::string layer1 = hex32();
+    const std::string assetDoc = hex32();
+    const std::string assetThumb = hex32();
+    const auto makeSketchDoc = [&](double opacity, const std::string& extraLayerId = {}) {
+        Json layers = Json::array({{
+            {"id", layer1},
+            {"name", "Layer 1"},
+            {"type", "raster"},
+            {"visible", true},
+            {"opacity", opacity},
+            {"locked", false},
+            {"alphaLock", false},
+            {"blendMode", "normal"},
+            {"data", nullptr},
+            {"transform", {{"x", 0}, {"y", 0}}},
+            {"contentBounds", {{"x", 0}, {"y", 0}, {"width", 64}, {"height", 64}}},
+            {"effects", Json::array()},
+        }});
+        if (!extraLayerId.empty()) {
+            layers.push_back({
+                {"id", extraLayerId},
+                {"name", "External Layer"},
+                {"type", "raster"},
+                {"visible", true},
+                {"opacity", 0.5},
+                {"locked", false},
+                {"alphaLock", false},
+                {"blendMode", "multiply"},
+                {"data", nullptr},
+                {"transform", {{"x", 0}, {"y", 0}}},
+                {"contentBounds", {{"x", 0}, {"y", 0}, {"width", 64}, {"height", 64}}},
+                {"effects", Json::array()},
+            });
+        }
+        return Json{
+            {"sketch",
+             {{"version", 3},
+              {"canvas", {{"width", 64}, {"height", 64}, {"backgroundColor", "#ffffff"}}},
+              {"layers", std::move(layers)},
+              {"activeLayerId", layer1},
+              {"maskLayerId", nullptr},
+              {"activeTool", "brush"},
+              {"viewport", {{"zoom", 1}, {"pan", {{"x", 0}, {"y", 0}}}}},
+              {"history", Json::array()},
+              {"historyIndex", -1},
+              {"metadata", {{"createdAt", now}, {"updatedAt", now}}}}},
+            {"layerBindings",
+             Json::array({{{"layerId", layer1},
+                           {"status", "generated"},
+                           {"sourceAssetId", assetDoc},
+                           {"versions", Json::array()}}})},
+        };
+    };
+
+    // 1. Create sketch via generic rows.write + initial .sketch.ora publish.
+    const Json createBody = {
+        {"name", "Canvas One"},
+        {"width", 64},
+        {"height", 64},
+        {"backgroundColor", "#ffffff"},
+        {"document", makeSketchDoc(1.0)},
+    };
+    const DocumentEnvelope created =
+        okValue(docs->create(DocumentKind::ImageDocument, bytes(createBody.dump())).wait(), "create sketch");
+    const std::string sketchId = created.id;
+    require(!sketchId.empty() && !created.revision.updatedAt.empty(), "created sketch has id and revision");
+
+    const auto readSketchFilePath = [&]() {
+        const auto qr = okValue(
+            client->sqlQuery({"SELECT file_path, file_hash, revision, background_color, document FROM image_documents WHERE id = ?",
+                              Json::array({sketchId}), {}, {}})
+                .wait(),
+            "query sketch row");
+        require(qr.rows.size() == 1, "sketch row exists");
+        return qr.rows[0];
+    };
+
+    const auto row0 = readSketchFilePath();
+    const std::string relPath = row0[0].get<std::string>();
+    require(relPath.starts_with("Sketches/") && relPath.ends_with(".sketch.ora"), "sketch file_path is Sketches/*.sketch.ora");
+    const fs::path absOra = projFolder / wire::pathFromUtf8(relPath);
+    require(fs::exists(absOra), "initial .sketch.ora file exists on disk");
+    {
+        std::ifstream in(absOra, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        const std::string oraBytes = ss.str();
+        require(oraBytes.size() > 4 && oraBytes[0] == 'P' && oraBytes[1] == 'K', "initial .sketch.ora has ZIP magic");
+        require(wire::sha256Hex(oraBytes) == row0[1].get<std::string>(), "initial .sketch.ora hash matches DB");
+        auto decoded = documents::decodeSketchProjectFile(oraBytes);
+        require(decoded.has_value(), "decodeSketchProjectFile parses initial .sketch.ora");
+        const Json parsed = Json::parse(decoded.value());
+        require(parsed.at("id") == sketchId && parsed.at("width") == 64 && parsed.at("height") == 64,
+                "decoded initial .sketch.ora matches metadata");
+    }
+
+    // 2. Client-side validation rejects invalid sketch update (negative width).
+    {
+        const auto bad = docs->save(SaveRequest{DocumentKind::ImageDocument, sketchId, hex32(), created.revision,
+                                                bytes(R"({"width":-10})"), {}, {}})
+                             .wait();
+        require(!bad && bad.error().code == Errc::Invalid, "negative sketch width rejected client-side");
+    }
+
+    // 3. Save sketch via rows.write with document refs + thumbnailAssetId + keepWritten autosave + replay.
+    const std::string saveMut = hex32();
+    const Json saveBody = {
+        {"name", "Canvas One"},
+        {"width", 64},
+        {"height", 64},
+        {"backgroundColor", "#ffffff"},
+        {"thumbnailAssetId", assetThumb},
+        {"document", makeSketchDoc(0.75)},
+    };
+    const SaveResult saved1 =
+        okValue(docs->save(SaveRequest{DocumentKind::ImageDocument, sketchId, saveMut, created.revision,
+                                       bytes(saveBody.dump()), {}, {}})
+                    .wait(),
+                "save sketch via rows.write");
+    require(!saved1.replayed && saved1.revision.updatedAt != created.revision.updatedAt, "sketch save committed");
+
+    // Verify revision incremented (1 -> 2), keepWritten created a version row, and replaceRefs recorded BOTH refs.
+    const auto row1 = readSketchFilePath();
+    require(row1[2].get<std::int64_t>() == 2, "sketch revision incremented to 2");
+    {
+        const auto verQ = okValue(
+            client->sqlQuery({"SELECT COUNT(*) FROM image_document_versions WHERE image_document_id = ?",
+                              Json::array({sketchId}), {}, {}})
+                .wait(),
+            "query sketch versions");
+        require(verQ.rows.size() == 1 && verQ.rows[0][0].get<std::int64_t>() >= 1,
+                "sketch keepWritten autosave created version row");
+        const auto refQ = okValue(
+            client->sqlQuery({"SELECT file FROM nodetool_document_refs WHERE document_type = 'sketch' AND document_id = ? ORDER BY file",
+                              Json::array({sketchId}), {}, {}})
+                .wait(),
+            "query sketch refs");
+        std::vector<std::string> foundRefs;
+        for (const auto& r : refQ.rows) foundRefs.push_back(r[0].get<std::string>());
+        require(std::find(foundRefs.begin(), foundRefs.end(), assetDoc) != foundRefs.end() &&
+                    std::find(foundRefs.begin(), foundRefs.end(), assetThumb) != foundRefs.end(),
+                "sketch replaceRefs recorded both document asset ref and thumbnailAssetId");
+    }
+
+    // Replay same mutationId -> replayed == true.
+    const SaveResult replayed =
+        okValue(docs->save(SaveRequest{DocumentKind::ImageDocument, sketchId, saveMut, created.revision,
+                                       bytes(saveBody.dump()), {}, {}})
+                    .wait(),
+                "replay sketch save");
+    require(replayed.replayed && replayed.revision.updatedAt == saved1.revision.updatedAt, "sketch mutationId replayed");
+
+    // 4. External .sketch.ora modification -> file_changed decode + 3-way merge + re-encode + retry.
+    const std::string extLayer = hex32();
+    {
+        documents::ProjectFileData extData;
+        extData.id = sketchId;
+        extData.width = 64;
+        extData.height = 64;
+        extData.backgroundColor = "#ffffff";
+        extData.documentJson = makeSketchDoc(0.75, extLayer).dump();
+        const std::string extOra =
+            okValue(documents::formatDocumentProjectFile(DocumentKind::ImageDocument, extData), "encode external ora");
+        std::ofstream out(absOra, std::ios::binary | std::ios::trunc);
+        out.write(extOra.data(), static_cast<std::streamsize>(extOra.size()));
+        out.flush();
+        require(out.good(), "wrote external .sketch.ora edit");
+    }
+    const Json nonConflictingEdit = {
+        {"backgroundColor", "#112233"},
+        {"document", makeSketchDoc(0.25)},
+    };
+    const SaveResult mergedSave =
+        okValue(docs->save(SaveRequest{DocumentKind::ImageDocument, sketchId, hex32(), saved1.revision,
+                                       bytes(nonConflictingEdit.dump()), {}, {}})
+                    .wait(),
+                "sketch file_changed 3-way merge save");
+    require(!mergedSave.replayed, "merged sketch save committed");
+    const auto row2 = readSketchFilePath();
+    require(row2[3].get<std::string>() == "#112233", "merged sketch kept client backgroundColor");
+    const Json mergedDoc = Json::parse(row2[4].get<std::string>());
+    const auto& mergedLayers = mergedDoc.at("sketch").at("layers");
+    require(mergedLayers.size() == 2, "merged sketch preserved external layer alongside client edit");
+    bool sawExt = false;
+    bool sawEditedOpacity = false;
+    for (const auto& l : mergedLayers) {
+        if (l.at("id") == extLayer) sawExt = true;
+        if (l.at("id") == layer1 && std::abs(l.at("opacity").get<double>() - 0.25) < 1e-6) sawEditedOpacity = true;
+    }
+    require(sawExt && sawEditedOpacity, "merged sketch preserved both external layer and client layer edit");
+
+    // 5. Conflicting external .sketch.ora edit on backgroundColor -> Errc::Conflict.
+    {
+        documents::ProjectFileData conflictData;
+        conflictData.id = sketchId;
+        conflictData.width = 64;
+        conflictData.height = 64;
+        conflictData.backgroundColor = "#445566";
+        conflictData.documentJson = row2[4].get<std::string>();
+        const std::string conflictOra = okValue(
+            documents::formatDocumentProjectFile(DocumentKind::ImageDocument, conflictData), "encode conflict ora");
+        std::ofstream out(absOra, std::ios::binary | std::ios::trunc);
+        out.write(conflictOra.data(), static_cast<std::streamsize>(conflictOra.size()));
+        out.flush();
+        require(out.good(), "wrote conflicting .sketch.ora");
+    }
+    const auto conflictRes =
+        docs->save(SaveRequest{DocumentKind::ImageDocument, sketchId, hex32(), mergedSave.revision,
+                               bytes(R"({"backgroundColor":"#778899"})"), {}, {}})
+            .wait();
+    require(!conflictRes && conflictRes.error().code == Errc::Conflict,
+            "conflicting external .sketch.ora edit returns Errc::Conflict");
+
+    (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+    close(client);
+    finish(f);
+}
+
+void t6GenericClientOps() {
+    using namespace nodetool::documents;
+    const Fixture f = makeFixture("client-t6-generic-ops");
+    const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+    const fs::path projFolder = wire::pathFromUtf8(f.users.at("1").at("folder").get<std::string>());
+    auto client = connect(f.database);
+    require(client->supports(wire::capability::kStoreGeneric) && client->supports(wire::capability::kRowsReplaceRefs),
+            "daemon supports T6 generic capabilities");
+    for (const char* method :
+         {"documents.create", "documents.remove", "documents.rename", "projects.create", "projects.update",
+          "projects.remove", "projects.assignDocument", "assets.createFolder", "assets.updateMetadata",
+          "assets.delete", "settings.list", "settings.get", "settings.update", "settings.delete",
+          "settings.toolRules", "settings.setToolRule"}) {
+        require(supportsGenericMethod(*client, method), std::string("supportsGenericMethod true for ") + method);
+    }
+
+    auto work = std::make_shared<Lane>(1);
+    DocumentGrants docGrants;
+    docGrants.ownerId = "1";
+    docGrants.projectId = projId;
+    docGrants.readDocuments = {DocumentKind::Script, DocumentKind::Timeline, DocumentKind::Workflow};
+    docGrants.writeDocuments = docGrants.readDocuments;
+    auto docs = openDocuments(client, docGrants, work);
+
+    rows::RowGrants rowGrants;
+    rowGrants.ownerId = "1";
+    rowGrants.readDocuments = {rows::DocumentKind::Script, rows::DocumentKind::Timeline, rows::DocumentKind::Workflow};
+    auto rowFacade = openRows(client, rowGrants);
+
+    // 1. Documents create / load / Rows::loadDocument / rename / remove (with file + ref cleanup).
+    {
+        const std::string refAsset = hex32();
+        const Json scriptBody = {
+            {"name", "T6 Script"},
+            {"document",
+             {{"cast", Json::array({{{"id", "c1"}, {"name", "Hero"}, {"avatar", "asset://" + refAsset}}})},
+              {"sections", Json::array()}}},
+        };
+        const DocumentEnvelope made =
+            okValue(docs->create(DocumentKind::Script, bytes(scriptBody.dump())).wait(), "T6 script create");
+        const DocumentEnvelope loaded =
+            okValue(docs->load(DocumentKind::Script, made.id, Priority::Interactive).wait(), "T6 script load");
+        require(Json::parse(text(loaded.body)).at("name") == "T6 Script", "T6 script load name");
+        const Bytes rowDoc =
+            okValue(rowFacade->loadDocument(rows::DocumentKind::Script, made.id, Priority::Interactive).wait(),
+                    "T6 Rows::loadDocument");
+        require(Json::parse(text(rowDoc)).at("id") == made.id, "T6 Rows::loadDocument id");
+
+        // Rename via callGenericOrLegacy.
+        const Reply renamed = okValue(
+            callGenericOrLegacy(client, work, "documents.rename",
+                                {{"kind", "script"}, {"id", made.id}, {"name", "T6 Script Renamed"}})
+                .wait(),
+            "T6 documents.rename");
+        require(renamed.result.at("name") == "T6 Script Renamed", "T6 rename reply");
+        const DocumentEnvelope afterRename =
+            okValue(docs->load(DocumentKind::Script, made.id, Priority::Interactive).wait(), "T6 load after rename");
+        require(Json::parse(text(afterRename.body)).at("name") == "T6 Script Renamed", "T6 rename persisted");
+
+        const auto pathQ = okValue(
+            client->sqlQuery({"SELECT file_path FROM scripts WHERE id = ?", Json::array({made.id}), {}, {}}).wait(),
+            "script file_path");
+        require(pathQ.rows.size() == 1 && pathQ.rows[0][0].is_string(), "script created project file");
+        const fs::path scriptFile = projFolder / wire::pathFromUtf8(pathQ.rows[0][0].get<std::string>());
+        require(fs::exists(scriptFile), "script project file on disk");
+
+        okValue(docs->remove(DocumentKind::Script, made.id).wait(), "T6 script remove");
+        const auto gone = docs->load(DocumentKind::Script, made.id, Priority::Interactive).wait();
+        require(!gone && gone.error().code == Errc::NotFound, "T6 removed script not found");
+        require(!fs::exists(scriptFile), "T6 removed script project file deleted");
+        const auto refsLeft = okValue(
+            client->sqlQuery({"SELECT COUNT(*) FROM nodetool_document_refs WHERE document_id = ?",
+                              Json::array({made.id}), {}, {}})
+                .wait(),
+            "refs cascade check");
+        require(refsLeft.rows[0][0].get<std::int64_t>() == 0, "T6 script remove cascaded document refs");
+    }
+
+    // 2. Document versions (create, list, get, rename, restore + keepPrevious, delete) + workflowVersions.
+    {
+        const Json wfBody = {
+            {"name", "T6 Workflow"},
+            {"graph", {{"nodes", Json::array({{{"id", "n1"}, {"type", "noop"}}})}, {"edges", Json::array()}}},
+        };
+        const DocumentEnvelope wf =
+            okValue(docs->create(DocumentKind::Workflow, bytes(wfBody.dump())).wait(), "T6 workflow create");
+        const Reply createdVer =
+            okValue(createDocumentVersion(*client, DocumentKind::Workflow, wf.id, "V1 Snapshot").wait(),
+                    "createDocumentVersion");
+        require(createdVer.result.at("version").at("version") == 1 &&
+                    createdVer.result.at("version").at("name") == "V1 Snapshot",
+                "created workflow version 1");
+        const Bytes listed = okValue(documentVersions(*client, DocumentKind::Workflow, wf.id).wait(), "documentVersions");
+        const Json listJson = Json::parse(text(listed));
+        require(listJson.at("versions").size() == 1 && !listJson.at("versions")[0].contains("graph"),
+                "documentVersions omits graph");
+        const Bytes gotVer =
+            okValue(documentVersion(*client, DocumentKind::Workflow, wf.id, 1).wait(), "documentVersion");
+        require(Json::parse(text(gotVer)).at("graph").at("nodes").size() == 1, "documentVersion includes graph");
+
+        const Reply renamedVer =
+            okValue(renameDocumentVersion(*client, DocumentKind::Workflow, wf.id, 1, "  Milestone 1  ").wait(),
+                    "renameDocumentVersion");
+        require(renamedVer.result.at("version").at("name") == "Milestone 1", "renameDocumentVersion trimmed name");
+
+        // Save v2 with 2 nodes, then restore v1 and verify graph + "Before restore to v1" version.
+        const Json wfV2 = {
+            {"graph",
+             {{"nodes", Json::array({{{"id", "n1"}, {"type", "noop"}}, {{"id", "n2"}, {"type", "noop"}}})},
+              {"edges", Json::array()}}},
+        };
+        (void)okValue(
+            docs->save(SaveRequest{DocumentKind::Workflow, wf.id, hex32(), wf.revision, bytes(wfV2.dump()), {}, {}})
+                .wait(),
+            "save workflow v2");
+        const Reply restored =
+            okValue(restoreDocumentVersion(*client, DocumentKind::Workflow, wf.id, 1).wait(), "restoreDocumentVersion");
+        require(restored.result.at("restoredVersion") == 1, "restoredVersion == 1");
+        const DocumentEnvelope afterRestore =
+            okValue(docs->load(DocumentKind::Workflow, wf.id, Priority::Interactive).wait(), "load restored workflow");
+        require(Json::parse(text(afterRestore.body)).at("graph").at("nodes").size() == 1, "workflow graph restored to v1");
+
+        const Bytes wfVersions =
+            okValue(docs->workflowVersions(VersionCall::List, bytes(Json{{"id", wf.id}}.dump())).wait(),
+                    "workflowVersions(List)");
+        const Json wfVerList = Json::parse(text(wfVersions)).at("versions");
+        require(wfVerList.size() >= 2, "restore recorded Before restore version");
+        require(wfVerList[0].contains("graph"), "workflowVersions(List) includes graph");
+
+        const Reply deletedVer =
+            okValue(deleteDocumentVersion(*client, DocumentKind::Workflow, wf.id, 1).wait(), "deleteDocumentVersion");
+        require(deletedVer.result.at("deletedVersion") == 1, "deletedVersion == 1");
+        const auto missingVer = documentVersion(*client, DocumentKind::Workflow, wf.id, 1).wait();
+        require(!missingVer && missingVer.error().code == Errc::NotFound, "deleted version returns NotFound");
+    }
+
+    // 3. Text documents (createTextVersion, writeTextDocument + CAS + cause, list/get/rename/restore/delete).
+    {
+        const std::string mdId = hex32();
+        const fs::path mdRel = fs::path("Imported") / "t6-notes.md";
+        const fs::path mdAbs = projFolder / mdRel;
+        fs::create_directories(mdAbs.parent_path());
+        {
+            std::ofstream out(mdAbs, std::ios::binary | std::ios::trunc);
+            out << "# Initial\n";
+        }
+        const std::string initAt = "2026-12-10T10:00:00.000Z";
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, workspace_path, "
+            "favorite, created_at, updated_at) VALUES ('" +
+                mdId + "', '1', '1', 't6-notes.md', 'text/markdown', '" + projId +
+                "', 'Imported/t6-notes.md', 0, '" + initAt + "', '" + initAt + "')");
+
+        const Reply v1 =
+            okValue(createTextDocumentVersion(*client, mdId, "manual", "Initial").wait(), "createTextDocumentVersion");
+        require(v1.result.at("version").at("version") == 1 && v1.result.at("version").at("name") == "Initial",
+                "text v1 created");
+
+        const Reply wrote = okValue(
+            writeTextDocument(*client, TextWrite{mdId, "# Updated\n", TextCause{"manual", "cause-1"}, initAt}).wait(),
+            "writeTextDocument");
+        require(wrote.result.at("revision").at("updatedAt") != initAt, "writeTextDocument advanced revision");
+        {
+            std::ifstream in(mdAbs, std::ios::binary);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            require(ss.str() == "# Updated\n", "markdown file updated on disk");
+        }
+        // Stale expectedUpdatedAt must fail with Conflict.
+        const auto stale =
+            writeTextDocument(*client, TextWrite{mdId, "# Stale\n", std::nullopt, initAt}).wait();
+        require(!stale && stale.error().code == Errc::Conflict, "stale writeTextDocument rejected with Conflict");
+
+        const Bytes tList = okValue(textDocumentVersions(*client, mdId).wait(), "textDocumentVersions");
+        require(Json::parse(text(tList)).at("versions").size() >= 2, "textDocumentVersions lists snapshots");
+        const Bytes tV1 = okValue(textDocumentVersion(*client, mdId, 1).wait(), "textDocumentVersion");
+        require(Json::parse(text(tV1)).at("content") == "# Initial\n", "textDocumentVersion returns content");
+
+        const Reply tRenamed =
+            okValue(renameTextDocumentVersion(*client, mdId, 1, "  Draft 1 ").wait(), "renameTextDocumentVersion");
+        require(tRenamed.result.at("version").at("name") == "Draft 1", "renameTextDocumentVersion trimmed");
+
+        const Reply tRestored = okValue(restoreTextDocumentVersion(*client, mdId, 1).wait(), "restoreTextDocumentVersion");
+        require(tRestored.result.at("changed") == true && tRestored.result.at("restoredVersion") == 1,
+                "restoreTextDocumentVersion restored");
+        {
+            std::ifstream in(mdAbs, std::ios::binary);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            require(ss.str() == "# Initial\n", "markdown file restored on disk");
+        }
+        const Reply tDel = okValue(deleteTextDocumentVersion(*client, mdId, 1).wait(), "deleteTextDocumentVersion");
+        require(tDel.result.at("deletedVersion") == 1, "deleteTextDocumentVersion deleted");
+    }
+
+    // 4. Settings via Client::moduleCall() (generic `setting` rows).
+    {
+        auto modCall = client->moduleCall();
+        const Bytes upd = okValue(
+            modCall("settings.update", R"({"settings":{"T6_TEST_KEY":"hello-t6"}})", Priority::Interactive).wait(),
+            "settings.update generic");
+        require(Json::parse(text(upd)).at("updated").size() == 1, "settings.update returned updated key");
+        const Bytes got =
+            okValue(modCall("settings.get", R"({"keys":["T6_TEST_KEY"]})", Priority::Interactive).wait(),
+                    "settings.get generic");
+        require(Json::parse(text(got)).at("settings").at("T6_TEST_KEY") == "hello-t6", "settings.get returned value");
+        const Bytes ruleSet = okValue(
+            modCall("settings.setToolRule", R"({"name":"run_workflow","rule":"always_allow"})", Priority::Interactive)
+                .wait(),
+            "settings.setToolRule generic");
+        require(Json::parse(text(ruleSet)).at("alwaysAllow") == Json::array({"run_workflow"}), "tool rule added");
+        const Bytes ruleList =
+            okValue(modCall("settings.toolRules", "{}", Priority::Interactive).wait(), "settings.toolRules generic");
+        require(Json::parse(text(ruleList)).at("alwaysAllow") == Json::array({"run_workflow"}), "toolRules persisted");
+        const Bytes del = okValue(
+            modCall("settings.delete", R"({"key":"T6_TEST_KEY"})", Priority::Interactive).wait(),
+            "settings.delete generic");
+        require(Json::parse(text(del)).at("deleted") == true, "settings.delete deleted row");
+    }
+
+    // 5. Projects + Assets + AssignDocument via callGenericOrLegacy.
+    {
+        const Reply pCreated = okValue(
+            callGenericOrLegacy(client, work, "projects.create", {{"name", "T6 Project"}}).wait(), "projects.create");
+        const Json pRow = Json::parse(text(pCreated.payload));
+        const std::string newProjId = pRow.at("id").get<std::string>();
+        require(pRow.at("name") == "T6 Project", "projects.create name");
+        require(pRow.contains("folder") && pRow["folder"].is_object() && pRow["folder"]["path"].is_string(),
+                "T13-7: projects.create without location creates a managed project folder");
+        const fs::path managedFolder = wire::pathFromUtf8(pRow["folder"]["path"].get<std::string>());
+        require(fs::exists(managedFolder / ".nodetool" / "project.json"), "T13-7: managed project.json written");
+
+        const Reply pUpdated = okValue(
+            callGenericOrLegacy(client, work, "projects.update",
+                                {{"id", newProjId}, {"patch", {{"name", "T6 Project Updated"}}}})
+                .wait(),
+            "projects.update");
+        require(Json::parse(text(pUpdated.payload)).at("name") == "T6 Project Updated", "projects.update name");
+
+        // Folder creation inside the folder-backed project creates a real directory on disk (`dir:...`).
+        const Reply dirCreated = okValue(
+            callGenericOrLegacy(client, work, "assets.createFolder",
+                                {{"name", "Shots"}, {"parentId", "1"}, {"projectId", newProjId}})
+                .wait(),
+            "assets.createFolder");
+        const Json dirObj = dirCreated.payload.empty() ? dirCreated.result : Json::parse(text(dirCreated.payload));
+        require(dirObj.at("id").get<std::string>().starts_with("dir:"),
+                "assets.createFolder in managed project creates dir:... folder");
+
+        // DB-backed asset metadata CAS + entity assignDocument + delete.
+        const std::string assetId = hex32();
+        const std::string ts = "2026-12-10T10:00:00.000Z";
+        sql(f.database,
+            "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+            "created_at, updated_at) VALUES ('" +
+                assetId + "', '1', '1', 'Shots', 'image/png', '" + newProjId + "', 0, '" + ts + "', '" + ts + "')");
+
+        const Reply metaUpdated = okValue(
+            callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                {{"id", assetId},
+                                 {"name", "Hero Shots"},
+                                 {"favorite", true},
+                                 {"expectedMetadata", nullptr},
+                                 {"metadata", {{"nodetool_entity", {{"kind", "character"}, {"name", "Hero"}}}}}})
+                .wait(),
+            "assets.updateMetadata");
+        const Json metaRow = Json::parse(text(metaUpdated.payload));
+        require(metaRow.at("name") == "Hero Shots" && metaRow.at("favorite") == true, "asset rename + favorite");
+
+        // CAS mismatch on expectedMetadata must return Conflict.
+        const auto metaConflict = callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                                      {{"id", assetId},
+                                                       {"expectedMetadata", {{"wrong", true}}},
+                                                       {"metadata", {{"updated", true}}}})
+                                      .wait();
+        require(!metaConflict && metaConflict.error().code == Errc::Conflict, "asset metadata CAS conflict");
+
+        // Assign entity asset to projId.
+        okValue(callGenericOrLegacy(client, work, "projects.assignDocument",
+                                    {{"projectId", projId}, {"type", "entity"}, {"ref", assetId}})
+                    .wait(),
+                "projects.assignDocument entity");
+
+        // Delete asset + delete project (verifying T13-7 folder disposal).
+        okValue(callGenericOrLegacy(client, work, "assets.delete", {{"id", assetId}}).wait(), "assets.delete");
+        const Reply pRemoved = okValue(
+            callGenericOrLegacy(client, work, "projects.remove", {{"id", newProjId}}).wait(), "projects.remove");
+        const std::string disposeAction = pRemoved.result.at("folder").at("action").get<std::string>();
+        require(disposeAction == "trashed" || disposeAction == "moved_aside",
+                "T13-7: projects.remove disposed managed folder, got " + disposeAction);
+        require(!fs::exists(managedFolder), "T13-7: managed folder removed from original path");
+    }
+
+    (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+    (void)work->shutdown(Clock::now() + std::chrono::seconds(2));
+    close(client);
+    finish(f);
+}
+
+// Minimal uncompressed (store method 0) ZIP builder for testing ORA decode memory budgets (W3-6).
+std::string makeStoredZip(const std::vector<std::pair<std::string, std::string>>& entries) {
+    auto crc32Of = [](std::string_view data) -> std::uint32_t {
+        std::uint32_t crc = 0xFFFFFFFFU;
+        for (const unsigned char b : data) {
+            crc ^= b;
+            for (int bit = 0; bit < 8; ++bit) {
+                crc = (crc & 1U) != 0U ? ((crc >> 1U) ^ 0xEDB88320U) : (crc >> 1U);
+            }
+        }
+        return ~crc;
+    };
+    auto put16 = [](std::string& out, std::uint16_t v) {
+        out.push_back(static_cast<char>(v & 0xFFU));
+        out.push_back(static_cast<char>((v >> 8U) & 0xFFU));
+    };
+    auto put32 = [](std::string& out, std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) out.push_back(static_cast<char>((v >> (i * 8)) & 0xFFU));
+    };
+
+    std::string out;
+    std::string central;
+    for (const auto& [name, data] : entries) {
+        const std::uint32_t offset = static_cast<std::uint32_t>(out.size());
+        const std::uint32_t crc = crc32Of(data);
+        const std::uint32_t sz = static_cast<std::uint32_t>(data.size());
+        const std::uint16_t nlen = static_cast<std::uint16_t>(name.size());
+
+        // Local file header
+        put32(out, 0x04034B50U);
+        put16(out, 20);
+        put16(out, 0);
+        put16(out, 0);  // stored
+        put16(out, 0);
+        put16(out, 0);
+        put32(out, crc);
+        put32(out, sz);
+        put32(out, sz);
+        put16(out, nlen);
+        put16(out, 0);
+        out.append(name);
+        out.append(data);
+
+        // Central directory entry
+        put32(central, 0x02014B50U);
+        put16(central, 20);
+        put16(central, 20);
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put32(central, crc);
+        put32(central, sz);
+        put32(central, sz);
+        put16(central, nlen);
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put16(central, 0);
+        put32(central, 0);
+        put32(central, offset);
+        central.append(name);
+    }
+    const std::uint32_t cdOffset = static_cast<std::uint32_t>(out.size());
+    const std::uint32_t cdSize = static_cast<std::uint32_t>(central.size());
+    out.append(central);
+
+    // End of central directory
+    put32(out, 0x06054B50U);
+    put16(out, 0);
+    put16(out, 0);
+    put16(out, static_cast<std::uint16_t>(entries.size()));
+    put16(out, static_cast<std::uint16_t>(entries.size()));
+    put32(out, cdSize);
+    put32(out, cdOffset);
+    put16(out, 0);
+    return out;
+}
+
+void wave3Pass2Fixes() {
+    using namespace nodetool::documents;
+
+    // W3-6: ORA reconstruction enforces cumulative decoded memory budget before base64 allocation.
+    {
+        require(documents::hasNativeSketchCodec(), "native sketch codec enabled");
+        // 2 MiB single archive image referenced 200 times => ~533 MiB base64 expansion (> 256 MiB budget).
+        const std::string bigPng(2ULL * 1024 * 1024, '\0');
+        Json layers = Json::array();
+        for (int i = 0; i < 200; ++i) {
+            layers.push_back({{"id", "l-" + std::to_string(i)}, {"name", "L"}, {"type", "raster"}, {"data", "data/big.png"}});
+        }
+        const Json docJson = {
+            {"format", "nodetool.sketch"},
+            {"version", 1},
+            {"id", hex32()},
+            {"width", 64},
+            {"height", 64},
+            {"backgroundColor", "#ffffff"},
+            {"document", {{"sketch", {{"layers", std::move(layers)}}}, {"layerBindings", Json::array()}}},
+        };
+        const std::string zipBytes = makeStoredZip({
+            {"mimetype", "image/openraster"},
+            {"data/big.png", bigPng},
+            {"nodetool/sketch.json", docJson.dump()},
+        });
+        const auto decoded = documents::decodeSketchProjectFile(zipBytes);
+        require(!decoded.has_value() && decoded.error().message.find("memory budget") != std::string::npos,
+                "W3-6: repeated large raster references rejected before base64 expansion");
+    }
+
+    // Real-daemon tests for W3-2, W3-7, W3-8, W3-9, W3-10, W3-11, W3-13.
+    {
+        const Fixture f = makeFixture("client-w3-pass2-real");
+        const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+        const fs::path projFolder = wire::pathFromUtf8(f.users.at("1").at("folder").get<std::string>());
+        auto client = connect(f.database);
+        auto work = client->workLane();
+        require(work != nullptr, "Client::workLane returns live worker");
+
+        DocumentGrants docGrants;
+        docGrants.ownerId = "1";
+        docGrants.projectId = projId;
+        docGrants.readDocuments = {DocumentKind::Script, DocumentKind::Workflow};
+        docGrants.writeDocuments = docGrants.readDocuments;
+        auto docs = openDocuments(client, docGrants, work);
+
+        // W3-2: Document deletion verifies envelope format + ID ownership and never unlinks another document's file.
+        {
+            const DocumentEnvelope s1 =
+                okValue(docs->create(DocumentKind::Script, bytes(R"({"name":"Owned Delete"})")).wait(), "W3-2 create s1");
+            const auto q1 = okValue(
+                client->sqlQuery({"SELECT file_path FROM scripts WHERE id = ?", Json::array({s1.id}), {}, {}}).wait(),
+                "W3-2 s1 file_path");
+            const fs::path f1 = projFolder / wire::pathFromUtf8(q1.rows[0][0].get<std::string>());
+            require(fs::exists(f1), "W3-2 s1 file exists");
+
+            // Overwrite f1 on disk with a valid script envelope owned by a DIFFERENT document id.
+            const std::string otherId = hex32();
+            const std::string alienContent =
+                Json{{"format", "nodetool.script"},
+                     {"version", 1},
+                     {"id", otherId},
+                     {"document", {{"cast", Json::array()}, {"sections", Json::array()}}}}
+                    .dump(2);
+            {
+                std::ofstream out(f1, std::ios::binary | std::ios::trunc);
+                out << alienContent;
+            }
+            okValue(docs->remove(DocumentKind::Script, s1.id).wait(), "W3-2 remove s1 with alien file");
+            require(fs::exists(f1), "W3-2 replacement file belonging to another document was NOT unlinked");
+            {
+                std::ifstream in(f1, std::ios::binary);
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                require(ss.str() == alienContent, "W3-2 alien file contents preserved intact");
+            }
+        }
+
+        // W3-7 / T13: Folder-backed create with null work lane refuses cleanly (`Errc::Internal`/`"work"`,
+        // never silently row-only), while create with `client->workLane()` writes the project file.
+        {
+            const auto refusedNoLane =
+                createDocumentGenericOrLegacy(client, nullptr, DocumentKind::Script, projId,
+                                              bytes(R"({"name":"Null Lane Refused"})"))
+                    .wait();
+            require(!refusedNoLane && refusedNoLane.error().code == Errc::Internal &&
+                        refusedNoLane.error().subject == "work",
+                    "W3-7/T13 null work lane refuses folder-backed create instead of committing row-only");
+            const DocumentEnvelope withLane =
+                okValue(createDocumentGenericOrLegacy(client, client->workLane(), DocumentKind::Script, projId,
+                                                      bytes(R"({"name":"With Client Work Lane"})"))
+                            .wait(),
+                        "W3-7 create with client->workLane()");
+            const auto q = okValue(
+                client->sqlQuery({"SELECT file_path FROM scripts WHERE id = ?", Json::array({withLane.id}), {}, {}})
+                    .wait(),
+                "W3-7 workLane file_path");
+            require(q.rows.size() == 1 && q.rows[0][0].is_string() && !q.rows[0][0].get<std::string>().empty(),
+                    "W3-7 client->workLane() wrote project file");
+            require(fs::exists(projFolder / wire::pathFromUtf8(q.rows[0][0].get<std::string>())),
+                    "W3-7 project file exists on disk");
+        }
+
+        // W3-8: Generic version restore stages & publishes the restored project file atomically under CAS.
+        {
+            const Json wfV1 = {
+                {"name", "Restore Disk Sync"},
+                {"graph", {{"nodes", Json::array({{{"id", "n1"}, {"type", "noop"}}})}, {"edges", Json::array()}}},
+            };
+            const DocumentEnvelope wf =
+                okValue(docs->create(DocumentKind::Workflow, bytes(wfV1.dump())).wait(), "W3-8 create workflow");
+            const auto qPath = okValue(
+                client->sqlQuery({"SELECT file_path FROM nodetool_workflows WHERE id = ?",
+                                  Json::array({wf.id}), {}, {}})
+                    .wait(),
+                "W3-8 workflow file_path");
+            const fs::path wfFile = projFolder / wire::pathFromUtf8(qPath.rows[0][0].get<std::string>());
+            require(fs::exists(wfFile), "W3-8 initial workflow file on disk");
+
+            (void)okValue(createDocumentVersion(*client, DocumentKind::Workflow, wf.id, "V1").wait(), "W3-8 snapshot v1");
+            const Json wfV2 = {
+                {"graph",
+                 {{"nodes", Json::array({{{"id", "n1"}, {"type", "noop"}}, {{"id", "n2"}, {"type", "noop"}}})},
+                  {"edges", Json::array()}}},
+            };
+            (void)okValue(
+                docs->save(SaveRequest{DocumentKind::Workflow, wf.id, hex32(), wf.revision, bytes(wfV2.dump()), {}, {}})
+                    .wait(),
+                "W3-8 save workflow v2");
+            {
+                std::ifstream in(wfFile, std::ios::binary);
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                require(Json::parse(ss.str()).at("graph").at("nodes").size() == 2, "W3-8 disk file has 2 nodes at v2");
+            }
+
+            (void)okValue(restoreDocumentVersion(*client, DocumentKind::Workflow, wf.id, 1).wait(), "W3-8 restore v1");
+            std::string diskAfterRestore;
+            {
+                std::ifstream in(wfFile, std::ios::binary);
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                diskAfterRestore = ss.str();
+            }
+            const Json diskJson = Json::parse(diskAfterRestore);
+            require(diskJson.at("graph").at("nodes").size() == 1 && diskJson.at("graph").at("nodes")[0].at("id") == "n1",
+                    "W3-8 restored project file on disk matches v1");
+            const auto qHash = okValue(
+                client->sqlQuery({"SELECT file_hash FROM nodetool_workflows WHERE id = ?",
+                                  Json::array({wf.id}), {}, {}})
+                    .wait(),
+                "W3-8 workflow file_hash");
+            require(qHash.rows[0][0].get<std::string>() == wire::sha256Hex(diskAfterRestore),
+                    "W3-8 DB file_hash matches restored project file SHA-256");
+        }
+
+        // W3-9 / T13-7: `projects.remove` disposes managed folder via `projects.disposeFolder`
+        // and runs full atomic DB cleanup (tombstone, access_epochs, child row cleanup).
+        {
+            const Reply pMade = okValue(
+                callGenericOrLegacy(client, work, "projects.create", {{"name", "W3-9 Disposable"}}).wait(),
+                "W3-9 projects.create");
+            const Json pJson = Json::parse(text(pMade.payload));
+            const std::string pId = pJson.at("id").get<std::string>();
+            const fs::path pFolder = wire::pathFromUtf8(pJson.at("folder").at("path").get<std::string>());
+            require(fs::exists(pFolder / ".nodetool" / "created.json"), "W3-9 managed folder created");
+            const std::string childAssetId = hex32();
+            const std::string ts = "2026-12-10T10:00:00.000Z";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    childAssetId + "', '1', '1', 'ChildAsset', 'image/png', '" + pId + "', 0, '" + ts + "', '" + ts +
+                    "')");
+
+            const Reply pRemoved =
+                okValue(callGenericOrLegacy(client, work, "projects.remove", {{"id", pId}}).wait(), "W3-9 projects.remove");
+            const std::string action = pRemoved.result.at("folder").at("action").get<std::string>();
+            require(action == "trashed" || action == "moved_aside", "W3-9/T13-7 disposed managed folder: " + action);
+            require(!fs::exists(pFolder), "W3-9/T13-7 managed folder removed from original path");
+            const auto tomb = okValue(
+                client->sqlQuery({"SELECT deleted_at FROM projects WHERE id = ?", Json::array({pId}), {}, {}}).wait(),
+                "W3-9 tombstone check");
+            require(tomb.rows.size() == 1 && tomb.rows[0][0].is_string() && !tomb.rows[0][0].get<std::string>().empty(),
+                    "W3-9 projects.remove left tombstone deleted_at");
+            const auto ep = okValue(
+                client->sqlQuery({"SELECT epoch FROM access_epochs WHERE id = ?",
+                                  Json::array({"project:" + pId}), {}, {}})
+                    .wait(),
+                "W3-9 access_epochs check");
+            require(ep.rows.size() == 1 && ep.rows[0][0].get<std::int64_t>() >= 1,
+                    "W3-9 projects.remove bumped access_epochs");
+            const auto childLeft = okValue(
+                client->sqlQuery({"SELECT COUNT(*) FROM nodetool_assets WHERE id = ?",
+                                  Json::array({childAssetId}), {}, {}})
+                    .wait(),
+                "W3-9 child asset cleanup check");
+            require(childLeft.rows[0][0].get<std::int64_t>() == 0,
+                    "W3-9 projects.remove cleaned up project-owned asset rows");
+        }
+
+        // W3-10 + W3-11: Restoring a retained manual text version older than the latest 100 versions.
+        {
+            const std::string mdId = hex32();
+            const fs::path mdAbs = projFolder / "Imported" / "w3-11-old-ver.md";
+            fs::create_directories(mdAbs.parent_path());
+            {
+                std::ofstream out(mdAbs, std::ios::binary | std::ios::trunc);
+                out << "# Current v106\n";
+            }
+            const std::string ts = "2026-12-10T10:00:00.000Z";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, workspace_path, "
+                "favorite, created_at, updated_at) VALUES ('" +
+                    mdId + "', '1', '1', 'w3-11-old-ver.md', 'text/markdown', '" + projId +
+                    "', 'Imported/w3-11-old-ver.md', 0, '" + ts + "', '" + ts + "')");
+            sql(f.database,
+                "INSERT INTO text_document_versions (id, asset_id, user_id, name, version, save_type, cause_id, "
+                "content, content_hash, created_at) VALUES ('" +
+                    hex32() + "', '" + mdId + "', '1', 'Ancient V1', 1, 'manual', NULL, '# Ancient V1\n', '" +
+                    wire::sha256Hex("# Ancient V1\n") + "', '" + ts + "')");
+            for (int v = 2; v <= 106; ++v) {
+                const std::string body = "# Version " + std::to_string(v) + "\n";
+                sql(f.database,
+                    "INSERT INTO text_document_versions (id, asset_id, user_id, name, version, save_type, cause_id, "
+                    "content, content_hash, created_at) VALUES ('" +
+                        hex32() + "', '" + mdId + "', '1', NULL, " + std::to_string(v) + ", 'manual', NULL, '" +
+                        body + "', '" + wire::sha256Hex(body) + "', '" + ts + "')");
+            }
+            const Reply restored =
+                okValue(restoreTextDocumentVersion(*client, mdId, 1).wait(), "W3-11 restore text v1 past 100 versions");
+            require(restored.result.at("restoredVersion") == 1 && restored.result.at("changed") == true &&
+                        restored.result.at("latestVersion").get<int>() >= 107,
+                    "W3-11 restore returned v1 and advanced latestVersion");
+            std::ifstream in(mdAbs, std::ios::binary);
+            std::ostringstream ss;
+            ss << in.rdbuf();
+            require(ss.str() == "# Ancient V1\n", "W3-11 restored ancient v1 bytes to disk");
+        }
+
+        // W3-13: 12-char short-ID resolution for projects.update, assets.updateMetadata, assets.delete + ambiguity check.
+        {
+            const Reply pMade = okValue(
+                callGenericOrLegacy(client, work, "projects.create", {{"name", "ShortID Proj"}}).wait(),
+                "W3-13 projects.create");
+            const std::string pFull = Json::parse(text(pMade.payload)).at("id").get<std::string>();
+            const Reply pUpd = okValue(
+                callGenericOrLegacy(client, work, "projects.update",
+                                    {{"id", pFull.substr(0, 12)}, {"patch", {{"name", "ShortID Proj Renamed"}}}})
+                    .wait(),
+                "W3-13 projects.update by short ID");
+            require(Json::parse(text(pUpd.payload)).at("id") == pFull &&
+                        Json::parse(text(pUpd.payload)).at("name") == "ShortID Proj Renamed",
+                    "W3-13 projects.update resolved full ID");
+
+            const std::string aFull = hex32();
+            const std::string aTs = "2026-12-10T10:00:00.000Z";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    aFull + "', '1', '1', 'ShortID Asset', 'image/png', '" + pFull + "', 0, '" + aTs + "', '" + aTs +
+                    "')");
+            const Reply aUpd = okValue(
+                callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                    {{"id", aFull.substr(0, 12)}, {"name", "ShortID Asset Renamed"}, {"favorite", true}})
+                    .wait(),
+                "W3-13 assets.updateMetadata by short ID");
+            require(Json::parse(text(aUpd.payload)).at("id") == aFull &&
+                        Json::parse(text(aUpd.payload)).at("name") == "ShortID Asset Renamed",
+                    "W3-13 assets.updateMetadata resolved full ID");
+
+            okValue(callGenericOrLegacy(client, work, "assets.delete", {{"id", aFull.substr(0, 12)}}).wait(),
+                    "W3-13 assets.delete by short ID");
+            const auto gone = okValue(
+                client->sqlQuery({"SELECT COUNT(*) FROM nodetool_assets WHERE id = ?", Json::array({aFull}), {}, {}})
+                    .wait(),
+                "W3-13 verify asset deleted");
+            require(gone.rows[0][0].get<std::int64_t>() == 0, "W3-13 asset deleted via short ID");
+
+            // Ambiguous 12-char prefix must fail with Errc::Invalid.
+            const std::string sharedPrefix = "abcdef012345";
+            const std::string ts = "2026-12-10T10:00:00.000Z";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    sharedPrefix + "00000000000000000001', '1', '1', 'Amb1', 'folder', '" + pFull + "', 0, '" + ts +
+                    "', '" + ts + "')");
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    sharedPrefix + "00000000000000000002', '1', '1', 'Amb2', 'folder', '" + pFull + "', 0, '" + ts +
+                    "', '" + ts + "')");
+            const auto amb = callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                                 {{"id", sharedPrefix}, {"name", "Nope"}})
+                                 .wait();
+            require(!amb && amb.error().code == Errc::Invalid, "W3-13 ambiguous 12-char prefix rejected with Invalid");
+        }
+
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        finish(f);
+    }
+
+    // FakeDaemon tests for W3-7 (no work lane + no legacy lifecycle -> refuses, never row-only)
+    // and W3-12 (text write pre-send capability downgrade falls back to legacy; sent disconnect preserves Offline).
+    {
+        const fs::path dir = freshDir("client-w3-pass2-fake");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const fs::path folder = dir / "proj-folder";
+        fs::create_directories(folder / "Imported");
+
+        // W3-7: Folder-backed create without work lane on generic-only daemon refuses cleanly (never sends rows.write).
+        {
+            FakeDaemon daemon(db, {[folder](FakeSession& session) {
+                session.welcome([](wire::Welcome& w) {
+                    w.capabilities = {"store.generic.v1", "rows.replace_refs.v1"};
+                });
+                const wire::Request projReq = session.request();
+                require(projReq.method == "rows.get" && projReq.params.at("kind") == "project",
+                        "W3-7 fake daemon expects project rows.get");
+                const Json projRow = {
+                    {"id", "p1"},
+                    {"folder", {{"path", wire::pathUtf8(folder)}, {"is_accessible", true}}},
+                };
+                session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                                                      wire::toJson(wire::Response{projReq.id, Json::object(), std::nullopt}),
+                                                      FakeSession::payloadOf(projRow.dump())));
+                session.waitClosed();
+            }});
+            ConnectOptions o = options(db);
+            o.startOnDemand = false;
+            auto client = okValue(Client::connect(o), "W3-7 connect fake daemon");
+            const auto created =
+                createDocumentGenericOrLegacy(client, nullptr, DocumentKind::Script, "p1", bytes(R"({"name":"NoLane"})"))
+                    .wait();
+            require(!created && created.error().code == Errc::Internal && created.error().subject == "work",
+                    "W3-7 generic-only daemon without work lane refuses folder-backed create");
+            close(client);
+            const FakeOutcome out = daemon.finish();
+            require(out.failure.empty(), "W3-7 fake daemon failed: " + out.failure);
+            require(out.seen.size() == 1 && out.seen[0].size() == 1 && out.seen[0][0] == "rows.get",
+                    "W3-7 never sent row-only rows.write");
+        }
+
+        // W3-12 / T13: Reconnect capability downgrade before `rows.write` is transmitted -> discards stage
+        // and fails cleanly with `Errc::Unsupported` (`store.generic.v1`), never calling deleted `assets.writeText`.
+        {
+            const std::string assetId = hex32();
+            const fs::path mdFile = folder / "Imported" / "downgrade.md";
+            const fs::path stageFile = dir / "staged.md";
+            {
+                std::ofstream out(mdFile, std::ios::binary | std::ios::trunc);
+                out << "# Before\n";
+            }
+            FakeDaemon daemon(
+                db,
+                {[assetId, folder, stageFile](FakeSession& session) {
+                     session.welcome([](wire::Welcome& w) {
+                         w.capabilities = {"store.generic.v1", "assets.write.v1", "assets.discard.v1"};
+                     });
+                     const wire::Request r1 = session.request();
+                     require(r1.method == "rows.get" && r1.params.at("kind") == "asset", "W3-12 asset rows.get");
+                     const Json assetRow = {{"id", assetId},
+                                            {"user_id", "1"},
+                                            {"project_id", "p1"},
+                                            {"name", "downgrade.md"},
+                                            {"content_type", "text/markdown"},
+                                            {"workspace_path", "Imported/downgrade.md"},
+                                            {"metadata", Json::object()},
+                                            {"updated_at", "2026-12-10T10:00:00.000Z"}};
+                     session.sendBytes(FakeSession::encode(
+                         wire::FrameType::Response, wire::toJson(wire::Response{r1.id, Json::object(), std::nullopt}),
+                         FakeSession::payloadOf(assetRow.dump())));
+
+                     const wire::Request r2 = session.request();
+                     require(r2.method == "rows.get" && r2.params.at("kind") == "project", "W3-12 project rows.get");
+                     const Json projRow = {
+                         {"id", "p1"},
+                         {"folder", {{"path", wire::pathUtf8(folder)}, {"is_accessible", true}}},
+                     };
+                     session.sendBytes(FakeSession::encode(
+                         wire::FrameType::Response, wire::toJson(wire::Response{r2.id, Json::object(), std::nullopt}),
+                         FakeSession::payloadOf(projRow.dump())));
+
+                     const wire::Request r3 = session.request();
+                     require(r3.method == "assets.stage", "W3-12 assets.stage");
+                     session.sendBytes(FakeSession::encode(
+                         wire::FrameType::Response,
+                         wire::toJson(wire::Response{r3.id, {{"handle", "h-stage"}, {"path", wire::pathUtf8(stageFile)}},
+                                                     std::nullopt})));
+                     session.close();
+                 },
+                 [](FakeSession& session) {
+                     session.welcome([](wire::Welcome& w) {
+                         w.capabilities = {"assets.discard.v1"};
+                     });
+                     const auto until = Clock::now() + milliseconds(15000);
+                     while (Clock::now() < until) {
+                         auto frame = session.read(milliseconds(1000));
+                         if (!frame) break;
+                         if (frame->type != wire::FrameType::Request) continue;
+                         const wire::Request parsed = okValue(wire::parseRequest(frame->header), "W3-12 conn2 req");
+                         session.seen.push_back(parsed.method);
+                     }
+                 }});
+            ConnectOptions o = options(db);
+            o.startOnDemand = false;
+            auto client = okValue(Client::connect(o), "W3-12 connect fake daemon");
+            const auto res =
+                writeTextDocument(*client, TextWrite{assetId, "# After\n", std::nullopt, "2026-12-10T10:00:00.000Z"})
+                    .wait();
+            require(!res && res.error().code == Errc::Unsupported &&
+                        res.error().subject == wire::capability::kStoreGeneric,
+                    "W3-12/T13 pre-send downgrade returns Unsupported/store.generic.v1");
+            close(client);
+            const FakeOutcome out = daemon.finish();
+            require(out.failure.empty(), "W3-12 downgrade fake daemon failed: " + out.failure);
+            if (out.seen.size() > 1) {
+                for (const auto& m : out.seen[1]) {
+                    require(m != "rows.write" && m != "assets.writeText",
+                            "W3-12/T13 never sent rows.write or deleted assets.writeText after downgrade");
+                }
+            }
+        }
+
+        // W3-12 Subcase 2: Disconnect AFTER `rows.write` was transmitted -> reconnected downgraded daemon
+        // must preserve `Errc::Offline` (`outcome_unknown`) and NEVER double-write via legacy `assets.writeText`.
+        {
+            const std::string assetId = hex32();
+            const fs::path mdFile = folder / "Imported" / "inflight.md";
+            const fs::path stageFile = dir / "staged2.md";
+            {
+                std::ofstream out(mdFile, std::ios::binary | std::ios::trunc);
+                out << "# Before 2\n";
+            }
+            FakeDaemon daemon(
+                db,
+                {[assetId, folder, stageFile](FakeSession& session) {
+                     session.welcome([](wire::Welcome& w) {
+                         w.capabilities = {"store.generic.v1", "assets.text_versions.v1", "assets.write.v1",
+                                           "assets.discard.v1"};
+                     });
+                     const wire::Request r1 = session.request();
+                     const Json assetRow = {{"id", assetId},
+                                            {"user_id", "1"},
+                                            {"project_id", "p1"},
+                                            {"name", "inflight.md"},
+                                            {"content_type", "text/markdown"},
+                                            {"workspace_path", "Imported/inflight.md"},
+                                            {"metadata", Json::object()},
+                                            {"updated_at", "2026-12-10T10:00:00.000Z"}};
+                     session.sendBytes(FakeSession::encode(
+                         wire::FrameType::Response, wire::toJson(wire::Response{r1.id, Json::object(), std::nullopt}),
+                         FakeSession::payloadOf(assetRow.dump())));
+                     const wire::Request r2 = session.request();
+                     const Json projRow = {
+                         {"id", "p1"},
+                         {"folder", {{"path", wire::pathUtf8(folder)}, {"is_accessible", true}}},
+                     };
+                     session.sendBytes(FakeSession::encode(
+                         wire::FrameType::Response, wire::toJson(wire::Response{r2.id, Json::object(), std::nullopt}),
+                         FakeSession::payloadOf(projRow.dump())));
+                     const wire::Request r3 = session.request();
+                     session.sendBytes(FakeSession::encode(
+                         wire::FrameType::Response,
+                         wire::toJson(wire::Response{r3.id, {{"handle", "h-stage2"}, {"path", wire::pathUtf8(stageFile)}},
+                                                     std::nullopt})));
+                     // Wait until `rows.write` is actually transmitted on the wire, then drop the connection!
+                     const wire::Request r4 = session.request();
+                     require(r4.method == "rows.write", "W3-12 subcase 2 received rows.write");
+                     session.close();
+                 },
+                 [](FakeSession& session) {
+                     session.welcome([](wire::Welcome& w) {
+                         w.capabilities = {"assets.text_versions.v1", "assets.discard.v1"};
+                     });
+                     session.waitClosed();
+                 }});
+            ConnectOptions o = options(db);
+            o.startOnDemand = false;
+            auto client = okValue(Client::connect(o), "W3-12 subcase 2 connect");
+            const auto res =
+                writeTextDocument(*client, TextWrite{assetId, "# After 2\n", std::nullopt, "2026-12-10T10:00:00.000Z"})
+                    .wait();
+            require(!res && res.error().code == Errc::Offline && res.error().subject == "outcome_unknown",
+                    "W3-12 sent rows.write disconnect preserves Offline/outcome_unknown");
+            close(client);
+            const FakeOutcome out = daemon.finish();
+            require(out.failure.empty(), "W3-12 subcase 2 fake daemon failed: " + out.failure);
+            if (out.seen.size() > 1) {
+                for (const auto& m : out.seen[1]) {
+                    require(m != "assets.writeText", "W3-12 never double-wrote via legacy assets.writeText");
+                }
+            }
+        }
+
+        fs::remove_all(dir);
+    }
+}
+
+void wave3Pass3Fixes() {
+    using namespace nodetool::documents;
+    // Real-daemon tests covering W3P2-2, W3P2-4, W3P2-6, W3P2-10.
+    {
+        const Fixture f = makeFixture("client-w3-pass3-fixes");
+        const std::string projId = f.users.at("1").at("projectId").get<std::string>();
+        const fs::path projFolder = wire::pathFromUtf8(f.users.at("1").at("folder").get<std::string>());
+        auto client = connect(f.database);
+        auto work = client->workLane();
+        require(work != nullptr, "W3P2 Client::workLane available");
+
+        DocumentGrants grants;
+        grants.ownerId = "1";
+        grants.projectId = projId;
+        grants.readDocuments = {DocumentKind::Script, DocumentKind::Workflow, DocumentKind::ImageDocument};
+        grants.writeDocuments = grants.readDocuments;
+        auto docs = openDocuments(client, grants, work);
+
+        // W3P2-2: Generic document delete requires exact string `id == resolvedId` (or legacy
+        // ID-less file matching recorded `file_hash`); never unlinks an imported plain ORA or
+        // external ID-less replacement dropped over a tracked document file.
+        {
+            // Subcase 2a: Plain imported OpenRaster `.ora` (decoded without `id`) dropped over tracked sketch.
+            const std::string layerId = hex32();
+            const std::string now = "2026-12-10T10:00:00.000Z";
+            const Json sketchBody = {
+                {"name", "Tracked Sketch"},
+                {"width", 64},
+                {"height", 64},
+                {"backgroundColor", "#ffffff"},
+                {"document",
+                 {{"sketch",
+                   {{"version", 3},
+                    {"canvas", {{"width", 64}, {"height", 64}, {"backgroundColor", "#ffffff"}}},
+                    {"layers",
+                     Json::array({{{"id", layerId},
+                                   {"name", "Layer 1"},
+                                   {"type", "raster"},
+                                   {"visible", true},
+                                   {"opacity", 1.0},
+                                   {"locked", false},
+                                   {"alphaLock", false},
+                                   {"blendMode", "normal"},
+                                   {"data", nullptr},
+                                   {"transform", {{"x", 0}, {"y", 0}}},
+                                   {"contentBounds", {{"x", 0}, {"y", 0}, {"width", 64}, {"height", 64}}},
+                                   {"effects", Json::array()}}})},
+                    {"activeLayerId", layerId},
+                    {"maskLayerId", nullptr},
+                    {"activeTool", "brush"},
+                    {"viewport", {{"zoom", 1}, {"pan", {{"x", 0}, {"y", 0}}}}},
+                    {"history", Json::array()},
+                    {"historyIndex", -1},
+                    {"metadata", {{"createdAt", now}, {"updatedAt", now}}}}},
+                  {"layerBindings", Json::array()}}},
+            };
+            const DocumentEnvelope sk = okValue(
+                docs->create(DocumentKind::ImageDocument, bytes(sketchBody.dump())).wait(), "W3P2-2 create sketch");
+            const auto skRow = okValue(
+                client->sqlQuery({"SELECT file_path FROM image_documents WHERE id = ?", Json::array({sk.id}), {}, {}})
+                    .wait(),
+                "W3P2-2 sketch file_path");
+            const fs::path absOra = projFolder / wire::pathFromUtf8(skRow.rows[0][0].get<std::string>());
+            require(fs::exists(absOra), "W3P2-2 initial .sketch.ora exists");
+
+            // Overwrite with a plain OpenRaster archive from another app (no `nodetool-sketch.json`, no `id`).
+            const std::string plainOra = makeStoredZip({
+                {"mimetype", "image/openraster"},
+                {"stack.xml",
+                 R"(<image w="16" h="16"><stack><layer name="External" src="data/ext.png" x="0" y="0" opacity="1.0" visibility="visible"/></stack></image>)"},
+                {"data/ext.png", std::string("\x89PNG\r\n\x1a\nPLAIN-EXTERNAL-ORA", 26)},
+            });
+            require(documents::decodeSketchProjectFile(plainOra).has_value(), "W3P2-2 plain ORA decodes cleanly");
+            {
+                std::ofstream out(absOra, std::ios::binary | std::ios::trunc);
+                out.write(plainOra.data(), static_cast<std::streamsize>(plainOra.size()));
+            }
+            okValue(docs->remove(DocumentKind::ImageDocument, sk.id).wait(), "W3P2-2 remove tracked sketch");
+            require(fs::exists(absOra), "W3P2-2 plain imported ORA replacement was NOT unlinked");
+            {
+                std::ifstream in(absOra, std::ios::binary);
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                require(ss.str() == plainOra, "W3P2-2 plain imported ORA bytes preserved intact");
+            }
+
+            // Subcase 2b: ID-less replacement JSON script preserved, while legacy ID-less file matching
+            // recorded `file_hash` IS cleanly unlinked.
+            const DocumentEnvelope scForeign = okValue(
+                docs->create(DocumentKind::Script, bytes(R"({"name":"W3P2-2 IDLess Foreign"})")).wait(),
+                "W3P2-2 create script foreign");
+            const auto scForeignRow = okValue(
+                client->sqlQuery({"SELECT file_path FROM scripts WHERE id = ?", Json::array({scForeign.id}), {}, {}})
+                    .wait(),
+                "W3P2-2 script foreign file_path");
+            const fs::path absScForeign = projFolder / wire::pathFromUtf8(scForeignRow.rows[0][0].get<std::string>());
+            const std::string idLessReplacement =
+                R"({"format":"nodetool.script","version":1,"name":"Dropped External","document":{"cast":[],"sections":[]}})";
+            {
+                std::ofstream out(absScForeign, std::ios::binary | std::ios::trunc);
+                out << idLessReplacement;
+            }
+            okValue(docs->remove(DocumentKind::Script, scForeign.id).wait(), "W3P2-2 remove script with ID-less replacement");
+            require(fs::exists(absScForeign), "W3P2-2 ID-less replacement with mismatched hash was NOT unlinked");
+
+            const DocumentEnvelope scLegacy = okValue(
+                docs->create(DocumentKind::Script, bytes(R"({"name":"W3P2-2 Legacy IDLess"})")).wait(),
+                "W3P2-2 create legacy script");
+            const auto scLegacyRow = okValue(
+                client->sqlQuery({"SELECT file_path FROM scripts WHERE id = ?", Json::array({scLegacy.id}), {}, {}})
+                    .wait(),
+                "W3P2-2 legacy script file_path");
+            const fs::path absScLegacy = projFolder / wire::pathFromUtf8(scLegacyRow.rows[0][0].get<std::string>());
+            const std::string legacyBytes =
+                R"({"format":"nodetool.script","version":1,"name":"Legacy No ID","document":{"cast":[],"sections":[]}})";
+            {
+                std::ofstream out(absScLegacy, std::ios::binary | std::ios::trunc);
+                out << legacyBytes;
+            }
+            sql(f.database, "UPDATE scripts SET file_hash = '" + wire::sha256Hex(legacyBytes) + "' WHERE id = '" +
+                                scLegacy.id + "'");
+            okValue(docs->remove(DocumentKind::Script, scLegacy.id).wait(), "W3P2-2 remove legacy ID-less script");
+            require(!fs::exists(absScLegacy), "W3P2-2 legacy ID-less file matching recorded file_hash WAS unlinked");
+        }
+
+        // W3P2-4: `restoreDocumentVersion` returns `Conflict` on `file_changed` and preserves
+        // unincorporated edits on disk instead of blindly retrying with `actualHash`.
+        {
+            const Json wfV1 = {{"name", "W3P2-4 Restore Guard"},
+                               {"description", "Version One"},
+                               {"graph", {{"nodes", Json::array()}, {"edges", Json::array()}}}};
+            const DocumentEnvelope wf =
+                okValue(docs->create(DocumentKind::Workflow, bytes(wfV1.dump())).wait(), "W3P2-4 create workflow");
+            okValue(createDocumentVersion(*client, DocumentKind::Workflow, wf.id, "v1").wait(), "W3P2-4 create v1");
+            const Json wfV2 = {{"name", "W3P2-4 Restore Guard"},
+                               {"description", "Version Two"},
+                               {"graph", {{"nodes", Json::array()}, {"edges", Json::array()}}}};
+            const SaveResult saved2 = okValue(
+                docs->save(SaveRequest{DocumentKind::Workflow, wf.id, hex32(), wf.revision, bytes(wfV2.dump()), {}, {}})
+                    .wait(),
+                "W3P2-4 save v2");
+            (void)saved2;
+
+            const auto wfRow = okValue(
+                client->sqlQuery({"SELECT file_path FROM nodetool_workflows WHERE id = ?", Json::array({wf.id}), {}, {}})
+                    .wait(),
+                "W3P2-4 workflow file_path");
+            const fs::path absWf = projFolder / wire::pathFromUtf8(wfRow.rows[0][0].get<std::string>());
+            require(fs::exists(absWf), "W3P2-4 workflow project file exists");
+
+            // Simulate an unincorporated edit directly on disk.
+            Json diskEdited = Json::parse([&] {
+                std::ifstream in(absWf, std::ios::binary);
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                return ss.str();
+            }());
+            diskEdited["description"] = "Unincorporated Disk Edit";
+            const std::string diskEditedBytes = diskEdited.dump(2) + "\n";
+            {
+                std::ofstream out(absWf, std::ios::binary | std::ios::trunc);
+                out << diskEditedBytes;
+            }
+
+            const auto restored = restoreDocumentVersion(*client, DocumentKind::Workflow, wf.id, 1).wait();
+            require(!restored && restored.error().code == Errc::Conflict,
+                    "W3P2-4 restore fails with Conflict when project file changed on disk");
+            std::ifstream inAfter(absWf, std::ios::binary);
+            std::ostringstream ssAfter;
+            ssAfter << inAfter.rdbuf();
+            require(ssAfter.str() == diskEditedBytes, "W3P2-4 unincorporated disk edit preserved untouched");
+            const auto dbDesc = okValue(
+                client->sqlQuery({"SELECT description FROM nodetool_workflows WHERE id = ?", Json::array({wf.id}), {}, {}})
+                    .wait(),
+                "W3P2-4 DB description check");
+            require(dbDesc.rows[0][0] == "Version Two", "W3P2-4 DB row was not overwritten on Conflict");
+        }
+
+        // W3P2-6: Exact 12-char lowercase hex legacy ID resolves directly before prefix scan,
+        // and prefix range covers suffixes beyond `'g'` (e.g. `z-legacy`) with ambiguity rejection.
+        {
+            const Reply pMade = okValue(
+                callGenericOrLegacy(client, work, "projects.create", {{"name", "W3P2-6 Proj"}}).wait(),
+                "W3P2-6 projects.create");
+            const std::string pId = Json::parse(text(pMade.payload)).at("id").get<std::string>();
+            const std::string ts = "2026-12-10T10:00:00.000Z";
+
+            // Subcase 6a: Exact 12-char legacy ID wins even when a longer ID shares the same prefix.
+            const std::string exact12 = "0123456789af";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    exact12 + "', '1', '1', 'ExactLegacy', 'folder', '" + pId + "', 0, '" + ts + "', '" + ts + "')");
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    exact12 + "00000000000000000001', '1', '1', 'LongerSibling', 'folder', '" + pId + "', 0, '" + ts +
+                    "', '" + ts + "')");
+            const Reply exactUpd = okValue(
+                callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                    {{"id", exact12}, {"name", "ExactLegacyRenamed"}})
+                    .wait(),
+                "W3P2-6 exact 12-char legacy ID update");
+            const Json exactRow = Json::parse(text(exactUpd.payload));
+            require(exactRow.at("id") == exact12 && exactRow.at("name") == "ExactLegacyRenamed",
+                    "W3P2-6 exact 12-char legacy ID won over longer prefix match");
+
+            // Subcase 6b: Ambiguity across hex + `z-legacy` suffix (prefix ending in `'f'`).
+            const std::string prefixF = "fedcba98765f";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    prefixF + "00000000000000000001', '1', '1', 'HexChild', 'folder', '" + pId + "', 0, '" + ts +
+                    "', '" + ts + "')");
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    prefixF + "z-legacy', '1', '1', 'ZLegacyChild', 'folder', '" + pId + "', 0, '" + ts + "', '" + ts +
+                    "')");
+            const auto ambZ = callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                                  {{"id", prefixF}, {"name", "MustReject"}})
+                                  .wait();
+            require(!ambZ && ambZ.error().code == Errc::Invalid,
+                    "W3P2-6 hex + z-legacy sharing 12-char prefix rejected as ambiguous");
+
+            // Subcase 6c: Unique `z-legacy` row resolves via 12-char prefix (prefix ending in `'9'` -> `':'`).
+            const std::string prefix9 = "123456789019";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, favorite, "
+                "created_at, updated_at) VALUES ('" +
+                    prefix9 + "z-legacy', '1', '1', 'UniqueZLegacy', 'folder', '" + pId + "', 0, '" + ts + "', '" + ts +
+                    "')");
+            const Reply zUpd = okValue(
+                callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                    {{"id", prefix9}, {"name", "UniqueZLegacyRenamed"}})
+                    .wait(),
+                "W3P2-6 unique z-legacy short-ID update");
+            const Json zRow = Json::parse(text(zUpd.payload));
+            require(zRow.at("id") == prefix9 + "z-legacy" && zRow.at("name") == "UniqueZLegacyRenamed",
+                    "W3P2-6 unique z-legacy ID resolved via 12-char prefix");
+        }
+
+        // W3P2-10: `dir:...` directory IDs and folder-backed asset rename/move/delete move files on disk
+        // and preserve full asset lifecycle behavior (with 12-char short-ID resolution).
+        {
+            const Reply dirMade = okValue(
+                callGenericOrLegacy(client, work, "assets.createFolder",
+                                    {{"name", "Takes"}, {"parentId", "1"}, {"projectId", projId}})
+                    .wait(),
+                "W3P2-10 assets.createFolder in folder-backed project");
+            const std::string dirId = dirMade.result.at("id").get<std::string>();
+            require(dirId == "dir:" + projId + ":Takes", "W3P2-10 created dir:... ID");
+            require(fs::is_directory(projFolder / "Takes"), "W3P2-10 directory created on disk");
+
+            // Seed a folder-backed file asset in Imported/.
+            const std::string fileAssetId = hex32();
+            const fs::path origFile = projFolder / "Imported" / "clip.txt";
+            fs::create_directories(origFile.parent_path());
+            {
+                std::ofstream out(origFile, std::ios::binary | std::ios::trunc);
+                out << "hello folder-backed asset\n";
+            }
+            const std::string ts = "2026-12-10T10:00:00.000Z";
+            sql(f.database,
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, name, content_type, project_id, workspace_path, "
+                "favorite, created_at, updated_at) VALUES ('" +
+                    fileAssetId + "', '1', '1', 'clip.txt', 'text/plain', '" + projId +
+                    "', 'Imported/clip.txt', 0, '" + ts + "', '" + ts + "')");
+
+            // Rename folder-backed asset using its 12-char short ID -> file must move on disk.
+            const Reply renamed = okValue(
+                callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                    {{"id", fileAssetId.substr(0, 12)}, {"name", "hero-clip"}})
+                    .wait(),
+                "W3P2-10 rename folder-backed asset via short ID");
+            const Json renamedRow = Json::parse(text(renamed.payload));
+            require(renamedRow.at("id") == fileAssetId, "W3P2-10 rename resolved full asset ID");
+            require(!fs::exists(origFile), "W3P2-10 old file path moved away");
+            const fs::path renamedFile = projFolder / "Imported" / "hero-clip.txt";
+            require(fs::exists(renamedFile), "W3P2-10 renamed file exists on disk");
+            const auto qWs1 = okValue(
+                client->sqlQuery({"SELECT workspace_path FROM nodetool_assets WHERE id = ?",
+                                  Json::array({fileAssetId}), {}, {}})
+                    .wait(),
+                "W3P2-10 workspace_path after rename");
+            require(qWs1.rows[0][0] == "Imported/hero-clip.txt", "W3P2-10 DB workspace_path updated on rename");
+
+            // Move folder-backed asset into `dir:<projId>:Takes` -> file moves into Takes/.
+            okValue(callGenericOrLegacy(client, work, "assets.updateMetadata",
+                                        {{"id", fileAssetId.substr(0, 12)}, {"parentId", dirId}})
+                        .wait(),
+                    "W3P2-10 move folder-backed asset into dir:...");
+            require(!fs::exists(renamedFile), "W3P2-10 file moved out of Imported/");
+            require(fs::exists(projFolder / "Takes" / "hero-clip.txt"), "W3P2-10 file exists in Takes/");
+
+            // Rename directory `dir:<projId>:Takes` -> `Finals` moves directory and updates asset workspace_path.
+            const Reply dirRenamed = okValue(
+                callGenericOrLegacy(client, work, "assets.updateMetadata", {{"id", dirId}, {"name", "Finals"}}).wait(),
+                "W3P2-10 rename dir:... directory");
+            require(dirRenamed.result.at("id") == "dir:" + projId + ":Finals", "W3P2-10 directory ID updated");
+            require(!fs::exists(projFolder / "Takes") && fs::exists(projFolder / "Finals" / "hero-clip.txt"),
+                    "W3P2-10 directory and child file moved on disk");
+            const auto qWs2 = okValue(
+                client->sqlQuery({"SELECT workspace_path FROM nodetool_assets WHERE id = ?",
+                                  Json::array({fileAssetId}), {}, {}})
+                    .wait(),
+                "W3P2-10 workspace_path after dir rename");
+            require(qWs2.rows[0][0] == "Finals/hero-clip.txt", "W3P2-10 child asset workspace_path updated");
+
+            // Delete folder-backed asset by short ID -> removes both DB row and file on disk.
+            okValue(callGenericOrLegacy(client, work, "assets.delete", {{"id", fileAssetId.substr(0, 12)}}).wait(),
+                    "W3P2-10 delete folder-backed asset by short ID");
+            require(!fs::exists(projFolder / "Finals" / "hero-clip.txt"), "W3P2-10 asset file deleted from disk");
+            const auto qGone = okValue(
+                client->sqlQuery({"SELECT COUNT(*) FROM nodetool_assets WHERE id = ?",
+                                  Json::array({fileAssetId}), {}, {}})
+                    .wait(),
+                "W3P2-10 asset row deleted");
+            require(qGone.rows[0][0].get<std::int64_t>() == 0, "W3P2-10 asset DB row gone");
+
+            // Delete directory `dir:<projId>:Finals` -> removes directory from disk.
+            okValue(callGenericOrLegacy(client, work, "assets.delete", {{"id", "dir:" + projId + ":Finals"}}).wait(),
+                    "W3P2-10 delete dir:... directory");
+            require(!fs::exists(projFolder / "Finals"), "W3P2-10 directory removed from disk");
+        }
+
+        (void)docs->shutdown(Clock::now() + std::chrono::seconds(2));
+        close(client);
+        finish(f);
+    }
+
+    // FakeDaemon check for W3P2-10, W3P3-5, and W3P3-8: generic-only daemon without `assets.manage.v1`
+    // refuses `dir:...`, folder-backed rename/delete, and folder-row delete with `Errc::Unsupported`
+    // without querying direct children (`rows.list`) or sending partial `rows.write`, while plain DB-only
+    // non-folder asset delete succeeds via `rows.write` and 12-char short-ID lookup sends non-empty `rows.get` args.
+    {
+        const fs::path dir = freshDir("client-w3-pass3-fake");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const std::string assetId = hex32();
+        const std::string folderId = hex32();
+        const std::string dbOnlyId = hex32();
+        FakeDaemon daemon(db, {[assetId, folderId, dbOnlyId](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) {
+                w.capabilities = {"store.generic.v1", "rows.replace_refs.v1"};
+            });
+            // 1. Folder-backed asset rename lookup -> refused without rows.write.
+            const wire::Request r1 = session.request();
+            require(r1.method == "rows.get" && r1.params.at("kind") == "asset" && r1.params.at("id") == assetId,
+                    "W3P2-10 fake daemon asset rows.get");
+            const Json assetRow = {{"id", assetId},
+                                   {"project_id", "p1"},
+                                   {"name", "clip.txt"},
+                                   {"content_type", "text/plain"},
+                                   {"workspace_path", "Imported/clip.txt"},
+                                   {"updated_at", "2026-12-10T10:00:00.000Z"}};
+            session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                                                  wire::toJson(wire::Response{r1.id, Json::object(), std::nullopt}),
+                                                  FakeSession::payloadOf(assetRow.dump())));
+
+            // 2. W3P3-8: Folder-backed asset delete via 12-char short ID -> exact rows.get (W3P3-5 check) ->
+            //    prefix rows.list -> returns folder-backed row -> refused immediately with Unsupported.
+            const wire::Request r2 = session.request();
+            require(r2.method == "rows.get" && r2.params.at("kind") == "asset" &&
+                        r2.params.at("id") == assetId.substr(0, 12),
+                    "W3P3-5 exact rows.get sends non-empty kind and 12-char id");
+            session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                                                  wire::toJson(wire::Response{r2.id, Json::object(), std::nullopt}),
+                                                  FakeSession::payloadOf("null")));
+            const wire::Request r3 = session.request();
+            require(r3.method == "rows.list" && r3.params.at("kind") == "asset", "W3P3-5 prefix rows.list");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response, wire::toJson(wire::Response{r3.id, Json::object(), std::nullopt}),
+                FakeSession::payloadOf(Json{{"rows", Json::array({assetRow})}}.dump())));
+
+            // 3. W3P3-8: Folder-row delete without assets.manage.v1 -> refused immediately without rows.list or rows.write.
+            const wire::Request r4 = session.request();
+            require(r4.method == "rows.get" && r4.params.at("kind") == "asset" && r4.params.at("id") == folderId,
+                    "W3P3-8 folder rows.get");
+            const Json folderRow = {{"id", folderId},
+                                    {"project_id", "p1"},
+                                    {"name", "Subfolder"},
+                                    {"content_type", "folder"},
+                                    {"workspace_path", nullptr},
+                                    {"updated_at", "2026-12-10T10:00:00.000Z"}};
+            session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                                                  wire::toJson(wire::Response{r4.id, Json::object(), std::nullopt}),
+                                                  FakeSession::payloadOf(folderRow.dump())));
+
+            // 4. Plain DB-only non-folder asset delete -> succeeds via single-row generic rows.write.
+            const wire::Request r5 = session.request();
+            require(r5.method == "rows.get" && r5.params.at("kind") == "asset" && r5.params.at("id") == dbOnlyId,
+                    "W3P3-8 db-only asset rows.get");
+            const Json dbOnlyRow = {{"id", dbOnlyId},
+                                    {"project_id", "p1"},
+                                    {"name", "note.png"},
+                                    {"content_type", "image/png"},
+                                    {"workspace_path", nullptr},
+                                    {"updated_at", "2026-12-10T10:00:00.000Z"}};
+            session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                                                  wire::toJson(wire::Response{r5.id, Json::object(), std::nullopt}),
+                                                  FakeSession::payloadOf(dbOnlyRow.dump())));
+            const wire::Request r6 = session.request();
+            require(r6.method == "rows.write", "W3P3-8 db-only non-folder delete uses rows.write");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r6.id, {{"replayed", false}}, std::nullopt}),
+                FakeSession::payloadOf(R"({"results":[null]})")));
+
+            session.waitClosed();
+        }});
+        ConnectOptions o = options(db);
+        o.startOnDemand = false;
+        auto client = okValue(Client::connect(o), "W3P2-10 connect fake daemon");
+        const auto dirUpd =
+            callGenericOrLegacy(client, client->workLane(), "assets.updateMetadata", {{"id", "dir:p1:Shots"}, {"name", "X"}})
+                .wait();
+        require(!dirUpd && dirUpd.error().code == Errc::Unsupported, "W3P2-10 dir:... update unsupported without assets.manage.v1");
+        const auto dirDel =
+            callGenericOrLegacy(client, client->workLane(), "assets.delete", {{"id", "dir:p1:Shots"}}).wait();
+        require(!dirDel && dirDel.error().code == Errc::Unsupported, "W3P2-10 dir:... delete unsupported without assets.manage.v1");
+        const auto fileRen =
+            callGenericOrLegacy(client, client->workLane(), "assets.updateMetadata", {{"id", assetId}, {"name", "renamed"}})
+                .wait();
+        require(!fileRen && fileRen.error().code == Errc::Unsupported,
+                "W3P2-10 folder-backed rename refuses without assets.manage.v1 instead of DB-only rename");
+        const auto fileDel =
+            callGenericOrLegacy(client, client->workLane(), "assets.delete", {{"id", assetId.substr(0, 12)}}).wait();
+        require(!fileDel && fileDel.error().code == Errc::Unsupported,
+                "W3P3-8 folder-backed asset delete refuses immediately without assets.manage.v1");
+        const auto folderDel =
+            callGenericOrLegacy(client, client->workLane(), "assets.delete", {{"id", folderId}}).wait();
+        require(!folderDel && folderDel.error().code == Errc::Unsupported,
+                "W3P3-8 folder-row delete refuses immediately without assets.manage.v1 (no partial child query)");
+        const Reply dbOnlyDel =
+            okValue(callGenericOrLegacy(client, client->workLane(), "assets.delete", {{"id", dbOnlyId}}).wait(),
+                    "W3P3-8 plain db-only non-folder asset delete succeeds via rows.write");
+        require(dbOnlyDel.result.at("deleted") == true, "W3P3-8 db-only delete returned deleted=true");
+        close(client);
+        const FakeOutcome out = daemon.finish();
+        require(out.failure.empty(), "W3P2-10/W3P3-8 fake daemon failed: " + out.failure);
+        const std::vector<std::string> expectedSeen = {"rows.get", "rows.get", "rows.list", "rows.get", "rows.get", "rows.write"};
+        require(out.seen.size() == 1 && out.seen[0] == expectedSeen,
+                "W3P2-10/W3P3-8 exact RPC sequence (no child rows.list or partial rows.write on unsupported deletes)");
+        fs::remove_all(dir);
+    }
+}
+
+void wave4Pass2Fixes() {
+    // 1. T13-1 (A): Incompatible v1 daemon -> client opens retirement connection, sends `retire`
+    //    before `hello`, waits for EOF, then spawns & connects to real v2 (`0.2.0`) daemon.
+    {
+        const Fixture f = makeFixture("client-t13-1-incompat-upgrade");
+        std::atomic<bool> sawRetire{false};
+        FakeDaemon fake(
+            f.database,
+            {
+                [](FakeSession& session) {
+                    const wire::Frame first = need(session.read(), "T13-1(A) hello");
+                    require(first.type == wire::FrameType::Hello, "T13-1(A) expects hello first");
+                    const wire::Goodbye bye{std::nullopt,
+                                            wire::WireError::make(wire::ErrorCode::Incompatible,
+                                                                  "wire version 1 only",
+                                                                  {{"daemonVersion", "0.1.0"}})};
+                    session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                    session.close();
+                },
+                [&sawRetire](FakeSession& session) {
+                    const wire::Frame frame = need(session.read(), "T13-1(A) retire");
+                    require(frame.type == wire::FrameType::Retire, "T13-1(A) expects retire on 2nd connection");
+                    const wire::Retire r = okValue(wire::parseRetire(frame.header), "T13-1(A) parse retire");
+                    require(r.reason == "upgrade" && r.successorVersion == "0.2.0",
+                            "T13-1(A) retire carries upgrade + 0.2.0");
+                    sawRetire.store(true);
+                    // Close retiring connection LAST (listener already removed by FakeDaemon).
+                    session.close();
+                },
+            },
+            /*releaseListenerOnLastAccept=*/true);
+
+        ConnectOptions o = options(f.database);
+        o.startOnDemand = true;
+        o.daemonVersion = "0.2.0";
+        auto client = okValue(Client::connect(o), "T13-1(A) upgraded to real v2 daemon");
+        const FakeOutcome fakeOut = fake.finish();
+        require(fakeOut.failure.empty(), "T13-1(A) fake daemon failed: " + fakeOut.failure);
+        require(sawRetire.load(), "T13-1(A) client sent retire frame");
+        require(client->welcome().protocol == wire::kWireVersion, "T13-1(A) connected on wire v2");
+        require(client->welcome().daemon.version == "0.2.0", "T13-1(A) connected to 0.2.0 daemon");
+        require(client->stats().launches == 1, "T13-1(A) launched new daemon once");
+        close(client);
+        finish(f);
+    }
+
+    // 2. T13-1 (B): Older compatible daemon (`0.1.0` speaking v2) -> client sends `retire` on
+    //    the welcomed session, waits for EOF, then spawns & connects to real v2 (`0.2.0`) daemon.
+    {
+        const Fixture f = makeFixture("client-t13-1-compat-upgrade");
+        std::atomic<bool> sawRetire{false};
+        FakeDaemon fake(
+            f.database,
+            {
+                [&sawRetire](FakeSession& session) {
+                    session.welcome([](wire::Welcome& w) { w.daemon.version = "0.1.0"; });
+                    const wire::Frame frame = need(session.read(), "T13-1(B) retire on welcomed session");
+                    require(frame.type == wire::FrameType::Retire, "T13-1(B) expects retire frame");
+                    const wire::Retire r = okValue(wire::parseRetire(frame.header), "T13-1(B) parse retire");
+                    require(r.reason == "upgrade" && r.successorVersion == "0.2.0",
+                            "T13-1(B) retire carries upgrade + 0.2.0");
+                    sawRetire.store(true);
+                    session.close();
+                },
+            },
+            /*releaseListenerOnLastAccept=*/true);
+
+        ConnectOptions o = options(f.database);
+        o.startOnDemand = true;
+        o.daemonVersion = "0.2.0";
+        auto client = okValue(Client::connect(o), "T13-1(B) retired older compatible daemon and launched v2");
+        const FakeOutcome fakeOut = fake.finish();
+        require(fakeOut.failure.empty(), "T13-1(B) fake daemon failed: " + fakeOut.failure);
+        require(sawRetire.load(), "T13-1(B) client sent retire frame");
+        require(client->welcome().daemon.version == "0.2.0", "T13-1(B) now on 0.2.0 daemon");
+        require(client->stats().launches == 1, "T13-1(B) launched 0.2.0 daemon once");
+        close(client);
+        finish(f);
+    }
+
+    // 3. T13-1 (C): Newer incompatible daemon rejects `retire` with `Goodbye(Incompatible)` ->
+    //    client returns `Errc::Unsupported` without launching.
+    {
+        const fs::path dir = freshDir("client-t13-1-reject");
+        const fs::path db = dir / "nodetool.sqlite3";
+        FakeDaemon fake(db, {
+                                [](FakeSession& session) {
+                                    (void)need(session.read(), "T13-1(C) hello");
+                                    const wire::Goodbye bye{std::nullopt,
+                                                            wire::WireError::make(wire::ErrorCode::Incompatible,
+                                                                                  "requires wire v3")};
+                                    session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                                    session.close();
+                                },
+                                [](FakeSession& session) {
+                                    const wire::Frame frame = need(session.read(), "T13-1(C) retire");
+                                    require(frame.type == wire::FrameType::Retire, "T13-1(C) expects retire");
+                                    const wire::Goodbye reject{std::nullopt,
+                                                               wire::WireError::make(wire::ErrorCode::Incompatible,
+                                                                                     "successorVersion is not newer",
+                                                                                     {{"daemonVersion", "0.9.0"}})};
+                                    session.sendBytes(
+                                        FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(reject)));
+                                    session.close();
+                                },
+                            });
+        ConnectOptions o = options(db);
+        o.startOnDemand = true;
+        o.daemonVersion = "0.2.0";
+        const auto refused = Client::connect(o);
+        require(!refused && refused.error().code == Errc::Unsupported,
+                "T13-1(C) rejected retire fails with Unsupported");
+        const FakeOutcome fakeOut = fake.finish();
+        require(fakeOut.failure.empty(), "T13-1(C) fake daemon failed: " + fakeOut.failure);
+        fs::remove_all(dir);
+    }
+
+    // 4. T13-1 (D) + T13-2 (chat moduleCall): Live `0.2.0` daemon retirement + 2-attempt overlapping cap
+    //    AND `Client::moduleCall()` chat generic ops (`threads.create/update/remove`, `messages.create`).
+    {
+        const Fixture f = makeFixture("client-t13-live-retire-and-chat");
+        auto first = connect(f.database);
+        const std::string firstInstance = first->welcome().daemon.instanceId;
+        require(first->welcome().daemon.version == "0.2.0", "T13-1(D) initial live daemon is 0.2.0");
+
+        // Second client claims daemonVersion "0.3.0": retires running 0.2.0 daemon, relaunches 0.2.0,
+        // hits the 2-attempt cap, and falls back to using the compatible running daemon.
+        ConnectOptions up = options(f.database);
+        up.startOnDemand = true;
+        up.daemonVersion = "0.3.0";
+        auto upgraded = okValue(Client::connect(up), "T13-1(D) overlapping 2-attempt cap falls back to running daemon");
+        require(upgraded->welcome().daemon.instanceId != firstInstance,
+                "T13-1(D) running 0.2.0 daemon actually retired and relaunched with a new instanceId");
+        require(upgraded->stats().launches >= 1 && upgraded->stats().launches <= 2,
+                "T13-1(D) bounded retirement launches");
+
+        // Exercise T13-2 `Client::moduleCall()` chat generic ops on the live v2 daemon.
+        const ModuleCall modCall = upgraded->moduleCall();
+        const Bytes createdThread =
+            okValue(modCall("threads.create", R"({"title":"Chat Thread"})", Priority::Interactive).wait(),
+                    "T13-2 threads.create via moduleCall");
+        const Json threadRow = Json::parse(text(createdThread));
+        const std::string threadId = threadRow.at("id").get<std::string>();
+        require(threadRow.at("title") == "Chat Thread", "T13-2 thread title");
+
+        const Bytes updatedThread = okValue(
+            modCall("threads.update", Json{{"id", threadId}, {"title", "Renamed Thread"}}.dump(), Priority::Interactive)
+                .wait(),
+            "T13-2 threads.update via moduleCall");
+        require(Json::parse(text(updatedThread)).at("title") == "Renamed Thread", "T13-2 thread renamed");
+
+        const Bytes createdMsg = okValue(
+            modCall("messages.create",
+                    Json{{"thread_id", threadId}, {"role", "user"}, {"content", "Hello v2"}}.dump(),
+                    Priority::Interactive)
+                .wait(),
+            "T13-2 messages.create via moduleCall");
+        const Json msgRow = Json::parse(text(createdMsg));
+        require(msgRow.at("type") == "message" && msgRow.at("thread_id") == threadId && msgRow.at("role") == "user",
+                "T13-2 message created");
+
+        // Also exercise `ensure_thread: true` for a brand-new thread id.
+        const std::string ensuredThreadId = hex32();
+        const Bytes ensuredMsg = okValue(
+            modCall("messages.create",
+                    Json{{"thread_id", ensuredThreadId},
+                         {"ensure_thread", true},
+                         {"role", "user"},
+                         {"content", "First message"}}
+                        .dump(),
+                    Priority::Interactive)
+                .wait(),
+            "T13-2 messages.create ensure_thread via moduleCall");
+        require(Json::parse(text(ensuredMsg)).at("thread_id") == ensuredThreadId, "T13-2 ensure_thread created thread");
+
+        okValue(modCall("threads.remove", Json{{"id", threadId}}.dump(), Priority::Interactive).wait(),
+                "T13-2 threads.remove via moduleCall");
+        const auto leftThreads = okValue(
+            upgraded->sqlQuery({"SELECT COUNT(*) FROM nodetool_threads WHERE id = ?", Json::array({threadId}), {}, {}})
+                .wait(),
+            "T13-2 verify thread deleted");
+        require(leftThreads.rows[0][0].get<std::int64_t>() == 0, "T13-2 thread deleted");
+
+        close(first);
+        close(upgraded);
+        finish(f);
+    }
+
+#if !defined(_WIN32)
+    // 5. T13P2-1: `lost_race` winner is an incompatible older daemon (`0.1.0`) -> routed back
+    //    through the section 6.5 retirement loop, retired via `retire`, and replaced by real v2 (`0.2.0`).
+    {
+        const Fixture f = makeFixture("client-t13p2-1-lost-race-retire");
+        const fs::path workDir = f.database.parent_path();
+        const fs::path marker = workDir / "lost-race-marker";
+        const fs::path ready = workDir / "fake-winner-ready";
+        const fs::path wrapper = workDir / "lost-race-wrapper.sh";
+        const fs::path realDaemon = options(f.database).daemonPath;
+        require(!realDaemon.empty(), "T13P2-1 real daemon path present");
+        {
+            std::ofstream sh(wrapper, std::ios::binary | std::ios::trunc);
+            sh << "#!/bin/sh\n"
+               << "if [ ! -f \"" << marker.string() << "\" ]; then\n"
+               << "  touch \"" << marker.string() << "\"\n"
+               << "  while [ ! -f \"" << ready.string() << "\" ]; do sleep 0.01; done\n"
+               << "  fd=\"\"\n"
+               << "  prev=\"\"\n"
+               << "  for a in \"$@\"; do\n"
+               << "    if [ \"$prev\" = \"--status\" ]; then fd=\"$a\"; break; fi\n"
+               << "    prev=\"$a\"\n"
+               << "  done\n"
+               << "  printf '{\"result\":\"lost_race\",\"draining\":false,\"instanceId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}\\n' >&\"$fd\"\n"
+               << "  exit 0\n"
+               << "fi\n"
+               << "exec \"" << realDaemon.string() << "\" \"$@\"\n";
+        }
+        fs::permissions(wrapper, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                     fs::perms::others_read | fs::perms::others_exec);
+
+        std::atomic<bool> sawRetire{false};
+        std::atomic<bool> abortWatch{false};
+        std::unique_ptr<FakeDaemon> winnerDaemon;
+        std::thread spawnWinner([&] {
+            const auto until = Clock::now() + std::chrono::seconds(15);
+            while (!abortWatch.load() && !fs::exists(marker) && Clock::now() < until) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            if (abortWatch.load() || !fs::exists(marker)) return;
+            winnerDaemon = std::make_unique<FakeDaemon>(
+                f.database,
+                std::vector<FakeDaemon::Script>{
+                    [](FakeSession& session) {
+                        const wire::Frame first = need(session.read(), "T13P2-1 hello");
+                        require(first.type == wire::FrameType::Hello, "T13P2-1 hello first");
+                        const wire::Goodbye bye{std::nullopt,
+                                                wire::WireError::make(wire::ErrorCode::Incompatible,
+                                                                      "wire v1 winner",
+                                                                      {{"daemonVersion", "0.1.0"}})};
+                        session.sendBytes(FakeSession::encode(wire::FrameType::Goodbye, wire::toJson(bye)));
+                        session.close();
+                    },
+                    [&sawRetire](FakeSession& session) {
+                        const wire::Frame frame = need(session.read(), "T13P2-1 retire");
+                        require(frame.type == wire::FrameType::Retire, "T13P2-1 retire frame on 2nd conn");
+                        const wire::Retire r = okValue(wire::parseRetire(frame.header), "T13P2-1 parse retire");
+                        require(r.reason == "upgrade" && r.successorVersion == "0.2.0", "T13P2-1 upgrade 0.2.0");
+                        sawRetire.store(true);
+                        session.close();
+                    },
+                },
+                /*releaseListenerOnLastAccept=*/true);
+            std::ofstream touch(ready);
+        });
+
+        ConnectOptions o = options(f.database);
+        o.startOnDemand = true;
+        o.daemonPath = wrapper;
+        o.daemonVersion = "0.2.0";
+        auto connected = Client::connect(o);
+        abortWatch.store(true);
+        spawnWinner.join();
+        if (winnerDaemon) {
+            const FakeOutcome fakeOut = winnerDaemon->finish();
+            require(fakeOut.failure.empty(), "T13P2-1 fake winner failed: " + fakeOut.failure);
+        }
+        auto client = okValue(std::move(connected), "T13P2-1 retired lost_race winner and started v2");
+        require(sawRetire.load(), "T13P2-1 sent retire to lost_race winner");
+        require(client->welcome().protocol == wire::kWireVersion && client->welcome().daemon.version == "0.2.0",
+                "T13P2-1 connected to v2 0.2.0 daemon after lost_race upgrade");
+        close(client);
+        finish(f);
+    }
+#endif
+
+    // 6. T13P2-7 (A): If `sql.batch` fails during `projects.remove`, `projects.disposeFolder`
+    //    must NEVER be called (no live project with a disposed folder).
+    {
+        const fs::path dir = freshDir("client-t13p2-7-db-fail-no-dispose");
+        const fs::path db = dir / "nodetool.sqlite3";
+        const std::string projId = hex32();
+        FakeDaemon fake(db, {[projId](FakeSession& session) {
+            session.welcome([](wire::Welcome& w) {
+                w.capabilities = {"store.generic.v1", "sql.v1", "projects.create.v1"};
+            });
+            const wire::Request r1 = session.request();
+            require(r1.method == "rows.get" && r1.params.at("kind") == "project", "T13P2-7(A) project rows.get");
+            const Json projRow = {{"id", projId}, {"kind", "project"}, {"deleted_at", nullptr}};
+            session.sendBytes(FakeSession::encode(wire::FrameType::Response,
+                                                  wire::toJson(wire::Response{r1.id, Json::object(), std::nullopt}),
+                                                  FakeSession::payloadOf(projRow.dump())));
+            const wire::Request r2 = session.request();
+            require(r2.method == "sql.query", "T13P2-7(A) sqlite_master query");
+            const Json tables = Json::array({Json::array({"projects"}), Json::array({"nodetool_workspaces"})});
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r2.id, {{"columns", Json::array({"name"})}}, std::nullopt}),
+                FakeSession::payloadOf(tables.dump())));
+            const wire::Request r3 = session.request();
+            require(r3.method == "sql.batch", "T13P2-7(A) sql.batch runs BEFORE projects.disposeFolder");
+            // Verify `nodetool_workspaces` was omitted from sql.batch so disposeFolder can read & delete it.
+            const std::string batchDump = r3.params.dump();
+            require(batchDump.find("nodetool_workspaces") == std::string::npos,
+                    "T13P2-7(A) sql.batch leaves nodetool_workspaces intact for disposeFolder");
+            session.sendBytes(FakeSession::encode(
+                wire::FrameType::Response,
+                wire::toJson(wire::Response{r3.id, nullptr,
+                                            wire::WireError::make(wire::ErrorCode::Internal, "simulated db failure")})));
+            session.waitClosed();
+        }});
+        ConnectOptions o = fakeOptions(db);
+        auto client = okValue(Client::connect(o), "T13P2-7(A) connect fake");
+        const auto removed = callGenericOrLegacy(client, client->workLane(), "projects.remove", {{"id", projId}}).wait();
+        require(!removed && removed.error().code == Errc::Internal, "T13P2-7(A) propagates sql.batch failure");
+        close(client);
+        const FakeOutcome fakeOut = fake.finish();
+        require(fakeOut.failure.empty(), "T13P2-7(A) fake daemon failed: " + fakeOut.failure);
+        const std::vector<std::string> expected = {"rows.get", "sql.query", "sql.batch"};
+        require(fakeOut.seen.size() == 1 && fakeOut.seen[0] == expected,
+                "T13P2-7(A) projects.disposeFolder was NOT called after sql.batch failure");
+        fs::remove_all(dir);
+    }
+
+    // 7. T13P2-7 (B): Real v2 daemon `projects.remove` commits DB cascade (including
+    //    `timeline_sequence_versions`), then calls `projects.disposeFolder` which disposes the
+    //    managed folder, deletes `nodetool_workspaces`, and clears `projects.workspace_id`.
+    {
+        const Fixture f = makeFixture("client-t13p2-7-real-dispose");
+        auto client = connect(f.database);
+        auto work = client->workLane();
+        const Reply pMade = okValue(
+            callGenericOrLegacy(client, work, "projects.create", {{"name", "T13P2-7 Managed"}}).wait(),
+            "T13P2-7(B) projects.create");
+        const Json pJson = Json::parse(text(pMade.payload));
+        const std::string pId = pJson.at("id").get<std::string>();
+        const fs::path pFolder = wire::pathFromUtf8(pJson.at("folder").at("path").get<std::string>());
+        require(fs::exists(pFolder / ".nodetool" / "created.json"), "T13P2-7(B) managed folder exists");
+
+        // Create a versioned timeline in the project via generic ops to verify `timeline_sequence_versions` cascade.
+        const auto tl = okValue(
+            createDocumentGenericOrLegacy(client, work, nodetool::documents::DocumentKind::Timeline, pId,
+                                          bytes(R"({"name":"TL","document":{"fps":30,"tracks":[],"clips":[],"markers":[]}})"))
+                .wait(),
+            "T13P2-7(B) create timeline");
+        const std::string tlId = tl.id;
+        (void)okValue(
+            createDocumentVersion(*client, nodetool::documents::DocumentKind::Timeline, tlId, "v1").wait(),
+            "T13P2-7(B) create timeline version");
+        const auto verBefore = okValue(
+            client->sqlQuery({"SELECT COUNT(*) FROM timeline_sequence_versions WHERE timeline_id = ?",
+                              Json::array({tlId}), {}, {}})
+                .wait(),
+            "T13P2-7(B) timeline version exists before remove");
+        require(verBefore.rows[0][0].get<std::int64_t>() >= 1, "T13P2-7(B) timeline version seeded");
+
+        const Reply removed = okValue(
+            callGenericOrLegacy(client, work, "projects.remove", {{"id", pId}}).wait(), "T13P2-7(B) projects.remove");
+        const std::string action = removed.result.at("folder").at("action").get<std::string>();
+        require(action == "trashed" || action == "moved_aside", "T13P2-7(B) disposed folder: " + action);
+        require(!fs::exists(pFolder), "T13P2-7(B) folder gone from original path");
+
+        const auto projCheck = okValue(
+            client->sqlQuery({"SELECT deleted_at, workspace_id FROM projects WHERE id = ?", Json::array({pId}), {}, {}})
+                .wait(),
+            "T13P2-7(B) project tombstone + workspace_id check");
+        require(projCheck.rows.size() == 1 && projCheck.rows[0][0].is_string() &&
+                    !projCheck.rows[0][0].get<std::string>().empty() && projCheck.rows[0][1].is_null(),
+                "T13P2-7(B) deleted_at set and workspace_id cleared to NULL");
+
+        const auto wsLeft = okValue(
+            client->sqlQuery({"SELECT COUNT(*) FROM nodetool_workspaces WHERE project_id = ?", Json::array({pId}), {}, {}})
+                .wait(),
+            "T13P2-7(B) nodetool_workspaces cleanup check");
+        require(wsLeft.rows[0][0].get<std::int64_t>() == 0, "T13P2-7(B) nodetool_workspaces deleted by disposeFolder");
+
+        const auto verLeft = okValue(
+            client->sqlQuery(
+                      {"SELECT COUNT(*) FROM timeline_sequence_versions WHERE timeline_id = ?", Json::array({tlId}), {}, {}})
+                .wait(),
+            "T13P2-7(B) timeline_sequence_versions cleanup check");
+        require(verLeft.rows[0][0].get<std::int64_t>() == 0, "T13P2-7(B) timeline_sequence_versions deleted");
+
+        close(client);
+        finish(f);
+    }
 }
 
 #if !defined(_WIN32)
@@ -558,6 +4372,16 @@ int main(int argc, char** argv) try {
                                  {"last-credit-for-interactive", lastCreditForInteractive},
                                  {"welcome-protocol-range", welcomeProtocolRange},
                                  {"drain-extends-start-deadline", drainExtendsStartDeadline},
+                                 {"script-save-rows-write-fallback", scriptSaveViaRowsWriteAndFallback},
+                                 {"rows-write-retryability", rowsWriteRetryability},
+                                 {"typed-sql-query", typedSqlQuery},
+                                 {"script-generic-writer-defects", scriptGenericWriterDefects},
+                                 {"t5-remaining-kinds-rows-write", t5RemainingKindsRowsWrite},
+                                 {"sketch-rows-write-ora", sketchRowsWriteAndOraRecovery},
+                                 {"t6-generic-client-ops", t6GenericClientOps},
+                                 {"wave3-pass2-fixes", wave3Pass2Fixes},
+                                 {"wave3-pass3-fixes", wave3Pass3Fixes},
+                                 {"wave4-pass2-fixes", wave4Pass2Fixes},
 #if !defined(_WIN32)
                                  {"runtime-folder-rules", runtimeFolderRules},
 #endif

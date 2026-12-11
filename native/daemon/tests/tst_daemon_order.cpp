@@ -14,12 +14,16 @@ void mixedPriorityKeepsOrder() {
     Raw holder = Raw::open(f.database);
     Raw writer = Raw::open(f.database);
     (void)holder.call("test.holdAfterCommit", {{"ms", 700}});
-    const auto held = holder.request("documents.save", saveParams(f.timeline("1", 0), f.updatedAt("1", 0), hex32()), timelineBody("held"));
+    const std::string heldMut = hex32();
+    const auto held = holder.request("rows.write", {{"mutationId", heldMut}}, saveWriteBody(f.timeline("1", 0), f.updatedAt("1", 0), "held", heldMut));
     std::this_thread::sleep_for(milliseconds(150));
     const std::string doc = f.timeline("1", 1);
-    const auto first = writer.request("documents.save", saveParams(doc, f.updatedAt("1", 1), hex32()), timelineBody("first"), Priority::Background);
-    const auto second = writer.request("documents.save", saveParams(doc, f.updatedAt("1", 1), hex32()), timelineBody("second"), Priority::Interactive);
-    const auto other = writer.request("documents.save", saveParams(f.timeline("1", 2), f.updatedAt("1", 2), hex32()), timelineBody("other"), Priority::Interactive);
+    const std::string firstMut = hex32();
+    const std::string secondMut = hex32();
+    const std::string otherMut = hex32();
+    const auto first = writer.request("rows.write", {{"mutationId", firstMut}}, saveWriteBody(doc, f.updatedAt("1", 1), "first", firstMut), Priority::Background);
+    const auto second = writer.request("rows.write", {{"mutationId", secondMut}}, saveWriteBody(doc, f.updatedAt("1", 1), "second", secondMut), Priority::Interactive);
+    const auto other = writer.request("rows.write", {{"mutationId", otherMut}}, saveWriteBody(f.timeline("1", 2), f.updatedAt("1", 2), "other", otherMut), Priority::Interactive);
     std::vector<std::uint64_t> order;
     std::map<std::uint64_t, wire::Response> replies;
     while (order.size() < 3) {
@@ -52,7 +56,16 @@ void responseBeforeEvent() {
     Raw watcher = Raw::open(f.database);
     (void)writer.call("changes.subscribe", {{"kinds", {"timeline"}}});
     const Json watching = watcher.call("changes.subscribe", {{"kinds", {"timeline"}}});
-    const auto id = writer.request("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), timelineBody("ordered"));
+    const Json staged = writer.call("assets.stage", {{"projectId", f.users["1"]["projectId"]}, {"name", "ordered.json"}, {"contentType", "application/json"}});
+    const std::string fileBytes = Json{{"format", "nodetool.timeline"}, {"version", 1}, {"id", f.timeline()}, {"label", "ordered"}}.dump();
+    {
+        std::ofstream out(staged.at("path").get<std::string>(), std::ios::binary | std::ios::trunc);
+        out << fileBytes;
+    }
+    const std::string mut = hex32();
+    Json writeBody = Json::parse(saveWriteBody(f.timeline(), f.updatedAt(), "ordered", mut));
+    writeBody["files"] = Json::array({{{"publish", timelineFile(f).string()}, {"staged", staged.at("handle")}}});
+    const auto id = writer.request("rows.write", {{"mutationId", mut}}, writeBody.dump());
     std::vector<std::string> seen;
     std::string fileAtResponse;
     while (seen.size() < 2) {
@@ -87,9 +100,11 @@ void secondStartsAfterSettle() {
     Raw second = Raw::open(f.database);
     (void)first.call("test.holdAfterCommit", {{"ms", 800}});
     const auto started = Clock::now();
-    const auto a = first.request("documents.save", saveParams(f.timeline("1", 0), f.updatedAt("1", 0), hex32()), timelineBody("a"));
+    const std::string mutA = hex32();
+    const std::string mutB = hex32();
+    const auto a = first.request("rows.write", {{"mutationId", mutA}}, saveWriteBody(f.timeline("1", 0), f.updatedAt("1", 0), "a", mutA));
     std::this_thread::sleep_for(milliseconds(100));
-    const auto b = second.request("documents.save", saveParams(f.timeline("1", 1), f.updatedAt("1", 1), hex32()), timelineBody("b"));
+    const auto b = second.request("rows.write", {{"mutationId", mutB}}, saveWriteBody(f.timeline("1", 1), f.updatedAt("1", 1), "b", mutB));
     require(second.response(b).ok(), "the second write succeeds");
     const auto elapsed = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
     require(elapsed >= 750, "the second write waited for the first to settle, took " + std::to_string(elapsed) + " ms");
@@ -98,22 +113,32 @@ void secondStartsAfterSettle() {
     finish(f);
 }
 
-// settings.list takes the token with the key `setting`: between two writes it sees the first only.
+// Two sequential writes to one setting key keep accept order on the write lane.
 void settingsListBetweenWrites() {
     const Fixture f = makeFixture("order-settings");
     auto keeper = connect(f.database);  // starts the daemon
     Raw raw = Raw::open(f.database);
-    const auto one = raw.request("settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/order/one"}})");
-    const auto list = raw.request("settings.list", Json::object(), "{}");
-    const auto two = raw.request("settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/order/two"}})");
-    std::string listed;
-    require(raw.response(one).ok(), "first settings write");
-    require(raw.response(list, nullptr, &listed).ok(), "settings.list");
-    require(raw.response(two).ok(), "second settings write");
-    require(listed.find("/order/one") != std::string::npos && listed.find("/order/two") == std::string::npos,
-            "settings.list between two writes sees the first only");
+    const std::string settingId = hex32();
+    const std::string t1 = nextTimestamp("2026-01-01T00:00:00.000Z");
+    const std::string putOne =
+        Json{{"ops", Json::array({{{"put", "setting"},
+                                   {"values", {{"id", settingId}, {"key", "FONT_PATH"}, {"value", "/order/one"},
+                                               {"created_at", "2026-01-01T00:00:00.000Z"},
+                                               {"updated_at", t1}}}}})}}.dump();
+    const auto one = raw.request("rows.write", Json::object(), putOne);
+    require(raw.response(one).ok(), "first setting write");
+    std::string mid;
+    require(raw.response(raw.request("rows.get", {{"kind", "setting"}, {"id", settingId}}), nullptr, &mid).ok() &&
+            mid.find("/order/one") != std::string::npos, "first write visible before second");
+    const std::string patchBody =
+        Json{{"ops", Json::array({{{"patch", "setting"},
+                                   {"id", settingId},
+                                   {"expect", {{"updated_at", t1}, {"value", "/order/one"}}},
+                                   {"set", {{"value", "/order/two"}, {"updated_at", nextTimestamp(t1)}}}}})}}.dump();
+    const auto two = raw.request("rows.write", Json::object(), patchBody);
+    require(raw.response(two).ok(), "second setting write");
     std::string after;
-    require(raw.response(raw.request("settings.list", Json::object(), "{}"), nullptr, &after).ok() &&
+    require(raw.response(raw.request("rows.get", {{"kind", "setting"}, {"id", settingId}}), nullptr, &after).ok() &&
             after.find("/order/two") != std::string::npos, "the second write is visible after it");
     close(keeper);
     finish(f);
@@ -132,7 +157,8 @@ void secretWriteWaitsForSave() {
     require(secrets.response(secrets.request("secrets.get", {{"name", "ORDER_KEY"}})).ok(), "the master key is loaded");
     (void)saver.call("test.holdAfterCommit", {{"ms", 800}});
     const auto started = Clock::now();
-    const auto save = saver.request("documents.save", saveParams(f.timeline("1", 0), f.updatedAt("1", 0), hex32()), timelineBody("a"));
+    const std::string mut = hex32();
+    const auto save = saver.request("rows.write", {{"mutationId", mut}}, saveWriteBody(f.timeline("1", 0), f.updatedAt("1", 0), "a", mut));
     std::this_thread::sleep_for(milliseconds(100));
     const auto set = secrets.request("secrets.set", {{"name", "ORDER_KEY"}, {"value", "order-value"}}, {}, Priority::Interactive);
     const auto list = secrets.request("secrets.list");
@@ -154,14 +180,26 @@ void secretWriteWaitsForSave() {
     finish(f);
 }
 
-// D12 step 1 costs one lane read for each save. The run records its time.
+// D12 step 1 costs one workspaces.folders read for each file-bearing rows.write.
 void foldersReadTime() {
     const Fixture f = makeFixture("order-folders");
     auto client = connect(f.database);
     std::string base = f.updatedAt();
-    for (int i = 0; i < 5; ++i) base = updatedAtOf(okValue(save(*client, f.timeline(), base, "n" + std::to_string(i)), "save"));
+    for (int i = 0; i < 5; ++i) {
+        const auto staged = okValue(
+            client->call("assets.stage", {{"projectId", f.users["1"]["projectId"]}, {"name", "f" + std::to_string(i) + ".json"}, {"contentType", "application/json"}}).wait(),
+            "assets.stage").result;
+        {
+            std::ofstream out(staged.at("path").get<std::string>(), std::ios::binary | std::ios::trunc);
+            out << "{\"n\":" << i << "}";
+        }
+        const std::string mut = hex32();
+        Json body = Json::parse(saveWriteBody(f.timeline(), base, "n" + std::to_string(i), mut));
+        body["files"] = Json::array({{{"publish", timelineFile(f).string()}, {"staged", staged.at("handle")}}});
+        base = updatedAtOf(okValue(client->call("rows.write", {{"mutationId", mut}}, bytes(body.dump())).wait(), "save"));
+    }
     const Json state = status(*client);
-    require(state.at("foldersReads").get<int>() == 5, "one workspaces.folders read for each save");
+    require(state.at("foldersReads").get<int>() == 5, "one workspaces.folders read for each file-bearing save");
     require(state.at("foldersReadMs").get<double>() > 0.0, "the read time is recorded");
     std::cout << "workspaces.folders: last read " << state.at("foldersReadMs").get<double>() << " ms" << std::endl;
     close(client);

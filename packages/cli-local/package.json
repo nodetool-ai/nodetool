@@ -30,6 +30,7 @@
   "dependencies": {
     "@nodetool-ai/cli-common": "*",
     "@nodetool-ai/config": "*",
+    "@nodetool-ai/daemon-client": "*",
     "@nodetool-ai/models": "*",
     "@nodetool-ai/security": "*"
   },

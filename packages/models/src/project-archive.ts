@@ -11,7 +11,7 @@
  */
 import { and, eq, getTableColumns, inArray } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { getDbType, getPortableDb, type DbTransaction } from "./db-runtime.js";
+import { getPortableDb, withTransaction, type DbTransaction } from "./db-runtime.js";
 import { applications, applicationVersions } from "./schema/applications.js";
 import { assets } from "./schema/assets.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";
@@ -191,9 +191,8 @@ export async function persistProjectArchive(args: {
   readonly project: typeof projects.$inferInsert;
   readonly records: Partial<ProjectArchiveRecords>;
 }): Promise<void> {
-  const db = getPortableDb();
-  const statements = (tx: DbTransaction) => {
-    const out: Array<{ run: () => void }> = [
+  const statements = (tx: DbTransaction): PromiseLike<unknown>[] => {
+    const out: PromiseLike<unknown>[] = [
       tx.insert(projects).values(args.project)
     ];
     for (const name of PROJECT_ARCHIVE_TABLE_NAMES) {
@@ -207,13 +206,8 @@ export async function persistProjectArchive(args: {
     }
     return out;
   };
-  if (getDbType() === "sqlite") {
-    db.transaction((tx: DbTransaction): void => {
-      for (const statement of statements(tx)) statement.run();
-    });
-    return;
-  }
-  await db.transaction(async (tx: DbTransaction): Promise<void> => {
+  await withTransaction(async (): Promise<void> => {
+    const tx = getPortableDb();
     for (const statement of statements(tx)) await statement;
   });
 }

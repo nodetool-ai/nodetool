@@ -3,6 +3,7 @@
 // word selection and its In and Out, and the search. Nothing here listens to the clock. The panel
 // asks for the word at the playhead, so playback updates no model.
 #include "edit/ClipGestureController.h"
+#include "edit/SpeechJoins.h"
 #include "model/TimelineModel.h"
 #include "transcript/TranscriptDocument.h"
 
@@ -94,6 +95,9 @@ public:
     // The word before or after the selection, or the playhead when nothing is selected.
     Q_INVOKABLE void moveSelection(int delta, bool extend);
     Q_INVOKABLE void clearSelection();
+    // Cut the selected words, leaving the gap (lift) or closing it (extract). Each edge moves onto the
+    // measured quiet beside the words first, so that no kept word is clipped (issue #8145). True when the
+    // cut was made, or when it waits for the measuring and lands when that finishes.
     Q_INVOKABLE bool lift() { return cut(false); }
     Q_INVOKABLE bool extract() { return cut(true); }
     Q_INVOKABLE void stepMatch(int delta);
@@ -130,6 +134,7 @@ private:
     void rangeChanged();
     void dropSelection();
     bool cut(bool ripple);
+    bool applyCut(bool ripple, nt::transcript::TimeSpan span, const nt::edit::JoinFade& fade);
     bool applyCueEdit(const QString& name, int row, QJsonObject payload, const QString& refusal);
     QJsonObject document() const;
     double fps() const;
@@ -143,6 +148,7 @@ private:
     bool m_active = false;
     bool m_dirty = true;
     bool m_settingRange = false;
+    bool m_measuring = false;  // a measured cut is waiting for AudioRoles
     std::vector<nt::transcript::Word> m_words;
     std::vector<nt::transcript::Paragraph> m_paragraphs;
     std::vector<nt::transcript::Cue> m_cues;

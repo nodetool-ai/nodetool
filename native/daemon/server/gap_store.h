@@ -1,5 +1,6 @@
 #pragma once
 
+#include "file_batch.h"
 #include "nodetool/core/lane.h"
 #include "nodetool/core/result.h"
 #include "nodetool/daemon/wire/errors.h"
@@ -80,6 +81,21 @@ public:
     void submit(GapRequest request, std::function<void(GapOutcome)> done);
     // Removes the handles of a closed connection that reached no import (4.8, sweep).
     void connectionClosed(std::uint64_t connection);
+
+    // Thread-safe lookup of a live staged handle (N3).
+    struct StagedHandleInfo {
+        std::string userId;
+        std::filesystem::path folder;
+        std::filesystem::path staging;
+        std::filesystem::path journal;
+        gapfiles::DirIdentity folderIdentity;
+    };
+    [[nodiscard]] std::optional<StagedHandleInfo> lookupStaged(std::string_view handle) const;
+    // Removes a staged handle from the in-memory registry after durable publication.
+    void consumeStaged(std::string handle);
+
+    // Returns thread-safe staging registry callbacks backed by weak_ptr<Shared> (N3, rule 12).
+    [[nodiscard]] filebatch::StagedRegistry stagedRegistry() const;
 
     // Fault hooks. They act on the next import.
     void refuseExclusiveRename(bool refuse);

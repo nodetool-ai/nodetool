@@ -22,6 +22,7 @@ import {
   createLogger,
   configureLogging,
   getDefaultDbPath,
+  getDefaultVectorstoreDbPath,
   getPostgresDatabaseUrl,
   loadEnvironment,
   applyRuntimeEnv,
@@ -107,7 +108,10 @@ import "@nodetool-ai/project-services/script-file";
 import "@nodetool-ai/project-services/app-file";
 import "@nodetool-ai/project-services/js-script-file";
 import "@nodetool-ai/project-services/sketch-file";
-import { serverModelInterfaces } from "./websocket-client-session.js";
+import {
+  resolveSessionModelInterfaces,
+  setActiveDaemonStoreClient
+} from "./session/model-interfaces.js";
 import {
   WorkerManager,
   attachWorkerActivityHeartbeat,
@@ -115,12 +119,18 @@ import {
   type WorkerConnection
 } from "@nodetool-ai/compute";
 import {
+  DaemonCapability,
+  DaemonClient,
+  daemonBinary
+} from "@nodetool-ai/daemon-client";
+import {
   getSecret,
   getRegisteredRunTrace,
   AccessToken,
   closeDb,
   getRawDb,
   getWorkerProfile,
+  initDaemonDb,
   initDb,
   initPostgresDb,
   MigrationRunner,
@@ -133,6 +143,26 @@ import {
   setDocumentRetentionDays,
   setStorageAllowanceBytes
 } from "@nodetool-ai/models";
+import {
+  resetDefaultStore,
+  setDefaultVectorDaemonClient
+} from "@nodetool-ai/vectorstore";
+import {
+  LOCAL_DAEMON_OWNER_ID,
+  enforceDaemonSingleUserOwner,
+  resolveDaemonTriggerOwnership,
+  selectServerDatabaseBackend,
+  shouldUseDaemonVectorStore,
+  startDaemonChangeFeedBridge,
+  startDaemonModelFlushBridge,
+  type DaemonChangeFeedBridge,
+  type DaemonModelFlushBridge,
+  type DaemonTriggerOwnership
+} from "./lib/local-daemon-mode.js";
+import {
+  initGamePlaySigningKeyForDaemon,
+  setGamePlaySigningKey
+} from "./lib/game-play-token.js";
 import {
   runStartupSqliteMigration,
   type CloseableSqliteHandle
@@ -801,6 +831,16 @@ let searchIndexer: SearchIndexerSupervisor | null = null;
 let searchIndexerStopPromise: Promise<void> | null = null;
 let closeDbPromise: Promise<void> | null = null;
 let pendingPostgresOpen: Promise<void> | null = null;
+let pendingDaemonConnect: Promise<DaemonClient | null> | null = null;
+let activeDaemonClient: DaemonClient | null = null;
+let pendingDaemonChangeFeedOpen: Promise<DaemonChangeFeedBridge | null> | null = null;
+let daemonChangeFeedBridge: DaemonChangeFeedBridge | null = null;
+let daemonModelFlushBridge: DaemonModelFlushBridge | null = null;
+let usingDaemonDb = false;
+let localTriggerOwnership: DaemonTriggerOwnership = {
+  daemonOwnsLocalTriggers: false,
+  triggerServiceOptions: {}
+};
 let pendingResourceChangeChannelOpen: Promise<OpenedResourceChangeChannel | null> | null = null;
 let openedResourceChangeChannel: OpenedResourceChangeChannel | null = null;
 let pendingWriterLockAcquire: Promise<WriterLockHandle | null> | null = null;
@@ -929,6 +969,28 @@ const abortActiveMigration = (reason: string): void => {
     }
   }
 };
+const closeDaemonBridgesIfAny = async (): Promise<void> => {
+  const flushBridge = daemonModelFlushBridge;
+  daemonModelFlushBridge = null;
+  if (flushBridge) {
+    flushBridge.stop();
+  }
+  if (pendingDaemonChangeFeedOpen) {
+    const pending = pendingDaemonChangeFeedOpen;
+    const lateBridge = await pending.catch(() => null);
+    if (lateBridge) {
+      if (daemonChangeFeedBridge === lateBridge) {
+        daemonChangeFeedBridge = null;
+      }
+      await lateBridge.stop().catch(() => undefined);
+    }
+  }
+  const activeBridge = daemonChangeFeedBridge;
+  daemonChangeFeedBridge = null;
+  if (activeBridge) {
+    await activeBridge.stop().catch(() => undefined);
+  }
+};
 const closeResourceChangeChannelIfAny = async (): Promise<void> => {
   // A1R8-12: Await any in-flight PostgreSQL ResourceChangeChannel open and run
   // full `channel.close()` (clearing its 1-minute outbox timer and draining
@@ -959,16 +1021,26 @@ const closeParentDb = (): Promise<void> => {
   if (
     !dbOpened &&
     !pendingPostgresOpen &&
+    !pendingDaemonConnect &&
+    !activeDaemonClient &&
+    !pendingDaemonChangeFeedOpen &&
+    !daemonChangeFeedBridge &&
+    !daemonModelFlushBridge &&
     !pendingResourceChangeChannelOpen &&
     !openedResourceChangeChannel
   ) {
     return Promise.resolve();
   }
-  // Synchronous tick-0 close path for SQLite (no PG open or PG resource-change
-  // channel) so unexpected `writer.lock` loss closes SQLite immediately without
-  // yielding a microtask first (`A1R6-1`, `A1R8-1`).
+  // Synchronous tick-0 close path for SQLite (no PG open, daemon client, or
+  // resource-change channel) so unexpected `writer.lock` loss closes SQLite
+  // immediately without yielding a microtask first (`A1R6-1`, `A1R8-1`).
   if (
     !pendingPostgresOpen &&
+    !pendingDaemonConnect &&
+    !activeDaemonClient &&
+    !pendingDaemonChangeFeedOpen &&
+    !daemonChangeFeedBridge &&
+    !daemonModelFlushBridge &&
     !pendingResourceChangeChannelOpen &&
     !openedResourceChangeChannel
   ) {
@@ -994,10 +1066,34 @@ const closeParentDb = (): Promise<void> => {
     if (pendingPostgresOpen) {
       await pendingPostgresOpen.catch(() => undefined);
     }
+    if (pendingDaemonConnect) {
+      await pendingDaemonConnect.catch(() => undefined);
+    }
+    await closeDaemonBridgesIfAny();
     await closeResourceChangeChannelIfAny();
-    if (!dbOpened) return;
-    await closeDb();
-    dbOpened = false;
+    if (dbOpened) {
+      await closeDb();
+      dbOpened = false;
+      activeDaemonClient = null;
+      usingDaemonDb = false;
+      localTriggerOwnership = resolveDaemonTriggerOwnership(null);
+      setActiveDaemonStoreClient(null);
+      setDefaultVectorDaemonClient(null);
+      resetDefaultStore();
+      setGamePlaySigningKey(null);
+      return;
+    }
+    const danglingClient = activeDaemonClient;
+    activeDaemonClient = null;
+    usingDaemonDb = false;
+    localTriggerOwnership = resolveDaemonTriggerOwnership(null);
+    setActiveDaemonStoreClient(null);
+    setDefaultVectorDaemonClient(null);
+    resetDefaultStore();
+    setGamePlaySigningKey(null);
+    if (danglingClient) {
+      await danglingClient.close().catch(() => undefined);
+    }
   })().finally(() => {
     if (closeDbPromise === closing) {
       closeDbPromise = null;
@@ -1113,6 +1209,7 @@ const stopBackgroundWorkOnce = async (
   await closeRedirectServer();
   abortActiveMigration("server close");
   stopResourceChangeFeeds();
+  daemonModelFlushBridge?.stop();
   const triggers = triggerServicesHandle;
   triggerServicesHandle = null;
   if (triggers) {
@@ -1411,7 +1508,24 @@ async function initializeDatabaseAndServices(
   loopbackBaseUrl: string
 ): Promise<void> {
   const postgresDatabaseUrl = getPostgresDatabaseUrl();
-  if (postgresDatabaseUrl) {
+  const rawDbPath = postgresDatabaseUrl ? "" : getDefaultDbPath();
+  const targetSpec = postgresDatabaseUrl ? null : classifySqliteTarget(rawDbPath);
+  const configuredApiUsers =
+    !postgresDatabaseUrl && apiUsers
+      ? Object.values(await apiUsers.listUsers()).map((user) => user.id)
+      : [];
+  const backendDecision = selectServerDatabaseBackend({
+    postgresDatabaseUrl,
+    sqliteTransient: targetSpec?.transient ?? false,
+    supabaseMode,
+    oidcMode,
+    enforceAuth,
+    apiUserIds: configuredApiUsers,
+    daemonEnv: process.env["NODETOOL_DAEMON"],
+    hasDaemonBinary: !postgresDatabaseUrl && daemonBinary() !== null
+  });
+
+  if (backendDecision.backend === "postgres" && postgresDatabaseUrl) {
     assertWriterLockHealthy("before opening PostgreSQL database");
     const pgOpen = initPostgresDb(postgresDatabaseUrl).then(() => {
       dbOpened = true;
@@ -1483,16 +1597,103 @@ async function initializeDatabaseAndServices(
     log.info(`PostgreSQL database ready [${startupMs()}]`, {
       url: maskDatabaseUrl(postgresDatabaseUrl)
     });
+  } else if (backendDecision.backend === "daemon" && targetSpec && !targetSpec.transient) {
+    assertWriterLockHealthy("before resolving daemon SQLite path");
+    const canonicalLocation = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+    assertWriterLockHealthy("before connecting to nodetool-daemon");
+    const effectiveDbPath = canonicalLocation.dbPath;
+    const instanceId = getInstanceId() ?? crypto.randomUUID();
+    sqliteIsTransient = false;
+    resolvedSqliteDbPath = effectiveDbPath;
+
+    const expectedVectorDbPath = getDefaultVectorstoreDbPath();
+    log.info(`Connecting to nodetool-daemon for SQLite database at: ${effectiveDbPath}`, {
+      reason: backendDecision.reason,
+      expectedVectorDbPath
+    });
+    const rawConnect = DaemonClient.connect({
+      database: effectiveDbPath,
+      identity: { kind: "trusted", name: "nodetool-server" },
+      want: [
+        DaemonCapability.sql,
+        DaemonCapability.rowsRead,
+        DaemonCapability.secrets,
+        DaemonCapability.changes
+      ],
+      daemonArgs: ["--vector-db", expectedVectorDbPath]
+    });
+    const trackedConnect = rawConnect.then(
+      (client) => {
+        activeDaemonClient = client;
+        return client;
+      },
+      () => null
+    );
+    pendingDaemonConnect = trackedConnect;
+    let client: DaemonClient;
+    try {
+      client = await rawConnect;
+    } finally {
+      if (pendingDaemonConnect === trackedConnect) {
+        pendingDaemonConnect = null;
+      }
+    }
+    if (isTeardownActive()) {
+      if (activeDaemonClient === client) {
+        activeDaemonClient = null;
+      }
+      await client.close().catch(() => undefined);
+      throw new Error("Server shutting down after connecting to nodetool-daemon");
+    }
+    activeDaemonClient = client;
+    initDaemonDb(client, { ownsClient: true });
+    dbOpened = true;
+    usingDaemonDb = true;
+    localTriggerOwnership = resolveDaemonTriggerOwnership(client);
+    setActiveDaemonStoreClient(client);
+    const vectorDecision = shouldUseDaemonVectorStore(client, expectedVectorDbPath);
+    if (vectorDecision.useDaemon) {
+      setDefaultVectorDaemonClient(client, {
+        validateDaemon: (activeClient) =>
+          shouldUseDaemonVectorStore(
+            activeClient as typeof client,
+            expectedVectorDbPath
+          ).useDaemon
+      });
+    } else if (vectorDecision.reason === "path_mismatch") {
+      log.warn(
+        "Skipping daemon vectorstore delegation because daemon vector database does not match expected VECTORSTORE_DB_PATH",
+        {
+          daemonVectorDb: vectorDecision.daemonVectorDb,
+          expectedVectorDb: vectorDecision.expectedVectorDb
+        }
+      );
+    }
+
+    await discovery.publish(
+      {
+        enforceAuth,
+        dbPath: effectiveDbPath,
+        baseUrl: loopbackBaseUrl,
+        port: boundPort,
+        instanceId
+      },
+      () => !shuttingDown
+    );
+    assertWriterLockHealthy("while publishing server.instance.json");
+    log.info(`Daemon-backed SQLite database ready [${startupMs()}]`, {
+      path: effectiveDbPath,
+      daemonPid: client.welcome.daemon.pid
+    });
   } else {
     assertWriterLockHealthy("before resolving SQLite path");
-    const rawDbPath = getDefaultDbPath();
-    const targetSpec = classifySqliteTarget(rawDbPath);
-    const canonicalLocation = targetSpec.transient
+    const sqliteTarget = targetSpec!;
+    const canonicalLocation = sqliteTarget.transient
       ? null
-      : await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+      : await resolveCanonicalDbLocation(sqliteTarget.rawDiskPath);
     assertWriterLockHealthy("before acquiring writer.lock");
-    const effectiveDbPath = targetSpec.transient
-      ? targetSpec.sqlitePath
+    const effectiveDbPath = sqliteTarget.transient
+      ? sqliteTarget.sqlitePath
       : canonicalLocation!.dbPath;
     const instanceId = getInstanceId() ?? crypto.randomUUID();
 
@@ -1540,7 +1741,7 @@ async function initializeDatabaseAndServices(
 
     // 2. Run SQLite migrations and open the database under the held lock.
     log.info(`Initializing SQLite database at: ${effectiveDbPath}`);
-    if (targetSpec.transient) {
+    if (sqliteTarget.transient) {
       sqliteIsTransient = true;
       resolvedSqliteDbPath = null;
       // For transient (`:memory:` or `""`) SQLite targets, open the retained
@@ -1629,31 +1830,72 @@ async function initializeDatabaseAndServices(
   // before reinstalling resource-change observers and library index hooks.
   assertWriterLockHealthy("before starting resource change feeds");
   startResourceChangeFeeds();
+  if (activeDaemonClient) {
+    daemonModelFlushBridge = startDaemonModelFlushBridge(activeDaemonClient);
+    const rawFeedBridge = startDaemonChangeFeedBridge(activeDaemonClient, {
+      bus: resourceChangeBus
+    });
+    const trackedFeedBridge = rawFeedBridge.then(
+      (bridge) => {
+        daemonChangeFeedBridge = bridge;
+        return bridge;
+      },
+      () => null
+    );
+    pendingDaemonChangeFeedOpen = trackedFeedBridge;
+    let bridge: DaemonChangeFeedBridge;
+    try {
+      bridge = await rawFeedBridge;
+    } finally {
+      if (pendingDaemonChangeFeedOpen === trackedFeedBridge) {
+        pendingDaemonChangeFeedOpen = null;
+      }
+    }
+    if (isTeardownActive()) {
+      if (daemonChangeFeedBridge === bridge) {
+        daemonChangeFeedBridge = null;
+      }
+      await bridge.stop().catch(() => undefined);
+      throw new Error("Server shutting down after subscribing to daemon change feed");
+    }
+  }
   // Library search (docs/plans/library-search.md, D4): index assets and
   // documents as they are written. The reconcile below repairs what a raw
   // update or a stopped server missed, so searches never reconcile.
   startLibraryIndexWrites();
   setLibraryIndexMaintained(true);
 
-  // Initialize master key from keychain before any secret access. Callers
-  // that need provider credentials bind their own `(key) => getSecret(key,
-  // userId)` closure when invoking provider APIs — there is no shared
-  // global resolver.
-  //
-  // A machine with no keychain (a container, CI, a server without a D-Bus
-  // session) cannot unlock the store. The server still starts, the way the
-  // CLI commands do: provider keys from the environment keep working, and
-  // only reading or writing a stored secret fails. Exiting here made
-  // `npx @nodetool-ai/cli serve` unusable on every headless machine.
-  try {
-    await initMasterKey();
-  } catch (err) {
-    log.warn(
-      "Secret store is locked: stored secrets are unavailable, and provider " +
-        "keys are read from the environment. Set SECRETS_MASTER_KEY to a " +
-        "base64-encoded 32-byte key to enable the store.",
-      { error: err instanceof Error ? err.message : String(err) }
-    );
+  // Initialize master key from keychain before any secret access. On daemon
+  // mode, `nodetool-daemon` owns the OS keychain and secret store (`secrets.*`),
+  // so the server skips `initMasterKey()` (`keytar`).
+  if (!usingDaemonDb) {
+    // Callers that need provider credentials bind their own `(key) =>
+    // getSecret(key, userId)` closure when invoking provider APIs — there is no
+    // shared global resolver.
+    //
+    // A machine with no keychain (a container, CI, a server without a D-Bus
+    // session) cannot unlock the store. The server still starts, the way the
+    // CLI commands do: provider keys from the environment keep working, and
+    // only reading or writing a stored secret fails. Exiting here made
+    // `npx @nodetool-ai/cli serve` unusable on every headless machine.
+    try {
+      await initMasterKey();
+    } catch (err) {
+      log.warn(
+        "Secret store is locked: stored secrets are unavailable, and provider " +
+          "keys are read from the environment. Set SECRETS_MASTER_KEY to a " +
+          "base64-encoded 32-byte key to enable the store.",
+        { error: err instanceof Error ? err.message : String(err) }
+      );
+    }
+  } else if (activeDaemonClient) {
+    try {
+      await initGamePlaySigningKeyForDaemon(activeDaemonClient);
+    } catch (err) {
+      log.warn("Could not initialize daemon game-play signing key", {
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
   }
 
   // Transformers.js fixes its cache directory on first import, which happens
@@ -1797,7 +2039,8 @@ async function initializeDatabaseAndServices(
   // Transient (`:memory:` / `""`) SQLite databases cannot be shared with a
   // child process, so keep indexing in-process (`off`) in that mode (A1R2-10).
   await assertWriterLockHealthyAsync("before starting search indexer");
-  const indexerMode = sqliteIsTransient ? "off" : searchIndexerMode();
+  const indexerMode =
+    sqliteIsTransient || usingDaemonDb ? "off" : searchIndexerMode();
   if (indexerMode === "child") {
     assertWriterLockHealthy("before forking search indexer");
     searchIndexer = superviseSearchIndexer(
@@ -1874,7 +2117,7 @@ async function initializeDatabaseAndServices(
 // wire its own, and the ones that forgot produced runs that could not save an
 // asset — the same workflow ran from the editor and threw over HTTP. A
 // context that wires its own still wins.
-setDefaultModelInterfaces(serverModelInterfaces());
+setDefaultModelInterfaces(resolveSessionModelInterfaces(LOCAL_DAEMON_OWNER_ID));
 
 const metadataRoots = await pipMetadataRoots;
 
@@ -2756,6 +2999,11 @@ app.addHook("onRequest", async (req, reply) => {
   );
 });
 
+// Single-user daemon mode (R8, T12): every authenticated request must resolve
+// to local owner "1", regardless of credential source (FileUserManager, DB
+// access token, OAuth bearer, delegated token, or app session).
+app.addHook("onRequest", enforceDaemonSingleUserOwner);
+
 // An admin can disable an account in the user directory. Sessions are signed
 // tokens that outlive that change, so every request the auth hook above
 // resolved to a user is checked here.
@@ -3558,7 +3806,10 @@ try {
   // NODETOOL_DISABLE_TRIGGERS=1 to opt this process out.
 
   assertWriterLockHealthy("before starting trigger services");
-  const triggerServices = startTriggerServices({ registry });
+  const triggerServices = startTriggerServices({
+    registry,
+    ...localTriggerOwnership.triggerServiceOptions
+  });
   await registerTriggerServices(triggerServices);
 
   // ---------------------------------------------------------------------------

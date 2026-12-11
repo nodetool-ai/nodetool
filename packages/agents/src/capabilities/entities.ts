@@ -17,14 +17,17 @@
 import {
   ENTITY_KINDS,
   ENTITY_METADATA_KEY,
-  type Entity
+  readEntityMarker,
+  type Entity,
+  type EntityKind,
+  type ImageRef
 } from "@nodetool-ai/protocol";
-import { entityFromAsset } from "@nodetool-ai/models";
 import type {
   CapabilityExport,
   CapabilityModule,
   CapabilityRun
 } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import {
   applyEntitiesSpec,
   getEntitySpec,
@@ -60,12 +63,53 @@ const stringArray = (value: unknown): string[] | undefined =>
     ? value.filter((entry): entry is string => typeof entry === "string")
     : undefined;
 
+const MIME_TO_EXT: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/svg+xml": "svg",
+  "image/avif": "avif"
+};
+
 /**
- * The one reader of an entity's marker, re-exported so callers that already
- * import this module keep reaching it here. It lives in `@nodetool-ai/models`
- * because the websocket host serves the same entities to a running graph.
+ * Pure reader of an entity's marker from an asset row, matching
+ * `@nodetool-ai/models`'s `entityFromAsset` without coupling to Drizzle.
  */
-export { entityFromAsset };
+export function entityFromAsset(asset: {
+  id: string;
+  content_type: string;
+  metadata?: Record<string, unknown> | null;
+  created_at?: string;
+  project_id?: string;
+}): Entity | null {
+  const marker = readEntityMarker(asset.metadata);
+  if (!marker) return null;
+
+  const { reference_asset_id: swapped, thumbnail, ...fields } = marker;
+  const ext = MIME_TO_EXT[asset.content_type] ?? "png";
+  const referenceImage: ImageRef =
+    swapped && swapped !== asset.id
+      ? { type: "image", asset_id: swapped, uri: `asset://${swapped}` }
+      : thumbnail
+        ? { type: "image", uri: thumbnail }
+        : {
+            type: "image",
+            asset_id: asset.id,
+            uri: `asset://${asset.id}.${ext}`
+          };
+  const entity: Entity = {
+    ...fields,
+    type: "entity",
+    id: asset.id,
+    project_id: asset.project_id || DEFAULT_PROJECT_ID,
+    reference_images: [referenceImage]
+  };
+  if (asset.created_at) {
+    entity.created_at = asset.created_at;
+  }
+  return entity;
+}
 
 /**
  * Every entity in the caller's library, or only one project's when
@@ -79,15 +123,15 @@ export async function loadEntities(
 ): Promise<Entity[] | ToolError> {
   const userId = userIdOf(run.context);
   if (!userId) return { error: "No user is bound to this session." };
-  const { Asset } = await import("@nodetool-ai/models");
-  const [assets] = await Asset.paginate(userId, {
-    contentType: "image",
-    projectId,
+  const listEntitiesFn = await requireCapabilityMethod(run, "listEntities");
+  const listArgs: Parameters<typeof listEntitiesFn>[0] = {
+    userId,
     limit: ENTITY_ASSET_LIMIT
-  });
-  return assets
-    .map((asset) => entityFromAsset(asset))
-    .filter((entity): entity is Entity => entity !== null);
+  };
+  if (projectId !== undefined) {
+    listArgs.projectId = projectId;
+  }
+  return listEntitiesFn(listArgs);
 }
 
 const isError = (value: unknown): value is ToolError =>
@@ -151,11 +195,8 @@ const getEntity: CapabilityExport = {
     const userId = userIdOf(run.context);
     if (!userId) return { error: "No user is bound to this session." };
 
-    const { Asset } = await import("@nodetool-ai/models");
-    const asset = await Asset.find(userId, entityId.trim());
-    // An asset owned by someone else reads as missing, and an untagged one is
-    // not an entity — the library only sees assets carrying the marker.
-    const entity = asset ? entityFromAsset(asset) : null;
+    const getEntityFn = await requireCapabilityMethod(run, "getEntity");
+    const entity = await getEntityFn({ userId, id: entityId.trim() });
     if (!entity) {
       return { error: `Entity ${entityId} was not found.` };
     }
@@ -304,66 +345,6 @@ const projectForWrite = (
   return creating ? resolveProjectId(run, {}) : null;
 };
 
-/** The metadata write both create_entity and update_entity land through. */
-const saveEntityAsset = async (
-  run: CapabilityRun,
-  assetId: unknown,
-  editMarker: (
-    marker: Record<string, unknown>,
-    existing: Entity | null
-  ) => string | null,
-  projectId: string | null = null
-): Promise<Record<string, unknown>> => {
-  if (!isString(assetId) || assetId.trim() === "") {
-    return { error: "asset_id is required (the id of an image asset)." };
-  }
-  const userId = userIdOf(run.context);
-  if (!userId) return { error: "No user is bound to this session." };
-
-  const { Asset } = await import("@nodetool-ai/models");
-  // An asset owned by someone else reads as missing, the same as get_entity.
-  const asset = await Asset.find(userId, assetId.trim());
-  if (!asset) {
-    return { error: `Asset ${assetId} was not found.` };
-  }
-  const readOnly = Asset.systemEntityRefusal(asset);
-  if (readOnly) {
-    return { error: readOnly };
-  }
-  if (!asset.content_type.startsWith("image/")) {
-    return {
-      error: `${asset.name || asset.id} is a ${asset.content_type} asset; entities are image assets. Generate or upload an image first.`
-    };
-  }
-
-  const rawMarker = asset.metadata?.[ENTITY_METADATA_KEY];
-  const marker: Record<string, unknown> = isRecord(rawMarker)
-    ? { ...rawMarker }
-    : {};
-  const existing = entityFromAsset(asset);
-  const problem = editMarker(marker, existing);
-  if (problem) return { error: problem };
-
-  asset.metadata = {
-    ...(asset.metadata ?? {}),
-    [ENTITY_METADATA_KEY]: marker
-  };
-  if (projectId !== null) {
-    // Takes the asset's file along when it is a file in its project folder.
-    const { saveAssetInProject } = await import("@nodetool-ai/models");
-    await saveAssetInProject(asset, projectId);
-  } else {
-    await asset.save();
-  }
-  const entity = entityFromAsset(asset);
-  // `entity_id` and `id` alongside the record: an entity IS its asset, so the
-  // id was always the `asset_id` the caller passed in — but the result carried
-  // it only nested, and a caller reading `.id` got `undefined` and passed it on.
-  return entity
-    ? { entity, entity_id: asset.id, id: asset.id }
-    : { error: "The entity marker was not readable after saving." };
-};
-
 const createEntity: CapabilityExport = {
   spec: createEntitySpec,
   impl: async (run, params) => {
@@ -372,24 +353,62 @@ const createEntity: CapabilityExport = {
     const project = projectForWrite(run, params, true);
     if (isError(project)) return project;
 
-    return saveEntityAsset(
-      run,
-      params["asset_id"],
-      (marker, existing) => {
-        // A malformed leftover marker may be overwritten; a real entity may
-        // only be changed through update_entity.
-        if (existing) {
-          return (
-            "That asset is already an entity — use update_entity to change it."
-          );
-        }
-        marker["kind"] = fields.kind;
-        marker["name"] = fields.name;
-        marker["descriptor"] = fields.descriptor;
-        return applyOptionalMarkerFields(marker, params, { value: 0 });
-      },
-      project
-    );
+    const assetId = params["asset_id"];
+    if (!isString(assetId) || assetId.trim() === "") {
+      return { error: "asset_id is required (the id of an image asset)." };
+    }
+    const userId = userIdOf(run.context);
+    if (!userId) return { error: "No user is bound to this session." };
+    const getEntityFn = await requireCapabilityMethod(run, "getEntity");
+    if (await getEntityFn({ userId, id: assetId.trim() })) {
+      return {
+        error: "That asset is already an entity — use update_entity to change it."
+      };
+    }
+    const marker: Record<string, unknown> = {};
+    const problem = applyOptionalMarkerFields(marker, params, { value: 0 });
+    if (problem) return { error: problem };
+    const upsertEntityFn = await requireCapabilityMethod(run, "upsertEntity");
+    try {
+      const result = await upsertEntityFn({
+        userId,
+        projectId: project ?? undefined,
+        kind: fields.kind as EntityKind,
+        name: fields.name,
+        descriptor: fields.descriptor,
+        imageAssetId: assetId.trim(),
+        ...(isString(marker["description"]) && {
+          description: marker["description"]
+        }),
+        ...(Array.isArray(marker["tags"]) && {
+          tags: marker["tags"] as string[]
+        }),
+        ...(params["voice_id"] !== undefined && {
+          voiceId: params["voice_id"] as string | null
+        }),
+        ...(params["lora"] !== undefined && {
+          lora:
+            params["lora"] === null
+              ? null
+              : (marker["lora"] as Entity["lora"])
+        }),
+        ...(params["palette"] !== undefined && {
+          palette:
+            params["palette"] === null
+              ? null
+              : (marker["palette"] as Entity["palette"])
+        })
+      });
+      return {
+        entity: result.entity,
+        entity_id: result.entity.id,
+        id: result.entity.id
+      };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
   }
 };
 
@@ -403,8 +422,8 @@ const referenceAssetProblem = async (
 ): Promise<string | null> => {
   const userId = userIdOf(run.context);
   if (!userId) return "No user is bound to this session.";
-  const { Asset } = await import("@nodetool-ai/models");
-  const asset = await Asset.find(userId, assetId);
+  const getAssetFn = await requireCapabilityMethod(run, "getAsset");
+  const asset = await getAssetFn({ userId, id: assetId });
   if (!asset) {
     return `Asset ${assetId} was not found.`;
   }
@@ -447,68 +466,106 @@ const updateEntity: CapabilityExport = {
       }
     }
 
-    return saveEntityAsset(
-      run,
-      entityId,
-      (marker, existing) => {
-        // The same read rule get_entity applies: an asset whose marker does
-        // not parse is not in the library at all.
-        if (!existing) {
-          return `Asset ${entityId} is not an entity — use create_entity to tag it.`;
-        }
-        // A move is a change on its own: passing only project_id is a valid
-        // update, not an empty one.
-        const touched = { value: project === null ? 0 : 1 };
-        let problem: string | null = null;
+    const userId = userIdOf(run.context);
+    if (!userId) return { error: "No user is bound to this session." };
+    const getEntityFn = await requireCapabilityMethod(run, "getEntity");
+    const existing = await getEntityFn({ userId, id: entityId.trim() });
+    if (!existing) {
+      return {
+        error: `Asset ${entityId} is not an entity — use create_entity to tag it.`
+      };
+    }
 
-        if (swapTo !== undefined) {
-          // Null, or the entity's own asset, means "show your own bytes again".
-          if (swapTo === null || swapTo === entityId.trim()) {
-            delete marker[REFERENCE_ASSET_KEY];
-          } else {
-            marker[REFERENCE_ASSET_KEY] = swapTo;
-          }
-          touched.value += 1;
-        }
-
-        const kind = params["kind"];
-        if (kind !== undefined) {
-          if (!isString(kind) || !ENTITY_KINDS.has(kind)) {
-            problem = `kind must be one of: ${[...ENTITY_KINDS].join(", ")}.`;
-          } else {
-            marker["kind"] = kind;
-            touched.value += 1;
-          }
-        }
-        for (const field of ["name", "descriptor", "description"] as const) {
-          const value = params[field];
-          if (value === undefined) continue;
-          if (
-            !isString(value) ||
-            (field !== "description" && value.trim() === "")
-          ) {
-            problem =
-              problem ??
-              `${field} must be${field === "description" ? " a string" : " a non-empty string"}.`;
-            break;
-          }
-          marker[field] = value;
-          touched.value += 1;
-        }
-        if (problem) return problem;
-        problem = applyOptionalMarkerFields(marker, params, touched);
-        if (problem) return problem;
-        if (touched.value === 0) {
-          return (
-            "Nothing to update — pass at least one field to change (kind, " +
-            "name, descriptor, description, voice_id, tags, lora, palette, " +
-            "project_id, asset_id)."
-          );
-        }
-        return null;
-      },
-      project
-    );
+    const marker: Record<string, unknown> = {};
+    const touched = { value: project === null ? 0 : 1 };
+    let problem: string | null = null;
+    let nextImageAssetId: string | undefined;
+    if (swapTo !== undefined) {
+      nextImageAssetId = swapTo === null ? entityId.trim() : swapTo;
+      touched.value += 1;
+    }
+    const kind = params["kind"];
+    if (kind !== undefined) {
+      if (!isString(kind) || !ENTITY_KINDS.has(kind)) {
+        problem = `kind must be one of: ${[...ENTITY_KINDS].join(", ")}.`;
+      } else {
+        marker["kind"] = kind;
+        touched.value += 1;
+      }
+    }
+    for (const field of ["name", "descriptor", "description"] as const) {
+      const value = params[field];
+      if (value === undefined) continue;
+      if (
+        !isString(value) ||
+        (field !== "description" && value.trim() === "")
+      ) {
+        problem =
+          problem ??
+          `${field} must be${field === "description" ? " a string" : " a non-empty string"}.`;
+        break;
+      }
+      marker[field] = value;
+      touched.value += 1;
+    }
+    if (problem) return { error: problem };
+    problem = applyOptionalMarkerFields(marker, params, touched);
+    if (problem) return { error: problem };
+    if (touched.value === 0) {
+      return {
+        error:
+          "Nothing to update — pass at least one field to change (kind, " +
+          "name, descriptor, description, voice_id, tags, lora, palette, " +
+          "project_id, asset_id)."
+      };
+    }
+    const updateEntityFn = await requireCapabilityMethod(run, "updateEntity");
+    try {
+      const updated = await updateEntityFn({
+        userId,
+        id: entityId.trim(),
+        ...(project !== null && { projectId: project }),
+        ...(isString(marker["kind"]) && { kind: marker["kind"] as EntityKind }),
+        ...(isString(marker["name"]) && { name: marker["name"] }),
+        ...(isString(marker["descriptor"]) && {
+          descriptor: marker["descriptor"]
+        }),
+        ...(isString(marker["description"]) && {
+          description: marker["description"]
+        }),
+        ...(params["voice_id"] !== undefined && {
+          voiceId: params["voice_id"] as string | null
+        }),
+        ...(Array.isArray(marker["tags"]) && {
+          tags: marker["tags"] as string[]
+        }),
+        ...(params["lora"] !== undefined && {
+          lora:
+            params["lora"] === null
+              ? null
+              : (marker["lora"] as Entity["lora"])
+        }),
+        ...(params["palette"] !== undefined && {
+          palette:
+            params["palette"] === null
+              ? null
+              : (marker["palette"] as Entity["palette"])
+        }),
+        ...(nextImageAssetId !== undefined && {
+          imageAssetId: nextImageAssetId
+        })
+      });
+      if (!updated) {
+        return {
+          error: `Asset ${entityId} is not an entity — use create_entity to tag it.`
+        };
+      }
+      return { entity: updated, entity_id: updated.id, id: updated.id };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
   }
 };
 
@@ -523,25 +580,18 @@ const deleteEntity: CapabilityExport = {
     const userId = userIdOf(run.context);
     if (!userId) return { error: "No user is bound to this session." };
 
-    const { Asset } = await import("@nodetool-ai/models");
-    const asset = await Asset.find(userId, entityId.trim());
-    if (!asset) {
-      return { error: `Entity ${entityId} was not found.` };
+    const deleteEntityFn = await requireCapabilityMethod(run, "deleteEntity");
+    try {
+      const deleted = await deleteEntityFn({ userId, id: entityId.trim() });
+      if (!deleted) {
+        return { error: `Entity ${entityId} was not found.` };
+      }
+      return { ok: true, entity_id: entityId.trim(), asset_id: entityId.trim() };
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : String(error)
+      };
     }
-    const entity = entityFromAsset(asset);
-    if (!entity) {
-      return { error: `Entity ${entityId} was not found.` };
-    }
-    const readOnly = Asset.systemEntityRefusal(asset);
-    if (readOnly) {
-      return { error: readOnly };
-    }
-
-    const nextMetadata = { ...(asset.metadata ?? {}) } as Record<string, unknown>;
-    delete nextMetadata[ENTITY_METADATA_KEY];
-    asset.metadata = nextMetadata;
-    await asset.save();
-    return { ok: true, entity_id: entityId.trim(), asset_id: entityId.trim() };
   }
 };
 

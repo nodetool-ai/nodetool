@@ -1,5 +1,5 @@
 import { and, eq, like, sql } from "drizzle-orm";
-import { getDatabase } from "./db-runtime.js";
+import { getDatabase, getPortableDb, withTransaction } from "./db-runtime.js";
 import { Storyboard } from "./storyboard.js";
 import { TimelineSequence, type TimelineDocument } from "./timeline-sequence.js";
 import { createTimeOrderedUuid, ModelObserver, ModelChangeEvent } from "./base-model.js";
@@ -25,13 +25,14 @@ export async function commitFinishedStoryboard(input: FinishStoryboardWrite): Pr
   const initial = { ...timelineFields, id, user_id: input.board.user_id, project_id: input.board.project_id, name: input.board.name, fps: 30, width: input.width, height: input.height, revision: 0, created_at: now };
   if (connection.dialect === "sqlite") {
     const { storyboards, timelineSequences } = connection.schema;
-    connection.db.transaction((tx) => {
-      const board = tx.update(storyboards).set(boardFields).where(and(eq(storyboards.id, input.board.id), eq(storyboards.revision, input.board.revision), eq(storyboards.updated_at, input.board.updated_at))).returning().get();
+    await withTransaction(async () => {
+      const tx = getPortableDb();
+      const [board] = await tx.update(storyboards).set(boardFields).where(and(eq(storyboards.id, input.board.id), eq(storyboards.revision, input.board.revision), eq(storyboards.updated_at, input.board.updated_at))).returning();
       if (!board) throw new Error("Storyboard was modified concurrently.");
       if (input.timeline) {
-        const timeline = tx.update(timelineSequences).set({ ...timelineFields, revision: sql`${timelineSequences.revision} + 1` }).where(and(eq(timelineSequences.id, id), eq(timelineSequences.revision, input.timeline.revision), eq(timelineSequences.updated_at, input.timeline.updated_at))).returning().get();
+        const [timeline] = await tx.update(timelineSequences).set({ ...timelineFields, revision: sql`${timelineSequences.revision} + 1` }).where(and(eq(timelineSequences.id, id), eq(timelineSequences.revision, input.timeline.revision), eq(timelineSequences.updated_at, input.timeline.updated_at))).returning();
         if (!timeline) throw new Error("Timeline was modified concurrently.");
-      } else tx.insert(timelineSequences).values(initial).run();
+      } else await tx.insert(timelineSequences).values(initial);
     });
   } else {
     const { storyboards, timelineSequences } = connection.schema;
@@ -62,7 +63,7 @@ export async function findFinishResourceIds(kind: "storyboard" | "timeline" | "a
   if (connection.dialect === "sqlite") {
     const table = kind === "storyboard" ? connection.schema.storyboards : kind === "timeline" ? connection.schema.timelineSequences : connection.schema.assets;
     const predicate = and(eq(table.user_id, userId), prefix ? like(table.id, `${id}%`) : eq(table.id, id), projectId ? eq(table.project_id, projectId) : undefined);
-    return connection.db.select({ id: table.id }).from(table).where(predicate).limit(2).all().map((row) => row.id);
+    return (await connection.db.select({ id: table.id }).from(table).where(predicate).limit(2)).map((row) => row.id);
   }
   const table = kind === "storyboard" ? connection.schema.storyboards : kind === "timeline" ? connection.schema.timelineSequences : connection.schema.assets;
   const predicate = and(eq(table.user_id, userId), prefix ? like(table.id, `${id}%`) : eq(table.id, id), projectId ? eq(table.project_id, projectId) : undefined);

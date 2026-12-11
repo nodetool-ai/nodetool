@@ -261,7 +261,7 @@ describe("mini apps as MCP Apps", () => {
         report: { surface: "server", ok: true, status: "completed", error: null, durationMs: 1, summary: {} as AppServerRunOutcome["report"]["summary"], trace: null }
       };
     });
-    const client = await connectMiniApps("owner", runWorkflow, { firstCallMs: 50, pollMs: 5_000 });
+    const client = await connectMiniApps("owner", runWorkflow, { firstCallMs: 500, pollMs: 5_000 });
     const opened = await openApp(client, application.id);
     const first = payload(
       await client.callTool({

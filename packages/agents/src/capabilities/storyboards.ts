@@ -105,6 +105,7 @@ import {
 } from "../utils/type-guards.js";
 
 import { resolveProjectId } from "./project-scope.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import { localizeProjectAssets, withCopiedAssets } from "./project-asset-copies.js";
 import { editWithRename, parseRename, renameOwned } from "./rename.js";
 /** Shots one call may render, so a stray `targets: "all"` cannot bankrupt a run. */
@@ -176,10 +177,27 @@ function boardScreenplay(row: Storyboard, doc: StoryboardDocument): Screenplay {
 /** The linked script's document, or null when nothing links or it is gone. */
 async function loadLinkedScript(
   screenplay: Screenplay,
-  userId: string | undefined
+  userId: string | undefined,
+  run?: CapabilityRun
 ): Promise<ScriptLinkDocument | null> {
   const scriptId = screenplay.script_id;
   if (!scriptId) return null;
+  if (run && run.store !== undefined) {
+    if (!userId) return null;
+    const getScriptFn = await requireCapabilityMethod(run, "getScript");
+    const raw = await getScriptFn({ userId, id: scriptId });
+    if (!raw) return null;
+    const rec = raw as unknown as Record<string, unknown>;
+    const rawDoc = rec["document"];
+    const doc = (
+      typeof rawDoc === "string"
+        ? JSON.parse(rawDoc)
+        : isRecord(rawDoc)
+          ? rawDoc
+          : null
+    ) as ScriptLinkDocument | null;
+    return doc;
+  }
   const { Script } = await import("@nodetool-ai/models");
   const row = await Script.findById(scriptId);
   if (!row || row.user_id !== userId) return null;
@@ -493,8 +511,44 @@ const listStoryboards: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { Storyboard } = await import("@nodetool-ai/models");
     const limit = Math.max(1, Math.min(Number(params["limit"]) || 20, 100));
+    if (run.store !== undefined) {
+      const listStoryboardsFn = await requireCapabilityMethod(
+        run,
+        "listStoryboards"
+      );
+      const rawRows = await listStoryboardsFn({ userId, limit });
+      return {
+        storyboards: rawRows.map((row) => {
+          const rec = row as unknown as Record<string, unknown>;
+          const rawDoc = rec["document"];
+          const doc = (
+            typeof rawDoc === "string"
+              ? JSON.parse(rawDoc)
+              : isRecord(rawDoc)
+                ? rawDoc
+                : {}
+          ) as { shots?: Array<{ keyframe?: unknown; clip?: unknown }> };
+          const shots = Array.isArray(doc.shots) ? doc.shots : [];
+          return {
+            id: String(rec["id"] ?? ""),
+            name: String(rec["name"] ?? ""),
+            shots: shots.length,
+            with_keyframe: shots.filter((s) => !!s.keyframe).length,
+            with_clip: shots.filter((s) => !!s.clip).length,
+            timeline_id:
+              typeof rec["timeline_id"] === "string"
+                ? rec["timeline_id"]
+                : typeof rec["timelineId"] === "string"
+                  ? rec["timelineId"]
+                  : undefined,
+            updated_at: String(rec["updated_at"] ?? rec["updatedAt"] ?? ""),
+            revision: typeof rec["revision"] === "number" ? rec["revision"] : 0
+          };
+        })
+      };
+    }
+    const { Storyboard } = await import("@nodetool-ai/models");
     const rows = await Storyboard.listByUser(userId, limit);
     return {
       storyboards: rows.map((row) => {
@@ -546,6 +600,58 @@ const createStoryboard: CapabilityExport = {
       ? params["id"].trim()
       : undefined;
 
+    if (run.store !== undefined) {
+      const createStoryboardFn = await requireCapabilityMethod(
+        run,
+        "createStoryboard"
+      );
+      const document: Record<string, unknown> = {
+        brief: isNonBlankString(params["brief"]) ? params["brief"].trim() : "",
+        style: isNonBlankString(params["style"]) ? params["style"].trim() : "",
+        entityIds: [],
+        shots: [],
+        aspectRatio: isNonBlankString(params["aspect_ratio"])
+          ? params["aspect_ratio"].trim()
+          : "16:9",
+        directorModel: null,
+        imageModel: null,
+        videoModel: null
+      };
+      try {
+        const createdRaw = await createStoryboardFn({
+          userId,
+          ...(requestedId !== undefined && { id: requestedId }),
+          name: name.trim(),
+          projectId,
+          document
+        });
+        const rec = createdRaw as unknown as Record<string, unknown>;
+        const rawDoc = rec["document"];
+        const doc = (
+          typeof rawDoc === "string"
+            ? JSON.parse(rawDoc)
+            : isRecord(rawDoc)
+              ? rawDoc
+              : {}
+        ) as { shots?: unknown[] };
+        const id = String(rec["id"] ?? "");
+        return {
+          ok: true as const,
+          storyboard_id: id,
+          id,
+          name: String(rec["name"] ?? name.trim()),
+          project_id: String(rec["project_id"] ?? rec["projectId"] ?? projectId),
+          shots: Array.isArray(doc.shots) ? doc.shots.length : 0,
+          updated_at: String(rec["updated_at"] ?? rec["updatedAt"] ?? ""),
+          revision: typeof rec["revision"] === "number" ? rec["revision"] : 0
+        };
+      } catch (error) {
+        return {
+          error: error instanceof Error ? error.message : String(error)
+        };
+      }
+    }
+
     const { Storyboard, emptyStoryboardDocument } =
       await import("@nodetool-ai/models");
     if (requestedId) {
@@ -589,11 +695,60 @@ const createStoryboard: CapabilityExport = {
 const getStoryboard: CapabilityExport = {
   spec: getStoryboardSpec,
   impl: async (run, params) => {
-    const board = await loadBoard(run, params["storyboard_id"]);
-    if (isError(board)) return board;
-    const { row, doc } = board;
-    const screenplay = boardScreenplay(row, doc);
-    const scriptDoc = await loadLinkedScript(screenplay, run.context.userId);
+    let row: {
+      id: string;
+      name: string;
+      timeline_id: string | null;
+      revision: number;
+    };
+    let doc: StoryboardDocument;
+    if (run.store !== undefined) {
+      const userId = run.context.userId;
+      if (!userId) return { error: "No user is bound to this session." };
+      const storyboardId = params["storyboard_id"];
+      if (!isString(storyboardId) || !storyboardId) {
+        return {
+          error: "storyboard_id is required (use list_storyboards to find one)."
+        };
+      }
+      const getStoryboardFn = await requireCapabilityMethod(
+        run,
+        "getStoryboard"
+      );
+      const raw = await getStoryboardFn({ userId, id: storyboardId });
+      if (!raw) return { error: `Storyboard ${storyboardId} was not found.` };
+      const rec = raw as unknown as Record<string, unknown>;
+      const rawDoc = rec["document"];
+      doc = (
+        typeof rawDoc === "string"
+          ? JSON.parse(rawDoc)
+          : isRecord(rawDoc)
+            ? rawDoc
+            : { shots: [], brief: "", style: "", entityIds: [], aspectRatio: "16:9" }
+      ) as StoryboardDocument;
+      row = {
+        id: String(rec["id"] ?? storyboardId),
+        name: String(rec["name"] ?? ""),
+        timeline_id:
+          typeof rec["timeline_id"] === "string"
+            ? rec["timeline_id"]
+            : typeof rec["timelineId"] === "string"
+              ? rec["timelineId"]
+              : null,
+        revision: typeof rec["revision"] === "number" ? rec["revision"] : 0
+      };
+    } else {
+      const board = await loadBoard(run, params["storyboard_id"]);
+      if (isError(board)) return board;
+      row = board.row;
+      doc = board.doc;
+    }
+    const screenplay = boardScreenplay(row as Storyboard, doc);
+    const scriptDoc = await loadLinkedScript(
+      screenplay,
+      run.context.userId,
+      run
+    );
     const link = await scriptLinkSummary(screenplay, scriptDoc);
     const drifted = new Set(link.drifted_shot_ids);
     return {
@@ -1106,7 +1261,8 @@ const renderStoryboardClips: CapabilityExport = {
     // `duration_seconds`.
     const scriptDoc = await loadLinkedScript(
       boardScreenplay(row, doc),
-      context.userId
+      context.userId,
+      run
     );
     // As in the stills path: the record says what this call rendered with, so
     // a per-call model or style override reads stale against the board.
@@ -3663,8 +3819,18 @@ const deleteStoryboard: CapabilityExport = {
   impl: async (run, params) => {
     const userId = run.context.userId;
     if (!userId) return { error: "No user is bound to this session." };
-    const { Storyboard } = await import("@nodetool-ai/models");
     const id = String(params["storyboard_id"]);
+    if (run.store !== undefined) {
+      const deleteStoryboardFn = await requireCapabilityMethod(
+        run,
+        "deleteStoryboard"
+      );
+      const deleted = await deleteStoryboardFn({ userId, id });
+      return deleted
+        ? { storyboard_id: id, deleted: true }
+        : { error: `Storyboard ${id} was not found, or it is not yours.` };
+    }
+    const { Storyboard } = await import("@nodetool-ai/models");
     const deleted = await Storyboard.deleteOwned(userId, id);
     return deleted
       ? { storyboard_id: id, deleted: true }

@@ -100,13 +100,23 @@ export {
   VecNotFoundError,
   getDefaultStore,
   resetDefaultStore,
+  setDefaultVectorDaemonClient,
+  getDefaultVectorDaemonClient,
+  SQL_VECTORS_CAPABILITY,
   DIMENSION_METADATA_KEY,
   PARTITION_KEY_METADATA_KEY,
   type CollectionMetadata,
   type CollectionInfo,
+  type DefaultVectorDaemonOptions,
   type DocumentRecord,
   type QueryResult,
-  type GetResult
+  type GetResult,
+  type SqliteVecStoreOptions,
+  type VectorDaemonCallOptions,
+  type VectorDaemonClient,
+  type VectorDaemonTx,
+  type VectorDaemonWelcome,
+  type VectorSqlValue
 } from "./sqlite-vec-store.js";
 
 // ---------------------------------------------------------------------------

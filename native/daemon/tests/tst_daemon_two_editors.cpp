@@ -185,7 +185,10 @@ int daemonProcesses(const fs::path& database) {
 datastore::LockHolder holderOf(const Folder& f) { return okValue(datastore::WriterLock::readHolder(f.dir), "readHolder"); }
 
 std::string mutations(const Folder& f, const std::string& kind, const std::string& id) {
-    return sqlText(f.database, "SELECT count(*) FROM document_mutations WHERE kind = '" + kind + "' AND document_id = '" + id + "'");
+    return sqlText(f.database,
+                   "SELECT count(*) FROM document_mutations "
+                   "WHERE (kind = '" + kind + "' AND document_id = '" + id + "') "
+                   "OR (kind = '__rows_write__' AND stripped_json LIKE '%\"id\":\"' || '" + id + "' || '\"%')");
 }
 
 // The expected project file of a row, from the server's file adapter.
@@ -325,8 +328,10 @@ void twoEditors() {
 
     // Step 9: a timeline in a fresh personal project, which has a row and no
     // folder. D13 left open whether the save makes the workspace row it then
-    // writes to. It does not: the row commits, no project file is written,
-    // and the save reports a `file` record.
+    // writes to. It does not: the row commits, no project file is written.
+    // Under v2 generic writes (`store.generic.v1`), the client omits file ops
+    // cleanly without an afterCommit error; legacy `documents.save` records a
+    // `file` afterCommit entry.
     const std::string personalId = f.seed.at("personal").at("id").get<std::string>();
     Child c = startTimeline(f, "c", personalId, "personal", false, "3");
     const int codeC = c.wait();
@@ -340,10 +345,17 @@ void twoEditors() {
               << workspaces << ", afterCommit " << afterC.at("afterCommit").dump() << std::endl;
     require(personalFile.empty() && personalWorkspace.empty() && workspaces == "0",
             "step 9: the save made no workspace row and recorded no project file");
-    require(afterC.at("afterCommitFailures").get<int>() == 1 && afterC.at("afterCommit").size() == 1 &&
-                afterC.at("afterCommit").at(0).value("step", std::string()) == "file" &&
-                afterC.at("afterCommit").at(0).value("id", std::string()) == personalId,
-            "step 9: daemon.status holds one `file` record of the personal timeline: " + afterC.dump());
+    require(mutations(f, "timeline", personalId) == "1",
+            "step 9: one personal timeline commit, found " + mutations(f, "timeline", personalId));
+    if (probe->supports(wire::capability::kStoreGeneric)) {
+        require(afterC.at("afterCommitFailures").get<int>() == 0 && afterC.at("afterCommit").empty(),
+                "step 9: v2 generic save omits file ops cleanly with empty afterCommit: " + afterC.dump());
+    } else {
+        require(afterC.at("afterCommitFailures").get<int>() == 1 && afterC.at("afterCommit").size() == 1 &&
+                    afterC.at("afterCommit").at(0).value("step", std::string()) == "file" &&
+                    afterC.at("afterCommit").at(0).value("id", std::string()) == personalId,
+                "step 9: daemon.status holds one `file` record of the personal timeline: " + afterC.dump());
+    }
     std::cout << "step 9 ok" << std::endl;
 
     close(probe);

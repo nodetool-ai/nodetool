@@ -47,31 +47,14 @@ bool allowed(const GrantSet& grants, const std::string& method, const Json& para
     return !refusal.has_value();
 }
 
-// The method names of the plan's catalogue: the first cell of each table row of section 7.
-std::vector<std::string> planMethods() {
-    const std::string plan = readFile(NODETOOL_DAEMON_PLAN);
-    const auto begin = plan.find("## 7. Method catalogue");
-    const auto end = plan.find("\n## 8.", begin);
-    require(begin != std::string::npos && end != std::string::npos, "the plan has section 7");
-    std::vector<std::string> out;
-    std::istringstream lines(plan.substr(begin, end - begin));
-    const std::regex name("`([a-z]+\\.[A-Za-z]+)`");
-    for (std::string line; std::getline(lines, line);) {
-        if (!line.starts_with("| `")) continue;
-        const std::string cell = line.substr(1, line.find('|', 1) - 1);
-        for (std::sregex_iterator it(cell.begin(), cell.end(), name), last; it != last; ++it) out.push_back((*it)[1]);
-    }
-    return out;
-}
-
 // The method names the server sources hold as string literals. A lane
 // procedure that is no method is in `laneOnly`.
 std::vector<std::string> sourceMethods() {
     static const std::set<std::string> namespaces{"documents", "rows", "settings", "secrets", "assets", "projects", "threads",
-                                                  "messages", "workflows", "entities", "changes", "session", "daemon"};
+                                                  "messages", "workflows", "entities", "changes", "session", "daemon", "sql", "mutations"};
     static const std::set<std::string> laneOnly{"assets.get", "projects.get", "threads.delete", "entities.delete", "workflows.delete"};
     std::set<std::string> found;
-    const std::regex literal("\"([a-z]+)\\.([A-Za-z]+)\"");
+    const std::regex literal("\"([a-z]+)\\.([A-Za-z]+(?:\\.[A-Za-z]+)?)\"");
     for (const auto& entry : fs::directory_iterator(NODETOOL_DAEMON_SERVER_SOURCES)) {
         const std::string file = entry.path().filename().string();
         if ((entry.path().extension() != ".cpp" && entry.path().extension() != ".h") || file.starts_with("grants.")) continue;
@@ -87,47 +70,53 @@ std::vector<std::string> sourceMethods() {
     return {found.begin(), found.end()};
 }
 
-// Every method of the catalogue has a grant rule and a class, every
-// project-scoped method has a scope rule, and the audit inspected methods.
+// Every method the v2 daemon serves has a grant rule and a class, every
+// project-scoped method has a scope rule, and retired v1 methods have no rule.
 void audit() {
-    const auto plan = planMethods();
     const auto source = sourceMethods();
-    require(plan.size() >= 30, "the audit read the plan's catalogue, found " + std::to_string(plan.size()));
     require(source.size() >= 10, "the audit read the server sources, found " + std::to_string(source.size()));
-    std::vector<std::string> catalogue = plan;
-    catalogue.insert(catalogue.end(), source.begin(), source.end());
     const auto rules = server::methodRules();
     require(!rules.empty(), "the rule table has rules");
-    const auto problems = server::auditMethods(catalogue, rules);
+    const auto problems = server::auditMethods(source, rules);
     std::string all;
     for (const auto& problem : problems) all += problem + "; ";
     require(problems.empty(), "audit: " + all);
-    std::cout << "audit: " << plan.size() << " plan methods, " << source.size() << " source methods, " << rules.size() << " rules" << std::endl;
+    std::cout << "audit: " << source.size() << " source methods, " << rules.size() << " rules" << std::endl;
 
-    // The user-scoped class is exactly the list of 5.4, with daemon.stop.
+    // Retired legacy v1 methods must no longer have rules in v2.
+    for (const char* retired : {"documents.save", "documents.create", "documents.remove", "documents.rename",
+                                "documents.versions", "documents.version", "documents.createVersion",
+                                "settings.list", "settings.update", "threads.create", "messages.create",
+                                "projects.remove", "projects.update", "projects.assignDocument",
+                                "workflows.examples", "runs.list", "assets.writeText"}) {
+        require(server::findMethodRule(retired) == nullptr, std::string("retired v1 method still in kRules: ") + retired);
+    }
+
+    // The user-scoped class is exactly the list of 5.4, with daemon.stop, triggers, sql, mutations.
     std::size_t projectScoped = 0;
     for (const MethodRule& rule : rules) {
         const std::string_view m = rule.method;
-        const bool user = m.starts_with("settings.") || m.starts_with("secrets.") || m.starts_with("session.") || m == "daemon.status" ||
+        const bool user = m.starts_with("secrets.") || m.starts_with("session.") || m == "daemon.status" ||
                           m == "daemon.stop" || m == "changes.unsubscribe" || m.starts_with("triggers.") || m.starts_with("jobs.") ||
-                          m.starts_with("runs.") || m.starts_with("workflows.example");
+                          m.starts_with("sql.") || m.starts_with("mutations.");
         require((rule.cls == MethodClass::UserScoped) == user, std::string(m) + " is in the class of 5.4");
         if (rule.cls == MethodClass::ProjectScoped) ++projectScoped;
     }
     require(projectScoped > 0, "the audit inspected project-scoped methods");
 
     // The audit fails on a method without a rule, and on a project-scoped rule without a scope rule.
-    catalogue.emplace_back("rows.exportEverything");
-    const auto missing = server::auditMethods(catalogue, rules);
+    std::vector<std::string> withExtra = source;
+    withExtra.emplace_back("rows.exportEverything");
+    const auto missing = server::auditMethods(withExtra, rules);
     require(missing.size() == 1 && missing.front().find("rows.exportEverything") != std::string::npos, "a method with no rule fails the audit");
     std::vector<MethodRule> broken(rules.begin(), rules.end());
     broken.push_back({"rows.unscoped", MethodClass::ProjectScoped, server::GrantRule::KindRead, {}, server::ScopeRule::None});
     broken.push_back({"rows.open", MethodClass::ProjectScoped, server::GrantRule::None, {}, server::ScopeRule::OperationInput});
-    require(server::auditMethods(plan, broken).size() == 2, "a project-scoped rule with no scope rule or no grant rule fails the audit");
+    require(server::auditMethods(source, broken).size() == 2, "a project-scoped rule with no scope rule or no grant rule fails the audit");
     require(server::findMethodRule("rows.exportEverything") == nullptr, "a method with no rule has no rule to dispatch");
 }
 
-// One case for each row of 5.1, allowed and denied.
+// One case for each kept v2 row of 5.1, allowed and denied.
 void grantRows() {
     const GrantSet limited = grantsOf(everyRow({"P1"}));
     const GrantSet star = grantsOf(everyRow("*"));
@@ -140,7 +129,7 @@ void grantRows() {
     require(session.scope("1", "P7").covers("P7") && !session.scope("1", "P7").covers("P1") && !session.scope("1", {}).covers("P1"),
             "projects: session is the session project");
     // documents.read
-    for (const char* method : {"documents.load", "rows.loadDocument", "documents.versions", "rows.get", "rows.getMany", "rows.list"}) {
+    for (const char* method : {"documents.load", "rows.loadDocument", "rows.get", "rows.getMany", "rows.list"}) {
         require(allowed(limited, method, {{"kind", "timeline"}}), std::string("documents.read allows ") + method);
         require(!allowed(limited, method, {{"kind", "workflow"}}), std::string("documents.read denies ") + method + " of another kind");
     }
@@ -148,30 +137,19 @@ void grantRows() {
             !allowed(limited, "changes.subscribe", {{"kinds", {"timeline", "script"}}}) &&
             !allowed(limited, "changes.subscribe", {{"kinds", {"timeline"}}, {"projectId", "P2"}}),
             "events need a read grant on every kind and a project in scope");
-    // documents.write
-    require(allowed(limited, "documents.save", {{"kind", "workflow"}}) && !allowed(limited, "documents.save", {{"kind", "timeline"}}),
-            "documents.write: save");
-    for (const char* method : {"documents.create", "documents.remove", "documents.rename"}) {
-        require(allowed(star, method, {{"kind", "workflow"}}) && !allowed(star, method, {{"kind", "timeline"}}),
-                std::string("documents.write: ") + method);
-        require(allowed(limited, method, {{"kind", "workflow"}}), std::string(method) + " takes the scope as an input (S5), so the dispatcher lets a project list through");
-    }
-    require(allowed(star, "projects.assignDocument", {{"type", "workflow"}}) && !allowed(star, "projects.assignDocument", {{"type", "timeline"}}) &&
-            !allowed(star, "projects.assignDocument", {{"type", "entity"}}), "documents.write: projects.assignDocument");
     // rows.read
     require(allowed(limited, "rows.get", {{"kind", "asset"}}) && allowed(limited, "rows.list", {{"kind", "asset"}}) &&
             !allowed(limited, "rows.get", {{"kind", "job"}}) && !allowed(limited, "rows.getMany", {{"kind", "thread"}}), "rows.read");
     // A row read of a document kind needs documents.read, whatever rows.read says.
     require(GrantSet::fromManifest(R"({"capabilities":{"data":{"rows":{"read":["timeline"]}}}})").has_value() == false,
             "rows.read never names a document kind");
-    // rows.write
-    for (const char* method : {"threads.create", "threads.update", "threads.remove"}) {
-        require(allowed(star, method), std::string("rows.write allows ") + method);
+    // rows.write / sql.* / mutations.* are trusted-only
+    for (const char* method : {"rows.write", "rows.put", "rows.patch", "rows.batch", "sql.query", "sql.exec", "mutations.find"}) {
+        require(!allowed(star, method) && allowed(GrantSet::trusted(), method), std::string("trusted-only: ") + method);
     }
-    for (const char* method : {"messages.create", "workflows.create", "workflows.remove", "entities.upsert", "entities.update",
-                               "entities.remove", "projects.create", "projects.update", "projects.remove"}) {
-        require(!allowed(star, method), std::string("rows.write denies ") + method);
-    }
+    // projects.create
+    require(!allowed(star, "projects.create") && allowed(grantsOf({{"projects", "*"}, {"rows", {{"write", {"project"}}}}}), "projects.create"),
+            "projects.create grant");
     // assets.write
     require(allowed(star, "assets.updateMetadata") && !allowed(star, "assets.import") && !allowed(star, "assets.replaceBytes") &&
             !allowed(star, "assets.stage"), "assets.write: metadata only");
@@ -186,28 +164,6 @@ void grantRows() {
     require(!allowed(allAssets, "assets.relinkExternal", {{"id", "a"}, {"path", "/etc/hosts"}}) &&
             allowed(GrantSet::trusted(), "assets.relinkExternal", {{"id", "a"}, {"path", "/etc/hosts"}}),
             "assets.relinkExternal is trusted-only");
-    // settings.read
-    require(allowed(limited, "settings.list") && !allowed(limited, "settings.toolRules") &&
-            allowed(grantsOf({{"settings", {{"read", {"tool_rules"}}}}}), "settings.toolRules") &&
-            !allowed(grantsOf(Json::object()), "settings.list"), "settings.read");
-    const MethodRule* listRule = server::findMethodRule("settings.list");
-    Json none;
-    std::string settings = R"({"settings":[{"env_var":"theme"},{"env_var":"app.x.color"},{"env_var":"app.y.color"},{"env_var":"FONT_PATH"}]})";
-    server::filterReply(limited, *need(std::optional(listRule), "rule"), none, settings);
-    require(settings == R"({"settings":[{"env_var":"theme"},{"env_var":"app.x.color"}]})", "settings.list is filtered: " + settings);
-    // settings.write
-    require(allowed(limited, "settings.update", {}, R"({"settings":{"app.x.color":"red"}})") &&
-            !allowed(limited, "settings.update", {}, R"({"settings":{"app.x.color":"red","theme":"dark"}})") &&
-            !allowed(limited, "settings.update", {}, "{}") && !allowed(limited, "settings.setToolRule"), "settings.write on every key");
-    // settings.get and settings.delete check every key of payload.keys.
-    require(allowed(limited, "settings.get", {}, R"({"keys":["theme","app.x.color"]})") &&
-            !allowed(limited, "settings.get", {}, R"({"keys":["theme","FONT_PATH"]})") &&
-            !allowed(limited, "settings.get", {}, R"({"keys":[]})") && !allowed(limited, "settings.get", {}, R"({"keys":[1]})") &&
-            !allowed(limited, "settings.get", {}, "{}"), "settings.get needs settings.read on every key");
-    require(allowed(limited, "settings.delete", {}, R"({"keys":["app.x.color"]})") &&
-            !allowed(limited, "settings.delete", {}, R"({"keys":["app.x.color","theme"]})") &&
-            !allowed(limited, "settings.delete", {}, R"({"keys":[]})") && !allowed(limited, "settings.delete", {}, "{}"),
-            "settings.delete needs settings.write on every key");
     // secrets.read
     require(allowed(limited, "secrets.get", {{"name", "FAL_API_KEY"}}) && !allowed(limited, "secrets.get", {{"name", "OPENAI_API_KEY"}}) &&
             allowed(limited, "secrets.list") && !allowed(grantsOf(Json::object()), "secrets.list"), "secrets.read");
@@ -229,7 +185,7 @@ void grantRows() {
         const bool open = rule.grant == server::GrantRule::None || rule.grant == server::GrantRule::MiniOnly ||
                           rule.grant == server::GrantRule::SessionProject;
         require(allowed(nothing, std::string(rule.method), {{"kind", "timeline"}, {"kinds", {"timeline"}}, {"name", "X"}, {"type", "timeline"}},
-                        R"({"settings":{"a":"b"}})") == open, std::string(rule.method) + " is off without a grant");
+                        "{}") == open, std::string(rule.method) + " is off without a grant");
     }
 }
 
@@ -321,41 +277,8 @@ Json appData() {
     return {{"projects", "session"},
             {"documents", {{"read", {"timeline", "workflow"}}, {"write", {"timeline", "workflow"}}}},
             {"rows", {{"read", {"asset", "thread", "message", "project"}}}},
-            {"settings", {{"read", {"FONT_PATH"}}, {"write", {"FONT_PATH"}}}},
+            {"assets", {{"write", {"metadata"}}}},
             {"secrets", {{"read", {"FAL_API_KEY"}}}}};
-}
-
-// Q25: a mini session saves and renames a JS script and an application with documents.write on the kind.
-void scriptAndApplicationKinds() {
-    const Grounds g = makeGrounds("grants-new-kinds");
-    auto keeper = connect(g.database);
-    Json data = appData();
-    data["documents"] = {{"read", Json::array()}, {"write", {"jsscript", "application"}}};
-    Raw granted = mini(g, writeManifest(g, "kinds", data), g.project(g.a));
-    Raw other = mini(g, writeManifest(g, "app", appData()), g.project(g.a));
-    for (const char* kind : {"jsscript", "application"}) {
-        const std::string name(kind);
-        const auto params = [&](const Json& side) {
-            Json out = saveParams(side.at(name).at("id").get<std::string>(), side.at(name).at("updatedAt").get<std::string>(), hex32());
-            out["kind"] = name;
-            return out;
-        };
-        const std::string body = Json{{"name", "Saved " + name}}.dump();
-        const auto refused = ask(other, "documents.save", params(g.a), body);
-        require(denied(refused), name + ": a save without documents.write on the kind is denied: " + why(refused));
-        const auto outside = ask(granted, "documents.save", params(g.b), body);
-        require(denied(outside), name + ": a save in another project is denied: " + why(outside));
-        const auto saved = ask(granted, "documents.save", params(g.a), body);
-        require(saved.ok() && saved.result.at("projectId") == g.project(g.a), name + ": a save with the grant: " + why(saved));
-        const auto renamed = ask(granted, "documents.rename", {{"kind", name}, {"id", g.a.at(name).at("id")}, {"name", "Renamed " + name}});
-        require(renamed.ok(), name + ": a rename with the grant: " + why(renamed));
-        const std::string table = name == "jsscript" ? "js_scripts" : "applications";
-        require(sqlText(g.database, "SELECT name FROM " + table + " WHERE id = '" + g.a.at(name).at("id").get<std::string>() + "'") == "Renamed " + name &&
-                sqlText(g.database, "SELECT name FROM " + table + " WHERE id = '" + g.b.at(name).at("id").get<std::string>() + "'") != "Saved " + name,
-                name + ": only the row in scope changed");
-    }
-    close(keeper);
-    stopDaemon(g.database);
 }
 
 Json eventOf(const std::string& kind, const std::string& id, const std::string& project) {
@@ -430,8 +353,7 @@ void kindsAndUserScope() {
     require(denied(ask(app, "rows.get", {{"kind", "timeline"}, {"id", timeline}})), "rows.get of a timeline is denied without documents.read");
     require(denied(ask(app, "documents.load", {{"kind", "timeline"}, {"id", timeline}})), "documents.load of a kind with no grant");
     require(denied(ask(app, "rows.loadDocument", {{"kind", "timeline"}, {"id", timeline}})), "rows.loadDocument of a kind with no grant");
-    require(denied(ask(app, "documents.save", saveParams(timeline, g.a.at("timeline").at("updatedAt").get<std::string>(), hex32()), timelineBody("x"))),
-            "documents.save without documents.write");
+    require(denied(ask(app, "rows.write", Json::object(), R"({"ops":[]})")), "rows.write is denied for mini sessions");
     require(denied(ask(app, "rows.get", {{"kind", "thread"}, {"id", g.a.at("threadId")}})), "rows.get of a kind with no rows.read");
     require(denied(ask(app, "changes.subscribe", {{"kinds", {"timeline"}}})), "changes.subscribe of a kind with no read grant");
     const std::string workflow = g.a.at("workflow").at("id").get<std::string>();
@@ -459,33 +381,17 @@ void kindsAndUserScope() {
     });
     require(folders.ok() && listsTheFolder, "a trusted session lists the folder rows: " + why(folders) + " " + folderRows);
     require(denied(ask(app, "rows.list", {{"kind", "workspace"}, {"query", Json::object()}})), "an app lists no folder rows");
-    require(ask(trusted, "settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/grants/fonts","MODEL_FOLDERS":"/grants/models"}})").ok(),
-            "a trusted session writes two settings");
-    std::string listed;
-    const auto list = ask(app, "settings.list", Json::object(), "{}", &listed);
-    require(list.ok() && listed.find("/grants/fonts") != std::string::npos, "the app reads its setting: " + why(list) + " " + listed);
-    require(listed.find("MODEL_FOLDERS") == std::string::npos, "settings.list shows only the granted keys");
-    require(ask(app, "settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/grants/app"}})").ok(), "the app writes its setting");
-    require(denied(ask(app, "settings.update", Json::object(), R"({"settings":{"MODEL_FOLDERS":"/x"}})")), "a setting key with no write grant");
-    require(denied(ask(app, "settings.toolRules", Json::object(), "{}")), "settings.toolRules needs settings.read on tool_rules");
-    std::string got;
-    const auto get = ask(app, "settings.get", Json::object(), R"({"keys":["FONT_PATH"]})", &got);
-    require(get.ok() && got == R"({"settings":{"FONT_PATH":"/grants/app"}})", "the app reads its key: " + why(get) + " " + got);
-    require(denied(ask(app, "settings.get", Json::object(), R"({"keys":["FONT_PATH","MODEL_FOLDERS"]})")), "settings.get of a key with no read grant");
-    require(denied(ask(app, "settings.delete", Json::object(), R"({"keys":["MODEL_FOLDERS"]})")), "settings.delete of a key with no write grant");
     require(ask(app, "daemon.status").ok(), "the app reads daemon.status");
     // secrets.v1 ships in S3. The grant check precedes the backend, so the answer is never grant_denied for a granted name.
     const auto secret = ask(app, "secrets.get", {{"name", "FAL_API_KEY"}});
     require(!denied(secret), "the app may read its secret: " + why(secret));
     require(denied(ask(app, "secrets.get", {{"name", "OPENAI_API_KEY"}})), "a secret name with no grant");
     require(denied(ask(app, "secrets.set", {{"name", "FAL_API_KEY"}, {"value", "v"}})), "secrets.set without secrets.write");
-    // documents.create checks the project of the new document against the scope (S5): a loose document is outside it.
-    require(denied(ask(app, "documents.create", {{"kind", "workflow"}})), "documents.create outside the scope");
     close(keeper);
     finishGrounds(g);
 }
 
-// 5.4: the project of one row, a list page, a move in both directions.
+// 5.4: the project of one row, a list page, and asset write scope.
 void projectScope() {
     const Grounds g = makeGrounds("grants-scope");
     auto keeper = connect(g.database);
@@ -497,7 +403,7 @@ void projectScope() {
     // Get.
     std::string body;
     require(ask(app, "documents.load", {{"kind", "timeline"}, {"id", g.timeline(g.a)}}, {}, &body).ok(), "a document of the session project");
-    for (const char* method : {"documents.load", "rows.loadDocument", "rows.get", "documents.versions"}) {
+    for (const char* method : {"documents.load", "rows.loadDocument", "rows.get"}) {
         const auto reply = ask(app, method, {{"kind", "timeline"}, {"id", g.timeline(g.b)}});
         require(denied(reply), std::string(method) + " of a document in another project is denied: " + why(reply));
     }
@@ -524,77 +430,13 @@ void projectScope() {
     require(ask(app, "rows.getMany", {{"kind", "asset"}, {"ids", {g.a.at("assetIds")[0], g.b.at("assetIds")[0]}}}, {}, &page).ok(), "getMany");
     require(Json::parse(page).size() == 1 && Json::parse(page)[0].at("project_id") == projectA, "rows.getMany answers the rows in scope");
 
-    // Save, and a move in both directions.
-    const auto saved = ask(app, "documents.save", saveParams(g.timeline(g.a), g.a.at("timeline").at("updatedAt").get<std::string>(), hex32()), timelineBody("in scope"));
-    require(saved.ok(), "a save in the session project: " + why(saved));
-    const auto outside = ask(app, "documents.save", saveParams(g.timeline(g.b), g.b.at("timeline").at("updatedAt").get<std::string>(), hex32()), timelineBody("outside"));
-    require(denied(outside), "a save in another project is denied: " + why(outside));
-    require(sqlText(g.database, "SELECT count(*) FROM timeline_sequences WHERE document LIKE '%outside%'") == "0", "the denied save wrote nothing");
-    const auto move = [&](Raw& raw, const Json& side, const std::string& target) {
-        Json params = saveParams(side.at("workflow").at("id").get<std::string>(), side.at("workflow").at("updatedAt").get<std::string>(), hex32());
-        params["kind"] = "workflow";
-        const Json graph = {{"graph", {{"nodes", Json::array()}, {"edges", Json::array()}}}, {"project_id", target}};
-        return ask(raw, "documents.save", params, graph.dump());
-    };
-    const auto out = move(app, g.a, projectB);
-    require(denied(out), "a move out of the scope is denied: " + why(out));
-    const auto in = move(app, g.b, projectA);
-    require(denied(in), "a move into the scope from another project is denied: " + why(in));
-    require(sqlText(g.database, "SELECT project_id FROM nodetool_workflows WHERE id = '" + g.a.at("workflow").at("id").get<std::string>() + "'") == projectA &&
-            sqlText(g.database, "SELECT project_id FROM nodetool_workflows WHERE id = '" + g.b.at("workflow").at("id").get<std::string>() + "'") == projectB,
-            "no denied move changed a project");
-    const auto same = move(app, g.a, projectA);
-    require(same.ok(), "a workflow save inside the scope: " + why(same));
-    const auto trustedMove = move(trusted, g.b, projectA);
-    require(trustedMove.ok(), "a trusted session moves a workflow: " + why(trustedMove));
-    close(keeper);
-    finishGrounds(g);
-}
-
-// 5.4 on documents.create and documents.remove: the project of the stored
-// document, and the project a create writes to.
-void lifecycleScope() {
-    const Grounds g = makeGrounds("grants-lifecycle");
-    auto keeper = connect(g.database);
-    const std::string projectA = g.project(g.a);
-    const std::string projectB = g.project(g.b);
-    Raw app = mini(g, writeManifest(g, "app", appData()), projectA);
-    const std::string workflowA = g.a.at("workflow").at("id").get<std::string>();
-    const std::string workflowB = g.b.at("workflow").at("id").get<std::string>();
-    const auto workflows = [&](const std::string& where) { return sqlText(g.database, "SELECT count(*) FROM nodetool_workflows WHERE " + where); };
-
-    // Remove: a workflow of another project stays, and one of the session project goes.
-    const auto across = ask(app, "documents.remove", {{"kind", "workflow"}, {"id", workflowB}});
-    require(denied(across), "documents.remove of a workflow in another project is denied: " + why(across));
-    require(workflows("id = '" + workflowB + "'") == "1", "the denied remove deleted nothing");
-    const auto timelineAcross = ask(app, "documents.remove", {{"kind", "timeline"}, {"id", g.timeline(g.b)}});
-    require(denied(timelineAcross), "documents.remove of a timeline in another project is denied: " + why(timelineAcross));
-
-    // Create with the id of a stored document of another project: no answer carries that document.
-    std::string body;
-    const Json existing = {{"id", g.timeline(g.b)}, {"name", "Taken"}};
-    const auto taken = ask(app, "documents.create", {{"kind", "timeline"}, {"projectId", projectA}}, existing.dump(), &body);
-    require(denied(taken), "documents.create with the id of a document in another project is denied: " + why(taken));
-    require(body.find(g.timeline(g.b)) == std::string::npos, "the denied create answers no document");
-
-    // Create of a workflow: the scope covers the project the insert reads, in either spelling.
-    const Json graph = {{"nodes", Json::array()}, {"edges", Json::array()}};
-    const Json split = {{"name", "Split"}, {"graph", graph}, {"projectId", projectA}, {"project_id", projectB}};
-    const auto smuggled = ask(app, "documents.create", {{"kind", "workflow"}}, split.dump());
-    require(denied(smuggled), "a workflow create that names a second project is denied: " + why(smuggled));
-    require(workflows("name = 'Split'") == "0", "the denied create wrote nothing");
-    const Json inScope = {{"name", "Made"}, {"graph", graph}};
-    const auto made = ask(app, "documents.create", {{"kind", "workflow"}, {"projectId", projectA}}, inScope.dump(), &body);
-    require(made.ok(), "a workflow create in the session project: " + why(made));
-    const std::string madeId = made.result.at("id").get<std::string>();
-    require(!madeId.empty() && !made.result.at("revision").at("updatedAt").get<std::string>().empty(),
-            "documents.create of a workflow answers its id and revision: " + made.result.dump());
-    require(Json::parse(body).at("id") == madeId, "the payload is the workflow row");
-    require(workflows("id = '" + madeId + "' AND project_id = '" + projectA + "'") == "1", "the workflow is in the session project");
-
-    const auto own = ask(app, "documents.remove", {{"kind", "workflow"}, {"id", workflowA}});
-    require(own.ok(), "documents.remove of a workflow in the session project: " + why(own));
-    require(workflows("id = '" + workflowA + "'") == "0" && workflows("id = '" + workflowB + "'") == "1", "only the workflow in scope is gone");
+    // Asset write inside vs outside scope.
+    require(ask(app, "assets.updateMetadata",
+                {{"id", g.a.at("assetIds")[0]}, {"expectedMetadata", nullptr}, {"metadata", {{"note", "in-scope"}}}}).ok(),
+            "assets.updateMetadata in scope succeeds");
+    require(denied(ask(app, "assets.updateMetadata",
+                       {{"id", g.b.at("assetIds")[0]}, {"expectedMetadata", nullptr}, {"metadata", {{"note", "out-of-scope"}}}})),
+            "assets.updateMetadata outside scope is denied");
     close(keeper);
     finishGrounds(g);
 }
@@ -618,6 +460,17 @@ void messages() {
             page.find("hello a") != std::string::npos && page.find("hello b") == std::string::npos, "rows.getMany joins through the thread");
     require(denied(ask(app, "rows.get", {{"kind", "thread"}, {"id", g.b.at("threadId")}})), "a thread in another project");
 
+    // N1: projected rows.get and generic rows.list on messages enforce thread project scope.
+    require(ask(app, "rows.get", {{"kind", "message"}, {"id", g.a.at("messageId")}, {"columns", {"id", "content"}}}, {}, &page).ok() &&
+            page.find("hello a") != std::string::npos, "N1: projected get of message in session project succeeds");
+    const auto projGetB = ask(app, "rows.get", {{"kind", "message"}, {"id", g.b.at("messageId")}, {"columns", {"id", "content"}}});
+    require(denied(projGetB), "N1: projected get of message in another project is denied: " + why(projGetB));
+    require(ask(app, "rows.list", {{"kind", "message"}, {"columns", {"id", "content"}}}, {}, &page).ok() &&
+            page.find("hello a") != std::string::npos && page.find("hello b") == std::string::npos,
+            "N1: generic list of messages filters by thread project scope: " + page);
+    require(denied(ask(app, "rows.get", {{"kind", "project"}, {"id", projectB}, {"columns", {"id", "name"}}})),
+            "N1: projected get of project outside scope is denied");
+
     // As an event: the operation that makes a message event sets the project of the thread.
     Raw publisher = Raw::open(g.database);
     const Json sub = app.call("changes.subscribe", {{"kinds", {"message", "timeline"}}});
@@ -636,60 +489,6 @@ void messages() {
     finishGrounds(g);
 }
 
-// rows.write.v1 under a project scope (7.6, 5.4): the operation checks the
-// project of the row it loads, and a message event names the project of its thread.
-void rowWrites() {
-    const Grounds g = makeGrounds("grants-row-writes");
-    auto keeper = connect(g.database);
-    const std::string projectA = g.project(g.a);
-    const std::string projectB = g.project(g.b);
-    Json data = appData();
-    data["rows"]["write"] = {"thread", "message", "project"};
-    Raw app = mini(g, writeManifest(g, "app", data), projectA);
-    const std::string threadA = g.a.at("threadId");
-    const std::string threadB = g.b.at("threadId");
-    const Json sub = app.call("changes.subscribe", {{"kinds", {"message", "thread"}}});
-
-    const auto outside = ask(app, "messages.create", {{"thread_id", threadB}, {"role", "user"}, {"content", "denied b"}});
-    require(denied(outside), "a message for a thread in another project is denied: " + why(outside));
-    require(denied(ask(app, "threads.update", {{"id", threadB}, {"title", "denied"}})), "a rename of a thread in another project");
-    require(denied(ask(app, "threads.remove", {{"id", threadB}})), "a remove of a thread in another project");
-    require(denied(ask(app, "threads.create", {{"project_id", projectB}, {"title", "denied"}})), "a thread made in another project");
-    // The scope is the session's: a scope in the request does not widen it.
-    require(denied(ask(app, "threads.update", {{"id", threadB}, {"title", "denied"}, {"scope", {{"projects", "*"}}}})),
-            "a scope in the request is replaced");
-    require(sqlText(g.database, "SELECT count(*) FROM nodetool_messages WHERE content LIKE '%denied b%'") == "0" &&
-            sqlText(g.database, "SELECT count(*) FROM nodetool_threads WHERE title = 'denied'") == "0", "the denied writes wrote nothing");
-    // A project write checks the project it loads against the scope of the session.
-    require(denied(ask(app, "projects.update", {{"id", projectB}, {"patch", {{"name", "denied"}}}})), "a rename of another project");
-    require(denied(ask(app, "projects.remove", {{"id", projectB}})), "a remove of another project");
-    require(sqlText(g.database, "SELECT count(*) FROM projects WHERE id = '" + projectB + "' AND deleted_at IS NULL AND name <> 'denied'") == "1",
-            "the denied project writes wrote nothing");
-    // No grant on the kind: grant_denied before the operation.
-    require(denied(ask(app, "workflows.remove", {{"id", g.a.at("workflow").at("id")}})), "rows.write names no workflow");
-
-    std::string body;
-    const auto inside = ask(app, "messages.create", {{"thread_id", threadA}, {"role", "user"}, {"content", "allowed a"}}, {}, &body);
-    require(inside.ok(), "a message for a thread in the session project: " + why(inside));
-    const std::string messageId = Json::parse(body).at("id");
-    // The message event can arrive before the response of the rename.
-    std::vector<wire::Frame> seen;
-    require(app.response(app.request("threads.update", {{"id", threadA}, {"title", "renamed a"}}), &seen).ok(),
-            "a rename of a thread in the session project");
-    const auto events = eventsOf(app, std::move(seen));
-    require(events.size() == 2, "the message and the thread event arrive, got " + std::to_string(events.size()));
-    const auto renamed = ask(app, "projects.update", {{"id", projectA}, {"patch", {{"name", "renamed a"}}}});
-    require(renamed.ok() && sqlText(g.database, "SELECT name FROM projects WHERE id = '" + projectA + "'") == "renamed a",
-            "a rename of the session project: " + why(renamed));
-    const auto& message = need(events[0].event, "an event");
-    require(message.kind == "message" && message.id == messageId && message.projectId == projectA,
-            "the message event names the project of its thread");
-    require(need(events[1].event, "an event").kind == "thread" && events[0].prev == sub.at("head").get<std::uint64_t>(),
-            "the thread event follows on the chain of the subscription");
-    close(keeper);
-    finishGrounds(g);
-}
-
 // 5.5: a project change removes queued events, revokes a subscription and denies a queued request.
 void projectChange() {
     const Grounds g = makeGrounds("grants-project-change");
@@ -699,10 +498,10 @@ void projectChange() {
     Raw app = mini(g, writeManifest(g, "app", appData()), projectA);
     const std::uint64_t wide = app.call("changes.subscribe", {{"kinds", {"timeline"}}}).at("sub");
     const std::uint64_t narrow = app.call("changes.subscribe", {{"kinds", {"timeline"}}, {"projectId", projectA}}).at("sub");
-    // One batch: an event of project A is queued for both subscriptions, a save
-    // of project A waits in the scheduler, then the project changes.
+    // One batch: an event of project A is queued for both subscriptions, an asset write
+    // and read of project A wait in the scheduler, then the project changes.
     const auto ids = app.burst({{"test.publish", eventOf("timeline", g.timeline(g.a), projectA), ""},
-                                {"documents.save", saveParams(g.timeline(g.a), g.a.at("timeline").at("updatedAt").get<std::string>(), hex32()), timelineBody("queued")},
+                                {"assets.updateMetadata", Json{{"id", g.a.at("assetIds")[0]}, {"expectedMetadata", nullptr}, {"metadata", {{"note", "queued"}}}}, ""},
                                 {"documents.load", Json{{"kind", "timeline"}, {"id", g.timeline(g.a)}}, ""},
                                 {"session.setProject", Json{{"projectId", projectB}}, ""}});
     std::vector<wire::Frame> frames;
@@ -714,9 +513,9 @@ void projectChange() {
         auto reply = okValue(wire::parseResponse(frame.header), "response");
         replies.emplace(reply.id, std::move(reply));
     }
-    require(replies.contains(ids[1]) && denied(replies.at(ids[1])), "the queued save is denied");
+    require(replies.contains(ids[1]) && denied(replies.at(ids[1])), "the queued write is denied");
     require(replies.contains(ids[2]) && denied(replies.at(ids[2])), "the queued read is denied");
-    require(sqlText(g.database, "SELECT count(*) FROM timeline_sequences WHERE document LIKE '%queued%'") == "0", "the denied save wrote nothing");
+    require(sqlText(g.database, "SELECT count(*) FROM nodetool_assets WHERE metadata LIKE '%queued%'") == "0", "the denied write wrote nothing");
     const auto events = eventsOf(app, frames);
     bool revoked = false;
     bool baseline = false;
@@ -752,10 +551,11 @@ void manifestSwap() {
     const std::uint64_t timelines = app.call("changes.subscribe", {{"kinds", {"timeline"}}}).at("sub");
     const std::uint64_t assets = app.call("changes.subscribe", {{"kinds", {"asset"}}}).at("sub");
     require(denied(ask(app, "rows.get", {{"kind", "job"}, {"id", "none"}})), "jobs are not granted before the swap");
-    // The reloaded app reads no timeline any more, and reads jobs.
+    // The reloaded app reads no timeline any more, drops assets.write, and reads jobs.
     Json next = appData();
     next["documents"] = {{"read", {"workflow"}}, {"write", {"workflow"}}};
     next["rows"]["read"] = {"asset", "job"};
+    next["assets"] = {{"write", Json::array()}};
     (void)writeManifest(g, "app", next);
     const std::string hash = wire::sha256Hex(readFile(manifest));
     const auto mismatch = ask(app, "session.updateManifest", {{"manifestHash", std::string(64, 'f')}});
@@ -766,7 +566,7 @@ void manifestSwap() {
     require(ask(app, "documents.load", {{"kind", "timeline"}, {"id", g.timeline(g.a)}}).ok(), "a refused swap keeps the grants");
     const auto ids = app.burst({{"test.publish", eventOf("timeline", g.timeline(g.a), projectA), ""},
                                 {"test.publish", eventOf("asset", g.a.at("assetIds")[0], projectA), ""},
-                                {"documents.save", saveParams(g.timeline(g.a), g.a.at("timeline").at("updatedAt").get<std::string>(), hex32()), timelineBody("queued")},
+                                {"assets.updateMetadata", Json{{"id", g.a.at("assetIds")[0]}, {"expectedMetadata", nullptr}, {"metadata", {{"note", "queued"}}}}, ""},
                                 {"documents.load", Json{{"kind", "timeline"}, {"id", g.timeline(g.a)}}, ""},
                                 {"session.updateManifest", Json{{"manifestHash", hash}}, ""}});
     std::vector<wire::Frame> frames;
@@ -805,11 +605,16 @@ void manifestSwap() {
 void manifestSwapWhileKeyLoads() {
     const Grounds g = makeGrounds("grants-key-swap");
     // The answer "no entry" of the key store takes 1.5 s, so the key load is held.
+    // Clear SECRETS_MASTER_KEY for the spawned daemon so it exercises the test key store.
+    const char* prevMaster = std::getenv("SECRETS_MASTER_KEY");  // NOLINT(concurrency-mt-unsafe): test thread
+    const std::optional<std::string> savedMaster = prevMaster != nullptr ? std::optional<std::string>(prevMaster) : std::nullopt;
+    unsetEnv("SECRETS_MASTER_KEY");
     setEnv("NODETOOL_DAEMON_TEST_KEY_STORE", (g.work / "key-store").string());
     setEnv("NODETOOL_DAEMON_TEST_KEY_STORE_MODE", "block-read:1500");
     auto keeper = connect(g.database);
     setEnv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
     unsetEnv("NODETOOL_DAEMON_TEST_KEY_STORE_MODE");
+    if (savedMaster) setEnv("SECRETS_MASTER_KEY", *savedMaster);
     const fs::path manifest = writeManifest(g, "app", appData());
     Raw app = mini(g, manifest, g.project(g.a));
     const auto get = app.request("secrets.get", {{"name", "FAL_API_KEY"}});
@@ -837,7 +642,7 @@ void manifestSwapWhileKeyLoads() {
 
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"audit", audit}, {"grant-rows", grantRows}, {"manifest-errors", manifestErrors}, {"identity", identity},
-                                 {"kinds-and-user-scope", kindsAndUserScope}, {"script-and-application-kinds", scriptAndApplicationKinds}, {"project-scope", projectScope}, {"lifecycle-scope", lifecycleScope}, {"messages", messages}, {"row-writes", rowWrites},
+                                 {"kinds-and-user-scope", kindsAndUserScope}, {"project-scope", projectScope}, {"messages", messages},
                                  {"project-change", projectChange}, {"manifest-swap", manifestSwap},
                                  {"manifest-swap-while-key-loads", manifestSwapWhileKeyLoads}});
 } catch (...) {

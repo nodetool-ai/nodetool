@@ -1,24 +1,19 @@
 #include "daemon.h"
 
-#include "examples_store.h"
+#include "descriptor_registry.h"
 #include "feed.h"
+#include "file_batch.h"
 #include "gap_store.h"
-#include "lifecycle_store.h"
+#include "generic_write_store.h"
+#include "grants.h"
 #include "migrate_helper.h"
 #include "read_store.h"
-#include "run_trace_reads.h"
-#include "save_store.h"
-#include "grants.h"
 #include "row_generic.h"
-#include "row_write_store.h"
-#include "rows_write.h"
 #include "scheduler.h"
+#include "scheduler_supervisor.h"
 #include "schema_check.h"
 #include "secrets_service.h"
-#include "settings_store.h"
-#include "text_versions.h"
-#include "trigger_service.h"
-#include "version_store.h"
+#include "sql_store.h"
 #include "start.h"
 
 #include "nodetool/daemon/transport.h"
@@ -89,24 +84,66 @@ struct Mailbox {
 
 // WriteJob::procedure of a job the C++ gap store runs. No read procedure has this name.
 constexpr std::string_view kGapProcedure = "\x01gap";
-// WriteJob::procedure of a documents.save the C++ save store runs (Q25).
-constexpr std::string_view kSaveProcedure = "\x01save";
-// The procedure name of a documents.create or documents.remove the C++ lifecycle store runs (Q25).
-constexpr std::string_view kLifecycleProcedure = "\x01lifecycle";
-// The procedure name of a row write or a project write the C++ row write store runs (7.6).
-constexpr std::string_view kRowWriteProcedure = "\x01rows";
-// The procedure name of a request the C++ text version store runs (7.8).
-constexpr std::string_view kTextVersionProcedure = "\x01text";
-// The procedure name of a request the C++ document version store runs (7.1, gap C4).
-constexpr std::string_view kVersionProcedure = "\x01version";
-// The procedure name of a settings.* request the C++ settings store runs (7.3).
-constexpr std::string_view kSettingsProcedure = "\x01settings";
+// The procedure name of a generic row write (`rows.write`, `rows.put`, `rows.patch`, `rows.batch`).
+constexpr std::string_view kGenericWriteProcedure = "\x01generic";
 // The procedure name of a project list that first makes the owner's Personal
-// project on the C++ row write store, then reads (rowwrites::kEnsurePersonal).
+// project on the generic write worker, then reads (genericstore::kEnsurePersonal).
 constexpr std::string_view kPersonalProcedure = "\x01personal";
+// The procedure names of sql.v1 and mutations.v1 write-lane jobs (T8, NEW1).
+constexpr std::string_view kSqlExecProcedure = "\x01sqlexec";
+constexpr std::string_view kSqlBatchProcedure = "\x01sqlbatch";
+constexpr std::string_view kSqlTxBeginProcedure = "\x01sqltxbegin";
+constexpr std::string_view kMutationsWriteProcedure = "\x01mutations";
 
-std::string_view saveKindOf(std::string_view kind) noexcept { return kind == "image_document" ? "sketch" : kind; }
-std::string_view wireKindOf(std::string_view kind) noexcept { return kind == "sketch" ? "image_document" : kind; }
+// Semver comparison for section 6.5 upgrade handoff (`retire` frame):
+// true iff `candidate` is strictly newer than `current`.
+bool isVersionNewer(std::string_view candidate, std::string_view current) noexcept {
+    struct ParsedVersion {
+        std::vector<std::uint64_t> core;
+        std::string_view prerelease;
+        bool valid = false;
+    };
+    const auto parse = [](std::string_view text) -> ParsedVersion {
+        ParsedVersion out;
+        if (text.empty()) return out;
+        // Strip optional build metadata (+...).
+        if (const std::size_t plus = text.find('+'); plus != std::string_view::npos) {
+            text = text.substr(0, plus);
+        }
+        std::string_view corePart = text;
+        if (const std::size_t dash = text.find('-'); dash != std::string_view::npos) {
+            corePart = text.substr(0, dash);
+            out.prerelease = text.substr(dash + 1);
+        }
+        if (corePart.empty()) return out;
+        std::size_t pos = 0;
+        while (pos <= corePart.size()) {
+            const std::size_t dot = std::min(corePart.find('.', pos), corePart.size());
+            const std::string_view seg = corePart.substr(pos, dot - pos);
+            if (seg.empty()) return out;
+            std::uint64_t num = 0;
+            const auto [end, ec] = std::from_chars(seg.data(), seg.data() + seg.size(), num);
+            if (ec != std::errc() || end != seg.data() + seg.size()) return out;
+            out.core.push_back(num);
+            if (dot == corePart.size()) break;
+            pos = dot + 1;
+        }
+        out.valid = !out.core.empty();
+        return out;
+    };
+    const ParsedVersion a = parse(candidate);
+    const ParsedVersion b = parse(current);
+    if (!a.valid || !b.valid) return false;
+    const std::size_t count = std::max(a.core.size(), b.core.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint64_t av = i < a.core.size() ? a.core[i] : 0;
+        const std::uint64_t bv = i < b.core.size() ? b.core[i] : 0;
+        if (av != bv) return av > bv;
+    }
+    // Equal core: release (no prerelease) is newer than any prerelease.
+    if (a.prerelease.empty() != b.prerelease.empty()) return a.prerelease.empty();
+    return a.prerelease > b.prerelease;
+}
 
 bool isDocumentKind(std::string_view kind) noexcept {
     return kind == "workflow" || kind == "script" || kind == "storyboard" || kind == "image_document" || kind == "timeline" ||
@@ -196,26 +233,26 @@ struct Parts {
     transport::Fd listener;
     // The C++ store of secrets.v1 (11.1). The daemon's SecretsService owns it.
     std::unique_ptr<SecretStore> secrets = nullptr;
-    // The C++ store of the gap operations (S5). Owned by the daemon until step 6 of the exit.
+    // The C++ store of the asset/project-folder gap operations (S5). Owned by the daemon until step 6 of the exit.
     std::unique_ptr<GapStore> gap = nullptr;
-    // The C++ save of documents.save (Q25). Owned by the daemon until step 6 of the exit.
-    // Required: serve() does not start without it, nor without the two stores below (Q24).
-    std::unique_ptr<SaveStore> save = nullptr;
-    // The C++ reads, and the C++ create and remove (Q25). Owned by the daemon until step 6 of the exit.
+    // The C++ reads (Q25 / T13). Owned by the daemon until step 6 of the exit.
     std::unique_ptr<ReadStore> reads = nullptr;
-    std::unique_ptr<LifecycleStore> lifecycle = nullptr;
-    // The C++ store of Markdown document versions (7.8). Owned by the daemon until step 6 of the exit.
-    std::unique_ptr<TextVersionStore> textVersions = nullptr;
-    // The C++ store of one document version (7.1, gap C4). Owned by the daemon until step 6 of the exit.
-    std::unique_ptr<VersionStore> versions = nullptr;
-    // The C++ store of settings.v1 (7.3). Owned by the daemon until step 6 of the exit.
-    // Required: serve() does not start without it (Q24).
-    std::unique_ptr<SettingsStore> settings = nullptr;
-    // The C++ store of rows.write.v1, projects.update and projects.remove (7.6). Owned by the daemon until step 6 of the exit.
-    // Required: serve() does not start without it (Q24).
-    std::unique_ptr<RowWriteStore> rowWrites = nullptr;
-    // The C++ trigger scheduler, file-watcher, and runner manager (triggers.v1).
-    std::unique_ptr<TriggerService> triggers = nullptr;
+    // The shared generic write worker (rows.write, rows.generic.v1, kEnsurePersonal; T2/T3/T13).
+    std::unique_ptr<GenericWriteStore> genericWrites = nullptr;
+    // Supervised nodetool-scheduler process and RPC forwarder (triggers.v1, T7).
+    std::unique_ptr<SchedulerSupervisor> triggers = nullptr;
+    // Immutable runtime table descriptors loaded from modules/descriptors.json (T1).
+    std::shared_ptr<const DescriptorRegistry> descriptors = nullptr;
+    // Guarded SQL write store (sql.v1, T8). Owned by the daemon until step 6 of the exit.
+    std::unique_ptr<SqlStore> sql = nullptr;
+    // Optional vector database stores (sql.vectors.v1, Q6). Owned by the daemon until step 6 of the exit.
+    std::filesystem::path vectorDatabase = {};
+    std::unique_ptr<ReadStore> vectorReads = nullptr;
+    std::unique_ptr<SqlStore> vectorSql = nullptr;
+    // Shared file-batch durability trace & test fault hooks (T3).
+    std::shared_ptr<filebatch::Hooks> fileHooks = nullptr;
+    // Thread-safe pinned directory identities for adopted workspace roots (N3).
+    std::shared_ptr<filebatch::PinnedRoots> pinnedRoots = nullptr;
 };
 
 // One encoded frame in a connection's outbound queue.
@@ -238,45 +275,36 @@ public:
           m_roots(std::move(parts.roots)), m_mailbox(std::move(parts.mailbox)), m_listener(std::move(parts.listener)), m_log(log),
           m_feed(m_instanceId) {
         m_readStore = std::move(parts.reads);
-        m_lifecycle = std::move(parts.lifecycle);
-        m_textVersions = std::move(parts.textVersions);
-        if (m_textVersions) m_capabilities.emplace_back(wire::capability::kAssetsText);
-        m_versions = std::move(parts.versions);
-        if (m_versions) m_capabilities.emplace_back(wire::capability::kDocumentsVersionsWrite);
-        // The C++ save and read stores serve these, with no lane (Q25).
-        m_capabilities.emplace_back(wire::capability::kDocumentsCore);
-        m_capabilities.emplace_back(wire::capability::kDocumentsOps);
-        m_capabilities.emplace_back(wire::capability::kDocumentsVersions);
         m_capabilities.emplace_back(wire::capability::kRowsRead);
-        // The C++ settings store serves settings.v1, with no lane (Q24).
-        m_settings = std::move(parts.settings);
-        m_capabilities.emplace_back(wire::capability::kSettings);
         m_capabilities.emplace_back(wire::capability::kChanges);
         m_gap = std::move(parts.gap);
-        m_save = std::move(parts.save);
         if (m_gap) {
             m_capabilities.emplace_back(wire::capability::kAssetsWrite);
             m_capabilities.emplace_back(wire::capability::kAssetsDiscard);
             m_capabilities.emplace_back(wire::capability::kAssetsLocalPath);
             m_capabilities.emplace_back(wire::capability::kAssetsManage);
-            m_capabilities.emplace_back(wire::capability::kProjectsWrite);
-            // documents.rename runs on this store and the C++ save store. Create and remove run on the C++ lifecycle store.
-            m_capabilities.emplace_back(wire::capability::kDocumentsLifecycle);
+            m_capabilities.emplace_back(wire::capability::kProjectsCreate);
         }
         if (parts.secrets) startSecrets(std::move(parts.secrets));
-        // The C++ row write store serves rows.write.v1, with no lane (Q24).
-        m_rowWrites = std::move(parts.rowWrites);
-        m_capabilities.emplace_back(wire::capability::kRowsWrite);
-        // The row write store also runs the generic row writes, and the read store their lists (gap C14).
+        m_genericWrites = std::move(parts.genericWrites);
         m_capabilities.emplace_back(wire::capability::kRowsGeneric);
-        m_capabilities.emplace_back(wire::capability::kWorkflowExamples);
-        m_capabilities.emplace_back(wire::capability::kRunTraces);
         m_triggers = std::move(parts.triggers);
         if (m_triggers) m_capabilities.emplace_back(wire::capability::kTriggers);
+        m_descriptors = std::move(parts.descriptors);
+        m_sql = std::move(parts.sql);
+        m_vectorDatabase = std::move(parts.vectorDatabase);
+        m_vectorReadStore = std::move(parts.vectorReads);
+        m_vectorSql = std::move(parts.vectorSql);
+        m_fileHooks = std::move(parts.fileHooks);
+        m_pinnedRoots = std::move(parts.pinnedRoots);
+    }
+    ~Daemon() {
+        if (m_fileHooks) m_fileHooks->setOnWarn({});
     }
 
     int run();
     void publishEvent(const wire::ChangeEvent& event) { publish(event); }
+    void logFileBatchWarn(std::string_view msg) { m_log.line("warn", "file batch conflict: " + std::string(msg)); }
 
 private:
     struct OpenRequest {
@@ -305,6 +333,7 @@ private:
         std::size_t outOffset = 0;
         std::uint64_t queuedBytes = 0;
         std::size_t queuedEvents = 0;
+        std::size_t readsInFlight = 0;
         Clock::time_point lastProgress = Clock::now();
         Clock::time_point since = Clock::now();
         std::map<std::uint64_t, OpenRequest> open;
@@ -323,6 +352,7 @@ private:
         std::string userId;
         std::string input;
         std::string kind;
+        std::string database = "main";
         wire::Cursor cursor;
     };
     struct AfterCommitRecord {
@@ -332,34 +362,59 @@ private:
         std::string message;
         std::int64_t timeMs = 0;
     };
+    struct SqlTxRequest {
+        std::uint64_t connection = 0;
+        std::uint64_t requestId = 0;
+        std::string method;
+        std::string userId;
+        std::string writerInstance;
+        Json params;
+        std::vector<wire::ChangeEvent> events;
+        std::vector<filebatch::FileOp> files;
+    };
+    struct ActiveSqlTx {
+        std::uint64_t connectionId = 0;
+        std::string txId;
+        std::uint64_t generation = 0;
+        std::string database = "main";
+        Clock::time_point openedAt;
+        Clock::time_point lastActivity;
+        bool starting = false;
+        bool inFlight = false;
+        bool cancelling = false;
+        std::optional<WireError> cancelError;
+        std::optional<SqlTxRequest> current;
+        std::deque<SqlTxRequest> queue;
+    };
 
     void acceptClients();
     void readConnection(Connection& conn);
     void handleFrame(Connection& conn, wire::Frame frame);
     void handleHello(Connection& conn, const wire::Frame& frame);
+    void handleRetire(Connection& conn, const wire::Frame& frame);
     void handleRequest(Connection& conn, wire::Frame frame);
     void dispatch(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
-    void acceptSave(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void acceptRead(Connection& conn, const wire::Request& request);
-    void acceptRowWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     // rows.put, rows.patch and rows.batch (7.2, gap C14).
     void acceptGenericWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
-    // The gap operations of S5 (7.1, 7.5, 7.6).
-    void acceptLifecycle(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
+    // rows.write (store.generic.v1, T2 + T3).
+    void acceptRowsWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
+    // The asset/project-folder gap operations of S5 (7.5, 7.6).
     void acceptGap(Connection& conn, const wire::Request& request);
-    // Markdown documents and their versions (7.8).
-    void acceptTextVersion(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
-    void onTextVersionDone(TextVersionOutcome outcome);
-    void acceptVersion(Connection& conn, const wire::Request& request);
-    void onVersionDone(VersionOutcome outcome);
     void acceptTrigger(Connection& conn, const wire::Request& request);
-    // settings.v1 (7.3).
-    void onSettingsDone(SettingsOutcome outcome);
+    // sql.v1 (T8) & mutations.v1 (NEW1).
+    void acceptSql(Connection& conn, const wire::Request& request);
+    void acceptMutations(Connection& conn, const wire::Request& request);
+    void onSqlStandaloneDone(SqlOutcome outcome);
+    void onSqlTxBeginDone(std::uint64_t generation, SqlOutcome outcome);
+    void onSqlTxStepDone(std::uint64_t generation, SqlOutcome outcome);
+    void onSqlTxAborted(std::uint64_t generation);
+    void pumpSqlTx();
+    void cancelActiveSqlTx(WireError reason);
+    void checkSqlTxTimeout();
     void releaseRunning();
     void onGapDone(GapOutcome outcome);
-    void onSaveDone(SaveOutcome outcome);
-    void onLifecycleDone(LifecycleOutcome outcome);
-    // rows.write.v1, projects.update and projects.remove (7.6).
+    // rows.write and rows.generic.v1 (T2/T3/T13).
     void onRowWriteDone(RowWriteOutcome outcome);
     // The Personal project of a project list's owner exists: the list reads now.
     void onPersonalDone(RowWriteOutcome outcome);
@@ -396,7 +451,8 @@ private:
     void pumpReads();
     // Puts an accepted read in the read queue, with the cursor of now.
     void queueRead(ReadJob job);
-    void onReadDone(ReadJob job, std::optional<WireError> error, std::string text, std::string contentType = {});
+    void onReadDone(ReadJob job, std::optional<WireError> error, std::string text, std::string contentType = {},
+                    std::string resultJson = {});
 
     void beginDrain(const std::string& reason);
     int finish(bool writeSettled);
@@ -412,24 +468,31 @@ private:
     const std::shared_ptr<Mailbox> m_mailbox;
     // IO thread only. Its worker reaches this object only through Mailbox.
     std::unique_ptr<GapStore> m_gap;
-    // The C++ save store (Q25). Owned here, shut down in finish() before the lock is released.
-    std::unique_ptr<SaveStore> m_save;
     // Owned here. Ended in finish(), before the checkpoint.
     std::unique_ptr<ReadStore> m_readStore;
-    std::unique_ptr<LifecycleStore> m_lifecycle;
     // Owned here. Ended in finish() with the other C++ stores.
-    std::unique_ptr<TextVersionStore> m_textVersions;
-    // Owned here. Ended in finish() with the other C++ stores.
-    std::unique_ptr<VersionStore> m_versions;
-    // Owned here. Ended in finish() with the other C++ stores.
-    std::unique_ptr<SettingsStore> m_settings;
-    // Owned here. Ended in finish() with the other C++ stores.
-    std::unique_ptr<RowWriteStore> m_rowWrites;
+    std::unique_ptr<GenericWriteStore> m_genericWrites;
     // secrets.v1 (7.4). The daemon does not start without its store (Q24).
     void startSecrets(std::unique_ptr<SecretStore> store);
     std::unique_ptr<SecretsService> m_secrets;
-    // triggers.v1: daemon-owned trigger scheduler, file-watcher, and job runner.
-    std::unique_ptr<TriggerService> m_triggers;
+    // triggers.v1 (T7): supervised nodetool-scheduler child process and RPC forwarder.
+    std::unique_ptr<SchedulerSupervisor> m_triggers;
+    // Immutable runtime table descriptors shared read-only with read/write stores (T1).
+    std::shared_ptr<const DescriptorRegistry> m_descriptors;
+    // Guarded SQL write store (sql.v1, T8).
+    std::unique_ptr<SqlStore> m_sql;
+    // Optional vector database stores (sql.vectors.v1, Q6).
+    std::filesystem::path m_vectorDatabase;
+    std::unique_ptr<ReadStore> m_vectorReadStore;
+    std::unique_ptr<SqlStore> m_vectorSql;
+    [[nodiscard]] bool vectorsAvailable() const noexcept { return m_vectorSql != nullptr && m_vectorReadStore != nullptr; }
+    [[nodiscard]] SqlStore* sqlStoreFor(std::string_view database) const noexcept {
+        return database == "vectors" ? m_vectorSql.get() : m_sql.get();
+    }
+    // Shared file-batch durability trace & test fault hooks (T3).
+    std::shared_ptr<filebatch::Hooks> m_fileHooks;
+    // Pinned live directory identities for adopted workspace roots (N3).
+    std::shared_ptr<filebatch::PinnedRoots> m_pinnedRoots;
     transport::Fd m_listener;
     Log& m_log;
     std::vector<std::string> m_capabilities;
@@ -448,7 +511,9 @@ private:
     std::uint64_t m_foldersReads = 0;
     std::vector<ReadJob> m_reads;
     std::uint64_t m_nextRead = 1;
-    bool m_readBusy = false;
+    std::size_t m_readsInFlight = 0;
+    std::optional<ActiveSqlTx> m_activeSqlTx;
+    std::uint64_t m_sqlTxGen = 0;
     // The owners whose Personal project exists. No daemon write removes it, and
     // the daemon is the only writer while it holds writer.lock.
     std::set<std::string> m_personalReady;
@@ -463,6 +528,10 @@ private:
     bool m_draining = false;
     std::string m_drainReason;
     Clock::time_point m_drainStarted;
+    // Upgrade handoff (section 6.5): connections that sent a valid newer `retire` frame
+    // stay open until after step 6 + lock release so EOF signals the successor to start.
+    std::set<std::uint64_t> m_retiringConnections;
+    std::string m_successorVersion;
 };
 
 // ---- frames out ------------------------------------------------------------
@@ -485,11 +554,48 @@ void Daemon::queue(Connection& conn, wire::FrameType type, Json header, std::spa
     conn.out.push_back(std::move(meta));
 }
 
+// N25: verify every stamped change event fits inside the event frame header bound before committing.
+std::optional<WireError> validateEventFrames(const std::vector<wire::ChangeEvent>& events,
+                                             const std::string& ownerId,
+                                             const std::string& writerInstance,
+                                             std::uint64_t maxPayloadBytes) {
+    const auto bounds = wire::FrameBounds::afterWelcome(maxPayloadBytes);
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        wire::ChangeEvent stamped = events[i];
+        stamped.ownerId = ownerId;
+        stamped.writerInstance = writerInstance;
+        wire::EventFrame probe{std::numeric_limits<std::uint64_t>::max(),
+                               std::numeric_limits<std::uint64_t>::max(),
+                               std::numeric_limits<std::uint64_t>::max(),
+                               std::move(stamped)};
+        wire::Frame frame{wire::FrameType::Event, wire::toJson(probe), {}};
+        auto encoded = wire::encodeFrame(frame, bounds);
+        if (!encoded) {
+            return WireError::make(
+                ErrorCode::TooLarge,
+                "events[" + std::to_string(i) + "] cannot fit in an event frame: " + encoded.error().message,
+                {{"index", i}, {"limit", wire::kMaxHeaderBytes}});
+        }
+    }
+    return std::nullopt;
+}
+
 // One event frame, inside the bound of limits.eventQueue (4.6, 4.7).
 void Daemon::queueEvent(Connection& conn, const wire::EventFrame& frame) {
     if (conn.closing) return;
     if (conn.queuedEvents < m_options.limits.eventQueue) {
-        queue(conn, wire::FrameType::Event, wire::toJson(frame), {}, {{}, frame.sub, true, false, frame.event});
+        const Json header = wire::toJson(frame);
+        wire::Frame probe{wire::FrameType::Event, header, {}};
+        if (wire::encodeFrame(probe, wire::FrameBounds::afterWelcome(m_options.limits.maxPayloadBytes))) {
+            queue(conn, wire::FrameType::Event, header, {}, {{}, frame.sub, true, false, frame.event});
+            return;
+        }
+        // Defense in depth: if an event ever cannot be encoded, emit a bounded baseline resync
+        // instead of silently dropping the update.
+        m_log.line("warn", "oversized event frame fell back to baseline resync");
+        if (auto baseline = m_feed.baseline(conn.id, frame.sub)) {
+            queue(conn, wire::FrameType::Event, wire::toJson(*baseline), {}, {{}, frame.sub, true, true, baseline->event});
+        }
         return;
     }
     // Overflow: drop this subscription's queued events and send one baseline
@@ -593,6 +699,9 @@ void Daemon::reap() {
         m_feed.dropConnection(conn.id);
         if (m_secrets) m_secrets->dropConnection(conn.id);
         if (m_gap) m_gap->connectionClosed(conn.id);
+        if (m_activeSqlTx && m_activeSqlTx->connectionId == conn.id && !m_activeSqlTx->cancelling) {
+            cancelActiveSqlTx(WireError::make(ErrorCode::Cancelled, "SQL transaction connection closed"));
+        }
         m_log.line("info", "session " + std::to_string(conn.id) + " closed");
         it = m_connections.erase(it);
     }
@@ -649,8 +758,7 @@ void Daemon::handleFrame(Connection& conn, wire::Frame frame) {
         if (frame.type == wire::FrameType::Hello) {
             handleHello(conn, frame);
         } else if (frame.type == wire::FrameType::Retire) {
-            // The retire frame ships in S6. Until then no client can stop this daemon with it.
-            closeWith(conn, wire::Goodbye{std::nullopt, WireError::make(ErrorCode::Unsupported, "this daemon does not retire")});
+            handleRetire(conn, frame);
         } else {
             violation(conn, "the first frame must be hello");
         }
@@ -682,10 +790,38 @@ void Daemon::handleFrame(Connection& conn, wire::Frame frame) {
     }
     case wire::FrameType::Goodbye: conn.closing = true; break;
     case wire::FrameType::Retire:
-        closeWith(conn, wire::Goodbye{std::nullopt, WireError::make(ErrorCode::Unsupported, "this daemon does not retire")});
+        handleRetire(conn, frame);
         break;
     default: violation(conn, "unexpected frame type after welcome"); break;
     }
+}
+
+void Daemon::handleRetire(Connection& conn, const wire::Frame& frame) {
+    auto retire = wire::parseRetire(frame.header);
+    if (!retire) {
+        violation(conn, "bad retire header: " + retire.error().message);
+        return;
+    }
+    if (!isVersionNewer(retire.value().successorVersion, kDaemonVersion)) {
+        const wire::Goodbye bye{
+            std::nullopt,
+            WireError::make(ErrorCode::Incompatible,
+                            "successorVersion " + retire.value().successorVersion + " is not newer than daemon " + std::string(kDaemonVersion),
+                            {{"daemonVersion", std::string(kDaemonVersion)}})};
+        if (!conn.welcomed) {
+            wire::Frame out{wire::FrameType::Goodbye, wire::toJson(bye), {}};
+            if (auto encoded = wire::encodeFrame(out, wire::FrameBounds::beforeWelcome())) {
+                (void)transport::sendSome(conn.fd.get(), encoded.value());
+            }
+            conn.closing = true;
+        } else {
+            closeWith(conn, bye);
+        }
+        return;
+    }
+    m_retiringConnections.insert(conn.id);
+    m_successorVersion = retire.value().successorVersion;
+    beginDrain(retire.value().reason.empty() ? std::string("upgrade") : retire.value().reason);
 }
 
 void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
@@ -744,8 +880,20 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
         goodbye(ErrorCode::Validation, "hello needs a 32 hex instance and a userId");
         return;
     }
+    std::vector<std::string> sessionCapabilities = m_capabilities;
+    if (grants.isTrusted()) {
+        sessionCapabilities.emplace_back(wire::capability::kStoreGeneric);
+        sessionCapabilities.emplace_back(wire::capability::kRowsReplaceRefs);
+        if (m_sql) {
+            sessionCapabilities.emplace_back(wire::capability::kSql);
+            sessionCapabilities.emplace_back(wire::capability::kMutations);
+            if (vectorsAvailable()) {
+                sessionCapabilities.emplace_back(wire::capability::kSqlVectors);
+            }
+        }
+    }
     for (const auto& want : hello.value().want) {
-        if (std::find(m_capabilities.begin(), m_capabilities.end(), want) == m_capabilities.end()) {
+        if (std::find(sessionCapabilities.begin(), sessionCapabilities.end(), want) == sessionCapabilities.end()) {
             goodbye(ErrorCode::Unsupported, "this daemon lacks " + want, {{"capability", want}});
             return;
         }
@@ -759,9 +907,12 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
     welcome.daemon = {std::string(kDaemonVersion), static_cast<std::int64_t>(transport::selfPid()), m_instanceId};
     welcome.database = wire::pathUtf8(m_endpoint.database);
     welcome.dataDir = wire::pathUtf8(m_endpoint.dbDir);
+    if (grants.isTrusted() && vectorsAvailable() && !m_vectorDatabase.empty()) {
+        welcome.vectorDatabase = wire::pathUtf8(m_vectorDatabase);
+    }
     welcome.session = conn.id;
     welcome.schemaVersion = m_schemaVersion;
-    welcome.capabilities = m_capabilities;
+    welcome.capabilities = std::move(sessionCapabilities);
     welcome.grants = grantsJson(conn);
     welcome.limits = m_options.limits;
     welcome.idleTimeoutMs = static_cast<std::uint64_t>(m_options.idleTimeout.count());
@@ -834,47 +985,25 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
             if (rule->grant == GrantRule::SettingsReadAny || rule->grant == GrantRule::SecretsReadAny) open->second.filter = conn.grants;
         }
     }
-    const bool takesPayload = method == "documents.save" || method.starts_with("settings.") || isRowWriteMethod(method) ||
-                              rowwrites::serves(method) || rowgeneric::serves(method) || method == "documents.create" ||
-                              textversions::takesPayload(method);
+    const bool takesPayload = rowgeneric::serves(method) || method == "rows.write";
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
         return;
     }
-    if (method == "documents.save") {
-        acceptSave(conn, request, std::move(payload));
+    if (method == "rows.write") {
+        acceptRowsWrite(conn, request, std::move(payload));
     } else if (rowgeneric::serves(method)) {
         acceptGenericWrite(conn, request, std::move(payload));
-    } else if (method == "documents.load" || method == "documents.versions" || method == "projects.documentByFile" || method.starts_with("rows.") ||
-               runtraces::serves(method) || examples::serves(method)) {
+    } else if (method == "documents.load" || method == "projects.documentByFile" || method.starts_with("rows.")) {
         acceptRead(conn, request);
-    } else if (settingsstore::serves(method)) {
-        // All four run under the scheduler with the key `setting` (D12). The
-        // C++ settings store reads the body as it was sent (7.3).
-        WriteJob job;
-        job.connection = conn.id;
-        job.requestId = request.id;
-        job.key = "setting";
-        job.priority = request.priority;
-        job.payloadOperation = true;
-        job.method = method;
-        job.procedure = std::string(kSettingsProcedure);
-        job.userId = conn.hello.userId;
-        job.input = payload.empty() ? std::string("{}") : std::string(textOf(payload));
-        job.writerInstance = conn.hello.instance;
-        (void)m_scheduler.enqueue(std::move(job));
-    } else if (method == "documents.create" || method == "documents.remove") {
-        acceptLifecycle(conn, request, std::move(payload));
-    } else if (m_textVersions && textversions::serves(method)) {
-        acceptTextVersion(conn, request, std::move(payload));
-    } else if (m_versions && versions::serves(method)) {
-        acceptVersion(conn, request);
     } else if (m_gap && GapStore::serves(method)) {
         acceptGap(conn, request);
-    } else if (rowwrites::serves(method)) {
-        acceptRowWrite(conn, request, std::move(payload));
     } else if (method.starts_with("secrets.") && m_secrets) {
         m_secrets->accept(conn.id, conn.hello.userId, conn.hello.instance, request);
+    } else if (method.starts_with("sql.") && m_sql) {
+        acceptSql(conn, request);
+    } else if (method.starts_with("mutations.") && m_sql) {
+        acceptMutations(conn, request);
     } else if (m_triggers &&
                (method == "triggers.listByWorkflow" || method == "triggers.running" || method == "triggers.start" || method == "triggers.stop" ||
                 method == "triggers.fire" || method == "jobs.triggersRunning" || method == "jobs.triggerStart" || method == "jobs.triggerStop" ||
@@ -929,9 +1058,9 @@ bool Daemon::handleHook(Connection& conn, const wire::Request& request) {
     if (request.method == "test.crashBeforeCommit") {
         m_crashBeforeCommit = stringOf(params, "mutationId");
     } else if (request.method == "test.crashAfterCommit") {
-        m_save->crashAfterCommit(stringOf(params, "mutationId"));
+        if (m_genericWrites) m_genericWrites->crashAfterCommit(stringOf(params, "mutationId"));
     } else if (request.method == "test.holdAfterCommit") {
-        m_save->holdAfterCommit(params.value("ms", 0U));
+        if (m_genericWrites) m_genericWrites->holdAfterCommit(params.value("ms", 0U));
     } else if (request.method == "test.dropNextReply") {
         conn.dropReplyMethod = stringOf(params, "method");
     } else if (request.method == "test.crashAtGap") {
@@ -959,6 +1088,19 @@ bool Daemon::handleHook(Connection& conn, const wire::Request& request) {
         respond(conn.id, request.id, Json::object());
         publish(event.value());
         return true;
+    } else if (request.method == "test.crashFileBatch") {
+        if (m_fileHooks) m_fileHooks->setCrashPoint(stringOf(params, "point"));
+    } else if (request.method == "test.failFileBatchOp") {
+        if (m_fileHooks) m_fileHooks->setFailOp(stringOf(params, "op"));
+    } else if (request.method == "test.fileBatchTrace") {
+        Json trace = Json::array();
+        Json conflicts = Json::array();
+        if (m_fileHooks) {
+            trace = m_fileHooks->traceCopy();
+            conflicts = m_fileHooks->conflictsCopy();
+        }
+        respond(conn.id, request.id, {{"trace", std::move(trace)}, {"conflicts", std::move(conflicts)}});
+        return true;
     } else {
         return false;
     }
@@ -971,79 +1113,8 @@ bool Daemon::handleHook(Connection& conn, const wire::Request& request) {
 #endif
 }
 
-void Daemon::acceptSave(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
-    const Json& params = request.params;
-    const auto invalid = [&](std::string message) {
-        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, std::move(message)));
-    };
-    const std::string kind = stringOf(params, "kind");
-    const std::string id = stringOf(params, "id");
-    const std::string mutationId = stringOf(params, "mutationId");
-    const Json base = params.is_object() && params.contains("base") ? params["base"] : Json(nullptr);
-    std::string editingInstance = stringOf(params, "editingInstance");
-    if (!SaveStore::serves(kind)) return invalid("unknown document kind " + kind);
-    if (id.empty()) return invalid("documents.save needs an id");
-    if (!hex32(mutationId)) return invalid("mutationId must be 32 lowercase hex characters");
-    if (stringOf(base, "updatedAt").empty()) return invalid("documents.save needs base.updatedAt");
-    if (!editingInstance.empty() && !hex32(editingInstance)) return invalid("editingInstance must be 32 lowercase hex characters");
-    if (editingInstance.empty()) editingInstance = conn.hello.instance;
-
-    // The C++ save store reads the body as it was sent, and checks it itself (Q25).
-    Json save{{"kind", kind}, {"id", id}, {"baseUpdatedAt", stringOf(base, "updatedAt")}, {"payload", textOf(payload)}};
-    // The scope is the session's. A `scope` in the body is a field of the document input, never a grant.
-    // The store checks the stored project and a target project against it, in its transaction (5.4).
-    if (const Scope scope = scopeOf(conn); !scope.all) save["scope"] = scope.toJson();
-
-    WriteJob job;
-    job.connection = conn.id;
-    job.requestId = request.id;
-    job.key = kind + ":" + id;
-    job.priority = request.priority;
-    job.method = request.method;
-    job.procedure = std::string(kSaveProcedure);
-    job.userId = conn.hello.userId;
-    job.input = save.dump();
-    job.writerInstance = std::move(editingInstance);
-    job.mutationId = mutationId;
-    job.refreshRoots = true;
-    (void)m_scheduler.enqueue(std::move(job));
-}
-
-// rows.write.v1 (7.6). The row input is the payload, or `params` when the
-// request has no payload. The stored row is the response payload.
-void Daemon::acceptRowWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
-    const std::string& method = request.method;
-    Json body = payload.empty() ? request.params : Json::parse(textOf(payload), nullptr, false);
-    if (!body.is_object()) {
-        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "the row input of " + method + " is not a JSON object"));
-        return;
-    }
-    auto plan = planRowWrite(method, body);
-    if (!plan) {
-        refuse(conn.id, request.id, WireError::make(ErrorCode::Unsupported, method + " is not a row write"));
-        return;
-    }
-    // The operation checks the project of the row it loads (5.4). A scope the
-    // caller sent is replaced, so a request never widens its session.
-    body.erase("scope");
-    if (const Scope scope = scopeOf(conn); !scope.all) body["scope"] = scope.toJson();
-    WriteJob job;
-    job.connection = conn.id;
-    job.requestId = request.id;
-    job.key = std::move(plan->key);
-    job.priority = request.priority;
-    job.payloadOperation = true;
-    job.method = method;
-    job.procedure = std::string(kRowWriteProcedure);
-    job.userId = conn.hello.userId;
-    job.input = body.dump();
-    job.writerInstance = conn.hello.instance;
-    job.refreshRoots = plan->refreshRoots;
-    (void)m_scheduler.enqueue(std::move(job));
-}
-
 // rows.put, rows.patch and rows.batch (7.2, gap C14). The body is the payload,
-// or `params` when the request has no payload. They run on the row write
+// or `params` when the request has no payload. They run on the generic write
 // store's connection under the one key `generic`, so they keep the order in
 // which they arrived. The answered row, or `{rows}` of a batch, is the payload.
 void Daemon::acceptGenericWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
@@ -1062,13 +1133,91 @@ void Daemon::acceptGenericWrite(Connection& conn, const wire::Request& request, 
     job.connection = conn.id;
     job.requestId = request.id;
     job.key = "generic";
+    // When a single-op batch targets one row by id, key it by `<kind>:<id>` so
+    // same-row writes preserve accept order while interactive writes to another
+    // row can pass them (D12).
+    if (const auto opsIt = body.find("ops"); opsIt != body.end() && opsIt->is_array() && opsIt->size() == 1 && opsIt->at(0).is_object()) {
+        const auto& op = opsIt->at(0);
+        if (const auto idIt = op.find("id"); idIt != op.end() && idIt->is_string() && !idIt->get_ref<const std::string&>().empty()) {
+            for (const char* verb : {"patch", "delete", "put"}) {
+                if (const auto kIt = op.find(verb); kIt != op.end() && kIt->is_string() && !kIt->get_ref<const std::string&>().empty()) {
+                    job.key = kIt->get<std::string>() + ":" + idIt->get<std::string>();
+                    break;
+                }
+            }
+        }
+    }
     job.priority = request.priority;
     job.payloadOperation = true;
     job.method = request.method;
-    job.procedure = std::string(kRowWriteProcedure);
+    job.procedure = std::string(kGenericWriteProcedure);
     job.userId = conn.hello.userId;
     job.input = body.dump();
     job.writerInstance = conn.hello.instance;
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
+// rows.write (store.generic.v1, T2 + T3): atomic ops, staged file batch, and pre-validated events.
+void Daemon::acceptRowsWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
+    nlohmann::ordered_json body = payload.empty() ? nlohmann::ordered_json::parse(request.params.dump())
+                                                  : nlohmann::ordered_json::parse(textOf(payload), nullptr, false);
+    if (!body.is_object()) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "the input of rows.write is not a JSON object"));
+        return;
+    }
+    std::vector<wire::ChangeEvent> events;
+    if (const auto evIt = body.find("events"); evIt != body.end() && !evIt->is_null()) {
+        auto parsed = wire::parseWriteEvents(Json::parse(evIt->dump()));
+        if (!parsed) {
+            refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, parsed.error().message));
+            return;
+        }
+        if (auto sizeErr = validateEventFrames(parsed.value(), conn.hello.userId, conn.hello.instance,
+                                               m_options.limits.maxPayloadBytes)) {
+            refuse(conn.id, request.id, std::move(*sizeErr));
+            return;
+        }
+        events = std::move(parsed).value();
+    }
+    bool hasFiles = false;
+    if (const auto fIt = body.find("files"); fIt != body.end() && !fIt->is_null()) {
+        auto parsed = filebatch::parseFileOps(Json::parse(fIt->dump()));
+        if (!parsed) {
+            refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, parsed.error().message));
+            return;
+        }
+        hasFiles = !parsed.value().empty();
+    }
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = "generic";
+    // When a single-op batch targets one row by id, key it by `<kind>:<id>` so
+    // same-row writes preserve accept order while interactive writes to another
+    // row can pass them (D12).
+    if (const auto opsIt = body.find("ops"); opsIt != body.end() && opsIt->is_array() && opsIt->size() == 1 && opsIt->at(0).is_object()) {
+        const auto& op = opsIt->at(0);
+        if (const auto idIt = op.find("id"); idIt != op.end() && idIt->is_string() && !idIt->get_ref<const std::string&>().empty()) {
+            for (const char* verb : {"patch", "delete", "put"}) {
+                if (const auto kIt = op.find(verb); kIt != op.end() && kIt->is_string() && !kIt->get_ref<const std::string&>().empty()) {
+                    job.key = kIt->get<std::string>() + ":" + idIt->get<std::string>();
+                    break;
+                }
+            }
+        }
+    }
+    job.priority = request.priority;
+    job.payloadOperation = true;
+    job.method = request.method;
+    job.procedure = std::string(kGenericWriteProcedure);
+    job.userId = conn.hello.userId;
+    job.input = body.dump();
+    job.writerInstance = conn.hello.instance;
+    if (const auto mutIt = body.find("mutationId"); mutIt != body.end() && mutIt->is_string()) {
+        job.mutationId = mutIt->get<std::string>();
+    }
+    job.refreshRoots = hasFiles;
+    job.events = std::move(events);
     (void)m_scheduler.enqueue(std::move(job));
 }
 
@@ -1081,58 +1230,72 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
     ReadJob job;
     job.kind = stringOf(params, "kind");
     const std::string id = stringOf(params, "id");
-    if (method == "documents.load" || method == "rows.loadDocument" || method == "documents.versions") {
+    if (method == "documents.load" || method == "rows.loadDocument") {
         if (!isDocumentKind(job.kind)) return refuseWith(ErrorCode::Validation, "unknown document kind " + job.kind);
         if (id.empty()) return refuseWith(ErrorCode::Validation, method + " needs an id");
-        job.procedure = method == "documents.versions" ? "versions.list" : "documents.load";
-        Json readInput{{"kind", job.kind}, {"id", id}};
-        if (method == "documents.versions") {
-            if (const auto it = params.find("includeGraph"); it != params.end() && it->is_boolean()) {
-                readInput["includeGraph"] = *it;
-            }
-            if (const auto it = params.find("limit"); it != params.end() && it->is_number_integer()) {
-                readInput["limit"] = *it;
-            }
-        }
-        job.input = readInput.dump();
+        job.procedure = "documents.load";
+        job.input = Json{{"kind", job.kind}, {"id", id}}.dump();
     } else if (method == "projects.documentByFile") {
         const std::string path = stringOf(params, "path");
         if (id.empty()) return refuseWith(ErrorCode::Validation, "projects.documentByFile needs an id");
         if (path.empty()) return refuseWith(ErrorCode::Validation, "projects.documentByFile needs a path");
         job.procedure = "projects.documentByFile";
         job.input = Json{{"id", id}, {"path", path}}.dump();
-    } else if (runtraces::serves(method) || examples::serves(method)) {
-        job.procedure = method;
-        job.input = params.is_object() ? params.dump() : std::string("{}");
-    } else if (method == "rows.list" && rowgeneric::descriptor(job.kind) != nullptr) {
-        // The read store checks kind, where, order, limit, cursor and columns (gap C14).
-        job.procedure = std::string(rowgeneric::kListProcedure);
-        Json input = params;
-        // The scope is the session's, added below. A `scope` the caller sent is no grant.
-        input.erase("scope");
-        job.input = input.dump();
     } else {
-        if (!isRowKind(job.kind)) return refuseWith(ErrorCode::Validation, "unknown row kind " + job.kind);
-        const std::string_view prefix = rowPrefix(job.kind);
-        if (prefix.empty()) return refuseWith(ErrorCode::Unsupported, "no backend serves " + job.kind + " rows yet", {{"capability", nullptr}});
-        if (method == "rows.get") {
-            if (id.empty()) return refuseWith(ErrorCode::Validation, "rows.get needs an id");
-            job.procedure = std::string(prefix) + ".get";
-            job.input = Json{{"id", id}}.dump();
-        } else if (method == "rows.getMany") {
-            const auto ids = params.find("ids");
-            if (ids == params.end() || !ids->is_array()) return refuseWith(ErrorCode::Validation, "rows.getMany needs ids");
-            job.procedure = std::string(prefix) + ".getMany";
-            job.input = Json{{"ids", *ids}}.dump();
-        } else if (method == "rows.list") {
-            if (params.contains("where") || params.contains("order") || params.contains("columns")) {
-                return refuseWith(ErrorCode::Validation, "where, order and columns need a kind of rows.generic.v1, not " + job.kind);
+        // N19: enforce the descriptor operation allowlist before routing to generic or legacy read handlers.
+        const TableDescriptor* rt = m_descriptors ? m_descriptors->findByKind(job.kind) : nullptr;
+        if (rt != nullptr) {
+            if ((method == "rows.get" || method == "rows.getMany") && !rt->allows(RowOperation::Get)) {
+                return refuseWith(ErrorCode::GrantDenied, "descriptors.json does not permit get on " + job.kind);
             }
-            const auto query = params.find("query");
-            job.procedure = std::string(prefix) + ".list";
-            job.input = Json{{"query", query != params.end() && query->is_object() ? *query : Json::object()}}.dump();
+            if (method == "rows.list" && !rt->allows(RowOperation::List)) {
+                return refuseWith(ErrorCode::GrantDenied, "descriptors.json does not permit list on " + job.kind);
+            }
+        }
+        const bool hasGenericListParams =
+            params.is_object() && !params.contains("query") &&
+            (params.contains("where") || params.contains("order") || params.contains("columns") ||
+             params.contains("limit") || params.contains("cursor"));
+        if (method == "rows.list" &&
+            (rowgeneric::descriptor(job.kind) != nullptr ||
+             (rt != nullptr && (rowPrefix(job.kind).empty() || hasGenericListParams)))) {
+            // The read store checks kind, where, order, limit, cursor and columns (gap C14 / T1 / N20).
+            job.procedure = std::string(rowgeneric::kListProcedure);
+            Json input = params;
+            // The scope is the session's, added below. A `scope` the caller sent is no grant.
+            input.erase("scope");
+            job.input = input.dump();
+        } else if (method == "rows.get" &&
+                   (rowgeneric::descriptor(job.kind) != nullptr ||
+                    ((params.contains("columns") || rowPrefix(job.kind).empty()) && rt != nullptr))) {
+            if (id.empty()) return refuseWith(ErrorCode::Validation, "rows.get needs an id");
+            job.procedure = std::string(rowgeneric::kGetProcedure);
+            Json getInput = {{"kind", job.kind}, {"id", id}};
+            if (params.contains("columns")) getInput["columns"] = params["columns"];
+            job.input = getInput.dump();
         } else {
-            return refuseWith(ErrorCode::Unsupported, "unknown method " + method, {{"capability", nullptr}});
+            if (!isRowKind(job.kind)) return refuseWith(ErrorCode::Validation, "unknown row kind " + job.kind);
+            const std::string_view prefix = rowPrefix(job.kind);
+            if (prefix.empty()) return refuseWith(ErrorCode::Unsupported, "no backend serves " + job.kind + " rows yet", {{"capability", nullptr}});
+            if (method == "rows.get") {
+                if (id.empty()) return refuseWith(ErrorCode::Validation, "rows.get needs an id");
+                job.procedure = std::string(prefix) + ".get";
+                job.input = Json{{"id", id}}.dump();
+            } else if (method == "rows.getMany") {
+                const auto ids = params.find("ids");
+                if (ids == params.end() || !ids->is_array()) return refuseWith(ErrorCode::Validation, "rows.getMany needs ids");
+                job.procedure = std::string(prefix) + ".getMany";
+                job.input = Json{{"ids", *ids}}.dump();
+            } else if (method == "rows.list") {
+                if (params.contains("where") || params.contains("order") || params.contains("columns")) {
+                    return refuseWith(ErrorCode::Validation, "where, order and columns need a kind of rows.generic.v1, not " + job.kind);
+                }
+                const auto query = params.find("query");
+                job.procedure = std::string(prefix) + ".list";
+                job.input = Json{{"query", query != params.end() && query->is_object() ? *query : Json::object()}}.dump();
+            } else {
+                return refuseWith(ErrorCode::Unsupported, "unknown method " + method, {{"capability", nullptr}});
+            }
         }
     }
     // The operation checks the project of the row it loads, and a list filters by it before the page limit (5.4).
@@ -1176,58 +1339,10 @@ void Daemon::queueRead(ReadJob job) {
 
 // ---- gap operations (S5) ---------------------------------------------------
 
-// documents.create and documents.remove on the C++ lifecycle store (Q25).
-void Daemon::acceptLifecycle(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
-    const Json& params = request.params;
-    const bool create = request.method == "documents.create";
-    const auto refuseWith = [&](ErrorCode code, std::string message) {
-        refuse(conn.id, request.id, WireError::make(code, std::move(message)));
-    };
-    const std::string kind = stringOf(params, "kind");
-    if (!isDocumentKind(kind)) return refuseWith(ErrorCode::Validation, "unknown document kind " + kind);
-    Json input = Json::object();
-    std::string id = stringOf(params, "id");
-    if (create) {
-        input = payload.empty() ? Json::object() : Json::parse(textOf(payload), nullptr, false);
-        if (!input.is_object()) return refuseWith(ErrorCode::Validation, "the create input is not a JSON object");
-        const std::string projectId = stringOf(params, "projectId");
-        if (!projectId.empty() && !input.contains("projectId") && !input.contains("project_id")) input["projectId"] = projectId;
-        id = stringOf(input, "id");
-        if (id.empty()) id = transport::randomHex32();
-    } else if (id.empty()) {
-        return refuseWith(ErrorCode::Validation, "documents.remove needs an id");
-    }
-    input["kind"] = saveKindOf(kind);
-    input["id"] = id;
-    input["editingInstance"] = conn.hello.instance;
-    // The procedure checks the project of the new document, or of the stored one, against the scope (5.4).
-    input.erase("scope");
-    if (const Scope scope = scopeOf(conn); !scope.all) input["scope"] = scope.toJson();
-    WriteJob job;
-    job.connection = conn.id;
-    job.requestId = request.id;
-    job.key = kind + ":" + id;
-    job.priority = request.priority;
-    job.payloadOperation = create;
-    job.method = request.method;
-    job.procedure = std::string(kLifecycleProcedure);
-    job.userId = conn.hello.userId;
-    job.input = input.dump();
-    job.writerInstance = conn.hello.instance;
-    job.refreshRoots = true;
-    (void)m_scheduler.enqueue(std::move(job));
-}
-
 // The methods of the C++ gap store. They run under the scheduler, so no two
 // stores write at once (D11, D12).
 void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
     const std::string& method = request.method;
-    const std::string renameKind = stringOf(request.params, "kind");
-    if (method == "documents.rename" && (!SaveStore::serves(renameKind) || stringOf(request.params, "id").empty() ||
-                                         stringOf(request.params, "name").empty())) {
-        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "documents.rename needs kind, id and name"));
-        return;
-    }
     WriteJob job;
     job.connection = conn.id;
     job.requestId = request.id;
@@ -1248,94 +1363,348 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
     (void)m_scheduler.enqueue(std::move(job));
 }
 
-// Every method of 7.8 runs in the write scheduler under the key of its asset,
-// so a list is ordered after the writes of the document accepted before it.
-void Daemon::acceptTextVersion(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
-    const std::string_view markdown = textOf(payload);
-    // The Markdown travels in the job as JSON text, which holds UTF-8 only.
-    if (!textversions::isUtf8(markdown)) {
-        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "the Markdown is not valid UTF-8"));
+void Daemon::acceptTrigger(Connection& conn, const wire::Request& request) {
+    const std::string& method = request.method;
+    const Json& params = request.params;
+    const std::uint64_t connId = conn.id;
+    const std::uint64_t reqId = request.id;
+    const std::string userId = conn.hello.userId;
+
+    if (method != "triggers.listByWorkflow" && method != "triggers.running" && method != "triggers.start" &&
+        method != "triggers.stop" && method != "triggers.fire" && method != "jobs.triggersRunning" &&
+        method != "jobs.triggerStart" && method != "jobs.triggerStop" && method != "jobs.cancel") {
+        refuse(connId, reqId, WireError::make(ErrorCode::Unsupported, "unknown trigger method " + method));
         return;
     }
-    WriteJob job;
-    job.connection = conn.id;
-    job.requestId = request.id;
-    job.key = TextVersionStore::keyOf(request.params);
-    job.priority = request.priority;
-    job.payloadOperation = textversions::answersPayload(request.method);
-    job.method = request.method;
-    job.procedure = std::string(kTextVersionProcedure);
-    job.userId = conn.hello.userId;
-    // The scope is the session's. The operation checks the project of the asset it loads against it (5.4).
-    Json params = request.params.is_object() ? request.params : Json::object();
-    params.erase("scope");
-    if (const Scope scope = scopeOf(conn); !scope.all) params["scope"] = scope.toJson();
-    job.input = Json{{"params", std::move(params)}, {"payload", markdown}}.dump();
-    job.writerInstance = conn.hello.instance;
-    job.refreshRoots = true;
-    (void)m_scheduler.enqueue(std::move(job));
+
+    auto onDone = [mailbox = m_mailbox, connId, reqId](TriggerRpcOutcome outcome) mutable {
+        mailbox->post([connId, reqId, outcome = std::move(outcome)](Daemon& self) mutable {
+            if (outcome.error) {
+                self.refuse(connId, reqId, std::move(*outcome.error));
+                return;
+            }
+            self.respond(connId, reqId, std::move(outcome.result));
+        });
+    };
+
+    m_triggers->forwardRpc(method, userId, params.is_object() ? params : Json::object(), std::move(onDone));
 }
 
-// The store's worker ended the operation. The response is queued before the events of the write.
-void Daemon::onTextVersionDone(TextVersionOutcome outcome) {
-    if (!m_running) return;
-    const WriteJob job = std::move(*m_running);
-    m_running.reset();
-    if (outcome.error) {
-        refuse(job.connection, job.requestId, std::move(*outcome.error));
-    } else {
-        respond(job.connection, job.requestId, std::move(outcome.result), bytesOf(outcome.payload));
-        for (auto& event : outcome.events) {
-            event.writerInstance = job.writerInstance;
-            publish(event);
+// ---- sql.v1 (T8) -----------------------------------------------------------
+
+void Daemon::acceptSql(Connection& conn, const wire::Request& request) {
+    const std::string& method = request.method;
+    const Json& params = request.params;
+    const auto refuseWith = [&](ErrorCode code, std::string message, Json data = nullptr) {
+        refuse(conn.id, request.id, WireError::make(code, std::move(message), std::move(data)));
+    };
+
+    if (auto dbErr = sqlstore::validateDatabaseSelector(params, vectorsAvailable())) {
+        refuse(conn.id, request.id, std::move(*dbErr));
+        return;
+    }
+    const std::string targetDb = stringOf(params, "database").empty() ? std::string("main") : stringOf(params, "database");
+
+    const auto hasNonNull = [&params](const char* key) {
+        if (!params.is_object()) return false;
+        const auto it = params.find(key);
+        return it != params.end() && !it->is_null();
+    };
+
+    const auto parseEventsField = [&]() -> std::optional<std::vector<wire::ChangeEvent>> {
+        if (!hasNonNull("events")) return std::vector<wire::ChangeEvent>{};
+        auto parsed = wire::parseWriteEvents(params["events"]);
+        if (!parsed) {
+            refuseWith(ErrorCode::Validation, parsed.error().message);
+            return std::nullopt;
+        }
+        if (auto sizeErr = validateEventFrames(parsed.value(), conn.hello.userId, conn.hello.instance,
+                                               m_options.limits.maxPayloadBytes)) {
+            refuse(conn.id, request.id, std::move(*sizeErr));
+            return std::nullopt;
+        }
+        return std::move(parsed).value();
+    };
+
+    const auto parseFilesField = [&]() -> std::optional<std::vector<filebatch::FileOp>> {
+        if (!hasNonNull("files")) return std::vector<filebatch::FileOp>{};
+        auto parsed = filebatch::parseFileOps(params["files"]);
+        if (!parsed) {
+            refuseWith(ErrorCode::Validation, parsed.error().message);
+            return std::nullopt;
+        }
+        return std::move(parsed).value();
+    };
+
+    if (method == "sql.query") {
+        const auto sqlIt = params.find("sql");
+        if (sqlIt == params.end() || !sqlIt->is_string() || sqlIt->get_ref<const std::string&>().empty()) {
+            return refuseWith(ErrorCode::Validation, "sql.query requires a non-empty sql string");
+        }
+        if (hasNonNull("params") && !params["params"].is_array()) {
+            return refuseWith(ErrorCode::Validation, "sql.query params must be an array");
+        }
+        if (hasNonNull("txId")) {
+            if (!params["txId"].is_string() || params["txId"].get_ref<const std::string&>().empty()) {
+                return refuseWith(ErrorCode::Validation, "txId must be a non-empty string");
+            }
+            const std::string txId = params["txId"].get<std::string>();
+            if (!m_activeSqlTx || m_activeSqlTx->connectionId != conn.id || m_activeSqlTx->txId != txId ||
+                m_activeSqlTx->starting || m_activeSqlTx->cancelling) {
+                return refuseWith(ErrorCode::NotFound, "SQL transaction is not active");
+            }
+            if (hasNonNull("database") && params["database"].get<std::string>() != m_activeSqlTx->database) {
+                return refuseWith(ErrorCode::Validation, "database does not match active SQL transaction");
+            }
+            m_activeSqlTx->queue.push_back(SqlTxRequest{conn.id, request.id, method, conn.hello.userId, conn.hello.instance, params, {}, {}});
+            pumpSqlTx();
+            return;
+        }
+        ReadJob job;
+        job.connection = conn.id;
+        job.requestId = request.id;
+        job.priority = request.priority;
+        job.method = method;
+        job.procedure = std::string(sqlstore::kReadQueryProcedure);
+        job.userId = conn.hello.userId;
+        job.input = params.dump();
+        job.database = targetDb;
+        queueRead(std::move(job));
+        return;
+    }
+
+    if (method == "sql.exec") {
+        if (hasNonNull("files")) {
+            return refuseWith(ErrorCode::Validation, "files are supported on sql.batch and sql.tx.commit, not sql.exec");
+        }
+        const auto sqlIt = params.find("sql");
+        if (sqlIt == params.end() || !sqlIt->is_string() || sqlIt->get_ref<const std::string&>().empty()) {
+            return refuseWith(ErrorCode::Validation, "sql.exec requires a non-empty sql string");
+        }
+        if (hasNonNull("params") && !params["params"].is_array()) {
+            return refuseWith(ErrorCode::Validation, "sql.exec params must be an array");
+        }
+        if (hasNonNull("txId")) {
+            if (!params["txId"].is_string() || params["txId"].get_ref<const std::string&>().empty()) {
+                return refuseWith(ErrorCode::Validation, "txId must be a non-empty string");
+            }
+            if (hasNonNull("events")) {
+                return refuseWith(ErrorCode::Validation, "sql.exec with txId cannot include events; pass events to sql.tx.commit");
+            }
+            const std::string txId = params["txId"].get<std::string>();
+            if (!m_activeSqlTx || m_activeSqlTx->connectionId != conn.id || m_activeSqlTx->txId != txId ||
+                m_activeSqlTx->starting || m_activeSqlTx->cancelling) {
+                return refuseWith(ErrorCode::NotFound, "SQL transaction is not active");
+            }
+            if (hasNonNull("database") && params["database"].get<std::string>() != m_activeSqlTx->database) {
+                return refuseWith(ErrorCode::Validation, "database does not match active SQL transaction");
+            }
+            m_activeSqlTx->queue.push_back(SqlTxRequest{conn.id, request.id, method, conn.hello.userId, conn.hello.instance, params, {}, {}});
+            pumpSqlTx();
+            return;
+        }
+        auto events = parseEventsField();
+        if (!events) return;
+        WriteJob job;
+        job.connection = conn.id;
+        job.requestId = request.id;
+        job.key = "sql";
+        job.priority = request.priority;
+        job.payloadOperation = true;
+        job.method = method;
+        job.procedure = std::string(kSqlExecProcedure);
+        job.userId = conn.hello.userId;
+        job.input = params.dump();
+        job.writerInstance = conn.hello.instance;
+        job.database = targetDb;
+        job.events = std::move(*events);
+        (void)m_scheduler.enqueue(std::move(job));
+        return;
+    }
+
+    if (method == "sql.batch") {
+        const auto stmtsIt = params.find("statements");
+        if (stmtsIt == params.end() || !stmtsIt->is_array()) {
+            return refuseWith(ErrorCode::Validation, "sql.batch requires a statements array");
+        }
+        auto files = parseFilesField();
+        if (!files) return;
+        if (targetDb == "vectors" && !files->empty()) {
+            return refuseWith(ErrorCode::Validation, "project-file operations are only supported on the main database");
+        }
+        auto events = parseEventsField();
+        if (!events) return;
+        WriteJob job;
+        job.connection = conn.id;
+        job.requestId = request.id;
+        job.key = "sql";
+        job.priority = request.priority;
+        job.payloadOperation = true;
+        job.method = method;
+        job.procedure = std::string(kSqlBatchProcedure);
+        job.userId = conn.hello.userId;
+        job.input = params.dump();
+        job.writerInstance = conn.hello.instance;
+        job.refreshRoots = !files->empty();
+        job.database = targetDb;
+        job.events = std::move(*events);
+        job.files = std::move(*files);
+        (void)m_scheduler.enqueue(std::move(job));
+        return;
+    }
+
+    if (method == "sql.tx.begin") {
+        WriteJob job;
+        job.connection = conn.id;
+        job.requestId = request.id;
+        job.key = "sql";
+        job.priority = request.priority;
+        job.payloadOperation = false;
+        job.method = method;
+        job.procedure = std::string(kSqlTxBeginProcedure);
+        job.userId = conn.hello.userId;
+        job.input = params.dump();
+        job.writerInstance = conn.hello.instance;
+        job.database = targetDb;
+        (void)m_scheduler.enqueue(std::move(job));
+        return;
+    }
+
+    if (method == "sql.tx.savepoint") {
+        const std::string txId = stringOf(params, "txId");
+        const std::string action = stringOf(params, "action");
+        const std::string name = stringOf(params, "name");
+        if (txId.empty()) return refuseWith(ErrorCode::Validation, "sql.tx.savepoint requires txId");
+        if (action != "create" && action != "release" && action != "rollback") {
+            return refuseWith(ErrorCode::Validation, "sql.tx.savepoint action must be create, release, or rollback");
+        }
+        if (!sqlstore::isValidSavepointName(name)) {
+            return refuseWith(ErrorCode::Validation, "sql.tx.savepoint name must match ^[A-Za-z_][A-Za-z0-9_]*$");
+        }
+        if (!m_activeSqlTx || m_activeSqlTx->connectionId != conn.id || m_activeSqlTx->txId != txId ||
+            m_activeSqlTx->starting || m_activeSqlTx->cancelling) {
+            return refuseWith(ErrorCode::NotFound, "SQL transaction is not active");
+        }
+        if (hasNonNull("database") && targetDb != m_activeSqlTx->database) {
+            return refuseWith(ErrorCode::Validation, "database does not match active SQL transaction");
+        }
+        m_activeSqlTx->queue.push_back(SqlTxRequest{conn.id, request.id, method, conn.hello.userId, conn.hello.instance, params, {}, {}});
+        pumpSqlTx();
+        return;
+    }
+
+    if (method == "sql.tx.commit") {
+        const std::string txId = stringOf(params, "txId");
+        if (txId.empty()) return refuseWith(ErrorCode::Validation, "sql.tx.commit requires txId");
+        auto files = parseFilesField();
+        if (!files) return;
+        auto events = parseEventsField();
+        if (!events) return;
+        if (!m_activeSqlTx || m_activeSqlTx->connectionId != conn.id || m_activeSqlTx->txId != txId ||
+            m_activeSqlTx->starting || m_activeSqlTx->cancelling) {
+            return refuseWith(ErrorCode::NotFound, "SQL transaction is not active");
+        }
+        if (hasNonNull("database") && targetDb != m_activeSqlTx->database) {
+            return refuseWith(ErrorCode::Validation, "database does not match active SQL transaction");
+        }
+        if (m_activeSqlTx->database == "vectors" && !files->empty()) {
+            return refuseWith(ErrorCode::Validation, "project-file operations are only supported on the main database");
+        }
+        m_activeSqlTx->queue.push_back(
+            SqlTxRequest{conn.id, request.id, method, conn.hello.userId, conn.hello.instance, params, std::move(*events), std::move(*files)});
+        pumpSqlTx();
+        return;
+    }
+
+    if (method == "sql.tx.rollback") {
+        const std::string txId = stringOf(params, "txId");
+        if (txId.empty()) return refuseWith(ErrorCode::Validation, "sql.tx.rollback requires txId");
+        if (!m_activeSqlTx || m_activeSqlTx->connectionId != conn.id || m_activeSqlTx->txId != txId ||
+            m_activeSqlTx->starting || m_activeSqlTx->cancelling) {
+            return refuseWith(ErrorCode::NotFound, "SQL transaction is not active");
+        }
+        if (hasNonNull("database") && targetDb != m_activeSqlTx->database) {
+            return refuseWith(ErrorCode::Validation, "database does not match active SQL transaction");
+        }
+        m_activeSqlTx->queue.push_back(SqlTxRequest{conn.id, request.id, method, conn.hello.userId, conn.hello.instance, params, {}, {}});
+        pumpSqlTx();
+        return;
+    }
+
+    refuseWith(ErrorCode::Unsupported, "unknown SQL method " + method);
+}
+
+void Daemon::acceptMutations(Connection& conn, const wire::Request& request) {
+    const std::string& method = request.method;
+    const Json& params = request.params;
+    const auto refuseWith = [&](ErrorCode code, std::string message, Json data = nullptr) {
+        refuse(conn.id, request.id, WireError::make(code, std::move(message), std::move(data)));
+    };
+    if (method != "mutations.find" && method != "mutations.record" &&
+        method != "mutations.removeDocument" && method != "mutations.prune") {
+        return refuseWith(ErrorCode::Unsupported, "unknown mutations method " + method);
+    }
+    if (!params.is_object()) {
+        return refuseWith(ErrorCode::Validation, method + " params must be a JSON object");
+    }
+    if (const auto dbIt = params.find("database"); dbIt != params.end() && !dbIt->is_null()) {
+        if (!dbIt->is_string() || dbIt->get_ref<const std::string&>() != "main") {
+            return refuseWith(ErrorCode::Validation, "mutations.* is only supported on the main database");
         }
     }
-    m_scheduler.settled();
-}
-
-// The five methods of one document version (7.1, gap C4) run in the write
-// scheduler under the key of the saves of the document, so a restore and a
-// save of one document never interleave.
-void Daemon::acceptVersion(Connection& conn, const wire::Request& request) {
-    Json params = request.params.is_object() ? request.params : Json::object();
-    if (!isDocumentKind(stringOf(params, "kind")) || stringOf(params, "id").empty()) {
-        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, request.method + " needs a document kind and an id"));
+    if (const auto txIt = params.find("txId"); txIt != params.end() && !txIt->is_null()) {
+        if (!txIt->is_string() || txIt->get_ref<const std::string&>().empty()) {
+            return refuseWith(ErrorCode::Validation, "txId must be a non-empty string");
+        }
+        const std::string txId = txIt->get<std::string>();
+        if (!m_activeSqlTx || m_activeSqlTx->connectionId != conn.id || m_activeSqlTx->txId != txId ||
+            m_activeSqlTx->starting || m_activeSqlTx->cancelling) {
+            return refuseWith(ErrorCode::NotFound, "SQL transaction is not active");
+        }
+        if (m_activeSqlTx->database != "main") {
+            return refuseWith(ErrorCode::Validation, "mutations.* is only supported on the main database");
+        }
+        m_activeSqlTx->queue.push_back(
+            SqlTxRequest{conn.id, request.id, method, conn.hello.userId, conn.hello.instance, params, {}, {}});
+        pumpSqlTx();
+        return;
+    }
+    if (method == "mutations.find") {
+        ReadJob job;
+        job.connection = conn.id;
+        job.requestId = request.id;
+        job.priority = request.priority;
+        job.method = method;
+        job.procedure = std::string(sqlstore::kMutationsFindProcedure);
+        job.userId = conn.hello.userId;
+        job.input = params.dump();
+        queueRead(std::move(job));
         return;
     }
     WriteJob job;
     job.connection = conn.id;
     job.requestId = request.id;
-    job.key = VersionStore::keyOf(params);
+    job.key = "sql";
     job.priority = request.priority;
-    job.payloadOperation = versions::answersPayload(request.method);
-    job.method = request.method;
-    job.procedure = std::string(kVersionProcedure);
+    job.payloadOperation = false;
+    job.method = method;
+    job.procedure = std::string(kMutationsWriteProcedure);
     job.userId = conn.hello.userId;
-    // The scope is the session's. The operation checks the project of the document it loads against it (5.4).
-    params.erase("scope");
-    if (const Scope scope = scopeOf(conn); !scope.all) params["scope"] = scope.toJson();
-    // The writer of a restore, as of a save: the editing instance of the request, or the one of the connection.
-    std::string editingInstance = stringOf(params, "editingInstance");
-    if (!editingInstance.empty() && !hex32(editingInstance)) {
-        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "editingInstance must be 32 lowercase hex characters"));
-        return;
-    }
     job.input = params.dump();
-    job.writerInstance = editingInstance.empty() ? conn.hello.instance : std::move(editingInstance);
-    job.refreshRoots = request.method == "documents.restoreVersion";
+    job.writerInstance = conn.hello.instance;
     (void)m_scheduler.enqueue(std::move(job));
 }
 
-// The version store's worker ended the operation. The response is queued before the event of a restore.
-void Daemon::onVersionDone(VersionOutcome outcome) {
+void Daemon::onSqlStandaloneDone(SqlOutcome outcome) {
     if (!m_running) return;
-    const WriteJob job = std::move(*m_running);
+    WriteJob job = std::move(*m_running);
     m_running.reset();
     if (outcome.error) {
         refuse(job.connection, job.requestId, std::move(*outcome.error));
     } else {
         respond(job.connection, job.requestId, std::move(outcome.result), bytesOf(outcome.payload));
-        for (auto& event : outcome.events) {
+        for (auto& event : job.events) {
+            event.ownerId = job.userId;
             event.writerInstance = job.writerInstance;
             publish(event);
         }
@@ -1344,115 +1713,233 @@ void Daemon::onVersionDone(VersionOutcome outcome) {
     m_scheduler.settled();
 }
 
-void Daemon::acceptTrigger(Connection& conn, const wire::Request& request) {
-    const std::string& method = request.method;
-    const Json& params = request.params;
-    const std::uint64_t connId = conn.id;
-    const std::uint64_t reqId = request.id;
-    const std::string userId = conn.hello.userId;
-    const std::string writerInstance = conn.hello.instance;
+void Daemon::onSqlTxBeginDone(std::uint64_t generation, SqlOutcome outcome) {
+    if (!m_running || !m_activeSqlTx || m_activeSqlTx->generation != generation) return;
+    const std::uint64_t connId = m_running->connection;
+    const std::uint64_t reqId = m_running->requestId;
+    m_activeSqlTx->starting = false;
+    m_activeSqlTx->inFlight = false;
 
-    auto onDone = [mailbox = m_mailbox, connId, reqId, writerInstance](TriggerRpcOutcome outcome) mutable {
-        mailbox->post([connId, reqId, writerInstance, outcome = std::move(outcome)](Daemon& self) mutable {
-            if (outcome.error) {
-                self.refuse(connId, reqId, std::move(*outcome.error));
-                return;
-            }
-            Json result = outcome.payload.empty() ? Json::object() : Json::parse(outcome.payload, nullptr, false);
-            if (result.is_discarded()) result = Json::object();
-            self.respond(connId, reqId, std::move(result));
-            for (auto& event : outcome.events) {
-                event.writerInstance = writerInstance;
-                self.publish(event);
-            }
+    if (m_activeSqlTx->cancelling || outcome.cancelled) {
+        refuse(connId, reqId, m_activeSqlTx->cancelError.value_or(WireError::make(ErrorCode::Cancelled, "SQL transaction cancelled")));
+        // onSqlTxAborted releases m_activeSqlTx, m_running, and m_scheduler once worker cleanup completes.
+        return;
+    }
+    if (outcome.error) {
+        m_activeSqlTx.reset();
+        m_running.reset();
+        refuse(connId, reqId, std::move(*outcome.error));
+        m_scheduler.settled();
+        return;
+    }
+    if (m_connections.find(connId) == m_connections.end()) {
+        cancelActiveSqlTx(WireError::make(ErrorCode::Cancelled, "SQL transaction connection closed"));
+        return;
+    }
+    m_activeSqlTx->lastActivity = Clock::now();
+    respond(connId, reqId,
+            {{"txId", m_activeSqlTx->txId},
+             {"idleTimeoutMs", static_cast<std::uint64_t>(m_options.sqlTxIdleTimeout.count())},
+             {"maxDurationMs", static_cast<std::uint64_t>(m_options.sqlTxMaxDuration.count())}});
+}
+
+void Daemon::pumpSqlTx() {
+    if (!m_activeSqlTx || m_activeSqlTx->starting || m_activeSqlTx->inFlight || m_activeSqlTx->cancelling) return;
+    if (m_activeSqlTx->queue.empty()) return;
+    SqlTxRequest req = std::move(m_activeSqlTx->queue.front());
+    m_activeSqlTx->queue.pop_front();
+    m_activeSqlTx->inFlight = true;
+    const std::uint64_t gen = m_activeSqlTx->generation;
+    const std::string method = req.method;
+    Json params = req.params;
+    m_activeSqlTx->current = std::move(req);
+
+    auto onDone = [mailbox = m_mailbox, gen](SqlOutcome outcome) {
+        mailbox->post([gen, outcome = std::move(outcome)](Daemon& self) mutable {
+            self.onSqlTxStepDone(gen, std::move(outcome));
         });
     };
 
-    if (method == "triggers.listByWorkflow") {
-        std::string workflowId = stringOf(params, "workflowId");
-        if (workflowId.empty()) workflowId = stringOf(params, "workflow_id");
-        if (workflowId.empty()) {
-            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "workflowId is required"));
-            return;
+    SqlStore* targetSql = sqlStoreFor(m_activeSqlTx->database);
+    if (method == "sql.query") {
+        targetSql->queryInTx(gen, std::move(params), m_options.limits.maxPayloadBytes, std::move(onDone));
+    } else if (method == "sql.exec") {
+        targetSql->execInTx(gen, std::move(params), m_options.limits.maxPayloadBytes, std::move(onDone));
+    } else if (method == "sql.tx.savepoint") {
+        targetSql->savepointInTx(gen, stringOf(params, "action"), stringOf(params, "name"), std::move(onDone));
+    } else if (method == "sql.tx.commit") {
+        std::vector<filebatch::FileOp> files = std::move(m_activeSqlTx->current->files);
+        const std::string userId = m_activeSqlTx->current->userId;
+        if (files.empty()) {
+            targetSql->commitTx(gen, {}, userId, std::move(onDone));
+        } else {
+            readAs(userId, "workspaces.folders", "{}",
+                   [gen, userId, files = std::move(files), onDone = std::move(onDone)](Daemon& self, std::optional<WireError> error,
+                                                                                       std::string body) mutable {
+                       if (!error) {
+                           const Json answer = Json::parse(body, nullptr, false);
+                           std::vector<fs::path> folders;
+                           if (answer.is_object() && answer.contains("folders") && answer["folders"].is_array()) {
+                               for (const auto& folder : answer["folders"]) {
+                                   if (folder.is_string()) folders.emplace_back(folder.get<std::string>());
+                               }
+                           }
+                           if (self.m_pinnedRoots) {
+                               if (answer.is_object() && answer.contains("allRegistered") && answer["allRegistered"].is_array()) {
+                                   std::vector<filebatch::RegisteredWorkspace> registered;
+                                   for (const auto& item : answer["allRegistered"]) {
+                                       if (item.is_object() && item.contains("id") && item["id"].is_string() &&
+                                           item.contains("path") && item["path"].is_string()) {
+                                           registered.push_back({item["id"].get<std::string>(),
+                                                                 wire::pathFromUtf8(item["path"].get<std::string>())});
+                                       }
+                                   }
+                                   self.m_pinnedRoots->reconcileRegistered(registered);
+                               } else {
+                                   self.m_pinnedRoots->adopt(folders);
+                               }
+                           }
+                           (void)self.m_roots->replace(std::move(folders));
+                       }
+                       if (!self.m_activeSqlTx || self.m_activeSqlTx->generation != gen || self.m_activeSqlTx->cancelling) {
+                           return;
+                       }
+                       self.sqlStoreFor(self.m_activeSqlTx->database)->commitTx(gen, std::move(files), userId, std::move(onDone));
+                   });
         }
-        m_triggers->listByWorkflow(userId, std::move(workflowId), std::move(onDone));
-        return;
+    } else if (method == "sql.tx.rollback") {
+        targetSql->rollbackTx(gen, std::move(onDone));
+    } else if (method.starts_with("mutations.")) {
+        m_sql->mutationsInTx(gen, method, std::move(params), std::move(onDone));
     }
-    if (method == "triggers.running" || method == "jobs.triggersRunning") {
-        m_triggers->listRunning(userId, std::move(onDone));
-        return;
-    }
-    if (method == "triggers.start" || method == "jobs.triggerStart") {
-        const std::string id = stringOf(params, "id");
-        if (id.empty()) {
-            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "id is required"));
-            return;
-        }
-        m_triggers->startTrigger(userId, id, std::move(onDone));
-        return;
-    }
-    if (method == "triggers.stop" || method == "jobs.triggerStop") {
-        const std::string id = stringOf(params, "id");
-        if (id.empty()) {
-            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "id is required"));
-            return;
-        }
-        m_triggers->stopTrigger(userId, id, std::move(onDone));
-        return;
-    }
-    if (method == "triggers.fire") {
-        std::string regId = stringOf(params, "registrationId");
-        if (regId.empty()) regId = stringOf(params, "registration_id");
-        if (regId.empty()) regId = stringOf(params, "id");
-        if (regId.empty()) {
-            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "registrationId is required"));
-            return;
-        }
-        Json payload = Json::object();
-        if (params.is_object() && params.contains("payload") && !params["payload"].is_null()) {
-            payload = params["payload"];
-        }
-        std::optional<std::string> idemKey;
-        if (params.is_object()) {
-            if (const auto it = params.find("idempotencyKey"); it != params.end() && it->is_string()) {
-                idemKey = it->get<std::string>();
-            } else if (const auto it2 = params.find("idempotency_key"); it2 != params.end() && it2->is_string()) {
-                idemKey = it2->get<std::string>();
-            }
-        }
-        m_triggers->fireTrigger(userId, std::move(regId), std::move(payload), std::move(idemKey), std::move(onDone));
-        return;
-    }
-    if (method == "jobs.cancel") {
-        std::string jobId = stringOf(params, "id");
-        if (jobId.empty()) jobId = stringOf(params, "jobId");
-        if (jobId.empty()) jobId = stringOf(params, "job_id");
-        if (jobId.empty()) {
-            refuse(connId, reqId, WireError::make(ErrorCode::Validation, "id is required"));
-            return;
-        }
-        m_triggers->cancelJob(userId, std::move(jobId), std::move(onDone));
-        return;
-    }
-    refuse(connId, reqId, WireError::make(ErrorCode::Unsupported, "unknown trigger method " + method));
 }
 
-// The settings store's worker ended the operation. The body is the response
-// payload, and the response is queued before the events of the write (7.3).
-void Daemon::onSettingsDone(SettingsOutcome outcome) {
-    if (!m_running) return;
-    const WriteJob job = std::move(*m_running);
-    m_running.reset();
-    if (outcome.error) {
-        refuse(job.connection, job.requestId, std::move(*outcome.error));
-    } else {
-        respond(job.connection, job.requestId, Json::object(), bytesOf(outcome.payload));
-        for (auto& event : outcome.events) {
-            event.writerInstance = job.writerInstance;
+void Daemon::onSqlTxStepDone(std::uint64_t generation, SqlOutcome outcome) {
+    if (!m_activeSqlTx || m_activeSqlTx->generation != generation || !m_activeSqlTx->current) return;
+    SqlTxRequest req = std::move(*m_activeSqlTx->current);
+    m_activeSqlTx->current.reset();
+    m_activeSqlTx->inFlight = false;
+
+    if (req.method == "sql.tx.commit" && outcome.committed) {
+        // N5: commit won the synchronized commit point; reply if connected and ALWAYS publish events.
+        respond(req.connection, req.requestId, Json::object());
+        for (auto& event : req.events) {
+            event.ownerId = req.userId;
+            event.writerInstance = req.writerInstance;
             publish(event);
         }
+        if (m_triggers) m_triggers->notify();
+        if (!m_activeSqlTx->cancelling) {
+            while (!m_activeSqlTx->queue.empty()) {
+                const SqlTxRequest queued = std::move(m_activeSqlTx->queue.front());
+                m_activeSqlTx->queue.pop_front();
+                refuse(queued.connection, queued.requestId,
+                       WireError::make(ErrorCode::NotFound, "SQL transaction already closed"));
+            }
+            m_activeSqlTx.reset();
+            m_running.reset();
+            m_scheduler.settled();
+        }
+        return;
     }
+
+    if (m_activeSqlTx->cancelling) {
+        refuse(req.connection, req.requestId,
+               m_activeSqlTx->cancelError.value_or(WireError::make(ErrorCode::Cancelled, "SQL transaction cancelled")));
+        return;
+    }
+
+    const auto refuseQueuedClosed = [&](const WireError& err) {
+        while (!m_activeSqlTx->queue.empty()) {
+            const SqlTxRequest queued = std::move(m_activeSqlTx->queue.front());
+            m_activeSqlTx->queue.pop_front();
+            refuse(queued.connection, queued.requestId, err);
+        }
+    };
+
+    if (req.method == "sql.tx.commit") {
+        if (outcome.error) {
+            refuse(req.connection, req.requestId, std::move(*outcome.error));
+        } else {
+            respond(req.connection, req.requestId, Json::object());
+            for (auto& event : req.events) {
+                event.ownerId = req.userId;
+                event.writerInstance = req.writerInstance;
+                publish(event);
+            }
+            if (m_triggers) m_triggers->notify();
+        }
+        refuseQueuedClosed(WireError::make(ErrorCode::NotFound, "SQL transaction already closed"));
+        m_activeSqlTx.reset();
+        m_running.reset();
+        m_scheduler.settled();
+        return;
+    }
+
+    if (req.method == "sql.tx.rollback") {
+        respond(req.connection, req.requestId, Json::object());
+        refuseQueuedClosed(WireError::make(ErrorCode::NotFound, "SQL transaction already closed"));
+        m_activeSqlTx.reset();
+        m_running.reset();
+        m_scheduler.settled();
+        return;
+    }
+
+    if (outcome.error) {
+        refuse(req.connection, req.requestId, std::move(*outcome.error));
+        if (outcome.transactionClosed) {
+            refuseQueuedClosed(WireError::make(ErrorCode::NotFound, "SQL transaction was rolled back and closed"));
+            m_activeSqlTx.reset();
+            m_running.reset();
+            m_scheduler.settled();
+            return;
+        }
+    } else {
+        respond(req.connection, req.requestId, std::move(outcome.result), bytesOf(outcome.payload));
+    }
+    m_activeSqlTx->lastActivity = Clock::now();
+    pumpSqlTx();
+}
+
+void Daemon::cancelActiveSqlTx(WireError reason) {
+    if (!m_activeSqlTx || m_activeSqlTx->cancelling) return;
+    m_activeSqlTx->cancelling = true;
+    m_activeSqlTx->cancelError = reason;
+    while (!m_activeSqlTx->queue.empty()) {
+        const SqlTxRequest queued = std::move(m_activeSqlTx->queue.front());
+        m_activeSqlTx->queue.pop_front();
+        refuse(queued.connection, queued.requestId, reason);
+    }
+    const std::uint64_t gen = m_activeSqlTx->generation;
+    sqlStoreFor(m_activeSqlTx->database)->cancelLease(gen, [mailbox = m_mailbox, gen] {
+        mailbox->post([gen](Daemon& self) { self.onSqlTxAborted(gen); });
+    });
+}
+
+void Daemon::onSqlTxAborted(std::uint64_t generation) {
+    if (!m_activeSqlTx || m_activeSqlTx->generation != generation) return;
+    if (m_activeSqlTx->current) {
+        const SqlTxRequest req = std::move(*m_activeSqlTx->current);
+        m_activeSqlTx->current.reset();
+        refuse(req.connection, req.requestId,
+               m_activeSqlTx->cancelError.value_or(WireError::make(ErrorCode::Cancelled, "SQL transaction cancelled")));
+    }
+    m_activeSqlTx.reset();
+    m_running.reset();
     m_scheduler.settled();
+}
+
+void Daemon::checkSqlTxTimeout() {
+    if (!m_activeSqlTx || m_activeSqlTx->cancelling) return;
+    const auto now = Clock::now();
+    if (m_options.sqlTxMaxDuration.count() > 0 && now >= m_activeSqlTx->openedAt + m_options.sqlTxMaxDuration) {
+        cancelActiveSqlTx(WireError::make(ErrorCode::Cancelled, "SQL transaction exceeded maximum duration"));
+        return;
+    }
+    if (!m_activeSqlTx->starting && !m_activeSqlTx->inFlight && m_options.sqlTxIdleTimeout.count() > 0 &&
+        now >= m_activeSqlTx->lastActivity + m_options.sqlTxIdleTimeout) {
+        cancelActiveSqlTx(WireError::make(ErrorCode::Cancelled, "SQL transaction exceeded idle timeout"));
+    }
 }
 
 // The store's worker ended the operation. The job keeps the token until its response and events are queued.
@@ -1463,23 +1950,6 @@ void Daemon::onGapDone(GapOutcome outcome) {
         m_running.reset();
         refuse(job.connection, job.requestId, std::move(*outcome.error));
         m_scheduler.settled();
-        return;
-    }
-    if (m_running->method == "documents.rename") {
-        // The rename is a save with only the name, as timeline.update of the
-        // server is, on the C++ save store (Q25). The save writes the project
-        // file and gives the one `updated` event (7.1). It checks the stored
-        // project against the scope, in its transaction.
-        const Json params = Json::parse(m_running->input, nullptr, false);
-        const Json body = {{"name", stringOf(params, "name")}};
-        Json save{{"kind", stringOf(params, "kind")}, {"id", stringOf(params, "id")}, {"baseUpdatedAt", outcome.baseUpdatedAt},
-                  {"payload", body.dump()}};
-        if (params.contains("scope")) save["scope"] = params["scope"];
-        m_running->procedure = std::string(kSaveProcedure);
-        m_running->mutationId = transport::randomHex32();
-        m_running->input = save.dump();
-        m_running->refreshRoots = true;
-        releaseRunning();
         return;
     }
     if (outcome.payloadProcedure.empty()) {
@@ -1628,7 +2098,11 @@ bool Daemon::canStartPayload(std::uint64_t connection) const {
     if (it == m_connections.end()) return true;  // The reply will be dropped.
     const std::uint64_t queued = it->second->queuedBytes;
     if (queued >= m_options.limits.maxOutboundBytes) return false;
-    return !m_globalHold || queued < m_options.globalSmallBytes;
+    if (m_globalHold && (queued >= m_options.globalSmallBytes || it->second->readsInFlight > 0)) return false;
+    if (it->second->readsInFlight > 0 && (queued >= m_options.globalSmallBytes || m_totalQueued >= m_options.globalSmallBytes)) {
+        return false;
+    }
+    return true;
 }
 
 void Daemon::pumpWrites() {
@@ -1679,6 +2153,21 @@ void Daemon::releaseRunning() {
                         }
                     }
                     // The IO thread is the one writer of the set.
+                    if (self.m_pinnedRoots) {
+                        if (answer.is_object() && answer.contains("allRegistered") && answer["allRegistered"].is_array()) {
+                            std::vector<filebatch::RegisteredWorkspace> registered;
+                            for (const auto& item : answer["allRegistered"]) {
+                                if (item.is_object() && item.contains("id") && item["id"].is_string() &&
+                                    item.contains("path") && item["path"].is_string()) {
+                                    registered.push_back({item["id"].get<std::string>(),
+                                                          wire::pathFromUtf8(item["path"].get<std::string>())});
+                                }
+                            }
+                            self.m_pinnedRoots->reconcileRegistered(registered);
+                        } else {
+                            self.m_pinnedRoots->adopt(folders);
+                        }
+                    }
                     (void)self.m_roots->replace(std::move(folders));
                 } else {
                     self.m_log.line("warn", "workspaces.folders failed: " + error->message);
@@ -1708,74 +2197,11 @@ void Daemon::startSecrets(std::unique_ptr<SecretStore> store) {
     host.log = [this](std::string_view level, std::string_view text) { m_log.line(level, text); };
     m_secrets = std::make_unique<SecretsService>(std::move(store), std::move(host), hostConfiguredSecretKeys());
     m_capabilities.emplace_back(wire::capability::kSecrets);
+    m_capabilities.emplace_back(wire::capability::kSecretsIfAbsent);
 }
 
 void Daemon::startWrite() {
     if (!m_running) return;
-    if (m_running->procedure == kSaveProcedure) {
-        const Json input = Json::parse(m_running->input, nullptr, false);
-        SaveRequest request;
-        request.userId = m_running->userId;
-        request.kind = stringOf(input, "kind");
-        request.id = stringOf(input, "id");
-        request.baseUpdatedAt = stringOf(input, "baseUpdatedAt");
-        request.mutationId = m_running->mutationId;
-        request.editingInstance = m_running->writerInstance;
-        request.payload = stringOf(input, "payload");
-        // The one checked reader of a scope. A malformed one grants nothing.
-        const store::Scope scope = store::Scope::of(input);
-        request.scopeAll = scope.all && scope.valid;
-        if (scope.valid) request.scopeProjects = scope.projects;
-        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        m_save->submit(std::move(request), [mailbox = m_mailbox](SaveOutcome outcome) {
-            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onSaveDone(std::move(outcome)); });
-        });
-        return;
-    }
-    if (m_textVersions && m_running->procedure == kTextVersionProcedure) {
-        Json input = Json::parse(m_running->input, nullptr, false);
-        TextVersionRequest request;
-        request.method = m_running->method;
-        request.userId = m_running->userId;
-        request.params = input.is_object() && input.contains("params") ? std::move(input["params"]) : Json::object();
-        request.payload = stringOf(input, "payload");
-        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        m_textVersions->submit(std::move(request), [mailbox = m_mailbox](TextVersionOutcome outcome) {
-            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onTextVersionDone(std::move(outcome)); });
-        });
-        return;
-    }
-    if (m_versions && m_running->procedure == kVersionProcedure) {
-        VersionRequest request;
-        request.method = m_running->method;
-        request.userId = m_running->userId;
-        request.editingInstance = m_running->writerInstance;
-        request.params = Json::parse(m_running->input, nullptr, false);
-        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        m_versions->submit(std::move(request), [mailbox = m_mailbox](VersionOutcome outcome) {
-            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onVersionDone(std::move(outcome)); });
-        });
-        return;
-    }
-    if (m_running->procedure == kSettingsProcedure) {
-        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        m_settings->submit(SettingsRequest{m_running->method, m_running->userId, m_running->input}, [mailbox = m_mailbox](SettingsOutcome outcome) {
-            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onSettingsDone(std::move(outcome)); });
-        });
-        return;
-    }
-    if (m_running->procedure == kLifecycleProcedure) {
-        LifecycleRequest request;
-        request.create = m_running->method == "documents.create";
-        request.userId = m_running->userId;
-        request.kind = std::string(wireKindOf(stringOf(Json::parse(m_running->input, nullptr, false), "kind")));
-        request.input = m_running->input;
-        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        m_lifecycle->submit(std::move(request), [mailbox = m_mailbox](LifecycleOutcome outcome) {
-            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onLifecycleDone(std::move(outcome)); });
-        });
-        return;
-    }
     if (m_secrets && m_running->method.starts_with("secrets.")) {
         // The C++ store's write thread runs it while the job holds the token (D12).
         m_secrets->startWrite(*m_running);
@@ -1783,19 +2209,71 @@ void Daemon::startWrite() {
     }
     if (m_running->procedure == kPersonalProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        RowWriteRequest request{std::string(rowwrites::kEnsurePersonal), m_running->userId, "{}", m_options.limits.maxPayloadBytes};
-        m_rowWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
+        RowWriteRequest request{std::string(genericstore::kEnsurePersonal), m_running->userId, "{}", m_options.limits.maxPayloadBytes,
+                                m_running->writerInstance};
+        m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onPersonalDone(std::move(outcome)); });
         });
         return;
     }
-    if (m_running->procedure == kRowWriteProcedure) {
+    if (m_running->procedure == kGenericWriteProcedure) {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
-        RowWriteRequest request{m_running->method, m_running->userId, m_running->input, m_options.limits.maxPayloadBytes};
-        m_rowWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
+        RowWriteRequest request{m_running->method, m_running->userId, m_running->input, m_options.limits.maxPayloadBytes,
+                                m_running->writerInstance};
+        m_genericWrites->submit(std::move(request), [mailbox = m_mailbox](RowWriteOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
         });
         return;
+    }
+    if (m_running->procedure == kSqlExecProcedure) {
+        SqlStore* targetSql = sqlStoreFor(m_running->database);
+        if (targetSql != nullptr) {
+            Json params = Json::parse(m_running->input, nullptr, false);
+            targetSql->execStandalone(std::move(params), m_options.limits.maxPayloadBytes, [mailbox = m_mailbox](SqlOutcome outcome) {
+                mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onSqlStandaloneDone(std::move(outcome)); });
+            });
+            return;
+        }
+    }
+    if (m_sql && m_running->procedure == kMutationsWriteProcedure) {
+        Json params = Json::parse(m_running->input, nullptr, false);
+        m_sql->mutationsStandalone(m_running->method, std::move(params), [mailbox = m_mailbox](SqlOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onSqlStandaloneDone(std::move(outcome)); });
+        });
+        return;
+    }
+    if (m_running->procedure == kSqlBatchProcedure) {
+        SqlStore* targetSql = sqlStoreFor(m_running->database);
+        if (targetSql != nullptr) {
+            Json params = Json::parse(m_running->input, nullptr, false);
+            targetSql->batch(std::move(params), std::move(m_running->files), m_running->userId, m_options.limits.maxPayloadBytes,
+                             [mailbox = m_mailbox](SqlOutcome outcome) {
+                mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onSqlStandaloneDone(std::move(outcome)); });
+            });
+            return;
+        }
+    }
+    if (m_running->procedure == kSqlTxBeginProcedure) {
+        SqlStore* targetSql = sqlStoreFor(m_running->database);
+        if (targetSql != nullptr) {
+            const std::uint64_t gen = ++m_sqlTxGen;
+            ActiveSqlTx tx;
+            tx.connectionId = m_running->connection;
+            tx.txId = transport::randomHex32();
+            tx.generation = gen;
+            tx.database = m_running->database.empty() ? std::string("main") : m_running->database;
+            tx.openedAt = Clock::now();
+            tx.lastActivity = tx.openedAt;
+            tx.starting = true;
+            tx.inFlight = true;
+            m_activeSqlTx = std::move(tx);
+            targetSql->beginTx(gen, [mailbox = m_mailbox, gen](SqlOutcome outcome) {
+                mailbox->post([gen, outcome = std::move(outcome)](Daemon& self) mutable {
+                    self.onSqlTxBeginDone(gen, std::move(outcome));
+                });
+            });
+            return;
+        }
     }
     // Every method has one backend (Q24). A job with no store is a fault of the dispatch.
     const WriteJob job = std::move(*m_running);
@@ -1804,52 +2282,11 @@ void Daemon::startWrite() {
     m_scheduler.settled();
 }
 
-// A documents.save or documents.rename of the C++ save store ended.
-void Daemon::onSaveDone(SaveOutcome outcome) {
-    if (!m_running) return;
-    const WriteJob job = std::move(*m_running);
-    m_running.reset();
-    if (outcome.error) {
-        refuse(job.connection, job.requestId, std::move(*outcome.error));
-    } else {
-        const Json input = Json::parse(job.input, nullptr, false);
-        Json afterCommit = Json::array();
-        for (const auto& report : outcome.afterCommit) {
-            afterCommit.push_back({{"step", report.step}, {"message", report.message}});
-            ++m_afterCommitFailures;
-            m_afterCommit.push_back({stringOf(input, "kind"), stringOf(input, "id"), report.step, report.message, transport::nowMs()});
-            while (m_afterCommit.size() > 16) m_afterCommit.pop_front();
-            m_log.line("warn", "save " + stringOf(input, "id") + ": " + report.step + " failed after the commit: " + report.message);
-        }
-        // 0 for a kind that records no schema version, as the write lane answered it.
-        Json revision = {{"updatedAt", outcome.updatedAt}, {"schemaVersion", outcome.schemaVersion}};
-        if (job.method == "documents.rename") {
-            respond(job.connection, job.requestId, {{"revision", std::move(revision)}});
-        } else {
-            respond(job.connection, job.requestId,
-                    {{"revision", std::move(revision)},
-                     {"projectId", outcome.projectId},
-                     {"replayed", outcome.replayed},
-                     {"afterCommit", std::move(afterCommit)}});
-        }
-        // The response is queued before the events of the write, on every connection.
-        for (auto& event : outcome.events) {
-            event.writerInstance = job.writerInstance;
-            for (const auto& out : m_feed.publish(event, eventGate())) {
-                if (const auto it = m_connections.find(out.connection); it != m_connections.end()) queueEvent(*it->second, out.frame);
-            }
-        }
-        if (m_triggers) m_triggers->notify();
-    }
-    m_scheduler.settled();
-}
-
-// The row write store's worker ended the write. A row write answers its row
-// as the payload, and projects.remove answers a JSON result. The response is
-// queued before the events of the write, on every connection.
+// The generic write store's worker ended the write (`rows.write`, `rows.put`,
+// `rows.patch`, `rows.batch`). The response is queued before the events of the write.
 void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
     if (!m_running) return;
-    const WriteJob job = std::move(*m_running);
+    WriteJob job = std::move(*m_running);
     m_running.reset();
     if (outcome.error) {
         refuse(job.connection, job.requestId, std::move(*outcome.error));
@@ -1857,15 +2294,21 @@ void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
         if (!outcome.fileFailure.empty()) m_log.line("warn", job.method + " " + job.key + ": the project file: " + outcome.fileFailure);
         Json result = outcome.result.empty() ? Json::object() : Json::parse(outcome.result, nullptr, false);
         respond(job.connection, job.requestId, std::move(result), bytesOf(outcome.payload));
-        if (isRowWriteMethod(job.method)) {
-            outcome.events = rowWriteEvents(job.method, Json::parse(job.input, nullptr, false), Json::parse(outcome.payload, nullptr, false),
-                                            job.writerInstance, job.userId);
+        if (job.method == "rows.write") {
+            if (!outcome.replayed) {
+                for (auto& event : job.events) {
+                    event.ownerId = job.userId;
+                    event.writerInstance = job.writerInstance;
+                    publish(event);
+                }
+            }
+        } else {
+            for (auto& event : outcome.events) {
+                event.writerInstance = job.writerInstance;
+                publish(event);
+            }
         }
-        for (auto& event : outcome.events) {
-            event.writerInstance = job.writerInstance;
-            publish(event);
-        }
-        if (m_triggers) m_triggers->notify();
+        if (m_triggers && !outcome.replayed) m_triggers->notify();
     }
     m_scheduler.settled();
 }
@@ -1894,10 +2337,15 @@ void Daemon::onPersonalDone(RowWriteOutcome outcome) {
             read.requestId = job.requestId;
             read.priority = job.priority;
             read.method = job.method;
-            read.procedure = std::string(rowPrefix("project")) + ".list";
-            read.userId = job.userId;
             Json readInput = Json::parse(job.input, nullptr, false);
             if (!readInput.is_object()) readInput = Json::object();
+            const bool isGenericProjectList =
+                !readInput.contains("query") &&
+                (readInput.contains("where") || readInput.contains("order") || readInput.contains("columns") ||
+                 readInput.contains("limit") || readInput.contains("cursor"));
+            read.procedure = isGenericProjectList ? std::string(rowgeneric::kListProcedure)
+                                                  : std::string(rowPrefix("project")) + ".list";
+            read.userId = job.userId;
             readInput.erase("scope");
             if (const Scope scope = scopeOf(*connIt->second); !scope.all) {
                 readInput["scope"] = scope.toJson();
@@ -1910,34 +2358,9 @@ void Daemon::onPersonalDone(RowWriteOutcome outcome) {
     m_scheduler.settled();
 }
 
-// A documents.create or documents.remove of the C++ lifecycle store ended.
-void Daemon::onLifecycleDone(LifecycleOutcome outcome) {
-    if (!m_running) return;
-    const WriteJob job = std::move(*m_running);
-    m_running.reset();
-    if (outcome.error) {
-        refuse(job.connection, job.requestId, std::move(*outcome.error));
-    } else {
-        if (!outcome.fileFailure.empty()) m_log.line("warn", job.method + " " + job.key + ": the project file: " + outcome.fileFailure);
-        if (job.method == "documents.create") {
-            const Json document = Json::parse(outcome.payload, nullptr, false);
-            respond(job.connection, job.requestId, {{"id", stringOf(document, "id")}, {"revision", revisionOf(document)}},
-                    std::as_bytes(std::span<const char>(outcome.payload)));
-        } else {
-            respond(job.connection, job.requestId, Json::object());
-        }
-        // The response is queued before the events of the write, on every connection.
-        for (auto& event : outcome.events) {
-            event.writerInstance = job.writerInstance;
-            publish(event);
-        }
-        if (m_triggers) m_triggers->notify();
-    }
-    m_scheduler.settled();
-}
-
 void Daemon::pumpReads() {
-    while (!m_readBusy && !m_reads.empty()) {
+    const std::size_t maxReads = m_readStore ? m_readStore->concurrency() : 1;
+    while (m_readsInFlight < maxReads && !m_reads.empty()) {
         auto best = m_reads.end();
         for (auto it = m_reads.begin(); it != m_reads.end(); ++it) {
             if (!canStartPayload(it->connection)) continue;
@@ -1946,31 +2369,49 @@ void Daemon::pumpReads() {
         if (best == m_reads.end()) return;
         ReadJob job = std::move(*best);
         m_reads.erase(best);
-        m_readBusy = true;
+        ++m_readsInFlight;
+        if (const auto connIt = m_connections.find(job.connection); connIt != m_connections.end()) {
+            ++connIt->second->readsInFlight;
+        }
         const std::string userId = job.userId;
         const std::string procedure = job.procedure;
         std::string input = std::move(job.input);
-        m_readStore->submit(ReadRequest{userId, procedure, std::move(input)},
+        ReadStore* targetReads = (job.database == "vectors" && m_vectorReadStore) ? m_vectorReadStore.get() : m_readStore.get();
+        targetReads->submit(ReadRequest{userId, procedure, std::move(input), m_options.limits.maxPayloadBytes},
                             [mailbox = m_mailbox, job = std::move(job)](ReadOutcome outcome) mutable {
                                 mailbox->post([job = std::move(job), outcome = std::move(outcome)](Daemon& self) mutable {
-                                    self.m_readBusy = false;
+                                    if (self.m_readsInFlight > 0) --self.m_readsInFlight;
+                                    if (const auto connIt = self.m_connections.find(job.connection);
+                                        connIt != self.m_connections.end() && connIt->second->readsInFlight > 0) {
+                                        --connIt->second->readsInFlight;
+                                    }
                                     self.onReadDone(std::move(job), std::move(outcome.error), std::move(outcome.body),
-                                                    std::move(outcome.contentType));
+                                                    std::move(outcome.contentType), std::move(outcome.resultJson));
                                 });
                             });
     }
 }
 
-void Daemon::onReadDone(ReadJob job, std::optional<WireError> error, std::string text, std::string contentType) {
+void Daemon::onReadDone(ReadJob job, std::optional<WireError> error, std::string text, std::string contentType, std::string resultJson) {
     if (error) {
         refuse(job.connection, job.requestId, std::move(*error));
         return;
     }
-    Json result = examples::serves(job.method) ? Json::object() : Json{{"cursor", wire::toJson(job.cursor)}};
+    const auto body = std::as_bytes(std::span<const char>(text));
+    if (job.method == "sql.query") {
+        Json result = resultJson.empty() ? Json{{"columns", Json::array()}} : Json::parse(resultJson, nullptr, false);
+        respond(job.connection, job.requestId, std::move(result), body);
+        return;
+    }
+    if (job.method == "mutations.find") {
+        Json result = resultJson.empty() ? Json{{"found", false}} : Json::parse(resultJson, nullptr, false);
+        respond(job.connection, job.requestId, std::move(result), body);
+        return;
+    }
+    Json result{{"cursor", wire::toJson(job.cursor)}};
     if (!contentType.empty()) {
         result["content_type"] = std::move(contentType);
     }
-    const auto body = std::as_bytes(std::span<const char>(text));
     if (job.method == "documents.load") {
         result["revision"] = revisionOf(Json::parse(textOf(body), nullptr, false));
     } else if (job.method == "rows.list") {
@@ -1986,7 +2427,11 @@ void Daemon::onReadDone(ReadJob job, std::optional<WireError> error, std::string
 Json Daemon::status() const {
     Json connections = Json::array();
     const auto now = Clock::now();
+    const std::int64_t schedPid = m_triggers ? m_triggers->schedulerPid() : 0;
     for (const auto& [id, conn] : m_connections) {
+        if (conn->hello.app.name == "nodetool-scheduler") {
+            continue;
+        }
         connections.push_back({{"session", id},
                                {"app", conn->hello.app.name.empty() ? conn->hello.app.id : conn->hello.app.name},
                                {"pid", conn->pid},
@@ -2017,6 +2462,8 @@ Json Daemon::status() const {
             {"foldersReads", m_foldersReads},
             {"foldersReadMs", m_foldersMs},
             {"triggersActive", m_triggers && m_triggers->hasActiveWork()},
+            {"schedulerPid", schedPid},
+            {"vectorsAvailable", vectorsAvailable()},
             {"draining", m_draining}};
 }
 
@@ -2039,10 +2486,13 @@ void Daemon::beginDrain(const std::string& reason) {
     const WireError shutting = WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", reason}});
     for (const auto& job : m_scheduler.stop()) refuse(job.connection, job.requestId, shutting);
     for (const auto& job : std::exchange(m_reads, {})) refuse(job.connection, job.requestId, shutting);
+    if (m_activeSqlTx && !m_activeSqlTx->cancelling) cancelActiveSqlTx(shutting);
+    if (m_triggers) m_triggers->beginDrain();
     if (m_secrets) m_secrets->beginDrain(shutting);
 }
 
 int Daemon::run() {
+    if (m_triggers) m_triggers->startInitial();
     std::vector<transport::PollItem> fds;
     std::vector<std::uint64_t> ids;
     bool writeSettled = true;
@@ -2050,9 +2500,9 @@ int Daemon::run() {
         if (m_draining) {
             // 4. Wait until the job that holds the token has settled, with no cancel request.
             // A read in flight ends too, so its client gets the answer before goodbye.
-            writeSettled = !m_running;
+            writeSettled = !m_running && !m_activeSqlTx;
             const bool secretRead = m_secrets && m_secrets->busy();
-            if ((writeSettled && !m_readBusy && !secretRead) || Clock::now() - m_drainStarted > m_options.writeWait) break;
+            if ((writeSettled && m_readsInFlight == 0 && !secretRead) || Clock::now() - m_drainStarted > m_options.writeWait) break;
         }
         fds.clear();
         ids.clear();
@@ -2067,6 +2517,16 @@ int Daemon::run() {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*m_idleSince + m_options.idleTimeout - Clock::now()).count();
             waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
         }
+        if (m_activeSqlTx && !m_activeSqlTx->cancelling) {
+            const auto now = Clock::now();
+            auto deadline = m_options.sqlTxMaxDuration.count() > 0 ? m_activeSqlTx->openedAt + m_options.sqlTxMaxDuration
+                                                                   : now + std::chrono::milliseconds(waitMs);
+            if (!m_activeSqlTx->starting && !m_activeSqlTx->inFlight && m_options.sqlTxIdleTimeout.count() > 0) {
+                deadline = std::min(deadline, m_activeSqlTx->lastActivity + m_options.sqlTxIdleTimeout);
+            }
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+            waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
+        }
         if (m_draining) waitMs = std::min(waitMs, 50);
         const int ready = transport::pollStreams(fds, waitMs);
         if (ready < 0) {
@@ -2076,6 +2536,7 @@ int Daemon::run() {
         }
 
         for (auto& fn : m_mailbox->take()) fn(*this);
+        checkSqlTxTimeout();
         if (ready > 0) {
             if (transport::pollHas(fds[1].revents, transport::kPollIn)) acceptClients();
             for (std::size_t i = 0; i < ids.size(); ++i) {
@@ -2122,11 +2583,18 @@ int Daemon::run() {
     return finish(writeSettled);
 }
 
-// Steps 5 to 9 of the exit (6.3).
+// Steps 5 to 9 of the exit (6.3, 6.5).
 int Daemon::finish(bool writeSettled) {
-    // 5. Close every connection: goodbye, a short time to send it, then the close.
-    const wire::Goodbye bye{m_drainReason, WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", m_drainReason}})};
+    // 5. Close every non-retiring connection: goodbye, a short time to send it, then the close.
+    // Retiring connections (section 6.5 upgrade handoff) stay open until after step 6 + lock
+    // release so EOF signals the upgrading successor that writer.lock is free.
+    const wire::Goodbye bye =
+        m_drainReason == "upgrade"
+            ? wire::Goodbye{std::string("upgrade"), std::nullopt,
+                            m_successorVersion.empty() ? std::nullopt : std::optional<std::string>(m_successorVersion)}
+            : wire::Goodbye{m_drainReason, WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", m_drainReason}})};
     for (const auto& [id, conn] : m_connections) {
+        if (m_retiringConnections.contains(id)) continue;
         if (!conn->closing) queue(*conn, wire::FrameType::Goodbye, wire::toJson(bye));
     }
     // A connection gets time while it takes bytes: 500 ms with no progress, 10 s in all.
@@ -2141,6 +2609,12 @@ int Daemon::finish(bool writeSettled) {
         }
         if (!pending) break;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    std::vector<transport::Fd> retiringFds;
+    for (auto& [id, conn] : m_connections) {
+        if (m_retiringConnections.contains(id) && !conn->closing && conn->fd.valid()) {
+            retiringFds.push_back(std::move(conn->fd));
+        }
     }
     m_connections.clear();
     if (!writeSettled) {
@@ -2167,44 +2641,41 @@ int Daemon::finish(bool writeSettled) {
         ::_exit(kExitDrainTimedOut);
     }
     m_gap.reset();
-    // The C++ save store ends for the same reason.
-    if (m_save && m_save->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
-        m_log.line("error", "the save store did not stop before the exit deadline");
-        ::_exit(kExitDrainTimedOut);
-    }
-    m_save.reset();
-    // The C++ read and lifecycle stores end for the same reason.
-    if ((m_readStore && m_readStore->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) ||
-        (m_lifecycle && m_lifecycle->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete)) {
-        m_log.line("error", "the read or lifecycle store did not stop before the exit deadline");
+    if (m_readStore && m_readStore->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the read store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
     }
     m_readStore.reset();
-    m_lifecycle.reset();
-    if (m_textVersions && m_textVersions->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
-        m_log.line("error", "the text version store did not stop before the exit deadline");
+    if (m_genericWrites && m_genericWrites->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the generic write store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
     }
-    m_textVersions.reset();
-    if (m_versions && m_versions->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
-        m_log.line("error", "the version store did not stop before the exit deadline");
+    m_genericWrites.reset();
+    if (m_sql && m_sql->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the SQL store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
     }
-    m_versions.reset();
-    if (m_settings && m_settings->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
-        m_log.line("error", "the settings store did not stop before the exit deadline");
+    m_sql.reset();
+    if (m_vectorReadStore && m_vectorReadStore->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the vector read store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
     }
-    m_settings.reset();
-    if (m_rowWrites && m_rowWrites->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
-        m_log.line("error", "the row write store did not stop before the exit deadline");
+    m_vectorReadStore.reset();
+    if (m_vectorSql && m_vectorSql->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the vector SQL store did not stop before the exit deadline");
         ::_exit(kExitDrainTimedOut);
     }
-    m_rowWrites.reset();
+    m_vectorSql.reset();
     checkpointWal(m_endpoint.database);
+    if (!m_vectorDatabase.empty()) {
+        checkpointWal(m_vectorDatabase);
+    }
     // 9. Release writer.lock, after every SQLite handle is closed and every worker has ended.
     m_log.line("info", "exit");
     m_lock->release();
+    // Section 6.5: close retiring connections last, after writer.lock is free, so EOF
+    // lets the upgrading client immediately acquire the lock for the successor daemon.
+    retiringFds.clear();
     return kExitOk;
 }
 
@@ -2245,6 +2716,18 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
             options.graphRunner = wire::pathFromUtf8(value);
             continue;
         }
+        if (flag == "--scheduler") {
+            options.schedulerPath = wire::pathFromUtf8(value);
+            continue;
+        }
+        if (flag == "--descriptors") {
+            options.descriptorsPath = wire::pathFromUtf8(value);
+            continue;
+        }
+        if (flag == "--vector-db") {
+            options.vectorDatabase = wire::pathFromUtf8(value);
+            continue;
+        }
         const auto number = parseNumber(value);
         if (!number) return Error{Errc::Invalid, flag + " needs a number, not " + value, {}};
         if (flag == "--idle-timeout-ms") options.idleTimeout = std::chrono::milliseconds(*number);
@@ -2260,6 +2743,8 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
         else if (flag == "--write-wait-ms") options.writeWait = std::chrono::milliseconds(*number);
         else if (flag == "--migrate-timeout-ms") options.migrateTimeout = std::chrono::milliseconds(*number);
         else if (flag == "--trigger-sweep-ms") options.triggerSweepInterval = std::chrono::milliseconds(std::max<std::uint64_t>(*number, 50));
+        else if (flag == "--sql-tx-idle-ms") options.sqlTxIdleTimeout = std::chrono::milliseconds(*number);
+        else if (flag == "--sql-tx-max-ms") options.sqlTxMaxDuration = std::chrono::milliseconds(*number);
         else return Error{Errc::Invalid, "unknown flag " + flag, {}};
     }
     if (options.database.empty()) return Error{Errc::Invalid, "serve needs --database <path>", {}};
@@ -2311,12 +2796,27 @@ int serve(ServeOptions options) {
     // Shared with the C++ save and text version stores.
     auto roots = std::make_shared<FolderRoots>();
 
+    // 2b. Load runtime table descriptors and expected migrations (T1).
+    const fs::path descriptorsPath = DescriptorRegistry::findDescriptorsFile(options.descriptorsPath);
+    if (descriptorsPath.empty()) {
+        log.line("error", "descriptors.json was not found in the modules directory");
+        lock->release();
+        return failed("descriptors.json was not found in the modules directory");
+    }
+    auto loadedDescriptors = DescriptorRegistry::loadFromFile(descriptorsPath);
+    if (!loadedDescriptors) {
+        log.line("error", "invalid descriptors.json: " + loadedDescriptors.error().message);
+        lock->release();
+        return failed("invalid descriptors.json: " + loadedDescriptors.error().message);
+    }
+    auto descriptors = std::make_shared<const DescriptorRegistry>(std::move(loadedDescriptors).value());
+
     // 3. Check the schema under the lock (D10). Behind: nodetool-migrate runs the
     // migration as a child while this process keeps the lock, then the check
     // runs again (8). No SQLite connection is open here: checkSchema closed its
     // own, and the backends start in step 5. Nothing else migrates the
     // database (Q24).
-    SchemaReport schema = checkSchema(endpoint.value().database);
+    SchemaReport schema = checkSchema(endpoint.value().database, descriptors->migrations());
     if (schema.state == SchemaState::Behind) {
         log.line("info", "migrating: " + schema.message);
         const MigrateRun run{options.migrateHelper, endpoint.value().database, instanceId, options.migrateTimeout};
@@ -2327,7 +2827,7 @@ int serve(ServeOptions options) {
             lock->release();
             return kExitStartFailed;
         }
-        schema = checkSchema(endpoint.value().database);
+        schema = checkSchema(endpoint.value().database, descriptors->migrations());
     }
     if (schema.state == SchemaState::TooNew) {
         log.line("error", schema.message);
@@ -2339,6 +2839,19 @@ int serve(ServeOptions options) {
     if (schema.state != SchemaState::Equal) {
         log.line("error", "schema check failed: " + schema.message);
         sendLaunchResult(statusFd, {{"result", "migration_failed"}, {"message", schema.message}});
+        lock->release();
+        return kExitStartFailed;
+    }
+
+    // 4. Recover any uncommitted or half-cleaned file batch journals before serving clients (section 3.5).
+    auto fileHooks = std::make_shared<filebatch::Hooks>();
+    const auto recovery = filebatch::recoverAll(endpoint.value().database, endpoint.value().dbDir, fileHooks);
+    for (const auto& conflict : recovery.conflicts) {
+        log.line("warn", "file batch recovery conflict: " + conflict);
+    }
+    if (recovery.fatalError) {
+        log.line("error", "file batch recovery failed: " + *recovery.fatalError);
+        sendLaunchResult(statusFd, {{"result", "failed"}, {"message", *recovery.fatalError}});
         lock->release();
         return kExitStartFailed;
     }
@@ -2382,7 +2895,7 @@ int serve(ServeOptions options) {
         transport::removeEndpoint(endpoint.value());
     };
 
-    // The C++ store of the gap operations. Its open runs the import recovery of 4.8, before any client connects.
+    // The C++ store of the asset/project-folder gap operations. Its open runs the import recovery of 4.8, before any client connects.
     auto gap = GapStore::open({endpoint.value().database, instanceId});
     if (!gap) {
         cleanupListener();
@@ -2391,92 +2904,135 @@ int serve(ServeOptions options) {
         return failed(gap.error().message);
     }
 
-    // The C++ save of documents.save (Q25), with the folder set the daemon replaces (D13).
-    auto save = SaveStore::open({endpoint.value().database, roots});
-    if (!save) {
+    // The C++ read store (Q25 / T13). A failure closes what is open, before the lock goes.
+    auto nativeReads = ReadStore::open(endpoint.value().database, 2, descriptors);
+    if (!nativeReads) {
         cleanupListener();
         secrets.value().reset();
         gap.value().reset();
         stopStore();
-        return failed(save.error().message);
+        return failed(nativeReads.error().message);
     }
 
-    // The C++ reads and the C++ create and remove (Q25). A failure closes what is open, before the lock goes.
-    auto nativeReads = ReadStore::open(endpoint.value().database);
-    auto nativeLifecycle = LifecycleStore::open(endpoint.value().database);
-    if (!nativeReads || !nativeLifecycle) {
-        const std::string message = !nativeReads ? nativeReads.error().message : nativeLifecycle.error().message;
-        cleanupListener();
-        if (nativeReads) nativeReads.value().reset();
-        if (nativeLifecycle) nativeLifecycle.value().reset();
-        secrets.value().reset();
-        gap.value().reset();
-        save.value().reset();
-        stopStore();
-        return failed(message);
+    // N29: under test hooks, register a per-daemon VFS wrapper to observe real SQLite WAL xSync calls.
+    // Declared before GenericWriteStore and SqlStore so it outlives every connection opened against it.
+    const char* writeVfsName = nullptr;
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    filebatch::SyncTraceVfs syncTraceVfs("nt_sync_trace_" + instanceId, fileHooks);
+    writeVfsName = syncTraceVfs.name();
+#endif
+    auto pinnedRoots = std::make_shared<filebatch::PinnedRoots>();
+    {
+        // N3: pre-seed pinned workspace root identities at daemon startup so any
+        // replacement/redirection of a registered workspace directory is detected even
+        // before the first workspaces.folders refresh.
+        std::string seedErr;
+        if (store::Db seedDb = store::openDb(endpoint.value().database, true, &seedErr)) {
+            std::vector<filebatch::RegisteredWorkspace> initialRegistered;
+            savesql::Statement q(seedDb.get(), "SELECT id, path FROM nodetool_workspaces WHERE path IS NOT NULL AND path != ''");
+            while (q.row()) {
+                const auto row = q.all();
+                const std::string id = savesql::textOf(row, "id");
+                const std::string p = savesql::textOf(row, "path");
+                if (!id.empty() && !p.empty()) {
+                    initialRegistered.push_back({id, wire::pathFromUtf8(p)});
+                }
+            }
+            pinnedRoots->reconcileRegistered(initialRegistered);
+        }
     }
+    filebatch::StagedRegistry stagedRegistry = gap.value()->stagedRegistry();
+    stagedRegistry.rootIdentity = [pinnedRoots](const fs::path& folder) {
+        return pinnedRoots->lookup(folder);
+    };
 
-    // The C++ store of Markdown document versions (7.8), with the folder set the daemon replaces (D13).
-    auto textVersions = TextVersionStore::open({endpoint.value().database, roots});
-    if (!textVersions) {
+    // The shared generic write worker (`rows.write`, `rows.generic.v1`, `kEnsurePersonal`; T2/T3/T13).
+    auto genericWrites = GenericWriteStore::open(endpoint.value().database, descriptors, roots, stagedRegistry, fileHooks, writeVfsName);
+    if (!genericWrites) {
         cleanupListener();
         nativeReads.value().reset();
-        nativeLifecycle.value().reset();
         secrets.value().reset();
         gap.value().reset();
-        save.value().reset();
         stopStore();
-        return failed(textVersions.error().message);
+        return failed(genericWrites.error().message);
     }
 
-    // The C++ store of settings.v1 (7.3). The host keys are empty but in a test build (7.4).
-    auto settings = SettingsStore::open({endpoint.value().database, hostConfiguredSecretKeys()});
-    if (!settings) {
+    // Guarded SQL escape hatch write store (sql.v1, T8 + T3 file commits).
+    auto sqlStore = SqlStore::open(endpoint.value().database, roots, stagedRegistry, fileHooks, writeVfsName);
+    if (!sqlStore) {
         cleanupListener();
-        textVersions.value().reset();
+        genericWrites.value().reset();
         nativeReads.value().reset();
-        nativeLifecycle.value().reset();
         secrets.value().reset();
         gap.value().reset();
-        save.value().reset();
         stopStore();
-        return failed(settings.error().message);
+        return failed(sqlStore.error().message);
     }
 
-    // The C++ store of rows.write.v1 and of the project writes (7.6).
-    auto rowWrites = RowWriteStore::open(endpoint.value().database);
-    if (!rowWrites) {
-        cleanupListener();
-        settings.value().reset();
-        textVersions.value().reset();
-        nativeReads.value().reset();
-        nativeLifecycle.value().reset();
-        secrets.value().reset();
-        gap.value().reset();
-        save.value().reset();
-        stopStore();
-        return failed(rowWrites.error().message);
+    // Optional local vector database (sql.vectors.v1, Q6):
+    // Precedence matches getDefaultVectorstoreDbPath(): --vector-db -> VECTORSTORE_DB_PATH -> <dataDir>/vectorstore.db.
+    fs::path vectorDbPath = options.vectorDatabase;
+    if (vectorDbPath.empty()) {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read before worker threads
+        if (const char* envVec = std::getenv("VECTORSTORE_DB_PATH"); envVec != nullptr && envVec[0] != '\0') {
+            vectorDbPath = wire::pathFromUtf8(envVec);
+        } else {
+            vectorDbPath = endpoint.value().dbDir / "vectorstore.db";
+        }
+    }
+    std::unique_ptr<SqlStore> vectorSqlStore;
+    std::unique_ptr<ReadStore> vectorReadStore;
+    {
+        std::error_code vecDirEc;
+        if (!vectorDbPath.parent_path().empty()) {
+            fs::create_directories(vectorDbPath.parent_path(), vecDirEc);
+        }
+        if (vecDirEc) {
+            log.line("warn", "vector database directory unavailable (" + wire::pathUtf8(vectorDbPath) + "): " + vecDirEc.message());
+            vectorDbPath.clear();
+        } else {
+            auto openedVecSql = SqlStore::open(vectorDbPath, nullptr, {}, nullptr, nullptr, true, true);
+            if (!openedVecSql) {
+                log.line("warn", "vector SQL store unavailable: " + openedVecSql.error().message);
+                vectorDbPath.clear();
+            } else {
+                auto openedVecReads = ReadStore::open(vectorDbPath, 2, nullptr, true);
+                if (!openedVecReads) {
+                    log.line("warn", "vector read store unavailable: " + openedVecReads.error().message);
+                    (void)openedVecSql.value()->shutdown(Clock::now() + std::chrono::seconds(5));
+                    vectorDbPath.clear();
+                } else {
+                    std::error_code canonEc;
+                    const fs::path canonVec = fs::weakly_canonical(vectorDbPath, canonEc);
+                    if (!canonEc && !canonVec.empty()) vectorDbPath = canonVec;
+                    vectorSqlStore = std::move(openedVecSql).value();
+                    vectorReadStore = std::move(openedVecReads).value();
+                }
+            }
+        }
     }
 
-    // The C++ store of one document version (7.1, gap C4). Without it the daemon serves with no documents.versions.v2.
-    auto versionStore = VersionStore::open({endpoint.value().database, roots});
-    if (!versionStore) log.line("warn", versionStore.error().message);
-
-    // The C++ trigger scheduler, file-watcher, and job runner manager (triggers.v1).
+    // Supervised standalone nodetool-scheduler (triggers.v1, T7).
+    // Advertise triggers.v1 only when triggers are enabled and nodetool-scheduler can be launched.
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): startup-only env read
     const char* envDisableTriggers = std::getenv("NODETOOL_DISABLE_TRIGGERS");
     const bool triggersDisabled = options.disableTriggers ||
                                   (envDisableTriggers != nullptr && std::string_view(envDisableTriggers) == "1");
-    TriggerService::Options triggerOpts;
-    triggerOpts.database = endpoint.value().database;
-    triggerOpts.dataDir = endpoint.value().dbDir;
-    triggerOpts.graphRunner = options.graphRunner;
-    triggerOpts.sweepInterval = options.triggerSweepInterval;
-    triggerOpts.backgroundSweeps = !triggersDisabled;
-    triggerOpts.onEvent = [mailbox](wire::ChangeEvent ev) {
-        mailbox->post([ev = std::move(ev)](Daemon& self) mutable { self.publishEvent(ev); });
-    };
-    auto triggerService = TriggerService::open(std::move(triggerOpts));
-    if (!triggerService) log.line("warn", triggerService.error().message);
+    std::unique_ptr<SchedulerSupervisor> triggerService;
+    if (!triggersDisabled) {
+        SchedulerSupervisor::Options schedOpts;
+        schedOpts.database = endpoint.value().database;
+        schedOpts.schedulerPath = options.schedulerPath;
+        schedOpts.graphRunner = options.graphRunner;
+        schedOpts.sweepInterval = options.triggerSweepInterval;
+        schedOpts.backgroundSweeps = true;
+        auto created = SchedulerSupervisor::create(std::move(schedOpts));
+        if (created) {
+            triggerService = std::move(created).value();
+        } else {
+            log.line("warn", created.error().message);
+        }
+    }
 
     // 8. Write daemon.json and report `serving`.
     wire::DaemonRecord record;
@@ -2491,21 +3047,35 @@ int serve(ServeOptions options) {
     log.line("info", "serving " + wire::pathUtf8(endpoint.value().database) + " at " + wire::pathUtf8(endpoint.value().socket) + " as " + instanceId);
     sendLaunchResult(statusFd, {{"result", "serving"}, {"instanceId", instanceId}, {"pid", record.pid}});
 
+    // W3P6-6: route live file-batch rollback/commit conflicts to the IO-thread daemon log sink.
+    if (fileHooks) {
+        std::weak_ptr<Mailbox> weakMailbox = mailbox;
+        fileHooks->setOnWarn([weakMailbox](std::string msg) {
+            if (auto box = weakMailbox.lock()) {
+                box->post([msg = std::move(msg)](Daemon& self) { self.logFileBatchWarn(msg); });
+            }
+        });
+    }
     Parts parts{std::move(options), std::move(endpoint).value(), instanceId, schema.newestKnown, std::move(lock),
                 std::move(roots), std::move(mailbox), std::move(listener).value()};
     parts.gap = std::move(gap).value();
-    parts.save = std::move(save).value();
     parts.reads = std::move(nativeReads).value();
-    parts.lifecycle = std::move(nativeLifecycle).value();
-    parts.textVersions = std::move(textVersions).value();
-    if (versionStore) parts.versions = std::move(versionStore).value();
-    parts.settings = std::move(settings).value();
-    parts.rowWrites = std::move(rowWrites).value();
+    parts.genericWrites = std::move(genericWrites).value();
     parts.secrets = std::move(secrets).value();
-    if (triggerService) parts.triggers = std::move(triggerService).value();
+    if (triggerService) parts.triggers = std::move(triggerService);
+    parts.descriptors = std::move(descriptors);
+    parts.sql = std::move(sqlStore).value();
+    if (vectorSqlStore && vectorReadStore) {
+        parts.vectorDatabase = std::move(vectorDbPath);
+        parts.vectorSql = std::move(vectorSqlStore);
+        parts.vectorReads = std::move(vectorReadStore);
+    }
+    parts.fileHooks = std::move(fileHooks);
+    parts.pinnedRoots = std::move(pinnedRoots);
     // 9. The idle timer starts with the loop.
     Daemon daemon(std::move(parts), log);
-    return daemon.run();
+    const int rc = daemon.run();
+    return rc;
 }
 
 } // namespace nodetool::daemon::server

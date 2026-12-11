@@ -17,7 +17,8 @@ import {
   allowLegacyProjectWritesForTests,
   getPortableDb,
   getDatabase,
-  heldNotifications
+  recordHeldNotification,
+  withTransaction
 } from "./db-runtime.js";
 import { projects } from "./schema/projects.js";
 import type { PgTable } from "drizzle-orm/pg-core";
@@ -93,9 +94,7 @@ export class ModelObserver {
     event: ModelChangeEvent,
     meta?: ModelChangeMeta
   ): void {
-    const held = heldNotifications();
-    if (held) {
-      held.push({ instance, event, meta });
+    if (recordHeldNotification({ instance, event, meta })) {
       return;
     }
     const className = instance.constructor.name;
@@ -387,21 +386,34 @@ export abstract class DBModel {
     const pkCol = getTableColumn(table, ctor.primaryKey);
     const connection = getDatabase();
     if (connection.dialect === "sqlite") {
-      connection.db.transaction((tx): void => {
-        if (guardProject) {
-          const [project] = tx.select({ deletedAt: projects.deleted_at })
+      if (guardProject) {
+        await withTransaction(async (): Promise<void> => {
+          const tx = getPortableDb();
+          const [project] = await tx
+            .select({ deletedAt: projects.deleted_at })
             .from(projects)
             .where(and(eq(projects.id, projectId), eq(projects.user_id, userId)))
-            .limit(1).all();
+            .limit(1);
           if (!project) throw new Error("Project not found");
           if (project.deletedAt) throw new Error("Project has been deleted");
-        }
-        // Dynamic DBModel metadata cannot express a concrete primary-key type.
-        tx.insert(table).values(row).onConflictDoUpdate({
-          target: pkCol as SQLiteColumn,
-          set: row
-        }).run();
-      });
+          // Dynamic DBModel metadata cannot express a concrete primary-key type.
+          await tx
+            .insert(table)
+            .values(row)
+            .onConflictDoUpdate({
+              target: pkCol as SQLiteColumn,
+              set: row
+            });
+        });
+      } else {
+        await getPortableDb()
+          .insert(table)
+          .values(row)
+          .onConflictDoUpdate({
+            target: pkCol as SQLiteColumn,
+            set: row
+          });
+      }
     } else {
       // DBModel still discovers its table dynamically. Resolve the actual Pg
       // declaration here rather than passing a SQLite table to a Pg driver.

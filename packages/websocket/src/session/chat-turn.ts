@@ -48,13 +48,6 @@ import {
   generationStoreOf,
   linkGenerationAssets
 } from "@nodetool-ai/generation-services";
-import {
-  COMPACTION_EVENT_TYPE,
-  compactionMessageContent,
-  isCompactionMessage,
-  type MemoryResource,
-  type TurnContextSection
-} from "@nodetool-ai/models";
 import { WORKFLOW_DOCUMENT_TOOL_NAMES } from "@nodetool-ai/node-sdk";
 import type {
   ProviderTool,
@@ -73,6 +66,12 @@ import type {
   PromptAssetRef,
   Workspace
 } from "@nodetool-ai/runtime";
+
+type MemoryResource = NonNullable<
+  Awaited<
+    ReturnType<NonNullable<ProcessingContextModelInterfaces["listMemories"]>>
+  >[number]["resources"]
+>[number];
 import {
   ACTIVE_MODEL_CONTEXT_KEY,
   RUN_BUDGET_CONTEXT_KEY,
@@ -187,17 +186,20 @@ import {
 } from "./chat-prompt.js";
 import {
   createRuntimeContext,
-  serverModelInterfaces
+  resolveSessionModelInterfaces
 } from "./model-interfaces.js";
 import { getSetting } from "../settings-registry.js";
 import {
   appendTurnContext,
   chatMessageRecordOf,
+  COMPACTION_EVENT_TYPE,
+  compactionMessageContent,
   createWorkflowResponseContent,
   dbMessageToProviderMessage,
   extractTextContent,
   historySinceCompaction,
   invokedSkillsSection,
+  isCompactionMessage,
   lastSentTurnContext,
   storableViewedImage,
   toolResultDisplayText,
@@ -207,7 +209,8 @@ import {
   type ChatMessageCreate,
   type ChatMessageRecord,
   type SkillEntry,
-  type TurnContextCandidate
+  type TurnContextCandidate,
+  type TurnContextSection
 } from "./chat-history.js";
 import {
   chooseCompactionCut,
@@ -944,7 +947,7 @@ export class ChatTurnHandler {
     private readonly session: ClientSession,
     private readonly deps: ChatTurnDeps
   ) {
-    this.store = deps.store ?? serverModelInterfaces();
+    this.store = deps.store ?? resolveSessionModelInterfaces(session.userId);
   }
 
   /** Log once per connection that the store lacks `method`, and what the turn loses. */
@@ -2697,6 +2700,7 @@ export class ChatTurnHandler {
         run = createCapabilityRun({
           context, gate: chatGate, nodeRegistry: this.session.nodeRegistry,
           providers: chatProviders, budget: turnBudget,
+          store: this.store,
           availableSecrets: contextSecretAvailability(context),
           ...mcpToolHostDeps(), capabilities: legacyCapabilities,
           allowedNames: surfaceTools ?? undefined
@@ -3029,6 +3033,7 @@ export class ChatTurnHandler {
       context: ctx,
       gate: chatGate,
       projectId: chatProjectId,
+      store: this.store,
       availableSecrets: contextSecretAvailability(ctx),
       nodeRegistry: this.session.nodeRegistry,
       providers: chatProviders,

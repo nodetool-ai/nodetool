@@ -251,7 +251,10 @@ export function normalizeSqliteTargetPath(
 export {
   allowLegacyProjectWritesForTests,
   closeDb,
+  consumeCommittedDaemonTxEvent,
   executeRaw,
+  executeRawQuery,
+  executeRawWrite,
   forUpdate,
   getDatabase,
   getDb,
@@ -260,6 +263,9 @@ export {
   getRawDb,
   heldNotifications,
   inTransaction,
+  isDaemonDb,
+  isHeldNotificationCommittedOnDaemon,
+  modelChangeToDaemonWriteEvent,
   pingDb,
   portableDbOf,
   setTestDatabaseConnection,
@@ -272,7 +278,9 @@ export type {
   DbDialect,
   DbTransaction,
   HeldNotification,
-  NodetoolDatabase
+  NodetoolDatabase,
+  RawWriteResult,
+  TransactionOptions
 } from "./db-runtime.js";
 
 function openExistingSqlite(

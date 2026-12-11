@@ -45,7 +45,11 @@ void ExampleGallery::setHost(const std::shared_ptr<EditorHost> &host) {
             return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
         }
         if (method == "GET" && path == QLatin1String("/api/workflows/examples")) {
-            return daemonCallBytes(live, QStringLiteral("workflows.examples"));
+            // Bundled examples are already loaded locally via setBundled(); daemon v2 does not serve server examples.
+            nodetool::Completion<QByteArray> done;
+            auto op = done.operation();
+            done.complete(QByteArrayLiteral("{\"workflows\":[]}"));
+            return op;
         }
         if (method == "POST" && path.startsWith(QLatin1String("/api/workflows"))) {
             const QUrl url(path);

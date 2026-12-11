@@ -49,6 +49,42 @@ describe("CloudLocalStore", () => {
     expect(sqlitePragmaSimple(getRawDb(), "synchronous")).toBe(1);
   });
 
+  it("TSA3: overlapping putDraft and acceptSave calls each commit under synchronous FULL and restore NORMAL afterwards", async () => {
+    const rawDb = getRawDb();
+    const observedDuringCommit: number[] = [];
+    const origExec = rawDb.exec.bind(rawDb);
+    rawDb.exec = ((sql: string) => {
+      if (sql === "COMMIT") {
+        observedDuringCommit.push(Number(sqlitePragmaSimple(rawDb, "synchronous")));
+      }
+      return origExec(sql);
+    }) as typeof rawDb.exec;
+
+    try {
+      const first = CloudLocalStore.putDraft(A, DOC, BASE, '{"v":1}');
+      const second = CloudLocalStore.putDraft(A, DOC, BASE, '{"v":2}');
+      const [id1, id2] = await Promise.all([first, second]);
+      expect(id1).not.toBe(id2);
+
+      // Also overlap putDraft with acceptSave
+      const third = CloudLocalStore.putDraft(B, DOC, BASE, '{"v":3}');
+      const accept = CloudLocalStore.acceptSave(
+        A,
+        DOC,
+        id2,
+        BASE,
+        { updatedAt: "2026-11-16T10:01:00.000Z", contentHash: "hash-1" },
+        { role: "editor", options: OPTIONS }
+      );
+      await Promise.all([third, accept]);
+    } finally {
+      rawDb.exec = origExec;
+    }
+
+    expect(observedDuringCommit).toEqual([2, 2, 2, 2]);
+    expect(sqlitePragmaSimple(rawDb, "synchronous")).toBe(1);
+  });
+
   // TC10: account B on the same server never reads account A's rows, and
   // A's row is still there for A's next sign-in.
   it("keeps each account's rows apart (TC10)", async () => {

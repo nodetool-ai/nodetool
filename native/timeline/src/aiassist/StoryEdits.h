@@ -56,9 +56,12 @@ app::EditResult placeShot(const schema::Root& root, const QJsonObject& payload);
 // ── Transcript and beats (AssistDocument.cpp, TranscriptBeats.cpp, TranscriptRequest.cpp) ──
 
 app::EditResult correctTranscript(const schema::Root& root, const QJsonObject& payload);
+// Ripple-cuts [startMs, endMs). `joinFadeMs` and `joinFadeTrackIds` add short fades at the join
+// (edit/SpeechJoins.h): AudioRoles::deleteWords sends them with the range it measured against the audio.
 app::EditResult deleteTranscriptRange(const schema::Root& root, const QJsonObject& payload);
 // Ripple-cuts every filler word at its word times, or with `ranges` ([{startMs, endMs}] in sequence time)
-// exactly those ranges: the cuts that AudioRoles::removeFillers measured against the audio.
+// exactly those ranges: the cuts that AudioRoles::removeFillers measured against the audio. The join
+// fade keys work as in deleteTranscriptRange.
 app::EditResult removeFillers(const schema::Root& root, const QJsonObject& payload);
 // Consecutive filler words in one clip's captions, in sequence time, with the spoken words on each side.
 struct FillerRun {
@@ -70,6 +73,19 @@ struct FillerRun {
     std::optional<transcript::Span> after;
 };
 std::vector<FillerRun> fillerRuns(const schema::Document& doc);
+// The caption words that a cut of [startMs, endMs) (sequence time) removes, across every captioned clip,
+// and the spoken words that stay beside the first and the last of them in their own clips. A word is
+// removed when its midpoint lies in the range.
+struct WordCut {
+    QStringList clipIds;              // captioned clips that own the removed words
+    transcript::Span clipSpan;        // from the first of those clips' start to the last one's end
+    transcript::Span removed;         // [startMs, endMs) as asked
+    std::optional<transcript::Span> before;
+    std::optional<transcript::Span> after;
+    QString text;                     // the removed words, clip by clip
+};
+// Null when no caption word lies in the range.
+std::optional<WordCut> wordCut(const schema::Document& doc, double startMs, double endMs);
 app::EditResult applyTranscription(const schema::Root& root, const QJsonObject& payload);
 // The beat edits refuse a change to a locked unit (AssistEdits.cpp beatEdit).
 app::EditResult addBeat(const schema::Root& root, const QJsonObject& payload);

@@ -2,9 +2,10 @@
  * The methods of the store port that the graph-runner guest served first
  * (daemon.md section 10): settings, jobs, assets, messages, threads,
  * workflows, projects, entities and the four document kinds. Reads are
- * `rows.*` and `documents.load`. A document write is `documents.save` with a
- * fresh mutationId and the caller's base revision, so a caller gets the save
- * rules of the server. Row writes are the methods of `rows.write.v1`.
+ * `rows.*` and `documents.load`. Document writes use `rows.write` +
+ * `replaceRefs` + staged project files when the daemon advertises both
+ * `store.generic.v1` and `rows.replace_refs.v1`, falling back cleanly to
+ * `documents.save` on older daemons or mid-save reconnect downgrades.
  */
 import { isRecord, readEntityMarker } from "@nodetool-ai/protocol";
 import type { Entity, ImageRef } from "@nodetool-ai/protocol";
@@ -14,11 +15,17 @@ import type {
   PersistedRecordLike,
   ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime-core";
-import type { SettingRow, WorkflowRow } from "@nodetool-ai/protocol/api-schemas/host.js";
+import type { WorkflowRow } from "@nodetool-ai/protocol/api-schemas/host.js";
 
+import type { DaemonStoreFiles } from "./assets.js";
+import {
+  createDocumentWriters,
+  type GenericDocumentWriters,
+  type SketchFileCodec
+} from "./document-writer.js";
+import { createGenericRowOps } from "./generic-row-ops.js";
 import {
   orNull,
-  removed,
   resultOf,
   text,
   textOrNull,
@@ -47,7 +54,14 @@ export function pageOf(reply: DaemonReply): Page {
 }
 
 /** The kinds whose list query names the project as `projectId`. */
-const CAMEL_PROJECT_KINDS = new Set(["image_document", "timeline", "script", "storyboard"]);
+const CAMEL_PROJECT_KINDS = new Set([
+  "image_document",
+  "timeline",
+  "script",
+  "storyboard",
+  "jsscript",
+  "application"
+]);
 
 const ENTITY_EXTENSIONS: Record<string, string> = {
   "image/png": "png",
@@ -114,16 +128,31 @@ function assetIdOf(uri: unknown): string {
   return (path.split("/").pop() ?? "").replace(/\.[A-Za-z0-9]+$/, "");
 }
 
+export interface RowMethodOptions {
+  ownerId?: string;
+  now?: () => Date;
+  files?: DaemonStoreFiles;
+  sketchFile?: SketchFileCodec;
+  writerInstance?: string;
+  supports?: (capability: string) => boolean;
+  secretSettingKeys?: ReadonlySet<string>;
+}
+
 type RowMethods = Pick<
   ProcessingContextModelInterfaces,
   | "getSetting"
   | "listSettings"
+  | "setSetting"
+  | "listToolRules"
+  | "setToolRule"
   | "getJob"
   | "getHostJob"
   | "listJobs"
   | "getAssetInfo"
   | "getAsset"
   | "listAssets"
+  | "updateAsset"
+  | "searchAssets"
   | "listFolderAssets"
   | "createMessage"
   | "createHostMessage"
@@ -171,9 +200,32 @@ type RowMethods = Pick<
   | "createStoryboard"
   | "updateStoryboard"
   | "deleteStoryboard"
+  | "getJsScript"
+  | "listJsScripts"
+  | "createJsScript"
+  | "updateJsScript"
+  | "deleteJsScript"
+  | "getApplication"
+  | "listApplications"
+  | "createApplication"
+  | "updateApplication"
+  | "deleteApplication"
 >;
 
-export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
+export interface RowMethodsBundle {
+  methods: RowMethods;
+  writers: GenericDocumentWriters;
+}
+
+export function rowMethodsWithWriters(
+  call: DaemonCall,
+  newId: () => string,
+  options: RowMethodOptions = {}
+): RowMethodsBundle {
+  const ownerId = options.ownerId ?? "1";
+  const now = options.now ?? (() => new Date());
+  const supports = options.supports ?? (() => false);
+
   const row = async (kind: string, id: string | null | undefined): Promise<Row | null> => {
     if (!id) return null;
     const reply = await call("rows.get", { kind, id });
@@ -196,63 +248,66 @@ export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
   };
   const load = (kind: string, id: string): Promise<PersistedRecordLike | null> =>
     orNull(call("documents.load", { kind, id }).then((reply) => trusted<PersistedRecordLike | null>(reply.payload ?? null)));
+  const resolveLegacyId = async (kind: string, id: string): Promise<string | null> => {
+    if (!/^[0-9a-f]{12}$/.test(id)) return id;
+    const found = await row(kind, id);
+    if (!found) return null;
+    const unwrapped = kind === "workflow" && isRecord(found.workflow) ? found.workflow : found;
+    return text(unwrapped, "id") || id;
+  };
   // A save answers the revision. The stored document is read again, as the
   // local repository answers the row it wrote.
   const save = async (kind: string, id: string, baseUpdatedAt: string | undefined, body: Record<string, unknown>): Promise<PersistedRecordLike | null> => {
-    const base = baseUpdatedAt ?? resultOf(await call("documents.load", { kind, id })).revision;
+    const resolvedId = await resolveLegacyId(kind, id);
+    if (!resolvedId) return null;
+    const base = baseUpdatedAt ?? resultOf(await call("documents.load", { kind, id: resolvedId })).revision;
     const updatedAt = typeof base === "string" ? base : isRecord(base) ? base.updatedAt : undefined;
-    await call("documents.save", { kind, id, mutationId: newId(), base: { updatedAt } }, body);
-    return load(kind, id);
+    await call("documents.save", { kind, id: resolvedId, mutationId: newId(), base: { updatedAt } }, body);
+    return load(kind, resolvedId);
   };
-  // An update of a sketch, script or storyboard. A caller that names the
-  // base as `expectedUpdatedAt` gets the same save, and the name stays out of
-  // the body. documents.save takes no `ops` and refuses an unknown field, so
-  // `ops` stay out of the body too.
-  const update = (kind: string) => (args: Record<string, unknown>): Promise<PersistedRecordLike | null> => {
-    const { userId: _owner, id, baseUpdatedAt, expectedUpdatedAt, ops: _ops, ...body } = args;
-    const base = typeof baseUpdatedAt === "string" ? baseUpdatedAt : typeof expectedUpdatedAt === "string" ? expectedUpdatedAt : undefined;
-    return save(kind, String(id), base, body);
-  };
-  const create = async (kind: string, projectId: string | undefined, body: Record<string, unknown>): Promise<PersistedRecordLike> =>
-    trusted<PersistedRecordLike>((await call("documents.create", { kind, projectId }, body)).payload);
+
+  const writers = createDocumentWriters({
+    call,
+    ownerId,
+    newId,
+    now,
+    files: options.files,
+    sketchFile: options.sketchFile,
+    writerInstance: options.writerInstance,
+    supports,
+    pageOf,
+    loadLegacy: load,
+    saveLegacy: save,
+    workflowRow
+  });
+
+  const genericOps = createGenericRowOps({
+    call,
+    ownerId,
+    newId,
+    now,
+    files: options.files,
+    supports,
+    secretSettingKeys: options.secretSettingKeys,
+    row,
+    list,
+    scoped,
+    pageOf,
+    entityFromRow
+  });
+
   const listDocuments = async (kind: string, projectId: string | undefined, limit: number | undefined, timelineId?: string): Promise<PersistedRecordLike[]> => {
     const query: Record<string, unknown> = { limit: limit ?? 50 };
     if (timelineId) query.timeline_id = timelineId;
     return trusted<PersistedRecordLike[]>((await list(kind, scoped(kind, projectId, query))).rows);
   };
 
-  /**
-   * The stored values of named keys, in the catalog or not. A secret key of
-   * the catalog and a key with no row answer null.
-   */
-  const settingValues = async (keys: readonly string[]): Promise<Map<string, string | null>> => {
-    const body = (await call("settings.get", {}, { keys })).payload;
-    const values = isRecord(body) && isRecord(body.settings) ? body.settings : {};
-    return new Map(keys.map((key) => [key, textOrNull(values, key) || null]));
-  };
-
-  return {
-    async getSetting({ key }) {
-      return (await settingValues([key])).get(key) ?? null;
-    },
-    async listSettings({ keys }) {
-      if (keys) {
-        // settings.list holds only the catalog, so a named key is read by
-        // settings.get. A key with no value is left out, as on a Drizzle host.
-        const values = await settingValues([...new Set(keys)]);
-        return [...values]
-          .filter((entry): entry is [string, string] => entry[1] !== null)
-          .map(([key, value]): SettingRow => ({ key, value, description: "", updated_at: null }));
-      }
-      const body = (await call("settings.list", {})).payload;
-      const settings = isRecord(body) && Array.isArray(body.settings) ? body.settings.filter(isRecord) : [];
-      return settings.map((entry): SettingRow => ({
-        key: text(entry, "env_var"),
-        value: entry.is_secret ? null : textOrNull(entry, "value"),
-        description: text(entry, "description"),
-        updated_at: textOrNull(entry, "updated_at")
-      }));
-    },
+  const methods: RowMethods = {
+    getSetting: genericOps.getSetting,
+    listSettings: genericOps.listSettings,
+    setSetting: genericOps.setSetting,
+    listToolRules: genericOps.listToolRules,
+    setToolRule: genericOps.setToolRule,
     async getJob({ jobId }) {
       return trusted<PersistedRecordLike | null>(await row("job", jobId));
     },
@@ -273,6 +328,8 @@ export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
     async listAssets({ projectId, query = {}, cursor }) {
       return trusted(await list("asset", scoped("asset", projectId, query), cursor));
     },
+    updateAsset: genericOps.updateAsset,
+    searchAssets: genericOps.searchAssets,
     async listFolderAssets({ folderId }) {
       const folder = await row("asset", assetIdOf(folderId));
       if (!folder || folder.content_type !== "folder") return null;
@@ -296,14 +353,8 @@ export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
       return out.sort((a, b) => a.name.localeCompare(b.name));
     },
 
-    async createMessage({ req }) {
-      const body: Record<string, unknown> = { ...req };
-      if (req.thread_id) body.ensure_thread = true;
-      return trusted<PersistedRecordLike>((await call("messages.create", {}, body)).payload);
-    },
-    async createHostMessage({ input }) {
-      return trusted((await call("messages.create", {}, input)).payload);
-    },
+    createMessage: genericOps.createMessage,
+    createHostMessage: genericOps.createHostMessage,
     async getMessages({ threadId, limit, startKey, reverse = false }) {
       const page = await list("message", { thread_id: threadId, limit, reverse }, startKey);
       return { messages: page.rows, next: page.next };
@@ -321,26 +372,9 @@ export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
     async listThreads({ projectId, query = {}, cursor }) {
       return trusted(await list("thread", scoped("thread", projectId, query), cursor));
     },
-    async createThread({ projectId, input }) {
-      if (input.id) {
-        const existing = await row("thread", input.id);
-        if (existing) return trusted(existing);
-      }
-      const body = {
-        project_id: projectId ?? "default",
-        workflow_id: input.workflow_id ?? null,
-        title: input.title ?? "New Thread",
-        kind: input.kind ?? "chat"
-      };
-      return trusted((await call("threads.create", {}, body)).payload);
-    },
-    async updateThread({ id, patch }) {
-      if (patch.title === undefined) return trusted(await row("thread", id));
-      return trusted(await orNull(call("threads.update", {}, { id, title: patch.title }).then((reply) => reply.payload)));
-    },
-    async deleteThread({ id }) {
-      return removed(call("threads.remove", {}, { id }));
-    },
+    createThread: genericOps.createThread,
+    updateThread: genericOps.updateThread,
+    deleteThread: genericOps.deleteThread,
 
     async getWorkflow({ id }) {
       return workflowRow(id);
@@ -348,24 +382,9 @@ export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
     async listWorkflows({ projectId, query = {}, cursor }) {
       return trusted(await list("workflow", scoped("workflow", projectId, query), cursor));
     },
-    async createWorkflow({ projectId, input }) {
-      const given = "project_id" in input && typeof input.project_id === "string" ? input.project_id : undefined;
-      const body = { ...input, project_id: projectId ?? given ?? "default" };
-      return trusted((await call("workflows.create", {}, body)).payload);
-    },
-    async updateWorkflow({ id, patch }) {
-      const current = await workflowRow(id);
-      if (!current) return null;
-      await call(
-        "documents.save",
-        { kind: "workflow", id, mutationId: newId(), base: { updatedAt: current.updated_at } },
-        { name: current.name, graph: current.graph, ...patch }
-      );
-      return workflowRow(id);
-    },
-    async deleteWorkflow({ id }) {
-      return removed(call("workflows.remove", {}, { id }));
-    },
+    createWorkflow: ({ projectId, input }) => writers.createWorkflow({ projectId, input }),
+    updateWorkflow: ({ id, patch }) => writers.updateWorkflow({ id, patch }),
+    deleteWorkflow: ({ id }) => writers.deleteWorkflow({ id }),
 
     async getProject({ id }) {
       return trusted(await row("project", id));
@@ -373,16 +392,9 @@ export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
     async listProjects({ query = {} }) {
       return trusted((await list("project", { ...query })).rows);
     },
-    // The projects.* methods take their input as params and no payload.
-    async createProject({ input }) {
-      return trusted((await call("projects.create", { ...input })).payload);
-    },
-    async updateProject({ id, patch }) {
-      return trusted(await orNull(call("projects.update", { id, patch }).then((reply) => reply.payload)));
-    },
-    async deleteProject({ id }) {
-      return removed(call("projects.remove", { id }));
-    },
+    createProject: genericOps.createProject,
+    updateProject: genericOps.updateProject,
+    deleteProject: genericOps.deleteProject,
 
     async findRecastStoryboard({ projectId, templateId, recastKey }) {
       const page = await list("storyboard", scoped("storyboard", projectId, { limit: 1000 }));
@@ -410,43 +422,57 @@ export function rowMethods(call: DaemonCall, newId: () => string): RowMethods {
         );
       return limit !== undefined ? matched.slice(0, Math.max(limit, 0)) : matched;
     },
-    async upsertEntity({ userId: _owner, ...args }) {
-      return trusted((await call("entities.upsert", {}, args)).payload);
-    },
-    async updateEntity({ userId: _owner, ...args }) {
-      return trusted(await orNull(call("entities.update", {}, args).then((reply) => reply.payload)));
-    },
-    async deleteEntity({ id }) {
-      return removed(call("entities.remove", {}, { id }));
-    },
+    upsertEntity: genericOps.upsertEntity,
+    updateEntity: genericOps.updateEntity,
+    deleteEntity: genericOps.deleteEntity,
 
-    // The four document kinds share load, list, create and remove.
+    // Document kinds: generic `rows.write` + `replaceRefs` + file sync when supported,
+    // falling back to `documents.create` / `documents.save` / `documents.remove` on older daemons.
     getImageDocument: ({ id }) => load("image_document", id),
     listImageDocuments: ({ projectId, limit }) => listDocuments("image_document", projectId, limit),
-    createImageDocument: ({ userId: _owner, ...args }) => create("image_document", args.projectId, args),
-    updateImageDocument: update("image_document"),
-    deleteImageDocument: ({ id }) => removed(call("documents.remove", { kind: "image_document", id })),
+    createImageDocument: (args) => writers.createImageDocument(args),
+    updateImageDocument: (args) => writers.updateImageDocument(args),
+    deleteImageDocument: ({ id }) => writers.deleteImageDocument({ id }),
 
     getTimelineSequence: ({ id }) => load("timeline", id),
     listTimelineSequences: ({ projectId, limit }) => listDocuments("timeline", projectId, limit),
-    createTimelineSequence: ({ sequence }) => {
-      const body = isRecord(sequence) ? sequence : {};
-      return create("timeline", typeof body.projectId === "string" ? body.projectId : undefined, body);
-    },
+    createTimelineSequence: ({ sequence }) => writers.createTimelineSequence({ sequence }),
     updateTimelineSequence: ({ id, sequence, baseUpdatedAt }) =>
-      save("timeline", id, baseUpdatedAt, isRecord(sequence) ? sequence : {}),
-    deleteTimelineSequence: ({ id }) => removed(call("documents.remove", { kind: "timeline", id })),
+      writers.updateTimelineSequence({ id, sequence, baseUpdatedAt }),
+    deleteTimelineSequence: ({ id }) => writers.deleteTimelineSequence({ id }),
 
     getScript: ({ id }) => load("script", id),
     listScripts: ({ projectId, timelineId, limit }) => listDocuments("script", projectId, limit, timelineId),
-    createScript: ({ userId: _owner, ...args }) => create("script", args.projectId, args),
-    updateScript: update("script"),
-    deleteScript: ({ id }) => removed(call("documents.remove", { kind: "script", id })),
+    createScript: (args) => writers.createScript(args),
+    updateScript: (args) => writers.updateScript(args),
+    deleteScript: ({ id }) => writers.deleteScript({ id }),
 
     getStoryboard: ({ id }) => load("storyboard", id),
     listStoryboards: ({ projectId, limit }) => listDocuments("storyboard", projectId, limit),
-    createStoryboard: ({ userId: _owner, ...args }) => create("storyboard", args.projectId, args),
-    updateStoryboard: update("storyboard"),
-    deleteStoryboard: ({ id }) => removed(call("documents.remove", { kind: "storyboard", id }))
+    createStoryboard: (args) => writers.createStoryboard(args),
+    updateStoryboard: (args) => writers.updateStoryboard(args),
+    deleteStoryboard: ({ id }) => writers.deleteStoryboard({ id }),
+
+    getJsScript: ({ id }) => load("jsscript", id),
+    listJsScripts: ({ projectId, limit }) => listDocuments("jsscript", projectId, limit),
+    createJsScript: (args) => writers.createJsScript(args),
+    updateJsScript: (args) => writers.updateJsScript(args),
+    deleteJsScript: ({ id }) => writers.deleteJsScript({ id }),
+
+    getApplication: ({ id }) => load("application", id),
+    listApplications: ({ projectId, limit }) => listDocuments("application", projectId, limit),
+    createApplication: (args) => writers.createApplication(args),
+    updateApplication: (args) => writers.updateApplication(args),
+    deleteApplication: ({ id }) => writers.deleteApplication({ id })
   };
+
+  return { methods, writers };
+}
+
+export function rowMethods(
+  call: DaemonCall,
+  newId: () => string,
+  options: RowMethodOptions = {}
+): RowMethods {
+  return rowMethodsWithWriters(call, newId, options).methods;
 }

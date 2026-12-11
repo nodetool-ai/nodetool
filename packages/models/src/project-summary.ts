@@ -37,7 +37,7 @@ import {
   projectDocumentKinds,
   type ProjectDocumentKind
 } from "./document-index.js";
-import { ImageDocument } from "./image-document.js";
+import { ImageDocument, type ImageDocumentSummary } from "./image-document.js";
 import { JsScript } from "./js-script.js";
 import { Prediction, type ProjectSpendGroup } from "./prediction.js";
 import { Script, type ScriptDocument } from "./script.js";
@@ -527,7 +527,7 @@ interface ProjectDocumentRows {
   storyboards: Storyboard[];
   scripts: Script[];
   timelines: TimelineSequence[];
-  sketches: ImageDocument[];
+  sketches: ImageDocumentSummary[];
   applications: Application[];
   jsScripts: JsScript[];
   games: Game[];
@@ -584,7 +584,7 @@ async function loadProjectDocuments(
       Storyboard.listByProject(projectId, userId, cap),
       Script.listByProject(projectId, userId, cap),
       TimelineSequence.listByProject(projectId, userId, cap),
-      ImageDocument.listByProject(projectId, userId, cap),
+      ImageDocument.listSummariesByProject(projectId, userId, cap),
       Application.listByProject(projectId, userId, cap),
       JsScript.listByProject(projectId, userId, cap),
       Game.listByProject(userId, projectId),
@@ -768,7 +768,9 @@ const timelineCard = (row: TimelineSequence): DocumentCard => {
 };
 
 // A sketch keeps a rendered thumbnail on its row; nothing else does.
-const sketchCard = (row: ImageDocument): DocumentCard => ({
+const sketchCard = (
+  row: Pick<ImageDocumentSummary, "thumbnail_asset_id">
+): DocumentCard => ({
   status: null,
   thumbnails: row.thumbnail_asset_id
     ? [{ asset_id: row.thumbnail_asset_id }]

@@ -16,14 +16,12 @@ namespace nt::chat {
 
 namespace {
 
-// The chat writes of a host whose database nodetool-daemon owns: rows.write.v1
-// on the host's daemon connection (daemon.md 7.6). The backend names the
-// delete as the server's router does, the wire as 7.6 does. Empty when the
-// daemon lacks the capability.
+// The chat writes of a host whose database nodetool-daemon owns: generic
+// store writes (`store.generic.v1`) on the host's daemon connection.
 nodetool::ModuleCall daemonChatWrite(const nodetool::app::AppHost& host) {
 #if defined(NODETOOL_APP_HOST_DAEMON)
     const auto client = host.daemonClient();
-    if (!client || !client->supports(nodetool::daemon::wire::capability::kRowsWrite)) { return {}; }
+    if (!client || !client->supports(nodetool::daemon::wire::capability::kStoreGeneric)) { return {}; }
     return [call = client->moduleCall()](std::string procedure, std::string input, nodetool::Priority priority) {
         if (procedure == "threads.delete") { procedure = "threads.remove"; }
         return call(std::move(procedure), std::move(input), priority);

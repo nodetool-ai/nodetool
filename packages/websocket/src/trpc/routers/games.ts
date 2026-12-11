@@ -23,7 +23,7 @@ import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 import { boundedGameDraftHistory, MAX_GAME_DRAFT_OPS } from "./gameDraftHistory.js";
-import { createGamePlayToken } from "../../lib/game-play-token.js";
+import { createGamePlayToken, ensureGamePlaySigningKey } from "../../lib/game-play-token.js";
 
 const log = createLogger("nodetool.games");
 
@@ -560,7 +560,11 @@ export const gamesRouter = router({
       if ("error" in built) {
         throwApiError(built.error === "Game not found" || built.error === "Game revision not found" ? ApiErrorCode.NOT_FOUND : ApiErrorCode.INVALID_INPUT, built.error);
       }
-      const { token, expiresAt } = createGamePlayToken({ userId: ctx.userId, gameId: game.id, buildPath: built.build_path });
+      const signingKey = await ensureGamePlaySigningKey();
+      const { token, expiresAt } = createGamePlayToken(
+        { userId: ctx.userId, gameId: game.id, buildPath: built.build_path },
+        signingKey ? { masterKey: signingKey } : undefined
+      );
       const aspectRatio = document.schemaVersion === 3 ? document.presentation.aspectRatio : null;
       return {
         gameId: game.id,

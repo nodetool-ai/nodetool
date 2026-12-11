@@ -1,4 +1,5 @@
 #include "facade_util.h"
+#include "nodetool/daemon/generic_ops.h"
 
 #include <algorithm>
 #include <mutex>
@@ -78,6 +79,19 @@ public:
             std::lock_guard lock(m_mutex);
             const auto& kinds = m_grants.readDocuments;
             if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) return denied<Bytes>("readDocuments");
+        }
+        if (m_client->supports(wire::capability::kStoreGeneric)) {
+            if (const auto docKind = documents::documentKindFromName(documentKindName(kind))) {
+                Completion<Bytes> done;
+                auto op = done.operation();
+                documents::detail::link(
+                    loadDocumentGenericOrLegacy(m_client, *docKind, std::string(id), priority), done,
+                    [](Result<documents::DocumentEnvelope> env, const Completion<Bytes>& out) {
+                        if (!env) out.complete(env.error());
+                        else out.complete(std::move(env).value().body);
+                    });
+                return op;
+            }
         }
         return detail::mapReply<Bytes>(
             m_client->call("rows.loadDocument", {{"kind", documentKindName(kind)}, {"id", std::string(id)}}, {}, {priority, {}}),

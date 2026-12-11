@@ -12,12 +12,10 @@
  * loading this module costs nothing.
  */
 
-import {
-  jobRecord,
-  jobSummaryRecord,
-  userIdOf
-} from "../tools/mcp-tool-support.js";
+import type { JobRow } from "@nodetool-ai/protocol/api-schemas/host.js";
+import { userIdOf } from "../tools/mcp-tool-support.js";
 import type { CapabilityExport, CapabilityModule } from "./types.js";
+import { requireCapabilityMethod } from "./store-port.js";
 import {
   listJobsSpec,
   getJobSpec,
@@ -26,27 +24,42 @@ import {
 } from "./jobs.specs.js";
 import { isString } from "../utils/type-guards.js";
 
-/** The paging/filter bag `Job.paginate` takes. */
-interface JobPageOptions {
-  limit: number;
-  workflowId?: string;
+function jobRowSummary(job: JobRow): Record<string, unknown> {
+  const outputs =
+    job.outputs && typeof job.outputs === "object" ? job.outputs : null;
+  return {
+    id: job.id,
+    user_id: job.user_id,
+    job_type: "workflow",
+    workflow_id: job.workflow_id,
+    status: job.status,
+    started_at: job.started_at,
+    finished_at: job.finished_at,
+    error: job.error,
+    cost: job.cost,
+    output_names: outputs === null ? null : Object.keys(outputs)
+  };
 }
 
 const listJobs: CapabilityExport = {
   spec: listJobsSpec,
   impl: async (run, params) => {
-    const { Job } = await import("@nodetool-ai/models");
+    const listJobsFn = await requireCapabilityMethod(run, "listJobs");
     const workflowId = params["workflow_id"];
-    const page: JobPageOptions = {
-      limit: Number(params["limit"] ?? 100)
+    const listQuery: NonNullable<Parameters<typeof listJobsFn>[0]["query"]> = {
+      limit: Number(params["limit"] ?? 100),
+      include_outputs: true
     };
     if (isString(workflowId) && workflowId) {
-      page.workflowId = workflowId;
+      listQuery.workflow_id = workflowId;
     }
-    const [jobs, next] = await Job.paginate(userIdOf(run.context), page);
+    const { rows, next } = await listJobsFn({
+      userId: userIdOf(run.context),
+      query: listQuery
+    });
     // Summaries, not full records: a listing reports which jobs exist and how
     // they settled. `get_job` reads one job's outputs.
-    return { jobs: jobs.map(jobSummaryRecord), next: next || null };
+    return { jobs: rows.map(jobRowSummary), next: next || null };
   }
 };
 
@@ -57,23 +70,23 @@ const listJobs: CapabilityExport = {
 const getJob: CapabilityExport = {
   spec: getJobSpec,
   impl: async (run, params) => {
-    const { Job } = await import("@nodetool-ai/models");
+    const getHostJobFn = await requireCapabilityMethod(run, "getHostJob");
     const jobId = String(params["job_id"]);
-    const job = await Job.find(userIdOf(run.context), jobId);
+    const job = await getHostJobFn({ userId: userIdOf(run.context), id: jobId });
     if (!job) return { error: `Job ${jobId} was not found.` };
-    const record = jobRecord(job);
+    const extra = job as JobRow & {
+      params?: Record<string, unknown> | null;
+      progress?: unknown;
+    };
     // The job's own failure message is payload, not a tool failure — a bare
     // `error` string at the result root makes the CodeAct bridge throw and
     // discard everything else on a failed job.
-    const { error, ...rest } = record;
+    const { error, ...rest } = job;
     return {
       ...rest,
       job_error: error ?? null,
-      params: job.params ?? null,
-      // What a still-running job can say about itself. A render posts one
-      // `node_progress` per frame; without this a poll during a two-minute
-      // render sees "running" and nothing more.
-      progress: job.progressRecord()
+      params: extra.params ?? null,
+      progress: extra.progress ?? null
     };
   }
 };
@@ -81,20 +94,32 @@ const getJob: CapabilityExport = {
 const getJobLogs: CapabilityExport = {
   spec: getJobLogsSpec,
   impl: async (run, params) => {
-    const { Job } = await import("@nodetool-ai/models");
     const jobId = String(params["job_id"]);
-    const job = await Job.find(userIdOf(run.context), jobId);
+    const userId = userIdOf(run.context);
+    if (run.store !== undefined) {
+      const getHostJobFn = await requireCapabilityMethod(run, "getHostJob");
+      const job = await getHostJobFn({ userId, id: jobId });
+      if (!job) return { error: `Job ${jobId} was not found.` };
+      return {
+        job_id: job.id,
+        status: job.status,
+        job_error: job.error ?? null,
+        total_logs: 0,
+        logs: []
+      };
+    }
+    const { Job } = await import("@nodetool-ai/models");
+    const job = await Job.find(userId, jobId);
     if (!job) return { error: `Job ${jobId} was not found.` };
     const { findRunForSource, getRun, getRunLogs } = await import("@nodetool-ai/execution");
-    const trace = await findRunForSource(userIdOf(run.context), "workflow", job.id);
+    const trace = await findRunForSource(userId, "workflow", job.id);
     if (trace) {
-      const owner = userIdOf(run.context);
-      const tail = await getRunLogs(owner, trace.id, {
+      const tail = await getRunLogs(userId, trace.id, {
         limit: Math.max(1, Math.min(500, Number(params["limit"] ?? 200))),
         newest: true,
         include_content: true
       });
-      const { summary } = await getRun(owner, trace.id);
+      const { summary } = await getRun(userId, trace.id);
       return {
         job_id: job.id,
         run_id: tail.run.id,
@@ -111,7 +136,7 @@ const getJobLogs: CapabilityExport = {
     }
     // Deletion can mark an older traced job after the first read, then remove
     // its directory before the lookup above. Re-read before allowing fallback.
-    const historyJob = await Job.find(userIdOf(run.context), job.id);
+    const historyJob = await Job.find(userId, job.id);
     if (!historyJob) { return { error: `Job ${jobId} was not found.` }; }
     if (historyJob.has_run_trace !== 0) {
       return {
@@ -150,11 +175,8 @@ const getJobLogs: CapabilityExport = {
 /**
  * Cancel one of the caller's own runs.
  *
- * `markCancelledIfActive` is the whole security boundary: the user id and the
- * still-active predicate are columns in the one UPDATE, so a job that belongs
- * to someone else and a job that already finished both come back `false`
- * without this code ever holding the row. It cannot clobber the cost and
- * timestamps a finishing run just wrote.
+ * The terminal-status guard (`unlessStatus`) ensures a job that belongs to
+ * someone else or already finished cannot be overwritten.
  *
  * The row is only the record. A background run executing in this process
  * (`start_background_job`, `render_timeline`) is stopped through
@@ -164,10 +186,19 @@ const getJobLogs: CapabilityExport = {
 const cancelJob: CapabilityExport = {
   spec: cancelJobSpec,
   impl: async (run, params) => {
-    const { Job } = await import("@nodetool-ai/models");
+    const updateJobFn = await requireCapabilityMethod(run, "updateJob");
     const jobId = String(params["job_id"]);
     const userId = userIdOf(run.context);
-    const cancelled = await Job.markCancelledIfActive(jobId, userId);
+    const result = await updateJobFn({
+      userId,
+      id: jobId,
+      set: {
+        status: "cancelled",
+        finished_at: new Date().toISOString()
+      },
+      unlessStatus: ["completed", "failed", "cancelled"]
+    });
+    const cancelled = result.ok;
     if (cancelled) {
       const { cancelActiveRuns } = await import("@nodetool-ai/execution/service");
       cancelActiveRuns(userId, [jobId]);

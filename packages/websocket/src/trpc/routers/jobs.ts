@@ -21,6 +21,11 @@ import {
 } from "../../triggers/schedule-timing.js";
 import { cronScheduleError } from "@nodetool-ai/nodes-utils";
 import { cancelLocalRuns } from "../../job-control.js";
+import {
+  LOCAL_DAEMON_OWNER_ID,
+  callDaemonTriggersRpc,
+  getDaemonTriggersClient
+} from "../../lib/local-daemon-mode.js";
 import { isRecord } from "../../lib/wire-values.js";
 import { getJob, listJobs } from "@nodetool-ai/document-services/reads/jobs";
 import {
@@ -214,6 +219,19 @@ export const jobsRouter = router({
     .input(cancelInput)
     .output(cancelOutput)
     .mutation(async ({ ctx, input }) => {
+      const daemonTriggers =
+        ctx.userId === LOCAL_DAEMON_OWNER_ID ? getDaemonTriggersClient() : null;
+      if (daemonTriggers) {
+        const result = await callDaemonTriggersRpc(
+          daemonTriggers,
+          "jobs.cancel",
+          { id: input.id }
+        );
+        const cancelled = cancelOutput.parse(result);
+        // Also cancel any in-process interactive run held by this server.
+        cancelLocalRuns(ctx.userId, new Set([cancelled.job_id]));
+        return cancelled;
+      }
       const job = (await Job.get(input.id)) as JobModel | null;
       if (!job || job.user_id !== ctx.userId) {
         throwApiError(ApiErrorCode.NOT_FOUND, "Job not found");
@@ -239,6 +257,16 @@ export const jobsRouter = router({
   triggersRunning: protectedProcedure
     .output(runningTriggersOutput)
     .query(async ({ ctx }) => {
+      const daemonTriggers =
+        ctx.userId === LOCAL_DAEMON_OWNER_ID ? getDaemonTriggersClient() : null;
+      if (daemonTriggers) {
+        const result = await callDaemonTriggersRpc(
+          daemonTriggers,
+          "triggers.running",
+          {}
+        );
+        return runningTriggersOutput.parse(result);
+      }
       const registrations = await TriggerRegistration.findByUser(ctx.userId);
       return {
         triggers: registrations
@@ -252,6 +280,16 @@ export const jobsRouter = router({
     .input(triggerIdInput)
     .output(triggerRegistrationResponse)
     .mutation(async ({ ctx, input }) => {
+      const daemonTriggers =
+        ctx.userId === LOCAL_DAEMON_OWNER_ID ? getDaemonTriggersClient() : null;
+      if (daemonTriggers) {
+        const result = await callDaemonTriggersRpc(
+          daemonTriggers,
+          "triggers.start",
+          { id: input.id }
+        );
+        return triggerRegistrationResponse.parse(result);
+      }
       const registration = await requireOwnedRegistration(input.id, ctx.userId);
       const wasEnabled = registration.enabled === 1;
       // A schedule that cannot compute a fire time would arm silently and
@@ -291,6 +329,16 @@ export const jobsRouter = router({
     .input(triggerIdInput)
     .output(triggerRegistrationResponse)
     .mutation(async ({ ctx, input }) => {
+      const daemonTriggers =
+        ctx.userId === LOCAL_DAEMON_OWNER_ID ? getDaemonTriggersClient() : null;
+      if (daemonTriggers) {
+        const result = await callDaemonTriggersRpc(
+          daemonTriggers,
+          "triggers.stop",
+          { id: input.id }
+        );
+        return triggerRegistrationResponse.parse(result);
+      }
       const registration = await requireOwnedRegistration(input.id, ctx.userId);
       registration.enabled = 0;
       // A person switched it off; clear any dispatcher verdict so the UI does

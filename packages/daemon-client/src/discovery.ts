@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
   checkEndpointDir,
   checkSocketOwner,
+  isNamedPipePath,
   namesDatabase,
   readLockHolder,
   type Endpoint
@@ -15,24 +16,46 @@ import {
 import { BACKLOG_FULL, ClientErrorCode, DaemonError, NOT_LISTENING } from "./errors.js";
 import { boundsAfterWelcome, boundsBeforeWelcome, encodeFrame, FrameDecoder, FrameType, type Frame } from "./frame.js";
 import { daemonBinary, launchDaemon, processGone, stopped } from "./launch.js";
-import { helloHeader, limitsProblem, parseGoodbye, parseWelcome, type Hello, type Welcome, type WireError } from "./messages.js";
+import {
+  helloHeader,
+  isVersionNewer,
+  limitsProblem,
+  parseGoodbye,
+  parseWelcome,
+  retireHeader,
+  type Hello,
+  type Welcome,
+  type WireError
+} from "./messages.js";
+import { connectVerifiedWindowsPipe, type DaemonSocket } from "./windows-pipe.js";
 
 const HANDSHAKE_TIMEOUT_MS = 5_000;
 const LOST_RACE_WINDOW_MS = 2_000;
 // The write wait of 6.3 is 60 s. A contender waits for the drain a little longer.
 const DRAIN_WAIT_MS = 75_000;
+const MAX_RETIRE_ATTEMPTS = 2;
 // The wait before the next connect when the daemon's listen backlog is full.
 const BACKLOG_WAIT_MS = 20;
 
 /** One established session. The socket is paused. */
 export interface Connected {
-  socket: Socket;
+  socket: DaemonSocket;
   welcome: Welcome;
   /** Set to the bounds after welcome. */
   decoder: FrameDecoder;
   /** The bytes after welcome in the read that carried it, not decoded yet. */
   rest: Uint8Array;
 }
+
+/**
+ * Single-handle Windows named-pipe connector that opens the pipe, verifies
+ * ownership on that exact connected handle, and returns the verified transport
+ * (or throws before any `hello` frame is written).
+ */
+export type WindowsPipeConnector = (
+  pipePath: string,
+  options?: { signal?: AbortSignal }
+) => Promise<DaemonSocket>;
 
 export interface DiscoveryInput {
   endpoint: Endpoint;
@@ -43,8 +66,12 @@ export interface DiscoveryInput {
   daemonArgs: readonly string[];
   startTimeoutMs: number;
   maxLaunches: number;
+  /** Bounded wait for EOF after sending `retire` during §6.5 upgrade handoff (default 75 s). */
+  retireTimeoutMs?: number;
   /** close() of the client: discovery stops, starts no daemon and rejects with `closed`. */
   signal?: AbortSignal;
+  /** Optional single-handle Windows pipe connector override (primarily for tests). */
+  connectWindowsPipe?: WindowsPipeConnector;
 }
 
 /** Whether a failed handshake means that no daemon serves: discovery then starts one. */
@@ -81,9 +108,9 @@ function connectSocket(path: string): Promise<Socket> {
       socket.destroy();
       if (error.code === "ENOENT" || error.code === "ECONNREFUSED") {
         rejectPromise(new DaemonError(NOT_LISTENING, `no daemon listens at ${path}`));
-      } else if (error.code === "EAGAIN") {
-        // Node connects without blocking, so Linux answers a full listen backlog with EAGAIN.
-        rejectPromise(new DaemonError(BACKLOG_FULL, `the daemon at ${path} has a full listen backlog`, undefined, true));
+      } else if (error.code === "EAGAIN" || error.code === "EBUSY") {
+        // Linux answers a full Unix listen backlog with EAGAIN; Windows answers ERROR_PIPE_BUSY with EBUSY.
+        rejectPromise(new DaemonError(BACKLOG_FULL, `the daemon at ${path} is busy`, undefined, true));
       } else {
         rejectPromise(new DaemonError(ClientErrorCode.offline, `connect ${path}: ${error.message}`));
       }
@@ -107,7 +134,7 @@ interface FirstFrame {
 
 // The first frame after hello and the bytes after it, or an error. The rest
 // is not decoded: after welcome it has other bounds (4.2). Leaves the socket paused.
-function readFirstFrame(socket: Socket, decoder: FrameDecoder, signal: AbortSignal | undefined): Promise<FirstFrame> {
+function readFirstFrame(socket: DaemonSocket, decoder: FrameDecoder, signal: AbortSignal | undefined): Promise<FirstFrame> {
   return new Promise((resolvePromise, rejectPromise) => {
     const closedEarly = (): void =>
       done(new DaemonError(ClientErrorCode.offline, "the daemon closed the connection before welcome", undefined, true));
@@ -145,12 +172,29 @@ function readFirstFrame(socket: Socket, decoder: FrameDecoder, signal: AbortSign
   });
 }
 
-/** Step 2 alone: connect, send hello, read welcome. `not_listening`: nothing listens. */
-export async function handshake(endpoint: Endpoint, hello: Hello, signal?: AbortSignal): Promise<Connected> {
+/** Step 2 alone: connect, verify owner, send hello, read welcome. `not_listening`: nothing listens. */
+export async function handshake(
+  endpoint: Endpoint,
+  hello: Hello,
+  signal?: AbortSignal,
+  connectWindowsPipe?: WindowsPipeConnector
+): Promise<Connected> {
   await checkEndpointDir(endpoint.socketDir);
-  const socket = await connectSocket(endpoint.socket);
+  const isWindowsPipe = process.platform === "win32" || isNamedPipePath(endpoint.socket);
+  let socket: DaemonSocket;
+  if (isWindowsPipe) {
+    // Single-handle verified Windows pipe transport: opens ONE handle and
+    // verifies GetFileType + owner SID on that exact handle before returning.
+    const connector =
+      connectWindowsPipe ?? ((pipePath, opts) => connectVerifiedWindowsPipe(pipePath, opts));
+    socket = await connector(endpoint.socket, { signal });
+  } else {
+    socket = await connectSocket(endpoint.socket);
+  }
   try {
-    await checkSocketOwner(endpoint.socket);
+    if (!isWindowsPipe) {
+      await checkSocketOwner(endpoint.socket, process.platform);
+    }
     const decoder = new FrameDecoder(boundsBeforeWelcome());
     socket.write(encodeFrame({ type: FrameType.hello, header: helloHeader(hello), payload: new Uint8Array() }, boundsBeforeWelcome()));
     const { frame: first, rest } = await readFirstFrame(socket, decoder, signal);
@@ -202,7 +246,7 @@ export async function handshake(endpoint: Endpoint, hello: Hello, signal?: Abort
 
 async function attempt(input: DiscoveryInput): Promise<Connected | DaemonError> {
   try {
-    return await handshake(input.endpoint, input.hello, input.signal);
+    return await handshake(input.endpoint, input.hello, input.signal, input.connectWindowsPipe);
   } catch (error) {
     if (error instanceof DaemonError) {
       return error;
@@ -216,25 +260,184 @@ function text(result: Record<string, unknown>, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+type RetireOutcome =
+  | { outcome: "retired" }
+  | { outcome: "refused"; error: DaemonError }
+  | { outcome: "timeout" };
+
 /**
- * Steps 1 to 5 of 6.2, with the start deadline and the launch limit of
- * discovery.cpp. Deadlines use performance.now(), which a change of the wall
- * clock does not move.
+ * Section 6.5 upgrade handoff: open a connection to the listening daemon,
+ * verify its owner, send `retire { reason: "upgrade", successorVersion }`, and
+ * wait bounded for EOF (signalling writer.lock release) or a `goodbye` refusal.
+ */
+export async function requestRetire(
+  endpoint: Endpoint,
+  successorVersion: string,
+  timeoutMs: number = DRAIN_WAIT_MS,
+  signal?: AbortSignal,
+  connectWindowsPipe?: WindowsPipeConnector
+): Promise<RetireOutcome> {
+  await checkEndpointDir(endpoint.socketDir);
+  const isWindowsPipe = process.platform === "win32" || isNamedPipePath(endpoint.socket);
+  let socket: DaemonSocket;
+  try {
+    if (isWindowsPipe) {
+      const connector =
+        connectWindowsPipe ?? ((pipePath, opts) => connectVerifiedWindowsPipe(pipePath, opts));
+      socket = await connector(endpoint.socket, { signal });
+    } else {
+      socket = await connectSocket(endpoint.socket);
+    }
+  } catch (error) {
+    if (error instanceof DaemonError && error.code === NOT_LISTENING) {
+      return { outcome: "retired" };
+    }
+    throw error;
+  }
+  try {
+    if (!isWindowsPipe) {
+      await checkSocketOwner(endpoint.socket, process.platform);
+    }
+    const decoder = new FrameDecoder(boundsBeforeWelcome());
+    socket.write(
+      encodeFrame(
+        { type: FrameType.retire, header: retireHeader(successorVersion, "upgrade"), payload: new Uint8Array() },
+        boundsBeforeWelcome()
+      )
+    );
+    return await new Promise<RetireOutcome>((resolvePromise, rejectPromise) => {
+      let settled = false;
+      const finish = (outcome: RetireOutcome | Error): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        socket.removeListener("data", onData);
+        socket.removeListener("close", onClose);
+        socket.removeListener("end", onClose);
+        socket.removeListener("error", onClose);
+        socket.destroy();
+        if (outcome instanceof Error) rejectPromise(outcome);
+        else resolvePromise(outcome);
+      };
+      const onClose = (): void => finish({ outcome: "retired" });
+      const onAbort = (): void => finish(stopped());
+      const timer = setTimeout(() => finish({ outcome: "timeout" }), Math.max(1, timeoutMs));
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const onData = (chunk: Buffer): void => {
+        let frames: Frame[];
+        try {
+          frames = decoder.feed(chunk);
+        } catch {
+          return;
+        }
+        for (const frame of frames) {
+          if (frame.type === FrameType.goodbye) {
+            try {
+              const bye = parseGoodbye(frame.header);
+              if (bye.error) {
+                finish({ outcome: "refused", error: goodbyeError(bye.error, bye.reason) });
+                return;
+              }
+            } catch {
+              // Ignore malformed goodbye and wait for EOF.
+            }
+          }
+        }
+      };
+      socket.on("data", onData);
+      socket.once("end", onClose);
+      socket.once("close", onClose);
+      socket.once("error", onClose);
+    });
+  } catch (error) {
+    socket.destroy();
+    throw error;
+  }
+}
+
+/**
+ * Steps 1 to 5 of 6.2, with §6.5 upgrade handoff, the start deadline and the
+ * launch limit of discovery.cpp. Deadlines use performance.now(), which a
+ * change of the wall clock does not move.
  */
 export async function discover(input: DiscoveryInput): Promise<Connected> {
   const signal = input.signal;
   let deadline = performance.now() + input.startTimeoutMs;
   let launches = 0;
+  let retireAttempts = 0;
   let lastWinner = "";
   let last = new DaemonError(ClientErrorCode.noDaemon, `no NodeTool daemon serves ${input.endpoint.database}`, undefined, true);
+  const successorVersion = input.hello.client.daemonVersion;
+  const retireTimeoutMs = input.retireTimeoutMs ?? DRAIN_WAIT_MS;
+
+  const tryRetireOlder = async (): Promise<boolean> => {
+    if (!input.start || !successorVersion || retireAttempts >= MAX_RETIRE_ATTEMPTS) {
+      return false;
+    }
+    if (daemonBinary(input.daemonPath) === null) {
+      return false;
+    }
+    retireAttempts += 1;
+    const outcome = await requestRetire(
+      input.endpoint,
+      successorVersion,
+      retireTimeoutMs,
+      signal,
+      input.connectWindowsPipe
+    );
+    if (outcome.outcome === "retired") {
+      deadline = performance.now() + input.startTimeoutMs;
+      return true;
+    }
+    return false;
+  };
+
+  const resolveAttempt = async (
+    session: Connected | DaemonError
+  ): Promise<{ action: "return"; connected: Connected } | { action: "continue" } | { action: "error"; error: DaemonError }> => {
+    if (!(session instanceof DaemonError)) {
+      if (
+        successorVersion &&
+        isVersionNewer(successorVersion, session.welcome.daemon.version) &&
+        retireAttempts < MAX_RETIRE_ATTEMPTS &&
+        input.start &&
+        daemonBinary(input.daemonPath) !== null
+      ) {
+        session.socket.destroy();
+        if (await tryRetireOlder()) {
+          return { action: "continue" };
+        }
+        // Running daemon could not be retired (e.g. timed out or refused); reconnect and use it since protocols overlap.
+        const fallback = await attempt(input);
+        if (!(fallback instanceof DaemonError)) {
+          return { action: "return", connected: fallback };
+        }
+        return { action: "continue" };
+      }
+      return { action: "return", connected: session };
+    }
+    if (session.code === "incompatible") {
+      if (await tryRetireOlder()) {
+        return { action: "continue" };
+      }
+      throw session;
+    }
+    return { action: "error", error: session };
+  };
+
   for (;;) {
     if (signal?.aborted) {
       throw stopped();
     }
-    const session = await attempt(input);
-    if (!(session instanceof DaemonError)) {
-      return session;
+    const resolved = await resolveAttempt(await attempt(input));
+    if (resolved.action === "return") {
+      return resolved.connected;
     }
+    if (resolved.action === "continue") {
+      continue;
+    }
+    const session = resolved.error;
     // A daemon listens and cannot take the connection yet: connect again, and start none.
     if (session.code === BACKLOG_FULL) {
       if (performance.now() >= deadline) {
@@ -288,16 +491,24 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
         // Another daemon won. Connect to it for 2 s, then launch again.
         let step = 25;
         const until = performance.now() + LOST_RACE_WINDOW_MS;
+        let retired = false;
         while (performance.now() < until) {
-          const raced = await attempt(input);
-          if (!(raced instanceof DaemonError)) {
-            return raced;
+          const raced = await resolveAttempt(await attempt(input));
+          if (raced.action === "return") {
+            return raced.connected;
           }
-          if (!startsDaemon(raced) && raced.code !== BACKLOG_FULL) {
-            throw raced;
+          if (raced.action === "continue") {
+            retired = true;
+            break;
+          }
+          if (!startsDaemon(raced.error) && raced.error.code !== BACKLOG_FULL) {
+            throw raced.error;
           }
           await pause(step, signal);
           step = Math.min(step * 2, 200);
+        }
+        if (retired) {
+          continue;
         }
         last = new DaemonError(ClientErrorCode.startFailed, "another daemon holds the folder and does not answer", { subject: "lost_race" }, true);
         continue;

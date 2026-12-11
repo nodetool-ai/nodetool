@@ -1,9 +1,14 @@
 #include "timeline_validation.h"
 
+#include <nodetool/documents/document_writer.h>
 #include <nodetool/documents/documents.h>
 #include <nodetool/protocol/generated/application_validators.h>
 #include <nodetool/protocol/generated/jsscript_validators.h>
+#include <nodetool/protocol/generated/scripts_validators.h>
+#include <nodetool/protocol/generated/sketch_validators.h>
+#include <nodetool/protocol/generated/storyboards_validators.h>
 #include <nodetool/protocol/generated/timeline_validators.h>
+#include <nodetool/protocol/generated/workflows_validators.h>
 #include <nodetool/protocol/refs.h>
 #include <nodetool/protocol/validation.h>
 
@@ -98,8 +103,40 @@ Result<void> validateTimelineUpdateJson(const Json& input) {
     if (!input.is_object()) {
         return Error{Errc::Invalid, "save input is not a JSON object", {}};
     }
+    if (const auto opsIt = input.find("ops"); opsIt != input.end()) {
+        if (auto opsOk = validateTimelineOpsJson(opsIt->dump()); !opsOk) {
+            return opsOk.error();
+        }
+        Json stripped = input;
+        stripped.erase("ops");
+        return toDocumentsResult(protocol::timeline::validate_timelineUpdateInput(stripped));
+    }
     const auto validated = protocol::timeline::validate_timelineUpdateInput(input);
     return toDocumentsResult(validated);
+}
+
+Result<void> validateWorkflowUpdateJson(const Json& input) {
+    const auto graphIt = input.find("graph");
+    if (graphIt == input.end() || graphIt->is_null()) {
+        return {};
+    }
+    if (!graphIt->is_object() || !graphIt->contains("nodes") || !(*graphIt)["nodes"].is_array() ||
+        !graphIt->contains("edges") || !(*graphIt)["edges"].is_array()) {
+        return Error{Errc::Invalid, "graph must be an object with nodes and edges lists", "graph"};
+    }
+    const std::string id =
+        (input.contains("id") && input["id"].is_string()) ? input["id"].get<std::string>() : std::string("wf");
+    const auto checked =
+        protocol::workflows::validate_updateInput(Json{{"id", id}, {"name", ""}, {"access", "private"}, {"graph", *graphIt}});
+    protocol::ValidationResult graphOnly;
+    for (const auto& issue : checked.issues) {
+        const auto* first = issue.path.empty() ? nullptr : std::get_if<std::string>(&issue.path.front());
+        if (first != nullptr && *first == "graph") {
+            graphOnly.issues.push_back(issue);
+        }
+    }
+    graphOnly.success = graphOnly.issues.empty();
+    return toDocumentsResult(graphOnly);
 }
 
 Result<void> validateSaveInputJson(DocumentKind kind, const Json& input) {
@@ -108,14 +145,14 @@ Result<void> validateSaveInputJson(DocumentKind kind, const Json& input) {
     }
     switch (kind) {
     case DocumentKind::Timeline: return validateTimelineUpdateJson(input);
+    case DocumentKind::Script: return toDocumentsResult(protocol::scripts::validate_scriptUpdateInput(input));
+    case DocumentKind::Storyboard: return toDocumentsResult(protocol::storyboards::validate_storyboardUpdateInput(input));
     case DocumentKind::JsScript: return toDocumentsResult(protocol::jsscript::validate_jsScriptUpdateInput(input));
     case DocumentKind::Application:
         return toDocumentsResult(protocol::application::validate_applicationUpdateInput(input));
-    // No native save schema yet: the backend checks these.
-    case DocumentKind::Workflow:
-    case DocumentKind::Script:
-    case DocumentKind::Storyboard:
-    case DocumentKind::ImageDocument: return {};
+    case DocumentKind::Workflow: return validateWorkflowUpdateJson(input);
+    case DocumentKind::ImageDocument:
+        return toDocumentsResult(protocol::sketch::validate_imageDocumentUpdateInput(input));
     }
     return {};
 }
@@ -158,12 +195,12 @@ Result<void> validateSaveRequest(const SaveRequest& request) {
     }
     switch (request.kind) {
     case DocumentKind::Timeline:
-    case DocumentKind::JsScript:
-    case DocumentKind::Application: break;
-    case DocumentKind::Workflow:
     case DocumentKind::Script:
     case DocumentKind::Storyboard:
-    case DocumentKind::ImageDocument: return {};
+    case DocumentKind::JsScript:
+    case DocumentKind::Application:
+    case DocumentKind::Workflow:
+    case DocumentKind::ImageDocument: break;
     }
     const Json body = Json::parse(viewAsString(request.body.view()), nullptr, false);
     if (body.is_discarded() || !body.is_object()) {

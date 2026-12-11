@@ -134,6 +134,7 @@ export const MODULES = {
       generationDeliveryOf: generations,
       generationRegistry: generations,
       getCostReconciler: realRuntime("cost-reconciler.js"),
+      getDefaultModelInterfaces: impl("host/runtime.mjs"),
       getProcessSandboxModuleCatalog: unavailable("server-only", "reads the server's sandbox pack catalog"),
       getProviderSecretKey: providerRegistry,
       getRegisteredProvider: providerRegistry,

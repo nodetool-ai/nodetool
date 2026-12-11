@@ -3,13 +3,17 @@
 #include "launch.h"
 #include "nodetool/daemon/wire/errors.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 namespace nodetool::daemon::detail {
 namespace fs = std::filesystem;
@@ -22,8 +26,58 @@ constexpr auto kHandshakeTimeout = std::chrono::seconds(5);
 constexpr auto kLostRaceWindow = std::chrono::seconds(2);
 // The write wait of 6.3 is 60 s. A contender waits for the drain a little longer.
 constexpr auto kDrainWait = std::chrono::seconds(75);
+// Section 6.5 caps upgrade retirement attempts at 2.
+constexpr int kMaxRetireAttempts = 2;
 
 Error cancelled() { return Error{Errc::Cancelled, "the client is shutting down", {}}; }
+
+// Semver comparison matching Daemon::isVersionNewer (daemon.md 6.5):
+// true iff `candidate` is strictly newer than `current`.
+bool isVersionNewer(std::string_view candidate, std::string_view current) noexcept {
+    struct ParsedVersion {
+        std::vector<std::uint64_t> core;
+        std::string_view prerelease;
+        bool valid = false;
+    };
+    const auto parse = [](std::string_view value) -> ParsedVersion {
+        ParsedVersion out;
+        if (value.empty()) return out;
+        if (const std::size_t plus = value.find('+'); plus != std::string_view::npos) {
+            value = value.substr(0, plus);
+        }
+        std::string_view corePart = value;
+        if (const std::size_t dash = value.find('-'); dash != std::string_view::npos) {
+            corePart = value.substr(0, dash);
+            out.prerelease = value.substr(dash + 1);
+        }
+        if (corePart.empty()) return out;
+        std::size_t pos = 0;
+        while (pos <= corePart.size()) {
+            const std::size_t dot = std::min(corePart.find('.', pos), corePart.size());
+            const std::string_view seg = corePart.substr(pos, dot - pos);
+            if (seg.empty()) return out;
+            std::uint64_t num = 0;
+            const auto [end, ec] = std::from_chars(seg.data(), seg.data() + seg.size(), num);
+            if (ec != std::errc() || end != seg.data() + seg.size()) return out;
+            out.core.push_back(num);
+            if (dot == corePart.size()) break;
+            pos = dot + 1;
+        }
+        out.valid = !out.core.empty();
+        return out;
+    };
+    const ParsedVersion a = parse(candidate);
+    const ParsedVersion b = parse(current);
+    if (!a.valid || !b.valid) return false;
+    const std::size_t count = std::max(a.core.size(), b.core.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint64_t av = i < a.core.size() ? a.core[i] : 0;
+        const std::uint64_t bv = i < b.core.size() ? b.core[i] : 0;
+        if (av != bv) return av > bv;
+    }
+    if (a.prerelease.empty() != b.prerelease.empty()) return a.prerelease.empty();
+    return a.prerelease > b.prerelease;
+}
 
 bool sleepFor(std::chrono::milliseconds time, const std::atomic<bool>& stop) {
     const auto until = Clock::now() + time;
@@ -82,79 +136,243 @@ Error goodbyeError(const wire::Goodbye& goodbye) {
     return wire::toCoreError(error);
 }
 
-} // namespace
+struct HandshakeOutcome {
+    std::optional<Connected> connected;
+    Error error;
+    bool incompatible = false;
+    std::string daemonVersion;
+};
 
-Result<Connected> handshake(const DiscoveryInput& input) {
+HandshakeOutcome handshakeDetailed(const DiscoveryInput& input) {
+    HandshakeOutcome result;
     auto connected = transport::connectEndpoint(input.endpoint);
-    if (!connected) return connected.error();
+    if (!connected) {
+        result.error = connected.error();
+        return result;
+    }
     transport::Fd fd = std::move(connected).value();
     transport::setIoTimeout(fd.get(), kHandshakeTimeout);
 
     auto frame = wire::encodeFrame({wire::FrameType::Hello, wire::toJson(input.hello), {}}, wire::FrameBounds::beforeWelcome());
-    if (!frame) return Error{Errc::Invalid, "hello does not fit a frame: " + frame.error().message, {}};
+    if (!frame) {
+        result.error = Error{Errc::Invalid, "hello does not fit a frame: " + frame.error().message, {}};
+        return result;
+    }
     if (auto sent = transport::writeAll(fd.get(), frame.value()); !sent) {
-        return Error{Errc::Offline, "the daemon closed the connection before welcome", {}, true};
+        result.error = Error{Errc::Offline, "the daemon closed the connection before welcome", {}, true};
+        return result;
     }
 
     Connected out;
     std::array<std::byte, 4096> buffer{};
     while (true) {
-        if (input.stop.load()) return cancelled();
+        if (input.stop.load()) {
+            result.error = cancelled();
+            return result;
+        }
         const std::ptrdiff_t n = transport::recvWait(fd.get(), buffer);
-        if (n <= 0) return Error{Errc::Offline, "the daemon closed the connection before welcome", {}, true};
+        if (n <= 0) {
+            result.error = Error{Errc::Offline, "the daemon closed the connection before welcome", {}, true};
+            return result;
+        }
         auto frames = out.decoder.feed(std::span(buffer.data(), static_cast<std::size_t>(n)));
-        if (!frames) return Error{Errc::Internal, "bad frame before welcome: " + frames.error().message, {}};
+        if (!frames) {
+            result.error = Error{Errc::Internal, "bad frame before welcome: " + frames.error().message, {}};
+            return result;
+        }
         if (frames.value().empty()) continue;
         const wire::Frame& first = frames.value().front();
         if (first.type == wire::FrameType::Goodbye) {
             auto goodbye = wire::parseGoodbye(first.header);
-            if (!goodbye) return Error{Errc::Internal, "bad goodbye: " + goodbye.error().message, {}};
-            return goodbyeError(goodbye.value());
+            if (!goodbye) {
+                result.error = Error{Errc::Internal, "bad goodbye: " + goodbye.error().message, {}};
+                return result;
+            }
+            if (goodbye.value().error && goodbye.value().error->code == wire::ErrorCode::Incompatible) {
+                result.incompatible = true;
+                if (goodbye.value().error->data.is_object()) {
+                    result.daemonVersion = text(goodbye.value().error->data, "daemonVersion");
+                }
+            }
+            result.error = goodbyeError(goodbye.value());
+            return result;
         }
         if (first.type != wire::FrameType::Welcome || frames.value().size() != 1) {
-            return Error{Errc::Internal, "the daemon did not answer hello with welcome", {}};
+            result.error = Error{Errc::Internal, "the daemon did not answer hello with welcome", {}};
+            return result;
         }
         auto welcome = wire::parseWelcome(first.header);
-        if (!welcome) return Error{Errc::Internal, "bad welcome: " + welcome.error().message, {}};
+        if (!welcome) {
+            result.error = Error{Errc::Internal, "bad welcome: " + welcome.error().message, {}};
+            return result;
+        }
         out.welcome = std::move(welcome).value();
         break;
     }
     // The daemon chooses the highest version in both ranges (4.3). Any other version is its fault.
     if (const wire::ProtocolRange offered = input.hello.protocol; out.welcome.protocol < offered.min || out.welcome.protocol > offered.max) {
-        return Error{Errc::Invalid,
-                     "the daemon chose wire version " + std::to_string(out.welcome.protocol) + ", outside " + std::to_string(offered.min) +
-                         " to " + std::to_string(offered.max),
-                     "welcome_protocol"};
+        result.error = Error{Errc::Invalid,
+                             "the daemon chose wire version " + std::to_string(out.welcome.protocol) + ", outside " +
+                                 std::to_string(offered.min) + " to " + std::to_string(offered.max),
+                             "welcome_protocol"};
+        return result;
     }
     // The client closes on a welcome that names other paths or breaks the limit rule (4.3, 4.7).
     if (!transport::namesDatabase(input.endpoint, wire::pathFromUtf8(out.welcome.database)) ||
         !transport::namesDatabase(input.endpoint, wire::pathFromUtf8(out.welcome.dataDir) / wire::pathFromUtf8(input.endpoint.fileName))) {
-        return Error{Errc::Invalid, "the daemon serves " + out.welcome.database + ", not " + wire::pathUtf8(input.endpoint.database),
-                     "welcome_paths"};
+        result.error = Error{Errc::Invalid,
+                             "the daemon serves " + out.welcome.database + ", not " + wire::pathUtf8(input.endpoint.database),
+                             "welcome_paths"};
+        return result;
     }
     if (auto limits = wire::validate(out.welcome.limits); !limits) {
-        return Error{Errc::Invalid, "the daemon sent bad limits: " + limits.error().message, "welcome_limits"};
+        result.error = Error{Errc::Invalid, "the daemon sent bad limits: " + limits.error().message, "welcome_limits"};
+        return result;
     }
     transport::setIoTimeout(fd.get(), std::chrono::milliseconds(0));
-    if (auto ok = transport::setNonBlocking(fd.get()); !ok) return ok.error();
+    if (auto ok = transport::setNonBlocking(fd.get()); !ok) {
+        result.error = ok.error();
+        return result;
+    }
     out.decoder.setBounds(wire::FrameBounds::afterWelcome(out.welcome.limits.maxPayloadBytes));
     out.fd = std::move(fd);
-    return out;
+    result.connected = std::move(out);
+    return result;
+}
+
+enum class RetireStatus { Retired, Rejected, Cancelled, TimedOut, NotFound };
+
+struct RetireOutcome {
+    RetireStatus status = RetireStatus::TimedOut;
+    Error error;
+};
+
+// Sends `retire` on an already-connected socket and waits bounded (kDrainWait)
+// for the daemon to drain and close the connection last (daemon.md 6.5).
+RetireOutcome waitRetire(transport::Fd& fd, wire::FrameDecoder& decoder, const std::string& successorVersion,
+                         wire::FrameBounds bounds, const std::atomic<bool>& stop) {
+    wire::Retire retire{"upgrade", successorVersion};
+    auto encoded = wire::encodeFrame({wire::FrameType::Retire, wire::toJson(retire), {}}, bounds);
+    if (!encoded) {
+        return {RetireStatus::Rejected, Error{Errc::Invalid, "retire does not fit a frame: " + encoded.error().message, {}}};
+    }
+    transport::setIoTimeout(fd.get(), std::chrono::milliseconds(0));
+    if (auto ok = transport::setNonBlocking(fd.get()); !ok) {
+        return {RetireStatus::TimedOut, ok.error()};
+    }
+    std::size_t sentBytes = 0;
+    const auto sendUntil = Clock::now() + kHandshakeTimeout;
+    while (sentBytes < encoded.value().size()) {
+        if (stop.load()) return {RetireStatus::Cancelled, cancelled()};
+        if (Clock::now() >= sendUntil) {
+            return {RetireStatus::TimedOut, Error{Errc::Offline, "timed out sending retire frame", "retire_send_timeout", true}};
+        }
+        const std::ptrdiff_t n = transport::sendSome(fd.get(), std::span(encoded.value()).subspan(sentBytes));
+        if (n == transport::kIoWouldBlock) {
+            transport::PollItem outItem{fd.get(), transport::kPollOut, 0};
+            (void)transport::pollStreams(std::span(&outItem, 1), 100);
+            continue;
+        }
+        if (n < 0) return {RetireStatus::Retired, {}};
+        sentBytes += static_cast<std::size_t>(n);
+    }
+
+    const auto until = Clock::now() + kDrainWait;
+    std::array<std::byte, 4096> buffer{};
+    while (Clock::now() < until) {
+        if (stop.load()) return {RetireStatus::Cancelled, cancelled()};
+        const auto leftMs = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now()).count();
+        const int sliceMs = static_cast<int>(std::clamp<long long>(leftMs, 1, 200));
+        transport::PollItem item{fd.get(), transport::kPollIn, 0};
+        const int ready = transport::pollStreams(std::span(&item, 1), sliceMs);
+        if (ready < 0) return {RetireStatus::Retired, {}};
+        if (ready == 0) continue;
+        const std::ptrdiff_t n = transport::recvSome(fd.get(), buffer);
+        if (n == transport::kIoWouldBlock) continue;
+        if (n <= 0) return {RetireStatus::Retired, {}};
+        auto frames = decoder.feed(std::span(buffer.data(), static_cast<std::size_t>(n)));
+        if (!frames) continue;
+        for (const auto& frame : frames.value()) {
+            if (frame.type != wire::FrameType::Goodbye) continue;
+            auto bye = wire::parseGoodbye(frame.header);
+            if (bye && bye.value().error && bye.value().error->code == wire::ErrorCode::Incompatible) {
+                return {RetireStatus::Rejected, goodbyeError(bye.value())};
+            }
+        }
+    }
+    return {RetireStatus::TimedOut, Error{Errc::Offline, "timed out waiting for the running daemon to retire", "retire_timeout", true}};
+}
+
+RetireOutcome retireOverNewConnection(const DiscoveryInput& input, const std::string& successorVersion) {
+    auto connected = transport::connectEndpoint(input.endpoint);
+    if (!connected) {
+        if (connected.error().code == Errc::NotFound) return {RetireStatus::NotFound, connected.error()};
+        return {RetireStatus::TimedOut, connected.error()};
+    }
+    transport::Fd fd = std::move(connected).value();
+    wire::FrameDecoder decoder;
+    return waitRetire(fd, decoder, successorVersion, wire::FrameBounds::beforeWelcome(), input.stop);
+}
+
+} // namespace
+
+Result<Connected> handshake(const DiscoveryInput& input) {
+    HandshakeOutcome out = handshakeDetailed(input);
+    if (out.connected) return std::move(*out.connected);
+    return out.error;
 }
 
 Result<Connected> discover(const DiscoveryInput& input) {
     auto deadline = Clock::now() + input.options.startTimeout;
     int launches = 0;
+    int retireAttempts = 0;
     std::string lastWinner;
     Error last{Errc::Offline, "no NodeTool daemon serves " + wire::pathUtf8(input.endpoint.database), "no_daemon", true};
+    const bool allowStart = input.options.startOnDemand && !input.connectOnly;
+    const std::string& shippedVersion = input.hello.client.daemonVersion;
+    std::optional<HandshakeOutcome> pendingOutcome;
     while (true) {
         if (input.stop.load()) return cancelled();
-        auto session = handshake(input);
-        if (session) return session;
-        const Error& failure = session.error();
+        HandshakeOutcome attempt = pendingOutcome ? std::move(*pendingOutcome) : handshakeDetailed(input);
+        pendingOutcome.reset();
+        if (attempt.connected) {
+            Connected session = std::move(*attempt.connected);
+            const bool newerShipped = allowStart && !shippedVersion.empty() && !daemonBinary(input.options).empty() &&
+                                      isVersionNewer(shippedVersion, session.welcome.daemon.version);
+            if (newerShipped && retireAttempts < kMaxRetireAttempts) {
+                ++retireAttempts;
+                const auto drainStart = Clock::now();
+                const auto bounds = wire::FrameBounds::afterWelcome(session.welcome.limits.maxPayloadBytes);
+                const RetireOutcome retired = waitRetire(session.fd, session.decoder, shippedVersion, bounds, input.stop);
+                deadline += Clock::now() - drainStart;
+                session.fd.reset();
+                if (retired.status == RetireStatus::Cancelled) return cancelled();
+                if (retired.status == RetireStatus::Rejected) {
+                    // Running daemon refused retirement; re-handshake on next loop or use it once attempts cap.
+                    retireAttempts = kMaxRetireAttempts;
+                }
+                continue;
+            }
+            return session;
+        }
+        const Error& failure = attempt.error;
+        if (attempt.incompatible) {
+            const bool runningKnownNotOlder = !attempt.daemonVersion.empty() && !isVersionNewer(shippedVersion, attempt.daemonVersion);
+            const bool canRetire = allowStart && !shippedVersion.empty() && !daemonBinary(input.options).empty() && !runningKnownNotOlder;
+            if (!canRetire || retireAttempts >= kMaxRetireAttempts) {
+                return failure;
+            }
+            ++retireAttempts;
+            const auto drainStart = Clock::now();
+            const RetireOutcome retired = retireOverNewConnection(input, shippedVersion);
+            deadline += Clock::now() - drainStart;
+            if (retired.status == RetireStatus::Cancelled) return cancelled();
+            if (retired.status == RetireStatus::Rejected) return retired.error;
+            continue;
+        }
         // Nothing listens, or EOF before welcome: start a daemon. Anything else is the answer.
         if (failure.code != Errc::NotFound && !(failure.code == Errc::Offline && failure.retryable)) return failure;
-        if (!input.options.startOnDemand) return last;
+        if (!allowStart) return last;
         if (launches >= input.options.maxLaunches || Clock::now() >= deadline) {
             return Error{Errc::Offline, "the NodeTool daemon did not start: " + last.message, "start_failed", true};
         }
@@ -189,17 +407,24 @@ Result<Connected> discover(const DiscoveryInput& input) {
                 if (!winner.empty() && winner == lastWinner) --launches;
                 lastWinner = winner;
                 // Another daemon won. Connect to it for 2 s, then launch again.
+                // Any connected or incompatible winner is routed back through the outer
+                // loop's section 6.5 version/incompatibility retirement check (preserving
+                // `retireAttempts`).
                 auto step = std::chrono::milliseconds(25);
                 const auto until = Clock::now() + kLostRaceWindow;
                 while (Clock::now() < until) {
-                    auto raced = handshake(input);
-                    if (raced) return raced;
-                    if (raced.error().code != Errc::NotFound && !(raced.error().code == Errc::Offline && raced.error().retryable)) {
-                        return raced.error();
+                    HandshakeOutcome raced = handshakeDetailed(input);
+                    if (raced.connected || raced.incompatible) {
+                        pendingOutcome = std::move(raced);
+                        break;
+                    }
+                    if (raced.error.code != Errc::NotFound && !(raced.error.code == Errc::Offline && raced.error.retryable)) {
+                        return raced.error;
                     }
                     if (!sleepFor(step, input.stop)) return cancelled();
                     step = std::min(step * 2, std::chrono::milliseconds(200));
                 }
+                if (pendingOutcome.has_value()) continue;
                 last = Error{Errc::Offline, "another daemon holds the folder and does not answer", "lost_race", true};
                 continue;
             }

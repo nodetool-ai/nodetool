@@ -657,16 +657,23 @@ jobs:
         env:
           SAN_FLAGS: ${{ matrix.flags }}
         run: |
+          # Keep file:line tables for sanitizer traces without full variable/type
+          # DWARF, compress debug sections, and link with lld so the ~2900 targets
+          # fit well within the runner disk budget and link in parallel safely.
           cmake -S native/node-editor -B native/node-editor/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -gline-tables-only -DNDEBUG" \
+            -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -gline-tables-only -DNDEBUG" \
             -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
-            -DCMAKE_EXE_LINKER_FLAGS="$SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$SAN_FLAGS"
+            -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld -Wl,--compress-debug-sections=zlib $SAN_FLAGS" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld -Wl,--compress-debug-sections=zlib $SAN_FLAGS" \
+            -DCMAKE_JOB_POOLS=link=2 -DCMAKE_JOB_POOL_LINK=link
 
       - name: Build
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-        run: cmake --build native/node-editor/build --parallel 2
+        run: cmake --build native/node-editor/build --parallel "$(nproc)"
 
       - name: Build guest bundle
         working-directory: native/graph-runner
